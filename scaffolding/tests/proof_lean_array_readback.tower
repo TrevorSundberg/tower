@@ -2,7 +2,7 @@ import tower;
 import utility_checks;
 
 // Follow a result back to its initial value. Relate the model actions and permissions to the complete, numbered Foundation execution.
-fn lean_array_readback(): void {
+export fn lean_array_readback(): void {
     puts("namespace ArrayReads");
     puts("open Cells Cells.ElementCopy LifetimeOfArray");
     puts("set_option maxHeartbeats 4000000");

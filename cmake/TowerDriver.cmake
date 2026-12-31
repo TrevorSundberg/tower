@@ -81,7 +81,7 @@ function(tower_driver_integrate)
   set(stat_profile linux_${architecture})
   if(triple MATCHES "windows")
     set(platform windows)
-    set(profile windows_arguments)
+    set(profile native_windows)
   elseif(triple MATCHES "darwin|apple")
     set(profile macos)
     set(stat_profile macos_${architecture})
@@ -456,6 +456,11 @@ function(tower_driver_integrate)
         "PATH=${LLVM_TOOLS_BINARY_DIR}:$ENV{PATH}" bash "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/native_opcodes/run.sh"
         "$<TARGET_FILE:tower>" "${CMAKE_CURRENT_BINARY_DIR}/native-opcode-check")
       list(APPEND scalar_tests tower-native-opcode-repair)
+      add_test(NAME tower-native-generic-repair COMMAND "${CMAKE_COMMAND}" -E env
+        "PATH=${LLVM_TOOLS_BINARY_DIR}:$ENV{PATH}" bash "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/native_generic/run.sh"
+        "$<TARGET_FILE:tower>" "${CMAKE_CURRENT_BINARY_DIR}/native-generic-check")
+      # About a hundred fixtures, each compiled twice: longer than the focused limit.
+      set_tests_properties(tower-native-generic-repair PROPERTIES TIMEOUT 1800 LABELS "native;temporal")
       set_tests_properties(${scalar_tests}
         PROPERTIES TIMEOUT 90 LABELS "native;focused;temporal")
     endif()
@@ -631,6 +636,14 @@ function(tower_driver_integrate)
         add_test(NAME tower-driver-signed-shift-values COMMAND tower-selected-test-count "1 test passed for ${signed_shift_test}"
           "$<TARGET_FILE:tower>" --test "${signed_shift_test}" --jobs 1 --test-details --test-native-runtime "${test_runtime}")
         set_tests_properties(tower-driver-signed-shift-values PROPERTIES LABELS "native;focused")
+        # The wasm32 arena's placements must match an independent first-fit model.
+        tower_guest_runtime(native-test-libc "${triple}" posix ON UNINSTRUMENTED)
+        get_property(guest_memory_runtime GLOBAL PROPERTY TOWER_GUEST_native-test-libc_OBJECT)
+        add_dependencies(tower-driver-tests tower-guest-native-test-libc)
+        set(guest_memory_test "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/guest_memory_model_test.tower")
+        add_test(NAME tower-driver-guest-memory-model COMMAND tower-selected-test-count "1 test passed for ${guest_memory_test}"
+          "$<TARGET_FILE:tower>" --test "${guest_memory_test}" --jobs 1 --test-details --test-native-runtime "${guest_memory_runtime}")
+        set_tests_properties(tower-driver-guest-memory-model PROPERTIES LABELS "native;focused" TIMEOUT 90)
         set(signed_shift_ir "${CMAKE_CURRENT_BINARY_DIR}/signed-shift-constants.ll")
         add_test(NAME tower-driver-signed-shift-ir COMMAND tower
           "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/signed_shift_constants.tower" --library --target wasm32-unknown-unknown --jobs 1 --emit llvm-optimized -o "${signed_shift_ir}")

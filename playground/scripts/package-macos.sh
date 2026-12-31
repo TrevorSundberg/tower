@@ -79,7 +79,7 @@ source=$app
 
 pinned_deb() {
     local url=$1 hash=$2 dest=$3 filename=${1##*/}
-    curl -fLsS --retry 2 -o "$filename" "$url"
+    curl -fLsS --retry 2 --retry-all-errors -o "$filename" "$url"
     printf '%s  %s\n' "$hash" "$filename" | sha256sum -c -
     dpkg-deb -x "$filename" "$dest"
 }
@@ -121,7 +121,7 @@ else
         pinned_deb "https://deb.debian.org/debian-security/pool/updates/main/7/7zip/$pkg" \
             5b72d419dc0fdaaf3765268e9b5edba6f545cd63f926d3c4d807fc3e33b86cdd extractor
         sdk=$stage/sdk
-        PATH="$stage/extractor/usr/bin:$PATH" tools/scaffolding/examples/macos_window/fetch_inputs.sh "$sdk"
+        PATH="$stage/extractor/usr/bin:$PATH" "$app/scaffolding/examples/macos_window/fetch_inputs.sh" "$sdk"
     fi
     export PATH="$sdk/bin:$PATH"
     payload=$stage/transport

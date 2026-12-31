@@ -1,0 +1,12 @@
+import tower;
+import library.platform;
+
+// Copies records of four bytes and stops at one that starts with !. The
+// edits move a ! onto and off the start of a record. A rerun then ends in
+// the trap, or runs past the end of an old run that had trapped there.
+var record: u8[4];
+while platform_read(0, &record[0], 4) == 4 {
+    if record[0] == b'!' { trap("Stopped by the input", 0); }
+    platform_write(1, &record[0], 4);
+}
+platform_write(1, "end", 3);

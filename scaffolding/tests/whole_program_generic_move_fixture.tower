@@ -1,0 +1,28 @@
+import tower;
+import library.platform;
+
+// An overlapping move shifts a sixteen-byte buffer in place. The first digit
+// is the shift and the second the length, so edits change the move's
+// destination, its length and which bytes it reads and writes. A later byte
+// is stored at the front afterwards, behind the moved bytes.
+var Size: usize = 16;
+
+fn digit(c: u8): usize {
+    if c >= b'0' && c <= b'9' { return convert(usize, c - b'0'); }
+    return 0;
+}
+
+var buffer: u8[16];
+for (var i: usize = 0; i < Size; i++) { buffer[i] = b'a' + convert(u8, i); }
+var input: u8[8];
+var count = platform_read(0, &input[0], sizeof(decltype(input)));
+var shift: usize = 0;
+var length: usize = 0;
+if count > 0 { shift = digit(input[0]); }
+if count > 1 { length = digit(input[1]); }
+if shift + length > Size { length = Size - shift; }
+copy(&buffer[shift], &buffer[0], length);
+if count > 2 { buffer[0] = input[2]; }
+platform_write(1, &buffer[0], Size);
+var end: u8 = 10;
+platform_write(1, &end, 1);

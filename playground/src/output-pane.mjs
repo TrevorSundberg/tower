@@ -39,6 +39,32 @@ function displayChanges(changes, startOf, endOf) {
   return joined ?? changes;
 }
 
+function removalOccurrences({occurrence,effects}) {
+  const effectOccurrences = effects?.map(effect => effect.occurrence).filter(id => id !== undefined);
+  return effectOccurrences?.length ? effectOccurrences : (occurrence === undefined ? [] : [occurrence]);
+}
+
+// Put each marker at a text offset of root without changing the text. A
+// marker at the start of a mark goes before the mark.
+function placeMarkers(root, markers) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let next = 0, seen = 0, node = walker.nextNode();
+  while (node && next < markers.length) {
+    const end = seen + node.data.length;
+    const {at, marker} = markers[next];
+    if (at >= end) { seen = end; node = walker.nextNode(); continue; }
+    if (at === seen) (node.parentNode !== root && !node.previousSibling ? node.parentNode : node).before(marker);
+    else {
+      node = node.splitText(at - seen);
+      seen = at;
+      walker.currentNode = node;
+      node.before(marker);
+    }
+    next++;
+  }
+  for (; next < markers.length; next++) root.append(markers[next].marker);
+}
+
 // Every result uses the same heading, scrolling body and optional action footer.
 export class OutputPane {
   constructor(parent, { id, title, description, output, label = title, syntax, phase, error, limit, downloads }) {
@@ -84,6 +110,7 @@ export class OutputPane {
   clearStreamActivity() {
     if (!this.output.hasAttribute('data-stream')) return;
     for (const mark of this.output.querySelectorAll('mark.stdout-change,mark.stderr-change')) mark.replaceWith(...mark.childNodes);
+    for (const seam of this.output.querySelectorAll('.stdout-removal-seam,.stderr-removal-seam')) seam.remove();
     this.clearOutputReceipt();
   }
   setGraphicsStatus(text) {
@@ -101,7 +128,7 @@ export class OutputPane {
   showRemovals(ranges) {
     while (this.removals.length > ranges.length) this.removals.pop().remove();
     for (let i = 0; i < ranges.length; i++) {
-      const {start,end,displayStart,displayEnd,preview,previewHex,clipped,stream,occurrence,effects} = ranges[i];
+      const {start,end,displayStart,displayEnd,preview,previewHex,clipped,stream} = ranges[i];
       const name = stream === 2 ? 'stderr' : 'stdout';
       let badge = this.removals[i];
       if (!badge) {
@@ -110,10 +137,7 @@ export class OutputPane {
         this.removals.push(badge);
       }
       badge.className = name+'-removal';
-      const effectOccurrences = effects?.map(effect => effect.occurrence).filter(id => id !== undefined);
-      const occurrences = effectOccurrences?.length
-        ? effectOccurrences
-        : (occurrence === undefined ? [] : [occurrence]);
+      const occurrences = removalOccurrences(ranges[i]);
       if (occurrences.length) badge.dataset.occurrences = occurrences.join(' ');
       else delete badge.dataset.occurrences;
       const count = end - start;
@@ -126,6 +150,32 @@ export class OutputPane {
       if (displayStart !== undefined && displayEnd !== undefined && displayStart !== start)
         badge.title += ' · Previous display bytes ['+displayStart+', '+displayEnd+')';
     }
+  }
+  // An output edit is a splice. A removal inside the output also marks its
+  // seam there with an empty element labelled by CSS, so the pane's text stays
+  // the program output. The badges after the output list every removal.
+  showSeams(text, receipt, ranges) {
+    const inside = ranges.flatMap((range, index) => range.outputPosition !== undefined &&
+      range.outputPosition < receipt.displayBytes ? [{range,index}] : []);
+    if (!inside.length) return;
+    const offsets = text.length === receipt.displayBytes ? null : byteOffsets(text);
+    if (offsets && offsets.length !== receipt.displayBytes + 1) return;
+    const markers = inside.map(({range,index}) => {
+      const {start,end,stream,outputPosition} = range;
+      const name = stream === 2 ? 'stderr' : 'stdout';
+      const count = end - start;
+      const label = count + (count === 1 ? ' byte removed' : ' bytes removed');
+      const marker = element('span', name+'-removal-seam');
+      marker.dataset.bytes = String(count);
+      marker.dataset.removal = String(index);
+      const occurrences = removalOccurrences(range);
+      if (occurrences.length) marker.dataset.occurrences = occurrences.join(' ');
+      marker.setAttribute('role', 'img');
+      marker.setAttribute('aria-label', label);
+      marker.title = label + ' here · Previous ' + name + ' bytes [' + start + ', ' + end + ')';
+      return {at:offsets ? offsets[outputPosition] : outputPosition, marker};
+    }).sort((a, b) => a.at - b.at);
+    placeMarkers(this.output, markers);
   }
   showStream(text, receipt) {
     delete this.output.dataset.generation;
@@ -149,6 +199,7 @@ export class OutputPane {
     const offsets = changes?.length && text.length !== receipt.displayBytes && changes[0].textStart === undefined ? byteOffsets(text) : null;
     if (!changes?.length || (offsets && offsets.length !== receipt.displayBytes + 1)) {
       this.output.textContent = text;
+      this.showSeams(text, receipt, ranges);
       return;
     }
     const startOf = change => change.textStart ?? offsets?.[change.outputStart] ?? change.outputStart;
@@ -194,6 +245,7 @@ export class OutputPane {
     }
     parts.push(text.slice(cursor));
     this.output.replaceChildren(...parts);
+    this.showSeams(text, receipt, ranges);
   }
   setPhase(text = '') {
     if (text === this.phase.textContent) return;

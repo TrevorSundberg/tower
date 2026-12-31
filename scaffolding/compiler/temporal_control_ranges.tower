@@ -4,7 +4,6 @@ import .library.work_vector;
 
 // Stable IDs increase during recording, even when a new arm is placed
 // between older occurrences. Coalesce adjacent children of the same guard.
-// A packed exit can transfer older children between two guards.
 fn opcode_control_group(h: TemporalOpcodeHistory*, guard: usize): usize {
     var groups = &h.children.groups;
     var hi = groups.length;
@@ -85,38 +84,5 @@ fn opcode_control_add(h: TemporalOpcodeHistory*, guard: usize, id: usize): bool 
         if previous == 0 { group.first = index; } else { spans.data[convert(usize,previous)-1].next = index; }
         if next == 0 { group.last = index; }
     } }
-    return true;
-}
-
-fn opcode_control_transfer(h: TemporalOpcodeHistory*, id: usize, guard: usize): bool {
-    var row = &h.rows.data[id-1];
-    if row.control == guard { return true; }
-    if row.control != 0 {
-        var at = opcode_control_group(h,row.control);
-        if at == h.children.groups.length { return false; }
-        var group = &h.children.groups.data[at];
-        if convert(usize,group.guard) != row.control { return false; }
-        var previous: u32 = 0; var index = group.first;
-        var spans = &h.children.spans;
-        while index != 0 && convert(usize,spans.data[convert(usize,index)-1].last) < id {
-            previous = index; index = spans.data[convert(usize,index)-1].next;
-        }
-        if index == 0 { return false; }
-        var slot = spans.data[convert(usize,index)-1];
-        var value = convert(u32,id);
-        if value < slot.first { return false; }
-        if slot.first == slot.last { opcode_control_unlink(h,group,previous,index); }
-        else { if value == slot.first { spans.data[convert(usize,index)-1].first++; }
-        else { if value == slot.last { spans.data[convert(usize,index)-1].last--; }
-        else {
-            var right = opcode_control_span(h,value+1,slot.last,slot.next);
-            if right == 0 { return false; }
-            spans.data[convert(usize,index)-1].last = value-1;
-            spans.data[convert(usize,index)-1].next = right;
-            if group.last == index { group.last = right; }
-        } } }
-    }
-    if !opcode_control_add(h,guard,id) { return false; }
-    row.control = guard;
     return true;
 }

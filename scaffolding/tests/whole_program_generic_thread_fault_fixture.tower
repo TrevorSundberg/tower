@@ -1,0 +1,77 @@
+import tower;
+import library.platform;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(thread: void*): void;
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+
+// Each digit starts a worker that reports it is ready and reads an entry of
+// an eight-byte heap table: the digit's entry for the digits 0 to 3, and for
+// a larger digit, after waiting for its start signal, the next one. The
+// digits 7 to 9 read past the table: that fault ends the run. A fix that
+// keeps the wait continues the worker at the faulting access. The wait
+// and every row before the fault keep their occurrences. The first worker's
+// start is posted before it runs, so it does not block; the others block in
+// their wait while the main fiber posts their starts, so the other fibers'
+// rows come between the wait and the fault.
+var Size: usize = 8;
+var Waits: u8 = 3;
+struct Job { ready: void*; start: void*; done: void*; table: u8*; digit: u8; value: u8; }
+
+fn work(argument: void*): void* {
+    var job = bits(Job*, argument);
+    // Read before the thread operations, so nothing is read again after the wait.
+    var table = job.table;
+    var digit = job.digit;
+    var start = job.start;
+    work_signal_post(job.ready);
+    var shift: usize = 0;
+    if digit > Waits {
+        work_signal_wait(start);
+        shift = 1;
+    }
+    job.value = table[convert(usize, digit)+shift];
+    work_signal_post(job.done);
+    return null;
+}
+
+fn put(c: u8): void {
+    var b = c;
+    platform_write(1, &b, 1);
+}
+
+fn run(): void {
+    var input: u8[8];
+    var n = platform_read(0, &input[0], sizeof(decltype(input)));
+    var table = alloc(u8, Size);
+    for (var i: usize = 0; i < Size; i++) { table[i] = b'A' + convert(u8, i); }
+    var ready = work_signal_open();
+    var done = work_signal_open();
+    var jobs: Job[8] = default;
+    var threads: void*[8] = default;
+    var started: usize = 0;
+    for (var i: i64 = 0; i < n; ++i) {
+        if input[i] < 48 || input[i] > 57 { continue; }
+        jobs[started] = {ready: ready, start: work_signal_open(), done: done, table: table, digit: input[i] - 48, value: 0};
+        if started == 0 { work_signal_post(jobs[started].start); }
+        threads[started] = work_thread_start(bits(void*, &jobs[started]), work);
+        if threads[started] == null { trap("Cannot start a worker", 1); }
+        started++;
+    }
+    for (var k: usize = 0; k < started; k++) { work_signal_wait(ready); }
+    for (var k: usize = 1; k < started; k++) { work_signal_post(jobs[k].start); }
+    for (var k: usize = 0; k < started; k++) { work_signal_wait(done); }
+    for (var k: usize = 0; k < started; k++) {
+        work_thread_close(threads[k]);
+        work_signal_close(jobs[k].start);
+        put(jobs[k].value);
+    }
+    work_signal_close(done);
+    work_signal_close(ready);
+    free(table);
+    put(10);
+}
+run();

@@ -1,0 +1,57 @@
+import tower;
+import library.platform;
+
+// Each input byte grows one kind of history. The low three bits choose
+// the kind and the next three the size, from 8 to 1024 rounds, so short
+// edits add, remove and resize storage of every kind.
+struct Wide { a: u64; b: u64; c: u64; d: u64; }
+var input: u8[64];
+var memory: u8[65536];
+var sums: u64[8];
+var wides: Wide[64];
+
+fn mix(depth: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64): u64 {
+    if depth == 0 { return b; }
+    return mix(depth-1, depth+b, c+d, d*3, e+depth, f+1, g*5, h+b)+c*g;
+}
+
+fn turn(w: Wide, by: u64): Wide { return {a:w.b+by, b:w.c, c:w.d ^ by, d:w.a}; }
+
+var length = platform_read(0, &input[0], sizeof(input));
+for (var i: usize = 0; convert(i64, i) < length; i++) {
+    var code = convert(usize, input[i]);
+    var kind = code%8;
+    var rounds: usize = convert(usize, 8) << (code/8%8);
+    var seed = convert(u64, code+i);
+    if kind == 0 {
+        // Bytes spread over many pages.
+        for (var j: usize = 0; j < rounds; j++) { memory[(j*67+i*131)%sizeof(memory)] += convert(u8, j%256); }
+    } else if kind == 1 {
+        // Long sets of readers and writers.
+        for (var j: usize = 0; j < rounds; j++) { sums[i%8] += sums[(i+1)%8]+convert(u64, j); }
+    } else if kind == 2 {
+        // A block copied often.
+        for (var j: usize = 0; j < rounds/4; j++) { copy(&memory[i*256+128], &memory[i*256], 128); memory[i*256+j%128] += 1; }
+    } else if kind == 3 {
+        // Calls with many operands.
+        for (var j: usize = 0; j < rounds/8; j++) { sums[i%8] += mix(8, seed, 1, 2, 3, 4, 5, convert(u64, j)); }
+    } else if kind == 4 {
+        // One value with many users.
+        for (var j: usize = 0; j < rounds; j++) { sums[i%8] ^= seed*convert(u64, j+1)+(seed >> convert(u64, j%7)); }
+    } else if kind == 5 {
+        // Output of different lengths.
+        for (var j: usize = 0; j < rounds/4; j++) { platform_write(1, &memory[j], 1+j%23); }
+    } else if kind == 6 {
+        // Allocations, half of them released.
+        for (var j: usize = 0; j < rounds/4; j++) {
+            var block = alloc(u8, 16+j%40);
+            block[0] = convert(u8, j%256);
+            sums[i%8] += convert(u64, block[0]);
+            if j%2 == 0 { free(block); }
+        }
+    } else {
+        // Structures passed by value.
+        for (var j: usize = 0; j < rounds/2; j++) { wides[(i+j)%64] = turn(wides[(i+j+1)%64], seed+convert(u64, j)); }
+    }
+}
+for (var i: usize = 0; i < 8; i++) { print(sums[i]); }

@@ -21,6 +21,7 @@ import parser_state;
 import parser_stream;
 import parser_table_types;
 import syntax_emission;
+import syntax_emission_types;
 import syntax_baselines;
 import syntax_emission_lexical;
 import syntax_expansion;

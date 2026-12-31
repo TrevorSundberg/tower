@@ -1,0 +1,24 @@
+import tower;
+import library.platform;
+
+// Shorten the first loop to give an interrupted assignment room to run.
+// After the first visit the two loop Phis consume each other's prior rows.
+// With optimizations off the call also carries zero and nonzero literals.
+fn alternate(a: u8, zero: u8, b: u8, bias: u8, visits: u8): u8 {
+    var left = a + zero;
+    var right = b + bias;
+    for (var i: u8 = 0; i < visits; i++) {
+        var out = left;
+        platform_write(1, &out, 1);
+        var saved = left;
+        left = right;
+        right = saved;
+    }
+    return left;
+}
+
+var input: u8[4];
+if platform_read(0, &input[0], sizeof(decltype(input))) != 4 { trap("Expected four input bytes", 0); }
+for (var i: u8 = b'0'; i < input[0]; i++) { platform_write(1, &input[0], 1); }
+var end = alternate(input[2], 0, input[3], 1, input[1]-b'0');
+platform_write(1, &end, 1);

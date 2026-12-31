@@ -10,6 +10,7 @@ import .compiler.execution_package;
 import .compiler.execution_session;
 import execution_support;
 import execution_core_cases;
+import execution_host_memory;
 import execution_syntax_snapshot;
 import .compiler.foundation_tags;
 import .library.vector;
@@ -506,6 +507,7 @@ fn execution_temporal_tests(modules: void*): void {
 }
 
 fn execution_core_tests(modules: void*): void {
+    execution_host_memory_tests(modules);
     execution_temporal_tests(modules);
     execution_resource_tests(modules);
     execution_structure_binding_tests(modules);

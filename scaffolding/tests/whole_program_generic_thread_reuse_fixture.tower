@@ -1,0 +1,55 @@
+import tower;
+import library.platform;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(thread: void*): void;
+
+// 128 workers plus one per input byte, each started after the
+// previous one was joined. A worker fills part of a buffer on its own stack
+// from an input byte and sums it. The byte sets how much it fills, so the
+// buffer stays in memory and every worker needs a stack. Each one takes the
+// stack the previous worker left. Before stacks were reused, the 128th
+// thread of a run had none and the run ended with "Temporal address space
+// exhausted". Changing a byte changes the workers that read it; adding or
+// removing one adds or removes a worker and moves which byte each reads.
+var Workers: usize = 128;
+
+struct Job { byte: u8; index: u32; sum: u32; }
+
+fn work(argument: void*): void* {
+    var job = bits(Job*, argument);
+    var scratch: u8[4];
+    var count = 1 + convert(usize, job.byte) % countof(scratch);
+    for (var i: usize = 0; i < count; i++) { scratch[i] = job.byte + convert(u8, i); }
+    var sum = job.index;
+    for (var i: usize = count; i > 0; i--) { sum += convert(u32, scratch[i-1]); }
+    job.sum = sum;
+    return null;
+}
+
+fn run(): void {
+    var input: u8[8];
+    var n = platform_read(0, &input[0], sizeof(decltype(input)));
+    var length: usize = 0;
+    if n > 0 { length = convert(usize, n); }
+    var total: u32 = 0;
+    for (var k: usize = 0; k < Workers+length; k++) {
+        var byte: u8 = 0;
+        if length != 0 { byte = input[k % length]; }
+        var job: Job = {byte: byte, index: convert(u32, k), sum: 0};
+        var worker = work_thread_start(bits(void*, &job), work);
+        if worker == null { trap("Cannot start a worker", 1); }
+        work_thread_close(worker);
+        total += job.sum;
+    }
+    var text: u8[11] = default;
+    var digits = countof(text) - 1;
+    var value = total;
+    for (var k: usize = 0; k < digits; k++) {
+        text[digits-1-k] = convert(u8, 48 + value % 10);
+        value /= 10;
+    }
+    text[digits] = 10;
+    platform_write(1, &text[0], sizeof(decltype(text)));
+}
+run();

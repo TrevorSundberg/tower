@@ -1,0 +1,77 @@
+import tower;
+
+// ABI between the generic temporal LLVM lowering and its host. Every
+// instrumented function keeps its own frame. Each hook returns the row it
+// recorded; zero asks the guest to return at once (a fault, a trap, a join
+// reached by a repair region, or a run limit).
+enum GenericKind: u8 { None, Op, Phi, Param, Load, Store, Copy, Fill, Alloca, Alloc, Realloc, Free,
+    Read, Write, Print, Trap, Branch, Switch, Call, Result, Return, Join, Tick, Fault, Sync, Foreign }
+
+// Guest thread operations (a Sync site's word 4). The host runs guest threads
+// as cooperative fibers: a started thread runs inside a spawn call that
+// follows its ThreadStart, and blocking operations switch fibers.
+enum GenericSync: u8 { None, ThreadStart, ThreadJoin, SignalOpen, SignalClose, SignalPost, SignalWait, SignalTry,
+    GateOpen, GateClose, GateEnter, GateLeave }
+
+// Site table: a count followed by GenericSiteWords words per site.
+//   0: kind | flags << 8 | dynamic operand count << 16
+//   1: value or access size in bytes
+//   2: function index (one-based)
+//   3: resume block (decision: its terminator block; call and thread
+//      operation: its continuation; Phi: the following Join site or zero; otherwise the containing block)
+//   4: decision: Join site of its immediate postdominator or 0 for the
+//      function exit; parameter: its index; call or Phi: first move offset;
+//      thread operation: its GenericSync; select: its dynamic operands
+//   5: entry before a decision, call or sync hook. Its continuation
+//      remains in word 3. Phi and Param groups use the block after the group.
+struct GenericMove { site: u32; literal: u8*; }
+var GenericSiteStart: usize = 5;
+var GenericSiteWords: usize = 6;
+var GenericSiteWide: u32 = 1;   // The value crosses the ABI through the scratch buffer.
+var GenericSiteVoid: u32 = 2;   // A call or return without a value.
+var GenericSiteMove: u32 = 4;   // A copy that allows overlap.
+var GenericSiteByteAlloc: u32 = 8; // malloc-style count with a unit size.
+var GenericSiteSpawn: u32 = 16; // A call that runs a started guest thread's entry; its result is unused.
+// A select on a scalar condition. Its word 4 marks which of the condition,
+// the true value and the false value are dynamic operands, in that order.
+var GenericSiteSelect: u32 = 32;
+var GenericSelectCondition: u32 = 1;
+var GenericSelectTrue: u32 = 2;
+var GenericSelectFalse: u32 = 4;
+
+// Block table: a count followed by five words per resume block: function,
+// the function's first live-in, its live-in count, the size of its transfer
+// buffer and the first word of the block's live mask, which has one bit per
+// live-in of the function (tower_generic_livemasks_v1).
+var GenericBlockWords: usize = 5;
+// Contract table: a count followed by GenericContractWords words per foreign
+// call contract, the fields of library/foreign_access.tower's ForeignAccess in
+// order: read pointer (parameter + 1, or 0), extent, count parameter and unit;
+// the same for the written range; the parameter (+ 1) whose range holds a
+// returned pointer. A Foreign site's word 4 is its contract (from 1).
+var GenericContractWords: usize = 9;
+var GenericContractRead: usize = 0;
+var GenericContractWrite: usize = 4;
+var GenericContractResult: usize = 8;
+// A range's extent (ForeignFixed, ForeignCounted and ForeignTerminated).
+var GenericExtentFixed: u32 = 0;
+var GenericExtentCounted: u32 = 1;
+var GenericExtentTerminated: u32 = 2;
+// A Foreign site passes at most this many arguments through its hook.
+var GenericForeignArguments: u32 = 3;
+// Live-in table: a count followed by four words per live-in of a function:
+// site, flags, value size and the offset of its slot in the transfer buffer. A slot holds
+// the defining row (u32) at offset 0 and the value bytes at offset 8.
+var GenericLiveWords: usize = 4;
+var GenericLiveValue: u32 = 1;
+var GenericLiveRow: u32 = 2;
+// Function table: a count followed by four words per function: first site,
+// site count, parameter count and its first parameter site.
+var GenericFunctionWords: usize = 4;
+
+// Global registration flags.
+var GenericGlobalConstant: u32 = 1;
+// Unlinked guest addresses. Leave the end of the heap available for a
+// zero-length access and the upper half of Wasm32 for stacks and handles.
+var GenericHeapEnd: u64 = 268435456;
+var GenericGlobalLimit: u64 = 2147483648;

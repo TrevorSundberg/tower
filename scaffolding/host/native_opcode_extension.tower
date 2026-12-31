@@ -6107,7 +6107,7 @@ fn native_prepare_extension(s: NativeOpcodeSession*, c: NativeCandidate*, run: C
         if kind==NativeOpcode.StackBegin || kind==NativeOpcode.StackEnd { c.repair.inspected++; continue; }
         run.guest_rows++;
         var occurrence=base+index+1;
-        if !(work_vector_push(&c.repair.dispatched,h.budget,occurrence)) { c.problem = "Cannot retain new dispatch receipt"; return false; }
+        if !(c.repair.dispatched.push(h.budget,occurrence)) { c.problem = "Cannot retain new dispatch receipt"; return false; }
         if (kind==NativeOpcode.Conditional || (kind==NativeOpcode.Branch && desc.inputs[0]!=0)) && visits.data[op.site]==0 {
             visits.data[op.site]=occurrence; needed++;
         }
@@ -6606,9 +6606,9 @@ fn native_reserve_segments(s: NativeOpcodeSession*, c: NativeCandidate*, first: 
         && work_vector_reserve(&s.shared_tests,h.budget,shared)
         && work_vector_reserve(&s.visit_uses,h.budget,visits)
         && opcode_reserve_order(h,base,opcode_position(h,first.guard),row_count)
-        && opcode_reserve_value_bytes(h,value_bytes)
+        && opcode_reserve_value_bytes(h,value_bytes,base+row_count)
         && work_vector_reserve(&h.lifetimes,h.budget,h.lifetimes.length+first.new_ranges.length)
-        && work_vector_reserve(&h.rows,h.budget,base+row_count)
+        && opcode_rows_reserve(&h.rows,h.budget,base+row_count)
         && native_reserve_bindings(s,c,edges)
         && work_vector_reserve(&s.other_reads,h.budget,s.other_reads.length+reads)
         && work_vector_reserve(&s.writer_spans,h.budget,s.writer_spans.length+c.writer_spans.length+spans)
@@ -7071,7 +7071,7 @@ fn prepare_retained_release(s: NativeOpcodeSession*, c: NativeCandidate*, run: C
     }
     var end: NewDefinition = {address:address, count:1, control:row.control, ..default};
     if !work_vector_push(&run.data,h.budget,opcode_word(birth)) || !work_vector_push(&run.rows,h.budget,end)
-        || !work_vector_push(&c.repair.dispatched,h.budget,id) {
+        || !c.repair.dispatched.push(h.budget,id) {
         c.problem="Cannot retain release bindings"; return false;
     }
     if length!=0 && !stage_stack_visit(s,c,run,run.base+1,address,length,false,true) { return false; }

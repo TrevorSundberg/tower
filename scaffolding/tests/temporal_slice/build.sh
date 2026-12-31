@@ -6,6 +6,15 @@ p=$(realpath -ms "${1:?new private directory}")
 n=$(realpath "${2:?native build containing tower}")
 tc=$n/tower
 t=scaffolding/tests/temporal_slice
+if (( $# == 2 )); then set -- "$@" --compiler resize; fi
+case $3 in
+    --compiler|--parser) ;;
+    --pattern)
+        [[ $# == 3 || ( $# == 4 && $4 == --check-peak ) ]] || { echo "Expected --pattern [--check-peak]" >&2; exit 2; } ;;
+    --legacy)
+        (( $# == 3 )) || { echo "--legacy takes no other arguments" >&2; exit 2; } ;;
+    *) echo "Expected --compiler (default), --parser, --pattern or --legacy" >&2; exit 2;;
+esac
 export PATH="${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin:$PATH"
 mkdir "$p"
 ln -s "$n/share" "$p/share"
@@ -25,6 +34,46 @@ for unit in compiler/units/{driver_linux_x64,entities} compiler/utf8 library/byt
     units+=("$out")
 done
 llvm-link "${units[@]}" -o "$p/unit.bc"
+if [[ $3 != --legacy ]]; then
+    # The guests execute the production compiler routines on the shared
+    # generic host. The parser borrows the immutable grammar from its caller.
+    guest=pattern
+    link=()
+    extra=()
+    if [[ $3 = --parser ]]; then
+        guest=parse
+        "$tc" "$t/binding_kernel.tower" "${flags[@]}" --target x86_64-pc-linux-gnu -o "$p/binding_kernel.ll"
+        opt -passes='internalize,globaldce' -internalize-public-api-list=work_kernel_execute,bind_source_globals \
+            "$p/binding_kernel.ll" -o "$p/binding_kernel.bc"
+        link=("$p/binding_kernel.bc" --only-needed)
+    elif [[ $3 = --compiler ]]; then
+        guest=emit_foundation
+        for unit in "$t/guest_transport" "$t/guest_compare" scaffolding/host/{ide_protocol,module_path_wasi}; do
+            "$tc" "$unit.tower" "${flags[@]}" --target x86_64-pc-linux-gnu -o "$p/${unit##*/}.ll"
+        done
+        link=(--only-needed)
+        extra=("$p/ide_protocol.ll" "$p/module_path_wasi.ll" "$p/guest_transport.ll" "$p/bytes.ll")
+    fi
+    "$tc" "$t/$guest.tower" --jobs 1 --foundation scaffolding/foundation.tower --target x86_64-pc-linux-gnu --emit llvm -o "$p/$guest.ll"
+    for name in memory work_portable; do
+        "$tc" "scaffolding/host/$name.tower" "${flags[@]}" --target x86_64-pc-linux-gnu -o "$p/$name.ll"
+    done
+    llvm-link "$p/$guest.ll" "${link[@]}" "$p/unit.bc" "${extra[@]}" "$p/memory.ll" "$p/work_portable.ll" "$n/runtime-legacy-storage.ll" -o - |
+        opt -passes='internalize,globaldce,default<O1>,function(scalarizer),verify' -internalize-public-api-list=tower_main \
+            -vectorize-loops=false -vectorize-slp=false -o "$p/$guest.bc"
+    if [[ $3 = --compiler ]]; then
+        # The checker and the independent reference compiler use libc bcmp.
+        # An exported guest definition would intercept their comparisons.
+        llvm-link "$p/$guest.bc" --only-needed "$p/guest_compare.ll" -o - |
+            opt -passes='internalize,globaldce,verify' -internalize-public-api-list=tower_main -o "$p/compiler.bc"
+        guest=compiler
+    fi
+    if [[ $3 != --pattern ]]; then
+        exec bash scaffolding/tests/native_generic/run.sh "$tc" "$p/$guest" "$3" "$p/$guest.bc" "${@:4}"
+    fi
+    exec bash scaffolding/tests/native_generic/run.sh "$tc" "$p/pattern" --linked "$p/pattern.bc" "${@:4}" \
+        '[0-9]+' '[0-9a-z]+' '[0-9]+' '[0-9' '[0-9]+' '[0-9]+' '[0-2]+' '[0-9]+|雪+' '雪+' 'hex:ff' '' '[0-9]' '[0-9]+'
+fi
 opt -passes='default<O1>,function(scalarizer)' -vectorize-loops=false -vectorize-slp=false "$p/unit.bc" -o "$p/unit-opt.bc"
 "$tc" scaffolding/host/memory.tower --jobs 1 --library --emit object -o "$p/memory.o"
 support=("$n/"{runtime-allocate,runtime-trap}.o "$p/memory.o")

@@ -1,0 +1,19 @@
+import tower;
+import library.platform;
+
+// Every input byte runs the same straight line of operations once, so the
+// ordered set of each operation holds one row per byte. Deleting the
+// middle of the text leaves two partial storage blocks in every set.
+var input: u8[512];
+var length = platform_read(0, &input[0], sizeof(input));
+
+fn mix(x: u64, by: u64): u64 {
+    var y = x*by+5;
+    return y ^ (y >> 3);
+}
+fn mix_four(x: u64, by: u64): u64 { return mix(mix(mix(mix(x, by), by+2), by+4), by+6); }
+fn mix_all(x: u64): u64 { return mix_four(mix_four(mix_four(mix_four(mix_four(x, 3), 11), 19), 27), 35); }
+
+var total: u64 = 0;
+for (var i: usize = 0; convert(i64, i) < length; i++) { total += mix_all(convert(u64, input[i])); }
+print(total);

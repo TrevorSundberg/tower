@@ -1,0 +1,302 @@
+import tower;
+import parse_types;
+import parse_diagnostic;
+import ..compiler.syntax_session_types;
+import guest_output;
+import library.platform;
+import ..compiler.syntax_lexer;
+import ..compiler.syntax_scan;
+import ..compiler.lr_parser;
+import ..compiler.lr_types;
+import ..compiler.lr_runtime;
+import ..compiler.lr_tree;
+import ..compiler.lr_grammar;
+import ..compiler.component_kinds;
+import ..compiler.parser_types;
+import ..compiler.parser_nodes;
+import ..compiler.syntax_expansion_types;
+import ..compiler.syntax_types;
+import ..compiler.syntax_nodes;
+import ..library.vector;
+import ..compiler.foundation_types;
+import ..compiler.semantic_program_types;
+import ..library.work_budget_types;
+
+extern fn compiler_world_create_workers(limit: usize): void*;
+extern fn compiler_world_type(world: void*, kind: u32): void*;
+extern fn compiler_world_dispose(world: void*): bool;
+extern fn parse_forest_create(): void*;
+extern fn parse_forest_destroy(forest: void*): void;
+extern fn entity_child_count(entity: void*): usize;
+extern fn entity_child_at(entity: void*, index: usize): void*;
+extern fn entity_component_data(component: void*): void*;
+extern fn entity_component_get(entity: void*, kind: void*): void*;
+extern fn entity_attach(child: void*, parent: void*, name: u8*): bool;
+extern fn semantic_initialize(program: SemanticProgram*, root: void*, width: u32): void;
+extern fn semantic_program_dispose(program: SemanticProgram*): void;
+extern fn sem_get(entity: void*): FoundationNode*;
+extern fn sem_match(entity: void*): ParserMatchData*;
+extern fn syntax_highlights_dispose(value: SyntaxHighlights*): void;
+extern fn syntax_expand(input: SyntaxExpansionInput*, result: SyntaxExpansionResult*): bool;
+extern fn syntax_expansion_result_dispose(result: SyntaxExpansionResult*): void;
+extern fn compiler_node_type(entity: void*, kind: u32): void*;
+
+// Materialize only rules used by this root or by another template it
+// instantiates. The expansion pass owns substitutions and provenance.
+struct RootTemplates {
+    source: ParserInput*;
+    kind: void*;
+    rules: vector(SyntaxExpansionRule);
+    slots: vector(SyntaxExpansionRule*);
+}
+
+fn template_entity(kind: void*): void* {
+    var error = WorkBudgetError.None;
+    var tree = entity_create_related_result(kind, &error);
+    if tree == null { trap("Cannot create template entity", 0); }
+    return tree;
+}
+
+// sem_control_source_words reads literal terms from the alternative
+// retained by the expansion trace. Keep all term bytes in this world.
+fn attach_term(node: void*, kind: void*, term: TemplateTerm*): SyntaxNode* {
+    var error = WorkBudgetError.None;
+    var data = bits(SyntaxNode*, entity_component_data(entity_component_add_result(node, kind, &error)));
+    if data == null { trap("Cannot create grammar term", term.start); }
+    syntax_node_init(data);
+    data.kind = term.kind;
+    data.start = term.start;
+    data.end = term.end;
+    data.literal = term.literal;
+    if node_text_set_result(&data.text, term.text, term.length) != WorkBudgetError.None {
+        trap("Cannot copy grammar term", term.start);
+    }
+    return data;
+}
+
+fn template_alternative(anchor: void*, source: TemplateRule*): void* {
+    var kind = compiler_node_type(anchor, CompilerSyntax);
+    var result = template_entity(kind);
+    var sequence = attach_term(result, kind, &source.alternative);
+    foreach (var &item in &source.terms) {
+        var child = template_entity(kind);
+        defer entity_release(child);
+        attach_term(child, kind, item);
+        if !entity_attach(child, result, "") || !sequence.items.push(child) { trap("Cannot retain grammar term", item.start); }
+    }
+    return result;
+}
+
+fn template_tree(state: RootTemplates*, position: usize*): void* {
+    if *position >= state.source.node_count { trap("Missing template node", *position); }
+    var old = &state.source.nodes[*position];
+    *position += 1;
+    var tree = template_entity(state.kind);
+    var data = lr_tree_create_match(tree, state.kind);
+    if data == null || !node_match_set_label(data, old.label) { trap("Cannot copy template", old.start); }
+    data.id = old.id;
+    data.start = old.start;
+    data.length = old.length;
+    data.rule = old.rule;
+    data.alternative = old.alternative;
+    include_template(state, old.rule);
+    for (var i: usize = 0 .. old.children) {
+        var index = *position;
+        var child = template_tree(state, position);
+        if !entity_attach(child, tree, state.source.nodes[index].role) { trap("Cannot attach template child", index); }
+        entity_release(child);
+    }
+    return tree;
+}
+
+fn include_template(state: RootTemplates*, slot: usize): void {
+    var count = state.source.count;
+    if slot >= count { return; }
+    var source = &state.source.templates[slot];
+    if source.declaration.rule == null { return; }
+    if source.computed { trap("Compiler fixture requires a computed grammar body", source.declaration.start); }
+    if state.slots.length == 0 {
+        if !state.slots.reserve(count) || !state.rules.reserve(count) { trap("Cannot reserve template rules", slot); }
+        for (var i: usize = 0 .. count) { state.slots.data[i] = null; }
+        state.slots.length = count;
+    }
+    if state.slots.data[slot] != null { return; }
+    if !state.rules.push(source.declaration) { trap("Cannot retain template rule", slot); }
+    var rule = &state.rules.data[state.rules.length-1];
+    state.slots.data[slot] = rule;
+    var position = source.first;
+    rule.tree = template_tree(state, &position);
+    if rule.source_vocabulary { rule.alternative = template_alternative(rule.tree, source); }
+}
+
+// As in frontend_compilation, root owns the original parser entities.
+// The import selected the pinned grammar. Publish each source statement once.
+fn publish_root(program: SemanticProgram*, root: void*): void {
+    var item = entity_child_at(root, 0);
+    if sem_match(item).label.data == "ImportDeclaration" { return; }
+    if sem_match(item).label.data == "Statement" && entity_child_count(item) == 1 { item = entity_child_at(item, 0); }
+    if !entity_attach(root, program.root, "") || !sem_get(program.root).items.push(item) { trap("Cannot publish source root", 0); }
+}
+
+// The guest owns the forest. Read the public components of each accepted
+// root in child order before releasing it. No host entity IDs enter the digest.
+fn observe_tree(entity: void*, state: RootTemplates*, summary: ParseSummary*): void {
+    var data = bits(ParserMatchData*, entity_component_data(entity_component_get(entity, state.kind)));
+    if data == null { trap("Missing match data", 0); }
+    include_template(state, data.rule);
+    var prime: u64 = 1099511628211;
+    var digest = summary.digest;
+    digest = (digest ^ convert(u64, data.id))*prime;
+    digest = (digest ^ convert(u64, data.start))*prime;
+    digest = (digest ^ convert(u64, data.length))*prime;
+    digest = (digest ^ convert(u64, data.alternative))*prime;
+    digest = (digest ^ convert(u64, data.rule))*prime;
+    digest = (digest ^ convert(u64, data.label.length))*prime;
+    foreach (var byte in &data.label) { digest = (digest ^ convert(u64, byte))*prime; }
+    var count = entity_child_count(entity);
+    summary.digest = (digest ^ convert(u64, count))*prime;
+    summary.nodes++;
+    for (var index: usize = 0 .. count) { observe_tree(entity_child_at(entity, index), state, summary); }
+}
+
+fn expand_root(descriptor: ParserInput*, tree: void*, kind: void*, summary: ParseSummary*): void* {
+    var state: RootTemplates = {source: descriptor, kind: kind, ..default};
+    defer {
+        foreach (var &rule in &state.rules) {
+            entity_release(rule.tree);
+            if rule.alternative != null { entity_release(rule.alternative); }
+        }
+        state.slots.dispose();
+        state.rules.dispose();
+    }
+    observe_tree(tree, &state, summary);
+    if state.rules.length == 0 { return tree; }
+    var input: SyntaxExpansionInput = {match_kind: kind, rules: state.slots.data, count: state.slots.length};
+    var result: SyntaxExpansionResult = {root: tree, ..default};
+    defer syntax_expansion_result_dispose(&result);
+    if !syntax_expand(&input, &result) { trap("Cannot expand compiler source", result.error_offset); }
+    return result.root;
+}
+
+fn parse_construct(descriptor: ParserInput*, input: SyntaxScanInput*, summary: ParseSummary*, program: SemanticProgram*): void* {
+    var grammar = descriptor.grammar;
+    var parser = lr_parser_create(input.runtime, true, false);
+    if parser == null { trap("Cannot allocate parser", 0); }
+    defer lr_parser_destroy(parser);
+    var forest = parse_forest_create();
+    if forest == null { trap("Cannot create forest", 0); }
+    defer parse_forest_destroy(forest);
+    var node: void* = null;
+    defer { if node != null { entity_release(node); } }
+    var item: SyntaxScanResult = default;
+    defer syntax_scan_dispose(&item);
+    var ready = false;
+    var step: LRStep;
+    loop {
+        var kind = lr_parser_step(parser, ready, item.id, item.error != null, item.start, item.length, &step);
+        match convert(ParserAction,kind) {
+            ParserAction.NeedInput => {
+                var frame: LRFrame;
+                lr_parser_frame(parser, lr_parser_frame_count(parser)-1, &frame);
+                input.state = frame.state;
+                syntax_scan_dispose(&item);
+                item = default;
+                node = syntax_scan_read(input, &item);
+                if item.resource_error != WorkBudgetError.None { trap("Cannot allocate source token", item.start); }
+                ready = true;
+            }
+            ParserAction.Shift => {
+                if lr_tree_shift(parser, forest, grammar, input.match_kind, &step, &node, "") != 1 { trap("Cannot shift", item.start); }
+                ready = false;
+                summary.tokens++;
+            }
+            ParserAction.Reduce => {
+                var result: void* = null;
+                if !lr_tree_reduce_kind(parser, forest, grammar, input.match_kind, &step, &result) || result != null {
+                    trap("Cannot reduce", item.start);
+                }
+                summary.reductions++;
+            }
+            ParserAction.Accept => {
+                var root = lr_tree_accept(parser, forest);
+                if root == null { trap("Cannot accept tree", item.start); }
+                input.cursor = lr_parser_consumed(parser);
+                summary.consumed = input.cursor;
+                summary.constructs++;
+                return root;
+            }
+            ParserAction.Unexpected => {
+                summary.error = item.start + 1;
+                if descriptor.diagnostics != null { report_syntax_error(descriptor.diagnostics, program, parser, input, &item); }
+                return null;
+            }
+            ParserAction.EmptyPrefix => {
+                summary.error = item.start + 1;
+                if descriptor.diagnostics != null { record_error(program, item.start, "Prefix construct must consume input"); }
+                return null;
+            }
+            _ => { trap("Invalid parser action", item.start); return null; }
+        }
+    }
+}
+fn parse_root(comments: bool, finish: function(void, void*, SemanticProgram*, ParserInput*, SyntaxScanInput*, ParseSummary*)): void {
+    var descriptor: ParserInput;
+    if platform_read(0, bits(u8*, &descriptor), sizeof(ParserInput)) != convert(i64, sizeof(ParserInput)) { trap("Missing grammar handles", 0); }
+    var bytes: vector(u8) = default;
+    defer bytes.dispose();
+    var chunk: u8[512];
+    loop {
+        var count = platform_read(0, &chunk[0], countof(chunk));
+        if count < 0 { trap("Source read failed", 0); }
+        if count == 0 { break; }
+        for (var i: usize = 0; i < convert(usize, count); i++) {
+            if !bytes.push(chunk[i]) { trap("Cannot retain source", 0); }
+        }
+    }
+    var summary: ParseSummary = default;
+    var world = compiler_world_create_workers(1);
+    if world == null { trap("Cannot create compiler world", 0); }
+    defer { if !compiler_world_dispose(world) { trap("Cannot release compiler world", 0); } }
+    var kind = compiler_world_type(world, CompilerParserMatch);
+    if kind == null { trap("Missing match kind", 0); }
+    var error = WorkBudgetError.None;
+    var root = entity_create_related_result(kind, &error);
+    if root == null { trap("Cannot create semantic root", 0); }
+    defer entity_release(root);
+    var program: SemanticProgram = default;
+    semantic_initialize(&program, root, convert(u32, sizeof(usize)));
+    defer semantic_program_dispose(&program);
+    if program.resource.error != WorkBudgetError.None { trap("Cannot initialize semantic program", 0); }
+    if !bytes.push(0) { trap("Cannot terminate source", 0); }
+    var highlights: SyntaxHighlights = default;
+    defer syntax_highlights_dispose(&highlights);
+    var input: SyntaxScanInput = {context: kind, match_kind: kind, lexicon: descriptor.lexicon, runtime: descriptor.runtime,
+        source: bytes.data, size: bytes.length-1, ..default};
+    if comments { input.highlights = bits(void*, &highlights); }
+    if descriptor.entry_size == 0 {
+        loop {
+            var tree = next_root(&descriptor, &input, &summary, &program);
+            if tree == null { break; }
+            publish_root(&program, tree);
+            entity_release(tree);
+        }
+    }
+    finish(world, &program, &descriptor, &input, &summary);
+}
+
+fn next_root(descriptor: ParserInput*, input: SyntaxScanInput*, summary: ParseSummary*, program: SemanticProgram*): void* {
+    input.declaration = true;
+    var skipped: SyntaxScanResult = default;
+    syntax_scan_skip(input, &skipped);
+    if input.cursor == input.size { return null; }
+    input.declaration = lexicon_declaration(input.lexicon, input.source, input.size, input.cursor);
+    var root = parse_construct(descriptor, input, summary, program);
+    if root != null { root = expand_root(descriptor, root, input.match_kind, summary); }
+    // Lookahead after an accepted prefix belongs to the next root.
+    if input.highlights != null {
+        var highlights = bits(SyntaxHighlights*, input.highlights);
+        var spans = &highlights.items;
+        while spans.length != 0 && spans.data[spans.length-1].start >= input.cursor { spans.length--; }
+    }
+    return root;
+}

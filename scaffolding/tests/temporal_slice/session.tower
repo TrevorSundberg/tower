@@ -8,6 +8,7 @@ import ..library.temporal_source_diff;
 import frozen;
 import inspect;
 import corpus;
+import sample_files;
 import indexed;
 import observations;
 import branch_proof;
@@ -5629,7 +5630,7 @@ fn verify_checked_shape(tag: usize, side: usize, reversed: bool, grouped: bool):
         assert(attempt(&s,&candidate,&generated,&actual,false,true) == ok);
         assert(actual == reference_byte && control.dispatched.length == generated.dispatched.length);
         for (var j: usize = 0; j < control.dispatched.length; j++) {
-            assert(control.dispatched.data[j] == generated.dispatched.data[j]);
+            assert(control.dispatched.at(j) == generated.dispatched.at(j));
         }
         if !ok {
             assert(stop == checked && s.stops == checked && proposed == s.proposed);
@@ -6273,7 +6274,12 @@ fn check(s: Slice*, path: u8*, reference_path: u8*, cancel: bool, results: Resul
             print_failed_contact(s,&r);
         }
         results.refused++;
-        return s.stops != 0 && !r.queue_failed && !r.edits.failed;
+        // A different image length can fail before the first guard.
+        // Include that failure in the batch total and check the parent.
+        if next.length != s.inputs {
+            printf("refused_size=%zu recorded_size=%zu\n",next.length,s.inputs,0,0,0,0);
+        }
+        return (s.stops != 0 || next.length != s.inputs) && !r.queue_failed && !r.edits.failed;
     }
     if !same { return false; }
     results.visits += s.visits;
@@ -6303,34 +6309,6 @@ fn publish(s: Slice*, r: TemporalOpcodeRepair*, out: u8*): void {
         if edit.changed { s.frozen.rows[edit.id-1].value = edit.value; }
     }
     copy(s.output,out,s.size);
-}
-fn save_sample(dir: u8*, revision: usize, suffix: u8*, data: u8*, length: usize): void {
-    var name: ByteBuffer = default;
-    defer bytes_dispose(&name);
-    append(&name,dir);
-    append(&name,"/");
-    digits(&name,revision,7);
-    append(&name,suffix);
-    assert(bytes_push(&name,0));
-    assert(driver_write_file(name.data,data,length));
-}
-// The caller supplies an existing source and a fixed-width decimal field.
-// Capture matching offsets once so publication cannot change later inputs.
-fn decimal_offsets(initial: ByteBuffer*, field: u8*, offsets: vector(usize)*): usize {
-    var width = strlen(field);
-    assert(width > 0 && width <= 9 && field[0] != 48);
-    var limit: usize = 1;
-    for (var j: usize = 0; j < width; j++) {
-        assert(field[j] >= 48 && field[j] <= 57);
-        limit *= 10;
-    }
-    for (var j: usize = 0; j+width <= initial.length; j++) {
-        if j > 0 && initial.data[j-1] >= 48 && initial.data[j-1] <= 57 { continue; }
-        if j+width < initial.length && initial.data[j+width] >= 48 && initial.data[j+width] <= 57 { continue; }
-        if memcmp(initial.data+j,field,width) == 0 { assert(vector_push(offsets,j)); }
-    }
-    assert(offsets.length != 0);
-    return limit;
 }
 // Proposal numbers are one-based, strictly increasing and refer to the
 // sweep including refusals and cancellations. Validate before any replay.
@@ -6398,21 +6376,13 @@ fn sweep(s: Slice*, dir: u8*, large: bool, count: usize, distinct: bool, field: 
     for (var k: usize = 1; k <= count; k++) {
         next.length = 0;
         if field == null { program(&next,false,large,k,distinct); }
-        else {
-            var at: usize = 0;
-            foreach (var offset in &offsets) {
-                assert(bytes_append(&next,initial.data+at,offset-at));
-                digits(&next,first+k-1,strlen(field));
-                at = offset+strlen(field);
-            }
-            assert(bytes_append(&next,initial.data+at,initial.length-at) && next.length == s.inputs);
-        }
+        else { decimal_source(&next,&initial,&offsets,strlen(field),first+k-1); }
         var r: TemporalOpcodeRepair = default;
         defer opcode_repair_close(&r);
         var begin = now();
         var ok = attempt(s,&next,&r,out,false,true);
         var ns = now()-begin;
-        var cancel = k%11 == 0;
+        var cancel = sweep_cancel(k);
         if control != null {
             var test: TemporalOpcodeRepair = default;
             defer opcode_repair_close(&test);
@@ -6511,7 +6481,8 @@ fn sweep(s: Slice*, dir: u8*, large: bool, count: usize, distinct: bool, field: 
     }
     printf("proposed=%zu accepted=%zu cancelled=%zu refused=%zu success_ns=%zu refused_ns=%zu\n",count,accepted,cancelled,refused,success_ns,failed_ns);
     printf("ops=%zu blocks=%zu writes=%zu\n",ops,blocks,changed,0,0,0);
-    return accepted == 0 ? 1 : 0;
+    if accepted == 0 { return 1; }
+    return refused == 0 ? 0 : 3;
 }
 // A writer pinned by a later read can no longer enter the tested slot.
 // Keep the other candidate and all of its comparison inputs, even when

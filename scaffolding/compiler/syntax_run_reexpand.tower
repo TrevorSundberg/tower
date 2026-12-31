@@ -2,6 +2,7 @@ import tower;
 import frontend_revision_types;
 import syntax_baselines;
 import syntax_emission;
+import syntax_emission_types;
 import syntax_expansion;
 import syntax_expansion_types;
 import syntax_replacement_owner;

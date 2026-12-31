@@ -1,0 +1,43 @@
+import tower;
+import library.platform;
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_try(signal: void*): bool;
+
+// Alternate handles at one site. After the last use of the first signal,
+// its permit count must stop constraining joins on the other two.
+fn run(): void {
+    var input: u8[2];
+    if platform_read(0, &input[0], 2) != 2 { trap("Expected two bytes", 0); }
+    var first = work_signal_open();
+    var second = work_signal_open();
+    if first == null || second == null { trap("Cannot open signals", 0); }
+    var count = convert(u32, input[1]);
+    if (input[0] & 1) != 0 {
+        for (var i: u32 = 0; i < count; i++) {
+            work_signal_post(first);
+            work_signal_post(first);
+        }
+    }
+    for (var i: u32 = 0; i < count; i++) {
+        var signal = (i & 1) == 0 ? first : second;
+        work_signal_post(signal);
+        if !work_signal_try(signal) { trap("Missing permit", 0); }
+    }
+    // Open a handle after the scheduler has already indexed the first two.
+    var untouched = work_signal_open();
+    if untouched == null { trap("Cannot open signal", 0); }
+    var result: u8 = work_signal_try(first) ? b'1' : b'0';
+    work_signal_close(first);
+    for (var j: u32 = 0; j < count; j++) {
+        work_signal_post(second);
+        if !work_signal_try(second) { trap("Missing second permit", 0); }
+    }
+    if work_signal_try(second) || work_signal_try(untouched) { trap("Unexpected permit", 0); }
+    work_signal_close(second);
+    work_signal_close(untouched);
+    platform_write(1, &result, 1);
+}
+run();

@@ -1,0 +1,53 @@
+import tower;
+import library.platform;
+
+// The input chooses two allocator shapes inside decisions. A '#' anywhere
+// asks for a block no address width can hold, so that allocation fails;
+// without one it succeeds. A request longer than the first block's aligned
+// size moves the reallocated block; a shorter one keeps it in place. Every
+// outcome prints the same bytes on each engine.
+fn shapes(bytes: u8*, n: usize): void {
+    var line: u8[2];
+    line[1] = 10;
+    var count = n;
+    for (var i: usize = 0; i < n; i++) {
+        if bytes[i] == 35 { count = ~convert(usize, 0)/4; }
+    }
+    if n != 0 {
+        var block = alloc(u64, count);
+        if block == null { line[0] = 33; }
+        else {
+            block[0] = convert(u64, n);
+            line[0] = convert(u8, 48+block[0]%10);
+            free(block);
+        }
+        platform_write(1, &line[0], 2);
+    }
+    if n != 0 {
+        var buffer = alloc(u8, 4);
+        var neighbor = alloc(u8, 2);
+        for (var i: usize = 0; i < 4; i++) { buffer[i] = i < n ? bytes[i] : 46; }
+        neighbor[0] = 124;
+        neighbor[1] = 10;
+        var grown = realloc(u8, buffer, n);
+        if grown == null {
+            line[0] = 63;
+            platform_write(1, &line[0], 2);
+            free(buffer);
+        } else {
+            for (var i: usize = 4; i < n; i++) { grown[i] = bytes[i]; }
+            platform_write(1, grown, n);
+            free(grown);
+        }
+        platform_write(1, neighbor, 2);
+        free(neighbor);
+    }
+}
+
+fn run(): void {
+    var bytes: u8[24];
+    var size = platform_read(0, &bytes[0], countof(bytes));
+    shapes(&bytes[0], size < 1 ? 0 : convert(usize, size));
+}
+
+run();

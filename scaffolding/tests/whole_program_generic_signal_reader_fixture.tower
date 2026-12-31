@@ -1,0 +1,33 @@
+import tower;
+import library.platform;
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_try(signal: void*): bool;
+
+fn run(): void {
+    var input: u8[512];
+    var output: u8[512];
+    var size = platform_read(0, &input[0], 512);
+    if size < 2 || size > 512 { trap("Expected an input sequence", 0); }
+    var a = work_signal_open();
+    var b = work_signal_open();
+    if a == null || b == null { trap("Cannot open signals", 0); }
+    work_signal_post(a);
+    var signals: void*[2];
+    signals[0] = a;
+    signals[1] = b;
+    for (var i: usize = 0; i < convert(usize, size); i++) {
+        // On 00 -> 10 the second try consumes the first try's old permit.
+        // The comparison after that join must read this visit's handle.
+        var h = signals[convert(usize, input[i]&1)];
+        var got = work_signal_try(h);
+        var value: u8 = h == a ? b'A' : b'B';
+        output[i] = got ? value : value+32;
+    }
+    platform_write(1, &output[0], size);
+    work_signal_close(b);
+    work_signal_close(a);
+}
+run();

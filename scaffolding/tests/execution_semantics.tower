@@ -1,6 +1,6 @@
 import tower;
 import execution_support;
-import execution_semantic_cases;
+import execution_semantic_types;
 import execution_core;
 import execution_graph;
 import .compiler.execution_session;
@@ -11,6 +11,10 @@ import .library.bytes_interface;
 import .library.vector;
 import .host.driver_support;
 
+extern fn execution_semantic_valid(index: usize): u8*;
+extern fn execution_semantic_invalid(index: usize): u8*;
+extern fn execution_semantic_message(index: usize): u8*;
+extern fn execution_semantic_offset(index: usize): usize;
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 extern fn entity_child_count(node: void*): usize;
 extern fn entity_child_at(node: void*, index: usize): void*;

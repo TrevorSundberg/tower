@@ -30,6 +30,8 @@ var BackendSourceObject: u32 = 1;
 var BackendSourceImport: u32 = 4;
 var BackendSourceUnoptimized: u32 = 8;
 var BackendSourceTemporalOpcodes: u32 = 32;
+// With TemporalOpcodes: lower through the generic engine (tower.temporal.opcodes.v2).
+var BackendSourceTemporalGeneric: u32 = 64;
 var BackendTemporalObjectRequest: u32 = BackendSourceObject | BackendSourceTemporalOpcodes;
 var BackendTemporalImportRequest: u32 = BackendSourceImport | BackendSourceTemporalOpcodes;
 
@@ -246,14 +248,16 @@ export fn backend_source_compile_world(source: BackendSource*, world: void*, tex
         return backend_session_failure(backend, foundation_error, 0);
     }
     if (flags & BackendSourceTemporalOpcodes) != 0 {
-        var request = flags & ~BackendSourceUnoptimized;
+        var request = flags & ~BackendSourceUnoptimized & ~BackendSourceTemporalGeneric;
         if request == BackendTemporalImportRequest {
             backend.backend.map_import_source = true;
         } else {
             if request != BackendTemporalObjectRequest {
                 return backend_session_failure(backend, "Temporal opcodes require a top-level object or Foundation", 0);
             }
-            if !backend_enable_temporal_profile(backend.backend, BackendExecutionProfile.TemporalOpcodesV1) {
+            var profile = (flags & BackendSourceTemporalGeneric) != 0
+                ? BackendExecutionProfile.TemporalOpcodesV2 : BackendExecutionProfile.TemporalOpcodesV1;
+            if !backend_enable_temporal_profile(backend.backend, profile) {
                 return backend_session_failure(backend, backend_error(backend.backend), 0);
             }
         }

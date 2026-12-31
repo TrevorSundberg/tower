@@ -1,4 +1,10 @@
 # The old tests of execution, recording, repair and reloading. See parity.tower.
+tower-graph-temporal	execution/graph-temporal
+tower-temporal-opcodes	execution/temporal-opcodes
+tower-temporal-heap-opcodes	execution/heap-opcodes
+tower-temporal-heap-retirement	execution/heap-retirement
+tower-temporal-heap-fast	execution/heap-fast
+tower-temporal-heap-fast-retirement	execution/heap-fast-retirement
 tower-strict-float-selector-graph	execution/float choices, every step
 tower-strict-float-selector-fast	execution/float choices, fast
 tower-strict-float-selector-fast-raw	execution/float choices, fast without optimizing

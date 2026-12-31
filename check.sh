@@ -82,9 +82,15 @@ finish() { # Waits for the started compilers. One failure fails the check.
 build_programs() {
   local sdk library name links=()
   local tests=scaffolding/tests/platform
-  sdk=$(ls -d "/c/Program Files (x86)/Windows Kits/10/Lib"/*/um/x64 | sort -V | tail -n1) || return
-  for library in kernel32 user32 gdi32 ole32 shell32 dwmapi; do links+=(--link "$(cygpath -m "$sdk/$library.lib")"); done
-  links+=(--link "$(cygpath -m "$sdk/../../ucrt/x64/ucrt.lib")")
+  sdk="$TOWER_LLVM_ROOT/lib/llvm-mingw"
+  if [[ -d $sdk ]]; then
+    links+=(--link "$(cygpath -m "$repo/build/check/compiler/lib/kernel32.lib")")
+    for library in user32 gdi32 ole32 shell32 dwmapi ucrt; do links+=(--link "$(cygpath -m "$sdk/lib$library.a")"); done
+  else
+    sdk=$(ls -d "/c/Program Files (x86)/Windows Kits/10/Lib"/*/um/x64 | sort -V | tail -n1) || return
+    for library in kernel32 user32 gdi32 ole32 shell32 dwmapi; do links+=(--link "$(cygpath -m "$sdk/$library.lib")"); done
+    links+=(--link "$(cygpath -m "$sdk/../../ucrt/x64/ucrt.lib")")
+  fi
   mkdir -p build/check/programs
   links+=(--cc "$(cygpath -m "$TOWER_LLVM_ROOT/bin/clang.exe")")
   for name in gpu_device gpu_screen gpu_draw sprite; do

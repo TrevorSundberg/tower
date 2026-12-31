@@ -2,6 +2,8 @@
 # expected outputs and scripts depend on it. Git for Windows would write CRLF otherwise.
 * text=auto eol=lf
 *.cmd -text
+scaffolding/examples/shader_vertex_color/webgpu/perspective/*.shader.json text eol=lf
+playground/tests/project_cases/inputs/**/*.expected text eol=lf
 
 # The older project journal preserves concurrent append-only entries from each writer.
 docs/temporal-opcode-research-journal.md merge=union

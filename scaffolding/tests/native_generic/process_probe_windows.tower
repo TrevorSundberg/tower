@@ -1,0 +1,323 @@
+import tower;
+import process_probe;
+
+// Windows samples for process_probe. Each timed window assigns the process
+// to a fresh nested job, so the job's PeakProcessMemoryUsed is the exact
+// peak private commit inside that window. Working-set peaks only have
+// lifetime counters, so a window's working set is bounded rather than
+// exact unless the lifetime peak rose inside it. All probe storage is
+// allocated and touched before the baseline; no sample allocates.
+
+// PROCESS_MEMORY_COUNTERS_EX2 (Windows 10 1809 and later).
+struct WindowsMemoryCounters {
+    size: u32;
+    page_faults: u32;
+    peak_working_set: usize;
+    working_set: usize;
+    quota_peak_paged_pool: usize;
+    quota_paged_pool: usize;
+    quota_peak_nonpaged_pool: usize;
+    quota_nonpaged_pool: usize;
+    pagefile_usage: usize;
+    peak_pagefile_usage: usize;
+    private_usage: usize;
+    private_working_set: usize;
+    shared_commit: u64;
+}
+
+// JOBOBJECT_EXTENDED_LIMIT_INFORMATION and its members.
+struct WindowsJobBasicLimits {
+    per_process_user_time: i64;
+    per_job_user_time: i64;
+    flags: u32;
+    minimum_working_set: usize;
+    maximum_working_set: usize;
+    active_processes: u32;
+    affinity: usize;
+    priority_class: u32;
+    scheduling_class: u32;
+}
+struct WindowsJobIo { reads: u64; writes: u64; others: u64; read_bytes: u64; write_bytes: u64; other_bytes: u64; }
+struct WindowsJobLimits {
+    basic: WindowsJobBasicLimits;
+    io: WindowsJobIo;
+    process_memory_limit: usize;
+    job_memory_limit: usize;
+    peak_process_memory: usize;
+    peak_job_memory: usize;
+}
+
+// PSAPI_WORKING_SET_EX_INFORMATION.
+struct WindowsWorkingSetPage { address: usize; attributes: usize; }
+
+struct WindowsProbe {
+    base: u8*;
+    nt: u8*;
+    page_count: usize;
+    windows: u64;
+    jobs: u64;
+    job: void*;
+    start: ProcessSnapshot;
+    open: bool;
+}
+
+extern fn GetCurrentProcess(): void*;
+extern fn GetModuleHandleW(name: u16*): u8*;
+extern fn GetProcessHeap(): u8*;
+extern fn K32GetProcessMemoryInfo(process: void*, counters: WindowsMemoryCounters*, size: u32): i32;
+extern fn K32QueryWorkingSetEx(process: void*, pages: WindowsWorkingSetPage*, size: u32): i32;
+extern fn CreateJobObjectW(attributes: void*, name: u16*): void*;
+extern fn AssignProcessToJobObject(job: void*, process: void*): i32;
+extern fn QueryInformationJobObject(job: void*, class: i32, info: void*, size: u32, written: u32*): i32;
+extern fn CloseHandle(handle: void*): i32;
+extern fn GetLastError(): u32;
+
+var WindowsCountersSize: usize = 96;
+var WindowsJobLimitsSize: usize = 144;
+var WindowsJobExtendedLimitClass: i32 = 9;
+var WindowsPageSize: usize = 4096;
+var WindowsPageValid: usize = 1;
+var WindowsDosSignature: u16 = 23117;
+var WindowsNtSignature: u32 = 17744;
+var WindowsDosNewHeader: usize = 60;
+var WindowsSizeOfImage: usize = 80;
+// The heap header's signature at offset 16 names the process heap's type.
+var WindowsHeapSignatureOffset: usize = 16;
+var WindowsSegmentHeapSignature: u32 = 3723419118;
+var WindowsNtHeapSignature: u32 = 4293853166;
+// A spike above the heap's direct-allocation threshold, so freeing it
+// returns the pages, plus the slack a job may charge for page tables.
+var ProcessCalibrationBytes: usize = 8388608;
+var ProcessCalibrationSlack: u64 = 262144;
+// Measured on Windows 11 26200: the 100th nested assignment failed with
+// ERROR_NOT_SUPPORTED. Keep the calibration and most windows exact.
+var WindowsJobBudget: u64 = 90;
+
+// Keep one 16 MiB batch of image pages in static storage. The compiler
+// guest can span many batches. Query each page once per sample.
+var WindowsImagePageLimit: usize = 4096;
+var WindowsSectionHeaderBytes: usize = 40;
+var WindowsSectionCountOffset: usize = 6;
+var WindowsOptionalSizeOffset: usize = 20;
+var WindowsOptionalHeaderOffset: usize = 24;
+var WindowsSectionSizeOffset: usize = 8;
+var WindowsSectionAddressOffset: usize = 12;
+var WindowsSectionFlagsOffset: usize = 36;
+var WindowsSectionExecutable: u32 = 536870912;
+fn windows_probe(): WindowsProbe* { return comptime(alloc(WindowsProbe, 1)); }
+fn windows_pages(): WindowsWorkingSetPage* { return comptime(alloc(WindowsWorkingSetPage, WindowsImagePageLimit)); }
+fn windows_code(): u8* { return comptime(alloc(u8, WindowsImagePageLimit)); }
+
+// The loaded image and its section headers live through the final sample.
+fn windows_find_image(): void {
+    var base = GetModuleHandleW(null);
+    if base == null || *bits(u16*, base) != WindowsDosSignature { process_fail("Cannot find the executable image header"); }
+    var nt = base+convert(usize, *bits(u32*, base+WindowsDosNewHeader));
+    if *bits(u32*, nt) != WindowsNtSignature { process_fail("Unexpected executable image signature"); }
+    var size = convert(usize, *bits(u32*, nt+WindowsSizeOfImage));
+    var count = (size+WindowsPageSize-1)/WindowsPageSize;
+    if count == 0 { process_fail("The executable image is empty"); }
+    var w = windows_probe();
+    w.base = base;
+    w.nt = nt;
+    w.page_count = count;
+    if count <= WindowsImagePageLimit { windows_image_batch(w, 0, count); }
+}
+
+// Mark executable pages in the intersection of each section and this batch.
+fn windows_image_batch(w: WindowsProbe*, start: usize, count: usize): void {
+    var base = w.base;
+    var nt = w.nt;
+    var pages = windows_pages();
+    var code = windows_code();
+    for (var i: usize = 0; i < count; i++) {
+        pages[i] = {address: bits(usize, base)+(start+i)*WindowsPageSize, attributes: 0};
+        code[i] = 0;
+    }
+    var sections = convert(usize, *bits(u16*, nt+WindowsSectionCountOffset));
+    var table = nt+WindowsOptionalHeaderOffset+convert(usize, *bits(u16*, nt+WindowsOptionalSizeOffset));
+    for (var s: usize = 0; s < sections; s++) {
+        var header = table+s*WindowsSectionHeaderBytes;
+        var flags = *bits(u32*, header+WindowsSectionFlagsOffset);
+        var length = convert(usize, *bits(u32*, header+WindowsSectionSizeOffset));
+        if (flags & WindowsSectionExecutable) == 0 || length == 0 { continue; }
+        var first = convert(usize, *bits(u32*, header+WindowsSectionAddressOffset));
+        var page = first/WindowsPageSize;
+        if page < start { page = start; }
+        for (; page <= (first+length-1)/WindowsPageSize && page < start+count; page++) { code[page-start] = 1; }
+    }
+}
+
+fn windows_snapshot(out: ProcessSnapshot*): void {
+    var counters: WindowsMemoryCounters = default;
+    counters.size = convert(u32, sizeof(WindowsMemoryCounters));
+    if K32GetProcessMemoryInfo(GetCurrentProcess(), &counters, counters.size) == 0 {
+        process_fail("Cannot read the process memory counters");
+    }
+    var pages = windows_pages();
+    var code = windows_code();
+    var w = windows_probe();
+    var image: u64 = 0;
+    var executable: u64 = 0;
+    var start: usize = 0;
+    while start < w.page_count {
+        var count = w.page_count-start;
+        if count > WindowsImagePageLimit { count = WindowsImagePageLimit; }
+        if w.page_count > WindowsImagePageLimit { windows_image_batch(w, start, count); }
+        else { for (var i: usize = 0; i < count; i++) { pages[i].attributes = 0; } }
+        if K32QueryWorkingSetEx(GetCurrentProcess(), pages, convert(u32, count*sizeof(WindowsWorkingSetPage))) == 0 {
+            process_fail("Cannot query the image working set");
+        }
+        for (var i: usize = 0; i < count; i++) {
+            if (pages[i].attributes & WindowsPageValid) == 0 { continue; }
+            image += convert(u64, WindowsPageSize);
+            if code[i] != 0 { executable += convert(u64, WindowsPageSize); }
+        }
+        start += count;
+    }
+    *out = {working_set: convert(u64, counters.working_set),
+        private_working_set: convert(u64, counters.private_working_set),
+        private_commit: convert(u64, counters.private_usage),
+        image_resident: image, code_resident: executable,
+        lifetime_peak: convert(u64, counters.peak_working_set),
+        page_faults: convert(u64, counters.page_faults)};
+}
+
+// Each window nests one more job, and Windows refuses nesting near a depth
+// of 100 (ERROR_NOT_SUPPORTED). Later windows have no exact commit peak.
+fn windows_window_open(): void {
+    var w = windows_probe();
+    if w.open { process_fail("Nested process windows"); }
+    windows_snapshot(&w.start);
+    w.open = true;
+    w.windows++;
+    if w.jobs >= WindowsJobBudget { return; }
+    var job = CreateJobObjectW(null, null);
+    if job == null { process_fail("Cannot create a window job"); }
+    if AssignProcessToJobObject(job, GetCurrentProcess()) == 0 {
+        var error = GetLastError();
+        CloseHandle(job);
+        process_field("process_job_error code=", convert(u64, error));
+        process_field(" window=", w.windows);
+        process_field(" jobs=", w.jobs);
+        process_text("\n");
+        process_fail("Cannot assign the process to a nested window job");
+    }
+    w.job = job;
+    w.jobs++;
+}
+
+// The job stays alive while the process belongs to it; only the handle closes.
+fn windows_window_close(end: ProcessSnapshot*, peak: ProcessPeak*): void {
+    var w = windows_probe();
+    if !w.open { process_fail("A process window ended without starting"); }
+    var limits: WindowsJobLimits = default;
+    var written: u32 = 0;
+    var exact = w.job != null;
+    var queried = !exact || QueryInformationJobObject(w.job, WindowsJobExtendedLimitClass, bits(void*, &limits),
+        convert(u32, sizeof(WindowsJobLimits)), &written) != 0 && convert(usize, written) == sizeof(WindowsJobLimits);
+    windows_snapshot(end);
+    if exact { CloseHandle(w.job); }
+    w.job = null;
+    w.open = false;
+    if !queried { process_fail("Cannot read the window job's peak commit"); }
+    var start = &w.start;
+    var low = start.working_set > end.working_set ? start.working_set : end.working_set;
+    // A lifetime peak that rose inside the window is the window's peak.
+    if end.lifetime_peak > start.lifetime_peak { low = end.lifetime_peak; }
+    var shared = end.working_set > end.private_working_set ? end.working_set-end.private_working_set : 0;
+    // Without a job only the endpoints bound the commit, from below, and the
+    // working set gets no tighter bound than the lifetime peak.
+    var commit = exact ? convert(u64, limits.peak_process_memory)
+        : start.private_commit > end.private_commit ? start.private_commit : end.private_commit;
+    var tight = exact ? commit+shared : end.lifetime_peak;
+    *peak = {exact: exact, working_set_low: low, working_set_high: end.lifetime_peak, working_set_tight: tight,
+        commit_peak: commit, commit_exact: exact,
+        trimmed: end.image_resident < start.image_resident || tight < low};
+}
+
+// An empty window shows where the job's count starts. A window with a
+// known allocation must report that spike exactly. The spike is committed
+// but never touched, so it leaves the lifetime working-set peak alone.
+fn windows_calibrate(): void {
+    var w = windows_probe();
+    var idle_end: ProcessSnapshot = default;
+    var idle: ProcessPeak = default;
+    windows_window_open();
+    var idle_start = w.start;
+    windows_window_close(&idle_end, &idle);
+    var spike_end: ProcessSnapshot = default;
+    var spike: ProcessPeak = default;
+    windows_window_open();
+    var spike_start = w.start;
+    var data = alloc(u8, ProcessCalibrationBytes);
+    if data == null { process_fail("Cannot allocate the calibration spike"); }
+    free(data);
+    windows_window_close(&spike_end, &spike);
+    var size = convert(u64, ProcessCalibrationBytes);
+    var idle_rise = process_growth(idle.commit_peak, idle_start.private_commit);
+    var spike_rise = process_growth(spike.commit_peak, spike_start.private_commit);
+    var settled = spike_end.private_commit <= spike_start.private_commit+ProcessCalibrationSlack;
+    var counted_from_start = idle.commit_peak+ProcessCalibrationSlack >= idle_start.private_commit;
+    var exact = counted_from_start && idle_rise <= ProcessCalibrationSlack
+        && spike_rise >= size && spike_rise <= size+ProcessCalibrationSlack;
+    process_field("process_calibration spike=", size);
+    process_field(" idle_commit=", idle_start.private_commit);
+    process_field(" idle_peak=", idle.commit_peak);
+    process_field(" spike_commit=", spike_start.private_commit);
+    process_field(" spike_peak=", spike.commit_peak);
+    process_field(" spike_rise=", spike_rise);
+    process_field(" settled_commit=", spike_end.private_commit);
+    process_field(" working_set_rise=", process_growth(spike.working_set_low, spike_start.working_set));
+    process_field(" ok=", convert(u64, exact && settled));
+    process_text("\n");
+    if !exact || !settled { process_fail("The window job did not report the calibration spike exactly"); }
+}
+
+export fn process_open(deferred: usize): void {
+    process_reserve(deferred);
+    if sizeof(WindowsMemoryCounters) != WindowsCountersSize || sizeof(WindowsJobLimits) != WindowsJobLimitsSize {
+        process_fail("Unexpected Windows counter layout");
+    }
+    windows_find_image();
+    var signature = *bits(u32*, GetProcessHeap()+WindowsHeapSignatureOffset);
+    process_text(signature == WindowsSegmentHeapSignature ? "process_heap type=segment"
+        : signature == WindowsNtHeapSignature ? "process_heap type=nt" : "process_heap type=unknown");
+    process_field(" image_pages=", convert(u64, windows_probe().page_count));
+    process_text("\n");
+    var warm: ProcessSnapshot = default;
+    windows_snapshot(&warm);
+    windows_calibrate();
+    var baseline: ProcessSnapshot = default;
+    windows_snapshot(&baseline);
+    process_start(&baseline);
+}
+
+// Every hook is inert until process_open (only a process owner measures)
+// and for actions the owner does not select.
+export fn process_action_begin(measure: bool): void {
+    if !process_begin(measure) { return; }
+    var entry: ProcessSnapshot = default;
+    windows_snapshot(&entry);
+    process_entry(&entry);
+}
+
+export fn process_window_begin(): void {
+    if process_measuring() { windows_window_open(); }
+}
+
+export fn process_window_end(): void {
+    if !process_measuring() { return; }
+    var end: ProcessSnapshot = default;
+    var peak: ProcessPeak = default;
+    windows_window_close(&end, &peak);
+    process_window(&peak);
+}
+
+export fn process_action_report(kind: u8*, number: u64, high_work: bool, prior_history: u64, fresh_history: u64): void {
+    process_deliver(kind, number, high_work, prior_history, fresh_history);
+}
+
+export fn process_finish(): void {
+    if process_probe().started { process_totals(); }
+}

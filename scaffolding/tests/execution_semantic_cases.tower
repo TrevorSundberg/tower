@@ -1,7 +1,8 @@
 import tower;
-enum SemanticInvalidCase: u32 { UnsignedNegativeLiteral = 19, StructPrint = 39, RecursiveType = 50 }
+import execution_semantic_types;
+
 // Fixtures retained from the native semantic port oracle.
-fn execution_semantic_valid(index: usize): u8* {
+export fn execution_semantic_valid(index: usize): u8* {
     if index == 0 { return "import tower;\n\n// Forward module bindings and effects retain source order.\nlater = 0;\nvar result = twice(later);\nvar later: i32 = 21;\nprint(result);\nprint(twice(later));\n\nfn twice(value: i32): i32 {\n    var doubled = value + value;\n    return doubled;\n}\n\n// Layout is explicit for the selected pointer width.\nstruct Record {\n    tag: u8;\n    pointer: i32*;\n    values: i32[3];\n}\n\nvar record: Record;\nrecord.tag = 7;\nrecord.values[2] = 42;\nprint(record.tag);\nprint(record.values[2]);\nprint(sizeof(Record));\nprint(alignof(Record));\n\n// Type constructors preserve nominal instance identity and recursive pointers.\nfn box(T: type): type {\n    struct Box {\n        value: T;\n        next: Box*;\n    }\n    return Box;\n}\n\nfn identity(T: type, value: T): T {\n    return value;\n}\n\nvar item: box(i32);\nitem.value = identity(i32, 42);\nitem.next = null;\nprint(item.value);\n\n// Lexical scopes, early returns, loop control and signed literal bounds.\nfn choose(value: i32): i32 {\n    loop {\n        var positive = value > 0;\n        if positive {\n            return value;\n        }\n        break;\n    }\n    return -2147483648;\n}\n\nprint(choose(3));\nprint(choose(0));\n"; }
     if index == 1 { return "import tower; var `odd name`: i32 = 42; print(`odd name`);"; }
     if index == 2 { return "import tower; fn f(x: i32): i32 { var z = x; var a = z; { var z = a; print(z); } return a; } print(f(42));"; }
@@ -16,7 +17,7 @@ fn execution_semantic_valid(index: usize): u8* {
     if index == 11 { return "import tower; fn f(): void { loop { if false { continue; } break; } return; } f();"; }
     return null;
 }
-fn execution_semantic_invalid(index: usize): u8* {
+export fn execution_semantic_invalid(index: usize): u8* {
     if index == 0 { return "import tower; var a: Mystery;"; }
     if index == 1 { return "import tower; var a: void;"; }
     if index == 2 { return "import tower; var a: i32; var a: i32;"; }
@@ -105,7 +106,7 @@ fn execution_semantic_invalid(index: usize): u8* {
 }
 
 // Exact diagnostics validated against the native oracle before its retirement.
-fn execution_semantic_message(index: usize): u8* {
+export fn execution_semantic_message(index: usize): u8* {
     if index == 0 { return "Unknown type 'Mystery'"; }
     if index == 1 { return "A variable cannot have void type"; }
     if index == 2 { return "Duplicate module variable 'a'"; }
@@ -182,7 +183,7 @@ fn execution_semantic_message(index: usize): u8* {
     if index == 75 { return "Wrong argument count for type constructor 'boolean_type': expected 0, got 1"; }
     return null;
 }
-fn execution_semantic_offset(index: usize): usize {
+export fn execution_semantic_offset(index: usize): usize {
     if index == 0 { return 7; }
     if index == 1 { return 0; }
     if index == 2 { return 12; }
@@ -265,7 +266,7 @@ fn execution_semantic_offset(index: usize): usize {
 // Body-demand metadata adds one nonsemantic owned leaf. An audit matched every
 // previous field/edge fingerprint with exactly that leaf excluded before updating
 // these complete-tree values; normal assertions continue to include all nodes.
-fn execution_semantic_integer_hash(index: usize, width: u32): u64 {
+export fn execution_semantic_integer_hash(index: usize, width: u32): u64 {
     if index == 0 { return width == 4 ? 9907626596609923109 : 5755149552227688041; }
     if index == 1 { return width == 4 ? 13795788637318273057 : 9261907403721142581; }
     if index == 2 { return width == 4 ? 16828665200364049160 : 6485169487827537940; }
@@ -284,7 +285,7 @@ fn execution_semantic_integer_hash(index: usize, width: u32): u64 {
 // The floating-oracle audit reproduced every preceding fingerprint after
 // excluding exactly the f32/f64 registry entries. These complete fingerprints
 // include both new entries and retain all semantic fields, bindings and order.
-fn execution_semantic_float_hash(index: usize, width: u32): u64 {
+export fn execution_semantic_float_hash(index: usize, width: u32): u64 {
     if index == 0 { return width == 4 ? 15340892500092396181 : 8083663960729913337; }
     if index == 1 { return width == 4 ? 14298020940744023439 : 14781124476609120507; }
     if index == 2 { return width == 4 ? 171869663777765144 : 433206745296736708; }

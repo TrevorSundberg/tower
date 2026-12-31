@@ -1,0 +1,63 @@
+import tower;
+import library.platform;
+
+// The first input digit sets the recursion depth and the second byte the
+// starting weight. An edit to the depth adds or removes activations, so the
+// repaired run enters frames the old run never had and leaves others
+// behind. The arithmetic after each call joins on that call's result.
+var Base: u32 = 10;
+
+fn put(c: u8): void {
+    var b = c;
+    platform_write(1, &b, 1);
+}
+
+fn write_number(value: u32): void {
+    var digits: u8[10];
+    var start = sizeof(decltype(digits));
+    var rest = value;
+    loop {
+        start -= 1;
+        digits[start] = convert(u8, rest % Base) + b'0';
+        rest /= Base;
+        if rest == 0 { break; }
+    }
+    platform_write(1, &digits[start], sizeof(decltype(digits)) - start);
+}
+
+fn descend(depth: u32, weight: u32): u32 {
+    put(b'(');
+    if depth == 0 { return weight; }
+    var below = descend(depth - 1, weight + depth);
+    put(b')');
+    return below * 3 + depth;
+}
+
+var input: u8[8];
+var count = platform_read(0, &input[0], sizeof(decltype(input)));
+var depth: u32 = 0;
+var weight: u32 = 1;
+if count > 0 && input[0] >= b'0' && input[0] <= b'9' { depth = convert(u32, input[0] - b'0'); }
+if count > 1 { weight = convert(u32, input[1]); }
+write_number(descend(depth, weight));
+put(10);
+
+// A full input starting with R opens a second exercise. The front edit
+// moves the next read from the caller to its child. Both write at one site.
+// The child misses at the very cursor where the caller must rejoin.
+fn nested_read(level: u32): void {
+    if level == 0 {
+        platform_read(0, &input[0], 1);
+        return;
+    }
+    nested_read(level - 1);
+    if input[0] == b'X' {
+        if level == 1 { platform_read(0, &input[1], 2); }
+    } else if level == 2 { platform_read(0, &input[1], 1); }
+    put(10);
+}
+
+if count == convert(i64, sizeof(decltype(input))) && input[0] == b'R' {
+    nested_read(2);
+    while platform_read(0, &input[0], 1) == 1 { }
+}

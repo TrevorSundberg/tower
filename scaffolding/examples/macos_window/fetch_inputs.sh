@@ -10,14 +10,31 @@ work=$(mktemp -d "$out/.downloads-XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 curl -fLsS --retry 2 -o SDL3-3.2.24.dmg https://github.com/libsdl-org/SDL/releases/download/release-3.2.24/SDL3-3.2.24.dmg
-curl -fLsS --retry 2 -o vulkansdk.zip https://sdk.lunarg.com/sdk/download/1.4.363.1/mac/vulkansdk-macos-1.4.363.1.zip
+# The SDK download dominates a cold handoff. Check a private copy on
+# every run, and publish only a complete, verified archive to the cache.
+(
+    pin=a65c707cf0a32bf8c2ca6b9af1985b7af61dbadfc19b352dae51a323f3a547a6
+    cache=${XDG_CACHE_HOME:-$HOME/.cache}/tower/macos-inputs
+    mkdir -p "$cache"
+    if [[ -f $cache/$pin ]]; then
+        cp -- "$cache/$pin" vulkansdk.zip
+    else
+        curl -fLsS --retry 2 --retry-all-errors -o vulkansdk.zip https://sdk.lunarg.com/sdk/download/1.4.363.1/mac/vulkansdk-macos-1.4.363.1.zip
+    fi
+    printf '%s  vulkansdk.zip\n' "$pin" | sha256sum --check
+    if [[ ! -f $cache/$pin ]]; then
+        pending=$(mktemp "$cache/.download-XXXXXXXX")
+        trap 'rm -f -- "$pending"' EXIT
+        cp -- vulkansdk.zip "$pending"
+        mv -T -- "$pending" "$cache/$pin"
+    fi
+)
 curl -fLsS --retry 2 -o libSystem.tbd https://raw.githubusercontent.com/ziglang/zig/0.14.1/lib/libc/darwin/libSystem.tbd
 url=https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0
 asset=apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz
 curl -fLsS --retry 2 -o rcodesign.tar.gz "$url/$asset"
 sha256sum -c <<'SUMS'
 b3f04a27f26f759c54bd3ffaeb9bf9a9419944fff4685e3e7a02e29bf6a06a54  SDL3-3.2.24.dmg
-a65c707cf0a32bf8c2ca6b9af1985b7af61dbadfc19b352dae51a323f3a547a6  vulkansdk.zip
 cdb2217019505764ef1c0ede11f4702e5cbc8900aae7759bd08aed08ba5e6b33  libSystem.tbd
 dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  rcodesign.tar.gz
 SUMS

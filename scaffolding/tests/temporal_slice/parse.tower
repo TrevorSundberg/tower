@@ -1,0 +1,61 @@
+import tower;
+import parse_reader;
+import parse_types;
+import library.platform;
+import ..compiler.syntax_scan;
+import ..compiler.foundation_types;
+import ..compiler.parser_types;
+import ..compiler.semantic_context_types;
+import ..compiler.semantic_program_types;
+import ..compiler.semantic_source_binding_types;
+import ..compiler.semantic_work_ids;
+import ..library.work_graph;
+import ..library.vector;
+
+extern fn entity_query_count(kind: void*): usize;
+extern fn entity_query_at(kind: void*, index: usize): void*;
+extern fn sem_get(entity: void*): FoundationNode*;
+extern fn sem_match(entity: void*): ParserMatchData*;
+extern fn sem_context_init(context: SemanticContext*, program: SemanticProgram*): void;
+extern fn sem_context_dispose(context: SemanticContext*): void;
+extern fn bind_source_globals(context: SemanticContext*): void;
+extern fn sem_source_binding_request(context: SemanticContext*, subject: void*): usize;
+extern fn sem_source_bindings_pump(context: SemanticContext*): SemanticPumpResult;
+
+fn analyze_bindings(program: SemanticProgram*, source: u8*, summary: ParseSummary*): void {
+    // The full semantic pipeline registers functions during declaration.
+    // A standalone binding proof needs the same list of function roots.
+    foreach (var item in &sem_get(program.root).items) {
+        var label = sem_match(item).label.data;
+        if label == "CoreFunction" || label == "CoreExternal" || label == "CoreExport" {
+            if !program.functions.push(item) { trap("Cannot retain function", 0); }
+        }
+    }
+    var context: SemanticContext = default;
+    sem_context_init(&context, program);
+    defer sem_context_dispose(&context);
+    context.source = source;
+    bind_source_globals(&context);
+    var proof = sem_source_binding_request(&context, program.root);
+    if proof == 0 || !work_demand(&context.queries, proof) { trap("Cannot request source binding proof", 0); }
+    var result = sem_source_bindings_pump(&context);
+    while result == SemanticPumpResult.Progress { result = sem_source_bindings_pump(&context); }
+    if result != SemanticPumpResult.Complete || work_task(&context.queries, proof).state != WorkState.Succeeded {
+        trap("Source binding proof incomplete", 0);
+    }
+    summary.bindings = entity_query_count(context.source_bindings);
+    for (var i: usize = 0 .. summary.bindings) {
+        var binding = bits(SemanticSourceBinding*, entity_component_data(entity_query_at(context.source_bindings, i)));
+        if binding.query == 0 || work_task(&context.queries, binding.query).state != WorkState.Succeeded {
+            trap("Missing source binding producer", 0);
+        }
+        if binding.immutable { summary.immutable++; }
+    }
+}
+
+fn emit_bindings(world: void*, program: SemanticProgram*, descriptor: ParserInput*, input: SyntaxScanInput*, summary: ParseSummary*): void {
+    if summary.error == 0 { analyze_bindings(program, input.source, summary); }
+    if platform_write(1, bits(u8*, summary), sizeof(ParseSummary)) != convert(i64, sizeof(ParseSummary)) { trap("Cannot write parse result", 0); }
+}
+
+parse_root(false, emit_bindings);

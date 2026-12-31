@@ -14,25 +14,6 @@ export fn checked_flow_close(index: CheckedFlowIndex*): void {
     index.functions.dispose();
 }
 
-// A return inside a loop or a separate statement block can bypass a
-// continuation outside that block. With competing exits, index the
-// function's checked joins so the selected return owns its own path.
-struct CheckedFlowExits { returns: usize; nested_return: bool; }
-fn checked_flow_exits(node: void*, parent: u32, nested: bool, exits: CheckedFlowExits*): void {
-    if node == null || (exits.nested_return && exits.returns > 1) { return; }
-    var n = sem_get(node);
-    if n.kind == KReturn {
-        exits.returns++;
-        if nested { exits.nested_return = true; }
-    }
-    if n.kind == KBlock {
-        var inner = nested || parent == KBlock;
-        foreach (var child in &n.items) { checked_flow_exits(child,n.kind,inner,exits); }
-    }
-    if n.kind == KLoop || n.kind == KIf { checked_flow_exits(n.body,n.kind,nested || n.kind == KLoop,exits); }
-    if n.kind == KIf { checked_flow_exits(n.otherwise,n.kind,nested,exits); }
-}
-
 struct CheckedFlowBuilder { function: CheckedFunctionFlow*; budget: WorkBudget*; failed: bool; }
 fn checked_flow_block(b: CheckedFlowBuilder*, node: void*, next: usize, back: usize, after: usize): usize {
     if node == null || b.failed { return next; }
@@ -55,7 +36,9 @@ fn checked_flow_block(b: CheckedFlowBuilder*, node: void*, next: usize, back: us
         if n.kind == KLoop { yes = checked_flow_block(b,n.body,id,id,next); }
         if n.kind == KBreak { yes = after; }
         if n.kind == KContinue { yes = back; }
-        if n.kind == KReturn || n.kind == KTrap { yes = 0; }
+        // A trap stops recording. Keep its structural successor so the
+        // other arm still joins where it would without the trap.
+        if n.kind == KReturn { yes = 0; }
         no = yes;
     }
     sites.data[id-1].next = yes;
@@ -69,15 +52,18 @@ export fn checked_flow_prepare(h: TemporalOpcodeHistory*, node: void*): usize {
     for (var i: usize = 0 .. functions.length) {
         if functions.data[i].function == node { return functions.data[i].entry == 0 ? 0 : i+1; }
     }
+    // Index every activation, including the entry block. A changed branch
+    // rebuilds its new arm from these sites up to its checked join, so a
+    // break, continue, return or trap in that arm keeps its own successor.
     var plan: CheckedFunctionFlow = {function:node,..default};
-    var function = sem_get(node);
-    var body = function.body;
-    var exits: CheckedFlowExits = default;
-    if function.type.scalar == SVoid && function.type.pointers == 0 { exits.returns = 1; }
-    checked_flow_exits(body,KFunction,false,&exits);
-    if exits.nested_return && exits.returns > 1 {
+    var owner = sem_get(node);
+    {
         var builder: CheckedFlowBuilder = {function:&plan,budget:h.budget,..default};
-        plan.entry = checked_flow_block(&builder,body,0,0,0);
+        if owner.kind == KFunction { plan.entry = checked_flow_block(&builder,owner.body,0,0,0); }
+        else {
+            // The interpreter enters the entry root's items directly.
+            for (var i = owner.items.length; i != 0;) { plan.entry = checked_flow_block(&builder,owner.items.data[--i],plan.entry,0,0); }
+        }
         var graph: ControlJoinGraph = default; defer control_join_close(&graph);
         var joins: work_vector(usize) = default; defer joins.dispose();
         var exit = plan.sites.length;

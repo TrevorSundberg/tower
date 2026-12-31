@@ -931,7 +931,7 @@ fn native_operand_bytes_locked(s: NativeOpcodeSession*, site: u64, raw: u64, byt
         return convert(u64,id);
     }
     var row = &h.rows.data[*slot-1];
-    if row.value_length != length || bytes_compare(h.values.data+row.value_offset,length,bits(u8*,address),length) != 0 {
+    if row.value_length != length || bytes_compare(h.values.data+h.value_offsets.data[*slot-1],length,bits(u8*,address),length) != 0 {
         s.problem = "Native aggregate operand changed during recording"; return 0;
     }
     return convert(u64,*slot);
@@ -1079,7 +1079,7 @@ fn native_memory_edges(s: NativeOpcodeSession*, id: usize, address: usize, count
         }
     }
     var needed = native_write_slots(count,prefix);
-    if needed > OpcodeEdgeLimit-h.edges.length || !work_vector_reserve(&h.edges,h.budget,h.edges.length+needed) { return false; }
+    if needed > OpcodeEdgeLimit-h.edges.length || !h.edges.reserve(h.budget,h.edges.length+needed) { return false; }
     for (var i: usize = 0; i < prefix; i += sizeof(u64)) {
         var op = opcode_unpack_operand(h.memory.data[at+i].packed_source);
         opcode_append_reserved_edge(h,id,opcode_pack_operand(opcode_word(op.producer)));
@@ -6039,7 +6039,7 @@ fn native_batchable(c: NativeCandidate*, id: usize, row: TemporalOccurrence*): b
 fn native_bind_block(batch: NativeRepairBatch*, id: usize): u32 {
     var c = batch.candidate; var r = &c.repair; var h = &c.owner.history;
     var row = &h.rows.data[id-1];
-    if !work_vector_push(&r.dispatched,h.budget,id) { c.problem = "Cannot retain native dispatch receipt"; return 0; }
+    if !r.dispatched.push(h.budget,id) { c.problem = "Cannot retain native dispatch receipt"; return 0; }
     batch.occurrence = id;
     // native_value_width admits at most one scalar word across the entire
     // linked run. Each site checks its target size before storing.
@@ -6106,8 +6106,8 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
         return null;
     }
     if native_transfer_row(row) {
-        if r.dispatched.length == 0 || r.dispatched.data[r.dispatched.length-1] != row.operation {
-            if !work_vector_push(&r.dispatched,h.budget,row.operation) { return "Cannot retain native transfer receipt"; }
+        if r.dispatched.length == 0 || r.dispatched.at(r.dispatched.length-1) != row.operation {
+            if !r.dispatched.push(h.budget,row.operation) { return "Cannot retain native transfer receipt"; }
         }
         var source = c.read_operands.length;
         var rebind = (opcode_flags(r,id) & OpcodeMemoryDirty) != 0;
@@ -6274,7 +6274,7 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
         var args = convert(usize,row.first);
         var count = opcode_read_operand(h,r,args+2);
         if count > convert(u64,row.extent) { return "Changed native move requires new destination cells"; }
-        if !work_vector_push(&r.dispatched,h.budget,id) { return "Cannot retain native transfer receipt"; }
+        if !r.dispatched.push(h.budget,id) { return "Cannot retain native transfer receipt"; }
         var old = native_span(s,null,id);
         var destination = convert(usize,opcode_read_operand(h,r,args));
         if destination != old.address || count != convert(u64,old.extent) {
@@ -6362,7 +6362,7 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
             }
         }
     } }
-    if row.kind != TemporalOpcode.Write && !work_vector_push(&r.dispatched,h.budget,id) { return "Cannot retain native dispatch receipt"; }
+    if row.kind != TemporalOpcode.Write && !r.dispatched.push(h.budget,id) { return "Cannot retain native dispatch receipt"; }
     if row.kind == TemporalOpcode.Forward {
         value = args[0];
     }
@@ -6610,7 +6610,7 @@ fn native_dispatch(s: NativeOpcodeSession*, c: NativeCandidate*, id: usize): u8*
             if moved && !row.dormant && !effect.immutable && allocation == row.allocation
                 && args[1] == convert(u64,row.address) && extent == current.bytes.length && stream == current.stream
                 && native_same_write_input(h,c,&effect,current.bytes.data) { return null; }
-            if !work_vector_push(&r.dispatched,h.budget,id) { return "Cannot retain native write dispatch"; }
+            if !r.dispatched.push(h.budget,id) { return "Cannot retain native write dispatch"; }
         }
         if !effect.sparse {
             effect.bytes = c.spare_output;
@@ -7330,7 +7330,7 @@ fn native_reserve_bindings(s: NativeOpcodeSession*, c: NativeCandidate*, added_e
     }
     if added_edges > OpcodeEdgeLimit-end { return false; }
     end += added_edges;
-    if end > h.edges.length && !work_vector_reserve(&h.edges,h.budget,end) { return false; }
+    if end > h.edges.length && !h.edges.reserve(h.budget,end) { return false; }
     foreach (var &effect in &c.effects) {
         if effect.sparse && effect.occurrence > s.last_borrowed_write {
             var current = &s.effects.data[h.rows.data[effect.occurrence-1].operation-1];

@@ -1,5 +1,9 @@
 import tower;
 import utility_checks;
+import proof_lean_element_copy;
+import proof_lean_transfer;
+import proof_lean_array_readback;
+import proof_lean_array_reborrow;
 import proof_lean_active_trace;
 
 // Both active modes check the same four measured images. The startup

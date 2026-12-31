@@ -48,7 +48,7 @@ LLVM module. It does not install an operating-system watch on RAM.
 | --- | --- | --- |
 | Graph | Byte offsets in `IMState.memory`, plus interpreter frames and values | `ExecutionGraphTemporal.accepted` points to a `GraphTemporalRun` containing `history`. The machine borrows `opcodes` during recording. |
 | Fast | The interpreter byte array plus packed instructions and virtual registers | The same run structure, with an instruction index and register producers from `FMRecording`. |
-| Native LLVM | Target globals, stack and heap in the process | `tw_native_open` allocates a `NativeGuestSession`. Its `run.history` owns separate buffers in that address space. The loaded module must outlive the session. |
+| Native LLVM | Virtual addresses in a versioned byte model owned by the host; every load, store, copy, allocation and I/O call asks the host | `tw_native_open` allocates a `GenGuest` for a `tower.temporal.opcodes.v2` object. Its `run` owns the rows, the byte model and the saved outputs in the process. The loaded module must outlive the session. |
 | Playground LLVM/Wasm | Offsets in the linked module's linear memory | The same compiled session lives inside that memory. The worker holds the returned offset and copies receipts and display bytes out. |
 
 For Graph and Fast, ordinary guest addresses index only the simulated
@@ -59,19 +59,174 @@ growing a history buffer does not recursively record the recorder.
 
 See the [interpreter state](../scaffolding/compiler/interpreter_types.tower),
 [Graph and Fast runs](../scaffolding/compiler/execution_graph_temporal.tower),
-[compiled session](../scaffolding/host/native_opcode_entry.tower) and
+[compiled session](../scaffolding/host/native_generic_entry.tower) and
 [Wasm link and transport](../playground/src/native-opcode-guest.mjs).
+The [generic lowering](../scaffolding/backend/native_generic.tower) serves the
+page, the editor and the generic differential and interval checks. The
+recorded-shape lowering (`tower.temporal.opcodes.v1` objects) retains
+its own differential suite, interval and serial hosts for Intgine
+(see [Guest workers in an interval](#guest-workers-in-an-interval)).
+Foundation requests still report `tower.temporal.opcodes.v1` execution
+ranges for the interpreters.
+
+For a generic Windows x64 guest, request `tower.temporal.opcodes.v2`
+with `--target x86_64-pc-windows-msvc` and object output. The profile
+selects the generic lowering before the backend checks the target.
+The backend accepts all five Temporal profiles on x64 Windows for
+both the MSVC and GNU target triples. WebAssembly accepts only the
+opcode profiles. Generic x64 recording and repair functions bracket
+constrained floating-point operations with the same MXCSR save,
+rounding mode and restore as ordinary x64 code. The
+[linked instrumenter](../scaffolding/tests/native_generic/linked.tower)
+accepts an optional guest target after the input and output bitcode
+paths. Its default is x86-64 GNU/Linux. The target must match the
+module, including when the instrumenter itself runs on another host.
+
+Graph and Fast publish a revision when the display accepts it. The
+[pager](../scaffolding/host/ide_execution.tower) and
+[compactor](../scaffolding/compiler/temporal_compaction.tower) select
+surviving rows by the same rule. The pager lists rows by public ID and
+edges in the public ID order of their consumers. A surviving row keeps
+its ID even when compaction changes its internal position.
+`graph_previous_id` and `graph_current_id` translate between internal
+positions using these IDs. A reclaimed row or a cancelled preview leaves
+a gap. Undo can execute the same arm again and give its writes new IDs.
+
+The accepted range and the highest ID issued to a preview are separate.
+If publication cannot allocate a span for the accepted tail, the pager
+can still derive its IDs from row order. Cancellation advances only the
+highest issued ID. Before assigning any new IDs above that gap, the next
+candidate binds the accepted tail to its old range in its private copy.
+A failed reservation leaves the displayed range and its rows intact.
+
+A public ID is a 64-bit unsigned integer even on Wasm32. Internal row
+positions still use the target pointer width. The browser API returns
+IDs above the safe integer range as decimal strings and accepts exact
+row offsets through the [wide exports](../playground/ABI.md).
+
+The preview receipt describes the candidate. After publication,
+`tw_exec_graph_temporal_receipt` reports the accepted revision.
+
+The compiled browser host also keeps the last displayed output during
+a preview. Discarding a preview can recreate writes with new occurrence
+IDs. The next display reads the accepted table again before matching
+changes and returns that table even on a no-op. If the host itself
+stops, the worker reports the error and keeps the displayed result.
+It cannot repair another edit in a damaged instance. Loading a program
+explicitly starts a new session. A guest trap remains an editable result.
+
+`graph_compact` can defer a rebuild when little space would be reclaimed
+or trimming the existing buffers suffices. A rebuild retains rows needed
+for pending control changes, read lanes and literal initialization.
+Copy lanes past the new length and imports outside a moved block retire.
+When a write introduces a producer for a later allocation, its first
+reader needs the new dependency. If the allocation moves or retires,
+`graph_forward_imports` passes the changed bytes to the next allocation
+that covers them. The edited history still needs a fresh comparison on
+each test input. The compiled LLVM session reuses retired slots by
+generation.
+
+### Heap placement
+
+Graph, Fast and newly compiled unlinked generic LLVM guests place
+their first allocation at 4,194,304. The
+[heap fixture](../scaffolding/tests/whole_program_generic_heap_fixture.tower)
+checks that origin and every subsequent placement against its own
+model. It prints offsets so a change in placement is easy to locate.
+
+- The guest heap spans 4 MiB to 256 MiB. A request is
+  rounded up to a 16-byte span, with a minimum of 16 bytes. There is no
+  gap between spans.
+- An allocation takes the start of the lowest free range that holds its
+  span. A released span merges with free neighbors. If no free range
+  fits and the highest free range ends at the top of the heap, the
+  allocation starts at that range and the top moves to the end of its
+  span. Otherwise the allocation goes at the top and the top moves past
+  it. For example, allocating 32 bytes, releasing them and allocating 48
+  bytes gives the first address again.
+- An allocation returns null when the request exceeds the 256 MiB heap,
+  when its count times its size overflows, or when its span does not fit.
+  No engine traps.
+- A reallocation within its recorded span stays in place and keeps that
+  span. Otherwise it places a new span while the old one is still live.
+  It then copies the old span, up to the new size, and releases the old
+  one. If there is no room it returns null and keeps the allocation.
+  Reallocating null allocates. Reallocating to zero bytes releases the
+  allocation and returns null. Releasing null does nothing.
+- Released bytes are not cleared. A later allocation can take a freed
+  range. A read through a freed pointer then reads that allocation's
+  bytes. No engine detects this. Stronghold and the sanitizers are
+  responsible for detecting use after free.
+- For ordinary loads and stores, LLVM traps with "Temporal access
+  outside a live allocation" outside the requested bytes of a live
+  allocation. Graph and Fast check the interpreter memory range.
+  A stdin read checks its entire requested range even at EOF. In a
+  virtual heap this includes alignment bytes and can span allocations
+  up to the heap end at that operation. Only delivered bytes acquire
+  writers. A null buffer with a zero-byte request consumes no input.
+- Runtime string literals are not on the heap, so heap addresses follow
+  only from allocations, reallocations and releases. Graph and Fast give
+  a literal the next 16-byte span of a 256 KiB pool at the top of the
+  stack bytes, just below 4 MiB, the first time it is evaluated. It keeps
+  that span for the run. Only the entry stack sits below the pool.
+  LLVM keeps literals in its globals, so literal addresses differ between
+  the interpreters and LLVM.
+
+An unlinked LLVM guest uses aligned global addresses above 256 MiB
+and below 2 GiB. The linker can place the physical data anywhere,
+including at 4 MiB. The host reads initial bytes from a separate
+backing address. The compiler also relocates pointer constants in
+initializers, Phi inputs and operation evaluators. The
+[relocation fixture](../scaffolding/tests/native_generic/relocated_globals.tower)
+puts a large array across the heap origin in the Wasm checker and
+changes the selected interior pointer. Linked sessions still use
+the caller's physical addresses. Older objects that register globals
+only through `tower_generic_global_v1` keep their previous heap origin
+until rebuilt. Global, literal and stack addresses can differ across
+engines.
+
+A repair derives the layout at a changed allocation from the allocations
+live at that point in the edited run. It stores no allocator snapshot.
+When a placement changes, the rows that use the pointer run again, and
+so does the row that releases the allocation. A release by a re-executed
+row can come before an old release of the same allocation. The old
+release then resolves its address again. A change to an allocation's lifetime or
+size checks again only the accesses that allocation passed, since the
+same bytes belong to other allocations before and after it. The layout
+is brought up to date only as far as the next row to run, because a
+queued release can still free a span that a later allocation takes.
+
+The generic LLVM host keeps two positions. The heap cursor describes
+the free ranges just before the requested occurrence. The first
+unapplied heap event gives the next position where a placement may
+change. A load between them can use the known placements directly.
+At the event itself the old placement still applies. A new birth or
+release in the gap moves the boundary back to that event. Relabeling
+preserves the boundary and invalidates the cursor. A heap extent
+check for a read still visits its event in order.
+
+Graph, Fast and LLVM follow both rules above (`GenHeapExtendTop` in the
+[session](../scaffolding/host/native_generic_session.tower)).
+
+Linked recordings (next section) place allocations in the caller's heap.
+They still trap with "Temporal address space exhausted" when that heap is
+full.
 
 ### Linking recordings that share a heap
 
 A host can record a live simulation in intervals using
-[`native_opcode_intervals.tower`](../scaffolding/host/native_opcode_intervals.tower)
+[`native_generic_intervals.tower`](../scaffolding/host/native_generic_intervals.tower)
 as the library entry. It includes the ordinary session exports. One owner
 holds each interval. Serialize recording and repair across the chain.
 
 1. Call `tw_native_record_next` with a null predecessor, a fresh owner,
-   the input and disjoint live heap regions. The guest executes once.
-   The first accepted revision is 1.
+   the input and disjoint live heap regions. The recorder copies each
+   region's starting bytes and the guest executes once. A new allocation
+   gets a zeroed block of its own. On success the recorder writes the
+   run's result into the caller's heap: every byte the run wrote in an
+   allocation that survived it. The first accepted revision is 1. A failed
+   recording leaves the caller's heap and the predecessor unchanged; close
+   the failed owner.
 2. Use `tw_native_project_heap` once per accepted revision. Supply separate
    region and edit arrays with independent capacities and output counts.
    On failure ignore both buffers. A short buffer leaves the counts and
@@ -84,39 +239,67 @@ holds each interval. Serialize recording and repair across the chain.
    with `tw_native_heap_image`. Accept or discard the preview. After
    acceptance, project the changes and pass them to the next interval
    in order. Each edit identifies an address, its previous byte and its
-   replacement. A later store can mask a change. Apply only the final
-   interval's outgoing changes to physical storage before extending the
-   chain. A discarded preview keeps the last accepted projection.
+   replacement. The previous byte must match what the interval last saw,
+   and each address may appear once. An incoming change wakes the readers
+   of that byte's starting value. A later store can mask a change. Apply
+   only the final interval's outgoing changes to physical storage before
+   extending the chain. A discarded preview keeps the last accepted
+   projection and reverses its incoming changes.
 5. Close old owners from the front. Closing a later interval first leaves
-   a gap in the history and prevents edits to the earlier owners. A failed
-   guest recording may already have changed the loan and also invalidates
-   that prefix. A failed projection must be resolved before continuing.
+   a gap in the chain. Closing an interval frees the blocks its run
+   allocated and did not hand on, and the caller's regions that its run
+   released.
 
-Both interval hosts support `tw_native_read_heap(session, revision, address, dst, size)`
+The host supports `tw_native_read_heap(session, revision, address, dst, size)`
 after projection. The address is a pointer-sized unsigned integer. Read
 a nonempty range within a single allocation that was live at the end of
-that interval. Keep the chain and its backing storage stable for the call.
-Supply a private destination of at least `size` bytes and use the result
-only on success.
+that interval. Supply a private destination of at least `size` bytes and
+use the result only on success.
 
 The reader includes projected changes even before the caller forwards
-or applies them. For unchanged bytes the recorder looks for the first
-later access that saved the incoming value. Only bytes that still belong
-to the same live allocation can come from physical storage. A pending
-preview leaves the accepted revision readable. Accepting a new revision
-requires another projection. Closing a later interval invalidates reads
-from the remaining prefix.
+or applies them. Its bytes come from the recorded history, not from
+physical storage, so later intervals and the caller's own writes do not
+reach it. A pending preview leaves the accepted revision readable: a byte
+the preview changed reads as projected. Accepting a new revision requires
+another projection.
 
 Projection requires the same surviving allocation identities and extents
-when editing a recording. A later recording can grow or free a loan.
-A shrinking reallocation can discard untouched bytes before the concurrent
-recorder receives the new address. A read that needs an unavailable byte
-fails. The [interval test](../scaffolding/tests/native_opcodes/interval_receipt.tower)
-and [allocation test](../scaffolding/tests/native_opcodes/borrowed_span.tower)
-exercise projected reads, overwrite, growth and release on Linux and
+when editing a recording. A later recording can grow or free a loan. The
+[interval check](../scaffolding/tests/native_generic/intervals.tower)
+exercises sparse edits, stale changes, projected reads, masking,
+discarded previews, failed recordings, growth and release on Linux and
 WebAssembly.
 
-### Serial validation of recorded intervals
+A changed allocation request can keep its instruction and replace its
+allocation. Wait for the old readers, reallocations and releases to settle
+before recycling that allocation ID. Even a block with no byte accesses
+can affect output if the guest prints its address. During discard, the
+linked host makes displaced addresses available to the inverse edit in
+occurrence order at each allocation site and checks the exact request
+size. A block obtained during the preview cannot supply the original
+address. The host tags each new physical block with the edit revision
+and keeps that tag when a replacement path reuses it. If the preview
+reused an accepted block and then trapped before the join, the inverse
+can reclaim that block when it reaches the allocation again. Consecutive
+matches advance through the list without shifting later entries.
+
+After final acceptance or restoration, the host releases unclaimed
+private blocks with no remaining byte history. Caller loans and blocks
+already handed to the next interval retain their original ownership.
+
+### Guest workers in an interval
+
+The generic host runs the guest's threads as cooperative fibers in a
+deterministic schedule (see [A changed thread schedule](#a-changed-thread-schedule)).
+An Intgine tick starts and joins its workers inside the interval through
+`work_thread_start`, `work_thread_close` and the signal and gate calls,
+so the recording holds every worker's operations in that schedule. A
+correction can change a worker's data, its path and the schedule itself.
+The repair starts at the first changed decision. The fibers take turns on
+the recording thread, so a recorded tick gains nothing from extra cores.
+
+The recorded-shape host (`tower.temporal.opcodes.v1`) keeps its own
+serial path for Intgine intervals:
 
 [`native_opcode_serial.tower`](../scaffolding/host/native_opcode_serial.tower)
 is an optional host for single-lane guests and guests with a stable worker
@@ -380,22 +563,15 @@ bytes, masked edits, discarded previews, retries and worker handoffs.
 ### Static sites and dynamic records
 
 The nearest equivalent of a C++ virtual table is the compiled module's
-read-only [entry directory](../scaffolding/backend/native_opcode_entries.tower).
-A site number indexes a tag, width, three input fields and a pointer whose
-meaning depends on the tag. It can designate code, branch targets or a
-table of predecessor and incoming value pairs. A generated scalar repair
-takes the site and a short array of addresses. Slot zero points at the
-destination. Slots one through three point at the live inputs. The runtime
-checks the returned byte count.
-
-The generated `tower_native_replay_v1` takes a site number, selector,
-requested size and remaining size. For reads and writes the selector is
-the stream. For a conditional it is the predicate. For a phi it identifies
-the predecessor site. The helper returns a transfer size, successor site
-or packed source site. The runtime resolves that static source to the
-appropriate dynamic producer for [each visit](../scaffolding/host/native_opcode_extension.tower),
-checks allocation lifetimes and orders the effects. A jump table for a
-guest switch still uses the typed repair entry.
+read-only site table, described in
+[the generic ABI](../scaffolding/backend/native_generic_types.tower).
+A site number indexes five words: its kind and flags, its value or access
+size, its function, the block where a repair resumes, and a word that
+depends on the kind, such as a decision's join or a call's callee. Each
+hook the guest calls records one row for a visit to a site. A repair
+re-enters the instrumented function at the recorded resume block with
+the block's live-in values from a transfer buffer. It runs ordinary code
+from there and compares the new rows with the old ones until they converge.
 
 One loop instruction has one static site and potentially thousands of
 occurrences. A site alone cannot identify the write to change. Graph uses
@@ -506,8 +682,42 @@ index copy on Graph or Fast, or new continuation records in compiled code.
 Accept publishes the candidate. Discard leaves the prior run usable.
 Dormant rows can survive for reuse. This gives one accepted execution and
 a pending edit, without saving a complete RAM image for every revision.
-The separate Graph checkpoint path can save interpreter state and nonzero
-4 KiB pages at reads. The opcode path skips those checkpoints.
+Graph and Fast use the same opcode history for stdin edits. The Graph
+session entry records the checked root once. Subsequent input images
+become byte splices against that recording. Neither entry saves interpreter
+state or copies guest memory pages at reads.
+
+In the generic LLVM host, a generated read or write passes its current
+argument words and the corresponding producer IDs together. On the
+first visit the host records both and uses the words directly. When
+the operation wakes again, it resolves the current producers, using
+the recorded word for an operand that has no producer. Both paths mask
+the descriptor to 32 bits and convert the length to the target width.
+
+Every executed read belongs to the input index, including a failed
+read that consumed no bytes. A recording limit reached before the
+access produces no index entry. The differential check counts these
+accesses during the trace walk and verifies that the index contains
+the same number of distinct live reads in occurrence order.
+
+For a resize with no outstanding reads from a previous stop, keep the
+next old stdin observation by occurrence ID. Compare the position of its read
+count with the first ready operation. Resolve earlier decisions and any
+change to the request before reserving byte lanes. Derive the cursor
+from the preceding live observation. If a decision
+removes that read, its retirement advances the input work too. A changed
+request can move the next read again, even after a match.
+
+In a single-threaded history, an untouched old read can identify a
+shared suffix. Subtract the end of the removed range from the old
+cursor and the end of the inserted range from the new cursor. Once
+both cursors have reached those ends, equal distances identify the same
+remaining bytes and EOF. The file edit needs no further byte comparisons.
+The candidate still translates the public transcript's absolute cursors.
+Count that work separately from finding the match. A threaded history
+also queues its reads in order, but checks them individually because
+the schedule can change. If a previous stop left unobserved reads,
+compare all affected reads from the earlier of the edit and that stop.
 
 For Base64, `catdogxy` to `catdogxyz` changes the third write from `eHk=`
 to `eHl6`. Keeping the write ID lets the display mark just [10, 12).
@@ -519,6 +729,1231 @@ Closing the session releases its buffers. In Wasm the allocator can reuse
 the space even if the linear memory stays at its high-water size. The
 retained-byte counters sum selected buffer capacities. Process RSS also
 includes code, guest memory, temporary repair storage and allocator costs.
+
+### Inserting between adjacent occurrence labels
+
+When two neighbouring labels differ by one, the generic host needs
+space for another occurrence. If the heap has no pending placement
+change, look back at most 64 links for the head of the list. For a
+complete, nonempty prefix, divide the lower half of the space below the
+right neighbour evenly among the prefix rows. Do this only if the
+remaining half holds at least one normal insertion step. Every label
+in the suffix then stays in place. A longer prefix, a pending placement
+change or too little space uses the full relabel. Both paths preserve
+occurrence order and invalidate the heap cursor.
+
+### Finding a live allocation
+
+The generic host keeps allocation records in address order, including
+successive owners of the same base. It remembers one position in that
+order. For a new address the preceding base must be at or below it
+and the following base, if any, must be strictly above it. Otherwise
+the host searches the remaining range. This check uses the current
+records even after a split, removal or move.
+
+The position locates the end of the group. It cannot identify which
+owner was alive at an earlier operation. A live lookup still checks
+birth, release and extent at that operation. A byte with no recorded
+writer still reads its initial image, including caller-supplied bytes.
+
+### Finding dependencies at a splice join
+
+Once the [generic host](../scaffolding/host/native_generic_session.tower)
+has found a rejoin, the replacement visits precede the displaced visits
+in occurrence order. For a long splice with a small memory index, the
+host can find changed byte dependencies by querying that index twice.
+Before retirement, the last writer before the join belongs to the
+displaced interval exactly when that interval wrote the byte. After
+retirement the same query identifies replacement writes. A byte written
+only by the replacement gets its earlier value from before the splice.
+The host checks allocation lifetimes through the recorded allocation,
+release and return sites. When a short replacement displaces a long
+interval, the [bounded count](#reclaiming-a-displaced-interval) can
+justify using the index for just the displaced path. The host then
+walks the replacement's dispatches. A larger index uses the occurrence
+walk for both paths.
+
+Both endpoints identify a dependency crossing the join. With a short
+continuation the host can inspect the surviving operands and collect
+their producers inside the displaced interval. The probe spends at most
+64 units, one per row link and one per operand. Otherwise the host walks
+the displaced producers' reader lists. Both routes rebind the surviving
+readers even if the new producer supplies identical bits. The
+[join checks](../scaffolding/tests/native_generic/check.tower) cover a
+displaced release and writes from both paths across a page boundary.
+
+A serial decision and its join belong to the same activation. Calls
+entirely inside that path have returned by the join. For these calls,
+the LLVM host inspects return readers and skips reader lists for local
+values. It still captures writes and lifetime changes in every frame.
+Threaded runs inspect all frames because another thread can remain live.
+
+Rebinding replaces every operand in the reader that names the displaced
+producer. If the producer stays live, the host removes every edge to that
+reader immediately. During reclamation a live producer can therefore
+discard edges by checking only the reader's retirement flag and slot
+serial. A retired producer can still have edges to rebound readers.
+Propagation checks the actual operands before waking them.
+
+When an ordinary decision displaces a producer, its edge list survives
+until publication. Record that producer once if it has any reader across
+the join. Transfer one edge for each surviving reader and rewrite all its
+matching operands. Leave stale and duplicate edges for reclamation.
+For a select, test which operands the displaced producer supplied
+before replacing any of them. The new producer may already supply
+the chosen arm. A changed condition or selected value wakes the reader.
+An inactive arm still receives the new edge. If a thread operation
+interrupts the region, expand the lists into explicit pairs
+before schedule repair can retire their last crossing readers.
+
+When an existing write changes its destination or length, compare the
+final byte on each side of the change. Remove only addresses outside
+the new range. Replace each shared byte in place and enter newly
+covered bytes even if the previous writer already supplied the same
+bits. This keeps readers on the right writer without waking them for
+an intermediate value. The [moving writer test](../scaffolding/tests/native_generic/check.tower)
+changes both producers after shifting the write and again after undo.
+
+The LLVM host queues row IDs by occurrence label. A heap sift keeps
+the moving row's label only until it has found the row's place. The
+next queue operation reads the current labels. Relabeling preserves
+order and can change the numerical gaps between rows.
+
+If a new reader precedes the minimum of a heap of at least 128
+entries, the host can leave the rest of the heap in place. Put the
+new minimum at the root and the old minimum in the extra slot at the
+end. An immediate pop restores the old heap in one move. If the next
+operation inserts a different row or adds a follower to the new
+root, move the old minimum up to the child on its path. It still
+precedes every other entry except the new root. A duplicate wake needs no change.
+
+When a definition feeds at least 128 waiting readers, a heap entry
+can represent later readers in its block of 128 row slots. The heap
+still exposes the earliest label. On removal, inspect that block and
+promote the earliest remaining follower, including a stale row that
+still bounds placement. A second wake sees a follower as pending.
+Each scan borrows only the part of a row page inside the block. A
+released page has no followers, and a later page in the same block
+can still have one. Draining the queue on cancellation clears both
+kinds of membership.
+
+A group can leave in one step when its root and every hidden follower
+in the block have retired. All their labels must precede the pending
+read, the next dirty heap position and both children of the heap root.
+Each other queued row follows at least one of those children. Count
+every skipped row against the propagation limit. Keep individual pops
+when a follower is live or a boundary intervenes.
+
+After the first stale pop, a large queue can also end inside a
+retired interval. Its minimum must lie in that interval and the host
+must verify that no later row carries either queue mark. Inspect at
+most 64 rows past the interval. A longer tail, pending read, splice,
+heap work, trap or possible step change keeps ordinary propagation.
+Reserve one pop per row slot against the remaining limit. Only finish
+this way if publication will detach the retired rows and sweep their
+pages. A partial page clears both marks on retired slots. This
+prevents promotion of a stale follower on a later edit.
+
+After a run of retired entries the host can remove a retired prefix in
+one pass over the queue to find its boundary and a second to filter it.
+It stops at the earliest live operation, group representative, pending
+read or dirty heap position. Later retired rows still bound heap
+placement. The host clears the removed rows' queue flags, counts each
+one against the propagation limit and restores heap order in place.
+It only scans after enough individual pops to cover a fixed fraction
+of the remaining queue. A pending splice scan, heap notifications,
+trap or step overflow keeps the ordinary pop loop.
+
+A site's visits are ordered by owning call and then by occurrence.
+If the last visit precedes a new call, the last visit's owner also
+precedes that call. The host can append the new visit when the tail
+has room and both storage charges stay fixed. A return to an earlier
+caller still requires comparing the full keys.
+
+### Reclaiming a displaced interval
+
+At a splice join both paths have run, so the host can count the
+survivors before choosing compaction. Compaction can reclaim retired
+rows directly from their flags. A decision retires the old path before
+running the new one. Choosing compaction at that point can waste
+memory if the new path grows.
+
+When a trap cuts off the rest of the run, find the first and last
+live rows from the cut and count them, skipping rows already retired.
+Pass that interval to the same retirement operation. If reclamation
+needs a list, the retired rows hold it themselves. Their incoming
+links are no longer needed. The first row of a run identifies its
+last row, whose incoming field names the next run. A single retired
+row needs only the link to the next run.
+
+Both counting cursors and the retirement walk can follow that first
+row directly to the end of an intact run. Neither live endpoint can
+be inside it. Inserting a row inside any run invalidates this shortcut
+until publication. The [retirement tests](../scaffolding/tests/native_generic/check.tower)
+insert a live row inside each side in turn and check the work, the
+surviving links and the detached count.
+
+When indexes already describe the changed bytes and surviving readers,
+the host may need only a count of the displaced rows. Before the first
+retirement, subtract the kept prefix and suffix from the live count at
+entry to the splice. New rows lie between the prefix and the displaced
+interval. Limit the combined probe to 64 links. If either end exceeds
+the remaining budget or any row was already retired, count the interval
+directly. Retirement checks the endpoints during the walk or verifies
+the number of entries removed from the site indexes.
+
+The retirement walk removes site entries within each call frame. It
+also clears displaced return links and processes allocation lifetimes
+in occurrence order. The heap layout query runs after the walk, so
+the host can remove the whole interval from heap order in one step,
+including read destinations whose validity depends on heap extent.
+The input read index uses the same interval.
+
+For a long splice with a small memory index, the host can remove the
+interval from each byte's readers and writers without looking up every
+displaced access. A byte becomes inactive only after both sets are
+empty. The same [lookup budget](#finding-dependencies-at-a-splice-join)
+as capture limits the page scan. Short spans, larger indexes and pending
+schedule entries keep the per-access walk. The [splice regression](../scaffolding/tests/native_generic/check.tower)
+removes a long run with and without an allocation and its release,
+then checks the accepted parent after cancelling each change.
+
+When a splice displaces most of a dense run, each site index can
+also supply its own retirement count. An index orders visits by
+activation and then by occurrence label. If its first and last visits
+belong to the same activation, one label range covers exactly the
+displaced visits. Check every site before changing any index. If a
+site spans activations or the interval contains an allocation lifetime
+change or a return, use the ordinary walk. It preserves wakeup order
+and clears displaced return links. Holes, wide values and incomplete
+indexes also keep the walk.
+
+During preview a single label interval can mark the removed rows.
+Their serials still identify the original sources. Queue admission,
+reverse readers, dispatches, output and the semantic trace all honor
+the interval. Before another insertion or retirement, set the flags
+on its rows while the links still identify both ends. Otherwise the
+detached sweep drops empty pages directly. Full survivor pages need
+no changes. On a retained partial page, check every initialized slot
+by label, including slots on the final page when it has no survivors.
+The [interval regression](../scaffolding/tests/native_generic/check.tower)
+places a displaced reader there by inserting it between earlier rows.
+
+An insertion between retired rows splits their run. Before unlinking
+the runs, walk the affected list again and exclude surviving rows.
+An inserted row can itself retire before publication. Skip that nested
+run until its own turn in the list, preserving its links. Each unlink
+updates both neighbors, even when two runs touch. The total retirement
+count determines when to release the work queue and write buffers,
+including when a splice skipped the list.
+
+The site index orders visits by the opening call and then by visit
+order. Within one ordinary replacement region a visit at the same
+stack depth or deeper cannot return to an ancestor of the previous
+visit. It can use the next gap directly if the right neighbor belongs
+to a call in the old suffix or there is no neighbor. The host verifies
+the position before recording the depth in this pass. A shallower
+return, a storage change or an uncertain bound takes the ordered
+insertion path. Thread scheduling, pending site insertions and splice
+searches use that path throughout.
+
+A serial decision rejoins in the activation that made the decision
+or at its return. Every call begun inside the displaced path has
+finished by then. In a site index all such activations lie between
+the first and last displaced occurrence labels. For a large path,
+erase that range of call labels together. A call begun earlier can
+own rows on both sides of the decision, so erase only its displaced
+occurrences. Keep the row walk for return links, readers and memory
+effects. A thread switch can leave a call suspended across the join,
+so threaded regions keep separate activation bounds.
+
+A serial decision can remove visits by index independently of how it
+captured the bytes. Each site must have one activation and the interval
+must have no lifetime changes. Earlier holes must already be outside
+the indexes and accounted for in retired runs. Bound the work by the
+number of displaced rows, charging for sites, pages and initialized
+byte slots. A pending site insertion, thread event, foreign call site
+or physical address loan keeps the ordinary walk.
+
+To count the displaced rows, subtract the live prefix and suffix when
+a bounded walk reaches both boundaries. Earlier holes count against the
+walk budget and contribute nothing to the live count. When the index
+removes a whole decision interval with no earlier hole inside, list the
+retired run and use its label bounds for liveness. An insertion outside
+the interval leaves those bounds intact. Mark the rows individually
+before splitting the interval, relabeling it, retiring another run or
+returning rows to the free lists. When dropping whole pages, only
+partly retained pages need individual marks.
+
+A serial splice can also erase complete calls from a site index when
+it rejoins an older activation. For a site with several activations,
+both the first and last owning call must lie inside the displaced
+interval. The call order then puts every intermediate activation there
+too. Each call returns before the join. A heap allocation, release or
+resize in those calls still requires a walk. Keep the ordinary walk for
+mixed owners, threads, physical address loans and incomplete intervals.
+
+An address lookup can start from one of sixteen previous upper bounds
+in the session. Check the slot against the current length and compare
+both neighboring bases with the address. A collision, a moved allocation
+or a reused slot can only narrow the ordinary binary search by those
+comparisons. No allocation address or pointer survives in the hint.
+
+When several heap births leave together, filter the allocation order
+in place. Check that each removed birth still names the same allocation.
+Preserve the order of every survivor. A release inside the same cut
+needs no notification, but an outside release can still observe the
+change.
+
+If publication frees exactly a suffix of stack allocation IDs and
+there were no earlier holes, every surviving ID stays in place. After
+unlinking the dead records, a trim can copy the surviving prefix alone
+when it is shorter than the suffix and the savings cover the excess.
+Recheck the actual storage charge before finishing.
+
+The join search counts the displaced rows. When indexed capture is
+cheaper and the remaining tail is short, the host finds changed bytes
+through the index and collects readers from the tail's operands.
+Otherwise it follows each displaced row's readers. The replacement
+interval can use indexed capture independently, except during schedule
+repair. Linked retirement visits the old writers so that removing the
+last writer still projects its previous byte to the next interval.
+
+When both memory capture and value lookup need the replacement
+occurrences, one walk serves both. Capture each write and lifetime
+change before skipping a child frame or a site already visited for
+value lookup. The byte comparison includes the state left by the
+decision. The value search stops before the decision, or just after
+the retained operation at a splice. Finish collecting both sets of
+changes before waking readers and transferring dependencies. An empty
+byte table permits skipping only the byte scan. Lifetime changes can
+still wake readers, and the converse holds when only bytes changed.
+
+The byte reader index follows occurrence order. When capturing a
+write, the last reader alone can establish whether any reader lies
+at or after the join. A reader exactly at the join sees the byte
+before that occurrence writes and must participate in comparison.
+
+The first contiguous run of observed bytes can grow in either direction.
+Store it in pages of 128 bytes and consult those bytes on repeat visits.
+After a gap, enter additional addresses in the sparse map. Similarly,
+keep the initial consecutive words of allocation states together.
+Check both stores at the join, even when only one sparse map is empty.
+Release large runs after comparison and clear them when a trap or
+abandoned proposal ends the path before comparison. A later edit can
+reuse one byte page and up to 128 allocation words.
+
+For each group of seven byte addresses the sparse map packs seven
+values and their presence bits into one word. Divide the full address
+by seven to form the key. Mask a lane to eight bits before narrowing
+it, so neither the neighboring values nor the presence bits affect
+the comparison. A second map uses two bits per allocation to distinguish
+an absent observation from a recorded dead or live allocation.
+
+At publication a single retired interval can leave the list in one
+step. Insertions just outside the interval update its neighbors.
+An insertion inside it or a second retirement invalidates the interval.
+In that case the compactor checks each retirement flag, preserving
+live rows between retired ones. Otherwise it reconnects the neighbors
+and counts the skipped rows against the physical total. For a large
+intact interval with more retired rows than survivors and no wide values,
+the host can sweep the survivors directly when both counts account for
+every occupied slot. Empty slots from older edits do not contribute to
+that count. This avoids releasing rows individually before counting
+the occupants of each page. Both compaction paths count survivors in
+execution order. Only dense compaction saves that order for relocation.
+
+An unlinked schedule can use the same sweep when it retires at least
+2,048 rows and at most twice that many survive. When a schedule adopts
+an interrupted region, the host still lists the retired runs because
+the size of the replacement is unknown. The host can apply the bound
+at schedule end when the preview is settled, or at publication after
+further propagation. A rerun only selects the cost estimate. The interval
+must still be intact, every occupied slot accounted for and the wide
+value arena empty.
+
+For one large detached interval with no wide values, the host can
+leave surviving rows at their original addresses. It releases empty
+pages, relinks pages freed by earlier edits, transfers surviving output
+descriptors and rebuilds reader lists from live operands. The links
+between survivors already give the execution order, so the host follows
+them without allocating a second list of row identifiers. Partial holes
+still count against the history budget. If the excess is too large the
+host packs the remaining storage. Before any reader slot is reused, an
+allocation whose last access retired loses that upper bound. An earlier
+row in the reused slot cannot hide a surviving reader from a later edit.
+
+A row with one operand holds its producer ID in the field that usually
+locates the first operand. Longer runs occupy consecutive slots on a
+single page. Reader lists count every operand, while page occupancy
+counts only the separate runs. Packing storage with stable row IDs
+leaves the inline ID alone. Dense compaction remaps it when it
+renumbers rows.
+
+For a large run with no wide values, an unlinked splice to the end can
+bind operands as it executes and install their reverse reader links
+together. Every occupied row must be live when the splice begins.
+Free row slots from earlier edits are harmless. During the splice,
+the join looks for consumers beyond the new interval.
+Rebinding an existing operand still moves its subscription immediately.
+Before adopting a schedule or resuming propagation, install the pending
+links from the dispatch list, including internal rows. The
+[reader tests](../scaffolding/tests/native_generic/check.tower) inspect
+the preview before cancellation, then publish and edit a producer again.
+
+A producer can wake many readers before a changed decision retires
+most of them. The LLVM host groups queued readers in blocks of 128 row
+slots. An earlier reader in the same block must already be in the
+priority queue before a later one can wait behind it. Removing a
+minimum promotes the earliest waiting reader by its current label.
+Physical adjacency alone gives no order. When reversing a batch of
+reader links, the host can carry the final run into the next batch if
+at least half of the current batch can drain.
+
+A retired group can leave together only when its root and every waiting
+reader are retired and precede both heap children, the next input read
+and the earliest dirty heap access. The host checks these bounds for
+each group and reserves room in the pop budget for a full block.
+A live reader or an intervening operation keeps individual pops.
+
+If the first indexed retirement starts at the interrupted read and no
+work remains, the preview can rebuild the complete reader index.
+Clear the surviving reader heads before releasing any storage. Reuse
+a dense directory of edge pages. If any pages have been released,
+dispose of the directory so a dense append cannot cross a hole.
+Walk live operands in order, skipping the displaced interval.
+With no earlier dispatch, all the dispatch IDs precede that interval,
+so their runs and counted length remain valid. Publication checks that
+the interval did not change. It keeps the pages holding the new index
+out of the storage used to transfer writes.
+
+On Wasm32 the larger pages alone sometimes fit all new operands plus a
+full operand page for every old survivor. In that case start the index
+there and release the small pages in the sweep. Their directory slots
+are available for later growth. If no readers survive, release all the
+pages, including the reserved prefix.
+
+In an unlinked Wasm32 sweep, the host returns discarded pages from
+all five tables in one batch. The first block must have room for the
+bin heads. Each later block only needs space for a link. The host
+visits low address ranges first so the allocator can merge neighbors
+as it goes. It keeps the spare page indices in their original order.
+After transferring live writes and disposing displaced write bytes,
+it releases the batch before resizing directories or rebuilding
+reader lists. An early error also releases the batch.
+
+During preview, an old write still needs its source location. Look up
+occurrence serials on the linked rows, which include displaced writes
+until publication. A free slot may still hold an old serial. Invalidate
+the last lookup when starting, accepting or discarding a candidate.
+Retiring a return clears its call's link only if it still points to
+that return. A new return from the same activation keeps its link.
+
+A long session can create more than 2³² rows across edits even while
+each run stays within its limit. Serial zero is invalid. When the next
+number would wrap or reach a reserved range, group the serials of all
+linked rows by high byte. Reserve zero and choose a run of empty
+buckets. If every bucket has an owner, repeat within the least
+populated bucket using the next byte. This takes at most four scans
+per new range. Include displaced rows until publication prunes their
+readers and releases their slots. Compaction keeps each surviving
+serial, which can then exceed the latest one. Only a cold recording
+uses serials as row slots.
+
+An output ID indexes a page of write descriptors. A preview can add
+one write to a full display without copying the accepted descriptors.
+Each descriptor owns its bytes, including during a move into the dense
+prefix at publication. Once the host has updated the row and display
+references, it can free the unused tail pages. Count the directory,
+page occupancy and all allocated page slots in the history size.
+
+Each accepted write stores its offset in its own stream and a public
+view with its interleaved offset, length, source and occurrence serial.
+Compaction can move the physical row while the serial stays fixed.
+During execution, output membership identifies the writes whose old
+bytes a preview must preserve. Once the ordered merge finishes, that
+flag describes candidate membership for surviving writes. A retired
+write can still supply its accepted bytes until publication.
+
+Each output descriptor can link to the preceding insertion in dispatch
+order. A second change to that write updates its bytes without listing
+it twice. At the join, walk the links newest first and insert the
+visible writes in label order. An ordered run adds each write at the
+front. A write that becomes visible again can belong between two
+others. Clear the links on hidden writes as well as on writes merged
+into the display. The links use output IDs that remain stable until
+publication. The saved bytes have a separate index.
+
+The accepted display retains a count of its nonempty writes. When a
+single indexed retirement covers the first and last accepted
+writes, it covers the entire display. No visible new write can lie in
+that label interval. Count the nonempty deletions and insertions before
+reserving the change buffer. At the first old slot, emit all deletions
+in accepted order using their original offsets. Each new stream keeps
+its prefix until the last deletion. Empty writes still occupy slots.
+If either endpoint survives, the ordinary merge checks each write.
+
+For a fully displaced display, keep the position of the old interval
+and store only the inserted slots. The accepted list already gives the
+output ID and position of every deleted write. A preview looks up slots
+before and after this interval in the insertion list, subtracting the
+old count for later slots. Change ranges use the merged indices. Live
+effects and publication walk only the new slots. Deleting every write
+therefore produces zero effects even when the preview still exposes
+thousands of old slots. The [display interval test](../scaffolding/tests/native_generic/check.tower)
+checks both a bare deletion and insertions on either side, including a
+zero-length write and the stream offsets of the following changes.
+
+While each slot contributes exactly one change, its index also locates
+the change. A fully nonempty displaced display can fill the reserved
+range directly only if the prefix still has one change per slot. An
+empty insertion before the first deletion breaks that correspondence
+even when there are no change ranges yet. From the first mismatch
+onward the preview records an explicit slot index per change.
+
+When every old and new write in a fully displaced display is nonempty,
+each slot has exactly one range. An unlinked preview that has rebuilt
+the reader index can borrow whole unused edge pages after the last
+reader. Skip the small prefix on Wasm32 so every borrowed page has
+the same stride. A grouped Wasm32 page holds 512 ranges and an x64
+page holds 32. The edge table owns the pages and their addresses
+remain stable until settlement. The host clears the borrow before
+releasing or repacking the pages.
+
+When those pages are too short, a completed splice can use the retired
+write accesses instead. This requires a rebuilt reader index and the
+original retirement boundary. Each old write has six unused 64-bit
+words before the fields that identify its output. They hold two Wasm32
+ranges or one x64 range. For N displaced writes and M inserted writes
+the host needs N + M records. When M ≤ N the old writes alone suffice
+on Wasm32. On x64 a bounded search can borrow additional retired
+accesses without outputs. The vector holds any shortfall. The merged
+slot still determines the occurrence and source of a change. Both
+publication and discard end the borrow before reclaiming the old rows.
+An empty write, an interrupted rebuild or insufficient storage uses
+the ordinary range vector.
+
+Publication keeps the existing display
+if only the bytes changed. Even an empty write switching streams needs
+a new display. When replacing a large buffer, the host can keep the
+live order as runs of output IDs and release the preview slots before
+allocating the new display.
+
+Output pages remain allocated through the descriptor sweep. Visit only
+the initialized part of each physical page. Move each surviving write
+to the next dense slot, clear its old descriptor if moved and update
+the owning access. Trim the unused pages after the last transfer.
+The accepted display can have a different order from the slots in
+storage, so refresh its output IDs through the owning accesses.
+
+After assembling a splice, the host trims the candidate input before
+executing it if it needs less than half the allocation. The accepted
+input gets the same check at publication. Keeping exactly half allows
+an insertion and undo to share the space.
+
+On cancellation the [session entry](../scaffolding/host/native_generic_entry.tower)
+keeps the accepted revision visible. It moves the original input buffer
+to the owner while reclaiming the candidate. The inverse edit takes
+that buffer as its new image. It releases any spare capacity left by a
+recent growth before comparing the two images through the same splice
+logic. Each move clears the old owner. If publication
+fails before the inverse begins, closing the owner releases the saved
+input. The [display test](../scaffolding/tests/native_generic/check.tower)
+checks restoration after cancelling both an empty and a short image.
+
+When an ordered set has one entry, compare its row label directly
+with the two bounds. Only an inline entry without a directory can
+disappear without releasing storage. A single remaining entry in a
+split or pooled allocation follows the full release path. Within a
+cut over consecutive addresses, the row labels and both bounds stay
+fixed. A repeated row therefore has the same membership even when
+adjacent bytes have different values. A different row checks its own
+label. Each cut starts with an empty cache.
+
+The ordered indexes can briefly hold entries from both paths. Before
+doubling a full directory, look for room in the next eight chunks.
+Starting at the gap, move the tail of each full chunk to the front of
+its successor. This preserves order and moves the inserted entry at
+most one chunk. If there is no room nearby, split the chunk.
+
+An unlinked splice can supply the upper block of a split from another
+site. The search moves forward through the sites. On a 32-bit host a
+block holds 256 entries, reducing the number of individual allocations
+returned by long contractions. A 64-bit host uses 128 entries. Each
+new dispatch pays for eight entries. Skipping a site costs the same
+as packing one block.
+If a donor is too large, leave it for a later split and allocate
+the new block normally.
+Skip the site being extended and any pending index. Pack a donor only
+when it can give up a whole block and keep a chunked index. Leave one
+slot per block for the insertion that triggers a split. The order of
+activations and visits stays fixed, so reaching definitions still name
+the same rows. Donated blocks count toward live storage until reused
+or freed. The region releases any leftovers on exit.
+
+Those borrowed blocks can leave live entries scattered across pages
+that would otherwise merge into large free ranges. On the unlinked
+32-bit host, publication of a single indexed interval can move the
+surviving blocks if a site donated storage. Before rebuilding the reader
+lists, use their discarded pages to hold index entries and the addresses
+of their descriptors. The directories stay in place. Stop when there
+are no more grouped pages or the blocks reach one word per retired row.
+Return the old blocks with the table pages, then restore the entries
+and release the temporary pages. No index reader runs during the move.
+On failure, closing the session releases the restored blocks. Descriptors
+still waiting for restoration have null pointers.
+
+The bootstrap Wasm allocator scans free blocks from low addresses to
+high ones. For a large interval on an unlinked 32-bit host, group the
+detached index chunks by address and release the high ranges first.
+One detached chunk holds the list heads until the last release. Drain
+the lists before growing any queue and on exit. Guest allocations in
+this mode use virtual addresses. Linked hosts keep their release order.
+
+Guest hooks name their operands directly. A serial splice can therefore
+defer site insertion until a reaching definition is needed. While the
+old sites are indexed, erase the displaced occurrences. Insert pending
+rows in execution order through the cursor, stopping at its successor.
+That boundary excludes earlier retirements that still precede the old
+path. Flush the pending sites before a lookup and on all exit paths,
+including a failed match and a trap.
+
+During a splice the ordered index checks the neighbors of the most
+recent insertion before searching from the tail. A split moves the
+hint with its entry. During replacement a true append leaves the
+preceding chunk one entry short of its split threshold and starts the
+next chunk with the new entry.
+
+Increasing keys can also accumulate before an old suffix. When the
+bounded search finds no room and an interior chunk must split, keep
+the new key at the end of the lower chunk if its position is at or
+before the midpoint. The next keys can fill the lower chunk without
+shifting the old suffix on every insertion. Past the midpoint, make
+the new key the first entry of the upper chunk, leaving the long
+prefix in place. Both choices preserve order. Middle insertions in
+the final chunk and fresh recordings still split in half.
+
+A middle insertion during repair can coexist with the entries it will
+replace. A flat set that would double from 16 to 32 slots can first
+grow to 24. Filling those slots resumes the original growth schedule.
+The same rule applies at each doubling before the full block.
+
+If the chunks fit within the count for a rebuild by appends, compaction
+can shrink just the descriptor array and rename entries in place.
+More fragmented sets rebuild in order. A chronological set splits at
+each half block after its first split. A site orders entries by frame,
+so a caller returning from a nested call can fill an earlier chunk,
+even in a fresh recording. For a split site with `n` visits, charge at
+least `ceil(n / (GenSeqSplit - 1))` blocks and the directory for that
+many blocks. Pack further if the excess requires it. Track full blocks
+separately from the total payload. Free space in a flat set cannot pay
+for a pooled block's header.
+
+Publication compares the storage of the history with what a recording of
+the same rows would hold (`gen_excess`). On 64-bit hosts table pages and
+full set blocks come from page groups, which return to the allocator only
+when they are empty. Unused slots therefore count as excess. So do the
+records of the page groups beyond those that a recording would open,
+because many small edits leave many single-page groups. When the excess
+passes a tenth of the recording's storage plus 3 KiB, publication moves
+pages together, merges site blocks, packs the payload or compacts the run.
+It measures again after each step. A released block may leave just an
+unused slot, so an estimated saving proves nothing.
+
+A dense compaction can end over that budget too. It keeps a set block in
+place while its old group is full, and later sets can empty the rest of
+the group. `gen_settle_storage` then moves the pages out of groups with
+unused slots. If that is not enough, it gives back the spare capacity of
+the sets and moves once more. Each step passes over the storage once. The
+budget leaves room for the small differences between the measure and a real
+recording, so an accepted history stays within 9/8 of a fresh one plus
+4 KiB for any program. After every accepted edit the checker verifies the
+three conditions behind that limit (`storage_problem` in
+`tests/native_generic/check.tower`). The first record has never run a
+trim. For that comparison the checker requires identical set costs,
+pooled block counts and live bytes in two fresh runs. The sparse test
+adds a free row and leaves two empty edge pages on purpose. It verifies
+those holes and accounts separately for the row and edge tables, free
+row list and pool slack. The live limit always includes those bytes
+and uses the dense fresh run as its reference. The session clears the
+recording flag before every valid edit, including a no-op or a proposal
+that is later cancelled. The checker counts the fresh blocks before
+releasing the comparison run, including on unpooled hosts.
+
+A fixed-width load or store needs its previous address when a producer
+moves. The row stores both 32-bit halves of the target address in
+`access` and `incoming`. Its site supplies the width, with a zero
+extent for a fault. A literal keeps its original address. A dynamic
+operand reads its producer before updating the byte indexes. Remove
+the old effects before reusing `incoming` for a retired run. The
+row flag distinguishes a high address from an access record id during
+capture, compaction, location lookup and trace hashing. The trace
+still includes the address, width and two zero source fields.
+
+An Op, Phi or Param with a single reader can keep the consumer id
+and serial in `users` and `access`. Two flags distinguish this case
+from a fixed-width address or a blocked synchronization. The serial
+rejects a reused slot. Check the current operand before waking or
+redirecting the reader. A second consumer promotes the first edge
+into the ordinary list. Pruning can fold a singleton back into the
+row. During compaction, reconstruct readers from live operands and
+count a repeated operand of one consumer only once.
+
+Neighboring byte sets often put an access at the same position.
+Before deletion, check the chunk, slot and row in each set. A match
+at the end of another set can also prove an insertion position when
+the last predecessor is the same. Each set supplies its own payload,
+capacity and insertion hint. If a check fails, use the ordinary search.
+A final key at or above the requested key proves an inclusive upper
+bound. Keep the last chunk as a candidate and, inside the chosen chunk,
+keep its last entry. This avoids rereading those keys. An empty set
+or a larger requested key returns the end position.
+
+Recording and compaction initialize new rows, access records and edges
+in their destination slots. The page owns the address. Growing the
+directory leaves the page in place. If the live count cannot be added,
+the allocator removes the new directory entry and frees that page
+before retrying the same slot number.
+
+### Guest thread schedule rules
+
+The generic profile and the Graph and Fast interpreters run guest threads
+under the same deterministic rules (SCHED rules):
+
+1. The program starts with one fiber, its entry, running. Fibers are
+   cooperative: a fiber runs until one of its thread operations blocks or
+   its entry returns. Nothing else yields, and `work_signal_ticket` is a
+   plain increment.
+2. `work_thread_start(argument, entry)` creates a thread object, whose
+   handle it returns, and a fiber. The parent then calls `entry(argument)`
+   as an ordinary call. The new fiber runs first, nested inside the parent,
+   which stays suspended inside that call. If the child returns without
+   blocking, the parent continues after the call. A start that returns null
+   (rule 12) creates neither, and the parent does not call the entry.
+3. These operations do not block: opening a signal or gate (each gets a
+   fresh handle), closing a signal or gate, post, try, gate leave and
+   start. Closing a null handle does nothing, for a thread too. These can
+   block: a wait on a signal whose count is 0, entering a gate that has a
+   holder, and closing (joining) a thread whose entry has not returned.
+4. A post makes the first waiter ready if the signal has waiters;
+   otherwise the count grows by one. A wait with a positive count takes one
+   and continues; otherwise it blocks. A try with a positive count takes
+   one and returns 1; otherwise it returns 0. A try never blocks.
+5. Entering a free gate makes the caller its holder; otherwise the caller
+   blocks. Leaving clears the holder. If there are waiters, the first
+   becomes ready and is made the holder at once.
+6. When a thread's entry returns, its fiber is done and its thread object
+   is marked done. Every fiber blocked closing it becomes ready, in waiter
+   order. Closing a done thread continues at once.
+7. Waiters of an object, and the ready queue, are first in, first out.
+8. When a fiber blocks, it joins the object's waiters. Every parent
+   suspended inside a start's entry call becomes ready. These parents go to
+   the front of the ready queue, innermost first, ahead of the fibers
+   already ready, whose order is kept. A ready parent continues after its
+   entry call.
+9. When the running fiber has blocked or ended and no parent continues,
+   the first ready fiber continues where it stopped. If no fiber is ready
+   while the entry has not returned, the run traps with "Every guest thread
+   is waiting: the program deadlocks".
+10. The program ends when its entry returns. Fibers that are still ready
+    or blocked are abandoned.
+11. Handles are fresh addresses outside guest memory. Unlinked sessions
+    assign them in creation order starting at `0xc0000000` in steps of
+    16 bytes. Linked sessions allocate them in the caller. An unknown handle
+    faults with "Invalid guest thread, signal or gate handle".
+12. At most 127 started threads can be live at once. A thread is live from
+    its start until its entry returns.
+    - A start while 127 are live returns null and records it as an ordinary
+      result, with no trap. A platform `work_thread_start` does the same
+      when `pthread_create` fails
+      ([Linux threads](../scaffolding/host/work_linux_threads.tower)).
+    - Starts succeed again once a live thread returns, so a program can
+      start any number of threads one after another.
+    - The interpreters and unlinked LLVM host take the lowest free of
+      127 worker stacks of 1 MiB. The entry has its own stack. Graph and
+      Fast place worker stacks in `[0x88100000, 0x90000000)`. The entry
+      frame at each slot's start tells repair when that slot is live.
+      The recorder grows backing storage on demand and releases it when
+      the run finishes. Later edits read the recorded byte producers.
+    - Frame layout and the main stack limit still differ between engines.
+      A common slot size alone does not guarantee identical behavior at
+      the last byte of a stack.
+    - The [thread limit fixture](../scaffolding/tests/whole_program_generic_thread_limit_fixture.tower)
+      attempts 130 starts from a 600,000-byte input frame. Each worker
+      keeps a local byte in a 64 KiB array across a wait. Without early
+      joins, starts 128 through 130 return null. Edits release up to
+      three slots before those starts.
+
+### A changed thread schedule
+
+The generic profile runs guest threads as fibers in one deterministic
+schedule. A thread operation whose arguments change can change a
+scheduling decision: which fiber runs next, whether a wait blocks, or
+which waiter a post wakes. The host then runs the new schedule from that
+first changed decision as a schedule region. Its rows go before the old
+rows. At each later thread event it compares the new fibers and the
+synchronization objects that later old rows name with the old run's state
+at its thread events. At the first match it retires the old rows up to
+that event and compares values as at the join of a changed branch. The
+rest of the old run stays reusable.
+
+The comparison requires equal object counts. Opening a signal or gate
+appends an object, and closing it leaves its slot in the schedule. If
+the old run had no synchronization operations and repair reaches its
+first such open, no later state can match the old count of zero. The
+host registers the readers of the repaired prefix, retires the old
+continuation and executes the new schedule from the open with the main
+fiber. It needs no index of old events in this case. A thread start can
+return null, so it still uses the ordinary comparison. A step limit on
+the open itself still stops execution before creating the object.
+
+Conversely, suppose the first old row to replace opens a signal or
+gate successfully. Every possible old match then has at least one
+more object than the kept prefix. Until the new schedule adds an
+object, the unlinked host can wait to build the old event index.
+For at least 2,048 pending rows with no wide values or earlier
+retirements it also records the operands and delays their reverse
+reader links. It installs those links before the first possible
+comparison.
+
+For an intact old run with a running fiber, the unlinked host can also
+defer the index when the first row is an ordinary operation. It counts
+the synchronizations in the kept prefix and subtracts them from the
+live total before inserting any replacement rows. A new activation has
+no old match. In Graph and Fast every enclosing call of an old
+operation must have existed at the region boundary, including in
+a worker. Skip the search inside a newly created call and resume it
+when the fiber returns to an old activation.
+
+In the LLVM host only an old visit in the same activation at or
+after the replacement boundary can match. The site index orders
+visits by activation and then by occurrence. Test the first and
+last keys. If a parent and a child bracket the probe, look up the
+first key at or above the boundary in the requested activation.
+A later activation there proves absence. Search forward from the
+first chunk, doubling the distance until the key is bracketed. A
+possible hit still requires the ordinary state comparison.
+
+Both the object count and the fiber count can only grow. A recorded
+synchronization can add at most one of each. An old state with either
+count below the new one cannot match this or any later new event.
+Derive the next state from the old operation and omit the impossible
+candidate from the index. If even the remaining synchronizations cannot
+close the gap, stop searching and keep the exact pending row count for
+the step limit.
+
+While both counts agree, an event at another site or in another
+activation cannot match the current probe. It may still be the first
+match for a later probe. Keep its fiber key and, if enough Sync events
+remain to name all handles, its object key. The latter uses the unused
+`incoming` word of a Sync, Join or Return. A Spawn call keeps its
+return link. Once the index knows the last uses, it selects the right
+key for each event in occurrence order.
+
+At the first possible match, compare the full state when any old
+synchronization remains. Otherwise no later event can name an object,
+so use the ordinary last-use comparison. An exact match ends the
+search immediately. At the first uncertainty build the ordinary
+index, counting each derived transition once. The
+[schedule checks](../scaffolding/tests/native_generic/check.tower)
+shift a close past a post. A dead signal count allows an immediate
+join. With a later observer, the next post must still find the
+earlier one through either kind of key.
+
+When an open rules out every old match during adoption, the host first
+installs readers for the interrupted splice. It can delay links for the
+rest of the replacement if the displaced tail occupies one intact
+interval of at least 2,048 rows. The live and retired counts must cover
+all occupied rows and the wide value arena must be empty. Inserting
+new rows can change the old labels. Keep the list of retired runs
+until the schedule ends. If the sweep bound holds and no more work can
+change the run, use the final labels to identify the retired interval.
+Otherwise install the delayed readers and retain the list.
+
+If the schedule ends without such a comparison, one intact retirement
+through the tail can let the preview build the reader index once for
+all survivors. The replacement precedes the old tail. If the earliest
+queued row is in that tail, every queued row has retired. A paused
+read after the decision also has no surviving observation there.
+A live queued row, a trap, a pending splice or an unsettled heap still
+requires the ordinary reader links before propagation resumes.
+
+In the unlinked LLVM host a signal's permit count can change without
+changing which fiber runs. At the immediate post-dominator the host
+first searches for an exact match, including shifted occurrences. If
+only permit counts of signals with no waiters differ, the control-flow
+region ends there. The host compares the usual live-ins and written
+bytes and sends the old and new counts to the next use of each affected
+signal in occurrence order. A successful try can return the same bit
+while the counts still differ. Its ordinary readers then stay idle,
+and the count change continues to the next signal use.
+
+Equal counts or the last use end that propagation. Changing a handle
+or encountering a wait that blocks on either path returns control to
+the ordinary scheduler at the affected operation. It derives the edited
+prefix from the thread operations and applies outstanding differences
+to the old side when comparing candidates. The
+[wait fixture](../scaffolding/tests/whole_program_generic_permit_wait_fixture.tower)
+changes two counts while a worker waits and changes whether the caller
+must wait for that worker's post.
+
+In the [threads fixture](../scaffolding/tests/whole_program_generic_threads_fixture.tower)
+every revision rejoins the old schedule. Adding a worker before the
+others still reruns most of the program, because each later worker's
+weight and first-entry flag depend on how many workers came before it.
+
+The Graph and Fast interpreters run the same schedule and keep no copy
+of it. As the LLVM host does, they derive the schedule at a position from
+history. Replaying the thread operations before it in order, with their
+recorded handles and results, gives every fiber's state and every
+synchronization object. A thread starts at its spawn row. Its entry has
+returned when a row of another fiber follows its rows, because a running
+fiber stops only at its own thread operations or by returning. A fiber
+that is not running waits after its last thread operation. Its frames are
+rebuilt from history after that row when the schedule first runs it
+again. A changed decision whose arm reaches a thread operation starts its
+schedule region at the decision. The decision's fiber rebuilds its frames
+there, and every other fiber resumes after its last thread operation. A
+changed thread operation or callee starts the region at its call. The
+interpreter checks whether an arm can reach a thread operation before
+running it, including through recursive calls. This check follows the
+selected successor up to the checked join. For example, removing an
+early return can make a signal after the `if` reachable. Starting the
+schedule at the decision lets the interpreter execute the intervening
+work once. The old rows stay live while the region runs.
+
+Graph and Fast can rule out a new thread operation at a call site
+absent from the old run. A 64-bit mask uses the low six bits of the
+call's source offset. Set the bit when recording a call or publishing a
+new occurrence. Preserve it across copies and compaction. Never clear
+a bit on retirement because other calls can share it. A clear bit
+excludes that site. A set bit, including a collision or a retired
+site, requires the ordinary search.
+
+At the first possible match, Graph and Fast derive the old schedule in
+occurrence order. Before
+each eligible old operation, they compare a hash of the scheduler state
+and each fiber's position. If the hashes agree, they compare the
+derived state directly and stop at the first safe rejoin. The search
+keeps pairs of row IDs and hashes for earlier candidates. Only a miss
+needs the complete index. Once the search accounts for every published
+thread operation, it can leave the following ordinary rows untouched.
+Pending creations do not count. Skipping a pending retirement in the
+prefix can delay the stop. Later probes use the index in occurrence
+order and derive the old state again for each exact comparison. A
+failed proof of reader coverage excludes that row from later searches.
+
+A fiber that ran in the region compares its frames with the old frames
+rebuilt from history, pairing saved values and decisions. A fiber that
+has not run in the region must wait after the same row. A match also
+needs the old rows it would retire to reach later rows only through those
+pairs and through memory. The region then retires the old rows up to the
+match, places its own rows before them, and moves the later readers of
+each paired value and the rows under each paired decision to the new
+producers. A region without a match retires every old row after its start
+when it reaches the end of the program. In the threads fixture and the
+[round-robin fixture](../scaffolding/tests/whole_program_thread_rounds_fixture.tower),
+an edit that keeps the set of workers can rejoin. Adding or removing a worker
+changes the fibers and objects every later state holds, so no old state
+matches and the region runs to the end of the program.
+
+The LLVM host can rule out a match before building the schedule index
+when a replacement opens a signal or gate. Each object needs a recorded
+open or thread start. Closing it retains its slot. If the kept prefix
+already accounts for every possible creator in the complete site lists,
+the new object count exceeds every old count. Failed starts count toward
+the upper bound. A new thread start alone cannot prove a new object
+exists because it can hit the thread limit. This test excludes linked
+guests and deferred site entries. The replacement still executes under
+the ordinary step limit.
+
+The LLVM host can wait for a possible match before building the index.
+This requires an unlinked guest, a running fiber, no adopted region
+and no earlier retirements. Subtracting the kept prefix from the live
+row count gives the exact pending count for the step limit. If the
+first old row opened a signal or gate, every possible match includes
+that slot, even after a close. Wait until the replacement creates
+another object.
+
+When the first old event has the same site and activation, compare
+the schedule there before visiting later events. Check every object
+because its last use is still unknown. Equal states rejoin immediately.
+If a signal count differs, a later use can make that difference
+observable. Build the ordinary index using the transition just computed
+for its first event. The [first event tests](../scaffolding/tests/native_generic/check.tower)
+exercise a close followed by an open at the step limit, a changed count
+with and without a later use, and an equal post followed by 2,048 rows.
+
+For a unique join in the entry frame, the LLVM host can derive the
+old signal count directly from recorded visits. This requires one
+running entry, one signal, no waiters and complete site lists. The
+first and last visits of each site must establish which lists lie
+entirely between the boundary and the join. The host merges up to two
+lists of posts, waits or tries by current label. It checks the handle
+and recorded result at every step and counts other intervening joins
+for the event position. For example, a failed try followed by a post
+leaves one permit even though the two operations occur equally often.
+
+For one post site and one take site, the host can instead use two
+counts. During execution it counts a successful take only when
+there is a preceding unconsumed post in the pair. The counts must
+cover every visit to both sites, including all attempts, and the
+entire lists must lie inside the interval. Then no prefix can run
+out of permits, even starting at zero. Check overflow before adding
+the difference. A missed try, a take that needed an earlier permit,
+or a site that also runs after the join defeats this proof. Sync
+retirement, a changed result or a trap invalidates the counts.
+Replacement visits have their own counts until indexing finishes.
+
+When a later operation explicitly uses that signal, different counts
+rule out a match at the unique join. Leave the old cursor in place
+for the next probe. At the immediate control-flow join the permit
+difference can still propagate to later operations. Use the ordinary
+event index there and whenever the proof is inconclusive. It can
+also find a match if the count is no longer observable.
+
+The [signal tests](../scaffolding/tests/native_generic/check.tower)
+check that a later probe can match after unequal counts, with one or
+16,384 later uses. They also cover a later post at the same site,
+a different handle at the endpoint, and propagation at the immediate
+join.
+
+Building the schedule index can still require a walk of the old suffix
+in both engines. The LLVM host indexes old thread operations and
+potential joins in occurrence order. It derives the schedule from
+those operations, without saving a copy at the start of the region.
+For an unlinked guest, the number of opened objects determines the
+handles in order. When every object is still named after an old event,
+the lookup key includes their counts, owners, waiters, kinds and
+completion states. Other events use the fiber key alone, since a dead
+object may differ at a valid join. Linked guests also use the fiber key.
+The host merges both candidate lists in old occurrence order, compares
+the states exactly and takes the first match. Consulting an earlier
+candidate in that index only reconstructs old scheduler state. The
+running guest stays at the new event.
+The [permit count fixture](../scaffolding/tests/whole_program_generic_schedule_permits_fixture.tower)
+exercises repeated visits to the same sites with different signal counts,
+including a second signal with an unchanged count.
+The [multiple signal fixture](../scaffolding/tests/whole_program_generic_multiple_signals_fixture.tower)
+alternates two handles at a single site and keeps using the second
+after the first closes. Both Linux and Wasm compare these single-fiber
+cases against ordinary platform signals as well as fresh recordings.
+Finding a match at a cost independent of suffix length remains open.
+
+An allocation that switches between failure and success, a reallocation
+that switches between moving and staying in place, and a free whose target
+changes are decisions whose outcome is a value. The allocator layout
+replay retires or creates the birth, copy lanes and death each outcome
+records, and places every later block from that birth on.
+
+### A trap ends the live history
+
+The trapping occurrence records the message and offset. Only writes
+before the trap contribute to output. An edit that introduces a trap
+retires the rest of the old run. When another edit changes the decision
+that led to the trap, the new path executes from that decision. The
+engine records the operations it reaches beyond the old stop.
+
+The control-flow graph keeps the successor of an explicit `trap(...)`
+so a branch that avoids the trap can still find its join. In the generic
+LLVM guest, `tower_generic_trap_v2` ends the run and returns zero, which
+makes the guest return before taking that edge. Graph and Fast set the
+recording limit to the trapping row before the next guest operation.
+
+The [trap fixture](../scaffolding/tests/whole_program_generic_trap_tail_fixture.tower)
+traps on `!` in the input loop and on `?` in a helper. Editing `L!x`
+to `Lax` reaches a 40,000-iteration loop. Restoring the trap removes
+those occurrences. The [differential test](../scaffolding/tests/native_generic/check.tower)
+compares the result, occurrence counts, semantic trace and retained
+bytes with a fresh recording after each edit.
+
+The checker walks both histories in order. It hashes each live row
+at its recorded call depth, following frame links when the activation
+changes. A cancelled compiler expansion can exceed the Wasm32 address
+space when both histories are live. For an expected recording limit
+before any output, the checker can run the fresh guest first, verify
+its reads and stop, and retain its metrics and one hash per occurrence.
+It checks the candidate against that sequence before and after collection.
+Only the checker reads the saved hashes. Schedule comparisons still
+require both histories.
+
+The same fixture traps on `~` with an input-dependent offset. A change
+from `0~` to `1~` keeps the trap live and updates its recorded result.
+Graph and Fast use the second operand. The generic LLVM guest passes
+the producers of both the message pointer and offset to the trap hook.
+The message is read from guest memory through its terminating zero.
+The accepted text stays live while a candidate owns its new message.
+Changing the message bytes can therefore change the trap even when
+the pointer stays equal.
+The `AA0~`, `AA1~`, `AB1~`, `CB1~` sequence switches between equal
+bytes, edits the new source, then edits the displaced one.
+
+### Resume entries in large functions
+
+Rebuild the host and the instrumented guest together. The generated
+site table exports `tower_generic_sites_v4`. The new layout includes
+operand recipes for interrupted assignments. A mismatched pair fails
+at native link time or at Wasm instantiation.
+
+For a shifted input, the LLVM host keeps the first read if its bytes and
+count still match. When the old run observed EOF or read past the new
+end, a later observation must change. The host can seek a rejoin from
+the next read even when repeated bytes still match at their old positions.
+If the old run stopped early, the edit may be entirely unobserved.
+The host checks the input observations before dispatching guest work.
+An unsuccessful read on another stream observes no stdin bytes. Its
+argument dependencies stay live, and a fault can still depend on the
+available count. Search the ordered index by each chunk's last key so
+a match inside the first chunk needs no probe beyond it.
+
+A failed read records the cursor it saw. An earlier read can widen,
+queue the failed read, and change a branch that removes it before
+it runs. The branch or schedule join must compare against the
+position on the displaced read. Looking back to the earlier read
+would see its new end twice and leave the next byte stale. In the
+[mixed read fixture](../scaffolding/tests/native_generic/mixed_reads.tower),
+changing `FBxyz` to `FAxyz` removes the failed read. The last output
+byte must change from `y` to `z` and return to `y` on undo.
+
+For an ordinary length change outside a splice rerun, the unlinked
+single-threaded host can queue the first changed observation and keep
+the next read's row ID. Earlier decisions can replace those reads.
+Before the queue reaches that row or empties, the host looks up its
+current label and queues the remaining changed observations in order.
+This happens before heap placement and step-limit checks use the queue
+head. The [mixed-read test](../scaffolding/tests/native_generic/check.tower)
+changes `abxy` to `acxz1`. The first field stays equal, the second
+changes and EOF moves. It checks cancellation, publication and undo.
+
+At the start of a splice rerun, find the effective end of the last
+successful read in the kept prefix. A previous edit to its request
+may have changed that end. The rerun appends reads in occurrence
+order. Advance the cursor by the number of bytes each read delivers.
+Failed and empty reads leave it unchanged. Relabeling preserves this
+order. A rejoin or transfer to the scheduler ends the rerun before
+the host shifts any remaining reads.
+
+During a splice rerun the cursor can still be inside the inserted
+bytes. Only a continuation past the last old read can match there.
+The first old visit to a site in the current activation keeps its
+position relative to that read. A failed lookup therefore applies
+until the cursor reaches the end of the insertion. From that point
+each distinct mapped cursor gets its own search.
+
+Finding a read that ends at the mapped position also locates the next
+read in the index. If that next read is at or after the proposed join,
+the position still matches. If it occurs earlier and consumes bytes,
+the position has already changed. Only an earlier failed or empty read
+requires another bounded search for a consuming read before the join.
+A mapped cursor can still be inside the file when the old run stopped
+reading before that byte. After a miss in the first chunk, compare the
+cursor with the last retained read's end, including any position shift.
+Old read ends never decrease. If the last one falls short, no number
+of intervening empty reads can supply that cursor. The same check
+can prove that the cursor stayed put between a read and a later
+back edge. If the last chunk starts below the target and ends at or
+above it, no earlier read could have reached that position. Search
+inside that chunk, counting an advance only if it precedes the candidate.
+A byte consumed after the back edge leaves the match valid.
+The [read tests](../scaffolding/tests/native_generic/check.tower)
+check one chunk probe for an adjacent match, two for a missing cursor
+and three for the back edge after a long stretch of empty reads.
+
+After a rejoin moves the remaining reads, their positions refer to the
+edited input. A later change in request width can move the cursor again.
+The host searches forward from the next retained read in those edited
+coordinates. If the read that triggered the search survives the join,
+the host checks its current count and destination against the recorded
+access. A difference puts the read back in the ordinary work queue.
+When a new thread operation takes over, the scheduler can use the
+already matched bytes without indexing the old input at edited offsets.
+
+The splice lookup starts at the first eligible chunk of occurrences.
+It doubles the distance searched until it brackets the desired input
+position, then bisects that interval. The number of probes depends on
+the position of the match, independent of how many chunks follow it.
+Input copying, settling shifts and updating output ranges have separate
+costs. This lookup does not cover the thread schedule index.
+
+A corrected memory fault resumes at the faulting effect. The compiler splits the block
+before a resumable effect so earlier loads and computations keep their
+recorded producers. The host checks the first hook's site, activation
+and whether it starts a call or publishes the result of one,
+including when the read immediately rejoins. The hook performs the
+access once. Calls into guest functions and syncs have a separate
+continuation after the call. On a step limit the terminal row has no
+effect. It can identify a read site without having observed an input
+position. If an earlier region shrinks, enter the interrupted instruction
+before its hook. A decision that already ran and chose a
+new successor resumes at the terminator instead.
+
+When a limit interrupts [parallel Phis or parameters](../scaffolding/tests/native_generic/resume_group.tower),
+the host resolves the remaining assignments before entering the next
+block. Each Phi records which predecessor led to this visit. Siblings
+use the first Phi's predecessor order and the definitions reaching the
+start of the group. This preserves both prior values when two loop
+variables swap. Parameters use their callers' recorded operands.
+`tower_generic_moves_v1` supplies Phi producer sites and typed literals.
+
+A repair enters an instrumented function through one restore block. The
+block loads every value that is live at some resume block of the function
+from a fixed slot in the host's transfer buffer, then switches to the
+requested block. The host fills only the values live at that block, from
+the block's bit mask in `tower_generic_livemasks_v1`, and leaves the other
+slots zero. One restore sequence serves all the resume blocks. The
+compiler counts both value slots and producer slots. When the product
+of the slot count and the number of resume targets exceeds 32,768, it
+keeps the slots in memory. Promotion can introduce a phi per slot at
+each target even when the live masks are sparse. The threshold leaves
+room for ordinary Wasm locals and multiword values. Larger functions
+still need stack and local-limit checks on each target.
+
+In the earlier Intgine trial, `update_gameplay_world` had 4,430 resume blocks
+and about 330 live values at each. A per-block load sequence made the
+instrumented module 305 MB of bitcode, and `llc` ran out of memory. With
+the restore block the module is 32.6 MB, and the crude port's recorded
+scene and interval game build and pass.
+
+### Foreign calls that take guest memory
+
+Guest memory is virtual in this profile, so a foreign function cannot
+dereference a guest pointer. A call that passes or returns a pointer compiles
+when the declaration carries a
+[`ForeignAccess`](../scaffolding/library/foreign_access.tower) attribute:
+
+```tower
+[foreign_access(foreign_counted(1, 2, 1), foreign_counted(0, 2, 1))]
+extern fn mirror(dest: u8*, source: u8*, length: usize): void;
+[foreign_returning_within(foreign_reads(foreign_text(0)), 0)]
+extern fn find(text: u8*, byte: i32): u8*;
+```
+
+A range names a pointer parameter and its extent: a fixed byte count, a
+count parameter times an element size, or elements through the first
+all-zero one. The call becomes one effect row. The host copies the read
+range and the write range into host buffers, calls the function through
+the module's evaluator with the buffers in place of the guest pointers,
+and records the written bytes as the row's effect. The row reads both
+ranges, so bytes the function leaves alone keep their values, and a later
+edit to any byte in either range or to an argument calls it again. A
+returned pointer must be null or lie within the named parameter's range,
+and it maps back to the guest address. A parameter named by both ranges
+gets one buffer. Ranges of different parameters must not overlap.
+For a zero-byte range the function can still distinguish a null pointer
+from a non-null pointer. The host preserves that distinction, including
+when one parameter names both the read and the write range.
+
+If a terminated range reaches the allocation boundary without a zero,
+the call faults before publishing any writes. The readable prefix
+stays subscribed to its producers. Inserting a zero in that prefix
+can make the same call succeed on the next edit.
+
+Without a contract, a call that passes guest memory or returns a pointer
+is a compile-time error. A contract covers at most three arguments, one
+read range and one written range, and a scalar or pointer result. The
+function must not call back into the guest. The
+[foreign fixture](../scaffolding/tests/native_generic/foreign_fixture.tower)
+matches fresh recordings and the uninstrumented module on x86_64 and wasm32.
 
 ## Direction: typed repair blocks
 
@@ -637,21 +2072,24 @@ static site once on entry to a chain. A proven ready successor can be reached
 by a direct branch. LLVM can lower the selection to branches or a jump table.
 Wasm can express it with structured branches and `br_table`.
 
-The [LLVM lowering](../scaffolding/backend/native_opcodes.tower) walks the
-original SSA uses before inserting recorder calls. It scans backwards to
-find runs of scalar operations within a basic block. A select may occur
-inside a run. Loads, stores, ordinary calls and terminators end it. A scalar
-can branch to its sole scalar consumer in the run, even when that consumer
-uses the result twice. For a nonadjacent pair the compiler also checks for
-competing users of the producer's inputs. It leaves those pairs on the
-shared dispatcher.
+The recorded-shape LLVM lowering, since removed, walked the original SSA
+uses before inserting recorder calls. It scanned backwards to find runs of
+scalar operations within a basic block. A select could occur inside a run.
+Loads, stores, ordinary calls and terminators ended it. A scalar could
+branch to its sole scalar consumer in the run, even when that consumer
+used the result twice. For a nonadjacent pair the compiler also checked
+for competing users of the producer's inputs. It left those pairs on the
+shared dispatcher. The [generic lowering](../scaffolding/backend/native_generic.tower)
+does not group runs: a repair resumes the original function at a recorded
+block and runs ordinary code to the region's join.
 
 In the [typed fixture](../scaffolding/tests/whole_program_typed_blocks_fixture.tower)
 the integer add feeds both operands of `next * next` across an independent
-float calculation. Each step still publishes a typed result and calls the
-scheduler to check convergence and bind the next ready occurrence. If the
-scheduler selects the square after the add, a direct branch skips the
-multiway dispatch. If the float needs work first, the dispatcher handles it.
+float calculation. Under the removed lowering each step published a typed
+result and called the scheduler to check convergence and bind the next
+ready occurrence. If the scheduler selected the square after the add, a
+direct branch skipped the multiway dispatch. If the float needed work
+first, the dispatcher handled it.
 With wrapping `u32` arithmetic, changing `next` from 9 to −9 executes the
 square once. Both results are 81, so the integer write stays reusable and
 stderr gets no new mark. Each dispatched instruction keeps its own receipt.

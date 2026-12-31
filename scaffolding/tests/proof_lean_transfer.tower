@@ -4,7 +4,7 @@ import utility_checks;
 // Connect the guard's two projected bodies to the shared source
 // and exclusive destination in the heap proof. Use the Foundation
 // evaluator for the entire call, through its final cleanup.
-fn lean_transfer(): void {
+export fn lean_transfer(): void {
     puts("namespace TransferGuard");
     puts("open Cells.ElementCopy");
     puts("set_option backward.match.sparseCases false");

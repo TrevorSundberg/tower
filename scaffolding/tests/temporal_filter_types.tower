@@ -1,0 +1,13 @@
+import tower;
+
+// One reproducible sequence for both interpreters and both compiled targets.
+// Each output effect has a fixed width in these two filters. A surviving
+// ordinal must keep its own ID even when the input changes control flow.
+struct FilterImage {
+    input: u8[18];
+    size: usize;
+    output: u8[24];
+    length: usize;
+    writers: usize[24];
+}
+var FilterTrials: usize = 96;

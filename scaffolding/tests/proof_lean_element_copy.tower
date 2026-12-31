@@ -3,7 +3,7 @@ import utility_checks;
 
 // Extend the inferred heap proof while its slot names are in scope.
 // The owner supplies the live extent. Only the guard takes indices.
-fn lean_element_copy(examples: bool): void {
+export fn lean_element_copy(examples: bool): void {
     puts("namespace ElementCopy");
     puts("open Indexed");
     puts("");

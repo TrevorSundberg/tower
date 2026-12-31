@@ -1,0 +1,113 @@
+import tower;
+import native_generic_entry;
+import native_generic_session;
+import .library.vector;
+
+// The shared-heap interval API for guests lowered with the generic temporal
+// profile. A chain of sessions records a live simulation one interval at a
+// time: each interval starts from the allocations its predecessor left, and
+// a correction to one interval passes its heap changes on to the next. One
+// owner holds each interval; serialize recording and repair across the chain.
+
+// Record the next interval over the live allocations its predecessor left:
+// exactly the regions its last projection returned. The first interval has
+// no predecessor and lends the caller's regions. The guest runs once, and the
+// caller's heap then holds its result. The first accepted revision is 1.
+export fn tw_native_record_next(prior: GenGuest*, owner: GenGuest*, input: u8*, length: usize,
+    regions: GenRegion*, count: usize): bool {
+    if !gen_guest_usable(owner) || owner.latest != 0 || owner == prior || (input == null && length != 0) ||
+        (count != 0 && regions == null) { return false; }
+    if prior != null {
+        if !gen_guest_usable(prior) || prior.pending != 0 || !prior.run.linked || prior.follows != null ||
+            prior.accepted == 0 || prior.projected != prior.accepted { return false; }
+        var known = &prior.run.surviving;
+        if known.length != count { return false; }
+        for (var i: usize = 0; i < count; i++) {
+            if known.data[i].address != regions[i].address || known.data[i].size != regions[i].size { return false; }
+        }
+    }
+    owner.latest = 1;
+    if !gen_record_from(&owner.run, input, length, regions, count, true) || !gen_physical_publish(&owner.run) { return false; }
+    owner.accepted = 1;
+    owner.receipt = 1;
+    owner.recording = true;
+    if prior != null { prior.follows = owner; }
+    return true;
+}
+
+// Prepare a correction from a complete input and the incoming heap changes,
+// each the address, the byte this interval last saw and its replacement.
+// Accept or discard it with tw_native_accept or tw_native_discard. The base
+// must be the accepted revision, and it must have been projected.
+export fn tw_native_heap_image(owner: GenGuest*, base: u32, revision: u32, input: u8*, size: usize,
+    changes: GenHeapEdit*, count: usize): bool {
+    if !gen_guest_usable(owner) || !owner.run.linked || owner.projected != base || (count != 0 && changes == null) ||
+        (size != 0 && input == null) { return false; }
+    if !gen_guest_begin(owner, base, revision) || !gen_heap_edits_set(&owner.run, changes, count) { return false; }
+    return gen_guest_prepared(owner, revision, 0, owner.run.accepted_input.length, input, size);
+}
+
+// Return the surviving loan and heap allocations in address order, and the
+// bytes of them that changed since the last projection, once per accepted
+// revision. On failure ignore both buffers. A short buffer keeps the accepted
+// revision unprojected, so the caller can retry with more space. A
+// correction must keep the surviving allocations and their extents.
+export fn tw_native_project_heap(owner: GenGuest*, revision: u32,
+    regions: GenRegion*, maximum: usize, count: usize*,
+    dst: GenHeapEdit*, max: usize, written: usize*): bool {
+    if !gen_guest_usable(owner) || !owner.run.linked || owner.pending != 0 || revision == 0 ||
+        owner.accepted != revision || owner.projected == revision || count == null || written == null ||
+        count == written || (maximum != 0 && regions == null) || (max != 0 && dst == null) { return false; }
+    var s = &owner.run;
+    var now: vector(GenRegion) = default;
+    defer vector_dispose(&now);
+    if !gen_surviving_regions(s, &now) { return false; }
+    if now.length != s.surviving.length { s.problem = "A correction changed the surviving heap allocations"; return false; }
+    for (var i: usize = 0; i < now.length; i++) {
+        if now.data[i].address != s.surviving.data[i].address || now.data[i].size != s.surviving.data[i].size {
+            s.problem = "A correction changed the surviving heap allocations"; return false;
+        }
+    }
+    if now.length > maximum { return false; }
+    var n: usize = 0;
+    var m = &s.outgoing;
+    for (var i: usize = 0; i < m.capacity; i++) {
+        if m.keys[i] == 0 { continue; }
+        var addr = m.keys[i]-1;
+        if gen_heap_holder(s, addr, GenNoValue) == 0 { continue; }
+        var before = convert(u8, m.values[i]);
+        var after = gen_value_at(s, addr, GenNoValue);
+        if before == after { continue; }
+        if n == max { return false; }
+        dst[n++] = {address:bits(u8*, convert(usize, addr)), before:before, after:after};
+    }
+    for (var i: usize = 0; i < now.length; i++) { regions[i] = now.data[i]; }
+    gen_map_clear(m);
+    owner.projected = revision;
+    *count = now.length;
+    *written = n;
+    return true;
+}
+
+// Read size bytes at address as the projected revision left them, including
+// changes not yet passed on or applied. The range lies in one loan or heap
+// allocation that survived the interval. A pending candidate leaves the
+// projected revision readable: a byte it changed reads as projected.
+export fn tw_native_read_heap(owner: GenGuest*, revision: u32, address: usize, dst: u8*, size: usize): bool {
+    if !gen_guest_usable(owner) || !owner.run.linked || revision == 0 ||
+        owner.accepted != revision || owner.projected != revision || dst == null || size == 0 { return false; }
+    var s = &owner.run;
+    var inside = false;
+    foreach (var &region in &s.surviving) {
+        var start = bits(usize, region.address);
+        if address >= start && address-start < region.size && size <= region.size-(address-start) { inside = true; }
+    }
+    if !inside { return false; }
+    for (var i: usize = 0; i < size; i++) {
+        var addr = convert(u64, address+i);
+        var found = false;
+        var projected = gen_map_get(&s.outgoing, addr, &found);
+        dst[i] = found ? convert(u8, projected) : gen_value_at(s, addr, GenNoValue);
+    }
+    return true;
+}

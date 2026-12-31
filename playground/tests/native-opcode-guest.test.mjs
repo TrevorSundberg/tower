@@ -60,3 +60,61 @@ test('compiled removal badges coalesce adjacent Base64 writes', () => {
   assert.equal(receipt.stdoutRemovals[0].preview, new TextDecoder().decode(removed.slice(0,32)));
   assert.equal(receipt.stdoutRemovals[0].clipped,true);
 });
+
+test('compiled removals inside the output keep a seam in the new output', () => {
+  // Four 4-byte writes. A splice rerun removes whole writes; later writes
+  // keep their occurrences at shifted offsets and are not changed bytes.
+  const encoder = new TextEncoder();
+  const writes = ['AAAA','BBBB','CCCC','DDDD'].map(text => encoder.encode(text));
+  let live = [0,1,2,3];
+  const guest = {
+    displayEffects:() => {
+      let offset = 0;
+      return live.map(i => ({occurrence:i+1,stream:1,offset:(offset += 4)-4,length:4}));
+    },
+    writeSlots:() => live.length,
+    writeAt:k => ({occurrence:live[k]+1,stream:1,offset:k*4,size:4,prefix:size => writes[live[k]].subarray(0,size)}),
+  };
+  const stats = {stdoutBytes:16,stderrBytes:0,executed:4,occurrences:4,writes:4};
+  const {view} = compiledDisplay(guest,{stats,dispatch:[]},undefined,1,1);
+  function remove(...indices) {
+    live = [0,1,2,3].filter(i => !indices.includes(i));
+    let gone = 0;
+    const changes = indices.map(i => ({occurrence:i+1,stream:1,otherPrefix:0,oldStart:i*4,oldLength:4,
+      newStart:(i-gone++)*4,newLength:0,bytes:new Uint8Array()}));
+    return compiledDisplay(guest,{stats:{...stats,writes:live.length},dispatch:[],changes},view,2,1).reply;
+  }
+  const middle = remove(1,2);
+  assert.equal(middle.result.output,'AAAADDDD');
+  assert.deepEqual(middle.stream.outputChanges,[]);
+  assert.deepEqual(middle.stream.stdoutRemovals.map(r => [r.start,r.end,r.displayStart,r.displayEnd,r.outputPosition,r.preview,r.effects.length]),
+    [[4,12,4,12,4,'BBBBCCCC',2]]);
+  const apart = remove(1,3);
+  assert.equal(apart.result.output,'AAAACCCC');
+  assert.deepEqual(apart.stream.stdoutRemovals.map(r => [r.start,r.end,r.outputPosition,r.preview]),
+    [[4,8,4,'BBBB'],[12,16,8,'DDDD']]);
+});
+
+test('compiled trap belongs to one revision even when its writes are reused', () => {
+  const writes = [{occurrence:1,stream:2,offset:0,length:1}];
+  const guest = {
+    displayEffects:() => writes,
+    writeSlots:() => 1,
+    writeAt:() => ({...writes[0],size:1,prefix:() => Uint8Array.of(65)}),
+  };
+  const stats = {stdoutBytes:0,stderrBytes:1,executed:1,occurrences:2,writes:1};
+  const receipt = {stats,dispatch:[]};
+  const first = compiledDisplay(guest,receipt,undefined,1,1);
+  const trap = {message:'Expected a decimal digit',offset:17};
+  const stopped = compiledDisplay(guest,{...receipt,trap},first.view,2,1);
+  assert.equal(stopped.reply.result.status,'error');
+  assert.equal(stopped.reply.result.error,trap.message);
+  assert.equal(stopped.reply.result.output,'A');
+  assert.equal(stopped.reply.opcodeReceipt.writeBase,1);
+  assert.deepEqual(stopped.reply.opcodeReceipt.trap,trap);
+  const fixed = compiledDisplay(guest,receipt,stopped.view,3,1).reply;
+  assert.equal(fixed.opcodeReceipt.writeBase,2);
+  assert.equal(fixed.opcodeReceipt.trap,undefined);
+  assert.equal(fixed.result.status,'done');
+  assert.equal(fixed.result.error,'');
+});

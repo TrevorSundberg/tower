@@ -1,0 +1,106 @@
+import tower;
+import parse_types;
+import ..compiler.format_diagnostic_types;
+import ..compiler.format_parser_table_types;
+import ..compiler.format_types;
+import ..compiler.lr_parser;
+import ..compiler.parser_diagnostic_types;
+import ..compiler.parser_state;
+import ..compiler.parser_table_types;
+import ..compiler.semantic_program_types;
+import ..compiler.syntax_emission_types;
+import ..compiler.syntax_scan;
+import ..compiler.syntax_session_types;
+import ..compiler.syntax_version_types;
+import ..library.vector;
+import ..library.work_budget_types;
+
+extern fn parser_presentation_text(table: ParserHostTable*, kind: ParserFormatKind, first: usize, second: usize): u8*;
+extern fn format_syntax_diagnostic(input: SyntaxDiagnosticInput*, output: SyntaxDiagnosticText*): void;
+extern fn syntax_diagnostic_text_finish(output: SyntaxDiagnosticText*, description: u8*): u8*;
+extern fn compiler_buffer_free(memory: void*): void;
+extern fn bytes_append(target: vector(u8)*, text: u8*, length: usize): bool;
+extern fn bytes_compare(left: u8*, left_length: usize, right: u8*, right_length: usize): i32;
+extern fn strlen(text: u8*): usize;
+
+fn record_error(program: SemanticProgram*, offset: usize, text: u8*): void {
+    if text == null || !bytes_append(&program.error, text, strlen(text)) { trap("Cannot retain syntax diagnostic", offset); }
+    program.error_offset = offset;
+}
+
+// The host resolved each production against the pinned revision. Look up
+// the matching before-attribute on this input, never a cached error string.
+fn before_hint(view: ParserDiagnostics*, input: SyntaxDiagnosticInput*): vector(u8)* {
+    if !input.complete || input.cursor <= input.offset || input.cursor > input.size { return null; }
+    var hint: vector(u8)* = null;
+    for (var i: usize = 0 .. input.count) {
+        var option = &input.options[i];
+        if option.insertion || option.starter >= view.rules.length { continue; }
+        var rule = &view.rules.data[option.starter];
+        if rule.hint.data == null || bytes_compare(rule.before.data, rule.before.length,
+            input.source+input.offset, input.cursor-input.offset) != 0 { continue; }
+        if hint != null { return null; }
+        hint = &rule.hint;
+    }
+    return hint;
+}
+
+// Borrow the failing control stack until the ordinary LR probe finishes.
+// Only the probe owns allocations. Its contextual reads use the same
+// lexer and source without moving the reader or modifying the forest.
+fn report_syntax_error(view: ParserDiagnostics*, program: SemanticProgram*, parser: LRParser*,
+    scan: SyntaxScanInput*, item: SyntaxScanResult*): void {
+    var version: SyntaxVersion = {lexicon: scan.lexicon, emission: view.emission, ..default};
+    var table: ParserHostTable = {presentation: ParserPresentation.Syntax, userdata: &version, ..default};
+    table.states.data = view.states;
+    table.states.length = view.state_count;
+    var session: SyntaxSession = {source: scan.source, source_length: scan.size, declaration: scan.declaration, ..default};
+    session.pins.version = &version;
+    var request: ParserRequest = {control: parser, runtime: scan.runtime, table: &table, prefix: true,
+        read_id: item.id, read_start: item.start, read_length: item.length, ..default};
+    if item.error != null {
+        request.lookahead_error.data = item.error;
+        request.lookahead_error.length = strlen(item.error);
+    }
+    var error = WorkBudgetError.None;
+    var report = parser_recognizer_diagnostic_result(&request, ParserDiagnosticReader.Syntax, &session, &error);
+    if report == null { trap("Cannot collect syntax diagnostic", item.start); }
+    defer parser_diagnostic_destroy(report);
+    var message: u8* = null;
+    defer { if message != null { compiler_buffer_free(message); } }
+    if item.error == null {
+        message = parser_presentation_text(&table, ParserFormatKind.Unexpected, convert(usize, item.id), 0);
+        if message == null { trap("Cannot format unexpected input", item.start); }
+    }
+    // SyntaxOperand comes from the session and has no source spelling.
+    var listed: usize = 0;
+    foreach (var &option in &report.options) {
+        if view.operand != SyntaxTokenId.End && option.id == view.operand { continue; }
+        report.options.data[listed++] = *option;
+    }
+    var emission = view.emission;
+    var input: SyntaxDiagnosticInput = {
+        source: scan.source, size: scan.size, cursor: scan.cursor, offset: report.offset, insertion_offset: report.insertion_offset,
+        original: item.error ?? message, options: report.options.data, count: listed,
+        literals: emission.lexical.ids.data, literal_count: emission.lexical.literal_count,
+        productions: emission.productions.data, production_count: emission.productions.length,
+        repairs: true, complete: report.complete, at_start: report.at_start, statements: view.statements
+    };
+    var hint = before_hint(view, &input);
+    if hint != null {
+        if !bytes_append(&program.error, hint.data, hint.length) { trap("Cannot retain syntax hint", item.start); }
+        program.error_offset = report.offset;
+        return;
+    }
+    var output: SyntaxDiagnosticText = default;
+    format_syntax_diagnostic(&input, &output);
+    var description: u8* = null;
+    if output.production < view.rules.length {
+        var rule = &view.rules.data[output.production];
+        description = output.multiple ? rule.name : rule.full;
+    }
+    var text = syntax_diagnostic_text_finish(&output, description);
+    if text == null { trap("Cannot format syntax diagnostic", item.start); }
+    defer compiler_buffer_free(text);
+    record_error(program, output.insertion ? report.insertion_offset : report.offset, text);
+}

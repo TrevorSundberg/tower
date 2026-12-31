@@ -5,6 +5,7 @@ import ..host.graph_opcode_view;
 import ..compiler.frontend_revision_types;
 import ..compiler.execution_session;
 import ..compiler.interpreter_types;
+import ..compiler.execution_graph_storage;
 import ..compiler.execution_graph_temporal;
 import ..compiler.temporal_opcode_repair;
 import ..compiler.temporal_opcode_types;
@@ -24,17 +25,15 @@ struct SourceOpcodeOwner {
     session: ExecutionSession;
     input: u64;
     detail: bool;
-    baseline: bool;
     program_owner: SourceOpcodeOwner*;
     borrowers: usize;
 }
 
-export fn source_opcode_open(resource_root: u8*, program: u8*, baseline: bool): void* {
+export fn source_opcode_open(resource_root: u8*, program: u8*): void* {
     var owner = alloc(SourceOpcodeOwner, 1);
     assert(owner != null);
     *owner = default;
     owner.detail = getenv("TRACE_READS") != null;
-    owner.baseline = baseline;
     owner.options.source = program;
     owner.options.jobs = 1;
     owner.options.bedrock = "";
@@ -47,18 +46,8 @@ export fn source_opcode_open(resource_root: u8*, program: u8*, baseline: bool): 
     if !execution_session_compile(s, text.data, text.length, convert(u32, sizeof(usize)), req.modules) {
         puts(s.error.data ?? "Cannot check source validator"); trap("Invalid validator", 0);
     }
-    source_opcode_enable(owner);
+    assert(execution_session_graph_enable(s, 1));
     return bits(void*, owner);
-}
-
-fn source_opcode_enable(owner: SourceOpcodeOwner*): void {
-    var s = &owner.session;
-    var selected: TemporalOpcodeRequest = default;
-    if owner.baseline {
-        assert(execution_session_graph_enable(s, 1));
-    } else {
-        assert(temporal_opcode_request(&s.program, s.program.root, 1, &selected) && execution_session_opcode_enable(s, selected));
-    }
 }
 
 // The compiled entry and its world stay frozen until every site closes.
@@ -72,12 +61,11 @@ export fn source_opcode_site(checked: void*): void* {
     parent.borrowers++;
     owner.options.source = parent.options.source;
     owner.detail = parent.detail;
-    owner.baseline = parent.baseline;
     owner.session.program = parent.session.program;
     owner.session.machine.budget = parent.session.machine.budget;
     owner.session.machine.stack = InterpreterRootBase;
     owner.session.machine.heap = InterpreterStackBytes;
-    source_opcode_enable(owner);
+    assert(execution_session_graph_enable(&owner.session, 1));
     return bits(void*, owner);
 }
 
@@ -106,16 +94,16 @@ fn source_opcode_refused_guard(graph: ExecutionGraphTemporal*): SourceGuardObser
     var history = graph_opcode_history(graph, candidate);
     var id = repair.cursor;
     if graph.accepted == null || id == 0 || id > history.rows.length { return default; }
-    var row = &history.rows.data[id-1];
+    var row = history.rows.at(id-1);
     if row.kind != TemporalOpcode.Guard || row.count != 1 { return default; }
     var producer = opcode_edge_operand(history,convert(usize,row.first)).producer;
     assert(producer > 0 && opcode_position(history, producer) < opcode_position(history, id));
     var observation: SourceGuardObservation = { id: id, producer: producer, parent: row.control,
         proposed: opcode_read_operand(history, repair, convert(usize,row.first)), ..default };
     var prior = &graph.accepted.history;
-    if id <= prior.rows.length && !prior.rows.data[id-1].dormant {
+    if id <= prior.rows.length && !prior.rows.at(id-1).dormant {
         observation.surviving = true;
-        observation.before = prior.rows.data[id-1].value;
+        observation.before = prior.rows.at(id-1).value;
     }
     return observation;
 }
@@ -131,13 +119,13 @@ fn source_opcode_dispatch_evidence(graph: ExecutionGraphTemporal*, detail: bool)
     foreach (var id in &r.dispatched) {
         assert(id > 0 && id <= index.rows.length);
         var fresh = id > prior.rows.length;
-        var surviving = !fresh && !prior.rows.data[id-1].dormant;
+        var surviving = !fresh && !prior.rows.at(id-1).dormant;
         var after = opcode_candidate_value(index,r,id);
-        var kind = index.rows.data[id-1].kind;
+        var kind = index.rows.at(id-1).kind;
         if !surviving {
             if fresh { counts.new_rows++; } else { counts.reactivated++; }
         }
-        if surviving && prior.rows.data[id-1].value == after {
+        if surviving && prior.rows.at(id-1).value == after {
             counts.equal_scalars++;
             if kind == TemporalOpcode.Binary || kind == TemporalOpcode.Convert { counts.converged++; }
         }
@@ -147,7 +135,7 @@ fn source_opcode_dispatch_evidence(graph: ExecutionGraphTemporal*, detail: bool)
         var row = opcode_view_row(index, candidate, id, &cursor);
         if surviving {
             printf("dispatch id=%zu kind=%zu invocation=%zu before=%zu after=%zu\n",
-                id, convert(usize, kind), row.invocation, convert(usize, prior.rows.data[id-1].value), convert(usize, after), 0);
+                id, convert(usize, kind), row.invocation, convert(usize, prior.rows.at(id-1).value), convert(usize, after), 0);
         } else {
             printf("activated id=%zu kind=%zu control=%zu after=%zu new_slot=%zu invocation=%zu\n",
                 id, convert(usize, kind), row.control, convert(usize, after), convert(usize, fresh), row.invocation);
@@ -204,33 +192,26 @@ fn source_opcode_publish(opaque: void*, receipt: u8*, first_word: usize): void {
     var s = &owner.session;
     if owner.detail { printf("source_check_entry=%s\n", bits(usize, owner.options.source), 0, 0, 0, 0, 0); }
     var counts: SourceDispatchCounts = default;
-    if s.graph_temporal.accepted != null && !owner.baseline {
-        counts = source_opcode_dispatch_evidence(s.graph_temporal, owner.detail);
-    }
+    var repairing = s.graph_temporal.accepted != null;
+    if repairing { counts = source_opcode_dispatch_evidence(s.graph_temporal, owner.detail); }
     assert(graph_accept(s.graph_temporal));
     var run = s.graph_temporal.accepted;
-    if owner.baseline {
-        printf("checkpoint revision=%zu executed=%zu reused=%zu checkpoints=%zu bytes=%zu\n",
-            convert(usize, owner.input), run.locations.length - run.reused, run.reused,
-            run.checkpoints.length, run.checkpoint_bytes, 0);
-    } else { assert(run.checkpoints.length == 0); }
-    if !owner.baseline {
-        printf(receipt,
-            convert(usize, owner.input), run.history.rows.length, run.repair.dispatched.length, run.repair.changed_bytes,
-            run.repair.inspected, first_word);
-        var h = &run.history;
-        // Reverse consumer chains become authoritative when the selected edges publish.
-        if owner.detail {
-            foreach (var id in &run.repair.dispatched) {
-                printf("users id=%zu first_user_edge=%zu\n", id, convert(usize,h.rows.data[id-1].users), 0, 0, 0, 0);
-            }
+    var h = &run.history;
+    assert(run.had_prior == repairing && h.rows.length != 0, "Publish the selected opcode history");
+    printf(receipt,
+        convert(usize, owner.input), h.rows.length, run.repair.dispatched.length, run.repair.changed_bytes,
+        run.repair.inspected, first_word);
+    // Reverse consumer chains become authoritative when the selected edges publish.
+    if owner.detail {
+        foreach (var id in &run.repair.dispatched) {
+            printf("users id=%zu first_user_edge=%zu\n", id, convert(usize,h.rows.at(id-1).users), 0, 0, 0, 0);
         }
-        var storage = opcode_index_bytes(h);
-        printf("graph_index_bytes=%zu converged=%zu consumer_edges_checked=%zu equal_scalar_rows=%zu newly_executed=%zu reactivated=%zu\n",
-            storage, counts.converged, run.repair.edges_checked, counts.equal_scalars, counts.new_rows, counts.reactivated);
-        printf("guest_rows=%zu guest_reused=%zu interpreter_tasks=%zu recorder_dispatches=%zu memory_bytes_changed=%zu\n",
-            h.guest_rows, run.reused, run.repair.tasks, run.repair.recorder_dispatches, run.repair.memory_bytes_changed, 0);
     }
+    var storage = graph_retained_index_bytes(run);
+    printf("graph_index_bytes=%zu converged=%zu consumer_edges_checked=%zu equal_scalar_rows=%zu newly_executed=%zu reactivated=%zu\n",
+        storage, counts.converged, run.repair.edges_checked, counts.equal_scalars, counts.new_rows, counts.reactivated);
+    printf("guest_rows=%zu guest_reused=%zu interpreter_tasks=%zu recorder_dispatches=%zu memory_bytes_changed=%zu\n",
+        h.guest_rows, run.reused, run.repair.tasks, run.repair.recorder_dispatches, run.repair.memory_bytes_changed, 0);
 }
 
 fn source_opcode_execute(opaque: void*, data: u8*, length: usize, words: usize*, word_count: usize, receipt: u8*): void {
@@ -289,7 +270,7 @@ export fn source_opcode_enum_finish(opaque: void*, publish: bool, use: usize): v
 fn output_producers(owner: SourceOpcodeOwner*, site: usize, receipt: u8*): void {
     var h = &owner.session.graph_temporal.accepted.history;
     for (var i: usize = 0; i < h.rows.length; i++) {
-        var row = &h.rows.data[i];
+        var row = h.rows.at(i);
         if row.kind != TemporalOpcode.Write || row.dormant { continue; }
         for (var j: usize = 3; j < convert(usize,row.count); j++) {
             var operand = opcode_edge_operand(h,convert(usize,row.first)+j);
@@ -318,5 +299,5 @@ export fn source_opcode_name_finish(opaque: void*, publish: bool, value: usize):
 export fn source_opcode_index_bytes(opaque: void*): usize {
     var owner = bits(SourceOpcodeOwner*, opaque);
     var run = owner.session.graph_temporal.accepted;
-    return run == null ? 0 : opcode_index_bytes(&run.history);
+    return run == null ? 0 : graph_retained_index_bytes(run);
 }

@@ -1,5 +1,6 @@
 import tower;
 import .compiler.execution_session;
+import .compiler.execution_graph_storage;
 import .compiler.execution_graph_temporal;
 import .compiler.temporal_opcode_types;
 import .compiler.temporal_opcode_repair;
@@ -27,6 +28,12 @@ fn ide_trace_parent(ids: work_vector(usize)*, calls: TemporalEditRows*, invocati
     return call == null ? 0 : convert(usize,call.value);
 }
 
+// A repair that dispatched at least 1/IdeTraceDenseShare of the rows indexes
+// its calls by ID, as a cold trace does, instead of hashing each one.
+var IdeTraceDenseShare: usize = 8;
+// A call the repair trace needs, before it has a trace handle.
+var IdeTraceNeeded: usize = ~convert(usize, 0);
+
 fn ide_opcode_trace(session: ExecutionSession*, t: IMTrace*, run: GraphTemporalRun*): bool {
     var graph = session.graph_temporal;
     var preview = run == graph.candidate && run.had_prior;
@@ -39,26 +46,46 @@ fn ide_opcode_trace(session: ExecutionSession*, t: IMTrace*, run: GraphTemporalR
     var calls: TemporalOpcodeRepair = default;
     defer opcode_repair_close(&calls);
     calls.edits.budget = session.machine.budget;
-    if run.had_prior {
-        foreach (var dispatched in &run.repair.dispatched) {
-            var row = &h.rows.data[dispatched-1];
-            var call = row.called == null ? row.invocation : dispatched;
-            while call != 0 && opcode_edit_find(&calls.edits,call) == null {
-                if opcode_edit_touch(&calls.edits,call) == null || !work_vector_push(&calls.ready,calls.edits.budget,call) { return false; }
-                call = h.rows.data[call-1].invocation;
-            }
-        }
-    } else {
+    var dense = !run.had_prior || run.repair.dispatched.length*IdeTraceDenseShare >= h.rows.length;
+    // A dense repair trace lists its needed calls here.
+    var needed: work_vector(usize) = default;
+    defer work_vector_dispose(&needed);
+    if dense {
         if !work_vector_reserve(&ids, session.machine.budget, h.rows.length+1) { return false; }
         ids.length = h.rows.length+1;
         fill(ids.data, 0, ids.length*sizeof(usize));
     }
+    if run.had_prior {
+        foreach (var dispatched in &run.repair.dispatched) {
+            var row = h.rows.at(dispatched-1);
+            var call = row.called == null ? row.invocation : dispatched;
+            while call != 0 && (dense ? ids.data[call] == 0 : opcode_edit_find(&calls.edits,call) == null) {
+                if dense {
+                    ids.data[call] = IdeTraceNeeded;
+                    if !work_vector_push(&needed,calls.edits.budget,call) { return false; }
+                } else if opcode_edit_touch(&calls.edits,call) == null || !work_vector_push(&calls.ready,calls.edits.budget,call) { return false; }
+                call = h.rows.at(call-1).invocation;
+            }
+        }
+    }
     var m = &session.machine;
     var root = im_trace_call(m, graph.request.entry, null, 0, 1, 0, run.had_prior);
-    var count = run.had_prior ? calls.ready.length : h.rows.length;
+    // A dense repair trace opens its needed calls in occurrence order, as the
+    // ready queue would.
+    for (var at: usize = 1; dense && run.had_prior && at <= h.rows.length; at++) {
+        var id = opcode_at(h, at);
+        if ids.data[id] != IdeTraceNeeded { continue; }
+        ids.data[id] = 0;
+        var row = h.rows.at(id-1);
+        if row.called == null { continue; }
+        var parent = ide_trace_parent(&ids,&calls.edits,row.invocation,root);
+        var ordinal = opcode_call_detail(preview ? &run.repair : null, id, row.detail);
+        ids.data[id] = parent == 0 ? 0 : im_trace_call(m, row.called, row.node, parent, convert(u64, ordinal), 0, true);
+    }
+    var count = dense ? (run.had_prior ? 0 : h.rows.length) : calls.ready.length;
     for (var i: usize = 0; i < count; i++) {
         var id = run.had_prior ? opcode_next_ready(h,&calls) : opcode_at(h, i+1);
-        var row = &h.rows.data[id-1];
+        var row = h.rows.at(id-1);
         if row.called != null {
             var parent = ide_trace_parent(&ids,&calls.edits,row.invocation,root);
             var ordinal = opcode_call_detail(preview ? &run.repair : null, id, row.detail);
@@ -74,7 +101,7 @@ fn ide_opcode_trace(session: ExecutionSession*, t: IMTrace*, run: GraphTemporalR
     if !owner.trace_writes_indexed {
         outputs.budget = session.machine.budget;
         for (var i: usize = 0; i < owner.writes.length; i++) {
-            var row = &h.rows.data[owner.writes.data[i].occurrence-1];
+            var row = h.rows.at(owner.writes.data[i].occurrence-1);
             if row.kind == TemporalOpcode.Write {
                 var entry = opcode_edit_touch(outputs,row.invocation+1);
                 if entry == null { return false; }
@@ -85,11 +112,11 @@ fn ide_opcode_trace(session: ExecutionSession*, t: IMTrace*, run: GraphTemporalR
     }
     // The cold trace includes every writing call. A repair needs the write
     // ranges of only the calls present in this revision's dispatch trace.
-    count = run.had_prior ? calls.edits.entries.length+1 : outputs.entries.length;
+    count = run.had_prior ? (dense ? needed.length : calls.edits.entries.length)+1 : outputs.entries.length;
     for (var i: usize = 0; i < count; i++) {
         var entry: TemporalEditRow* = null;
         if run.had_prior {
-            var key = i == 0 ? 1 : calls.edits.entries.data[i-1].id+1;
+            var key = i == 0 ? 1 : (dense ? needed.data[i-1] : calls.edits.entries.data[i-1].id)+1;
             entry = opcode_edit_find(outputs,key);
         } else { entry = &outputs.entries.data[i]; }
         if entry == null { continue; }
@@ -102,8 +129,8 @@ fn ide_opcode_trace(session: ExecutionSession*, t: IMTrace*, run: GraphTemporalR
     }
     count = run.had_prior ? run.repair.dispatched.length : h.rows.length;
     for (var i: usize = 0; i < count; i++) {
-        var id = run.had_prior ? run.repair.dispatched.data[i] : i+1;
-        var row = &h.rows.data[id-1];
+        var id = run.had_prior ? run.repair.dispatched.at(i) : i+1;
+        var row = h.rows.at(id-1);
         if row.node != null && !opcode_is_recorder(row) {
             var value = preview ? opcode_candidate_value(h,&run.repair,id) : row.value;
             im_trace_occurrence(t, row.node, ide_opcode_event(row.kind, value, row.called != null),

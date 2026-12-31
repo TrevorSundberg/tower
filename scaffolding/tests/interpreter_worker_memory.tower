@@ -1,0 +1,42 @@
+import tower;
+import library.platform;
+
+extern fn work_thread_start(p: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(thread: void*): void;
+
+var key: u8 = 0;
+var saved: u8* = null;
+
+fn first(c: u8): u8 { return c; }
+fn second(c: u8): u8 { return c+1; }
+
+fn worker(p: void*): void* {
+    var f: function(u8, u8) = key == b'A' ? first : second;
+    var out = f(key);
+    saved = &out;
+    // The raw interpreter memory range includes the rest of this live
+    // slot. Its ordinary frame occupies only the first few bytes.
+    if key == b'B' { saved += 262144; }
+    *saved = out;
+    platform_write(1, saved+1, 0);
+    platform_write(1, saved, 1);
+    return null;
+}
+
+platform_read(0, &key, 1);
+if key == b'D' {
+    var first_worker: usize = 2282749952;
+    platform_write(1, bits(u8*, first_worker), 1);
+}
+var thread = work_thread_start(null, worker);
+work_thread_close(thread);
+if key == b'C' { platform_write(1, saved, 1); }
+// A rejected transfer must leave no byte rows in a trapped history.
+var bytes: u8[5];
+var local = &bytes[0];
+fill(key == b'E' ? saved : local, 88, countof(bytes));
+copy(key == b'F' ? saved : local, key == b'G' ? saved : &key, 1);
+var selected = key == b'H' ? saved : local;
+var value = *selected;
+if value != key { trap("Worker byte did not reach the caller", 0); }
+platform_write(1, &key, 1);

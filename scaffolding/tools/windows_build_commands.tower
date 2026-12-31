@@ -36,7 +36,7 @@ fn run_status(prefix: u8**, suffix: u8**): i32 {
 fn run(prefix: u8**, suffix: u8**): bool { return run_status(prefix, suffix) == 0; }
 
 // tc compiles Tower; clang compiles bound runtime IR; linker is lld-link, which
-// finds the MSVC and Windows SDK libraries itself; llvm is LLVM-C.lib.
+// normally finds the MSVC and Windows SDK libraries itself. llvm is LLVM-C.lib.
 struct Build {
     tc: u8*; src: u8*; target: u8*; clang: u8*; linker: u8*; llvm: u8*;
     bedrock: ByteBuffer; foundation: ByteBuffer;
@@ -56,7 +56,7 @@ fn compile_path(b: Build*, source: u8*, output: u8*, emit: u8*, parallel: bool):
     return run(&args[0], &end[0]) ? 0 : -1;
 }
 
-// A console executable against the dynamic MSVC runtime, like the compiler
+// A console executable against the Windows runtime, like the compiler
 // itself. /Brepro keeps the image bytes independent of the link time.
 // `out` is the complete "/out:file.exe" option; both lists end with null.
 fn link(b: Build*, out: u8*, exports: u8**, objects: u8**): bool {
@@ -64,8 +64,14 @@ fn link(b: Build*, out: u8*, exports: u8**, objects: u8**): bool {
     defer vector_dispose(&args);
     var prefix: u8*[8] = {b.linker, "/nologo", "/Brepro", "/noimplib", "/subsystem:console", "/entry:mainCRTStartup", out, null};
     var libraries: u8*[7] = {b.llvm, "kernel32.lib", "msvcrt.lib", "ucrt.lib", "vcruntime.lib", "oldnames.lib", null};
+    // With LLVM-MinGW startup, keep the MSVC target and the same UCRT.
+    // Search the NT archive last for the _fltused marker from LLVM.
+    var path = getenv("TOWER_WINDOWS_UCRT_PATH");
+    var ucrt: u8*[11] = {b.llvm, "/lldmingw", path, "crt2.o", "libmingw32.a", "libmingwex.a",
+        "libucrt.a", "package/lib/kernel32.lib", "libclang_rt.builtins-x86_64.a", "libntdllcrt.a", null};
+    var inputs = path == null ? &libraries[0] : &ucrt[0];
     var end: u8*[1] = {null};
     if !arguments(&args, &prefix[0]) || !arguments(&args, exports) || !arguments(&args, objects)
-        || !arguments(&args, &libraries[0]) || !tool_process_argument(&args, null) { return false; }
+        || !arguments(&args, inputs) || !tool_process_argument(&args, null) { return false; }
     return run(args.data, &end[0]);
 }

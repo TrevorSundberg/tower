@@ -1,0 +1,15 @@
+import tower;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strlen(text: u8*): usize;
+
+// An independent expectation shared by Graph, Fast and the LLVM host.
+fn trap_text_matches(first: u8, message: u8*, offset: u64): bool {
+    if message == null { return false; }
+    if first == 0 { return offset == 0 && strcmp(message, "Tower trap") == 0; }
+    if offset != 1 { return false; }
+    if first == b'U' { return strcmp(message, "Unterminated trap message") == 0; }
+    if first == b'O' { return strcmp(message, "Address outside interpreter memory") == 0; }
+    if strlen(message) != 4097 || message[0] != first { return false; }
+    for (var i: usize = 1; i < 4097; i++) { if message[i] != b'a' { return false; } }
+    return true;
+}

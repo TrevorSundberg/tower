@@ -1,0 +1,18 @@
+import tower;
+import corpus;
+import ..library.testing;
+import ..library.bytes_types;
+import ..library.bytes_interface;
+
+extern fn driver_write_file(path: u8*, data: u8*, length: usize): bool;
+
+fn save_sample(dir: u8*, revision: usize, suffix: u8*, data: u8*, length: usize): void {
+    var name: ByteBuffer = default;
+    defer bytes_dispose(&name);
+    append(&name,dir);
+    append(&name,"/");
+    digits(&name,revision,7);
+    append(&name,suffix);
+    assert(bytes_push(&name,0));
+    assert(driver_write_file(name.data,data,length));
+}

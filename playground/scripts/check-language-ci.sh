@@ -8,11 +8,12 @@ if [[ ${REVISION:-$revision} != "$revision" ]]; then
   echo "Requested revision $REVISION differs from checkout $revision" >&2
   exit 1
 fi
-printf 'Decimal and TextMate checks for %s\n' "$revision"
 native=${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}
-cmake --build "$native" --target tower-selected-test-count tower-guest-native-test --parallel "${TOWER_BUILD_JOBS:-4}"
-"$native/tower-selected-test-count" --language-ci "$native"
-(
+
+selected() (
+  printf 'Decimal and TextMate checks for %s\n' "$revision"
+  cmake --build "$native" --target tower-selected-test-count tower-guest-native-test --parallel "${TOWER_BUILD_JOBS:-4}"
+  "$native/tower-selected-test-count" --language-ci "$native"
   if [[ -n ${TOWER_EDITOR_NODE_BIN:-} ]]; then export PATH="$TOWER_EDITOR_NODE_BIN:$PATH"; fi
   version=$(node --version)
   if [[ $version != v22.* ]]; then
@@ -24,8 +25,8 @@ cmake --build "$native" --target tower-selected-test-count tower-guest-native-te
   npm test --prefix editors/tower
 )
 
-printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n' "$revision"
-(
+standalone() (
+  printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n' "$revision"
   stage=$(mktemp -d)
   trap 'rm -r -- "$stage"' EXIT
   mkdir "$stage/compiled-object"
@@ -54,3 +55,10 @@ printf 'Standalone fixed-point arithmetic, native ABI and state output for %s\n'
     -DTOWER_FIXTURE_SYSROOT:PATH="${TOWER_SYSROOT:-}" -DTOWER_FIXTURE_RUNNER:FILEPATH="$stage/check-intgine"
   "$stage/check-intgine" --build-fixtures "$(command -v cmake)" "$fixture_build"
 )
+
+case "$#:${1:-}" in
+  0:) selected; standalone ;;
+  1:--selected) selected ;;
+  1:--standalone) standalone ;;
+  *) echo "Usage: $0 [--selected|--standalone]" >&2; exit 2 ;;
+esac

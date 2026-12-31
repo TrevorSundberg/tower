@@ -1,0 +1,54 @@
+import tower;
+import library.platform;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(thread: void*): void;
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+extern fn work_signal_try(signal: void*): bool;
+
+struct Job { start: void*; release: void*; }
+
+fn post(argument: void*): void* {
+    var job = bits(Job*, argument);
+    work_signal_wait(job.start);
+    work_signal_post(job.release);
+    return null;
+}
+
+fn run(): void {
+    var input: u8[2];
+    if platform_read(0, &input[0], 2) != 2 { trap("Expected two bytes", 0); }
+    var job: Job = {start:work_signal_open(), release:work_signal_open()};
+    var other = work_signal_open();
+    if job.start == null || job.release == null || other == null { trap("Cannot open signals", 0); }
+    // A deadlock can move to another visit of the same wait site.
+    if input[1] >= b'0' {
+        if input[0] == b'X' { work_signal_post(other); }
+        for (var i: u8 = b'0'; i < input[1]; i++) { work_signal_wait(other); }
+    }
+    var worker = work_thread_start(bits(void*, &job), post);
+    if worker == null { trap("Cannot start worker", 0); }
+    // Change two counts while the worker waits. The second edit can
+    // interrupt their propagation before the first wait consumes either.
+    if input[0] == b'X' {
+        work_signal_post(job.release);
+        work_signal_post(other);
+    }
+    if input[1] == b'+' { work_signal_post(other); }
+    work_signal_post(job.start);
+    // With no early permit the main fiber must give the worker its turn.
+    work_signal_wait(job.release);
+    work_thread_close(worker);
+    var text: u8[2];
+    text[0] = work_signal_try(job.release) ? b'1' : b'0';
+    text[1] = work_signal_try(other) ? b'1' : b'0';
+    if work_signal_try(other) { text[1] = b'2'; }
+    work_signal_close(other);
+    work_signal_close(job.release);
+    work_signal_close(job.start);
+    platform_write(1, &text[0], 2);
+}
+run();

@@ -17,7 +17,7 @@ extern fn strcmp(a: u8*, b: u8*): i32;
 extern fn strlen(text: u8*): usize;
 extern fn frontend_modules_create(): void*;
 extern fn frontend_modules_source(modules: void*, name: u8*, text: u8*, length: usize): bool;
-extern fn im_memory_size(machine: IMState*): usize;
+extern fn interpreter_string(machine: IMState*, address: u64, offset: usize, length: usize*, unterminated: u8*): u8*;
 extern fn syntax_session_open(world: void*, modules: void*, text: u8*, module: void*, mode: u32): SyntaxSession*;
 
 fn ide_formatter_suite(path: u8*): bool {
@@ -68,12 +68,9 @@ fn ide_formatter_call(owner: IdeExecution*, name: u8*, args: u64*, count: usize,
     if count != (apply ? 3 : 2) || args[0] == 0 {
         return execution_fixture_fail(session, "Invalid formatter arguments", null, at);
     }
-    var input = interpreter_bytes(&session.machine, args[0], 1, at);
-    if input == null { return 0; }
-    var available = im_memory_size(&session.machine) - convert(usize, args[0]);
     var length: usize = 0;
-    while length < available && input[length] != 0 { length++; }
-    if length == available { return execution_fixture_fail(session, "Unterminated formatter input", null, at); }
+    var input = interpreter_string(&session.machine, args[0], at, &length, "Unterminated formatter input");
+    if input == null { return 0; }
     if strcmp(name, "format_case_read") == 0 {
         var text: vector(u8) = default;
         defer vector_dispose(&text);

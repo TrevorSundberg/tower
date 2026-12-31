@@ -1,0 +1,119 @@
+import tower;
+import library.platform;
+
+extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*;
+extern fn work_thread_close(thread: void*): void;
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_wait(signal: void*): void;
+
+// One hundred and thirty workers that each wait on one signal, so every
+// started worker is still live when the last ones start. The temporal
+// engines let 127 started threads be live at once (SCHED rule 12): the
+// 128th, 129th and 130th starts return null, and the main thread does
+// their work itself. Each leading '+' of the input (up to three) lets the
+// next waiting worker finish and joins it before the 128th start, so one
+// more start succeeds. The program checks which starts returned null and
+// traps on any other result. Platform threads have no such limit, so the
+// lane compares this fixture with fresh recordings only ("recorded").
+var Live: usize = 127;
+var JoinEarly: u8 = b'+';
+
+struct Job { byte: u8; index: u32; sum: u32; }
+
+var go: void* = null;
+
+// Sum a run of consecutive wrapping bytes.
+fn job_sum(job: Job*): u32 {
+    var byte = convert(u32, job.byte);
+    var count = 1 + byte % 16;
+    var wrapped = byte+count > 256 ? byte+count-256 : 0;
+    return job.index + byte*count + count*(count-1)/2 - wrapped*256;
+}
+
+fn work(argument: void*): void* {
+    var job = bits(Job*, argument);
+    // More than the former 26 KiB slice. Keep a local byte live across a wait.
+    var scratch: u8[65536];
+    scratch[job.index] = job.byte;
+    work_signal_wait(go);
+    if scratch[job.index] != job.byte { trap("A parked worker lost its local byte", 1); }
+    job.sum = job_sum(job);
+    return null;
+}
+
+// Append value in decimal at text[*at].
+fn append_number(text: u8*, at: usize*, value: u32): void {
+    var digits: u8[10];
+    var count: usize = 0;
+    var rest = value;
+    loop {
+        digits[count] = convert(u8, 48 + rest % 10);
+        count++;
+        rest /= 10;
+        if rest == 0 { break; }
+    }
+    while count > 0 {
+        count--;
+        text[*at] = digits[count];
+        *at += 1;
+    }
+}
+
+// Append the zero-terminated part at text[*at].
+fn append_text(text: u8*, at: usize*, part: u8*): void {
+    for (var i: usize = 0; part[i] != 0; i++) { text[*at] = part[i]; *at += 1; }
+}
+
+fn run(): void {
+    // A large live caller must not take slots from the 127 workers.
+    var input: u8[600000];
+    var n = platform_read(0, &input[0], 8);
+    var length: usize = 0;
+    if n > 0 { length = convert(usize, n); }
+    var jobs: Job[130];
+    var threads: void*[130];
+    var early: usize = 0;
+    while early < length && early < countof(jobs)-Live && input[early] == JoinEarly { early++; }
+    go = work_signal_open();
+    var first: usize = 3221225472;
+    if bits(usize, go) != first { trap("Unexpected signal handle", 1); }
+    var line: u8[64];
+    var at: usize = 0;
+    append_text(&line[0], &at, "null starts:");
+    for (var k: usize = 0; k < countof(jobs); k++) {
+        if k == Live {
+            // The first waiters finish in order; their stacks are free again.
+            for (var e: usize = 0; e < early; e++) {
+                work_signal_post(go);
+                work_thread_close(threads[e]);
+            }
+        }
+        var byte: u8 = 0;
+        if length != 0 { byte = input[k % length]; }
+        jobs[k] = {byte: byte, index: convert(u32, k), sum: 0};
+        threads[k] = work_thread_start(bits(void*, &jobs[k]), work);
+        if threads[k] != null && bits(usize, threads[k]) != first + 16 * (k+1) { trap("Unexpected thread handle", 1); }
+        if (threads[k] == null) != (k >= Live+early) { trap("A start did not follow the live-thread limit", 1); }
+        if threads[k] == null {
+            jobs[k].sum = job_sum(&jobs[k]);
+            append_text(&line[0], &at, " ");
+            append_number(&line[0], &at, convert(u32, k+1));
+        }
+    }
+    for (var k = early; k < countof(jobs); k++) {
+        if threads[k] != null { work_signal_post(go); }
+    }
+    var total: u32 = 0;
+    for (var k: usize = 0; k < countof(jobs); k++) {
+        if k >= early && threads[k] != null { work_thread_close(threads[k]); }
+        total += jobs[k].sum;
+    }
+    work_signal_close(go);
+    append_text(&line[0], &at, "\ntotal ");
+    append_number(&line[0], &at, total);
+    append_text(&line[0], &at, "\n");
+    platform_write(1, &line[0], at);
+}
+run();

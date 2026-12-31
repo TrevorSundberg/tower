@@ -12,7 +12,7 @@ import .host.driver_files;
 // The Windows x64 compiler builds its successor natively: no CMake, Ninja,
 // shell or Linux host. The predecessor compiles every unit for
 // x86_64-pc-windows-msvc, Clang compiles the bound runtime IR and lld-link
-// links against LLVM-C.lib and the MSVC/UCRT import libraries. The recipe
+// links against LLVM-C.lib and the Windows runtime libraries. The recipe
 // mirrors build_linux_x64.tower and the Windows CMake profile.
 extern fn strlen(text: u8*): usize;
 extern fn getenv(key: u8*): u8*;
@@ -173,7 +173,7 @@ fn install(b: Build*): bool {
     }
     var resources = guest_resources();
     foreach (var &resource in &resources.entries) { if !install_guest_resource(b, resource, output) { return false; } }
-    return install_imports(b);
+    return true;
 }
 
 fn build(): bool {
@@ -184,7 +184,9 @@ fn build(): bool {
         || getenv("LLVM_CONFIG_DIR") == null || getenv("LANES") == null {
         message("Set TC, SRC, CLANG, LINKER, LLVM_LIBRARY, LLVM_CONFIG_DIR and LANES\n"); return false;
     }
-    if !join(&b.bedrock, b.src, "bedrock.tower") || !join(&b.foundation, b.src, "foundation.tower") || !prepare(&b) { return false; }
+    if !join(&b.bedrock, b.src, "bedrock.tower") || !join(&b.foundation, b.src, "foundation.tower") { return false; }
+    // The portable host also needs the package import for MSVC's __chkstk.
+    if !install_imports(&b) || !prepare(&b) { return false; }
     // The generated registry must be adjacent to its importer.
     var units_dir: ByteBuffer = default; defer bytes_dispose(&units_dir);
     if !join(&units_dir, b.src, "compiler/units") || !copy_member(units_dir.data, ".", "backend_windows_registry.tower") { return false; }

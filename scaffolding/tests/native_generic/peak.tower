@@ -1,0 +1,49 @@
+import tower;
+
+// Linked only into the single-owner differential checker. The header keeps
+// the runtime's alignment. Only payload bytes count against the history,
+// including both allocations when a resize moves the payload.
+extern fn measure_payload(old: usize, size: usize, moved: bool): void;
+extern fn measuring_guest(): bool;
+extern fn refuse_payload(): bool;
+struct PayloadHeader { size: usize; measured: bool; }
+var Prefix: usize = sizeof(u64[2]);
+
+fn allocation_size(count: usize, element: usize): usize {
+    if element != 0 && count > (~convert(usize, 0)-Prefix)/element { trap("Checker allocation overflow", 0); }
+    return count*element;
+}
+
+export fn measured_allocate(count: usize, element: usize): void* {
+    var size = allocation_size(count, element);
+    if refuse_payload() { return null; }
+    var data = alloc(u8, Prefix+size);
+    if data == null { return null; }
+    var header = bits(PayloadHeader*, data);
+    header.size = size;
+    header.measured = measuring_guest();
+    if header.measured { measure_payload(0, size, false); }
+    return bits(void*, data+Prefix);
+}
+
+export fn measured_deallocate(data: void*): void {
+    if data == null { return; }
+    var base = bits(u8*, data)-Prefix;
+    var header = bits(PayloadHeader*, base);
+    if header.measured { measure_payload(header.size, 0, false); }
+    free(base);
+}
+
+export fn measured_reallocate(data: void*, count: usize, element: usize): void* {
+    if data == null { return measured_allocate(count, element); }
+    var size = allocation_size(count, element);
+    if size == 0 { measured_deallocate(data); return null; }
+    if refuse_payload() { return null; }
+    var base = bits(u8*, data)-Prefix;
+    var old = *bits(PayloadHeader*, base);
+    var resized = realloc(u8, base, Prefix+size);
+    if resized == null { return null; }
+    bits(PayloadHeader*, resized).size = size;
+    if old.measured { measure_payload(old.size, size, resized != base); }
+    return bits(void*, resized+Prefix);
+}

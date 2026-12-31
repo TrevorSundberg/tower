@@ -1,5 +1,8 @@
 import tower;
 import syntax_view;
+import syntax_types;
+import .library.vector;
+import .library.work_budget_types;
 
 enum SyntaxTokenId: u32 {
     Name = 1114112, String = 1114113, Token = 1179648,
@@ -55,4 +58,68 @@ struct SyntaxEmissionHelper {
     name: u8*;
     source: void*;
     capture: bool;
+}
+
+// Revision-owned derived views. Source entities remain authoritative and pinned.
+// Construction is exclusive; published queries never insert or change refs.
+struct SyntaxEmissionLexical {
+    literals: SyntaxEmissionLiteral*;
+    literal_count: usize;
+    ids: vector(u32);
+    by_id: vector(SyntaxEmissionEntry*);
+    reserved: vector(u8*);
+    keywords: vector(u8*);
+    starts: vector(SyntaxEmissionEntry*);
+    tokens: vector(LexiconToken);
+    token_names: vector(u8*);
+    holes: vector(u8*);
+    identifier: u8*;
+    string: u8*;
+    number: u32;
+    syntax_receiver: u32;
+    keyword_starts: bool;
+}
+
+struct SyntaxEmissionEntry {
+    text: vector(u8);
+    hash: usize;
+    next: usize;
+    wrapper: usize;
+    rule: usize;
+    production: usize;
+    provenance: usize;
+    ordinal: usize;
+    literal: u32;
+    terminal: u32;
+    excluded: SyntaxNode*;
+    used: bool;
+    declaration: bool;
+    start: bool;
+}
+
+struct SyntaxEmissionState {
+    first: vector(usize);
+    nullable: bool;
+    visited: bool;
+    first_complete: bool;
+}
+
+struct SyntaxEmission {
+    input: SyntaxEmissionInput*;
+    lexical: SyntaxEmissionLexical;
+    names: vector(SyntaxEmissionEntry*);
+    buckets: vector(usize);
+    productions: vector(SyntaxEmissionProduction);
+    helpers: vector(SyntaxEmissionHelper);
+    repetitions: vector(SyntaxEmissionHelper);
+    capture_buckets: vector(usize);
+    capture_next: vector(usize);
+    states: vector(SyntaxEmissionState);
+    queue: vector(usize);
+    terminals: vector(usize);
+    scratch: vector(u8);
+    helper: usize;
+    literal_count: u32;
+    failed: bool;
+    resource_error: WorkBudgetError;
 }

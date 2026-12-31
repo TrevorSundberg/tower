@@ -5,11 +5,6 @@ import temporal_opcode_types;
 import temporal_opcodes;
 import .library.work_vector;
 
-fn fm_pinned_move(f: FMState*, pc: usize, pinned: usize): bool {
-    var i = fm_decode(f,pc);
-    return i.op == FMMove && i.a < pinned;
-}
-
 fn fm_definition_slot(f: FMState*, row: TemporalOccurrence*): usize {
     return row.kind == TemporalOpcode.FastRegisterJoin ? row.detail : fm_decode(f,row.detail).a;
 }
@@ -17,7 +12,7 @@ fn fm_definition_slot(f: FMState*, row: TemporalOccurrence*): usize {
 struct FMDefinitionKey { invocation: usize; slot: usize; position: usize; }
 
 fn fm_definition_before(f: FMState*, h: TemporalOpcodeHistory*, inspected: usize*, id: u32, key: FMDefinitionKey): bool {
-    var row = &h.rows.data[convert(usize,id)-1];
+    var row = h.rows.at(convert(usize,id)-1);
     if inspected != null { *inspected += 1; }
     if row.invocation != key.invocation { return row.invocation < key.invocation; }
     var slot = fm_definition_slot(f,row);
@@ -89,7 +84,7 @@ fn fm_index_definition(f: FMState*, h: TemporalOpcodeHistory*, inspected: usize*
         tree.root = fm_definition_page(h,false);
         if tree.root == 0 { return false; }
     }
-    var row = &h.rows.data[id-1];
+    var row = h.rows.at(id-1);
     var key = init(FMDefinitionKey){invocation:row.invocation, slot:fm_definition_slot(f,row), position:opcode_position(h,id)};
     var page_id = tree.root;
     var capacity = convert(u32,sizeof(fm_page(tree,page_id).ids)/sizeof(u32));

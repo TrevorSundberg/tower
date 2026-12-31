@@ -3,11 +3,13 @@ import ide_types;
 import ide_opcode_trace;
 import ide_format_cases;
 import .compiler.execution_session;
+import .compiler.execution_graph_storage;
 import .compiler.execution_graph_temporal;
 import graph_opcode_view;
 import .compiler.temporal_opcode_types;
 import .compiler.temporal_opcode_repair;
 import .compiler.temporal_opcodes;
+import .compiler.temporal_compaction;
 import .library.temporal_source_diff;
 import .compiler.execution_fixtures;
 import ide_api;
@@ -331,6 +333,24 @@ export fn tw_exec_memory_size(handle: u32): usize {
     return session.machine.memory.length;
 }
 
+// A bounded string read can stop at the end of its worker stack.
+export fn tw_exec_worker_remaining(handle: u32, address: u32): usize {
+    var session = ide_execution(handle);
+    var start = convert(u64, address);
+    if session == null || session.graph_temporal != null || !im_live_worker(&session.machine, start) { return 0; }
+    return convert(usize, im_memory_end(0, start)-start);
+}
+
+// Borrow one worker span for the current synchronous foreign call.
+// A subsequent guest step or storage growth can invalidate this pointer.
+export fn tw_exec_worker_memory(handle: u32, address: u32, length: u32): u8* {
+    var session = ide_execution(handle);
+    var start = convert(u64, address);
+    if session == null || session.graph_temporal != null || !im_live_worker(&session.machine, start)
+        || im_outside(0, start, convert(u64, length)) { return null; }
+    return interpreter_bytes(&session.machine, start, convert(usize, length), 0);
+}
+
 export fn tw_exec_allocate(handle: u32, size: u32): u32 {
     var session = ide_execution(handle);
     if session == null || session.graph_temporal != null {
@@ -454,14 +474,9 @@ export fn tw_exec_graph_temporal_enable(handle: u32, revision: u32): bool {
     return session != null && execution_session_graph_enable(session, revision);
 }
 
-// The checked root includes module statements. The fixed-path worker ABI can
-// be selected explicitly while the display still uses the older receipt.
+// Both Graph entry points bind the checked root, including module statements.
 export fn tw_exec_graph_opcode_enable(handle: u32, revision: u32): bool {
-    var session = ide_execution(handle);
-    if session == null { return false; }
-    var request: TemporalOpcodeRequest = default;
-    return temporal_opcode_request(&session.program, session.program.root, revision, &request)
-        && execution_session_opcode_enable(session, request);
+    return tw_exec_graph_temporal_enable(handle, revision);
 }
 
 // Select the packed Fast backend on the checked source or a prepared, unstarted package.
@@ -504,13 +519,12 @@ export fn tw_exec_graph_temporal_step(handle: u32, budget: u32): u32 {
     return session.machine.done ? 2 : 1;
 }
 
-// Attach to the restored stack only after beginning this candidate. Seed its
-// live invocation chain so suffix rows never refer to a previous trace's IDs.
+// The trace is populated from the candidate's dispatched opcodes on request.
 export fn tw_exec_graph_temporal_trace(handle: u32, limit: u32): bool {
     var session = ide_execution(handle);
     if session == null || session.graph_temporal == null { return false; }
     var run = session.graph_temporal.candidate;
-    if run == null || (session.graph_temporal.request.entry == null && session.machine.steps != convert(u64, run.reused)) { return false; }
+    if run == null || session.graph_temporal.request.entry == null { return false; }
     var t = &bits(IdeExecution*, session).trace;
     var revision = convert(u32, run.input.file.identity);
     if t.limit == 0 {
@@ -518,15 +532,6 @@ export fn tw_exec_graph_temporal_trace(handle: u32, limit: u32): bool {
     } else {
         if t.limit != convert(usize, limit) { return false; }
         im_trace_reset(t, revision);
-    }
-    if session.graph_temporal.request.entry != null { return true; }
-    session.machine.trace = t;
-    t.pending_root = false;
-    var parent: usize = 0;
-    foreach (var &frame in &session.machine.frames) {
-        frame.invocation = im_trace_call(&session.machine, frame.function, frame.call, parent, 1,
-            convert(u32, run.reused_reads), run.had_prior);
-        parent = frame.invocation;
     }
     return true;
 }
@@ -579,6 +584,21 @@ export fn tw_exec_graph_temporal_receipt(handle: u32): u8* {
     return ide_graph_receipt(handle, ide_graph_accepted(handle), null, false, 0);
 }
 
+export fn tw_exec_graph_temporal_digest(handle: u32): u8* {
+    var run = ide_graph_accepted(handle);
+    if run == null { return "null"; }
+    var h = graph_opcode_history(ide_execution(handle).graph_temporal, run);
+    var live: usize = 0;
+    var digest = interpreter_history_digest(h, &live);
+    var out = &ide_state().execution;
+    ide_assign(out, "{\"rows\":");
+    ide_number(out, live);
+    ide_text(out, ",\"digest\":\"");
+    ide_require(host_json_unsigned(out, digest));
+    ide_text(out, "\"}");
+    return ide_result(out);
+}
+
 fn ide_graph_write_ranges(out: ByteBuffer*, run: GraphTemporalRun*, prior: GraphTemporalRun*, change: GraphWriteChange*, ranges: usize): usize {
     var write = &run.writes.data[change.ordinal];
     if change.ranges_prepared {
@@ -605,29 +625,72 @@ fn ide_graph_write_ranges(out: ByteBuffer*, run: GraphTemporalRun*, prior: Graph
     return ranges;
 }
 
+// JSON numbers preserve public IDs through JavaScript's safe integer
+// range. Larger IDs travel as decimal strings, like value bits.
+fn ide_public_number(out: ByteBuffer*, id: u64): void {
+    var quote = id > 9007199254740991;
+    if quote { ide_text(out, "\""); }
+    ide_require(host_json_unsigned(out, id));
+    if quote { ide_text(out, "\""); }
+}
+
+fn ide_public_field(out: ByteBuffer*, name: u8*, id: u64): void {
+    ide_key(out, name);
+    ide_public_number(out, id);
+}
+
 fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRun*, preview: bool, base: u32): u8* {
     if run == null { return "null"; }
     var out = &ide_state().execution;
     var graph = ide_execution(handle).graph_temporal;
-    var opcodes = graph.request.entry != null;
-    var h = graph_opcode_history(graph, run);
-    var executed = run.repair.dispatched.length;
-    if opcodes && !run.had_prior { executed = h.guest_rows; }
-    if !opcodes { executed = run.locations.length - run.reused; }
-    ide_assign(out, opcodes ? "{\"version\":2" : "{\"version\":1");
-    if opcodes {
+    if graph.request.entry == null { return null; }
+    var owner = graph_opcode_owner(graph, run);
+    var h = &owner.history;
+    var executed = run.had_prior ? run.repair.dispatched.length : h.guest_rows;
+    ide_assign(out, "{\"version\":2");
+    {
         ide_string(out, "backend", ide_execution(handle).fast_opcodes ? "fast" : "graph");
-        ide_field(out, "occurrences", h.rows.length);
-        if preview && run.had_prior && run.history.rows.length != 0 { ide_field(out, "stagedIndexBytes", opcode_index_bytes(h)); }
+        if !opcode_view_plan(h, run, preview) { return null; }
+        var pages = &run.pages;
+        var live = pages.kept == 0 ? h.rows.length-h.dead_rows : pages.kept;
+        if run.had_prior && pages.kept != 0 { executed = pages.dispatched; }
+        // Live occurrences, as on LLVM. Row pages run over the permanent
+        // IDs, which idRange bounds; reclaimed IDs page as free entries.
+        // Rows an acceptance found unreachable wait for the next rebuild.
+        ide_field(out, "occurrences", live);
+        ide_public_field(out, "idRange", opcode_public_count(h));
+        ide_field(out, "historyRows", live);
+        ide_field(out, "wholeRecordings", graph.whole_recordings);
+        ide_field(out, "deadRows", h.rows.length-live);
+        ide_field(out, "compactions", graph.compactions);
+        ide_field(out, "rebuildsDeferred", graph.rebuilds_deferred);
+        ide_field(out, "scheduleRegions", graph.schedule_regions);
+        ide_field(out, "scheduleRejoins", graph.schedule_rejoins);
+        ide_field(out, "scheduleRedone", graph.schedule_redone);
+        ide_field(out, "scheduleTwice", graph.schedule_twice);
+        ide_field(out, "scheduleDiscarded", graph.schedule_discarded);
+        ide_field(out, "scheduleDecisions", graph.schedule_decisions);
+        ide_field(out, "scheduleBackward", graph.schedule_backward);
+        ide_field(out, "bulkRegions", graph.bulk_regions);
+        ide_field(out, "bulkRows", graph.bulk_rows);
+        ide_field(out, "bulkDispatched", graph.bulk_dispatched);
+        ide_field(out, "bulkRetired", graph.bulk_retired);
+        ide_field(out, "reclaimedRows", graph.reclaimed_rows);
+        ide_field(out, "compactRefused", graph.compact_refused);
+        ide_field(out, "compactDangling", graph.compact_dangling);
+        ide_field(out, "publicUnsettled", graph.public_unsettled);
+        ide_field(out, "compactStale", graph.compact_stale);
+        if preview && run.had_prior && (run.history.rows.length != 0 || run.history.edges.capacity != 0) { ide_field(out, "stagedIndexBytes", graph_staged_index_bytes(run)); }
         ide_field(out, "created", run.repair.created);
         ide_field(out, "retired", run.repair.retired);
         ide_field(out, "createdMemoryLanes", run.repair.created_lanes);
         ide_field(out, "retiredMemoryLanes", run.repair.retired_lanes);
         ide_field(out, "newGuestSlots", run.repair.new_guest_slots);
         ide_field(out, "newMemorySlots", run.repair.new_byte_slots);
+        ide_field(out, "movedBlocks", run.repair.moved_blocks);
         ide_field(out, "checkedArmTasks", run.repair.arm_tasks);
-        ide_field(out, "operandEdges", opcode_view_edge_total(h,preview ? &run.repair : null));
-        ide_field(out, "indexBytes", opcode_index_bytes(h));
+        ide_field(out, "operandEdges", opcode_view_edge_total(h,preview ? &run.repair : null)-pages.survivors.dead_edges);
+        ide_field(out, "indexBytes", graph_retained_index_bytes(owner));
         if preview && run.repair.moved.opened {
             ide_field(out, "stagedVersionBytes", run.repair.moved.bytes.capacity*sizeof(TemporalByteVersion)
                 + run.repair.moved.predecessors.entries.capacity*sizeof(TemporalEditRow)
@@ -664,16 +727,23 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
     ide_field(out, "reads", run.input.reads.length);
     ide_field(out, "cursor", run.input.cursor);
     ide_field(out, "outputBytes", run.output.length);
-    var repaired = run.had_prior && (executed != 0 || (opcodes && run.repair.changed_bytes != 0));
+    var repaired = run.had_prior && (executed != 0 || run.repair.changed_bytes != 0);
     ide_string(out, "mode", !run.had_prior ? "fresh" : repaired ? "repair" : "noop");
-    ide_key(out, "rewindInputOffset");
-    if repaired && !opcodes { ide_number(out, run.rewind_cursor); } else { ide_text(out, "null"); }
-    ide_key(out, "rewindSource");
-    ide_trace_span(out, repaired && !opcodes ? run.locations.data[run.reused] : null);
+    ide_text(out, ",\"rewindInputOffset\":null,\"rewindSource\":null");
     ide_text(out, ",\"result\":\"");
     ide_require(host_json_unsigned(out, run.result));
     ide_text(out, run.result_changed ? "\",\"resultChanged\":true" : "\",\"resultChanged\":false");
     ide_text(out, run.truncated ? ",\"truncated\":true" : ",\"truncated\":false");
+    if run.stop != 0 {
+        // The stopping trap is this revision's result. Work queued after it
+        // is carried to the next revision instead of executing now.
+        ide_text(out, ",\"trap\":{\"occurrence\":");
+        ide_public_number(out, opcode_public_id(h, run.stop));
+        ide_string(out, "message", run.trap_message.length == 0 ? "Tower trap" : run.trap_message.data);
+        ide_field(out, "offset", convert(usize, run.trap_offset));
+        ide_field(out, "carried", run.carry.length/2);
+        ide_text(out, "}");
+    }
     var matching = base != 0 && prior != null && convert(u64,base) == prior.input.file.identity;
     var count = run.writes.length;
     if matching && run.borrowed_writes { ide_field(out,"writeBase",convert(usize,base)); count = 0; }
@@ -684,7 +754,7 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
         ide_comma(out, i);
         ide_text(out, "{\"stream\":");
         ide_number(out, convert(usize, write.stream));
-        if opcodes { ide_field(out, "occurrence", write.occurrence); }
+        ide_public_field(out, "occurrence", opcode_public_id(h, write.occurrence));
         ide_field(out, "offset", write.offset);
         ide_field(out, "length", write.length);
         ide_key(out, "span");
@@ -703,10 +773,8 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
             ide_field(out, "previousStream", convert(usize, change.previous.stream));
             ide_field(out, "previousOffset", change.previous.offset);
             ide_field(out, "previousLength", change.previous.length);
-            if opcodes {
-                ide_field(out, "previousOccurrence", change.previous.occurrence);
-                ide_key(out, "previousSpan"); ide_trace_span(out, change.previous.node);
-            }
+            ide_public_field(out, "previousOccurrence", change.previous_public);
+            ide_key(out, "previousSpan"); ide_trace_span(out, change.previous.node);
         }
         if preview && change.after && run.writes.data[change.ordinal].stream == 2 {
             ide_text(out,",\"stderrEdges\":[");
@@ -728,20 +796,27 @@ fn ide_graph_receipt(handle: u32, run: GraphTemporalRun*, prior: GraphTemporalRu
     return ide_result(out);
 }
 
-// Index is a zero-based instruction ordinal. Each row is an ordinary source
-// span or null. Compare its index with receipt.reused to determine provenance.
+// Page the accepted guest operations in execution order. A repair can reuse
+// individual operations anywhere in the run. Dispatch pages give provenance.
 export fn tw_exec_graph_temporal_locations(handle: u32, first: u32, count: u32): u8* {
     var run = ide_graph_accepted(handle);
-    var start = convert(usize, first);
-    if run == null || start >= run.locations.length { return "[]"; }
-    var length = run.locations.length - start;
-    if length > convert(usize, count) { length = convert(usize, count); }
-    if length > 4096 { length = 4096; }
+    if run == null || count == 0 { return "[]"; }
+    var h = &run.history;
+    var end = run.stop == 0 ? h.rows.length : opcode_position(h, run.stop);
+    var remaining = convert(usize, first);
+    if remaining >= end { return "[]"; }
+    var limit = convert(usize, count);
+    if limit > 4096 { limit = 4096; }
     var out = &ide_state().execution;
     ide_assign(out, "[");
-    for (var i: usize = 0; i < length; i++) {
-        ide_comma(out, i);
-        ide_trace_span(out, run.locations.data[start + i]);
+    var emitted: usize = 0;
+    for (var pos: usize = 1; pos <= end && emitted < limit; pos++) {
+        var row = h.rows.at(opcode_at(h, pos)-1);
+        if row.dormant || opcode_is_recorder(row) { continue; }
+        if remaining != 0 { remaining--; continue; }
+        ide_comma(out, emitted);
+        ide_trace_span(out, row.node);
+        emitted++;
     }
     ide_text(out, "]");
     return ide_result(out);
@@ -760,34 +835,77 @@ fn ide_opcode_candidate(handle: u32, revision: u32, input: u32, count: u32, limi
     return graph;
 }
 
+// Operand edges of the rows in a span of public IDs.
+fn ide_public_span_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, p: GraphOpcodePages*, span: TemporalPublicSpan): usize {
+    return opcode_view_first(h, r, p, span.row-1+span.count)-opcode_view_first(h, r, p, span.row-1);
+}
+
 // An edited candidate borrows the displayed topology. Project the candidate
 // values, selected operands and read observations into a private row.
-fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, first: u32, count: u32): u8* {
-    var start = convert(usize, first);
-    if start >= h.rows.length { return "[]"; }
-    var size = h.rows.length-start;
-    if size > convert(usize, count) { size = convert(usize, count); }
-    if size > convert(usize, IdeOpcodeRowPage) { size = convert(usize, IdeOpcodeRowPage); }
-    var cursor = opcode_view_cursor(candidate, start+1);
-    var logical = opcode_view_first(h,candidate == null ? null : &candidate.repair,start);
+// Pages list rows by public ID, and edge pages list operands in the public
+// ID order of their consumers, so a compaction at acceptance changes
+// neither. An ID whose row was reclaimed or cancelled is a free entry.
+fn ide_opcode_rows(h: TemporalOpcodeHistory*, run: GraphTemporalRun*, preview: bool, start: u64, count: u32): u8* {
+    var publics = opcode_public_count(h);
+    if start >= publics { return "[]"; }
+    if !opcode_view_prepare(h, run, preview) { return null; }
+    var p = &run.pages;
+    var candidate = preview ? run : null;
+    var size = publics-start;
+    if size > convert(u64, count) { size = convert(u64, count); }
+    if size > convert(u64, IdeOpcodeRowPage) { size = convert(u64, IdeOpcodeRowPage); }
+    var repair: TemporalOpcodeRepair* = candidate == null ? null : &candidate.repair;
+    var fast = h.instructions.length != 0;
+    // The span holding each ID in turn and the operands of every earlier span.
+    var spans = opcode_public_order_count(h);
+    var k = opcode_public_order_at(h, start+1);
+    var before: usize = 0;
+    for (var j: usize = 0; j < k; j++) { before += ide_public_span_edges(h, repair, p, opcode_public_order_span(h, j)); }
     var out = &ide_state().execution;
     ide_assign(out, "[");
-    for (var i: usize = 0; i < size; i++) {
-        var id = start+i+1;
+    for (var i: usize = 0; i < convert(usize, size); i++) {
+        var public = start+convert(u64, i)+1;
+        var span: TemporalPublicSpan = default;
+        while k < spans {
+            span = opcode_public_order_span(h, k);
+            if public < span.public || public-span.public < convert(u64, span.count) { break; }
+            before += ide_public_span_edges(h, repair, p, span);
+            k++;
+        }
+        var id = k < spans && public >= span.public ? span.row+convert(usize, public-span.public) : 0;
+        ide_comma(out, i); ide_text(out, "{\"id\":"); ide_public_number(out, public);
+        if id == 0 || !opcode_view_visible(p, id) {
+            ide_text(out, ",\"free\":true,\"active\":false,\"recorder\":true,\"edgeCount\":0,\"value\":\"0\",\"source\":null}");
+            continue;
+        }
+        var cursor = opcode_view_cursor(candidate, id);
+        var logical = before+opcode_view_first(h, repair, p, id-1)-opcode_view_first(h, repair, p, span.row-1);
         var row = opcode_view_row(h, candidate, id, &cursor);
-        ide_comma(out, i); ide_text(out, "{\"id\":"); ide_number(out, id);
         if id <= h.instructions.length && h.instructions.data[id-1] != 0 {
             ide_field(out, "pc", h.instructions.data[id-1]-1);
         }
         ide_field(out, "kind", convert(usize, row.kind));
-        ide_field(out, "order", opcode_position(h, id));
+        ide_field(out, "order", p.edges.length == 0 ? opcode_position(h, id) : convert(usize, p.survivors.map.data[id-1]));
         ide_text(out, row.dormant ? ",\"active\":false" : ",\"active\":true");
         ide_text(out, opcode_is_recorder(&row) ? ",\"recorder\":true" : ",\"recorder\":false");
-        ide_field(out, "invocation", row.invocation); ide_field(out, "allocation", row.allocation);
-        ide_field(out, "control", row.control); ide_field(out, "previousEffect", row.previous_effect);
-        ide_field(out, "detail", row.detail); ide_field(out, "address", row.address); ide_field(out, "operation", row.operation);
+        ide_public_field(out, "invocation", opcode_view_public(h, p, row.invocation)); ide_public_field(out, "allocation", opcode_view_public(h, p, row.allocation));
+        ide_public_field(out, "control", opcode_view_public(h, p, row.control)); ide_public_field(out, "previousEffect", opcode_view_public(h, p, row.previous_effect));
+        // A copy or fill stores a private version slot in detail. That slot
+        // can move at publication. Expose the first active byte's stable ID.
+        if opcode_is_transfer(&row) {
+            var lane = row.dormant || row.value == 0 ? 0 : opcode_at(h, opcode_position(h, id)+1);
+            ide_public_field(out, "detail", opcode_view_public(h, p, lane));
+        } else { ide_field(out, "detail", row.detail); }
+        // Preserve the public producer ID for a fill or register join even
+        // though the history now tracks it through the last operand.
+        var end = convert(usize, row.first)+convert(usize, row.count);
+        if row.count != 0 && opcode_binding_only(&row, end-1) {
+            ide_public_field(out, "address", opcode_view_public(h, p, opcode_edge_operand(h, end-1).producer));
+        } else if opcode_address_names_row(&row) { ide_public_field(out, "address", opcode_view_public(h, p, row.address)); }
+        else { ide_field(out, "address", row.address); }
+        if opcode_operation_names_row(&row, fast) { ide_public_field(out, "operation", opcode_view_public(h, p, row.operation)); }
+        else { ide_field(out, "operation", row.operation); }
         ide_field(out, "firstEdge", row.count == 0 ? 0 : logical); ide_field(out, "edgeCount", convert(usize,row.count));
-        logical += convert(usize,row.count);
         ide_text(out, ",\"value\":\""); ide_require(host_json_unsigned(out, row.value)); ide_text(out, "\"");
         ide_key(out, "source"); ide_trace_span(out, row.node);
         ide_text(out, "}");
@@ -795,22 +913,37 @@ fn ide_opcode_rows(h: TemporalOpcodeHistory*, candidate: GraphTemporalRun*, firs
     ide_text(out, "]"); return ide_result(out);
 }
 
-fn ide_opcode_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, first: u32, count: u32): u8* {
-    var total = opcode_view_edge_total(h,r);
+fn ide_opcode_edges(h: TemporalOpcodeHistory*, run: GraphTemporalRun*, preview: bool, first: u32, count: u32): u8* {
+    if !opcode_view_prepare(h, run, preview) { return null; }
+    var p = &run.pages;
+    var r: TemporalOpcodeRepair* = preview ? &run.repair : null;
+    var total = opcode_view_edge_total(h,r)-p.survivors.dead_edges;
     var start = convert(usize, first);
     if start >= total { return "[]"; }
     var size = total-start;
     if size > convert(usize, count) { size = convert(usize, count); }
     if size > convert(usize, IdeOpcodeEdgePage) { size = convert(usize, IdeOpcodeEdgePage); }
-    var block: usize = 0;
-    var end = h.edge_blocks.length+1;
-    while end-block > 1 {
-        var mid = block+(end-block)/2;
-        if opcode_view_first(h,r,mid*OpcodeEdgeBlockRows) <= start { block = mid; }
-        else { end = mid; }
+    // Find the span in public ID order, then its row, holding the first operand.
+    var spans = opcode_public_order_count(h);
+    var k: usize = 0;
+    var span: TemporalPublicSpan = default;
+    var rest = start;
+    while k < spans {
+        span = opcode_public_order_span(h, k);
+        var edges = ide_public_span_edges(h, r, p, span);
+        if rest < edges { break; }
+        rest -= edges;
+        k++;
     }
-    var id = block*OpcodeEdgeBlockRows+1;
-    var argument = start-opcode_view_first(h,r,id-1);
+    var target = rest+opcode_view_first(h,r,p,span.row-1);
+    var low = span.row-1;
+    var high = span.row-1+span.count;
+    while high-low > 1 {
+        var mid = low+(high-low)/2;
+        if opcode_view_first(h,r,p,mid) <= target { low = mid; } else { high = mid; }
+    }
+    var id = low+1;
+    var argument = target-opcode_view_first(h,r,p,id-1);
     var which: usize = r == null ? 0 : opcode_view_selection(r,id);
     var operands = opcode_view_count(h,r,id,which);
     var out = &ide_state().execution;
@@ -820,11 +953,23 @@ fn ide_opcode_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, first: 
             argument -= operands;
             if r != null && which < r.selections.length && r.selections.data[which].row == id { which++; }
             id++;
-            operands = opcode_view_count(h,r,id,which);
+            if id == span.row+span.count {
+                k++;
+                span = opcode_public_order_span(h, k);
+                id = span.row;
+                which = r == null ? 0 : opcode_view_selection(r,id);
+            }
+            operands = opcode_view_visible(p, id) ? opcode_view_count(h,r,id,which) : 0;
         }
         var operand = opcode_view_operand(h,r,id,argument++,which);
-        ide_comma(out, i); ide_text(out, "{\"producer\":"); ide_number(out, operand.producer);
-        ide_field(out, "consumer", id);
+        if !opcode_view_visible(p, operand.producer) {
+            // Only dormant rows can lose a producer, just as when packing
+            // the accepted history in opcode_compact_operand.
+            if !opcode_row_dormant(h.rows.at(id-1), preview ? &r.edits : null, id) { return null; }
+            operand = opcode_word(1);
+        }
+        ide_comma(out, i); ide_text(out, "{\"producer\":"); ide_public_number(out, opcode_public_id(h, operand.producer));
+        ide_public_field(out, "consumer", opcode_public_id(h, id));
         ide_field(out, "lane", convert(usize, operand.lane)); ide_text(out, "}");
     }
     ide_text(out, "]"); return ide_result(out);
@@ -832,58 +977,73 @@ fn ide_opcode_edges(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, first: 
 
 // Dynamic IDs dispatched during a repaired input. Recorder validations and
 // byte projections are excluded. Fresh guest occurrences are in the row table.
-fn ide_opcode_dispatches(run: GraphTemporalRun*, first: u32, count: u32): u8* {
+fn ide_opcode_dispatches(h: TemporalOpcodeHistory*, run: GraphTemporalRun*, preview: bool, first: u32, count: u32): u8* {
     var start = convert(usize, first);
     if run == null || start >= run.repair.dispatched.length { return "[]"; }
-    var size = run.repair.dispatched.length-start;
+    if !opcode_view_prepare(h, run, preview) { return null; }
+    var filtered = run.pages.kept != 0 && run.pages.dispatched != run.repair.dispatched.length;
+    var length = filtered ? run.pages.dispatches.length : run.repair.dispatched.length;
+    if start >= length { return "[]"; }
+    var size = length-start;
     if size > convert(usize, count) { size = convert(usize, count); }
     if size > convert(usize, IdeOpcodeEdgePage) { size = convert(usize, IdeOpcodeEdgePage); }
     var out = &ide_state().execution;
     ide_assign(out, "[");
-    for (var i: usize = 0; i < size; i++) { ide_comma(out, i); ide_number(out, run.repair.dispatched.data[start+i]); }
+    for (var i: usize = 0; i < size; i++) {
+        var id = filtered ? run.pages.dispatches.data[start+i] : run.repair.dispatched.at(start+i);
+        ide_comma(out, i);
+        ide_public_number(out, opcode_public_id(h, id));
+    }
     ide_text(out, "]"); return ide_result(out);
 }
 
 export fn tw_exec_graph_opcode_rows(handle: u32, first: u32, count: u32): u8* {
+    return tw_exec_graph_opcode_rows_wide(handle, convert(u64, first), count);
+}
+
+export fn tw_exec_graph_opcode_rows_wide(handle: u32, first: u64, count: u32): u8* {
     var run = ide_graph_accepted(handle);
-    return run == null ? "[]" : ide_opcode_rows(&run.history, null, first, count);
+    return run == null ? "[]" : ide_opcode_rows(&run.history, run, false, first, count);
 }
 
 export fn tw_exec_graph_opcode_edges(handle: u32, first: u32, count: u32): u8* {
     var run = ide_graph_accepted(handle);
-    return run == null ? "[]" : ide_opcode_edges(&run.history, null, first, count);
+    return run == null ? "[]" : ide_opcode_edges(&run.history, run, false, first, count);
 }
 
 export fn tw_exec_graph_opcode_dispatches(handle: u32, first: u32, count: u32): u8* {
-    return ide_opcode_dispatches(ide_graph_accepted(handle), first, count);
+    var run = ide_graph_accepted(handle);
+    return run == null ? "[]" : ide_opcode_dispatches(&run.history, run, false, first, count);
 }
 
 export fn tw_exec_graph_opcode_preview_rows(handle: u32, revision: u32, input: u32, first: u32, count: u32): u8* {
+    return tw_exec_graph_opcode_preview_rows_wide(handle, revision, input, convert(u64, first), count);
+}
+
+export fn tw_exec_graph_opcode_preview_rows_wide(handle: u32, revision: u32, input: u32, first: u64, count: u32): u8* {
     var graph = ide_opcode_candidate(handle, revision, input, count, IdeOpcodeRowPage);
     if graph == null { return null; }
-    if graph.accepted == null { return ide_opcode_rows(&graph.candidate.history, null, first, count); }
-    return ide_opcode_rows(graph_opcode_history(graph, graph.candidate), graph.candidate, first, count);
+    return ide_opcode_rows(graph_opcode_history(graph, graph.candidate), graph.candidate, graph.accepted != null, first, count);
 }
 
 export fn tw_exec_graph_opcode_preview_edges(handle: u32, revision: u32, input: u32, first: u32, count: u32): u8* {
     var graph = ide_opcode_candidate(handle, revision, input, count, IdeOpcodeEdgePage);
     if graph == null { return null; }
-    if graph.accepted == null { return ide_opcode_edges(&graph.candidate.history, null, first, count); }
-    return ide_opcode_edges(graph_opcode_history(graph, graph.candidate), &graph.candidate.repair, first, count);
+    return ide_opcode_edges(graph_opcode_history(graph, graph.candidate), graph.candidate, graph.accepted != null, first, count);
 }
 
 export fn tw_exec_graph_opcode_preview_dispatches(handle: u32, revision: u32, input: u32, first: u32, count: u32): u8* {
     var graph = ide_opcode_candidate(handle, revision, input, count, IdeOpcodeEdgePage);
-    return graph == null ? null : ide_opcode_dispatches(graph.candidate, first, count);
+    return graph == null ? null : ide_opcode_dispatches(graph_opcode_history(graph, graph.candidate), graph.candidate, graph.accepted != null, first, count);
 }
 
 export fn tw_exec_trace(handle: u32): u8* {
     var session = ide_execution(handle);
     if session == null { return "null"; }
-    if session.graph_temporal != null && session.graph_temporal.request.entry != null {
+    if session.graph_temporal != null {
         var graph = session.graph_temporal;
         var run = graph.candidate ?? graph.accepted;
-        if run == null || !run.prepared { return "null"; }
+        if graph.request.entry == null || run == null || !run.prepared { return "null"; }
         var trace = &bits(IdeExecution*, session).trace;
         session.machine.trace = trace;
         defer session.machine.trace = null;

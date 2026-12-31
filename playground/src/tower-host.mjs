@@ -48,6 +48,14 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           returnType,
           stdin: stdinReaders.get(handle),
           memory: () => new Uint8Array(exports.memory.buffer, exports.tw_exec_memory(handle), exports.tw_exec_memory_size(handle)),
+          workerBuffer(pointer, length, prefix) {
+            if (!exports.tw_exec_worker_memory || !Number.isSafeInteger(pointer) || !Number.isSafeInteger(length)
+                || pointer < 0 || length < 0 || pointer > 0xffffffff || length > 0xffffffff) return null;
+            if (prefix) length = Math.min(length, exports.tw_exec_worker_remaining(handle, pointer));
+            const address = exports.tw_exec_worker_memory(handle, pointer, length) >>> 0;
+            // Mapping a new range may have grown the Wasm memory.
+            return address ? new Uint8Array(exports.memory.buffer, address, length) : null;
+          },
           allocate: size => exports.tw_exec_allocate(handle, size),
           free: pointer => exports.tw_exec_deallocate(handle, Number(pointer)),
           output: (bytes,stream) => {
@@ -156,10 +164,19 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       }
       function readPage(table, first, count, input) {
         const limit = table === 'rows' ? 128 : table === 'edges' || table === 'dispatches' ? 512 : 0;
-        if (!limit || !Number.isInteger(first) || first < 0 || first > 0xffffffff ||
-            !Number.isInteger(count) || count < 1 || count > limit) throw new Error('Invalid opcode page');
+        if (!limit || !Number.isInteger(count) || count < 1 || count > limit) throw new Error('Invalid opcode page');
+        let wide = false;
+        if (table === 'rows' && (!Number.isInteger(first) || first > 0xffffffff)) {
+          // Validate before conversion. A rounded Number has already lost its low bits.
+          if (!(Number.isSafeInteger(first) || typeof first === 'bigint' ||
+                (typeof first === 'string' && /^(0|[1-9]\d{0,19})$/.test(first)))) throw new Error('Invalid opcode page');
+          first = BigInt(first);
+          if (first < 0n || first > 0xffffffffffffffffn) throw new Error('Invalid opcode page');
+          wide = first > 0xffffffffn;
+          if (!wide) first = Number(first);
+        } else if (!Number.isInteger(first) || first < 0 || first > 0xffffffff) throw new Error('Invalid opcode page');
         const candidate = input !== undefined;
-        const read = exports['tw_exec_graph_opcode_' + (candidate ? 'preview_' : '') + table];
+        const read = exports['tw_exec_graph_opcode_' + (candidate ? 'preview_' : '') + table + (wide ? '_wide' : '')];
         if (!read) throw new Error(`Selected ${backendName} compiler lacks opcode page ${table}`);
         const ptr = candidate ? read(handle,sourceRevision,input,first,count) : read(handle,first,count);
         if (!ptr) throw new Error('Opcode page is unavailable for the requested revision');
@@ -258,8 +275,13 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
           receipt.rewindSource = executionSite(receipt.rewindSource);
           const {display,stream} = graphInputDisplay(receipt,trace,output,accepted,accepted?.id,text);
           pending = {...display,id,text}; running = undefined;
-          return {stream,trace,opcodeReceipt:receipt,result:{status:'done',error:'',output:text,
-            steps:receipt.reexecuted,outputTruncated:receipt.truncated}};
+          // A trap is this revision's result. The engine keeps its history,
+          // so the next edit repairs from it like any other revision.
+          const trap = receipt.trap;
+          const result = {status:trap ? 'error' : 'done',error:trap ? trap.message : '',output:text,
+            steps:receipt.reexecuted,outputTruncated:receipt.truncated};
+          return {stream,trace,opcodeReceipt:receipt,
+            result:trap ? moduleDiagnostic({...result,errorOffset:trap.offset},sourceMaps.get(handle)) : result};
         },
         discardRunning() { if (running) cancel(); }
       };

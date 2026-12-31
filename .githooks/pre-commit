@@ -141,6 +141,11 @@ if command -v docker >/dev/null; then
   # What the host's checks read. A Jenkins receipt leaves the outputs of an earlier tree,
   # so only use the local site when it matches the tree under test.
   site_tree=$("${container[@]}" 'git -C ~/.cache/tower/precommit/source rev-parse "HEAD^{tree}" 2>/dev/null || :' </dev/null)
+# Git for Windows can resolve both Python names to Store aliases.
+elif [[ $machine == MINGW* || $machine == MSYS* ]] && py -3 -c '' 2>/dev/null; then
+  py -3 "$here/qualify.py" "$@" <<<"$updates"
+elif [[ $machine == MINGW* || $machine == MSYS* ]] && python -c 'import sys; sys.exit(sys.version_info[0] != 3)' 2>/dev/null; then
+  python "$here/qualify.py" "$@" <<<"$updates"
 elif python3 -c '' 2>/dev/null; then
   python3 "$here/qualify.py" "$@" <<<"$updates"
 else

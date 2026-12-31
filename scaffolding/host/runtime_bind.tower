@@ -19,6 +19,7 @@ extern fn LLVMDisposeMessage(message: u8*): void;
 extern fn LLVMGetNamedFunction(module: void*, name: u8*): void*;
 
 extern fn LLVMIsDeclaration(value: void*): i32;
+extern fn LLVMGetLinkage(value: void*): u32;
 
 extern fn LLVMGlobalGetValueType(value: void*): void*;
 
@@ -47,6 +48,7 @@ extern fn strlen(message: u8*): usize;
 extern fn strcmp(left: u8*, right: u8*): i32;
 
 var RuntimeReturnVerificationStatus: u32 = 2;
+var RuntimeExternalLinkage: u32 = 0;
 
 extern fn fopen(path: u8*, mode: u8*): void*;
 
@@ -127,7 +129,6 @@ fn runtime_import_frame(module: void*): bool {
 }
 
 extern fn LLVMGetValueName2(value: void*, length: usize*): u8*;
-extern fn LLVMSetLinkage(global: void*, linkage: u32): void;
 
 // Hides every function that the command doesn't name, so that two runtime objects in one
 // program may both contain a helper.
@@ -140,6 +141,24 @@ fn runtime_hide_unbound(module: void*, words: u8**, count: i32): void {
         for (var at: i32 = 0; at < count; at++) { bound ||= strcmp(words[at], name) == 0; }
         if !bound { LLVMSetLinkage(function, internal); }
     }
+}
+
+// A separately compiled suite imports some of the same implementations as
+// its caller. Keep declarations external and expose just the requested entry.
+fn runtime_entry_only(module: void*, name: u8*): bool {
+    var entry = LLVMGetNamedFunction(module, name);
+    if entry == null || LLVMIsDeclaration(entry) != 0 {
+        puts("Missing runtime entry definition"); puts(name); return false;
+    }
+    var function = LLVMGetFirstFunction(module);
+    while function != null {
+        if function != entry && LLVMIsDeclaration(function) == 0 && LLVMGetLinkage(function) == RuntimeExternalLinkage {
+            LLVMRemoveStringAttributeAtIndex(function, 4294967295, "wasm-export-name", 16);
+            LLVMSetLinkage(function, RuntimePrivateLinkage);
+        }
+        function = LLVMGetNextFunction(function);
+    }
+    return true;
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
@@ -179,6 +198,11 @@ export fn main(argc: i32, argv: u8**): i32 {
         if platform {
             ok = runtime_platform(context, module, argv[next]);
             i = i + 2;
+            continue;
+        }
+        if strcmp(argv[i], "--entry-only") == 0 {
+            ok = runtime_entry_only(module, argv[next]);
+            i += 2;
             continue;
         }
         if strcmp(argv[i], "--imports") == 0 {

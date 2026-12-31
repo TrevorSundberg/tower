@@ -1,0 +1,325 @@
+import tower;
+import .host.guest_memory;
+
+// An independent model of the guest arena's placement: free blocks are an
+// array of spans ordered by address. Allocation takes the first span that
+// holds the request, splitting off a remainder of at least one header and 16
+// bytes. A release coalesces both neighbours and returns a free tail to the
+// cursor. Random operations drive the arena and the model together. After each
+// one the returned pointer and the cursor must agree. The whole free tree is
+// compared after every early step and every few steps from then on.
+struct ModelSpan { address: usize; size: usize; }
+
+struct ModelHeap {
+    spans: ModelSpan*;
+    count: usize;
+    capacity: usize;
+    cursor: usize;
+    limit: usize;
+}
+
+struct ModelBlock { address: usize; size: usize; }
+
+var ModelSlots: usize = 512;
+var ModelArenaBytes: usize = 4194304;
+// A stale link can keep a later operation from returning, so find it at once
+// while the tree is small. Walking the grown tree after every step would
+// triple the interpreted check.
+var ModelEarlySteps: usize = 256;
+var ModelTreeSteps: usize = 16;
+
+fn model_round(bytes: usize): usize {
+    var rounded = (bytes + 15) / 16 * 16;
+    if rounded == 0 {
+        rounded = 16;
+    }
+    return rounded;
+}
+
+fn model_insert_span(m: ModelHeap*, at: usize, span: ModelSpan): bool {
+    if m.count == m.capacity {
+        return false;
+    }
+    for (var i = m.count; i > at; i--) {
+        m.spans[i] = m.spans[i-1];
+    }
+    m.spans[at] = span;
+    m.count++;
+    return true;
+}
+
+fn model_remove_span(m: ModelHeap*, at: usize): void {
+    for (var i = at; i+1 < m.count; i++) {
+        m.spans[i] = m.spans[i+1];
+    }
+    m.count--;
+}
+
+// The header address and block size of a new allocation, or a zero address.
+fn model_allocate(m: ModelHeap*, request: usize): ModelBlock {
+    var bytes = model_round(request);
+    for (var i: usize = 0; i < m.count; i++) {
+        var span = m.spans[i];
+        if span.size < bytes {
+            continue;
+        }
+        var spare = span.size - bytes;
+        if spare >= sizeof(GuestBlock) + 16 {
+            m.spans[i] = {address: span.address + sizeof(GuestBlock) + bytes, size: spare - sizeof(GuestBlock)};
+            return {address: span.address, size: bytes};
+        }
+        model_remove_span(m, i);
+        return {address: span.address, size: span.size};
+    }
+    if m.limit - m.cursor < sizeof(GuestBlock) || m.limit - m.cursor - sizeof(GuestBlock) < bytes {
+        return {address: 0, size: 0};
+    }
+    var address = m.cursor;
+    m.cursor = m.cursor + sizeof(GuestBlock) + bytes;
+    return {address: address, size: bytes};
+}
+
+fn model_free(m: ModelHeap*, block: ModelBlock): bool {
+    var at: usize = 0;
+    while at < m.count && m.spans[at].address < block.address {
+        at++;
+    }
+    var span: ModelSpan = {address: block.address, size: block.size};
+    if at < m.count && span.address + sizeof(GuestBlock) + span.size == m.spans[at].address {
+        span.size = span.size + sizeof(GuestBlock) + m.spans[at].size;
+        model_remove_span(m, at);
+    }
+    if at > 0 && m.spans[at-1].address + sizeof(GuestBlock) + m.spans[at-1].size == span.address {
+        at--;
+        span.address = m.spans[at].address;
+        span.size = m.spans[at].size + sizeof(GuestBlock) + span.size;
+        model_remove_span(m, at);
+    }
+    if span.address + sizeof(GuestBlock) + span.size == m.cursor {
+        m.cursor = span.address;
+        return true;
+    }
+    return model_insert_span(m, at, span);
+}
+
+// A second free of a block is a no-op while the block is still free: its
+// header lies inside a free span, or at or past the cursor.
+fn model_is_free(m: ModelHeap*, address: usize): bool {
+    if address >= m.cursor {
+        return true;
+    }
+    for (var i: usize = 0; i < m.count; i++) {
+        var span = m.spans[i];
+        if address >= span.address && address < span.address + sizeof(GuestBlock) + span.size {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A live block keeps its size and both ends of its payload, whatever the arena
+// writes into a free block beside it. The smallest payload has no room to
+// spare on a 64-bit target.
+var ModelMark: u64 = 12514849900987264429;
+
+fn model_mark(block: ModelBlock): void {
+    var first = bits(u64*, block.address + sizeof(GuestBlock));
+    var last = first + block.size / sizeof(u64) - 2;
+    first[0] = ModelMark; first[1] = ModelMark;
+    last[0] = ModelMark; last[1] = ModelMark;
+}
+
+fn model_marked(block: ModelBlock): bool {
+    var first = bits(u64*, block.address + sizeof(GuestBlock));
+    var last = first + block.size / sizeof(u64) - 2;
+    return first[0] == ModelMark && first[1] == ModelMark && last[0] == ModelMark && last[1] == ModelMark
+        && bits(GuestBlock*, block.address).size == block.size;
+}
+
+struct ModelWalk { spans: usize; latest: bool; }
+
+// The free tree must hold exactly the model's spans from walk.spans on, in
+// address order. No rank may exceed the one above it, every node must record
+// the largest size in its subtree and every child must name its parent. A
+// stale record or link would misplace only some later operation.
+fn model_matches_tree(m: ModelHeap*, heap: GuestHeap*, node: GuestBlock*, above: GuestBlock*, walk: ModelWalk*): bool {
+    if node == null {
+        return true;
+    }
+    if !model_matches_tree(m, heap, node.left, node, walk) || walk.spans >= m.count {
+        return false;
+    }
+    var span = m.spans[walk.spans];
+    walk.spans = walk.spans + 1;
+    if span.address != bits(usize, node) || span.size != node.size {
+        return false;
+    }
+    if node == guest_tree_place(heap.available).parent {
+        walk.latest = true;
+    }
+    if above != null && (guest_tree_place(node).parent != above || guest_tree_rank(node) > guest_tree_rank(above)) {
+        return false;
+    }
+    var largest = node.size;
+    if guest_tree_largest(node.left) > largest {
+        largest = guest_tree_largest(node.left);
+    }
+    if guest_tree_largest(node.right) > largest {
+        largest = guest_tree_largest(node.right);
+    }
+    return node.largest == largest && model_matches_tree(m, heap, node.right, node, walk);
+}
+
+fn model_matches(m: ModelHeap*, heap: GuestHeap*): bool {
+    // The next release may start at any node of the tree, or at the root.
+    var walk: ModelWalk = {spans: 0, latest: heap.available == null || guest_tree_place(heap.available).parent == null};
+    return model_matches_tree(m, heap, heap.available, null, &walk) && walk.spans == m.count && walk.latest;
+}
+
+struct ModelRandom { state: u32; }
+
+fn model_next(r: ModelRandom*): u32 {
+    r.state = r.state * 1664525 + 1013904223;
+    return r.state >> 8;
+}
+
+// Request sizes that leave holes of many sizes behind: mostly small, some
+// medium and a few large enough to pass over every hole.
+fn model_request(r: ModelRandom*): usize {
+    var pick = model_next(r) % 100;
+    if pick < 70 {
+        return convert(usize, model_next(r) % 256) + 1;
+    }
+    if pick < 95 {
+        return convert(usize, model_next(r) % 4096) + 1;
+    }
+    return convert(usize, model_next(r) % 65536) + 1;
+}
+
+// Returns zero when the arena matched the model at every step, otherwise the
+// number of the failing check.
+export fn guest_memory_model_check(seed: u32, operations: usize): i32 {
+    var arena = alloc(u8, ModelArenaBytes + 16);
+    var spans = alloc(ModelSpan, ModelSlots * 2 + 1);
+    var live = alloc(ModelBlock, ModelSlots);
+    if arena == null || spans == null || live == null {
+        free(arena); free(spans); free(live);
+        return 1;
+    }
+    defer { free(arena); free(spans); free(live); }
+    fill(live, 0, ModelSlots * sizeof(ModelBlock));
+    if sizeof(GuestPlace) > model_round(0) {
+        return 15;
+    }
+    var heap: GuestHeap;
+    if !guest_heap_init(&heap, arena + 1, arena + 1 + ModelArenaBytes) {
+        return 2;
+    }
+    var m: ModelHeap = {spans: spans, count: 0, capacity: ModelSlots * 2 + 1, cursor: heap.cursor, limit: heap.limit};
+    var r: ModelRandom = {state: seed};
+    // Recently released headers, freed again while the model says they are free.
+    var released: usize[16];
+    fill(&released[0], 0, sizeof(decltype(released)));
+    var next_release: usize = 0;
+    for (var step: usize = 0; step < operations; step++) {
+        var slot = convert(usize, model_next(&r) % convert(u32, ModelSlots));
+        var held = live[slot];
+        if held.address != 0 && !model_marked(held) {
+            return 16;
+        }
+        var action = model_next(&r) % 8;
+        var again = released[convert(usize, model_next(&r)) % countof(released)];
+        if held.address == 0 && action == 0 && again != 0 && model_is_free(&m, again) {
+            guest_heap_free(&heap, bits(void*, again + sizeof(GuestBlock)));
+        } else if held.address == 0 {
+            var request = model_request(&r);
+            var predicted = model_allocate(&m, request);
+            var pointer = guest_heap_allocate(&heap, request, 1);
+            if predicted.address == 0 {
+                if pointer != null {
+                    return 3;
+                }
+            } else {
+                if pointer == null || bits(usize, pointer) != predicted.address + sizeof(GuestBlock) {
+                    return 4;
+                }
+                live[slot] = predicted;
+                model_mark(predicted);
+            }
+        } else if action < 2 {
+            // A resize keeps the block if it already holds the request.
+            var request = model_request(&r);
+            var pointer = bits(void*, held.address + sizeof(GuestBlock));
+            var resized = guest_heap_reallocate(&heap, pointer, request, 1);
+            if held.size >= request {
+                if resized != pointer {
+                    return 5;
+                }
+            } else {
+                var predicted = model_allocate(&m, request);
+                if predicted.address == 0 {
+                    if resized != null {
+                        return 6;
+                    }
+                } else {
+                    if !model_free(&m, held) {
+                        return 7;
+                    }
+                    if resized == null || bits(usize, resized) != predicted.address + sizeof(GuestBlock) {
+                        return 8;
+                    }
+                    live[slot] = predicted;
+                    model_mark(predicted);
+                }
+            }
+        } else {
+            if !model_free(&m, held) {
+                return 9;
+            }
+            guest_heap_free(&heap, bits(void*, held.address + sizeof(GuestBlock)));
+            live[slot] = {address: 0, size: 0};
+            released[next_release % countof(released)] = held.address;
+            next_release++;
+        }
+        if heap.cursor != m.cursor {
+            return 10;
+        }
+        if (step < ModelEarlySteps || step % ModelTreeSteps == 0) && !model_matches(&m, &heap) {
+            return 13;
+        }
+    }
+    // Releasing everything returns the whole arena to the cursor.
+    for (var slot: usize = 0; slot < ModelSlots; slot++) {
+        if live[slot].address != 0 {
+            if !model_marked(live[slot]) {
+                return 17;
+            }
+            if !model_free(&m, live[slot]) {
+                return 11;
+            }
+            guest_heap_free(&heap, bits(void*, live[slot].address + sizeof(GuestBlock)));
+            if slot % ModelTreeSteps == 0 && !model_matches(&m, &heap) {
+                return 14;
+            }
+        }
+    }
+    if heap.cursor != m.cursor || m.count != 0 || heap.available != null {
+        return 12;
+    }
+    return 0;
+}
+
+// The seeds and run length every caller checks.
+var GuestMemoryModelSeeds: u32 = 2;
+var GuestMemoryModelOperations: usize = 3000;
+
+// Returns zero when every seed matched, otherwise the first failing check.
+export fn guest_memory_model_checks(): i32 {
+    for (var seed: u32 = 1; seed <= GuestMemoryModelSeeds; seed++) {
+        var failed = guest_memory_model_check(seed, GuestMemoryModelOperations);
+        if failed != 0 {
+            return failed;
+        }
+    }
+    return 0;
+}

@@ -1,0 +1,25 @@
+import tower;
+import library.platform;
+
+// Every input byte owns two 16-byte blocks and moves one through the
+// other as often as its code says, five times per round. Typing a byte
+// adds about one full storage block for each of 64 ordered sets, too few
+// for a page group of more than one block. Many typed bytes then hold far
+// more group records than a recording of the same text.
+var input: u8[256];
+var length = platform_read(0, &input[0], sizeof(input));
+var blocks: u8[8192];
+
+fn shift(to: u8*, from: u8*): void {
+    copy(to, from, 16);
+    copy(from, to+1, 15);
+}
+
+for (var i: usize = 0; convert(i64, i) < length; i++) {
+    var from = &blocks[i*32];
+    for (var j: usize = 0; j < convert(usize, input[i])/5; j++) {
+        shift(from+16, from); shift(from+16, from); shift(from+16, from);
+        shift(from+16, from); shift(from+16, from);
+    }
+}
+print(blocks[33]);

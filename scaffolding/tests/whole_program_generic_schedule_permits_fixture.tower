@@ -1,0 +1,43 @@
+import tower;
+import library.platform;
+
+extern fn work_signal_open(): void*;
+extern fn work_signal_close(signal: void*): void;
+extern fn work_signal_post(signal: void*): void;
+extern fn work_signal_try(signal: void*): bool;
+
+// Removing the first loop leaves no equal permit counts in the second.
+// Every post still has the same site, frame and ready order.
+fn run(): void {
+    var input: u8[3];
+    var size = platform_read(0, &input[0], 3);
+    if size < 2 { trap("Expected two bytes", 0); }
+    var signal = work_signal_open();
+    if signal == null { trap("Cannot open signal", 0); }
+    // A third byte keeps another signal live. Posting to that one first
+    // must not hide the changed count on the signal used by both loops.
+    var other: void* = null;
+    if size == 3 {
+        other = work_signal_open();
+        if other == null { trap("Cannot open second signal", 0); }
+    }
+    var count = convert(u32, input[1]);
+    if input[0] == b'X' {
+        for (var i: u32 = 0; i < count; i++) {
+            work_signal_post(signal);
+            work_signal_post(signal);
+        }
+    }
+    if other != null { work_signal_post(other); }
+    for (var j: u32 = 0; j < count; j++) {
+        work_signal_post(signal);
+    }
+    for (var k: u32 = 0; k < count; k++) {
+        if !work_signal_try(signal) { trap("Missing permit", 0); }
+    }
+    var letter: u8 = work_signal_try(signal) ? b'1' : b'0';
+    work_signal_close(signal);
+    if other != null { work_signal_close(other); }
+    platform_write(1, &letter, 1);
+}
+run();

@@ -485,14 +485,14 @@ fn dynamic_fast_output(context: void*, fd: i32, data: u8*, length: usize): bool 
 }
 
 fn dynamic_foreign_type(t: FoundationType*): bool {
-    return t.pointers != 0 || (!semantic_aggregate(t) && t.scalar != SF32 && t.scalar != SF64);
+    return dynamic_fast_type(t) && (t.pointers != 0 || (t.scalar != SF32 && t.scalar != SF64));
 }
 
 // The call's shape, for a platform that needs it: a letter per parameter and
 // then the result, p for a pointer, I for a 64-bit integer, i for a smaller
 // one and v for no result.
 fn dynamic_foreign_letter(t: FoundationType*): u8 {
-    if t.pointers != 0 || t.scalar == SFunction { return *"p"; }
+    if t.pointers != 0 { return *"p"; }
     if t.scalar == SVoid { return *"v"; }
     return semantic_size(t) > 4 ? *"I" : *"i";
 }
@@ -562,6 +562,7 @@ fn dynamic_fast_prepare(rt: DynamicRuntime*, g: DynamicGeneration*, plan: Dynami
     foreach (var local in &sem_get(program.root).locals) {
         var n = sem_get(local);
         if !n.global { continue; }
+        if !dynamic_fast_storage(&n.type) { ok = false; break; }
         var symbol: u8* = null;
         for (var i: usize = 0; i < plan.backend.global_count; i++) {
             if plan.backend.globals[i].entity == local { symbol = plan.backend.globals[i].name; break; }

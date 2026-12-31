@@ -225,6 +225,17 @@ stop the machine and preserve output already produced. Step counters are JSON
 numbers; exact display of counts beyond JavaScript's safe-integer range is not
 promised.
 
+Synchronous interpreter imports borrow the main stack and heap through
+`tw_exec_memory(handle)` and `tw_exec_memory_size(handle)`. Worker stacks
+occupy separate guest ranges. For platform I/O outside the main buffer,
+`tw_exec_worker_memory(handle, address, length)` returns a pointer to a
+single live worker span or zero on failure. Bounded string scans can
+limit the borrow to `tw_exec_worker_remaining(handle, address)` bytes.
+Validate the full range
+before passing 32-bit arguments. Create the view after the call, which
+can grow Wasm memory. Finish using it before another mapping or guest
+step. Temporal I/O accesses the recorded bytes directly.
+
 ### Graph source trace
 
 Call `enableSourceTrace(handle, revision, limit)` on the Tower host before the
@@ -433,7 +444,15 @@ to 32 preview bytes. `preview` contains complete UTF-8 characters. If the
 range starts or ends within a character or contains invalid UTF-8, the worker
 can supply the sampled bytes as space-separated hex in `previewHex`. A
 `clipped` preview ends with an ellipsis in the pane.
-The version-1 checkpoint service remains available for direct ABI baseline measurements.
+
+The original `tw_exec_graph_temporal_enable(handle, revision)` entry now
+binds the same checked opcode history as `tw_exec_graph_opcode_enable`.
+Both emit version 2. The receipt retains `rewindInputOffset` and
+`rewindSource` as null. `tw_exec_graph_temporal_locations(handle, first, count)`
+returns up to 4,096 source spans or null entries in accepted execution
+order, starting at zero-based guest operation `first`. Dormant and
+recorder-only rows are skipped. A trap ends the list. Use dispatch
+pages to identify which operations ran again.
 
 ### Fast opcode inspection
 
@@ -478,7 +497,12 @@ source. Every transfer lane reads the byte version preceding the entire
 move, including when the ranges overlap. For memory copies, `address` on
 a transfer row is the source byte address and `detail` is the destination.
 The explicit copy's `operation` is its guest occurrence ID. An internal
-reallocation transfer has no guest operation ID in this field.
+reallocation transfer has no guest operation ID in this field. On the
+guest `copy` or `fill` operation itself, `detail` is the public ID of the
+first active transfer byte, or zero if no bytes were applied. On a
+`fill` operation, `address` identifies the producer of the fill byte.
+On a Fast register join it identifies the decision. These IDs use the
+same wide encoding as row IDs.
 Short reads and EOF can change the count and the destination byte versions.
 A write can change its buffer address, byte count, and stream between stdout
 and stderr. A scalar store can move its byte lanes to another guest address.
@@ -497,7 +521,11 @@ The production execution worker selects this request when an ordinary
 `result`, `trace` and `stream`. The worker reply identifies its backend as
 `"interpreter"`. Its `opcodeReceipt` carries `backend: "graph"`, `version: 2`, the
 initial request ID in `revision`, the candidate ID in `input`, guest
-dispatch and reuse counts, and separate recorder counters. The worker uses
+dispatch and reuse counts, and separate recorder counters. For Graph and
+Fast, `wholeRecordings` counts root recordings started in this session,
+including an initial attempt cancelled before publication. After the first
+acknowledgment, edits and cancellations must leave this count unchanged.
+The receipt no longer includes the retired `checkpoints` field. The worker uses
 the effective version in its retained session key. Omitting `graphTemporalVersion`
 selects version 2. On the same worker, a subsequent explicit v2 request with
 the same program, target and stream key reuses that history when its
@@ -529,7 +557,16 @@ or source marks. A first-run failure has no accepted-revision receipt.
 Version 2 exposes accepted `occurrences` and `operandEdges`. Page
 `tw_exec_graph_opcode_rows(handle, first, count)` (up to 128) and
 `tw_exec_graph_opcode_edges(handle, first, count)` (up to 512).
-Page offsets start at zero. Occurrence IDs start at one. Each row includes
+Page offsets start at zero. Occurrence IDs start at one. For a stream
+whose issued IDs outgrow a 32-bit row offset, use
+`tw_exec_graph_opcode_rows_wide(handle, first, count)`. Only `first`
+widens to `u64`. The original row export still accepts a `u32` offset.
+Public occurrence IDs and `idRange` use JSON numbers through
+`9007199254740991` and decimal strings above it. This includes IDs in
+receipts, row references, operand edges and dispatch lists. Guest addresses,
+operand tags, edge offsets and instruction positions keep their representation.
+
+Each row includes
 its checked span, kind, invocation, control producer, allocation birth,
 previous ordered effect, value bits as decimal text and its operand slice.
 Kinds follow `TemporalOpcode` in the matching compiler source.
@@ -647,6 +684,14 @@ tw_exec_graph_opcode_preview_edges(handle, sourceRevision, inputId, first, count
 tw_exec_graph_opcode_preview_dispatches(handle, sourceRevision, inputId, first, count) -> u8*
 ```
 
+The preview also accepts `tw_exec_graph_opcode_preview_rows_wide(handle,
+sourceRevision, inputId, first, count)` with a `u64` first offset. Both
+wide exports take an unsigned offset as a JavaScript `BigInt` through the
+Wasm binding. The host's `inspect` and `inspectCandidate` accept a
+nonnegative safe integer, a `bigint` or a canonical unsigned decimal
+string for a row offset through `18446744073709551615`. They reject
+rounded numbers. Edge and dispatch page offsets remain 32-bit numbers.
+
 In the optional host transport, after `session.step(inputId,budget)` returns a
 result, call `session.inspectCandidate({sourceRevision,inputId,table,first,count})`.
 It returns `{version:2,sourceRevision,inputId,table,first,items}`. Its row spans
@@ -691,7 +736,11 @@ occurrence, source span, stream, length and offset when a previous write
 exists. The host groups adjacent stdout removals for display and retains
 the constituent effects and their original byte coordinates. `indexBytes`
 in an accepted receipt measures the allocated capacity of the opcode index
-vectors. A preview reports the currently retained history capacity.
+vectors. This includes both maps kept after compaction to translate
+between the preceding and current row positions. A preview reports
+the allocations of the run that owns its rows. If a no-op borrows
+the accepted rows, cancelling it preserves those maps. Publishing it
+releases the maps once the preceding run closes.
 A preview that stages a relocated store also reports `stagedVersionBytes`
 for the candidate's byte index and version links. The accepted edit reports
 `memoryBytesChanged` for guest bytes actually changed during publication.

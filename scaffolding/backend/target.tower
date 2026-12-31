@@ -10,6 +10,30 @@ import .library.vector;
 extern fn LLVMGetTargetMachineCPU(machine: void*): u8*;
 extern fn LLVMGetTargetMachineFeatureString(machine: void*): u8*;
 
+extern fn LLVMGetTarget(module: void*): u8*;
+
+// One backend's machines differ only in their code-generation level.
+fn backend_create_machine(b: Backend*, triple: u8*, cpu: u8*, features: u8*, codegen: BackendCodegen): bool {
+    var target: void* = null;
+    var error: u8* = null;
+    if LLVMGetTargetFromTriple(triple, &target, &error) != 0 {
+        backend_fail(b, error);
+        LLVMDisposeMessage(error);
+        return false;
+    }
+    var relocation_pic: u32 = 2;
+    var code_model_default: u32 = 0;
+    var machine = LLVMCreateTargetMachine(target, triple, cpu, features, convert(u32, codegen), relocation_pic, code_model_default);
+    if machine == null {
+        backend_fail(b, "Unable to create LLVM target");
+        return false;
+    }
+    if b.machine != null { LLVMDisposeTargetMachine(b.machine); }
+    b.machine = machine;
+    b.codegen = codegen;
+    return true;
+}
+
 // Target selection is explicit. Never derive program layout from the compiler host.
 export fn backend_open(triple: u8*): Backend* {
     // Compatibility: legacy callers select IR passes separately.
@@ -51,17 +75,6 @@ export fn backend_open_codegen_cpu(triple: u8*, codegen: BackendCodegen, cpu: u8
     backend_initialize_targets();
     b.wasm = backend_prefix(triple, "wasm");
     b.foreign_profile = foreign_profile_for_target(triple);
-    var target: void* = null;
-    var error: u8* = null;
-    var status = LLVMGetTargetFromTriple(triple, &target, &error);
-    failed = status != 0;
-    if failed {
-        backend_fail(b, error);
-        LLVMDisposeMessage(error);
-        return b;
-    }
-    var relocation_pic: u32 = 2;
-    var code_model_default: u32 = 0;
     cpu = backend_cpu_profile(triple, cpu);
     if cpu == null {
         backend_fail(b, "Unsupported CPU profile for target");
@@ -78,12 +91,7 @@ export fn backend_open_codegen_cpu(triple: u8*, codegen: BackendCodegen, cpu: u8
     // Set the machine feature too so ARM ELF records Tag_Advanced_SIMD_arch.
     if b.arm_neon { features = "+neon"; }
     if b.x86_sse2 || b.arm_neon { cpu = "generic"; }
-    b.machine = LLVMCreateTargetMachine(target, triple, cpu, features, convert(u32, codegen), relocation_pic, code_model_default);
-    failed = b.machine == null;
-    if failed {
-        backend_fail(b, "Unable to create LLVM target");
-        return b;
-    }
+    if !backend_create_machine(b, triple, cpu, features, codegen) { return b; }
     b.context = LLVMContextCreate();
     b.layout = LLVMCreateTargetDataLayout(b.machine);
     b.pointer_bytes = LLVMPointerSize(b.layout);
@@ -168,11 +176,18 @@ export fn backend_enable_temporal_profile(b: Backend*, profile: BackendExecution
     if b.float_lowering == FloatLowering.Native || b.float_lowering == FloatLowering.Automatic {
         b.float_lowering = backend_opcode_profile(profile) ? FloatLowering.Automatic : FloatLowering.Strict;
     }
+    // The opcode recording inlines the whole program into one function. At
+    // level None the WebAssembly backend skips register stackification and
+    // coloring, so every virtual register becomes a local: the unoptimized
+    // fruit stand needs about 52,000 and V8 accepts 50,000. Code generation
+    // keeps every instrumented call, so the IR policy and the sites stay as
+    // requested and only the machine level is raised.
+    if (profile == BackendExecutionProfile.TemporalOpcodesV1 || profile == BackendExecutionProfile.TemporalOpcodesV2)
+        && b.wasm && b.codegen == BackendCodegen.None
+        && !backend_create_machine(b, LLVMGetTarget(b.module), "generic", "", BackendCodegen.Less) { return false; }
     b.execution_profile = profile;
     return true;
 }
-
-extern fn LLVMGetTarget(module: void*): u8*;
 
 // LLVM 19 feature names accepted by --target-features for each target family.
 // Validating them here keeps LLVM from ignoring a misspelled feature with

@@ -1,0 +1,404 @@
+import tower;
+import interpreter_types;
+import fast_interpreter_types;
+import temporal_opcode_types;
+import temporal_opcodes;
+import temporal_opcode_repair;
+import temporal_compaction;
+import .library.temporal_stdin;
+import .library.temporal_source_diff;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn checked_flow_close(index: CheckedFlowIndex*): void;
+extern fn interpreter_storage_dispose(machine: IMState*): void;
+extern fn im_frame_pop(machine: IMState*): void;
+extern fn execution_session_region_close(machine: IMState*): void;
+extern fn fast_interpreter_region_dispose(region: void*): void;
+
+// Ordinary sessions share the graph owner and its teardown. Only hosts
+// that record or repair edits need the execution_graph_temporal module.
+struct GraphWrite { stream: u32; offset: usize; length: usize; node: void*; occurrence: usize; }
+// previous_public is the previous write's public ID. Compaction can reclaim
+// its row, and receipts name it after acceptance too.
+struct GraphWriteChange {
+    ordinal: usize; before: bool; after: bool; ranges_prepared: bool; previous: GraphWrite;
+    first_range: usize; range_count: usize; previous_public: u64;
+}
+
+// A preview can compute compaction's live rows before accepting the edit.
+// Only page requests need the operand offsets and public dispatch list.
+struct GraphOpcodePages {
+    survivors: TemporalCompaction;
+    kept: usize;
+    dispatched: usize;
+    edges: work_vector(u32);
+    dispatches: work_vector(usize);
+}
+
+fn graph_pages_close(pages: GraphOpcodePages*): void {
+    opcode_compaction_close(&pages.survivors);
+    pages.edges.dispose();
+    pages.dispatches.dispose();
+    *pages = default;
+}
+
+// Queued work after a stopping trap keeps its stable row IDs and flags as
+// pairs in one vector.
+struct GraphTemporalRun {
+    input: TemporalStdin;
+    // Every Trap occurrence in this history. The earliest active one ends
+    // the run. Work queued after it waits in carry for the next revision.
+    traps: work_vector(usize);
+    // Guest faults (graph_set_fault): occurrence, message and offset triples.
+    faults: work_vector(usize);
+    stop: usize;
+    // Pairs of occurrence and repair flags. One vector keeps the compiler's
+    // generic instances within the shared unit limit.
+    carry: work_vector(usize);
+    suspended: bool;
+    layout_pending: bool;
+    // A freeing reallocation's death that the layout replay opened just
+    // after: the replay starts at that death instead.
+    layout_freed: usize;
+    // The stop whose later rows this revision retired: a fresh recording
+    // ends at its first stop.
+    stop_cut: usize;
+    // The accepted history's last row when it ended at a stop. A revision
+    // without that stop runs on from it, with frames rebuilt from history.
+    end_stop: usize;
+    // This revision ran on past the accepted history's end stop.
+    continued: bool;
+    // One past the first stdin cursor whose reads follow the stop. Their
+    // rows still hold the earlier observations, so the next revision
+    // observes those reads again from its own image. Zero when none.
+    unapplied: usize;
+    trap_message: work_vector(u8);
+    trap_offset: u64;
+    history: TemporalOpcodeHistory;
+    repair: TemporalOpcodeRepair;
+    pages: GraphOpcodePages;
+    literal_heap: IMState;
+    result_row: usize;
+    output: work_vector(u8);
+    writes: work_vector(GraphWrite);
+    trace_writes: TemporalEditRows; // invocation + 1 to last direct write ordinal
+    trace_writes_indexed: bool;
+    changes: work_vector(GraphWriteChange);
+    output_ranges: work_vector(SourceRange);
+    output_bytes_checked: usize;
+    resized_output_bytes_checked: usize;
+    writes_examined: usize;
+    changes_prepared: bool;
+    borrowed_writes: bool;
+    borrowed_memory: bool;
+    borrowed_output: bool;
+    output_bytes_copied: usize;
+    reused: usize;
+    reused_reads: usize;
+    input_read_probes: usize;
+    // The next old ReadCount awaiting a resized input, by occurrence.
+    pending_read: usize;
+    // A changed request can move an already observed successor too.
+    pending_rebind: usize;
+    shifted_reads: usize;
+    rewind_cursor: usize;
+    had_prior: bool;
+    prepared: bool;
+    result: u64;
+    result_changed: bool;
+    truncated: bool;
+    // Rows whose dormancy its publication changed.
+    toggled: usize;
+    // The previous revision's row count. A compacted revision renumbers its
+    // rows, and keeps the previous history's public ID spans so that
+    // graph_current_id and graph_previous_id can follow a row between the
+    // numberings.
+    previous_rows: usize;
+    compacted: bool;
+    previous_spans: work_vector(usize);
+    previous_by_id: work_vector(u32);
+    previous_public_rows: usize;
+    previous_public_next: u64;
+    previous_numbered: usize;
+}
+struct ExecutionGraphTemporal {
+    checked_flow: CheckedFlowIndex;
+    accepted: GraphTemporalRun*;
+    candidate: GraphTemporalRun*;
+    // If present, a private buffer equal to the accepted output. A candidate
+    // may take it while a reader still holds the accepted preview.
+    spare_output: work_vector(u8);
+    observer: IMGraphObserver;
+    request: TemporalOpcodeRequest;
+    machine: IMState*;
+    // Rows a retirement walk may still visit in this step slice.
+    walk_budget: usize;
+    error: work_vector(u8)*;
+    revision: u32;
+    last_input: u64;
+    // Root opcode recordings started, including attempts cancelled before publication.
+    whole_recordings: usize;
+    // Accepted histories compacted, compactions refused, rows reclaimed,
+    // live references found to reclaimed rows, and stale allocations cleared.
+    compactions: usize;
+    compact_refused: usize;
+    reclaimed_rows: usize;
+    compact_dangling: usize;
+    compact_stale: usize;
+    // Accepted revisions that left their unreachable rows in place, because
+    // those rows and the order blocks were under the rebuild share.
+    rebuilds_deferred: usize;
+    // Zero for GraphRebuildShare. Tests can set the largest share to rebuild
+    // every revision whose rows changed.
+    rebuild_share: usize;
+    // Tests set this to compare every compaction's survivors from the live
+    // bits with those found by reading every row.
+    check_survivors: bool;
+    // Accepted revisions whose new rows could not get a public ID span.
+    public_unsettled: usize;
+    // Schedule regions run: every guest thread again from a derived state.
+    schedule_regions: usize;
+    // Schedule regions that rejoined the old run.
+    schedule_rejoins: usize;
+    // Live old rows a schedule region ran again before its trigger, those of
+    // them this revision had already repaired, and rows a decision or callee
+    // region recorded before it reached a thread operation and dropped.
+    schedule_redone: usize;
+    schedule_twice: usize;
+    schedule_discarded: usize;
+    // Schedule regions that started at their decision, and those that
+    // started at a thread operation before their decision.
+    schedule_decisions: usize;
+    schedule_backward: usize;
+    // Regions placed in bulk, their rows, and the rows still dispatched.
+    bulk_regions: usize;
+    bulk_rows: usize;
+    bulk_dispatched: usize;
+    // Old rows that schedule regions running to the end retired in one pass.
+    bulk_retired: usize;
+    // The current slice placed a region.
+    placed: bool;
+    region: GraphRegion;
+    // Pairs of function and traversal state for im_function_may_sync.
+    sync_functions: work_vector(usize);
+}
+
+// Address-ordered private storage. A span owns its bytes followed by one
+// validity bit per byte. Guest addresses always refer to the original space.
+struct GraphRegionSpan { start: usize; size: usize; bytes: work_vector(u8); }
+
+// A frame rebuilt from history replays its statement up to the row at.
+struct GraphReplay {
+    replay: IMReplay;
+    graph: ExecutionGraphTemporal*;
+    h: TemporalOpcodeHistory*;
+    invocation: usize;
+    at: usize;
+    // The result row of a completed foreign call at at, or zero.
+    result: usize;
+}
+
+struct GraphRegion {
+    machine: IMState*;
+    replay: GraphReplay;
+    observer: IMGraphObserver;
+    recorder: TemporalRegionRecorder;
+    spans: work_vector(GraphRegionSpan);
+    empty: u8;
+    // Allocation lookups as of the region's start, by address: the
+    // candidate's lifetimes before it do not change while it runs.
+    allocations: work_vector(usize);
+    // Occurrence, message and offset triples for faults the region took.
+    faults: work_vector(usize);
+    decision: usize;
+    cursor: usize;
+    error: u8*;
+    runs: usize;
+    steps: usize;
+    // A region in progress resumes in the next step slice.
+    active: bool;
+    started: bool;
+    callee: bool;
+    taken: bool;
+    // A stop inside the region limits its tail as in a fresh recording.
+    limited: bool;
+    // The region runs past the retained end of a stopped recording.
+    open_end: bool;
+    // Memory and allocations are read as of this occurrence: the decision,
+    // or one past every row for a continuation at the recording's end.
+    as_of: usize;
+    value: u64;
+    first: usize;
+    position: usize;
+    base: usize;
+    returns: usize;
+    binding: void*;
+    saved: GraphRegionSaved;
+    // A schedule region: every guest thread runs from the state derived at
+    // its start to the end of the program or a rejoin.
+    schedule: bool;
+    // A decision or callee region reached a thread operation: the schedule
+    // changes from its decision.
+    reschedule: bool;
+    // A Fast region runs the Fast recorder with the interpreter-owned
+    // activation in fast_state.
+    fast: bool;
+    engine: FMState*;
+    fast_state: void*;
+    // The decision's recorded register joins, which follow its arms.
+    joins: work_vector(usize);
+    // A Fast callee without a return join: its caller read this result.
+    result: usize;
+    // A changed decision's retirement walk in progress. It spends the
+    // slice's walk budget and resumes in the next slice with its stack,
+    // guard and child cursor.
+    retiring: bool;
+    retire_decision: usize;
+    retire_taken: bool;
+    // Whether the cut row was live before the walk.
+    retire_stack: work_vector(usize);
+    retire_guard: usize;
+    retire_span: u32;
+    retire_cursor: usize;
+    retire_end: usize;
+    // The last position of a live row the walk retired.
+    retire_last: usize;
+    // A changed callee's retirement walk in progress. It spends the slice's
+    // walk budget and resumes at its call row with this cursor. Phase 0
+    // retires the callee's rows. Phase 1 checks escapes and collects the
+    // argument producers and values, two words per parameter.
+    callee_walk: usize;
+    callee_phase: usize;
+    callee_at: usize;
+    callee_end: usize;
+    callee_frame: usize;
+    callee_stored: usize;
+    callee_result: usize;
+    // The Graph callee's frame death, which stays in place.
+    callee_death: usize;
+    callee_arguments: work_vector(usize);
+    // A schedule region rejoins the old run before the first old thread
+    // operation after its change whose state equals the region's state at
+    // one of its later operations (graph_schedule_match). sched_from is the
+    // position of the first old row the region replaces: its trigger's, or
+    // the row after its decision (sched_decision), which stays and selects
+    // the region's arm. Each head indexes a chain in occurrence order.
+    sched_from: usize;
+    sched_after: usize;     // last excluded old position until the first candidate search
+    sched_decision: usize;
+    // The row whose change started the region: a thread operation, a
+    // decision, a call or the accepted stop.
+    sched_trigger: usize;
+    sched_events: work_vector(u64); // (row, schedule hash) pairs
+    // Two hash slots per event followed by one next link per event.
+    // Both hold one-based event indices. Zero ends a chain.
+    sched_links: work_vector(usize);
+    // Thread operations the region reached, counting a decision region's
+    // start as the first: an operation that runs again is not a rejoin.
+    sched_seen: usize;
+    sched_scanned: usize;
+    sched_unsafe: bool;
+    // The old row it rejoins at, the old and new producers of saved values
+    // and decisions the fibers are under, and the invocation and site pairs
+    // whose call counts differ.
+    rejoin: usize;
+    // The region ran to the end and its old suffix retired in one pass: no
+    // live row reads a byte version it displaced.
+    retired_end: bool;
+    rejoin_values: work_vector(usize);
+    rejoin_controls: work_vector(usize);
+    rejoin_calls: work_vector(usize);
+    // A second machine and Fast region on which a comparison rebuilds old
+    // frames, and the recorder's calls kept across a rebuild.
+    scratch: IMState*;
+    compare_fast: void*;
+    scratch_calls: work_vector(usize);
+}
+
+fn graph_run_close(run: GraphTemporalRun*): void {
+    if run == null { return; }
+    graph_pages_close(&run.pages);
+    if run.history.region != null { opcode_clear_pending(run.history.region); }
+    run.trace_writes.buckets.dispose();
+    run.trace_writes.entries.dispose();
+    if run.borrowed_memory { run.history.memory = default; }
+    opcode_history_close(&run.history);
+    opcode_repair_close(&run.repair);
+    run.literal_heap.allocations.dispose();
+    run.literal_heap.free_blocks.dispose();
+    run.literal_heap.strings.dispose();
+    if run.input.opcode_image || run.input.file.history != null { temporal_stdin_close(&run.input); }
+    if !run.borrowed_output { run.output.dispose(); }
+    if !run.borrowed_writes { run.writes.dispose(); }
+    run.changes.dispose();
+    run.previous_spans.dispose();
+    run.previous_by_id.dispose();
+    run.output_ranges.dispose();
+    run.traps.dispose();
+    run.faults.dispose();
+    run.carry.dispose();
+    run.trap_message.dispose();
+    free(run);
+}
+
+struct GraphRegionSaved { control: usize; last_control: usize; effect: usize; result: usize; entry: usize; calls: usize; }
+
+fn graph_region_clear_bytes(region: GraphRegion*): void {
+    foreach (var &span in &region.spans) { span.bytes.dispose(); }
+    region.spans.length = 0;
+}
+
+fn graph_region_close(region: GraphRegion*): void {
+    var m = region.machine;
+    if m != null {
+        // The function and type tables are borrowed from the Graph machine.
+        m.function_values = default;
+        m.type_values = default;
+        m.opcodes = null;
+        m.graph = null;
+        interpreter_storage_dispose(m);
+        execution_session_region_close(m);
+    }
+    region.recorder.live.dispose();
+    region.recorder.memory.dispose();
+    graph_region_clear_bytes(region);
+    region.spans.dispose();
+    region.faults.dispose();
+    fast_interpreter_region_dispose(region.fast_state);
+    region.joins.dispose();
+    region.retire_stack.dispose();
+    region.callee_arguments.dispose();
+    region.sched_events.dispose();
+    region.sched_links.dispose();
+    region.allocations.dispose();
+    region.rejoin_values.dispose();
+    region.rejoin_controls.dispose();
+    region.rejoin_calls.dispose();
+    var s = region.scratch;
+    if s != null {
+        while s.frames.length != 0 { im_frame_pop(s); }
+        s.function_values = default;
+        s.type_values = default;
+        s.opcodes = null;
+        s.graph = null;
+        interpreter_storage_dispose(s);
+        execution_session_region_close(s);
+    }
+    fast_interpreter_region_dispose(region.compare_fast);
+    region.scratch_calls.dispose();
+    *region = default;
+}
+
+fn execution_graph_temporal_close(graph: ExecutionGraphTemporal*): void {
+    if graph == null { return; }
+    graph.machine.graph = null;
+    graph.machine.opcodes = null;
+    graph_run_close(graph.candidate);
+    graph_run_close(graph.accepted);
+    checked_flow_close(&graph.checked_flow);
+    graph.spare_output.dispose();
+    graph.sync_functions.dispose();
+    graph_region_close(&graph.region);
+    free(graph);
+}

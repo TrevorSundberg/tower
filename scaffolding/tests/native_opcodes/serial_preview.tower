@@ -1020,13 +1020,30 @@ fn chain_in_flight(far: usize, pending: bool): void {
     var want: u8[BlockSize];
     expect_tail(&l,&l.head_bytes[0],&want[0]);
     require(stage_tail(&l,2,n) && l.tail.staged == (far == 0),"Stage second before head changes");
-    if !pending { set_head(&l,3); }
-    require(tw_native_heap_image(l.head,2,3,&l.head_packet[0],sizeof(l.head_packet),null,0),"Next head revision");
-    if !pending { require(l.head.staged && tw_native_accept(l.head,3),"Unprojected head"); }
+    var revision: u32 = 3;
+    var edits = l.head.old.deltas.data;
+    var retained = l.head.old.deltas.capacity*sizeof(Edit);
+    var history = l.head.old.stats.history;
+    if pending {
+        require(tw_native_heap_image(l.head,2,3,&l.head_packet[0],sizeof(l.head_packet),null,0) &&
+            l.head.unchanged && tw_native_discard(l.head,3) && l.head.old.deltas.data == edits &&
+            l.head.old.deltas.length == n && l.head.old.stats.history == history,"Discard lost the head edits");
+        ++revision;
+    } else { set_head(&l,revision); }
+    require(tw_native_heap_image(l.head,2,revision,&l.head_packet[0],sizeof(l.head_packet),null,0),"Next head revision");
+    if !pending { require(l.head.staged && tw_native_accept(l.head,revision),"Unprojected head"); }
     settle_tail(&l,2,&want[0]);
     if pending {
-        require(l.head.old.deltas.length == n,"Modified a pending predecessor");
-        require(tw_native_accept(l.head,3) && project(l.head,ptr,&l.edits[0]) == 0,"Accept quiet head");
+        require(l.head.unchanged && l.head.old.deltas.data == edits && l.head.old.deltas.length == n &&
+            l.head.old.stats.history == history,"Modified a pending predecessor");
+        for (var i: usize = 0; i < n; ++i) {
+            var e = &l.head.old.deltas.data[i];
+            require(e.address == l.edits[i].address && e.before == l.edits[i].before &&
+                e.after == l.edits[i].after,"Changed pending head edits");
+        }
+        require(tw_native_accept(l.head,revision) && project(l.head,ptr,&l.edits[0]) == 0,"Accept quiet head");
+        require(retained != 0 && l.head.old.deltas.capacity == 0 &&
+            l.head.old.stats.history+retained == history,"Retained superseded edits");
     } else {
         require(project(l.head,ptr,&l.edits[0]) != 0,"Lost unprojected edits");
         l.head_bytes = l.initial;

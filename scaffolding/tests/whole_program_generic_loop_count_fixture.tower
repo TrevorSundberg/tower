@@ -1,0 +1,44 @@
+import tower;
+import library.platform;
+
+// The first digit is an iteration count and the following bytes are data.
+// Editing the count adds or removes loop iterations; editing a data byte
+// changes one visit and the running hash after it.
+var Base: u32 = 10;
+
+fn put(c: u8): void {
+    var b = c;
+    platform_write(1, &b, 1);
+}
+
+fn write_number(value: u32): void {
+    var digits: u8[10];
+    var start = sizeof(decltype(digits));
+    var rest = value;
+    loop {
+        start -= 1;
+        digits[start] = convert(u8, rest % Base) + b'0';
+        rest /= Base;
+        if rest == 0 { break; }
+    }
+    platform_write(1, &digits[start], sizeof(decltype(digits)) - start);
+}
+
+var input: u8[16];
+var count = platform_read(0, &input[0], sizeof(decltype(input)));
+var size: usize = 0;
+if count > 0 { size = convert(usize, count); }
+var n: usize = 0;
+if size > 0 && input[0] >= b'0' && input[0] <= b'9' { n = convert(usize, input[0] - b'0'); }
+var hash: u32 = 0;
+var i: usize = 0;
+while i < n {
+    var c: u8 = b'.';
+    if i + 1 < size { c = input[i + 1]; }
+    hash = hash * 31 + convert(u32, c);
+    put(c);
+    i++;
+}
+put(b'=');
+write_number(hash);
+put(10);

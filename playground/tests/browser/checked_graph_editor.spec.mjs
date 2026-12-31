@@ -216,9 +216,9 @@ async function opcodeTables(page,{revision,input,reexecuted},occurrences = 0,ope
 
 async function occurrences(page,info,reply) {
   const r = reply.opcodeReceipt;
-  const {rows,edges,dispatches} = await opcodeTables(page,r,r.occurrences,r.operandEdges);
+  const {rows,edges,dispatches} = await opcodeTables(page,r,r.idRange,r.operandEdges);
 
-  expect(rows).toHaveLength(reply.opcodeReceipt.occurrences);
+  expect(rows).toHaveLength(reply.opcodeReceipt.idRange);
   expect(edges).toHaveLength(reply.opcodeReceipt.operandEdges);
   expect(dispatches).toHaveLength(reply.stream.newSteps);
   const work = dispatches.map(id => {
@@ -425,13 +425,33 @@ test('blank editor checked filters in separate projects',{tag:'@desktop-only'},a
 async function checkFilter(page,info,name,edits) {
   let previous;
   const writesByInput = new Map();
+  const retiredIds = new Set();
   for (const [stdin,output,edges,retired] of edits) {
     const reply = await edit(page,info,stdin,output);
     if (!previous) expect(reply.stream.executionMode).toBe('fresh');
     await checked(page,reply);
     expect(reply.stream.stdoutEdges).toEqual(edges);
     const writes = reply.opcodeReceipt.writes;
-    if (writesByInput.has(stdin)) expect(writes).toEqual(writesByInput.get(stdin));
+    // Re-execution may recreate an effect that a shorter run removed.
+    // A surviving write keeps its ID. A reclaimed ID must stay free.
+    if (writesByInput.has(stdin)) {
+      const earlier = writesByInput.get(stdin);
+      expect(writes).toHaveLength(earlier.length);
+      const reclaimed = earlier.some(write => retiredIds.has(write.occurrence));
+      const rows = reclaimed ? (await opcodeTables(page,reply.opcodeReceipt,reply.opcodeReceipt.idRange)).rows : [];
+      for (const [i,write] of earlier.entries()) {
+        if (!retiredIds.has(write.occurrence)) {
+          expect(writes[i]).toEqual(write);
+          continue;
+        }
+        const occurrence = writes[i].occurrence;
+        expect(writes[i]).toEqual({...write,occurrence});
+        expect(occurrence).toBeGreaterThan(write.occurrence);
+        expect(rows[write.occurrence-1]).toMatchObject({free:true,active:false});
+        expect(rows[occurrence-1]).toMatchObject({id:occurrence,active:true,source:write.span});
+      }
+    }
+    for (const write of writes) expect(retiredIds.has(write.occurrence)).toBe(false);
     writesByInput.set(stdin,writes);
     if (retired) {
       const oldWrites = previous.opcodeReceipt.writes;
@@ -439,6 +459,7 @@ async function checkFilter(page,info,name,edits) {
       const effects = oldWrites.slice(-retired.length).map(write => ({
         start:write.offset,end:write.offset+write.length,stream:1,occurrence:write.occurrence,site:write.span,
       }));
+      for (const effect of effects) retiredIds.add(effect.occurrence);
       expect(effects.map(effect => [effect.start,effect.end])).toEqual(retired);
       const start = effects[0].start, end = effects.at(-1).end;
       const preview = previous.result.output.slice(start,end);
@@ -726,8 +747,8 @@ test('blank editor checked Base64',{tag:'@desktop-only'},async ({page},info) => 
   expect(writes.map(w => [w.stream,w.offset,w.length])).toEqual([[1,0,4],[1,4,4],[1,8,4]]);
 
   async function checkGroupReuse(reply) {
-    const {rows,dispatches:ids} = await opcodeTables(page,reply.opcodeReceipt,reply.opcodeReceipt.occurrences);
-    expect(rows).toHaveLength(reply.opcodeReceipt.occurrences);
+    const {rows,dispatches:ids} = await opcodeTables(page,reply.opcodeReceipt,reply.opcodeReceipt.idRange);
+    expect(rows).toHaveLength(reply.opcodeReceipt.idRange);
     expect(ids).toHaveLength(reply.stream.newSteps);
     // The second visit to the top-level loop begins after write_group returns.
     const headers = rows.filter(row => row.active && row.invocation === 0 &&
@@ -740,7 +761,7 @@ test('blank editor checked Base64',{tag:'@desktop-only'},async ({page},info) => 
     expect(dispatched.filter(row => row.recorder || row.order < second.order)).toEqual([]);
     const orders = dispatched.map(row => row.order);
     await info.attach('Group reuse '+reply.id,{body:JSON.stringify({first,firstWrite,second,ids,orders}),contentType:'application/json'});
-    return ids;
+    return {rows,ids};
   }
 
   const short = await run('bat','repair',[]);
@@ -755,14 +776,24 @@ test('blank editor checked Base64',{tag:'@desktop-only'},async ({page},info) => 
   await expect(badge).toContainText('"ZGlnZQ=="');
 
   const undo = await run('batdige','repair',[4,8,8,12]);
-  expect(undo.opcodeReceipt.writes).toEqual(writes);
-  expect(undo.stream.outputChanges.map(change => change.occurrence)).toEqual(writes.slice(1).map(w => w.occurrence));
-  const restored = await checkGroupReuse(undo);
-  for (const write of writes.slice(1)) expect(restored).toContain(write.occurrence);
+  const restored = undo.opcodeReceipt.writes;
+  expect(restored).toHaveLength(writes.length);
+  expect(restored[0]).toEqual(writes[0]);
+  const {rows,ids} = await checkGroupReuse(undo);
+  for (const i of [1,2]) {
+    const {occurrence} = restored[i];
+    expect(restored[i]).toEqual({...writes[i],occurrence});
+    expect(occurrence).toBeGreaterThan(short.opcodeReceipt.idRange);
+    expect(rows[writes[i].occurrence-1]).toMatchObject({free:true,active:false});
+    expect(rows[occurrence-1]).toMatchObject({id:occurrence,active:true,source:writes[i].span});
+    expect(ids).toContain(occurrence);
+  }
+  expect(restored[1].occurrence).not.toBe(restored[2].occurrence);
+  expect(undo.stream.outputChanges.map(change => change.occurrence)).toEqual(restored.slice(1).map(w => w.occurrence));
   await expect(badge).toHaveCount(0);
 
   const repeat = await run('batdige','noop',[]);
-  expect(repeat.opcodeReceipt.writes).toEqual(writes);
+  expect(repeat.opcodeReceipt.writes).toEqual(restored);
   const {dispatches} = await opcodeTables(page,repeat.opcodeReceipt);
   expect(dispatches).toEqual([]);
   expect(repeat.trace.rows).toEqual([]);

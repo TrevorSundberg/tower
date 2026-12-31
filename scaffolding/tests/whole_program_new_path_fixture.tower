@@ -1,0 +1,44 @@
+import tower;
+import library.platform;
+
+// Each edit to stdin can change which path runs: a digit count that grows
+// or shrinks the decimal loop, an x that first takes or leaves a branch, a
+// ! that returns early from the scan and a ? that traps. The temporal host
+// must run each new path and retire the old one, also after a trap.
+var Base: u32 = 10;
+var Mark: u8 = 120;
+var Stop: u8 = 33;
+var Fault: u8 = 63;
+
+fn write_number(value: u32): void {
+    var digits: u8[10];
+    var start = sizeof(decltype(digits));
+    var rest = value;
+    loop {
+        start -= 1;
+        digits[start] = convert(u8, rest % Base) + b'0';
+        rest /= Base;
+        if rest == 0 { break; }
+    }
+    platform_write(1, &digits[start], sizeof(decltype(digits)) - start);
+}
+
+fn scan(data: u8*, size: usize): u32 {
+    var total: u32 = 0;
+    for (var i: usize = 0; i < size; i++) {
+        var c = data[i];
+        if c == Stop { return total; }
+        if c == Fault { trap("Question mark in the input", 0); }
+        if c == Mark { platform_write(2, &c, 1); }
+        if c >= b'0' && c <= b'9' { total = total * Base + convert(u32, c - b'0'); }
+    }
+    return total;
+}
+
+var bytes: u8[16];
+var count = platform_read(0, &bytes[0], sizeof(decltype(bytes)));
+if count >= 0 {
+    write_number(scan(&bytes[0], convert(usize, count)));
+    var end: u8 = 10;
+    platform_write(1, &end, 1);
+}

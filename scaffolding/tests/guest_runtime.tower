@@ -1,5 +1,6 @@
 import .host.platform_output;
 import .host.guest_memory;
+import guest_memory_model;
 import tower;
 
 // Compose after host/guest_memory.tower and host/platform_output.tower.
@@ -205,6 +206,8 @@ fn guest_runtime_tests(): void {
     ok = guest_heap_allocate(&heap, 120000, 1) != null;
     runtime_check(ok);
     free(memory);
+    // Every placement and cursor must match an independent model of address-ordered first fit.
+    runtime_check(guest_memory_model_checks() == 0);
 
     check_text(0, 2147483648, 4, "-2147483648\n", 12);
     check_text(0, 4294967295, 8, "-1\n", 3);

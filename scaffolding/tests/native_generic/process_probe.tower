@@ -1,0 +1,305 @@
+import tower;
+
+// Process memory around the checker's timed repair windows, measured apart
+// from the allocator payload in peak.tower. An OS module samples the process
+// (process_probe_windows, process_probe_linux) and passes the samples here;
+// process_probe_none supplies the same hooks to lanes without a probe.
+//
+// The acceptance figure is the strict one: working-set growth from the
+// process before setup, taken as the maximum over an action's preparation
+// and settlement windows, against the accepted history plus one fresh
+// history. Nothing is subtracted from it. Image residency, private commit
+// and the history sizes are reported beside it for attribution only. When
+// the counters only bound a window, the action stays unresolved.
+
+// Linked from the checker through host/platform_output.
+extern fn runtime_write_all(stream: u32, data: u8*, size: usize): bool;
+
+struct ProcessSnapshot {
+    working_set: u64;
+    private_working_set: u64;
+    private_commit: u64;
+    image_resident: u64;
+    code_resident: u64;
+    lifetime_peak: u64;
+    page_faults: u64;
+}
+
+// One window's peak. low and high bound the working set without any
+// assumption: the endpoints from below, a lifetime counter from above
+// (exact when the counter starts with the window or rose inside it).
+// tight also bounds it from above if no resident page was trimmed during
+// the window: private pages never exceed the commit peak, and shared and
+// image residency only grow. It gives a separate verdict, never a fit.
+struct ProcessPeak {
+    // The window had a counter that started with it (a fresh job, or VmHWM
+    // after clear_refs). Later windows of a Windows owner may lack one.
+    exact: bool;
+    working_set_low: u64;
+    working_set_high: u64;
+    working_set_tight: u64;
+    commit_peak: u64;
+    commit_exact: bool;
+    trimmed: bool;
+}
+
+enum ProcessVerdict: u8 { Fit, Excess, Unresolved }
+
+struct ProcessAction {
+    entry: ProcessSnapshot;
+    windows: u32;
+    exact: bool;
+    working_set_low: u64;
+    working_set_high: u64;
+    working_set_tight: u64;
+    commit_peak: u64;
+    commit_exact: bool;
+    trimmed: bool;
+}
+
+struct ProcessCounts { fits: u64; excesses: u64; unresolved: u64; }
+
+struct ProcessProbe {
+    started: bool;
+    baseline: ProcessSnapshot;
+    action: ProcessAction;
+    // For a pinned compiler the fresh comparison follows the last window.
+    samples: ProcessAction*;
+    count: usize;
+    failed: bool;
+    // Every action counts, measured or not, so the index is the receipt order.
+    begun: u64;
+    index: u64;
+    measuring: bool;
+    actions: u64;
+    strict: ProcessCounts;
+    untrimmed: ProcessCounts;
+    trims: u64;
+}
+
+// Static storage: library globals take only literal initializers.
+fn process_probe(): ProcessProbe* { return comptime(alloc(ProcessProbe, 1)); }
+
+fn process_out(text: u8*, length: usize): void {
+    if !runtime_write_all(1, text, length) { trap("Cannot write the process report", 0); }
+}
+
+fn process_text(text: u8*): void {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    process_out(text, length);
+}
+
+fn process_field(name: u8*, value: u64): void {
+    var digits: u8[20];
+    var start = sizeof(decltype(digits));
+    var rest = value;
+    loop {
+        start -= 1;
+        digits[start] = convert(u8, rest % 10) + b'0';
+        rest /= 10;
+        if rest == 0 { break; }
+    }
+    process_text(name);
+    process_out(&digits[start], sizeof(decltype(digits)) - start);
+}
+
+fn process_bigger(a: u64, b: u64): u64 { return a > b ? a : b; }
+fn process_growth(value: u64, from: u64): u64 { return value > from ? value-from : 0; }
+
+fn process_fail(message: u8*): void {
+    process_text("process_probe_error ");
+    process_text(message);
+    process_text("\n");
+    trap(message, 0);
+}
+
+fn process_snapshot_fields(prefix: u8*, s: ProcessSnapshot*): void {
+    process_text(prefix);
+    process_field(" working_set=", s.working_set);
+    process_field(" private_working_set=", s.private_working_set);
+    process_field(" private_commit=", s.private_commit);
+    process_field(" image_resident=", s.image_resident);
+    process_field(" code_resident=", s.code_resident);
+    process_field(" lifetime_peak=", s.lifetime_peak);
+    process_field(" page_faults=", s.page_faults);
+}
+
+// The baseline is the process before any fixture or session setup.
+// Reserve and touch probe storage before the baseline. Ordinary fixtures
+// already have exact receipts and report each measurement immediately.
+fn process_reserve(count: usize): void {
+    if count == 0 { return; }
+    var p = process_probe();
+    if p.samples != null || count > maxof(usize)/sizeof(ProcessAction) { process_fail("Invalid process sample count"); }
+    p.samples = alloc(ProcessAction, count);
+    if p.samples == null { process_fail("Cannot retain the process samples"); }
+    p.count = count;
+    fill(p.samples, 0, count*sizeof(ProcessAction));
+}
+
+fn process_start(baseline: ProcessSnapshot*): void {
+    var p = process_probe();
+    if p.started { process_fail("The process probe started twice"); }
+    p.started = true;
+    p.baseline = *baseline;
+    process_snapshot_fields("process_baseline", baseline);
+    process_text("\n");
+}
+
+// Starts the next action and returns whether to measure it. A measurement
+// pass skips the actions before its start and those the caller excludes.
+fn process_begin(measure: bool): bool {
+    var p = process_probe();
+    if !p.started { return false; }
+    p.index = p.begun;
+    p.begun++;
+    p.measuring = measure;
+    return measure;
+}
+
+fn process_measuring(): bool {
+    var p = process_probe();
+    return p.started && p.measuring;
+}
+
+fn process_entry(entry: ProcessSnapshot*): void {
+    var p = process_probe();
+    if !p.started { process_fail("Process action before the baseline"); }
+    p.action = default;
+    p.action.entry = *entry;
+}
+
+fn process_window(peak: ProcessPeak*): void {
+    var a = &process_probe().action;
+    if peak.working_set_low > peak.working_set_high { process_fail("Inverted working-set bounds"); }
+    a.windows++;
+    a.working_set_low = process_bigger(a.working_set_low, peak.working_set_low);
+    a.working_set_high = process_bigger(a.working_set_high, peak.working_set_high);
+    a.working_set_tight = process_bigger(a.working_set_tight, peak.working_set_tight);
+    a.exact = (a.windows == 1 || a.exact) && peak.exact;
+    a.commit_exact = (a.windows == 1 || a.commit_exact) && peak.commit_exact;
+    a.commit_peak = process_bigger(a.commit_peak, peak.commit_peak);
+    a.trimmed = a.trimmed || peak.trimmed;
+}
+
+fn process_verdict(low: u64, high: u64, limit: u64): ProcessVerdict {
+    if high <= limit { return ProcessVerdict.Fit; }
+    if low > limit { return ProcessVerdict.Excess; }
+    return ProcessVerdict.Unresolved;
+}
+
+fn process_count(counts: ProcessCounts*, verdict: ProcessVerdict): void {
+    if verdict == ProcessVerdict.Fit { counts.fits++; }
+    else if verdict == ProcessVerdict.Excess { counts.excesses++; }
+    else { counts.unresolved++; }
+}
+
+fn process_verdict_text(name: u8*, verdict: ProcessVerdict): void {
+    process_text(name);
+    process_text(verdict == ProcessVerdict.Fit ? "fit" : verdict == ProcessVerdict.Excess ? "excess" : "unresolved");
+}
+
+// Both sampling modes enforce the strict verdict. Totals count only
+// actions that re-executed at least 90% of a fresh run. The line is written
+// for every action so the decomposition can be compared across runs.
+fn process_report(kind: u8*, number: u64, high_work: bool, prior_history: u64, fresh_history: u64): void {
+    var p = process_probe();
+    var a = &p.action;
+    if a.windows == 0 { process_fail("A process action had no timed window"); }
+    var limit = prior_history+fresh_history;
+    var base = p.baseline.working_set;
+    var low = process_growth(a.working_set_low, base);
+    var high = process_growth(a.working_set_high, base);
+    var tight = process_growth(a.working_set_tight, base);
+    var strict = process_verdict(low, high, limit);
+    // The no-trim bound may not be used when a window showed trimming.
+    var untrimmed = a.trimmed ? strict : process_verdict(low, tight < high ? tight : high, limit);
+    if high_work {
+        p.actions++;
+        // The runner requests a new counter for an incomplete window.
+        // A complete window can still leave the resident peak unresolved.
+        if a.exact && strict != ProcessVerdict.Fit { p.failed = true; }
+        process_count(&p.strict, strict);
+        process_count(&p.untrimmed, untrimmed);
+        if a.trimmed { p.trims++; }
+    }
+    process_text("process_");
+    process_text(kind);
+    process_field("=", number);
+    process_field(" action=", p.index);
+    process_field(" high_work=", convert(u64, high_work));
+    process_field(" limit=", limit);
+    process_field(" prior_history=", prior_history);
+    process_field(" fresh_history=", fresh_history);
+    process_field(" growth_low=", low);
+    process_field(" growth_high=", high);
+    process_field(" growth_tight=", tight);
+    process_verdict_text(" strict=", strict);
+    process_verdict_text(" untrimmed=", untrimmed);
+    process_field(" windows=", convert(u64, a.windows));
+    process_field(" window_exact=", convert(u64, a.exact));
+    process_field(" trimmed=", convert(u64, a.trimmed));
+    var e = &a.entry;
+    process_field(" entry_growth=", process_growth(e.working_set, base));
+    process_field(" entry_image=", e.image_resident);
+    process_field(" entry_code=", e.code_resident);
+    process_field(" entry_private_commit=", e.private_commit);
+    process_field(" entry_commit_growth=", process_growth(e.private_commit, p.baseline.private_commit));
+    process_field(" commit_peak=", a.commit_peak);
+    process_field(" commit_exact=", convert(u64, a.commit_exact));
+    process_field(" commit_growth=", process_growth(a.commit_peak, p.baseline.private_commit));
+    process_field(" commit_from_entry=", process_growth(a.commit_peak, e.private_commit));
+    process_field(" window_from_entry_low=", process_growth(a.working_set_low, e.working_set));
+    process_field(" window_from_entry_high=", process_growth(a.working_set_high, e.working_set));
+    process_text("\n");
+}
+
+// One monotone action ordinal spans every batch, including undo pairs.
+// The owner runs all windows first. Its differential run then supplies
+// exact fresh charges on the same pinned grammar, with sampling disabled.
+fn process_deliver(kind: u8*, number: u64, high: bool, prior: u64, fresh: u64): void {
+    var p = process_probe();
+    if p.samples == null {
+        if process_measuring() { process_report(kind, number, high, prior, fresh); }
+        return;
+    }
+    var count = convert(u64, p.count);
+    if p.index < count {
+        if p.measuring {
+            if !high || p.action.windows == 0 { process_fail("Missing compiler repair window"); }
+            p.samples[convert(usize, p.index)] = p.action;
+        }
+        return;
+    }
+    if p.measuring || p.index-count >= count { process_fail("Invalid compiler comparison pass"); }
+    p.index -= count;
+    var sample = &p.samples[convert(usize, p.index)];
+    if sample.windows != 0 {
+        if !high || fresh == 0 { process_fail("Missing compiler fresh charge"); }
+        p.action = *sample;
+        process_report(kind, number, high, prior, fresh);
+    }
+}
+
+fn process_counts_fields(prefix: u8*, counts: ProcessCounts*): void {
+    process_text(prefix);
+    process_field("fit=", counts.fits);
+    process_field(" excess=", counts.excesses);
+    process_field(" unresolved=", counts.unresolved);
+}
+
+fn process_totals(): void {
+    var p = process_probe();
+    if p.samples != null {
+        if p.begun != 2*convert(u64, p.count) { process_fail("Incomplete compiler process comparison"); }
+        free(p.samples);
+        p.samples = null;
+    }
+    process_field("process_totals actions=", p.actions);
+    process_counts_fields(" strict_", &p.strict);
+    process_counts_fields(" untrimmed_", &p.untrimmed);
+    process_field(" trimmed=", p.trims);
+    process_text("\n");
+    if p.failed { process_fail("A repair process peak exceeded the bound or remains unresolved"); }
+}

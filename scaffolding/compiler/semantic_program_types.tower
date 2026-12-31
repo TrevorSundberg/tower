@@ -62,3 +62,10 @@ struct SemanticProgram {
     // The first async function that sem_async_functions split, if any.
     async_function: void*;
 }
+
+// Borrowed, NUL-terminated spellings reserved by an imported language.
+// Keep generated words separate so they do not advance source ordinals.
+struct SemanticVocabulary {
+    source: vector(u8); generated: vector(u8);
+    first_local: usize; omitted_functions: usize;
+}

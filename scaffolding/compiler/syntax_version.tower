@@ -3,6 +3,7 @@ import lr_analysis;
 import frontend_cache;
 import lr_tree;
 import syntax_emission;
+import syntax_emission_types;
 import syntax_lexer;
 import syntax_nodes;
 import syntax_pending;

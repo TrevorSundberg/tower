@@ -293,7 +293,7 @@ export fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendS
         frontend_modules_defined(environment, &program.defines, &program.define_count);
         sem_compile_mapped(program, roots.data, bases.data, roots.length, source.data,
             program.large ? SemanticLargeComponentBudgetBytes : SemanticComponentBudgetBytes,
-            appendices.length == 0 ? null : &appendices, environment);
+            appendices.length == 0 ? null : &appendices, environment, null);
     }
     if program.resource.error == WorkBudgetError.None && program.error.length == 0 {
         semantic_modules_comments(program.root, published.data, published_bases.data, published.length);

@@ -19,7 +19,7 @@ import steps;
 //     tower-cross.wasm           the same for every processor, with a command line
 //     tower-cross-editable.wasm  the same without the command line, for the website's own copy
 //     script_recorder.wasm, stream_history.wasm      modules that a page starts beside them
-//     native_opcode_host.o, frame-math.o, dynamic-wasm32.a    what it links to programs
+//     native_generic_host.o, frame-math.o, dynamic-wasm32.a    what it links to programs
 //     parser-tests.wasm, interpreter-tests.wasm      test programs for WASI
 //
 // NAME.link beside each module lists the arguments of its link, for package_compiler_project.
@@ -27,8 +27,7 @@ import steps;
 fn area_wasm(check: Check*): void {
     // The C and C++ libraries for WebAssembly. These two downloads are the same for every
     // system. The libraries inside of the WASI SDK aren't: its packages differ in their bytes.
-    set(check, "wasi", "{tools}/wasi-sysroot/lib");
-    set(check, "wasi-builtins", "{tools}/wasi-builtins");
+    set(check, "wasi", "{wasi-sysroot}/lib");
     tool(check, "wasm/link", "tools/link_wasi.tower");
     tool(check, "wasm/archive", "tools/archive_wasm.tower");
     binder(check);
@@ -171,10 +170,10 @@ fn page_modules(check: Check*): void {
     page_module(check, "stream_history", "host/stream_history.tower");
     page_module(check, "script_recorder", "host/ide_script_recorder.tower");
     // The program and its recorder share a memory and a table of functions, so they are one link.
-    wasm_unit(check, "native-opcode-entry", "host/native_opcode_entry.tower");
+    wasm_unit(check, "native-generic-entry", "host/native_generic_entry.tower");
     set(check, "wasi-libc", "{wasi}/wasm32-wasip1/libc.a");
-    step(check, {name: "wasm/native_opcode_host.o", run: "{llvm}/bin/wasm-ld{exe} -r {build}/wasm/native-opcode-entry.o {build}/wasm/guest-runtime.o {wasi-libc} -o {build}/wasm/native_opcode_host.o",
-        makes: "wasm/native_opcode_host.o", ..default});
+    step(check, {name: "wasm/native_generic_host.o", run: "{llvm}/bin/wasm-ld{exe} -r {build}/wasm/native-generic-entry.o {build}/wasm/guest-runtime.o {wasi-libc} -o {build}/wasm/native_generic_host.o",
+        makes: "wasm/native_generic_host.o", ..default});
     wasm_unit(check, "frame-math", "host/wide_product.tower");
     // What a page's program with dynamic imports links: the compiler's front end, the
     // interpreters, the runtime and the C library. The linker takes only what it needs.

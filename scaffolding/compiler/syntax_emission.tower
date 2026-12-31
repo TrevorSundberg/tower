@@ -25,50 +25,6 @@ extern fn entity_create_related(node: void*): void*;
 extern fn entity_attach_result(child: void*, parent: void*, name: u8*): WorkBudgetError;
 extern fn entity_attach(child: void*, parent: void*, name: u8*): bool;
 
-struct SyntaxEmissionEntry {
-    text: vector(u8);
-    hash: usize;
-    next: usize;
-    wrapper: usize;
-    rule: usize;
-    production: usize;
-    provenance: usize;
-    ordinal: usize;
-    literal: u32;
-    terminal: u32;
-    excluded: SyntaxNode*;
-    used: bool;
-    declaration: bool;
-    start: bool;
-}
-
-struct SyntaxEmissionState {
-    first: vector(usize);
-    nullable: bool;
-    visited: bool;
-    first_complete: bool;
-}
-
-struct SyntaxEmission {
-    input: SyntaxEmissionInput*;
-    lexical: SyntaxEmissionLexical;
-    names: vector(SyntaxEmissionEntry*);
-    buckets: vector(usize);
-    productions: vector(SyntaxEmissionProduction);
-    helpers: vector(SyntaxEmissionHelper);
-    repetitions: vector(SyntaxEmissionHelper);
-    capture_buckets: vector(usize);
-    capture_next: vector(usize);
-    states: vector(SyntaxEmissionState);
-    queue: vector(usize);
-    terminals: vector(usize);
-    scratch: vector(u8);
-    helper: usize;
-    literal_count: u32;
-    failed: bool;
-    resource_error: WorkBudgetError;
-}
-
 var SyntaxEmissionInitialBuckets: usize = 17;
 
 fn emission_node(value: SyntaxEmission*, entity: void*): SyntaxNode* {

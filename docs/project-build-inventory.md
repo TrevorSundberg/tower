@@ -7,7 +7,9 @@ selects its ordinary and retained profiles through Tower imports and module
 properties. The [frame profile](../scaffolding/tests/temporal_frame/execution.profile)
 is still an input to the direct frame tests and compiler source repair.
 The [retained Linux driver](../cmake/TowerDriver.cmake) configures its
-platform object and frame ABI bindings through CMake.
+platform object and frame ABI bindings through CMake. The generic LLVM tests
+select their [execution profile](../scaffolding/tests/native_generic/execution.profile)
+when building the instrumented guest.
 
 ### Intgine prediction effects
 
@@ -577,8 +579,8 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [scaffolding/tests/metal_frame/static_words/check_apple.sh](../scaffolding/tests/metal_frame/static_words/check_apple.sh) | Settings `MTL_DEBUG_LAYER` |
 | [scaffolding/tests/metal_frame/static_words/fixture.mk](../scaffolding/tests/metal_frame/static_words/fixture.mk) | Settings `controls`, `example`, `fixture`, `linker`, `rules`, `stubs`. Targets `app`, `words.metallib` |
 | [scaffolding/tests/metal_frame/words.mk](../scaffolding/tests/metal_frame/words.mk) | Settings `CC`, `NM`, `apps`, `checked`, `fixture`, `indexed_header_flag`, `mac`, `objc`, `receipt`, `recipe`, `root`, `runtime_dir`, `runtime_ir`, `san`, `sdk`, `sdk_libs`, `variants`. Targets `$(apps)`, `$(apps) $(checked)`, `$(checked)`, `$(provider).asan.o`, `abi.o abi.asan.o`, `all`, `runtime.asan.o`. Arguments `-DTOWER_METAL_WORD_RECEIPT` |
-| [scaffolding/tests/native_opcodes/run.sh](../scaffolding/tests/native_opcodes/run.sh) | Builds the [Tower entry](../scaffolding/tests/native_opcodes/configured/project.tower), selects the target, sysroot, runtime, ordinary and instrumented objects and exports, then links and runs the differential fixtures. |
-| [scaffolding/tests/native_opcodes/configured/project.tower](../scaffolding/tests/native_opcodes/configured/project.tower) | Entry module for the native-opcode fixture. It configures one guest twice with independent `RecordOpcodes` properties and emits ordinary and retained objects plus LLVM diagnostics. |
+| [scaffolding/tests/native_generic/run.sh](../scaffolding/tests/native_generic/run.sh) | Compiles each fixture with the [generic temporal profile](../scaffolding/tests/native_generic/execution.profile) and as a plain oracle, links them with the generic host and the [check](../scaffolding/tests/native_generic/check.tower), and compares every repaired revision with a fresh run. The [foreign fixture](../scaffolding/tests/native_generic/foreign_fixture.tower) also links an ordinary [callee object](../scaffolding/tests/native_generic/foreign_callee.tower), and a call without a contract must fail to compile. It then links the [shared-heap interval check](../scaffolding/tests/native_generic/intervals.tower) with the [interval host](../scaffolding/host/native_generic_intervals.tower). |
+| [scaffolding/tests/temporal_slice/build.sh](../scaffolding/tests/temporal_slice/build.sh) | Runs [Foundation emission](../scaffolding/tests/temporal_slice/README.md#compile-to-foundation-on-the-generic-llvm-host) on the generic LLVM host with length-changing edits by default. The historical recorder requires `--legacy`. With `--pattern`, links the [token pattern compiler](../scaffolding/tests/temporal_slice/pattern.tower) and sends its optimized bitcode to the [generic LLVM host](../scaffolding/tests/native_generic/linked.tower) and the plain oracle through `run.sh --linked`. |
 | [scaffolding/tests/temporal_backend/build.sh](../scaffolding/tests/temporal_backend/build.sh) | Arguments `--jobs`, `--library` |
 | [scaffolding/tests/temporal_lexer/build.sh](../scaffolding/tests/temporal_lexer/build.sh) | Arguments `--emit`, `--foundation`, `--jobs`, `--library` |
 | [scaffolding/tests/temporal_lexer/run.sh](../scaffolding/tests/temporal_lexer/run.sh) | Arguments `--emit`, `--jobs`, `--library` |
@@ -630,28 +632,13 @@ The following scripts define local experiment builds and comparison runs. Their 
 | [build.sh](../scaffolding/tests/temporal_slice/build.sh) | Private x64 compiler unit list and pin, foundation and bedrock, linked LLVM IR, O1 and scalarization, native lowering, tracing, runtime selection, optional inline hooks, linked compiler objects, archives, LLVM 19, dynamic loading and exports. |
 | [compiler-unit.sh](../scaffolding/tests/temporal_slice/compiler-unit.sh) | Private compiler rebuild using UTF-8 variants and replay mutations, object and executable linking and control products. |
 | [ordinary.sh](../scaffolding/tests/temporal_slice/ordinary.sh) | Uninstrumented compiler and dynamic guest from the same pre-instrumentation units, runtime symbol selection and host exports. |
-| [record_guest.sh](../scaffolding/tests/temporal_slice/record_guest.sh) | Guest and corpus supplied by the caller, ordinary and instrumented builds, transform settings, runtime, fresh native oracle and output paths. |
-| [aggregates.sh](../scaffolding/tests/temporal_slice/aggregates.sh) | Aggregate guest, words corpus and comparison cases through the shared builder. |
-| [arrays.sh](../scaffolding/tests/temporal_slice/arrays.sh) | Array guest and words corpus through the same builder. |
-| [schedules.sh](../scaffolding/tests/temporal_slice/schedules.sh) | Window guest and schedules corpus. |
-| [searches.sh](../scaffolding/tests/temporal_slice/searches.sh) | Search guest, words corpus, refusal and search controls. |
-| [window.sh](../scaffolding/tests/temporal_slice/window.sh) | Window guest and window corpus, baseline and replay outputs. |
-| [words.sh](../scaffolding/tests/temporal_slice/words.sh) | Binary word guest, tracing pass, ordinary control and oracle comparison. |
-| [probes.sh](../scaffolding/tests/temporal_slice/probes.sh) | Wraparound probe, uninstrumented control and transformation pipeline. |
-| [run.sh](../scaffolding/tests/temporal_slice/run.sh) | Named source families, batching, ordinary compiler jobs, output directory and timing. |
-| [composition.sh](../scaffolding/tests/temporal_slice/composition.sh) | Exhaustive combinations, compiler optimization mode and refusal checks. |
-| [diagnostics.sh](../scaffolding/tests/temporal_slice/diagnostics.sh) | String edits, accepted and changed inputs, cold controls and optional paired worker. |
 | [held-out.sh](../scaffolding/tests/temporal_slice/held-out.sh) | Training and test split, fixed and refusal-driven histories and rejection controls. |
-| [imports.sh](../scaffolding/tests/temporal_slice/imports.sh) | Imported dependency edits, project roots, raw products and per-project ordinary controls. |
-| [mixed.sh](../scaffolding/tests/temporal_slice/mixed.sh) | Alternating source shapes in one serial session. |
-| [native.sh](../scaffolding/tests/temporal_slice/native.sh) | Repaired Foundation output compiled by the ordinary optimized backend. |
 | [objects.sh](../scaffolding/tests/temporal_slice/objects.sh) | Instrumented native object production, cold controls, incorrect oracle and output publication check. |
 | [online.sh](../scaffolding/tests/temporal_slice/online.sh) | Recording on committed misses and independent oracle selection. |
 | [operands.sh](../scaffolding/tests/temporal_slice/operands.sh) | Memory audit, source families, independent compiler invocations and timing. |
 | [page-filter.sh](../scaffolding/tests/temporal_slice/page-filter.sh) | Recording filter comparison with fixed guest, sources and repair options. |
 | [paired.sh](../scaffolding/tests/temporal_slice/paired.sh) | x64 ordinary source and repaired Foundation comparison under the same compiler. |
 | [paths.sh](../scaffolding/tests/temporal_slice/paths.sh) | Held-out initial sources and proposal path selection for decimal inputs. |
-| [prefixes.sh](../scaffolding/tests/temporal_slice/prefixes.sh) | Separate and combined byte-loop edits, ordinary controls and optimization choice. |
-| [resize.sh](../scaffolding/tests/temporal_slice/resize.sh) | Complete generated stream, independent ordinary results and parallelism. |
-| [splices.sh](../scaffolding/tests/temporal_slice/splices.sh) | Full-image and byte-edit modes on one composition corpus. |
+| [run.sh](../scaffolding/tests/temporal_slice/run.sh) | Launches named series with the linked compiler checker and its build's measurement mode. |
+| [diagnostics.sh](../scaffolding/tests/temporal_slice/diagnostics.sh) | Passes the diagnostic fixture and its numeric field to the decimal sweep. |
 | [sweep.sh](../scaffolding/tests/temporal_slice/sweep.sh) | Proposal count and size, refusal handling and separate ordinary compiler runs. |

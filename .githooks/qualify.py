@@ -204,6 +204,10 @@ def qualify(root, remote, common, base, tree, pushing=False):
     recipe = ["bash", "internal.sh"]
     node = Path("/opt/node-v22.23.5-linux-x64/bin")
     llvm = Path("/usr/lib/llvm-19/bin")
+    if platform.system() == "Windows":
+        action = "push" if pushing else "commit"
+        raise SystemExit(f"Tower {action} blocked. Run the hook with Docker configured for Linux containers "
+                         f"or supply the signed Jenkins receipt at {receipt} and its adjacent .sig file.")
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise SystemExit("Tower needs the complete recipe. Use a Linux x64 Docker executor or a signed Jenkins presubmit for this tree.")
     import fcntl

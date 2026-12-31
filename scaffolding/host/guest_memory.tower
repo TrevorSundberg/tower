@@ -4,12 +4,26 @@ import tower;
 // validity, ownership generations or object identity. The caller supplies a
 // contiguous committed address range and extends it after platform memory growth.
 // Compile for the guest target: usize, pointers and headers use that target.
+// A free block is also a node of the free tree, ordered by address. Its last
+// three header words and its GuestPlace, the start of its payload, are
+// meaningful only while it is free. Every payload has at least 16 bytes.
 struct GuestBlock {
     size: usize;
-    next: GuestBlock*;
-    reserved: usize[2];
+    left: GuestBlock*;
+    right: GuestBlock*;
+    // The largest size in this subtree.
+    largest: usize;
 }
 
+struct GuestPlace {
+    rank: usize;
+    // The root has no parent. Its word names the free block that the latest
+    // release left, where the next release starts its search.
+    parent: GuestBlock*;
+}
+
+// available is the root of the free tree. Free blocks never touch each other
+// or the cursor: a release coalesces both neighbours and reclaims a free tail.
 struct GuestHeap {
     available: GuestBlock*;
     cursor: usize;
@@ -77,37 +91,288 @@ fn guest_heap_request_size(count: usize, size: usize): usize {
     return bytes;
 }
 
+// The free tree is a treap: a search tree by address and a heap by rank. A new
+// node's rank mixes its address with the 32-bit MurmurHash3 finalizer, so the
+// shape follows from the operations alone and every run is deterministic. A
+// block that takes over a node's place in address order also takes its rank,
+// so splits and merges update the tree in place. Each node records the largest
+// size below it, and an operation corrects the records from the bottom up, as
+// far as they change. Placement is that of an address-ordered free list:
+// allocation takes the free block at the lowest address that holds the request,
+// in one walk from the root. Programs often release neighbours in a row, so a
+// release starts at the previous one and climbs only as far as the distance
+// between them requires. Both take expected logarithmic time at most.
+var GuestTreeMixFirst: u32 = 2246822507;
+var GuestTreeMixSecond: u32 = 3266489909;
+
+fn guest_tree_new_rank(block: GuestBlock*): usize {
+    var address = convert(u64, bits(usize, block));
+    var mixed = convert(u32, ((address >> 4) ^ (address >> 36)) & 4294967295);
+    mixed = (mixed ^ (mixed >> 16)) * GuestTreeMixFirst;
+    mixed = (mixed ^ (mixed >> 13)) * GuestTreeMixSecond;
+    return convert(usize, mixed ^ (mixed >> 16));
+}
+
+fn guest_tree_place(block: GuestBlock*): GuestPlace* {
+    return bits(GuestPlace*, block + 1);
+}
+
+fn guest_tree_rank(block: GuestBlock*): usize {
+    return guest_tree_place(block).rank;
+}
+
+fn guest_tree_largest(node: GuestBlock*): usize {
+    if node == null {
+        return 0;
+    }
+    return node.largest;
+}
+
+fn guest_tree_refresh(node: GuestBlock*): void {
+    var largest = node.size;
+    var left = guest_tree_largest(node.left);
+    var right = guest_tree_largest(node.right);
+    if left > largest {
+        largest = left;
+    }
+    if right > largest {
+        largest = right;
+    }
+    node.largest = largest;
+}
+
+fn guest_tree_adopt(node: GuestBlock*, child: GuestBlock*): void {
+    if child != null {
+        guest_tree_place(child).parent = node;
+    }
+}
+
+// Put heir, or nothing, in node's place.
+fn guest_tree_replace(heap: GuestHeap*, node: GuestBlock*, heir: GuestBlock*): void {
+    if node == heap.available {
+        heap.available = heir;
+        return;
+    }
+    var above = guest_tree_place(node).parent;
+    if above.left == node {
+        above.left = heir;
+    } else {
+        above.right = heir;
+    }
+    guest_tree_adopt(above, heir);
+}
+
+// Every address in left precedes every address in right.
+fn guest_tree_join(left: GuestBlock*, right: GuestBlock*): GuestBlock* {
+    if left == null {
+        return right;
+    }
+    if right == null {
+        return left;
+    }
+    if guest_tree_rank(left) > guest_tree_rank(right) {
+        left.right = guest_tree_join(left.right, right);
+        guest_tree_adopt(left, left.right);
+        guest_tree_refresh(left);
+        return left;
+    }
+    right.left = guest_tree_join(left, right.left);
+    guest_tree_adopt(right, right.left);
+    guest_tree_refresh(right);
+    return right;
+}
+
+// A block of size bytes appeared below node, or node grew to it.
+fn guest_tree_raise(heap: GuestHeap*, node: GuestBlock*, size: usize): void {
+    while node.largest < size {
+        node.largest = size;
+        if node == heap.available {
+            return;
+        }
+        node = guest_tree_place(node).parent;
+    }
+}
+
+// A block below node left or shrank, or node itself shrank.
+fn guest_tree_settle(heap: GuestHeap*, node: GuestBlock*): void {
+    loop {
+        var largest = node.largest;
+        guest_tree_refresh(node);
+        if node.largest == largest || node == heap.available {
+            return;
+        }
+        node = guest_tree_place(node).parent;
+    }
+}
+
+fn guest_tree_remove(heap: GuestHeap*, node: GuestBlock*): void {
+    var root = node == heap.available;
+    var above = guest_tree_place(node).parent;
+    var heir = node.left ?? node.right;
+    if node.left != null && node.right != null {
+        heir = guest_tree_join(node.left, node.right);
+    }
+    guest_tree_replace(heap, node, heir);
+    if !root {
+        guest_tree_settle(heap, above);
+    }
+}
+
+// Hang block, which is ranked, in the gap between two neighbours in address
+// order. One of them has a free link there. Then lift it above lower ranks.
+fn guest_tree_insert(heap: GuestHeap*, block: GuestBlock*, before: GuestBlock*, after: GuestBlock*): void {
+    block.left = null;
+    block.right = null;
+    block.largest = block.size;
+    if heap.available == null {
+        heap.available = block;
+        return;
+    }
+    var above = after;
+    if before != null && before.right == null {
+        above = before;
+        above.right = block;
+    } else {
+        above.left = block;
+    }
+    guest_tree_place(block).parent = above;
+    while guest_tree_rank(block) > guest_tree_rank(above) {
+        var next = guest_tree_place(above).parent;
+        var root = above == heap.available;
+        guest_tree_replace(heap, above, block);
+        if above.left == block {
+            above.left = block.right;
+            block.right = above;
+            guest_tree_adopt(above, above.left);
+        } else {
+            above.right = block.left;
+            block.left = above;
+            guest_tree_adopt(above, above.right);
+        }
+        guest_tree_place(above).parent = block;
+        guest_tree_refresh(above);
+        if root {
+            guest_tree_refresh(block);
+            return;
+        }
+        above = next;
+    }
+    guest_tree_refresh(block);
+    guest_tree_raise(heap, above, block.size);
+}
+
+// The next release starts at node, which is on the tree, or at the root.
+fn guest_tree_rest(heap: GuestHeap*, node: GuestBlock*): void {
+    if heap.available != null {
+        guest_tree_place(heap.available).parent = node;
+    }
+}
+
+// The last free block at or before an address and the first one after it.
+struct GuestGap { before: GuestBlock*; after: GuestBlock*; }
+
+fn guest_tree_gap(heap: GuestHeap*, address: usize): GuestGap {
+    var gap: GuestGap = {before: null, after: null};
+    var root = heap.available;
+    if root == null {
+        return gap;
+    }
+    // Climb from the latest release to the subtree whose range holds the
+    // address. Every node is above its left subtree and below its right one.
+    var node = guest_tree_place(root).parent ?? root;
+    var next: GuestBlock* = null;
+    if bits(usize, node) <= address {
+        gap.before = node;
+        while node != root {
+            var above = guest_tree_place(node).parent;
+            if above.left == node {
+                if bits(usize, above) > address {
+                    gap.after = above;
+                    break;
+                }
+                gap.before = above;
+            }
+            node = above;
+        }
+        next = gap.before.right;
+    } else {
+        gap.after = node;
+        while node != root {
+            var above = guest_tree_place(node).parent;
+            if above.right == node {
+                if bits(usize, above) <= address {
+                    gap.before = above;
+                    break;
+                }
+                gap.after = above;
+            }
+            node = above;
+        }
+        next = gap.after.left;
+    }
+    while next != null {
+        if bits(usize, next) <= address {
+            gap.before = next;
+            next = next.right;
+        } else {
+            gap.after = next;
+            next = next.left;
+        }
+    }
+    return gap;
+}
+
+// One past the last payload byte of block.
+fn guest_block_end(block: GuestBlock*): usize {
+    return bits(usize, block + 1) + block.size;
+}
+
 export fn guest_heap_allocate(heap: GuestHeap*, count: usize, size: usize): void* {
     var bytes = guest_heap_request_size(count, size);
     if bytes == 0 {
         return null;
     }
     var header = sizeof(GuestBlock);
-    var link: GuestBlock** = &heap.available;
-    loop {
-        var block = *link;
-        if block == null {
-            break;
-        }
-        if block.size >= bytes {
-            var spare = block.size -bytes;
-            var minimum = header + 16;
-            if spare >= minimum {
-                var data = bits(u8*, block);
-                data = data + header;
-                data = data + bytes;
-                var remainder = bits(GuestBlock*, data);
-                remainder.size = spare - header;
-                remainder.next = block.next;
-                *link = remainder;
-                block.size = bytes;
+    if guest_tree_largest(heap.available) >= bytes {
+        // First fit by address. The block keeps its address and the requested
+        // size. A remainder that can hold a header and 16 bytes takes the
+        // block's place in the tree.
+        var latest = guest_tree_place(heap.available).parent;
+        var found = heap.available;
+        loop {
+            if guest_tree_largest(found.left) >= bytes {
+                found = found.left;
+            } else if found.size >= bytes {
+                break;
             } else {
-                *link = block.next;
+                found = found.right;
             }
-            var result = block + 1;
-            return bits(void*, result);
         }
-        link = &block.next;
+        var spare = found.size -bytes;
+        var minimum = header + 16;
+        if spare >= minimum {
+            var data = bits(u8*, found + 1);
+            data = data + bytes;
+            var remainder = bits(GuestBlock*, data);
+            *remainder = {size: spare - header, left: found.left, right: found.right, largest: found.largest};
+            guest_tree_place(remainder).rank = guest_tree_rank(found);
+            guest_tree_adopt(remainder, remainder.left);
+            guest_tree_adopt(remainder, remainder.right);
+            guest_tree_replace(heap, found, remainder);
+            guest_tree_settle(heap, remainder);
+            found.size = bytes;
+            if latest == found {
+                latest = remainder;
+            }
+        } else {
+            if latest == found {
+                latest = null;
+            }
+            guest_tree_remove(heap, found);
+        }
+        guest_tree_rest(heap, latest);
+        var result = found + 1;
+        return bits(void*, result);
     }
     var remaining = heap.limit -heap.cursor;
     if remaining < header {
@@ -125,20 +390,6 @@ export fn guest_heap_allocate(heap: GuestHeap*, count: usize, size: usize): void
     return bits(void*, result);
 }
 
-fn guest_heap_merge(block: GuestBlock*): void {
-    var next = block.next;
-    if next != null {
-        var data = block + 1;
-        var end = bits(u8*, data);
-        end = end + block.size;
-        if end == bits(u8*, next) {
-            block.size = block.size + sizeof(GuestBlock);
-            block.size = block.size + next.size;
-            block.next = next.next;
-        }
-    }
-}
-
 export fn guest_heap_free(heap: GuestHeap*, pointer: void*): void {
     var absent = pointer == null;
     if absent {
@@ -146,61 +397,65 @@ export fn guest_heap_free(heap: GuestHeap*, pointer: void*): void {
     }
     var block = bits(GuestBlock*, pointer);
     block--;
+    // A block at or past the cursor already went back to the unused arena.
     var address = bits(usize, block);
-    // A second free of the same block changes nothing, as C programs that free twice expect: a block at or
-    // past the cursor went back to the unused arena, one on the list or inside the free block before it is free.
-    // Inserting it again would make the list loop, or hand the block out twice.
     if address >= heap.cursor {
         return;
     }
-    var previous: GuestBlock* = null;
-    var link: GuestBlock** = &heap.available;
-    var previous_link: GuestBlock** = link;
-    loop {
-        var next = *link;
-        absent = next == null;
-        if absent {
-            break;
-        }
-        if bits(usize, next) >= address {
-            break;
-        }
-        previous = next;
-        previous_link = link;
-        link = &next.next;
-    }
-    if *link == block {
+    var gap = guest_tree_gap(heap, address);
+    var before = gap.before;
+    var after = gap.after;
+    // A second free of the same block changes nothing, as C programs that free
+    // twice expect: a block on the tree, or inside the free block before it, is
+    // already free. Inserting it again would hand the block out twice.
+    if before != null && address < guest_block_end(before) {
         return;
     }
-    if previous != null {
-        var inside = previous + 1;
-        var previous_end = bits(usize, inside) + previous.size;
-        if address < previous_end {
-            return;
-        }
-    }
-    block.next = *link;
-    *link = block;
-    guest_heap_merge(block);
-    if previous != null {
-        var data = previous + 1;
-        var previous_end = bits(u8*, data);
-        previous_end = previous_end + previous.size;
-        var adjacent = previous_end == bits(u8*, block);
-        guest_heap_merge(previous);
-        if adjacent {
-            block = previous;
-            link = previous_link;
-        }
-    }
+    var header = sizeof(GuestBlock);
+    var join_before = before != null && guest_block_end(before) == address;
+    var join_after = after != null && guest_block_end(block) == bits(usize, after);
     // Reclaim a free tail into the unused arena. Otherwise a large allocation
     // can fail despite one contiguous free span straddling the cursor.
-    var data = block + 1;
-    var end = bits(usize, data) + block.size;
-    if end == heap.cursor {
-        heap.cursor = bits(usize, block);
-        *link = block.next;
+    if guest_block_end(block) == heap.cursor {
+        heap.cursor = address;
+        if join_before {
+            heap.cursor = bits(usize, before);
+            var above = before == heap.available ? null : guest_tree_place(before).parent;
+            guest_tree_remove(heap, before);
+            before = above;
+        }
+        guest_tree_rest(heap, before);
+        return;
     }
+    if join_before {
+        before.size = before.size + header + block.size;
+        if join_after {
+            before.size = before.size + header + after.size;
+        }
+        // Record the merged size first: it covers the successor's own.
+        guest_tree_raise(heap, before, before.size);
+        if join_after {
+            guest_tree_remove(heap, after);
+        }
+        guest_tree_rest(heap, before);
+        return;
+    }
+    if join_after {
+        // The block absorbs its successor and takes its place.
+        block.size = block.size + header + after.size;
+        block.left = after.left;
+        block.right = after.right;
+        block.largest = after.largest;
+        guest_tree_place(block).rank = guest_tree_rank(after);
+        guest_tree_adopt(block, block.left);
+        guest_tree_adopt(block, block.right);
+        guest_tree_replace(heap, after, block);
+        guest_tree_raise(heap, block, block.size);
+    } else {
+        guest_tree_place(block).rank = guest_tree_new_rank(block);
+        guest_tree_insert(heap, block, before, after);
+    }
+    guest_tree_rest(heap, block);
 }
 
 export fn guest_heap_reallocate(heap: GuestHeap*, pointer: void*, count: usize, size: usize): void* {

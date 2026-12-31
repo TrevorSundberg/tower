@@ -1,0 +1,8 @@
+import library.testing;
+import guest_memory_model;
+// The wasm32 arena's placements and cursor follow an independent model of
+// address-ordered first fit. guest_runtime.tower runs the same check in the
+// interpreter and in compiled guests.
+test() {
+    assert(guest_memory_model_checks() == 0, "Arena placement matches the first-fit model");
+}

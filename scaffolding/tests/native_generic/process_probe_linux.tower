@@ -1,0 +1,194 @@
+import tower;
+import process_probe;
+
+// Linux samples for process_probe. Writing 5 to /proc/self/clear_refs
+// starts a new VmHWM window. Check it against both endpoints before
+// treating the final reading as the peak. Linux has no per-process
+// commit charge, so a window reports no exact commit peak; private commit
+// stands for resident anonymous memory (RssAnon). File-backed residency
+// (RssFile) includes shared libraries as well as the image, and code pages
+// are not separated (code_resident is 0).
+
+extern fn open(path: u8*, flags: i32): i32;
+extern fn read(file: i32, data: u8*, size: usize): i64;
+extern fn write(file: i32, data: u8*, size: usize): i64;
+extern fn close(file: i32): i32;
+
+struct LinuxProbe { open: bool; start: ProcessSnapshot; virtual_peak: u64; }
+
+var LinuxReadOnly: i32 = 0;
+var LinuxWriteOnly: i32 = 1;
+var LinuxKilobyte: u64 = 1024;
+var LinuxTextBytes: usize = 8192;
+var LinuxMinorFaultField: usize = 10;
+var LinuxMajorFaultField: usize = 12;
+
+// Static storage: library globals take only literal initializers.
+fn linux_probe(): LinuxProbe* { return comptime(alloc(LinuxProbe, 1)); }
+fn linux_text(): u8* { return comptime(alloc(u8, LinuxTextBytes)); }
+
+fn linux_read(path: u8*): usize {
+    var buffer = linux_text();
+    var file = open(path, LinuxReadOnly);
+    if file < 0 { process_fail("Cannot open a /proc file"); }
+    var used: usize = 0;
+    loop {
+        if used+1 >= LinuxTextBytes { close(file); process_fail("A /proc file exceeds the probe buffer"); }
+        var got = read(file, buffer+used, LinuxTextBytes-1-used);
+        if got < 0 { close(file); process_fail("Cannot read a /proc file"); }
+        if got == 0 { break; }
+        used += convert(usize, got);
+    }
+    close(file);
+    buffer[used] = 0;
+    return used;
+}
+
+fn linux_starts(text: u8*, prefix: u8*): bool {
+    for (var i: usize = 0; prefix[i] != 0; i++) {
+        if text[i] != prefix[i] { return false; }
+    }
+    return true;
+}
+
+fn linux_number(text: u8*): u64 {
+    var at: usize = 0;
+    while text[at] == b' ' || text[at] == b'\t' { at++; }
+    var value: u64 = 0;
+    while text[at] >= b'0' && text[at] <= b'9' {
+        value = value*10+convert(u64, text[at]-b'0');
+        at++;
+    }
+    return value;
+}
+
+// The value in kB of a "Name:" line, in bytes.
+fn linux_field(length: usize, name: u8*): u64 {
+    var text = linux_text();
+    var name_length: usize = 0;
+    while name[name_length] != 0 { name_length++; }
+    var line: usize = 0;
+    while line < length {
+        if linux_starts(text+line, name) { return linux_number(text+line+name_length)*LinuxKilobyte; }
+        while line < length && text[line] != b'\n' { line++; }
+        line++;
+    }
+    process_fail("Missing /proc field");
+    return 0;
+}
+
+// Minor plus major faults: fields 10 and 12 of /proc/self/stat, counted
+// after the parenthesized command name, which may contain spaces.
+fn linux_faults(): u64 {
+    var length = linux_read("/proc/self/stat");
+    var text = linux_text();
+    var close_paren = length;
+    for (var i: usize = 0; i < length; i++) { if text[i] == b')' { close_paren = i; } }
+    if close_paren == length { process_fail("Unexpected /proc/self/stat format"); }
+    var field: usize = 2;
+    var faults: u64 = 0;
+    for (var i = close_paren+1; i < length; i++) {
+        if text[i] != b' ' { continue; }
+        field++;
+        if field == LinuxMinorFaultField || field == LinuxMajorFaultField { faults += linux_number(text+i+1); }
+    }
+    return faults;
+}
+
+fn linux_snapshot(out: ProcessSnapshot*): void {
+    var length = linux_read("/proc/self/status");
+    var resident = linux_field(length, "VmRSS:");
+    var anonymous = linux_field(length, "RssAnon:");
+    var file_backed = linux_field(length, "RssFile:");
+    var peak = linux_field(length, "VmHWM:");
+    linux_probe().virtual_peak = linux_field(length, "VmPeak:");
+    length = linux_read("/proc/self/smaps_rollup");
+    var private_pages = linux_field(length, "Private_Clean:")+linux_field(length, "Private_Dirty:");
+    *out = {working_set: resident, private_working_set: private_pages, private_commit: anonymous,
+        image_resident: file_backed, code_resident: 0, lifetime_peak: peak, page_faults: linux_faults()};
+}
+
+fn linux_reset_peak(): void {
+    var file = open("/proc/self/clear_refs", LinuxWriteOnly);
+    if file < 0 { process_fail("Cannot open /proc/self/clear_refs"); }
+    var wrote = write(file, "5", 1);
+    close(file);
+    if wrote != 1 { process_fail("Cannot reset the resident peak"); }
+}
+
+// Some Linux kernels can return a lower VmHWM after a contraction
+// than the resident set sampled just after clear_refs. Do not certify
+// an impossible peak. Both endpoints still bound it from below, and
+// the lifetime maximum of virtual memory bounds it from above.
+fn linux_window_peak(start: ProcessSnapshot*, end: ProcessSnapshot*, virtual_peak: u64): ProcessPeak {
+    var low = process_bigger(start.working_set, end.working_set);
+    var high = end.lifetime_peak;
+    if high < low || high < start.lifetime_peak { high = virtual_peak; }
+    else if high > start.lifetime_peak { low = high; }
+    return init(ProcessPeak){exact:true, working_set_low:low, working_set_high:high, working_set_tight:high,
+        commit_peak:process_bigger(start.private_commit, end.private_commit), commit_exact:false, trimmed:false};
+}
+
+fn linux_check_bounds(): void {
+    var start: ProcessSnapshot = {working_set:8192, lifetime_peak:8192, ..default};
+    var end: ProcessSnapshot = {working_set:4096, lifetime_peak:6144, ..default};
+    var peak = linux_window_peak(&start, &end, 16384);
+    if peak.working_set_low != 8192 || peak.working_set_high != 16384
+        || process_verdict(peak.working_set_low, peak.working_set_high, 7168) != ProcessVerdict.Excess
+        || process_verdict(peak.working_set_low, peak.working_set_high, 8192) != ProcessVerdict.Unresolved {
+        process_fail("A decreasing resident peak lost its bounds");
+    }
+    end.lifetime_peak = 12288;
+    peak = linux_window_peak(&start, &end, 16384);
+    if peak.working_set_low != 12288 || peak.working_set_high != 12288 {
+        process_fail("A rising resident peak lost its measurement");
+    }
+}
+
+export fn process_open(deferred: usize): void {
+    linux_check_bounds();
+    process_reserve(deferred);
+    var warm: ProcessSnapshot = default;
+    linux_snapshot(&warm);
+    linux_reset_peak();
+    var baseline: ProcessSnapshot = default;
+    linux_snapshot(&baseline);
+    process_start(&baseline);
+}
+
+// Every hook is inert until process_open (only a process owner measures)
+// and for actions the owner does not select.
+export fn process_action_begin(measure: bool): void {
+    if !process_begin(measure) { return; }
+    var entry: ProcessSnapshot = default;
+    linux_snapshot(&entry);
+    process_entry(&entry);
+}
+
+export fn process_window_begin(): void {
+    if !process_measuring() { return; }
+    var l = linux_probe();
+    if l.open { process_fail("Nested process windows"); }
+    linux_reset_peak();
+    linux_snapshot(&l.start);
+    l.open = true;
+}
+
+export fn process_window_end(): void {
+    if !process_measuring() { return; }
+    var l = linux_probe();
+    if !l.open { process_fail("A process window ended without starting"); }
+    var end: ProcessSnapshot = default;
+    linux_snapshot(&end);
+    l.open = false;
+    var peak = linux_window_peak(&l.start, &end, l.virtual_peak);
+    process_window(&peak);
+}
+
+export fn process_action_report(kind: u8*, number: u64, high_work: bool, prior_history: u64, fresh_history: u64): void {
+    process_deliver(kind, number, high_work, prior_history, fresh_history);
+}
+
+export fn process_finish(): void {
+    if process_probe().started { process_totals(); }
+}
