@@ -1,4 +1,81 @@
-# Actual Tower object instrumentation
+# Checks for data races and memory errors
+
+## Data races, on every computer
+
+[scaffolding/race_checker](../scaffolding/race_checker/calls.tower) finds data races between
+threads. It is written in Tower and works on Windows, Linux and macOS. LLVM's ThreadSanitizer
+has no runtime for Windows.
+
+A race is two accesses to the same bytes from different threads, at least one of them a write,
+that nothing orders. Locks, semaphores, barriers, the start and the end of threads, and atomic
+operations order threads. The checker finds a race also if the two accesses are far apart in
+time, as long as both happen in the run. It cannot find one in code that does not run.
+
+In the check, `checked_program` in [build.tower](../scaffolding/check/build.tower) builds a
+program with it:
+
+```tower
+checked_program(check, "races", "threads/pool", "workers/pool workers/threads core/memory");
+step(check, {name: "threads/races: jobs of a pool", run: "{build}/races/threads/pool{exe}", prints: "...", ..default});
+```
+
+All modules of the program must be in the list, and none may define `memcpy` or `malloc`, so
+take `core/memory` instead of `core/runtime`. By hand:
+
+```sh
+tower PROGRAM.tower --library --emit llvm -o program.ll --foundation scaffolding/foundation.tower
+instrument_llvm races program.ll program.o        # and the same for every other module
+tower scaffolding/race_checker/calls_windows.tower --library --emit object -o checker.o --foundation scaffolding/foundation.tower
+```
+
+Then link all objects, `checker.o` among them, in the way in which the program is linked otherwise.
+
+The first race ends the program with status 66 and this text on standard error:
+
+```text
+==================
+DATA RACE: two threads use the same memory, at least one of them writes, and nothing orders them.
+
+This access: write of 8 bytes at 0x34f3f9f798 by thread 1
+    #0 add_with_gate (program+0x24c5)
+    #1 windows_thread_entry
+
+Earlier access: write of 8 bytes at 0x34f3f9f798 by the main thread
+    #0 main_adds_one (program+0x2445)
+    #1 beside
+    #2 race_one_lock
+    #3 main
+
+The memory is on the stack of the main thread.
+
+Thread 1 was started by the main thread
+    #0 thread_open (program+0x471a)
+    #1 started
+    #2 beside
+    #3 race_one_lock
+    #4 main
+```
+
+For memory of the heap it says who has allocated the block. `llvm-objdump` finds the place
+behind `program+`. Status 67 means that the checker cannot go on, with the reason.
+
+What it does not see:
+
+- What the operating system and other libraries do with the program's memory, for example
+  `WriteFile` or LLVM. They cause no false reports either, because the program under the
+  checker has its own heap.
+- Fences without an address, and atomic operations on 16 bytes. Tower writes neither. A program
+  with them does not link.
+- Functions by which threads order each other and that nobody has needed yet, like shared locks.
+  `instrument_llvm` refuses a program that calls one, because the checker would report races
+  that are none. Add them to `calls_windows.tower`, `calls_linux.tower` or `calls_macos.tower`.
+- More than 256 threads at once.
+
+Its own tests are `*_test.tower` beside its modules.
+[race_programs.tower](../scaffolding/tests/race_programs.tower) has small programs with a race
+that must be found in every run, and correct ones that must stay silent.
+
+## Actual Tower object instrumentation
 
 This is a tested Linux x64 LLVM19 validation pipeline, not full compiler
 sanitizer acceptance. A2 owns `scaffolding/tools/instrument_llvm.tower` and its
@@ -8,7 +85,7 @@ Ordinary C/C++ build flags do not instrument Tower-generated object files.
 The tool adds `sanitize_address` or `sanitize_thread` to every defined LLVM
 function, runs the matching LLVM passes, verifies the module and writes a target
 artifact. Canonical Foundation remains the semantic interchange format. No
-UBSan source-language coverage, Windows/macOS/browser sanitizer support, or
+UBSan source-language coverage, browser sanitizer support, or
 universal race freedom is implied. See the primary [ASan documentation](https://clang.llvm.org/docs/AddressSanitizer.html),
 [TSan documentation](https://clang.llvm.org/docs/ThreadSanitizer.html) and
 [UBSan documentation](https://clang.llvm.org/docs/UndefinedBehaviorSanitizer.html).
