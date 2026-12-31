@@ -352,8 +352,12 @@ echo "$out"
 Run `check.exe` on Windows. Expect exit zero and a single `0`. The
 [control](fixed/check_springs.tower) checks the fixed DLL entry functions
 directly against serial arithmetic, including prefix changes, thread IDs,
-guards, aliasing, bounds, traces, handle reuse and close. The Unity run
-separately checks the linked DLL against the independent oracle.
+guards, aliasing, bounds, traces, handle reuse and close. On the same
+four-lane group it also visits all 16 ordered pairs of active widths
+from one through four. It runs the sequence once with ordinary calls
+and again with traced calls, then closes after a two-lane call.
+The Unity run separately checks the linked DLL against the independent
+oracle.
 
 For an Editor launch use a fresh copy of the input files from the
 [reproduction procedure](#reproduce). Put this DLL at

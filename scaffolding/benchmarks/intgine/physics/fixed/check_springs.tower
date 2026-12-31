@@ -133,13 +133,27 @@ fn check_width(width: i32, a: Body*, b: Body*, ref_rows: Body*): void {
     if spring_pool_step(g,null,0,null,0,0) != 1 ||
         spring_pool_trace(g,null,0,null,0,0,null,0) != 0 { trap("Empty spring rejected",1); }
     var sizes: i32[12] = {17,0,1,3,2,4,16,4097,3,1025,1,17};
-    for (var r: i32 = 0; r < 24; ++r) {
-        if r == 12 { rejected(g,a,b); }
-        var n = sizes[r % 12];
+    var length = convert(i32,countof(sizes));
+    // Each ordered pair of active widths occurs once. Run this walk
+    // separately for each entry so no second call masks a transition.
+    var walk: i32[17] = {2,3,2,4,3,3,4,4,1,1,2,1,3,1,4,2,2};
+    var steps = convert(i32,countof(walk));
+    var paired = 2*length;
+    var rounds = width == 4 ? paired+2*steps : paired;
+    for (var r: i32 = 0; r < rounds; ++r) {
+        if r == length { rejected(g,a,b); }
+        var n = sizes[r % length];
+        var firstPass: i32 = 0;
+        var lastPass: i32 = 1;
+        if r >= paired {
+            n = walk[(r-paired) % steps];
+            firstPass = (r-paired) / steps;
+            lastPass = firstPass;
+        }
         var lanes = n < width ? n : width;
         for (var i: i32 = 0; i < n; ++i) { a[i] = seed(i+r); }
         if n != 0 { spring_range(a,n,0,ref_rows,n); }
-        for (var pass: i32 = 0; pass < 2; ++pass) {
+        for (var pass = firstPass; pass <= lastPass; ++pass) {
             b[n] = seed(9999);
             for (var i: i32 = 0; i < n; ++i) {
                 var v = ref_rows[i];
