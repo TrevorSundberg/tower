@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: MIT
+// Record successful line placement after a display change in a borrowed list.
+// Each of the 32 profiles crosses seven independent history choices.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.children;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+extern fn fflush(file: void*): i32;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var filter: usize = 0;
+    if argc == 2 {
+        var chars = argv[1];
+        for (var i: usize = 0; chars[i] != 0; i++) {
+            if chars[i] < 48 || chars[i] > 57 || filter > 409 { return 2; }
+            filter = filter * 10 + convert(usize, chars[i] - 48);
+        }
+        if filter == 0 || filter > 4096 { return 2; }
+    }
+    var failures: usize = 0;
+    var visits: usize = 0;
+    var inputs: usize = 0;
+    for (var i: usize = 1; i <= 4096; i++) {
+        if filter != 0 && filter != i { continue; }
+        var c: Comparison = { name: "caps", seed: i, verbose: true, ..default };
+        run_case(&c);
+        visits += c.visits;
+        inputs++;
+        if c.errors != 0 { failures++; }
+        printf("CASE %s seed=%zu nodes=%zu errors=%zu\n", c.name, c.seed, c.visits, c.errors, "", 0, 0);
+    }
+    printf("TOTAL %s inputs=%zu nodes=%zu failures=%zu\n", "caps", inputs, visits, failures, "", 0, 0);
+    return failures == 0 ? 0 : 1;
+}
+
+fn run_case(c: Comparison*): void {
+    var code = c.seed - 1;
+    var profile = code >> 7;
+    var horizontal = (code & 2) != 0;
+    var dimensions = (code & 4) != 0;
+    var warm = (code & 8) != 0;
+    var nested = (code & 16) != 0;
+    var peer = (code & 1) != 0;
+    var nodes: FlexNode[8];
+    var links: FlexLink[4];
+    var refs: ReferenceNode*[9] = default;
+    var tree = flex_tree(&nodes[0], 8);
+    flex_share_storage(&tree, &links[0], 4);
+    if profile == 30 || profile == 31 { tree.web_basis = true; tree.errata = 0; }
+    var a = flex_add(&tree, 0);
+    if peer {
+        var other = flex_edit(&tree, flex_add(&tree, a));
+        other.width = flex_points(23);
+        other.height = flex_points(14);
+    }
+    if horizontal { flex_edit(&tree, a).axis = FlexAxis.Row; }
+    var item = flex_add(&tree, a);
+    if dimensions {
+        var style = flex_edit(&tree, item);
+        style.width = flex_points(26);
+        style.height = flex_points(38);
+    }
+    if nested {
+        var leaf = flex_edit(&tree, flex_add(&tree, item));
+        leaf.width = flex_points(11);
+        leaf.height = flex_points(9);
+    }
+    var prop = flex_edit(&tree, item);
+    prop.max_width = flex_points(42);
+    prop.max_height = flex_points(42);
+    if profile == 1 { prop.max_width = flex_points(117); prop.max_height = flex_points(98); }
+    if profile == 2 { prop.min_width = flex_points(26); prop.max_width = flex_points(26);
+                      prop.min_height = flex_points(38); prop.max_height = flex_points(38); }
+    if profile == 3 {
+        if horizontal { prop.max_height = default; } else { prop.max_width = default; }
+    }
+    if profile == 4 || profile == 31 { prop.max_width = flex_percent(65); prop.max_height = flex_percent(75); }
+    if profile == 5 { prop.max_width = flex_points(0); prop.max_height = flex_points(0); }
+    if profile == 6 { flex_set(&prop.padding, FlexEdge.All, flex_points(3)); }
+    if profile == 7 { flex_set(&prop.border, FlexEdge.All, flex_points(2)); }
+    if profile == 8 { flex_set(&prop.margin, FlexEdge.All, flex_points(3)); }
+    if profile == 9 { flex_set(&prop.inset, FlexEdge.Start, flex_points(5)); }
+    if profile == 10 { prop.align = FlexAlign.Center; }
+    if profile == 11 { prop.align = FlexAlign.Start; }
+    if profile == 12 { prop.ratio = 2; }
+    if profile == 13 { prop.grow = 1; }
+    if profile == 14 { prop.shrink = 1; }
+    if profile == 15 { prop.basis = flex_percent(50); }
+    if profile == 16 { prop.order = -1; }
+    if profile == 17 { prop.position = FlexPosition.Static; }
+    if profile == 18 { prop.min_width = flex_points(49); prop.min_height = flex_points(56); }
+    if profile == 19 { prop.max_width = flex_points(12); prop.max_height = flex_points(10); }
+    var root = flex_edit(&tree, a);
+    if profile == 20 { root.justify = FlexAlign.Center; }
+    if profile == 21 { root.justify = FlexAlign.End; }
+    if profile == 22 { root.items = FlexAlign.End; }
+    if profile == 23 { root.items = FlexAlign.Baseline; }
+    if profile == 24 { root.gap = flex_points(7); }
+    if profile == 25 { root.axis = horizontal ? FlexAxis.RowReverse : FlexAxis.ColumnReverse; }
+    if profile == 26 { root.wrap = FlexWrap.Wrap; }
+    if profile == 27 { root.wrap = FlexWrap.Reverse; }
+    if profile == 28 { flex_set(&root.padding, FlexEdge.All, flex_points(2)); }
+    if profile == 29 { root.overflow = FlexOverflow.Scroll; }
+    var config = oracle_open(&tree, &refs[0], 9);
+    defer oracle_close(config, &refs[0]);
+    if warm { compare_tree(&tree, &refs[0], c, {width:150, height:72}, FlexDirection.Ltr); }
+    var b = flex_clone(&tree, a);
+    refs[b] = YGNodeClone(refs[a]);
+    defer YGNodeFreeRecursive(refs[b]);
+    flex_set_display(&tree, item, FlexDisplay.Contents);
+    YGNodeStyleSetDisplay(refs[item], 2);
+    compare_nodes(&tree, &refs[0], c, false);
+    var direction = (code & 32) != 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    for (var pass: usize = 0; pass < ((code & 64) != 0 ? 2 : 1); pass++) {
+        var width: f32 = pass == 0 ? 112 : 97;
+        var height: f32 = pass == 0 ? 72 : 59;
+        if c.verbose {
+            printf("BEGIN %s seed=%zu pass=%zu\n", c.name, c.seed, pass, 0, "", 0, 0);
+            fflush(null);
+        }
+        flex_layout(&tree, b, width, height, direction);
+        var child = flex_child_at(&tree, b, 0);
+        YGNodeCalculateLayout(refs[b], width, height, convert(u32, direction));
+        refs[child] = YGNodeGetChild(refs[b], 0);
+        if peer {
+            var second = flex_child_at(&tree, b, 1);
+            refs[second] = YGNodeGetChild(refs[b], 1);
+            child = second;
+        }
+        if nested {
+            var sub = flex_child_at(&tree, child, 0);
+            if refs[sub] == null { refs[sub] = YGNodeGetChild(refs[child], 0); }
+        }
+        compare_nodes(&tree, &refs[0], c, true);
+    }
+}

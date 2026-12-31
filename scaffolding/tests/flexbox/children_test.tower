@@ -3,6 +3,7 @@ import library.testing;
 import ..library.flexbox;
 import ..library.flexbox.config;
 import ..library.flexbox.events;
+import ..library.flexbox.errors;
 import ..library.flexbox.model;
 import ..library.flexbox.children;
 import ..library.flexbox.pixels;
@@ -2057,4 +2058,259 @@ test() {
             }
         }
     }
+}
+
+// The copy still sees a direct child when the source makes it transparent.
+fn branch_capped_copy(b: Branch*, root: usize, panel: usize): usize {
+    var style = flex_edit(&b.tree, panel);
+    style.max_width = flex_points(42);
+    style.max_height = flex_points(42);
+    var copy = flex_clone(&b.tree, root);
+    flex_set_display(&b.tree, panel, FlexDisplay.Contents);
+    return copy;
+}
+
+// Only the legacy percentage rule lets stretch transfer the capped width.
+test() {
+    for (var legacy = 0; legacy < 2; legacy++) {
+        var b: Branch = default;
+        branch_start(&b);
+        if legacy == 0 { b.config.errata = FlexDefaultErrata - FlexIndefinitePercentHeight; }
+        var root = branch_add(&b, 0);
+        flex_edit(&b.tree, root).axis = FlexAxis.Row;
+        var panel = branch_add(&b, root);
+        var style = flex_edit(&b.tree, panel);
+        style.height = flex_percent(50);
+        style.ratio = 2;
+        var copy = branch_capped_copy(&b, root, panel);
+        branch_layout_at(&b, copy, 112, 72);
+        var box = flex_node(&b.tree, flex_child_at(&b.tree, copy, 0)).layout;
+        var height: f32 = legacy == 0 ? 42 : 21;
+        assert(box.raw.width == 42 && box.raw.height == height);
+        assert(box.size.width == 42 && box.size.height == height);
+    }
+}
+
+// Both boxes have a measured height. The missing basis leaves the
+// free space undefined, so neither top nor rounded height is finite.
+test() {
+    var modes: FlexAlign[2] = { FlexAlign.Center, FlexAlign.End };
+    foreach (var mode in &modes) {
+        var b: Branch = default;
+        branch_start(&b);
+        var root = branch_add(&b, 0);
+        flex_edit(&b.tree, root).justify = mode;
+        branch_box(&b, root, 23, 14);
+        var copy = branch_capped_copy(&b, root, branch_add(&b, root));
+        branch_layout_at(&b, copy, 112, 72);
+        for (var i: usize = 0; i < 2; i++) {
+            var box = flex_node(&b.tree, flex_child_at(&b.tree, copy, i)).layout;
+            assert(box.raw.height == (i == 0 ? 14 : 42));
+            assert(box.position.top != box.position.top && box.size.height != box.size.height);
+        }
+    }
+}
+
+// The capped panel stays 42 wide. Mirror its leaf against the new
+// outer width, even though the panel can reuse its layout.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    var root = branch_add(&b, 0);
+    flex_set(&flex_edit(&b.tree, root).padding, FlexEdge.All, flex_points(2));
+    var panel = branch_add(&b, root);
+    branch_box(&b, panel, 11, 9);
+    var copy = branch_capped_copy(&b, root, panel);
+    flex_layout(&b.tree, copy, 112, 72, FlexDirection.Rtl);
+    var middle = flex_child_at(&b.tree, copy, 0);
+    var leaf = flex_child_at(&b.tree, middle, 0);
+    assert(flex_node(&b.tree, leaf).layout.position.left == 101);
+    flex_layout(&b.tree, copy, 97, 59, FlexDirection.Rtl);
+    assert(flex_node(&b.tree, middle).layout.size.width == 42);
+    assert(flex_node(&b.tree, leaf).layout.position.left == 86);
+}
+
+struct BranchRecovery { tree: FlexTree*; copy: usize; outer: usize; failed: usize; }
+
+fn branch_prior_size(state: BranchRecovery*): void {
+    if state.outer == 0 { return; }
+    var parent = flex_node(state.tree, state.outer);
+    assert(parent.layout.raw.width == 98 && parent.layout.raw.height == 55);
+    assert(parent.layout.size.width == 98 && parent.layout.size.height == 55);
+    assert(parent.dirty && !parent.new_layout);
+}
+
+fn branch_rejection(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    var state = bits(BranchRecovery*, config.context);
+    var tree = state.tree;
+    assert(level == FlexLogLevel.Fatal && message.count == 1 && message.args[0].text != null);
+    assert(state.failed == 0 && id == flex_child_at(tree, state.copy, 1));
+    assert(flex_node(tree, id).parent == state.copy && flex_node(tree, id).dirty);
+    var peer = flex_node(tree, flex_child_at(tree, state.copy, 0));
+    assert(peer.parent == state.copy && !peer.dirty && peer.new_layout);
+    assert(peer.layout.size.width == 23 && peer.layout.size.height == 14);
+    branch_prior_size(state);
+    state.failed = id;
+    return -1;
+}
+
+// A later transparent item has no measured basis in the copy. The first
+// sibling has already published its size when the column asks for the second.
+fn branch_recover(absolute: bool): void {
+    var b: Branch = default;
+    branch_start(&b);
+    var tree = &b.tree;
+    var root = branch_add(&b, 0);
+    var peer = branch_box(&b, root, 23, 14);
+    var state: BranchRecovery = { tree: tree, ..default };
+    var config = flex_config();
+    config.context = bits(usize, &state);
+    config.logger = branch_rejection;
+    var item = flex_add_configured(tree, root, &config);
+    var copy = flex_clone(tree, root);
+    state.copy = copy;
+    var target = copy;
+    if absolute {
+        // The containing block measures 112 by 72 before the child fails.
+        // Its previous dimensions stay public until placement completes.
+        target = branch_add(&b, 0);
+        state.outer = target;
+        branch_layout_at(&b, target, 98, 55);
+        flex_node(tree, target).new_layout = false;
+        var style = flex_edit(tree, copy);
+        style.position = FlexPosition.Absolute;
+        style.width = flex_points(112);
+        style.height = flex_points(72);
+        assert(flex_insert_child(tree, target, copy, 0));
+    }
+    flex_set_display(tree, item, FlexDisplay.Contents);
+    var failure = flex_layout_checked(tree, target, 112, 72, FlexDirection.Ltr);
+    assert(failure.kind == FlexErrorKind.Logic && failure.message != null);
+    assert(b.calls == 2 && b.old[0] == peer && b.old[1] == item);
+    assert(state.failed != 0 && state.failed != item);
+    assert(flex_node(tree, copy).dirty && !flex_node(tree, copy).cached);
+    branch_prior_size(&state);
+
+    flex_edit(tree, state.failed).max_height = flex_points(42);
+    assert(flex_layout_checked(tree, target, 112, 72, FlexDirection.Ltr).kind == FlexErrorKind.None);
+    branch_result(&b, target, 0, 112, 72);
+    assert(flex_node(tree, target).layout.raw.width == 112 && flex_node(tree, target).layout.raw.height == 72);
+    assert(b.calls == 2 && state.failed == flex_child_at(tree, copy, 1));
+    branch_result(&b, flex_child_at(tree, copy, 0), 0, 23, 14);
+    branch_result(&b, state.failed, 14, 112, 42);
+    assert(!flex_node(tree, copy).dirty && !flex_node(tree, state.failed).dirty);
+    assert(flex_node(tree, peer).parent == root && flex_node(tree, item).parent == root);
+    assert(flex_node(tree, item).style.max_height.unit == FlexUnit.Unset);
+}
+
+test() {
+    branch_recover(false);
+    branch_recover(true);
+}
+
+// A rejected resize leaves the old offer reusable. A preview with a
+// different owner direction retires it even when the preview fails.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var preview = i == 1;
+        var b: Branch = default;
+        branch_start(&b);
+        var tree = &b.tree;
+        if preview { flex_config_errata(&b.config, 0); }
+        var source = branch_add(&b, 0);
+        var style = flex_edit(tree, source);
+        style.direction = preview ? FlexDirection.Rtl : FlexDirection.Ltr;
+        if preview {
+            style.position = FlexPosition.Absolute;
+            style.width = flex_percent(100);
+            style.height = flex_percent(100);
+            flex_edit(tree, branch_box(&b, source, FlexUndefined, 14)).width = flex_percent(50);
+        } else { flex_set(&style.padding, FlexEdge.Left, flex_percent(25)); }
+        var item = branch_add(&b, source);
+        branch_layout_at(&b, source, 150, 72);
+        if !preview { assert(flex_node(tree, source).layout.padding.left == 37.5); }
+        flex_node(tree, source).new_layout = false;
+        var copy = flex_clone(tree, source);
+        flex_set_display(tree, item, FlexDisplay.Contents);
+        var width: f32 = preview ? FlexUndefined : 112;
+        assert(flex_layout_checked(tree, copy, width, 72, style.direction).kind == FlexErrorKind.Logic);
+
+        // Restore the LTR offer without editing the copy or the claimed child.
+        var target = copy;
+        if preview {
+            target = branch_add(&b, 0);
+            assert(flex_insert_child(tree, target, copy, 0));
+        }
+        var panel = flex_node(tree, copy);
+        assert(!panel.dirty && !panel.new_layout);
+        if !preview { assert(panel.layout.padding.left == 28); }
+        var retry = flex_layout_checked(tree, target, 150, 72, FlexDirection.Ltr);
+        assert(retry.kind == (preview ? FlexErrorKind.Logic : FlexErrorKind.None));
+        assert(panel.new_layout == !preview);
+        if !preview {
+            // The hit restores the 150-point size. Both public edges still
+            // use the last width that reached edge resolution (112).
+            branch_result(&b, copy, 0, 150, 72);
+            var rtl = panel.layout.direction == FlexDirection.Rtl;
+            assert(flex_side(panel.layout.padding, FlexEdge.Left, rtl) == 28);
+            assert(flex_side(panel.layout.padding, FlexEdge.Start, rtl) == 28);
+        }
+    }
+}
+
+// Replacing an unlaid-out copy differs from removing its children.
+// Both former siblings stay listed on the source. It has to copy them
+// on its next layout, even if the replacement retained just one.
+fn borrowed_replacement(keep: bool): void {
+    var nodes: FlexNode[6];
+    var links: FlexLink[2];
+    var tree = flex_tree(&nodes[0], 6);
+    flex_share_storage(&tree, &links[0], 2);
+    var source = flex_add(&tree, 0);
+    var first = flex_add(&tree, source);
+    var second = flex_add(&tree, source);
+    flex_edit(&tree, first).height = flex_points(10);
+    flex_edit(&tree, second).height = flex_points(17);
+    flex_layout(&tree, source, 76, 55, FlexDirection.Ltr);
+    var copy = flex_clone(&tree, source);
+    if keep { assert(flex_set_children(&tree, copy, &second, 1)); }
+    else { assert(flex_set_children(&tree, copy, null, 0)); }
+    assert(flex_node(&tree, first).parent == 0 && !flex_node(&tree, first).dirty);
+    assert(flex_same(flex_node(&tree, first).layout.size.height, FlexUndefined));
+    assert(flex_node(&tree, second).parent == (keep ? copy : 0));
+    assert(flex_same(flex_node(&tree, second).layout.size.height, keep ? 17 : FlexUndefined));
+    assert(flex_child_at(&tree, source, 0) == first && flex_child_at(&tree, source, 1) == second);
+    assert(flex_child_at(&tree, copy, 0) == (keep ? second : 0));
+    flex_edit(&tree, first).height = flex_points(13);
+    assert(!flex_node(&tree, source).dirty);
+    flex_layout(&tree, source, 91, 55, FlexDirection.Ltr);
+    var a = flex_child_at(&tree, source, 0);
+    var b = flex_child_at(&tree, source, 1);
+    assert(a > copy && b > copy && a != b);
+    assert(flex_node(&tree, a).layout.size.height == 13 && flex_node(&tree, b).layout.position.top == 13);
+    assert(flex_node(&tree, second).parent == (keep ? copy : 0));
+}
+
+test() {
+    borrowed_replacement(false);
+    borrowed_replacement(true);
+
+    // A one-link borrower cannot preserve a two-child source in one
+    // slot. Rejection leaves the original layouts and membership intact.
+    var nodes: FlexNode[4];
+    var links: FlexLink[1];
+    var tree = flex_tree(&nodes[0], 4);
+    flex_share_storage(&tree, &links[0], 1);
+    var source = flex_add(&tree, 0);
+    var first = flex_add(&tree, source);
+    var second = flex_add(&tree, source);
+    flex_edit(&tree, first).height = flex_points(10);
+    flex_layout(&tree, source, 76, 55, FlexDirection.Ltr);
+    var other = flex_add(&tree, 0);
+    assert(flex_insert_shared(&tree, other, first, 0));
+    assert(!flex_set_children(&tree, other, &first, 1));
+    assert(!flex_node(&tree, source).selected && !flex_node(&tree, first).selected);
+    assert(!flex_node(&tree, source).dirty && flex_node(&tree, first).layout.size.height == 10);
+    assert(flex_child_at(&tree, other, 0) == first && flex_node(&tree, first).parent == source);
+    assert(flex_child_at(&tree, source, 1) == second);
 }

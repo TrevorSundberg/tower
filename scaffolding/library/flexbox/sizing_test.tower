@@ -198,6 +198,13 @@ test() {
     assert(!flex_cache_fits(&entry, flex_limit(102), entry.y, margins));
 }
 
+fn pixel_wrap(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var calls = bits(usize*, context);
+    *calls += 1;
+    assert(x.mode == FlexMode.AtMost && y.mode == FlexMode.Undefined);
+    return { width: 60, height: x.value < 63.25 ? 16 : 8 };
+}
+
 // Equal snapped coordinates can be reused. An infinite unsnapped
 // coordinate is different from an unknown one, even on two visits.
 test() {
@@ -210,6 +217,21 @@ test() {
     assert(!flex_reusable(flex_limit(-inf), flex_limit(-inf), 1, 0, 0));
     assert(!flex_reusable(flex_limit(1), flex_exact(inf), inf, 0, 0));
     assert(!flex_reusable(flex_limit(100), flex_limit(80), FlexUndefined, 0, 0));
+
+    // Both increments are below the raw comparison tolerance. Only
+    // the first moves the snapped limit from 63 to 63.5 points.
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined).max_width = flex_percent(100);
+    t.tree.scale = 2;
+    flex_set_measure(&t.tree, 1, bits(usize, &t.calls), pixel_wrap);
+    var step: f32 = 1.0 / 16384.0;
+    var widths: f32[3] = {63.25 - step, 63.25, 63.25 + step};
+    for (var i: usize = 0; i < 3; i++) {
+        flex_layout(&t.tree, 1, widths[i], FlexUndefined, FlexDirection.Ltr);
+        var height: f32 = i == 0 ? 16 : 8;
+        assert(t.calls == (i == 0 ? 1 : 2));
+        assert(t.nodes[0].layout.raw.height == height && t.nodes[0].layout.size.height == height);
+    }
 }
 
 // Reduced from measured peer seed 10. Two items share the first
@@ -803,6 +825,23 @@ test() {
         } else {
             assert(size.width == 40.4 && size.height == 30.3, "cached child exposes measured dimensions");
         }
+    }
+
+    // The parent already placed this fixed-size measured child. A
+    // change in owner width still permits reuse of its exact offer.
+    for (var increment = 0; increment < 2; increment++) {
+        var p = label_begin(&t, FlexUndefined, FlexUndefined);
+        t.tree.scale = 2;
+        flex_set(&p.padding, FlexEdge.Left, flex_points(10));
+        var child = label_add(&t, 1);
+        child.width = flex_points(20);
+        child.height = flex_points(10);
+        flex_layout(&t.tree, 1, 74, 40, FlexDirection.Ltr);
+        label_rect(&t, 2, 10, 0, 20, 10);
+        var width: f32 = increment == 0 ? 64 : 64.00006103515625;
+        flex_layout(&t.tree, 2, width, 40, FlexDirection.Ltr);
+        assert(t.calls == 0);
+        label_rect(&t, 2, 10, 0, 20, 10);
     }
 }
 
@@ -4471,4 +4510,23 @@ test() {
         assert(t.first_width.value == (i == 0 ? 345 : 321));
         assert(!t.nodes[3].new_layout);
     }
+}
+
+// The zero width cap exhausts the row's basis offer. Only the final
+// stretch lays out the leaf, so its overflow belongs to the column.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    flex_edit(&tree, flex_add(&tree, 0)).axis = FlexAxis.Row;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.max_width = flex_points(0);
+    panel.max_height = flex_points(0);
+    var leaf = flex_edit(&tree, flex_add(&tree, 2));
+    leaf.width = flex_points(11);
+    leaf.height = flex_points(9);
+    flex_layout(&tree, 1, 150, 72, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 0 && nodes[1].layout.raw.height == 0);
+    assert(nodes[2].layout.raw.width == 11 && nodes[2].layout.raw.height == 9);
+    assert(nodes[1].layout.overflow);
+    assert(!nodes[0].layout.overflow, "zero width cap leaked overflow into row");
 }

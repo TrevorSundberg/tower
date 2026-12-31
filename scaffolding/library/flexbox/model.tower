@@ -209,6 +209,8 @@ struct FlexNode {
     reference_baseline: bool; selected: bool; zeroed: bool; released: bool; text: bool;
     dirty: bool; new_layout: bool; cached: bool; visited: bool; previous_overflow: bool;
     contents_mode: FlexContentsMode;
+    // An unfinished layout can update edges while retaining an older size.
+    rejected_edges: bool;
     last_owner: FlexSize; last_request: FlexSize;
     last_direction: FlexDirection; owner_direction: FlexDirection; last_web_basis: bool; last_lanes: bool;
     last_scale: f32; last_errata: u32; last_version: u32;
@@ -251,6 +253,8 @@ fn flex_send(events: FlexEvents*, payload: FlexEvent): void {
     }
 }
 
+enum FlexOfferStatus: u8 { Normal, MissingWidth, MissingHeight }
+
 // A non-owning view. IDs are one-based, stable until the caller resets
 // the arena. All storage, including line workspace, comes from the caller.
 struct FlexTree {
@@ -262,6 +266,8 @@ struct FlexTree {
     // Keep completed child positions recoverable between alignment steps.
     retain_completed: bool;
     prior_contents: bool;
+    // A layout restores this status when it returns.
+    offer_status: FlexOfferStatus;
     // Roots in the same arena share a layout sequence. Separate arenas
     // can borrow a common counter for serial layout on the same owner.
     generation: u32; generations: u32*;

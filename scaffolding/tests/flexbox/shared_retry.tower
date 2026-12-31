@@ -1,0 +1,335 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 diagnostic and recovery comparison for shared children.
+// Build with the pinned C++ Yoga bridge. See docs/flexbox.md.
+// shared_retry classpath-option library-path-option [--rtl] [--wrong-retry]
+import tower;
+import ..library.flexbox.jvm;
+import ..library.flexbox.errors;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.children;
+import ..library.flexbox.config;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn _exit(code: i32): void;
+extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+extern fn fflush(file: void*): i32;
+
+struct Rejection {
+    tree: FlexTree*; root: usize; slots: ReferenceNode**;
+    comparison: Comparison*; item: usize; sibling: bool; nested: bool; error: FlexError;
+    receiver: usize; diagnostic: u8*; logged: bool;
+    saved: FlexNode[8]; snapshot: FlexTree;
+}
+
+extern fn YGConfigSetLogger(config: ReferenceConfig*,
+    callback: function(i32, ReferenceConfig*, ReferenceNode*, u32, u8*, void*)): void;
+extern fn YGConfigSetContext(config: ReferenceConfig*, context: Rejection*): void;
+extern fn YGConfigGetContext(config: ReferenceConfig*): Rejection*;
+extern fn vsnprintf(bytes: u8*, count: usize, pattern: u8*, args: void*): i32;
+
+// A copy may keep an existing node or acquire a new one. A live ID
+// never changes its native counterpart or aliases another slot.
+fn retry_bind(tree: FlexTree*, refs: ReferenceNode**, id: usize, native: ReferenceNode*): void {
+    ensure(id != 0 && id <= tree.count && tree.count <= tree.capacity && native != null);
+    if refs[id] != null {
+        ensure(refs[id] == native);
+        return;
+    }
+    for (var i: usize = 1; i <= tree.count; i++) { ensure(refs[i] != native); }
+    refs[id] = native;
+}
+
+// Match both lists before using their children. All live references
+// must exist before compare_nodes calls any native layout getter.
+fn retry_panel(probe: Rejection*, tree: FlexTree*): usize {
+    var refs = probe.slots;
+    var root = probe.root;
+    ensure(tree.count <= countof(probe.saved) && refs[0] == null);
+    ensure(root != 0 && root <= tree.count && refs[root] != null);
+    var count: usize = probe.sibling ? 2 : 1;
+    ensure(flex_child_count(tree, root) == count && YGNodeGetChildCount(refs[root]) == count);
+    var panel: usize = 0;
+    for (var i: usize = 0; i < count; i++) {
+        panel = flex_child_at(tree, root, i);
+        retry_bind(tree, refs, panel, YGNodeGetChild(refs[root], i));
+    }
+    var leaves: usize = probe.nested ? 1 : 0;
+    ensure(flex_child_count(tree, panel) == leaves && YGNodeGetChildCount(refs[panel]) == leaves);
+    if probe.nested {
+        retry_bind(tree, refs, flex_child_at(tree, panel, 0), YGNodeGetChild(refs[panel], 0));
+    }
+    for (var id: usize = 1; id <= tree.count; id++) { ensure(refs[id] != null); }
+    if probe.receiver != 0 { ensure(probe.receiver == panel); }
+    return panel;
+}
+
+// Retain the view inside Tower's diagnostic. The public return value
+// and the caller's retry are checked separately after both stacks unwind.
+fn record_offer(config: FlexConfig*, id: usize, level: FlexLogLevel, message: FlexLogMessage): i32 {
+    var probe = bits(Rejection*, config.context);
+    ensure(probe != null && id != 0 && id <= probe.tree.count);
+    ensure(probe.tree.count <= countof(probe.saved));
+    ensure(probe.receiver == 0 && level == FlexLogLevel.Fatal);
+    ensure(message.args != null && message.format != null);
+    ensure(message.count == 1 && strcmp(message.format, "%s\n") == 0 && message.args[0].text != null);
+    probe.receiver = id;
+    probe.diagnostic = message.args[0].text;
+    probe.snapshot = *probe.tree;
+    probe.snapshot.nodes = &probe.saved[0];
+    for (var i: usize = 0; i < probe.tree.count; i++) { probe.saved[i] = probe.tree.nodes[i]; }
+    return -1;
+}
+
+fn observe_rejection(config: ReferenceConfig*, node: ReferenceNode*, level: u32, pattern: u8*, args: void*): i32 {
+    var probe = YGConfigGetContext(config);
+    ensure(probe != null && node != null);
+    var refs = probe.slots;
+    var c = probe.comparison;
+    var b = probe.root;
+    ensure(!probe.logged && probe.receiver != 0);
+    probe.logged = true;
+    var tree = &probe.snapshot;
+    var bytes: u8[192] = default;
+    var amount = vsnprintf(&bytes[0], 192, pattern, args);
+    var item = retry_panel(probe, tree);
+    var actual = refs[item];
+    var private_copy = actual != refs[probe.item] && YGNodeGetOwner(actual) == refs[b];
+    var claimed = !probe.nested || YGNodeGetOwner(refs[flex_child_at(tree, item, 0)]) == actual;
+    printf("FATAL %s seed=%zu item=%zu level=%zu %s", "flow", c.seed, item, convert(usize, level), &bytes[0], 0, 0);
+    printf("OWNER %s seed=%zu receiver=%zu private=%zu %s claimed=%u peer=%u\n",
+        "flow", c.seed, convert(usize, node == actual), convert(usize, private_copy), "ready",
+        convert(u32, claimed), convert(u32, probe.sibling));
+    printf("PANEL %s seed=%zu dirty=%zu publish=%zu %s width=%08x height=%08x\n",
+        "flow", c.seed, convert(usize, YGNodeIsDirty(actual)), convert(usize, YGNodeGetHasNewLayout(actual)), "raw",
+        bits(u32, YGNodeLayoutGetRawWidth(actual)), bits(u32, YGNodeLayoutGetRawHeight(actual)));
+    if amount <= 0 || amount >= 192 || bytes[convert(usize, amount - 1)] != 10 || level != 5 ||
+        node != actual || probe.receiver != item || !private_copy || !claimed || probe.error.kind != FlexErrorKind.Logic {
+        fflush(null); _exit(66);
+    }
+    bytes[convert(usize, amount - 1)] = 0;
+    ensure(probe.error.message != null);
+    if strcmp(&bytes[0], probe.error.message) != 0 || strcmp(&bytes[0], probe.diagnostic) != 0 { fflush(null); _exit(67); }
+    var errors = c.errors;
+    compare_nodes(tree, refs, c, false);
+    printf("FAULT %s seed=%zu nodes=%zu differences=%zu\n", "flow", c.seed, tree.count, c.errors - errors, "", 0, 0);
+    return amount;
+}
+
+fn ensure(condition: bool): void { if !condition { trap("C++ exception comparison", 0); } }
+struct Option { text: u8*; extra: void*; }
+struct Arguments { version: i32; count: i32; options: Option*; ignore: u8; }
+extern fn JNI_CreateJavaVM(vm: FlexJavaVM**, env: FlexJavaEnv**, args: Arguments*): i32;
+
+struct LayoutEntry { env: FlexJavaEnv*; klass: void*; entry: void*; failure: void*; message: void*;
+    longs: void*; nodes: void*;
+    direction: FlexDirection; control: bool;
+    rejected: usize; comparisons: usize; repaired: usize; }
+
+fn run_layout(api: LayoutEntry*, node: ReferenceNode*, width: f32, height: f32, error: FlexError): void {
+    ensure(node != null);
+    // The pinned C++ engine exposes its logic_error catch through YogaNative.
+    // No Java-side node list or measure callback participates in this layout.
+    var env = api.env;
+    var args: usize[5] = default;
+    args[0] = bits(usize, node);
+    args[1] = convert(usize, bits(u32, width));
+    args[2] = convert(usize, bits(u32, height));
+    args[3] = bits(usize, api.longs);
+    args[4] = bits(usize, api.nodes);
+    var run = bits(function(void, FlexJavaEnv*, void*, void*, void*), env.slots[143]);
+    run(env, api.klass, api.entry, &args[0]);
+    var caught = flex_java_check(env);
+    if error.kind == FlexErrorKind.None {
+        ensure(caught.state == FlexJavaState.Clean);
+        return;
+    }
+    ensure(error.kind == FlexErrorKind.Logic && caught.state == FlexJavaState.Captured);
+    defer flex_java_release(env, &caught);
+    var instance = bits(function(u8, FlexJavaEnv*, void*, void*), env.slots[32]);
+    ensure(instance(env, caught.object, api.failure) != 0);
+    var invoke = bits(function(void*, FlexJavaEnv*, void*, void*, void*), env.slots[36]);
+    var message = invoke(env, caught.object, api.message, null);
+    ensure(!flex_java_pending(env) && message != null);
+    defer flex_java_forget(env, message);
+    var read = bits(function(u8*, FlexJavaEnv*, void*, void*), env.slots[169]);
+    var release = bits(function(void, FlexJavaEnv*, void*, u8*), env.slots[170]);
+    var bytes = read(env, message, null);
+    ensure(bytes != null);
+    defer release(env, message, bytes);
+    ensure(strcmp(bytes, error.message) == 0);
+    api.rejected++;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 3 || argc > 5 { return 2; }
+    var direction = FlexDirection.Ltr;
+    var control = false;
+    for (var i = 3; i < argc; i++) {
+        if strcmp(argv[i], "--rtl") == 0 { direction = FlexDirection.Rtl; }
+        else if strcmp(argv[i], "--wrong-retry") == 0 { control = true; }
+        else { return 2; }
+    }
+    var options: Option[3] = default;
+    options[0].text = "-Xcheck:jni";
+    options[1].text = argv[1];
+    options[2].text = argv[2];
+    var args: Arguments = { version: 0x00010006, count: 3, options: &options[0], ignore: 0 };
+    var vm: FlexJavaVM* = null;
+    var api: LayoutEntry = { direction: direction, control: control, ..default };
+    if JNI_CreateJavaVM(&vm, &api.env, &args) != 0 { return 3; }
+    var env = api.env;
+    var find = bits(function(void*, FlexJavaEnv*, u8*), env.slots[6]);
+    var get = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[113]);
+    var method = bits(function(void*, FlexJavaEnv*, void*, u8*, u8*), env.slots[33]);
+    api.failure = find(env, "java/lang/IllegalStateException");
+    ensure(api.failure != null);
+    api.message = method(env, api.failure, "getMessage", "()Ljava/lang/String;");
+    ensure(api.message != null);
+    api.klass = find(env, "com/facebook/yoga/YogaNative");
+    ensure(api.klass != null);
+    api.entry = get(env, api.klass, "jni_YGNodeCalculateLayoutJNI", "(JFF[J[Lcom/facebook/yoga/YogaNodeJNIBase;)V");
+    ensure(api.entry != null);
+    // Use a real empty mapping. The bridge walks it after successful
+    // layouts. Only C++ public getters should observe the new layout.
+    var longs = bits(function(void*, FlexJavaEnv*, i32), env.slots[180]);
+    var objects = bits(function(void*, FlexJavaEnv*, i32, void*, void*), env.slots[172]);
+    var base = find(env, "com/facebook/yoga/YogaNodeJNIBase");
+    ensure(base != null);
+    api.longs = longs(env, 0);
+    api.nodes = objects(env, 0, base, null);
+    ensure(api.longs != null && api.nodes != null);
+    var bad: usize = 0;
+    for (var seed: usize = 1; seed <= 1024; seed++) {
+        if run_one(&api, seed) != 0 { bad++; }
+    }
+    printf("CATCH %s cases=%zu rejected=%zu observed=%zu %s repairs=%u failed=%u\n",
+        "copies", 1024, api.rejected, api.comparisons, "maxima", convert(u32, api.repaired), convert(u32, bad));
+    var close = bits(function(i32, FlexJavaVM*), vm.slots[3]);
+    if close(vm) != 0 { return 4; }
+    return bad == 0 && api.rejected == 928 && api.repaired == 928 && api.comparisons == 28416 ? 0 : 1;
+}
+
+fn run_one(api: LayoutEntry*, seed: usize): i32 {
+    var code = seed - 1;
+    var profile = code >> 5;
+    var horizontal = (code & 2) != 0;
+    var dimensions = (code & 4) != 0;
+    var warm = (code & 8) != 0;
+    var nested = (code & 16) != 0;
+    var peer = (code & 1) != 0;
+    var nodes: FlexNode[8];
+    var links: FlexLink[4];
+    var refs: ReferenceNode*[9] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    ensure(countof(refs) > tree.capacity);
+    flex_share_storage(&tree, &links[0], 4);
+    if profile == 24 || profile == 25 { tree.web_basis = true; tree.errata = 0; }
+    var a = flex_add(&tree, 0);
+    if peer {
+        var other = flex_edit(&tree, flex_add(&tree, a));
+        other.width = flex_points(23);
+        other.height = flex_points(14);
+    }
+    if horizontal { flex_edit(&tree, a).axis = FlexAxis.Row; }
+    var local = flex_config();
+    local.web_basis = tree.web_basis;
+    local.errata = tree.errata;
+    var item = flex_add_configured(&tree, a, &local);
+    if dimensions {
+        var style = flex_edit(&tree, item);
+        style.width = flex_points(26);
+        style.height = flex_points(38);
+    }
+    if nested {
+        var leaf = flex_edit(&tree, flex_add(&tree, item));
+        leaf.width = flex_points(11);
+        leaf.height = flex_points(9);
+    }
+    var prop = flex_edit(&tree, item);
+    if profile == 1 { prop.grow = 1; }
+    if profile == 2 { prop.grow = 1; prop.shrink = 1; }
+    if profile == 3 { prop.basis = flex_points(27); }
+    if profile == 4 { prop.basis = flex_percent(50); }
+    if profile == 5 { prop.min_width = flex_points(12); prop.min_height = flex_points(12); }
+    if profile == 6 { prop.max_width = flex_points(42); prop.max_height = flex_points(42); }
+    if profile == 7 { prop.ratio = 2; }
+    if profile == 8 { prop.align = FlexAlign.Center; }
+    if profile == 9 { prop.position = FlexPosition.Static; }
+    if profile == 10 { prop.shrink = 1; }
+    if profile == 11 { prop.order = -1; }
+    if profile == 12 { flex_set(&prop.padding, FlexEdge.All, flex_points(3)); }
+    if profile == 13 { prop.min_width = flex_points(26); prop.max_width = flex_points(26);
+                       prop.min_height = flex_points(38); prop.max_height = flex_points(38); }
+    var root = flex_edit(&tree, a);
+    // YogaNative takes its owner direction from the root style.
+    root.direction = api.direction;
+    if profile == 14 { root.wrap = FlexWrap.Wrap; }
+    if profile == 15 { root.items = FlexAlign.Center; }
+    if profile == 16 { root.items = FlexAlign.Baseline; }
+    if profile == 17 { root.axis = horizontal ? FlexAxis.RowReverse : FlexAxis.ColumnReverse; }
+    if profile == 18 { root.gap = flex_points(10); }
+    if profile == 19 { root.overflow = FlexOverflow.Scroll; }
+    if profile == 20 { root.hidden = true; }
+    if profile == 21 { root.max_width = flex_points(80); root.max_height = flex_points(50); }
+    if profile == 22 { root.contents = true; }
+    if profile == 23 { root.items = FlexAlign.Start; }
+    if profile == 25 { root.max_width = flex_points(100); root.max_height = flex_points(120); }
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    var c: Comparison = { name: "flow", seed: seed, verbose: true, ..default };
+    if warm { compare_tree(&tree, &refs[0], &c, {width:150, height:72}, api.direction); }
+    var b = flex_clone(&tree, a);
+    retry_bind(&tree, &refs[0], b, YGNodeClone(refs[a]));
+    defer YGNodeFreeRecursive(refs[b]);
+    var probe: Rejection = { tree: &tree, root: b, slots: &refs[0], comparison: &c, item: item, sibling: peer, nested: nested, ..default };
+    local.context = bits(usize, &probe);
+    local.logger = record_offer;
+    YGConfigSetContext(config, &probe);
+    YGConfigSetLogger(config, observe_rejection);
+    flex_set_display(&tree, item, FlexDisplay.Contents);
+    YGNodeStyleSetDisplay(refs[item], 2);
+    ensure(retry_panel(&probe, &tree) == item);
+    compare_nodes(&tree, &refs[0], &c, false);
+    var direction = api.direction;
+    var width: f32 = 112;
+    var height: f32 = 72;
+    if profile == 26 || profile == 28 { width = FlexUndefined; }
+    if profile == 27 || profile == 28 { height = FlexUndefined; }
+    if profile == 29 || profile == 31 { width = 0; }
+    if profile == 30 || profile == 31 { height = 0; }
+    probe.error = flex_layout_checked(&tree, b, width, height, direction);
+    if tree.offer_status != FlexOfferStatus.Normal { return 73; }
+    if probe.error.kind == FlexErrorKind.Logic {
+        ensure(probe.error.message != null);
+        printf("REJECT %s seed=%zu bytes=%zu tag=%zu %s\n", "flow", seed, sizeof(FlexTree), convert(usize, probe.error.kind), probe.error.message, 0, 0);
+    }
+    run_layout(api, refs[b], width, height, probe.error);
+    if probe.error.kind != FlexErrorKind.None {
+        ensure(probe.logged);
+        var private_id = retry_panel(&probe, &tree);
+        compare_nodes(&tree, &refs[0], &c, false);
+        printf("RECOVER %s seed=%zu after=%zu nodes=%zu\n", "unwind", seed, c.errors, tree.count, "", 0, 0);
+        var box = flex_edit(&tree, private_id);
+        box.max_height = flex_points(42);
+        box.max_width = flex_points(42);
+        YGNodeStyleSetMaxHeight(refs[private_id], 42);
+        YGNodeStyleSetMaxWidth(refs[private_id], 42);
+        ensure(retry_panel(&probe, &tree) == private_id);
+        compare_nodes(&tree, &refs[0], &c, false);
+        probe.error = flex_layout_checked(&tree, b, width, height, direction);
+        if probe.error.kind != FlexErrorKind.None || tree.offer_status != FlexOfferStatus.Normal { return 69; }
+        // Use the same JNI catch as the first call. Require a clean VM
+        // and the same private child after the repair.
+        run_layout(api, refs[b], width, height, probe.error);
+        api.repaired++;
+    } else { ensure(!probe.logged && probe.receiver == 0); }
+    var child = retry_panel(&probe, &tree);
+    if api.control && seed == 2 { flex_node(&tree, child).layout.position.top += 1; }
+    compare_nodes(&tree, &refs[0], &c, true);
+    api.comparisons += c.visits;
+    printf("TOTAL %s seed=%zu nodes=%zu errors=%zu\n", "flow", seed, c.visits, c.errors, "", 0, 0);
+    return c.errors == 0 ? 0 : 1;
+}

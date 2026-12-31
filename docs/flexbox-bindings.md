@@ -136,7 +136,7 @@ ln -s "$out/reference-js/node_modules" "$out/generator/node_modules"
 
 Run in Bash from the Yoga checkout with the same `out`, `tc` and host
 object used for the comparison programs. Five Tower programs
-run independently of the reference library. Two load the original
+run independently of the reference library. Four load the original
 Kotlin classes from the preceding JVM build. Use Linux x64 with OpenJDK
 17 and Node 22. The error check uses Node-API to create JavaScript
 arrays, call a track setter and catch both nested minmax errors.
@@ -182,7 +182,7 @@ with the copy of TypeScript installed in the reference workspace.
     -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$out/java_getters"
   "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" 2> "$out/getters.err"
   test ! -s "$out/getters.err"
-  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels minimum-retry logger; do
+  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels inner-grid minimum-retry logger; do
     "$out/java_getters" "-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$jvm/native" \
       "--$group" > "$out/getters-$group.log" 2> "$out/getters-$group.err" || exit 1
     if [ "$group" = nan ] || [ "$group" = logger ]; then
@@ -196,6 +196,30 @@ with the copy of TypeScript installed in the reference workspace.
   done
   view="$out/observed-jvm"
   mkdir -p "$view"
+  # Keep the pinned C++ getters visible alongside Yoga's own exception handler.
+  checks="$out/shared-retry"
+  mkdir -p "$checks"
+  clang++-19 -shared -fuse-ld=lld -Wl,-soname,libyoga.so \
+    "$jvm/native/CMakeFiles/yoga.dir/jni/"*.cpp.o "$jvm/native/yoga/libyogacore.a" \
+    -o "$checks/libyoga.so"
+  "$tc" "$src/shared_retry.tower" --library --emit object --jobs 1 -o "$checks/retry.o"
+  clang++-19 -fuse-ld=lld "$checks/retry.o" "$out/host.o" \
+    -L"$checks" -L"$vm" -Wl,-rpath,"$vm:$checks" -lyoga -ljvm -o "$checks/retry"
+  for mode in 0 1; do
+    for way in ltr rtl; do
+      opts=("-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$checks")
+      if [ "$way" = rtl ]; then opts+=(--rtl); fi
+      key="$checks/$mode-$way"
+      FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" > "$key.log"
+      tail -1 "$key.log"
+      rc=0
+      FLEXBOX_FUSED_SIZES=$mode "$checks/retry" "${opts[@]}" --wrong-retry > "$key-control.log" || rc=$?
+      test "$rc" = 1
+      test "$(grep -c '^DIFF' "$key-control.log")" = 1
+      grep '^DIFF flow seed=2 .* top ' "$key-control.log"
+      grep -Fx "CATCH copies cases=1024 rejected=928 observed=28416 maxima repairs=928 failed=1" "$key-control.log"
+    done
+  done
   event=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE
   "$tc" "$src/java_event_hook.tower" --library --emit object -o "$view/observer.o"
   clang++-19 -shared -fuse-ld=lld -Wl,--gc-sections,--wrap="$event",-soname,libyoga.so \
@@ -206,7 +230,7 @@ with the copy of TypeScript installed in the reference workspace.
     "$out/java_getters.o" "$out/host.o" "$out/posix.o" \
     -L"$vm" -Wl,-rpath,"$vm" -ljvm -o "$view/check"
   opts=("-Djava.class.path=$jvm/classes:$cp" "-Djava.library.path=$view")
-  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels minimum-retry logger; do
+  for group in exceptions measure-only nan later turn lane nested-lanes policy lane-panels inner-grid minimum-retry logger; do
     "$view/check" "${opts[@]}" "--$group" --events > "$view/$group.log" 2> "$view/$group.err"
     cmp "$out/getters-$group.err" "$view/$group.err"
     grep -Fx 'EVENTS differing_passes=0 differences=0' "$view/$group.log"
@@ -240,6 +264,14 @@ constructed directly in Java can carry any payload. Equality ignores
 that payload for auto and undefined. All other units distinguish signed
 zeros and treat all NaNs as equal. The JVM hash uses the payload even
 for manually constructed keyword values.
+
+The [shared child comparison](../scaffolding/tests/flexbox/shared_retry.tower)
+uses the pinned C++ library for layout and all node reads. Yoga's
+[exception handler](https://github.com/react/yoga/blob/d2023f775376c1e8bf7895983a0f2d34052d22c1/java/jni/YGJNIVanilla.cpp#L337-L376)
+allows the caller to inspect the tree after a logic error. An empty
+mapping leaves publication flags untouched. Both Tower arithmetic
+modes use the same native reference. The portable library and its unit
+tests run independently of this comparison.
 
 The [layout getter comparison](../scaffolding/tests/flexbox/java_getters.tower)
 uses the original native library through OpenJDK with `-Xcheck:jni`.
@@ -394,7 +426,7 @@ before it expires. The commands above use the original JNI objects
 from the Linux x64 build in a separate library. The stock library and
 its comparison stay unchanged.
 
-With `--events`, the eight retry groups match 23,735 ordered events
+With `--events`, the original eight retry groups match 23,735 ordered events
 over 2,263 attempts. The two failing logger attempts add 14 events.
 Compare the node, event kind, visit type, input modes and dimensions,
 measurement result, reason and all pass counters. Compare float bits
@@ -426,7 +458,7 @@ Compare 702 minimum calls and 570 ordinary calls, 2,016 public views,
 54,432 edge reads and 3,872 events over 1,008 attempts. In 144 of
 these attempts only the beginning of the pass is visible.
 
-All groups together, counting the overlapping measurement subset
+Those groups together, counting the overlapping measurement subset
 once, match 27,621 events in 3,273 attempts. The extra end control
 fails all 891 interruptions, each with exactly one difference.
 
@@ -434,6 +466,13 @@ fails all 891 interruptions, each with exactly one difference.
 It compares the first panel when a later child throws. It checks the
 original exception object, successful retry and a final cached repeat.
 With the pinned implementation the 224 repeats make no callbacks.
+
+`--inner-grid` interrupts the label in the first panel itself. A 50%
+track gives the 37-point label an exact 18.5-point offer. Throw there,
+then retry in RTL or return to LTR. The first retry visits the grid
+from its measurement cache. The second must measure the label again.
+The two histories add eight attempts with 132 events. The two extra
+end events from `--wrong-end` must fail both interrupted attempts.
 
 Call `flex_java_clone_view` with the destination and source views for
 each cloned node. Before the first publication each clone has its own

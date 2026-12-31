@@ -45,7 +45,9 @@ fn flex_java_keep_completed(context: usize): void {
             // The inspector runs before the failing measurement can be
             // recorded. Keep earlier successful queries even when the
             // same leaf throws during its second measurement.
-            var probe = !node.visited && (node.measurement.preview || !node.measurement.container);
+            // Starting final layout does not retire a completed container
+            // preview. Only queries that returned have a history entry.
+            var probe = node.measurement.preview || (!node.visited && !node.measurement.container);
             if (node.measure != null || probe) && node.measurement.valid {
                 // A leaf query, like a container preview, can finish without a layout.
                 // A new direction retires the previous layout before a callback can throw.

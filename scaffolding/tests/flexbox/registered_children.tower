@@ -44,8 +44,12 @@ extern fn YGConfigSetCloneNodeFunc(config: ReferenceConfig*,
 extern fn _ZN8facebook4yoga4test8TestUtil18startCountingNodesEv(): void;
 extern fn _ZN8facebook4yoga4test8TestUtil17stopCountingNodesEv(): i32;
 
-struct Request { source: usize; owner: usize; slot: usize; }
+// The persistent clone fixtures with identity assertions use at most two
+// children per wrapper. Each engine keeps its own wrappers through release.
+struct ChildWrapper { children: ChildWrapper*[2]; }
+struct Request { source: usize; owner: usize; slot: usize; wrapper: ChildWrapper*; }
 struct Stream {
+    wrapping: bool; wrappers: ChildWrapper[49];
     visits: Observed; created: usize; released: usize; ids: usize[48];
     copies: usize; requests: Request[48];
 }
@@ -646,21 +650,63 @@ fn locate(log: Stream*, node: ReferenceNode*): usize {
 
 fn record_clone(log: Stream*, source: usize, owner: usize, slot: usize): void {
     if log.copies == 48 { trap("Clone trace overflow", 0); }
-    log.requests[log.copies++] = { source: source, owner: owner, slot: slot };
+    log.requests[log.copies++] = { source: source, owner: owner, slot: slot, ..default };
+}
+
+// Bind only the nodes the fixture just built. A previous callback's copy
+// must retain its context through the next resize.
+fn bind_wrappers(p: Trial*, first: usize): void {
+    p.local.wrapping = true;
+    p.native.wrapping = true;
+    for (var id = first; id <= p.tree.count; id++) {
+        var local = &p.local.wrappers[id];
+        var native = &p.native.wrappers[id];
+        flex_node(&p.tree, id).context = bits(usize, local);
+        YGNodeSetContext(p.refs[id], bits(Trace*, native));
+        for (var pos = flex_front(flex_node(&p.tree, id)); pos.id != 0; pos = flex_next(&p.tree, pos)) {
+            if pos.index >= 2 { trap("Wrapper capacity", 0); }
+            local.children[pos.index] = &p.local.wrappers[pos.id];
+            var child = locate(&p.native, YGNodeGetChild(p.refs[id], pos.index));
+            native.children[pos.index] = &p.native.wrappers[child];
+        }
+    }
+}
+
+// A clone callback reads both host contexts, updates the owner's slot,
+// and installs a new wrapper on the shallow copy it returns.
+fn child_replacement(log: Stream*, source: ChildWrapper*, owner: ChildWrapper*): ChildWrapper* {
+    var request = &log.requests[log.copies - 1];
+    if log.created >= 48 || source == null || request.slot >= 2 || owner != &log.wrappers[request.owner] ||
+        owner.children[request.slot] != &log.wrappers[request.source] { trap("Invalid wrapper slot", 0); }
+    request.wrapper = source;
+    var copy = &log.wrappers[log.created + 1];
+    *copy = *source;
+    owner.children[request.slot] = copy;
+    return copy;
 }
 
 fn local_clone(context: usize, source: usize, owner: usize, index: usize): usize {
     var p = bits(Trial*, context);
     if flex_child_at(&p.tree, owner, index) != source { trap("Invalid local clone source", 0); }
     record_clone(&p.local, source, owner, index);
-    return flex_clone(&p.tree, source);
+    if !p.local.wrapping { return flex_clone(&p.tree, source); }
+    var wrapper = child_replacement(&p.local, bits(ChildWrapper*, flex_node(&p.tree, source).context),
+        bits(ChildWrapper*, flex_node(&p.tree, owner).context));
+    var copy = flex_clone(&p.tree, source);
+    flex_node(&p.tree, copy).context = bits(usize, wrapper);
+    return copy;
 }
 
 fn native_clone(source: ReferenceNode*, owner: ReferenceNode*, index: usize): ReferenceNode* {
     var log = bits(Stream*, YGConfigGetContext(YGNodeGetConfig(owner)).context);
     if YGNodeGetChild(owner, index) != source { trap("Invalid native clone source", 0); }
     record_clone(log, locate(log, source), locate(log, owner), index);
-    return YGNodeClone(source);
+    if !log.wrapping { return YGNodeClone(source); }
+    var wrapper = child_replacement(log, bits(ChildWrapper*, YGNodeGetContext(source)),
+        bits(ChildWrapper*, YGNodeGetContext(owner)));
+    var copy = YGNodeClone(source);
+    YGNodeSetContext(copy, bits(Trace*, wrapper));
+    return copy;
 }
 
 // Acknowledging visible output stops at a hidden parent. The IDs of
@@ -678,7 +724,11 @@ fn acknowledge(p: Trial*, root: usize): void {
 fn expect_copies(p: Trial*, start: usize, sources: usize*, count: usize): void {
     compare_flag(&p.c, "requested-count", p.native.copies == start + count);
     for (var i: usize = 0; i < count && start + i < p.native.copies; i++) {
+        p.c.node = sources[i];
         compare_flag(&p.c, "requested-identity", p.native.requests[start + i].source == sources[i]);
+        compare_flag(&p.c, "source-wrapper",
+            p.local.requests[start + i].wrapper == &p.local.wrappers[sources[i]] &&
+            p.native.requests[start + i].wrapper == &p.native.wrappers[sources[i]]);
     }
 }
 
@@ -718,11 +768,13 @@ fn unchanged_neighbor(p: Trial*): void {
     var adjacent = box(p, holder, FlexUndefined, 1);
     var id = adjacent;
     for (var i = 0; i < 3; i++) { id = blank(p, id); }
+    bind_wrappers(p, 1);
     layout(p, 1, FlexUndefined);
     expect_copies(p, 0, null, 0);
     var other = box(p, 0, FlexUndefined, 2);
     var content = rebuilt(p, holder, other, adjacent);
     var root = rebuilt(p, 1, content, 0);
+    bind_wrappers(p, other);
     layout(p, root, FlexUndefined);
     expect_copies(p, 0, &adjacent, 1);
     release(p, root, true);
@@ -731,11 +783,13 @@ fn unchanged_neighbor(p: Trial*): void {
 fn transparent_leaf(p: Trial*): void {
     blank(p, 0);
     var leaf = blank(p, 1);
+    bind_wrappers(p, 1);
     display(p, leaf, 2);
     layout(p, 1, FlexUndefined);
     expect_copies(p, 0, null, 0);
     var peer = blank(p, 0);
     share(p, peer, leaf, 0);
+    bind_wrappers(p, peer);
     layout(p, peer, 100);
     expect_copies(p, 0, &leaf, 1);
     release(p, peer, true);
@@ -754,6 +808,7 @@ fn sibling_history(p: Trial*, reverse: bool): void {
         var sub = blank(p, panel);
         blank(p, sub);
     }
+    bind_wrappers(p, 1);
     display(p, hidden, 1);
     start_hidden(p);
     var roots: usize[3] = { 1, 0, 0 };
@@ -763,8 +818,12 @@ fn sibling_history(p: Trial*, reverse: bool): void {
         var shared = flex_child_at(&p.tree, old, 1);
         var sibling = box(p, 0, FlexUndefined, convert(f32, 1 + i));
         roots[i] = rebuilt(p, old, sibling, shared);
+        bind_wrappers(p, sibling);
         layout(p, roots[i], FlexUndefined);
-        if !reverse { acknowledge(p, roots[i]); verify(p); }
+        if !reverse {
+            acknowledge(p, roots[i]);
+            verify(p);
+        }
         expect_copies(p, i - 1, &shared, 1);
     }
     for (var id = panel; id <= (reverse ? 4 : 7); id++) { pending(p, id); }
@@ -875,6 +934,7 @@ fn hidden_paths(p: Trial*, n: usize): void {
         display(p, a, 2);
     }
     if n == 46 { blank(p, a); }
+    if n != 46 { bind_wrappers(p, 1); }
     display(p, hidden, 1);
     if n == 47 {
         layout(p, 1, FlexUndefined);
@@ -886,7 +946,10 @@ fn hidden_paths(p: Trial*, n: usize): void {
         var group = reapplied(p, rebuilt(p, a, leaf, 5));
         var shadow = reapplied(p, rebuilt(p, hidden, group, 0));
         root = reapplied(p, rebuilt(p, 1, shadow, 0));
-    } else { root = rebuilt(p, 1, hidden, 0); }
+    } else {
+        root = rebuilt(p, 1, hidden, 0);
+        bind_wrappers(p, root);
+    }
     layout(p, root, FlexUndefined);
     if n == 45 {
         var wanted: usize[4] = { hidden, a, b, 6 };

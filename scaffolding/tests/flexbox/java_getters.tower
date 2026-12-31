@@ -2457,6 +2457,133 @@ fn exception_checks(p: Probe*, measure_only: bool): i32 {
 
 enum LaneBranch: u8 { Leaf, Column, Baseline, LaneColumns, LaneRows }
 
+// Retry after a finished grid preview followed by a failed exact-width
+// measurement while laying out that same grid. Only the root changes.
+fn retry_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var trace = bits(CallbackTrace*, context);
+    remember_input(trace, FlexFaultKind.Measure, x, y);
+    remember(&trace.measure, flex_java_measure_direction(trace.view, trace.tree));
+    if trace.exception != null && trace.measure.count == 2 {
+        if x.mode != FlexMode.Exactly || x.value != 18.5 { trap("retry offer", 0); }
+        maybe_throw(trace);
+    }
+    return measured_exit(trace, { width: 37, height: 14 });
+}
+
+fn retry_inner_grid(p: Probe*, probes: RecorderSet*, undo: bool): u32 {
+    push_frame(p);
+    defer pop_frame(p);
+    var c: MethodPanel = default;
+    c.p = p;
+    p.cases++;
+    var invoke = bits(function(void, FlexJavaEnv*, void*, void*, void*), p.env.slots[63]);
+    var cls = find_class(p, "com/facebook/yoga/YogaConfigJNIFinalizer");
+    c.policy = java_object(p, cls, "()V", null);
+    var features: void*[3];
+    constants(p, "com/facebook/yoga/YogaExperimentalFeature",
+        "(I)Lcom/facebook/yoga/YogaExperimentalFeature;", &features[0], 3);
+    var enable: u64[2] = { bits(u64, features[2]), 1 };
+    invoke(p.env, c.policy, member(p, cls, "setExperimentalFeatureEnabled",
+        "(Lcom/facebook/yoga/YogaExperimentalFeature;Z)V"), &enable[0]);
+    require_result(p, !flex_java_pending(p.env), "grid lanes");
+    c.config = flex_config();
+    flex_config_grid_lanes(&c.config, true);
+    var scale: u64 = 0;
+    invoke(p.env, c.policy, member(p, cls, "setPointScaleFactor", "(F)V"), &scale);
+    require_result(p, !flex_java_pending(p.env) && flex_config_scale(&c.config, 0), "zero scale");
+    c.tree = flex_tree(&c.nodes[0], 3);
+    var display: void*[5];
+    constants(p, "com/facebook/yoga/YogaDisplay", "(I)Lcom/facebook/yoga/YogaDisplay;", &display[0], 5);
+    var track = find_class(p, "com/facebook/yoga/YogaGridTrackValue");
+    var list = find_class(p, "com/facebook/yoga/YogaGridTrackList");
+    var boxes: FlexGrid[2] = default;
+    var lengths: FlexTrack[2] = default;
+    for (var i: usize = 0; i < 3; i++) {
+        c.refs[i] = paired_node(p, c.policy);
+        flex_add_configured(&c.tree, i, &c.config);
+        if i != 0 {
+            var pair: u64[2] = { bits(u64, c.refs[i]), 0 };
+            send(p, c.refs[i-1], "addChildAt", "(Lcom/facebook/yoga/YogaNode;I)V", &pair[0]);
+        }
+        if i == 2 { break; }
+        send(p, c.refs[i], "setDisplay", "(Lcom/facebook/yoga/YogaDisplay;)V", &display[4-i]);
+        var value: f32 = i == 0 ? 75 : 50;
+        var amount = convert(u64, bits(u32, value));
+        var values = java_object(p, list, "()V", null);
+        var entry = call_object(p, track, null, "percent", "(F)Lcom/facebook/yoga/YogaGridTrackValue;", &amount);
+        invoke(p.env, values, member(p, list, "addTrack", "(Lcom/facebook/yoga/YogaGridTrackValue;)V"), &entry);
+        require_result(p, !flex_java_pending(p.env), "grid track");
+        send(p, c.refs[i], "setGridTemplateColumns", "(Lcom/facebook/yoga/YogaGridTrackList;)V", &values);
+        lengths[i].min = { unit: FlexTrackUnit.Percent, value: value };
+        boxes[i].columns.tracks = { data: &lengths[i], count: 1 };
+        c.nodes[i].style.display_lanes = i == 0;
+        c.nodes[i].style.display_grid = i == 1;
+        c.nodes[i].style.grid = &boxes[i];
+    }
+    var justify: void*[2];
+    constants(p, "com/facebook/yoga/YogaJustify", "(I)Lcom/facebook/yoga/YogaJustify;", &justify[0], 2);
+    send(p, c.refs[1], "setJustifySelf", "(Lcom/facebook/yoga/YogaJustify;)V", &justify[1]);
+    boxes[1].justify_self = FlexAlign.Start;
+    var trace: CallbackTrace = { tree: &c.tree, view: &c.views[2], env: p.env,
+        index: 2, sequence: p.sequence, ..default };
+    flex_set_measure(&c.tree, 3, bits(usize, &trace), retry_label);
+    var normal = direction_recorder(p, probes.array, false, 37, 14, null);
+    var failing = direction_recorder(p, probes.array, false, 37, 14, probes.exception);
+    var args: u64[2] = { convert(u64, bits(u32, convert(f32, 80))), convert(u64, bits(u32, FlexUndefined)) };
+    var calculate = member(p, p.klass, "calculateLayout", "(FF)V");
+    var storage: FlexBackup[3];
+    var dirty = exception_state(&c, 0);
+    for (var stage: u32 = 0; stage < 4; stage++) {
+        var rtl = stage == 1 || (stage > 1 && !undo);
+        if stage <= 1 || (undo && stage == 2) {
+            set_direction(p, c.refs[0], &c.tree, 1, rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+        }
+        var recorder = stage == 1 ? failing : normal;
+        if stage < 3 {
+            send(p, c.refs[2], "setMeasureFunction", "(Lcom/facebook/yoga/YogaMeasureFunction;)V", &recorder.callback);
+        }
+        trace.exception = stage == 1 ? probes.exception : null;
+        start_native(p.env, p.klass, &c.refs[0], 3, p.cases, stage);
+        invoke(p.env, c.refs[0], calculate, &args[0]);
+        if stage == 1 { verify_exception(p, probes.exception); }
+        else { require_result(p, !flex_java_pending(p.env), "reference layout"); }
+        var fault = flex_java_layout_with_events(p.env, &c.tree, 1, 80, FlexUndefined,
+            c.nodes[0].style.direction, &storage[0], 3, tower_events());
+        finish_events(&c.tree, stage == 1);
+        if stage == 1 {
+            verify_exception(p, probes.exception);
+            require_result(p, fault.kind == FlexFaultKind.Measure && fault.id == 3, "bad interruption");
+        } else {
+            require_result(p, !flex_java_pending(p.env) && fault.kind == FlexFaultKind.None, "grid retry");
+            require_result(p, flex_java_publish(&c.tree, 1, &c.views[0], 3), "retry publication");
+        }
+        check_inputs(p, probes.array, stage, &c.refs[0], 3);
+        var calls = check_trace(p, probes.array, recorder, &trace.measure, "grid retry calls");
+        printf("retry case=%u stage=%u calls=%u undo=%u\n", p.cases, stage, calls, undo ? 1 : 0);
+        if stage == 1 { require_result(p, calls == 2, "throw ordinal"); }
+        if stage == 3 { require_result(p, calls == 0, "repeat callback"); }
+        dirty += exception_state(&c, stage == 0 ? 4 : stage);
+        if stage == 0 || stage == 2 {
+            for (var i: usize = 0; i < 3; i++) { set_seen(p, c.refs[i], &c.views[i]); }
+        }
+    }
+    return dirty;
+}
+
+fn grid_retry_checks(p: Probe*): i32 {
+    p.turn = true;
+    p.inspect = true;
+    push_frame(p);
+    defer pop_frame(p);
+    var probes = recorders(p);
+    p.ordinal = 2;
+    var errors = retry_inner_grid(p, &probes, false);
+    errors += retry_inner_grid(p, &probes, true);
+    printf("grid cases=%u snapshots=%u edges=%u dirty=%u\n", p.cases, p.snapshots, p.edges, errors);
+    printf("grid offsets=%u seen=%u trace=%u directions=%u\n", p.offsets, p.seen_misses, p.trace_misses, p.wrong_direction);
+    return errors + p.offsets + p.seen_misses + p.trace_misses + p.wrong_direction == 0 ? 0 : 1;
+}
+
 // Preserve the first sibling's native work when a later measure throws.
 // Compare Kotlin's prior publication independently of the native dirty bits.
 fn lane_history(p: Probe*, probes: RecorderSet*, mode: u32, state: u32, undo: bool, branch: LaneBranch): u32 {
@@ -3022,6 +3149,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var delayed = argc == 4 && strcmp(argv[3], "--later") == 0;
     var nan_mode = argc == 4 && strcmp(argv[3], "--nan") == 0;
     var turn = argc == 4 && strcmp(argv[3], "--turn") == 0;
+    var inner_grid = argc == 4 && strcmp(argv[3], "--inner-grid") == 0;
     var panels = argc == 4 && strcmp(argv[3], "--lane-panels") == 0;
     var nested = panels || (argc == 4 && strcmp(argv[3], "--nested-lanes") == 0);
     var lane = nested || (argc == 4 && strcmp(argv[3], "--lane") == 0);
@@ -3029,7 +3157,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var logger = argc == 4 && strcmp(argv[3], "--logger") == 0;
     var minimum_retry = argc == 4 && strcmp(argv[3], "--minimum-retry") == 0;
     if argc != 3 && !basis_lookup && !child_lookup && !layout_rtl && !layout_margin && !layout_state && !layout_edges &&
-        !minimum_retry && !logger && !policy && !lane && !turn && !nan_mode && !measure_only && !delayed &&
+        !inner_grid && !minimum_retry && !logger && !policy && !lane && !turn && !nan_mode && !measure_only && !delayed &&
         !(argc == 4 && strcmp(argv[3], "--exceptions") == 0) { return 2; }
     var options: Option[3] = default;
     options[0].text = "-Xcheck:jni";
@@ -3053,6 +3181,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         else if logger { status = logger_checks(&p); }
         else if minimum_retry { status = minimum_retries(&p); }
         else if policy { status = policy_checks(&p); }
+        else if inner_grid { status = grid_retry_checks(&p); }
         else if lane { status = lane_checks(&p, nested, panels); }
         else if turn { status = turn_checks(&p); }
         else if delayed { status = later_checks(&p); }

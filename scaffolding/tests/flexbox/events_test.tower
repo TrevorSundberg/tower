@@ -2260,3 +2260,225 @@ test() {
         assert(run.nodes[0].layout.padding.left == 10);
     }
 }
+
+fn event_fixed_card(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 10, height: 10 };
+}
+
+// The end margin absorbs space at placement. The percentage-capped
+// column still gives the card an exact width when measuring its basis.
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.errata = 0x7fffffff;
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.flex = 0;
+    flex_edit(&tree, flex_add(&tree, 1)).max_width = flex_percent(60);
+    var card = flex_edit(&tree, flex_add(&tree, 2));
+    card.overflow = FlexOverflow.Hidden;
+    flex_set(&card.padding, FlexEdge.Horizontal, flex_points(12));
+    flex_set(&card.padding, FlexEdge.Top, flex_points(6));
+    flex_set(&card.padding, FlexEdge.Bottom, flex_points(24));
+    flex_set(&card.margin, FlexEdge.End, flex_auto());
+    flex_set(&card.margin, FlexEdge.Bottom, flex_points(-19));
+    flex_set(&card.margin, FlexEdge.Vertical, flex_points(1));
+    flex_add(&tree, 3);
+    flex_set_measure(&tree, flex_add(&tree, 4), 0, event_fixed_card);
+
+    var stream = flex_events(null, 0);
+    tree.events = &stream;
+    flex_layout(&tree, 1, bits(f32, 0x43b91998), FlexUndefined, FlexDirection.Ltr);
+    var stats = stream.current;
+    assert(stats.callbacks == 1 && stats.max_cache == 8);
+    assert(stats.layouts == 4 && stats.cached_layouts == 1);
+    assert(stats.measures == 14 && stats.cached_measures == 14);
+    flex_layout(&tree, 1, 575, FlexUndefined, FlexDirection.Ltr);
+    stats = stream.current;
+    assert(stats.callbacks == 1 && stats.cached_layouts == 1);
+    assert(stats.measures == 8 && stats.cached_measures == 8);
+}
+
+fn event_column_text(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    assert(x.mode == FlexMode.AtMost && x.value == 345 && y.mode == FlexMode.Undefined);
+    return { width: 110, height: 18 };
+}
+
+// The row assigns the column's width while its height is still automatic.
+// Fitting the padded box at the final height must revisit the wrappers.
+test() {
+    var nodes: FlexNode[7];
+    var tree = flex_tree(&nodes[0], 7);
+    tree.errata = 0x7fffffff;
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    flex_add(&tree, 1);
+    flex_edit(&tree, flex_add(&tree, 2)).width = flex_percent(100);
+    var box = flex_edit(&tree, flex_add(&tree, 3));
+    box.overflow = FlexOverflow.Hidden;
+    flex_set(&box.margin, FlexEdge.End, flex_auto());
+    flex_set(&box.margin, FlexEdge.Vertical, flex_points(1));
+    flex_set(&box.padding, FlexEdge.Horizontal, flex_points(12));
+    flex_set(&box.padding, FlexEdge.Vertical, flex_points(8));
+    flex_edit(&tree, flex_add(&tree, 4)).align = FlexAlign.Center;
+    flex_add(&tree, 5);
+    flex_set_measure(&tree, flex_add(&tree, 6), 0, event_column_text);
+
+    var slot: FlexListener = default;
+    var stream = flex_events(&slot, 1);
+    tree.events = &stream;
+    flex_layout(&tree, 1, 369, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 134 && nodes[0].layout.raw.height == 36);
+    assert(stream.current.callbacks == 1 && stream.current.measures == 21);
+    assert(stream.current.cached_measures == 22 && stream.current.max_cache == 7);
+
+    var log: FlexLog = default;
+    assert(flex_listen(&stream, bits(usize, &log), record_flex));
+    flex_layout(&tree, 1, bits(f32, convert(u32, 0x43761eb4)), FlexUndefined, FlexDirection.Ltr);
+    assert(stream.current.callbacks == 0 && stream.current.measures == 13);
+    assert(stream.current.cached_measures == 12 && log.count == 29);
+    expect_flex(&log, 13, 7, FlexEventKind.Visit);
+    assert(log.entries[13].visit == FlexVisit.CachedMeasure);
+}
+
+// The row measures its growing label column before assigning the width.
+// The automatic columns limit the icon without defining its percentage height.
+test() {
+    for (var variant = 0; variant < 2; variant++) {
+        var percent = variant == 0;
+        var nodes: FlexNode[8];
+        var tree = flex_tree(&nodes[0], 8);
+        tree.errata = 0;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Center;
+        var row = flex_edit(&tree, flex_add(&tree, 1));
+        row.axis = FlexAxis.Row;
+        row.items = FlexAlign.Center;
+        row.height = flex_points(35);
+        for (var parent: usize = 2; parent < 5; parent++) { flex_add(&tree, parent); }
+        var icon = flex_edit(&tree, flex_add(&tree, 5));
+        icon.width = flex_points(32);
+        icon.height = percent ? flex_percent(50) : flex_points(32);
+        var stack = flex_edit(&tree, flex_add(&tree, 2));
+        stack.flex = 1;
+        flex_set(&stack.margin, FlexEdge.Horizontal, flex_points(10));
+        flex_edit(&tree, flex_add(&tree, 7)).height = flex_points(35);
+
+        var events = flex_events(null, 0);
+        tree.events = &events;
+        flex_layout(&tree, 1, 475, 48, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == 52 && nodes[1].layout.raw.height == 35);
+        assert(nodes[5].layout.raw.height == (percent ? 0 : 32));
+        assert(events.current.cached_measures == (percent ? 13 : 7));
+        assert(events.current.measures == (percent ? 24 : 22));
+        assert(events.current.layouts == 8 && events.current.cached_layouts == 0);
+        flex_layout(&tree, 1, 475, 48, FlexDirection.Ltr);
+        assert(events.current.cached_layouts == 1 && events.current.measures == 0);
+    }
+}
+
+fn event_card_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var calls = bits(usize*, context);
+    assert(bits(u32, x.value) == 0x427fffff);
+    if *calls == 0 {
+        assert(x.mode == FlexMode.Exactly && y.mode == FlexMode.Undefined);
+    } else {
+        assert(x.mode == FlexMode.AtMost && y.mode == FlexMode.AtMost && y.value == 16);
+    }
+    *calls += 1;
+    return { width: x.value, height: x.value < 64 ? 16 : 8 };
+}
+
+// Removing the fractional margin from the capped outer width leaves the
+// label one float below 64 points, so its text needs a second line.
+fn check_capped_card(minimum: FlexLength, start_margin: FlexLength): void {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    flex_edit(&tree, flex_add(&tree, 0)).width = flex_percent(100);
+    var card = flex_edit(&tree, flex_add(&tree, 1));
+    card.overflow = FlexOverflow.Hidden;
+    card.min_width = minimum;
+    card.max_width = flex_percent(50);
+    flex_set(&card.margin, FlexEdge.Start, start_margin);
+    flex_set(&card.margin, FlexEdge.End, flex_auto());
+    var calls: usize = 0;
+    flex_set_measure(&tree, flex_add(&tree, 2), bits(usize, &calls), event_card_label);
+
+    flex_layout(&tree, 1, 128, FlexUndefined, FlexDirection.Ltr);
+    assert(calls == 2 && nodes[0].layout.size.width == 128);
+    foreach (var &node in &nodes) { assert(node.layout.size.height == 16 && !node.layout.overflow); }
+    assert(bits(u32, nodes[1].layout.raw.width) == 0x427fffff);
+    assert(bits(u32, nodes[2].layout.raw.width) == 0x427fffff);
+}
+
+test() {
+    check_capped_card(default, flex_points(0.2));
+    check_capped_card(flex_points(0), flex_points(0.2));
+    check_capped_card(flex_points(32), flex_points(0.2));
+    // Both minimums resolve to 32 points on this owner.
+    check_capped_card(flex_points(32), flex_percent(2.5));
+    check_capped_card(flex_percent(25), flex_percent(2.5));
+}
+
+fn event_track_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    assert(y.mode == FlexMode.Undefined);
+    assert(x.mode == FlexMode.Undefined || (x.mode == FlexMode.Exactly && x.value == 18.5));
+    return { width: 37, height: 14 };
+}
+
+fn interrupt_track_layout(context: usize): usize {
+    var call = bits(FlexJavaCall*, context);
+    if call.tree.events.current.callbacks == 0 { return 0; }
+    return interrupt_grid_measure(context);
+}
+
+// The lane finishes measuring the inner grid before its 50% column
+// interrupts layout. Only a retry in the same direction can reuse that size.
+test() {
+    for (var undo = 0; undo < 2; undo++) {
+        var r: EventRun = default;
+        var tree = event_tree(&r);
+        tree.events = null;
+        tree.retain_completed = true;
+        tree.grid_lanes = true;
+        tree.scale = 0;
+        var tracks: FlexTrack[2] = default;
+        var grids: FlexGrid[2] = default;
+        for (var i: usize = 0; i < 2; i++) {
+            tracks[i].min = { unit: FlexTrackUnit.Percent, value: i == 0 ? 75 : 50 };
+            grids[i].columns.tracks = { data: &tracks[i], count: 1 };
+            var style = flex_edit(tree, flex_add(tree, i));
+            style.grid = &grids[i];
+            style.display_lanes = i == 0;
+            style.display_grid = i == 1;
+        }
+        grids[1].justify_self = FlexAlign.Start;
+        flex_set_measure(tree, flex_add(tree, 2), 0, event_track_label);
+        flex_edit(tree, 1).direction = FlexDirection.Ltr;
+        flex_layout(tree, 1, 80, FlexUndefined, FlexDirection.Ltr);
+
+        var backup: FlexBackup[3];
+        var call: FlexJavaCall = { tree: tree, storage: &backup[0], ..default };
+        var check: FlexCheck = { context: bits(usize, &call), inspect: interrupt_track_layout };
+        flex_edit(tree, 1).direction = FlexDirection.Rtl;
+        var fault = flex_try_layout_with_events(tree, 1, 80, FlexUndefined,
+            FlexDirection.Rtl, check, &backup[0], 3, null, &r.events);
+        assert(fault.kind == FlexFaultKind.Measure && fault.id == 3 && tree.events == null);
+        expect_flex(&r.log, 9, 2, FlexEventKind.Visit);
+        assert(r.log.entries[9].visit == FlexVisit.Measure);
+        expect_flex(&r.log, r.log.count - 1, 3, FlexEventKind.MeasureBegin);
+
+        r.log.count = 0;
+        tree.events = &r.events;
+        if undo != 0 { flex_edit(tree, 1).direction = FlexDirection.Ltr; }
+        flex_layout(tree, 1, 80, FlexUndefined, r.nodes[0].style.direction);
+        var first: usize = undo == 0 ? 1 : 3;
+        expect_flex(&r.log, first, undo == 0 ? 2 : 3, FlexEventKind.Visit);
+        assert(r.log.entries[first].visit == (undo == 0 ? FlexVisit.CachedMeasure : FlexVisit.Measure));
+        assert(r.events.current.callbacks == (undo == 0 ? 1 : 2));
+        expect_flex(&r.log, r.log.count - 3, 2, FlexEventKind.Visit);
+        assert(r.log.entries[r.log.count - 3].visit == FlexVisit.Layout);
+    }
+}
