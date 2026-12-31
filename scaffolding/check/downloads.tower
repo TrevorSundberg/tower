@@ -660,7 +660,8 @@ fn linux_libc(check: Check*): void {
     set(check, "libc-package", "{debian}/c/cross-toolchain-base");
     set(check, "gcc-package", "{debian}/g/gcc-12-cross");
     var libraries = "libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0";
-    var start = "Scrt1.o crti.o crtn.o"; var both_ends = "crtbeginS.o crtendS.o";
+    // The last one has atexit and pthread_atfork, which the runtimes of LLVM's checkers call.
+    var start = "Scrt1.o crti.o crtn.o libc_nonshared.a"; var both_ends = "crtbeginS.o crtendS.o";
     var x64 = "usr/x86_64-linux-gnu/lib/"; var arm64 = "usr/aarch64-linux-gnu/lib/";
     var files: Archive[8] = {
         {"{libc-package}/libc6-amd64-cross_2.36-8cross1_all.deb", "e410f3d2da35bccf757976d38e6a309d4d94d25c0dfde565a9662e3f75951b2c",

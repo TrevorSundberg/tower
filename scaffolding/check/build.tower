@@ -167,10 +167,15 @@ fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*)
 }
 // Clang knows where the runtimes of LLVM's checkers are and what they need. On Windows they
 // come with the static Visual C++ runtime. With the other one, that of LLVM 19 cannot start
-// here: it does not know an instruction in Windows' own functions.
+// here: it does not know an instruction in Windows' own functions. Linux may have no linker, no
+// start files and no libc.so, so there everything comes from the downloads.
 fn link_with_clang(check: Check*, linked: LinkedParts*, line: TextBuilder*): void {
     line.text("{clang} -target {triple}");
     if linked.sanitizer != null { line.text(" -fsanitize=").text(linked.sanitizer); }
+    if check.system == CheckSystem.Linux {
+        set(check, "libc", check.arm64 ? "{linux-libc}/arm64/lib" : "{linux-libc}/x64/lib");
+        line.text(" -fuse-ld=lld -nostdlib {libc}/Scrt1.o {libc}/crti.o {libc}/crtbeginS.o");
+    }
     linked_files(linked, line);
     match check.system {
         CheckSystem.Windows => {
@@ -181,7 +186,8 @@ fn link_with_clang(check: Check*, linked: LinkedParts*, line: TextBuilder*): voi
         CheckSystem.Linux => {
             foreach (var name in &linked.finds) { line.text(" -Wl,--export-dynamic-symbol=").text(name); }
             if linked.llvm { line.text(" {llvm}/lib/libLLVM.so -Wl,-rpath,{llvm}/lib"); }
-            line.text(" -lm -ldl -lpthread");
+            line.text(" {libc}/libm.so.6 {libc}/libdl.so.2 {libc}/libpthread.so.0 {libc}/libgcc_s.so.1");
+            line.text(" {libc}/libc.so.6 {libc}/libc_nonshared.a {libc}/crtendS.o {libc}/crtn.o");
         }
         _ => { if linked.llvm { line.text(" {llvm}/lib/libLLVM.dylib"); } }
     }
