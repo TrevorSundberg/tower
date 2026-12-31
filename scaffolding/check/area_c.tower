@@ -92,7 +92,8 @@ fn each_program(check: Check*, row: Step, list: TextBuilder*): void {
     step(check, {name: "{each-row}.txt", run: line_text(&line), makes: "{each-row}.txt", ..default});
     var programs: u64 = 0;
     for (var i: usize = 0 .. list.buffer.length) { if list.buffer.data[i] == b'\n' { programs++; } }
-    line.clear(); row.shows = line_text(line.value(programs).text(" did what they should"));
+    var shows: TextBuilder = default; defer shows.dispose();
+    row.shows = line_text(shows.value(programs).text(" did what they should"));
     line.clear(); row.run = line_text(line.text("{build}/c/each {build}/{each-row}.txt ").text(row.run));
     row.machine = "linux-{processor}";
     step(check, row);
