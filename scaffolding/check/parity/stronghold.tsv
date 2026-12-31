@@ -1,0 +1,7 @@
+# The contracts of cmake/TowerProofTests.cmake. The old check ran them with the released compiler, the new one with its own.
+tower-contract-certificates-jobs-1	stronghold/recorded bounds
+tower-contract-reject-jobs-1	stronghold/refused contracts
+tower-contract-loans-jobs-1	stronghold/refused loans
+tower-contract-sum-jobs-1	stronghold/a sum with a contract
+tower-contract-sort-jobs-1	stronghold/a sort with a contract
+tower-contract-rows-jobs-1	stronghold/rows that jobs may write

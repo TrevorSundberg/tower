@@ -24,10 +24,21 @@ test() {
     assert(!cornerstone_linear(&premises[0], 2, &weights[0], 1, &goal));
     goal.negative[0] = 1;
     assert(!cornerstone_linear(&premises[0], 2, &weights[0], 2, &goal), "strict inequality");
-    goal.negative[0] = 0;
-    weights[0] = maxof(u64);
-    premises[0].positive[1] = 2;
-    assert(!cornerstone_linear(&premises[0], 2, &weights[0], 2, &goal), "coefficient overflow");
+
+    // From 2^64 - 1 >= 0 follows no -1 >= 0, although the constants wrap to 0 on both sides.
+    var premise: LinearForm = default;
+    premise.positive[0] = maxof(u64);
+    goal = default;
+    goal.negative[0] = 1;
+    weights[0] = 1;
+    assert(!cornerstone_linear(&premise, 1, &weights[0], 1, &goal), "a sum of coefficients overflows");
+    // From 2x - 1 >= 0 follows no -2^63 >= 0, although 2^63 times 2 wraps to 0.
+    premise = default;
+    premise.positive[1] = 2;
+    premise.negative[0] = 1;
+    weights[0] = convert(u64, 1) << 63;
+    goal.negative[0] = weights[0];
+    assert(!cornerstone_linear(&premise, 1, &weights[0], 1, &goal), "a product of coefficients overflows");
 }
 
 test() {

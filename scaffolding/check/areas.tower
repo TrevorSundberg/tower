@@ -10,6 +10,7 @@ import area_execution;
 import area_wasm;
 import area_driver;
 import area_site;
+import area_stronghold;
 import steps;
 
 // Every area of the project adds its rows here.
@@ -25,4 +26,5 @@ fn areas(check: Check*): void {
     area_wasm(check);
     area_driver(check);
     area_site(check);
+    area_stronghold(check);
 }
