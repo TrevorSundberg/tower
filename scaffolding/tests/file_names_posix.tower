@@ -1,0 +1,11 @@
+import tower;
+
+extern fn access(path: u8*, mode: i32): i32;
+extern fn link(existing: u8*, path: u8*): i32;
+extern fn symlink(existing: u8*, path: u8*): i32;
+
+export fn file_hard_link(existing: u8*, path: u8*): bool { return link(existing, path) == 0; }
+
+// Gives a file a second name that is no hard link. `path` is its name in capitals, under which
+// macOS mostly finds it anyway.
+export fn file_alias(existing: u8*, path: u8*): bool { return symlink(existing, path) == 0 || access(path, 0) == 0; }

@@ -10,8 +10,11 @@ export fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool {
     // Both supported Darwin stat layouts have a 32-bit device at offset 0
     // and a 64-bit inode at offset 8. Follow symbolic links like the linker.
     var left: u64[32]; var right: u64[32];
-    return driver_stat(source, bits(void*, &left[0])) == 0 && driver_stat(output, bits(void*, &right[0])) == 0
-        && (convert(u32, left[0]) != convert(u32, right[0]) || left[1] != right[1]);
+    if driver_stat(source, bits(void*, &left[0])) != 0 { return false; }
+    // An output that does not exist yet is another file than the source, as on Linux.
+    var no_entry: i32 = 2;
+    if driver_stat(output, bits(void*, &right[0])) != 0 { return driver_error_code() == no_entry; }
+    return convert(u32, left[0]) != convert(u32, right[0]) || left[1] != right[1];
 }
 extern fn chmod(path: u8*, mode: u16): i32;
 export fn driver_posix_chmod(path: u8*, mode: u32): i32 { return chmod(path, convert(u16, mode)); }

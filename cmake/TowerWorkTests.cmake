@@ -77,7 +77,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       string(REPLACE "_" "-" target "tower-${unit}-tests")
       set(fixture_input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${unit}.tower")
       set(fixture_mode)
-      if(unit MATCHES "^(work_ready|work_arena|work_arena_linkage|entity_component_layout|work_buffer|work_signal_observe|tool_output_identity)$")
+      if(unit MATCHES "^(work_ready|work_arena|work_arena_linkage|entity_component_layout|work_buffer|work_signal_observe)$")
         set(fixture_input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/${unit}_main.tower")
       elseif(unit MATCHES "^work_linux_affinity(_faults)?$" OR unit STREQUAL "work_dispatch_result" OR unit STREQUAL "entity_attach_leases"
           OR unit MATCHES "^entity_page_(reuse|property)$")
@@ -126,7 +126,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set_tests_properties(${target} PROPERTIES TIMEOUT 30)
       endif()
     endfunction()
-    foreach(unit IN ITEMS work_ready work_budget work_budget_shared work_kernel_admission tool_output_identity work_signal_observe work_linux_affinity work_linux_affinity_faults entity_stage_concurrent entity_stage_result entity_page_reuse entity_page_property entity_stage_reentrant entity_attach_leases work_buffer work_buffer_shared work_arena work_arena_shared work_arena_linkage work_dispatch_result work_constructor_budget work_schedule_budget entity_component_budget entity_component_layout)
+    foreach(unit IN ITEMS work_ready work_budget work_budget_shared work_kernel_admission work_signal_observe work_linux_affinity work_linux_affinity_faults entity_stage_concurrent entity_stage_result entity_page_reuse entity_page_property entity_stage_reentrant entity_attach_leases work_buffer work_buffer_shared work_arena work_arena_shared work_arena_linkage work_dispatch_result work_constructor_budget work_schedule_budget entity_component_budget entity_component_layout)
       tower_work_fixture(${unit} OFF)
     endforeach()
     # Linux x64 clock/rusage microbenchmarks check their outputs but have no
@@ -192,11 +192,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # Use the same guest libc allocator as the standalone work tests.
     tower_guest_runtime(native-test-libc "${work_triple}" posix ON UNINSTRUMENTED)
     get_property(libc_guest GLOBAL PROPERTY TOWER_GUEST_native-test-libc_OBJECT)
-    foreach(suite IN ITEMS target-once tool-output-identity)
-      add_dependencies(tower-${suite}-tests tower-guest-native-test-libc tower-selected-test-count)
-    endforeach()
-    tower_native_test_selections(tool-output-identity tool_output_identity "3 tests" "1 test"
-      --test-native-runtime "${libc_guest}")
+    add_dependencies(tower-target-once-tests tower-guest-native-test-libc tower-selected-test-count)
     tower_native_test_selections(target-once target_once "6 tests" "1 test"
       --test-oracle "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/target_once.expected"
       --test-native-runtime "${libc_guest}" --link "${backend_target_once_linux_OBJECT}"

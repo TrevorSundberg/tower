@@ -33,10 +33,16 @@ fn driver_windows_file_id(path: u8*, id: DriverFileId*): bool {
     return GetFileInformationByHandleEx(file, file_id_info, bits(void*, id), convert(u32, sizeof(DriverFileId))) != 0;
 }
 
+// An output that does not exist yet is another file than the source, as on Linux.
 export fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool {
     var left: DriverFileId; var right: DriverFileId;
-    return driver_windows_file_id(source, &left) && driver_windows_file_id(output, &right)
-        && (left.volume != right.volume || left.id[0] != right.id[0] || left.id[1] != right.id[1]);
+    if !driver_windows_file_id(source, &left) { return false; }
+    if !driver_windows_file_id(output, &right) {
+        var file_not_found: u32 = 2; var path_not_found: u32 = 3;
+        var error = GetLastError();
+        return error == file_not_found || error == path_not_found;
+    }
+    return left.volume != right.volume || left.id[0] != right.id[0] || left.id[1] != right.id[1];
 }
 
 extern fn CreateMutexA(security: void*, owned: i32, name: u8*): void*;

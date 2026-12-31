@@ -1,9 +1,13 @@
 import tower;
 
-extern fn mkstemp(pattern: u8*): i32;
-extern fn close(fd: i32): i32;
-extern fn link(source: u8*, output: u8*): i32;
-extern fn symlink(source: u8*, output: u8*): i32;
-extern fn unlink(path: u8*): i32;
-extern fn clock_gettime(clock: i32, result: i64*): i32;
-extern fn getrusage(who: i32, result: i64*): i32;
+// What the compiler asks before it writes: is the output another file than the input? The
+// module of the system in host/driver_*.tower answers.
+extern fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, length: usize): bool;
+extern fn driver_platform_remove(path: u8*): void;
+// More names for a file, from file_names_posix.tower or file_names_windows.tower.
+extern fn file_hard_link(existing: u8*, path: u8*): bool;
+extern fn file_alias(existing: u8*, path: u8*): bool;
+
+// The modules of the host ask the compiler where a fault is. Nothing here has a fault in a source.
+export fn frontend_modules_location(modules: void*, offset: usize, line: usize*, column: usize*): u8* { return ""; }

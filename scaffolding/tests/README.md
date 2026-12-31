@@ -1303,19 +1303,18 @@ replacement source provenance, semantic ABI syntax changes and grammar reuse.
 ### Focused native scheduler regressions
 
 With `TOWER_WORK_TESTS=ON`, native Linux x64 builds register the ready-index,
-reservation ledger, shared-ledger overlap, admitted kernel dispatch, tool output
-identity, semaphore observer, concurrent entity-stage and retained-buffer fixtures through the
-common Tower object/runtime rules. `TOWER_SANITIZER=address` or `thread` uses the same targets and production
+reservation ledger, shared-ledger overlap, admitted kernel dispatch, semaphore
+observer, concurrent entity-stage and retained-buffer fixtures through the common Tower object/runtime rules. `TOWER_SANITIZER=address` or `thread` uses the same targets and production
 allocator; configured object manifests alone are not execution evidence.
 
 ```sh
 cmake --build "$TOWER_NATIVE_BUILD" --parallel 1 --target \
   tower-work-ready-tests tower-work-budget-tests tower-work-budget-shared-tests \
-  tower-work-kernel-admission-tests tower-tool-output-identity-tests \
+  tower-work-kernel-admission-tests \
   tower-work-signal-observe-tests tower-entity-stage-concurrent-tests \
   tower-work-buffer-tests tower-work-buffer-shared-tests tower-work-buffer-faults-tests
 ctest --test-dir "$TOWER_NATIVE_BUILD" --output-on-failure \
-  -R '^tower-(work-ready-(tests|(owner|direct)-jobs-(1|4))|work-(budget|budget-shared|kernel-admission|buffer|buffer-shared|buffer-faults)-tests|tool-output-identity-tests|work-signal-observe-tests-(try|wait)|entity-stage-concurrent-tests)$'
+  -R '^tower-(work-ready-(tests|(owner|direct)-jobs-(1|4))|work-(budget|budget-shared|kernel-admission|buffer|buffer-shared|buffer-faults)-tests|work-signal-observe-tests-(try|wait)|entity-stage-concurrent-tests)$'
 ```
 
 For the ready queue alone, build `tower-work-ready-tests` and run
