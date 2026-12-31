@@ -840,7 +840,6 @@ fn check_site_growth(count: usize, stride: usize, indexed: bool): void {
         "Leaked binding table");
 }
 
-
 // Use a real incoming edge without fixing the compiler's choice of site IDs.
 // An earlier phi in the block has already rebound this producer. Across
 // corrections its incoming visit moves, then the value itself changes.
@@ -1462,8 +1461,65 @@ fn check_borrowed_blocks(): void {
     s.pending = 4;
 }
 
+fn boundary_shape(row: usize, starts: usize): u16 {
+    // Distinct IDs. The 65535 -> 0 wrap starts a run. Exactly 256-starts
+    // continuations follow. The consecutive 62 -> 63 crosses a lane head.
+    if row == 0 { return maxof(u16); }
+    if row <= VisitBlockRows-starts+1 { return convert(u16,row-1); }
+    return convert(u16,row == 32 ? 63 : 2*row);
+}
+
+fn check_shape_boundary(): void {
+    // At 233 the aligned payload ties raw storage. At 229 it has six
+    // padding bytes. A wrapping comparison would choose runs for 233.
+    var starts: usize[3] = {232,233,229};
+    var bytes: usize[3] = {504,512,504};
+    var codes: BlockCodes;
+    var storage: u64[(sizeof(EncodedBlock)+GapRows*sizeof(u16))/sizeof(u64)+2];
+    var b = bits(EncodedBlock*,&storage[1]);
+    var out = bits(u8*,b+1);
+    var guard: u64 = 0xa5a5a5a5a5a5a5a5;
+    for (var k: usize = 0; k < countof(starts); ++k) {
+        for (var i: usize = 0; i < VisitBlockRows; ++i) {
+            codes.data[i] = {boundary_shape(i,starts[k]),0};
+        }
+        fill(&storage[0],0xa5,sizeof(storage));
+        *b = default;
+        b.prior_upper = 0xa5a5;
+        b.shape_width = choose_shape_width(&codes,16);
+        require(run_shapes(b) == (starts[k] != 233) && shape_bytes(b) == bytes[k],
+            "Wrong shape run threshold or padding");
+        pack_shapes(out,&codes,b.shape_min,b.shape_width);
+        require(storage[0] == guard && b.prior_upper == 0xa5a5 &&
+            *bits(u64*,out+bytes[k]) == guard && storage[countof(storage)-1] == guard,
+            "Shape packer crossed the payload boundary");
+        // Odd stride permutes all 256 rows. Recompute independently of
+        // the possibly mutated scratch codes, including both lane edges.
+        for (var i: usize = 0; i < VisitBlockRows; ++i) {
+            var at = (i*73+19)%VisitBlockRows;
+            require(shape_id(b,at) == boundary_shape(at,starts[k]),"Wrong shape ID at a run boundary");
+        }
+    }
+    // Seven full lanes, then starts at offsets 0..6 and 31. The final
+    // zero tests wrapping the lane bias at the last profitable rank.
+    for (var i: usize = 0; i < VisitBlockRows; ++i) {
+        codes.data[i].shape = i < 230 ? maxof(u16)-convert(u16,i) :
+            convert(u16,i == 255 ? 0 : i-229);
+    }
+    fill(out,0xa5,GapRows*sizeof(u16));
+    b.shape_width = choose_shape_width(&codes,16);
+    require(b.shape_width == 504,"Lost the last profitable shape rank");
+    pack_shapes(out,&codes,b.shape_min,b.shape_width);
+    var runs = bits(ShapeRuns*,out);
+    require(runs.prior[7] == 224 && runs.heads[7] == 0x8000007f &&
+        shape_id(b,224) == 65311 && shape_id(b,230) == 1 &&
+        shape_id(b,254) == 25 && shape_id(b,255) == 0 &&
+        *bits(u64*,out+504) == guard,"Broken shape rank at the final lane");
+}
+
 // Cover every pair of widths, including direct IDs with a nonzero minimum.
 fn check_code_columns(): void {
+    check_shape_boundary();
     var codes: BlockCodes;
     var storage: u64[sizeof(BlockCodes)/sizeof(u64)+2];
     var out = bits(u8*,&storage[1]);
@@ -1481,7 +1537,8 @@ fn check_code_columns(): void {
                     word+convert(u16,convert(usize,pair>>16)&y)};
             }
             fill(&storage[0],0xa5,sizeof(storage));
-            pack_codes(out,&codes,shape,word,a,b);
+            pack_shapes(out,&codes,shape,convert(u16,a));
+            pack_code_column(out+index_column_bytes(a),&codes,false,word,b);
             var words = out+VisitBlockRows*a/8;
             var guard: u64 = 0xa5a5a5a5a5a5a5a5;
             require(storage[0] == guard && storage[1+VisitBlockRows*(a+b)/8/sizeof(u64)] == guard,
@@ -1544,6 +1601,22 @@ fn check_distance_codes(book: BlockDictionary*): void {
             require(coded_gap(b,at) == rows[at].gap,"Wrong packed distance");
         }
     }
+    // These nine distances collide in the first slot. Replacing the
+    // pending zero by a direct zero must not make the table larger.
+    var collisions: u32[9] = {0,233,466,610,843,1220,1453,1597,1830};
+    for (var i: usize = 0; i < VisitBlockRows; ++i) {
+        rows[i].gap = i < countof(collisions) ? collisions[i] : collisions[1];
+    }
+    for (var pass: usize = 0; pass < 2; ++pass) {
+        var packed = encode_block(p,book,slots.data,false,pass == 1);
+        require(packed != null,"Missing colliding distance column");
+        defer compiler_host_deallocate(packed);
+        var b = encoded_rows(packed);
+        require(gap_entries(b) == countof(collisions) && gap_count(b) == pass,"Lost colliding distances");
+        for (var i: usize = 0; i < VisitBlockRows; ++i) {
+            require(coded_gap(b,i) == rows[i].gap,"Wrong colliding distance");
+        }
+    }
     var distances: u32[7] = {0,255,256,limit-1,limit,maxof(u32),0};
     for (var test: usize = 0; test < 4; ++test) {
         for (var i: usize = 0; i < VisitBlockRows; ++i) {
@@ -1589,25 +1662,620 @@ fn check_distance_codes(book: BlockDictionary*): void {
         rows[i].low = convert(u32,1+i);
         rows[i].gap = 0;
     }
-    var packed = encode_block(p,book,slots.data,false,false);
-    require(packed != null,"Missing exception block");
-    defer compiler_host_deallocate(packed);
-    var b = encoded_rows(packed);
-    require(b.shapes == VisitBlockRows && b.values == VisitBlockRows &&
-        b.shape_min == DictionaryEntries && b.word_min == DictionaryEntries &&
-        b.shape_width == 8 && b.word_width == 8,"Lost exception IDs");
-    for (var i: usize = 0; i < VisitBlockRows; ++i) {
-        var decoded = coded_shape(book,b,i);
-        require(decoded.header == rows[i].header && decoded.first == rows[i].first && decoded.second == rows[i].second &&
-            coded_word(book,b,i) == (convert(u64,i+1)<<32|convert(u64,rows[i].low)),"Wrong dictionary escape");
+    // Substituting book word zero forces a direct 16-bit column after
+    // the same eight runs. The shape exceptions still reach ID 65535.
+    for (var pass: usize = 0; pass < 2; ++pass) {
+        if pass == 1 {
+            rows[0].low = convert(u32,book.values[0]&0xffffffff);
+            require(visit_column(&t,&p.high,0,convert(u32,book.values[0]>>32)),"Missing book word");
+        }
+        var packed = encode_window_block(p,book,slots.data,false,false,1);
+        require(packed != null,"Missing exception block");
+        defer compiler_host_deallocate(packed);
+        var b = encoded_rows(packed);
+        var bytes = VisitBlockRows/32*(sizeof(u32)+sizeof(u8)+sizeof(u16));
+        require(b.reorder == (ShapeOrder|WordOrder) && b.shapes == VisitBlockRows &&
+            convert(usize,b.values) == VisitBlockRows-pass && b.shape_min == DictionaryEntries && run_shapes(b) &&
+            shape_bytes(b) == bytes && word_codes(b) == shape_codes(b)+bytes &&
+            convert(usize,b.word_min) == (pass == 0 ? DictionaryEntries : 0) && b.word_width == (pass == 0 ? 8 : 16),
+            "Lost exception IDs or misplaced word column");
+        require(encoded_size(b) == BlockHeaderBytes+sizeof(EncodedBlock)+bytes+
+            VisitBlockRows*(1+pass+sizeof(BlockShape))+(VisitBlockRows-pass)*sizeof(u64)+sizeof(u16),
+            "Wrong shape, word or constant gap charge");
+        t.blocks.data[0] = packed;
+        for (var i: usize = 0; i < VisitBlockRows; ++i) {
+            var at = (i*73+19)%VisitBlockRows;
+            var decoded = coded_shape(book,b,at);
+            var word = at < pass ? book.values[0] : (convert(u64,at+1)<<32|convert(u64,rows[at].low));
+            require(decoded == &extra_shapes(b)[at] && decoded.header == rows[at].header &&
+                decoded.first == rows[at].first && decoded.second == rows[at].second &&
+                coded_word(book,b,at) == word && saved_word(&t,convert(u32,at+1)) == word,
+                "Wrong dictionary escape");
+            require(pass == 0 || convert(usize,bits(u16*,word_codes(b))[at]) == (at == 0 ? 0 : DictionaryEntries+at-1),
+                "Changed direct exception code");
+        }
+        t.blocks.data[0] = p;
+        require(encode_block(p,book,slots.data,false,true) == null && p.book == null,
+            "Unprofitable packing replaced a private block");
     }
-    require(encode_block(p,book,slots.data,false,true) == null && p.book == null,
-        "Unprofitable packing replaced a private block");
+}
+
+fn mixed_span(t: Trace*, count: usize, site: u32, word: u64): void {
+    // Separate sites keep every forward edge inside its own span.
+    var chain: Binding = default;
+    for (var i: usize = 0; i < count; ++i) {
+        var producer = convert(u32,draft_count(t));
+        require(add_block_fields(t,word,site,producer,0,&chain),"Cannot append mixed window");
+    }
+}
+
+fn mixed_build(s: Serial*, parent: bool, ticket: u32, kept: usize): void {
+    var t = &s.draft;
+    t.ranges.enabled = true;
+    require(vector_reserve(&t.blocks,DictionaryBlocks+1),"Missing mixed directory");
+    s.coordinator.returned = true;
+    if s.accepted == 0 {
+        require(vector_push(&t.visits,init(SavedVisit){..default}),"Missing mixed prefix");
+        mixed_span(t,kept*VisitBlockRows,7,11);
+    } else {
+        // Low words, near producers, no tail or column allocation.
+        var cut: ReturnRange = {last:convert(u32,kept*VisitBlockRows+1),..default};
+        require(retain_visits(s,&cut) && t.borrowed == kept && t.copies.length == 0 &&
+            t.blocks.data[0] == s.old.blocks.data[0] && t.blocks.data[0].book != null &&
+            t.shared_bytes == kept*PlainBlockBytes,"Did not retain the packed prefix");
+    }
+    var changed = (DictionaryBlocks-kept)*VisitBlockRows;
+    if parent && kept == DictionaryBlocks-4 {
+        for (var i: usize = 0; i < changed; ++i) {
+            require(add_block_fields(t,4096+convert(u64,i),128+convert(u32,i),convert(u32,draft_count(t)),0,null),
+                "Cannot append distinct old tail");
+        }
+    } else if parent && kept == DictionaryBlocks*3/4 {
+        // Saturate the parent. The revision uses just one of these
+        // words, so the stale entries cost space even without misses.
+        var chain: Binding = default;
+        for (var i: usize = 0; i < changed; ++i) {
+            require(add_block_fields(t,33+convert(u64,i),9,convert(u32,draft_count(t)),0,&chain),
+                "Cannot fill saturated book");
+        }
+    } else { mixed_span(t,changed,parent ? 8 : 9,parent ? 22 : 33); }
+    require(finish(s),"Cannot finish mixed window");
+    s.pending = ticket;
+}
+
+fn check_mixed_book(kept: usize): void {
+    var s = tw_native_open();
+    require(s != null,"Missing mixed window owner");
+    defer tw_native_close(s);
+    var fresh = tw_native_open();
+    require(fresh != null,"Missing fresh mixed window owner");
+    defer tw_native_close(fresh);
+    mixed_build(s,true,1,kept);
+    mixed_build(fresh,false,1,kept);
+    require(tw_native_accept(s,1) && tw_native_accept(fresh,1),"Cannot publish mixed controls");
+    var old = &s.old;
+    var control = &fresh.old;
+    var first = old.blocks.data[0];
+    var book = first.book;
+    var saturated = kept == DictionaryBlocks*3/4;
+    var distinct = kept == DictionaryBlocks-4;
+    var shapes: usize = distinct ? 4*VisitBlockRows+1 : 2;
+    var words = saturated ? DictionaryEntries : shapes;
+    var changed = convert(u64,(DictionaryBlocks-kept)*VisitBlockRows);
+    var last: u64 = saturated ? 32+changed : (distinct ? 4095+changed : 22);
+    var base = history_storage(s,old);
+    var cold = history_storage(fresh,control);
+    require(book != null && book.owners == DictionaryBlocks && book.shape_count == shapes &&
+        book.value_count == words && (!saturated || book.values[1] == 33) && control.blocks.data[0].book != null &&
+        control.blocks.data[0].book.owners == DictionaryBlocks &&
+        cold == control.stats.history,"Missing compressed mixed controls");
+
+    mixed_build(s,false,2,kept);
+    require(tw_native_discard(s,2) && !tw_native_accept(s,2) && s.accepted == 1 &&
+        old.blocks.data[0] == first && first.book == book && book.owners == DictionaryBlocks &&
+        book.shape_count == shapes && book.value_count == words && history_storage(s,old) == base &&
+        saved_word(old,convert(u32,visit_count(old))) == last,"Discard mutated the mixed parent");
+    mixed_build(s,false,3,kept);
+    // Publication can either preserve or replace the borrowed first block.
+    // Never read first or book once the parent may have been released.
+    require(tw_native_accept(s,3) && old.borrowed == 0 && old.shared_bytes == 0 &&
+        old.copies.length == 0 && old.blocks.length == DictionaryBlocks &&
+        old.stats.history == history_storage(s,old) && visit_count(old) == visit_count(control),
+        "Invalid mixed publication");
+    var current = old.blocks.data[0].book;
+    require(current != null && current.owners == DictionaryBlocks && old.book_bytes == book_size(current),
+        "Incorrect mixed window ownership");
+    foreach (var block in &old.blocks) { require(block.book == current,"Mismatched mixed dictionary"); }
+    var end = convert(u32,DictionaryBlocks*VisitBlockRows+1);
+    require(visit_count(old) == end,"Wrong mixed visit count");
+    for (var id: u32 = 2; id <= end; ++id) {
+        var a = saved_row(old,id);
+        var b = saved_row(control,id);
+        var prefix = id <= convert(u32,kept*VisitBlockRows+1);
+        require(a.header == b.header && a.header == (prefix ? 7 : 9) &&
+            a.value == b.value && a.value == (prefix ? 11 : 33) &&
+            a.first == b.first && a.first == id-1 && a.second == 0 && b.second == 0 &&
+            a.next == b.next && a.next == (id == end || id == convert(u32,kept*VisitBlockRows+1) ? 0 : id+1),
+            "Mixed publication changed a value or producer");
+    }
+    require(old.stats.history <= cold+cold/8+4096,"Mixed window exceeds fresh storage allowance");
+}
+
+// Each cold variant has a constant code per block and identical gaps. The two endpoint controls must cost the same.
+fn check_book_drift(): void {
+    var s = tw_native_open();
+    defer tw_native_close(s);
+    var fresh = tw_native_open();
+    defer tw_native_close(fresh);
+    require(s != null && fresh != null,"Missing drift owners");
+    var edits: usize = 64;
+    var prefix = (DictionaryBlocks-edits)*VisitBlockRows;
+    var end: ReturnRange = {last:convert(u32,1+DictionaryBlocks*VisitBlockRows),..default};
+    for (var pass: usize = 0; pass < edits+2; ++pass) {
+        var host = pass == 1 ? fresh : s;
+        var t = &host.draft;
+        t.ranges.enabled = true;
+        host.coordinator.returned = true;
+        require(vector_reserve(&t.blocks,DictionaryBlocks+1) && vector_reserve(&t.visits,1),"Missing drift storage");
+        var first: usize = pass < 2 ? 0 : pass-2;
+        var stop = pass < 2 ? edits : first+1;
+        var cut: ReturnRange = {last:convert(u32,1+prefix+first*VisitBlockRows),..default};
+        if pass < 2 {
+            require(vector_push(&t.visits,init(SavedVisit){..default}),"Missing drift root");
+            mixed_span(t,prefix,7,11);
+        } else { require(retain_visits(s,&cut),"Lost drift prefix"); }
+        for (var i = first; i < stop; ++i) {
+            // Producers 2 and 3 hold equal words. Replace one block's shape and result.
+            var chain: Binding = default;
+            for (var j: usize = 0; j < VisitBlockRows; ++j) {
+                require(add_block_fields(t,convert(u64,22+i+(pass == 0 ? 0 : edits)),
+                    convert(u32,8+i),pass == 0 ? 2 : 3,0,&chain),"Missing drift row");
+            }
+        }
+        if pass >= 2 && stop < edits { require(retain_visits(s,&end),"Lost drift suffix"); }
+        require(pass < 2 || t.shared_bytes == (DictionaryBlocks-1)*PlainBlockBytes,"Wrong drift borrow charge");
+        require(finish(host),"Cannot finish drift window");
+        host.pending = convert(u32,pass+1);
+        var old = &host.old;
+        require(tw_native_accept(host,host.pending) && visit_count(old) == end.last && old.shared_bytes == 0 &&
+            old.borrowed == 0 && old.copies.length == 0 && history_storage(host,old) == old.stats.history,"Invalid drift publication");
+        var cold = fresh.old.stats.history;
+        var book = old.blocks.data[0].book;
+        require(pass >= 2 || (book != null && book.owners == DictionaryBlocks && book.shape_count == edits+1 &&
+            book.value_count == edits+1 && s.old.stats.history == old.stats.history),"Invalid drift controls");
+        require(pass < 2 || old.stats.history <= cold+cold/8+4096,"Successive sparse edits exceeded fresh storage");
+        // Check both equal producers, the cut and every carried or replaced suffix row.
+        for (var slot: usize = 0; slot < edits*VisitBlockRows+3; ++slot) {
+            var row = slot < 2 ? slot : prefix+slot-3;
+            var id = convert(u32,row+2); var a = saved_row(old,id);
+            var head = row < prefix;
+            var i: usize = head ? 0 : (row-prefix)/VisitBlockRows;
+            var changed = pass != 0 && i < stop;
+            var last = head ? row+1 == prefix : (row+1)%VisitBlockRows == 0;
+            require(a.header == (head ? 7 : convert(u32,8+i)) && a.first == (head ? id-1 : (changed ? 3 : 2)) &&
+                a.value == (head ? 11 : convert(u64,22+i+(changed ? edits : 0))) && a.second == 0 &&
+                a.next == (last ? 0 : id+1),"Drift changed a producer, result or forward link");
+        }
+    }
+}
+
+// Renumber shapes into consecutive runs or put two recurring results
+// next to each other so their IDs need just one bit.
+// Only the first turn changes order. Every later site recurs one block on.
+fn check_book_order(words: bool): void {
+    var s = tw_native_open();
+    var fresh = tw_native_open();
+    require(s != null && fresh != null,"Missing order controls");
+    defer tw_native_close(s);
+    defer tw_native_close(fresh);
+    var width = convert(u32,VisitBlockRows);
+    var end: ReturnRange = {last:1+convert(u32,DictionaryBlocks)*width,..default};
+    for (var pass: usize = 0; pass < 3; ++pass) {
+        var host = pass == 1 ? fresh : s;
+        var t = &host.draft;
+        host.coordinator.returned = true;
+        t.ranges.enabled = true;
+        require(vector_reserve(&t.blocks,DictionaryBlocks+1) &&
+            vector_push(&t.visits,init(SavedVisit){..default}),"Missing order root");
+        var links: Binding[GapRows] = default;
+        var count: usize = pass == 2 ? 1 : DictionaryBlocks;
+        for (var block: usize = 0; block < count; ++block) {
+            for (var i: u32 = 0; i < width; ++i) {
+                var reversed = pass == 0 && block == 0;
+                var site = !words && reversed ? width-1-i : i;
+                var index = reversed ? (i%2)*(width/2)+i/2 : i;
+                var value: u64 = words ? convert(u64,block == 0 ? index : i%2) : 11;
+                require(add_block_fields(t,value,7+site,convert(u32,draft_count(t)),0,&links[site]),
+                    "Cannot append ordered row");
+            }
+        }
+        if pass == 2 {
+            require(retain_visits(s,&end) && t.borrowed == DictionaryBlocks && t.copies.length == 1 &&
+                t.shared_bytes == (DictionaryBlocks-1)*PlainBlockBytes,"Lost ordered suffix");
+            for (var i: u32 = 0; i < width; ++i) {
+                require(link_visit(t,&links[i],2+width+i),"Cannot join the second turn");
+            }
+        }
+        require(finish(host),"Cannot seal ordered window");
+        host.pending = pass == 2 ? 2 : 1;
+        require(tw_native_accept(host,host.pending) && visit_count(&host.old) == end.last &&
+            host.old.stats.history == history_storage(host,&host.old),"Wrong order publication");
+        if pass == 0 {
+            var first = saved_row(&s.old,2);
+            require(first.header == (words ? 7 : 7+width-1) && first.next == (words ? 2+width : 1+2*width),
+                "Missing first turn");
+        }
+    }
+    for (var id: u32 = 2; id <= end.last; ++id) {
+        var a = saved_row(&s.old,id);
+        var b = saved_row(&fresh.old,id);
+        var row = id-2;
+        var value: u64 = words ? convert(u64,row < width ? row : row%2) : 11;
+        require(a.header == b.header && a.header == 7+row%width && a.value == b.value && a.value == value &&
+            a.first == b.first && a.first == id-1 && a.second == 0 && b.second == 0 &&
+            a.next == b.next && a.next == (id <= end.last-width ? id+width : 0),
+            "Dictionary order changed a value, producer or next visit");
+    }
+    var cold = fresh.old.stats.history;
+    require(s.old.stats.history <= cold+cold/8+4096,"Reordered dictionary exceeds fresh storage");
+}
+
+fn check_late_order(): void {
+    var s = tw_native_open();
+    require(s != null,"Missing late-order owner");
+    defer tw_native_close(s);
+    var t = &s.draft;
+    var width = convert(u32,VisitBlockRows);
+    var far = convert(usize,DistantInput+RelativeInput)/VisitBlockRows;
+    var changed = DictionaryBlocks/2;
+    require(changed > far && vector_reserve(&t.blocks,DictionaryBlocks+1) &&
+        vector_push(&t.visits,init(SavedVisit){..default}),"Missing late-order root");
+    t.ranges.enabled = true;
+    s.coordinator.returned = true;
+    var links: Binding[GapRows] = default;
+    for (var block: usize = 0; block < DictionaryBlocks; ++block) {
+        for (var i: u32 = 0; i < width; ++i) {
+            // The first block puts 0 and 1 at IDs 0 and 128. All distant
+            // operand shapes are established before the edited block too.
+            var value = block == 0 ? (i%(width/2))*2+i/(width/2) : i%2;
+            var id = convert(u32,draft_count(t)+1);
+            require(add_block_fields(t,convert(u64,value),7+i,id-1,
+                block < far ? 0 : id-RelativeInput,&links[i]),"Cannot append late-order row");
+        }
+    }
+    var end: ReturnRange = {last:convert(u32,draft_count(t)),complete_columns:complete_columns(t),..default};
+    require(finish(s),"Cannot pack late-order parent");
+    s.pending = 1;
+    require(tw_native_accept(s,1),"Cannot publish late-order parent");
+    var old = &s.old;
+    var book = old.blocks.data[0].book;
+    var prior = old.blocks.data[changed];
+    var columns = (DictionaryBlocks-far)*VisitBlockRows*sizeof(u32);
+    require(book != null && book.owners == DictionaryBlocks && book.value_count == VisitBlockRows &&
+        book.values[0] == 0 && book.values[VisitBlockRows/2] == 1 && prior.book == book &&
+        prior.used == VisitBlockRows && prior.distant != null && old.column_bytes == columns,
+        "Missing frozen order or distant column");
+
+    t.ranges.enabled = true;
+    require(retain_visits(s,&end),"Cannot borrow late-order window");
+    var p = private_block(t,changed);
+    require(p != null && p.distant != null && p.distant != prior.distant && t.copies.length == 1 &&
+        t.copies.data[0] == changed,"Missing private late-order block");
+    for (var i: usize = 0; i < VisitBlockRows; ++i) { writable_rows(p)[i].low = convert(u32,1-i%2); }
+    var base = draft_storage(t);
+    var work = 2*DictionarySlots*sizeof(u32)+VisitBlockRows*(sizeof(BlockShape)+sizeof(u64)+sizeof(u32))
+        +sizeof(BlockWindow)+sizeof(EncodedBlock)+sizeof(BlockCodes)+sizeof(GapScratch);
+    var direct = base+work+encoded_size(encoded_rows(prior));
+    pack_blocks(t);
+    var peak = t.packing_peak;
+    var replacement = t.blocks.data[changed];
+    require(t.copies.length == 1 && t.blocks.data[0] == old.blocks.data[0] &&
+        replacement.book == book && book.owners == DictionaryBlocks+1 && t.saved_bytes == old.saved_bytes &&
+        t.book_bytes == old.book_bytes && t.column_bytes == columns,"Losing trial replaced the dictionary");
+    for (var id: u32 = 2; id <= end.last; ++id) {
+        var block = convert(usize,id-2)/VisitBlockRows;
+        var i = (id-2)%width;
+        var row = saved_row(t,id);
+        var word = block == 0 ? (i%(width/2))*2+i/(width/2) : (block == changed ? 1-i%2 : i%2);
+        require(row.header == 7+i && row.value == convert(u64,word) && row.first == id-1 &&
+            row.second == (block < far ? 0 : id-RelativeInput) && row.next == (id <= end.last-width ? id+width : 0),
+            "Late replacement lost a result, producer or forward link");
+    }
+    s.pending = 2;
+    require(tw_native_discard(s,2) && book.owners == DictionaryBlocks && old.blocks.data[changed] == prior &&
+        saved_word(old,convert(u32,2+changed*VisitBlockRows)) == 0 && prior.distant[0] == RelativeInput,
+        "Late-order discard changed the parent");
+    require(peak == direct,"Unnecessary second dictionary trial");
+}
+
+// Block 1 originally introduces no IDs. Move the
+// first use of 255 from block 2 to block 1 without changing block 1's width.
+fn check_late_intro(): void {
+    var s = tw_native_open();
+    var fresh = tw_native_open();
+    require(s != null && fresh != null,"Missing introduction controls");
+    defer tw_native_close(s);
+    defer tw_native_close(fresh);
+    var width = convert(u32,VisitBlockRows);
+    var end: ReturnRange = {last:1+convert(u32,DictionaryBlocks)*width,..default};
+    for (var pass: usize = 0; pass < 2; ++pass) {
+        var host = pass == 0 ? s : fresh;
+        var t = &host.draft;
+        host.coordinator.returned = true;
+        t.ranges.enabled = true;
+        require(vector_reserve(&t.blocks,DictionaryBlocks+1) && resize_history(&t.visits,1) &&
+            vector_push(&t.visits,init(SavedVisit){..default}),"Missing introduction root");
+        var links: Binding[GapRows] = default;
+        for (var block: usize = 0; block < DictionaryBlocks; ++block) {
+            for (var i: u32 = 0; i < width; ++i) {
+                var value: u32 = i%2 == 0 ? 128 : 255;
+                if block == 0 { value = i%129; }
+                if block == 1 { value = pass == 1 && i == 2 ? 255 : (i%2)*128; }
+                if block >= 2 && block < 18 { value = convert(u32,block-2)*width+i; }
+                require(add_block_fields(t,convert(u64,value),7+i,convert(u32,draft_count(t)),0,&links[i]),
+                    "Cannot append introduction row");
+            }
+        }
+        require(finish(host),"Cannot seal introduction control");
+        host.pending = 1;
+        require(tw_native_accept(host,1),"Cannot publish introduction control");
+        var blocks = host.old.blocks.data;
+        var book = blocks[0].book;
+        require(book != null && book.owners == DictionaryBlocks && book.value_count == 4096 &&
+            book.through[0].value == 129 && book.through[1].value == (pass == 0 ? 129 : 130) &&
+            book.through[2].value == 256 && encoded_rows(blocks[1]).word_width == 8 &&
+            encoded_rows(blocks[18]).word_width == (pass == 0 ? 7 : 1),"Wrong first-use controls");
+    }
+    var next = &s.draft;
+    next.ranges.enabled = true;
+    require(retain_visits(s,&end),"Cannot borrow introduction window");
+    var p = private_block(next,1);
+    require(p != null && next.copies.length == 1 && next.copies.data[0] == 1 &&
+        next.shared_bytes == (DictionaryBlocks-1)*PlainBlockBytes && writable_rows(p)[2].low == 0,
+        "Wrong private introduction");
+    writable_rows(p)[2].low = 255;
+    require(finish(s),"Cannot seal introduction repair");
+    s.pending = 2;
+    require(tw_native_accept(s,2) && visit_count(&s.old) == end.last && visit_count(&fresh.old) == end.last &&
+        s.old.stats.history == history_storage(s,&s.old),"Wrong introduction publication");
+    for (var id: u32 = 2; id <= end.last; ++id) {
+        var a = saved_row(&s.old,id);
+        var b = saved_row(&fresh.old,id);
+        require(a.header == b.header && a.header == 7+(id-2)%width && a.value == b.value &&
+            a.first == b.first && a.first == id-1 && a.second == 0 && b.second == 0 &&
+            a.next == b.next && a.next == (id <= end.last-width ? id+width : 0),
+            "Introduction changed a result, producer or next visit");
+    }
+    var cold = history_storage(fresh,&fresh.old);
+    require(s.old.stats.history <= cold+cold/8+4096,"Zero prior introductions exceeded fresh storage");
+}
+
+// Removing one independent site turns an open streaming window into the
+// final complete window. The one-use sites no longer need pending links.
+fn check_closed_window(): void {
+    var s = tw_native_open();
+    var fresh = tw_native_open();
+    require(s != null && fresh != null,"Missing closed window controls");
+    defer tw_native_close(s);
+    defer tw_native_close(fresh);
+    var count = DictionaryBlocks*VisitBlockRows;
+    var singles = 64*VisitBlockRows;
+    var prefix = count-singles;
+    var end: ReturnRange = {last:convert(u32,count+1),..default};
+    for (var pass: usize = 0; pass < 2; ++pass) {
+        var host = pass == 0 ? s : fresh;
+        var t = &host.draft;
+        t.ranges.enabled = true;
+        host.coordinator.returned = true;
+        require(vector_reserve(&t.blocks,DictionaryBlocks+1) &&
+            vector_push(&t.visits,init(SavedVisit){..default}),"Missing closed window root");
+        mixed_span(t,prefix,7,11);
+        for (var i: usize = 0; i < singles; ++i) {
+            require(add_block_fields(t,22,8+convert(u32,i),convert(u32,draft_count(t)),0,null),
+                "Cannot append one-use site");
+        }
+        if pass == 0 {
+            var steps: CompiledEntryStep[2] = default;
+            steps[1].tag = convert(u32,NativeOpcode.Return)+1;
+            var lane = &host.coordinator;
+            lane.owner = host;
+            host.lane = lane;
+            host.steps = &steps[0];
+            host.sites = countof(steps);
+            require(open_lane(host,lane) && site_binding(lane,1) != null &&
+                vector_push(&host.order,init(Boundary){lane:lane,site:1,kind:NativeOpcode.Return,..default}),
+                "Missing return after streamed visits");
+            var work = workspace_storage(host);
+            require(add_block_fields(t,33,8+convert(u32,singles),0,0,null),"Cannot open next window");
+            var last = t.blocks.data[DictionaryBlocks-1];
+            require(last.book != null && gap_count(encoded_rows(last)) == VisitBlockRows,
+                "Missing open link reservations");
+            var peak = t.packing_peak+work;
+            require(work != 0 && t.packing_peak > draft_storage(t) && host.repair_bytes < peak,
+                "Missing transient packing peak");
+            var limit = host.limit;
+            var stats = t.stats;
+            host.limit = draft_count(t);
+            require(!validate_order(host) && host.problem != null && strcmp(host.problem,"Trace limit") == 0 &&
+                draft_count(t) == host.limit && lane.completion == 0 && workspace_storage(host) == work,
+                "Expected rejected return after streaming");
+            require(t.packing_peak == 0 && host.repair_bytes == peak,
+                "Failed validation lost streaming storage");
+            require(!finish(host),"Failed return reached publication");
+            // Remove only the synthetic boundary. The rejected append wrote no row.
+            release_work(host);
+            vector_dispose(&host.order);
+            host.problem = null;
+            host.limit = limit;
+            host.steps = null;
+            host.sites = 0;
+            host.lane = null;
+            *lane = {returned:true,..default};
+            t.stats = stats;
+        }
+        require(finish(host),"Cannot seal closed window control");
+        host.pending = 1;
+        require(tw_native_accept(host,1),"Cannot publish closed window control");
+    }
+    var old = &s.old;
+    var cold = history_storage(fresh,&fresh.old);
+    var base = history_storage(s,old);
+    var prior = old.blocks.data[DictionaryBlocks-1];
+    for (var ticket: u32 = 2; ticket <= 3; ++ticket) {
+        var next = &s.draft;
+        next.ranges.enabled = true;
+        require(retain_visits(s,&end) && next.borrowed == DictionaryBlocks && next.copies.length == 0 &&
+            next.blocks.data[DictionaryBlocks-1] == prior && finish(s),"Cannot close borrowed window");
+        s.pending = ticket;
+        if ticket == 2 {
+            require(tw_native_discard(s,ticket) && !tw_native_accept(s,ticket) && s.accepted == 1 &&
+                old.blocks.data[DictionaryBlocks-1] == prior && history_storage(s,old) == base &&
+                visit_count(old) == end.last+1 && saved_word(old,end.last+1) == 33,"Discard changed open window");
+        } else { require(tw_native_accept(s,ticket),"Cannot publish closed window"); }
+    }
+    require(visit_count(old) == end.last && visit_count(&fresh.old) == end.last &&
+        old.borrowed == 0 && old.shared_bytes == 0 && old.copies.length == 0 &&
+        old.stats.history == history_storage(s,old),"Wrong closed window ownership");
+    for (var id: u32 = 2; id <= end.last; ++id) {
+        var a = saved_row(old,id);
+        var b = saved_row(&fresh.old,id);
+        var stop = convert(u32,prefix+1);
+        require(a.header == b.header && a.header == (id <= stop ? 7 : 7+id-stop) &&
+            a.value == b.value && a.value == (id <= stop ? 11 : 22) &&
+            a.first == b.first && a.first == id-1 && a.second == 0 && b.second == 0 &&
+            a.next == b.next && a.next == (id < stop ? id+1 : 0),"Closed window changed a raw visit");
+    }
+    require(old.stats.history <= cold+cold/8+4096,"Closed window retained open link storage");
+}
+
+fn check_regrowth(zero: u64, nan: u64): void {
+    var s = tw_native_open();
+    require(s != null,"Missing regrowth owner");
+    defer tw_native_close(s);
+    s.coordinator.returned = true;
+    var old = &s.old;
+    var next = &s.draft;
+    next.ranges.enabled = true;
+    var count = convert(u32,DictionaryBlocks*VisitBlockRows);
+    var chain: Binding = default;
+    // The first producer outside both short encodings belongs to a complete
+    // borrowed block. Its gap must survive expansion, repacking and discard.
+    var reader = DistantInput+RelativeInput;
+    var index = convert(usize,reader-2)/VisitBlockRows;
+    require(resize_history(&next.visits,1) &&
+        vector_push(&next.visits,init(SavedVisit){..default}),"Missing regrowth prefix");
+    for (var i: u32 = 0; i < count-1; ++i) {
+        require(add_block_fields(next,i%2 == 0 ? zero : nan,7,i+1,i+2 == reader ? DistantInput : 0,&chain),
+            "Missing regrowth row");
+    }
+    // A fresh short window has no book. Finish its packing before adding
+    // the independent last site, so deletion never cuts a forward link.
+    var short: ReturnRange = {last:count,complete_columns:complete_columns(next),..default};
+    pack_blocks(next);
+    var small = history_storage(s,next);
+    require(next.book_bytes == 0 && add_block_fields(next,nan,8,count,0,null) &&
+        finish(s) && next.book_bytes != 0,"Missing cold dictionary window");
+    s.pending = 1;
+    require(tw_native_accept(s,1),"Cannot publish cold dictionary window");
+    var full = history_storage(s,old);
+    var cold_peak = s.repair_bytes;
+    var probe = old.blocks.data[index];
+    require(full < small/2 && probe.used == 1 && probe.distant != null && probe.distant[0] == RelativeInput &&
+        saved_row(old,reader).second == DistantInput,"Missing distant cold control");
+
+    for (var ticket: u32 = 2; ticket <= 4; ++ticket) {
+        s.repair_bytes = 0;
+        next.ranges.enabled = true;
+        var parent = old.blocks.data[index];
+        var column = parent.distant;
+        require(retain_visits(s,&short) && next.borrowed == DictionaryBlocks-1 &&
+            next.blocks.data[index] == parent && next.copies.length == 0,"Missing borrowed prefix");
+        if ticket != 2 {
+            require(old.book_bytes == 0 && add_block_fields(next,nan,8,count,0,null),"Cannot regrow last site");
+        }
+        var shared = next.shared_bytes;
+        require(finish(s),"Cannot finish resized window");
+        var replacement = next.blocks.data[index];
+        require(replacement != parent && replacement.distant != null && replacement.distant != column &&
+            replacement.capacity == parent.capacity && replacement.used == 1 && replacement.distant[0] == RelativeInput &&
+            (replacement.book != null) == (ticket != 2) && next.copies.length == next.borrowed &&
+            next.shared_bytes == 0 && old.blocks.data[index] == parent && parent.distant == column &&
+            saved_row(next,reader).second == DistantInput && saved_row(old,reader).second == DistantInput,
+            "Resized window borrowed or lost a distant column");
+        // Regrowth packs exactly the cold rows. Subtract the plain parent
+        // blocks, then add the private index and cloned distant allocation.
+        var peak = ticket == 2 ? draft_storage(next)+workspace_storage(s) :
+            cold_peak-shared+next.copies.capacity*sizeof(usize)+convert(usize,parent.capacity)*sizeof(u32);
+        require(s.repair_bytes == peak,"Wrong resized window peak");
+        require(next.copies.data[index] == index,"Missing private distant block");
+        s.pending = ticket;
+        if ticket == 3 {
+            require(tw_native_discard(s,ticket) && !tw_native_accept(s,ticket) && s.accepted == 2 &&
+                old.blocks.data[index] == parent && parent.distant == column && column[0] == RelativeInput &&
+                saved_row(old,reader).second == DistantInput && history_storage(s,old) == small &&
+                visit_count(old) == count,"Discard damaged the short parent");
+            continue;
+        }
+        require(tw_native_accept(s,ticket),"Cannot publish resized window");
+        var cold = ticket == 2 ? small : full;
+        var end = ticket == 2 ? count : count+1;
+        require(old.stats.history == history_storage(s,old) && visit_count(old) == end &&
+            old.shared_bytes == 0 && old.borrowed == 0,"Wrong resized ownership or charge");
+        require(old.stats.history <= cold+cold/8+4096,"Resized history exceeds fresh storage allowance");
+        require(old.blocks.data[index] == replacement && old.stats.history == cold,
+            "Resized window did not recover cold storage");
+        for (var id: u32 = 2; id <= end; ++id) {
+            var row = saved_row(old,id);
+            require(row.value == (id%2 == 0 ? zero : nan) && row.first == id-1 &&
+                row.second == (id == reader ? DistantInput : 0) &&
+                row.header == (id == count+1 ? 8 : 7) && row.next == (id < count ? id+1 : 0),
+                "Lost a resized row, producer or forward link");
+        }
+    }
+
+    // Model an earlier draft that could not allocate a dictionary. The
+    // next draft may borrow the whole window, even the distant column.
+    for (var i: usize = 0; i < DictionaryBlocks; ++i) {
+        require(private_block(old,i) != null,"Cannot expand the cold window");
+    }
+    old.stats.history = history_storage(s,old);
+    var plain = old.stats.history;
+    require(old.book_bytes == 0 && old.saved_bytes == 0 && plain > full+full/8+4096,
+        "Missing plain parent control");
+    var whole: ReturnRange = {last:count+1,complete_columns:complete_columns(old),..default};
+    for (var ticket: u32 = 5; ticket <= 6; ++ticket) {
+        s.repair_bytes = 0;
+        next.ranges.enabled = true;
+        var parent = old.blocks.data[index];
+        var column = parent.distant;
+        require(retain_visits(s,&whole) && next.borrowed == DictionaryBlocks &&
+            next.copies.length == 0 && next.blocks.data[index] == parent,"Missing whole plain window");
+        require(finish(s),"Cannot finish borrowed plain window");
+        var replacement = next.blocks.data[index];
+        require(next.book_bytes != 0 && replacement != parent && replacement.distant != null &&
+            replacement.distant != column && replacement.used == 1 && replacement.distant[0] == RelativeInput &&
+            saved_row(next,reader).second == DistantInput && next.shared_bytes == 0 &&
+            next.copies.length == DictionaryBlocks && old.blocks.data[index] == parent &&
+            parent.distant == column && history_storage(s,old) == plain,"Borrowed plain window was not repacked privately");
+        s.pending = ticket;
+        if ticket == 5 {
+            require(tw_native_discard(s,ticket) && !tw_native_accept(s,ticket) && s.accepted == 4 &&
+                old.blocks.data[index] == parent && parent.distant == column &&
+                saved_row(old,reader).second == DistantInput && history_storage(s,old) == plain,
+                "Discard damaged the plain parent");
+        } else {
+            require(tw_native_accept(s,ticket) && old.stats.history == history_storage(s,old) &&
+                old.stats.history <= full+full/8+4096 && old.shared_bytes == 0 && old.borrowed == 0 &&
+                old.blocks.data[index] == replacement && saved_row(old,reader).second == DistantInput,
+                "Cannot publish the repacked plain window");
+        }
+    }
 }
 
 // Keep a call and a forward link open across the packing boundary.
 // Both the accepted history and a cancelled draft may refer to the book.
 fn check_streaming_blocks(): void {
+    check_index_peak();
     var s = tw_native_open();
     require(s != null,"Missing streaming block owner");
     defer tw_native_close(s);
@@ -1685,7 +2353,8 @@ fn check_streaming_blocks(): void {
         require(next.packing_peak == unsealed+work+encoded_size(encoded_rows(first))+encoded_size(encoded_rows(last)),
             "Missing dictionary scratch or replacement block");
         require(next.packing_peak > own,"Missing packing scratch");
-        measure_packed_draft(s);
+        if revision == 2 { require(validate_order(s),"Cannot validate packed draft"); }
+        else { close_threads(s); }
         require(next.packing_peak == 0 && s.repair_bytes == peak,"Packing lost the live prefix map");
         s.scratch_bytes -= scratch;
         s.pending = revision;
@@ -1734,6 +2403,17 @@ fn check_streaming_blocks(): void {
     require(next.copies.length == 1 && next.book_bytes == 0 && next.shared_bytes == 0 &&
         next.saved_bytes == 0 && tw_native_accept(s,6) && old.blocks.data[0].book == null &&
         saved_word(old,2) == zero+7 && saved_word(old,3) == nan,"Short prefix retained a large dictionary");
+    check_regrowth(zero,nan);
+    check_closed_window();
+    check_mixed_book(1);
+    check_mixed_book(DictionaryBlocks*3/4);
+    check_mixed_book(DictionaryBlocks-64);
+    check_mixed_book(DictionaryBlocks-4);
+    check_book_drift();
+    check_book_order(false);
+    check_book_order(true);
+    check_late_intro();
+    check_late_order();
 }
 
 // A later call reads from the first call and takes control from the
@@ -1977,7 +2657,13 @@ fn check_shifted_moves(packed: bool): void {
             if i == 2*width { row.value = 0; }
             var site: u32 = i == 2*width+3 ? 1 : 3;
             require(vector_push(&old.tails,init(VisitTail){site,id-2,id-1,length}),"Missing move inputs");
+        } else if i > width && i < 2*width && i != width+31 {
+            // Consecutive shapes point back to the same moved producer.
+            // The last bit of the first lane returns to the common shape.
+            row.second = width+2;
         }
+        if packed && id == DistantInput+RelativeInput { row.second = DistantInput; }
+        if packed && i == 2*width+4 { row.value = 0x100000008; }
         require(add_block_fields(old,row.value,row.header,row.first,row.second,
             row.header == 1 ? &chain : null),"Missing moved row");
     }
@@ -1987,7 +2673,8 @@ fn check_shifted_moves(packed: bool): void {
     require(vector_push(&old.ranges.returns,range) && move_visits(&s,&shift,&range) &&
         next.borrowed == blocks && (old.blocks.data[2].book != null) == packed,"Missing shifted blocks");
     if packed {
-        require(gap_entries(encoded_rows(old.blocks.data[2])) != 0,"Missing compressed shifted distances");
+        require(old.blocks.data[1].book != null && run_shapes(encoded_rows(old.blocks.data[1])) &&
+            gap_entries(encoded_rows(old.blocks.data[2])) != 0,"Missing shifted shape runs or distances");
     }
     for (var id: u32 = 2; id <= range.last; ++id) {
         var a = read_visit(old,id);
@@ -2036,6 +2723,7 @@ fn check_shifted_moves(packed: bool): void {
     require(retain_visits(&s,end) && next.blocks.data[1] == shared &&
         read_visit(next,moved).control == moved-2 && link_resume(next,moved+1,moved+3) &&
         next.blocks.data[1] != shared && read_visit(next,moved).inputs[1] == moved-1 &&
+        saved_row(next,moved+31).second == 0 && saved_row(next,wide-1).second == moved &&
         next.blocks.data[2] == original && read_visit(next,wide).value == 1 &&
         link_resume(next,wide+1,wide+3) && next.blocks.data[2] != original &&
         saved_word(next,wide) == 1 && saved_row(next,wide).value == 1,
@@ -2054,6 +2742,27 @@ fn check_shifted_moves(packed: bool): void {
         "Partial retention moved a transfer twice");
     s.pending = 5;
     require(tw_native_discard(&s,5),"Lost a partially retained transfer");
+    if packed {
+        var reader = DistantInput+RelativeInput+1;
+        var index = convert(usize,reader-3)/VisitBlockRows;
+        var prior = old.blocks.data[index];
+        next.ranges.enabled = true;
+        require(retain_visits(&s,end) && next.blocks.data[2] == original && prior.book != null &&
+            next.blocks.data[index] == prior && prior.used == 1,"Missing shifted borrowed blocks");
+        for (var i = blocks-32; i < blocks; ++i) {
+            var p = private_block(next,i);
+            require(p != null,"Cannot rewrite mixed suffix");
+            for (var j: usize = 0; j < VisitBlockRows; ++j) { writable_rows(p)[j].low = 33; }
+        }
+        pack_blocks(next);
+        var b = next.blocks.data[2]; var far = next.blocks.data[index];
+        require(b.book != null && b.book != original.book && far.book == b.book && block_upper(b) == VisitMaskBytes &&
+            coded_word(b.book,encoded_rows(b),0) == 0 && coded_shape(b.book,encoded_rows(b),0).second == 1 &&
+            saved_word(next,wide) == 1 && saved_row(next,wide).second == 2 && saved_word(next,wide+4) == 0x100000008 &&
+            far.distant != null && far.distant != prior.distant && read_visit(next,reader).inputs[1] == DistantInput+1 &&
+            saved_word(next,end.last-1) == 33,"Repacking changed a shifted operand or transfer");
+        dispose(next);
+    }
     var reverse: u32[3] = {0,0,1};
     var undo: CallShift = {before:2,after:1,prefix:2,bindings:&reverse[0],transfer_start:1,
         transfers:maxof(usize),tails:maxof(usize),..default};
@@ -2065,6 +2774,7 @@ fn check_shifted_moves(packed: bool): void {
     s.pending = 6;
     require(tw_native_accept(&s,6) && read_visit(old,moved-1).control == moved-3 &&
         old.blocks.data[2] == original && read_visit(old,wide-1).value == 0 &&
+        saved_row(old,wide-2).second == moved-1 &&
         saved_word(old,wide-1) == 0 && bytes_compare(old.transfers.data,old.transfers.length,"123456789",9) == 0,
         "Undo lost the original control edge");
 }
@@ -2943,4 +3653,30 @@ export fn main(argc: i32, argv: u8**): i32 {
         project(s,null,0);
     }
     return 0;
+}
+
+// The incoming reader index is allocated after the recording lanes close.
+// A short final window has no subsequent pack to sample the new storage.
+fn check_index_peak(): void {
+    var s = tw_native_open();
+    require(s != null,"Missing fresh index owner");
+    defer tw_native_close(s);
+    s.coordinator.returned = true;
+    s.isolated = true;
+    s.call_block_rows = 1;
+    s.input_id = 1;
+    var t = &s.draft;
+    t.observed = 1;
+    var r = &t.ranges;
+    r.enabled = true;
+    require(push_private(&t.read_ids,s.input_id) &&
+        vector_push(&t.visits,init(SavedVisit){..default}) &&
+        vector_push(&t.visits,init(SavedVisit){..default}) &&
+        add_block_fields(t,0,3,2,0,null) &&
+        vector_push(&r.outer,convert(u32,1)) && vector_push(&r.outer,convert(u32,2)) && vector_push(&r.outer,convert(u32,3)) &&
+        vector_push(&r.returns,init(ReturnRange){last:3,..default}),"Missing fresh indexed call");
+    close_threads(s);
+    var before = draft_storage(t)+workspace_storage(s);
+    require(finish(s) && r.boundary == 1 && r.incoming.length == 3,"Missing incoming reader index");
+    require(s.repair_bytes == before+r.incoming.capacity*sizeof(u32),"Uncharged fresh reader index");
 }

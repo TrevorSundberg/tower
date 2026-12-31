@@ -100,6 +100,7 @@ library/key_codes.tower
 library/libc.tower
 library/link_name.tower
 library/log2f.tower
+library/loopback.tower
 library/lzma_decode.tower
 library/lzma_encode.tower
 library/lzx.tower

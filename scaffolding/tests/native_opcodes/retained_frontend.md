@@ -15,10 +15,21 @@ goes to stream 2 followed by its zero-based byte offset as a Linux x64
 `usize`. The guest resolves that offset in the file that owns the error
 through the CLI's source map. If no source maps to the error, the guest
 keeps the compiler's original offset.
-With `--check`, the host discards and retries the first edit, rejects the
-discarded ticket and verifies that the accepted history survived. Every
-revision runs an ordinary reference. Every edit also gets an independent
-fresh recording. The [shared verifier](compiler_splices.tower) checks
+
+With `--check`, the host compares the first proposed edit with ordinary
+execution before discarding it and retrying. It checks the packet bytes,
+read count, final input cursor, whether any read was short and the bytes
+on each stream, including diagnostics. The ordinary guest cannot attest
+to the boundaries or interleaving of individual writes. Discard must
+preserve the accepted digest and storage, invalidate the preview and
+reject a late acknowledgement. Before and after discard the host also
+checks that the writes cover the selected trace's output buffer in order.
+This catches an offset into a different write with identical bytes.
+The initial recording and every accepted
+revision run an ordinary reference. Each accepted edit also gets an
+independent fresh recording. The discard timer excludes the ordinary
+comparison. Process time and peak memory include it while the draft is
+live. The [shared verifier](compiler_splices.tower) checks
 the producer edges, occurrence order, heap requests, digest, retained
 storage and broad repair limits. One worker walks the two histories
 together, comparing each pair of links while accumulating
@@ -235,9 +246,10 @@ the initial interval. `rejoined_ops` counts the part of `shared_ops` in
 later calls. `relocated_rows` counts occurrences that
 changed logical position, including literal rows. `shared_blocks` and
 `shared_rows` count storage retained directly from the previous history,
-excluding private copies. For a shifted interval, subtract `shared_rows`
-from `relocated_rows` to count rows outside the surviving shared blocks.
-Those rows include partial blocks and any blocks copied to patch a link.
+excluding private copies. Only when all shared blocks moved can you
+subtract `shared_rows` from `relocated_rows` to count rows outside the
+surviving shared blocks. Those rows include partial blocks and any
+blocks copied to patch a link or rebuild a dictionary.
 The recorder still visits block headers, translates extended operands
 and reinstalls memory producers. The revision timer includes that work.
 
@@ -336,7 +348,8 @@ This two-candidate run prints `complete=0`.
 
 The driver uses the [original proposal order](../temporal_slice/session.tower).
 Number candidates from one. Before candidates 2, 13, 24 and every eleventh
-thereafter, discard that proposal, reject a late acknowledgement and
+thereafter, run the same preview checks against the ordinary
+guest, discard that proposal, reject a late acknowledgement and
 check that repeating the published parent executes and inspects zero
 guest operations. After candidates 4, 11, 18 and every seventh thereafter,
 undo to candidate 1. The log identifies edits (0), cancellations (1),

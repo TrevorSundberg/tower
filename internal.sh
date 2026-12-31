@@ -166,14 +166,14 @@ prepare_ide() {
 install_playground_packages() {
   release_phase_boundary 'locked Playground packages'
   npm ci --prefer-offline --prefix playground
-  # Hook fixtures have private Git repositories and need no compiler build.
-  release_phase_boundary 'commit hook checks'
-  python3 tests/test-precommit-gate.py
   release_phase_boundary
 }
 check_ide() {
   release_phase_boundary 'IDE reactor tests'
   TOWER_TEST_WASM="$core_state/ide.wasm" npm run test:ide --prefix playground -- "$core_state/ide.wasm"
+  # Hook fixtures have private Git repositories. Site packaging needs only the npm step here.
+  release_phase_boundary 'commit hook checks'
+  python3 tests/test-precommit-gate.py
   release_phase_boundary
 }
 prepare_reactors() {

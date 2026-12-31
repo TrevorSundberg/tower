@@ -5,10 +5,12 @@ import {NativeOpcode,NativeOpcodeOperands,native_source_at} from ..backend.nativ
 import ..library.bytes;
 import ..library.bytes_types;
 import {strlen,now} from compiler_input;
-import {Totals,record,edit,report,verify_history} from compiler_splices;
-import {require,project} from serial_checks;
+import {Totals,record,edit,report,verify_history,digest} from compiler_splices;
+import {require,project,compare,output_problem} from serial_checks;
+import {check_expired} from serial_traps;
+import oracle;
 
-struct Producers { store: u32; returned: u32; }
+struct Producers { store: u32; returned: u32; store_id: u32; returned_id: u32; }
 struct Splice { text: u8*; prefix: usize; suffix: usize; }
 
 // A conversion fails inside the innermost, non-void call. No parent
@@ -683,23 +685,75 @@ fn check_recursion(s: Serial*, rounds: usize, slots: bool): i32 {
 
 // The first stdout byte comes from a store in the selected function.
 // The second comes through the call's return value and a store in the caller.
-fn producers(s: Serial*, output: usize): Producers {
+fn producers(t: Trace*, output: usize, sites: Producers*): u8* {
     var store: u32 = 0;
     var result: u32 = 0;
-    for (var k: usize = 0; k < stored_uses(&s.old); ++k) {
-        var edge = use_at(&s.old,k);
+    for (var k: usize = 0; k < stored_uses(t); ++k) {
+        var edge = use_at(t,k);
         if edge.reader != output { continue; }
+        if edge.writer == 0 || edge.writer >= output || result != 0 { return "Unexpected callback producer"; }
         if store == 0 { store = edge.writer; }
         else { result = edge.writer; }
     }
-    require(store != 0 && result != 0 && store != result,"Missing callback stores");
-    var id = read_visit(&s.old,result).inputs[0];
-    require(id != 0,"Missing callback return");
-    var phi = read_visit(&s.old,id);
+    if result == 0 || result == store { return "Missing callback stores"; }
+    var id = read_visit(t,result).inputs[0];
+    if id == 0 || id >= result { return "Missing callback return"; }
+    var phi = read_visit(t,id);
     var span = native_source_at(tower_native_sources_v1(),phi.site);
-    require(phi.inputs[0] != 0 && span != null && span.end-span.start == strlen("selected(&result[0],bytes)"),
-        "Missing incoming callback value or call span");
-    return {read_visit(&s.old,store).site,read_visit(&s.old,phi.inputs[0]).site};
+    if phi.inputs[0] == 0 || phi.inputs[0] >= id || span == null ||
+        span.end-span.start != strlen("selected(&result[0],bytes)") {
+        return "Missing incoming callback value or call span";
+    }
+    *sites = {read_visit(t,store).site,read_visit(t,phi.inputs[0]).site,store,phi.inputs[0]};
+    return null;
+}
+
+// Reuse the scheduled Laa -> Raa cancellation. Both write "aa" to
+// stdout. Only the parent writes "a" to stderr.
+fn cancel_callback(s: Serial*, input: ByteBuffer*, totals: Totals*): Producers {
+    var accepted = s.accepted;
+    var ticket = s.latest+1;
+    var parent = digest(s);
+    var observed = s.old.observed;
+    var short_read = s.old.short_read;
+    require(bytes_compare(s.old.input.data,s.old.input.length,"Laa",3) == 0 &&
+        bytes_compare(input.data,input.length,"Raa",3) == 0,"Wrong callback preview inputs");
+    require(!tw_native_splice(s,accepted-1,ticket,0,1,input.data,1),"Accepted a stale callback base");
+    require(tw_native_splice(s,accepted,ticket,0,1,input.data,1),tw_native_problem(s) ?? "Refused callback preview");
+    check_expired(s,0);
+    check_expired(s,accepted);
+    var t = preview_trace(s,ticket);
+    var m: Receipt;
+    var write: Write;
+    var distinct = t != null && tw_native_metrics(s,&m) && m.pending == ticket && m.accepted == accepted &&
+        m.reads == 1 && m.writes == 1 && m.stdout_bytes == 2 && m.stderr_bytes == 0 &&
+        tw_native_preview_trap(s,ticket) == null && tw_native_preview_write(s,ticket,0,&write) &&
+        write.stream == 1 && write.size == 2 && write.source != null &&
+        write.source.end-write.source.start == strlen("platform_write(1,&result[0],sizeof(result))") &&
+        s.old.effects.length == 2 && observed == oracle_position && short_read == (oracle_short_reads != 0) &&
+        s.old.observed == observed && s.old.short_read == short_read &&
+        bytes_compare(oracle_stdout.data,oracle_stdout.length,"aa",2) == 0 &&
+        oracle_stderr.length == 1 && oracle_stderr.data[0] == *"a" &&
+        output_problem(s,0,s.old.effects.length) == null && output_problem(s,ticket,m.writes) != null;
+    fresh(input.data,input.length);
+    var matches = distinct && oracle_reads == m.reads && t.observed == oracle_position &&
+        t.short_read == (oracle_short_reads != 0) && oracle_stderr.length == 0 &&
+        bytes_compare(oracle_stdout.data,oracle_stdout.length,"aa",2) == 0 &&
+        output_problem(s,ticket,m.writes) == null && output_problem(s,0,s.old.effects.length) != null;
+    var pending: Producers = default;
+    var problem = matches ? producers(t,write.occurrence,&pending) :
+        "Callback preview confused accepted and pending writes";
+    require(tw_native_discard(s,ticket) && !tw_native_accept(s,ticket) && s.accepted == accepted &&
+        s.pending == 0 && s.latest == ticket && s.old.observed == observed && s.old.short_read == short_read &&
+        digest(s) == parent && trace_storage(&s.draft) == 0 && workspace_storage(s) == 0,
+        "Cancelled callback changed history or retained scratch");
+    check_expired(s,ticket);
+    require(!tw_native_splice(s,accepted,ticket,0,1,input.data,1),"Reused a cancelled callback ticket");
+    fresh(s.old.input.data,s.old.input.length);
+    compare(s);
+    require(problem == null,problem);
+    ++totals.cancelled;
+    return pending;
 }
 
 fn check_callbacks(s: Serial*, rounds: usize): i32 {
@@ -720,7 +774,9 @@ fn check_callbacks(s: Serial*, rounds: usize): i32 {
         for (var i: usize = 0; i < countof(sequence); ++i) {
             var step = &sequence[i];
             require(bytes_assign_text(&input,step.text,strlen(step.text)),"Cannot form callback input");
-            edit(s,&input,&totals,step.prefix,step.suffix,i == 5 ? 0 : 1,i == 1 || i == 6);
+            var pending: Producers = default;
+            if i == 1 { pending = cancel_callback(s,&input,&totals); }
+            edit(s,&input,&totals,step.prefix,step.suffix,i == 5 ? 0 : 1,i == 6);
             if i == 2 { require(s.old.stats.executed == 1,"Inactive callback consumed an edit"); }
             var effect: usize = 0;
             for (var j: usize = 0; j+3 <= input.length; j += 3) {
@@ -736,13 +792,31 @@ fn check_callbacks(s: Serial*, rounds: usize): i32 {
                     write.bytes[0] == want && write.bytes[1] == want && write.source != null &&
                     write.source.end-write.source.start == strlen("platform_write(1,&result[0],sizeof(result))"),
                     "Wrong callback stdout");
-                var actual = producers(s,write.occurrence);
+                var actual: Producers;
+                var problem = producers(&s.old,write.occurrence,&actual);
+                require(problem == null,problem);
+                if i == 1 {
+                    require(pending.store_id == actual.store_id && pending.returned_id == actual.returned_id,
+                        "Preview and accepted callback occurrences differ");
+                }
                 var sites = first ? &left : &right;
                 if sites.store == 0 { *sites = actual; }
                 require(sites.store == actual.store && sites.returned == actual.returned,"Stale callback producer");
             }
             require(effect == s.old.effects.length,"Retired write survived callback change");
+            if i == 0 && round == 0 {
+                // Laa writes a to stderr and aa to stdout. Borrowing the
+                // first a gives identical bytes with the wrong owner.
+                var output = &s.old.effects.data[1];
+                var start = output.start;
+                output.start = s.old.effects.data[0].start;
+                var invalid = output_problem(s,0,effect);
+                output.start = start;
+                require(invalid != null && output_problem(s,0,effect) == null,"Aliased callback output");
+            }
             if i == 1 {
+                require(pending.store == right.store && pending.returned == right.returned,
+                    "Preview and accepted callback producers differ");
                 require(left.store != right.store && left.returned != right.returned,"Equal bytes kept prior producers");
             }
         }

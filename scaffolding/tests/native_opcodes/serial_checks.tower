@@ -13,19 +13,55 @@ fn require(ok: bool, reason: u8*): void {
     trap(reason,1);
 }
 
-fn compare(s: Serial*): void {
+// The semantic digest does not include physical offsets. Check these
+// separately, even after discard when the oracle still has draft bytes.
+fn ordered_writes(t: Trace*): bool {
+    var cursor: usize = 0;
+    foreach (var &effect in &t.effects) {
+        if effect.start != cursor || effect.size > t.output.length-cursor { return false; }
+        cursor += effect.size;
+    }
+    return cursor == t.output.length;
+}
+
+// Ticket zero selects accepted writes. A failed preview comparison must
+// still let the caller discard its ticket and verify the original parent.
+fn output_problem(s: Serial*, ticket: u32, count: usize): u8* {
+    var t = ticket == 0 ? &s.old : preview_trace(s,ticket);
+    if t == null || count != t.effects.length { return "Invalid write ticket or count"; }
     var offset: usize[2] = default;
-    for (var i: usize = 0; i < s.old.effects.length; ++i) {
-        var write: Write;
-        require(tw_native_write(s,i,&write) && write.stream >= 1 && write.stream <= 2,"Missing write");
+    if !ordered_writes(t) { return "Invalid recorded write offsets"; }
+    var write: Write;
+    for (var i: usize = 0; i < count; ++i) {
+        var effect = &t.effects.data[i];
+        if effect.row == 0 || effect.row > visit_count(t) { return "Invalid recorded write"; }
+        var found = ticket == 0 ? tw_native_write(s,i,&write) : tw_native_preview_write(s,ticket,i,&write);
+        if !found || write.stream < 1 || write.stream > 2 { return "Missing write"; }
+        // Both serial getters borrow bytes directly from the selected trace.
+        if write.occurrence != effect.row || write.stream != effect.stream || write.offset != effect.offset ||
+            write.size != effect.size || (write.size != 0 && (t.output.data == null || write.bytes != t.output.data+effect.start)) {
+            return "Write does not belong to the selected trace";
+        }
         var out = write.stream == 1 ? &oracle_stdout : &oracle_stderr;
         var start = &offset[write.stream-1];
-        require(*start == write.offset && *start <= out.length && write.size <= out.length-*start &&
-            bytes_compare(out.data+*start,write.size,write.bytes,write.size) == 0,"Serial output differs from fresh execution");
+        if *start != write.offset || *start > out.length || write.size > out.length-*start ||
+            (write.size != 0 && bytes_compare(out.data+*start,write.size,write.bytes,write.size) != 0) {
+            return "Serial output differs from fresh execution";
+        }
         *start += write.size;
     }
-    require(offset[0] == oracle_stdout.length && offset[1] == oracle_stderr.length &&
-        s.old.stats.reads == oracle_reads,"Incomplete serial execution");
+    var extra = ticket == 0 ? tw_native_write(s,count,&write) : tw_native_preview_write(s,ticket,count,&write);
+    if extra { return "Unexpected write"; }
+    if offset[0] != oracle_stdout.length || offset[1] != oracle_stderr.length { return "Incomplete serial execution"; }
+    return null;
+}
+
+fn compare(s: Serial*): void {
+    var problem = output_problem(s,0,s.old.stats.writes);
+    require(problem == null,problem);
+    require(s.old.stats.reads == oracle_reads,"Incomplete serial execution");
+    require(s.old.observed == oracle_position && s.old.short_read == (oracle_short_reads != 0),
+        "Serial read observations differ from fresh execution");
 }
 
 fn project(s: Serial*, loan: Region*, want: usize): Edit {

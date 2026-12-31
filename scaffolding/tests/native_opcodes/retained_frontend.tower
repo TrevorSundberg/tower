@@ -5,8 +5,8 @@ import ..library.bytes;
 import ..library.bytes_types;
 import {now} from compiler_input;
 import {digest,mix,verify_history,common_incoming_slots,Totals} from compiler_splices;
-import {compare,project} from serial_checks;
-import {fresh,oracle_stdout,oracle_stderr} from oracle;
+import {compare,ordered_writes,output_problem,project} from serial_checks;
+import {fresh,oracle_reads,oracle_position,oracle_short_reads,oracle_stdout,oracle_stderr} from oracle;
 
 extern fn puts(message: u8*): i32;
 extern fn strcmp(left: u8*,right: u8*): i32;
@@ -18,20 +18,36 @@ var Fields: usize = 4;
 
 // One splice describes the observed file change. No module or phase
 // boundaries participate in the recorder's choice of what to execute.
-fn change_input(s: Serial*, input: ByteBuffer*, discard: bool, identical: bool*): bool {
+fn propose(s: Serial*, ticket: u32, input: ByteBuffer*, identical: bool*): bool {
     var old = &s.old.input;
     var common = old.length < input.length ? old.length : input.length;
     var start: usize = 0;
     while start < common && old.data[start] == input.data[start] { ++start; }
     var tail: usize = 0;
     while tail < common-start && old.data[old.length-1-tail] == input.data[input.length-1-tail] { ++tail; }
-    var ticket = s.latest+1;
     var remove = old.length-start-tail;
     var add = input.length-start-tail;
     *identical = remove == 0 && add == 0;
-    if !tw_native_splice(s,s.accepted,ticket,start,remove,input.data+start,add) { return false; }
-    if discard { return tw_native_discard(s,ticket) && !tw_native_accept(s,ticket); }
-    return tw_native_accept(s,ticket);
+    return tw_native_splice(s,s.accepted,ticket,start,remove,input.data+start,add);
+}
+
+// An unchanged preview borrows the parent's writes but has its own counters.
+fn preview_matches(s: Serial*, ticket: u32, parent: u32, identical: bool, input: ByteBuffer*): bool {
+    var m: Receipt;
+    var t = preview_trace(s,ticket);
+    var candidate = s.unchanged && !s.replace_input ? &s.old.input : &s.draft.input;
+    return t != null && tw_native_metrics(s,&m) && m.pending == ticket && m.accepted == parent &&
+        bytes_compare(candidate.data,candidate.length,input.data,input.length) == 0 &&
+        m.reads == oracle_reads && t.observed == oracle_position && t.short_read == (oracle_short_reads != 0) &&
+        (!identical || (m.executed == 0 && m.inspected == 0)) && m.writes == t.effects.length &&
+        m.stdout_bytes == oracle_stdout.length && m.stderr_bytes == oracle_stderr.length &&
+        output_problem(s,ticket,m.writes) == null;
+}
+
+fn closed_ticket(s: Serial*, ticket: u32): bool {
+    var write: Write;
+    return s.latest == ticket && preview_trace(s,ticket) == null &&
+        tw_native_preview_trap(s,ticket) == null && !tw_native_preview_write(s,ticket,0,&write);
 }
 
 fn with_aggregates(s: Serial*, h: u64): u64 {
@@ -141,27 +157,59 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
         var accepted = s.accepted;
         var parent = with_aggregates(s,digest(s));
         var size = s.old.stats.history;
+        var observed = s.old.observed;
+        var short_read = s.old.short_read;
+        var ticket = s.latest+1;
         var start = now();
-        if !change_input(s,&input,true,&identical) || s.pending != 0 || s.accepted != accepted || s.recordings != 1 {
-            puts("Discard or stale acknowledgement failed");
+        if !propose(s,ticket,&input,&identical) {
+            puts("refused=1");
+            puts(tw_native_problem(s) ?? "Compiler preview failed");
             return false;
         }
         var elapsed = now()-start;
-        if size != history_storage(s,&s.old) || parent != with_aggregates(s,digest(s)) {
+        // Check a diagnostic like any other write. A real trap could
+        // terminate the ordinary guest, so reject it after cleanup.
+        var normal = tw_native_preview_trap(s,ticket) == null;
+        start = now();
+        if normal { fresh(input.data,input.length); }
+        var ordinary = now()-start;
+        var matches = normal && preview_matches(s,ticket,accepted,identical,&input);
+        var preserved = s.old.observed == observed && s.old.short_read == short_read;
+        start = now();
+        if !tw_native_discard(s,ticket) || tw_native_accept(s,ticket) ||
+            s.pending != 0 || s.accepted != accepted || s.recordings != 1 {
+            puts("Discard or stale acknowledgement failed");
+            return false;
+        }
+        elapsed += now()-start;
+        if !closed_ticket(s,ticket) {
+            puts("wrong=1 discard left a stale compiler ticket");
+            return false;
+        }
+        if !preserved || s.old.observed != observed || s.old.short_read != short_read ||
+            s.old.stats.history != size || trace_storage(&s.draft) != 0 || workspace_storage(s) != 0 ||
+            size != history_storage(s,&s.old) || parent != with_aggregates(s,digest(s)) ||
+            !ordered_writes(&s.old) {
             puts("Discard changed the accepted history");
             return false;
         }
+        if !normal { puts("wrong=1 unexpected compiler preview trap"); return false; }
+        if !matches { puts("wrong=1 compiler preview differs from fresh execution"); return false; }
         printf("discarded=1 rejected_late_publish=1 parent=%lu history_bytes=%lu elapsed_ns=%lu\n",
             parent,size,elapsed,0,0,0,0,0);
-        if action == Action.Cancel { return true; }
+        if action == Action.Cancel {
+            printf("preview_checked=1 ticket=%lu ordinary_ns=%lu\n",convert(u64,ticket),ordinary,0,0,0,0,0,0);
+            return true;
+        }
     }
     if action == Action.Repeat && bytes_compare(s.old.input.data,s.old.input.length,input.data,input.length) != 0 {
         puts("The parent input changed during cancellation");
         return false;
     }
     var start = now();
+    var ticket = s.latest+1;
     var ok = s.accepted == 0 ? tw_native_record_next(null,s,input.data,input.length,null,0) :
-        change_input(s,&input,false,&identical);
+        propose(s,ticket,&input,&identical) && tw_native_accept(s,ticket);
     var elapsed = now()-start;
     if !ok {
         if s.accepted != 0 { puts("refused=1"); }
@@ -169,6 +217,10 @@ fn revision(s: Serial*, paths: u8**, verify: bool, action: Action): bool {
         printf("sites=%lu rows=%lu executed=%lu uses=%lu heap=%lu pc=%lu reads=%lu out=%lu\n",
             s.sites,visit_count(&s.draft),s.draft.stats.executed,stored_uses(&s.draft),s.heap_end,
             s.coordinator.pc,s.draft.read_ids.length,s.draft.output.length);
+        return false;
+    }
+    if s.pending != 0 || s.accepted != ticket || !closed_ticket(s,ticket) {
+        puts("wrong=1 compiler publication ticket mismatch");
         return false;
     }
     var stats = &s.old.stats;

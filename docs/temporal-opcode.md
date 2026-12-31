@@ -203,31 +203,85 @@ reads the original positions directly.
 
 Every 2,048 complete blocks can share two immutable tables. One indexes
 the header and operand codes together. The other indexes the exact 64
-result bits, including signed zeros and NaN payloads. Each packed row
-has two 16-bit indices. Its next-visit distance lives in a separate
-column. A block of 256 rows can use a table of up to 127 distinct
-16-bit distance codes. The number of entries determines the index
-width. One entry needs no indices. Two use one bit per row, three or
-four use two bits, five through sixteen use four bits and the rest use
+result bits, including signed zeros and NaN payloads. Both IDs fit in 16
+bits. A block stores each column independently using the width of the
+range above its minimum, from zero bits for a constant to 16 for direct
+IDs. Reserved IDs name values or shapes stored in that block.
+
+Consecutive shape IDs can cost less as runs. Each group of 32 rows
+starts a run, as does any ID other than its predecessor plus one.
+A 32-bit mask marks those starts. A byte counts starts in earlier
+groups. To read a row, count the set bits through it and add that count
+to the earlier total. This locates the start value, stored minus its
+position in the group. Adding the requested position recovers the ID
+without visiting earlier rows. The recorder uses this layout only when
+the masks, counts and aligned start values together beat the packed IDs.
+
+The next-visit distance lives in a separate column. A block of 256 rows
+can use a table of up to 127 distinct 16-bit distance codes. The number
+of entries determines the index width. One entry needs no indices.
+Two use one bit per row, three or four use two bits, five through
+sixteen use four bits and the rest use
 one byte. Each index fits in one byte, so the recorder can read a row
 directly. For example, eight different codes need 128 bytes of indices
 and 16 bytes for the table. If a table would cost as much as the direct
-512-byte column or a lookup exceeds eight probes, keep the direct codes.
+512-byte column, keep the direct codes. There are at most 127 entries
+in 256 scratch slots, so colliding codes always find an empty slot.
 Reserved codes identify separate full-width distances, including one
 slot for each pending link. Two unresolved links can both hold zero
 and later point to different occurrences. Their slots stay independent.
-The recorder retains plain blocks if packing costs more or scratch
-allocation fails. Storage choices never decide which visits execute.
+Deleting even one row can leave a complete window at the end of the
+recording. The packing estimate then includes the bytes that a final
+window can reclaim by closing its pending links.
+If packing costs more or scratch allocation fails, the recorder can
+keep plain rows or a borrowed table. A draft that inherits a whole
+plain window retries packing with private copies. This can also retry
+a window that previously cost more to pack. Storage choices never
+decide which visits execute.
 
 The accepted revision owns its blocks until publication. If a draft
 changes a borrowed link or return, the recorder copies that block,
 including any distant operands. New blocks can share the original
 tables. Discard releases the private blocks. Publication releases the
 replaced blocks and retired tail. The last block using a table frees it.
-A shortened window expands its remaining packed blocks to avoid keeping
-the entire table for a short prefix. Live bytes include each table once.
-Draft peak accounting excludes storage the accepted revision already
-owns and includes temporary packing space. See the
+Where allocation succeeds, a shortened window expands its remaining
+packed blocks to avoid keeping
+the entire table for a short prefix. When it fills again, the recorder
+can encode the borrowed plain rows together with the new rows. It copies
+any distant operands into storage owned by the draft.
+
+A full window can also outgrow a frozen table. For instance, a new
+repeated result could require a full-width exception on every row.
+For each full window sharing a table, the recorder adds
+the bytes in plain blocks and exceptions to an estimate of obsolete
+entries. A change to the first use of a shape or result can reorder
+IDs for later blocks. The table records two 16-bit counts per block.
+Each counts the IDs assigned through the end of that block. A changed
+block checks each column against its original sequence of first uses.
+If that sequence may have changed, the estimate includes potential
+savings from shorter columns starting there. Even one earlier first
+use can narrow every later block. Result IDs assigned before that
+change keep their numbers. When the smallest ID in a block is fixed,
+the largest ID either stays fixed or stays at least as large as the
+first mutable ID. This bounds how much the result column can shrink.
+
+The recorder allows one ninth of the retained block and table bytes
+for potential savings. Saving one ninth would reduce a history at
+9/8 of the fresh size to the fresh size. Unused allowance from earlier
+windows can cover later changes. Shared blocks retain their flags, so
+the recorder reassesses a prior change even when a later edit borrows
+the entire window. If the estimate exceeds the available allowance,
+the recorder tries rebuilding the tables in occurrence order. It decodes one
+block at a time using raw producer and transfer offsets. It keeps the
+replacement only if the total block and table bytes decrease. The
+threshold is a storage heuristic. The verifier checks the live-history
+limit against a fresh recording. Live bytes include each table once.
+The serial repair peak estimates private draft and coordinator workspace
+bytes. It excludes storage shared with the accepted revision. Packing
+charges its lookup table and each successful dictionary allocation before
+cleanup on failure. Other failure paths can still lose transient charges,
+and a resize can leave an earlier reservation in the estimate. Measure
+process RSS separately. See the
 [ownership regression](../scaffolding/tests/native_opcodes/serial_receipt.tower).
 
 The first worker installs a shared recording gate. The coordinator can
