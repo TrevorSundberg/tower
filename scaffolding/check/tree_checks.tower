@@ -240,11 +240,14 @@ fn check_edits(tester: Tester*): void {
     tester.git("git update-index --chmod=+x run.sh");
     tester.run("t/b", null, 0, "Passed: 0 steps ran, 1 result was still valid");
     assert(tester.has_tree(tester.git("git write-tree")), "the tree that a commit would have");
-    // A file that was edited right after Git had looked at it, and looks the same from outside.
+    // A file that was edited right after Git had looked at it, and looks the same from outside. It is
+    // still the same file: a new one would show when it was made.
     var edited = plain_text(tester.clone, "/a.txt");
     var moment = time_of(edited);
     assert(file_set_modified(plain_text(tester.clone, "/.git/index"), moment) == 0, "in the same moment");
-    tester.put("/a.txt", "text 9");
+    var file: void* = null;
+    assert(file_open_write(edited, &file) == 0 && file_write_at(file, 0, "text 9", 6) == 0, "the same file");
+    file_close(file);
     assert(file_set_modified(edited, moment) == 0, "in the same moment");
     tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");
     assert(get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 9"), "what is in the file now");
