@@ -1,3 +1,4 @@
+import tower;
 import library.testing;
 import library.archive_keep;
 import library.byte_span;
@@ -38,7 +39,7 @@ fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
     foreach (var name in &names) { assert(text_starts_with(value_of(&check, name), "/tools/"), name); }
 }
 // A folder that is there already is used as it is.
-test() {
+fn given_folder(): void {
     var check: Check = {system: CheckSystem.Linux, ..default};
     set_places(&check, "");
     set(&check, "given-llvm", "/usr/lib/llvm-19"); set(&check, "given-first", "/first");
@@ -57,7 +58,7 @@ fn first_case(system: CheckSystem, arm64: bool, given: u8*, list: u8*): Check {
     step(&check, {name: "other", run: "{first-folder}/check.exe a", silent: true, ..default});
     return check;
 }
-test() {
+fn first_compilers(): void {
     var list = "# for each system\nwindows-x64 https://a/w.tar.gz 1111111111111111111111111111111111111111111111111111111111111111 abc\nlinux-x64 https://a/l.tar.gz 2222222222222222222222222222222222222222222222222222222222222222 abc\n";
     var linux = first_case(CheckSystem.Linux, false, null, list);
     assert(linux.faults.length == 0 && linux.steps.length == 3 && span_equal(value_of(&linux, "first"), "/tools/first-22222222/tower"));
@@ -80,7 +81,9 @@ test() {
     assert(old.faults.length == 0 && old.steps.length == 2 && span_equal(value_of(&old, "first"), "/no files/bootstrap/linux-x64/tower"));
     assert(old.steps.data[0].environment.length == 0);
 }
-test() {
+fn downloads_checks(): void {
+    given_folder();
+    first_compilers();
     downloads_case(CheckSystem.Windows, false, ".exe");
     downloads_case(CheckSystem.Windows, true, ".exe");
     downloads_case(CheckSystem.Linux, false, "");

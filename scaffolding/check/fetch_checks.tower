@@ -16,11 +16,12 @@ import library.text_builder;
 import library.threads;
 import library.unpack;
 import library.vector;
+import {downloads_checks} from downloads_checks;
 import fetch;
 import {run_helper} from helpers;
 
-// Checks library/unpack.tower and fetch.tower without a network, as a program because they
-// work with real files. Run it in an empty folder of its own.
+// Checks library/unpack.tower, fetch.tower and the rows of downloads.tower without a network, as a
+// program because they work with real files and long lists. Run it in an empty folder of its own.
 
 // Archives of one small tree with links, also with one that leads to a later link. They were
 // written by Python's tarfile, zipfile, gzip and lzma, and by the zstd in Node.
@@ -254,6 +255,7 @@ fn pack_checks(): void {
 unpack_checks();
 fetch_checks();
 pack_checks();
+downloads_checks();
 assert(tree_remove("tools") == 0 && tree_remove("box") == 0 && file_remove("archive") == 0);
 program_print("PASS downloads");
 program_exit(0);

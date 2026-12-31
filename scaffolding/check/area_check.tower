@@ -43,7 +43,7 @@ fn area_check(check: Check*): void {
     }
     step(check, {name: "check/links for macOS", run: "{tower} {scaffolding}/check/check.tower --target arm64-apple-macos11 --no-optimize -o {build}/check/check-macos --link {scaffolding}/targets/libSystem.tbd --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --depfile {build}/check/check-macos.d",
         makes: "check/check-macos", depfile: "{build}/check/check-macos.d", ..default});
-    var modules = span_split("steps rows build digests order depfile downloads used_files lines", " ");
+    var modules = span_split("steps rows build digests order depfile used_files lines", " ");
     foreach (var &module in &modules) {
         set(check, "module", check_copy(*module));
         module_tests(check, "check/{module}", "check/{module}_test.tower", "passed for");
