@@ -235,22 +235,14 @@ fn other_tests(check: Check*): void {
         reads: "{scaffolding} {repo}/playground/src {repo}/playground/tests", with: "TOWER_TEST_WASM={build}/wasm/tower.wasm TOWER_NATIVE_BUILD={build}/core/registry",
         shows: "# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0", memory: 600, ..default});
     // The archive that a Roku player installs, and how to write one.
-    block_tests(check, "ZIP files", "library/zip_archive_test", "", "5 tests passed");
-    block_tests(check, "Roku package", "tools/roku_package_test", "{scaffolding}/tools/roku_package.tower {scaffolding}/compiler/utf8.tower", "2 tests passed");
+    module_tests(check, "node/ZIP files", "library/zip_archive_test.tower", "5 tests passed");
+    module_tests(check, "node/Roku package", "tools/roku_package_test.tower", "2 tests passed");
     tool(check, "node/roku-packager", "tools/package_roku.tower");
     step(check, {name: "node/roku archive", run: "{build}/node/roku-packager{exe} {build}/node/roku-emitter/source/program.brs {build}/node/roku-archive.zip",
         makes: "node/roku-archive.zip", shows: "Wrote Roku archive", ..default});
     step(check, {name: "node/roku archive over its source", run: "{build}/node/roku-packager{exe} {build}/node/roku-emitter/source/program.brs {build}/node/roku-emitter/source/program.brs",
         shows: "Output must differ from source", fails: true, ..default});
-    block_tests(check, "seed propagation", "examples/shader_compute/seed_propagation/propagate_test", "{scaffolding}/examples/shader_compute/seed_propagation", "3 tests passed");
-}
-// The test blocks of a file, in the interpreter. They ran nowhere before.
-fn block_tests(check: Check*, name: u8*, file: u8*, reads: u8*, shows: u8*): void {
-    set(check, "what", name); set(check, "file", file);
-    var all: TextBuilder = default; defer all.dispose();
-    all.text("{scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower ").text(reads);
-    step(check, {name: "node/{what}", run: "{first} --test {scaffolding}/{file}.tower --foundation {scaffolding}/foundation.tower",
-        reads: line_text(&all), shows: shows, ..default});
+    module_tests(check, "node/seed propagation", "examples/shader_compute/seed_propagation/propagate_test.tower", "3 tests passed");
 }
 
 // Adds to the sources of the next test, for a list that does not fit into its row.
