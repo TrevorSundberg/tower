@@ -5,12 +5,12 @@ import {TowerWASI} from '../src/wasi-host.mjs';
 import {configureBedrock, configureTower} from '../src/bootstrap.mjs';
 import {moduleInputs} from '../src/module-inputs.mjs';
 import {builtins, files} from './compiler-fixtures.mjs';
+import {llvmWasm} from './build_files.mjs';
 
 // Byte transport only; ownership, reconstruction and cleanup assertions are Tower.
 test('backend source requests retain their explicit ECS world', async context => {
-  const bytes = await readFile('build/browser-wasi-llvm/tower-llvm.wasm');
-  const bedrock = await readFile('scaffolding/bedrock.tower', 'utf8');
-  const foundation = await readFile('scaffolding/foundation.tower', 'utf8');
+  const bytes = await readFile(llvmWasm);
+  const {bedrock, foundation} = builtins;
   const wasi = new TowerWASI();
   const {instance} = await WebAssembly.instantiate(bytes, {wasi_snapshot_preview1:wasi.wasiImport});
   wasi.initialize(instance);

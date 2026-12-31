@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {builtins, files, loadLLVM} from './compiler-fixtures.mjs';
+import {dynamicRuntime, llvmWasm} from './build_files.mjs';
 import {buildDynamicModule, linkDynamicProgram, openDynamicProgram} from '../src/dynamic-program.mjs';
 
 // scaffolding/examples/dynamic_reload on the runtime the Playground links, with
@@ -11,7 +12,7 @@ const root = new URL('../../', import.meta.url);
 const read = path => readFile(new URL(path, root));
 const example = 'scaffolding/examples/dynamic_reload/';
 const [main, rules, runtime, llvmBytes] = await Promise.all([read(example + 'main.tower').then(String),
-  read(example + 'rules.tower').then(String), read('build/browser-wasi/dynamic-wasm32.a'), read('build/browser-wasi-llvm/tower-llvm.wasm')]);
+  read(example + 'rules.tower').then(String), readFile(dynamicRuntime), readFile(llvmWasm)]);
 const llvm = await loadLLVM(llvmBytes, undefined, builtins.foundation);
 const project = {entry:'main.tower', files:[{path:'main.tower', text:main}, {path:'rules.tower', text:rules}, ...files], builtins, library:'.tower'};
 const compiled = llvm.compileDynamicProject(project, main, true);

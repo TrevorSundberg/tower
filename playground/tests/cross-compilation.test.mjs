@@ -20,7 +20,7 @@ await mkdir(output, {recursive:true});
 
 let bytes;
 try {
-  bytes = await readFile(new URL('browser-wasi-llvm/tower-cross.wasm', build));
+  bytes = await readFile(process.env.TOWER_TEST_CROSS_WASM ?? new URL('browser-wasi-llvm/tower-cross.wasm', build));
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }

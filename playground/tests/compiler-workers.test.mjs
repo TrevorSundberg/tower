@@ -2,6 +2,7 @@ import {backendTextModules, testDataModules} from './backend_text_modules.mjs';
 import {after,test} from 'node:test';
 import {copyText, guestString} from './guest_text.mjs';
 import {selectedTestSteps} from './selected_test.mjs';
+import {compilerProject, crossWasm, llvmWasm, towerWasm} from './build_files.mjs';
 import {loadTower} from '../src/tower-host.mjs';
 import {readFile,writeFile} from 'node:fs/promises';
 import {Worker} from 'node:worker_threads';
@@ -10,7 +11,7 @@ import {compileUnits as compileUnitsImpl} from '../src/compiler-build.mjs';
 
 const root = new URL('../../',import.meta.url);
 const read = path => readFile(new URL(path,root));
-const project = JSON.parse(await read('build/compiler-project/project.json'));
+const project = JSON.parse(await readFile(new URL('project.json', compilerProject)));
 const files = [...project.files];
 const names = ['batch-a','batch-b','batch-c','batch-d'];
 const kernel = (await read('scaffolding/tests/parallel_unit.tower')).toString();
@@ -18,7 +19,7 @@ for (const name of names) files.push({path:'tests/'+name+'.tower',text:kernel});
 const recipe = {units:names.map(name => ({entry:'tests/'+name+'.tower',object:name+'.o'}))};
 // Match the production caller's complete language/type resource transport.
 const grammar = Object.fromEntries(files.filter(file => /^(?:[^/]+|types\/[^/]+)\.tower$/.test(file.path)).map(file => [file.path.slice(0,-'.tower'.length),file.text]));
-const compiler = await loadLLVM(await read('build/browser-wasi-llvm/tower-llvm.wasm'),undefined,grammar.foundation,undefined,grammar.bedrock,{tower:grammar.tower,builtins:grammar});
+const compiler = await loadLLVM(await readFile(llvmWasm),undefined,grammar.foundation,undefined,grammar.bedrock,{tower:grammar.tower,builtins:grammar});
 const createWorker = () => new Worker(new URL('../scripts/compiler-unit-node.mjs',import.meta.url));
 const artifacts = process.env.TOWER_TEST_ARTIFACTS;
 let observedCalls = 0;
@@ -92,7 +93,7 @@ async function build(workers, {inputs = files, plan = recipe, children = workers
 let cross;
 async function compileTarget(target) {
   if (!cross) {
-    cross = await loadLLVM(await read('build/browser-wasi-llvm/tower-cross.wasm'), undefined,
+    cross = await loadLLVM(await readFile(crossWasm), undefined,
       grammar.foundation, undefined, grammar.bedrock, {tower:grammar.tower,builtins:grammar});
     cross.configureModules({entry:recipe.units[0].entry,files,builtins:grammar,library:'.'});
   }
@@ -171,7 +172,7 @@ async function run(name) {
     for (const module of [...testDataModules,...backendTextModules]) {
       builtins[module] = (await read('scaffolding/' + module + '.tower')).toString();
     }
-    const bytes = await readFile(process.env.TOWER_TEST_WASM || new URL('build/browser-wasi/tower.wasm', root));
+    const bytes = await readFile(towerWasm);
     host = await loadTower(bytes, undefined, grammar.foundation, undefined, grammar.bedrock,
       {tower:grammar.tower, builtins, imports, threads:{capacity:1}});
   }

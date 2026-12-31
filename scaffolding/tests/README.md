@@ -655,7 +655,7 @@ and compiler-builtins archives. Preserve the build's allocator wraps, allowed
 host imports, exported table, `--growable-table`, shared imported memory and
 stack/memory limits. Use `--no-entry --export=_initialize` for the reactor.
 Run the existing compiler-threads test transport with `TOWER_TEST_WORK_WASM`
-pointing to the Tower-linked reader, `TOWER_TEST_WASM` to the Tower-linked
+pointing to the Tower-linked reader, `TOWER_TEST_THREADS_WASM` to the Tower-linked
 compiler and `TOWER_REQUIRE_THREADS=1`. It covers actual overlap, worker failure,
 and compiler determinism at one/two/four/eight workers. These links still use
 the third-party wasi-libc thread ABI; Tower owns job scheduling and the linker.
@@ -673,8 +673,8 @@ backend/compiler units and support archives. It checks explicit Tower dispatch,
 absence of a temporary output file, unsupported-option failure without fallback,
 and byte-identical retry output. Run it through the same `host-wasi.mjs` binding.
 The existing `playground/scripts/test-compiler-project.mjs` transport accepts
-`TOWER_TEST_COMPILER_PROJECT` and `TOWER_TEST_COMPILER_WORKBENCH` directory URLs
-(relative to the repository, with trailing `/`) plus `TOWER_TEST_LLVM_WASM`.
+the folders `TOWER_TEST_COMPILER_PROJECT` and `TOWER_TEST_COMPILER_WORKBENCH`
+plus `TOWER_TEST_LLVM_WASM`.
 Package current compiler units with the existing packager into an isolated
 directory and select those paths; generated recipes already use Tower and lazy
 archives. Two generations with two/four workers pass for both whole and

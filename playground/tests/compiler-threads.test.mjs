@@ -10,20 +10,22 @@ import {loadTower} from '../src/tower-host.mjs';
 import {copyText, guestString} from './guest_text.mjs';
 import {generatedSource} from './generated_source.mjs';
 import {selectedTestSteps} from './selected_test.mjs';
+import {threadsWasm, towerWasm, workWasm} from './build_files.mjs';
 
 const phase = (name, details = {}) => {
   if (process.env.TOWER_TEST_PHASES === '1') console.error(JSON.stringify({phase:name, ...details}));
 };
 
 let bytes;
-try { bytes = await readFile(process.env.TOWER_TEST_WORK_WASM ?? 'build/browser-wasi-threads/tower-work-tests.wasm'); }
+try { bytes = await readFile(workWasm); }
 catch (error) {
   if (error.code !== 'ENOENT' || process.env.TOWER_REQUIRE_THREADS === '1') throw error;
 }
 
+const scaffolding = new URL('../../scaffolding/', import.meta.url);
 async function readModules(modules) {
   return Object.fromEntries(await Promise.all(modules.map(async path =>
-    [path, await readFile('scaffolding/' + path + '.tower', 'utf8')])));
+    [path, await readFile(new URL(path + '.tower', scaffolding), 'utf8')])));
 }
 
 async function selected(name, imports, settle) {
@@ -32,7 +34,7 @@ async function selected(name, imports, settle) {
     ({path, text:await readFile(new URL(path, import.meta.url), 'utf8')})));
   const modules = ['bedrock','foundation_syntax','types','foundation','tower',...testDataModules,...backendTextModules];
   const builtins = await readModules(modules);
-  const image = await readFile(process.env.TOWER_TEST_WASM || 'build/browser-wasi/tower.wasm');
+  const image = await readFile(towerWasm);
   const checks = await loadTower(image, undefined, builtins.foundation, undefined, builtins.bedrock,
     {tower:builtins.tower, builtins, imports, threads:{capacity:1}});
   try {
@@ -135,10 +137,8 @@ test('a worker trap interrupts a blocked coordinator through shared failure stat
 });
 
 test('declaration, body checking, lowering and staging are deterministic at 1/2/4/8 workers', {skip:!bytes, timeout:120000}, async () => {
-  // In a split release the portable checker override belongs only to selected().
   const lrPath = process.env.TOWER_TEST_LR_WASM;
-  const shared = 'build/browser-wasi-threads/tower.wasm';
-  const compiler = await WebAssembly.compile(await readFile(lrPath ? shared : process.env.TOWER_TEST_WASM || shared));
+  const compiler = await WebAssembly.compile(await readFile(threadsWasm));
   const lrFixture = lrPath && await WebAssembly.compile(await readFile(lrPath));
   const grammar = await readModules(['bedrock','foundation_syntax','types','foundation','tower']);
   // Inputs imported by the fixture programs and their four Tower source producers.
@@ -152,7 +152,7 @@ test('declaration, body checking, lowering and staging are deterministic at 1/2/
   const sources = new Map();
   const fixturePath = path => {
     if (!/^[a-z0-9_]+(?:\/[a-z0-9_]+)*$/.test(path)) throw new Error('Invalid compiler thread fixture ' + path);
-    return 'scaffolding/tests/' + path + '.tower';
+    return new URL('tests/' + path + '.tower', scaffolding);
   };
   const fixture = path => {
     if (!sources.has(path)) sources.set(path, readFileSync(fixturePath(path), 'utf8'));

@@ -2,14 +2,15 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { files, loadTower, loadLLVM, executeWasm } from './compiler-fixtures.mjs';
+import {linkedFiles, llvmWasm, towerWasm} from './build_files.mjs';
 import { guestString, requireStatus, runSelectedTest } from './compiler_test_host.mjs';
 import { originalDiagnostic } from '../src/foundation-source.mjs';
 const read = p => readFile(new URL('../../' + p, import.meta.url));
 const grammar = (await read('scaffolding/foundation.tower')).toString();
-const bytes = await read('build/browser-wasi/tower.wasm');
+const bytes = await readFile(towerWasm);
 const linkedOutput = '33\ntrue\ntrue\n42\n42\n18446744073709551615\n0\ntrue\n5\n42\n';
 let nativeWasm;
-try { nativeWasm = await read('build/linking/native-compiled.wasm'); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+try { nativeWasm = await readFile(new URL('native-compiled.wasm', linkedFiles)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 const directory = 'tests/raw_memory_cases/';
 const cases = [
   ['Tower storage library: byte strings, arenas and rehashing maps', 'storage_imports'],
@@ -86,7 +87,7 @@ const subjectProject = {entry:'input.tower', files:subjectFiles};
 const tower = await loadTower(bytes, undefined, grammar, undefined, undefined, {imports});
 after(() => tower.close());
 tower.configureModules(subjectProject);
-const llvm = await loadLLVM(await read('build/browser-wasi-llvm/tower-llvm.wasm'), undefined, grammar);
+const llvm = await loadLLVM(await readFile(llvmWasm), undefined, grammar);
 
 function executeFixture(handle) {
   let result, output = '';
@@ -193,7 +194,7 @@ test('external host implementations receive scalar values and actual byte views'
 });
 
 test('browser LLVM statically links a Tower foreign archive, including calls back into exported Tower', async () => {
-  const library = await read('build/linking/wasm-fixture.a');
+  const library = await readFile(new URL('wasm-fixture.a', linkedFiles));
   const source = (await read('scaffolding/tests/linking.tower')).toString();
   const compiled = llvm.compile(source, {inputs: {'fixture.a': library}});
   assert.equal(compiled.status, 'compiled', compiled.error);

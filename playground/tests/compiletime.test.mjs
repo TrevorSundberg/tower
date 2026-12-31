@@ -33,7 +33,7 @@ async function llvmHost() {
 }
 const stress = {};
 async function stressSource(name) {
- return stress[name] ??= await generatedSource(tower, `scaffolding/tests/stress/${name}.tower`);
+ return stress[name] ??= await generatedSource(tower, new URL(`../../scaffolding/tests/stress/${name}.tower`, import.meta.url));
 }
 
 function observeExecution(source, pointerBytes, fast) {
@@ -215,7 +215,7 @@ test('inferred generic call arguments retain forward declaration dependencies an
    assert.match(canonical.source, /var value0: bool/);
   } finally { tower.destroyExecution(handle); }
  }
- const handle = tower.compile(await readFile('scaffolding/tests/semantic_invalid/inference_generic_cycle.tower','utf8'));
+ const handle = tower.compile(await readFile(new URL('../../scaffolding/tests/semantic_invalid/inference_generic_cycle.tower',import.meta.url),'utf8'));
  try {
   const result = tower.execute(handle);
   assert.equal(result.status, 'error');

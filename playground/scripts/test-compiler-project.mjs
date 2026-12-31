@@ -5,14 +5,10 @@ import {Worker} from 'node:worker_threads';
 import {loadLLVM} from '../src/llvm-host.mjs';
 import {loadTower} from '../src/tower-host.mjs';
 import {buildCompiler} from '../src/compiler-build.mjs';
-const root = new URL('../../',import.meta.url);
-const read = name => readFile(new URL(name,root));
-// Select frozen input/output locations without changing the recipe's link policy.
-const project = new URL(process.env.TOWER_TEST_COMPILER_PROJECT || 'build/compiler-project/',root);
-const workbench = new URL(process.env.TOWER_TEST_COMPILER_WORKBENCH || 'build/compiler-workbench/',root);
+import {compilerProject as project,compilerWorkbench as workbench,llvmWasm} from '../tests/build_files.mjs';
 const recipe = JSON.parse(await readFile(new URL('project.json',project)));
 const grammar = Object.fromEntries(recipe.files.filter(file => /^(?:[^/]+|types\/[^/]+)\.tower$/.test(file.path)).map(file => [file.path.slice(0,-6),file.text]));
-let compiler = await loadLLVM(await read(process.env.TOWER_TEST_LLVM_WASM || 'build/browser-wasi-llvm/tower-llvm.wasm'),undefined,grammar.foundation,undefined,grammar.bedrock,{tower:grammar.tower,builtins:grammar});
+let compiler = await loadLLVM(await readFile(llvmWasm),undefined,grammar.foundation,undefined,grammar.bedrock,{tower:grammar.tower,builtins:grammar});
 const files = structuredClone(recipe.files);
 const values = files.find(file => file.path === 'compiler/semantic_values.tower');
 assert.ok(values.text.includes('null requires a pointer or function type'));

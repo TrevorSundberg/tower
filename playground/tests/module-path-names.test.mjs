@@ -1,41 +1,52 @@
 import {test} from 'node:test';
-import {readFileSync, readdirSync, mkdtempSync, rmSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
-import {homedir, tmpdir} from 'node:os';
-import {fileURLToPath} from 'node:url';
-import {bootstrapCompiler, tool, toolPath} from '../scripts/linux-tool.mjs';
+import {homedir} from 'node:os';
 import {refreshCompilerSources} from '../src/projects.mjs';
-import {selectedCases, bedrockModuleHost, moduleText as copyText} from './module_case_host.mjs';
+import {selectedCases, bedrockModuleHost, moduleHost, moduleText as copyText} from './module_case_host.mjs';
 import {guestString} from './guest_text.mjs';
 
 const scaffolding = new URL('../../scaffolding/', import.meta.url);
 const fixtures = new URL('./fixtures/', import.meta.url);
-function webidlGuest(entry) {
-  const temporary = mkdtempSync(path.join(tmpdir(), 'tower-webidl-project-'));
-  try {
-    const binary = toolPath(path.join(temporary, 'project'));
-    tool(bootstrapCompiler(), [toolPath(fileURLToPath(entry)), '-o', binary]);
-    return tool('/usr/bin/env', ['TOWER_WEBIDL_DESCRIBE=1', binary], {encoding:'utf8'}).trim();
-  } finally { rmSync(temporary, {recursive:true, force:true}); }
-}
-
 function towerFiles(root, dir = '') {
   const files = [];
   for (const entry of readdirSync(new URL(dir, root), {withFileTypes:true})) {
     const name = dir + entry.name;
     if (entry.isDirectory()) files.push(...towerFiles(root, name + '/'));
-    else if (name.endsWith('.tower')) {
-      files.push(name);
-      if (root !== scaffolding || entry.name !== 'webidl_project.tower') continue;
-      const source = webidlGuest(new URL(name, root));
-      if (!/^[A-Za-z_][A-Za-z0-9_]*\.tower$/.test(source)) {
-        throw new Error(name + ' must name one sibling Tower entry');
-      }
-      if (providerByEntry.has(dir + source)) throw new Error('Duplicate provider binding for ' + dir + source);
-      providerByEntry.set(dir + source, 'webgpu_browser');
-    }
+    else if (name.endsWith('.tower')) files.push(name);
   }
   return files;
+}
+
+// With TOWER_WEBIDL_DESCRIBE, a WebIDL project prints the name of its entry and builds nothing.
+// Run the projects in the interpreter, which has the C functions that they need for that.
+async function webidlEntries(files) {
+  let written, status;
+  const host = await moduleHost({project:{library:'.'}, imports:{
+    getenv: (ctx, name) => guestString(ctx, name) === 'TOWER_WEBIDL_DESCRIBE' ? copyText(ctx, '1') : 0,
+    strlen: (ctx, text) => Buffer.byteLength(guestString(ctx, text)),
+    strcmp: (ctx, left, right) => Buffer.compare(Buffer.from(guestString(ctx, left)), Buffer.from(guestString(ctx, right))),
+    write(ctx, _file, text, length) {
+      written += Buffer.from(ctx.memory().subarray(Number(text), Number(text) + Number(length)));
+      return length;
+    },
+    exit(_ctx, code) { status = code; throw new Error('exit'); },
+  }});
+  try {
+    host.mountFiles([...files].map(([path, text]) => ({path, text})));
+    for (const [name, text] of files) {
+      if (path.posix.basename(name) !== 'webidl_project.tower') continue;
+      written = ''; status = undefined;
+      host.configureModules({entry:name});
+      const project = host.compile(text), result = host.execute(project, 100_000);
+      host.destroyExecution(project);
+      if (status !== 0) throw new Error(name + ' did not name its entry: ' + (status ?? result.error));
+      const directory = path.posix.dirname(name) + '/', entry = written.trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_]*\.tower$/.test(entry)) throw new Error(name + ' must name one sibling Tower entry');
+      if (providerByEntry.has(directory + entry)) throw new Error('Duplicate provider binding for ' + directory + entry);
+      providerByEntry.set(directory + entry, 'webgpu_browser');
+    }
+  } finally { host.close(); }
 }
 
 let paths, available, source, offsets, project, recipe, parser, contexts;
@@ -172,6 +183,7 @@ const check = selectedCases('module_path_names_cases', {
 test('every owned Tower source path has an ordinary dotted import spelling', async () => {
   const files = towerFiles(scaffolding);
   available = new Map(files.map(name => [name, readFileSync(new URL(name, scaffolding), 'utf8')]));
+  await webidlEntries(available);
   for (const file of providerByEntry.keys()) {
     if (!available.has(file)) throw new Error('Missing configured provider entry ' + file);
   }

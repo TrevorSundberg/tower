@@ -2,8 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadTower, runToEnd} from './compiler-fixtures.mjs';
+import {towerWasm} from './build_files.mjs';
 
-const tower = await loadTower(await readFile(new URL('../../build/browser-wasi/tower.wasm', import.meta.url)),
+const tower = await loadTower(await readFile(towerWasm),
   undefined, await readFile(new URL('../../scaffolding/foundation.tower', import.meta.url), 'utf8'));
 tower.configureModules({entry:'.tower/tests/precedence_inputs/input.tower'});
 const fixture = name => readFile(new URL(`../../scaffolding/tests/precedence_inputs/${name}.tower`, import.meta.url), 'utf8');

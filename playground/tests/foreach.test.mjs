@@ -2,14 +2,15 @@ import {after, test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {loadTower, loadLLVM, executeWasm, runToEnd} from './compiler-fixtures.mjs';
+import {llvmWasm, towerWasm} from './build_files.mjs';
 
 const read = path => readFile(new URL('../../' + path, import.meta.url));
 const fixture = async name => (await read('scaffolding/tests/foreach_inputs/' + name + '.tower')).toString();
 const foundation = (await read('scaffolding/foundation.tower')).toString();
-const tower = await loadTower(await read('build/browser-wasi/tower.wasm'), undefined, foundation);
+const tower = await loadTower(await readFile(towerWasm), undefined, foundation);
 after(() => tower.close());
 const llvm = process.env.TOWER_INTERPRETER_ONLY ? null :
-  await loadLLVM(await read('build/browser-wasi-llvm/tower-llvm.wasm'), undefined, foundation);
+  await loadLLVM(await readFile(llvmWasm), undefined, foundation);
 
 // Resolve imports from the same fixture directory as the native compiler.
 const directory = {entry: '.tower/tests/foreach_inputs/input.tower'};
