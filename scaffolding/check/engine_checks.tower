@@ -248,6 +248,10 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/device", run: "{me} child say 'uses: a pretend card'", shows: "card", ..default});
         return true;
     }
+    if name == "shared" {
+        add(check, {name: "t/shared", run: "{me} child names {state}/tools/one/here.txt {state}/tools/one/.download", makes: "{state}/tools/one", ..default});
+        return true;
+    }
     if name == "views" {
         set(check, "repo", "{state}/files");
         add(check, {name: "t/honest", run: "{me} child read {repo}/a.txt", shows: "text a", ..default});
@@ -294,6 +298,7 @@ fn run_table(words: vector(u8*)*): i32 {
     engine.look = large_computer;
     if !table_rows(&check, words.data[1], &engine) { return 9; }
     files.build = filled(&check, null, "{build}/");
+    files.tools = filled(&check, null, "{state}/tools/");
     results.files = &files;
     results.folder = state;
     if words.data[1] == "short" { results.limit = 1; results.keep = 2; }
@@ -511,6 +516,11 @@ fn check_surroundings(tester: Tester*, base: u8*): void {
     tester.open(base, "/surroundings");
     tester.run("surroundings", null, 0, "uses: a pretend card\nPassed: 8 steps ran");
     tester.run("surroundings", null, 0, "uses: a pretend card\nPassed: 0 steps ran");
+    // Other clones use {tools}, too. So nobody but the step empties what it makes there.
+    tester.open(base, "/shared");
+    tester.put("/tools/one/here.txt", "for all");
+    tester.run("shared", "--strict", 0, "Passed: 1 step ran\nStrictly passed: 1 step");
+    assert(get_file(tester.path("/tools/one/.download"), &tester.text) && span_equal(tester.text.data, "for all"), "it had its files");
 }
 fn check_strict(tester: Tester*, base: u8*): void {
     tester.open(base, "/views");

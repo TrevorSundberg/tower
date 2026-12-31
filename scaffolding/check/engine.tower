@@ -334,7 +334,9 @@ fn start_step(engine: Engine*, work: Work*): u8* {
     var row = &work.plan.row;
     foreach (var number in &work.paths.makes) {
         var path = file_path(engine.files, number);
-        var error = tree_remove(path);
+        // {tools} belongs to other clones, too. There the step itself knows what may go.
+        var shared = engine.files.tools != null && text_starts_with(path, engine.files.tools);
+        var error = shared ? 0 : tree_remove(path);
         if error == 0 { error = make_parent(path); }
         if error != 0 { return file_problem("cannot replace", path, error); }
         forget_files(engine.files, number);

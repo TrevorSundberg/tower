@@ -252,6 +252,7 @@ fn run_strictly(strict: Strict*, first: Engine*, names: vector(u8*)*): i32 {
     strict.first = first;
     strict.check = *first.check;
     strict.check.steps = default;
+    strict.files.tools = first.files.tools;
     strict.listing = {data: first.files.listing.data, length: first.files.listing.length};
     var engine = &strict.engine;
     *engine = {check: &strict.check, files: &strict.files, results: &strict.results, state: first.state, threads: first.threads,
