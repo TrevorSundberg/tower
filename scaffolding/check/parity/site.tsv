@@ -36,6 +36,7 @@ inference.test.mjs: *	node/inference
 interpreter-invocation.test.mjs: *	node/interpreter-invocation
 language-service.test.mjs: *	node/language-service
 llvm-execution.test.mjs: *	node/llvm-execution
+module-path-names.test.mjs: *	node/module-path-names
 module-resolution.test.mjs: *	node/module-resolution
 module-scopes.test.mjs: *	node/module-scopes
 native-opcode-guest.test.mjs: *	node/native-opcode-guest

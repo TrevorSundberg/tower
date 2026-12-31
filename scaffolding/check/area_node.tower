@@ -198,6 +198,10 @@ fn other_tests(check: Check*): void {
     // What the compiler for this computer makes for a page. raw-memory runs it.
     step(check, {name: "node/native-compiled", run: "{tower} {scaffolding}/tests/linking.tower -o {build}/node/native-compiled.wasm --target wasm32-unknown-unknown --link {build}/wasm/foreign-fixture.a --foundation {scaffolding}/foundation.tower --depfile {build}/node/native-compiled.d",
         makes: "node/native-compiled.wasm", depfile: "{build}/node/native-compiled.d", ..default});
+    // Looks at the imports of every Tower file that the project has.
+    step(check, {name: "node/module-path-names", run: "{node} --test-reporter=tap {repo}/playground/tests/module-path-names.test.mjs",
+        reads: "{scaffolding} {repo}/playground/src {repo}/playground/tests", with: "TOWER_TEST_WASM={build}/wasm/tower.wasm TOWER_NATIVE_BUILD={build}/core/registry",
+        shows: "# pass 3\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0", memory: 600, ..default});
     block_tests(check, "seed propagation", "examples/shader_compute/seed_propagation/propagate_test", "{scaffolding}/examples/shader_compute/seed_propagation", "3 tests passed");
 }
 // The test blocks of a file, in the interpreter. They ran nowhere before.
