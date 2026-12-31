@@ -1,0 +1,31 @@
+import tower;
+import emulator;
+import library.byte_span;
+import steps;
+
+// The small machines that run programs for Linux on every computer: which files one needs
+// before it can start, and how to start it. area_linkers.tower has the rows for them.
+
+// Words like those in the `reads` of a step, with their values still to be filled in. Null
+// if there is no such system.
+fn machine_files(check: Check*, system: u8*): u8* {
+    var arm = span_equal(system, "linux-arm64");
+    if !arm && !span_equal(system, "linux-x64") { return null; }
+    if check.system == CheckSystem.Linux { return arm ? "{qemu}/qemu-aarch64" : "{qemu}/qemu-x86_64"; }
+    return arm ? "{qemu} {linux-kernels} {build}/check/emulator-linux-arm64" : "{qemu} {linux-kernels} {build}/check/emulator-linux-x64";
+}
+
+// Fills everything except `folder`. The texts stay until the program ends. False if there is
+// no such system.
+fn machine_options(check: Check*, system: u8*, options: EmulatorOptions*): bool {
+    var arm = span_equal(system, "linux-arm64");
+    if !arm && !span_equal(system, "linux-x64") { return false; }
+    *options = {system: arm ? "linux-arm64" : "linux-x64", ..default};
+    // The user mode of QEMU translates the program alone and needs no other kernel.
+    if check.system == CheckSystem.Linux { options.user = filled(check, system, arm ? "{qemu}/qemu-aarch64" : "{qemu}/qemu-x86_64"); return true; }
+    options.qemu = filled(check, system, arm ? "{qemu}/qemu-system-aarch64{exe}" : "{qemu}/qemu-system-x86_64{exe}");
+    options.firmware = filled(check, system, "{qemu}/share");
+    options.kernel = filled(check, system, arm ? "{linux-kernels}/vmlinuz-virt-aarch64" : "{linux-kernels}/vmlinuz-virt-x86_64");
+    options.guest = filled(check, system, arm ? "{build}/check/emulator-linux-arm64" : "{build}/check/emulator-linux-x64");
+    return true;
+}
