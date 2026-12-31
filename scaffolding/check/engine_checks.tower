@@ -555,13 +555,13 @@ fn check_order(tester: Tester*, base: u8*): void {
     tester.run("memory", null, 0, "Passed: 1 step ran");
 
     // Room for one more: threads, and memory that the running ones have not taken yet.
-    var engine: Engine = default; var plan: PlannedStep = default;
+    var engine: Engine = default; var plan: PlannedStep = default; var paths: StepPaths = default;
     engine.threads = 4;
     engine.computer.memory = 3200 * Megabyte;
     engine.computer.free_memory = 1000 * Megabyte;
     assert(vector_push(&engine.work, {plan: &plan, threads: 2, memory: 600 * Megabyte, ..default}) && vector_push(&engine.running, 0), "one runs");
     engine.work.data[0].used.memory = 100 * Megabyte;
-    var more: Work = {plan: &plan, threads: 2, memory: 400 * Megabyte, ..default};
+    var more: Work = {plan: &plan, paths: &paths, threads: 2, memory: 400 * Megabyte, ..default};
     assert(has_room(&engine, &more), "it fits");
     more.threads = 3;
     assert(!has_room(&engine, &more), "too many threads");
