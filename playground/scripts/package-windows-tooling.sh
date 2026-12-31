@@ -72,7 +72,7 @@ prepare_graphics() (
     )
     tar -xf "$sdk/dxc.tar.gz" -C "$sdk"
     chmod +x "$sdk/bin/dxv"
-    for tool in spirv-as spirv-val spirv-cross; do ln -s "$(command -v "$tool")" "$sdk/bin/$tool"; done
+    for tool in spirv-val spirv-cross; do ln -s "$(command -v "$tool")" "$sdk/bin/$tool"; done
     bash scaffolding/tests/d3d12/prepare_words.sh "$out/words" "$sdk"
     mkdir "$out/dxil" "$out/perspective"
     "$tc" scaffolding/tests/d3d12/count_dispatch.tower "${flags[@]}" --emit object \

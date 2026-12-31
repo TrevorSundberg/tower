@@ -54,7 +54,7 @@ cross-linked executables, extracted spans, SDK inputs for relinking and CPU
 oracles. To regenerate the Linux controls, supply PR 14's evidence archive
 from assignment `7f3410a2-5cba-4563-9acf-25be2cc9dfd4`. Use fresh output
 directories. For a private Debian toolchain, export `TOWERC` (source-built
-driver), `SPIRV_SDK` (prefix containing bin/spirv-as and bin/spirv-val),
+driver), `SPIRV_SDK` (prefix containing bin/spirv-val),
 `SYSROOT` and `CROSS_LIBDIR`, and put the LLVM 19 tools on PATH.
 
 ```sh

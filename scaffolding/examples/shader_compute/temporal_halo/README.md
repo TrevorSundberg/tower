@@ -18,7 +18,7 @@ picked.r = picked.r * 0.5;
 plane_store(destination, x, y, &picked);
 ```
 
-Run each command separately. Set `SDK` to the root containing `bin/spirv-as` and `bin/spirv-val`.
+Run each command separately. Set `SDK` to the root containing `bin/spirv-val`.
 
 ```bash
 tc="$PWD/bootstrap/linux-x64/tower"

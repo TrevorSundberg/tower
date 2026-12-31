@@ -73,7 +73,7 @@ harness below are independently runnable.
 
 ## Emit with the pinned compiler
 
-Use Linux x64 with Debian LLVM 19.1.7 and its dynamic dependencies. For SPIR-V use SPIRV-Tools with `bin/spirv-as`, `bin/spirv-dis` and `bin/spirv-val` below `SDK`. Run these commands from the Tower checkout with this delivery.
+Use Linux x64 with Debian LLVM 19.1.7 and its dynamic dependencies. For SPIR-V use SPIRV-Tools with `bin/spirv-dis` and `bin/spirv-val` below `SDK`. Run these commands from the Tower checkout with this delivery.
 
 ```bash
 set -euo pipefail

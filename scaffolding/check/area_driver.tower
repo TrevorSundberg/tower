@@ -86,7 +86,7 @@ fn test_lists(check: Check*): void {
 
 // area_shaders.tower compiles real shaders with these tools.
 fn shader_tools(check: Check*): void {
-    step(check, {name: "driver/names a missing shader tool", status: 1, shows: "Missing shader SDK input:\nnowhere/bin/spirv-as",
+    step(check, {name: "driver/names a missing shader tool", status: 1, shows: "Missing shader SDK input:\nnowhere/bin/spirv-val",
         run: "{tower} {scaffolding}/tests/shader_entries/edges.tower --target vulkan1.1 --entry edges --shader-tools nowhere -o edges.spv", ..default});
 }
 

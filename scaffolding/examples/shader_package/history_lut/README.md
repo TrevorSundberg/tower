@@ -288,7 +288,7 @@ cell. Steps 1, 6, 8, 9 and 10 must change at x=2. Restoration and adding
 
 With a Linux SDK extracted and `TOWERC` set to its absolute compiler path,
 run the editable output-helper comparisons in a fresh directory. Set `SDK` to
-the prefix containing `bin/spirv-as`, `spirv-val`, `spirv-dis` and `spirv-cross`.
+the prefix containing `bin/spirv-val`, `spirv-dis` and `spirv-cross`.
 
 ```bash
 bash scaffolding/examples/shader_package/history_lut/output_helper_products.sh "$PWD/output-helper-results"
@@ -343,7 +343,7 @@ and push-block types from [`native_blocks.tower`](native_blocks.tower).
 The GPU entry samples bloom with `sample_plane_zero` and the LUT with
 `sample_combined_volume_zero(volume, 6, ...)`.
 
-On Linux x86-64 with libLLVM.so.19.1, Bash, jq, spirv-as, spirv-val,
+On Linux x86-64 with libLLVM.so.19.1, Bash, jq, spirv-val,
 spirv-dis and SPIRV-Cross, run from the Tower repository root. Set `SDK`
 to the absolute Vulkan tools prefix and optionally `SPIRV_CROSS` to the
 SPIRV-Cross executable.

@@ -28,7 +28,7 @@ executes before its result is consumed.
 
 Use the Linux x64 development build, the checked-in provider catalog and
 SPIRV-Tools. From the checkout root with Bash, select an SDK containing
-`bin/spirv-as` and `bin/spirv-val`. For Debian system tools use `SDK=/usr`.
+`bin/spirv-val`. For Debian system tools use `SDK=/usr`.
 
 ```bash
 set -eu

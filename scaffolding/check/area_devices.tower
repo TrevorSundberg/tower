@@ -171,7 +171,7 @@ fn stage_shader(check: Check*, name: u8*, source: u8*, entry: u8*, stage: u8*): 
     line.text("{tower} {scaffolding}/{source} --target vulkan1.1 --entry {entry}");
     if stage != null { line.text(" --shader-stage ").text(stage); }
     line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {shader} --depfile {shader}.d");
-    // The compiler looks for spirv-as and spirv-val in PATH.
+    // The compiler looks for spirv-val in PATH.
     step(check, {name: "devices/{compiled} (shader)", run: line_text(&line), makes: "{shader}", depfile: "{shader}.d", reads: "{spirv}/bin",
         with: check.system == CheckSystem.Windows ? "PATH={spirv}/bin;{llvm}/bin" : "PATH={spirv}/bin:{llvm}/bin", ..default});
     step(check, {name: "devices/{compiled} is valid", run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {shader}", silent: true, ..default});

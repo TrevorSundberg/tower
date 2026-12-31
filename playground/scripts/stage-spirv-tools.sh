@@ -15,7 +15,7 @@ stage_spirv_tools() {
             918cc2acc7e6e12bc5c00b694accfcbfb2d369936567b188af067c7213725080
         export PATH="$tool_path"
     fi
-    if ! command -v spirv-as >/dev/null || ! command -v spirv-val >/dev/null || ! command -v spirv-dis >/dev/null; then
+    if ! command -v spirv-val >/dev/null || ! command -v spirv-dis >/dev/null; then
         unpack_shader_tool_package "$root" spirv-tools_2023.1-2_amd64.deb \
             51b1e7352dc84471623d7be38547009bd7b71ffaa1900e512060f8a22503f2dd
         export PATH="$tool_path"
@@ -23,10 +23,10 @@ stage_spirv_tools() {
     fi
     # The indexed Metal producer passes an SDK root to the compiler.
     if [[ $variant == metal && -z ${SPIRV_SDK:-} ]] &&
-        [[ ! -x /usr/bin/spirv-as || ! -x /usr/bin/spirv-val || ! -x /usr/bin/spirv-dis ]]; then
+        [[ ! -x /usr/bin/spirv-val || ! -x /usr/bin/spirv-dis ]]; then
         local tool executable
         mkdir -p "$root/metal-sdk/bin"
-        for tool in spirv-as spirv-val spirv-dis; do
+        for tool in spirv-val spirv-dis; do
             executable=$(type -P "$tool")
             ln -sfn -- "$(realpath -- "$executable")" "$root/metal-sdk/bin/$tool"
         done

@@ -27,7 +27,7 @@ cp "$root"/scaffolding/examples/shader_compute/{allocation/allocate,storage_pair
 cp "$root"/scaffolding/{bedrock,foundation,foundation_syntax,tower,types}.tower kit/share/tower/
 cp "$root"/scaffolding/library/{checked,vector}.tower kit/share/tower/library/
 cp "$root"/scaffolding/library/graphics/{flat_location,compute_parameters,compute_parameters_types,shader_checks}.tower kit/share/tower/library/graphics/
-unzip -j "$tools" install/bin/spirv-as.exe install/bin/spirv-val.exe -d kit
+unzip -j "$tools" install/bin/spirv-val.exe -d kit
 cp "$recipe/README.md" kit/
 printf '%s\n' "$revision" > kit/SOURCE
 cp "$root/bootstrap/linux-x64/LLVM-LICENSE.txt" kit/licenses/

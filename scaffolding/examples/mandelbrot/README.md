@@ -8,7 +8,7 @@ The surface is linear RGBA8 UNORM. Each color channel is rounded to the nearest 
 
 ## Run on Linux
 
-Start at the repository root. These commands require the documented LLVM 19 development environment, a Vulkan loader, a validation layer, and the Vulkan SDK's `spirv-as` and `spirv-val`. `TOWER_LLVM_ROOT` names the LLVM root, `TOWER_SYSROOT` the Linux sysroot, and `VULKAN_SDK` the directory containing `bin/spirv-as`. The native libraries below are for Debian x86-64.
+Start at the repository root. These commands require the documented LLVM 19 development environment, a Vulkan loader, a validation layer, and the Vulkan SDK's `spirv-val`. `TOWER_LLVM_ROOT` names the LLVM root, `TOWER_SYSROOT` the Linux sysroot, and `VULKAN_SDK` the directory containing `bin/spirv-val`. The native libraries below are for Debian x86-64.
 
 ```bash
 set -euo pipefail

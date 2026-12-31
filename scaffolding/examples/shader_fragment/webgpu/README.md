@@ -29,7 +29,7 @@ The canvas uses the adapter's preferred format and opaque sRGB presentation.
 
 ## Reproduce both shader modules
 
-Use the Linux development driver from this source bundle, with spirv-as and
+Use the Linux development driver from this source bundle, with
 spirv-val on PATH. Build it from the repository root with
 `bash playground/scripts/build-native.sh`. From this directory, set TC to
 the absolute path of the resulting build/native/tower. Set NAGA_TGZ to the

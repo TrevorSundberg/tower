@@ -19,9 +19,9 @@ vertex SHA-256 is `d16fd4ee99021bf9a7736a23d292b445835dbed685179200bd17c50c884c8
 The fragment SHA-256 is `26516043f953825a25143686d504dd24e1a84e846143c1bec7efa9c9f67310e0`.
 
 The executable reads the grammar, types and flat-location library from
-`share\tower` beside itself and invokes the adjacent `spirv-as.exe` and
+`share\tower` beside itself and invokes the adjacent
 `spirv-val.exe`. PE imports for the compiler are KERNEL32 and MSVCRT.
-The two SPIRV-Tools executables require the x64 Microsoft Visual C++ v14
+The validator requires the x64 Microsoft Visual C++ v14
 redistributable (MSVCP140, VCRUNTIME140, VCRUNTIME140_1) and Universal CRT.
 LLVM is required only on the Linux build host. The CLI uses the existing
 Windows ANSI file APIs. Use paths representable in the active Windows code
@@ -56,7 +56,7 @@ The stock and edited hashes are respectively
 ## Vulkan compute authoring on Windows
 
 This kit compiles edited Tower files in an ordinary Windows checkout using the
-adjacent grammar, compute parameter module, assembler and validator. Authoring
+adjacent grammar, compute parameter module and validator. Authoring
 runs locally on the CPU. From a writable project directory in PowerShell,
 copy the two public examples and build them with the same flags you would
 use for your own source. Set `$kit` to an absolute extraction path.

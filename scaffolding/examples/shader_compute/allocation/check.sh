@@ -4,7 +4,7 @@ set -euo pipefail
 d=$(cd "$(dirname "$0")" && pwd)
 src=$(cd "$d/../../.." && pwd)
 : "${TC:?set TC to the absolute path to the qualified tower}"
-: "${SDK:?set SDK to a Vulkan SDK containing bin/spirv-as, spirv-val and spirv-dis}"
+: "${SDK:?set SDK to a Vulkan SDK containing bin/spirv-val and spirv-dis}"
 out=${1:?usage: check.sh NEW_OUTPUT_DIR [allocate-cases.bin]}
 fixture=${2:-}
 if [[ -n $fixture ]]; then fixture=$(realpath "$fixture"); fi

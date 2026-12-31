@@ -68,7 +68,7 @@ fn driver_shader_format(request: DriverRequest*, asset: ShaderAsset*, local: Wor
 }
 
 struct ShaderTools {
-    assembler: u8*; validator: u8*; cross: u8*; dxc: u8*; dxv: u8*;
+    validator: u8*; cross: u8*; dxc: u8*; dxv: u8*;
     library_env: ByteBuffer;
 }
 
@@ -104,9 +104,8 @@ fn driver_shader_tools(request: DriverRequest*, format: ShaderArtifact, stage: W
     if root == null || root[0] == 0 || !driver_platform_absolute(root, &sdk) {
         driver_error("Supply --shader-tools SDK_ROOT for ", request.options.target); return false;
     }
-    tools.assembler = shader_sdk_tool(inputs, sdk.data, "spirv-as");
     tools.validator = shader_sdk_tool(inputs, sdk.data, "spirv-val");
-    if tools.assembler == null || tools.validator == null { return false; }
+    if tools.validator == null { return false; }
     if format == ShaderArtifact.D3D12Dxil {
         tools.cross = shader_sdk_tool(inputs, sdk.data, "spirv-cross");
         tools.dxc = shader_sdk_tool(inputs, sdk.data, "dxc");
@@ -158,13 +157,13 @@ fn driver_shader_binary(request: DriverRequest*, format: ShaderArtifact, stage: 
     }
     var source = request.options.source;
     if format == ShaderArtifact.VulkanSpirv {
-        return driver_assemble_spirv(null, code, source, binary, binary, tools.assembler, tools.validator);
+        return driver_assemble_spirv(null, code, source, binary, tools.validator);
     }
     var spv: ByteBuffer = default; var hlsl: ByteBuffer = default;
     defer bytes_dispose(&spv); defer bytes_dispose(&hlsl);
     if !driver_spirv_stage(binary, &spv) { return 1; }
     defer driver_platform_remove(spv.data);
-    var status = driver_assemble_spirv(null, code, source, binary, spv.data, tools.assembler, tools.validator);
+    var status = driver_assemble_spirv(null, code, source, spv.data, tools.validator);
     if status != 0 { return status; }
     if format == ShaderArtifact.MacMetalSource {
         var translate: u8*[6] = {tools.cross, spv.data, "compute", "main", binary, null};

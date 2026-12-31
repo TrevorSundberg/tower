@@ -47,9 +47,7 @@ xcopy /q /e /i "%kit%\share" fault\share >nul
 if not "%errorlevel%"=="0" exit /b 1
 copy "%kit%\tower.exe" fault\ >nul
 if not "%errorlevel%"=="0" exit /b 1
-copy "%kit%\spirv-as.exe" fault\ >nul
-if not "%errorlevel%"=="0" exit /b 1
-copy "%kit%\spirv-as.exe" fault\spirv-val.exe >nul
+copy "%kit%\tower.exe" fault\spirv-val.exe >nul
 if not "%errorlevel%"=="0" exit /b 1
 fault\tower.exe "fragment input.tower" --target vulkan1.1 --shader-stage fragment --entry pixel -o "fragment output.spv" 2>validator.log
 if "%errorlevel%"=="0" exit /b 1

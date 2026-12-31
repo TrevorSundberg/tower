@@ -30,7 +30,7 @@ VK=build/stages/x86_64-pc-linux-gnu/vulkan/count.spv
 ```
 
 `--shader-tools` names the root of an SDK for the computer that compiles. The
-Vulkan command expects `bin/spirv-as` and `bin/spirv-val` there, with `.exe`
+Vulkan command expects `bin/spirv-val` there, with `.exe`
 on Windows. The compiler uses its browser
 WGSL writer directly for WebIDL. Both paths require a `.tower` source.
 The depfile records resolved shader and catalog imports, the selected provider,

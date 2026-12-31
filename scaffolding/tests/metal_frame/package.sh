@@ -50,11 +50,8 @@ mkdir -p "$out/words"
 "$testdir/prepare_indexed.sh" "$out/indexed" "$out.shaders/translate" "$depfile"
 # Distributed Make rules are read from the matching checkout root.
 # Indexed shader rules also map tool dependencies while their owners are live.
-path_maps=()
-for tool in spirv-as spirv-val; do
-    executable=$(type -P "$tool")
-    path_maps+=("$executable" "\$(or \$(shell command -v $tool),/usr/bin/$tool)")
-done
+executable=$(type -P spirv-val)
+path_maps=("$executable" "\$(or \$(shell command -v spirv-val),/usr/bin/spirv-val)")
 for rule in "$out"/{fixture.d,words/provider.d,words/*/{guest,shader}.d,indexed/*/{provider,a/words,b/words}.d}; do
     "$depfile" "$rule" "${path_maps[@]}" "$PWD/" '' "$root/" ''
 done

@@ -3,7 +3,7 @@
 Build the development driver with the pinned bootstrap on Linux x64 using
 `bash playground/scripts/build-native.sh`. Keep `tower` beside its
 `share/tower` resource tree. The host needs LLVM 19 and the SPIRV-Tools
-executables `spirv-as` and `spirv-val` on PATH.
+executable `spirv-val` on PATH.
 
 From this directory, run the ordinary driver on either editable source.
 

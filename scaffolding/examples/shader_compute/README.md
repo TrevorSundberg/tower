@@ -3,11 +3,9 @@
 Build the Linux development driver with the checked-in bootstrap and LLVM 19.
 The build copies the executable and its resource tree to `build/native/`.
 Move that directory as a unit. Install SPIRV-Tools on the host and put
-`spirv-as` and `spirv-val` on PATH. The qualified assembler is Debian amd64 `spirv-tools
-2023.1-2` (SPIRV-Tools v2023.1, executable SHA-256
-`ba58866237b6c7b281eb7c71fe07dd05291c9c051c02e805782c80f444eba90b`).
-The compiler runs both tools before publishing the shader. The disassembler is
-used for inspecting the resulting interface.
+`spirv-val` on PATH. The compiler makes the module itself and runs this tool
+before publishing the shader. The disassembler is used for inspecting the
+resulting interface.
 
 ```sh
 bash playground/scripts/build-native.sh

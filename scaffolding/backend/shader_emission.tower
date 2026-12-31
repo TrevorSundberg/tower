@@ -7,10 +7,12 @@ import shader_entry;
 import shader_wgsl;
 import shader_spirv;
 import module_shader_emit;
+import spirv_assembler;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
 import .library.graphics.word_grid;
 import .library.graphics.compute_parameters_types;
+import .library.byte_span;
 import .library.bytes_types;
 
 export fn driver_emit_word_shader_layout(program: SemanticProgram*, name: u8*, result: ByteBuffer*, stage: WordShaderStage, profile: ShaderProfile,
@@ -40,6 +42,11 @@ export fn driver_emit_shader_entry(program: SemanticProgram*, name: u8*, stage: 
         return "--shader-stage does not match the attribute of this entry; it can be left out";
     }
     return wgsl ? shader_write_wgsl(&lowered, result) : shader_write_spirv(&lowered, result);
+}
+
+// Makes a module from what these functions have written for Vulkan.
+export fn driver_assemble_shader(text: ByteBuffer*, module: ByteBuffer*, word: ByteSpan*, line: usize*): u8* {
+    return spirv_assemble({text.data, text.length}, module, word, line);
 }
 
 // Module shaders (--emit wgsl-module, --emit glsl-module): every entry of library.graphics.shader_modules.

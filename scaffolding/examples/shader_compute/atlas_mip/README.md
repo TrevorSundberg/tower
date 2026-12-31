@@ -14,7 +14,7 @@ The bounded state covers the ordinary Draw fields through the end of its 128-ent
 
 ## Receiver
 
-Use the pinned Linux x64 development SDK and the LLVM 19.1.7 and Vulkan SDK environment described for the array mip example. `TOWERC` names the installed executable. `SDK/bin` supplies spirv-as, spirv-val and spirv-dis. With the extracted SDK, set `f="$kit/share/tower/examples/shader_compute/atlas_mip"`. Set `ATLAS_BROWSER_CHECK` to Tower's `scaffolding/examples/shader_package/grading/browser_check.mjs` in a checkout with the locked Playground Playwright dependencies. Supply a physical Vulkan ICD, the corresponding loader and a Chromium with hardware WebGPU support. The optional `CHROMIUM` variable selects its executable. [Linux build environment](../../../../docs/bootstrap-distribution.md)
+Use the pinned Linux x64 development SDK and the LLVM 19.1.7 and Vulkan SDK environment described for the array mip example. `TOWERC` names the installed executable. `SDK/bin` supplies spirv-val and spirv-dis. With the extracted SDK, set `f="$kit/share/tower/examples/shader_compute/atlas_mip"`. Set `ATLAS_BROWSER_CHECK` to Tower's `scaffolding/examples/shader_package/grading/browser_check.mjs` in a checkout with the locked Playground Playwright dependencies. Supply a physical Vulkan ICD, the corresponding loader and a Chromium with hardware WebGPU support. The optional `CHROMIUM` variable selects its executable. [Linux build environment](../../../../docs/bootstrap-distribution.md)
 
 ```bash
 set -euo pipefail

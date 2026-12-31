@@ -7,6 +7,7 @@ import driver_support;
 import driver_types;
 import .backend.shader_interface;
 import .backend.shader_emission_api;
+import .library.byte_span;
 import .library.bytes_interface;
 import .library.bytes_types;
 import .compiler.semantic_program_types;
@@ -56,33 +57,38 @@ fn shader_sdk_input(inputs: DriverArguments*, sdk: u8*, suffix: u8*): u8* {
     driver_error("Missing shader SDK input: ", path); return null;
 }
 
-// --shader-tools names the SDK with spirv-as and spirv-val. Without it they come from PATH.
+// --shader-tools names the SDK with spirv-val. Without it that one comes from PATH.
 fn driver_spirv_request(request: DriverRequest*, program: SemanticProgram*): i32 {
     var root = request.options.shader_tools;
-    if root == null { return driver_spirv_output(request, program, "spirv-as", "spirv-val"); }
+    if root == null { return driver_spirv_output(request, program, "spirv-val"); }
     var sdk: ByteBuffer = default;
     defer bytes_dispose(&sdk);
     var tools: DriverArguments = {ok: true, ..default};
     defer driver_arguments_dispose(&tools);
     if root[0] == 0 || !driver_platform_absolute(root, &sdk) { driver_error("Supply --shader-tools SDK_ROOT for ", request.options.target); return 1; }
-    var assembler = shader_sdk_tool(&tools, sdk.data, "spirv-as");
-    var validator = assembler == null ? null : shader_sdk_tool(&tools, sdk.data, "spirv-val");
-    return validator == null ? 1 : driver_spirv_output(request, program, assembler, validator);
+    var validator = shader_sdk_tool(&tools, sdk.data, "spirv-val");
+    return validator == null ? 1 : driver_spirv_output(request, program, validator);
 }
 
-fn driver_assemble_spirv(inputs: DriverArguments*, assembly: ByteBuffer*, source: u8*, output: u8*, binary: u8*, assembler: u8*, validator: u8*): i32 {
-    var input: ByteBuffer = default;
-    defer bytes_dispose(&input);
-    if !driver_spirv_stage(output, &input) { return 1; }
-    defer driver_platform_remove(input.data);
-    if !driver_write_file(input.data, assembly.data, assembly.length) {
-        driver_error("Cannot write Vulkan assembly: ", input.data); return 1;
+// Writes the module of this text to the file `binary`, and lets the validator look at it.
+fn driver_assemble_spirv(inputs: DriverArguments*, assembly: ByteBuffer*, source: u8*, binary: u8*, validator: u8*): i32 {
+    var module: ByteBuffer = default;
+    defer bytes_dispose(&module);
+    var word: ByteSpan; var line: usize;
+    var fault = driver_assemble_shader(assembly, &module, &word, &line);
+    if fault != null {
+        var place: ByteBuffer = default;
+        defer bytes_dispose(&place);
+        if host_json_unsigned(&place, convert(u64, line)) && driver_text(&place, ": ") && driver_text(&place, fault)
+            && driver_text(&place, ": ") && bytes_append(&place, word.data, word.length) && host_text_terminate(&place) {
+            driver_message(2, source, ": the compiler wrote wrong SPIR-V. Its line ", false);
+            driver_error(place.data, "");
+        }
+        return 1;
     }
-    var args: u8*[7] = {assembler, "--target-env", "vulkan1.1", input.data, "-o", binary, null};
-    var status = driver_platform_run_with_input(&args[0], inputs);
-    if status != 0 { driver_error("spirv-as failed for ", source); return status; }
+    if !driver_write_file(binary, module.data, module.length) { driver_error("Cannot write shader output: ", binary); return 1; }
     var validate: u8*[5] = {validator, "--target-env", "vulkan1.1", binary, null};
-    status = driver_platform_run_with_input(&validate[0], inputs);
+    var status = driver_platform_run_with_input(&validate[0], inputs);
     if status != 0 { driver_error("spirv-val failed for ", source); return status; }
 
     return 0;
@@ -109,7 +115,7 @@ fn driver_storage_coordinates(text: u8*, layout: IndexedWordStorage*): bool {
     return false;
 }
 
-fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, assembler: u8*, validator: u8*): i32 {
+fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, validator: u8*): i32 {
     var options = request.options;
     var wgsl = driver_same(options.emit, "wgsl");
     var output = options.output[0] != 0 ? options.output : wgsl ? "tower.wgsl" : "tower.spv";
@@ -134,7 +140,7 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, assem
             driver_report(failure, start, input.data, input.length, options.source, request.modules);
             return 1;
         }
-        return driver_shader_publish(request, &assembly, output, wgsl, assembler, validator);
+        return driver_shader_publish(request, &assembly, output, wgsl, validator);
     }
     if wgsl { driver_error("webgpu-wgsl requires an entry with a library.graphics.shader attribute: ", options.entry); return 1; }
     if options.shader_stage == null && driver_same(options.target, "webgpu-spirv") {
@@ -165,11 +171,11 @@ fn driver_spirv_output(request: DriverRequest*, program: SemanticProgram*, assem
         driver_error(detail, error); return 1;
     }
 
-    return driver_shader_publish(request, &assembly, output, false, assembler, validator);
+    return driver_shader_publish(request, &assembly, output, false, validator);
 }
 
 // Finish beside the output and replace it, so a failure leaves the old file.
-fn driver_shader_publish(request: DriverRequest*, assembly: ByteBuffer*, output: u8*, wgsl: bool, assembler: u8*, validator: u8*): i32 {
+fn driver_shader_publish(request: DriverRequest*, assembly: ByteBuffer*, output: u8*, wgsl: bool, validator: u8*): i32 {
     var options = request.options;
     var deps = options.depfile;
     var binary: ByteBuffer = default;
@@ -181,7 +187,7 @@ fn driver_shader_publish(request: DriverRequest*, assembly: ByteBuffer*, output:
     if wgsl {
         if !driver_write_file(binary.data, assembly.data, assembly.length) { driver_error("Cannot write shader output: ", output); return 1; }
     } else {
-        var status = driver_assemble_spirv(deps[0] == 0 ? null : &tools, assembly, options.source, output, binary.data, assembler, validator);
+        var status = driver_assemble_spirv(deps[0] == 0 ? null : &tools, assembly, options.source, binary.data, validator);
         if status != 0 { return status; }
     }
 

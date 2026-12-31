@@ -28,7 +28,7 @@ locals or perform another selection. A return inside a selection is unsupported.
 
 Use the [Linux development build](../../../../bootstrap/README.md) on Debian
 with LLVM 19 and a GNU x86-64 SDK. The Vulkan tool directory must have
-`bin/spirv-as`, `bin/spirv-val` and `bin/spirv-dis`. These commands start in
+`bin/spirv-val` and `bin/spirv-dis`. These commands start in
 the repository root. Set `TC` to an extracted development compiler to replay
 with its adjacent runtime resources.
 

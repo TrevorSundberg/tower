@@ -21,7 +21,7 @@ import host.driver_timing;
 extern fn driver_dispose(options: DriverOptions*): void;
 extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
 
-// Link only the frontend and Vulkan writer. Both tools and grammar are
+// Link only the frontend and Vulkan writer. The validator and the grammar are
 // relative to the installed executable, including when cmd runs elsewhere.
 export fn main(argc: i32, argv: u8**): i32 {
     var options: DriverOptions = default;
@@ -35,17 +35,16 @@ export fn main(argc: i32, argv: u8**): i32 {
         driver_error("Expected a .tower source and --target vulkan1.1", ""); return 1;
     }
     var executable: ByteBuffer = default; var resources: ByteBuffer = default;
-    var assembler: ByteBuffer = default; var validator: ByteBuffer = default;
+    var validator: ByteBuffer = default;
     defer bytes_dispose(&executable); defer bytes_dispose(&resources);
-    defer bytes_dispose(&assembler); defer bytes_dispose(&validator);
+    defer bytes_dispose(&validator);
     if !driver_platform_executable(&executable) || !driver_resource_root(&resources, executable.data) {
         driver_error("Cannot locate compiler resources", ""); return 1;
     }
     var end = executable.length;
     while end > 0 && !driver_platform_separator(executable.data[end - 1]) { end--; }
-    if !bytes_append(&assembler, executable.data, end) || !driver_text(&assembler, "spirv-as.exe") || !host_text_terminate(&assembler)
-        || !bytes_append(&validator, executable.data, end) || !driver_text(&validator, "spirv-val.exe") || !host_text_terminate(&validator) {
-        driver_error("Cannot locate adjacent SPIRV-Tools", ""); return 1;
+    if !bytes_append(&validator, executable.data, end) || !driver_text(&validator, "spirv-val.exe") || !host_text_terminate(&validator) {
+        driver_error("Cannot locate the adjacent spirv-val.exe", ""); return 1;
     }
     var timing = driver_timing_open();
     defer driver_timing_close(timing, options.timings);
@@ -61,5 +60,5 @@ export fn main(argc: i32, argv: u8**): i32 {
     var execution: ExecutionSession = default;
     defer driver_execution_close(&execution);
     if !driver_execution_checked(&request, &execution, source.data, source.length, ShaderFrontendPointerBytes) { return 1; }
-    return driver_spirv_output(&request, &execution.program, assembler.data, validator.data);
+    return driver_spirv_output(&request, &execution.program, validator.data);
 }
