@@ -330,7 +330,7 @@ fn tree_checks(): i32 {
     if group == "child" && words.length > 2 { return child(&words); }
     if group == "--inside" { return check_inside(&words, own_table); }
     if span_ends_with(group, ".tower") { return compile(&words); }
-    if words.length == 1 { return print_small_table(group); }
+    if words.length == 1 && group != "files" { return print_small_table(group); }
     if group == "files" {
         for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }
         words.length--;
