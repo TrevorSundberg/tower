@@ -1,0 +1,40 @@
+import tower;
+import tool_files_posix;
+import tool_streams_posix;
+import .library.bytes;
+import .library.bytes_types;
+
+extern fn link(source: u8*, output: u8*): i32;
+
+// internal.sh bounds its total budget to nine decimal digits.
+fn core_slot_count(path: u8*, text: ByteBuffer*): i32 {
+    var max_digits: usize = 9;
+    if !tool_read_file(path, max_digits, text) || text.length == 0 || text.data[0] == *"0" { return 0; }
+    var count = 0;
+    for (var i: usize = 0; i < text.length; i++) {
+        var digit = text.data[i];
+        if digit < *"0" || digit > *"9" { return 0; }
+        count = count * 10 + convert(i32, digit - *"0");
+    }
+    return bytes_push(text, 0) ? count : 0;
+}
+
+// The sanitizers replace jobs by rename. Pin the very file that supplies
+// --parallel so a concurrent return is counted on exactly one side.
+fn core_language_slots(state: u8*, jobs: u8*, text: ByteBuffer*): bool {
+    if state == null { return core_slot_count(jobs, text) > 0; }
+    var snapshot: ByteBuffer = default; defer bytes_dispose(&snapshot);
+    return tool_join(&snapshot, state, "language.jobs") && link(jobs, snapshot.data) == 0
+        && core_slot_count(snapshot.data, text) > 0;
+}
+
+fn core_returned_slots(state: u8*, jobs: u8*): i32 {
+    if state == null || jobs == null { return 0; }
+    var snapshot: ByteBuffer = default; var text: ByteBuffer = default;
+    defer bytes_dispose(&snapshot); defer bytes_dispose(&text);
+    if !tool_join(&snapshot, state, "language.jobs") { return 0; }
+    var granted = core_slot_count(snapshot.data, &text);
+    if granted == 0 { return 0; }
+    var available = core_slot_count(jobs, &text);
+    return available > granted ? available - granted : 0;
+}

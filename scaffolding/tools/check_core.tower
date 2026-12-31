@@ -1,7 +1,7 @@
 import tower;
+import core_slots;
 import tool_process_linux;
 import tool_files_posix;
-import tool_streams_posix;
 import .library.vector;
 import .library.bytes;
 import .library.bytes_types;
@@ -74,15 +74,9 @@ fn core_check(root: u8*, build: u8*, compiler: u8*, sdk: u8*): i32 {
         var slots: ByteBuffer = default; defer bytes_dispose(&slots);
         var slots_file = getenv("TOWER_CORE_CTEST_JOBS_FILE");
         if slots_file != null {
-            // internal.sh bounds its total budget to nine decimal digits.
-            var max_digits: usize = 9;
-            if !tool_read_file(slots_file, max_digits, &slots) || slots.length == 0 || slots.data[0] == *"0" {
+            if !core_language_slots(getenv("TOWER_RELEASE_CHECK_DIR"), slots_file, &slots) {
                 puts("Cannot read a positive CTest slot count from:"); puts(slots_file); return failure;
             }
-            for (var i: usize = 0; i < slots.length; i++) {
-                if slots.data[i] < *"0" || slots.data[i] > *"9" { puts("Invalid CTest slot count in:"); puts(slots_file); return failure; }
-            }
-            if !bytes_push(&slots, 0) { return failure; }
             jobs = slots.data;
             if puts("Native CTest slots:") < 0 || puts(jobs) < 0 || fflush(null) != 0 { return failure; }
         }

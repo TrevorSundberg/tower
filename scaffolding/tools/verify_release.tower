@@ -1,4 +1,5 @@
 import tower;
+import core_slots;
 import compiler_verification;
 import bootstrap_comparison;
 import bootstrap_package;
@@ -78,37 +79,50 @@ fn release_native_packages(repository: u8*, native: u8*, directory: u8*): i32 {
     return offline != 0 ? offline : development;
 }
 
-// The interpreters and source scan use their own sessions and immutable
-// fixtures. With four or more slots, reserve two for package verification.
-fn release_native_checks(repository: u8*, native: u8*, directory: u8*, ctest: u8*, build: u8*, pattern: u8*): i32 {
-    var jobs = getenv("TOWER_BUILD_JOBS");
-    var slots = jobs == null ? 1 : strtol(jobs, null, 10);
-    var overlap = slots >= 4;
-    var available = overlap ? slots - 2 : slots;
-    var width = available >= 3 ? "3" : (available == 2 ? "2" : "1");
+// Both CTest groups write the same LastTest.log. Run them in order.
+// Only the package checks have private outputs and can overlap either group.
+fn release_ctest(ctest: u8*, build: u8*, pattern: u8*, width: u8*, repository: u8*, native: u8*,
+    directory: u8*, packages: bool, failure: u8*): i32 {
     var args: u8*[10] = {ctest, "--parallel", width, "--test-dir", build, "-R", pattern,
         "--no-tests=error", "--output-on-failure", null};
-    if !overlap {
-        var status = tool_process_status(tool_process(ctest, &args[0]));
-        if status != 0 { return status; }
-        return release_native_packages(repository, native, directory);
-    }
+    if !packages { return tool_process_status(tool_process(ctest, &args[0])); }
     var child = fork();
-    if child < 0 { puts("Cannot start Temporal CTest."); return 1; }
+    if child < 0 { puts(failure); return 1; }
     if child == 0 {
         execv(ctest, &args[0]);
         perror(ctest);
-        return 1;
+        _exit(1);
     }
-    var packages = release_native_packages(repository, native, directory);
-    var temporal = tool_process_status(tool_process_wait(child));
-    if temporal != 0 { puts("Temporal CTest failed."); }
-    return temporal != 0 ? temporal : packages;
+    var result = release_native_packages(repository, native, directory);
+    var status = tool_process_status(tool_process_wait(child));
+    if status != 0 { puts(failure); }
+    return status != 0 ? status : result;
+}
+
+fn release_native_checks(repository: u8*, native: u8*, directory: u8*, ctest: u8*, build: u8*, temporal: u8*, drivers: u8*): i32 {
+    var jobs = getenv("TOWER_BUILD_JOBS");
+    var slots = jobs == null ? 1 : strtol(jobs, null, 10);
+    var overlap = slots >= 4;
+    // The language CTest cannot resize once started. Two slots returned
+    // afterwards can run both packages without reducing the driver width.
+    var early = drivers != null && overlap
+        && core_returned_slots(getenv("TOWER_RELEASE_CHECK_DIR"), getenv("TOWER_CORE_CTEST_JOBS_FILE")) >= 2;
+    if drivers != null {
+        var width = slots >= 4 ? "4" : (slots == 3 ? "3" : (slots == 2 ? "2" : "1"));
+        if early { puts("Running native packages alongside driver CTest with two returned sanitizer slots"); fflush(null); }
+        var status = release_ctest(ctest, build, drivers, width, repository, native, directory, early, "Driver CTest failed.");
+        if status != 0 { return status; }
+    }
+    var available = overlap && !early ? slots - 2 : slots;
+    var width = available >= 3 ? "3" : (available == 2 ? "2" : "1");
+    var status = release_ctest(ctest, build, temporal, width, repository, native, directory, overlap && !early, "Temporal CTest failed.");
+    if status != 0 || overlap { return status; }
+    return release_native_packages(repository, native, directory);
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc == 8 && strcmp(argv[1], "--native-checks") == 0 {
-        return release_native_checks(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7]);
+    if (argc == 8 || argc == 9) && strcmp(argv[1], "--native-checks") == 0 {
+        return release_native_checks(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], argc == 9 ? argv[8] : null);
     }
     if argc == 5 && strcmp(argv[1], "--native-packages") == 0 { return release_native_packages(argv[2], argv[3], argv[4]); }
     if argc == 5 && strcmp(argv[1], "--offline-debian12") == 0 { return release_offline_debian12(argv[2], argv[3], argv[4]); }

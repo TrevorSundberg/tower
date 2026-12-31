@@ -1,0 +1,40 @@
+import tower;
+import .scaffolding.tools.core_slots;
+import .scaffolding.host.driver_files;
+import .scaffolding.library.bytes;
+import .scaffolding.library.bytes_types;
+
+extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn chdir(path: u8*): i32;
+extern fn rmdir(path: u8*): i32;
+extern fn rename(source: u8*, destination: u8*): i32;
+extern fn remove(path: u8*): i32;
+extern fn puts(text: u8*): i32;
+extern fn strlen(text: u8*): usize;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+// Use the same atomic replacement as return_slots.
+fn publish_slots(text: u8*, returned: i32): bool {
+    return driver_write_file("jobs.new", text, strlen(text)) && rename("jobs.new", "jobs") == 0
+        && core_returned_slots(".", "jobs") == returned;
+}
+
+export fn main(): i32 {
+    var directory = "native_slots_test";
+    var private_mode: u32 = 448;
+    if mkdir(directory, private_mode) != 0 { return 2; }
+    defer rmdir(directory);
+    if chdir(directory) != 0 { return 2; }
+    defer chdir("..");
+    var slots: ByteBuffer = default; defer bytes_dispose(&slots);
+    defer remove("jobs"); defer remove("jobs.new"); defer remove("language.jobs");
+    if !publish_slots("4", 0) || !core_language_slots(".", "jobs", &slots) || strcmp(slots.data, "4") != 0
+        || core_returned_slots(".", "jobs") != 0 || !publish_slots("5", 1) || !publish_slots("7", 3)
+        || !publish_slots("10", 6) || !publish_slots("7x", 0) || !publish_slots("09", 0)
+        || !publish_slots("0", 0) || !publish_slots("1000000000", 0) { return 1; }
+    // A return already included in the language grant cannot be spent twice.
+    if remove("language.jobs") != 0 || !publish_slots("7", 0) || !core_language_slots(".", "jobs", &slots)
+        || strcmp(slots.data, "7") != 0 || core_returned_slots(".", "jobs") != 0 || !publish_slots("10", 3) { return 1; }
+    puts("Only sanitizer slots returned after the language grant are available");
+    return 0;
+}
