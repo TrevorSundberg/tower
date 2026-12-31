@@ -46,6 +46,9 @@ for (const path of ['inferred_parallel_unit.tower', 'known_parallel_unit.tower',
   'semantic_invalid/enum_number.tower', 'semantic_invalid/enum_mix.tower']) {
   fixtures.set(path, (await read('scaffolding/tests/' + path)).toString());
 }
+// The same functions as a library: exported, and without the statement that calls them.
+const program = (await read('scaffolding/tests/many_instances.tower')).toString();
+fixtures.set('many_instances.tower', program.slice(0, program.indexOf('\nprint(')).replace('\nfn all(', '\nexport fn all('));
 function batchFiles(sources) {
   const replacements = new Map();
   for (const [index, name] of sources.entries()) {

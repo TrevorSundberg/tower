@@ -46,6 +46,11 @@ extern fn backend_worker_runtime_base64(): u8*;
 
 extern fn backend_worker_runtime_size(): usize;
 
+extern fn frontend_modules_allow_large(environment: void*): void;
+
+var LlvmWorkerObject: u32 = 1;
+var LlvmWorkerLibrary: u32 = 2;
+
 struct LlvmWorker {
     source: BackendSource*;
     foundation_error: vector(u8);
@@ -139,6 +144,9 @@ export fn tw_llvm_compile_options(text: u8*, length: usize, flags: u32, environm
         lease = syntax_completion_create("", 0);
         environment = frontend_module_environment(syntax_completion_module(lease));
     }
+    // A page asks for library objects only when it builds the compiler. A unit of it is a large
+    // program: the one of the parser has more than the 512 template instances of an editor.
+    if (flags & LlvmWorkerLibrary) != 0 { frontend_modules_allow_large(environment); }
     var result = backend_source_compile(state.source, text, length, flags, environment,
     state.foundation_error.data);
     if lease != null {
@@ -266,8 +274,7 @@ export fn tw_llvm_check_library_object(text: u8*, length: usize, environment: vo
     var backend = state.source.backend;
     backend.previous_raw = previous_raw;
     defer { backend.previous_raw = null; }
-    var library_object: u32 = 3;
-    return backend_source_compile(state.source, text, length, library_object, environment, state.foundation_error.data);
+    return tw_llvm_compile_options(text, length, LlvmWorkerObject | LlvmWorkerLibrary, environment);
 }
 
 export fn tw_llvm_compile(text: u8*, length: usize): u8* {

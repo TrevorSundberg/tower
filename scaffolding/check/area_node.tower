@@ -193,7 +193,7 @@ fn page_tests(tests: NodeTests*): void {
 
 // The compiler that builds itself and programs for other systems in a page, and the Roku player.
 fn product_tests(tests: NodeTests*): void {
-    sources(tests, "playground/tests/fixtures/compiler_workers/ tests: inferred_parallel_unit iteration_parallel_unit");
+    sources(tests, "playground/tests/fixtures/compiler_workers/ tests: inferred_parallel_unit iteration_parallel_unit many_instances");
     sources(tests, "known_parallel_unit parallel_unit tests/semantic_invalid: enum_mix enum_number");
     node_test(tests, {name: "compiler-workers", count: 8, images: "tower llvm cross project", threads: 2, memory: 1100, ..default});
     // It looks for targets/ in the folder above cross/, where it leaves a program for each system.

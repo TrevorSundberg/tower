@@ -3231,7 +3231,8 @@ Checking one program has cumulative limits as well. There are two sets of them:
 
 The small set ends a runaway expansion soon, which matters while someone types. A
 host asks for the large set with `frontend_modules_allow_large`. They are upper
-bounds: a small program takes no more memory with the large set.
+bounds: a small program takes no more memory with the large set. The page that builds
+the compiler asks for it as well, for the compiler's own units and for nothing else.
 
 An application of about 32,000 lines, with containers for many element types and
 readers and writers for its data formats, needs more than 512 instances. An editor

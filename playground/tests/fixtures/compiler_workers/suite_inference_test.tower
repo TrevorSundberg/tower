@@ -9,4 +9,7 @@ test() {
         check_order(parallel);
         assert(peak_workers(parallel) == width, "Peak admitted workers");
     }
+    // An editor refuses its 584 instances. A unit of the compiler may have them. This request
+    // replaces only the first of the four units.
+    successful(start_invalid("many_instances.tower", null, 1, 0));
 }
