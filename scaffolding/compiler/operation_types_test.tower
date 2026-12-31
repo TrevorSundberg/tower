@@ -1,0 +1,112 @@
+import library.testing;
+import operation_types;
+
+fn same_text(a: u8*, b: u8*): bool {
+    var i: usize = 0;
+    while a[i] == b[i] {
+        if a[i] == 0 { return true; }
+        i++;
+    }
+    return false;
+}
+fn text_length(text: u8*): usize {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    return length;
+}
+// Whether the text of an operation shows the operand after a percent sign.
+fn shows(text: u8*, operand: u8): bool {
+    if text == null { return false; }
+    for (var i: usize = 0; text[i] != 0; i++) {
+        if text[i] == b'%' && text[i + 1] == operand { return true; }
+    }
+    return false;
+}
+fn is_value(field: OpField): bool {
+    return field.holds == OpHolds.Value || field.holds == OpHolds.From || field.holds == OpHolds.To;
+}
+
+test() {
+    // The first fourteen numbers after Local are Foundation's operators.
+    var operators: OpCode[14] = {OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.Div, OpCode.Rem, OpCode.And, OpCode.Or, OpCode.Xor,
+        OpCode.Eq, OpCode.Ne, OpCode.Lt, OpCode.Le, OpCode.Gt, OpCode.Ge};
+    for (var i: u32 = 0; i < 14; i++) { assert(convert(u32, operators[i]) == convert(u32, OpCode.Add) + i); }
+
+    for (var i: u32 = 0; i < OpCodeCount; i++) {
+        var facts = operation_facts(convert(OpCode, i));
+        assert(facts.name != null, "Every operation has a line");
+        var last = text_length(facts.about) - 1;
+        assert(facts.about[last] == b'.', "The line says what it does, in sentences");
+        for (var j: u32 = 0; j < i; j++) { assert(!same_text(facts.name, operation_facts(convert(OpCode, j)).name), "No name is used twice"); }
+
+        var fields: OpField[3] = {facts.a, facts.b, facts.c};
+        var values: u32 = 0;
+        for (var k: usize = 0; k < 3; k++) {
+            var field = fields[k];
+            if is_value(field) { values++; }
+            assert(is_value(field) == (field.takes != 0), "Values say which classes they take, and nothing else does");
+            assert((field.holds == OpHolds.List) == (k < 2 && fields[k + 1 < 3 ? k + 1 : k].holds == OpHolds.Count), "A list and its count stand side by side");
+            if field.holds == OpHolds.From { assert((facts.effects & OpReads) != 0); }
+            if field.holds == OpHolds.To { assert((facts.effects & OpWrites) != 0); }
+            // The documentation says what every other field means. A list and an access mean the same everywhere.
+            if field.holds == OpHolds.Row || field.holds == OpHolds.Number || field.holds == OpHolds.Member { assert(shows(facts.about, convert(u8, convert(usize, b'a') + k)), facts.name); }
+            if field.holds == OpHolds.None { assert(!shows(facts.about, convert(u8, convert(usize, b'a') + k)) && !shows(facts.text, convert(u8, convert(usize, b'a') + k)), facts.name); }
+            // An operation without rows of its own is written from its text, so the text shows every value.
+            if is_value(field) && (facts.effects & OpRegion) == 0 { assert(shows(facts.text, convert(u8, convert(usize, b'a') + k)), facts.name); }
+        }
+        assert((facts.gives == OpGives.Nothing) == (facts.result == 0), "A row with a value says which classes it can have");
+        if facts.gives == OpGives.LikeA { assert(facts.result == facts.a.takes); }
+        if facts.gives == OpGives.LikeB { assert(facts.result == facts.b.takes); }
+        if facts.gives == OpGives.Bool { assert(facts.result == OpTakesBool); }
+        if (facts.rules & OpAlike) != 0 { assert(values >= 2 && facts.b.takes == (values == 3 ? facts.c.takes : facts.a.takes)); }
+        // Two operands that change places stand in a and b and take the same classes.
+        if (facts.rules & (OpSwaps | OpSwapsFloats)) != 0 { assert(values == 2 && (facts.rules & OpAlike) != 0 && facts.effects == 0); }
+        if (facts.effects & OpLeaves) != 0 { assert(facts.gives == OpGives.Nothing && (facts.effects & OpRegion) == 0); }
+        if shows(facts.text, b't') { assert(facts.gives == OpGives.Chosen); }
+
+        // A loop over the operands finds every value of a row, and only those.
+        var shape = operation_shape(convert(OpCode, i));
+        assert(shape.values == values && shape.effects == facts.effects && shape.gives == facts.gives);
+        var list: u32[8] = {100, 101, 102, 103, 104, 105, 106, 107};
+        var row: Op = {code: convert(OpCode, i), type: 0, a: 1, b: 2, c: 3};
+        for (var k: usize = 0; k < 3; k++) { assert(is_value(fields[k]) == (k < values), "Values stand in the first fields"); }
+        for (var k: u32 = 0; k < values; k++) { assert(*operation_operand(&shape, &row, &list[0], k) == k + 1); }
+        var first = &row.a + shape.values;
+        if shape.list {
+            assert(fields[shape.values].holds == OpHolds.List);
+            first[0] = 4;
+            first[1] = 3;
+            assert(*operation_operand(&shape, &row, &list[0], values) == 104 && *operation_operand(&shape, &row, &list[0], values + 2) == 106);
+        }
+        assert(operation_operands(&shape, &row) == values + (shape.list ? 3 : 0));
+    }
+    assert(operation_facts(convert(OpCode, OpCodeCount)).name == null, "Behind the last code there is no line");
+
+    // Two NaNs give the bits of one of them, so a sum of floats keeps its order.
+    var sum = operation_facts(OpCode.Add);
+    var equal = operation_facts(OpCode.Eq);
+    var difference = operation_facts(OpCode.Sub);
+    assert(operation_swaps(&sum, OpClass.I32) && !operation_swaps(&sum, OpClass.F32) && !operation_swaps(&difference, OpClass.I32));
+    assert(operation_swaps(&equal, OpClass.F64) && operation_swaps(&equal, OpClass.Pointer));
+}
+
+test() {
+    var types: OpType[2] = {{class: OpClass.Pointer, scalar: OpClass.F64, pointers: 1, bytes: 8, alignment: 8, ..default},
+        {class: OpClass.U8, scalar: OpClass.U8, symbol: 3, bytes: 1, alignment: 1, ..default}};
+    assert(operation_class(&types[0], convert(u32, OpClass.I16)) == OpClass.I16, "A class is its own type number");
+    assert(operation_class(&types[0], OpTypeFirst) == OpClass.Pointer && operation_class(&types[0], OpTypeFirst + 1) == OpClass.U8);
+
+    // Every class that a value can have belongs to one flag and has a size.
+    for (var i: u32 = 1; i <= convert(u32, OpClass.Array); i++) {
+        var class = convert(OpClass, i);
+        var takes = operation_takes(class);
+        var memory_only = class == OpClass.Struct || class == OpClass.Array;
+        assert((takes == 0) == memory_only && (operation_bytes(class, 8) == 0) == memory_only);
+        assert(takes == 0 || (takes & (takes - 1)) == 0 && (takes & OpTakesAny) != 0);
+        assert((takes == OpTakesFloat) == (class == OpClass.F32 || class == OpClass.F64));
+        if operation_signed(class) { assert(takes == OpTakesInteger && operation_bytes(class, 8) == operation_bytes(convert(OpClass, i + 1), 8)); }
+    }
+    assert(operation_bytes(OpClass.USize, 4) == 4 && operation_bytes(OpClass.USize, 8) == 8 && operation_bytes(OpClass.F64, 4) == 8);
+    assert(sizeof(Op) == 16 && sizeof(OpConstant) == 16 && sizeof(OpSource) == 16 && sizeof(OpAccess) == 8 && sizeof(OpType) == 24,
+        "The rows have the same size with pointers of 4 and of 8 bytes");
+}

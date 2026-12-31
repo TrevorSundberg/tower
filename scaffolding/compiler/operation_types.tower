@@ -1,0 +1,294 @@
+import tower;
+
+// Tower's instructions as rows of a list. docs/tower-instructions.md describes
+// them. The rows of a function stand in the order in which they run, and the
+// number of a row is the name of its value. `operation_facts` defines each
+// operation once, for everybody who reads or writes rows.
+
+// What a row does. Numbers from OpMachine on belong to one processor or output.
+enum OpCode: u16 {
+    None,
+    Param, Result, Local,
+    // The first fourteen stand in the order of Foundation's operators, OAdd to OGe.
+    Add, Sub, Mul, Div, Rem, And, Or, Xor, Eq, Ne, Lt, Le, Gt, Ge, ShiftLeft, ShiftRight,
+    Select, Convert, Bits, MakeType,
+    Field, Index, Back, Load, Store, Copy, Fill, Allocate, Reallocate, Free,
+    Call, Print,
+    Block, Loop, If, Else, Switch, Case, Label, End,
+    Leave, Next, Jump, Return, Trap
+}
+var OpCodeCount: u32 = convert(u32, OpCode.Trap) + 1;
+var OpMachine: u32 = 4096;
+
+// One instruction. The facts of its code say what a, b and c hold.
+struct Op { code: OpCode; type: u16; a: u32; b: u32; c: u32; }
+// A value in a, b, c or in `list` is the number of an earlier row, or with this
+// bit the number of a constant.
+var OpConstantBit: u32 = 2147483648;
+
+// How a value is stored and computed with. All pointers have one class. A type, a piece of syntax
+// and a node of the checked program are numbers that only the compiler understands: a running
+// program can hand them on and compare them.
+enum OpClass: u8 {
+    None, Bool, I8, U8, I16, U16, I32, U32, I64, U64, USize, F32, F64,
+    Pointer, Function, Type, Syntax, Checked, Struct, Array
+}
+var OpClassCount: u32 = convert(u32, OpClass.Array) + 1;
+// Type numbers below this one are classes, so simple types need no entry. The
+// entry of type number n is n - OpTypeFirst.
+var OpTypeFirst: u32 = 32;
+struct OpType {
+    class: OpClass;    // Pointer for every pointer, else the same as scalar.
+    scalar: OpClass;   // What stands at the end of the pointers.
+    pointers: u8;
+    lanes: u8;         // Of a vector. 0 for a single value.
+    symbol: u32;       // The declaration of a struct, array, enum or signature. 0 for none.
+    bytes: u64;        // The size of the value. For a pointer, of what it leads to.
+    alignment: u32;    // In bytes, for the same.
+    zero: u32;
+}
+
+enum OpConstantKind: u16 {
+    Number,      // bits is the number. Null is 0 with the type of a pointer.
+    Size,        // bits is the size of the type with the number `symbol`.
+    Alignment,   // The same for its alignment.
+    Text,        // The address of a text in the source, bits bytes behind its start.
+    Variable,    // The address of a module variable, bits bytes behind its start.
+    // Functions are symbols alone, so that a new function elsewhere changes no rows. bits is 0.
+    Function,    // One with a body in this program.
+    Host,        // One from outside of this program.
+    Slot,        // One behind `import dynamic`, which can be exchanged at any time.
+    Type         // A type as a value. `symbol` is its number.
+}
+struct OpConstant { bits: u64; symbol: u32; type: u16; kind: OpConstantKind; }
+
+// A place in the source. It counts from the start of its function, so that rows
+// stay the same when something above the function changes.
+struct OpSource {
+    start: u32; end: u32;
+    call: u32;       // The source entry of the call that this row was inlined from. 0 for none.
+    function: u32;   // The symbol of the function that the place belongs to. 0 for this one.
+}
+struct OpName { row: u32; text: u32; }
+
+enum OpOrder: u8 { None, Relaxed, Acquire, Release, AcquireRelease, Sequential }
+// What else is known about a load, store or atomic operation. Entry 0 is the
+// ordinary access: any address, nothing promised.
+struct OpAccess {
+    alignment: u8;   // The address is a multiple of 1 << alignment.
+    order: OpOrder;  // None for an access that is not atomic.
+    space: u8;       // The kind of memory in a shader. 0 for plain memory.
+    flags: u8;
+    group: u16;      // Two accesses with different groups never touch the same memory. 0 promises nothing.
+    resource: u16;   // The buffer or texture of a shader. 0 for none.
+}
+
+// What a, b or c holds.
+enum OpHolds: u8 {
+    None,     // Nothing, the field is 0.
+    Value,    // A value.
+    From,     // The address of memory that the row reads.
+    To,       // The address of memory that the row writes.
+    List,     // The place in `list` of the first of several values. The next field is their count.
+    Count,
+    Row,      // Another row: a beginning, an end, a label or the next case. 0 for none.
+    Access,   // An entry of the accesses.
+    Member,   // A field of a struct: its type's number in the upper half, the field's own in the lower one.
+    Number    // A number, no value.
+}
+// Which classes a value may have.
+var OpTakesBool: u8 = 1;
+var OpTakesInteger: u8 = 2;
+var OpTakesFloat: u8 = 4;
+var OpTakesPointer: u8 = 8;
+var OpTakesFunction: u8 = 16;
+var OpTakesType: u8 = 32;
+var OpTakesNumber: u8 = OpTakesInteger | OpTakesFloat;
+var OpTakesAny: u8 = 63;
+struct OpField { holds: OpHolds; takes: u8; }
+
+// Which type a row has.
+enum OpGives: u8 {
+    Nothing,   // It has no value.
+    LikeA,     // The type of a.
+    LikeB,     // The type of b.
+    Bool,
+    Chosen,    // The row says it.
+    Ending     // One result has its type here. For several, Result rows follow and the type is 0.
+}
+
+// What a row can do besides computing its value.
+var OpReads: u8 = 1;        // It reads memory.
+var OpWrites: u8 = 2;       // It writes memory.
+var OpAllocates: u8 = 4;    // It takes memory or gives it back.
+var OpOutside: u8 = 8;      // Its work can be seen outside of the program.
+var OpTraps: u8 = 16;       // It can end the program with a message.
+var OpRegion: u8 = 32;      // It begins, divides or ends a stretch of rows.
+var OpLeaves: u8 = 64;      // It never goes on with the next row, so it is the last of its stretch.
+
+// Rules for the row checker and the optimizer.
+var OpAlike: u8 = 1;        // Its values have the same class. For Select, b and c.
+var OpSwaps: u8 = 2;        // a and b may change places, unless they are floats.
+var OpSwapsFloats: u8 = 4;  // They may do so as floats, too.
+var OpFloatRules: u8 = 8;   // For floats, the result depends on the chosen rules for floats.
+
+struct OpFacts {
+    name: u8*;
+    // Both texts name the fields of the row as %a, %b and %c, and its type as %t.
+    text: u8*;    // How Foundation writes it.
+    about: u8*;   // What it does, for the documentation.
+    a: OpField; b: OpField; c: OpField;
+    gives: OpGives;
+    result: u8;   // The classes that the value can have.
+    effects: u8;
+    rules: u8;
+}
+
+fn op_value(takes: u8): OpField { return {holds: OpHolds.Value, takes: takes}; }
+fn op_holds(holds: OpHolds): OpField { return {holds: holds, takes: 0}; }
+fn op_at(holds: OpHolds): OpField { return {holds: holds, takes: OpTakesPointer}; }
+
+// Two numbers in, one out.
+fn op_number(name: u8*, text: u8*, about: u8*, takes: u8, effects: u8, rules: u8): OpFacts {
+    return {name: name, text: text, about: about, a: op_value(takes), b: op_value(takes), gives: OpGives.LikeA,
+        result: takes, effects: effects, rules: rules | OpAlike, ..default};
+}
+fn op_compare(name: u8*, text: u8*, about: u8*, takes: u8, rules: u8): OpFacts {
+    return {name: name, text: text, about: about, a: op_value(takes), b: op_value(takes), gives: OpGives.Bool,
+        result: OpTakesBool, rules: rules | OpAlike, ..default};
+}
+
+// Every operation in one line. A code without a line has no name.
+fn operation_facts(code: OpCode): OpFacts {
+    var number = op_value(OpTakesNumber);
+    var integer = op_value(OpTakesInteger);
+    var pointer = op_value(OpTakesPointer);
+    var truth = op_value(OpTakesBool);
+    var any = op_value(OpTakesAny);
+    var plain = op_holds(OpHolds.Number);
+    var list = op_holds(OpHolds.List);
+    var count = op_holds(OpHolds.Count);
+    var row = op_holds(OpHolds.Row);
+    var access = op_holds(OpHolds.Access);
+    var address = OpTakesPointer;
+    var whole = OpTakesBool | OpTakesInteger;
+    if code == OpCode.None { return {name: "none", about: "An empty row. Every reader skips it.", ..default}; }
+
+    if code == OpCode.Param { return {name: "param", about: "A parameter of the function, loop or label in front of it. %a counts them from 0.", a: plain, gives: OpGives.Chosen, result: OpTakesAny, ..default}; }
+    if code == OpCode.Result { return {name: "result", about: "One of several results of the end or call in front of it. %a counts them from 0.", a: plain, gives: OpGives.Chosen, result: OpTakesAny, ..default}; }
+    if code == OpCode.Local { return {name: "local", text: "var", about: "A variable in the memory of this call. The value is its address, %a its place in the frame. %b is 1 if the address is used for more than loads and stores.", a: plain, b: plain, gives: OpGives.Chosen, result: address, ..default}; }
+
+    if code == OpCode.Add { return op_number("add", "%a + %b", "The sum. Integers wrap around.", OpTakesNumber, 0, OpSwaps | OpFloatRules); }
+    if code == OpCode.Sub { return op_number("sub", "%a - %b", "The difference. Integers wrap around.", OpTakesNumber, 0, OpFloatRules); }
+    if code == OpCode.Mul { return op_number("mul", "%a * %b", "The product. Integers wrap around.", OpTakesNumber, 0, OpSwaps | OpFloatRules); }
+    if code == OpCode.Div { return op_number("div", "%a / %b", "The quotient. Integers are rounded toward 0. They trap for a divisor of 0, and for the smallest number divided by -1.", OpTakesNumber, OpTraps, OpFloatRules); }
+    if code == OpCode.Rem { return op_number("rem", "%a % %b", "The rest of the division, with the sign of %a. It traps where the division does.", OpTakesInteger, OpTraps, 0); }
+    if code == OpCode.And { return op_number("and", "%a & %b", "The bits that both have.", whole, 0, OpSwaps); }
+    if code == OpCode.Or { return op_number("or", "%a | %b", "The bits that one of them has.", whole, 0, OpSwaps); }
+    if code == OpCode.Xor { return op_number("xor", "%a ^ %b", "The bits in which they differ.", whole, 0, OpSwaps); }
+    if code == OpCode.Eq { return op_compare("eq", "%a == %b", "Whether both are equal. A NaN equals nothing.", OpTakesAny, OpSwaps | OpSwapsFloats); }
+    if code == OpCode.Ne { return op_compare("ne", "%a != %b", "Whether they differ. A NaN differs from everything.", OpTakesAny, OpSwaps | OpSwapsFloats); }
+    if code == OpCode.Lt { return op_compare("lt", "%a < %b", "Whether %a is less. With a NaN it is false.", OpTakesNumber, 0); }
+    if code == OpCode.Le { return op_compare("le", "%a <= %b", "Whether %a is less or equal. With a NaN it is false.", OpTakesNumber, 0); }
+    if code == OpCode.Gt { return op_compare("gt", "%a > %b", "Whether %a is greater. With a NaN it is false.", OpTakesNumber, 0); }
+    if code == OpCode.Ge { return op_compare("ge", "%a >= %b", "Whether %a is greater or equal. With a NaN it is false.", OpTakesNumber, 0); }
+    if code == OpCode.ShiftLeft { return op_number("shift_left", "%a << %b", "%a moved up by %b bits. %b counts modulo the width of %a.", OpTakesInteger, 0, 0); }
+    if code == OpCode.ShiftRight { return op_number("shift_right", "%a >> %b", "%a moved down by %b bits. Signed numbers keep their sign. %b counts modulo the width of %a.", OpTakesInteger, 0, 0); }
+
+    if code == OpCode.Select { return {name: "select", text: "select(%a, %b, %c)", about: "%b if %a is true, else %c. Both have been computed before.", a: truth, b: any, c: any, gives: OpGives.LikeB, result: OpTakesAny, rules: OpAlike, ..default}; }
+    if code == OpCode.Convert { return {name: "convert", text: "convert(%t, %a)", about: "The same number in another type. It traps if the number does not fit. As a bool, every number but 0 is true. Floats lose their fraction on the way to an integer, and are rounded on the way to a float.", a: op_value(OpTakesBool | OpTakesNumber), gives: OpGives.Chosen, result: OpTakesBool | OpTakesNumber, effects: OpTraps, rules: OpFloatRules, ..default}; }
+    if code == OpCode.Bits { return {name: "bits", text: "bits(%t, %a)", about: "The same bits as another type of the same size.", a: any, gives: OpGives.Chosen, result: OpTakesAny, ..default}; }
+
+    if code == OpCode.MakeType { return {name: "make_type", text: "pointer_type(...)", about: "Makes a type from the values in the list. %c is 0 for an integer, 1 for a float, 2 for a pointer and 3 for an array. Only the compiler can do this. In a running program the row traps.", a: list, b: count, c: plain, gives: OpGives.Chosen, result: OpTakesType, effects: OpTraps, ..default}; }
+
+    if code == OpCode.Field { return {name: "field", text: "&(*%a).%b", about: "The address of a field of the struct at %a. %b names the struct and the field, %c is the offset in bytes.", a: pointer, b: op_holds(OpHolds.Member), c: plain, gives: OpGives.Chosen, result: address, ..default}; }
+    if code == OpCode.Index { return {name: "index", text: "&%a[%b]", about: "The address of element %b. The type of the row says how large an element is. If %c is not 0, the row traps unless %b is less than %c.", a: pointer, b: integer, c: plain, gives: OpGives.Chosen, result: address, effects: OpTraps, ..default}; }
+    if code == OpCode.Back { return {name: "back", text: "%a - %b", about: "The address %b elements before %a.", a: pointer, b: integer, gives: OpGives.Chosen, result: address, ..default}; }
+    if code == OpCode.Load { return {name: "load", text: "*%a", about: "The value in memory at %a.", a: op_at(OpHolds.From), c: access, gives: OpGives.Chosen, result: OpTakesAny, effects: OpReads, ..default}; }
+    if code == OpCode.Store { return {name: "store", text: "*%a = %b", about: "Writes %b into memory at %a.", a: op_at(OpHolds.To), b: any, c: access, effects: OpWrites, ..default}; }
+    if code == OpCode.Copy { return {name: "copy", text: "copy(%a, %b, %c)", about: "Copies %c bytes to %a from %b. The two may overlap.", a: op_at(OpHolds.To), b: op_at(OpHolds.From), c: integer, effects: OpReads | OpWrites, ..default}; }
+    if code == OpCode.Fill { return {name: "fill", text: "fill(%a, %b, %c)", about: "Writes the byte %b into %c bytes from %a on.", a: op_at(OpHolds.To), b: integer, c: integer, effects: OpWrites, ..default}; }
+    if code == OpCode.Allocate { return {name: "alloc", text: "alloc(%t, %a)", about: "Memory for %a elements, or null if there is not enough. The type of the row says how large an element is.", a: integer, gives: OpGives.Chosen, result: address, effects: OpAllocates, ..default}; }
+    if code == OpCode.Reallocate { return {name: "realloc", text: "realloc(%t, %a, %b)", about: "Memory for %b elements that begins with the contents of %a. If there is not enough, it is null and %a stays.", a: op_at(OpHolds.From), b: integer, gives: OpGives.Chosen, result: address, effects: OpAllocates | OpReads | OpWrites, ..default}; }
+    if code == OpCode.Free { return {name: "free", text: "free(%a)", about: "Gives the memory at %a back. Null is allowed.", a: pointer, effects: OpAllocates | OpWrites, ..default}; }
+
+    if code == OpCode.Call { return {name: "call", text: "%a(...)", about: "Calls the function %a with the values in the list. It traps if %a is null.", a: op_value(OpTakesFunction), b: list, c: count, gives: OpGives.Ending, result: OpTakesAny, effects: OpReads | OpWrites | OpAllocates | OpOutside | OpTraps, ..default}; }
+    if code == OpCode.Print { return {name: "print", text: "print(%a)", about: "Prints %a on a line of its own.", a: any, effects: OpOutside, ..default}; }
+
+    if code == OpCode.Block { return {name: "block", text: "name: { ... }", about: "Rows that can be left early. %c is the end.", c: row, effects: OpRegion, ..default}; }
+    if code == OpCode.Loop { return {name: "loop", text: "loop (...) { ... }", about: "Rows that run again and again. Param rows follow, and the list holds their first values. %c is the end.", a: list, b: count, c: row, effects: OpRegion, ..default}; }
+    if code == OpCode.If { return {name: "if", text: "if %a { ... }", about: "Runs the rows behind it if %a is true, else those behind %b. %b is the else, or 0 without one. %c is the end.", a: truth, b: row, c: row, effects: OpRegion, ..default}; }
+    if code == OpCode.Else { return {name: "else", text: "else { ... }", about: "Begins the second half of the if at %a. %c is the end.", a: row, c: row, effects: OpRegion, ..default}; }
+    if code == OpCode.Switch { return {name: "switch", text: "switch %a { ... }", about: "Runs the case that has the value %a. Its first case follows. %c is the end.", a: op_value(whole), c: row, effects: OpRegion, ..default}; }
+    if code == OpCode.Case { return {name: "case", text: "... => { ... }", about: "Begins the rows for the constants in the list. The last case has none and stands for all others. %c is the next case, or the end.", a: list, b: count, c: row, effects: OpRegion, ..default}; }
+    if code == OpCode.Label { return {name: "label", text: "label(...)", about: "A place to jump to. %a Param rows follow.", a: plain, effects: OpRegion, ..default}; }
+    if code == OpCode.End { return {name: "end", text: "}", about: "Ends what began at %a. %b is the number of its results.", a: row, b: plain, gives: OpGives.Ending, result: OpTakesAny, effects: OpRegion, ..default}; }
+
+    if code == OpCode.Leave { return {name: "leave", text: "break(...)", about: "Leaves the block, loop, if or switch that began at %c. The values in the list become its results.", a: list, b: count, c: row, effects: OpLeaves, ..default}; }
+    if code == OpCode.Next { return {name: "next", text: "continue(...)", about: "Begins the next round of the loop at %c with the values in the list.", a: list, b: count, c: row, effects: OpLeaves, ..default}; }
+    if code == OpCode.Jump { return {name: "jump", text: "jump(...)", about: "Goes to the label at %c with the values in the list.", a: list, b: count, c: row, effects: OpLeaves, ..default}; }
+    if code == OpCode.Return { return {name: "return", text: "return ...", about: "Ends the call. The values in the list are the results of the function.", a: list, b: count, effects: OpLeaves, ..default}; }
+    if code == OpCode.Trap { return {name: "trap", text: "trap(%a, %b)", about: "Ends the program with the text at %a. %b is the place in the source.", a: pointer, b: integer, effects: OpLeaves | OpTraps | OpReads, ..default}; }
+    return default;
+}
+
+// What a loop over many rows needs to know, in an array by code. The values of a
+// row stand in its first fields. If it has a list, that begins in the next field
+// and the one after it holds the count.
+struct OpShape { values: u8; list: bool; effects: u8; gives: OpGives; }
+fn operation_shape(code: OpCode): OpShape {
+    var facts = operation_facts(code);
+    var values: u8 = 0;
+    if facts.a.takes != 0 { values++; }
+    if facts.b.takes != 0 { values++; }
+    if facts.c.takes != 0 { values++; }
+    var list = facts.a.holds == OpHolds.List || facts.b.holds == OpHolds.List;
+    return {values: values, list: list, effects: facts.effects, gives: facts.gives};
+}
+// Fills OpCodeCount entries.
+fn operation_shapes(shapes: OpShape*): void {
+    for (var i: u32 = 0; i < OpCodeCount; i++) { shapes[i] = operation_shape(convert(OpCode, i)); }
+}
+// How many values a row reads.
+fn operation_operands(shape: OpShape*, row: Op*): u32 {
+    var fields = &row.a;
+    return shape.list ? shape.values + fields[shape.values + 1] : shape.values;
+}
+// The place of value i of a row: those in its fields first, then those in the list.
+fn operation_operand(shape: OpShape*, row: Op*, list: u32*, i: u32): u32* {
+    var fields = &row.a;
+    return i < shape.values ? &fields[i] : &list[fields[shape.values] + i - shape.values];
+}
+
+// The class of a type number.
+fn operation_class(types: OpType*, type: u32): OpClass {
+    return type < OpTypeFirst ? convert(OpClass, type) : types[type - OpTypeFirst].class;
+}
+// The bit of a class among the OpTakes flags. 0 for classes that no value has.
+fn operation_takes(class: OpClass): u8 {
+    var number = convert(u32, class);
+    if class == OpClass.Bool { return OpTakesBool; }
+    if number >= convert(u32, OpClass.I8) && number <= convert(u32, OpClass.USize) { return OpTakesInteger; }
+    if class == OpClass.F32 || class == OpClass.F64 { return OpTakesFloat; }
+    if class == OpClass.Pointer { return OpTakesPointer; }
+    if class == OpClass.Function { return OpTakesFunction; }
+    if class == OpClass.Type || class == OpClass.Syntax || class == OpClass.Checked { return OpTakesType; }
+    return 0;
+}
+fn operation_signed(class: OpClass): bool {
+    return class == OpClass.I8 || class == OpClass.I16 || class == OpClass.I32 || class == OpClass.I64;
+}
+// The size of a value in bytes. 0 for classes that no value has.
+fn operation_bytes(class: OpClass, pointer_bytes: u32): u32 {
+    if class == OpClass.Bool || class == OpClass.I8 || class == OpClass.U8 { return 1; }
+    if class == OpClass.I16 || class == OpClass.U16 { return 2; }
+    if class == OpClass.I32 || class == OpClass.U32 || class == OpClass.F32 { return 4; }
+    if class == OpClass.I64 || class == OpClass.U64 || class == OpClass.F64 || class == OpClass.Syntax || class == OpClass.Checked { return 8; }
+    if class == OpClass.USize || class == OpClass.Pointer || class == OpClass.Function || class == OpClass.Type { return pointer_bytes; }
+    return 0;
+}
+// Whether a and b of a row may change places without changing the result.
+fn operation_swaps(facts: OpFacts*, class: OpClass): bool {
+    var float = class == OpClass.F32 || class == OpClass.F64;
+    return (facts.rules & (float ? OpSwapsFloats : OpSwaps)) != 0;
+}

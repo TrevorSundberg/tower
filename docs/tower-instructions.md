@@ -96,12 +96,12 @@ LLVM writes the carried values as `phi` instructions, which say "this value depe
 3. The parameters of a function are rows 1 to n. Those of a loop or a label stand directly behind its row.
 4. If a loop, `if`, `switch`, block or call has one result, its `end` or `call` row is that value. If it has several, `result` rows follow directly, and the row itself has no value.
 5. `leave`, `next`, `jump`, `return` and `trap` never go on with the next row. Behind them comes an `end`, `else`, `case` or `label`, or nothing. The same holds behind an `end` that no path reaches, such as that of a loop that is never left.
-6. Nothing runs into the end of a loop, of a function or of a part that has results. A round of a loop ends with `next`, and results leave with `leave`. So the last row of a function is one from rule 5.
+6. Nothing runs into the end of a loop, of a function or of a part that has results, or into a label with parameters. A round of a loop ends with `next`, results leave with `leave`, and `jump` hands a label its values. So the last row of a function is one from rule 5.
 7. Where two operands may change places, the smaller number stands first. So a constant stands on the right, and equal work gives equal rows. Sums and products of floats are not among them: from two NaNs, a processor returns the bits of one.
 8. A struct or an array is never a value. `copy` moves it. `load` and `store` move single values.
 9. A trap is an effect, like a store. No pass removes it, runs it earlier or runs it more often, unless it has proved that the trap can't happen.
 10. Labels stand outside of every `{ }`. Behind a label, only the parameters of the function, its `local` rows and the rows since that label can be used.
-11. `none` rows may stand anywhere, and a reader skips them. A finished pass leaves none behind.
+11. A reader skips `none` rows. They may stand anywhere but between a row and its `param` or `result` rows. A finished pass leaves none behind.
 
 One checker tests all of this in a single walk over the rows. It names the function, the row and the rule that is broken. It runs after every pass in the tests.
 
@@ -156,8 +156,9 @@ What a pass wants to know besides, such as how often a value is used or which ro
 | `shift_left` | `a << b` | `a` moved up by `b` bits. `b` counts modulo the width of `a`. |  |
 | `shift_right` | `a >> b` | `a` moved down by `b` bits. Signed numbers keep their sign. `b` counts modulo the width of `a`. |  |
 | `select` | `select(a, b, c)` | `b` if `a` is true, else `c`. Both have been computed before. |  |
-| `convert` | `convert(T, a)` | The same number in another type. It traps if the number does not fit. Floats lose their fraction on the way to an integer, and are rounded on the way to a float. | traps |
+| `convert` | `convert(T, a)` | The same number in another type. It traps if the number does not fit. As a bool, every number but 0 is true. Floats lose their fraction on the way to an integer, and are rounded on the way to a float. | traps |
 | `bits` | `bits(T, a)` | The same bits as another type of the same size. |  |
+| `make_type` | `pointer_type(...)` | Makes a type from the values in the list. `c` is 0 for an integer, 1 for a float, 2 for a pointer and 3 for an array. Only the compiler can do this. In a running program the row traps. | traps |
 | `field` | `&(*a).b` | The address of a field of the struct at `a`. `b` names the struct and the field, `c` is the offset in bytes. |  |
 | `index` | `&a[b]` | The address of element `b`. The type of the row says how large an element is. If `c` is not 0, the row traps unless `b` is less than `c`. | traps |
 | `back` | `a - b` | The address `b` elements before `a`. |  |
@@ -194,7 +195,8 @@ Operations that come later, each group with its tests in one commit: minimum and
 - **`field`** has the number of the struct's type in the upper half of `b` and the number of the field in the lower half. The offset stands in `c`, so no reader looks up a layout.
 - **`index`** is `a + b * size`. The size belongs to the type of the row. `b` is widened by its own sign. Pointer plus number is an `index`, too.
 - **`load`, `store`:** `c` is the entry in `accesses`. The ordinary access promises no alignment, because Tower promises none for a pointer.
-- **`call`:** the constant in `a` is a function of this program, one from outside, or a slot of `import dynamic`, whose function can be exchanged while the program runs. If `a` is a value, the row traps for null.
+- **`call`:** the constant in `a` is a function of this program, one from outside, or a slot of `import dynamic`, whose function can be exchanged while the program runs. It names the function's entity and not its number, so a new function elsewhere changes no rows. If `a` is a value, the row traps for null, after its arguments have been computed.
+- **Types and syntax as values:** a running program can hand on and compare a `type`, a `syntax` value and a node of the checked program. They are numbers of 8 bytes, a `type` has the size of a pointer.
 - **`switch`:** a `case` can have several constants. The last one has none and stands for everything else. No case runs into the next one.
 - **Numbers are computed in one place.** The graph interpreter, the fast interpreter and the optimizer use the same function for an operation on constants. The test model `foundation_meaning.tower` has its own, so that a mistake can't hide in both.
 
@@ -225,8 +227,8 @@ One walk over a function, in the order of the program. No worker has to wait for
 - A single variable without a first value gets a `store` of 0. So it reads as 0 at every level. Arrays and structs stay as they are.
 - The checker's text has a variable for each step. Those are values here, not variables. A chain such as `var p = &total; ... *p = v;` ends at the `local` row.
 - A struct result is a hidden pointer already when the walk begins. The checker does that.
-- A `convert` or `bits` that changes neither the class nor the bits of a value, such as from an enum to its number, gets no row.
-- Making a type while the program runs works only in `comptime`. The row for it is a `trap` with today's message, "Type construction requires compile-stage capability". Reading syntax while the program runs is an error of the builder, with its place in the source.
+- A `convert` or `bits` that changes neither the class nor the bits of a value, such as from an enum to its number, gets no row. A float that is converted to its own type keeps its row, because that gives every NaN the same bits.
+- Making a type while the program runs works only in `comptime`. Its `make_type` row traps with today's message, "Type construction requires compile-stage capability", after its operands have been computed. Reading syntax while the program runs is an error of the builder, with its place in the source.
 
 These are the rows of level 0. Bytecode without optimization is written directly from them. Today it goes through LLVM.
 
@@ -235,12 +237,12 @@ These are the rows of level 0. Bytecode without optimization is written directly
 WebAssembly and shaders accept only blocks and loops. Code with `label` and `jump` exists where somebody wrote it, and `async` functions produce it. One step on the rows turns it into named blocks and loops, once, after `async` functions have been split. It touches only functions that have labels.
 
 1. A node is a label with all rows up to the next one. Loops inside of it stay whole.
-2. Find for every node the node that must run before it. `library/control_flow_joins.tower` already computes this.
+2. Find for every node the node that must run before it. `library/flow_graph.tower` computes this.
 3. A jump back to such a node is a loop. The place where paths meet again stands behind a named block.
 4. A loop with two entries gets one more value, the number of the entry, and a `switch` at its start.
 5. The published algorithm leaves some code that follows a loop inside of it. We move that code behind the loop, because a shader can't have a barrier inside. A barrier in a loop with two entries is an error.
 
-The time grows with n log n at most. No function of this step calls itself, so a deep program can't fill the stack.
+The time grows with n log n for ordinary loops. Loops with several entries inside of each other cost one more round for each level. No function of this step calls itself, so a deep program can't fill the stack.
 
 ## What the old readers see
 
@@ -275,15 +277,15 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | Part | File | Who | State |
 |---|---|---|---|
 | Readers understand shifts | the checker, interpreters and writers | wasm | being written |
-| The operations and their test | `compiler/operation_types.tower` | wasm | written, not in the repository yet |
-| Columns of a function, how they are written and packed | `compiler/operation_body.tower`, and in `library` a set of bits, a map from bytes to numbers and the order of copies | workers | being written |
-| How often and how long a value is used | `compiler/operation_uses.tower` | temporal | being written |
-| Checker of rows | | wasm | |
-| Checked program to rows | | wasm | |
-| Bytecode of level 0 from rows | | temporal | |
-| Labels to blocks | | wasm | a prototype without values has passed 320 random graphs, 33 of them with loops that have several entries |
+| The operations and their test | `compiler/operation_types.tower` | wasm | done |
+| Columns of a function, how they are written and packed | `compiler/operation_body.tower`, and in `library` a set of bits, a map from bytes to numbers and the order of copies | workers | written, not in the repository yet |
+| How often and how long a value is used | `compiler/operation_uses.tower` | temporal | written, not in the repository yet |
+| Checker of rows | | proofs | a draft of wasm finds a broken example for each rule |
+| Checked program to rows, and a model that runs rows for the tests | | wasm | a draft gives the results of the checked program for the first execution suites |
+| Bytecode of level 0 from rows | | temporal | being written |
+| Labels to blocks | | site | a draft of wasm has passed 2,000 random functions, 602 of them with loops that have several entries |
 | The new forms in Foundation | `foundation_syntax.tower` and the checker | wasm | after the tables of the language are saved on disk |
-| Printing and reading back | | wasm | |
+| Printing and reading back | | proofs | |
 | Disassembler | | linkers | |
 
 Each line is one or more small commits. The new files change no output until a writer reads rows.
