@@ -295,7 +295,6 @@ fn native_test_rows(check: Check*, row: Step, file: u8*, options: u8*, count: u3
     foreach (var count_of_threads in &threads) {
         set_number(check, "tests-jobs", convert(u64, count_of_threads));
         row.name = count_of_threads == 1 ? "{tests} with 1 thread" : "{tests} with {tests-jobs} threads";
-        row.threads = count_of_threads;
         set_file_name(check, "tests-list", row.name);
         step(check, row);
     }
