@@ -1,0 +1,139 @@
+import tower;
+import library.text_builder;
+import build;
+import steps;
+
+// Programs run by the interpreters inside of a test program: what they compute, print and
+// refuse, and that both interpreters, both pointer sizes and any number of threads agree.
+// area_temporal.tower runs more suites of the same program.
+fn area_execution(check: Check*): void {
+    // Tests import modules that belong to the driver too, so one module holds all of them.
+    set(check, "driver", check.system == CheckSystem.Windows
+        ? "import host.driver_windows; import host.driver_windows_arguments; import host.driver_paths_windows;"
+        : "import host.driver_posix; import host.driver_{os}; import host.driver_paths_posix; import host.driver_stat_{os-cpu};");
+    step(check, {name: "execution/suites source", makes: "execution/suites.tower",
+        run: "{check} do write {build}/execution/suites.tower '{driver} import tests.execution_main;'", ..default});
+    unit(check, "execution/suites", "{build}/execution/suites.tower");
+    unit(check, "execution/meaning", "tests/execution_meaning.tower");
+    program(check, "execution/suites", "execution/suites execution/meaning core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
+
+    suite(check, "core", "Tower execution, Foundation round trips and package contracts passed");
+    suite(check, "functions", "Function values: typed calls, nullability, staging, cache, round trips and worker determinism pass.");
+    suite(check, "negation", "Integer negation: zero, signed minima, unsigned wrapping, staging and Foundation pass.");
+    suite(check, "floating", "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.");
+    // The program finds its files no matter where it runs, also among them.
+    reading_step(check, {name: "execution/floating in the compiler's folder", run: "{build}/execution/suites{exe} {scaffolding} floating",
+        folder: "{scaffolding}", shows: "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.", ..default});
+    small_programs(check);
+    package_checks(check, "development package", "");
+    package_checks(check, "package without Clang", "PATH={build}/without-clang");
+}
+
+// Programs that the compiler runs itself.
+fn small_programs(check: Check*): void {
+    set(check, "tests", "{scaffolding}/tests");
+    set(check, "selector", "{tests}/strict_float_selector.tower");
+    interpreted(check, "execution/float choices, every step", "{selector}", "--interpret", {input: "402", prints: "42", ..default});
+    interpreted(check, "execution/float choices, fast", "{selector}", "--interpret-fast", {input: "402", prints: "42", ..default});
+    interpreted(check, "execution/float choices, fast without optimizing", "{selector}", "--interpret-fast --no-optimize", {input: "402", prints: "42", ..default});
+    step(check, {name: "execution/float-choices.towerbc", makes: "execution/float-choices.towerbc", depfile: "{build}/execution/float-choices.d",
+        run: "{tower} {selector} --jobs 1 --foundation {scaffolding}/foundation.tower --emit bytecode -o {build}/execution/float-choices.towerbc --depfile {build}/execution/float-choices.d", ..default});
+    step(check, {name: "execution/float choices from a package", run: "{tower} {build}/execution/float-choices.towerbc --jobs 1", input: "402", prints: "42", ..default});
+    set(check, "oracle", "{tests}/temporal_oracles/worked_examples");
+    interpreted(check, "execution/worked examples, every step", "{oracle}.tower", "--interpret", {prints_file: "{oracle}.expected", ..default});
+    interpreted(check, "execution/worked examples, fast", "{oracle}.tower", "--interpret-fast", {prints_file: "{oracle}.expected", ..default});
+    unwritten(check, "optimized", "");
+    unwritten(check, "not optimized", " --no-optimize");
+}
+fn interpreted(check: Check*, name: u8*, source: u8*, mode: u8*, row: Step): void {
+    set_reading(check, name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} ").text(source).text(" --jobs 1 --foundation {scaffolding}/foundation.tower ").text(mode);
+    line.text(" --depfile {build}/reads/{reading}.d");
+    row.name = name;
+    row.run = line_text(&line);
+    row.depfile = "{build}/reads/{reading}.d";
+    step(check, row);
+}
+// Reading a module's variable before its first write gives zero.
+fn unwritten(check: Check*, name: u8*, options: u8*): void {
+    set(check, "how", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {tests}/unwritten_module_variables.tower --jobs 1 --foundation {scaffolding}/foundation.tower --cc {clang}").text(options);
+    line.text(" -o {build}/execution/{file}{exe} --depfile {build}/execution/{file}.d");
+    set(check, "file", options[0] == 0 ? "unwritten" : "unwritten-plain");
+    step(check, {name: "execution/{file} (program)", run: line_text(&line), makes: "execution/{file}{exe}", depfile: "{build}/execution/{file}.d", ..default});
+    step(check, {name: "execution/unwritten variables, {how}", run: "{build}/execution/{file}{exe}", prints: "0", ..default});
+}
+
+// What somebody does with a new compiler. It has only its own folder, so no row names any file
+// of the language. `environment` takes Clang out of its reach, or is "".
+fn package_checks(check: Check*, name: u8*, environment: u8*): void {
+    var whole = environment[0] == 0;
+    set(check, "package", name);
+    set(check, "place", whole ? "package" : "package-without-clang");
+    set(check, "sources", "{scaffolding}/tests/distribution_");
+    if !whole { llvm_without_clang(check); }
+    package_check(check, "help", "--help", environment, {shows: "--target", ..default});
+    package_check(check, "version", "--version", environment, {shows: "Tower ", ..default});
+    package_check(check, "an unknown option", "--not-an-option", environment, {status: 1, shows: "Unexpected argument", ..default});
+    package_check(check, "a missing file", "missing.tower", environment, {status: 1, shows: "Tower source file", ..default});
+    package_check(check, "a wrong program", "{sources}invalid.tower --interpret", environment,
+        {status: 1, shows: "distribution_invalid.tower:4:18: Expected i32, got bool", ..default});
+    package_check(check, "interpret", "{sources}program.tower --interpret", environment, {prints: "42", ..default});
+    package_check(check, "foreign names, interpreted", "{sources}foreign.tower --interpret --jobs 1", environment, {prints: "42", ..default});
+    package_check(check, "foreign names, interpreted fast", "{sources}foreign.tower --interpret-fast --jobs 1", environment, {prints: "42", ..default});
+    // The same bytes each time.
+    var times: u8*[3] = {"0", "1", "2"};
+    foreach (var time in &times) {
+        set(check, "time", time);
+        package_check(check, "object {time}", "{sources}program.tower --emit object -o {build}/{place}/program-{time}.o", environment,
+            {makes: "{place}/program-{time}.o", ..default});
+        if time[0] == b'0' { continue; }
+        step(check, {name: "execution/{package}: object {time} is the same", silent: true,
+            run: "{check} do same {build}/{place}/program-0.o {build}/{place}/program-{time}.o", ..default});
+    }
+    package_check(check, "library", "{sources}library.tower --library --jobs 1 -o {build}/{place}/library.o", environment, {makes: "{place}/library.o", ..default});
+    package_check(check, "foreign library", "{sources}foreign_library.tower --library --jobs 1 -o {build}/{place}/foreign.o", environment,
+        {makes: "{place}/foreign.o", ..default});
+    if !whole {
+        package_check(check, "link", "{sources}link.tower --link {build}/{place}/library.o -o linked", environment,
+            {status: 1, shows: "Cannot find tool: clang", ..default});
+        return;
+    }
+    package_check(check, "link", "{sources}link.tower --link {build}/{place}/library.o -o {build}/{place}/linked{exe}", environment,
+        {makes: "{place}/linked{exe}", ..default});
+    package_check(check, "foreign link", "{scaffolding}/tests/backend_foreign_calls.tower --link {build}/{place}/foreign.o -o {build}/{place}/foreign{exe}",
+        environment, {makes: "{place}/foreign{exe}", ..default});
+    package_check(check, "program", "{sources}program.tower -o {build}/{place}/program{exe}", environment, {makes: "{place}/program{exe}", ..default});
+    step(check, {name: "execution/{package}: linked program runs", run: "{build}/{place}/linked{exe}", prints: "42", ..default});
+    step(check, {name: "execution/{package}: foreign program runs", run: "{build}/{place}/foreign{exe}", prints: "42", ..default});
+    foreach (var time in &times) {
+        set(check, "time", time);
+        step(check, {name: "execution/{package}: program runs {time}", run: "{build}/{place}/program{exe}", prints: "42", ..default});
+    }
+}
+fn package_check(check: Check*, name: u8*, words: u8*, environment: u8*, row: Step): void {
+    var title: TextBuilder = default; var line: TextBuilder = default;
+    defer { title.dispose(); line.dispose(); }
+    title.text("execution/{package}: ").text(name);
+    line.text("{tower} ").text(words);
+    row.name = line_text(&title);
+    row.run = line_text(&line);
+    if environment[0] != 0 { row.with = environment; row.reads = "{build}/without-clang"; }
+    step(check, row);
+}
+// The folder {build}/without-clang. The compiler for Windows finds LLVM's library through PATH.
+fn llvm_without_clang(check: Check*): void {
+    if check.system != CheckSystem.Windows {
+        step(check, {name: "execution/without-clang", run: "{check} do write {build}/without-clang/readme.txt empty", makes: "without-clang/readme.txt", ..default});
+        return;
+    }
+    step(check, {name: "execution/without-clang", makes: "without-clang", memory: 200,
+        run: "{check} do copy-files {llvm}/bin {build}/without-clang LLVM-C.dll charset.dll iconv.dll libxml2.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll zlib.dll zstd.dll", ..default});
+}
+
+fn suite(check: Check*, name: u8*, shows: u8*): void {
+    set(check, "suite", name);
+    reading_step(check, {name: "execution/{suite}", run: "{build}/execution/suites{exe} {scaffolding} {suite}", shows: shows, ..default});
+}

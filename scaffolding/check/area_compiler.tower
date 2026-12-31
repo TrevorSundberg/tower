@@ -17,6 +17,7 @@ import steps;
 //     core/memory           the same in pieces, and what the compiler wants from a system
 //     core/threads          threads for library.work_pool
 //     core/clock            library.clock and library.threads
+//     core/files-read       writes down which files a test program reads, for reading_step
 //     core/compiler         the compiler without driver, memory and threads
 //     core/compiler-checks  the same with the test cases that live inside of its modules
 //
@@ -77,6 +78,8 @@ fn runtime_libraries(check: Check*): void {
     bound_unit(check, "core/allocate-counted", "compiler/units/allocate_counted.tower",
         "{allocator} --state compiler-tests {counters} --exports bound");
     unit(check, "core/work-serial", "compiler/units/work_serial.tower");
+    // For test programs that read many files: reading_step in build.tower.
+    unit(check, "core/files-read", "tests/files_read_{os-family}.tower");
 }
 
 fn compiler_libraries(check: Check*): void {

@@ -1,0 +1,45 @@
+# The old tests of execution, recording, repair and reloading. See parity.tower.
+tower-strict-float-selector-graph	execution/float choices, every step
+tower-strict-float-selector-fast	execution/float choices, fast
+tower-strict-float-selector-fast-raw	execution/float choices, fast without optimizing
+tower-strict-float-selector-encode	execution/float-choices.towerbc
+tower-strict-float-selector-reload	execution/float choices from a package
+tower-unwritten-module-variables-optimized-compile	execution/unwritten (program)
+tower-unwritten-module-variables-optimized	execution/unwritten variables, optimized
+tower-unwritten-module-variables-unoptimized-compile	execution/unwritten-plain (program)
+tower-unwritten-module-variables-unoptimized	execution/unwritten variables, not optimized
+verify_release: development package, help	execution/development package: help
+verify_release: development package, version	execution/development package: version
+verify_release: development package, invalid_option	execution/development package: an unknown option
+verify_release: development package, missing_source	execution/development package: a missing file
+verify_release: development package, diagnostic	execution/development package: a wrong program
+verify_release: development package, interpret	execution/development package: interpret
+verify_release: development package, foreign_interpret	execution/development package: foreign names, interpreted
+verify_release: development package, foreign_fast	execution/development package: foreign names, interpreted fast
+verify_release: development package, compile_0	execution/development package: object 0
+verify_release: development package, compile_1	execution/development package: object 1	a step of its own compares it with object 0
+verify_release: development package, compile_2	execution/development package: object 2	a step of its own compares it with object 0
+verify_release: development package, library	execution/development package: library
+verify_release: development package, foreign_library	execution/development package: foreign library
+verify_release: development package, link	execution/development package: link
+verify_release: development package, linked_execution	execution/development package: linked program runs
+verify_release: development package, foreign_link	execution/development package: foreign link
+verify_release: development package, foreign_execution	execution/development package: foreign program runs
+verify_release: development package, compile_executable	execution/development package: program
+verify_release: development package, execution_0	execution/development package: program runs 0
+verify_release: development package, execution_1	execution/development package: program runs 1
+verify_release: development package, execution_2	execution/development package: program runs 2
+verify_release: package without Clang, help	execution/package without Clang: help
+verify_release: package without Clang, version	execution/package without Clang: version
+verify_release: package without Clang, invalid_option	execution/package without Clang: an unknown option
+verify_release: package without Clang, missing_source	execution/package without Clang: a missing file
+verify_release: package without Clang, diagnostic	execution/package without Clang: a wrong program
+verify_release: package without Clang, interpret	execution/package without Clang: interpret
+verify_release: package without Clang, foreign_interpret	execution/package without Clang: foreign names, interpreted
+verify_release: package without Clang, foreign_fast	execution/package without Clang: foreign names, interpreted fast
+verify_release: package without Clang, compile_0	execution/package without Clang: object 0
+verify_release: package without Clang, compile_1	execution/package without Clang: object 1	a step of its own compares it with object 0
+verify_release: package without Clang, compile_2	execution/package without Clang: object 2	a step of its own compares it with object 0
+verify_release: package without Clang, library	execution/package without Clang: library
+verify_release: package without Clang, foreign_library	execution/package without Clang: foreign library
+verify_release: package without Clang, link	execution/package without Clang: link

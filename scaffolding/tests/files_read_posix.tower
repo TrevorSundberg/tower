@@ -1,0 +1,22 @@
+import tower;
+import files_read;
+
+extern fn dlsym(library: void*, name: u8*): void*;
+extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn fclose(file: void*): i32;
+
+fn next_fopen(path: u8*, mode: u8*): void* {
+    var next = bits(void*, ~convert(usize, 0)); // RTLD_NEXT
+    var original = bits(function(void*, u8*, u8*), dlsym(next, "fopen"));
+    return original(path, mode);
+}
+fn append_line(path: u8*, line: u8*, length: usize): bool {
+    var file = next_fopen(path, "ab");
+    if file == null { return false; }
+    var ok = fwrite(line, 1, length, file) == length;
+    return fclose(file) == 0 && ok;
+}
+export fn fopen(path: u8*, mode: u8*): void* {
+    note_file_read(path, mode, append_line);
+    return next_fopen(path, mode);
+}

@@ -200,6 +200,25 @@ fn tool(check: Check*, name: u8*, source: u8*): void {
     step(check, {name: "{tool} (program)", run: line_text(&line), makes: "{tool}{exe}", depfile: "{build}/{tool}.d", ..default});
 }
 
+// Runs a test program that has core/files-read among its parts. That one writes down which
+// files the program opens, so its row need not name them.
+fn reading_step(check: Check*, row: Step): void {
+    set_reading(check, row.name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(row.with == null ? "" : row.with).text(" FILES_READ={build}/reads/{reading}.d");
+    row.with = line_text(&line);
+    row.depfile = "{build}/reads/{reading}.d";
+    step(check, row);
+}
+// {build}/reads/{reading}.d is the list of files that the step with this name reads.
+fn set_reading(check: Check*, step_name: u8*): void {
+    var name = filled(check, step_name, step_name); defer free(name);
+    for (var i: usize = 0; name[i] != 0; i++) {
+        if name[i] == b' ' || name[i] == b',' || name[i] == b':' { name[i] = b'-'; }
+    }
+    set(check, "reading", name);
+}
+
 // Compiles the test blocks of a file to a program for this computer and runs it, once with 1
 // and once with 4 threads in the compiler. Exactly `count` tests must pass. `parts` are modules
 // and libraries that the tests need beside what the file imports. core/memory is always there.

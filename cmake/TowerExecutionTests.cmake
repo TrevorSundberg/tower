@@ -33,7 +33,7 @@ function(tower_execution_tests)
   if(NOT CMAKE_CROSSCOMPILING AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
     set(selector_source "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/strict_float_selector.tower")
     set(selector_package "${CMAKE_CURRENT_BINARY_DIR}/strict_float_selector.towerbc")
-    set(run_selector sh -c [=[printf '\004\000\002' | "$@"]=] sh "$<TARGET_FILE:tower>")
+    set(run_selector sh -c [=[printf 402 | "$@"]=] sh "$<TARGET_FILE:tower>")
     set(selector_args "${selector_source}" --jobs 1)
     add_test(NAME tower-strict-float-selector-encode COMMAND tower "${selector_source}"
       --jobs 1 --emit bytecode -o "${selector_package}")

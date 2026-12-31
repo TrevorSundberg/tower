@@ -1,0 +1,25 @@
+import tower;
+import files_read;
+
+extern fn GetModuleHandleA(name: u8*): void*;
+extern fn GetProcAddress(library: void*, name: u8*): void*;
+extern fn CreateFileA(path: u8*, access: u32, share: u32, security: void*, creation: u32, attributes: u32, template: void*): void*;
+extern fn WriteFile(file: void*, data: u8*, length: u32, written: u32*, overlapped: void*): i32;
+extern fn CloseHandle(handle: void*): i32;
+
+// The C library would look for the end first and write there afterwards.
+fn append_line(path: u8*, line: u8*, length: usize): bool {
+    var FileAppendData: u32 = 4;
+    var ShareAll: u32 = 7;
+    var OpenAlways: u32 = 4;
+    var file = CreateFileA(path, FileAppendData, ShareAll, null, OpenAlways, 0, null);
+    if bits(usize, file) == maxof(usize) { return false; }
+    var written: u32 = 0;
+    var ok = WriteFile(file, line, convert(u32, length), &written, null) != 0 && written == length;
+    return CloseHandle(file) != 0 && ok;
+}
+export fn fopen(path: u8*, mode: u8*): void* {
+    note_file_read(path, mode, append_line);
+    var original = bits(function(void*, u8*, u8*), GetProcAddress(GetModuleHandleA("ucrtbase.dll"), "fopen"));
+    return original(path, mode);
+}

@@ -1,0 +1,31 @@
+import tower;
+import .library.libc;
+
+// Linked into a test program, this writes down which files the program opens to read, missing
+// ones too. The check repeats the test when one of them changes. FILES_READ names the list, and
+// reading_step in check/build.tower sets it. It is a dependency file in Make's format.
+//
+// files_read_windows.tower and files_read_posix.tower define fopen for the whole program. They
+// call this before the C library's own fopen. `append` adds a line to a file in one piece,
+// because threads may open files at the same time.
+fn note_file_read(path: u8*, mode: u8*, append: function(bool, u8*, u8*, usize)): void {
+    var list = getenv_or("FILES_READ", null);
+    if list == null || mode[0] != b'r' { return; }
+    var line: u8[8192];
+    var length: usize = 0;
+    var fits = true;
+    var start = "read: ";
+    for (; start[length] != 0; length++) { line[length] = start[length]; }
+    for (var at: usize = 0; path[at] != 0 && fits; at++) {
+        var c = path[at];
+        fits = length + 3 < sizeof(line);
+        if c == b' ' || c == b'#' || c == b':' { line[length++] = b'\\'; }
+        if c == b'$' { line[length++] = c; }
+        line[length++] = c;
+    }
+    line[length++] = b'\n';
+    if !fits || !append(list, &line[0], length) {
+        puts("Cannot write down that this test reads"); puts(path);
+        exit(1);
+    }
+}
