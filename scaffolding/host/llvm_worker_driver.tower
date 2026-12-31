@@ -44,6 +44,7 @@ fn llvm_driver_option_error(options: DriverOptions*): u8* {
         DriverOptionError.SmallAggregates => { return "Expected --small-aggregates memory or registers"; }
         DriverOptionError.ArrayBounds => { return "Expected --array-bounds unchecked or checked"; }
         DriverOptionError.SlpVectorization => { return "Expected --slp-vectorization on or off"; }
+        DriverOptionError.Backend => { return "Expected --backend llvm or tower"; }
         DriverOptionError.Allocation => { return "Unable to allocate command-line inputs"; }
         _ => { return "Invalid portable compiler option or value"; }
     }
@@ -71,7 +72,7 @@ fn llvm_driver_options(o: DriverOptions*): u8* {
     if o.entry != null && !shader { return "--entry requires a module shader"; }
     if o.library && (exe || shader) { return "--library requires LLVM or object output"; }
     if o.unit_count != 0 || o.link_count != 0 || o.link_executable || o.execution_profile != null
-        || o.providers != null || o.interpret || o.test_mode != DriverTestMode.None || o.stronghold || o.help || o.version {
+        || o.providers != null || o.interpret || o.backend != DriverBackend.Llvm || o.test_mode != DriverTestMode.None || o.stronghold || o.help || o.version {
         return "Unsupported portable compilation request";
     }
     if shader && (o.optimize_size || o.static_relocation || o.no_tower_imports || o.object_addressing || o.small_aggregates

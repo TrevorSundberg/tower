@@ -97,6 +97,21 @@ fn driver_codegen_policies_valid(options: DriverOptions*): bool {
     return true;
 }
 
+// Tower's own backend writes bytecode so far, and doesn't optimize it yet.
+fn driver_backend_valid(options: DriverOptions*): bool {
+    if options.backend == DriverBackend.Llvm { return true; }
+    var bytecode = options.interpret ? options.fast && driver_same(options.emit, "exe") : driver_same(options.emit, "bytecode");
+    if !bytecode || options.raw[0] != 0 || options.optimized[0] != 0 {
+        driver_error("--backend tower makes bytecode only. Use it with --emit bytecode or --interpret-fast, without LLVM's texts.", "");
+        return false;
+    }
+    if options.optimize {
+        driver_error("--backend tower doesn't optimize yet. Add --no-optimize or use --backend llvm.", "");
+        return false;
+    }
+    return true;
+}
+
 // Checked fixed-array indexing applies where an index is executed: LLVM,
 // object and executable output of one source, and the graph interpreter.
 fn driver_array_bounds_valid(options: DriverOptions*): bool {
@@ -213,6 +228,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             }
             DriverOptionError.SmallAggregates => {
                 driver_error("Expected --small-aggregates memory or registers, got: ", options.argument);
+            }
+            DriverOptionError.Backend => {
+                driver_error("Expected --backend llvm or tower, got: ", options.argument);
             }
             DriverOptionError.SlpVectorization => {
                 driver_error("Expected --slp-vectorization on or off, got: ", options.argument);
@@ -352,6 +370,7 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     }
     if !driver_codegen_policies_valid(options) { return 1; }
     if !driver_array_bounds_valid(options) { return 1; }
+    if !driver_backend_valid(options) { return 1; }
     if driver_same(options.emit, "shader-object") {
         if options.providers == null || options.source[0] == 0 || options.output[0] == 0 || options.link_count != 0
             || options.symbol != null || options.execution_profile != null || options.interpret

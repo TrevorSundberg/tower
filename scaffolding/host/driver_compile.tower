@@ -152,7 +152,8 @@ fn driver_compile_ir(state: DriverCompilation*): bool {
 
 extern fn driver_write_ir(raw_path: u8*, raw: u8*, raw_length: usize, optimized_path: u8*, optimized: u8*, optimized_length: usize): bool;
 
-fn driver_compile_normalize(state: DriverCompilation*, interpret: bool): bool {
+// Runs the program through LLVM, and finds out whether its result can come back as Foundation.
+fn driver_normalize_llvm(state: DriverCompilation*): bool {
     if !driver_compile_backend(state, state.width == 4 ? "wasm32-unknown-unknown": "wasm64-unknown-unknown", BackendCodegen.Default, "generic") {
         return false;
     }
@@ -173,9 +174,18 @@ fn driver_compile_normalize(state: DriverCompilation*, interpret: bool): bool {
         driver_error("", sem_resource_message(error));
         return false;
     }
+    return true;
+}
+
+fn driver_compile_normalize(state: DriverCompilation*, interpret: bool): bool {
+    // Tower's own backend reads the checked graph.
+    state.preserve_foundation = state.request.options.backend == DriverBackend.Tower;
+    if !state.preserve_foundation && !driver_normalize_llvm(state) { return false; }
     // Type values keep their original Foundation graph. Fast can use it directly.
     // Formatting and reparsing it would resolve generated offsets in the input modules.
     if interpret && state.preserve_foundation { return true; }
+    var program = &state.execution.program;
+    var error = WorkBudgetError.None;
     var imported: SemanticProgram = default;
     var root = entity_create_result(compiler_world_store(state.request.world), &error);
     if root == null {
