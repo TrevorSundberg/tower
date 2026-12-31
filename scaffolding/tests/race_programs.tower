@@ -101,6 +101,8 @@ fn race_two_locks(): void { beside(add_with_gate, main_adds_with_other_gate); }
 // acquire. Tower's library has no weaker ones, so these programs call the checker directly.
 extern fn __tsan_atomic32_load(address: u32*, order: i32): u32;
 extern fn __tsan_atomic32_store(address: u32*, value: u32, order: i32): void;
+extern fn __tsan_atomic64_load(address: u64*, order: i32): u64;
+extern fn __tsan_atomic64_store(address: u64*, value: u64, order: i32): void;
 var Relaxed: i32 = 0;
 fn give_relaxed(argument: void*): void {
     var shared = bits(Shared*, argument);
@@ -450,40 +452,48 @@ fn calm_moved_blocks(): void {
     shared_close(&shared);
 }
 
-// Two threads take turns in starting others, and each of those gets the stack that the one
-// before it had. Nothing orders these two, also not the flag that says whose turn it is.
-// Windows begins each stack at another place, so the variables of the two only overlap.
-struct StackTurns { turn: u32; places: usize[StackUsers]; }
-struct StackStarter { turns: StackTurns*; first: u32; }
-var StackUsers: usize = 60;
+// Two threads take turns in starting others, until one of those gets the stack that the one
+// before it had. Nothing orders these two, also not the places by which each turn is passed on.
+// Windows picks one of many places for a stack and begins at a random distance from its end,
+// so that takes a few turns, and the variables of the two only overlap.
+struct StackStarter { places: u64*; first: usize; }  // `places` says where the variables of each lay
+var StackTurns: usize = 20000;
 var StackWords: usize = 512;
+var StackCameBack: u64 = 1;     // instead of a place
 fn use_stack(place: void*): void {
     var local: u64[StackWords];
     for (var i: usize = 0; i < StackWords; i++) { local[i] = i; }
-    *bits(usize*, place) = bits(usize, &local[0]);
+    *bits(u64*, place) = bits(u64, &local[0]);
 }
 fn start_in_turn(argument: void*): void {
-    var turns = bits(StackStarter*, argument).turns;
-    for (var i = bits(StackStarter*, argument).first; i < StackUsers; i += 2) {
-        while __tsan_atomic32_load(&turns.turn, Relaxed) != i { tower_atomic_relax(); }
-        thread_join(started(use_stack, bits(void*, &turns.places[i])));
-        __tsan_atomic32_store(&turns.turn, i + 1, Relaxed);
+    var starter = bits(StackStarter*, argument);
+    for (var turn = starter.first; turn < StackTurns; turn += 2) {
+        var before = &starter.places[turn - 1];
+        while __tsan_atomic64_load(before, Relaxed) == 0 { tower_atomic_relax(); }
+        var earlier = __tsan_atomic64_load(before, Relaxed);
+        var place = earlier;
+        if earlier != StackCameBack {
+            thread_join(started(use_stack, bits(void*, &place)));
+            if (place > earlier ? place - earlier : earlier - place) < StackWords * sizeof(u64) { place = StackCameBack; }
+        }
+        __tsan_atomic64_store(&starter.places[turn], place, Relaxed);
+        if place == StackCameBack { return; }
     }
 }
 fn calm_moved_stacks(): void {
-    var turns: StackTurns = default;
-    var one: StackStarter = {turns: &turns, ..default};
-    var two: StackStarter = {turns: &turns, first: 1};
+    var places = alloc(u64, StackTurns);
+    fill(places, 0, StackTurns * sizeof(u64));
+    places[0] = StackTurns;     // no stack lies there
+    var one: StackStarter = {places: places, first: 1};
+    var two: StackStarter = {places: places, first: 2};
     var thread = started(start_in_turn, bits(void*, &two));
     start_in_turn(bits(void*, &one));
     thread_join(thread);
-    var same: usize = 0;
-    for (var i: usize = 1; i < StackUsers; i++) {
-        var place = turns.places[i];
-        var earlier = turns.places[i - 1];
-        if (place > earlier ? place - earlier : earlier - place) < StackWords * sizeof(u64) { same++; }
+    for (var turn: usize = 1; places[turn] != StackCameBack; turn++) {
+        if turn == StackTurns - 1 { trap("No thread ever got the stack of the one before it", 0); }
     }
-    puts(same == 0 ? "The system gave every thread a new stack" : "Threads got the stacks of earlier ones");
+    free(places);
+    puts("A thread got the stack of an earlier one");
 }
 extern fn puts(text: u8*): i32;
 

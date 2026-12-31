@@ -85,7 +85,7 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
         {name: "calm-locks", prints: "4000"}, {name: "calm-nested-locks", prints: "12000"}, {name: "calm-flag", prints: "2000"}, {name: "calm-counter", prints: "4004\n4"},
         {name: "calm-signals", prints: "2000"}, {name: "calm-once", prints: "168"}, {name: "calm-start-and-join", prints: "4928"},
         {name: "calm-readers", prints: "64000"}, {name: "calm-moved-blocks", prints: "116400"},
-        {name: "calm-moved-stacks", prints: "Threads got the stacks of earlier ones"}, {name: "calm-pool", prints: "2646700"}
+        {name: "calm-moved-stacks", prints: "A thread got the stack of an earlier one"}, {name: "calm-pool", prints: "2646700"}
     };
     foreach (var &case in &calm) {
         set(check, "case", case.name); set(check, "prints", case.prints);
