@@ -3,11 +3,13 @@ import library.byte_span;
 import library.bytes;
 import library.bytes_types;
 import library.child_process;
+import library.clock;
 import library.file_system;
 import library.file_tree;
 import library.libc;
 import library.program;
 import library.text_builder;
+import library.threads;
 import library.vector;
 import lines;
 import steps;
@@ -24,6 +26,8 @@ import tested;
 //     {check} do without PATH TEXT...    fails if the file, or one in the folder, holds a text. A slash
 //                                   in it also stands for a backslash
 //     {check} do keep FILE... -- COMMAND    ends like the command, but fails if it touched a file
+//     {check} do again SECONDS... -- COMMAND    if it fails, tries it again after so many seconds. Only
+//                                   for one that gets files from the network and knows their digests
 //     {check} do lines FILE PATTERN...    fails unless the lines of a file are as wanted, see lines.tower
 //     {check} do output PATTERN... -- COMMAND    the same for what a command prints
 //     {check} do tested LISTS SOURCES INPUT...    fails if a test block did not run, see tested.tower
@@ -46,10 +50,11 @@ fn run_helper(words: vector(u8*)*): i32 {
     if name == "save" && count > 2 { return save_output(words); }
     if name == "without" && count > 2 { return without_texts(words); }
     if name == "keep" { return keep_files(words); }
+    if name == "again" { return run_again(words); }
     if name == "lines" && count > 2 { return lines_of_file(words.data[1], words.data[1], words, 2, count); }
     if name == "output" { return lines_of_command(words); }
     if name == "tested" && count > 2 { return tested(words); }
-    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do write FILE TEXT, do save FILE COMMAND..., do same LEFT RIGHT, do without PATH TEXT..., do keep FILE... -- COMMAND, do lines FILE PATTERN..., do output PATTERN... -- COMMAND, or do tested LISTS SOURCES INPUT...");
+    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do write FILE TEXT, do save FILE COMMAND..., do same LEFT RIGHT, do without PATH TEXT..., do keep FILE... -- COMMAND, do again SECONDS... -- COMMAND, do lines FILE PATTERN..., do output PATTERN... -- COMMAND, or do tested LISTS SOURCES INPUT...");
     return 2;
 }
 fn report(problem: u8*): i32 {
@@ -138,6 +143,24 @@ fn keep_files(words: vector(u8*)*): i32 {
         if !span_equal({data: data.data, length: data.length}, text) { return report(problem_with("The command changed", words.data[i], "")); }
     }
     return process.status;
+}
+
+fn run_again(words: vector(u8*)*): i32 {
+    var end: usize = 1;
+    while end < words.length && words.data[end] != "--" { end++; }
+    if end + 1 >= words.length || !vector_push(words, null) { return report("do again SECONDS... -- COMMAND: there is no command"); }
+    var next: usize = 1;
+    loop {
+        var process: ChildProcess = default;
+        if !process_start(&process, words.data + end + 1, null) || !process_wait(&process) {
+            return report(problem_with("Cannot run", words.data[end + 1], ""));
+        }
+        if process.status == 0 || next == end { return process.status; }
+        var line: TextBuilder = default; defer line.dispose();
+        line.format("Exit status {}. The next try begins in {} seconds.").value(process.status).text(words.data[next]);
+        program_print(line.c_text());
+        thread_sleep_until(clock_now() + convert(u64, atoi(words.data[next++])) * 1000000000);
+    }
 }
 
 fn lines_of_file(name: u8*, path: u8*, words: vector(u8*)*, first: usize, end: usize): i32 {

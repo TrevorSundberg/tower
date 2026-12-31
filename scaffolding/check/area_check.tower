@@ -48,6 +48,10 @@ fn area_check(check: Check*): void {
         set(check, "module", check_copy(*module));
         module_tests(check, "check/{module}", "check/{module}_test.tower", "passed for");
     }
+    step(check, {name: "check/again until it passes", run: "{check} do again 0 0 0 -- {build}/check/engine{exe} child third tries.txt",
+        prints: "Exit status 4. The next try begins in 0 seconds.\nExit status 4. The next try begins in 0 seconds.\n", ..default});
+    step(check, {name: "check/again but not for ever", run: "{check} do again 0 -- {build}/check/engine{exe} child exit 5", status: 5,
+        prints: "Exit status 5. The next try begins in 0 seconds.\n", ..default});
     // They say nothing when all is as wanted.
     step(check, {name: "check/lines of a file", run: "{check} do lines {scaffolding}/check/lines.tower '1fn lines_check(' '-fn no_such_function('", silent: true, ..default});
     step(check, {name: "check/lines that a file lacks", run: "{check} do lines {scaffolding}/check/lines.tower '+fn no_such_function('", status: 1,
