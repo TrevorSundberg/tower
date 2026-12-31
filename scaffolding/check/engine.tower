@@ -333,7 +333,13 @@ fn has_room(engine: Engine*, work: Work*): bool {
     }
     return threads <= engine.threads && memory <= engine.computer.free_memory;
 }
-// Starts what fits, the longest chain first. True if something started or failed at once.
+// Whether a step should start before another one: the longest chain comes first. But a machine
+// that is there gets all its steps before it ends, because its start takes longer than most.
+fn sooner(engine: Engine*, work: Work*, other: Work*): bool {
+    var waits = engine.machines.waits(work.job.system);
+    return waits != engine.machines.waits(other.job.system) ? waits : work.chain > other.chain;
+}
+// Starts what fits. True if something started or failed at once.
 fn start_steps(engine: Engine*): bool {
     if engine.queue.length == 0 { return false; }
     engine.look(&engine.computer);
@@ -341,7 +347,7 @@ fn start_steps(engine: Engine*): bool {
     for (var i: usize = 0 .. engine.queue.length) {
         var work = &engine.work.data[engine.queue.data[i]];
         if work.elsewhere != 0 && clock_now() - work.asked < Second / 4 { continue; }
-        if best != engine.queue.length && work.chain <= engine.work.data[engine.queue.data[best]].chain { continue; }
+        if best != engine.queue.length && !sooner(engine, work, &engine.work.data[engine.queue.data[best]]) { continue; }
         if has_room(engine, work) { best = i; }
     }
     if best == engine.queue.length { return false; }

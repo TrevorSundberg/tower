@@ -60,6 +60,12 @@ fn Machines_is_free(machines: Machines*, check: Check*, computer: Computer*, sys
     if machines.short == 0 { machines.short = clock_now(); }
     return clock_now() - machines.short > MachinePatience;
 }
+// Whether a machine for this system is there and has nothing to do.
+fn Machines_waits(machines: Machines*, system: u8*): bool {
+    if system == null { return false; }
+    foreach (var machine in &machines.all) { if !machine.busy && machine.emulator.running && span_equal(machine.system, system) { return true; } }
+    return false;
+}
 // Ends the machines that no step needs any more.
 fn Machines_tidy(machines: Machines*): void {
     foreach (var machine in &machines.all) {

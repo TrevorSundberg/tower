@@ -599,6 +599,8 @@ fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
     machine.emulator.running = true;
     engine.computer.free_memory = 0;
     assert(has_room(engine, step), "it has its memory already");
+    var other: Work = {chain: step.chain + 1, ..default};
+    assert(sooner(engine, step, &other) && !sooner(engine, &other, step), "the machine is there now");
 
     var words: u8*[4] = {me, "child", "sleep", null};
     var options: ProcessOptions = {tree: true, ..default};
@@ -610,6 +612,7 @@ fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
     machine.rested -= MachineRest + 1;
     engine.machines.tidy();
     assert(!machine.emulator.running, "no step needs it any more");
+    assert(sooner(engine, &other, step) && !sooner(engine, step, &other), "the longest chain first");
 }
 fn check_surroundings(tester: Tester*, base: u8*): void {
     tester.open(base, "/surroundings");
