@@ -13,8 +13,10 @@ extern fn puts(text: u8*): i32;
 export fn main(argc: i32, argv: u8**): i32 {
     var early = argc == 2 && strcmp(argv[1], "--early") == 0;
     var late = argc == 2 && strcmp(argv[1], "--late") == 0;
-    if argc != 1 && !early && !late { return 2; }
+    var during = argc == 2 && strcmp(argv[1], "--during") == 0;
+    if argc != 1 && !early && !late && !during { return 2; }
     var driver = false;
+    var active_drivers = 0;
     var input = fdopen(0, "r");
     if input == null { return 2; }
     defer fclose(input);
@@ -25,12 +27,19 @@ export fn main(argc: i32, argv: u8**): i32 {
     var line: u8[65536];
     var text = &line[0];
     while fgets(text, convert(i32, countof(line)), input) != null {
-        if strstr(text, "Debian offline package and verification logs:") != null { packages = true; }
+        if strstr(text, "Start ") != null && strstr(text, ": tower-driver-") != null { ++active_drivers; }
+        if strstr(text, "Debian offline package and verification logs:") != null {
+            if packages || (during && active_drivers < 1) {
+                puts("Expected one package launch while a driver was running"); return 1;
+            }
+            packages = true;
+        }
         if strstr(text, " Test #") != null && strstr(text, "tower-driver-") != null {
             if strstr(text, "Passed") == null || (early && !packages) || (late && packages) {
                 puts("Driver result or native package order changed"); return 1;
             }
             driver = true;
+            --active_drivers;
         }
         if strstr(text, "/8 Test #") != null {
             if strstr(text, "Passed") == null { return 1; }
@@ -42,7 +51,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         if strstr(text, "Temporal CTest failed.") != null || strstr(text, "package checks failed.") != null
             || strstr(text, "Core lane native-artifacts interrupted") != null { return 1; }
     }
-    if ferror(input) != 0 || ((early || late) && !driver) || temporal != 8 || profiles != 2 || !restricted {
+    if ferror(input) != 0 || ((early || late) && !driver) || (during && (!driver || active_drivers != 0)) || temporal != 8 || profiles != 2 || !restricted {
         puts("Incomplete native verification");
         return 2;
     }

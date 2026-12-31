@@ -79,10 +79,12 @@ fn release_native_packages(repository: u8*, native: u8*, directory: u8*): i32 {
     return offline != 0 ? offline : development;
 }
 
+extern fn usleep(microseconds: u32): i32;
+
 // Both CTest groups write the same LastTest.log. Run them in order.
 // Only the package checks have private outputs and can overlap either group.
 fn release_ctest(ctest: u8*, build: u8*, pattern: u8*, width: u8*, repository: u8*, native: u8*,
-    directory: u8*, packages: bool, failure: u8*): i32 {
+    directory: u8*, packages: bool, during_driver: bool*, failure: u8*): i32 {
     var args: u8*[10] = {ctest, "--parallel", width, "--test-dir", build, "-R", pattern,
         "--no-tests=error", "--output-on-failure", null};
     if !packages { return tool_process_status(tool_process(ctest, &args[0])); }
@@ -92,6 +94,27 @@ fn release_ctest(ctest: u8*, build: u8*, pattern: u8*, width: u8*, repository: u
         execv(ctest, &args[0]);
         perror(ctest);
         _exit(1);
+    }
+    if during_driver != null {
+        // The language grant is frozen. A sanitizer may return its slots
+        // several minutes after this CTest starts. Stop watching as soon
+        // as the driver exits, leaving packages for the Temporal group.
+        var state = getenv("TOWER_RELEASE_CHECK_DIR");
+        var jobs = getenv("TOWER_CORE_CTEST_JOBS_FILE");
+        var no_hang: i32 = 1;
+        var interrupted: i32 = 4;
+        var raw: i32 = 0;
+        while core_returned_slots(state, jobs) < 2 {
+            var waited = waitpid(child, &raw, no_hang);
+            if waited == child { return tool_process_status(tool_process_wait_status(raw)); }
+            if waited < 0 {
+                if *__errno_location() == interrupted { continue; }
+                perror("Waiting for driver CTest"); return 1;
+            }
+            usleep(250000);
+        }
+        *during_driver = true;
+        puts("Running native packages alongside driver CTest with two returned sanitizer slots"); fflush(null);
     }
     var result = release_native_packages(repository, native, directory);
     var status = tool_process_status(tool_process_wait(child));
@@ -103,19 +126,16 @@ fn release_native_checks(repository: u8*, native: u8*, directory: u8*, ctest: u8
     var jobs = getenv("TOWER_BUILD_JOBS");
     var slots = jobs == null ? 1 : strtol(jobs, null, 10);
     var overlap = slots >= 4;
-    // The language CTest cannot resize once started. Two slots returned
-    // afterwards can run both packages without reducing the driver width.
-    var early = drivers != null && overlap
-        && core_returned_slots(getenv("TOWER_RELEASE_CHECK_DIR"), getenv("TOWER_CORE_CTEST_JOBS_FILE")) >= 2;
+    var early = false;
     if drivers != null {
         var width = slots >= 4 ? "4" : (slots == 3 ? "3" : (slots == 2 ? "2" : "1"));
-        if early { puts("Running native packages alongside driver CTest with two returned sanitizer slots"); fflush(null); }
-        var status = release_ctest(ctest, build, drivers, width, repository, native, directory, early, "Driver CTest failed.");
+        var watch = overlap && getenv("TOWER_RELEASE_CHECK_DIR") != null && getenv("TOWER_CORE_CTEST_JOBS_FILE") != null;
+        var status = release_ctest(ctest, build, drivers, width, repository, native, directory, watch, &early, "Driver CTest failed.");
         if status != 0 { return status; }
     }
     var available = overlap && !early ? slots - 2 : slots;
     var width = available >= 3 ? "3" : (available == 2 ? "2" : "1");
-    var status = release_ctest(ctest, build, temporal, width, repository, native, directory, overlap && !early, "Temporal CTest failed.");
+    var status = release_ctest(ctest, build, temporal, width, repository, native, directory, overlap && !early, null, "Temporal CTest failed.");
     if status != 0 || overlap { return status; }
     return release_native_packages(repository, native, directory);
 }
