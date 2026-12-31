@@ -12,6 +12,8 @@ struct Computer {
 }
 // False when the system does not tell how much memory there is.
 extern fn computer_look(computer: Computer*): bool;
+// From now on, no program that this one starts leaves its memory in a file when it crashes.
+extern fn computer_without_core_dumps(): void;
 // Its system and processor, as people call them.
 fn computer_name(computer: Computer*): u8* {
     match computer.system {

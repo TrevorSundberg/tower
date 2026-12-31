@@ -37,3 +37,5 @@ export fn computer_look(computer: Computer*): bool {
     computer.free_memory = used < computer.memory ? computer.memory - used : 0;
     return true;
 }
+// This system writes none by itself.
+export fn computer_without_core_dumps(): void {}

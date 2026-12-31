@@ -21,3 +21,5 @@ export fn computer_look(computer: Computer*): bool {
     computer.free_memory = memory.free_physical < memory.free_commit ? memory.free_physical : memory.free_commit;
     return true;
 }
+// This system writes none by itself.
+export fn computer_without_core_dumps(): void {}

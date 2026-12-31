@@ -170,6 +170,8 @@ fn compares_output(row: Step*): bool { return row.prints != null || row.prints_f
 // What a step gets from this computer, besides PATH. It has no home folder of a user, because
 // nobody would notice that something there decides a result.
 fn open_environment(engine: Engine*): void {
+    // Some steps crash on purpose.
+    computer_without_core_dumps();
     var windows: u8* = "SYSTEMROOT SYSTEMDRIVE WINDIR COMSPEC PATHEXT OS NUMBER_OF_PROCESSORS PROCESSOR_ARCHITECTURE PROCESSOR_IDENTIFIER PROCESSOR_LEVEL PROCESSOR_REVISION ALLUSERSPROFILE PROGRAMDATA PUBLIC PROGRAMFILES PROGRAMFILES(X86) PROGRAMW6432 COMMONPROGRAMFILES COMMONPROGRAMFILES(X86) COMMONPROGRAMW6432";
     var names = span_split(engine.check.system == CheckSystem.Windows ? windows : "", " ");
     foreach (var &name in &names) {

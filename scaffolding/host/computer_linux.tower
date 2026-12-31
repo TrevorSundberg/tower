@@ -9,6 +9,7 @@ extern fn close(fd: i32): i32;
 extern fn pread(fd: i32, data: u8*, count: usize, offset: i64): i64;
 extern fn uname(names: u8*): i32;
 extern fn sched_getaffinity(pid: i32, bytes: usize, mask: usize*): i32;
+extern fn setrlimit(resource: i32, limits: u64*): i32;
 
 // The start of a file. It is empty if there is no such file.
 fn linux_text(path: u8*, out: u8*, size: usize): bool {
@@ -49,4 +50,11 @@ export fn computer_look(computer: Computer*): bool {
     linux_text("/sys/fs/cgroup/memory.stat", &parts[0], 8192);
     computer_limits(computer, &processors[0], &memory[0], &used[0], &parts[0]);
     return true;
+}
+
+// Ubuntu, systemd and WSL have a program that collects crashed programs, and Linux ignores a limit
+// of 0 for it. One byte switches that off too.
+export fn computer_without_core_dumps(): void {
+    var limits: u64[2] = {1, 1};
+    setrlimit(4, &limits[0]);                       // RLIMIT_CORE
 }
