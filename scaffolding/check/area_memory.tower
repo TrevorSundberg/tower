@@ -6,7 +6,7 @@ import steps;
 // gives back, found by our own checker in scaffolding/memory_checker.
 fn area_memory(check: Check*): void {
     module_tests(check, "memory/checker", "memory_checker/heap_test.tower", "passed for");
-    if check.system != CheckSystem.Windows { tool(check, "memory/comparison", "tests/memory_comparison.tower"); }
+    if check.system != CheckSystem.Windows { tool(check, "compare/memory/comparison", "tests/memory_comparison.tower"); }
     memory_programs(check);
     llvm_programs(check);
     memory_tests(check);
@@ -102,14 +102,14 @@ fn llvm_programs(check: Check*): void {
     compare_checkers(check, "llvm-programs", parts);
 }
 
-// LLVM's checker stays beside ours until ours has found all mistakes that LLVM's finds. It
-// doesn't work on Windows.
+// Ours has to find every mistake that LLVM's checker finds. That one doesn't work on Windows, and
+// not in every container, so the ordinary check can't need it.
 fn compare_checkers(check: Check*, programs: u8*, parts: u8*): void {
     if check.system == CheckSystem.Windows { return; }
     set(check, "programs", programs);
-    checked_program(check, "address", filled(check, programs, "memory/{programs}"), parts);
-    step(check, {name: "memory/finds what LLVM's checker finds in {programs}", threads: 4, shows: "Mistakes that both checkers find:",
-        run: "{build}/memory/comparison{exe} {build}/memory/memory/{programs}{exe} {build}/address/memory/{programs}{exe}",
+    checked_program(check, "compare/address", filled(check, programs, "memory/{programs}"), parts);
+    step(check, {name: "compare/address/ours finds the same in {programs}", threads: 4, shows: "Mistakes that both checkers find:",
+        run: "{build}/compare/memory/comparison{exe} {build}/memory/memory/{programs}{exe} {build}/{checked}/memory/{programs}{exe}",
         with: check.system == CheckSystem.Linux ? "ASAN_OPTIONS=detect_leaks=1" : "ASAN_OPTIONS=abort_on_error=0", ..default});
 }
 
