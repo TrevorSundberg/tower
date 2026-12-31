@@ -16,6 +16,8 @@ extern fn close(fd: i32): i32;
 extern fn __errno_location(): i32*;
 struct FileWatchDescriptor { fd: i32; events: i16; returned: i16; }
 extern fn poll(fds: void*, count: usize, milliseconds: i32): i32;
+struct FileWatchTime { seconds: i64; nanoseconds: i64; }
+extern fn clock_gettime(clock: i32, time: void*): i32;
 extern fn bytes_assign_text(out: ByteBuffer*, data: u8*, size: usize): bool;
 extern fn host_text_terminate(out: ByteBuffer*): bool;
 extern fn strlen(text: u8*): usize;
@@ -37,6 +39,7 @@ var FileWatchOnlyDirectory: u32 = 16777216;
 var FileWatchOverflow: u32 = 16384;
 var FileWatchReadable: i16 = 1;
 var FileWatchInterrupted: i32 = 4;
+var FileWatchMonotonic: i32 = 1;
 var FileWatchWouldBlock: i32 = 11;
 
 export fn file_watch_sleep(milliseconds: i32): void {
@@ -89,13 +92,18 @@ fn file_watch_same(a: u8*, b: u8*): bool {
     return a[i] == b[i];
 }
 
-// The watch descriptor for a directory, adding it once. -1 if unavailable.
+// The watch descriptor for a directory. -1 if unavailable. The kernel is asked once in every call of
+// file_watch_set: the directory may have moved away, or another one may have its name by now, before
+// anybody reads the event. For the same directory it gives the same descriptor again.
 fn file_watch_directory(w: FileWatchInotify*, parent: u8*): i32 {
     foreach (var &directory in &w.directories) {
-        if file_watch_same(directory.text.data, parent) { directory.used = true; return directory.wd; }
+        if directory.used && file_watch_same(directory.text.data, parent) { return directory.wd; }
     }
     var wd = inotify_add_watch(w.fd, parent, FileWatchOnlyDirectory | FileWatchChildEvents | FileWatchSelfEvents);
     if wd < 0 { return -1; }
+    foreach (var &directory in &w.directories) {
+        if directory.wd == wd && file_watch_same(directory.text.data, parent) { directory.used = true; return wd; }
+    }
     var directory: FileWatchEntry = { wd: wd, used: true, ..default };
     if !bytes_assign_text(&directory.text, parent, strlen(parent)) || !host_text_terminate(&directory.text)
         || !vector_push(&w.directories, directory) {
@@ -177,9 +185,8 @@ fn file_watch_matches(w: FileWatchInotify*, event: FileWatchEventHeader*): bool 
     return false;
 }
 
-export fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult {
-    var w = bits(FileWatchInotify*, watch);
-    if w.poll != null { return file_watch_poll_wait(w.poll, timeout_ms); }
+// Waits for the next events and reads all that there are. They can be about other files.
+fn file_watch_look(w: FileWatchInotify*, timeout_ms: i32): FileWatchResult {
     var p: FileWatchDescriptor = { fd: w.fd, events: FileWatchReadable, ..default };
     var ready = poll(bits(void*, &p), 1, timeout_ms);
     if ready < 0 { return *__errno_location() == FileWatchInterrupted ? FileWatchResult.Timeout : FileWatchResult.Failed; }
@@ -207,8 +214,26 @@ export fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult {
             if file_watch_matches(w, event) { changed = true; }
         }
     }
-    // Events for other files in a watched directory are not changes.
     return changed ? FileWatchResult.Changed : FileWatchResult.Timeout;
+}
+
+fn file_watch_clock(): i64 {
+    var now: FileWatchTime = default;
+    clock_gettime(FileWatchMonotonic, bits(void*, &now));
+    return now.seconds * 1000 + now.nanoseconds / 1000000;
+}
+
+export fn file_watch_wait(watch: void*, timeout_ms: i32): FileWatchResult {
+    var w = bits(FileWatchInotify*, watch);
+    if w.poll != null { return file_watch_poll_wait(w.poll, timeout_ms); }
+    var end = timeout_ms > 0 ? file_watch_clock() + convert(i64, timeout_ms) : 0;
+    loop {
+        var result = file_watch_look(w, timeout_ms);
+        if result != FileWatchResult.Timeout || timeout_ms == 0 { return result; }
+        // Events for other files in a watched directory are not changes. Wait for the rest of the time.
+        if timeout_ms > 0 { var left = end - file_watch_clock(); timeout_ms = left > 0 ? convert(i32, left) : 0; }
+    }
+    return FileWatchResult.Timeout;
 }
 
 export fn file_watch_close(watch: void*): void {
