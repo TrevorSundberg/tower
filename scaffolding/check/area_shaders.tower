@@ -147,6 +147,7 @@ fn module_shaders(check: Check*): void {
     generated_module(check, "feedback", "feedback_generated", "feedback_generated", "{build}/module-shaders/feedback_generated.tower");
     module_shader(check, "library-wgsl", "library_modules", "library.json", "--emit wgsl-module");
     module_shader(check, "library-glsl", "library_modules", "library.glsl", "--emit glsl-module --entry library_colors");
+    module_shader(check, "barriers", "barriers", "barriers.wgsl", "--emit wgsl-module --entry together");
     generated_module(check, "compute-one", "compute_one", "compute_one", "{build}/module-shaders/compute_one.tower");
     // One entry or two in a module must give the same tables as all in one.
     generated_module(check, "group", "compute_groups", "compute_group_2",
@@ -168,6 +169,14 @@ fn module_shaders(check: Check*): void {
     refused_module(check, "glsl", "bad_port", "A vertex attribute or output needs a scalar or vector");
     refused_module(check, "glsl", "bad_size", "Point size needs an f32");
     refused_module(check, "glsl", "two_sizes", "A vertex entry has only one point size");
+    // What only some invocations of a workgroup might reach, and why.
+    lone_wait(check, "lone_barrier", "reach workgroup_barrier() together, but the condition at ", "ComputeInvocation.local_id");
+    lone_wait(check, "left_early", "reach storage_barrier() together, but the condition at ", "ComputeInvocation.local_index");
+    lone_wait(check, "uneven_rounds", "reach workgroup_barrier() together, but the condition at ", "ComputeInvocation.global_id");
+    lone_wait(check, "lone_load", "reach workgroup_uniform_load() together, but the condition at ", "workgroup memory");
+    lone_wait(check, "other_address", "give workgroup_uniform_load() the same address, but that", "ComputeInvocation.local_index");
+    lone_wait(check, "raised", "reach workgroup_barrier() together, but the condition at ", "an atomic operation");
+    lone_wait(check, "lone_call", "reach workgroup_barrier() together, but that", "ComputeInvocation.local_index");
     // Wrong options. What an earlier run has written stays as it is.
     var count = "Use --entries-per-module once";
     var group = "--entries-per-module requires --emit wgsl-module";
@@ -189,6 +198,10 @@ fn refused_module(check: Check*, dialect: u8*, entry: u8*, message: u8*): void {
     set(check, "dialect", dialect); set(check, "entry", entry);
     shader_step(check, {name: "shaders/module-refuses-{entry}", status: 1, shows: message, reads: "{scaffolding}/library", ..default},
         "{tower} {cases}/refusals.tower --emit {dialect}-module --entry {entry} -o refused.{dialect}", "");
+}
+fn lone_wait(check: Check*, entry: u8*, what: u8*, cause: u8*): void {
+    set(check, "what", what); set(check, "cause", cause);
+    refused_module(check, "wgsl", entry, "All invocations of a workgroup must {what}\n depends on {cause}");
 }
 fn refused_options(check: Check*, name: u8*, output: u8*, message: u8*, options: u8*): void {
     set(check, "shader", name); set(check, "output", output);

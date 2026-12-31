@@ -1,0 +1,177 @@
+import tower;
+import .compiler.foundation_types;
+import module_shader_ir;
+import shader_uniformity;
+import library.vector;
+
+// The rule of shader_uniformity.tower for a module shader. It comes after the optimizer, because a
+// browser checks what is printed.
+
+struct SmWalk {
+    u: Uniformity;
+    marks: vector(u32);    // of the arguments of open calls
+    result: u32;           // the mark of what the function returns
+    lone: SmExpr*;         // the first barrier that some invocations might not reach,
+    why: u32;              // and the cause
+    must: u8*;
+}
+
+fn sm_is_barrier(e: SmExpr*): bool {
+    return e.kind == SmExprKind.Builtin && (e.op == SmOp.WorkgroupBarrier || e.op == SmOp.StorageBarrier || e.op == SmOp.WorkgroupUniformLoad);
+}
+
+// Returns whether all invocations of a workgroup reach each barrier of a compute entry together.
+fn sm_barriers_together(m: SmModule*, entry: SmFunction*): bool {
+    var w: SmWalk = default;
+    defer { uniformity_dispose(&w.u); vector_dispose(&w.marks); }
+    w.u.again = true;
+    while w.u.again && w.lone == null && !w.u.failed {
+        uniformity_start(&w.u);
+        sm_walk_function(&w, entry);
+    }
+    if w.u.failed { m.arena.failed = true; }
+    else if w.lone != null { sm_fail(m, w.lone.site, uniformity_fault(&w.u, w.must, w.why, m.modules, m.out)); }
+    return sm_ok(m);
+}
+fn sm_walk_function(w: SmWalk*, f: SmFunction*): void {
+    foreach (var v in &f.locals) { v.walked = uniformity_declare(&w.u, 0); }
+    sm_walk_block(w, f.body);
+}
+fn sm_walk_block(w: SmWalk*, block: SmBlock*): void {
+    if block == null { return; }
+    foreach (var s in &block.items) {
+        if w.u.stopped || w.lone != null || w.u.failed { return; }
+        if !s.removed { sm_walk_statement(w, s); }
+    }
+}
+
+fn sm_walk_statement(w: SmWalk*, s: SmStmt*): void {
+    var u = &w.u;
+    if s.kind == SmStmtKind.Loop || s.kind == SmStmtKind.For {
+        uniformity_loop(u);
+        if s.kind == SmStmtKind.For {
+            uniformity_if(u, sm_walk_value(w, s.value), sem_get(s.site).start);
+            uniformity_else(u);
+            uniformity_break(u);
+            uniformity_end_if(u);
+        }
+        sm_walk_block(w, s.body);
+        if s.kind == SmStmtKind.For && uniformity_continuing(u) { sm_walk_block(w, s.otherwise); }
+        uniformity_end_loop(u);
+        return;
+    }
+    var mark = sm_walk_value(w, s.value);
+    match s.kind {
+        SmStmtKind.Declare => { uniformity_store(u, s.variable.walked, mark, true); }
+        SmStmtKind.Assign => {
+            mark = uniformity_of(mark, sm_walk_place(w, s.target));
+            var root = sm_place_root(s.target);
+            if sm_inside(root) { uniformity_store(u, root.walked, mark, sm_whole(s.target) && !root.part); }
+        }
+        SmStmtKind.If => {
+            uniformity_if(u, mark, sem_get(s.site).start);
+            sm_walk_block(w, s.body);
+            uniformity_else(u);
+            sm_walk_block(w, s.otherwise);
+            uniformity_end_if(u);
+        }
+        SmStmtKind.Block => { sm_walk_block(w, s.body); }
+        SmStmtKind.Break => { uniformity_break(u); }
+        SmStmtKind.Continue => { uniformity_continue(u); }
+        SmStmtKind.Return => {
+            w.result = uniformity_of(w.result, uniformity_of(mark, u.flow));
+            uniformity_return(u);
+        }
+        _ => {}
+    }
+}
+
+// ----- Values
+
+// What can lie there differently for the invocations of a workgroup, or null.
+fn sm_varying(v: SmVariable*): u8* {
+    match v.space {
+        SmSpace.Private => { return "a private variable"; }
+        SmSpace.Workgroup => { return "workgroup memory"; }
+        SmSpace.Storage => { return v.written_by_entry || v.atomic ? "a buffer that the shader can write" : null; }
+        SmSpace.Input => { return "ComputeInvocation"; }
+        _ => { return null; }
+    }
+}
+fn sm_inside(v: SmVariable*): bool { return v != null && (v.space == SmSpace.Function || v.space == SmSpace.Parameter); }
+fn sm_walk_variable(w: SmWalk*, v: SmVariable*): u32 {
+    if sm_inside(v) { return uniformity_of(uniformity_load(&w.u, v.walked), v.chosen); }
+    return uniformity_varying(&w.u, sm_varying(v));
+}
+// The mark of a value, after everything that happens on the way to it.
+fn sm_walk_value(w: SmWalk*, e: SmExpr*): u32 {
+    if e == null { return 0; }
+    if e.kind == SmExprKind.Variable { return sm_walk_variable(w, e.variable); }
+    if e.kind == SmExprKind.Address { return sm_walk_place(w, e); }
+    if e.kind == SmExprKind.Call { return sm_walk_call(w, e); }
+    if e.kind == SmExprKind.Member && e.left.kind == SmExprKind.Variable && e.left.variable.space == SmSpace.Input {
+        return uniformity_varying(&w.u, e.member == 0 ? "ComputeInvocation.global_id" : e.member == 1 ? "ComputeInvocation.local_id"
+            : e.member == 2 ? "ComputeInvocation.local_index" : null);
+    }
+    var mark = sm_walk_value(w, e.left);
+    if e.kind == SmExprKind.Binary && (e.op == SmOp.LogicalAnd || e.op == SmOp.LogicalOr) {
+        // Not every invocation needs the right side.
+        uniformity_if(&w.u, mark, 0);
+        mark = uniformity_of(mark, sm_walk_value(w, e.right));
+        uniformity_else(&w.u);
+        uniformity_end_if(&w.u);
+        return mark;
+    }
+    mark = uniformity_of(mark, uniformity_of(sm_walk_value(w, e.right), sm_walk_value(w, e.third)));
+    for (var i: u32 = 0; i < e.arg_count; i++) { mark = uniformity_of(mark, sm_walk_value(w, e.args[i])); }
+    if sm_is_barrier(e) {
+        var flow = w.u.flow;
+        if w.lone == null && (flow != 0 || mark != 0) {
+            w.lone = e;
+            w.why = uniformity_of(flow, mark);
+            w.must = e.op == SmOp.WorkgroupBarrier ? "reach workgroup_barrier() together" : e.op == SmOp.StorageBarrier ? "reach storage_barrier() together"
+                : flow != 0 ? "reach workgroup_uniform_load() together" : "give workgroup_uniform_load() the same address";
+        }
+        return 0;
+    }
+    if e.kind == SmExprKind.Builtin && convert(u32, e.op) >= convert(u32, SmOp.AtomicLoad) && convert(u32, e.op) <= convert(u32, SmOp.AtomicExchange) {
+        return uniformity_varying(&w.u, "an atomic operation");
+    }
+    return mark;
+}
+// The mark of a place itself: of the indices that choose it, and not of what lies there.
+fn sm_walk_place(w: SmWalk*, e: SmExpr*): u32 {
+    if e.kind == SmExprKind.Variable { return e.variable.chosen; }
+    var mark = sm_walk_place(w, e.left);
+    return e.kind == SmExprKind.Index ? uniformity_of(mark, sm_walk_value(w, e.right)) : mark;
+}
+// Whether a place is a whole variable, or all that a pointer points to.
+fn sm_whole(e: SmExpr*): bool {
+    while e.kind == SmExprKind.Address || e.kind == SmExprKind.Deref { e = e.left; }
+    return e.kind == SmExprKind.Variable;
+}
+fn sm_walk_call(w: SmWalk*, e: SmExpr*): u32 {
+    var u = &w.u;
+    var first = w.marks.length;
+    for (var i: u32 = 0; i < e.arg_count; i++) { uniformity_push(u, &w.marks, sm_walk_value(w, e.args[i])); }
+    if u.failed { return 0; }
+    uniformity_call(u);
+    var i: usize = 0;
+    foreach (var &p in &e.function.parameters) {
+        if p.role == SmParameterRole.Result { continue; }
+        var v = p.variable; var mark = w.marks.data[first + i];
+        var root = p.role == SmParameterRole.Pointer ? sm_place_root(e.args[i]) : null;
+        if sm_inside(root) {
+            v.walked = root.walked; v.part = root.part || !sm_whole(e.args[i]); v.chosen = mark;
+        } else { v.walked = uniformity_declare(u, root == null ? mark : sm_walk_variable(w, root)); }
+        i++;
+    }
+    w.marks.length = first;
+    var outside = w.result;
+    w.result = 0;
+    sm_walk_function(w, e.function);
+    uniformity_end_call(u);
+    var result = w.result;
+    w.result = outside;
+    return result;
+}

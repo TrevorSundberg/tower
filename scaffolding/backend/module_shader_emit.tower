@@ -5,6 +5,7 @@ import module_shader_intrinsics;
 import module_shader_translate;
 import module_shader_optimize;
 import module_shader_print;
+import module_shader_uniformity;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
 import .compiler.semantic_program_types;
@@ -270,6 +271,7 @@ struct SmClosure {
     functions: vector(SmFunction*);   // callees before callers, entry last
     globals: vector(SmVariable*);
     structs: vector(SmType*);          // dependencies first
+    waits: bool;                       // it has a barrier
 }
 
 fn sm_closure_dispose(c: SmClosure*): void {
@@ -306,6 +308,7 @@ fn sm_closure_expr(c: SmClosure*, e: SmExpr*): void {
     var input = e.kind == SmExprKind.Variable && e.variable.space == SmSpace.Input;
     if !input { sm_closure_type(c, e.type); }
     if e.kind == SmExprKind.Variable { sm_closure_global(c, e.variable); }
+    if sm_is_barrier(e) { c.waits = true; }
     if e.kind == SmExprKind.Builtin && convert(u32, e.op) >= convert(u32, SmOp.AtomicLoad)
         && convert(u32, e.op) <= convert(u32, SmOp.AtomicExchange) && e.arg_count != 0 {
         var root = sm_place_root(e.args[0]);
@@ -427,7 +430,7 @@ fn sm_entry_closure(m: SmModule*, entry: SmFunction*, closure: SmClosure*): bool
     }
     for (var i: usize = 0; i < 8; i++) { entry.input_names[i] = 0; }
     sm_inputs_block(entry, entry.body);
-    return true;
+    return !closure.waits || entry.entry != SmEntry.Compute || sm_barriers_together(m, entry);
 }
 
 fn sm_write_entry(m: SmModule*, entry: SmFunction*, out: ByteBuffer*, closure: SmClosure*): bool {
@@ -673,6 +676,7 @@ fn sm_emit_module(program: SemanticProgram*, modules: void*, entry: u8*, glsl: b
     var m: SmModule = default;
     defer sm_module_dispose(&m);
     if !sm_module_init(&m, program, modules, glsl ? SmDialect.GLSL : SmDialect.WGSL) { return "Out of memory"; }
+    m.out = result;
     var selected = 0;
     foreach (var declaration in &program.functions) {
         var node = sem_get(declaration);

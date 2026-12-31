@@ -851,6 +851,7 @@ fn so_loops(m: SmModule*, block: SmBlock*): bool {
             if count == 2 { sm_append(m, update, items[1]); }
             var body = items[0].body;
             s.kind = SmStmtKind.For;
+            s.site = items[0].site;
             s.value = items[0].value;
             s.body = body;
             s.otherwise = update;
@@ -874,6 +875,7 @@ fn so_loops(m: SmModule*, block: SmBlock*): bool {
             sm_append(m, update, advance[0]);
             before.removed = true;
             s.kind = SmStmtKind.For;
+            s.site = items[1].site;
             s.value = items[1].value;
             s.body = items[1].body;
             s.otherwise = update;
@@ -1118,6 +1120,7 @@ fn so_clone(m: SmModule*, e: SmExpr*, from: SmVariable**, to: SmExpr**, count: u
     c.member = e.member;
     c.variable = e.variable;
     c.function = e.function;
+    c.site = e.site;
     c.left = so_clone(m, e.left, from, to, count);
     c.right = so_clone(m, e.right, from, to, count);
     c.third = so_clone(m, e.third, from, to, count);

@@ -1,0 +1,41 @@
+import tower;
+import library.graphics.shader_modules;
+
+// Conditions differ between the invocations here, but all of them reach each barrier together.
+struct Rounds { count: u32; scale: u32; limit: u32; unused: u32; }
+[uniform(0, 0)] var rounds: Rounds;
+[storage(0, 1)] var output: u32*;
+[workgroup] var shared: u32[8];
+[workgroup] var more: u32;
+
+// Some invocations leave early. After the call they are together again.
+fn limited(value: u32, limit: u32): u32 {
+    if value > limit { return limit; }
+    return value;
+}
+// Writes the whole variable.
+fn counted(count: u32*, both: bool): void { *count = both ? rounds.count : 1; }
+
+[compute(8, 1, 1)]
+fn together(invocation: ComputeInvocation): void {
+    var me = invocation.local_index;
+    shared[me] = limited(me * rounds.scale, rounds.limit);
+    workgroup_barrier();
+    var step = me;
+    counted(&step, rounds.scale > 1);
+    for (var i: u32 = 0; i < rounds.count; i++) {
+        if i == 3 { continue; }
+        var other = shared[(me + step) % 8];
+        workgroup_barrier();
+        if me % 2 == 0 { shared[me] += other; } else { shared[me] ^= other; }
+        workgroup_barrier();
+        step *= 2;
+    }
+    if step > 100 { storage_barrier(); }
+    // This loop ends sooner in some invocations than in others.
+    var sum = me;
+    while sum < shared[me] % 100 { sum = sum * 2 + 1; }
+    if me == 0 { more = sum; }
+    if workgroup_uniform_load(&more) > 1 && invocation.workgroup_id.x == 0 { workgroup_barrier(); }
+    output[invocation.global_id.x] = sum + shared[(me + 1) % 8];
+}

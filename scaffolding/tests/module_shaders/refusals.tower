@@ -46,3 +46,15 @@ fn bad_input(position: vec(f32, 4)): vec(f32, 4) { return position; }
 [vertex] fn bad_port(): vec(f32, 4) { unsupported = true; return location; }
 [vertex] fn bad_size(): vec(f32, 4) { integer_size = 2; return location; }
 [vertex] fn two_sizes(): vec(f32, 4) { size_a = 2.0; size_b = 3.0; return location; }
+
+[workgroup] var marks: u32[4];
+fn raise(flag: bool*, value: u32): void { if value > 2 { *flag = true; } }
+fn pause(): bool { workgroup_barrier(); return true; }
+
+[compute(4, 1, 1)] fn lone_barrier(invocation: ComputeInvocation): void { if invocation.local_id.x == 0 { workgroup_barrier(); } }
+[compute(4, 1, 1)] fn left_early(invocation: ComputeInvocation): void { if invocation.local_index > 2 { return; } storage_barrier(); }
+[compute(4, 1, 1)] fn uneven_rounds(invocation: ComputeInvocation): void { for (var i: u32 = 0; i < invocation.global_id.x; i++) { workgroup_barrier(); } }
+[compute(4, 1, 1)] fn lone_load(): void { if marks[0] > 1 { words[0] = workgroup_uniform_load(&marks[1]); } }
+[compute(4, 1, 1)] fn other_address(invocation: ComputeInvocation): void { words[0] = workgroup_uniform_load(&marks[invocation.local_index]); }
+[compute(4, 1, 1)] fn raised(): void { var go = false; raise(&go, atomic_add(&words[0], 1)); if go { workgroup_barrier(); } }
+[compute(4, 1, 1)] fn lone_call(invocation: ComputeInvocation): void { if invocation.local_index == 0 && pause() { words[0] = 1; } }

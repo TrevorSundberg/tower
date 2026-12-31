@@ -804,6 +804,7 @@ fn sm_statement(t: SmTranslation*, entity: void*): bool {
         if s == null { return false; }
         s.value = sm_expr(t, n.value);
         if s.value == null { return false; }
+        s.site = n.value;
         s.body = sm_new_block(m);
         s.otherwise = sm_new_block(m);
         if s.body == null || s.otherwise == null { return false; }
@@ -1301,6 +1302,7 @@ fn sm_lower_intrinsic(t: SmTranslation*, intrinsic: SmIntrinsic, callee: SmFunct
         var e = sm_builtin(m, intrinsic == SmIntrinsic.WorkgroupBarrier ? SmOp.WorkgroupBarrier : SmOp.StorageBarrier, m.void_type, 0);
         var s = sm_new_stmt(m, SmStmtKind.Evaluate);
         if e == null || s == null { return none; }
+        e.site = site;
         s.value = e;
         return {value: null, statement: sm_emit(t, s)};
     }
@@ -1337,6 +1339,7 @@ fn sm_lower_intrinsic(t: SmTranslation*, intrinsic: SmIntrinsic, callee: SmFunct
     if builtin == SmOp.None { return none; }
     var e = sm_builtin(m, builtin, result, count);
     if e == null { return none; }
+    e.site = site;
     for (var i: u32 = 0; i < count; i++) { e.args[i] = args[i]; }
     if builtin == SmOp.AtomicStore {
         var s = sm_new_stmt(m, SmStmtKind.Evaluate);

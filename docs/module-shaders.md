@@ -102,6 +102,11 @@ The intrinsics are `workgroup_barrier`, `storage_barrier`, `workgroup_uniform_lo
 The `f32` functions of `library.float_math`, such as `f32_sqrt` and `f32_nearest`, become the device's own
 functions too, and `length()` of `library.vector_math` with them.
 
+All invocations of a workgroup have to reach a barrier or `workgroup_uniform_load` together. No condition
+before it may differ between them, for example because it reads `local_id`, workgroup memory or a buffer
+that the shader writes. Browsers refuse such a shader, so the compiler does too, and names the condition.
+`workgroup_uniform_load` gives all of them the same value of workgroup memory, which a condition may use.
+
 On the GPU nothing traps. Division by zero, out-of-range conversions and `f32`-to-integer conversion
 follow WGSL and GLSL. Float literals are exact `f32` values, and float operations keep their order.
 

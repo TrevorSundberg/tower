@@ -129,6 +129,10 @@ struct SmVariable {
     written_by_entry: bool;    // storage written by the entry being written
     name: u32;
     source_name: u8*;
+    // For module_shader_uniformity.tower, while it goes through the function:
+    walked: usize;             // the number of this variable, or of the one that a pointer points to
+    part: bool;                // the pointer points to a part of that one
+    chosen: u32;               // why invocations can have different pointers there
 }
 
 // ----- Expressions
@@ -165,6 +169,7 @@ struct SmExpr {
     third: SmExpr*;
     args: SmExpr**;
     arg_count: u32;
+    site: void*;               // the call of a barrier in the sources
 }
 
 // ----- Statements
@@ -183,6 +188,7 @@ struct SmStmt {
     body: SmBlock*;
     otherwise: SmBlock*;
     removed: bool;
+    site: void*;               // If, For: the condition in the sources
 }
 
 // ----- Functions
@@ -237,6 +243,7 @@ struct SmModule {
     error: u8*;
     error_node: void*;
     intrinsics: void*; // The record of library.link_name's [llvm_intrinsic("...")], or null.
+    out: ByteBuffer*;          // the caller's. The text of an error can be in it
     // Common types.
     void_type: SmType*; bool_type: SmType*; i32_type: SmType*; u32_type: SmType*; f32_type: SmType*;
 }
