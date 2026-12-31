@@ -47,7 +47,6 @@ fn heap_open(thread: RaceThread*, size: usize, where: u64): void* {
 // block comes from code without checks. Then the system has to free it.
 //
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserFree adapted
-//   Differs: LLVM checks only the first 1024 bytes of a block
 fn heap_close(thread: RaceThread*, pointer: void*, where: u64): bool {
     var address = bits(u64, pointer);
     if !block_known(address) { return false; }

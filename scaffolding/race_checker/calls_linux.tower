@@ -1,4 +1,6 @@
 import tower;
+import accesses;
+import calls;
 import calls_posix;
 import clocks;
 import stacks;
@@ -17,24 +19,29 @@ extern fn sem_wait(signal: void*): i32;
 extern fn sem_trywait(signal: void*): i32;
 
 export fn race_call_pthread_mutex_lock(mutex: void*): i32 {
+    lock_use(mutex, *return_place());
     var status = pthread_mutex_lock(mutex);
     if status == 0 { sync_learn(thread_now(), bits(u64, mutex)); }
     return status;
 }
 export fn race_call_pthread_mutex_unlock(mutex: void*): i32 {
+    lock_use(mutex, *return_place());
     sync_publish(thread_now(), bits(u64, mutex));
     return pthread_mutex_unlock(mutex);
 }
 export fn race_call_sem_post(signal: void*): i32 {
+    lock_use(signal, *return_place());
     sync_publish(thread_now(), bits(u64, signal));
     return sem_post(signal);
 }
 export fn race_call_sem_wait(signal: void*): i32 {
+    lock_use(signal, *return_place());
     var status = sem_wait(signal);
     if status == 0 { sync_learn(thread_now(), bits(u64, signal)); }
     return status;
 }
 export fn race_call_sem_trywait(signal: void*): i32 {
+    lock_use(signal, *return_place());
     var status = sem_trywait(signal);
     if status == 0 { sync_learn(thread_now(), bits(u64, signal)); }
     return status;
@@ -50,6 +57,7 @@ export fn race_call_pthread_barrier_init(barrier: void*, attributes: void*, memb
     return pthread_barrier_init(barrier, attributes, members);
 }
 export fn race_call_pthread_barrier_wait(barrier: void*): i32 {
+    lock_use(barrier, *return_place());
     var thread = thread_now();
     var sync = sync_open(bits(u64, barrier));
     spin_enter(&sync.busy);

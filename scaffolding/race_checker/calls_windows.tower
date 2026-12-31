@@ -1,4 +1,5 @@
 import tower;
+import accesses;
 import calls;
 import clocks;
 import heap;
@@ -62,15 +63,18 @@ export fn race_call_CloseHandle(handle: void*): i32 {
 }
 
 export fn race_call_AcquireSRWLockExclusive(gate: void*): void {
+    lock_use(gate, *return_place());
     AcquireSRWLockExclusive(gate);
     sync_learn(thread_now(), bits(u64, gate));
 }
 export fn race_call_ReleaseSRWLockExclusive(gate: void*): void {
+    lock_use(gate, *return_place());
     sync_publish(thread_now(), bits(u64, gate));
     ReleaseSRWLockExclusive(gate);
 }
 // Leaves the gate while it sleeps. Waking somebody up orders nothing, only the gate does.
 export fn race_call_SleepConditionVariableSRW(condition: void*, gate: void*, milliseconds: u32, flags: u32): i32 {
+    lock_use(gate, *return_place());
     sync_publish(thread_now(), bits(u64, gate));
     var status = SleepConditionVariableSRW(condition, gate, milliseconds, flags);
     sync_learn(thread_now(), bits(u64, gate));

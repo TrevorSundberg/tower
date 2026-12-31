@@ -175,6 +175,17 @@ fn race_freed_memory(): void {
     free(moved.memory);
     thread_join(thread);
 }
+// The thread may still use a lock when the main thread frees it.
+fn enter_and_leave(gate: void*): void {
+    work_gate_enter(gate);
+    work_gate_leave(gate);
+}
+fn race_freed_lock(): void {
+    var gate = work_gate_open();
+    var thread = started(enter_and_leave, gate);
+    work_gate_close(gate);
+    thread_join(thread);
+}
 // Everything was in order in the first life of the memory. In the second one it is not.
 fn race_reused_memory(): void {
     var moved: Moved = {memory: alloc(u64, MovedBytes / 8), ..default};
@@ -375,12 +386,12 @@ fn calm_pool(): void {
 
 struct Case { name: u8*; run: function(void); }
 export fn main(argc: i32, argv: u8**): i32 {
-    var cases: Case[22] = {
+    var cases: Case[23] = {
         {name: "plain", run: race_plain}, {name: "one-lock", run: race_one_lock}, {name: "two-locks", run: race_two_locks},
         {name: "relaxed-store", run: race_relaxed_store}, {name: "relaxed-load", run: race_relaxed_load},
         {name: "relaxed-overwrite", run: race_relaxed_overwrite}, {name: "early-signal", run: race_early_signal},
         {name: "before-join", run: race_before_join}, {name: "last-byte", run: race_last_byte}, {name: "copy", run: race_copy},
-        {name: "freed-memory", run: race_freed_memory}, {name: "reused-memory", run: race_reused_memory}, {name: "pool", run: race_pool},
+        {name: "freed-memory", run: race_freed_memory}, {name: "freed-lock", run: race_freed_lock}, {name: "reused-memory", run: race_reused_memory}, {name: "pool", run: race_pool},
         {name: "calm-locks", run: calm_locks}, {name: "calm-flag", run: calm_flag}, {name: "calm-counter", run: calm_counter},
         {name: "calm-signals", run: calm_signals}, {name: "calm-start-and-join", run: calm_start_and_join},
         {name: "calm-readers", run: calm_readers}, {name: "calm-moved-blocks", run: calm_moved_blocks},

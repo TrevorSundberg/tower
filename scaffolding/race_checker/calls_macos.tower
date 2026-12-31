@@ -1,4 +1,6 @@
 import tower;
+import accesses;
+import calls;
 import calls_posix;
 import stacks;
 import syncs;
@@ -12,10 +14,12 @@ extern fn os_unfair_lock_lock(gate: void*): void;
 extern fn os_unfair_lock_unlock(gate: void*): void;
 
 export fn race_call_os_unfair_lock_lock(gate: void*): void {
+    lock_use(gate, *return_place());
     os_unfair_lock_lock(gate);
     sync_learn(thread_now(), bits(u64, gate));
 }
 export fn race_call_os_unfair_lock_unlock(gate: void*): void {
+    lock_use(gate, *return_place());
     sync_publish(thread_now(), bits(u64, gate));
     os_unfair_lock_unlock(gate);
 }

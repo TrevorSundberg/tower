@@ -34,7 +34,7 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
     add_part(check, {name: "threads/race-programs", source: "{scaffolding}/tests/race_programs.tower", ..default});
     checked_program(check, kind, "threads/race-programs", "threads/race-programs core/clock core/threads core/memory");
     set(check, "report", report);
-    var racing: RacingCase[13] = {
+    var racing: RacingCase[14] = {
         {name: "plain", one: "add_one", other: "main_adds_one"},
         {name: "one-lock", one: "add_with_gate", other: "main_adds_one"},
         {name: "two-locks", one: "add_with_gate", other: "main_adds_with_other_gate"},
@@ -45,6 +45,7 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
         {name: "last-byte", one: "write_across", other: "main_writes_byte"},
         {name: "copy", one: "copy_all", other: "main_writes_byte"},
         {name: "freed-memory", one: "write_block", other: "race_freed_memory"},
+        {name: "freed-lock", one: "enter_and_leave", other: "race_freed_lock"},
         {name: "reused-memory", one: "write_block", other: "race_reused_memory"},
         {name: "pool", one: "pool_adds_one", other: "work_pool_entry"},
         // LLVM's checker does not find this one. Its authors say so in tsan_interface_atomic.cpp.
