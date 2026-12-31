@@ -1,0 +1,562 @@
+import tower;
+import library.byte_span;
+import library.sha256;
+import library.vector;
+
+// Finds in a file of another project what an Upstream line can name: functions, classes, enums,
+// tables, constants and macros of C, C++, Java, Rust and Go, and functions of Python. A digest tells
+// whether one of them has changed. It covers the words and signs, so other spaces, line breaks and
+// comments give the same one. What a macro or a type means is unknown here.
+//
+// Something without a name, such as a rule or a row, is found by the text that it begins with.
+//
+//     var source = source_text(path, text);
+//     defer source.dispose();
+//     var found = source.find("InstCombinerImpl::visitShl");
+//     if found.count != 0 { use(found.digest); }
+
+enum Language: u8 { C, Java, Rust, Go, Rules, Script, Assembly, Lists }
+enum TokenKind: u8 { Mark, Word, Text }
+struct Token {
+    start: usize;
+    length: usize;
+    line: u32;
+    kind: TokenKind;
+    first: bool;            // of its line
+    directive: bool;        // in a line like #if or #define
+}
+struct Name { length: usize; text: u8[200]; }
+struct Routine { name: Name; first: usize; end: usize; }   // it has these tokens
+struct SourceText {
+    text: ByteSpan;         // borrowed
+    language: Language;
+    tokens: vector(Token);
+    routines: vector(Routine);
+}
+// Several functions can have one name. The digest is about all of them, and first .. end is the last.
+struct SourceMatch { count: usize; digest: u64; first: usize; end: usize; }
+
+// Lets == compare spans, also with a text.
+fn ByteSpan_equal(left: ByteSpan, right: ByteSpan): bool { return span_equal(left, right); }
+
+fn source_no_memory(): void { trap("There is no memory for the source text", 0); }
+
+fn source_text(path: ByteSpan, text: ByteSpan): SourceText {
+    var source: SourceText = {text: text, language: language_of(path), ..default};
+    read_tokens(text, source.language, &source.tokens);
+    read_macros(&source);
+    read_declarations(&source);
+    return source;
+}
+fn SourceText_dispose(source: SourceText*): void { vector_dispose(&source.tokens); vector_dispose(&source.routines); }
+
+fn language_of(path: ByteSpan): Language {
+    if span_ends_with(path, ".java") { return Language.Java; }
+    if span_ends_with(path, ".rs") { return Language.Rust; }
+    if span_ends_with(path, ".go") { return Language.Go; }
+    if span_ends_with(path, ".rules") { return Language.Rules; }
+    if span_ends_with(path, ".py") || span_ends_with(path, ".sh") { return Language.Script; }
+    if span_ends_with(path, ".ll") || span_ends_with(path, ".mir") { return Language.Assembly; }
+    if span_ends_with(path, ".isle") { return Language.Lists; }
+    return Language.C;
+}
+
+// "*" is the whole file, and a text in quotes is what begins with it. Everything else is a name.
+fn SourceText_find(source: SourceText*, wanted: ByteSpan): SourceMatch {
+    var match_found: SourceMatch = default;
+    var state: Sha256; sha256_init(&state);
+    if span_equal(wanted, "*") {
+        match_found = {count: 1, end: source.tokens.length, ..default};
+        digest_tokens(source, 0, match_found.end, &state);
+    } else if span_starts_with(wanted, "\"") {
+        find_text(source, span_slice(wanted, 1, wanted.length - 1), &match_found);
+        digest_tokens(source, match_found.first, match_found.end, &state);
+    } else {
+        foreach (var &routine in &source.routines) {
+            if !span_equal(name_span(&routine.name), wanted) { continue; }
+            match_found.count++; match_found.first = routine.first; match_found.end = routine.end;
+            digest_tokens(source, routine.first, routine.end, &state);
+        }
+    }
+    var digest = sha256_finish(&state);
+    for (var i: usize = 0 .. 8) { match_found.digest = (match_found.digest << 8) | digest.bytes[i]; }
+    return match_found;
+}
+fn digest_tokens(source: SourceText*, first: usize, end: usize, state: Sha256*): void {
+    var between: u8 = 0;
+    for (var i = first .. end) {
+        var piece = &source.tokens.data[i];
+        sha256_update(state, source.text.data + piece.start, piece.length);
+        sha256_update(state, &between, 1);
+    }
+}
+// The text of these tokens, with the comments between them.
+fn SourceText_part(source: SourceText*, first: usize, end: usize): ByteSpan {
+    if first == end { return default; }
+    var last = &source.tokens.data[end - 1];
+    return span_slice(source.text, source.tokens.data[first].start, last.start + last.length);
+}
+
+fn token_text(source: SourceText*, at: usize): ByteSpan {
+    if at >= source.tokens.length { return default; }
+    var piece = &source.tokens.data[at];
+    return {data: source.text.data + piece.start, length: piece.length};
+}
+// The sign that this token is, or zero.
+fn mark_at(source: SourceText*, at: usize): u8 {
+    if at >= source.tokens.length || source.tokens.data[at].kind != TokenKind.Mark { return 0; }
+    return source.text.data[source.tokens.data[at].start];
+}
+fn opens(mark: u8): bool { return mark == b'(' || mark == b'[' || mark == b'{'; }
+fn closes(mark: u8): bool { return mark == b')' || mark == b']' || mark == b'}'; }
+
+// The words, literals and signs of a text.
+struct Reader { text: ByteSpan; language: Language; at: usize; line: u32; fresh: bool; directive: bool; }
+
+fn byte_at(text: ByteSpan, at: usize): u8 { return at < text.length ? text.data[at] : 0; }
+fn word_byte(c: u8): bool {
+    return c >= b'a' && c <= b'z' || c >= b'A' && c <= b'Z' || c >= b'0' && c <= b'9' || c == b'_' || c == b'$' || c >= 128;
+}
+fn digit_byte(c: u8): bool { return c >= b'0' && c <= b'9'; }
+
+fn read_tokens(text: ByteSpan, language: Language, tokens: vector(Token)*): void {
+    var r: Reader = {text: text, language: language, line: 1, fresh: true, ..default};
+    loop {
+        skip_space(&r);
+        if r.at == text.length { return; }
+        var c = text.data[r.at];
+        r.directive ||= c == b'#' && r.fresh && language == Language.C;
+        var piece: Token = {start: r.at, line: r.line, first: r.fresh, directive: r.directive, ..default};
+        var end = quoted_end(&r, r.at);
+        if end != r.at { piece.kind = TokenKind.Text; }
+        else if word_byte(c) {
+            piece.kind = TokenKind.Word;
+            // C++ writes 1'000'000.
+            while word_byte(byte_at(text, end)) || digit_byte(c) && byte_at(text, end) == b'\'' && word_byte(byte_at(text, end + 1)) { end++; }
+            var raw = raw_end(&r, end);
+            if raw != end { piece.kind = TokenKind.Text; end = raw; }
+        } else { end++; }
+        piece.length = end - r.at;
+        r.fresh = false;
+        read_past(&r, end);
+        if !vector_push(tokens, piece) { source_no_memory(); }
+    }
+}
+fn read_past(r: Reader*, end: usize): void {
+    for (; r.at < end; r.at++) { if r.text.data[r.at] == b'\n' { r.line++; } }
+}
+
+fn skip_space(r: Reader*): void {
+    while r.at < r.text.length {
+        var c = r.text.data[r.at];
+        var end = comment_end(r);
+        if end != r.at { read_past(r, end); continue; }
+        if c == b'\\' && (byte_at(r.text, r.at + 1) == b'\n' || byte_at(r.text, r.at + 1) == b'\r') {
+            // The next line belongs to this one.
+            r.at += byte_at(r.text, r.at + 1) == b'\r' ? 3 : 2;
+            r.line++;
+            continue;
+        }
+        if c != b' ' && c != b'\t' && c != b'\r' && c != b'\n' { return; }
+        if c == b'\n' { r.line++; r.fresh = true; r.directive = false; }
+        r.at++;
+    }
+    r.at = r.text.length;
+}
+// r.at if no comment begins there.
+fn comment_end(r: Reader*): usize {
+    var c = r.text.data[r.at]; var next = byte_at(r.text, r.at + 1);
+    var end = r.text.length;
+    var line = c == b'/' && next == b'/';
+    if r.language == Language.Script { line = c == b'#'; }
+    else if r.language == Language.Assembly || r.language == Language.Lists { line = c == b';'; }
+    else if c == b'/' && next == b'*' { return span_find(r.text, "*/", r.at + 2, &end) ? end + 2 : end; }
+    if !line { return r.at; }
+    span_find(r.text, "\n", r.at, &end);
+    return end;
+}
+
+// The end of the quoted text that begins at `at`, or `at` if there is none.
+fn quoted_end(r: Reader*, at: usize): usize {
+    var quote = byte_at(r.text, at); var next = byte_at(r.text, at + 1);
+    var end: usize;
+    if quote == b'`' && r.language == Language.Go { return span_find(r.text, "`", at + 1, &end) ? end + 1 : at; }
+    if quote != b'"' && quote != b'\'' { return at; }
+    if quote == b'"' && next == b'"' && byte_at(r.text, at + 2) == b'"' {
+        return span_find(r.text, "\"\"\"", at + 3, &end) ? end + 3 : at;
+    }
+    // 'a without a second quote is a lifetime of Rust.
+    if quote == b'\'' && r.language == Language.Rust && next != b'\\' && next < 128 && byte_at(r.text, at + 2) != b'\'' { return at; }
+    for (end = at + 1; end < r.text.length; end++) {
+        var c = r.text.data[end];
+        if c == b'\\' { end++; continue; }
+        if c == quote { return end + 1; }
+        if c == b'\n' && r.language != Language.Rust { return at; }
+    }
+    return at;
+}
+// The end of R"mark(...)mark" of C++ or r#"..."# of Rust, or `at` if there is none. `at` is behind the word.
+fn raw_end(r: Reader*, at: usize): usize {
+    var rust = r.language == Language.Rust;
+    var word = span_slice(r.text, r.at, at);
+    if rust ? !(word == "r" || word == "br" || word == "cr") : r.language != Language.C || !span_ends_with(word, "R") || word.length > 3 { return at; }
+    if !rust && byte_at(r.text, at) != b'"' { return at; }
+    var from = rust ? at : at + 1;
+    var open = from;
+    while rust ? byte_at(r.text, open) == b'#' : word_byte(byte_at(r.text, open)) { open++; }
+    if byte_at(r.text, open) != (rust ? b'"' : b'(') { return at; }
+    var mark = span_slice(r.text, from, open);
+    for (var i = open + 1; i < r.text.length; i++) {
+        if r.text.data[i] != (rust ? b'"' : b')') || !span_starts_with(span_slice(r.text, i + 1, r.text.length), mark) { continue; }
+        var end = i + 1 + mark.length;
+        if rust { return end; }
+        if byte_at(r.text, end) == b'"' { return end + 1; }
+    }
+    return at;
+}
+
+fn name_span(name: Name*): ByteSpan { return {data: &name.text[0], length: name.length}; }
+fn name_add(name: Name*, text: ByteSpan): void {
+    for (var i: usize = 0; i < text.length && name.length < countof(name.text); i++) { name.text[name.length++] = text.data[i]; }
+}
+fn routine_add(source: SourceText*, around: Name, name: Name*, first: usize, end: usize): void {
+    if name.length == 0 { return; }
+    name_add(&around, name_span(name));
+    if !vector_push(&source.routines, {name: around, first: first, end: end}) { source_no_memory(); }
+}
+
+fn read_macros(source: SourceText*): void {
+    var none: Name = default;
+    for (var i: usize = 0; i < source.tokens.length; i++) {
+        if !source.tokens.data[i].directive || mark_at(source, i) != b'#' || !span_equal(token_text(source, i + 1), "define") { continue; }
+        var name: Name = default;
+        name_add(&name, token_text(source, i + 2));
+        var end = i + 1;
+        while end < source.tokens.length && source.tokens.data[end].directive && !source.tokens.data[end].first { end++; }
+        routine_add(source, none, &name, i, end);
+    }
+}
+
+// The token behind the brace that closes the one at `at`. Each part of an #if begins as deep as the #if.
+fn body_end(source: SourceText*, at: usize): usize {
+    var depth: u32 = 0;
+    var outside: u32[64]; var open: usize = 0;
+    for (; at < source.tokens.length; at++) {
+        if source.tokens.data[at].directive {
+            if mark_at(source, at) != b'#' { continue; }
+            var word = token_text(source, at + 1);
+            if span_starts_with(word, "if") { if open < countof(outside) { outside[open] = depth; } open++; }
+            // The parts of an #if around the start of the body begin it once more.
+            else if span_starts_with(word, "el") && open == 0 { at = parts_end(source, at, 1); }
+            else if span_starts_with(word, "el") && open <= countof(outside) { depth = outside[open - 1]; }
+            else if word == "endif" && open != 0 { open--; }
+            continue;
+        }
+        var mark = mark_at(source, at);
+        if mark == b'{' { depth++; }
+        if mark != b'}' { continue; }
+        depth--;
+        if depth != 0 { continue; }
+        // The other parts of an open #if close the same brace.
+        if open != 0 { at = parts_end(source, at, open) + 1; }
+        return at + 1 < source.tokens.length ? at + 1 : source.tokens.length;
+    }
+    return source.tokens.length;
+}
+// The #endif behind `at` that closes so many open #if.
+fn parts_end(source: SourceText*, at: usize, open: usize): usize {
+    while open != 0 && ++at < source.tokens.length {
+        if !source.tokens.data[at].directive || mark_at(source, at) != b'#' { continue; }
+        var word = token_text(source, at + 1);
+        if span_starts_with(word, "if") { open++; } else if word == "endif" { open--; }
+    }
+    return at;
+}
+
+enum Declares: u8 { Unknown, Function, Class, Enum, Space, Extension }
+struct Declaration {
+    first: usize;           // its first token
+    begun: bool;
+    what: Declares;
+    chain: Name;            // the last name, with what qualifies it: A::b
+    found: Name;            // the one in front of a parameter list
+    table: Name;            // the one in front of = or [
+    scope: Name;            // the one of a class or an enum
+    receiver: Name;         // the type that has a method of Go
+    colons: u32;            // directly in front of the next token
+    listed: bool;           // they stand behind a parameter list
+    tilde: bool;
+    parens: u32;            // open round and square brackets
+    angles: u32;
+    known: bool;            // The function has its name. Later lists belong to other things
+    headed: bool;           // so has the class
+    members: bool;          // a constructor sets its members here
+    typedef_name: bool;     // the name comes at the end
+}
+struct Scope { around: Name; name: Name; first: usize; recorded: bool; typedef_name: bool; }
+struct Declarations {
+    source: SourceText*;
+    s: Declaration;
+    around: Name;           // the open classes: "A::B::"
+    scopes: vector(Scope);
+    previous: usize;        // the last token of the declaration that is no directive
+}
+
+fn read_declarations(source: SourceText*): void {
+    var language = source.language;
+    if language == Language.Script { read_script(source); return; }
+    if language == Language.Rules || language == Language.Assembly || language == Language.Lists { return; }
+    var d: Declarations = {source: source, ..default};
+    defer vector_dispose(&d.scopes);
+    for (var i: usize = 0; i < source.tokens.length; ) {
+        if source.tokens.data[i].directive { i++; continue; }
+        // Go ends a declaration where a line ends, unless something is missing.
+        if source.language == Language.Go && source.tokens.data[i].first && d.s.begun && d.s.parens == 0 && ends_line(source, d.previous) {
+            constant_end(&d, i);
+        }
+        if macro_ended(&d, i) { d.s = default; }
+        if !d.s.begun { d.s.begun = true; d.s.first = i; }
+        var next = declaration_token(&d, i);
+        d.previous = next - 1;
+        i = next;
+    }
+    if language == Language.Go && d.s.begun { constant_end(&d, source.tokens.length); }
+}
+// A macro's call without a semicolon has a line for itself: DEFINE_PASS(name).
+fn macro_ended(d: Declarations*, i: usize): bool {
+    var source = d.source;
+    return source.language == Language.C && d.s.begun && d.s.parens == 0 && source.tokens.data[i].first
+        && source.tokens.data[i].kind == TokenKind.Word && mark_at(source, d.previous) == b')' && mark_at(source, d.s.first + 1) == b'('
+        && !annotates(token_text(source, i));
+}
+fn ends_line(source: SourceText*, at: usize): bool {
+    var mark = mark_at(source, at);
+    return mark == 0 || mark == b')' || mark == b']' || mark == b'}';
+}
+// A function without its body, a constant, a variable with a value or a type ends in front of token `end`.
+fn constant_end(d: Declarations*, end: usize): void {
+    var s = &d.s; var source = d.source;
+    var word = token_text(source, s.first);
+    if source.language == Language.Go && (word == "type" || word == "const" || word == "var") {
+        s.table = default;
+        if source.tokens.data[s.first + 1].kind == TokenKind.Word { name_add(&s.table, token_text(source, s.first + 1)); }
+    }
+    if s.typedef_name { s.table = s.chain; }
+    if source.language == Language.Rust && s.what == Declares.Class { routine_add(source, d.around, &s.scope, s.first, end); }
+    else if s.found.length != 0 { routine_add(source, d.around, &s.found, s.first, end); }
+    else if s.what == Declares.Unknown { routine_add(source, d.around, &s.table, s.first, end); }
+    d.s = default;
+}
+
+// Reads one token of a declaration, or several that belong together. The result is the next one.
+fn declaration_token(d: Declarations*, i: usize): usize {
+    var s = &d.s; var source = d.source;
+    var mark = mark_at(source, i);
+    var outside = s.parens == 0 && s.angles == 0;
+    if mark == b':' {
+        var chain = name_span(&s.chain);
+        if s.colons == 0 && mark_at(source, i + 1) != b':' && (chain == "public" || chain == "private" || chain == "protected") {
+            d.s = default;
+            return i + 1;
+        }
+        if s.colons == 0 { s.listed = mark_at(source, d.previous) == b')'; }
+        s.colons++;
+        return i + 1;
+    }
+    if s.colons == 1 && outside {
+        s.known ||= s.listed; s.members ||= s.listed; s.headed = true;
+        // const NAME: Type = value
+        if s.what == Declares.Unknown && s.found.length == 0 && s.table.length == 0 { s.table = s.chain; }
+    }
+    if mark == b'~' { s.tilde = true; return i + 1; }
+    if source.tokens.data[i].kind == TokenKind.Word { i = declaration_word(d, i); s.colons = 0; return i; }
+    s.colons = 0;
+    if mark == b'(' {
+        // Behind the parameters, NAME(...) is an attribute, and behind a class's colon it is a base.
+        var names = i != s.first && source.tokens.data[d.previous].kind == TokenKind.Word && !annotates(name_span(&s.chain));
+        names &&= !(s.found.length != 0 && mark_at(source, d.previous - 1) == b')') && !(s.what == Declares.Class && s.headed);
+        if outside && !s.known && names { s.found = s.chain; }
+        s.parens++;
+    } else if mark == b'[' || mark == b'=' {
+        // Java writes int[] name.
+        if outside && s.table.length == 0 && (mark == b'=' || source.language != Language.Java) { s.table = s.chain; }
+        if mark == b'[' { s.parens++; } else if outside { s.known = true; }
+    } else if mark == b')' || mark == b']' { if s.parens != 0 { s.parens--; } }
+    else if mark == b'<' && source.language != Language.Go { if s.parens == 0 && i != s.first && source.tokens.data[d.previous].kind == TokenKind.Word { s.angles++; } }
+    else if mark == b'>' { if s.parens == 0 && s.angles != 0 && mark_at(source, d.previous) != b'-' { s.angles--; } }
+    else if mark == b'@' && source.language == Language.Java { return annotation_end(source, i); }
+    else if mark == b';' { if s.parens == 0 { constant_end(d, i + 1); } }
+    else if mark == b'{' { return declaration_body(d, i); }
+    else if mark == b'}' { return scope_close(d, i); }
+    return i + 1;
+}
+// These words stand in front of a list, but are no function's name.
+fn annotates(name: ByteSpan): bool {
+    var words: u8*[11] = {"alignas", "__attribute__", "decltype", "requires", "throw", "__declspec", "noexcept", "const", "override", "final", "pub"};
+    foreach (var word in &words) { if name == word { return true; } }
+    return false;
+}
+// @Name.Other("value")
+fn annotation_end(source: SourceText*, i: usize): usize {
+    i += 2;
+    while mark_at(source, i) == b'.' { i += 2; }
+    return mark_at(source, i) == b'(' ? list_end(source, i) : i;
+}
+fn list_end(source: SourceText*, i: usize): usize {
+    var depth: u32 = 0;
+    for (; i < source.tokens.length; i++) {
+        var mark = mark_at(source, i);
+        if opens(mark) { depth++; } else if closes(mark) { depth--; if depth == 0 { return i + 1; } }
+    }
+    return i;
+}
+
+// def NAME of Python goes on as long as its lines are further right.
+fn read_script(source: SourceText*): void {
+    var none: Name = default;
+    for (var i: usize = 0; i < source.tokens.length; i++) {
+        var word = token_text(source, i);
+        if !source.tokens.data[i].first || word != "def" && word != "class" { continue; }
+        var name: Name = default; name_add(&name, token_text(source, i + 1));
+        var end = i + 1;
+        while end < source.tokens.length && (!source.tokens.data[end].first || column_of(source, end) > column_of(source, i)) { end++; }
+        routine_add(source, none, &name, i, end);
+    }
+}
+fn column_of(source: SourceText*, at: usize): usize {
+    var start = source.tokens.data[at].start; var column: usize = 0;
+    while column != start && source.text.data[start - column - 1] != b'\n' { column++; }
+    return column;
+}
+
+fn declaration_word(d: Declarations*, i: usize): usize {
+    var s = &d.s; var source = d.source;
+    var word = token_text(source, i);
+    var rust = source.language == Language.Rust;
+    if s.what == Declares.Function && !s.known {
+        if s.parens != 0 { s.receiver = default; name_add(&s.receiver, word); return i + 1; }
+        s.found = s.receiver;
+        if s.receiver.length != 0 { name_add(&s.found, "."); }
+        name_add(&s.found, word);
+        s.known = true;
+        return i + 1;
+    }
+    if s.parens != 0 || s.angles != 0 { return i + 1; }
+    if rust && word == "fn" || source.language == Language.Go && word == "func" || rust && word == "macro_rules" {
+        s.what = Declares.Function; s.found = default; s.known = false;
+        return i + 1;
+    }
+    if s.what == Declares.Unknown && !s.known && s.found.length == 0 {
+        if word == "enum" { s.what = Declares.Enum; return i + 1; }
+        if word == "namespace" || rust && word == "mod" { s.what = Declares.Space; return i + 1; }
+        if word == "class" || word == "struct" || word == "union" || word == "interface" || rust && word == "trait" { s.what = Declares.Class; return i + 1; }
+        if rust && word == "impl" { s.what = Declares.Extension; return i + 1; }
+    }
+    if word == "typedef" { s.typedef_name = true; return i + 1; }
+    if word == "where" || word == "extends" || word == "implements" { s.headed = true; return i + 1; }
+    if word == "final" || word == "const" || word == "class" || word == "noexcept" || word == "override" { return i + 1; }
+    if s.colons == 2 && s.chain.length != 0 { name_add(&s.chain, "::"); } else { s.chain = default; }
+    if s.tilde { name_add(&s.chain, "~"); s.tilde = false; }
+    name_add(&s.chain, word);
+    if !s.headed { s.scope = s.chain; }
+    if word != "operator" || s.known || source.language != Language.C { return i + 1; }
+    // operator==, operator(), operator bool
+    i++;
+    if mark_at(source, i) == b'(' && mark_at(source, i + 1) == b')' { name_add(&s.chain, "()"); i += 2; }
+    while i < source.tokens.length && mark_at(source, i) != b'(' {
+        if source.tokens.data[i].kind == TokenKind.Word { name_add(&s.chain, " "); }
+        name_add(&s.chain, token_text(source, i++));
+    }
+    s.found = s.chain;
+    s.known = true;
+    return i;
+}
+
+fn declaration_body(d: Declarations*, i: usize): usize {
+    var s = &d.s; var source = d.source;
+    var previous = i == s.first ? TokenKind.Mark : source.tokens.data[d.previous].kind;
+    // A lambda or a value within a list, or the value of a member.
+    if s.parens != 0 || s.members && (previous == TokenKind.Word || mark_at(source, d.previous) == b'>') { return body_end(source, i); }
+    var class_begins = s.what == Declares.Class && s.found.length == 0 && s.table.length == 0;
+    var foreign = previous == TokenKind.Text && s.found.length == 0 && s.table.length == 0;     // extern "C"
+    if class_begins || foreign || s.what == Declares.Space || s.what == Declares.Extension {
+        var scope: Scope = {around: d.around, first: s.first, recorded: class_begins, typedef_name: s.typedef_name, ..default};
+        if class_begins || s.what == Declares.Extension {
+            scope.name = s.scope;
+            name_add(&d.around, name_span(&s.scope));
+            if s.scope.length != 0 { name_add(&d.around, source.language == Language.C || source.language == Language.Rust ? "::" : "."); }
+        }
+        if !vector_push(&d.scopes, scope) { source_no_memory(); }
+        d.s = default;
+        return i + 1;
+    }
+    var end = body_end(source, i);
+    if s.what == Declares.Enum {
+        if s.typedef_name { typedef_end(source, d.around, s.first, end); }
+        else { routine_add(source, d.around, &s.scope, s.first, end); }
+    } else { routine_add(source, d.around, s.found.length != 0 ? &s.found : &s.table, s.first, end); }
+    d.s = default;
+    return end;
+}
+fn scope_close(d: Declarations*, i: usize): usize {
+    d.s = default;
+    var scope: Scope;
+    if !vector_pop(&d.scopes, &scope) { return i + 1; }
+    d.around = scope.around;
+    if scope.typedef_name { typedef_end(d.source, scope.around, scope.first, i + 1); }
+    else if scope.recorded { routine_add(d.source, scope.around, &scope.name, scope.first, i + 1); }
+    return i + 1;
+}
+// typedef struct { ... } NAME;
+fn typedef_end(source: SourceText*, around: Name, first: usize, i: usize): void {
+    var name: Name = default;
+    for (; i < source.tokens.length && mark_at(source, i) != b';'; i++) {
+        if source.tokens.data[i].kind == TokenKind.Word { name = default; name_add(&name, token_text(source, i)); }
+    }
+    routine_add(source, around, &name, first, i);
+}
+
+// Finds a rule, a row, a macro's call or anything else by the text that it begins with. The words
+// count, not the spaces. It goes on until its brackets are closed and nothing continues it.
+fn find_text(source: SourceText*, wanted: ByteSpan, found: SourceMatch*): void {
+    var words: vector(Token) = default; defer vector_dispose(&words);
+    read_tokens(wanted, source.language, &words);
+    if words.length == 0 { return; }
+    for (var i: usize = 0; i + words.length <= source.tokens.length; i++) {
+        var same = true;
+        for (var j: usize = 0; same && j < words.length; j++) {
+            var word = &words.data[j];
+            same = span_equal(token_text(source, i + j), {data: wanted.data + word.start, length: word.length});
+        }
+        if !same { continue; }
+        found.count++;
+        found.first = item_start(source, i);
+        found.end = item_end(source, found.first, i + words.length);
+    }
+}
+fn item_start(source: SourceText*, at: usize): usize {
+    // Cranelift's rules are lists in lists: (rule (simplify ...) ...).
+    if source.language == Language.Lists {
+        for (var i: usize = 0; i < at; ) {
+            var end = opens(mark_at(source, i)) ? list_end(source, i) : i + 1;
+            if end > at { return i; }
+            i = end;
+        }
+    }
+    while at != 0 && !source.tokens.data[at].first { at--; }
+    return at;
+}
+fn item_end(source: SourceText*, at: usize, least: usize): usize {
+    var depth: u32 = 0;
+    for (; at < source.tokens.length; at++) {
+        var mark = mark_at(source, at);
+        if opens(mark) { depth++; continue; }
+        if closes(mark) { if depth == 0 { return at; } depth--; }
+        if depth != 0 || at + 1 < least { continue; }
+        if mark == b';' || mark == b',' || at + 1 == source.tokens.length { return at + 1; }
+        // In a script every line stands for itself, elsewhere only one that ends with a bracket.
+        if source.tokens.data[at + 1].first && (closes(mark) || source.language == Language.Script) && !continues(mark_at(source, at + 1)) { return at + 1; }
+    }
+    return at;
+}
+fn continues(mark: u8): bool { return mark == b'=' || mark == b'&' || mark == b'|' || mark == b'{' || mark == b'?' || mark == b':' || mark == b'.'; }

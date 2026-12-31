@@ -1,0 +1,105 @@
+import tower;
+import library.byte_span;
+
+// The projects that Tower ports code from, or learns from. comments.tower explains how a comment
+// names one of them. Read a project's license before you add it here. After a change of this
+// file, `lock` of tools/upstream.tower gets what is new.
+
+struct Project {
+    key: u8*;
+    address: u8*;   // its files are at ADDRESS/COMMIT/PATH. Null for a document
+    current: u8*;   // the version that Tower's code should be compared with
+}
+var projects: Project[16] = {
+    {"llvm", "https://raw.githubusercontent.com/llvm/llvm-project", "23.1.8"},
+    {"spirv-tools", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Tools", "2026.5"},
+    {"spirv-headers", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers", "vulkan-sdk-1.4.370.0"},
+    {"spirv-cross", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Cross", "sdk-1.4.370.0"},
+    {"binaryen", "https://raw.githubusercontent.com/WebAssembly/binaryen", "134"},
+    {"naga", "https://raw.githubusercontent.com/gfx-rs/wgpu", "31.0.1"},
+    {"dxc", "https://raw.githubusercontent.com/microsoft/DirectXShaderCompiler", "1.10.2611"},
+    {"regalloc2", "https://raw.githubusercontent.com/bytecodealliance/regalloc2", "0.15.3"},
+    {"wasmtime", "https://raw.githubusercontent.com/bytecodealliance/wasmtime", "52.0.1"},
+    {"go", "https://raw.githubusercontent.com/golang/go", "1.27.5"},
+    {"wasi-libc", "https://raw.githubusercontent.com/WebAssembly/wasi-libc", "sdk-35"},
+    {"freebsd", "https://raw.githubusercontent.com/freebsd/freebsd-src", "15.2.0"},
+    {"pcg-c", "https://raw.githubusercontent.com/imneme/pcg-c", "2019-07-18"},
+    {"xxhash", "https://raw.githubusercontent.com/Cyan4973/xxHash", "0.8.4"},
+    {"roadrunner", "https://raw.githubusercontent.com/stephenfreund/RoadRunner", "0.5"},
+    {"aaelf64", null, "2026Q3"},
+};
+
+// A name of a version, and the commit with its files. A document has no commit. A project without
+// releases has dates instead.
+struct Version { project: u8*; name: u8*; commit: u8*; }
+var versions: Version[19] = {
+    {"llvm", "19.1.1", "d401987fe349a87c53fe25829215b080b70c0c1a"},
+    {"llvm", "20.1.8", "87f0227cb60147a26a1eeb4fb06e3b505e9c7261"},
+    {"llvm", "21.1.0", "3623fe661ae35c6c80ac221f14d85be76aa870f1"},
+    {"llvm", "23.1.8", "8bd1f7f0e77138b8a5a310dd1d74e74510aa32a3"},
+    {"spirv-tools", "2026.5", "340b4c41f92610d914abbf3754ba2354856a580f"},
+    {"spirv-headers", "vulkan-sdk-1.4.370.0", "fb1379425b16e58dcbdda7be0f8604a7f5cdce78"},
+    {"spirv-cross", "sdk-1.4.370.0", "9386697ee5848b5244ebd39009568822a9d915bb"},
+    {"binaryen", "134", "33cc6e97e5e5af2e60536f7191d0cea41411917c"},
+    {"naga", "31.0.1", "c1581b33f57e9fa48a2fa9dcaa2f7d367abd4951"},
+    {"dxc", "1.10.2611", "b6a4228f970e6900a4caaf54e8ba95bf0d22f939"},
+    {"regalloc2", "0.15.3", "43dad15e4b27cd03f151302690734791eb125ce2"},
+    {"wasmtime", "52.0.1", "f2806c6e85233af950703a0b7df4a804458563ed"},
+    {"go", "1.27.5", "f5502b774a978526436e7e00b1ddcdd37467d183"},
+    {"wasi-libc", "sdk-35", "1b72a152edb329d7b8400d03d5db85ede3dd13ac"},
+    {"freebsd", "15.2.0", "188a89823921121b43c933fdee8060a1775d8dab"},
+    {"pcg-c", "2019-07-18", "83252d9c23df9c82ecb42210afed61a7b42402d7"},
+    {"xxhash", "0.8.4", "c87183a77d67f7d37e3d2d1b7eaac5e7c695e4f0"},
+    {"roadrunner", "0.5", "3412d76797c993028866d5344b1faf9ec2d449a9"},
+    {"aaelf64", "2026Q3", null},
+};
+
+// The license of the files below a folder, and of the whole project if that is "". The last row
+// that fits counts. A project without a row allows no copies, so it only gives ideas.
+struct License {
+    project: u8*;
+    folder: u8*;
+    name: u8*;      // one SPDX identifier, with its exception. Of several that a project offers, the one that Tower takes
+    text: u8*;      // the file with it there. Null if it only stands in the sources
+    notice: u8*;    // the same text in licenses/. `lock` puts it there, but not without such a file
+}
+var licenses: License[16] = {
+    {"llvm", "", "Apache-2.0 WITH LLVM-exception", "LICENSE.TXT", "llvm.txt"},
+    {"spirv-tools", "", "Apache-2.0", "LICENSE", "spirv-tools.txt"},
+    {"spirv-headers", "", "MIT", "LICENSE", "spirv-headers.txt"},
+    {"spirv-cross", "", "Apache-2.0", "LICENSE", "spirv-cross.txt"},
+    {"binaryen", "", "Apache-2.0", "LICENSE", "binaryen.txt"},
+    {"naga", "", "MIT", "LICENSE.MIT", "naga.txt"},
+    {"dxc", "", "NCSA", "LICENSE.TXT", "dxc.txt"},
+    {"regalloc2", "", "Apache-2.0 WITH LLVM-exception", "LICENSE", "regalloc2.txt"},
+    {"wasmtime", "", "Apache-2.0 WITH LLVM-exception", "LICENSE", "wasmtime.txt"},
+    {"go", "", "BSD-3-Clause", "LICENSE", "go.txt"},
+    {"wasi-libc", "", "MIT", "LICENSE-MIT", "wasi-libc.txt"},
+    {"wasi-libc", "libc-top-half/musl/", "MIT", "libc-top-half/musl/COPYRIGHT", "musl.txt"},
+    {"freebsd", "lib/msun/src/", "SunPro", null, "sunpro.txt"},
+    {"pcg-c", "", "MIT", "LICENSE-MIT.txt", "pcg-c.txt"},
+    {"xxhash", "", "BSD-2-Clause", "LICENSE", "xxhash.txt"},
+    {"roadrunner", "", "BSD-3-Clause", "LICENSE-RoadRunner.txt", "roadrunner.txt"},
+};
+
+// Every function in these folders says where it comes from.
+var port_folders: u8*[3] = {"scaffolding/checker/", "scaffolding/memory_checker/", "scaffolding/race_checker/"};
+
+fn find_project(key: ByteSpan): Project* {
+    foreach (var &project in &projects) { if span_equal(project.key, key) { return project; } }
+    return null;
+}
+fn find_version(project: Project*, name: ByteSpan): Version* {
+    foreach (var &version in &versions) {
+        if span_equal(version.project, project.key) && span_equal(version.name, name) { return version; }
+    }
+    return null;
+}
+// Null if nothing may be copied from this file.
+fn find_license(project: Project*, path: ByteSpan): License* {
+    var found: License* = null;
+    foreach (var &license in &licenses) {
+        if span_equal(license.project, project.key) && span_starts_with(path, license.folder) { found = license; }
+    }
+    return found;
+}

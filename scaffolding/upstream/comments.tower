@@ -1,0 +1,261 @@
+import tower;
+import library.byte_span;
+import library.text_builder;
+import library.vector;
+import projects;
+
+// Reads the comments that say where code comes from. Above a routine that is not Tower's own
+// stands one line for each of its sources:
+//
+//     // Upstream: llvm@23.1.8 llvm/lib/Support/DivisionByConstantInfo.cpp SignedDivisionByConstantInfo::get translated
+//
+// That is the project with the version that this code was last compared with, both from
+// projects.tower, the file, the names in it with ", " between them, and what became of them:
+//
+//     translated   it does the same in the same way
+//     adapted      a part of it, or in another way
+//     table        its numbers, names or declarations
+//     test         its test cases
+//     idea         nothing was copied
+//
+// A name is a function, a type, a constant or a macro, with its classes: Class::method, or
+// Class.method in Java and Go. A text in quotes stands for what begins with it, such as a rule or a
+// row: "(Mul32 (Const32 [-1]) x)". The whole file is "*". A document has chapters or tables instead.
+//
+// Under such a line can stand, not more than three spaces further right:
+//
+//     Covers:    which part of the source this is
+//     Differs:   what is different on purpose, so that nobody copies it back later
+//     Behind:    what the current version of the project does in another way, and why this does not
+//
+// "// Origin: tower" above the imports says that the rest of a file is Tower's own.
+
+enum Relation: u8 { Unknown, Translated, Adapted, Table, Test, Idea }
+struct Citation {
+    line: u32;
+    project: Project*;
+    version: Version*;
+    path: ByteSpan;
+    names: ByteSpan;    // as they are written. next_name takes one after the other
+    relation: Relation;
+    behind: bool;
+}
+// Everything is borrowed from the text.
+struct TowerFile {
+    path: ByteSpan;
+    text: ByteSpan;
+    citations: vector(Citation);
+    terms: ByteSpan;    // the licenses in its first SPDX line
+}
+struct Report { text: TextBuilder; count: usize; }
+
+fn Report_at(report: Report*, path: ByteSpan, line: u32): TextBuilder* {
+    if report.count != 0 { report.text.text("\n"); }
+    report.count++;
+    return report.text.format("{}:{}: ").text(path).value(line);
+}
+fn no_memory(): void { trap("There is no memory for the comments", 0); }
+
+fn trimmed(text: ByteSpan): ByteSpan {
+    var from: usize = 0; var to = text.length;
+    while from < to && text.data[from] <= b' ' { from++; }
+    while to > from && text.data[to - 1] <= b' ' { to--; }
+    return span_slice(text, from, to);
+}
+// The text of a line that is only a comment.
+fn comment_of(line: ByteSpan, comment: ByteSpan*): bool {
+    line = trimmed(line);
+    if !span_starts_with(line, "//") { return false; }
+    *comment = span_slice(line, 2, line.length);
+    return true;
+}
+
+// Takes the first name off the list.
+fn next_name(names: ByteSpan*, name: ByteSpan*): bool {
+    if names.length == 0 { return false; }
+    var quoted = names.data[0] == b'"';
+    var end = names.length;
+    if span_find(*names, quoted ? "\", " : ", ", quoted ? 1 : 0, &end) && quoted { end++; }
+    *name = span_slice(*names, 0, end);
+    *names = span_slice(*names, end + 2, names.length);
+    return true;
+}
+
+// Reads the citations of a file, and reports everything that is wrong with their form. In a folder
+// of ports every function needs a source.
+fn read_comments(file: TowerFile*, port_folder: bool, report: Report*): void {
+    var number: u32 = 0;
+    var head = true;        // above the imports
+    var own = false;        // The whole file is Tower's own
+    var cited = false;      // This comment has an Upstream line
+    var known = false;      // or says "Origin: tower"
+    var lines = span_lines(file.text);
+    foreach (var &line in &lines) {
+        number++;
+        var comment: ByteSpan;
+        if !comment_of(*line, &comment) {
+            if port_folder && begins_routine(*line) && !cited && !known && !own {
+                report.at(file.path, number).text("Name its source above, or say \"// Origin: tower\" above the imports if all such routines are Tower's own.");
+                own = true;     // once is enough
+            }
+            if hidden_citation(*line) { report.at(file.path, number).text("The source stands above, on a line of its own."); }
+            head &&= trimmed(*line).length == 0;
+            cited = false; known = false;
+            continue;
+        }
+        var colon: usize;
+        if !span_find(comment, ":", 0, &colon) || span_starts_with(comment, "    ") { continue; }
+        var key = trimmed(span_slice(comment, 0, colon));
+        var rest = trimmed(span_slice(comment, colon + 1, comment.length));
+        if span_equal(key, "Upstream") {
+            cited = true;
+            var citation: Citation = {line: number, ..default};
+            if read_citation(&citation, rest, file.path, report) && !vector_push(&file.citations, citation) { no_memory(); }
+        } else if span_equal(key, "Origin") {
+            if !span_equal(rest, "tower") { report.at(file.path, number).text("Origin can only be tower. Another source is an Upstream line."); }
+            if head { own = true; } else { known = true; }
+        } else if span_equal(key, "Covers") || span_equal(key, "Differs") || span_equal(key, "Behind") {
+            if !cited { report.at(file.path, number).text(key).text(" stands under an Upstream line."); }
+            else if rest.length == 0 { report.at(file.path, number).text(key).text(" says nothing."); }
+            var last = file.citations.length;
+            if span_equal(key, "Behind") && cited && last != 0 { file.citations.data[last - 1].behind = true; }
+        } else if span_equal(key, "SPDX-License-Identifier") {
+            if file.terms.length == 0 { file.terms = rest; }
+        } else if small_equal(key, "upstream") { report.at(file.path, number).text("Write it as \"// Upstream: \"."); }
+    }
+}
+fn begins_routine(line: ByteSpan): bool {
+    if span_starts_with(line, "[") {
+        var end: usize;
+        if span_find(line, "] ", 0, &end) { line = span_slice(line, end + 2, line.length); }
+    }
+    return span_starts_with(line, "fn ") || span_starts_with(line, "export fn ") || span_starts_with(line, "test(");
+}
+// Behind code, but not in a text.
+fn hidden_citation(line: ByteSpan): bool {
+    var at: usize;
+    if !span_find(line, "// Upstream:", 0, &at) { return false; }
+    var inside = false;
+    for (var i: usize = 0; i < at; i++) {
+        if line.data[i] == b'\\' { i++; } else if line.data[i] == b'"' { inside = !inside; }
+    }
+    return !inside;
+}
+fn small_equal(text: ByteSpan, small: ByteSpan): bool {
+    if text.length != small.length { return false; }
+    for (var i: usize = 0 .. text.length) {
+        var c = text.data[i];
+        if (c >= b'A' && c <= b'Z' ? c + 32 : c) != small.data[i] { return false; }
+    }
+    return true;
+}
+
+fn read_citation(citation: Citation*, text: ByteSpan, path: ByteSpan, report: Report*): bool {
+    var line = citation.line;
+    var source = first_word(&text);
+    citation.path = first_word(&text);
+    var end = text.length;
+    while end != 0 && text.data[end - 1] != b' ' { end--; }
+    citation.names = trimmed(span_slice(text, 0, end));
+    var relation = span_slice(text, end, text.length);
+
+    var at: usize;
+    if !span_find(source, "@", 0, &at) {
+        report.at(path, line).text(source).text(" is no source. A line is \"Upstream: PROJECT@VERSION FILE NAMES RELATION\".");
+        return false;
+    }
+    citation.project = find_project(span_slice(source, 0, at));
+    if citation.project == null {
+        report.at(path, line).text(span_slice(source, 0, at)).text(" is not in upstream/projects.tower. Read its license, and add it.");
+        return false;
+    }
+    citation.version = find_version(citation.project, span_slice(source, at + 1, source.length));
+    if citation.version == null {
+        report.at(path, line).format("upstream/projects.tower has no version {} of {}.").text(span_slice(source, at + 1, source.length)).text(citation.project.key);
+        return false;
+    }
+    citation.relation = relation_of(relation);
+    if citation.relation == Relation.Unknown {
+        report.at(path, line).format("A line ends with translated, adapted, table, test or idea, and not with \"{}\".").text(relation);
+        return false;
+    }
+    if citation.names.length == 0 {
+        report.at(path, line).text("Name what it is in the file. The whole file is *.");
+        return false;
+    }
+    if citation.project.address == null { return true; }
+    if !safe_path(citation.path) { report.at(path, line).text(citation.path).text(" is no path."); return false; }
+    var names = citation.names; var name: ByteSpan;
+    while next_name(&names, &name) {
+        if name_wrong(name) { report.at(path, line).text(name).text(" is no name. Between two names stands \", \"."); return false; }
+    }
+    return true;
+}
+fn first_word(text: ByteSpan*): ByteSpan {
+    var end = text.length; span_find(*text, " ", 0, &end);
+    var word = span_slice(*text, 0, end);
+    *text = trimmed(span_slice(*text, end, text.length));
+    return word;
+}
+fn relation_of(word: ByteSpan): Relation {
+    if span_equal(word, "translated") { return Relation.Translated; }
+    if span_equal(word, "adapted") { return Relation.Adapted; }
+    if span_equal(word, "table") { return Relation.Table; }
+    if span_equal(word, "test") { return Relation.Test; }
+    return span_equal(word, "idea") ? Relation.Idea : Relation.Unknown;
+}
+// It becomes a part of an address, and of a path in the cache.
+fn safe_path(path: ByteSpan): bool {
+    for (var i: usize = 0 .. path.length) {
+        var c = path.data[i];
+        var plain = c >= b'a' && c <= b'z' || c >= b'A' && c <= b'Z' || c >= b'0' && c <= b'9' || c == b'_' || c == b'-' || c == b'+' || c == b'.' || c == b'/';
+        if !plain { return false; }
+    }
+    return path.length != 0 && path.data[0] != b'/' && !span_contains(path, "..") && !span_contains(path, "//") && !span_ends_with(path, "/");
+}
+fn name_wrong(name: ByteSpan): bool {
+    if span_starts_with(name, "\"") { return name.length < 3 || !span_ends_with(name, "\""); }
+    return name.length == 0 || span_contains(name, ",") && !span_ends_with(name, "operator,") || span_contains(name, " ") && !span_contains(name, "operator ");
+}
+
+// The licenses in the first line of a file with copied code have to be the ones of its sources.
+fn check_license(file: TowerFile*, report: Report*): void {
+    var wanted: TextBuilder = default; defer wanted.dispose();
+    wanted.text("MIT");
+    var copied = false;
+    foreach (var &citation in &file.citations) {
+        if citation.relation == Relation.Idea { continue; }
+        var license = find_license(citation.project, citation.path);
+        if license == null {
+            report.at(file.path, citation.line).text("Nothing may be copied from ").text(citation.project.key).text(", so this can only be an idea.");
+            continue;
+        }
+        copied = true;
+        if !has_term(wanted.span(), license.name) { wanted.text(" AND ").text(license.name); }
+    }
+    if !copied || same_terms(file.terms, wanted.span()) { return; }
+    report.at(file.path, 1).text("Because of its sources, the file needs this line at the top: // SPDX-License-Identifier: ").text(wanted.span());
+}
+fn has_term(terms: ByteSpan, wanted: ByteSpan): bool {
+    var parts = span_split(terms, " AND ");
+    foreach (var &part in &parts) { if span_equal(*part, wanted) { return true; } }
+    return false;
+}
+fn same_terms(left: ByteSpan, right: ByteSpan): bool {
+    var parts = span_split(left, " AND ");
+    foreach (var &part in &parts) { if !has_term(right, *part) { return false; } }
+    parts = span_split(right, " AND ");
+    foreach (var &part in &parts) { if !has_term(left, *part) { return false; } }
+    return true;
+}
+
+// Whether the comments of a file have this text. Their lines may break it elsewhere.
+fn comments_have(file: TowerFile*, wanted: ByteSpan): bool {
+    var all: TextBuilder = default; defer all.dispose();
+    var lines = span_lines(file.text);
+    foreach (var &line in &lines) {
+        var comment: ByteSpan;
+        if comment_of(*line, &comment) { all.text(trimmed(comment)).text(" "); }
+    }
+    return span_contains(all.span(), wanted);
+}

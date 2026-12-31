@@ -1,0 +1,123 @@
+import tower;
+import library.byte_span;
+import library.testing;
+import library.text_builder;
+import library.vector;
+import comments;
+import projects;
+
+// What is wrong with a file. NOW stands for LLVM's current version.
+fn faults(text: u8*, port_folder: bool): u8* {
+    var whole: TextBuilder = default; defer whole.dispose();
+    var parts = span_split(text, "NOW");
+    foreach (var &part in &parts) { whole.text(whole.buffer.length == 0 ? "" : find_project("llvm").current).text(*part); }
+    var file: TowerFile = {path: "a.tower", text: whole.span(), ..default}; defer vector_dispose(&file.citations);
+    var report: Report = default;
+    read_comments(&file, port_folder, &report);
+    check_license(&file, &report);
+    return report.count == 0 ? "" : report.text.c_text();
+}
+fn expect(found: u8*, wanted: u8*): void { assert(span_equal(found, wanted), found); }
+fn joined(first: u8*, second: u8*): u8* { var out: TextBuilder = default; return out.text(first).text(second).c_text(); }
+struct Sample { text: u8*; fault: u8*; }
+var Head: u8* = "// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception\n";
+
+fn check_samples(samples: Sample*, count: usize, port_folder: bool): void {
+    for (var i: usize = 0 .. count) {
+        expect(faults(joined(Head, samples[i].text), port_folder), samples[i].fault);
+    }
+}
+
+// What a comment can say.
+test() {
+    var samples: Sample[12] = {
+        {"fn f(): void {}", ""},
+        {"// Upstream: llvm@NOW a/b-c.d/E+_1.cpp A::f translated\nfn f(): void {}", ""},
+        {"// Upstream: llvm@NOW a.cpp A::f, B, operator==, A::operator bool adapted\n//   Covers: a part\n//   Differs: a bit\n//   Behind: for now", ""},
+        {"// Upstream: llvm@NOW a.inc \"FLAG(int, size,\", \"(Mul32 (Const32 [-1]) x)\", LIMIT table", ""},
+        {"// Upstream: llvm@NOW a.cpp * test\n// Upstream: llvm@NOW b.cpp f idea\n// Differs: both", ""},
+        {"// It works like this:\n//\n// Upstream: llvm@NOW a.cpp f adapted\n//\n// More words: yes.\nfn f(): void {}", ""},
+        {"// Upstream: aaelf64@2026Q3 table 12, relocations idea", ""},
+        {"    // Upstream: llvm@NOW a.cpp f adapted\n    var x = 1;", ""},
+        {"//     Upstream: this shows only how one looks", ""},
+        {"var text = \"// Upstream: nothing\"; var other = \"\\\"// Upstream: nothing\";", ""},
+        {"// Two words upstream: here.\n// Behind the wall: a door.", ""},
+        {"", ""}};
+    check_samples(&samples[0], countof(samples), false);
+}
+
+// Each mistake gets a message with its line.
+test() {
+    var samples: Sample[24] = {
+        {"// Upstream: own", "a.tower:2: own is no source. A line is \"Upstream: PROJECT@VERSION FILE NAMES RELATION\"."},
+        {"// Upstream:", "a.tower:2:  is no source. A line is \"Upstream: PROJECT@VERSION FILE NAMES RELATION\"."},
+        {"\n// Upstream: gcc@15.1 a.c f idea", "a.tower:3: gcc is not in upstream/projects.tower. Read its license, and add it."},
+        {"// Upstream: llvm@0.1 a.cpp f idea", "a.tower:2: upstream/projects.tower has no version 0.1 of llvm."},
+        {"// Upstream: llvm@NOW a.cpp f ported", "a.tower:2: A line ends with translated, adapted, table, test or idea, and not with \"ported\"."},
+        {"// Upstream: llvm@NOW a.cpp f", "a.tower:2: A line ends with translated, adapted, table, test or idea, and not with \"f\"."},
+        {"// Upstream: llvm@NOW a.cpp f, adapted", "a.tower:2: f, is no name. Between two names stands \", \"."},
+        {"// Upstream: llvm@NOW a.cpp adapted", "a.tower:2: Name what it is in the file. The whole file is *."},
+        {"// Upstream: llvm@NOW a.cpp f (the loop) adapted", "a.tower:2: f (the loop) is no name. Between two names stands \", \"."},
+        {"// Upstream: llvm@NOW a.cpp f,g adapted", "a.tower:2: f,g is no name. Between two names stands \", \"."},
+        {"// Upstream: llvm@NOW a.cpp f, , g adapted", "a.tower:2:  is no name. Between two names stands \", \"."},
+        {"// Upstream: llvm@NOW a.cpp \"f adapted", "a.tower:2: \"f is no name. Between two names stands \", \"."},
+        {"// Upstream: llvm@NOW ../a.cpp f adapted", "a.tower:2: ../a.cpp is no path."},
+        {"// Upstream: llvm@NOW /a.cpp f adapted", "a.tower:2: /a.cpp is no path."},
+        {"// Upstream: llvm@NOW a//b.cpp f adapted", "a.tower:2: a//b.cpp is no path."},
+        {"// Upstream: llvm@NOW a.cpp?x f adapted", "a.tower:2: a.cpp?x is no path."},
+        {"// UPSTREAM: llvm@NOW a.cpp f adapted", "a.tower:2: Write it as \"// Upstream: \"."},
+        {"// upstream: llvm@NOW a.cpp f adapted", "a.tower:2: Write it as \"// Upstream: \"."},
+        {"var x = 1; // Upstream: llvm@NOW a.cpp f adapted", "a.tower:2: The source stands above, on a line of its own."},
+        {"// Covers: everything", "a.tower:2: Covers stands under an Upstream line."},
+        {"// Upstream: llvm@NOW a.cpp f adapted\n\n// Differs: a bit", "a.tower:4: Differs stands under an Upstream line."},
+        {"// Upstream: llvm@NOW a.cpp f adapted\n// Behind:", "a.tower:3: Behind says nothing."},
+        {"// Origin: llvm", "a.tower:2: Origin can only be tower. Another source is an Upstream line."},
+        {"// Upstream: own\n// Upstream: llvm@0.1 a.cpp f idea", "a.tower:2: own is no source. A line is \"Upstream: PROJECT@VERSION FILE NAMES RELATION\".\na.tower:3: upstream/projects.tower has no version 0.1 of llvm."}};
+    check_samples(&samples[0], countof(samples), false);
+}
+
+// In a folder of ports, every function has a source, or the file says that the others are Tower's own.
+test() {
+    var missing = "Name its source above, or say \"// Origin: tower\" above the imports if all such routines are Tower's own.";
+    expect(faults("import tower;\nfn f(): void {}\nfn g(): void {}", true), joined("a.tower:2: ", missing));
+    expect(faults("// Not said here\n\n[cold] fn f(): void {}", true), joined("a.tower:3: ", missing));
+    expect(faults("test() {}", true), joined("a.tower:1: ", missing));
+    expect(faults("import tower;\n// Origin: tower\nfn f(): void {}\nexport fn g(): void {}", true), joined("a.tower:4: ", missing));
+    expect(faults("import tower;\nfn f(): void {}", false), "");
+    expect(faults("// Origin: tower\nimport tower;\nfn f(): void {}\ntest() {}", true), "");
+    var samples: Sample[2] = {
+        {"import tower;\nvar x: u8 = 1;\n// Upstream: llvm@NOW a.cpp f adapted\nfn f(): void {\n    g();\n}\n// Origin: tower\nfn g(): void {}", ""},
+        {"// Origin: tower\nimport tower;\n// Upstream: llvm@NOW a.cpp f adapted\nfn f(): void {}\nfn g(): void {}", ""}};
+    check_samples(&samples[0], countof(samples), true);
+}
+
+// The first line about licenses has those of all sources that something was copied from.
+test() {
+    var copy = "// Upstream: llvm@NOW a.cpp f adapted\n";
+    var both = "// Upstream: llvm@NOW a.cpp f adapted\n// Upstream: roadrunner@0.5 A.java A.f adapted\n";
+    var wanted = "a.tower:1: Because of its sources, the file needs this line at the top: // SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception";
+    expect(faults(copy, false), wanted);
+    expect(faults(joined("// SPDX-License-Identifier: MIT\n", copy), false), wanted);
+    expect(faults(joined("// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause\n", copy), false), wanted);
+    expect(faults(joined(Head, both), false), "a.tower:1: Because of its sources, the file needs this line at the top: // SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause");
+    expect(faults(joined("// SPDX-License-Identifier: BSD-3-Clause AND MIT AND Apache-2.0 WITH LLVM-exception\n", both), false), "");
+    expect(faults("// Upstream: llvm@NOW a.cpp f idea\n", false), "");
+    expect(faults("// SPDX-License-Identifier: MIT\n// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/exp2f.c exp2f translated\n", false), "");
+    expect(faults("// SPDX-License-Identifier: MIT\n// Upstream: aaelf64@2026Q3 chapter 5 table\n", false), "a.tower:2: Nothing may be copied from aaelf64, so this can only be an idea.");
+}
+
+test() {
+    var names: ByteSpan = "A::f, \"FLAG(int, size,\", operator==, \"x\""; var name: ByteSpan;
+    assert(next_name(&names, &name) && span_equal(name, "A::f"));
+    assert(next_name(&names, &name) && span_equal(name, "\"FLAG(int, size,\""));
+    assert(next_name(&names, &name) && span_equal(name, "operator=="));
+    assert(next_name(&names, &name) && span_equal(name, "\"x\""));
+    assert(!next_name(&names, &name));
+}
+
+// Lines may be broken elsewhere than in the source.
+test() {
+    var file: TowerFile = {path: "a.tower", text: "// Copyright (c) 2016, Cormac Flanagan\n//    and Stephen Freund\nvar x = \"2017 Nobody\";", ..default};
+    assert(comments_have(&file, "2016, Cormac Flanagan and Stephen Freund"));
+    assert(!comments_have(&file, "2017 Nobody") && !comments_have(&file, "2016, Stephen Freund"));
+}

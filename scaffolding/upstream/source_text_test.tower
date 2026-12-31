@@ -1,0 +1,153 @@
+import tower;
+import library.byte_span;
+import library.testing;
+import library.text_builder;
+import source_text;
+
+// The names in a text, each with its lines.
+fn names(path: u8*, text: u8*): u8* {
+    var source = source_text(path, text); defer source.dispose();
+    var out: TextBuilder = default;
+    foreach (var &routine in &source.routines) {
+        var first = source.tokens.data[routine.first].line; var last = source.tokens.data[routine.end - 1].line;
+        out.text(out.buffer.length == 0 ? "" : ", ").text(name_span(&routine.name)).text(" ").value(first);
+        if last != first { out.text("-").value(last); }
+    }
+    return out.c_text();
+}
+fn expect(found: u8*, wanted: u8*): void { assert(span_equal(found, wanted), found); }
+struct Sample { text: u8*; names: u8*; }
+fn check_names(path: u8*, samples: Sample*, count: usize): void {
+    for (var i: usize = 0 .. count) {
+        var found = names(path, samples[i].text);
+        expect(found, samples[i].names);
+    }
+}
+
+test() {
+    var samples: Sample[27] = {
+        {"int f() { return 1; }", "f 1"},
+        {"void LLVMFold(void *module);\nint g;", "LLVMFold 1"},
+        {"llvm::A::~A() {\n  if (x) { y(\"}\"); } // }\n}", "llvm::A::~A 1-3"},
+        {"A::A(int x) : x(x), y{}, z(3) {\n  go();\n}\nint f() {}", "A::A 1-3, f 4"},
+        {"template <typename T> T A<T>::run(T value) const noexcept { return value; }", "A::run 1"},
+        {"int f(B b = {}) { return 1; }", "f 1"},
+        {"static cold int f() __attribute__((noinline)) { }", "f 1"},
+        {"DEFINE_PASS(fold)\nint f() {}\nREGISTER(fold);", "f 2, REGISTER 3"},
+        {"class alignas(8) A final : public B<int> {\npublic:\n  A(int n) : n(n) {}\n  ~A();\n  int get() const { return n; }\nprivate:\n  int n;\n};",
+            "A::A 3, A::~A 4, A::get 5, A 1-8"},
+        {"struct A {\n  struct B { int c() { } };\n  enum Kind { One };\n};\nstruct A;", "A::B::c 2, A::B 2, A::Kind 3, A 1-4"},
+        {"bool operator==(A a, A b) { }\nA::operator bool() { }\nint A::operator()(int x) { }", "operator== 1, A::operator bool 2, A::operator() 3"},
+        {"namespace llvm {\nnamespace {\nint f() { }\n}\n}\nint g() { }", "f 3, g 6"},
+        {"extern \"C\" {\nint f() { }\n}\nextern \"C\" int g() { }", "f 2, g 4"},
+        {"enum class Kind : char { One, Two };\nenum { None };", "Kind 1"},
+        {"typedef struct {\n  int x;\n} Point;\ntypedef enum { One } Kind;\ntypedef int Word;", "Point 1-3, Kind 4, Word 5"},
+        {"static const int Table[] = {\n  1, 2\n};\nint Limit = 4;\nint table[3];", "Table 1-3, Limit 4, table 5"},
+        {"#define LIMIT 4096\n#define MAX(a, b) \\\n  ((a) > (b))\nint f() { }", "LIMIT 1, MAX 2-3, f 4"},
+        {"int f() {\n#if FAST\n  if (a) {\n#else\n  if (b) {\n#endif\n  }\n}\nint g() { }", "f 1-8, g 9"},
+        {"#if FAST\nint f() {\n#else\nint f(int x) {\n#endif\n}\nint g() { }", "f 2-6, g 7"},
+        {"auto text = R\"x(}\")}x)x\";\nint f() { return 1'000'000; }", "text 1, f 2"},
+        {"auto f = [](int x) { return x; };\nint g() { }", "f 1, g 2"},
+        {"/* int f() { */ int g() { char c = '{'; char d = '\\''; }", "g 1"},
+        {"ASAN_FLAG(\n    int, size, 0x1000,  // the first 4K\n    \"text\")\nASAN_FLAG(int, byte, 0xbe, \"text\")", ""},
+        {"INTERCEPTOR(int, puts, char *s) {\n  return 1;\n}\nint f() { }", "INTERCEPTOR 1-3, f 4"},
+        {"int f()\r\n{\r\n}\r\nint g() { }\r\n", "f 1-3, g 4"},
+        {"}\nint f() { }", "f 2"},
+        {"", ""}};
+    check_names("Fold.cpp", &samples[0], countof(samples));
+}
+
+test() {
+    var samples: Sample[4] = {
+        {"@Abbrev(\"FT\")\npublic class Tool<T> extends Base implements List<T> {\n  private static final int[] ids = {1, 2};\n  final int limit = 3;\n  int[] other;\n\n  public Tool(int x) { }\n  @Override\n  public void read(final T e) throws Bad {\n    call();\n  }\n}",
+            "Tool.ids 3, Tool.limit 4, Tool.Tool 7, Tool.read 8-11, Tool 1-12"},
+        {"interface Reader { int read(int x); }", "Reader.read 1, Reader 1"},
+        {"class A { static class B { void c() { } } }", "A.B.c 1, A.B 1, A 1"},
+        {"enum Kind { One, Two }", "Kind 1"}};
+    check_names("Tool.java", &samples[0], countof(samples));
+}
+
+test() {
+    var samples: Sample[9] = {
+        {"pub fn fold<T: Into<u8>>(x: T) -> Vec<u8> where T: Copy {\n    x\n}", "fold 1-3"},
+        {"impl<'a> Env<'a> {\n    pub(crate) fn get(&'a self) -> char { '{' }\n    const SIZE: usize = 8;\n}\nfn f() {}", "Env::get 2, Env::SIZE 3, f 5"},
+        {"impl fmt::Display for Reg {\n    fn fmt(&self) {}\n}", "Reg::fmt 2"},
+        {"pub struct Reg(u32);\npub struct Pair { a: u8 }\nstruct Unit;", "Reg 1, Pair 2, Unit 3"},
+        {"pub enum Kind { One(u8), Two { x: u8 } }\npub trait Get { fn get(&self) -> u8; }", "Kind 1, Get::get 2, Get 2"},
+        {"mod tests {\n    #[test]\n    fn works() {}\n}", "works 2-3"},
+        {"macro_rules! each { ($x:expr) => { $x } }\nfn f() {}", "each 1, f 2"},
+        {"const NAMES: [&str; 2] = [\"a\", r#\"\"}\"#];\nfn f() {}", "NAMES 1, f 2"},
+        {"unsafe extern \"C\" fn f() {}", "f 1"}};
+    check_names("env.rs", &samples[0], countof(samples));
+}
+
+test() {
+    var samples: Sample[5] = {
+        {"package ssa\n\n// Fold does.\nfunc Fold(x int) (int, error) {\n\treturn x, nil\n}\n\nfunc (f *Func) Name() string { return `}` }", "Fold 4-6, Func.Name 8"},
+        {"type Block struct {\n\tKind int\n}\ntype ID int32\n", "Block 1-3, ID 4"},
+        {"const Limit = 3\nvar table = []int{\n\t1,\n}\nvar x int\nfunc f() {}", "Limit 1, table 2-4, x 5, f 6"},
+        {"func f(g func(int) int) {\n}\nfunc h[T any](x T) {}", "f 1-2, h 3"},
+        {"type Op interface {\n\tName() string\n}", "Op.Name 2, Op 1-3"}};
+    check_names("func.go", &samples[0], countof(samples));
+    var scripts: Sample[2] = {
+        {"def first(x):\n    return x\n\n# def nobody():\ndef second(): pass", "first 1-2, second 5"},
+        {"class A:\n    def b(self):\n        pass\n    x = 1\ny = 2", "A 1-4, b 2-3"}};
+    check_names("nir.py", &scripts[0], countof(scripts));
+}
+
+fn digest(path: u8*, text: u8*, name: u8*): u64 {
+    var source = source_text(path, text); defer source.dispose();
+    var found = source.find(name);
+    assert(found.count != 0);
+    return found.digest;
+}
+// Only the words and signs of a routine decide about its digest.
+test() {
+    var plain = digest("a.cpp", "int f(int x) { return x + 1; }\nint g() { return 2; }", "f");
+    assert(digest("a.cpp", "/* new */ int g() { return 3; }\r\nint f( int x )\r\n{\r\n  // one more\r\n  return x+1;\r\n}", "f") == plain);
+    assert(digest("a.cpp", "int f(int x) { return x + 2; }", "f") != plain);
+    assert(digest("a.cpp", "int f(int x) { return x - 1; }", "f") != plain);
+    assert(digest("a.cpp", "int f(int x) { return x1; }", "f") != digest("a.cpp", "int f(int x) { return x 1; }", "f"));
+    assert(digest("a.cpp", "int g() { return 2; }", "*") != digest("a.cpp", "int g() { return 3; }", "*"));
+}
+// Several routines with one name count together.
+test() {
+    var text = "int f(int x) { return x; }\nint g() { }\nint f(char x) { return 1; }";
+    var source = source_text("a.cpp", text); defer source.dispose();
+    var found = source.find("f");
+    assert(found.count == 2 && span_equal(source.part(found.first, found.end), "int f(char x) { return 1; }"));
+    assert(found.digest != digest("a.cpp", "int f(int x) { return x; }", "f"));
+    assert(source.find("h").count == 0 && source.find("*").count == 1);
+}
+
+fn part(path: u8*, text: u8*, begins: u8*): u8* {
+    var source = source_text(path, text); defer source.dispose();
+    var found = source.find(begins);
+    if found.count == 0 { return "none"; }
+    var out: TextBuilder = default;
+    if found.count != 1 { out.value(found.count).text(" times "); }
+    return out.text(source.part(found.first, found.end)).c_text();
+}
+// A rule, a row or a call has no name. The text that it begins with finds it, whatever its spaces are.
+test() {
+    var rules = "// Fold\n(Add32 x (Const32 [0])) => x\n(Mul32 (Const32 [-1]) x) =>\n\t(Neg32 x)\n(Mul32 x y) && x.Uses == 1\n\t=> (Shl32 x)\n";
+    expect(part("generic.rules", rules, "\"(Mul32 (Const32 [ -1 ]) x)\""), "(Mul32 (Const32 [-1]) x) =>\n\t(Neg32 x)");
+    expect(part("generic.rules", rules, "\"(Mul32 x y)\""), "(Mul32 x y) && x.Uses == 1\n\t=> (Shl32 x)");
+    expect(part("generic.rules", rules, "\"(Div32\""), "none");
+    assert(span_starts_with(part("generic.rules", rules, "\"(Mul32\""), "2 times "));
+    expect(part("generic.rules", rules, "\"\""), "none");
+
+    var flags = "ASAN_FLAG(\n    int, size, 0x1000,  // the first 4K\n    \"text\")\nASAN_FLAG(int, byte, 0xbe, \"text\")\n";
+    expect(part("flags.inc", flags, "\"ASAN_FLAG(int, size,\""), "ASAN_FLAG(\n    int, size, 0x1000,  // the first 4K\n    \"text\")");
+    expect(part("flags.inc", flags, "\"ASAN_FLAG(int, byte,\""), "ASAN_FLAG(int, byte, 0xbe, \"text\")");
+    expect(part("calls.inc", "INTERCEPTOR(int, puts, char *s) {\n  return 1;\n}\nint x;", "\"INTERCEPTOR(int, puts,\""), "INTERCEPTOR(int, puts, char *s) {\n  return 1;\n}");
+
+    var lists = "; (rule nobody)\n(rule add_zero\n      (simplify (iadd ty x (iconst _ 0)))\n      x)\n(rule (simplify (ineg x)) x)\n";
+    expect(part("arith.isle", lists, "\"(rule add_zero\""), "(rule add_zero\n      (simplify (iadd ty x (iconst _ 0)))\n      x)");
+    expect(part("arith.isle", lists, "\"(simplify (ineg\""), "(rule (simplify (ineg x)) x)");
+
+    var table = "optimizations = [\n   (('ineg', ('ineg', a)), a),\n   (('iadd', a, 0), a),  # a comment\n]\n";
+    expect(part("algebraic.py", table, "\"(('iadd', a, 0)\""), "(('iadd', a, 0), a),");
+    var cases = "switch (op) {\ncase Shl:\n  return 1;\ncase Shr: return 2;\n}";
+    expect(part("a.cpp", cases, "\"case Shr:\""), "case Shr: return 2;");
+}

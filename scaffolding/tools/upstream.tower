@@ -1,0 +1,208 @@
+import tower;
+import .check.fetch;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.libc;
+import .library.program;
+import .library.text_builder;
+import .library.vector;
+import .upstream.comments;
+import .upstream.lock;
+import .upstream.projects;
+import .upstream.source_text;
+
+// upstream check REPOSITORY    compares all comments that name a source with upstream/lock.tsv.
+//                              This needs no network
+// upstream lock REPOSITORY     gets the cited files, and writes the lock and the licenses of
+//                              what was copied
+// upstream names FILE...       what a comment can name in these files of another project
+//
+// docs/ported-code.md explains how to use it, and upstream/comments.tower the comments. Files of
+// other projects stay in ~/.cache/tower/upstream.
+
+struct Work {
+    folder: u8*;
+    files: vector(TowerFile);   // those with a source. They stay in memory
+    looked: usize;              // at so many files
+    lock_text: ByteBuffer;
+    report: Report;
+}
+var LockPath: u8* = "scaffolding/upstream/lock.tsv";
+
+fn say(text: TextBuilder*): void { program_print(text.c_text()); }
+fn failed(what: u8*, path: u8*, error: u32): bool {
+    var line: TextBuilder = default; defer line.dispose();
+    say(line.format("{} {}: {}.").text(what).text(path).text(file_error_text(error)));
+    return false;
+}
+
+fn read_tree(work: Work*): bool {
+    var top: FileList = default; defer file_list_dispose(&top);
+    var error = directory_list(work.folder, false, &top);
+    if error != 0 { return failed("Cannot read", work.folder, error); }
+    for (var i: usize = 0 .. top.count) {
+        var name = file_list_name(&top, i);
+        // The other compilers in bootstrap/ have the comments of their time.
+        if !top.entries[i].directory || name[0] == b'.' || strcmp(name, "bootstrap") == 0 || strcmp(name, "third_party") == 0 { continue; }
+        if !read_folder(work, name) { return false; }
+    }
+    return true;
+}
+fn read_folder(work: Work*, name: u8*): bool {
+    var folder: ByteBuffer = default; defer bytes_dispose(&folder);
+    var list: FileList = default;
+    if !path_join(&folder, work.folder, name) { no_memory(); }
+    var error = directory_list(folder.data, true, &list);
+    if error != 0 { return failed("Cannot read", folder.data, error); }
+    for (var i: usize = 0 .. list.count) {
+        var file = file_list_name(&list, i);
+        if list.entries[i].directory || !path_ends_with(file, ".tower") { continue; }
+        var path: ByteBuffer = default; var whole: ByteBuffer = default; var text: ByteBuffer = default;
+        defer bytes_dispose(&whole);
+        if !path_join(&path, name, file) || !path_join(&whole, folder.data, file) { no_memory(); }
+        error = file_read_all(whole.data, maxof(usize) - 1, &text);
+        if error != 0 { return failed("Cannot read", whole.data, error); }
+        work.looked++;
+        if !take_file(work, {path: {data: path.data, length: path.length}, text: {data: text.data, length: text.length}, ..default}) {
+            bytes_dispose(&path); bytes_dispose(&text);
+        }
+    }
+    return true;
+}
+fn take_file(work: Work*, file: TowerFile): bool {
+    var port_folder = false;
+    foreach (var &folder in &port_folders) { port_folder ||= span_starts_with(file.path, *folder); }
+    if !port_folder && !span_contains(file.text, "pstream:") && !span_contains(file.text, "PSTREAM:") { return false; }
+    read_comments(&file, port_folder, &work.report);
+    if file.citations.length == 0 { return false; }
+    check_license(&file, &work.report);
+    if !vector_push(&work.files, file) { no_memory(); }
+    return true;
+}
+
+fn check_all(work: Work*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !path_join(&path, work.folder, LockPath) { no_memory(); }
+    var error = file_read_all(path.data, maxof(usize) - 1, &work.lock_text);
+    if error != 0 && error != FileError.NotFound { return failed("Cannot read", path.data, error); }
+    var lock: Lock = default; defer lock.dispose();
+    read_lock(&lock, {data: work.lock_text.data, length: work.lock_text.length});
+    var citations: usize = 0;
+    foreach (var &file in &work.files) { check_lock(file, &lock, &work.report); citations += file.citations.length; }
+    check_unused(&lock, LockPath, &work.report);
+    if !license_texts(work, false) { return false; }
+    if work.report.count == 0 {
+        var line: TextBuilder = default; defer line.dispose();
+        say(line.format("{} comments in {} of {} files name a source.").value(citations).value(work.files.length).value(work.looked));
+    }
+    return true;
+}
+fn write_lock(work: Work*): bool {
+    if work.report.count != 0 { return true; }
+    var out: TextBuilder = default; defer out.dispose();
+    var library: Library = {context: null, get: get_source};
+    make_lock(&work.files, &library, &out, &work.report);
+    if work.report.count != 0 { return true; }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !path_join(&path, work.folder, LockPath) { no_memory(); }
+    var error = file_write_atomic(path.data, out.buffer.data, out.buffer.length);
+    return error == 0 ? license_texts(work, true) : failed("Cannot write", path.data, error);
+}
+
+// Whoever gets Tower's code also gets the licenses of what was copied into it, from licenses/.
+fn license_texts(work: Work*, get: bool): bool {
+    foreach (var &license in &licenses) {
+        var file: TowerFile* = null; var line: u32 = 0;
+        if !copied_under(work, license, &file, &line) { continue; }
+        var path: TextBuilder = default; defer path.dispose();
+        path.text(work.folder).text("/licenses/").text(license.notice);
+        if !get || license.text == null {
+            if file_exists(path.c_text()) { continue; }
+            work.report.at(file.path, line).format("licenses/{} is missing. {}, see docs/ported-code.md.").text(license.notice).text(license.text == null ? "Write it" : "Run `lock`");
+            continue;
+        }
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        var project = find_project(license.project);
+        if !get_source(null, project, find_version(project, project.current), license.text, &text) { return false; }
+        var kept: usize = 0;
+        for (var i: usize = 0 .. text.length) { if text.data[i] != b'\r' { text.data[kept++] = text.data[i]; } }
+        if !make_folder_of(path.c_text()) { return false; }
+        var error = file_write_atomic(path.c_text(), text.data, kept);
+        if error != 0 { return failed("Cannot write", path.c_text(), error); }
+    }
+    return true;
+}
+// Whether something was copied from files with this license, and the first place that says so.
+fn copied_under(work: Work*, license: License*, file: TowerFile**, line: u32*): bool {
+    foreach (var &candidate in &work.files) {
+        foreach (var &citation in &candidate.citations) {
+            if citation.relation == Relation.Idea || find_license(citation.project, citation.path) != license { continue; }
+            *file = candidate; *line = citation.line;
+            return true;
+        }
+    }
+    return false;
+}
+fn make_folder_of(file: u8*): bool {
+    var folder: ByteBuffer = default; defer bytes_dispose(&folder);
+    if !bytes_assign_text(&folder, file, strlen(file)) || !path_parent(&folder) { no_memory(); }
+    var error = directory_create(folder.data);
+    return error == 0 || failed("Cannot create", folder.data, error);
+}
+
+// A file of another project, from the cache or from its official address.
+fn get_source(context: void*, project: Project*, version: Version*, path: ByteSpan, out: ByteBuffer*): bool {
+    var line: TextBuilder = default; defer line.dispose();
+    var home = getenv_or("USERPROFILE", null) ?? getenv_or("HOME", ".");
+    line.format("{}/.cache/tower/upstream/{}/{}/{}").text(home).text(project.key).text(version.commit).text(path);
+    var file = line.c_text();
+    if file_read_all(file, maxof(usize) - 1, out) == 0 { return true; }
+    if !make_folder_of(file) { return false; }
+    var url: TextBuilder = default; defer url.dispose();
+    var part: TextBuilder = default; defer part.dispose();
+    url.format("{}/{}/{}").text(project.address).text(version.commit).text(path);
+    part.text(file).text(".part");
+    program_print(url.c_text());
+    file_remove(part.c_text());
+    if fetch_run(url.c_text(), part.c_text()) != 0 { return false; }
+    var error = file_replace(part.c_text(), file);
+    if error != 0 { return failed("Cannot write", file, error); }
+    return file_read_all(file, maxof(usize) - 1, out) == 0;
+}
+
+fn print_names(path: u8*): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var error = file_read_all(path, maxof(usize) - 1, &text);
+    if error != 0 { return failed("Cannot read", path, error); }
+    var source = source_text(path, {data: text.data, length: text.length}); defer source.dispose();
+    foreach (var &routine in &source.routines) {
+        var line: TextBuilder = default; defer line.dispose();
+        var first = source.tokens.data[routine.first].line; var last = source.tokens.data[routine.end - 1].line;
+        say(line.format("{}:{}: {} ({} lines)").text(path).value(first).text(name_span(&routine.name)).value(last - first + 1));
+    }
+    return true;
+}
+
+fn upstream(): i32 {
+    var command: ByteBuffer = default; var word: ByteBuffer = default;
+    program_argument(0, &command);
+    var known = program_argument(1, &word);
+    if known && strcmp(command.data, "names") == 0 {
+        var fine = true;
+        for (var i: usize = 1; program_argument(i, &word); i++) { fine = print_names(word.data) && fine; }
+        return fine ? 0 : 1;
+    }
+    var check = known && strcmp(command.data, "check") == 0;
+    if !check && !(known && strcmp(command.data, "lock") == 0) {
+        program_print("Usage: upstream check REPOSITORY, upstream lock REPOSITORY or upstream names FILE...");
+        return 2;
+    }
+    var work: Work = {folder: word.data, ..default};
+    if !read_tree(&work) || !(check ? check_all(&work) : write_lock(&work)) { return 1; }
+    if work.report.count != 0 { say(&work.report.text); }
+    return work.report.count == 0 ? 0 : 1;
+}
+program_exit(upstream());

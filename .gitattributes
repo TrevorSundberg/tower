@@ -9,6 +9,9 @@ playground/tests/project_cases/inputs/**/*.expected text eol=lf
 docs/temporal-opcode-research-journal.md merge=union
 docs/journal/*.md merge=union
 
+# Every writer adds sorted lines. `upstream lock` writes the file again after a merge.
+scaffolding/upstream/lock.tsv merge=union
+
 # Tower is not registered in GitHub Linguist yet. Do not mislabel it as another
 # language; this keeps source eligible once upstream recognizes .tower.
 *.tower linguist-detectable=true

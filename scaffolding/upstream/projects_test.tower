@@ -1,0 +1,48 @@
+import tower;
+import library.byte_span;
+import library.testing;
+import projects;
+
+// The register has to fit together, so that nobody finds out later that a row leads nowhere.
+test() {
+    foreach (var &project in &projects) {
+        assert(find_project(project.key) == project, project.key);      // so no key stands there twice
+        assert(find_version(project, project.current) != null, project.key);
+        if project.address == null { continue; }
+        assert(span_starts_with(project.address, "https://") && !span_ends_with(project.address, "/"), project.address);
+    }
+}
+fn hex(commit: ByteSpan): bool {
+    for (var i: usize = 0 .. commit.length) {
+        var c = commit.data[i];
+        if !(c >= b'0' && c <= b'9' || c >= b'a' && c <= b'f') { return false; }
+    }
+    return commit.length == 40;
+}
+test() {
+    foreach (var &version in &versions) {
+        var project = find_project(version.project);
+        assert(project != null, version.project);
+        assert(find_version(project, version.name) == version, version.name);
+        assert(project.address == null ? version.commit == null : hex(version.commit), version.name);
+    }
+}
+test() {
+    foreach (var &license in &licenses) {
+        var project = find_project(license.project);
+        assert(project != null && project.address != null, license.project);
+        assert(find_license(project, license.folder) == license, license.folder);
+        assert(!span_contains(license.name, " AND ") && !span_contains(license.name, " OR "), license.name);
+        assert(span_ends_with(license.notice, ".txt") && (license.text == null || *license.text != 0), license.notice);
+        foreach (var &other in &licenses) { assert(other == license || !span_equal(other.notice, license.notice), license.notice); }
+    }
+    foreach (var &folder in &port_folders) { assert(span_ends_with(*folder, "/"), *folder); }
+}
+// Within one project, the last row that fits counts.
+test() {
+    var libc = find_project("wasi-libc");
+    assert(span_equal(find_license(libc, "dlmalloc/src/malloc.c").notice, "wasi-libc.txt"));
+    assert(span_equal(find_license(libc, "libc-top-half/musl/src/math/exp2f.c").notice, "musl.txt"));
+    assert(find_license(find_project("aaelf64"), "") == null);
+    assert(find_project("") == null && find_project("llv") == null && find_version(libc, "") == null);
+}

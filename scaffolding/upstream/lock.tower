@@ -1,0 +1,252 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.stable_sort;
+import library.text_builder;
+import library.text_map;
+import library.vector;
+import comments;
+import projects;
+import source_text;
+
+// lock.tsv says what each cited routine was like, so that `check` needs no network and still finds
+// a wrong name, and a source that has changed since Tower's code was compared with it. It has a
+// line for the cited and for the current version, with tabs between
+//
+//     project, file, name, version, digest of the routine's words, or "-" if this version lacks it
+//
+// Files that code was copied from also have a line for every copyright statement in them, with
+// "(c)" as the name, and the years and names in place of the digest.
+
+var LockHead: u8* = "# Written by `lock` of scaffolding/tools/upstream.tower. scaffolding/upstream/lock.tower explains it.\n";
+
+struct LockRow { line: u32; key: ByteSpan; value: ByteSpan; used: bool; }
+struct Lock { rows: vector(LockRow); index: TextMap; }
+
+fn read_lock(lock: Lock*, text: ByteSpan): void {
+    var number: u32 = 0;
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        number++;
+        var end = line.length;
+        while end != 0 && line.data[end - 1] != b'\t' { end--; }
+        if end == 0 || span_starts_with(line, "#") { continue; }
+        var row: LockRow = {line: number, key: span_slice(line, 0, end), value: span_slice(line, end, line.length), used: false};
+        var earlier: u32;
+        var known = lock.index.get(row.key.data, row.key.length, &earlier);
+        if !known && !lock.index.put(row.key.data, row.key.length, convert(u32, lock.rows.length)) || !vector_push(&lock.rows, row) { no_memory(); }
+    }
+}
+fn Lock_dispose(lock: Lock*): void { vector_dispose(&lock.rows); lock.index.dispose(); }
+
+fn lock_key(out: TextBuilder*, project: Project*, path: ByteSpan, name: ByteSpan, version: u8*): void {
+    out.format("{}\t{}\t{}\t{}\t").text(project.key).text(path).text(name).text(version);
+}
+// The first row with this key. Further ones follow it.
+fn Lock_find(lock: Lock*, project: Project*, path: ByteSpan, name: ByteSpan, version: u8*): LockRow* {
+    var key: TextBuilder = default; defer key.dispose();
+    lock_key(&key, project, path, name, version);
+    var at: u32;
+    if !lock.index.get(key.buffer.data, key.buffer.length, &at) { return null; }
+    var row = &lock.rows.data[at];
+    row.used = true;
+    return row;
+}
+
+// Compares the citations of a file with the lock.
+fn check_lock(file: TowerFile*, lock: Lock*, report: Report*): void {
+    foreach (var &citation in &file.citations) {
+        var project = citation.project;
+        if project.address == null { continue; }
+        var changed = false; var complete = true;
+        var names = citation.names; var name: ByteSpan;
+        while next_name(&names, &name) {
+            var then = lock.find(project, citation.path, name, citation.version.name);
+            var now = lock.find(project, citation.path, name, project.current);
+            if then == null || now == null {
+                report.at(file.path, citation.line).text("lock.tsv does not have ").text(name).text(". Run `lock`, see docs/ported-code.md.");
+                complete = false;
+                break;
+            }
+            if span_equal(then.value, now.value) { continue; }
+            changed = true;
+            if citation.behind { continue; }
+            report.at(file.path, citation.line).format("{} {} {} {}. Compare them, and write the new version here, or \"Behind:\" and why.")
+                .text(name).text(span_equal(now.value, "-") ? "is not in" : "has changed in").text(project.key).text(project.current);
+        }
+        if complete && !changed && citation.behind {
+            report.at(file.path, citation.line).format("This is not behind. {} {} has the same.").text(project.key).text(project.current);
+        }
+        if citation.relation != Relation.Idea { check_copyright(file, citation, lock, report); }
+    }
+}
+fn check_copyright(file: TowerFile*, citation: Citation*, lock: Lock*, report: Report*): void {
+    var row = lock.find(citation.project, citation.path, "(c)", citation.version.name);
+    if row == null { return; }
+    var end = &lock.rows.data[lock.rows.length];
+    var key = row.key;
+    for (; row != end && span_equal(row.key, key); row++) {
+        row.used = true;
+        if !comments_have(file, row.value) { report.at(file.path, citation.line).text("The top of the file has to say: // Copyright (c) ").text(row.value); }
+    }
+}
+fn check_unused(lock: Lock*, path: ByteSpan, report: Report*): void {
+    foreach (var &row in &lock.rows) {
+        if !row.used { report.at(path, row.line).text("Nobody cites this. Run `lock`, see docs/ported-code.md."); }
+    }
+}
+
+// A name in a file of a version whose digest belongs into the lock.
+struct Want {
+    project: Project*; version: Version*; path: ByteSpan; name: ByteSpan;
+    file: TowerFile*; line: u32;    // who asks for it
+    cited: bool;                    // for this version. Otherwise it is only the current one
+    copied: bool;
+}
+fn order(a: ByteSpan, b: ByteSpan): i32 { return bytes_compare(a.data, a.length, b.data, b.length); }
+fn file_order(a: Want*, b: Want*): i32 {
+    var by = order(a.project.key, b.project.key);
+    if by == 0 { by = order(a.version.name, b.version.name); }
+    return by != 0 ? by : order(a.path, b.path);
+}
+fn Want_compare(a: Want, b: Want): i32 {
+    var by = file_order(&a, &b);
+    if by == 0 { by = order(a.name, b.name); }
+    return by != 0 || a.cited == b.cited ? by : a.cited ? -1 : 1;
+}
+fn sort(T: type, list: vector(T)*): void {
+    var scratch = alloc(T, list.length + 1); defer free(scratch);
+    if scratch == null { no_memory(); }
+    stable_sort(list.data, scratch, list.length);
+}
+struct LockLine { text: ByteSpan; }
+fn LockLine_compare(a: LockLine, b: LockLine): i32 { return order(a.text, b.text); }
+
+// Where the files of the projects come from. False if one cannot be had.
+struct Library { context: void*; get: function(bool, void*, Project*, Version*, ByteSpan, ByteBuffer*); }
+
+fn citation_wants(files: vector(TowerFile)*, wants: vector(Want)*): void {
+    foreach (var &file in files) {
+        foreach (var &citation in &file.citations) {
+            var project = citation.project;
+            if project.address == null { continue; }
+            var current = find_version(project, project.current);
+            var names = citation.names; var name: ByteSpan;
+            while next_name(&names, &name) {
+                var want: Want = {project: project, version: citation.version, path: citation.path, name: name,
+                    file: file, line: citation.line, cited: true, copied: citation.relation != Relation.Idea};
+                var now = want; now.version = current; now.cited = false; now.copied = false;
+                if !vector_push(wants, want) || current != citation.version && !vector_push(wants, now) { no_memory(); }
+            }
+        }
+    }
+    sort(wants);
+}
+
+// Writes the whole lock. What is wrong with a citation goes into the report.
+fn make_lock(files: vector(TowerFile)*, library: Library*, out: TextBuilder*, report: Report*): void {
+    var wants: vector(Want) = default; defer vector_dispose(&wants);
+    citation_wants(files, &wants);
+    var rows: TextBuilder = default; defer rows.dispose();
+    for (var i: usize = 0; i < wants.length;) {
+        var first = &wants.data[i];
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        var have = library.get(library.context, first.project, first.version, first.path, &text);
+        if !have { report.at(first.file.path, first.line).format("Cannot get {} of {} {}.").text(first.path).text(first.project.key).text(first.version.name); }
+        var source = source_text(first.path, {data: text.data, length: text.length}); defer source.dispose();
+        var copied = false;
+        for (var from = i; i < wants.length && file_order(first, &wants.data[i]) == 0; i++) {
+            var want = &wants.data[i];
+            copied ||= want.copied;
+            if !have || i != from && span_equal(want.name, wants.data[i - 1].name) { continue; }
+            lock_routine(&source, want, &rows, report);
+        }
+        var statement: TextBuilder = default; defer statement.dispose();
+        for (var at: usize = 0; copied && next_copyright(source.text, &at, &statement);) {
+            lock_key(&rows, first.project, first.path, "(c)", first.version.name);
+            rows.text(statement.span()).text("\n");
+        }
+    }
+    sorted_lines(rows.span(), out.text(LockHead));
+}
+fn lock_routine(source: SourceText*, want: Want*, rows: TextBuilder*, report: Report*): void {
+    var found = source.find(want.name);
+    var single = found.count == 1 || found.count != 0 && !span_starts_with(want.name, "\"");
+    if want.cited && !single {
+        var line = report.at(want.file.path, want.line);
+        if found.count != 0 { line.format("{} places in {} begin with {}.").value(found.count).text(want.path).text(want.name); return; }
+        line.format("{} of {} {} has no {}.").text(want.path).text(want.project.key).text(want.version.name).text(want.name);
+        foreach (var &routine in &source.routines) {
+            if span_equal(last_name(name_span(&routine.name)), last_name(want.name)) { line.text(" It has ").text(name_span(&routine.name)).text("."); }
+        }
+        return;
+    }
+    lock_key(rows, want.project, want.path, want.name, want.version.name);
+    if single { rows.hex(found.digest, 16); } else { rows.text("-"); }
+    rows.text("\n");
+}
+fn last_name(name: ByteSpan): ByteSpan {
+    var from = name.length;
+    while from != 0 && name.data[from - 1] != b':' && name.data[from - 1] != b'.' { from--; }
+    return span_slice(name, from, name.length);
+}
+// Every line once.
+fn sorted_lines(text: ByteSpan, out: TextBuilder*): void {
+    var list: vector(LockLine) = default; defer vector_dispose(&list);
+    var lines = span_lines(text);
+    foreach (var &line in &lines) { if !vector_push(&list, {text: *line}) { no_memory(); } }
+    sort(&list);
+    for (var i: usize = 0 .. list.length) {
+        if i == 0 || !span_equal(list.data[i].text, list.data[i - 1].text) { out.text(list.data[i].text).text("\n"); }
+    }
+}
+
+// Finds the next copyright statement from `at` on, and what stands behind "Copyright" and its sign, up
+// to "All rights reserved" or to the end of the line. A next line of the same comment that begins with
+// a small letter goes on.
+fn next_copyright(text: ByteSpan, at: usize*, out: TextBuilder*): bool {
+    var from: usize;
+    while span_find(text, "Copyright", *at, &from) {
+        *at = from + 9;
+        while from != 0 && text.data[from - 1] != b'\n' { from--; }
+        var mark = take_mark(text, &from);
+        var i = *at;
+        if span_starts_with(span_slice(text, i, text.length), "Text") { i += 4; }
+        if byte_at(text, i) == b':' { i++; }
+        if byte_at(text, i) != b' ' { continue; }
+        i++;
+        var sign = span_slice(text, i, i + 3);
+        if sign == "(c)" || sign == "(C)" || sign == "© " { i += 3; } else if !digit_byte(byte_at(text, i)) { continue; }
+        out.clear();
+        while i < text.length {
+            while space(byte_at(text, i)) { i++; }
+            var end = i;
+            while byte_at(text, end) > b' ' { end++; }
+            var word = span_slice(text, i, end);
+            if word == "All" || word == "all" || word == "//" || word == "*/" { break; }
+            out.text(out.buffer.length == 0 ? "" : " ").text(word);
+            i = end;
+            while space(byte_at(text, i)) { i++; }
+            if byte_at(text, i) != b'\n' { continue; }
+            i++;
+            var next = take_mark(text, &i);
+            var ends = mark == "#" || span_starts_with(mark, "//");     // Such a comment ends with its line
+            if ends && !span_equal(next, mark) || byte_at(text, i) < b'a' || byte_at(text, i) > b'z' { break; }
+        }
+        while out.buffer.length != 0 && !closes_statement(out.buffer.data[out.buffer.length - 1]) { out.buffer.length--; }
+        return true;
+    }
+    return false;
+}
+// Takes the spaces and the sign that a line of a comment begins with.
+fn take_mark(text: ByteSpan, at: usize*): ByteSpan {
+    while space(byte_at(text, *at)) { (*at)++; }
+    var from = *at;
+    while byte_at(text, *at) == b'/' || byte_at(text, *at) == b'*' || byte_at(text, *at) == b'#' { (*at)++; }
+    var mark = span_slice(text, from, *at);
+    while space(byte_at(text, *at)) { (*at)++; }
+    return mark;
+}
+fn space(c: u8): bool { return c == b' ' || c == b'\t' || c == b'\r'; }
+fn closes_statement(c: u8): bool { return c != b'.' && c != b',' && c != b'"'; }

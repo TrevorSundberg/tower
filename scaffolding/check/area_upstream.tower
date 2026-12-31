@@ -1,0 +1,27 @@
+import tower;
+import build;
+import steps;
+
+// The comments that name the sources of code from other projects. docs/ported-code.md explains
+// them. The program looks at every file, so that nobody has to list new folders with ports.
+fn area_upstream(check: Check*): void {
+    var modules: u8*[4] = {"source_text", "projects", "comments", "lock"};
+    foreach (var &module in &modules) {
+        set(check, "module", *module);
+        module_tests(check, "upstream/{module}", "upstream/{module}_test.tower", "passed for");
+    }
+    tool(check, "upstream/upstream", "tools/upstream.tower");
+    step(check, {name: "upstream/sources of this repository", run: "{build}/upstream/upstream{exe} check {repo}", reads: "{repo}",
+        shows: "files name a source.", ..default});
+    wrong_comments(check);
+}
+
+// A small repository with a wrong comment and a right one, for which the lock and the license are
+// missing. The program must not pass it.
+fn wrong_comments(check: Check*): void {
+    step(check, {name: "upstream/file with wrong comments", makes: "upstream/wrong/code/port.tower",
+        run: "{check} do write {build}/upstream/wrong/code/port.tower '// SPDX-License-Identifier: MIT AND BSD-3-Clause\n// Upstream: roadrunner@0.5 A.java A.f adapted\n// Upstream: own\n'", ..default});
+    step(check, {name: "upstream/notices wrong comments", run: "{build}/upstream/upstream{exe} check {build}/upstream/wrong", status: 1,
+        reads: "{build}/upstream/wrong/code/port.tower",
+        prints: "code/port.tower:3: own is no source. A line is \"Upstream: PROJECT@VERSION FILE NAMES RELATION\".\ncode/port.tower:2: lock.tsv does not have A.f. Run `lock`, see docs/ported-code.md.\ncode/port.tower:2: licenses/roadrunner.txt is missing. Run `lock`, see docs/ported-code.md.", ..default});
+}

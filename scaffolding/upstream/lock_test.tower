@@ -1,0 +1,160 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.testing;
+import library.text_builder;
+import library.vector;
+import comments;
+import lock;
+import projects;
+
+// The files of LLVM that these tests cite, in the version THEN and in the current one, NOW.
+struct Book { path: u8*; then: u8*; now: u8*; }
+var books: Book[3] = {
+    {"a.cpp", "int same() { return 1; }\nint grown() { return 1; }\nint gone() { }", "int same()  // the same\n{ return 1; }\nint grown() { return 2; }\nint A::added() { }"},
+    {"c.cpp", "// Copyright (c) 2016, Ann\n//     and Bob.\n// Copyright 2017 Carl. All rights reserved.\nint own() { }", "// Copyright (c) 2016, Ann\nint own() { }"},
+    {"rows.inc", "ROW(one, 1);\nROW(two, 2);\n", "ROW(one, 1);\nROW(two, 2);\n"}};
+fn from_books(context: void*, project: Project*, version: Version*, path: ByteSpan, out: ByteBuffer*): bool {
+    foreach (var &book in &books) {
+        if !span_equal(book.path, path) { continue; }
+        var text: ByteSpan = span_equal(version.name, project.current) ? book.now : book.then;
+        return bytes_assign_text(out, text.data, text.length);
+    }
+    return false;
+}
+fn then_name(): u8* {
+    foreach (var &version in &versions) {
+        if span_equal(version.project, "llvm") && !span_equal(version.name, find_project("llvm").current) { return version.name; }
+    }
+    return "";
+}
+fn replaced(text: ByteSpan, word: u8*, by: u8*): u8* {
+    var out: TextBuilder = default; var first = true;
+    var parts = span_split(text, word);
+    foreach (var &part in &parts) { out.text(first ? "" : by).text(*part); first = false; }
+    return out.c_text();
+}
+fn filled(text: u8*): u8* { return replaced(replaced(text, "NOW", find_project("llvm").current), "THEN", then_name()); }
+
+// Reads the file a.tower with this text.
+fn read_one(files: vector(TowerFile)*, text: u8*): void {
+    var file: TowerFile = {path: "a.tower", text: filled(text), ..default};
+    var report: Report = default;
+    read_comments(&file, false, &report);
+    assert(report.count == 0, report.text.c_text());
+    assert(vector_push(files, file));
+}
+// What `lock` writes without its first line, or what it complains about.
+fn locked(text: u8*): u8* {
+    var files: vector(TowerFile) = default; read_one(&files, text);
+    var library: Library = {context: null, get: from_books};
+    var out: TextBuilder = default; var report: Report = default;
+    make_lock(&files, &library, &out, &report);
+    if report.count != 0 { return report.text.c_text(); }
+    assert(span_starts_with(out.span(), LockHead));
+    return replaced(span_slice(out.span(), text_length(LockHead), out.buffer.length), "\r", "");
+}
+fn text_length(text: ByteSpan): usize { return text.length; }
+// What `check` says about the same file and this lock.
+fn checked(text: u8*, lines: u8*): u8* {
+    var files: vector(TowerFile) = default; read_one(&files, text);
+    var lock: Lock = default; defer lock.dispose();
+    read_lock(&lock, lines);
+    var report: Report = default;
+    foreach (var &file in &files) { check_lock(file, &lock, &report); }
+    check_unused(&lock, "lock.tsv", &report);
+    return report.count == 0 ? "" : report.text.c_text();
+}
+// With A, B, ... in place of the digests, and spaces in place of the tabs.
+fn plain(lines: u8*): u8* {
+    var out: TextBuilder = default;
+    var known: vector(ByteSpan) = default; defer vector_dispose(&known);
+    var rows = span_lines(lines);
+    foreach (var &row in &rows) {
+        if row.length == 0 { continue; }
+        var parts = span_split(*row, "\t"); var last: ByteSpan;
+        if out.buffer.length != 0 { out.text("\n"); }
+        foreach (var &part in &parts) { last = *part; if part.data + part.length != row.data + row.length { out.text(*part).text(" "); } }
+        var name: usize = 0;
+        while name < known.length && !span_equal(known.data[name], last) { name++; }
+        var digest = last.length == 16 && !span_contains(last, " ");
+        if !digest { out.text(last); continue; }
+        if name == known.length { assert(vector_push(&known, last)); }
+        out.byte(b'A' + convert(u8, name));
+    }
+    return out.buffer.length == 0 ? "" : out.c_text();
+}
+fn expect(found: u8*, wanted: u8*): void { assert(span_equal(found, filled(wanted)), found); }
+
+// A comment, what `lock` writes for it, and what `check` then says.
+struct Sample { text: u8*; lines: u8*; fault: u8*; }
+test() {
+    var samples: Sample[13] = {
+        {"// Upstream: llvm@NOW a.cpp same adapted", "llvm a.cpp same NOW A", ""},
+        {"// Upstream: llvm@THEN a.cpp same adapted", "llvm a.cpp same THEN A\nllvm a.cpp same NOW A", ""},
+        {"// Upstream: llvm@THEN a.cpp grown adapted", "llvm a.cpp grown THEN A\nllvm a.cpp grown NOW B",
+            "a.tower:1: grown has changed in llvm NOW. Compare them, and write the new version here, or \"Behind:\" and why."},
+        {"// Upstream: llvm@THEN a.cpp grown adapted\n//   Behind: it still returns 1", "llvm a.cpp grown THEN A\nllvm a.cpp grown NOW B", ""},
+        {"// Upstream: llvm@THEN a.cpp same adapted\n//   Behind: no reason", "llvm a.cpp same THEN A\nllvm a.cpp same NOW A",
+            "a.tower:1: This is not behind. llvm NOW has the same."},
+        {"\n// Upstream: llvm@THEN a.cpp same, gone adapted", "llvm a.cpp gone THEN A\nllvm a.cpp gone NOW -\nllvm a.cpp same THEN B\nllvm a.cpp same NOW B",
+            "a.tower:2: gone is not in llvm NOW. Compare them, and write the new version here, or \"Behind:\" and why."},
+        {"// Upstream: llvm@THEN a.cpp * adapted\n//   Behind: all of it", "llvm a.cpp * THEN A\nllvm a.cpp * NOW B", ""},
+        {"// Upstream: llvm@NOW a.cpp same adapted\n// Upstream: llvm@NOW a.cpp same, A::added idea", "llvm a.cpp A::added NOW A\nllvm a.cpp same NOW B", ""},
+        {"// Upstream: llvm@NOW rows.inc \"ROW(two,\" table", "llvm rows.inc \"ROW(two,\" NOW A", ""},
+        {"// Copyright (c) 2016, Ann\n// Upstream: llvm@NOW c.cpp own adapted", "llvm c.cpp (c) NOW 2016, Ann\nllvm c.cpp own NOW A", ""},
+        {"// Copyright (c) 2016, Ann and Bob\n// Upstream: llvm@THEN c.cpp own adapted",
+            "llvm c.cpp (c) THEN 2016, Ann and Bob\nllvm c.cpp (c) THEN 2017 Carl\nllvm c.cpp own THEN A\nllvm c.cpp own NOW A",
+            "a.tower:2: The top of the file has to say: // Copyright (c) 2017 Carl"},
+        {"// Upstream: llvm@THEN c.cpp own idea", "llvm c.cpp own THEN A\nllvm c.cpp own NOW A", ""},
+        {"// Upstream: aaelf64@2026Q3 table 12 idea", "", ""}};
+    foreach (var &sample in &samples) {
+        var lines = locked(sample.text);
+        expect(plain(lines), sample.lines);
+        expect(checked(sample.text, lines), sample.fault);
+    }
+}
+
+// `lock` refuses what it cannot find, and writes nothing then.
+test() {
+    var samples: Sample[5] = {
+        {"// Upstream: llvm@NOW a.cpp nobody adapted", "a.tower:1: a.cpp of llvm NOW has no nobody.", ""},
+        {"// Upstream: llvm@NOW a.cpp added adapted", "a.tower:1: a.cpp of llvm NOW has no added. It has A::added.", ""},
+        {"// Upstream: llvm@NOW a.cpp gone adapted", "a.tower:1: a.cpp of llvm NOW has no gone.", ""},
+        {"// Upstream: llvm@NOW rows.inc \"ROW(\" table", "a.tower:1: 2 places in rows.inc begin with \"ROW(\".", ""},
+        {"\n// Upstream: llvm@THEN b.cpp f adapted", "a.tower:2: Cannot get b.cpp of llvm THEN.\na.tower:2: Cannot get b.cpp of llvm NOW.", ""}};
+    foreach (var &sample in &samples) { expect(locked(sample.text), sample.lines); }
+}
+
+// A new comment needs a line in the lock, and a line needs a comment.
+test() {
+    var comment = "// Upstream: llvm@NOW a.cpp same adapted";
+    expect(checked(comment, ""), "a.tower:1: lock.tsv does not have same. Run `lock`, see docs/ported-code.md.");
+    expect(checked(comment, "# A comment\nllvm\ta.cpp\tother\t1\t2\n"),
+        "a.tower:1: lock.tsv does not have same. Run `lock`, see docs/ported-code.md.\nlock.tsv:2: Nobody cites this. Run `lock`, see docs/ported-code.md.");
+    // An older version alone is not enough. The current one says whether something has changed.
+    expect(checked("// Upstream: llvm@THEN a.cpp same adapted", locked(comment)), "a.tower:1: lock.tsv does not have same. Run `lock`, see docs/ported-code.md.");
+    // Everything that `lock` wrote for a comment that is gone.
+    expect(checked("", locked(comment)), "lock.tsv:1: Nobody cites this. Run `lock`, see docs/ported-code.md.");
+}
+
+fn statements(text: u8*): u8* {
+    var out: TextBuilder = default; var statement: TextBuilder = default; defer statement.dispose();
+    for (var at: usize = 0; next_copyright(text, &at, &statement);) { out.text(out.buffer.length == 0 ? "" : " | ").text(statement.span()); }
+    return out.buffer.length == 0 ? "" : out.c_text();
+}
+test() {
+    var samples: Sample[9] = {
+        {"/*\n\nCopyright (c) 2016, Cormac Flanagan (University of California, Santa Cruz)\n                    and Stephen Freund (Williams College) \n\nAll rights reserved.\n",
+            "2016, Cormac Flanagan (University of California, Santa Cruz) and Stephen Freund (Williams College)", ""},
+        {"// Copyright (c) 2015-2016 The Khronos Group Inc.\n//\n// Licensed under", "2015-2016 The Khronos Group Inc", ""},
+        {"// Copyright 2015 The Go Authors. All rights reserved.", "2015 The Go Authors", ""},
+        {"# Copyright © 2005-2020 Rich Felker, et al.\n", "2005-2020 Rich Felker, et al", ""},
+        {"  \"copyright\" : [\n    \"Copyright (c) 2014-2024 The Khronos Group Inc.\",\n    \"\",", "2014-2024 The Khronos Group Inc", ""},
+        {"// SPDX-FileCopyrightText: 2019 Ann\r\n// Copyright (C) 2020 Bob\r\n", "2019 Ann | 2020 Bob", ""},
+        {"Copyright [yyyy] [name of copyright owner]\nCopyright Holder\nthe above copyright notice", "", ""},
+        {"Copyright", "", ""},
+        {"", "", ""}};
+    foreach (var &sample in &samples) { expect(statements(sample.text), sample.lines); }
+}

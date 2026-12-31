@@ -1,0 +1,192 @@
+# Written by `lock` of scaffolding/tools/upstream.tower. scaffolding/upstream/lock.tower explains it.
+freebsd	lib/msun/src/e_rem_pio2.c	(c)	15.2.0	1993 by Sun Microsystems, Inc
+freebsd	lib/msun/src/e_rem_pio2.c	__ieee754_rem_pio2	15.2.0	0ee9c0bd9ae67427
+freebsd	lib/msun/src/e_rem_pio2.c	zero	15.2.0	8b3d799c05dc808d
+freebsd	lib/msun/src/e_sqrt.c	(c)	15.2.0	1993 by Sun Microsystems, Inc
+freebsd	lib/msun/src/e_sqrt.c	sqrt	15.2.0	3e58b10496ec9bef
+freebsd	lib/msun/src/k_cos.c	(c)	15.2.0	1993 by Sun Microsystems, Inc
+freebsd	lib/msun/src/k_cos.c	__kernel_cos	15.2.0	13d0db73b84bcd91
+freebsd	lib/msun/src/k_cos.c	one	15.2.0	d36941e0ff27e8d1
+freebsd	lib/msun/src/k_sin.c	(c)	15.2.0	1993 by Sun Microsystems, Inc
+freebsd	lib/msun/src/k_sin.c	__kernel_sin	15.2.0	1f4206e4378e5dbb
+freebsd	lib/msun/src/k_sin.c	half	15.2.0	b4ad1ccdee1b22c3
+llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	FakeStack::AddrIsInFakeStack	23.1.8	6d3b4cf2a7192bab
+llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	FakeStack::Allocate	19.1.1	b9b6b44a40c4b877
+llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	FakeStack::Allocate	23.1.8	b9b6b44a40c4b877
+llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	OnFree	23.1.8	1798f7169ec36fcb
+llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	OnMalloc	19.1.1	98f1482abc8d9571
+llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	OnMalloc	23.1.8	98f1482abc8d9571
+llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	SetShadow	19.1.1	179c5e21e4e50b72
+llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	SetShadow	23.1.8	532d8062587801ac
+llvm	compiler-rt/lib/asan/asan_flags.inc	"ASAN_FLAG(int, malloc_fill_byte,"	23.1.8	c35094764d45b053
+llvm	compiler-rt/lib/asan/asan_flags.inc	"ASAN_FLAG(int, max_malloc_fill_size,"	23.1.8	06b04720c3064f22
+llvm	compiler-rt/lib/asan/asan_interface_internal.h	__asan_global	23.1.8	31cb77b06a958fc3
+llvm	compiler-rt/lib/asan/asan_internal.h	kAsanGlobalRedzoneMagic	23.1.8	e6b91b2e865ec68a
+llvm	compiler-rt/lib/asan/asan_internal.h	kAsanHeapFreeMagic	23.1.8	92a56023906ccb7a
+llvm	compiler-rt/lib/asan/asan_internal.h	kAsanHeapLeftRedzoneMagic	23.1.8	088e81618ab2ed90
+llvm	compiler-rt/lib/asan/asan_internal.h	kAsanStackAfterReturnMagic	23.1.8	411dc74148523de9
+llvm	compiler-rt/lib/asan/asan_internal.h	kAsanStackLeftRedzoneMagic	23.1.8	ddfbf4a4f1475d42
+llvm	compiler-rt/lib/asan/asan_internal.h	kAsanStackRightRedzoneMagic	23.1.8	e832e25e6fcb66c6
+llvm	compiler-rt/lib/asan/asan_internal.h	kCurrentStackFrameMagic	23.1.8	11c5650a08387cc5
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	"INTERCEPTOR(SIZE_T, fread,"	23.1.8	f2766fc5cd1c7a33
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	"INTERCEPTOR(SIZE_T, fwrite,"	23.1.8	2c740b239966f618
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	"INTERCEPTOR(SIZE_T, strlen,"	23.1.8	3e80c556cb054404
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	"INTERCEPTOR(SSIZE_T, pread,"	23.1.8	1fcc5f45d1e98552
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	"INTERCEPTOR(SSIZE_T, pwrite,"	23.1.8	9b84910d4f9f5c5b
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	"INTERCEPTOR(SSIZE_T, read,"	23.1.8	82c9010674acd063
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	"INTERCEPTOR(SSIZE_T, write,"	23.1.8	19705d8ea27f9d52
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	"INTERCEPTOR(int, puts,"	23.1.8	7df03c15307a1898
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	"INTERCEPTOR(int, strcmp,"	23.1.8	d65d52a7fae2bb31
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	"INTERCEPTOR(int, strncmp,"	23.1.8	a16575c092429b13
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	MemcmpInterceptorCommon	23.1.8	7b15c00e9e66366e
+llvm	compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc	StrstrCheck	23.1.8	b087bc5793c74541
+llvm	compiler-rt/lib/tsan/rtl/tsan_fd.cpp	FdAcquire	23.1.8	a568b654bc2b98f5
+llvm	compiler-rt/lib/tsan/rtl/tsan_fd.cpp	FdRelease	23.1.8	c6d28e633f2a939e
+llvm	compiler-rt/lib/tsan/rtl/tsan_interface_atomic.cpp	AtomicRMW	23.1.8	a8cf79a3b72f4aae
+llvm	compiler-rt/lib/tsan/rtl/tsan_interface_atomic.cpp	OpCAS::Atomic	23.1.8	4e67841b308e6eda
+llvm	compiler-rt/lib/tsan/rtl/tsan_interface_atomic.cpp	OpLoad::Atomic	23.1.8	965adea09e303a06
+llvm	compiler-rt/lib/tsan/rtl/tsan_interface_atomic.cpp	OpStore::Atomic	23.1.8	44a9a87801cbc733
+llvm	compiler-rt/lib/tsan/rtl/tsan_mman.cpp	OnUserAlloc	23.1.8	3c3dc09726c4e2db
+llvm	compiler-rt/lib/tsan/rtl/tsan_mman.cpp	OnUserFree	23.1.8	340535441d406988
+llvm	compiler-rt/lib/tsan/rtl/tsan_report.cpp	PrintLocation	23.1.8	c7d7a8c877845561
+llvm	compiler-rt/lib/tsan/rtl/tsan_report.cpp	PrintMop	23.1.8	40158b8f20e848a3
+llvm	compiler-rt/lib/tsan/rtl/tsan_report.cpp	PrintReport	23.1.8	711f2208ec852f07
+llvm	compiler-rt/lib/tsan/rtl/tsan_report.cpp	PrintThread	23.1.8	c7e5eb49dcb7986c
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl.h	FuncEntry	23.1.8	958206fa878b3df2
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl.h	FuncExit	23.1.8	a44bf38ddcee23d9
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp	CheckRaces	23.1.8	b2632bee5b3306cf
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp	ContainsSameAccess	23.1.8	716d0b040c121f79
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp	MemoryAccess	23.1.8	8877024f8c007890
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp	MemoryAccessRangeT	23.1.8	2b5dabc5d210f277
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp	MemoryRangeFreed	23.1.8	f3bb197867837148
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp	MemoryRangeImitateWrite	23.1.8	cae74a06043e6d36
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp	MemoryResetRange	23.1.8	5abc777230989947
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp	UnalignedMemoryAccess	23.1.8	50d97daebf20edf1
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp	Acquire	23.1.8	84575ac30adc4e2d
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp	MutexDestroy	23.1.8	28be39e19d9d2f70
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp	MutexPostLock	23.1.8	1d643d4259c58e97
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp	MutexPreLock	23.1.8	117d63397f7061a2
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp	MutexUnlock	23.1.8	92d13ae83474bf20
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp	Release	23.1.8	28a402b1789ac885
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_report.cpp	RestoreStack	23.1.8	890a4a4935e404fb
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp	CollectThreadLeaks	23.1.8	dcc0e59805269c6b
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp	ThreadCreate	23.1.8	9ec39d2af5404c08
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp	ThreadFinalize	23.1.8	a953c1ac09ce3596
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp	ThreadFinish	23.1.8	eab50f8928d0d2f4
+llvm	compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp	ThreadStart	23.1.8	0ac110cce01eaedb
+llvm	compiler-rt/lib/tsan/rtl/tsan_shadow.h	Shadow::FreedMarker	23.1.8	195ee9163b0c0b8c
+llvm	compiler-rt/lib/tsan/rtl/tsan_shadow.h	Shadow::IsBothReadsOrAtomic	23.1.8	32e9c0bf9b4eb59b
+llvm	compiler-rt/lib/tsan/rtl/tsan_sync.cpp	MetaMap::GetSync	23.1.8	7ccdb3f411280e84
+llvm	compiler-rt/lib/tsan/rtl/tsan_vector_clock.cpp	VectorClock::Acquire	23.1.8	84c1007c3a974449
+llvm	compiler-rt/lib/tsan/rtl/tsan_vector_clock.cpp	VectorClock::ReleaseStore	23.1.8	616b6c3d2024df69
+llvm	llvm/include/llvm-c/Analysis.h	LLVMVerifyModule	23.1.8	0910fa805c904dcd
+llvm	llvm/include/llvm-c/BitReader.h	LLVMParseBitcodeInContext2	23.1.8	095a600edb5b7d05
+llvm	llvm/include/llvm-c/BitWriter.h	LLVMWriteBitcodeToMemoryBuffer	23.1.8	b0dad8227992f923
+llvm	llvm/include/llvm-c/Core.h	LLVMContextCreate	23.1.8	ec0b14000ce44dc3
+llvm	llvm/include/llvm-c/Core.h	LLVMContextDispose	23.1.8	894316c632429d4e
+llvm	llvm/include/llvm-c/Core.h	LLVMCreateBuilderInContext	23.1.8	45698050d2628792
+llvm	llvm/include/llvm-c/Core.h	LLVMCreateMemoryBufferWithContentsOfFile	23.1.8	c9520c2470feed95
+llvm	llvm/include/llvm-c/Core.h	LLVMCreateMemoryBufferWithMemoryRangeCopy	23.1.8	d0c3f0c91165883d
+llvm	llvm/include/llvm-c/Core.h	LLVMDisposeBuilder	23.1.8	c1b868d1eaafea6a
+llvm	llvm/include/llvm-c/Core.h	LLVMDisposeMemoryBuffer	23.1.8	cf1aacc7357c05f0
+llvm	llvm/include/llvm-c/Core.h	LLVMDisposeMessage	23.1.8	a9f9620757bee103
+llvm	llvm/include/llvm-c/Core.h	LLVMDisposeModule	23.1.8	d1628f59f1f4404f
+llvm	llvm/include/llvm-c/Core.h	LLVMModuleCreateWithNameInContext	23.1.8	a187af4adbe8eaef
+llvm	llvm/include/llvm-c/Core.h	LLVMPrintModuleToFile	23.1.8	c5e98a401957616d
+llvm	llvm/include/llvm-c/Core.h	LLVMPrintModuleToString	23.1.8	a755b95cb7de2a6d
+llvm	llvm/include/llvm-c/Core.h	LLVMPrintValueToString	23.1.8	80dae810060dfa47
+llvm	llvm/include/llvm-c/Disassembler.h	LLVMCreateDisasm	23.1.8	0199f0cb090c9ce6
+llvm	llvm/include/llvm-c/Disassembler.h	LLVMDisasmDispose	23.1.8	7efbfb5d7bd3b394
+llvm	llvm/include/llvm-c/Error.h	LLVMConsumeError	23.1.8	17dd6c67cf3a98e7
+llvm	llvm/include/llvm-c/Error.h	LLVMDisposeErrorMessage	23.1.8	baf6d45c1a3e9465
+llvm	llvm/include/llvm-c/Error.h	LLVMGetErrorMessage	23.1.8	130bf5f3545f41d9
+llvm	llvm/include/llvm-c/IRReader.h	LLVMParseIRInContext	23.1.8	192ced246c168529
+llvm	llvm/include/llvm-c/Linker.h	LLVMLinkModules2	23.1.8	de207d20df5c6446
+llvm	llvm/include/llvm-c/Object.h	LLVMCreateBinary	23.1.8	b45bcef0666db678
+llvm	llvm/include/llvm-c/Object.h	LLVMDisposeBinary	23.1.8	252c522d74018274
+llvm	llvm/include/llvm-c/Object.h	LLVMDisposeSectionIterator	23.1.8	2e2de289f713d724
+llvm	llvm/include/llvm-c/Object.h	LLVMDisposeSymbolIterator	23.1.8	44b1090945f78af7
+llvm	llvm/include/llvm-c/Object.h	LLVMObjectFileCopySectionIterator	23.1.8	00d60148053127d6
+llvm	llvm/include/llvm-c/Object.h	LLVMObjectFileCopySymbolIterator	23.1.8	41ebade6fcf1229c
+llvm	llvm/include/llvm-c/Target.h	LLVMDisposeTargetData	23.1.8	a1cd6f0b22c77fa0
+llvm	llvm/include/llvm-c/TargetMachine.h	LLVMCreateTargetDataLayout	23.1.8	1e3c05f26f5eac8c
+llvm	llvm/include/llvm-c/TargetMachine.h	LLVMCreateTargetMachine	23.1.8	85580f61f815dbc4
+llvm	llvm/include/llvm-c/TargetMachine.h	LLVMDisposeTargetMachine	23.1.8	595c65ccbc543e82
+llvm	llvm/include/llvm-c/TargetMachine.h	LLVMGetDefaultTargetTriple	23.1.8	61f0f1ba0465ae6c
+llvm	llvm/include/llvm-c/TargetMachine.h	LLVMGetTargetFromTriple	23.1.8	af271abbf062e6d1
+llvm	llvm/include/llvm-c/TargetMachine.h	LLVMGetTargetMachineCPU	23.1.8	9d79bb2b1566e6b7
+llvm	llvm/include/llvm-c/TargetMachine.h	LLVMGetTargetMachineFeatureString	23.1.8	a1a853eae473624e
+llvm	llvm/include/llvm-c/TargetMachine.h	LLVMGetTargetMachineTriple	23.1.8	b8cef14d092e73b9
+llvm	llvm/include/llvm-c/TargetMachine.h	LLVMTargetMachineEmitToFile	23.1.8	5e803a8161c3fbd6
+llvm	llvm/include/llvm-c/TargetMachine.h	LLVMTargetMachineEmitToMemoryBuffer	23.1.8	9231ed85f8a44026
+llvm	llvm/include/llvm-c/Transforms/PassBuilder.h	LLVMCreatePassBuilderOptions	23.1.8	a75d803490f0932a
+llvm	llvm/include/llvm-c/Transforms/PassBuilder.h	LLVMDisposePassBuilderOptions	23.1.8	6d79476538f3f922
+llvm	llvm/include/llvm-c/Transforms/PassBuilder.h	LLVMRunPasses	23.1.8	942e85384b35a438
+llvm	llvm/lib/Support/Windows/Path.inc	rename	23.1.8	fed58b0ba995ba0e
+llvm	llvm/lib/Support/Windows/Path.inc	rename_handle	23.1.8	db20516fd6390570
+llvm	llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp	AddressSanitizer::initializeCallbacks	23.1.8	42c99a51b16fa7d6
+llvm	llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp	FunctionStackPoisoner::processStaticAllocas	23.1.8	214bdcb2b3a6c39a
+llvm	llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp	ModuleAddressSanitizer::initializeCallbacks	23.1.8	09128b457ddd520b
+llvm	llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp	ThreadSanitizer::chooseInstructionsToInstrument	23.1.8	c21d3983d48b8946
+llvm	llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp	ThreadSanitizer::initialize	23.1.8	43860b4c68fd8e3c
+llvm	llvm/lib/Transforms/Utils/ASanStackFrameLayout.cpp	ComputeASanStackFrameDescription	23.1.8	0d19f71c49dc7235
+pcg-c	include/pcg_variants.h	(c)	2019-07-18	2014-2019 Melissa O'Neill <oneill@pcg-random.org>, and the PCG Project contributors
+pcg-c	include/pcg_variants.h	PCG_DEFAULT_MULTIPLIER_64	2019-07-18	406742fe051c576e
+pcg-c	include/pcg_variants.h	pcg_output_xsh_rr_64_32	2019-07-18	068e98e166b1ac54
+pcg-c	include/pcg_variants.h	pcg_rotr_32	2019-07-18	b1e1801cf7828def
+pcg-c	include/pcg_variants.h	pcg_setseq_64_srandom_r	2019-07-18	46e98d2c5aac7475
+pcg-c	include/pcg_variants.h	pcg_setseq_64_step_r	2019-07-18	0e49c66bf3307f96
+pcg-c	include/pcg_variants.h	pcg_setseq_64_xsh_rr_32_boundedrand_r	2019-07-18	b9d5e97c76103eef
+pcg-c	include/pcg_variants.h	pcg_setseq_64_xsh_rr_32_random_r	2019-07-18	261c24fb9161d6d1
+roadrunner	src/tools/fasttrack/FastTrackTool.java	(c)	0.5	2016, Cormac Flanagan (University of California, Santa Cruz) and Stephen Freund (Williams College)
+roadrunner	src/tools/fasttrack/FastTrackTool.java	FastTrackTool.acquire	0.5	4a10d7ebaa5b855b
+roadrunner	src/tools/fasttrack/FastTrackTool.java	FastTrackTool.create	0.5	b427d0b4c07a2d0d
+roadrunner	src/tools/fasttrack/FastTrackTool.java	FastTrackTool.read	0.5	eb0d652fe0f08eda
+roadrunner	src/tools/fasttrack/FastTrackTool.java	FastTrackTool.release	0.5	832a554dee62fb06
+roadrunner	src/tools/fasttrack/FastTrackTool.java	FastTrackTool.stop	0.5	8c611f45aa9c61d3
+roadrunner	src/tools/fasttrack/FastTrackTool.java	FastTrackTool.write	0.5	2f6371b576e9f011
+roadrunner	src/tools/util/VectorClock.java	(c)	0.5	2016, Cormac Flanagan (University of California, Santa Cruz) and Stephen Freund (Williams College)
+roadrunner	src/tools/util/VectorClock.java	VectorClock.max	0.5	100a19f4cfb9366f
+wasi-libc	libc-top-half/musl/src/math/__math_divzerof.c	__math_divzerof	sdk-35	06d943351c9192ef
+wasi-libc	libc-top-half/musl/src/math/__math_invalidf.c	__math_invalidf	sdk-35	6f14f37b67474f93
+wasi-libc	libc-top-half/musl/src/math/__math_oflowf.c	__math_oflowf	sdk-35	37a2342cf5ce046e
+wasi-libc	libc-top-half/musl/src/math/__math_uflowf.c	__math_uflowf	sdk-35	255b3eddf1e7ec4a
+wasi-libc	libc-top-half/musl/src/math/__math_xflowf.c	__math_xflowf	sdk-35	7b4cd1d102f40c8d
+wasi-libc	libc-top-half/musl/src/math/atan2f.c	(c)	sdk-35	1993 by Sun Microsystems, Inc
+wasi-libc	libc-top-half/musl/src/math/atan2f.c	atan2f	sdk-35	8f0252b87e73de68
+wasi-libc	libc-top-half/musl/src/math/atan2f.c	pi	sdk-35	2640adf6288ed017
+wasi-libc	libc-top-half/musl/src/math/atanf.c	(c)	sdk-35	1993 by Sun Microsystems, Inc
+wasi-libc	libc-top-half/musl/src/math/atanf.c	aT	sdk-35	ca649499cd2ed0dc
+wasi-libc	libc-top-half/musl/src/math/atanf.c	atanf	sdk-35	076786405c67db0c
+wasi-libc	libc-top-half/musl/src/math/atanf.c	atanhi	sdk-35	02ceebf006fa2bb4
+wasi-libc	libc-top-half/musl/src/math/atanf.c	atanlo	sdk-35	334229eed355834f
+wasi-libc	libc-top-half/musl/src/math/exp2f.c	(c)	sdk-35	2017-2018, Arm Limited
+wasi-libc	libc-top-half/musl/src/math/exp2f.c	exp2f	sdk-35	6514f3c80374aad0
+wasi-libc	libc-top-half/musl/src/math/exp2f.c	top12	sdk-35	ab767851d293248f
+wasi-libc	libc-top-half/musl/src/math/exp2f_data.c	(c)	sdk-35	2017-2018, Arm Limited
+wasi-libc	libc-top-half/musl/src/math/exp2f_data.c	__exp2f_data	sdk-35	93c4ecb037d83637
+wasi-libc	libc-top-half/musl/src/math/log2f.c	(c)	sdk-35	2017-2018, Arm Limited
+wasi-libc	libc-top-half/musl/src/math/log2f.c	OFF	sdk-35	236fd7aba5534343
+wasi-libc	libc-top-half/musl/src/math/log2f.c	log2f	sdk-35	48aecb1fb59238e8
+wasi-libc	libc-top-half/musl/src/math/log2f_data.c	(c)	sdk-35	2017-2018, Arm Limited
+wasi-libc	libc-top-half/musl/src/math/log2f_data.c	__log2f_data	sdk-35	0f907d0524bb4b1b
+xxhash	xxhash.h	(c)	0.8.4	2012-2023 Yann Collet
+xxhash	xxhash.h	XXH64	0.8.4	7c0c5e67b16b7693
+xxhash	xxhash.h	XXH64_avalanche	0.8.4	36c2c08dc2f60a06
+xxhash	xxhash.h	XXH64_consumeLong	0.8.4	bfdd1373843a9975
+xxhash	xxhash.h	XXH64_digest	0.8.4	3ccf03c169b1bf6b
+xxhash	xxhash.h	XXH64_finalize	0.8.4	e5f31c03586e56b5
+xxhash	xxhash.h	XXH64_initAccs	0.8.4	bea7290bbb81a1c0
+xxhash	xxhash.h	XXH64_mergeAccs	0.8.4	c51c381f6fa1423c
+xxhash	xxhash.h	XXH64_mergeRound	0.8.4	717daec78f48703d
+xxhash	xxhash.h	XXH64_reset	0.8.4	df1c56ae8769b4ef
+xxhash	xxhash.h	XXH64_round	0.8.4	70cc22940101adcb
+xxhash	xxhash.h	XXH64_update	0.8.4	416ee146c9ac2bee
+xxhash	xxhash.h	XXH_PRIME64_1	0.8.4	86c1b6a8e50fbb6e
+xxhash	xxhash.h	XXH_PRIME64_2	0.8.4	a58cd886ce05da45
+xxhash	xxhash.h	XXH_PRIME64_3	0.8.4	25e8d4feb4358a6d
+xxhash	xxhash.h	XXH_PRIME64_4	0.8.4	4145f9a6be24201a
+xxhash	xxhash.h	XXH_PRIME64_5	0.8.4	24ae3c2d7fde82d3
+xxhash	xxhash.h	XXH_readLE32	0.8.4	e96822ce4e7add95
+xxhash	xxhash.h	XXH_readLE64	0.8.4	b82a9f6837531df7
+xxhash	xxhash.h	XXH_rotl64	0.8.4	d57e05666c1afc51
