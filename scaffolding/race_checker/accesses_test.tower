@@ -14,14 +14,6 @@ import syncs;
 import system;
 import threads;
 
-// The function `name` starts, as in calls.tower.
-fn enter(thread: RaceThread*, name: u8*): void {
-    thread.top++;
-    *thread.top = {name: name, ..default};
-}
-fn said(): ByteSpan { return {data: &scripted_system.text[0], length: scripted_system.length}; }
-fn say_nothing(): void { scripted_system.length = 0; scripted_system.status = 0; report.busy = 0; report.length = 0; }
-
 // The complete text about a race on the heap.
 test() {
     say_nothing();

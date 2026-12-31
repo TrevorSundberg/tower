@@ -59,6 +59,15 @@ Thread 1 was started by the main thread
 For memory of the heap it says who has allocated the block. `llvm-objdump` finds the place
 behind `program+`. Status 67 means that the checker cannot go on, with the reason.
 
+It reports other mistakes with threads in the same way:
+
+- `LOCKS IN DIFFERENT ORDERS`: one thread takes a lock while it holds another, and somewhere
+  else the two are taken the other way round. Then both threads can wait for each other
+  forever, also if that did not happen in this run.
+- `LOCK TAKEN TWICE`, `LOCK NOT HELD`, `LOCK FREED`: a thread takes a lock that it holds, gives
+  back one that it does not hold, or frees the memory of one that it holds.
+- `LOST THREAD`: the program ends, and nobody has waited for a thread that it started.
+
 What it does not see:
 
 - What the operating system and other libraries do with the program's memory, for example

@@ -27,7 +27,10 @@ struct RaceThread {
     slot: usize;
     clock: Clock;
     cache: PathCache;
+    held: HeldLock[64];     // see locks.tower
+    held_count: usize;
 }
+struct HeldLock { address: u64; path: u32; }
 var FramesPerThread: usize = 65536;
 
 // What a report wants to know about a thread, also long after its end. A thread that runs
@@ -142,6 +145,7 @@ fn thread_open(starter: RaceThread*, path: u32): RaceThread* {
         threads.all = thread;
     }
     thread.top = thread.frames;
+    thread.held_count = 0;
     thread.number = threads.count++;
     if starter != null { clock_copy(&thread.clock, &starter.clock); } else { clock_clear(&thread.clock); }
     slot_take(thread, starter == null ? 0 : starter.number, path);

@@ -11,6 +11,9 @@ extern fn pthread_key_create(key: usize*, destructor: function(void, void*)): i3
 extern fn pthread_setspecific(key: usize, value: void*): i32;
 extern fn dladdr(address: u64, found: AddressPlace*): i32;
 extern fn stack_leave(thread: void*): void;
+// What atexit in the C library calls. glibc has atexit only in the part that a linker adds.
+[link_name("__cxa_atexit")] extern fn call_at_end(last: function(void, void*), argument: void*, module: void*): i32;
+extern fn started_left(): void;
 
 struct AddressPlace { file: u8*; start: u64; name: u8*; address: u64; }
 var ReadAndWrite: i32 = 3;
@@ -49,4 +52,8 @@ export fn race_system_watch(thread: void*): void {
     }
     spin_leave(&watched_threads.busy);
     if pthread_setspecific(watched_threads.key, thread) != 0 { race_refuse("the system cannot tell when a thread ends"); }
+}
+fn program_ends(nothing: void*): void { started_left(); }
+export fn race_system_watch_end(): void {
+    if call_at_end(program_ends, null, null) != 0 { race_refuse("the C library does not take a function for the end"); }
 }

@@ -1,6 +1,7 @@
 import tower;
 import clocks;
 import paths;
+import report;
 import stacks;
 import system;
 import threads;
@@ -11,12 +12,13 @@ struct Started {
     entry: void*;       // what the program wants to run, a function
     argument: void*;
     thread: RaceThread*;
+    record: u32;        // of the thread, also when it has ended
     end: Clock;         // what the thread knew when it ended
     handle: void*;      // the system's name for it
     holders: u32;
     next: Started*;
 }
-struct StartedThreads { busy: u32; first: Started*; unused: Started*; }
+struct StartedThreads { busy: u32; watched: bool; first: Started*; unused: Started*; }
 var started: StartedThreads;
 
 // Before the system starts it. `where` is the instruction behind the call.
@@ -25,11 +27,15 @@ fn started_open(entry: void*, argument: void*, where: u64): Started* {
     spin_enter(&started.busy);
     var start = started.unused;
     if start != null { started.unused = start.next; }
+    var watched = started.watched;
+    started.watched = true;
     spin_leave(&started.busy);
+    if !watched { race_system_watch_end(); }
     if start == null { start = bits(Started*, race_memory(sizeof(Started))); }
     start.entry = entry;
     start.argument = argument;
     start.thread = thread_open(thread, thread_path(thread, where));
+    start.record = start.thread.record;
     start.holders = 2;
     return start;
 }
@@ -74,4 +80,16 @@ fn started_take(handle: void*): Started* {
         if start.handle == handle { *place = start.next; return start; }
     }
     return null;
+}
+
+// The program ends. A thread that nobody has waited for may still work, and the system keeps
+// its stack.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadFinalize, CollectThreadLeaks adapted
+//   Differs: LLVM says nothing about threads that have not ended yet
+export fn started_left(): void {
+    if started.first == null { return; }
+    report_open("LOST THREAD: the program ends, and nobody has waited for a thread that it started.");
+    for (var start = started.first; start != null; start = start.next) { put_start(record_at(start.record)); }
+    report_close();
 }

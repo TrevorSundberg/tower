@@ -1,4 +1,5 @@
 import tower;
+import .library.link_name;
 import system;
 
 // Implements system.tower on Windows x64 and arm64.
@@ -13,6 +14,8 @@ extern fn GetModuleHandleExW(flags: u32, address: u64, module: u64*): i32;
 extern fn FlsAlloc(callback: function(void, void*)): u32;
 extern fn FlsSetValue(index: u32, value: void*): i32;
 extern fn stack_leave(thread: void*): void;
+[link_name("_crt_atexit")] extern fn call_at_end(last: function(void)): i32;
+extern fn started_left(): void;
 
 var ReserveAndCommit: u32 = 0x3000;
 var ReadAndWrite: u32 = 4;
@@ -43,4 +46,7 @@ export fn race_system_watch(thread: void*): void {
     }
     spin_leave(&watched_threads.busy);
     if FlsSetValue(watched_threads.index, thread) == 0 { race_refuse("Windows cannot tell when a thread ends"); }
+}
+export fn race_system_watch_end(): void {
+    if call_at_end(started_left) != 0 { race_refuse("the C library does not take a function for the end"); }
 }

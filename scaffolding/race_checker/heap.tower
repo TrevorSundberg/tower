@@ -1,6 +1,7 @@
 import tower;
 import accesses;
 import blocks;
+import locks;
 import syncs;
 import system;
 import threads;
@@ -53,6 +54,7 @@ fn heap_close(thread: RaceThread*, pointer: void*, where: u64): bool {
     var block = bits(Block*, pointer) - 1;
     memory_release(thread, address, block.size, where);
     if block.free { race_refuse("the program frees a block twice"); }
+    if thread.held_count != 0 { locks_freed(thread, address, address + block.size, where); }
     syncs_forget(address, block.size);
     block.free = true;
     var list = &free_blocks[block.kind];

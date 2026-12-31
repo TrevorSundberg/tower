@@ -1,0 +1,147 @@
+import tower;
+import .library.byte_span;
+import .library.testing;
+import heap;
+import locks;
+import paths;
+import scripted_system;
+import shadow;
+import stacks;
+import syncs;
+import system;
+import threads;
+
+// The checker looks for the current thread by its stack. Here `thread` is the one that runs.
+fn runs(thread: RaceThread*): void {
+    var here = bits(u64, stack_position());
+    scripted_system.low = here & ~convert(u64, 0xffff);
+    scripted_system.high = scripted_system.low + 0x10000;
+    for (var other = threads.all; other != null; other = other.next) { other.stack_size = 0; }
+    stack_enter(thread);
+}
+fn lock_at(number: u64): void* { return bits(void*, 0x7000000 + number * 16); }
+fn takes(first: u64, second: u64): void {
+    lock_enter(lock_at(first), 0x123450011);
+    lock_enter(lock_at(second), 0x123450022);
+    lock_leave(lock_at(second), 0x123450033);
+    lock_leave(lock_at(first), 0x123450044);
+}
+fn forgets(): void { syncs_forget(bits(u64, lock_at(0)), 0x1000); memory_forget(bits(u64, lock_at(0)), 0x1000); }
+
+// Two threads, one after the other, take two locks in different orders.
+test() {
+    say_nothing(); forgets();
+    var main = thread_open(null, PathNone);
+    enter(main, "main");
+    enter(main, "one_way");
+    runs(main);
+    takes(1, 2);
+    takes(1, 2);
+    main.top--;
+    assert(scripted_system.status == 0, "always in the same order");
+    var worker = thread_open(main, thread_path(main, 0x123450055));
+    enter(worker, "other_way");
+    runs(worker);
+    takes(2, 1);
+    assert(scripted_system.status == RaceFound, "now the other way round");
+    assert(span_contains(said(), "LOCKS IN DIFFERENT ORDERS"), "what it is");
+    assert(span_contains(said(), "takes the lock at 0x7000010\n    #0 other_way (program+0x22)\n\nand holds the lock at 0x7000020, taken here\n    #0 other_way (program+0x11)\n\nEarlier order: "), "this thread");
+    assert(span_contains(said(), "takes the lock at 0x7000020\n    #0 one_way (program+0x22)\n    #1 main\n\nand holds the lock at 0x7000010, taken here\n    #0 one_way (program+0x11)\n    #1 main\n\n===="), "and the other one");
+}
+
+// Three locks, each taken after the one before it. Any two of them are always in order.
+test() {
+    say_nothing(); forgets();
+    runs(thread_open(null, PathNone));
+    takes(1, 2); takes(2, 3); takes(1, 3); takes(2, 4);
+    assert(scripted_system.status == 0, "no circle yet");
+    takes(4, 1);
+    assert(scripted_system.status == RaceFound, "1, 2, 4 and again 1");
+}
+
+// A new lock in the place of an old one has no orders yet.
+test() {
+    say_nothing(); forgets();
+    runs(thread_open(null, PathNone));
+    takes(1, 2);
+    syncs_forget(bits(u64, lock_at(1)), 16);
+    takes(2, 1);
+    assert(scripted_system.status == 0, "the first lock is a new one");
+    syncs_forget(bits(u64, lock_at(1)), 16);
+    takes(1, 2);
+    assert(scripted_system.status == 0, "and again");
+    takes(2, 1);
+    assert(scripted_system.status == RaceFound, "this time it is the same lock");
+}
+
+// Locks are given back in any order, but only by whoever has them, and nobody takes one twice.
+test() {
+    say_nothing(); forgets();
+    runs(thread_open(null, PathNone));
+    lock_enter(lock_at(1), 0); lock_enter(lock_at(2), 0); lock_enter(lock_at(3), 0);
+    lock_leave(lock_at(1), 0); lock_leave(lock_at(3), 0); lock_leave(lock_at(2), 0);
+    assert(scripted_system.status == 0, "each once");
+    lock_leave(lock_at(2), 0);
+    assert(scripted_system.status == RaceFound && span_contains(said(), "LOCK NOT HELD"), "it was given back already");
+    say_nothing();
+    lock_enter(lock_at(1), 0);
+    lock_enter(lock_at(1), 0);
+    assert(scripted_system.status == RaceFound && span_contains(said(), "LOCK TAKEN TWICE"), "the thread holds it");
+}
+
+// A lock is part of a block of the heap.
+test() {
+    say_nothing();
+    var main = thread_open(null, PathNone);
+    runs(main);
+    var block = bits(u64*, heap_open(main, 64, 0));
+    var other = heap_open(main, 64, 0);
+    lock_enter(&block[2], 0);
+    heap_close(main, other, 0);
+    assert(scripted_system.status == 0, "it is not in this one");
+    locks_freed(main, bits(u64, &block[0]), bits(u64, &block[2]), 0);
+    locks_freed(main, bits(u64, &block[3]), bits(u64, &block[8]), 0);
+    assert(scripted_system.status == 0, "nor in the words before and behind it");
+    heap_close(main, block, 0);
+    assert(scripted_system.status == RaceFound && span_contains(said(), "LOCK FREED"), "but in this one");
+}
+// A lock that has a function for its end lies anywhere.
+test() {
+    say_nothing(); forgets();
+    runs(thread_open(null, PathNone));
+    takes(1, 2);
+    lock_close(lock_at(1), 0);
+    takes(2, 1);
+    assert(scripted_system.status == 0, "another lock is in the place of the first one");
+    lock_enter(lock_at(2), 0);
+    lock_close(lock_at(2), 0);
+    assert(scripted_system.status == RaceFound && span_contains(said(), "LOCK FREED"), "somebody holds this one");
+}
+
+// Random orders against a table of which lock leads to which.
+var Locks: usize = 7;
+test() {
+    var seed: u32 = 2463534242;
+    for (var round: usize = 0; round < 60; round++) {
+        say_nothing(); forgets();
+        runs(thread_open(null, PathNone));
+        var leads: bool[49] = default;
+        for (var step: usize = 0; step < 12; step++) {
+            seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+            var first = convert(usize, seed % 7);
+            var second = convert(usize, (seed >>> 8) % 7);
+            if first == second { continue; }
+            takes(first, second);
+            assert((scripted_system.status == RaceFound) == leads[second * Locks + first], "a circle is found if there is one, and only then");
+            if scripted_system.status == RaceFound { say_nothing(); continue; }
+            leads[first * Locks + second] = true;
+            for (var middle: usize = 0; middle < Locks; middle++) {
+                for (var from: usize = 0; from < Locks; from++) {
+                    for (var to: usize = 0; to < Locks; to++) {
+                        leads[from * Locks + to] ||= leads[from * Locks + middle] && leads[middle * Locks + to];
+                    }
+                }
+            }
+        }
+    }
+}

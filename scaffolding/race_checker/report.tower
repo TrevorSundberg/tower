@@ -28,6 +28,17 @@ struct Report { busy: u32; length: usize; text: u8[65536]; }
 var report: Report;
 var PathLines: usize = 64;
 
+// One report is enough. Other threads that find something wait here for the end.
+fn report_open(what: u8*): void {
+    while tower_atomic_exchange_acq_rel_u32(&report.busy, 1) != 0 { race_system_pause(); }
+    put("==================\n"); put(what); put("\n\n");
+}
+fn report_close(): void {
+    put("==================\n");
+    race_system_write(&report.text[0], report.length);
+    race_system_stop(RaceFound);
+}
+
 fn put_bytes(text: u8*, length: usize): void {
     if report.length + length > countof(report.text) { return; }
     copy(&report.text[report.length], text, length);
@@ -103,20 +114,16 @@ fn put_start(record: ThreadRecord*): void {
 // Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_report.cpp PrintReport, PrintMop, PrintLocation adapted
 [optimize(OptimizeCold | OptimizeNoInline)]
 fn report_race(thread: RaceThread*, word: u64, access: u64, earlier: u64, address: u64, size: u64): void {
-    // One report is enough. Other threads that find something wait here for the end.
-    while tower_atomic_exchange_acq_rel_u32(&report.busy, 1) != 0 { race_system_pause(); }
     var other = record_of(cell_who(earlier), cell_when(earlier));
     var first = word;
     while (earlier & (convert(u64, 1) << (first & 7))) == 0 { first++; }
     var last = word | 7;
     while (earlier & (convert(u64, 1) << (last & 7))) == 0 { last--; }
-    put("==================\nDATA RACE: two threads use the same memory, at least one of them writes, and nothing orders them.\n\n");
+    report_open("DATA RACE: two threads use the same memory, at least one of them writes, and nothing orders them.");
     put_access("This access: ", access, address, size, thread.number);
     put_access("Earlier access: ", earlier, first, last - first + 1, other.number);
     put_memory(first);
     put_start(record_at(thread.record));
     put_start(other);
-    put("==================\n");
-    race_system_write(&report.text[0], report.length);
-    race_system_stop(RaceFound);
+    report_close();
 }

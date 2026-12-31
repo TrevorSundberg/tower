@@ -11,8 +11,8 @@ import .library.work_pool;
 // Small programs with several threads, for scaffolding/race_checker and for LLVM's
 // ThreadSanitizer: race_programs NAME
 //
-// The first ones have a race. A checker must find it in every run, however the system
-// schedules the threads. The others are correct, and a checker must not say anything.
+// The first ones have a race or another mistake. A checker must find it in every run, however
+// the system schedules the threads. The others are correct, and a checker must not say anything.
 // Nothing here waits for luck: a race counts when nothing orders two accesses, also if one
 // of them comes long before the other.
 
@@ -244,6 +244,54 @@ fn race_pool(): void {
     print(value);
 }
 
+// ---- Other mistakes with threads
+
+// Two threads take two gates in different orders. Here they do it one after the other, so
+// nobody has to wait forever.
+fn take_both(first: void*, second: void*): void {
+    work_gate_enter(first);
+    work_gate_enter(second);
+    work_gate_leave(second);
+    work_gate_leave(first);
+}
+fn take_gates(argument: void*): void { take_both(bits(Shared*, argument).gate, bits(Shared*, argument).other_gate); }
+fn turned_gates(): void {
+    var shared: Shared;
+    shared_open(&shared);
+    thread_join(started(take_gates, bits(void*, &shared)));
+    take_both(shared.other_gate, shared.gate);
+    shared_close(&shared);
+}
+
+// A thread gives back the gate that the main thread holds.
+fn leave_gate(argument: void*): void { work_gate_leave(bits(Shared*, argument).gate); }
+fn foreign_gate(): void {
+    var shared: Shared;
+    shared_open(&shared);
+    work_gate_enter(shared.gate);
+    thread_join(started(leave_gate, bits(void*, &shared)));
+    shared_close(&shared);
+}
+
+// The main thread waits for itself.
+fn same_gate(): void {
+    var shared: Shared;
+    shared_open(&shared);
+    take_both(shared.gate, shared.gate);
+    shared_close(&shared);
+}
+
+fn freed_gate(): void {
+    var gate = work_gate_open();
+    work_gate_enter(gate);
+    work_gate_close(gate);
+}
+
+// Nobody waits for the thread.
+var lost_count: u64;
+fn count_alone(argument: void*): void { lost_count++; }
+fn lost_thread(): void { started(count_alone, null); }
+
 // ---- Correct programs. Each prints what only a correct run can compute.
 
 fn many_with_gate(argument: void*): void {
@@ -260,6 +308,31 @@ fn calm_locks(): void {
     together(many_with_gate, &shared);
     print(shared.value);
     shared_close(&shared);
+}
+
+// Two gates in the same order. Later the memory of closed gates belongs to new ones, which
+// are taken the other way round.
+fn many_with_gates(argument: void*): void {
+    var work = bits(Work*, argument);
+    for (var i: usize = 0; i < Rounds; i++) {
+        work_gate_enter(work.shared.gate);
+        work_gate_enter(work.shared.other_gate);
+        work.shared.value++;
+        work_gate_leave(work.shared.gate);
+        work_gate_leave(work.shared.other_gate);
+    }
+}
+fn calm_nested_locks(): void {
+    var sum: u64 = 0;
+    for (var round: usize = 0; round < 3; round++) {
+        var shared: Shared;
+        shared_open(&shared);
+        if round == 2 { var gate = shared.gate; shared.gate = shared.other_gate; shared.other_gate = gate; }
+        together(many_with_gates, &shared);
+        sum += shared.value;
+        shared_close(&shared);
+    }
+    print(sum);
 }
 
 // The value goes back and forth. The flag says whose turn it is.
@@ -433,14 +506,16 @@ fn calm_pool(): void {
 
 struct Case { name: u8*; run: function(void); }
 export fn main(argc: i32, argv: u8**): i32 {
-    var cases: Case[26] = {
+    var cases: Case[32] = {
         {name: "plain", run: race_plain}, {name: "own-array", run: race_own_array}, {name: "one-lock", run: race_one_lock}, {name: "two-locks", run: race_two_locks},
         {name: "relaxed-store", run: race_relaxed_store}, {name: "relaxed-load", run: race_relaxed_load},
         {name: "relaxed-overwrite", run: race_relaxed_overwrite}, {name: "early-signal", run: race_early_signal},
         {name: "before-join", run: race_before_join}, {name: "last-byte", run: race_last_byte}, {name: "copy", run: race_copy},
         {name: "freed-memory", run: race_freed_memory}, {name: "freed-lock", run: race_freed_lock},
         {name: "reused-memory", run: race_reused_memory}, {name: "once", run: race_once}, {name: "pool", run: race_pool},
-        {name: "calm-locks", run: calm_locks}, {name: "calm-flag", run: calm_flag}, {name: "calm-counter", run: calm_counter},
+        {name: "turned-gates", run: turned_gates}, {name: "foreign-gate", run: foreign_gate}, {name: "same-gate", run: same_gate},
+        {name: "freed-gate", run: freed_gate}, {name: "lost-thread", run: lost_thread},
+        {name: "calm-locks", run: calm_locks}, {name: "calm-nested-locks", run: calm_nested_locks}, {name: "calm-flag", run: calm_flag}, {name: "calm-counter", run: calm_counter},
         {name: "calm-signals", run: calm_signals}, {name: "calm-once", run: calm_once}, {name: "calm-start-and-join", run: calm_start_and_join},
         {name: "calm-readers", run: calm_readers}, {name: "calm-moved-blocks", run: calm_moved_blocks},
         {name: "calm-moved-stacks", run: calm_moved_stacks}, {name: "calm-pool", run: calm_pool}

@@ -1,10 +1,22 @@
 import tower;
 import .host.atomics_portable;
+import .library.byte_span;
+import paths;
+import report;
+import threads;
 
 // Implements system.tower for the tests in this folder, which run in the interpreter with one
 // thread. What the checker writes and how it stops can be read here.
 struct ScriptedSystem { text: u8[4096]; length: usize; status: i32; low: u64; high: u64; }
 var scripted_system: ScriptedSystem;
+
+fn said(): ByteSpan { return {data: &scripted_system.text[0], length: scripted_system.length}; }
+fn say_nothing(): void { scripted_system.length = 0; scripted_system.status = 0; report.busy = 0; report.length = 0; }
+// The function `name` starts, as in calls.tower.
+fn enter(thread: RaceThread*, name: u8*): void {
+    thread.top++;
+    *thread.top = {name: name, ..default};
+}
 
 export fn race_system_memory(bytes: usize): void* {
     var memory = alloc(u8, bytes);
@@ -21,4 +33,5 @@ export fn race_system_write(text: u8*, length: usize): void {
 export fn race_system_stop(status: i32): void { scripted_system.status = status; }
 export fn race_system_stack(low: u64*, high: u64*): void { *low = scripted_system.low; *high = scripted_system.high; }
 export fn race_system_watch(thread: void*): void {}
+export fn race_system_watch_end(): void {}
 export fn race_system_program(address: u64): u64 { return address & ~convert(u64, 0xffff); }

@@ -13,6 +13,11 @@ struct Sync {
     next: u32;              // another one that starts in the same 8 bytes, or that is free
     members: u64;           // of a barrier: how many threads meet there
     arrived: u64;           // and how many have come since it opened
+    number: u32;
+    life: u32;              // goes up when the place is gone
+    orders: u32;            // of a lock: the first of those that were taken after it, in locks.tower
+    orders_life: u32;       // and to which life they belong
+    seen: u32;
     clock: Clock;
 }
 var SyncsAtOnce: u32 = 64;
@@ -55,6 +60,7 @@ fn sync_open(address: u64): Sync* {
     sync = sync_at(number);
     var place = sync_place(chunk, address);
     sync.address = address;
+    sync.number = number;
     sync.next = *place;
     clock_clear(&sync.clock);
     tower_atomic_store_release_u32(place, number);
@@ -79,6 +85,7 @@ fn sync_remove(place: u32*): void {
         var number = *place;
         var sync = sync_at(number);
         *place = sync.next;
+        sync.life++;
         sync.next = syncs.unused;
         syncs.unused = number;
     }

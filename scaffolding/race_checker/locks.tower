@@ -1,0 +1,166 @@
+import tower;
+import accesses;
+import cells;
+import report;
+import stacks;
+import syncs;
+import system;
+import threads;
+
+// Which locks a thread holds, and in which orders threads take them. If a thread takes a
+// second lock while it holds a first one, and another thread takes the two the other way
+// round, both can wait for each other forever. That is found also if it did not happen in
+// this run.
+
+// Somebody took the lock `second` while he held the one that has this in its list.
+struct LockOrder {
+    second: u32;            // its number in syncs.tower
+    life: u32;              // and its life then. Another one now says that the lock is gone
+    record: u32;            // of the thread
+    held_path: u32;         // where the thread had taken the first one
+    path: u32;              // and then the second one
+    next: u32;
+}
+var OrdersAtOnce: u32 = 4096;
+var LongestCircle: usize = 64;
+struct LockOrders {
+    busy: u32;
+    count: u32;
+    unused: u32;
+    search: u32;
+    circle: u32[LongestCircle];
+    pieces: LockOrder*[1024];
+}
+var orders: LockOrders;
+
+fn order_at(number: u32): LockOrder* { return &orders.pieces[number / OrdersAtOnce][number % OrdersAtOnce]; }
+
+// The thread is about to take a lock. `where` is the instruction behind the call.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp MutexPreLock, MutexPostLock adapted
+//   Differs: a thread that takes its own lock again waits forever there. Here it is a mistake
+fn lock_enter(lock: void*, where: u64): void {
+    lock_use(lock, where);
+    var thread = thread_now();
+    var taken: HeldLock = {address: bits(u64, lock), path: thread_path(thread, where)};
+    for (var i: usize = 0; i < thread.held_count; i++) {
+        if thread.held[i].address == taken.address { report_taken_twice(thread, &thread.held[i], taken.path); return; }
+        order_learn(thread, &thread.held[i], &taken);
+    }
+    if thread.held_count == countof(thread.held) { race_refuse("a thread holds too many locks at once"); }
+    thread.held[thread.held_count++] = taken;
+}
+// The thread is about to give it back.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp MutexUnlock adapted
+fn lock_leave(lock: void*, where: u64): void {
+    lock_use(lock, where);
+    var thread = thread_now();
+    var address = bits(u64, lock);
+    var after = thread.held_count;
+    while after != 0 && thread.held[after - 1].address != address { after--; }
+    if after == 0 { report_not_held(thread, address, thread_path(thread, where)); return; }
+    thread.held_count--;
+    for (; after <= thread.held_count; after++) { thread.held[after - 1] = thread.held[after]; }
+    sync_publish(thread, address);
+}
+
+// The program is done with a lock, but maybe not with its memory. What comes there next is
+// another one.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp MutexDestroy adapted
+fn lock_close(lock: void*, where: u64): void {
+    var address = bits(u64, lock);
+    locks_freed(thread_now(), address, address + 1, where);
+    access(address, 1, CellPlain | CellWrite, where);
+    syncs_forget(address, 1);
+}
+// The thread gives back the memory from `start` to `end`.
+fn locks_freed(thread: RaceThread*, start: u64, end: u64, where: u64): void {
+    for (var i: usize = 0; i < thread.held_count; i++) {
+        var held = &thread.held[i];
+        if held.address < start || held.address >= end { continue; }
+        report_open("LOCK FREED: a thread gives back the memory of a lock that it holds.");
+        put_order("This thread: ", thread.record, *held, " gives back the memory of", {address: held.address, path: thread_path(thread, where)});
+        report_close();
+    }
+}
+
+fn orders_of(lock: Sync*): u32 { return lock.orders_life == lock.life ? lock.orders : 0; }
+fn order_learn(thread: RaceThread*, held: HeldLock*, taken: HeldLock*): void {
+    var first = sync_open(held.address);
+    var second = sync_open(taken.address);
+    spin_enter(&orders.busy);
+    defer spin_leave(&orders.busy);
+    for (var at = orders_of(first); at != 0; at = order_at(at).next) {
+        if order_at(at).second == second.number && order_at(at).life == second.life { return; }
+    }
+    var circle = circle_find(second, first);
+    if circle != 0 { report_circle(thread, held, taken, circle); return; }
+    if first.orders_life != first.life {
+        // These belonged to an earlier lock in the same place.
+        while first.orders != 0 { var old = first.orders; first.orders = order_at(old).next; order_at(old).next = orders.unused; orders.unused = old; }
+        first.orders_life = first.life;
+    }
+    var number = orders.unused;
+    if number != 0 { orders.unused = order_at(number).next; }
+    else {
+        number = ++orders.count;    // zero stands for none
+        var piece = convert(usize, number / OrdersAtOnce);
+        if piece == countof(orders.pieces) { race_refuse("the program takes its locks in too many orders"); }
+        if orders.pieces[piece] == null { orders.pieces[piece] = bits(LockOrder*, race_memory(OrdersAtOnce * sizeof(LockOrder))); }
+    }
+    *order_at(number) = {second: second.number, life: second.life, record: thread.record, held_path: held.path, path: taken.path, next: first.orders};
+    first.orders = number;
+}
+// The orders that lead from one lock to another, in orders.circle. Returns how many they are,
+// or zero if there is no way.
+fn circle_find(from: Sync*, to: Sync*): usize {
+    orders.search++;
+    from.seen = orders.search;
+    var length: usize = 0;
+    var at = orders_of(from);
+    loop {
+        while at != 0 {
+            var order = order_at(at);
+            var second = sync_at(order.second);
+            if second.life != order.life || second.seen == orders.search || length == LongestCircle { at = order.next; continue; }
+            second.seen = orders.search;
+            orders.circle[length++] = at;
+            if second == to { return length; }
+            at = orders_of(second);
+        }
+        if length == 0 { return 0; }
+        at = order_at(orders.circle[--length]).next;
+    }
+}
+
+fn put_order(which: u8*, record: u32, held: HeldLock, does: u8*, other: HeldLock): void {
+    put(which); put_thread(record_at(record).number); put(does); put(" the lock at "); put_address(other.address); put("\n");
+    put_path(other.path);
+    put("and holds the lock at "); put_address(held.address); put(", taken here\n");
+    put_path(held.path);
+}
+fn report_circle(thread: RaceThread*, held: HeldLock*, taken: HeldLock*, length: usize): void {
+    report_open("LOCKS IN DIFFERENT ORDERS: threads take the same locks in different orders, so they can wait for each other forever.");
+    put_order("This order: ", thread.record, *held, " takes", *taken);
+    var first = taken.address;
+    for (var i: usize = 0; i < length; i++) {
+        var order = order_at(orders.circle[i]);
+        var second = sync_at(order.second).address;
+        put_order("Earlier order: ", order.record, {address: first, path: order.held_path}, " takes", {address: second, path: order.path});
+        first = second;
+    }
+    report_close();
+}
+fn report_taken_twice(thread: RaceThread*, held: HeldLock*, path: u32): void {
+    report_open("LOCK TAKEN TWICE: a thread waits for a lock that it holds itself.");
+    put_order("This thread: ", thread.record, *held, " takes", {address: held.address, path: path});
+    report_close();
+}
+fn report_not_held(thread: RaceThread*, lock: u64, path: u32): void {
+    report_open("LOCK NOT HELD: a thread gives back a lock that it does not hold.");
+    put("This thread: "); put_thread(thread.number); put(" gives back the lock at "); put_address(lock); put("\n");
+    put_path(path);
+    report_close();
+}

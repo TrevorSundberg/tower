@@ -10,6 +10,7 @@ extern fn race_system_write(text: u8*, length: usize): void; // to standard erro
 extern fn race_system_stop(status: i32): void;               // ends the process at once
 extern fn race_system_stack(low: u64*, high: u64*): void;    // of the thread that asks
 extern fn race_system_watch(thread: void*): void;            // calls stack_leave(thread) when the thread that asks ends
+extern fn race_system_watch_end(): void;                     // calls started_left() when the program ends
 extern fn race_system_program(address: u64): u64;            // where the file with this address starts in memory, or 0
 
 // The exit status after a race, as in LLVM's checker, and after a program that this one cannot check.

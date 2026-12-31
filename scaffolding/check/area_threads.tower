@@ -13,7 +13,7 @@ fn area_threads(check: Check*): void {
 
 // The parts of the checker that need no system.
 fn checker_tests(check: Check*): void {
-    var tests = span_split("cells threads accesses", " ");
+    var tests = span_split("cells threads accesses locks", " ");
     foreach (var &test in &tests) {
         var name = check_copy(*test);
         set(check, "module", name);
@@ -29,6 +29,8 @@ fn checker_tests(check: Check*): void {
 // Small programs that race, or do not. The first ones must fail with a report about the two
 // functions that race. Which of them comes first is chance.
 struct RacingCase { name: u8*; one: u8*; other: u8*; }
+// Other mistakes with threads, what our checker and LLVM's say about them, and what both name.
+struct MistakeCase { name: u8*; ours: u8*; llvm: u8*; shows: u8*; }
 struct CalmCase { name: u8*; prints: u8*; }
 fn race_programs(check: Check*, kind: u8*, report: u8*): void {
     add_part(check, {name: "threads/race-programs", source: "{scaffolding}/tests/race_programs.tower", newer: true, ..default});
@@ -37,6 +39,8 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
         : check.system == CheckSystem.Linux ? "threads/once find:backend_register_targets" : "threads/once find:backend_targets_once_entry");
     checked_program(check, kind, "threads/race-programs", "threads/race-programs {once} core/clock core/threads core/memory");
     set(check, "report", report);
+    // LLVM's checker goes on after a report unless it is told to stop.
+    var with = span_equal(kind, "thread") ? "TSAN_OPTIONS=halt_on_error=1" : null;
     var racing: RacingCase[16] = {
         {name: "plain", one: "add_one", other: "main_adds_one"},
         {name: "own-array", one: "add_to_second", other: "race_own_array"},
@@ -59,17 +63,32 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
     foreach (var &case in &racing) {
         if span_equal(kind, "thread") && span_equal(case.name, "relaxed-overwrite") { continue; }
         set(check, "case", case.name); set(check, "one", case.one); set(check, "other", case.other);
-        step(check, {name: "threads/{kind} finds {case}", run: "{build}/{kind}/threads/race-programs{exe} {case}", status: 66,
+        step(check, {name: "threads/{kind} finds {case}", run: "{build}/{kind}/threads/race-programs{exe} {case}", with: with, status: 66,
             shows: "{report}\n{one}\n{other}", ..default});
     }
-    var calm: CalmCase[10] = {
-        {name: "calm-locks", prints: "4000"}, {name: "calm-flag", prints: "2000"}, {name: "calm-counter", prints: "4004\n4"},
+    var mistakes: MistakeCase[5] = {
+        {"turned-gates", "LOCKS IN DIFFERENT ORDERS", "ThreadSanitizer: lock-order-inversion", "take_gates\nturned_gates"},
+        {"foreign-gate", "LOCK NOT HELD", "ThreadSanitizer: unlock of an unlocked mutex (or by a wrong thread)", "leave_gate"},
+        {"freed-gate", "LOCK FREED", "ThreadSanitizer: destroy of a locked mutex", "freed_gate"},
+        {"lost-thread", "LOST THREAD", "ThreadSanitizer: thread leak", "lost_thread"},
+        // With LLVM's checker this program waits forever.
+        {"same-gate", "LOCK TAKEN TWICE", null, "same_gate"}
+    };
+    foreach (var &case in &mistakes) {
+        var says = span_equal(kind, "thread") ? case.llvm : case.ours;
+        if says == null { continue; }
+        set(check, "case", case.name); set(check, "says", says); set(check, "names", case.shows);
+        step(check, {name: "threads/{kind} finds {case}", run: "{build}/{kind}/threads/race-programs{exe} {case}", with: with, status: 66,
+            shows: "{says}\n{names}", ..default});
+    }
+    var calm: CalmCase[11] = {
+        {name: "calm-locks", prints: "4000"}, {name: "calm-nested-locks", prints: "12000"}, {name: "calm-flag", prints: "2000"}, {name: "calm-counter", prints: "4004\n4"},
         {name: "calm-signals", prints: "2000"}, {name: "calm-once", prints: "168"}, {name: "calm-start-and-join", prints: "4928"},
         {name: "calm-readers", prints: "64000"}, {name: "calm-moved-blocks", prints: "116400"},
         {name: "calm-moved-stacks", prints: "Threads got the stacks of earlier ones"}, {name: "calm-pool", prints: "2646700"}
     };
     foreach (var &case in &calm) {
         set(check, "case", case.name); set(check, "prints", case.prints);
-        step(check, {name: "threads/{kind} accepts {case}", run: "{build}/{kind}/threads/race-programs{exe} {case}", prints: "{prints}", ..default});
+        step(check, {name: "threads/{kind} accepts {case}", run: "{build}/{kind}/threads/race-programs{exe} {case}", with: with, prints: "{prints}", ..default});
     }
 }
