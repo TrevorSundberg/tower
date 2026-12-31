@@ -25,7 +25,7 @@ fn area_check(check: Check*): void {
             shows: "PASS private copy {group}", ..default});
     }
     tool(check, "check/fetch-checks", "check/fetch_checks.tower");
-    step(check, {name: "check/unpacking and downloads", run: "{build}/check/fetch-checks{exe}", shows: "PASS downloads", ..default});
+    step(check, {name: "check/unpacking and downloads", run: "{build}/check/fetch-checks{exe} {build}/check/fetch-checks{exe}", shows: "PASS downloads", ..default});
     // What a system does by itself is in host/. All of that compiles on every computer. The
     // checked-in compiler does not know atomic words on arm64-apple-macos11.
     var systems = span_split("linux windows macos", " ");

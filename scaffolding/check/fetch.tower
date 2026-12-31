@@ -16,6 +16,7 @@ import library.threads;
 import library.unpack;
 import library.vector;
 import steps;
+import unpacked;
 
 // The command behind the steps of downloads.tower:
 //
@@ -24,14 +25,21 @@ import steps;
 // Fills FOLDER with the files of these archives. library/archive_keep.tower explains KEEP.
 // "=NAME" alone is for a download that is no archive: the file itself gets this name.
 //
-// FOLDER/.download lists what it was made from. It is written last, so a folder with the
-// right list is complete, and then this needs no network. Several checks can ask at the same
-// time: one of them works, and the others wait for it.
+// FOLDER/.download lists what it was made from. It is written last, so a folder that has it is
+// complete, and then this needs no network. From then on any program may use its files at any moment.
+// So nothing here removes such a folder, whatever is wrong with it. If FOLDER/.files shows that some
+// of its files have changed or are gone, everything is loaded again and unpacked into FOLDER.new, and
+// only those files are replaced, one by one. unpacked.tower explains that list.
+//
+// Several checks can ask at the same time: one of them works, and the others wait for it. They can
+// come from different versions of this program too.
 
 // So many tries in a row that bring nothing are enough, with pauses of 1, 2, 4, 8, 16, 32, 60 and
 // 60 seconds, three minutes together. A computer that just woke up has no network yet, and in a
 // train it is away for a while.
 var FetchTries: u32 = 9;
+var FetchProgram: u8* = "curl";
+var FetchWaits: u32 = 0;        // how often this has looked for the end of another download
 
 struct FetchArchive {
     url: u8*;
@@ -40,7 +48,16 @@ struct FetchArchive {
     from: usize;    // words from .. end are its list
     end: usize;
 }
-struct Fetch { folder: u8*; archives: vector(FetchArchive); list: TextBuilder; problem: TextBuilder; }
+struct Fetch { folder: u8*; archives: vector(FetchArchive); list: TextBuilder; problem: TextBuilder; wrong: TextBuilder; }
+
+// What is in the folder.
+enum FetchState: u32 {
+    None,       // nothing, or what an interrupted download has left. Nobody uses that
+    Whole,
+    NoList,     // everything, from a version of this program that wrote no .files, or another form
+    Damaged,    // fetch.wrong names the files
+    Fault       // nobody knows, and fetch.problem says why
+}
 
 // words are "download FOLDER ...". The result is the exit status: 2 for wrong words.
 fn fetch_tool(words: vector(u8*)*): i32 {
@@ -52,12 +69,12 @@ fn fetch_tool(words: vector(u8*)*): i32 {
     defer {
         foreach (var &archive in &fetch.archives) { free(archive.part); }
         vector_dispose(&fetch.archives);
-        fetch.list.dispose(); fetch.problem.dispose();
+        fetch.list.dispose(); fetch.problem.dispose(); fetch.wrong.dispose();
     }
     fetch.list.text("Tower downloads 1\n");
     for (var i: usize = 2 .. words.length) { fetch.list.text(words.data[i]).text("\n"); }
     var known = fetch_words(&fetch, words);
-    if known && (fetch_done(&fetch) || fetch_locked(&fetch, words)) { return 0; }
+    if known && (fetch_look(&fetch) == FetchState.Whole || fetch_locked(&fetch, words)) { return 0; }
     program_print(fetch.problem.c_text());
     return known ? 1 : 2;
 }
@@ -66,10 +83,30 @@ fn fetch_path(fetch: Fetch*, ending: u8*): u8* {
     line.text(fetch.folder).text(ending);
     return check_copy(line.span());
 }
-fn fetch_done(fetch: Fetch*): bool {
+fn fetch_look(fetch: Fetch*): FetchState {
+    fetch.problem.clear(); fetch.wrong.clear();
     var path = fetch_path(fetch, "/.download"); defer free(path);
     var list: ByteBuffer = default; defer bytes_dispose(&list);
-    return file_read_all(path, 1 << 20, &list) == 0 && span_equal({data: list.data, length: list.length}, fetch.list.span());
+    var error = file_read_all(path, 1 << 20, &list);
+    if error == convert(u32, FileError.NotFound) { return FetchState.None; }
+    if error != 0 { fetch_failed(fetch, "Cannot read ", path, error); return FetchState.Fault; }
+    if !same_download({data: list.data, length: list.length}, fetch.list.span()) {
+        fetch.problem.text("This folder has another download: ").text(fetch.folder).text(". Remove it if nobody uses it");
+        return FetchState.Fault;
+    }
+    error = read_unpacked(fetch.folder, &fetch.wrong);
+    if error == convert(u32, FileError.NotFound) { return FetchState.NoList; }
+    if error != 0 { fetch_failed(fetch, "Cannot look at the files in ", fetch.folder, error); return FetchState.Fault; }
+    return fetch.wrong.buffer.length == 0 ? FetchState.Whole : FetchState.Damaged;
+}
+// The SHA-256 says which archives they are, wherever they came from.
+fn same_download(one: ByteSpan, other: ByteSpan): bool {
+    var texts: TextBuilder[2] = default; defer { texts[0].dispose(); texts[1].dispose(); }
+    for (var i: usize = 0 .. 2) {
+        var lines = span_lines(i == 0 ? one : other);
+        foreach (var &line in &lines) { if !span_contains(*line, "://") { texts[i].text(*line).text("\n"); } }
+    }
+    return texts[0].ok() && texts[1].ok() && span_equal(texts[0].span(), texts[1].span());
 }
 fn fetch_failed(fetch: Fetch*, what: u8*, path: u8*, error: u32): bool {
     fetch.problem.text(what).text(path).text(": ").text(file_error_text(error));
@@ -83,22 +120,84 @@ fn fetch_locked(fetch: Fetch*, words: vector(u8*)*): bool {
     if error != 0 { return fetch_failed(fetch, "Cannot create ", parent.data, error); }
     var path = fetch_path(fetch, ".lock"); defer free(path);
     var lock: void* = null;
-    error = file_lock(path, true, &lock);
+    error = file_lock(path, false, &lock);
+    // The engine stops a step that does nothing for minutes. So this says every minute that it waits.
+    while error == convert(u32, FileError.Denied) && file_exists(path) {
+        if FetchWaits % 60 == 0 { program_print("Another check is loading this. Waiting for it."); }
+        FetchWaits++;
+        thread_sleep_until(clock_now() + 1000000000);
+        error = file_lock(path, false, &lock);
+    }
     if error != 0 { return fetch_failed(fetch, "Cannot lock ", path, error); }
     defer file_unlock(lock);
-    if fetch_done(fetch) { return true; }
-
-    error = tree_remove(fetch.folder);
-    if error == 0 { error = directory_create(fetch.folder); }
-    if error != 0 { return fetch_failed(fetch, "Cannot empty ", fetch.folder, error); }
+    var state = fetch_look(fetch);
+    if state == FetchState.Whole { return true; }
+    if state == FetchState.Fault { return false; }
+    var marker = fetch_path(fetch, "/.download"); defer free(marker);
+    if state == FetchState.NoList {
+        var status: FileStatus = default;
+        error = file_status(marker, &status);
+        if error != 0 { return fetch_failed(fetch, "Cannot read ", marker, error); }
+        return fetch_list(fetch, fetch.folder, status.modified);
+    }
+    var repair = state == FetchState.Damaged;
+    if repair {
+        var line: TextBuilder = default; defer line.dispose();
+        program_print(line.text("These files have changed or are gone, so ").text(fetch.folder).text(" is loaded again:\n").text(fetch.wrong.span()).c_text());
+    }
+    var place = fetch_path(fetch, repair ? ".new" : ""); defer free(place);
+    error = tree_remove(place);
+    if error == 0 { error = directory_create(place); }
+    if error != 0 { return fetch_failed(fetch, "Cannot empty ", place, error); }
     // All of them are here before the first one is opened, and stay until the end. So a run
     // that was interrupted goes on where it was.
     foreach (var &archive in &fetch.archives) { if !fetch_file(fetch, archive) { return false; } }
-    foreach (var &archive in &fetch.archives) { if !fetch_open(fetch, words, archive) { return false; } }
-    var marker = fetch_path(fetch, "/.download"); defer free(marker);
-    error = file_write_atomic(marker, fetch.list.buffer.data, fetch.list.buffer.length);
-    if error != 0 { return fetch_failed(fetch, "Cannot write ", marker, error); }
+    foreach (var &archive in &fetch.archives) { if !fetch_open(fetch, words, archive, place) { return false; } }
+    if !fetch_list(fetch, place, maxof(i64)) { return false; }
+    if repair { tree_remove(place); }
+    else {
+        error = file_write_atomic(marker, fetch.list.buffer.data, fetch.list.buffer.length);
+        if error != 0 { return fetch_failed(fetch, "Cannot write ", marker, error); }
+    }
     foreach (var &archive in &fetch.archives) { file_remove(archive.part); }
+    return true;
+}
+// Writes the list for the files that are in `place`, after they have replaced those in the folder
+// that differ. What has changed after `last` was not in the download.
+fn fetch_list(fetch: Fetch*, place: u8*, last: i64): bool {
+    var names: FileList = default; var later: TextBuilder = default;
+    defer { file_list_dispose(&names); later.dispose(); }
+    var error = directory_list(place, true, &names);
+    if error != 0 { return fetch_failed(fetch, "Cannot read ", place, error); }
+    if !text_equal(place, fetch.folder) && !fetch_replace(fetch, place, &names) { return false; }
+    error = write_unpacked(fetch.folder, &names, last, &later);
+    if error != 0 { return fetch_failed(fetch, "Cannot list the files in ", fetch.folder, error); }
+    if later.buffer.length != 0 {
+        var line: TextBuilder = default; defer line.dispose();
+        program_print(line.text("These files are newer than the download in ").text(fetch.folder).text(", so nobody looks at them:\n").text(later.span()).c_text());
+    }
+    return true;
+}
+fn fetch_replace(fetch: Fetch*, place: u8*, names: FileList*): bool {
+    var from: ByteBuffer = default; var to: ByteBuffer = default; var parent: ByteBuffer = default;
+    defer { bytes_dispose(&from); bytes_dispose(&to); bytes_dispose(&parent); }
+    for (var i: usize = 0 .. names.count) {
+        if names.entries[i].directory { continue; }
+        var name = file_list_name(names, i);
+        if !path_join(&from, place, name) || !path_join(&to, fetch.folder, name) || !bytes_assign_text(&parent, to.data, to.length) || !path_parent(&parent) { no_memory(); }
+        var right: u8[64]; var found: u8[64];
+        var error = fetch_digest(from.data, &right[0]);
+        if error != 0 { return fetch_failed(fetch, "Cannot read ", from.data, error); }
+        if fetch_digest(to.data, &found[0]) == 0 && bytes_equal(&right[0], &found[0], 64) { continue; }
+        error = directory_create(parent.data);
+        if error == 0 { error = file_replace(from.data, to.data); }
+        // Windows refuses while a program runs from this file, or a virus scanner reads it.
+        for (var tries = 0; error == convert(u32, FileError.Denied) && tries < 100; tries++) {
+            thread_sleep_until(clock_now() + 100000000);
+            error = file_replace(from.data, to.data);
+        }
+        if error != 0 { return fetch_failed(fetch, "Cannot replace ", to.data, error); }
+    }
     return true;
 }
 fn fetch_words(fetch: Fetch*, words: vector(u8*)*): bool {
@@ -122,16 +221,16 @@ fn fetch_words(fetch: Fetch*, words: vector(u8*)*): bool {
     }
 }
 
-fn fetch_open(fetch: Fetch*, words: vector(u8*)*, archive: FetchArchive*): bool {
+fn fetch_open(fetch: Fetch*, words: vector(u8*)*, archive: FetchArchive*, folder: u8*): bool {
     if archive.end == archive.from + 1 && words.data[archive.from][0] == b'=' {
         var place: ByteBuffer = default; defer bytes_dispose(&place);
-        if !path_join(&place, fetch.folder, words.data[archive.from] + 1) { no_memory(); }
+        if !path_join(&place, folder, words.data[archive.from] + 1) { no_memory(); }
         var error = file_replace(archive.part, place.data);
         return error == 0 || fetch_failed(fetch, "Cannot write ", place.data, error);
     }
     var keep: ArchiveKeep = default; defer keep.dispose();
     for (var i = archive.from .. archive.end) { if !keep.add(words.data[i]) { no_memory(); } }
-    if unpack(archive.part, fetch.folder, &keep, &fetch.problem) { return true; }
+    if unpack(archive.part, folder, &keep, &fetch.problem) { return true; }
     fetch.problem.text(" (from ").text(archive.url).text(")");
     return false;
 }
@@ -162,7 +261,8 @@ fn fetch_file(fetch: Fetch*, archive: FetchArchive*): bool {
         if tries == FetchTries { fetch.problem.text("Cannot download ").text(archive.url); return false; }
         if tries != 0 { thread_sleep_until(clock_now() + (tries < 7 ? convert(u64, 500000000) << tries : 60000000000)); }
         status = fetch_run(archive.url, archive.part);
-        if status < 0 { fetch.problem.text("Cannot start curl, which downloads"); return false; }
+        // Linux and macOS notice only after the start that there is no such program: 127.
+        if status < 0 || status == 127 { fetch.problem.text("Cannot start ").text(FetchProgram).text(", which downloads. Is it installed?"); return false; }
         // The server has no such file, or none that can be continued.
         if status == 22 || status == 33 || status == 36 { file_remove(archive.part); }
         tries = fetch_size(archive.part) > size ? 1 : tries + 1;
@@ -174,7 +274,7 @@ fn fetch_size(path: u8*): u64 {
 }
 fn fetch_run(url: u8*, path: u8*): i32 {
     // It prints nothing but errors, gives up when nothing comes, and never leaves HTTPS.
-    var words: u8*[18] = {"curl", "--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--silent", "--show-error",
+    var words: u8*[18] = {FetchProgram, "--fail", "--location", "--proto", "=https", "--proto-redir", "=https", "--silent", "--show-error",
         "--connect-timeout", "30", "--speed-time", "60", "--continue-at", "-", "--output", path, url};
     var line: u8*[19];
     for (var i: usize = 0 .. 18) { line[i] = words[i]; }

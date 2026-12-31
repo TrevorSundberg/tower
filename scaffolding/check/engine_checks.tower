@@ -25,6 +25,7 @@ import shared;
 import steps;
 import store;
 import strict;
+import unpacked;
 import values;
 
 // Runs tables of small programs and looks at what the engine prints, how it ends and what it
@@ -111,6 +112,13 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
         return put_file(two, names.c_text()) && put_file(three, line.text("\n").c_text()) ? 0 : 3;
     }
     if word == "names" { get_file(one, &text); print_text("wrote"); return put_file(two, text.data) ? 0 : 3; }
+    if word == "unpack" {
+        // Like a download. The file that it finds there stays.
+        var names: FileList = default;
+        if !file_exists(plain_text(one, "/here.txt")) { put_file(plain_text(one, "/here.txt"), "again"); }
+        if directory_list(one, true, &names) != 0 || write_unpacked(one, &names, maxof(i64), null) != 0 { return 3; }
+        return get_file(plain_text(one, "/here.txt"), &text) && put_file(plain_text(one, "/.download"), text.data) ? 0 : 3;
+    }
     if word == "dated" {
         // Whatever it writes looks the same from outside. "fail..." fails afterwards, "sleep..."
         // does not end.
@@ -288,7 +296,7 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         return true;
     }
     if name == "tools" {
-        add(check, {name: "t/shared", run: "{me} child names {state}/tools/one/here.txt {state}/tools/one/.download", makes: "{state}/tools/one", ..default});
+        add(check, {name: "t/shared", run: "{me} child unpack {state}/tools/one", makes: "{state}/tools/one", ..default});
         return true;
     }
     if name == "clones" {
@@ -628,6 +636,14 @@ fn check_surroundings(tester: Tester*, base: u8*): void {
     tester.put("/tools/one/here.txt", "for all");
     tester.run("tools", "--strict", 0, "Passed: 1 step ran\nStrictly passed: 1 step");
     assert(get_file(tester.path("/tools/one/.download"), &tester.text) && span_equal(tester.text.data, "for all"), "it had its files");
+    // A tool counts only as long as its files are as they came. Others may be added.
+    tester.put("/tools/one/debug.log", "a log");
+    tester.run("tools", null, 0, "Passed: 0 steps ran");
+    tester.put("/tools/one/here.txt", "changed");
+    tester.run("tools", null, 0, "Passed: 1 step ran");
+    assert(file_remove(tester.path("/tools/one/here.txt")) == 0, "a part is lost");
+    tester.run("tools", null, 0, "Passed: 1 step ran");
+    tester.run("tools", null, 0, "Passed: 0 steps ran");
 }
 fn check_strict(tester: Tester*, base: u8*): void {
     tester.open(base, "/views");

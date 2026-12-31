@@ -5,6 +5,8 @@ import library.byte_span;
 import library.byte_stream_cases;
 import library.bytes;
 import library.bytes_types;
+import library.child_process;
+import library.clock;
 import library.computer;
 import library.crc32;
 import library.file_system;
@@ -16,6 +18,7 @@ import library.text_builder;
 import library.threads;
 import library.unpack;
 import library.vector;
+import digests;
 import {downloads_checks} from downloads_checks;
 import fetch;
 import {run_helper} from helpers;
@@ -33,8 +36,8 @@ var BoxConda: u8* = "504b030414000000000042089f5de0b86d981f0000001f0000000d00000
 var BoxDebian: u8* = "213c617263683e0a64656269616e2d62696e617279202020313730303030303030302020302020202020302020202020313030363434202034202020202020202020600a322e300a636f6e74726f6c2e7461722e787a2020313730303030303030302020302020202020302020202020313030363434202031383020202020202020600afd377a585a000004e6d6b446020021011c00000010cf58cce027ff00715d00311bcb731f5f7fd16c1c2e6f0a5fdc98e6939d8c3e06df4de27b76c644be799ecc770727d72f2551851060aa0a788baf3f4c84c7186abc37a35beb69bbcb7518f39df99060f05132bf4eecc1f1e3b56c4ed63c2f2103b6d654b55eb8daf58e8b9441c3f1f7a911f0905a119cb22856800000000000204c901c3c64642e00018d0180500000e062feddb1c467fb020000000004595a646174612e7461722e787a2020202020313730303030303030302020302020202020302020202020313030363434202033313220202020202020600afd377a585a000004e6d6b446020021011c00000010cf58cce027ff00f65d00170bc8c7e23eb40ae18f80d00236dbfe2ede259abe81a92afda969a965d89b05a8ca4b268e2a12a0342768f4ff9f731e078b59e11013a744b6f40dac2153828f769630b95e75294a99d45916185a7d6944574fcdeaa99bf7aef8afdb81b76dd4274446b20d6d0f834c733fdff1faecc17545c20b0cec5acac90302a7e95ad361a502855297d263d82da86116ccab6899324ecbafb82afcf89d1ea05da10a411fa794137d6d164362c119962348938d9482b0f3434c0b94db8aebc81ee5c8b60e368139e8bdf33ab4cfb824439db8d25e4aafd6bce3bed95ba0f50b77494144cd0298e806f2b20169040310d8ddfff85681e66831f300000000db7748165bbe61ed00019202805000007ea8de68b1c467fb020000000004595a";
 var BoxFiles: u8* = "empty 0\nfirst 3001459388*\nlib/deep/text.txt 1839368043\nlib/same 3001459388*\nrun 3001459388*\nsecond 3001459388*\n";
 
-// One line for each file in a folder: "NAME CRC32", and "*" if it can be run. The mark of a
-// finished download is left out.
+// One line for each file in a folder: "NAME CRC32", and "*" if it can be run. The marks of a
+// finished download are left out.
 fn files_are(folder: u8*, wanted: u8*): bool {
     var computer: Computer = default;
     computer_look(&computer);
@@ -42,7 +45,7 @@ fn files_are(folder: u8*, wanted: u8*): bool {
     defer { file_list_dispose(&files); list.dispose(); bytes_dispose(&path); bytes_dispose(&data); }
     assert(directory_list(folder, true, &files) == 0, "the folder can be read");
     for (var i: usize = 0 .. files.count) {
-        if files.entries[i].directory || span_equal(file_list_name(&files, i), ".download") { continue; }
+        if files.entries[i].directory || span_equal(file_list_name(&files, i), ".download") || span_equal(file_list_name(&files, i), ".files") { continue; }
         assert(path_join(&path, folder, file_list_name(&files, i)) && file_read_all(path.data, 1 << 20, &data) == 0, "the file can be read");
         list.text(file_list_name(&files, i)).text(" ").value(crc32_update(0, data.data, data.length));
         // Windows has no such permission.
@@ -165,6 +168,11 @@ fn fetch_line(line: u8*, hash: u8*): i32 {
     var words = line_words(line, hash); defer vector_dispose(&words);
     return fetch_tool(&words);
 }
+fn changed_at(path: u8*): i64 {
+    var status: FileStatus = default;
+    assert(file_status(path, &status) == 0, path);
+    return status.modified;
+}
 struct FetchThread { words: vector(u8*); status: i32; }
 fn fetch_thread(argument: void*): void {
     var work = bits(FetchThread*, argument);
@@ -183,12 +191,61 @@ fn fetch_checks(): void {
     assert(file_exists("tools/box/.download"), "its mark");
     assert(fetch_line(box, &hash[0]) == 0, "and then nothing is left to do");
 
-    // Without the list at the end the folder may be incomplete.
+    // A program may add files. But one that was changed, damaged or lost comes back, and the others
+    // stay as they are.
+    assert(file_write_atomic("tools/box/debug.log", "x", 1) == 0 && fetch_line(box, &hash[0]) == 0 && file_remove("tools/box/debug.log") == 0, "a log");
+    var parts: u8*[3] = {"tools/box/first", "tools/box/lib/deep/text.txt", "tools/box/second"};
+    var untouched = changed_at("tools/box/run");
+    foreach (var part in &parts) {
+        for (var i = 0 .. 2) {
+            // Other bytes with the same time, and no file.
+            var time = changed_at(part);
+            if i == 0 { assert(file_write_atomic(part, "other", 5) == 0 && file_set_modified(part, time) == 0, part); }
+            if i == 1 { assert(file_remove(part) == 0, part); }
+            assert(fetch_line(box, &hash[0]) == 1 && file_exists("tools/box/.download"), "it needs the archive again");
+            fetched("box", &data, &hash[0]);
+            assert(fetch_line(box, &hash[0]) == 0 && files_are("tools/box", BoxFiles), part);
+            assert(changed_at("tools/box/run") == untouched && !file_exists("tools/box.new/run"), "nothing else");
+            assert(fetch_line(box, &hash[0]) == 0, "and it stays");
+        }
+    }
+    // Only another time.
+    assert(file_set_modified("tools/box/run", untouched - 5000000000) == 0 && fetch_line(box, &hash[0]) == 1, "somebody has touched it");
+    fetched("box", &data, &hash[0]);
+    assert(fetch_line(box, &hash[0]) == 0 && changed_at("tools/box/run") == untouched - 5000000000 && fetch_line(box, &hash[0]) == 0, "the bytes are right");
+    // The digests of the check see a damage, too: then the step for the download runs again.
+    var known: Files = {tools: "tools/", ..default};
+    var whole = file_digest(&known, file_number(&known, "tools/box/lib"));
+    assert(!no_digest(&whole), "a whole tool");
+    known = {tools: "tools/", ..default};
+    assert(file_remove("tools/box/first") == 0, "removes a file");
+    var damaged = file_digest(&known, file_number(&known, "tools/box/lib")); var folder = file_digest(&known, file_number(&known, "tools/box"));
+    assert(no_digest(&damaged) && no_digest(&folder), "a damaged tool");
+    fetched("box", &data, &hash[0]);
+    assert(fetch_line(box, &hash[0]) == 0, "repairs it");
+    known = {tools: "tools/", ..default};
+    var again = file_digest(&known, file_number(&known, "tools/box"));
+    assert(same_digest(&whole, &again), "the same tool as before");
+
+    // Other versions of this program have other ideas of what is in a finished folder. None of them
+    // may take it from the others. The archive is not there any more, so a new download would fail.
+    assert(file_remove("tools/box/.files") == 0 && file_write_atomic("tools/box/debug.log", "x", 1) == 0
+        && file_set_modified("tools/box/debug.log", changed_at("tools/box/.download") + 5000000000) == 0, "without a list");
+    assert(fetch_line(box, &hash[0]) == 0 && file_exists("tools/box/.files") && file_remove("tools/box/debug.log") == 0 && fetch_line(box, &hash[0]) == 0, "it gets one");
+    assert(file_write_atomic("tools/box/.files", "Tower files 2\n", 14) == 0 && fetch_line(box, &hash[0]) == 0, "another form of the list");
+    assert(fetch_line("download tools/box http://other/box HASH box/=", &hash[0]) == 0, "from another address");
+    assert(fetch_line("download tools/box http://none/box HASH box/empty=one", &hash[0]) == 1 && files_are("tools/box", BoxFiles), "another download");
+    // Something that can't be read says nothing about the folder.
+    assert(file_replace("tools/box/.download", "tools/kept") == 0 && directory_create("tools/box/.download") == 0, "no file");
+    assert(fetch_line(box, &hash[0]) == 1 && files_are("tools/box", BoxFiles), "it stays");
+    assert(directory_remove("tools/box/.download") == 0 && file_replace("tools/kept", "tools/box/.download") == 0 && fetch_line(box, &hash[0]) == 0, "as before");
+
+    // Without the mark at the end the folder may be incomplete, and nobody uses it.
     assert(file_remove("tools/box/.download") == 0 && fetch_line(box, &hash[0]) == 1 && files_are("tools/box", ""), "everything starts again");
-    fetched("box", &data, &hash[0]);
-    assert(fetch_line("download tools/box http://none/box HASH box/empty=one", &hash[0]) == 0 && files_are("tools/box", "one 0\n"), "another list");
-    fetched("box", &data, &hash[0]);
-    assert(fetch_line("download tools/box http://none/box HASH box/more", &hash[0]) == 1 && !file_exists("tools/box/.download"), "a file that is not there");
+    fetched("more", &data, &hash[0]);
+    assert(fetch_line("download tools/more http://none/box HASH box/empty=one", &hash[0]) == 0 && files_are("tools/more", "one 0\n"), "a shorter list");
+    fetched("less", &data, &hash[0]);
+    assert(fetch_line("download tools/less http://none/box HASH box/more", &hash[0]) == 1 && !file_exists("tools/less/.download"), "a file that is not there");
 
     // Wrong bytes are not opened.
     fetched("box", &data, &hash[0]);
@@ -224,6 +281,28 @@ fn fetch_checks(): void {
     for (var i: usize = 0 .. 2) { thread_join(threads[i]); vector_dispose(&works[i].words); }
     assert(works[0].status == 0 && works[1].status == 0, "both get it");
 
+    // The one that waits says so, and gets the lock when the other one is done.
+    fetched("late", &data, &hash[0]);
+    var lock: void* = null;
+    assert(file_lock("tools/late.lock", true, &lock) == 0, "another download");
+    FetchWaits = 0;
+    var late: FetchThread = {words: line_words("download tools/late http://none/box HASH box/=", &hash[0]), status: 9};
+    var thread = thread_open(fetch_thread, &late, 0);
+    var began = clock_now();
+    while FetchWaits == 0 && clock_now() - began < 60000000000 { thread_sleep_until(clock_now() + 1000000); }
+    assert(FetchWaits != 0 && late.status == 9, "it waits");
+    file_unlock(lock);
+    thread_join(thread); vector_dispose(&late.words);
+    assert(late.status == 0 && files_are("tools/late", BoxFiles), "its turn");
+
+    // A computer without curl. That has nothing to do with the network.
+    FetchProgram = "no-such-curl";
+    var words = line_words("download tools/none http://none/box HASH box/=", &hash[0]);
+    var fetch: Fetch = {folder: words.data[1], ..default};
+    assert(fetch_words(&fetch, &words) && !fetch_locked(&fetch, &words), "no curl");
+    assert(span_equal(fetch.problem.span(), "Cannot start no-such-curl, which downloads. Is it installed?"), fetch.problem.c_text());
+    FetchProgram = "curl";
+
     fetched("box", &data, &hash[0]);
     var wrong: u8*[7] = {"download tools/box http://none/box", "download tools/box http://none/box 12 a", "download tools/box http://none/box HASH a --",
         "download tools/box http://none/box HASH a b=", "download tools/box http://none/box HASH a =b", "download tools/box http://none/box HASH =../b",
@@ -252,9 +331,45 @@ fn pack_checks(): void {
     assert(tree_remove("packed") == 0);
 }
 
+// While a program runs from the folder of a download and uses its files, another one finds a fault
+// there. "FOLDER" is the first one: it goes on until there is a file "stop".
+fn use_download(folder: u8*): i32 {
+    var path: ByteBuffer = default; var data: ByteBuffer = default; var file: void* = null; var size: u64 = 0;
+    assert(path_join(&path, folder, "held") && file_open(path.data, &file, &size) == 0 && file_write_atomic("ready", "", 0) == 0, "uses it");
+    while !file_exists("stop") {
+        var text: u8[4];
+        if file_read_at(file, 0, &text[0], 4) != 0 || !bytes_equal(&text[0], "held", 4) { return 3; }
+        if file_read_all(path.data, 100, &data) != 0 || !span_equal({data: data.data, length: data.length}, "held") { return 4; }
+    }
+    return 0;
+}
+fn use_checks(own_path: u8*): void {
+    var data: ByteBuffer = default; var hash: u8[65] = default; defer bytes_dispose(&data);
+    assert(directory_create("mine") == 0 && file_read_all(own_path, 1 << 28, &data) == 0 && file_write_atomic("mine/program.exe", data.data, data.length) == 0
+        && file_set_executable("mine/program.exe") == 0 && file_write_atomic("mine/held", "held", 4) == 0 && file_write_atomic("mine/torn", "torn", 4) == 0);
+    assert(pack_line("pack packed/used.tar.gz mine") == 0 && file_read_all("packed/used.tar.gz", 1 << 28, &data) == 0, "an archive");
+    var used = "download tools/used http://none/used HASH";
+    fetched("used", &data, &hash[0]);
+    assert(fetch_line(used, &hash[0]) == 0, "a download");
+    var program_time = changed_at("tools/used/program.exe"); var held_time = changed_at("tools/used/held");
+    var process: ChildProcess = default; var words: u8*[4] = {"tools/used/program.exe", own_path, "tools/used", null};
+    assert(process_start(&process, &words[0], null), "it starts");
+    while !file_exists("ready") { assert(!process_ended(&process), "it runs"); thread_sleep_until(clock_now() + 10000000); }
+    assert(file_write_atomic("tools/used/torn", "wrong", 5) == 0, "a fault");
+    fetched("used", &data, &hash[0]);
+    assert(fetch_line(used, &hash[0]) == 0 && file_read_all("tools/used/torn", 100, &data) == 0 && span_equal({data: data.data, length: data.length}, "torn"), "it is repaired");
+    assert(changed_at("tools/used/program.exe") == program_time && changed_at("tools/used/held") == held_time, "nothing else has changed");
+    assert(file_write_atomic("stop", "", 0) == 0 && process_wait(&process) && process.status == 0, "the other one has noticed nothing");
+    assert(tree_remove("mine") == 0 && tree_remove("packed") == 0 && file_remove("ready") == 0 && file_remove("stop") == 0);
+}
+
+var word: ByteBuffer = default;
+if program_argument(1, &word) { program_exit(use_download(word.data)); }
+assert(program_argument(0, &word), "the path of this program");
 unpack_checks();
 fetch_checks();
 pack_checks();
+use_checks(word.data);
 downloads_checks();
 assert(tree_remove("tools") == 0 && tree_remove("box") == 0 && file_remove("archive") == 0);
 program_print("PASS downloads");

@@ -6,9 +6,11 @@ import library.file_system;
 import library.file_tree;
 import library.hex_text;
 import library.sha256;
+import library.text_builder;
 import library.text_map;
 import library.vector;
 import steps;
+import unpacked;
 
 // What files and folders contain. A path gets a number, and its digest is looked up at most
 // once in a run. Three sources, from fast to slow:
@@ -145,6 +147,10 @@ fn look_at(files: Files*, number: u32): Digest {
         var list: ByteBuffer = default; defer bytes_dispose(&list);
         if !bytes_append(&list, path, end) || !bytes_append(&list, "/.download", 11) { no_memory(); }
         if !span_equal(list.data, path) { return file_digest(files, file_number(files, list.data)); }
+        // Only while its files are as they came. Otherwise its step runs again, and repairs it.
+        var folder = check_copy({data: path, length: end}); var wrong: TextBuilder = default;
+        defer { free(folder); wrong.dispose(); }
+        if read_unpacked(folder, &wrong) != 0 || wrong.buffer.length != 0 { return default; }
     }
     var status: FileStatus = default;
     if file_status(path, &status) != 0 { return default; }

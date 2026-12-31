@@ -1,0 +1,60 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.text_builder;
+
+// FOLDER/.files lists what fetch.tower has unpacked there: one line for each file with its size,
+// the time of its last change, and its name. With it a check sees that somebody has changed a tool,
+// or that a part of it is gone. Other files don't count, because a browser writes a log beside itself.
+
+var UnpackedTitle: u8* = "Tower files 1\n";
+
+fn unpacked_path(folder: u8*, name: ByteSpan, path: TextBuilder*): u8* {
+    path.clear();
+    return path.text(folder).text("/").text(name).c_text();
+}
+fn unpacked_line(line: TextBuilder*, name: ByteSpan, status: FileStatus*): void {
+    line.value(status.size).text(" ").value(status.modified).text(" ").text(name);
+}
+// Writes the list for these files as they are now. Those that have changed after `last` came later:
+// their names go to `later`, one per line.
+fn write_unpacked(folder: u8*, names: FileList*, last: i64, later: TextBuilder*): u32 {
+    var list: TextBuilder = default; var path: TextBuilder = default; var status: FileStatus = default;
+    defer { list.dispose(); path.dispose(); }
+    list.text(UnpackedTitle);
+    for (var i: usize = 0 .. names.count) {
+        var name = file_list_name(names, i);
+        if names.entries[i].directory || span_equal(name, ".download") || span_equal(name, ".files") { continue; }
+        try file_status(unpacked_path(folder, name, &path), &status);
+        if status.modified > last { later.text(name).text("\n"); continue; }
+        unpacked_line(&list, name, &status);
+        list.text("\n");
+    }
+    if !list.ok() { return FileError.NoMemory; }
+    return file_write_atomic(unpacked_path(folder, ".files", &path), list.buffer.data, list.buffer.length);
+}
+// Adds the names of the files that differ from the list, or are gone, to `wrong`, one per line.
+// NotFound if there is no list, or one of another form.
+fn read_unpacked(folder: u8*, wrong: TextBuilder*): u32 {
+    var list: ByteBuffer = default; var line: TextBuilder = default; var path: TextBuilder = default; var status: FileStatus = default;
+    defer { bytes_dispose(&list); line.dispose(); path.dispose(); }
+    try file_read_all(unpacked_path(folder, ".files", &path), 1 << 26, &list);
+    var text: ByteSpan = {data: list.data, length: list.length};
+    var title: ByteSpan = UnpackedTitle;
+    if !span_starts_with(text, title) { return FileError.NotFound; }
+    var lines = span_lines(span_slice(text, title.length, text.length));
+    foreach (var &known in &lines) {
+        var at: usize = 0;
+        for (var i = 0 .. 2) { if span_find(*known, " ", at, &at) { at++; } }
+        var name = span_slice(*known, at, known.length);
+        var error = file_status(unpacked_path(folder, name, &path), &status);
+        if error != 0 && error != convert(u32, FileError.NotFound) { return error; }
+        line.clear();
+        if error == 0 { unpacked_line(&line, name, &status); }
+        if !span_equal(line.span(), *known) { wrong.text(name).text("\n"); }
+    }
+    return line.failed || wrong.failed ? convert(u32, FileError.NoMemory) : convert(u32, FileError.None);
+}
