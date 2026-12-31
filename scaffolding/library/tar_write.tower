@@ -1,0 +1,79 @@
+import tower;
+import archive_entry;
+import byte_span;
+import bytes;
+import bytes_types;
+
+// Writes tar archives in the format of POSIX, which every tar program reads. They have neither
+// times nor owners, so the same entries give the same bytes on every computer.
+//
+//     tar_add(&out, {path: "tool/run", size: 12, executable: true, ..default}, data);
+//     tar_end(&out);
+//
+// A path has at most 100 bytes, and up to 155 more in front of one of its "/". A file has
+// less than 8 GiB.
+
+// Adds an entry, and for a file its contents of `size` bytes. False without memory, or for an
+// entry that this format can't hold. `out` stays as it was then.
+fn tar_add(out: ByteBuffer*, entry: ArchiveEntry, data: u8*): bool {
+    var path: ByteSpan = entry.path;
+    var folder = entry.kind == ArchiveKind.Folder;
+    if folder && span_ends_with(path, "/") { path.length--; }
+    var length = path.length;
+    if folder { length++; }
+    var prefix: usize = 0;
+    if length > 100 {
+        // The longest front that leaves something behind its "/".
+        for (var at: usize = 1; at < path.length && at <= 155; at++) { if path.data[at] == b'/' { prefix = at; } }
+        if prefix == 0 || length - prefix - 1 > 100 { return false; }
+    }
+    var target: ByteSpan = entry.target;
+    if path.length == 0 || target.length > 100 || entry.size >> 33 != 0 || entry.kind == ArchiveKind.Other
+        || (entry.size != 0 && (entry.kind != ArchiveKind.File || data == null)) { return false; }
+
+    var block: u8[512] = default;
+    var start = prefix == 0 ? 0 : prefix + 1;
+    copy(&block[0], path.data + start, path.length - start);
+    if folder { block[path.length - start] = b'/'; }
+    tar_octal(&block[100], 7, folder || entry.executable ? 493 : 420);   // rwxr-xr-x or rw-r--r--
+    tar_octal(&block[108], 7, 0);                                         // owner and group
+    tar_octal(&block[116], 7, 0);
+    tar_octal(&block[124], 11, entry.size);
+    tar_octal(&block[136], 11, 0);                                        // time
+    var types: u8[4] = {b'0', b'5', b'1', b'2'};
+    block[156] = types[convert(usize, entry.kind)];
+    if target.length != 0 { copy(&block[157], target.data, target.length); }
+    copy(&block[257], "ustar", 5);
+    copy(&block[263], "00", 2);
+    if prefix != 0 { copy(&block[345], path.data, prefix); }
+    // The sum of all bytes, with spaces in the place of the sum itself.
+    fill(&block[148], b' ', 8);
+    var sum: u64 = 0;
+    foreach (var byte in &block) { sum += convert(u64, byte); }
+    tar_octal(&block[148], 6, sum);
+    block[154] = 0;
+
+    var size = convert(usize, entry.size);
+    var padding = (512 - size % 512) % 512;
+    if !bytes_reserve(out, out.length + 512 + size + padding) { return false; }
+    bytes_append(out, &block[0], 512);
+    if size != 0 { bytes_append(out, data, size); }
+    var zeros: u8[512] = default;
+    return bytes_append(out, &zeros[0], padding);
+}
+
+// Two blocks of zeros, and more of them up to a multiple of 10240 bytes, as tar programs do.
+fn tar_end(out: ByteBuffer*): bool {
+    var zeros: u8[512] = default;
+    var count = (out.length / 512 + 2 + 19) / 20 * 20 - out.length / 512;
+    if !bytes_reserve(out, out.length + count * 512) { return false; }
+    for (var i: usize = 0 .. count) { bytes_append(out, &zeros[0], 512); }
+    return true;
+}
+
+fn tar_octal(field: u8*, digits: usize, value: u64): void {
+    for (var at = digits; at != 0; at--) {
+        field[at - 1] = b'0' + convert(u8, value & 7);
+        value >>= 3;
+    }
+}

@@ -1,0 +1,61 @@
+import library.testing;
+import archive_cases;
+import archive_entry;
+import byte_span;
+import bytes;
+import bytes_types;
+import format_error;
+import sha256;
+import tar_read;
+import tar_write;
+import text_builder;
+
+fn tar_written(archive: ByteBuffer*, digest: u8*, entries: u8*): void {
+    assert(tar_end(archive));
+    var state: Sha256; sha256_init(&state);
+    sha256_update(&state, archive.data, archive.length);
+    var found = sha256_finish(&state);
+    var hex: u8[64]; sha256_hex(&found, &hex[0]);
+    assert(span_equal({data: &hex[0], length: 64}, digest), "the bytes");
+    var log: ArchiveLog = default; defer log.text.dispose();
+    var tar: TarReader = {visitor: log.visitor(), ..default}; defer tar.dispose();
+    var sink = tar.sink();
+    assert(sink.write(sink.context, archive.data, archive.length) == FormatError.None && tar.finish() == FormatError.None);
+    archive_log_check(&log, entries);
+    bytes_dispose(archive);
+}
+
+// The digests are of what GNU tar 1.35 wrote for the same files, with --format=ustar --mtime=@0
+// --owner=0 --group=0 --numeric-owner --no-recursion, and for the links of Python's tarfile.
+test() {
+    var far = "tool/folder00/folder01/folder02/folder03/folder04/folder05/folder06/folder07/folder08/folder09/folder10/folder11/file.txt";
+    var block: u8[512]; fill(&block[0], b'b', 512);
+    var archive: ByteBuffer = default;
+    assert(tar_add(&archive, {path: "tool/run", size: 4, ..default}, "run\n"));
+    assert(tar_add(&archive, {path: "tool/empty", ..default}, null));
+    assert(tar_add(&archive, {path: "tool/block", size: 512, ..default}, &block[0]));
+    assert(tar_add(&archive, {path: far, size: 4, ..default}, "text"));
+    tar_written(&archive, "59606fbaba7e0f73150349030230dc9326646d3f925614a0af89f7f3c9e00c1e",
+        "file tool/run 2850271879\nfile tool/empty 0\nfile tool/block 2860623064\nfile tool/folder00/folder01/folder02/folder03/folder04/folder05/folder06/folder07/folder08/folder09/folder10/folder11/file.txt 999008199\n");
+    assert(tar_add(&archive, {path: "tool", kind: ArchiveKind.Folder, ..default}, null));
+    assert(tar_add(&archive, {path: "tool/run", size: 4, executable: true, ..default}, "run\n"));
+    tar_written(&archive, "6c0e98310ac41807f4563d5b891971e12fe402f3276f93b52fac96c92a0ec75b", "folder tool/\nfile tool/run 2850271879*\n");
+}
+
+test() {
+    var archive: ByteBuffer = default;
+    assert(tar_add(&archive, {path: "tool/same", target: "tool/run", kind: ArchiveKind.HardLink, ..default}, null));
+    assert(tar_add(&archive, {path: "tool/link", target: "run", kind: ArchiveKind.SymbolicLink, ..default}, null));
+    // What the format has no place for changes nothing.
+    var long: u8[202]; fill(&long[0], b'a', 201); long[201] = 0;
+    var before = archive.length;
+    assert(!tar_add(&archive, {path: &long[100], ..default}, null), "101 bytes without a folder");
+    long[60] = b'/';
+    assert(!tar_add(&archive, {path: &long[0], ..default}, null), "140 bytes after the folder");
+    assert(!tar_add(&archive, {path: "tool/link", target: &long[100], kind: ArchiveKind.SymbolicLink, ..default}, null), "a long target");
+    assert(!tar_add(&archive, {path: "tool/large", size: 8589934592, ..default}, "x"), "8 GiB");
+    assert(!tar_add(&archive, {path: "", ..default}, null), "no path");
+    assert(!tar_add(&archive, {path: "tool/pipe", kind: ArchiveKind.Other, ..default}, null), "a pipe");
+    assert(archive.length == before && before == 1024);
+    tar_written(&archive, "32da62299b0ba9d6829155cf185c1212461d3d229300e315c3bca2af4764d29e", "same tool/same -> tool/run\nlink tool/link -> run\n");
+}
