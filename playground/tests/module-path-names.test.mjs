@@ -191,6 +191,8 @@ test('every owned Tower source path has an ordinary dotted import spelling', asy
   const registry = 'tower_backend_native_targets.tower';
   const native = process.env.TOWER_NATIVE_BUILD || path.join(homedir(), '.cache', 'tower', 'native');
   available.set(registry, readFileSync(path.join(native, registry), 'utf8'));
+  // The compiler in WebAssembly imports this one. A build writes it, with the runtime for its programs as text.
+  available.set('tower_runtime.tower', 'import tower;\n');
   paths = [...available.keys(), ...towerFiles(fixtures).map(name => 'playground/tests/fixtures/' + name)];
   parser = await bedrockModuleHost({project:{library:'.'}});
   try {
