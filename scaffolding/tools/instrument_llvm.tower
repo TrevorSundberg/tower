@@ -50,6 +50,23 @@ extern fn LLVMAddGlobal(module: void*, type: void*, name: u8*): void*;
 extern fn LLVMSetInitializer(global: void*, value: void*): void;
 extern fn LLVMSetGlobalConstant(global: void*, constant: i32): void;
 extern fn LLVMSetLinkage(global: void*, linkage: u32): void;
+extern fn LLVMGetFirstBasicBlock(function: void*): void*;
+extern fn LLVMGetNextBasicBlock(block: void*): void*;
+extern fn LLVMGetFirstInstruction(block: void*): void*;
+extern fn LLVMGetNextInstruction(instruction: void*): void*;
+extern fn LLVMGetInstructionOpcode(instruction: void*): u32;
+extern fn LLVMGetOperand(value: void*, index: u32): void*;
+extern fn LLVMGetModuleDataLayout(module: void*): void*;
+extern fn LLVMStoreSizeOfType(layout: void*, type: void*): u64;
+extern fn LLVMVoidTypeInContext(context: void*): void*;
+extern fn LLVMInt64TypeInContext(context: void*): void*;
+extern fn LLVMFunctionType(result: void*, parameters: void**, count: u32, variadic: i32): void*;
+extern fn LLVMAddFunction(module: void*, name: u8*, type: void*): void*;
+extern fn LLVMConstInt(type: void*, value: u64, signed: i32): void*;
+extern fn LLVMCreateBuilderInContext(context: void*): void*;
+extern fn LLVMDisposeBuilder(builder: void*): void;
+extern fn LLVMPositionBuilderBefore(builder: void*, instruction: void*): void;
+extern fn LLVMBuildCall2(builder: void*, type: void*, function: void*, arguments: void**, count: u32, name: u8*): void*;
 extern fn LLVMGetTargetFromTriple(triple: u8*, target: void**, error: u8**): i32;
 extern fn LLVMCreateTargetMachine(target: void*, triple: u8*, cpu: u8*, features: u8*, level: u32, relocation: u32, model: u32): void*;
 extern fn LLVMDisposeTargetMachine(machine: void*): void;
@@ -68,6 +85,8 @@ extern fn puts(text: u8*): i32;
 var FunctionAttributes: u32 = ~convert(u32, 0);
 var ReturnVerificationStatus: u32 = 2;
 var PrivateLinkage: u32 = 9;
+var LoadOpcode: u32 = 27;
+var StoreOpcode: u32 = 28;
 var OptimizeLess: u32 = 1;
 var RelocationPic: u32 = 2;
 var ObjectFile: u32 = 1;
@@ -76,6 +95,7 @@ struct Instrumentation {
     attribute: u8*;     // what the pass looks for on a function
     passes: u8*;
     keeps_frames: bool; // the runtime finds a stack through frame pointers
+    threads: bool;      // looks for data races
     races: bool;        // for our own race checker
 }
 
@@ -84,11 +104,11 @@ fn instrumentation_of(kind: u8*, out: Instrumentation*): bool {
     if span_equal(name, "memory") || span_equal(name, "address") {
         *out = {attribute: "sanitize_address", passes: "asan", keeps_frames: true, ..default};
     } else if span_equal(name, "thread") {
-        *out = {attribute: "sanitize_thread", passes: "tsan-module,function(tsan)", ..default};
+        *out = {attribute: "sanitize_thread", passes: "tsan-module,function(tsan)", threads: true, ..default};
     } else if span_equal(name, "races") {
         // Loads and stores of plain locals disappear first. Nothing is inlined yet, so a
         // report still names the function that a reader finds in the source.
-        *out = {attribute: "sanitize_thread", passes: "function(sroa,early-cse,simplifycfg),function(tsan)", races: true, ..default};
+        *out = {attribute: "sanitize_thread", passes: "function(sroa,early-cse,simplifycfg),function(tsan)", threads: true, races: true, ..default};
     } else { return false; }
     return true;
 }
@@ -108,6 +128,31 @@ fn run_passes(module: void*, passes: u8*, machine: void*): bool {
     puts(message);
     LLVMDisposeErrorMessage(message);
     return false;
+}
+
+// LLVM's pass leaves out loads and stores of other sizes than 1, 2, 4, 8 and 16 bytes, like
+// those of long vectors. Both runtimes have a call for any size.
+fn check_other_sizes(context: void*, module: void*): void {
+    var layout = LLVMGetModuleDataLayout(module);
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var at = LLVMGetFirstInstruction(block); at != null; at = LLVMGetNextInstruction(at)) {
+                var stores = LLVMGetInstructionOpcode(at) == StoreOpcode;
+                if !stores && LLVMGetInstructionOpcode(at) != LoadOpcode { continue; }
+                var size = LLVMStoreSizeOfType(layout, LLVMTypeOf(stores ? LLVMGetOperand(at, 0) : at));
+                if size <= 16 && (size & (size - 1)) == 0 { continue; }
+                var bytes = LLVMInt64TypeInContext(context);
+                var arguments: void*[2] = {LLVMGetOperand(at, stores ? 1 : 0), LLVMConstInt(bytes, size, 0)};
+                var types: void*[2] = {LLVMTypeOf(arguments[0]), bytes};
+                var type = LLVMFunctionType(LLVMVoidTypeInContext(context), &types[0], 2, 0);
+                var name = stores ? "__tsan_write_range" : "__tsan_read_range";
+                LLVMPositionBuilderBefore(builder, at);
+                LLVMBuildCall2(builder, type, LLVMGetNamedFunction(module, name) ?? LLVMAddFunction(module, name, type), &arguments[0], 2, "");
+            }
+        }
+    }
 }
 
 // LLVM's pass hands the return address of every function that starts to __tsan_func_entry,
@@ -224,6 +269,7 @@ fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
     }
     if definitions == 0 && LLVMGetFirstGlobal(module) == null { puts("Input defines nothing to instrument"); return false; }
     if !run_passes(module, kind.passes, null) { return false; }
+    if kind.threads { check_other_sizes(context, module); }
     if kind.races {
         name_functions(context, module);
         rename_for_races(module);

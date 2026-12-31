@@ -54,6 +54,8 @@ export fn __tsan_vptr_update(address: u64, value: u64): void { access(address, 8
 fn range(address: void*, size: usize, kind: u64, where: u64): void {
     if size != 0 { access_slowly(bits(u64, address), size, kind, where); }
 }
+export fn __tsan_read_range(address: void*, size: usize): void { range(address, size, PlainRead, *return_place()); }
+export fn __tsan_write_range(address: void*, size: usize): void { range(address, size, PlainWrite, *return_place()); }
 export fn __tsan_memcpy(target: void*, source: void*, size: usize): void* {
     range(source, size, PlainRead, *return_place());
     range(target, size, PlainWrite, *return_place());
