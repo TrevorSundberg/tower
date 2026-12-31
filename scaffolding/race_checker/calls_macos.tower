@@ -12,6 +12,7 @@ extern fn dispatch_semaphore_wait(signal: void*, timeout: u64): i64;
 extern fn dispatch_semaphore_signal(signal: void*): i64;
 extern fn os_unfair_lock_lock(gate: void*): void;
 extern fn os_unfair_lock_unlock(gate: void*): void;
+extern fn dispatch_once_f(control: i64*, context: void*, initialize: function(void, void*)): void;
 
 export fn race_call_os_unfair_lock_lock(gate: void*): void {
     lock_use(gate, *return_place());
@@ -22,6 +23,19 @@ export fn race_call_os_unfair_lock_unlock(gate: void*): void {
     lock_use(gate, *return_place());
     sync_publish(thread_now(), bits(u64, gate));
     os_unfair_lock_unlock(gate);
+}
+// One thread initializes something, and whoever comes later knows all that it did.
+struct Once { control: void*; context: void*; initialize: function(void, void*); }
+export fn race_call_dispatch_once_f(control: i64*, context: void*, initialize: function(void, void*)): void {
+    lock_use(bits(void*, control), *return_place());
+    var once: Once = {control: bits(void*, control), context: context, initialize: initialize};
+    dispatch_once_f(control, bits(void*, &once), once_run);
+    sync_learn(thread_now(), bits(u64, control));
+}
+fn once_run(argument: void*): void {
+    var once = bits(Once*, argument);
+    once.initialize(once.context);
+    sync_publish(thread_now(), bits(u64, once.control));
 }
 export fn race_call_dispatch_semaphore_signal(signal: void*): i64 {
     sync_publish(thread_now(), bits(u64, signal));

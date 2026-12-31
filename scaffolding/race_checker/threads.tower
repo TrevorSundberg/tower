@@ -19,6 +19,7 @@ struct RaceThread {
     frames_end: Frame*;
 
     frames: Frame*;
+    once: void*;            // what calls_linux.tower initializes in it right now
     next: RaceThread*;      // among all
     next_ended: RaceThread*;
     number: u32;            // 0 is the main thread

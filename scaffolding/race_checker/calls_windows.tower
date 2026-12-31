@@ -18,6 +18,8 @@ extern fn CloseHandle(handle: void*): i32;
 extern fn AcquireSRWLockExclusive(gate: void*): void;
 extern fn ReleaseSRWLockExclusive(gate: void*): void;
 extern fn SleepConditionVariableSRW(condition: void*, gate: void*, milliseconds: u32, flags: u32): i32;
+extern fn InitOnceBeginInitialize(control: usize*, flags: u32, pending: i32*, context: void**): i32;
+extern fn InitOnceComplete(control: usize*, flags: u32, context: void*): i32;
 extern fn CreateThreadpoolWork(callback: function(void, void*, void*, void*), argument: void*, environment: void*): void*;
 extern fn SubmitThreadpoolWork(work: void*): void;
 extern fn WaitForThreadpoolWorkCallbacks(work: void*, cancel: i32): void;
@@ -79,6 +81,19 @@ export fn race_call_SleepConditionVariableSRW(condition: void*, gate: void*, mil
     var status = SleepConditionVariableSRW(condition, gate, milliseconds, flags);
     sync_learn(thread_now(), bits(u64, gate));
     return status;
+}
+
+// One thread initializes something, and whoever comes later knows all that it did.
+export fn race_call_InitOnceBeginInitialize(control: usize*, flags: u32, pending: i32*, context: void**): i32 {
+    lock_use(bits(void*, control), *return_place());
+    var status = InitOnceBeginInitialize(control, flags, pending, context);
+    sync_learn(thread_now(), bits(u64, control));
+    return status;
+}
+export fn race_call_InitOnceComplete(control: usize*, flags: u32, context: void*): i32 {
+    lock_use(bits(void*, control), *return_place());
+    sync_publish(thread_now(), bits(u64, control));
+    return InitOnceComplete(control, flags, context);
 }
 
 // Work for the threads that Windows keeps. Whoever hands it in publishes at its address, and

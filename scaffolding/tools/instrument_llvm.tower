@@ -224,6 +224,7 @@ fn rename_for_races(module: void*): void {
     var prefix = "race_call_";
     rename_calls(module, prefix, "CreateThread WaitForSingleObject WaitForMultipleObjects CloseHandle");
     rename_calls(module, prefix, "AcquireSRWLockExclusive ReleaseSRWLockExclusive SleepConditionVariableSRW");
+    rename_calls(module, prefix, "InitOnceBeginInitialize InitOnceComplete pthread_once dispatch_once_f");
     rename_calls(module, prefix, "CreateThreadpoolWork SubmitThreadpoolWork WaitForThreadpoolWorkCallbacks CloseThreadpoolWork");
     rename_calls(module, prefix, "HeapAlloc HeapReAlloc HeapFree");
     rename_calls(module, prefix, "pthread_create pthread_join pthread_mutex_lock pthread_mutex_unlock");
@@ -240,7 +241,7 @@ fn refuses_races(module: void*): bool {
         || refuses(module, "EnterCriticalSection TryEnterCriticalSection SleepConditionVariableCS InitOnceExecuteOnce", false, unknown)
         || refuses(module, "SetEvent ReleaseSemaphore ReleaseMutex ExitThread", false, unknown)
         || refuses(module, "pthread_mutex_trylock pthread_mutex_timedlock pthread_cond_wait pthread_cond_timedwait", false, unknown)
-        || refuses(module, "pthread_rwlock_rdlock pthread_rwlock_wrlock pthread_spin_lock pthread_once pthread_exit sem_timedwait", false, unknown)
+        || refuses(module, "pthread_rwlock_rdlock pthread_rwlock_wrlock pthread_spin_lock pthread_exit sem_timedwait", false, unknown)
         || refuses(module, "os_unfair_lock_trylock dispatch_async dispatch_sync dispatch_once", false, unknown)
         || refuses(module, "malloc calloc realloc free memcpy memmove memset", true,
             "The race checker calls this function itself, so leave out the module that defines it:");

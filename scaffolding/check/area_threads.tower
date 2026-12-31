@@ -32,9 +32,12 @@ struct RacingCase { name: u8*; one: u8*; other: u8*; }
 struct CalmCase { name: u8*; prints: u8*; }
 fn race_programs(check: Check*, kind: u8*, report: u8*): void {
     add_part(check, {name: "threads/race-programs", source: "{scaffolding}/tests/race_programs.tower", ..default});
-    checked_program(check, kind, "threads/race-programs", "threads/race-programs core/clock core/threads core/memory");
+    add_part(check, {name: "threads/once", source: "{scaffolding}/backend/target_once_{os}.tower", ..default});
+    set(check, "once", check.system == CheckSystem.Windows ? "threads/once"
+        : check.system == CheckSystem.Linux ? "threads/once find:backend_register_targets" : "threads/once find:backend_targets_once_entry");
+    checked_program(check, kind, "threads/race-programs", "threads/race-programs {once} core/clock core/threads core/memory");
     set(check, "report", report);
-    var racing: RacingCase[14] = {
+    var racing: RacingCase[15] = {
         {name: "plain", one: "add_one", other: "main_adds_one"},
         {name: "one-lock", one: "add_with_gate", other: "main_adds_one"},
         {name: "two-locks", one: "add_with_gate", other: "main_adds_with_other_gate"},
@@ -47,6 +50,7 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
         {name: "freed-memory", one: "write_block", other: "race_freed_memory"},
         {name: "freed-lock", one: "enter_and_leave", other: "race_freed_lock"},
         {name: "reused-memory", one: "write_block", other: "race_reused_memory"},
+        {name: "once", one: "backend_register_targets", other: "main_reads_registered"},
         {name: "pool", one: "pool_adds_one", other: "work_pool_entry"},
         // LLVM's checker does not find this one. Its authors say so in tsan_interface_atomic.cpp.
         {name: "relaxed-overwrite", one: "give_and_overwrite", other: "main_takes_second"}
@@ -57,9 +61,9 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
         step(check, {name: "threads/{kind} finds {case}", run: "{build}/{kind}/threads/race-programs{exe} {case}", status: 66,
             shows: "{report}\n{one}\n{other}", ..default});
     }
-    var calm: CalmCase[9] = {
+    var calm: CalmCase[10] = {
         {name: "calm-locks", prints: "4000"}, {name: "calm-flag", prints: "2000"}, {name: "calm-counter", prints: "4004\n4"},
-        {name: "calm-signals", prints: "2000"}, {name: "calm-start-and-join", prints: "4928"},
+        {name: "calm-signals", prints: "2000"}, {name: "calm-once", prints: "168"}, {name: "calm-start-and-join", prints: "4928"},
         {name: "calm-readers", prints: "64000"}, {name: "calm-moved-blocks", prints: "116400"},
         {name: "calm-moved-stacks", prints: "Threads got the stacks of earlier ones"}, {name: "calm-pool", prints: "2646700"}
     };

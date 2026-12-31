@@ -17,6 +17,7 @@ extern fn pthread_barrier_wait(barrier: void*): i32;
 extern fn sem_post(signal: void*): i32;
 extern fn sem_wait(signal: void*): i32;
 extern fn sem_trywait(signal: void*): i32;
+extern fn pthread_once(control: void*, initialize: function(void)): i32;
 
 export fn race_call_pthread_mutex_lock(mutex: void*): i32 {
     lock_use(mutex, *return_place());
@@ -45,6 +46,26 @@ export fn race_call_sem_trywait(signal: void*): i32 {
     var status = sem_trywait(signal);
     if status == 0 { sync_learn(thread_now(), bits(u64, signal)); }
     return status;
+}
+
+// One thread initializes something, and whoever comes later knows all that it did. glibc hands
+// nothing to the initializer, so the thread keeps what it has to call.
+struct Once { control: void*; initialize: function(void); }
+export fn race_call_pthread_once(control: void*, initialize: function(void)): i32 {
+    lock_use(control, *return_place());
+    var thread = thread_now();
+    var outer = thread.once;
+    var once: Once = {control: control, initialize: initialize};
+    thread.once = bits(void*, &once);
+    var status = pthread_once(control, once_run);
+    thread.once = outer;
+    if status == 0 { sync_learn(thread, bits(u64, control)); }
+    return status;
+}
+fn once_run(): void {
+    var once = bits(Once*, thread_now().once);
+    once.initialize();
+    sync_publish(thread_now(), bits(u64, once.control));
 }
 
 // Nobody leaves a barrier before all have arrived, so each learns from all others. A slow one
