@@ -9,6 +9,7 @@ import library.libc;
 import library.program;
 import library.text_builder;
 import library.vector;
+import lines;
 import steps;
 import tested;
 
@@ -22,6 +23,8 @@ import tested;
 //     {check} do without PATH TEXT...    fails if the file, or one in the folder, holds a text. A slash
 //                                   in it also stands for a backslash
 //     {check} do keep FILE... -- COMMAND    ends like the command, but fails if it touched a file
+//     {check} do lines FILE PATTERN...    fails unless the lines of a file are as wanted, see lines.tower
+//     {check} do output PATTERN... -- COMMAND    the same for what a command prints
 //     {check} do tested LISTS SOURCES INPUT...    fails if a test block did not run, see tested.tower
 //
 // They print nothing when all is well. {check} is a program of its own, made from this file
@@ -41,8 +44,10 @@ fn run_helper(words: vector(u8*)*): i32 {
     if name == "same" && count == 3 { return report(same_paths(words.data[1], words.data[2])); }
     if name == "without" && count > 2 { return without_texts(words); }
     if name == "keep" { return keep_files(words); }
+    if name == "lines" && count > 2 { return lines_of_file(words.data[1], words.data[1], words, 2, count); }
+    if name == "output" { return lines_of_command(words); }
     if name == "tested" && count > 2 { return tested(words); }
-    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do write FILE TEXT, do same LEFT RIGHT, do without PATH TEXT..., do keep FILE... -- COMMAND, or do tested LISTS SOURCES INPUT...");
+    program_print("Usage: do copy FROM TO, do copy-files FROM TO NAME..., do link FROM TO, do write FILE TEXT, do same LEFT RIGHT, do without PATH TEXT..., do keep FILE... -- COMMAND, do lines FILE PATTERN..., do output PATTERN... -- COMMAND, or do tested LISTS SOURCES INPUT...");
     return 2;
 }
 fn report(problem: u8*): i32 {
@@ -117,6 +122,28 @@ fn keep_files(words: vector(u8*)*): i32 {
         if !span_equal({data: data.data, length: data.length}, text) { return report(problem_with("The command changed", words.data[i], "")); }
     }
     return process.status;
+}
+
+fn lines_of_file(name: u8*, path: u8*, words: vector(u8*)*, first: usize, end: usize): i32 {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var error = file_read_all(path, maxof(usize) - 1, &text);
+    if error != 0 { return report(problem_with("Cannot read", path, file_error_text(error))); }
+    var faults: TextBuilder = default; defer faults.dispose();
+    lines_check(name, {data: text.data, length: text.length}, words, first, end, &faults);
+    if faults.buffer.length == 0 { return 0; }
+    program_print(faults.c_text());
+    return 1;
+}
+// Looks at the standard output of a command, which has to end with status 0.
+fn lines_of_command(words: vector(u8*)*): i32 {
+    var end: usize = 1;
+    while end < words.length && words.data[end] != "--" { end++; }
+    if end + 1 >= words.length || !vector_push(words, null) { return report("do output PATTERN... -- COMMAND: there is no command"); }
+    var name = words.data[end + 1];
+    var process: ChildProcess = default;
+    if !process_start(&process, words.data + end + 1, "output.txt") || !process_wait(&process) { return report(problem_with("Cannot run", name, "")); }
+    if process.status != 0 { return report(problem_with("Status other than 0 of", name, "")); }
+    return lines_of_file(name, "output.txt", words, 1, end);
 }
 
 // Says what stands around the text in each file that holds one.

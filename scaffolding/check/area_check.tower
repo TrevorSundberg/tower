@@ -42,11 +42,16 @@ fn area_check(check: Check*): void {
     }
     step(check, {name: "check/links for macOS", run: "{tower} {scaffolding}/check/check.tower --target arm64-apple-macos11 -o {build}/check/check-macos --link {scaffolding}/targets/libSystem.tbd --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --depfile {build}/check/check-macos.d",
         makes: "check/check-macos", depfile: "{build}/check/check-macos.d", ..default});
-    var modules = span_split("steps build digests order depfile downloads used_files", " ");
+    var modules = span_split("steps build digests order depfile downloads used_files lines", " ");
     foreach (var &module in &modules) {
         set(check, "module", check_copy(*module));
         step(check, {name: "check/{module}", run: "{first} --test {scaffolding}/check/{module}_test.tower --foundation {scaffolding}/foundation.tower",
             reads: "{scaffolding}/check {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
             shows: "passed for", ..default});
     }
+    // They say nothing when all is as wanted.
+    step(check, {name: "check/lines of a file", run: "{check} do lines {scaffolding}/check/lines.tower '1fn lines_check(' '-fn no_such_function('", silent: true, ..default});
+    step(check, {name: "check/lines that a file lacks", run: "{check} do lines {scaffolding}/check/lines.tower '+fn no_such_function('", status: 1,
+        shows: "lines.tower has no line like fn no_such_function(", ..default});
+    step(check, {name: "check/lines of a command", run: "{check} do output +42$ -43 -- {first} {scaffolding}/tests/driver_inputs/statement.tower --interpret", silent: true, ..default});
 }

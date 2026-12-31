@@ -1,0 +1,52 @@
+import tower;
+import library.byte_span;
+import library.text_builder;
+import library.vector;
+import steps;
+
+// Lines that a text must have or must not have, such as LLVM's form of a program or the names
+// in an object file. The first byte of a pattern says how many lines fit it: "+" at least one,
+// "1" exactly one, "-" none. "+call *@answer(" wants a line with "call " and somewhere behind
+// it "@answer(". A "$" as the last byte is the end of the line.
+
+// Writes down each pattern in words[first .. end] that does not hold. `name` says whose text it is.
+fn lines_check(name: u8*, text: ByteSpan, words: vector(u8*)*, first: usize, end: usize, faults: TextBuilder*): void {
+    for (var i = first .. end) {
+        var pattern = words.data[i];
+        var wanted = pattern + 1;
+        var line: ByteSpan = default;
+        var count = lines_like(text, wanted, &line);
+        var kind = pattern[0];
+        if (kind == b'+' && count != 0) || (kind == b'1' && count == 1) || (kind == b'-' && count == 0) { continue; }
+        faults.text(faults.buffer.length == 0 ? "" : "\n").text(name);
+        if kind != b'+' && kind != b'1' && kind != b'-' { faults.text(": a pattern begins with +, 1 or -, not like ").text(pattern); }
+        else if kind == b'-' { faults.text(" must not have ").text(line); }
+        else if count == 0 { faults.text(" has no line like ").text(wanted); }
+        else { faults.text(" has ").value(convert(u64, count)).text(" lines like ").text(wanted); }
+    }
+}
+
+// How many lines the pattern describes. `first` is the first of them.
+fn lines_like(text: ByteSpan, pattern: u8*, first: ByteSpan*): usize {
+    var count: usize = 0;
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        if !line_matches(line, pattern) { continue; }
+        if count == 0 { *first = *line; }
+        count++;
+    }
+    return count;
+}
+fn line_matches(line: ByteSpan, pattern: ByteSpan): bool {
+    var at: usize = 0;
+    var parts = span_split(pattern, "*");
+    foreach (var &part in &parts) {
+        if part.data + part.length == pattern.data + pattern.length && span_ends_with(part, "$") {
+            var last = span_slice(part, 0, part.length - 1);
+            return span_ends_with(line, last) && line.length - last.length >= at;
+        }
+        if !span_find(line, part, at, &at) { return false; }
+        at += part.length;
+    }
+    return true;
+}
