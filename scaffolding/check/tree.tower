@@ -257,8 +257,9 @@ fn remove_added(place: Place*, run: Engine*, line: TextBuilder*): bool {
     }
     return true;
 }
-// Restores what somebody changed or added below files/ since Git wrote it. What passed after
-// the last look may have read it, so those results go too. `run` is what ran, or null.
+// Restores what somebody changed or added below files/ since Git wrote it. If a check was
+// killed, what passed in it may have read that, so those results go too. `run` is what ran, or
+// null before a run.
 fn restore_files(place: Place*, run: Engine*): bool {
     var changed: GitRun = default;
     var changed_words: u8*[7] = {"git", "-c", ExactFiles, "diff-files", "--name-only", "-z", null};
@@ -277,8 +278,8 @@ fn restore_files(place: Place*, run: Engine*): bool {
     if list.length != 0 && !git(place, &restore_words[0], null, changed.output, null) { return false; }
     if !remove_added(place, run, &line) { return false; }
     var results = place_path(place, "/results-new.txt"); defer free(results);
-    file_remove(results);
-    say_line(run == null ? "Something wrote into the files under test. They are restored, and what passed after that does not count:"
+    if run == null && file_read_all(results, 1 << 30, &list) == 0 && !ended_well(&list) { file_remove(results); }
+    say_line(run == null ? "Something wrote into the files under test. They are restored:"
         : "FAILED: a step wrote into {repo}. That is restored, and what passed in this run does not count:", line.c_text(), "");
     return true;
 }
@@ -375,7 +376,11 @@ fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
     var listing: ByteBuffer = default;
     var path = plain_text(state, "/git/listing"); defer free(path);
     if file_read_all(path, 1 << 30, &listing) != 0 || !read_tree(&opened.files, &listing, tree) { say_line("Cannot read ", path, ""); return false; }
-    return true;
+    var place: Place = {state: state, ..default};
+    var mark: FilesMark = default; defer bytes_dispose(&mark.text);
+    read_mark(&place, &mark);
+    // An older check program that starts this one may not have looked at the files.
+    return mark.tree.length != 0 || write_mark(&place, tree);
 }
 // Makes the check program of the files under test, unless it is there. A table of one row.
 fn make_program(place: Place*, tree: u8*): i32 {
@@ -476,9 +481,9 @@ fn check_inside(words: vector(u8*)*, fill: function(bool, Check*, u8*)): i32 {
     if !open_engine(&opened, state, words.data[2]) { return 2; }
     var status = run_steps(&opened.engine, &names);
     if opened.engine.ran != 0 { clean_store(&opened.results, store_limit(state)); }
+    if status != 2 && !files_kept(state, &opened.engine) { opened.engine.spoiled = true; status = 1; results_drop(&opened.results); }
     if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }
     if status == 2 { return 2; }
-    if !files_kept(state, &opened.engine) { opened.engine.spoiled = true; status = 1; }
     say_summary(&opened.engine);
     if !strictly || status != 0 { return status; }
     var strict: Strict = default;

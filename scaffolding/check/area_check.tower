@@ -21,11 +21,12 @@ fn area_check(check: Check*): void {
         shows: "PASS private copy", threads: 2, ..default});
     tool(check, "check/fetch-checks", "check/fetch_checks.tower");
     step(check, {name: "check/unpacking and downloads", run: "{build}/check/fetch-checks{exe}", shows: "PASS downloads", ..default});
-    // What a system does by itself is in host/. All of that compiles on every computer.
+    // What a system does by itself is in host/. All of that compiles on every computer. The
+    // checked-in compiler does not know atomic words on arm64-apple-macos11.
     var triples = span_split("x86_64-pc-linux-gnu x86_64-pc-windows-msvc arm64-apple-macos11", " ");
     foreach (var &triple in &triples) {
         set(check, "for", check_copy(*triple));
-        step(check, {name: "check/compiles for {for}", run: "{first} {scaffolding}/check/check.tower --target {for} --emit object -o {build}/check/{for}.o --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --depfile {build}/check/{for}.d",
+        step(check, {name: "check/compiles for {for}", run: "{tower} {scaffolding}/check/check.tower --target {for} --emit object -o {build}/check/{for}.o --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --depfile {build}/check/{for}.d",
             makes: "check/{for}.o", depfile: "{build}/check/{for}.d", ..default});
     }
     var modules = span_split("steps build digests order depfile downloads", " ");

@@ -16,6 +16,7 @@ import library.threads;
 import library.vector;
 import order;
 import programs;
+import results;
 import steps;
 import tree;
 import tree_types;
@@ -39,10 +40,6 @@ fn put_file(path: u8*, text: u8*): bool {
     if bytes_assign_text(&parent, path, strlen(path)) && path_parent(&parent) { directory_create(parent.data); }
     return file_write_atomic(path, text, strlen(text)) == 0;
 }
-fn wait_for_file(path: u8*): bool {
-    for (var i = 0 .. 3000) { if file_exists(path) { return true; } pause(10); }
-    return false;
-}
 
 fn child(words: vector(u8*)*): i32 {
     var word = words.data[1]; var path = words.data[2];
@@ -56,7 +53,7 @@ fn child(words: vector(u8*)*): i32 {
     if word == "wait" {
         // Says that it runs, and goes on when it may.
         put_file(plain_text(path, "-runs"), "");
-        if !wait_for_file(path) { return 3; }
+        while !file_exists(path) { pause(10); }
         print_text("waited");
         return words.length < 4 || put_file(words.data[3], "x") ? 0 : 3;
     }
@@ -128,7 +125,8 @@ fn Tester_wants(tester: Tester*, process: ChildProcess*, output: u8*, status: i3
     foreach (var &line in &lines) {
         if process.status == status && span_contains(text, *line) { continue; }
         var message: TextBuilder = default; defer message.dispose();
-        message.format("The check ended with status {} instead of {}, or did not print: {}\n").value(process.status).value(status).text(*line);
+        if process.status != status { message.format("The check ended with status {} instead of {}\n").value(process.status).value(status); }
+        else { message.text("The check did not print: ").text(*line).text("\n"); }
         print_text(message.c_text());
         platform_write(1, text.data, text.length);
         trap("The check did something else", 0);
@@ -204,23 +202,42 @@ fn check_repository(tester: Tester*): void {
     tester.put("/table.txt", "spoil");
     tester.run(null, null, 1, "FAILED: a step wrote into {repo}\nsub/new.txt (new), while this ran: \nt/spoil\nFAILED: 2 steps ran, 1 result was still valid");
     assert(!file_exists(tester.kept("/files/sub/new.txt")), "it is gone again");
+    tester.run(null, null, 1, "FAILED: a step wrote into {repo}\nFAILED: 2 steps ran, 1 result was still valid. ");
     tester.put("/table.txt", "nothing");
     tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");
     // Somebody else who writes into the private copy.
     assert(put_file(tester.kept("/files/a.txt"), "text 4") && file_remove(tester.kept("/files/sub/b.txt")) == 0, "change the private copy");
-    tester.run(null, null, 0, "Something wrote into the files under test\n    a.txt\n    sub/b.txt\nPassed: 0 steps ran, 2 results were still valid");
+    tester.run(null, null, 0, "Something wrote into the files under test. They are restored:\n    a.txt\n    sub/b.txt\nPassed: 0 steps ran, 2 results were still valid");
     assert(get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 3") && file_exists(tester.kept("/files/sub/b.txt")), "they are back");
+    // In a check that was killed, a step may have read that.
+    tester.put("/a.txt", "text 4");
+    tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");
+    var lines = tester.kept("/results-new.txt");
+    assert(get_file(lines, &tester.text) && ended_well(&tester.text) && file_write_atomic(lines, tester.text.data, tester.text.length - 2) == 0
+        && put_file(tester.kept("/files/a.txt"), "text 5"), "a killed check");
+    tester.run(null, null, 0, "    a.txt\nPassed: 1 step ran, 1 result was still valid");
+    // An older check program wrote down only the tree, and starts the one of these files.
+    var mark = tester.kept("/git/files.txt");
+    assert(get_file(mark, &tester.text) && tester.text.length > 40 && file_write_atomic(mark, tester.text.data, 40) == 0, "a mark without a look");
+    var words: u8*[6] = {tester.me, "--inside", tester.state, check_copy({data: tester.text.data, length: 40}), "--fresh", null};
+    var inner: ChildProcess = default;
+    var environment: Environment = default; defer environment.dispose();
+    tester.environment(&environment);
+    var options: ProcessOptions = {environment: environment.list(), output: plain_text(tester.base, "/inner.txt"), tree: true, ..default};
+    assert(process_open(&inner, &words[0], &options), "start the check program of these files");
+    tester.wants(&inner, options.output, 0, "Passed: 2 steps ran, 0 results were still valid");
 
     // Two checks of one clone: the second waits. The files of the first stay as they were.
     tester.put("/table.txt", "wait");
     var process: ChildProcess = default; var second: ChildProcess = default;
     var output = plain_text(tester.base, "/first.txt"); var other = plain_text(tester.base, "/second.txt");
     tester.start(null, null, output, &process);
-    assert(wait_for_file(plain_text(tester.base, "/checks/go-runs")), "the first one runs");
+    var runs = plain_text(tester.base, "/checks/go-runs");
+    while !file_exists(runs) { assert(!process_ended(&process), "the first one runs"); pause(10); }
     tester.put("/a.txt", "text 5");
     tester.start(null, null, other, &second);
-    for (var i = 0 .. 3000) { if get_file(other, &tester.text) && tester.text.length != 0 { break; } pause(10); }
-    assert(!process_ended(&second) && get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 3"), "the second one waits");
+    while !get_file(other, &tester.text) || tester.text.length == 0 { assert(!process_ended(&second), "the second one says that it waits"); pause(10); }
+    assert(!process_ended(&second) && get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 4"), "the second one waits");
     assert(put_file(plain_text(tester.base, "/checks/go"), ""), "go on");
     tester.wants(&process, output, 0, "Passed: 1 step ran, 2 results were still valid");
     tester.wants(&second, other, 0, "Another check of this clone is running\nPassed: 1 step ran, 2 results were still valid");

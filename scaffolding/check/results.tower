@@ -22,7 +22,7 @@ import steps;
 //     h 17 SIZE MODIFIED DIGEST               the digest of path 17 when it had this size and time
 //     f 17                                    that is not known any more
 //     r NAME<tab>KEY LIST READ TIME PROCESSOR MEMORY MADE,MADE<tab>NOTES
-//     e                                       the check ended by itself
+//     e                                       the check ended by itself, and {repo} was as before
 //
 // New lines go to a second file the moment a step has passed, so a killed check loses
 // nothing. The next start puts both together, and leaves out old results if it gets long.
@@ -79,7 +79,7 @@ fn results_open(results: Results*, message: TextBuilder*): bool {
     while more.length > 0 && more.data[more.length - 1] != b'\n' { more.length--; }
     if !bytes_append(&all, more.data, more.length) { no_memory(); }
     read_result_lines(results, &all);
-    if more.length != 0 && more.data[more.length - 2] != b'e' {
+    if more.length != 0 && !ended_well(&more) {
         // Nobody knows what the steps wrote that ran when it was killed.
         var line: TextBuilder = default; defer line.dispose();
         for (var i: usize = 0 .. results.files.items.length) {
@@ -99,6 +99,14 @@ fn results_open(results: Results*, message: TextBuilder*): bool {
     var error = file_open_write(results_path(results, "results-new.txt", &path), &results.file);
     if error != 0 { message.format("Cannot write {}: {}").text(path.data).text(file_error_text(error)); return false; }
     return true;
+}
+// Whether the check that wrote these lines ended by itself.
+fn ended_well(lines: ByteBuffer*): bool { return lines.length > 1 && lines.data[lines.length - 2] == b'e' && lines.data[lines.length - 1] == b'\n'; }
+// Forgets what passed in this run.
+fn results_drop(results: Results*): void {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if results.file != null { file_finish(results.file); results.file = null; }
+    file_remove(results_path(results, "results-new.txt", &path));
 }
 // False if something could not be written.
 fn results_close(results: Results*): bool {
