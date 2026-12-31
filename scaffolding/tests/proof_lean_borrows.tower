@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import proof_program;
 import utility_checks;
 import proof_lean_nat;
 import proof_lean_image;
@@ -24,33 +25,23 @@ extern fn semantic_size(t: FoundationType*): usize;
 
 extern fn semantic_alignment(t: FoundationType*): usize;
 
-fn borrow_width(root: u8*, path: u8*, width: u32, fixture: bool, shared: bool*): bool {
-    var bedrock: vector(u8) = default;
-    var foundation: vector(u8) = default;
+fn borrow_width(root: ProofRoot*, path: u8*, width: u32, fixture: bool, shared: bool*): bool {
     var source: ByteBuffer = default;
-    defer bedrock.dispose();
-    defer foundation.dispose();
     defer bytes_dispose(&source);
-    units_read(root, "/bedrock.tower", &bedrock);
-    units_read(root, "/foundation.tower", &foundation);
     if !driver_read_file(path, &source) {
         return false;
     }
-    var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock.data, foundation.data, root);
+    var batch = proof_compile(root, path, source.data, source.length, width);
     if batch == null {
         return false;
     }
-    defer frontend_units_close(batch);
-    if !frontend_units_source(batch, 1, path, source.data, source.length) {
+    defer proof_release(batch);
+    if batch.error != null {
+        puts(batch.error);
         return false;
     }
-    while !frontend_units_step(batch, true) {}
-    var program = frontend_units_program(batch, 1);
-    if program == null {
-        puts(frontend_units_error(batch));
-        return false;
-    }
-    return borrow_program(program, width, frontend_units_work_budget(batch), fixture, shared)
+    var program = &batch.program;
+    return borrow_program(program, width, &batch.budget, fixture, shared)
         && borrow_trace(program, width, fixture);
 }
 

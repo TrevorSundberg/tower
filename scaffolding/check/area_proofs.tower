@@ -1,0 +1,355 @@
+import tower;
+import library.text_builder;
+import build;
+import steps;
+
+// Proofs about programs. proofs/check compiles a program for pointers of 4 and 8 bytes,
+// follows it by the rules of Stronghold, and writes what it found as theorems for Lean 4.
+// With --mutations it also changes the program or its proof, and must refuse each change.
+//
+// Lean itself is not needed here. Only cmake/TowerLeanAudit.cmake, on request, shows it the
+// texts of these cases. So a change that keeps a text valid for us, but not for Lean, is
+// found there. What Lean exports, our own checker in scaffolding/cornerstone/lean reads.
+//
+// A case is its name and the arguments of tests/proof_check.tower. One process takes a
+// whole group, because the parsers of the language cost more time than all cases of it.
+
+fn area_proofs(check: Check*): void {
+    unit(check, "proofs/check", "tests/proof_check.tower");
+    unit(check, "proofs/decisions", "tests/proof_lean_decision_chain.tower");
+    unit(check, "proofs/copies", "tests/proof_lean_copy_expansion.tower");
+    unit(check, "proofs/exports", "tests/proof_lean_exported_execution.tower");
+    unit(check, "proofs/capacity", "tests/proof_lean_capacity.tower");
+    unit(check, "proofs/held", "tests/proof_lean_saved_loan.tower");
+    set(check, "parts", "proofs/check proofs/decisions proofs/copies proofs/exports proofs/capacity proofs/held");
+    program(check, "proofs/check", "{parts} core/frontend core/evaluation core/memory core/threads");
+    unit(check, "proofs/runs", "tests/proof_runs.tower");
+    program(check, "proofs/runs", "proofs/runs core/frontend core/interpreter core/memory core/threads");
+    set(check, "access", "examples/proofs/stronghold_access");
+    proofs_of_grammars(check);
+    proofs_of_programs(check);
+    proofs_of_borrows(check);
+    proofs_of_arrays(check);
+    proofs_of_functions(check);
+    examples_run(check);
+    wrong_runs(check);
+    theorem_example(check);
+    native_test_rows(check, {name: "proofs/reports about theorems", ..default}, "tests/proof_entry_checks_test.tower",
+        "--bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower", 4, "");
+}
+
+fn proof_group(check: Check*, group: u8*, cases: u8**, count: usize): void { case_group(check, "check{exe} --cases", group, cases, count); }
+fn case_group(check: Check*, tool: u8*, group: u8*, cases: u8**, count: usize): void {
+    set(check, "group", group);
+    set_number(check, "count", count);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/proofs/").text(tool).text(" {scaffolding} {build}/proofs/{group}.d");
+    for (var i: usize = 0 .. count) { line.text(" '").text(cases[i]).text("'"); }
+    step(check, {name: "proofs/{group}", run: line_text(&line), depfile: "{build}/proofs/{group}.d", shows: "{count} cases passed", ..default});
+}
+
+// Laws and theorems in grammars of their own, without a Tower program.
+fn proofs_of_grammars(check: Check*): void {
+    var cases: u8*[4] = {
+        "swap --mutations examples/proofs/swap.tower",
+        "triangle --mutations examples/proofs/hol.tower examples/proofs/triangle.tower",
+        "temporal --mutations examples/proofs/temporal.tower",
+        "row-policy --mutations --row-policy"};
+    proof_group(check, "grammars", &cases[0], countof(cases));
+    refused_proof(check, "wrong_projection", "8:5: Could not derive the stated claim from earlier facts", "{bad}");
+    refused_proof(check, "bad_induction", "3:1: Invalid or duplicate law", "{bad} {scaffolding}/examples/proofs/triangle.tower");
+    refused_proof(check, "wrong_hypothesis", "8:30: Could not establish this induction step", "{scaffolding}/examples/proofs/hol.tower {bad}");
+    refused_proof(check, "stale_request", "7:9: Could not establish the temporal invariant", "{bad}");
+    step(check, {name: "proofs/names a case that fails",
+        run: "{build}/proofs/check{exe} --cases {scaffolding} {build}/proofs/one-fails.d 'swap examples/proofs/swap.tower' 'wrong tests/proof_invalid/wrong_projection.tower'",
+        depfile: "{build}/proofs/one-fails.d", shows: "FAILED\nCould not derive the stated claim from earlier facts\n1 of 2 cases failed", status: 1, ..default});
+}
+// A parse error or another failure does not count: the message and its place must be right.
+fn refused_proof(check: Check*, name: u8*, message: u8*, files: u8*): void {
+    set(check, "proof", name);
+    set(check, "bad", "{scaffolding}/tests/proof_invalid/{proof}.tower");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/proofs/check{exe} {scaffolding} ").text(files);
+    var prints: TextBuilder = default; defer prints.dispose();
+    prints.text("{bad}:").text(message).text("\n-- derivation rejected");
+    set(check, "laws", "{scaffolding}/examples/proofs");
+    step(check, {name: "proofs/refuses {proof}", run: line_text(&line), prints: line_text(&prints), status: 1,
+        reads: "{scaffolding}/bedrock.tower {laws}/cornerstone.tower {laws}/hol.tower {laws}/hol_syntax.tower {laws}/temporal_syntax.tower", ..default});
+}
+
+// Control flow, calls, integer ranges and output.
+fn proofs_of_programs(check: Check*): void {
+    var cases: u8*[38] = {
+        "slots --mutations --slots examples/stronghold_counter.tower counter",
+        "control-slots --mutations --slots examples/stronghold_control.tower control",
+        "void-progress --mutations --progress examples/stronghold_void.tower",
+        "void-nested-progress --mutations --progress examples/stronghold_void_nested.tower",
+        "void-saved-nested-progress --mutations --progress examples/stronghold_void_saved_nested.tower",
+        "void-saved-branch-nested-progress --mutations --progress examples/stronghold_void_saved_branch_nested.tower",
+        "range-error --mutations --progress examples/stronghold_range_error.tower range-error",
+        "via-name --all-roots {access}/via_name.tower",
+        "aliases --mutations --replay-entry examples/stronghold_aliases.tower aliases",
+        "callback-export --mutations --replay-entry examples/stronghold_callback.tower callback",
+        "recursive-export --mutations --replay-entry examples/proofs/stronghold_recursive.tower recursive-sum",
+        "numbers --mutations --replay-entry examples/stronghold_units/numbers.tower",
+        "exports --mutations --replay-entry examples/stronghold_exports.tower",
+        "partial-output --mutations --replay-entry examples/stronghold_partial_output.tower",
+        "generated --mutations --replay-entry examples/proofs/stronghold_generated/generated.tower",
+        "arithmetic --mutations --replay-entry examples/stronghold_arithmetic.tower score",
+        "unsigned --mutations --replay-entry examples/stronghold_unsigned.tower tick",
+        "conversion --mutations --replay-entry examples/stronghold_conversion.tower conversion",
+        "void-saved-nested-borrows --mutations --replay-entry examples/stronghold_void_saved_nested.tower borrows",
+        "repeated-export --all-roots {access}/repeated.tower repeated",
+        "imported-export --all-roots {access}/imported.tower team",
+        "scoped-calls-export --all-roots {access}/scoped_calls.tower call-chain total_after_two_calls",
+        "mixed-calls-export --all-roots {access}/mixed.tower call-chain total",
+        "saved-calls-export --all-roots {access}/saved.tower call-chain total",
+        "branch-calls-export --all-roots {access}/branch.tower call-chain total",
+        "local-address --all-roots examples/stronghold_local_address.tower count-pair",
+        "closed-export --closed-entry examples/stronghold_calls.tower",
+        "routes --closed-entry examples/stronghold_routes.tower",
+        "receipt --closed-entry examples/stronghold_receipt.tower",
+        "control --closed-entry examples/stronghold_control.tower",
+        "loop-export --mutations --closed-entry examples/stronghold_counter.tower counter",
+        "public-export --mutations --all-roots examples/stronghold_box_office.tower box-office",
+        "rides-export --mutations --all-roots examples/stronghold_rides.tower rides",
+        "parcel-export --mutations --all-roots examples/stronghold_parcel.tower parcel",
+        "seats-export --mutations --all-roots examples/stronghold_seats.tower seats",
+        "tickets-export --mutations --all-roots examples/stronghold_tickets.tower tickets",
+        "admission-export --mutations --all-roots examples/stronghold_admission.tower admission",
+        "fees-export --mutations --all-roots examples/stronghold_fees.tower fees"};
+    proof_group(check, "programs", &cases[0], countof(cases));
+}
+
+// Addresses of locals that go into functions.
+fn proofs_of_borrows(check: Check*): void {
+    var cases: u8*[8] = {
+        "tally --all-roots {access}/tally.tower tally examples/stronghold_borrow.tower",
+        "reuse --borrowed {access}/reuse.tower",
+        "reset --borrowed examples/stronghold_reset.tower",
+        "increment --borrowed examples/stronghold_increment.tower",
+        "copy --borrowed examples/stronghold_copy.tower",
+        "shared --mutations --borrowed examples/stronghold_shared.tower",
+        "round --mutations --borrowed examples/stronghold_round.tower --branches {access}/choose_high.tower {access}/choose_low.tower",
+        "score --borrowed examples/stronghold_score.tower"};
+    proof_group(check, "borrows", &cases[0], countof(cases));
+}
+
+// Allocated arrays: their owners and loans of single elements.
+fn proofs_of_arrays(check: Check*): void {
+    var cases: u8*[48] = {
+        "heap --mutations --heap-permissions examples/stronghold_heap.tower tests/proof_invalid/discarded_element.tower tests/proof_invalid/reused_address.tower tests/proof_invalid/outside_element.tower tests/proof_invalid/../proof_invalid/loan_conflict.tower",
+        "heap-history --heap examples/stronghold_heap.tower",
+        "heap-program --heap-program examples/stronghold_heap.tower",
+        "heap-update --mutations --infer-heap examples/proofs/update_heap.tower --conflict tests/./proof_invalid/competing_update.tower",
+        "inferred-heap --infer-heap examples/proofs/shared_heap.tower",
+        "heap-reuse --infer-heap examples/proofs/reuse_heap.tower",
+        "offset-heap --infer-heap examples/proofs/offset_heap.tower",
+        "guarded-transfer --infer-heap examples/proofs/offset_heap.tower --guard {access}/can_transfer.tower --owner {access}/owned.tower score --array-entry {access}/forward.tower",
+        "array-entry --record-array-entry {access}/prices.tower",
+        "array-copy --mutations --record-array-entry {access}/lent.tower",
+        "array-relay --mutations --record-array-entry {access}/relay.tower",
+        "array-restock --mutations --record-array-entry {access}/restock.tower",
+        "array-inventory --mutations --record-array-entry {access}/inventory.tower",
+        "saved-element --record-saved-element {access}/saved_price.tower",
+        "last-use --record-last-use {access}/last_use.tower",
+        "bindings --record-bindings {access}/fresh_price.tower",
+        "element-call --record-bindings {access}/set_price.tower",
+        "copy-reference --record-bindings {access}/copy_reference.tower",
+        "element-store --record-bindings {access}/copy_price.tower",
+        "index-read --record-bindings {access}/read_price.tower",
+        "previous-price --record-bindings {access}/previous_price.tower",
+        "swap-prices --record-bindings {access}/swap_prices.tower",
+        "update-prices --record-bindings {access}/update_prices.tower",
+        "write-through --record-bindings {access}/write_through.tower",
+        "restore-price --record-bindings {access}/restore_price.tower",
+        "guarded-restore --record-bindings {access}/guarded_restore.tower",
+        "return-price --record-bindings {access}/return_price.tower",
+        "branch-price --record-bindings {access}/branch_price.tower --check-loans",
+        "choose-price --record-bindings {access}/choose_price.tower --check-loans",
+        "optional-offer --record-bindings {access}/optional_offer.tower --check-loans",
+        "offer-helper --record-bindings {access}/offer_helper.tower --check-loans",
+        "guarded-offer --record-bindings {access}/guarded_offer.tower --check-loans",
+        "guarded-sequence --record-bindings {access}/guarded_sequence.tower --check-loans",
+        "local-offer --record-bindings {access}/local_offer.tower --check-loans",
+        "local-price --record-bindings {access}/local_price.tower --check-loans",
+        "branch-call --record-bindings {access}/branch_call.tower --check-loans",
+        "price-changes --record-bindings {access}/price_changes.tower",
+        "shared-price --record-bindings {access}/shared_price.tower --shared-example",
+        "checkout-price --record-bindings {access}/checkout_price.tower --checkout-example",
+        "guarded-changes --record-bindings {access}/guarded_changes.tower",
+        "guarded-example --record-bindings {access}/guarded_changes.tower --guarded-example",
+        "sale-label --record-bindings {access}/sale_label.tower",
+        "trial-price --record-bindings {access}/trial_price.tower",
+        "capped-price --record-bindings {access}/capped_price.tower",
+        "saved-read --record-bindings {access}/read_saved.tower",
+        "last-reader --record-bindings {access}/last_reader.tower",
+        "admitted-arrays --admit-arrays {access}/set_price.tower {access}/return_price.tower {access}/branch_call.tower {access}/price_changes.tower {access}/offer_helper.tower {access}/read_price.tower {access}/guarded_changes.tower",
+        "all-arrays --record-bindings {access}/last_reader.tower --admit-arrays {access}/set_price.tower {access}/return_price.tower {access}/branch_call.tower {access}/price_changes.tower {access}/offer_helper.tower {access}/read_price.tower {access}/read_saved.tower {access}/write_through.tower {access}/shared_price.tower {access}/checkout_price.tower {access}/last_reader.tower {access}/sale_label.tower {access}/trial_price.tower {access}/capped_price.tower {access}/branch_price.tower {access}/local_price.tower {access}/update_prices.tower {access}/swap_prices.tower {access}/previous_price.tower {access}/copy_reference.tower {access}/restore_price.tower {access}/choose_price.tower {access}/optional_offer.tower {access}/local_offer.tower {access}/copy_price.tower {access}/fresh_price.tower {access}/guarded_changes.tower {access}/guarded_offer.tower {access}/guarded_restore.tower {access}/guarded_sequence.tower {access}/last_use.tower {access}/owned.tower {access}/saved_price.tower"};
+    proof_group(check, "arrays", &cases[0], countof(cases));
+}
+
+// Functions that others call, with arrays that they own or borrow, and the calls at the start
+// of a program. The last ones write general rules that the other texts import.
+fn proofs_of_functions(check: Check*): void {
+    var cases: u8*[16] = {
+        "export-frames --audit-entry {access}/prices.tower first_price {access}/forward.tower forward {access}/lent.tower first_price {access}/relay.tower last_price {access}/restock.tower last_price {access}/destination_first.tower first_price tests/proof_calls/same_first.tower first_price tests/proof_calls/same_second.tower first_price",
+        "export-library --export-library {access}/panel.tower right_brightness {access}/delay.tower cue_delay",
+        "export-inventory --export-entry {access}/inventory.tower inventory {access}/sensors.tower display_reading {access}/readback.tower readback {access}/assign_result.tower forward",
+        "active-slots --active-slots {access}/active_inventory.tower active_inventory",
+        "active-capacity --active-capacity {access}/five_shelves.tower active_inventory",
+        "active-starts --active-starts {access}/five_shelves.tower active_inventory",
+        "active-width-stock --active-starts {access}/width_stock.tower active_inventory",
+        "active-delayed-entry --active-starts {access}/delayed.tower active_inventory",
+        "active-entry --active-entry {access}/active_inventory.tower active_inventory",
+        "active-saved-entry --active-entry {access}/dependent.tower active_inventory",
+        "held-entry --mutations --held-entry {access}/held.tower active_inventory shelf-counts",
+        "assignment-target --mutations --export-entry {access}/assign_result.tower forward",
+        "entry-answers --entry-answers",
+        "inventory-answers --inventory-answers",
+        "capacity-rules --capacity-rules",
+        "held-rules --held-rules"};
+    proof_group(check, "functions", &cases[0], countof(cases));
+}
+
+// Every example as a program. Its output was worked out by hand from the source, and both
+// interpreters have to print it. "owns" is a word of the message with which Stronghold
+// refuses an array whose owner it cannot follow, and "initial" one of the message about a
+// variable without a value.
+fn examples_run(check: Check*): void {
+    var cases: u8*[41] = {
+        "admission examples/stronghold_admission.tower 24 6",
+        "aliases examples/stronghold_aliases.tower 42",
+        "arithmetic examples/stronghold_arithmetic.tower 42",
+        "borrow examples/stronghold_borrow.tower 42",
+        "box-office examples/stronghold_box_office.tower 6",
+        "callback examples/stronghold_callback.tower 42 42 22 42 43",
+        "calls examples/stronghold_calls.tower 0 7 10",
+        "control examples/stronghold_control.tower 42",
+        "conversion examples/stronghold_conversion.tower 42",
+        "copy examples/stronghold_copy.tower 42",
+        "counter examples/stronghold_counter.tower 42",
+        "exports examples/stronghold_exports.tower 42",
+        "fees examples/stronghold_fees.tower 18",
+        "heap examples/stronghold_heap.tower refused owns 42",
+        "increment examples/stronghold_increment.tower 57",
+        "local-address examples/stronghold_local_address.tower 42",
+        "parcel examples/stronghold_parcel.tower 7 256 stops conversion",
+        "partial-output examples/stronghold_partial_output.tower -1 true stops conversion",
+        "range-error examples/stronghold_range_error.tower stops conversion",
+        "receipt examples/stronghold_receipt.tower 0 2 3 8 2 4 12 10 20",
+        "reset examples/stronghold_reset.tower 42",
+        "rides examples/stronghold_rides.tower 16",
+        "round examples/stronghold_round.tower 87",
+        "routes examples/stronghold_routes.tower 1 8",
+        "score examples/stronghold_score.tower 23447",
+        "seats examples/stronghold_seats.tower 4 8 10 10",
+        "shared examples/stronghold_shared.tower 63",
+        "tickets examples/stronghold_tickets.tower 38",
+        "unsigned examples/stronghold_unsigned.tower 1",
+        "void examples/stronghold_void.tower 3 3 99",
+        "void-nested examples/stronghold_void_nested.tower 0 0 1 0 1 2 99",
+        "void-saved-branch-nested examples/stronghold_void_saved_branch_nested.tower 0 0 1 0 1 2 99",
+        "void-saved-nested examples/stronghold_void_saved_nested.tower 0 0 1 0 1 2 99",
+        "shared-heap examples/proofs/shared_heap.tower refused owns 14 14 14 81",
+        "offset-heap examples/proofs/offset_heap.tower refused owns 55 81",
+        "update-heap examples/proofs/update_heap.tower refused owns 55 37 81",
+        "reuse-heap examples/proofs/reuse_heap.tower refused owns 17 4/8",
+        "recursive examples/proofs/stronghold_recursive.tower 45",
+        "generated examples/proofs/stronghold_generated/generated.tower 42",
+        "checked-capacity examples/checked_capacity.tower refused initial 1 2",
+        "checked-successor examples/checked_successor.tower 2 255"};
+    case_group(check, "runs{exe}", "examples", &cases[0], countof(cases));
+    access_examples_run(check);
+}
+// Arrays with an owner whose every use Stronghold follows, and calls that lend their elements.
+fn access_examples_run(check: Check*): void {
+    var cases: u8*[66] = {
+        "active-inventory {access}/active_inventory.tower 23 7 7 19 7 7 0 7",
+        "assign-result {access}/assign_result.tower 42",
+        "branch {access}/branch.tower 42 -2",
+        "branch-call {access}/branch_call.tower 16 31 31 31 31",
+        "branch-price {access}/branch_price.tower 31 31",
+        "capped-price {access}/capped_price.tower 16",
+        "checkout-price {access}/checkout_price.tower 42 32 32 32",
+        "choose-high {access}/choose_high.tower 21",
+        "choose-low {access}/choose_low.tower 9",
+        "choose-price {access}/choose_price.tower 37 55",
+        "copy-price {access}/copy_price.tower 16 24 32 32 24 24",
+        "copy-reference {access}/copy_reference.tower 55 55 37 81",
+        "delayed {access}/delayed.tower 3 19 23",
+        "dependent {access}/dependent.tower 3 19",
+        "destination-first {access}/destination_first.tower 32 16",
+        "five-shelves {access}/five_shelves.tower 5 7 29 0",
+        "forward {access}/forward.tower 42 7 7 7 7 42 7",
+        "fresh-price {access}/fresh_price.tower 16 24 24 24",
+        "guarded-changes {access}/guarded_changes.tower 12 55 55",
+        "guarded-offer {access}/guarded_offer.tower 12",
+        "guarded-restore {access}/guarded_restore.tower 37 55 55",
+        "guarded-sequence {access}/guarded_sequence.tower 12 37 12",
+        "held {access}/held.tower 3 17",
+        "imported {access}/imported.tower 42 1",
+        "inventory {access}/inventory.tower 7 11 23 23",
+        "last-reader {access}/last_reader.tower 42 32 32 32 32",
+        "last-use {access}/last_use.tower 16 24",
+        "lent {access}/lent.tower 32 16",
+        "local-offer {access}/local_offer.tower 55 37 37",
+        "local-price {access}/local_price.tower 31 31 31 16 31 31",
+        "mixed {access}/mixed.tower 42 0",
+        "mixer {access}/mixer.tower 120 480 360",
+        "offer-helper {access}/offer_helper.tower 37",
+        "optional-offer {access}/optional_offer.tower 37",
+        "owned {access}/owned.tower 42",
+        "owner-probe {access}/owner_probe.tower 23 23 23 23 23 23 0 7",
+        "previous-price {access}/previous_price.tower 16 24 16",
+        "price-changes {access}/price_changes.tower 16 31 31 31 16 31 31 16 31",
+        "prices {access}/prices.tower 32 16",
+        "read-price {access}/read_price.tower 16 24 24 32",
+        "read-saved {access}/read_saved.tower 16",
+        "readback {access}/readback.tower 13 13 29",
+        "relay {access}/relay.tower 16 24 32 32",
+        "repeated {access}/repeated.tower 42",
+        "restock {access}/restock.tower 16 32 16 16",
+        "restore-price {access}/restore_price.tower 37 55 37",
+        "return-price {access}/return_price.tower 31 16 31",
+        "reuse {access}/reuse.tower 37",
+        "sale-label {access}/sale_label.tower 24 16 16 16",
+        "saved {access}/saved.tower 42 0",
+        "saved-price {access}/saved_price.tower 16",
+        "scoped-calls {access}/scoped_calls.tower 42 3",
+        "sensors {access}/sensors.tower 31 18 23 31 23",
+        "set-price {access}/set_price.tower 16 24 24 24 24",
+        "shared-price {access}/shared_price.tower 16 16 16",
+        "swap-prices {access}/swap_prices.tower 24 16",
+        "tally {access}/tally.tower 45",
+        "trial-price {access}/trial_price.tower 16 31 31 16 16 16 45",
+        "update-prices {access}/update_prices.tower 31 16 31",
+        "via-name {access}/via_name.tower 54",
+        "width-stock {access}/width_stock.tower 4294967295/18446744073709551615 5 0",
+        "write-through {access}/write_through.tower 31 16 31",
+        "conditional-print tests/proof_calls/conditional_print.tower 42",
+        "same-first tests/proof_calls/same_first.tower 16 16",
+        "same-second tests/proof_calls/same_second.tower 16 16",
+        "word-slots tests/flexbox/slots_profile.tower 1"};
+    case_group(check, "runs{exe}", "access", &cases[0], countof(cases));
+}
+
+// The same program with the wrong output, end or opinion of Stronghold must fail.
+fn wrong_runs(check: Check*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/proofs/runs{exe} {scaffolding} {build}/proofs/wrong-runs.d");
+    line.text(" 'output examples/stronghold_counter.tower 43'");
+    line.text(" 'end examples/stronghold_parcel.tower 7 256'");
+    line.text(" 'opinion examples/stronghold_counter.tower refused owns 42'");
+    step(check, {name: "proofs/notices a wrong run", run: line_text(&line), depfile: "{build}/proofs/wrong-runs.d",
+        shows: "instead of\nThe interpreter should have no objection\nStronghold should say something about owns\n3 of 3 cases failed",
+        status: 1, ..default});
+}
+
+// This example writes a theorem by itself. Only Lean can say whether it holds.
+fn theorem_example(check: Check*): void {
+    unit(check, "proofs/successor", "examples/proofs/successor.tower");
+    program(check, "proofs/successor", "proofs/successor core/memory");
+    step(check, {name: "proofs/a program that prints a theorem", run: "{build}/proofs/successor{exe}",
+        prints: "theorem two_is_next : (2 : Nat) = Nat.succ 1 := rfl\n#print axioms two_is_next", ..default});
+}

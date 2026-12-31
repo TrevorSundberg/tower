@@ -5,7 +5,7 @@ import utility_checks;
 // plans are proof data only. They allocate no runtime loan table.
 
 // Which earlier loans can survive a sequence of guarded copies?
-fn lean_array_reborrow(): void {
+export fn lean_array_reborrow(): void {
     puts("namespace OwnerInput.Runtime.Reborrow");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray CallerLoans Acquire");
     puts("");
@@ -340,7 +340,7 @@ fn lean_array_reborrow(): void {
 }
 
 // Check the lifetime of the owner on the projected instruction stream.
-fn lean_array_restored(direct: bool): void {
+export fn lean_array_restored(direct: bool): void {
     puts("namespace OwnerInput.Runtime.ReturnedLoan");
     puts("open Cells Cells.ElementCopy Reentrant GuardExecution LifetimeOfArray ArrayReads Reborrow");
     puts("");

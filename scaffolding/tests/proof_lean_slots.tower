@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import proof_program;
 import proof_lean_nat;
 import proof_lean_flow;
 import proof_lean_history;
@@ -29,7 +30,6 @@ import .library.work_vector_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 
-extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
 extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
 extern fn entity_create_related_result(node: void*, error: WorkBudgetError*): void*;
@@ -669,17 +669,15 @@ fn lean_reject_public(program: SemanticProgram*, budget: WorkBudget*): bool {
 }
 
 // Separately exercise multi-argument callbacks at the build policy boundary.
-fn lean_reject_callback(root: u8*, bedrock: u8*, foundation: u8*, width: u32): bool {
+fn lean_reject_callback(root: ProofRoot*, width: u32): bool {
     var source = "import tower; fn add(x:i32,y:i32):i32{return x+y;} export fn run_twice(input:i32):i32 { var f:function(i32,i32,i32)=add; var answer=f(input,input); return answer; } export fn choose(flag:bool,x:i32):i32 { if flag {return x;} return 0; } export fn finish(x:i32):void {print(x); return;} export fn calculate(x:i32):u32 {var sum=x+1; var low=sum<42; var answer=convert(u32,sum); if low {return 0;} return answer;}";
-    var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
+    var batch = proof_compile(root, "callback.tower", source, strlen(source), width);
     if batch == null { return false; }
-    defer frontend_units_close(batch);
-    if !frontend_units_source(batch, 1, "callback.tower", source, strlen(source)) { return false; }
-    while !frontend_units_step(batch, true) {}
-    var program = frontend_units_program(batch, 1);
-    var budget = frontend_units_work_budget(batch);
+    defer proof_release(batch);
+    if batch.error != null { puts(batch.error); return false; }
+    var program = &batch.program;
+    var budget = &batch.budget;
     var at: usize = 0;
-    if program == null { puts(frontend_units_error(batch)); return false; }
     var events: work_vector(StrongholdEvent) = default;
     defer events.dispose();
     var observer: StrongholdObserver = {context:bits(void*, &events), record:lean_record_slot, ..default};
@@ -969,7 +967,7 @@ fn lean_check_access_visits(program: SemanticProgram*, budget: WorkBudget*, imag
     return loads == image.accesses.length && calls == (team ? 3 : 0);
 }
 
-fn lean_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
+fn lean_slots(root: ProofRoot*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
     return lean_selected_slots(root, path, mutate, fixture, progress, null);
 }
 
@@ -992,7 +990,7 @@ fn lean_select_caller(roots: work_vector(void*)*, layout: u8*, symbol: u8*): boo
     return false;
 }
 
-fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool, symbol: u8*): bool {
+fn lean_selected_slots(root: ProofRoot*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool, symbol: u8*): bool {
     return lean_slot_projection(root, path, mutate, fixture, progress, symbol, null);
 }
 
@@ -1001,8 +999,8 @@ fn lean_selected_slots(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture
 // Keep the original declaration identities and indices. Only the
 // top-level block is new and empty. The owner and initializer have
 // separate heap and entry proofs over the very same compilation.
-fn lean_guard_slots(narrow: void*, wide: void*): bool {
-    var guards: void*[2] = {narrow, wide};
+fn lean_guard_slots(narrow: ProofProgram*, wide: ProofProgram*): bool {
+    var guards: ProofProgram*[2] = {narrow, wide};
     return lean_slot_projection(null, null, false, WriteFixture.AllRoots, true, null, &guards[0]);
 }
 
@@ -1023,8 +1021,8 @@ fn guard_view(view: SemanticProgram*, program: SemanticProgram*, entry: void*): 
     return true;
 }
 
-fn lean_slot_projection(root: u8*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool,
-                        symbol: u8*, guards: void**): bool {
+fn lean_slot_projection(root: ProofRoot*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool,
+                        symbol: u8*, guards: ProofProgram**): bool {
     var loop_test = fixture == WriteFixture.LoopCounter;
     var recursive_sum = fixture == WriteFixture.RecursiveSum;
     var seats = fixture == WriteFixture.Seats;
@@ -1037,17 +1035,9 @@ fn lean_slot_projection(root: u8*, path: u8*, mutate: bool, fixture: WriteFixtur
     var infer_targets = derive_visits || (progress && !reentrant);
     if reentrant && !progress { return false; }
     if (recursive_sum || public_test || loop_test) && !mutate { return false; }
-    var bedrock: vector(u8) = default;
-    var foundation: vector(u8) = default;
     var source: ByteBuffer = default;
-    defer bedrock.dispose();
-    defer foundation.dispose();
     defer bytes_dispose(&source);
-    if guards == null {
-        units_read(root, "/bedrock.tower", &bedrock);
-        units_read(root, "/foundation.tower", &foundation);
-        if !driver_read_file(path, &source) { return false; }
-    }
+    if guards == null && !driver_read_file(path, &source) { return false; }
     lean_scope_rules();
     lean_flow_rules();
     if progress {
@@ -1322,18 +1312,13 @@ fn lean_slot_projection(root: u8*, path: u8*, mutate: bool, fixture: WriteFixtur
         if mutate { lean_history_tests(); }
     }
     for (var width: u32 = 4; width <= 8; width += 4) {
-        if mutate && fixture == WriteFixture.Control && !lean_reject_callback(root, bedrock.data, foundation.data, width) { return false; }
-        var batch: void* = null;
-        if guards != null { batch = guards[width == 4 ? 0 : 1]; }
-        else { batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock.data, foundation.data, root); }
+        if mutate && fixture == WriteFixture.Control && !lean_reject_callback(root, width) { return false; }
+        var batch = guards != null ? guards[width == 4 ? 0 : 1]
+            : proof_compile(root, path, source.data, source.length, width);
         if batch == null { return false; }
-        defer { if guards == null { frontend_units_close(batch); } }
-        if guards == null {
-            if !frontend_units_source(batch, 1, path, source.data, source.length) { return false; }
-            while !frontend_units_step(batch, true) {}
-        }
-        var program = frontend_units_program(batch, 1);
-        if program == null || program.pointer_bytes != width { puts(frontend_units_error(batch)); return false; }
+        defer { if guards == null { proof_release(batch); } }
+        if batch.error != null { puts(batch.error); return false; }
+        var program = &batch.program;
         var view: SemanticProgram = default;
         var entry: void* = null;
         defer view.functions.dispose();
@@ -1349,7 +1334,7 @@ fn lean_slot_projection(root: u8*, path: u8*, mutate: bool, fixture: WriteFixtur
         var at: usize = 0;
         var declarations: work_vector(void*) = default;
         defer declarations.dispose();
-        var budget = frontend_units_work_budget(batch);
+        var budget = &batch.budget;
         var image: WalkImage = {events:&events, infer_loads:infer_targets, ..default};
         if derive_visits && !pair { image.events = null; }
         defer image.accesses.dispose();
@@ -1378,7 +1363,7 @@ fn lean_slot_projection(root: u8*, path: u8*, mutate: bool, fixture: WriteFixtur
                 puts("This proof needs a closed entry without public functions. Try --all-roots to include exports.");
                 return false;
             }
-            var modules = frontend_units_environment(batch, 1);
+            var modules = batch.modules;
             foreach (var &step in &image.steps) {
                 var node = sem_get(step.node);
                 var problem = reentrant_problem(node, &at, !recursive_sum);
@@ -1433,10 +1418,10 @@ fn lean_slot_projection(root: u8*, path: u8*, mutate: bool, fixture: WriteFixtur
         }
         if seats && !lean_reject_loop_exit(program, budget, WriteFixture.Counter) { return false; }
         if mutate && (loop_test || fixture == WriteFixture.Counter || fixture == WriteFixture.Control)
-            && !lean_reject_loop_exit(program, frontend_units_work_budget(batch), loop_test ? WriteFixture.Counter : fixture) { return false; }
-        if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, frontend_units_work_budget(batch), &events) { return false; }
-        if mutate && !lean_reject_copy(program, frontend_units_work_budget(batch), &events) { return false; }
-        if mutate && !lean_reject_layout(program, frontend_units_work_budget(batch), &events) { return false; }
+            && !lean_reject_loop_exit(program, &batch.budget, loop_test ? WriteFixture.Counter : fixture) { return false; }
+        if mutate && fixture == WriteFixture.Control && !lean_reject_call(program, &batch.budget, &events) { return false; }
+        if mutate && !lean_reject_copy(program, &batch.budget, &events) { return false; }
+        if mutate && !lean_reject_layout(program, &batch.budget, &events) { return false; }
         if mutate && !lean_reject_retyped(program, budget, &image, fixture == WriteFixture.Callback || recursive_sum || public_test || loop_test) {
             puts("Expected the changed operand to fail its binding or argument type check.");
             return false;

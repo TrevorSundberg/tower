@@ -1,6 +1,7 @@
 import tower;
 import utility_checks;
 import frontend_units;
+import proof_program;
 import proof_lean_heap;
 import proof_lean_slots;
 import proof_lean_array_entry;
@@ -46,18 +47,18 @@ fn current_export(h: HeapProof*, program: SemanticProgram*, w: u32): bool {
     var events: ArrayEvents = {context:bits(void*, &rows), record:same_export_row, ..default};
     return h.checked.exported && h.checked.count == h.owner.count && h.checked.output == h.owner.output
         && stronghold_recheck_array(&h.checked, program, w, h.frame, h.copy, &h.instruction,
-            frontend_units_work_budget(h.batch), events)
+            &h.batch.budget, events)
         && rows.values == h.owner.values.length && rows.sites == h.owner.sites.length;
 }
 
 // Keep both batches open so this check cannot pass by address recycling.
 fn witness_controls(h: HeapProof*, other: HeapProof*, w: u32): bool {
-    var program = frontend_units_program(h.batch, 1);
-    var budget = frontend_units_work_budget(h.batch);
+    var program = &h.batch.program;
+    var budget = &h.batch.budget;
     var old = h.checked;
     if old.guard == null || old.binding == null || old.binding == old.allocation
         || h.owner.values.length == 0 || !current_export(h, program, w)
-        || current_export(h, frontend_units_program(other.batch, 1), w)
+        || current_export(h, &other.batch.program, w)
         || stronghold_recheck_array(&old, program, w, h.frame, h.copy, &h.instruction, budget, default) { return false; }
     if h.copy != null {
         // Keep each altered guard consistent with its copy, and leave every caller row unchanged.
@@ -95,11 +96,11 @@ fn witness_controls(h: HeapProof*, other: HeapProof*, w: u32): bool {
 
 fn selected_export(h: HeapProof*, w: u32, emit: bool): bool {
     if h.batch == null || h.frame == null || h.checked.bound != null { return false; }
-    if !current_export(h, frontend_units_program(h.batch, 1), w) { return false; }
+    if !current_export(h, &h.batch.program, w) { return false; }
     if h.copy != null && (h.instruction.source < 1 || h.instruction.source > 2
         || h.instruction.destination < 1 || h.instruction.destination > 2) { return false; }
     if emit { puts(w == 4 ? "namespace Narrow" : "namespace Wide"); }
-    if !read_linked_frame(frontend_units_program(h.batch, 1), h.frame, h.copy, w, emit) { return false; }
+    if !read_linked_frame(&h.batch.program, h.frame, h.copy, w, emit) { return false; }
     if emit {
         if h.copy != null {
             emit_owner_code(&h.helper, "helper");
@@ -158,21 +159,15 @@ fn matches_export(f: FoundationNode*, name: u8*): bool {
 
 // Serialize the admitted tree for this target. Rebuild it through the
 // ordinary frontend so none of the original frame metadata is reused.
-fn printed_frame(root: u8*, path: u8*, src: HeapProof*, w: u32, dest: HeapProof*): bool {
-    var program = frontend_units_program(src.batch, 1);
+fn printed_frame(root: ProofRoot*, path: u8*, src: HeapProof*, w: u32, dest: HeapProof*): bool {
+    var program = &src.batch.program;
     var formatted: FormatResult = default;
     defer format_dispose(&formatted);
     format_entity(&formatted, program.root, null, null, null);
     if formatted.failed { return false; }
-    var bedrock: vector(u8) = default;
-    var foundation: vector(u8) = default;
-    defer bedrock.dispose();
-    defer foundation.dispose();
-    units_read(root, "/bedrock.tower", &bedrock);
-    units_read(root, "/foundation.tower", &foundation);
     var text: ByteBuffer = {data:formatted.text.data, length:formatted.text.length, ..default};
     var active = src.checked.bound != null;
-    return heap_source_check(dest, root, path, &text, bedrock.data, foundation.data, w, false,
+    return heap_source_check(dest, root, path, &text, w, false,
         active ? HeapAudit.ActiveFrame : HeapAudit.ExportedFrame, HeapExample.Valid)
         && (active ? selected_active_slots(dest, w, ActiveOutput.Check) : selected_export(dest, w, false));
 }
@@ -183,7 +178,7 @@ enum ActiveOutput: u8 { Check, Records, Proof }
 // fields for the startup and function proofs before choosing the theorem.
 fn selected_active_slots(h: HeapProof*, w: u32, output: ActiveOutput): bool {
     if h.batch == null || h.frame == null || h.copy == null || h.checked.bound == null { return false; }
-    var program = frontend_units_program(h.batch, 1);
+    var program = &h.batch.program;
     var after: usize = 0;
     if !current_export(h, program, w) || !array_declarations(program, h.frame, h.copy, &after)
         || h.checked.count == 0 || convert(u64, h.owner.values.length) != h.checked.count
@@ -238,7 +233,7 @@ fn active_origin(operand: void*, entry: FoundationNode*, origins: vector(void*)*
 // declaration, including copies made after another call or an earlier print.
 fn capture_active_start(h: HeapProof*, w: u32): u8* {
     var shape = "At startup, use usize copies and print each call to the selected export once in call order.";
-    var program = frontend_units_program(h.batch, 1);
+    var program = &h.batch.program;
     var at: usize = 0;
     if !project_array_entry(&h.entry, program, h.frame, w, h.copy)
         || !array_declarations(program, h.frame, h.copy, &at) { return shape; }
@@ -283,7 +278,7 @@ fn capture_active_start(h: HeapProof*, w: u32): u8* {
 
 fn emit_active_start(h: HeapProof*, w: u32): bool {
     if current_start(h, w) != StartupMatch.Same { return false; }
-    var entry = sem_get(frontend_units_program(h.batch, 1).root);
+    var entry = sem_get(h.batch.program.root);
     lean_shapes(&entry.locals, "rootSlots", true);
     lean_text("def rootRows : List Nat := [");
     for (var i: usize = 0 .. h.entry.rows.length) {
@@ -312,7 +307,7 @@ fn different_stock(narrow: HeapProof*, wide: HeapProof*): bool {
     return false;
 }
 
-fn active_slot_probe(root: u8*, path: u8*, name: u8*, mode: ActiveMode): bool {
+fn active_slot_probe(root: ProofRoot*, path: u8*, name: u8*, mode: ActiveMode): bool {
     var startup = mode == ActiveMode.Entry || mode == ActiveMode.Starts;
     var records = mode == ActiveMode.Capacity || mode == ActiveMode.Starts;
     var shape_message = records ? "Expected an initialized array and one private helper using its active length."
@@ -407,7 +402,7 @@ enum StartupMatch: u8 { Invalid, Layout, Rows, Same }
 
 fn current_start(h: HeapProof*, w: u32): StartupMatch {
     if h.batch == null || h.frame == null { return StartupMatch.Invalid; }
-    var program = frontend_units_program(h.batch, 1);
+    var program = &h.batch.program;
     var live: ArrayEntry = default;
     defer live.rows.dispose();
     if !current_export(h, program, w) || !project_array_entry(&live, program, h.frame, w, h.copy)
@@ -443,7 +438,7 @@ fn rejects_recorded_target(h: HeapProof*, w: u32, result: FoundationNode*): bool
 // the original slot instead gives the same value but a different caller.
 fn caller_projection_controls(h: HeapProof*, w: u32): bool {
     if current_start(h, w) != StartupMatch.Same { return false; }
-    var program = frontend_units_program(h.batch, 1);
+    var program = &h.batch.program;
     var frame = h.entry.frame;
     h.entry.frame = frame + 1;
     var wrong_frame = current_start(h, w);
@@ -472,7 +467,7 @@ fn caller_projection_controls(h: HeapProof*, w: u32): bool {
 }
 
 fn capture_start(h: HeapProof*, w: u32, redirect: bool): bool {
-    var program = frontend_units_program(h.batch, 1);
+    var program = &h.batch.program;
     if !project_array_entry(&h.entry, program, h.frame, w, h.copy)
         || !concrete_entry(h, program.root, w, h.frame, false) { return false; }
     return !redirect || caller_projection_controls(h, w)
@@ -502,7 +497,7 @@ fn startup_projection(h: HeapProof*, label: u8*, width: usize, audit: bool, inde
 enum FrameMode: u8 { Frame, Library, Entry, Audit, Redirect }
 
 fn only_declarations(h: HeapProof*): bool {
-    return declarations_only(frontend_units_program(h.batch, 1), h.frame, h.copy);
+    return declarations_only(&h.batch.program, h.frame, h.copy);
 }
 
 fn library_source(a: HeapProof*, b: HeapProof*, printed_a: HeapProof*, printed_b: HeapProof*): bool {
@@ -522,7 +517,7 @@ fn frame_clients(mode: FrameMode, borrowed: bool): void {
     }
 }
 
-fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, mode: FrameMode): bool {
+fn exported_frame(root: ProofRoot*, path: u8*, name: u8*, index: usize, mode: FrameMode): bool {
     var audit = mode == FrameMode.Audit;
     var redirect = mode == FrameMode.Redirect;
     var start = audit || redirect || mode == FrameMode.Entry;
@@ -656,7 +651,7 @@ fn exported_frame(root: u8*, path: u8*, name: u8*, index: usize, mode: FrameMode
 // Keep the independent answers attached to their exact source paths.
 // A missing or repeated fixture must fail even if the expected theorem
 // names are generated from the same shortened list.
-fn entry_examples(root: u8*, args: u8**, count: i32): bool {
+fn entry_examples(root: ProofRoot*, args: u8**, count: i32): bool {
     if count != 16 { return false; }
     var paths: u8*[8] = {
         "/examples/proofs/stronghold_access/prices.tower",
@@ -671,13 +666,13 @@ fn entry_examples(root: u8*, args: u8**, count: i32): bool {
     var path: vector(u8) = default;
     defer path.dispose();
     for (var i: usize = 0 .. 8) {
-        units_path(root, paths[i], &path);
+        units_path(root.path, paths[i], &path);
         if strcmp(path.data, args[i*2]) != 0 { return false; }
     }
     return true;
 }
 
-fn exported_frames(root: u8*, args: u8**, count: i32, mode: FrameMode): bool {
+fn exported_frames(root: ProofRoot*, args: u8**, count: i32, mode: FrameMode): bool {
     if mode == FrameMode.Audit && !entry_examples(root, args, count) {
         return heap_problem("Supply all eight startup examples once in the order of their expected outputs.");
     }

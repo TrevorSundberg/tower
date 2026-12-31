@@ -1,6 +1,12 @@
 import tower;
 import utility_checks;
 import proof_lean_active_trace;
+// Texts that proof_check.tower prints. The unit of that file is at the limit of the
+// checked-in compiler for Linux.
+import proof_lean_array_reborrow;
+import proof_lean_element_copy;
+import proof_lean_pair;
+import proof_lean_transfer;
 
 // Both active modes check the same four measured images. The startup
 // theorem also checks the root frame, arguments and print origins.

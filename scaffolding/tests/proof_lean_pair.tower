@@ -3,7 +3,7 @@ import utility_checks;
 
 // Specialize the general entry and dispatch proof to the exported counter.
 // Use the same program, signatures and slot events for every input.
-fn lean_pair_return(): void {
+export fn lean_pair_return(): void {
     lean_pair_visits();
     lean_pair_locals();
     lean_pair_block();
@@ -438,7 +438,7 @@ fn lean_pair_visits(): void {
     puts("#print axioms pairVisits");
 }
 
-fn lean_pair_locals(): void {
+export fn lean_pair_locals(): void {
     puts("-- These instructions have a single continuation. They neither call");
     puts("-- nor convert nor branch. Prove how the evaluator consumes one of them.");
     puts("inductive LocalLine : Instruction → Prop");
@@ -518,7 +518,7 @@ fn lean_pair_locals(): void {
     puts("");
 }
 
-fn lean_pair_block(): void {
+export fn lean_pair_block(): void {
     puts("-- A tail of local instructions ending in a return.");
     puts("inductive FinalBlock : List Instruction → Prop");
     puts("  | ret (v) : FinalBlock [.giveBack v]");
@@ -585,7 +585,7 @@ fn lean_pair_block(): void {
     puts("");
 }
 
-fn lean_pair_host(): void {
+export fn lean_pair_host(): void {
     puts("-- Pin the selected body, the caller's pending slot and available");
     puts("-- stack space. No execution of a particular input supplies these facts.");
     puts("theorem entersBlock {r w k s dst d args f ks slots ops}");

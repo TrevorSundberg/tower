@@ -1,0 +1,100 @@
+import tower;
+import frontend_units;
+import proof_lean_nat;
+import proof_program;
+import .library.byte_span;
+import .library.crc32;
+import .library.text_builder;
+import .library.vector;
+
+extern fn close(file: i32): i32;
+extern fn dup(file: i32): i32;
+extern fn dup2(from: i32, to: i32): i32;
+extern fn fileno(file: void*): i32;
+
+// Runs many cases in one process, because they can share the worlds of proof_program.tower.
+//
+//     tower-proof-check --cases ROOT DEPFILE 'NAME ARGUMENTS...' 'NAME ARGUMENTS...'
+//
+// ARGUMENTS are those of a single run without RESOURCE_ROOT, and a word that ends in .tower
+// is a path below ROOT. The text of a case goes to the file proof.lean in the current
+// folder. Its size and CRC-32 are shown, and its end if the case fails.
+// proof_runs.tower reads its programs in the same way.
+
+var CaseTailBytes: usize = 2000;
+
+struct ProofCases {
+    root: ProofRoot;
+    screen: i32;                // the standard output, while cases write to the file
+    failed: usize;
+}
+
+// No global, because the checked-in compiler for Linux takes no text as one in a library.
+fn case_text(): u8* { return "proof.lean"; }
+
+// The arguments of one case, in the order in which a single run has them: the root comes
+// after the name and --mutations.
+fn case_words(cases: ProofCases*, text: u8*, words: vector(u8*)*): void {
+    var parts = span_split(text, " ");
+    foreach (var &part in &parts) {
+        if part.length == 0 { continue; }
+        var mutations = span_equal(part, "--mutations");
+        if words.length == 1 && !mutations { case_word(words, null, cases.root.path); }
+        if span_ends_with(part, ".tower") { proof_file(&cases.root, case_word(words, cases.root.path, part)); }
+        else { case_word(words, null, part); }
+        if words.length == 2 && mutations { case_word(words, null, cases.root.path); }
+    }
+}
+// Adds the text, or its path below a folder.
+fn case_word(words: vector(u8*)*, folder: u8*, text: ByteSpan): u8* {
+    var word: TextBuilder = default;
+    if folder != null { word.text(folder).text("/"); }
+    var place = word.text(text).c_text();
+    units_check(place != null && vector_push(words, place), "case words");
+    return place;
+}
+
+fn proof_cases(root: u8*, depfile: u8*, cases: u8**, count: i32, run: function(i32, ProofRoot*, i32, u8**)): i32 {
+    var all: ProofCases = {root: {path: root, ..default}, screen: dup(1), ..default};
+    units_check(all.screen >= 0, "standard output");
+    for (var i: i32 = 0; i < count; i++) { case_run(&all, cases[i], run); }
+    var resources: u8*[2] = {"/bedrock.tower", "/foundation.tower"};
+    foreach (var name in &resources) {
+        var path: vector(u8) = default; defer path.dispose();
+        units_path(root, name, &path);
+        proof_file(&all.root, path.data);
+    }
+    units_check(proof_depfile(&all.root, case_text(), depfile), "file list");
+    proof_root_close(&all.root);
+    close(all.screen);
+    if all.failed != 0 { lean_index(all.failed); lean_text(" of "); }
+    lean_index(convert(usize, count));
+    puts(all.failed == 0 ? " cases passed" : " cases failed");
+    return all.failed == 0 ? 0 : 1;
+}
+
+fn case_run(all: ProofCases*, text: u8*, run: function(i32, ProofRoot*, i32, u8**)): void {
+    var words: vector(u8*) = default;
+    defer { foreach (var word in &words) { free(word); } vector_dispose(&words); }
+    case_words(all, text, &words);
+    units_check(words.length > 2, "a case without arguments");
+    // The name comes first, so that a crash shows where it was.
+    lean_text(words.data[0]); lean_text(": ");
+    fflush(null);
+    var file = fopen(case_text(), "wb+");
+    units_check(file != null && dup2(fileno(file), 1) >= 0, "cannot write proof.lean");
+    var passed = run(&all.root, convert(i32, words.length), words.data) == 0;
+    fflush(null);
+    units_check(dup2(all.screen, 1) >= 0, "standard output");
+    var size = fseek(file, 0, 2) == 0 ? convert(usize, ftell(file)) : 0;
+    var written = alloc(u8, size + 1); defer free(written);
+    units_check(written != null && fseek(file, 0, 0) == 0 && fread(bits(void*, written), 1, size, file) == size, "case text");
+    fclose(file);
+    written[size] = 0;
+    lean_index(size); lean_text(" bytes, CRC-32 "); lean_index(crc32_update(0, written, size));
+    puts(passed ? ", ok" : ", FAILED");
+    if !passed {
+        all.failed++;
+        puts(size < CaseTailBytes ? written : written + size - CaseTailBytes);
+    }
+}

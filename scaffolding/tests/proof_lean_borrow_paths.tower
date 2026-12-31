@@ -7,7 +7,7 @@ import proof_lean_borrow_branch_controls;
 
 // Reuse the existing shared reader proofs in the same replay. Each
 // fixture goes through both frontend widths and the same profile observer.
-fn lean_branch_widths(root: u8*, path: u8*): bool {
+fn lean_branch_widths(root: ProofRoot*, path: u8*): bool {
     var shared4 = false;
     var shared8 = false;
     return borrow_width(root, path, 4, false, &shared4)
@@ -15,7 +15,7 @@ fn lean_branch_widths(root: u8*, path: u8*): bool {
         && !shared4 && !shared8;
 }
 
-fn lean_borrow_paths(root: u8*, high: u8*, low: u8*): bool {
+fn lean_borrow_paths(root: ProofRoot*, high: u8*, low: u8*): bool {
     lean_borrow_join();
     lean_borrow_arms();
     puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel SharedRead ArgumentList");

@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import proof_program;
 import proof_lean_flow;
 import .library.platform;
 import .library.decimal_text;
@@ -28,7 +29,6 @@ import .library.bytes_types;
 
 extern fn heap_result_theorems(reused: bool, outside: bool, mutate: bool): void;
 extern fn read_linked_frame(program: SemanticProgram*, f: FoundationNode*, helper: void*, w: u32, emit: bool): bool;
-extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
 extern fn frontend_modules_entry_base(environment: void*): usize;
 extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn competing_heap_path(): void;
@@ -1127,7 +1127,7 @@ struct HeapProof {
     checked: StrongholdArrayWitness;
     unguarded: bool;
     // Keep the checked Foundation nodes alive for the guard projection.
-    batch: void*;
+    batch: ProofProgram*;
     // Borrow the checked initializer only for the lifetime of the saved batch.
     frame: FoundationNode*;
     copy: void*;
@@ -1173,7 +1173,7 @@ fn close_heap_proof(proof: HeapProof*): void {
     proof.frame = null;
     proof.copy = null;
     proof.checked = default;
-    if proof.batch != null { frontend_units_close(proof.batch); }
+    if proof.batch != null { proof_release(proof.batch); }
 }
 
 // Resolve these while the compiler still owns the source map. Only
@@ -1550,8 +1550,8 @@ fn initial_store_controls(program: SemanticProgram*, owner: FoundationNode*, tar
 // the restored input. These functions have no private call at all.
 fn inline_copy_controls(proof: HeapProof*): bool {
     if proof.batch == null || proof.frame == null || proof.copy != null { return false; }
-    var program = frontend_units_program(proof.batch, 1);
-    var budget = frontend_units_work_budget(proof.batch);
+    var program = &proof.batch.program;
+    var budget = &proof.batch.budget;
     var owner = proof.frame;
     var projection = &proof.owner;
     var body = sem_get(owner.body);
@@ -1708,8 +1708,8 @@ fn admitted_initializer(program: SemanticProgram*, selected: FoundationNode*, wi
         && selected.kind == KProgram && selected.items.length >= 5 && program.pointer_bytes == width;
 }
 
-fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer*, bedrock: u8*, foundation: u8*,
-    width: u32, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
+fn heap_source_check(proof: HeapProof*, root: ProofRoot*, path: u8*, source: ByteBuffer*, width: u32,
+    mutate: bool, audit: HeapAudit, example: HeapExample): bool {
     var active_frame = audit == HeapAudit.ActiveFrame;
     var public_frame = audit == HeapAudit.ExportedFrame || active_frame;
     if public_frame { audit = HeapAudit.ArrayFunction; }
@@ -1722,23 +1722,18 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     var project = audit != HeapAudit.History && audit != HeapAudit.Owner && audit != HeapAudit.ArrayFunction && !array_entry_audit(audit);
     var permissions = audit == HeapAudit.Permissions && example == HeapExample.Valid;
     var inferred = audit == HeapAudit.Inferred;
-    var batch = frontend_units_create(1, 1, width, 1, convert(u64, width), bedrock, foundation, root);
+    var batch = proof_compile(root, path, source.data, source.length, width);
     if batch == null { return false; }
     // An audit that keeps a live Foundation node retains its batch
     // through export. Other modes can drop it before the next width.
     defer {
         if proof.batch == null {
             proof.checked = default;
-            frontend_units_close(batch);
+            proof_release(batch);
         }
     }
-    if !frontend_units_source(batch, 1, path, source.data, source.length) { return false; }
-    while !frontend_units_step(batch, true) {}
-    var program = frontend_units_program(batch, 1);
-    if program == null || program.pointer_bytes != width {
-        var problem = frontend_units_error(batch);
-        return heap_problem(problem != null ? problem : "Cannot build the typed Foundation program.");
-    }
+    if batch.error != null { return heap_problem(batch.error); }
+    var program = &batch.program;
     if project && !heap_closed(program) {
         return heap_problem("This heap proof covers only the top-level program. Remove exported and foreign functions.");
     }
@@ -1747,7 +1742,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     if project && !denied && !heap_code(&proof.projection, program.root, width, null) {
         return heap_problem(unsupported);
     }
-    var budget = frontend_units_work_budget(batch);
+    var budget = &batch.budget;
     // Exercise the policy at the same operation entry used by the complete
     // Stronghold walk. The heap witness contains a raw realloc copy, but the
     // admission check must reject all raw byte forms before it can execute.
@@ -1791,7 +1786,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
         profile = stronghold_admit(program, width, budget, &at, null, null, &capture);
         if profile != null {
             if public_frame && sem_equal(profile, array_shifted_source_message()) {
-                var modules = frontend_units_environment(batch, 1);
+                var modules = batch.modules;
                 if modules != null {
                     var site: HeapUseSite = default;
                     site.file = frontend_modules_location(modules, at, &site.line, &site.column);
@@ -2050,7 +2045,7 @@ fn heap_source_check(proof: HeapProof*, root: u8*, path: u8*, source: ByteBuffer
     meaning.context = null;
     if (inferred || audit == HeapAudit.Permissions && !denied)
         && !check_heap_demands(&proof.search, program.root, meaning, example == HeapExample.Conflict,
-            &proof.projection, frontend_units_environment(batch, 1), mutate, &proof.sites) { return false; }
+            &proof.projection, batch.modules, mutate, &proof.sites) { return false; }
     return true;
 }
 
@@ -2143,7 +2138,7 @@ fn emit_heap_proof(proof: HeapProof*, width: u32, audit: HeapAudit, example: Hea
     return true;
 }
 
-fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
+fn heap_pair(root: ProofRoot*, path: u8*, mutate: bool, audit: HeapAudit, example: HeapExample): bool {
     var narrow: HeapProof = default;
     var wide: HeapProof = default;
     defer close_heap_proof(&narrow);
@@ -2152,20 +2147,14 @@ fn heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: Heap
         && emit_heap_pair(audit, example, &narrow, &wide);
 }
 
-fn check_heap_pair(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, example: HeapExample,
+fn check_heap_pair(root: ProofRoot*, path: u8*, mutate: bool, audit: HeapAudit, example: HeapExample,
                    narrow: HeapProof*, wide: HeapProof*): bool {
     // Read one snapshot and validate both projections before writing a module.
-    var bedrock: vector(u8) = default;
-    var foundation: vector(u8) = default;
     var source: ByteBuffer = default;
-    defer bedrock.dispose();
-    defer foundation.dispose();
     defer bytes_dispose(&source);
-    units_read(root, "/bedrock.tower", &bedrock);
-    units_read(root, "/foundation.tower", &foundation);
     if !driver_read_file(path, &source) { return heap_problem("Cannot read the program to prove."); }
-    return heap_source_check(narrow, root, path, &source, bedrock.data, foundation.data, 4, mutate, audit, example)
-        && heap_source_check(wide, root, path, &source, bedrock.data, foundation.data, 8, mutate, audit, example);
+    return heap_source_check(narrow, root, path, &source, 4, mutate, audit, example)
+        && heap_source_check(wide, root, path, &source, 8, mutate, audit, example);
 }
 
 fn emit_heap_pair(audit: HeapAudit, example: HeapExample, narrow: HeapProof*, wide: HeapProof*): bool {
@@ -2209,7 +2198,7 @@ fn emit_heap_pair(audit: HeapAudit, example: HeapExample, narrow: HeapProof*, wi
 // Only the paired regression requests a refutation. Validate all four
 // projections before emitting anything. The ordinary --infer-heap
 // command must still reject the competing write before any output.
-fn heap_conflict_pair(root: u8*, source: u8*, other: u8*): bool {
+fn heap_conflict_pair(root: ProofRoot*, source: u8*, other: u8*): bool {
     var narrow: HeapProof = default;
     var wide: HeapProof = default;
     var bad_narrow: HeapProof = default;
@@ -2229,7 +2218,7 @@ fn heap_conflict_pair(root: u8*, source: u8*, other: u8*): bool {
     return true;
 }
 
-fn lean_heap(root: u8*, path: u8*, mutate: bool, audit: HeapAudit, denied: u8*, reused: u8*, outside: u8*, conflict: u8*): bool {
+fn lean_heap(root: ProofRoot*, path: u8*, mutate: bool, audit: HeapAudit, denied: u8*, reused: u8*, outside: u8*, conflict: u8*): bool {
     var project = audit != HeapAudit.History;
     if mutate && audit == HeapAudit.Permissions {
         if !check_indexed_loans(1) || !check_indexed_loans(2) || !check_indexed_loans(4) || !check_indexed_loans(8) {

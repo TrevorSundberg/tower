@@ -1,0 +1,98 @@
+import tower;
+import frontend_units;
+import proof_cases;
+import proof_lean_nat;
+import proof_program;
+import .compiler.execution_session;
+import .compiler.interpreter_types;
+import .library.text_builder;
+import .library.vector;
+import .stronghold.profile;
+
+// Runs example programs, and checks what they print.
+//
+//     tower-proof-runs ROOT DEPFILE 'NAME SOURCE [refused WORD] OUTPUT... [stops WORD]' ...
+//
+// Each word of OUTPUT is a line that both interpreters print. 4/8 stands for 4 where pointers
+// have 4 bytes, and for 8 where they have 8. Stronghold accepts the program, or refuses it
+// with a message that contains the word after `refused`. With `stops`, an error ends the
+// program after its output, and the message contains that word.
+
+var RunSteps: usize = 100000000;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 4 { puts("usage: tower-proof-runs ROOT DEPFILE 'NAME SOURCE OUTPUT...' ..."); return 2; }
+    return proof_cases(argv[1], argv[2], argv + 3, argc - 3, run_case);
+}
+// The first argument is the name of the case, and the second one the resource root.
+fn run_case(root: ProofRoot*, argc: i32, argv: u8**): i32 {
+    return argc > 3 && proof_run(root, argv[2], argv + 3, convert(usize, argc - 3)) ? 0 : 1;
+}
+fn proof_run(root: ProofRoot*, path: u8*, words: u8**, count: usize): bool {
+    var refused: u8* = null;
+    var stops: u8* = null;
+    if count > 1 && strcmp(words[0], "refused") == 0 { refused = words[1]; words += 2; count -= 2; }
+    if count > 1 && strcmp(words[count - 2], "stops") == 0 { stops = words[count - 1]; count -= 2; }
+    var source: vector(u8) = default; defer source.dispose();
+    units_read(path, "", &source);
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        lean_index(convert(usize, width)); puts("-byte pointers");
+        var output: TextBuilder = default; defer output.dispose();
+        for (var i: usize = 0 .. count) { run_word(&output, words[i], width); }
+        var p = proof_compile(root, path, source.data, strlen(source.data), width);
+        if p == null { puts("There is no memory for a compiler world."); return false; }
+        defer proof_release(p);
+        if p.error != null { puts(p.error); return false; }
+        var at: usize = 0;
+        if !run_says("Stronghold", stronghold_check_program(&p.program, width, &p.budget, &at, null), refused)
+            || !run_program(p, false, output.c_text(), stops) || !run_program(p, true, output.c_text(), stops) { return false; }
+    }
+    return true;
+}
+fn run_word(output: TextBuilder*, word: u8*, width: u32): void {
+    var second = strstr(word, "/");
+    var length = second == null ? strlen(word) : bits(usize, second) - bits(usize, word);
+    if second != null && width == 8 { word = second + 1; length = strlen(word); }
+    output.text({data: word, length: length}).text("\n");
+}
+
+fn run_program(p: ProofProgram*, fast: bool, output: u8*, stops: u8*): bool {
+    var session: ExecutionSession = {program: p.program, ..default};
+    // Its other parts belong to the session, but the program stays with p.
+    defer { session.program = default; execution_session_close(&session); }
+    session.machine.budget = &p.budget;
+    session.machine.stack = InterpreterRootBase;
+    session.machine.heap = InterpreterStackBytes;
+    if fast { execution_session_fast(&session); }
+    execution_session_step(&session, RunSteps);
+    var name = fast ? "The fast interpreter" : "The interpreter";
+    var printed: TextBuilder = default; defer printed.dispose();
+    printed.text({data: session.output.data, length: session.output.length});
+    lean_text(name); puts(" prints"); lean_text(printed.c_text());
+    if !session.machine.done || session.machine.output_truncated { puts("It does not come to an end."); return false; }
+    if strcmp(printed.c_text(), output) != 0 { puts("instead of"); lean_text(output); return false; }
+    var problem: TextBuilder = default; defer problem.dispose();
+    problem.text({data: session.error.data, length: session.error.length});
+    return run_says(name, session.machine.failed ? problem.c_text() : null, stops);
+}
+
+fn run_says(who: u8*, problem: u8*, word: u8*): bool {
+    if problem != null { lean_text(who); lean_text(" says: "); puts(problem); }
+    if word == null ? problem == null : problem != null && strstr(problem, word) != null { return true; }
+    lean_text(who); lean_text(word == null ? " should have no objection" : " should say something about ");
+    puts(word ?? "");
+    return false;
+}
+
+export fn im_pointer_bytes(machine: IMState*): usize { return convert(usize, bits(ExecutionSession*, machine).program.pointer_bytes); }
+export fn im_root(machine: IMState*): void* { return bits(ExecutionSession*, machine).program.root; }
+export fn im_has_foreign(machine: IMState*): bool { return false; }
+export fn im_fail(machine: IMState*, text: u8*, offset: usize): void { execution_session_fail(bits(ExecutionSession*, machine), text, offset); }
+export fn im_append(machine: IMState*, text: u8*, count: usize): void { execution_session_append(bits(ExecutionSession*, machine), text, count); }
+export fn im_missing_foreign(machine: IMState*, node: void*, offset: usize): void {
+    im_fail(machine, "The program calls a function of the system", offset);
+}
+export fn im_foreign(machine: IMState*, node: void*, args: u64*, count: usize): u64 {
+    im_missing_foreign(machine, node, 0);
+    return 0;
+}

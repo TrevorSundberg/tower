@@ -1,5 +1,6 @@
 import tower;
 import frontend_units;
+import proof_program;
 import .compiler.semantic_program_types;
 import .compiler.foundation_types;
 import proof_lean_heap;
@@ -22,8 +23,7 @@ extern fn read_initializer(program: SemanticProgram*, root: FoundationNode*, wid
 // Read the two views while the exact compiler instance that admitted the
 // array is still live. No call target is reconstructed from a source name.
 fn admitted_input(p: HeapProof*, w: u32, emit: bool): bool {
-    var program = frontend_units_program(p.batch, 1);
-    if program == null { return false; }
+    var program = &p.batch.program;
     if p.copy == null && program.functions.length == 4 {
         return read_initializer(program, p.frame, w, emit, true);
     }
@@ -39,15 +39,15 @@ fn admitted_helper(code: OwnerCode*, name: u8*, width: u8*): void {
     lean_text(name); puts("Rows⟩");
 }
 
-fn admitted_program(root: u8*, path: u8*, number: usize, separate: bool): bool {
+fn admitted_program(root: ProofRoot*, path: u8*, number: usize, separate: bool): bool {
     var a: HeapProof = default;
     var b: HeapProof = default;
     defer close_heap_proof(&a);
     defer close_heap_proof(&b);
     if !check_heap_pair(root, path, false, HeapAudit.AdmittedFrame, HeapExample.Valid, &a, &b) { return false; }
-    var left = frontend_units_program(a.batch, 1);
-    var right = frontend_units_program(b.batch, 1);
-    if left == null || right == null || (a.copy == null) != (b.copy == null)
+    var left = &a.batch.program;
+    var right = &b.batch.program;
+    if (a.copy == null) != (b.copy == null)
         || left.functions.length != right.functions.length
         || !admitted_input(&a, 4, false) || !admitted_input(&b, 8, false) {
         return heap_problem("Use one word array in the initializer. Check the optional can_transfer guard, private two-pointer copy and slot layout on both targets.");
@@ -88,7 +88,7 @@ fn admitted_program(root: u8*, path: u8*, number: usize, separate: bool): bool {
     return true;
 }
 
-fn admitted_arrays(root: u8*, paths: u8**, count: i32, separate: bool): bool {
+fn admitted_arrays(root: ProofRoot*, paths: u8**, count: i32, separate: bool): bool {
     if count <= 0 { return false; }
     for (var i: i32 = 0; i < count; ++i) {
         if !admitted_program(root, paths[i], convert(usize, i), separate) { return false; }

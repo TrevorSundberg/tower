@@ -1,0 +1,15 @@
+import library.testing;
+import proof_entry_checks;
+
+// Lean says which theorems of a file it has accepted. These checks edit both the file and
+// that report, and the reader must notice each edit. They need neither Lean nor a program.
+test() {
+    assert(report_checks(false, false) && report_checks(false, true), "The proofs of a function without helpers");
+    assert(report_checks(true, false) && report_checks(true, true), "The proofs of a function with a private helper");
+}
+test() { assert(active_report_checks(false) && active_report_checks(true), "The proofs of an active entry"); }
+test() {
+    assert(capacity_report_checks(false, false) && capacity_report_checks(true, false), "One capacity for both pointer widths");
+    assert(capacity_report_checks(false, true) && capacity_report_checks(true, true), "A capacity for each pointer width");
+}
+test() { assert(batch_requests(), "Several requests in one command"); }

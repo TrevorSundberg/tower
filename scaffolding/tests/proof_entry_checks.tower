@@ -1,10 +1,7 @@
 import tower;
-import proof_entry_cli;
-import proof_held_checks;
 import .tools.proof_batch;
 import .tools.proof_entry_roots;
 import tools.tool_files_linux;
-import tools.tool_streams_posix;
 import compiler.host_text;
 import library.bytes;
 import library.bytes_types;
@@ -251,121 +248,6 @@ fn active_report_checks(startup: bool): bool {
     return true;
 }
 
-// The CLI checks one function at a time. Present the existing export
-// with just this function numbered zero, then restore the module index
-// on each required name before comparing the entire report.
-fn collect_entry(module: u8*, first: u8*, current: u8**, index: usize, symbol: u8*,
-    library_only: bool, all: vector(u8*)*): bool {
-    var marker: ByteBuffer = default; defer bytes_dispose(&marker);
-    var entry: ByteBuffer = default; defer bytes_dispose(&entry);
-    var names: vector(u8*) = default; defer tool_paths_dispose(&names);
-    if !proof_text(&marker, "Function") || !host_json_unsigned(&marker, convert(u64, index))
-        || !bytes_push(&marker, *"\n") || !host_text_terminate(&marker) { return false; }
-    var start = *current + strlen("\nnamespace ");
-    if strncmp(start, marker.data, marker.length) != 0 { return false; }
-    start += marker.length;
-    var stop = strstr(start, "\nend Function");
-    if stop == null { return false; }
-    var close = stop + strlen("\nend ");
-    if strncmp(close, marker.data, marker.length) != 0 { return false; }
-    *current = close + marker.length - 1;
-    if !bytes_append(&entry, module, bits(usize, first) - bits(usize, module))
-        || !proof_text(&entry, "\nnamespace Function0\n")
-        || !bytes_append(&entry, start, bits(usize, stop) - bits(usize, start))
-        || !proof_text(&entry, "\nend Function0\n")
-        || !requested_entry(&entry, symbol, &names, library_only) { return false; }
-    var full: ByteBuffer = default; defer bytes_dispose(&full);
-    foreach (var name in &names) {
-        var slot = strstr(name, ".Exports.Function0.");
-        if slot == null { return false; }
-        slot += strlen(".Exports.Function");
-        full.length = 0;
-        if !bytes_append(&full, name, bits(usize, slot) - bits(usize, name))
-            || !host_json_unsigned(&full, convert(u64, index)) || !proof_text(&full, slot + 1)
-            || !host_text_terminate(&full) || !tool_path_keep(all, full.data) { return false; }
-    }
-    return true;
-}
-
-// The test takes the module, expected CMake report and original exporter
-// arguments. Its result checks consistency before any proof replay.
-// Use the real two-target export and CMake's independent expected report.
-// Keep every axiom directive intact while changing the measured claim.
-fn heap_root_checks(source: ByteBuffer*, report: ByteBuffer*): bool {
-    var names: vector(u8*) = default; defer tool_paths_dispose(&names);
-    if !requested_heap(source, &names) || !audited_report(source, report, &names) { return false; }
-    var edited: ByteBuffer = default; defer bytes_dispose(&edited);
-    if !bytes_assign_text(&edited, source.data, source.length) { return false; }
-    var marker = "\ndef actual : Certificate := ⟨";
-    var narrow = strstr(edited.data, marker);
-    if narrow == null { return false; }
-    narrow += strlen(marker);
-    var wide = strstr(narrow, marker);
-    if wide == null { return false; }
-    wide += strlen(marker);
-    if *narrow != *"4" || *wide != *"8" { return false; }
-    *narrow = *"8"; *wide = *"4";
-    var swapped: vector(u8*) = default; defer tool_paths_dispose(&swapped);
-    if requested_heap(&edited, &swapped) { return false; }
-
-    // The repeated first conjunct can prove itself on both sides. Neither
-    // the theorem name nor the number of directives detects the omission.
-    if !bytes_assign_text(&edited, source.data, source.length) { return false; }
-    var first = "VerifiedEnd Heap32.actual Heap32.limit Heap32.code Heap32.printed Heap32.claims";
-    var second = "VerifiedEnd Heap64.actual Heap64.limit Heap64.code Heap64.printed Heap64.claims";
-    var tail = strstr(edited.data, "\ntheorem inferred_heap :\n");
-    if tail == null || strstr(tail, first) == null || strlen(first) != strlen(second) { return false; }
-    var repeat = strstr(tail, second);
-    if repeat == null { return false; }
-    copy(repeat, first, strlen(first));
-    var repeated: vector(u8*) = default; defer tool_paths_dispose(&repeated);
-    if requested_heap(&edited, &repeated) { return false; }
-
-    // An unrelated namespace can report success for the same short name.
-    var last = strstr(report.data, "'inferred_heap' does not depend on any axioms\n");
-    if last == null { return false; }
-    edited.length = 0;
-    return bytes_append(&edited, report.data, bits(usize, last) - bits(usize, report.data))
-        && proof_text(&edited, "'Other.") && proof_text(&edited, last + 1)
-        && !audited_report(source, &edited, &names);
-}
-
-fn public_reports(argc: i32, argv: u8**): bool {
-    var library_only = argv[3] == "--export-library";
-    var source: ByteBuffer = default; defer bytes_dispose(&source);
-    var report: ByteBuffer = default; defer bytes_dispose(&report);
-    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
-    if !tool_read_file(argv[1], 16777216, &source) || !host_text_terminate(&source)
-        || strlen(source.data) != source.length || !tool_read_file(argv[2], 16777216, &report) {
-        puts("Cannot read the exported module or its expected report."); puts(argv[1]); puts(argv[2]); return false;
-    }
-    if argv[3] == "--infer-heap" { return heap_root_checks(&source, &report); }
-    if argv[3] == "--held-entry" {
-        return argc == 6 && held_command_checks(&source, &report, argv[5]);
-    }
-    if argv[3] == "--active-capacity" || argv[3] == "--active-starts" {
-        return argc == 6 && capacity_client_checks(&source, &report, argv[5], argv[3] == "--active-starts");
-    }
-    if argv[3] == "--active-slots" || argv[3] == "--active-entry" {
-        return argc == 6 && requested_active(&source, argv[5], &roots, argv[3] == "--active-entry")
-            && audited_report(&source, &report, &roots);
-    }
-    var first = strstr(source.data, "\nnamespace Function");
-    var cursor = first;
-    for (var i: i32 = 4; i < argc; i += 2) {
-        if *argv[i] == 0 || *argv[i+1] == 0 || cursor == null
-            || strncmp(cursor, "\nnamespace Function", strlen("\nnamespace Function")) != 0
-            || !collect_entry(source.data, first, &cursor, convert(usize, (i-4)/2), argv[i+1], library_only, &roots) {
-            puts("CLI export selection failed for"); puts(argv[i+1]); return false;
-        }
-    }
-    if strstr(cursor, "\nnamespace Function") != null || strstr(cursor, "\nimport ") != null
-        || !audited_report(&source, &report, &roots) {
-        puts("The generated queries, CMake report and CLI roots disagree."); return false;
-    }
-    return true;
-}
-
 fn request_boundary(argc: i32, argv: u8**): i32 {
     var items: vector(ProofRequest) = default; defer vector_dispose(&items);
     return batch_options(argc, argv, &items);
@@ -389,64 +271,6 @@ fn batch_requests(): bool {
     if request_boundary(17, &mixed[0]) >= 0 { return false; }
     mixed[3] = "--library";
     return request_boundary(17, &mixed[0]) < 0;
-}
-
-// These exercise the driver's reuse boundary without substituting a
-// program's roots or importing any object into a proof.
-fn batch_controls(batch: ProofBatch*): bool {
-    if !batch_requests() { return false; }
-    var rules = shared_rules();
-    var version: ByteBuffer = default; defer bytes_dispose(&version);
-    var current: ByteBuffer[3] = default;
-    defer { for (var i: usize = 0 .. countof(current)) { bytes_dispose(&current[i]); } }
-    if !proof_text(&version, "lean") || !proof_text(&batch.version, "lean") { return false; }
-    for (var i: usize = 0 .. countof(current)) {
-        var rule = &rules.rows[i];
-        if !proof_text(&current[i], rule.header) || !proof_text(&batch.sources[i], rule.header)
-            || !write_rule_report(batch.directory.data, rule.object, &current[i])
-            || write_rule_report(batch.directory.data, rule.object, &current[i]) { return false; }
-    }
-    if same_rules(batch, &version, &current[0]) { return false; }
-    batch.verified = true;
-    if !same_rules(batch, &version, &current[0]) { return false; }
-    for (var i: usize = 0 .. countof(current)) {
-        var last = current[i].length - 1;
-        current[i].data[last] = 0;
-        if same_rules(batch, &version, &current[0]) { return false; }
-        current[i].data[last] = batch.sources[i].data[last];
-    }
-    version.length--;
-    return !same_rules(batch, &version, &current[0]);
-}
-
-fn check_batch(): bool {
-    var batch: ProofBatch = default;
-    var path: ByteBuffer = default; defer bytes_dispose(&path);
-    var ok = open_batch(&batch) && proof_text(&path, batch.directory.data)
-        && host_text_terminate(&path) && batch_controls(&batch);
-    return close_batch(&batch) && ok && tool_file_kind(path.data, false) == ToolFileKind.Missing;
-}
-
-export fn main(argc: i32, argv: u8**): i32 {
-    if argc == 5 && argv[3] == "--infer-heap" { return public_reports(argc, argv) ? 0 : 1; }
-    if argc >= 6 && argv[1] != "--wrong-print" {
-        if argc % 2 != 0 || (argv[3] != "--export-entry" && argv[3] != "--export-library"
-            && argv[3] != "--active-capacity" && argv[3] != "--active-starts"
-            && argv[3] != "--active-slots" && argv[3] != "--active-entry" && argv[3] != "--held-entry") {
-            puts("Expected a module, report, export mode and source/name pairs."); return 2;
-        }
-        return public_reports(argc, argv) ? 0 : 1;
-    }
-    if argc != 1 { return proof_entry_cli_check(argc, argv); }
-    if !check_batch() { puts("Active entry batch check failed."); return 1; }
-    if !capacity_report_checks(false, false) || !capacity_report_checks(true, false)
-        || !capacity_report_checks(false, true) || !capacity_report_checks(true, true) {
-        puts("Active capacity proof root check failed."); return 1;
-    }
-    if !active_report_checks(false) || !active_report_checks(true) { puts("Active prefix proof root check failed."); return 1; }
-    if !report_checks(false, false) || !report_checks(false, true) { puts("Inline proof root check failed."); return 1; }
-    if !report_checks(true, false) || !report_checks(true, true) { puts("Private helper proof root check failed."); return 1; }
-    return 0;
 }
 
 // Keep all four entry gates and change only the first client name.
