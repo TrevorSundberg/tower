@@ -1,0 +1,143 @@
+import tower;
+import .execution_source_case;
+import .execution_support;
+import .frontend_units;
+import ..compiler.execution_session;
+import ..library.byte_span;
+import ..library.bytes_interface;
+import ..library.bytes_types;
+import ..library.vector;
+import helpers;
+
+extern fn c_emit(text: ByteBuffer*, error: ByteBuffer*, root: void*, pointer_bytes: u32, comments: bool): void;
+
+fn check_that(good: bool, what: ByteSpan, where: ByteSpan, name: ByteSpan): void {
+    if good { return; }
+    var line: ByteBuffer = default;
+    defer bytes_dispose(&line);
+    execution_check(bytes_append(&line, name.data, name.length) && bytes_append(&line, what.data, what.length)
+        && bytes_append(&line, where.data, where.length) && bytes_push(&line, 0), "memory for a message");
+    execution_check(false, line.data);
+}
+fn check_helpers(text: ByteSpan, name: u8*, width: u32): void {
+    var missing = missing_helper(text);
+    check_that(missing.length == 0, width == 4 ? " is used before its definition, for 32 bits, in: " : " is used before its definition, for 64 bits, in: ", name, missing);
+}
+
+fn write_c(modules: void*, source: u8*, width: u32, text: ByteBuffer*): void {
+    var session: ExecutionSession = default;
+    var error: ByteBuffer = default;
+    defer { execution_session_close(&session); bytes_dispose(&error); }
+    execution_compile(&session, source, width, modules);
+    text.length = 0;
+    c_emit(text, &error, session.program.root, width, true);
+    execution_check(error.length == 0 && text.length != 0 && host_text_terminate(text), "the program becomes C");
+}
+
+fn programs_have_their_helpers(modules: void*, root: u8*): void {
+    var programs: u8*[14] = {
+        "/tests/c_output/numbers.tower", "/tests/c_output/statements.tower", "/tests/c_output/traps.tower", "/tests/language_enums.tower",
+        "/tests/backend_import_constants.tower", "/tests/backend_void_returns_direct.tower", "/tests/backend_unsigned_overflow.tower",
+        "/examples/execution.tower", "/examples/functions.tower", "/examples/structs.tower", "/examples/memory.tower",
+        "/examples/inference.tower", "/examples/templates.tower", "/examples/collections.tower"
+    };
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    foreach (var program in &programs) {
+        var source: vector(u8) = default;
+        defer vector_dispose(&source);
+        units_read(root, program, &source);
+        for (var width: u32 = 4; width <= 8; width += 4) {
+            write_c(modules, source.data, width, &text);
+            check_helpers(span_of_buffer(&text), program, width);
+        }
+    }
+}
+fn span_of_buffer(text: ByteBuffer*): ByteSpan { return {data: text.data, length: text.length - 1}; }
+
+struct HelperOperation { helper: u8*; source: u8*; }
+
+fn operations_have_their_helpers(modules: void*, root: u8*): void {
+    var operations: HelperOperation[28] = {
+        {"tc_print_pointer", "var p: u8* = null; print(p);"},
+        {"tc_print_signed", "var n = -5; print(n);"},
+        {"tc_print_unsigned", "var n: u32 = 7; print(n);"},
+        {"tc_trap", "trap(\"stop\", 0);"},
+        {"tc_signed", "var a = -3; var b = 4; print(a < b);"},
+        {"tc_div", "var a = 7; var b = 2; print(a / b);"},
+        {"tc_convert", "var a = 7; print(convert(u8, a));"},
+        {"tc_offset", "var p: u32* = null; print(p + 2);"},
+        {"tc_alloc", "var p = alloc(u32, 3); free(p);"},
+        {"tc_realloc", "var p: u32* = null; p = realloc(u32, p, 3); free(p);"},
+        {"tc_load8", "var p: u8* = null; print(*p);"},
+        {"tc_load16", "var p: u16* = null; print(*p);"},
+        {"tc_load32", "var p: u32* = null; print(*p);"},
+        {"tc_load64", "var p: u64* = null; print(*p);"},
+        {"tc_loadptr", "var p: u8** = null; print(*p);"},
+        {"tc_store8", "var p: u8* = null; *p = 1;"},
+        {"tc_store16", "var p: u16* = null; *p = 1;"},
+        {"tc_store32", "var p: u32* = null; *p = 1;"},
+        {"tc_store64", "var p: u64* = null; *p = 1;"},
+        {"tc_storeptr", "var p: u8* = null;"},
+        {"tc_platform_write", "extern fn platform_write(stream: u32, data: u8*, length: usize): i64; platform_write(1, \"a\", 1);"},
+        {"TC_NORETURN", "fn stop(): void { trap(\"stop\", 0); } stop();"},
+        {"TC_MAIN_END", "trap(\"stop\", 0);"},
+        {"TC_ALIGN16", "struct Wide { value: u64 align(16); } var wide: Wide;"},
+        {"TC_ALIGN16", "struct Wide { value: u64 align(16); } var wide: Wide; fn read(): u64 { return wide.value; } print(read());"},
+        {"TC_ALIGN16", "struct Wide { value: u64 align(16); } fn read(): u64 { var wide: Wide; return wide.value; } print(read());"},
+        {"TC_ALIGN16", "struct Wide { value: u64 align(16); } fn read(p: Wide*): u64 { var wide = *p; return wide.value; } print(read(null));"},
+        {"TC_ALIGN16", "struct Wide { value: u64 align(16); } fn make(): Wide { var wide: Wide; return wide; } print(make().value);"}
+    };
+    var text: ByteBuffer = default;
+    var source: ByteBuffer = default;
+    var broken: ByteBuffer = default;
+    defer { bytes_dispose(&text); bytes_dispose(&source); bytes_dispose(&broken); }
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        foreach (var &operation in &operations) {
+            source.length = 0;
+            execution_check(execution_append_text(&source, "import tower; ") && execution_append_text(&source, operation.source)
+                && bytes_push(&source, 0), "memory for a program");
+            write_c(modules, source.data, width, &text);
+            check_helpers(span_of_buffer(&text), operation.source, width);
+            // The program stands behind the helpers that every text has.
+            var program = strstr(text.data, "tc_pointer_width");
+            check_that(program != null && strstr(program, operation.helper) != null, " is not used by its small program: ", operation.source, operation.helper);
+            // The reader has to notice when exactly this one is forgotten.
+            without_helper(span_of_buffer(&text), operation.helper, &broken);
+            check_that(span_equal(missing_helper({data: broken.data, length: broken.length}), operation.helper),
+                " can be forgotten without notice in: ", operation.source, operation.helper);
+        }
+        // A new helper needs an operation in the list above.
+        write_c(modules, "import tower;", width, &text);
+        var reader: HelperReader = {text: span_of_buffer(&text), ..default};
+        defer reader.helpers.dispose();
+        read_helpers(&reader);
+        foreach (var &helper in &reader.helpers) {
+            if helper.used || (helper.kind != HelperKind.Function && helper.kind != HelperKind.Macro) { continue; }
+            var listed = false;
+            foreach (var &operation in &operations) { listed ||= span_equal(helper.name, operation.helper); }
+            check_that(listed, " needs a small program in this list", "", helper.name);
+        }
+    }
+}
+
+// The text without the lines that define this helper.
+fn without_helper(text: ByteSpan, name: ByteSpan, out: ByteBuffer*): void {
+    out.length = 0;
+    var inside = false; // of the function that is left out
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        var at: usize = 0;
+        if inside { inside = !span_starts_with(line, "}"); continue; }
+        var found = span_find(line, name, 0, &at) && word_end(line, at) == at + name.length;
+        if found && span_starts_with(line, "#define ") && at == 8 { continue; }
+        if found && is_word(line.data[0]) && line.data[at + name.length] == b'(' {
+            inside = !span_ends_with(line, "}");
+            continue;
+        }
+        execution_check(bytes_append(out, line.data, line.length) && bytes_push(out, b'\n'), "memory for a shorter text");
+    }
+}
+
+test() { execution_source_case(programs_have_their_helpers); }
+test() { execution_source_case(operations_have_their_helpers); }

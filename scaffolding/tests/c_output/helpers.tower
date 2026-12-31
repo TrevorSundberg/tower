@@ -1,0 +1,128 @@
+import tower;
+import .execution_support;
+import ..library.byte_span;
+import ..library.vector;
+
+// The C writer has to define every helper of its own before the first line that needs it. A C
+// compiler misses one only where it is used, and in a large text another line may have brought
+// it along. So each program is a text of its own here, and so is each operation with a helper.
+// Helpers are the functions and macros whose names start with "tc_" and "TC_".
+
+enum HelperKind: u8 { Unknown, Announced, Function, Macro, Other }
+struct Helper { name: ByteSpan; body: ByteSpan; kind: HelperKind; used: bool; }
+
+// One text, read from its first byte to its last. `missing` is the first helper that it uses
+// before its definition, or without any.
+struct HelperReader { text: ByteSpan; helpers: vector(Helper); missing: ByteSpan; }
+
+fn is_word(byte: u8): bool {
+    return (byte >= b'a' && byte <= b'z') || (byte >= b'A' && byte <= b'Z') || (byte >= b'0' && byte <= b'9') || byte == b'_';
+}
+fn word_end(text: ByteSpan, at: usize): usize {
+    while at < text.length && is_word(text.data[at]) { at++; }
+    return at;
+}
+fn after_spaces(text: ByteSpan, at: usize): usize {
+    while at < text.length && (text.data[at] == b' ' || text.data[at] == b'\n') { at++; }
+    return at;
+}
+fn is_helper(word: ByteSpan): bool { return span_starts_with(word, "tc_") || span_starts_with(word, "TC_"); }
+
+// A new name can move all of them, so nobody keeps the pointer.
+fn helper_of(reader: HelperReader*, name: ByteSpan): Helper* {
+    foreach (var &helper in &reader.helpers) { if span_equal(helper.name, name) { return helper; } }
+    execution_check(reader.helpers.push({name: name, ..default}), "memory for the names in a text");
+    return &reader.helpers.data[reader.helpers.length - 1];
+}
+fn helper_defined(reader: HelperReader*, name: ByteSpan, kind: HelperKind, body: ByteSpan): void {
+    var helper = helper_of(reader, name);
+    helper.kind = kind;
+    helper.body = body;
+}
+fn helper_used(reader: HelperReader*, name: ByteSpan): void {
+    var helper = helper_of(reader, name);
+    if helper.used { return; }
+    helper.used = true;
+    if helper.kind == HelperKind.Unknown && reader.missing.length == 0 { reader.missing = name; }
+    helpers_used_in(reader, helper.body);
+}
+fn helpers_used_in(reader: HelperReader*, text: ByteSpan): void {
+    for (var at: usize = 0; at < text.length;) {
+        var end = word_end(text, at);
+        if end == at { at++; continue; }
+        var word = span_slice(text, at, end);
+        if is_helper(word) { helper_used(reader, word); }
+        at = end;
+    }
+}
+
+// The first byte behind a text in quotes that begins at `at`.
+fn quote_end(text: ByteSpan, at: usize): usize {
+    var quote = text.data[at];
+    for (at++; at < text.length && text.data[at] != quote; at++) { if text.data[at] == b'\\' { at++; } }
+    return at + 1;
+}
+// A line for the preprocessor. What a macro uses counts where somebody uses the macro.
+fn read_directive(reader: HelperReader*, at: usize): usize {
+    var end = at;
+    while end < reader.text.length && (reader.text.data[end] != b'\n' || reader.text.data[end - 1] == b'\\') { end++; }
+    var line = span_slice(reader.text, at, end);
+    var name = span_slice(line, 8, word_end(line, 8));
+    if span_starts_with(line, "#define ") && is_helper(name) {
+        helper_defined(reader, name, HelperKind.Macro, span_slice(line, 8 + name.length, line.length));
+    } else { helpers_used_in(reader, line); }
+    return end;
+}
+// A name outside of all functions. Behind the name of a new function, array or struct comes a bracket.
+fn read_outside(reader: HelperReader*, name: ByteSpan, end: usize): void {
+    var text = reader.text;
+    var next = after_spaces(text, end);
+    if next < text.length && (text.data[next] == b'[' || text.data[next] == b'{') {
+        helper_defined(reader, name, HelperKind.Other, default);
+        return;
+    }
+    if next >= text.length || text.data[next] != b'(' || !span_find(text, ")", next, &next) { helper_used(reader, name); return; }
+    next = after_spaces(text, next + 1);
+    var body = next < text.length && text.data[next] == b'{';
+    helper_defined(reader, name, body ? HelperKind.Function : HelperKind.Announced, default);
+}
+fn read_helpers(reader: HelperReader*): void {
+    var text = reader.text;
+    var depth = 0; // how many braces are open
+    for (var at: usize = 0; at < text.length;) {
+        var byte = text.data[at];
+        if byte == b'/' && text.data[at + 1] == b'*' {
+            execution_check(span_find(text, "*/", at + 2, &at), "a comment ends");
+            at += 2;
+            continue;
+        }
+        if byte == b'"' || byte == b'\'' {
+            at = quote_end(text, at);
+            // What follows extern "C" { is still outside.
+            var next = after_spaces(text, at);
+            if next < text.length && text.data[next] == b'{' { at = next + 1; }
+            continue;
+        }
+        if byte == b'#' { at = read_directive(reader, at); continue; }
+        if byte == b'{' { depth++; }
+        if byte == b'}' && depth != 0 { depth--; }
+        var end = word_end(text, at);
+        if end == at { at++; continue; }
+        var word = span_slice(text, at, end);
+        if is_helper(word) {
+            if depth == 0 { read_outside(reader, word, end); } else { helper_used(reader, word); }
+        }
+        at = end;
+    }
+    foreach (var &helper in &reader.helpers) {
+        if helper.used && helper.kind == HelperKind.Announced && reader.missing.length == 0 { reader.missing = helper.name; }
+    }
+}
+
+// The first helper that is missing in the text, or no name.
+fn missing_helper(text: ByteSpan): ByteSpan {
+    var reader: HelperReader = {text: text, ..default};
+    defer reader.helpers.dispose();
+    read_helpers(&reader);
+    return reader.missing;
+}

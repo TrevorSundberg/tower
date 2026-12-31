@@ -53,6 +53,7 @@ fn areas(check: Check*): void {
     area_landing(check);
     area_language(check);
     area_execution(check);
+    area_c_helpers(check);
     area_wasm(check);
     area_intgine(check);
     area_driver(check);

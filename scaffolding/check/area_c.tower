@@ -66,6 +66,12 @@ fn area_c(check: Check*): void {
     c_refused(check, "32", "x86_64-unknown-linux-gnu", "tc_pointer_width");
     c_refused(check, "32", "i386-unknown-linux-gnu", "tc_u64_alignment");
 }
+// One large text can hide that a helper of the C writer is missing for one operation, so many
+// small ones are only read. This stands behind area_execution, which makes execution/services.
+fn area_c_helpers(check: Check*): void {
+    native_test_rows(check, {name: "c/helpers", folder: "{scaffolding}", ..default}, "tests/c_output/helpers_test.tower", "", 2,
+        "execution/services core/frontend core/backend-checks core/interpreter core/threads");
+}
 fn c_listed(check: Check*, row: Step, command: u8*, words: TextBuilder*): void {
     var line: TextBuilder = default; defer line.dispose();
     line.text(command).text(words.c_text());
