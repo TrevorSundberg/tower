@@ -79,17 +79,17 @@ if(driver_tests)
   register_language_tests(simd128-interpreted library/simd128 1 INTERPRETED)
   register_language_tests(sse2 library/sse2_test 1)
   register_language_tests(sse2-interpreted library/sse2_test 1 INTERPRETED)
-  # Compile each companion once per job count. Explicit imports prevent
-  # ordinary companion discovery from pulling the other groups back in.
-  register_language_tests(flexbox-layout tests/flexbox/layout_suite 110 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(flexbox-components tests/flexbox/component_suite 101 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(flexbox-sizing tests/flexbox/sizing_suite 239 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(flexbox-style tests/flexbox/style_suite 111 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  # Keep sizing first. Give each single-worker compile the full language queue.
+  # Each pair compiles the shared Flexbox implementation once and pools
+  # the two 60-second limits. Keep explicit discovery and both job counts.
+  register_language_tests(flexbox-layout-sizing tests/flexbox/layout_suite 349 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-components-style tests/flexbox/style_suite 212 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  foreach(jobs IN ITEMS 1 4)
+    set_tests_properties(tower-selected-flexbox-layout-sizing-jobs-${jobs}
+      tower-selected-flexbox-components-style-jobs-${jobs} PROPERTIES TIMEOUT 120)
+  endforeach()
   if("$ENV{TOWER_LANGUAGE_CI}" STREQUAL "4")
-    set_tests_properties(tower-selected-flexbox-sizing-jobs-1 PROPERTIES COST 61 RUN_SERIAL TRUE)
-    set_tests_properties(tower-selected-flexbox-components-jobs-1 tower-selected-flexbox-layout-jobs-1
-      tower-selected-flexbox-style-jobs-1 PROPERTIES RUN_SERIAL TRUE)
+    set_tests_properties(tower-selected-flexbox-layout-sizing-jobs-1 PROPERTIES COST 61 RUN_SERIAL TRUE)
+    set_tests_properties(tower-selected-flexbox-components-style-jobs-1 PROPERTIES RUN_SERIAL TRUE)
   endif()
   register_language_tests(integer-bits library/integer_bits 3 --test-suffix _width_test.tower)
   # Default discovery also reaches the nine float_bits declarations.

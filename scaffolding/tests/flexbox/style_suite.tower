@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+import component_suite;
 import ..library.flexbox.config_test;
 import ..library.flexbox.errors_test;
 import jvm_getters_test;

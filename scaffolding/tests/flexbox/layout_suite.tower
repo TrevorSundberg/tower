@@ -2,3 +2,4 @@
 // Use explicit imports so each companion compiles in just one set.
 import ..library.flexbox_test;
 import grid_test;
+import sizing_suite;

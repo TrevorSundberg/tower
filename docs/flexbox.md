@@ -2437,19 +2437,22 @@ six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 55 lifecycle tests, 28 distribution tests, 76 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 561 declarations with one and four compiler
-jobs. Each group keeps its 60-second limit. Add each new companion
-file to exactly one group. The current split gives
-[layout](../scaffolding/tests/flexbox/layout_suite.tower) 110 tests,
-[tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
-[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 239 and
-[style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 111.
+compiler's semantic memory budget. CI runs these 561 declarations with one and
+four compiler jobs. Two pairs share compilation of the Flexbox library.
+Each pair has 120 seconds, the combined allowance of its two former groups.
+Add each new companion to exactly one group.
+
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 110 layout checks
+  and 239 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 111 style, configuration and event checks
+  and 101 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
 combined file and line list against all five local entries.
 
 With four build jobs the language runner gives CTest three slots.
-Each single-worker Flexbox check runs alone in that queue, with sizing
+Each single-worker Flexbox check runs alone in that queue, with layout and sizing
 first. The four-worker checks share a lock and can run alongside one
 independent language check. Other release stages can run concurrently.
 
@@ -2462,7 +2465,7 @@ cmake -S . -B "$b" -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DTOWER_BOOTSTRAP_COMPILER="$PWD/bootstrap/linux-x64/tower" -DCMAKE_C_COMPILER=/usr/lib/llvm-19/bin/clang \
   -DCMAKE_CXX_COMPILER=/usr/lib/llvm-19/bin/clang++ -DLLVM_DIR=/usr/lib/llvm-19/lib/cmake/llvm
 cmake --build "$b" --target tower-language-tests --parallel 7
-ctest --test-dir "$b" --no-tests=error --output-on-failure -R '^tower-selected-flexbox-(layout|components|sizing|style)-jobs-(1|4)$'
+ctest --test-dir "$b" --no-tests=error --output-on-failure -R '^tower-selected-flexbox-(layout-sizing|components-style)-jobs-(1|4)$'
 tc="$b/tower"
 src=scaffolding/tests/flexbox
 for unit in scaffolding/library/flexbox.tower "$src"/{observer_suite,grid_test,grid_witness_test,lane_test}.tower; do

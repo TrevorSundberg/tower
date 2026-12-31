@@ -1,7 +1,7 @@
 import tower;
 
-// Read the release CTest transcript on stdin. Check the actual dispatch
-// order even when a fast executor finishes both competing tests on time.
+// Check dispatch as well as results in the language CTest transcript.
+// Both worker counts must finish even when only the four-worker pair stalls.
 extern fn fdopen(fd: i32, mode: u8*): void*;
 extern fn fgets(buffer: u8*, capacity: i32, stream: void*): u8*;
 extern fn ferror(stream: void*): i32;
@@ -15,11 +15,10 @@ export fn main(): i32 {
     var input = fdopen(0, "r");
     if input == null { return 2; }
     defer fclose(input);
-    var serial: u8*[4] = {"flexbox-layout-jobs-1", "flexbox-components-jobs-1",
-                         "flexbox-sizing-jobs-1", "flexbox-style-jobs-1"};
-    var passed: bool[countof(serial)] = default;
-    var alone = countof(serial);
-    var running = 0;
+    var pairs: u8*[4] = {"flexbox-layout-sizing-jobs-1", "flexbox-components-style-jobs-1",
+                         "flexbox-layout-sizing-jobs-4", "flexbox-components-style-jobs-4"};
+    var passed: bool[countof(pairs)] = default;
+    var active = countof(pairs);
     var peers = 0;
     var line: u8[65536];
     var text = &line[0];
@@ -30,29 +29,34 @@ export fn main(): i32 {
         var name: u8[128];
         if sscanf(entry, ": tower-selected-%127s", &name[0]) != 1 { return 2; }
         var i: usize = 0;
-        while i < countof(serial) && strcmp(&name[0], serial[i]) != 0 { ++i; }
+        while i < countof(pairs) && strcmp(&name[0], pairs[i]) != 0 { ++i; }
         if strstr(text, "Start ") != null {
-            if alone < countof(serial) || (i < countof(serial) && running != 0) {
-                puts("Concurrent test during a single-worker Flexbox check");
-                puts(text);
-                return 1;
+            if i < countof(pairs) {
+                if active < countof(pairs) || passed[i] { puts(text); return 1; }
+                active = i;
+            } else {
+                ++peers;
             }
-            if i < countof(serial) && passed[i] { return 2; }
-            alone = i;
-            ++running;
+            if active < countof(pairs) {
+                var limit = strstr(pairs[active], "-jobs-1") != null ? 0 : 1;
+                if peers > limit { puts("Concurrent language queue exceeded"); puts(text); return 1; }
+            }
         } else if strstr(text, "Test ") != null && strstr(text, "#") != null {
-            if running == 0 || alone != i { return 2; }
             if strstr(text, "Passed") == null { puts(text); return 1; }
-            if i < countof(serial) { passed[i] = true; }
-            else { ++peers; }
-            alone = countof(serial);
-            --running;
+            if i < countof(pairs) {
+                if active != i { puts(text); return 1; }
+                passed[i] = true;
+                active = countof(pairs);
+            } else {
+                if peers == 0 { return 2; }
+                --peers;
+            }
         }
     }
-    if ferror(input) != 0 || running != 0 || peers == 0 { return 2; }
-    for (var i: usize = 0; i < countof(serial); ++i) {
-        if !passed[i] { puts("Missing single-worker check"); puts(serial[i]); return 2; }
+    if ferror(input) != 0 || active < countof(pairs) || peers != 0 { return 2; }
+    for (var i: usize = 0; i < countof(pairs); ++i) {
+        if !passed[i] { puts("Missing Flexbox check"); puts(pairs[i]); return 2; }
     }
-    puts("All single-worker Flexbox checks passed alone in the release queue");
+    puts("Both Flexbox pairs passed at both worker counts within the language queue limits");
     return 0;
 }
