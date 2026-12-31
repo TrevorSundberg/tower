@@ -128,10 +128,21 @@ test() {
         assert(has_word(one, system == CheckSystem.Windows ? "/llvm/bin/LLVM-C.dll" : "/llvm/lib/libLLVM.so"));
         assert(has_word(one, system == CheckSystem.Windows ? "/export:start" : "-Wl,--export-dynamic-symbol=start"));
         assert(same_text(one.row.shows, "1 test passed for /s/tests/some_test.tower"));
+        // The list of the tests that passed, and of the files that they come from
+        assert(span_equal(one.makes.data[0], "/b/tested/a/tests-with-1-thread.list") && has_word(one, "/b/tested/a/tests-with-1-thread.list"));
+        assert(span_equal(one.row.depfile, "/b/tested/a/tests-with-1-thread.d") && has_word(one, one.row.depfile) && one.reads.length == 0);
         var four = planned(&check, "a/suite with 4 threads");
         assert(has_word(four, "4") && has_word(four, "_ci_test.tower") && has_word(four, "/b/a/made.tower") && four.row.threads == 4);
         assert(same_text(four.row.shows, "12 tests passed for /b/a/made.tower\nmore"));
-        assert(span_equal(four.environment.data[0], "KEY=value") && span_equal(four.reads.data[1], "/b/a/data"));
+        assert(span_equal(four.environment.data[0], "KEY=value") && span_equal(four.reads.data[0], "/b/a/data"));
+        // Tests that know where the sources are can open any of them.
+        native_test_rows(&check, {name: "a/root", with: "ROOT={scaffolding} KEY=value", ..default}, "tests/some_test.tower", "", 1, "");
+        native_test_rows(&check, {name: "a/file", with: "FILE={scaffolding}/one.txt", ..default}, "tests/some_test.tower", "", 1, "");
+        native_test_rows(&check, {name: "a/place", folder: "{repo}", ..default}, "tests/some_test.tower", "", 1, "");
+        native_test_rows(&check, {name: "a/some", folder: "{repo}", reads: "{scaffolding}/one.txt", ..default}, "tests/some_test.tower", "", 1, "");
+        assert(span_equal(planned(&check, "a/root with 1 thread").reads.data[0], "/s") && planned(&check, "a/file with 1 thread").reads.length == 0);
+        assert(span_equal(planned(&check, "a/place with 1 thread").reads.data[0], "/s"));
+        assert(span_equal(planned(&check, "a/some with 1 thread").reads.data[0], "/s/one.txt"));
     }
 }
 

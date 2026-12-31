@@ -217,25 +217,28 @@ fn abort_status(check: Check*): i32 {
 // Runs a test program that has core/files-read among its parts. That one writes down which
 // files the program opens, so its row need not name them.
 fn reading_step(check: Check*, row: Step): void {
-    set_reading(check, row.name);
+    set_file_name(check, "reading", row.name);
     var line: TextBuilder = default; defer line.dispose();
     line.text(row.with == null ? "" : row.with).text(" FILES_READ={build}/reads/{reading}.d");
     row.with = line_text(&line);
     row.depfile = "{build}/reads/{reading}.d";
     step(check, row);
 }
-// {build}/reads/{reading}.d is the list of files that the step with this name reads.
-fn set_reading(check: Check*, step_name: u8*): void {
+// Sets a value to the name of a step, in a form that a file and a word of a command can have.
+fn set_file_name(check: Check*, value: u8*, step_name: u8*): void {
     var name = filled(check, step_name, step_name); defer free(name);
     for (var i: usize = 0; name[i] != 0; i++) {
         if name[i] == b' ' || name[i] == b',' || name[i] == b':' { name[i] = b'-'; }
     }
-    set(check, "reading", name);
+    set(check, value, name);
 }
 
 // Compiles the test blocks of a file to a program for this computer and runs it, once with 1
 // and once with 4 threads in the compiler. Exactly `count` tests must pass. `parts` are modules
 // and libraries that the tests need beside what the file imports. core/memory is always there.
+// The compiler writes down which tests passed, for tested.tower, and which files they come from.
+// It doesn't know the files that the tests open themselves. So a row that tells them where the
+// sources are reads all of these, unless its `reads` names the ones that they need.
 fn native_tests(check: Check*, name: u8*, file: u8*, count: u32, parts: u8*): void {
     native_test_rows(check, {name: name, ..default}, file, "", count, parts);
 }
@@ -249,8 +252,8 @@ fn native_test_rows(check: Check*, row: Step, file: u8*, options: u8*, count: u3
     link_parts(check, row.name, parts, &linked);
     link_parts(check, row.name, "core/memory", &linked);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} --test {tests-file} --jobs {tests-jobs} --test-details ").text(options);
-    line.text(" --test-native-runtime {build}/core/native-test.o");
+    line.text("{tower} --test {tests-file} --jobs {tests-jobs} ").text(options);
+    line.text(" -o {build}/tested/{tests-list}.list --depfile {build}/tested/{tests-list}.d --test-native-runtime {build}/core/native-test.o");
     foreach (var &part in &linked.parts) { if !part.empty { line.text(" --link {build}/").text(part.name).text(part_ending(part)); } }
     var windows = check.system == CheckSystem.Windows;
     foreach (var name in &linked.finds) { line.text(windows ? " --link /export:" : " --link -Wl,--export-dynamic-symbol=").text(name); }
@@ -261,19 +264,28 @@ fn native_test_rows(check: Check*, row: Step, file: u8*, options: u8*, count: u3
     shows.value(convert(u64, count)).text(count == 1 ? " test passed for {tests-file}" : " tests passed for {tests-file}");
     if row.shows != null { shows.text("\n").text(row.shows); }
     row.shows = line_text(&shows);
-    // The compiler does not write down yet which files the tests come from.
-    var reads: TextBuilder = default; defer reads.dispose();
-    reads.text("{scaffolding}");
-    if row.reads != null { reads.text(" ").text(row.reads); }
-    row.reads = line_text(&reads);
+    if row.reads == null && (has_sources(row.with) || has_sources(row.folder)) { row.reads = "{scaffolding}"; }
+    row.makes = "tested/{tests-list}.list";
+    row.depfile = "{build}/tested/{tests-list}.d";
     if row.memory == 0 { row.memory = 900; }
     var threads: u32[2] = {1, 4};
     foreach (var count_of_threads in &threads) {
         set_number(check, "tests-jobs", convert(u64, count_of_threads));
         row.name = count_of_threads == 1 ? "{tests} with 1 thread" : "{tests} with {tests-jobs} threads";
         row.threads = count_of_threads;
+        set_file_name(check, "tests-list", row.name);
         step(check, row);
     }
+}
+
+// Whether a text has a whole folder with sources, and not only a path in it.
+fn has_sources(text: u8*): bool {
+    if text == null { return false; }
+    var folders: u8*[2] = {"{scaffolding}", "{repo}"};
+    foreach (var folder in &folders) {
+        for (var at: usize = 0; span_find(text, folder, at, &at); at++) { if text[at + text_length(folder)] != b'/' { return true; } }
+    }
+    return false;
 }
 
 // Copies files and folders of {scaffolding} to the same paths below {build}/FOLDER.

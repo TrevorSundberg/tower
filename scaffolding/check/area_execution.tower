@@ -66,7 +66,8 @@ fn small_programs(check: Check*): void {
     unwritten(check, "not optimized", " --no-optimize");
 }
 fn interpreted(check: Check*, name: u8*, source: u8*, mode: u8*, row: Step): void {
-    set_reading(check, name);
+    // {build}/reads/{reading}.d is the list of files that the step reads.
+    set_file_name(check, "reading", name);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} ").text(source).text(" --jobs 1 --foundation {scaffolding}/foundation.tower ").text(mode);
     line.text(" --depfile {build}/reads/{reading}.d");
