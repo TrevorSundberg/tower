@@ -10,6 +10,7 @@ import parity;
 import programs;
 import rows;
 import steps;
+import systems;
 import {tested_by_steps} from tested;
 import values;
 
@@ -27,13 +28,20 @@ import values;
 //     {table} do tested STATE INPUT...
 //
 // Does a step of this table run every test block in the sources? tested.tower explains that.
+//
+//     {table} do systems STATE FOLDER
+//
+// Would the check start on every other system too? systems.tower explains that.
 
 // The whole table for this computer. `state` is the folder of this check.
 fn fill_table(check: Check*, state: u8*): bool {
     if !common_values(check, state) { return false; }
+    all_rows(check);
+    return true;
+}
+fn all_rows(check: Check*): void {
     tools(check);
     areas(check);
-    return true;
 }
 fn compare_with_old_check(words: vector(u8*)*): i32 {
     var check: Check = default;
@@ -53,8 +61,14 @@ fn find_forgotten_tests(words: vector(u8*)*): i32 {
     var check: Check = default;
     return fill_table(&check, words.data[2]) ? tested_by_steps(&check, words) : 2;
 }
+fn look_at_every_system(words: vector(u8*)*): i32 {
+    var report: TextBuilder = default; defer report.dispose();
+    var fine = every_system(words.data[2], words.data[3], all_rows, &report);
+    say_bytes(report.buffer.data, report.buffer.length);
+    return fine ? 0 : 1;
+}
 fn table_usage(): i32 {
-    program_print("Usage: table STATE, table do parity FOLDER [--all] [--unfinished], or table do tested STATE INPUT...");
+    program_print("Usage: table STATE, table do parity FOLDER [--all] [--unfinished], table do tested STATE INPUT..., or table do systems STATE FOLDER");
     return 2;
 }
 fn table_main(): i32 {
@@ -62,6 +76,7 @@ fn table_main(): i32 {
     for (var i: usize = 0; program_argument(i, &word); i++) { if !vector_push(&words, check_copy({data: word.data, length: word.length})) { no_memory(); } }
     if words.length >= 3 && words.data[0] == "do" && words.data[1] == "parity" { return compare_with_old_check(&words); }
     if words.length >= 3 && words.data[0] == "do" && words.data[1] == "tested" { return find_forgotten_tests(&words); }
+    if words.length == 4 && words.data[0] == "do" && words.data[1] == "systems" { return look_at_every_system(&words); }
     if words.length != 1 { return table_usage(); }
     var check: Check = default; var rows: Rows = default;
     if !fill_table(&check, words.data[0]) { return 2; }

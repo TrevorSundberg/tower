@@ -41,6 +41,8 @@ step(check, {name: "regex/suite", run: "{build}/core/parser-tests{exe} --suite r
 
 The rows are a program of their own, [table.tower](../../scaffolding/check/table.tower), so a changed row does not compile the rest of the check again.
 
+Each system has its own table. A mistake can stop the check on one of them alone, for example a program and a folder of the same name, because only Windows adds `.exe`. So the step `check/tables of every system` makes the tables of all five without running anything. It reports what the check would refuse there, files that a row names but that do not exist, and steps that only the lists in `parity/` know.
+
 ## When a result still counts
 
 A step runs again only when something changed that it depends on: its command, its environment, its program, or the contents of a file that it reads. These are the files that the row names (`run`, `reads`, `with`, `input`) and those that a compiler lists in its `depfile`. Contents decide, not times. After an undone edit the old result counts again, and what the step had made then comes back.
