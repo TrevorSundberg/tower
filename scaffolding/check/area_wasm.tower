@@ -4,6 +4,7 @@ import library.text_builder;
 import library.vector;
 import build;
 import steps;
+import used_files;
 
 // The compiler as WebAssembly, as pages, workers and the website load it, and its tests.
 // Everything is below {build}/wasm:
@@ -260,26 +261,31 @@ fn guest_program(check: Check*, name: u8*, source: u8*, runtime: u8*, memory: u8
 
 // Tests of the same memory, each file by itself. The page's compiler collects the test blocks
 // of a file as Foundation text, and the ordinary compiler makes a page's program from it.
+// NAME_test.tower belongs to NAME.tower: for the tests in it, the compiler opens both.
 struct SelectedTests { file: u8*; count: u8*; library: u8*; memory: u8*; }
 fn selected_tests(check: Check*): void {
-    var print = "{build}/wasm/guest-runtime.o --allow-undefined-symbol=tower_print";
-    var files: SelectedTests[8] = {
-        {"allocator_wasm", "1", "{wasi-libc}", "524288"}, {"allocator_wasm_test", "1", "{wasi-libc}", "524288"},
-        {"guest_runtime_main", "2", print, "131072"}, {"guest_runtime_main_test", "1", print, "131072"},
-        {"guest_runtime_abi", "1", "{build}/wasm/guest-runtime.o", "131072"}, {"guest_runtime_abi_test", "1", "{build}/wasm/guest-runtime.o", "131072"},
-        {"guest_runtime_growth", "2", "{build}/wasm/guest-runtime.o", "524288"}, {"guest_runtime_growth_test", "1", "{build}/wasm/guest-runtime.o", "524288"}
+    var files: SelectedTests[4] = {
+        {"allocator_wasm", "1", "{wasi-libc}", "524288"},
+        {"guest_runtime_main", "2", "{build}/wasm/guest-runtime.o --allow-undefined-symbol=tower_print", "131072"},
+        {"guest_runtime_abi", "1", "{build}/wasm/guest-runtime.o", "131072"},
+        {"guest_runtime_growth", "2", "{build}/wasm/guest-runtime.o", "524288"}
     };
     foreach (var &row in &files) {
-        set(check, "selected", row.file);
-        set(check, "selected-count", row.count);
-        var line: TextBuilder = default; defer line.dispose();
-        line.text("{node} {scaffolding}/tests/run-guest-declarations.mjs {build}/wasm/tower.wasm {selected} {selected-count}");
-        line.text(" {tower} selected.tower --jobs 1 --foundation {scaffolding}/foundation.tower --target wasm32-unknown-unknown --emit object -o selected.o");
-        line.text(" -- {build}/wasm/link{exe} --freestanding --no-entry --export=tower_main --allow-undefined-symbol=tower_trap");
-        line.text(" --initial-memory=131072 --max-memory=").text(row.memory).text(" selected.o ").text(row.library).text(" -o selected.wasm");
-        step(check, {name: "wasm/tests in {selected}", run: line_text(&line), reads: "{scaffolding} {repo}/playground",
-            shows: "{selected-count} Tower test(s) passed for .tower/tests/{selected}.tower on wasm32", memory: 900, ..default});
+        set(check, "tested", row.file);
+        selected_file(check, row, "{tested}", row.count);
+        selected_file(check, row, "{tested}_test", "1");
     }
+}
+fn selected_file(check: Check*, row: SelectedTests*, name: u8*, count: u8*): void {
+    set(check, "selected", name);
+    set(check, "selected-count", count);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{node} {scaffolding}/tests/run-guest-declarations.mjs {build}/wasm/tower.wasm {selected} {selected-count}");
+    line.text(" {tower} selected.tower --jobs 1 --foundation {scaffolding}/foundation.tower --target wasm32-unknown-unknown --emit object -o selected.o");
+    line.text(" -- {build}/wasm/link{exe} --freestanding --no-entry --export=tower_main --allow-undefined-symbol=tower_trap");
+    line.text(" --initial-memory=131072 --max-memory=").text(row.memory).text(" selected.o ").text(row.library).text(" -o selected.wasm");
+    test_with_files(check, "scaffolding/tests/run-guest-declarations.mjs scaffolding/tests/{tested}.tower scaffolding/tests/{tested}_test.tower scaffolding/tower.tower",
+        {name: "wasm/tests in {selected}", run: line_text(&line), shows: "{selected-count} Tower test(s) passed for .tower/tests/{selected}.tower on wasm32", ..default});
 }
 
 // Links units and other libraries as {build}/wasm/NAME.wasm.
@@ -319,17 +325,33 @@ fn tool_tests(check: Check*): void {
     native_tests(check, "wasm/wide product", "host/wide_product_test.tower", 1, "");
 }
 
+// Tests in Node of what is in the pages. The texts in them import modules of the repository,
+// which stand here, because a script or a unit does not name them as its own.
 fn reactor_tests(check: Check*): void {
-    step(check, {name: "wasm/language service", run: "{node} {repo}/playground/scripts/test-ide.mjs {build}/wasm/tower-ide-checks.wasm",
-        reads: "{repo}/playground/scripts {repo}/playground/src {repo}/playground/tests {scaffolding}",
-        shows: "Tower IDE fixtures passed", ..default});
-    step(check, {name: "wasm/parser tests", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/wasm/parser-tests.wasm", reads: "{scaffolding} {repo}/playground/src",
-        shows: "Tower and parser tests passed.", ..default});
-    step(check, {name: "wasm/interpreter tests", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/wasm/interpreter-tests.wasm", reads: "{scaffolding} {repo}/playground/src",
-        shows: "Tower execution, Foundation round trips and package contracts passed", ..default});
-    step(check, {name: "wasm/allocator tests", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/wasm/allocator-tests.wasm", reads: "{scaffolding}/tests/host-wasi.mjs {repo}/playground/src",
-        shows: "Tower allocator glue passed", ..default});
-    step(check, {name: "wasm/runtime tests", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/wasm/runtime-tests.wasm", reads: "{scaffolding}/tests/host-wasi.mjs {repo}/playground/src",
-        shows: "Tower production runtime ABI passed", ..default});
+    var files: TextBuilder = default; var inputs: TextBuilder = default;
+    defer { files.dispose(); inputs.dispose(); }
+    files.text("playground/scripts/test-ide.mjs scaffolding/tower.tower");
+    add_modules(&files, "examples", "foreach templates");
+    add_modules(&files, "tests", "increment_rules language_enums whole_program_heap_move_fixture");
+    add_modules(&files, "library", "checked file_posix float_vectors intervals libc match_value platform syntax_selectors vector vector_bits vector_lanes");
+    test_with_files(check, line_text(&files),
+        {name: "wasm/language service", run: "{node} {repo}/playground/scripts/test-ide.mjs {build}/wasm/tower-ide-checks.wasm", shows: "Tower IDE fixtures passed", ..default});
+    wasi_test(check, "parser", "scaffolding/foundation.tower scaffolding/tests/format_inputs/", "Tower and parser tests passed.");
+    add_modules(&inputs, "tests", "comptime_storage comptime_storage_runs comptime_storage_stages comptime_storage_syntax syntax_retained_uses");
+    add_modules(&inputs, "tests", "syntax_rule_origin syntax_snapshot_graph syntax_snapshot_member syntax_staged_children syntax_walk");
+    wasi_test(check, "interpreter", line_text(&inputs), "Tower execution, Foundation round trips and package contracts passed");
+    wasi_test(check, "allocator", "", "Tower allocator glue passed");
+    wasi_test(check, "runtime", "", "Tower production runtime ABI passed");
     selected_tests(check);
+}
+fn add_modules(line: TextBuilder*, folder: u8*, names: u8*): void {
+    var words = span_split(names, " ");
+    foreach (var &word in &words) { line.text(" scaffolding/").text(folder).text("/").text(*word).text(".tower"); }
+}
+fn wasi_test(check: Check*, name: u8*, sources: u8*, shows: u8*): void {
+    set(check, "wasi-test", name);
+    var files: TextBuilder = default; defer files.dispose();
+    files.text("scaffolding/tests/host-wasi.mjs ").text(sources);
+    test_with_files(check, line_text(&files),
+        {name: "wasm/{wasi-test} tests", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/wasm/{wasi-test}-tests.wasm", shows: shows, ..default});
 }

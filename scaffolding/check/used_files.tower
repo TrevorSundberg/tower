@@ -253,3 +253,27 @@ fn with_used(check: Check*, step: u8*, paths: u8*): u8* {
     }
     return check_copy(reads.span());
 }
+
+// Adds a test that gives modules of this repository to a compiler. `files` is where it starts, as
+// for with_used: its scripts, and modules that only a text in the test names. The step reads
+// all that they use. TOWER_TEST_SOURCES lists the modules among them, and compiler-fixtures.mjs in
+// playground/tests and host-wasi.mjs in scaffolding/tests give the compiler no others.
+fn test_with_files(check: Check*, files: u8*, test: Step): void {
+    var reads: TextBuilder = default; var with: TextBuilder = default;
+    defer { reads.dispose(); with.dispose(); }
+    reads.text(with_used(check, test.name, files));
+    var modules = "{repo}/scaffolding/";
+    with.text("TOWER_TEST_SOURCES='");
+    var paths = span_split(reads.span(), " ");
+    foreach (var &path in &paths) {
+        if !span_starts_with(*path, modules) || (!span_ends_with(*path, ".tower") && !span_ends_with(*path, "/")) { continue; }
+        with.text(span_slice(*path, text_length(modules), path.length)).text(" ");
+    }
+    with.text("'");
+    if test.reads != null { reads.text(test.reads); }
+    if test.with != null { with.text(" ").text(test.with); }
+    test.reads = reads.c_text();
+    test.with = with.c_text();
+    if test.reads == null || test.with == null { no_memory(); }
+    step(check, test);
+}

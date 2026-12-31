@@ -51,6 +51,8 @@ A program that looks through a folder ("every test below `tests/`") needs that f
 
 For a Tower test, `module_tests` in [build.tower](../../scaffolding/check/build.tower) names all of that by itself, and `with_used` in [used_files.tower](../../scaffolding/check/used_files.tower) finds what a module or a script uses.
 
+A test in Node that gives Tower modules to a compiler would need all of `scaffolding/` that way, and any change there would repeat it. `test_with_files`, beside `with_used`, names only what it uses. The test gets the list in `TOWER_TEST_SOURCES` and gives its compiler nothing else, so it fails if a module is missing there.
+
 A failure is never kept. If a step writes into the files under test, the whole run fails, the files are restored, and nothing of that run counts.
 
 ## Results of other clones

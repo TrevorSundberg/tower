@@ -30,17 +30,15 @@ if (workerData?.towerInstance) {
   console.log('Shared instance operations completed');
 } else {
 const root = new URL('../', import.meta.url);
-async function sources(folder = '') {
-  const files = [];
-  for (const entry of await readdir(new URL(folder, root), {withFileTypes:true})) {
-    const path = folder + entry.name;
-    if (entry.isDirectory()) files.push(...await sources(path + '/'));
-    else if (path.endsWith('.tower') || (folder === 'tests/format_inputs/' && /\.(expected|spans)$/.test(path))) files.push({path, text:await readFile(new URL(path, root), 'utf8')});
-  }
-  return files;
+// A module, or every module in a folder: "tests/format_inputs/". The empty name is the whole tree.
+async function sources(name) {
+  if (name === '' || name.endsWith('/')) return (await Promise.all((await readdir(new URL(name, root), {withFileTypes:true}))
+    .map(entry => sources(name + entry.name + (entry.isDirectory() ? '/' : ''))))).flat();
+  return /\.tower$|^tests\/format_inputs\/[^/]+\.(expected|spans)$/.test(name) ? [{path:name, text:await readFile(new URL(name, root), 'utf8')}] : [];
 }
 const host = new TowerWASI({log: text => process.stdout.write(text + '\n')});
-const files = await sources();
+// The complete check lists what each program may use, so a change elsewhere doesn't repeat it.
+const files = (await Promise.all((process.env.TOWER_TEST_SOURCES?.split(' ').filter(Boolean) ?? ['']).map(sources))).flat();
 host.mountFiles([...files.map(file => ({...file, path:'source/' + file.path})), ...files]);
 const argv = process.argv.slice(2).map(arg => new TextEncoder().encode(arg + '\0'));
 const pointerBytes = 4;

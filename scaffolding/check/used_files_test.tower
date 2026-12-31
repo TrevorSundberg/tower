@@ -65,3 +65,28 @@ test() {
     foreach (var number in &found) { assert(number != 4); }
     assert(in_found_folder(&used, &found, "t/cases/c.tower") && !in_found_folder(&used, &found, "t/cases/") && !in_found_folder(&used, &found, "t/a.tower"));
 }
+
+// A step reads what its files use. A folder stands for its files, and the compiler of the test
+// gets the modules alone.
+test() {
+    var check: Check = default; var used: UsedFiles = default;
+    set(&check, "build", "/build"); set(&check, "repo", "/repo");
+    var paths: u8*[6] = {"playground/tests/a.mjs", "scaffolding/tower.tower", "scaffolding/tests/cases/", "scaffolding/tests/cases/b.tower",
+        "playground/src/c.tower", "scaffolding/unused.tower"};
+    for (var i: usize = 0 .. countof(paths)) {
+        var file = alloc(UsedFile, 1);
+        *file = {path: paths[i], ..default};
+        vector_push(&used.files, file);
+        used.numbers.put(paths[i], text_length(paths[i]), convert(u32, i));
+        if i != 0 && i + 1 != countof(paths) { add_number(&used.files.data[0].uses, convert(u32, i)); }
+    }
+    check.used = &used;
+    test_with_files(&check, "playground/tests/a.mjs", {name: "a/b", run: "x", reads: "{build}/y", with: "A=1", shows: "fine", ..default});
+    assert(check.faults.length == 0 && check.steps.length == 1);
+    var planned = &check.steps.data[0];
+    var wanted: u8*[5] = {"/repo/playground/tests/a.mjs", "/repo/scaffolding/tower.tower", "/repo/scaffolding/tests/cases/", "/repo/playground/src/c.tower", "/build/y"};
+    assert(planned.reads.length == countof(wanted));
+    for (var i: usize = 0 .. countof(wanted)) { assert(span_equal(planned.reads.data[i], wanted[i])); }
+    assert(planned.environment.length == 2 && span_equal(planned.environment.data[1], "A=1"));
+    assert(span_equal(planned.environment.data[0], "TOWER_TEST_SOURCES=tower.tower tests/cases/ "));
+}
