@@ -1,0 +1,56 @@
+# The old tests of the library and of the language. See parity.tower.
+tower-shader-host-1	library/library/graphics/shader_host_test interpreted with 1 thread
+tower-vector-storage-1	library/library/vector interpreted with 1 thread
+tower-driver-float-options	library/host/driver_options interpreted with 1 thread
+tower-type_layout_order-1	library/tests/type_layout_order prints with 1 thread
+tower-type_layout_order-4	library/tests/type_layout_order prints with 4 threads
+tower-nested_branch_blocks-1	library/tests/nested_branch_blocks prints with 1 thread
+tower-nested_branch_blocks-4	library/tests/nested_branch_blocks prints with 4 threads
+tower-many_instances-1	library/tests/many_instances prints with 1 thread
+tower-many_instances-4	library/tests/many_instances prints with 4 threads
+tower-selected-sha256-jobs-1	library/library/sha256 with 1 thread
+tower-selected-sha256-jobs-4	library/library/sha256 with 4 threads
+tower-selected-arithmetic-jobs-1	library/library/arithmetic with 1 thread
+tower-selected-arithmetic-jobs-4	library/library/arithmetic with 4 threads
+tower-selected-ar-archive-jobs-1	library/library/ar_archive with 1 thread
+tower-selected-ar-archive-jobs-4	library/library/ar_archive with 4 threads
+tower-selected-base64-jobs-1	library/library/base64 with 1 thread
+tower-selected-base64-jobs-4	library/library/base64 with 4 threads
+tower-selected-decimal-text-jobs-1	library/library/decimal_text with 1 thread
+tower-selected-decimal-text-jobs-4	library/library/decimal_text with 4 threads
+tower-selected-integer-bits-jobs-1	library/library/integer_bits with 1 thread
+tower-selected-integer-bits-jobs-4	library/library/integer_bits with 4 threads
+tower-selected-float-text-jobs-1	library/library/float_text with 1 thread
+tower-selected-float-text-jobs-4	library/library/float_text with 4 threads
+tower-selected-float-text-direct-jobs-1	library/library/float_text with 1 thread	its tests ran there, too
+tower-selected-float-text-direct-jobs-4	library/library/float_text with 4 threads	its tests ran there, too
+tower-selected-float-text-round-trips-jobs-1	library/tests/decimal_round_trips with 1 thread
+tower-selected-float-text-round-trips-jobs-4	library/tests/decimal_round_trips with 4 threads
+tower-selected-float-text-round-trips-direct-jobs-1	library/tests/decimal_round_trips with 1 thread	its tests ran there, too
+tower-selected-float-text-round-trips-direct-jobs-4	library/tests/decimal_round_trips with 4 threads	its tests ran there, too
+tower-selected-crc32-jobs-1	library/library/crc32 with 1 thread
+tower-selected-crc32-jobs-4	library/library/crc32 with 4 threads
+tower-selected-zip-crc32-jobs-1	library/library/zip_archive with 1 thread
+tower-selected-zip-crc32-jobs-4	library/library/zip_archive with 4 threads
+tower-selected-library-formats-jobs-1	library/tests/library_suites/formats_suite with 1 thread
+tower-selected-library-formats-jobs-4	library/tests/library_suites/formats_suite with 4 threads
+tower-selected-library-media-jobs-1	library/tests/library_suites/media_suite with 1 thread
+tower-selected-library-media-jobs-4	library/tests/library_suites/media_suite with 4 threads
+tower-selected-library-values-jobs-1	library/tests/library_suites/values_suite with 1 thread
+tower-selected-library-values-jobs-4	library/tests/library_suites/values_suite with 4 threads
+tower-selected-library-json-jobs-1	library/tests/library_suites/json_suite with 1 thread
+tower-selected-library-json-jobs-4	library/tests/library_suites/json_suite with 4 threads
+tower-selected-library-scene-jobs-1	library/tests/library_suites/scene_suite with 1 thread
+tower-selected-library-scene-jobs-4	library/tests/library_suites/scene_suite with 4 threads
+tower-selected-library-platform-jobs-1	library/tests/library_suites/platform_suite with 1 thread
+tower-selected-library-platform-jobs-4	library/tests/library_suites/platform_suite with 4 threads
+tower-selected-flexbox-layout-jobs-1	library/tests/flexbox/layout_suite with 1 thread
+tower-selected-flexbox-layout-jobs-4	library/tests/flexbox/layout_suite with 4 threads
+tower-selected-flexbox-sizing-jobs-1	library/tests/flexbox/layout_suite with 1 thread	this suite imports the one of these tests
+tower-selected-flexbox-sizing-jobs-4	library/tests/flexbox/layout_suite with 4 threads	this suite imports the one of these tests
+tower-selected-flexbox-components-jobs-1	library/tests/flexbox/style_suite with 1 thread	this suite imports the one of these tests
+tower-selected-flexbox-components-jobs-4	library/tests/flexbox/style_suite with 4 threads	this suite imports the one of these tests
+tower-selected-flexbox-style-jobs-1	library/tests/flexbox/style_suite with 1 thread
+tower-selected-flexbox-style-jobs-4	library/tests/flexbox/style_suite with 4 threads
+tower-selected-library-jobs-jobs-1	library/tests/library_suites/jobs_suite interpreted with 1 thread
+tower-selected-library-jobs-jobs-4	library/tests/library_suites/jobs_suite interpreted with 4 threads

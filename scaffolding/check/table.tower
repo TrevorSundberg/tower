@@ -10,6 +10,7 @@ import parity;
 import programs;
 import rows;
 import steps;
+import {tested_by_steps} from tested;
 import values;
 
 // The rows of all areas. They are a program of their own, because they change more often than the
@@ -22,6 +23,10 @@ import values;
 //     {table} do parity FOLDER [--all] [--unfinished]
 //
 // Does every test of the old check have a step in this table? parity.tower explains that.
+//
+//     {table} do tested STATE INPUT...
+//
+// Does a step of this table run every test block in the sources? tested.tower explains that.
 
 // The whole table for this computer. `state` is the folder of this check.
 fn fill_table(check: Check*, state: u8*): bool {
@@ -44,11 +49,19 @@ fn compare_with_old_check(words: vector(u8*)*): i32 {
     say_bytes(report.buffer.data, report.buffer.length);
     return fine ? 0 : 1;
 }
-fn table_usage(): i32 { program_print("Usage: table STATE, or table do parity FOLDER [--all] [--unfinished]"); return 2; }
+fn find_forgotten_tests(words: vector(u8*)*): i32 {
+    var check: Check = default;
+    return fill_table(&check, words.data[2]) ? tested_by_steps(&check, words) : 2;
+}
+fn table_usage(): i32 {
+    program_print("Usage: table STATE, table do parity FOLDER [--all] [--unfinished], or table do tested STATE INPUT...");
+    return 2;
+}
 fn table_main(): i32 {
     var words: vector(u8*) = default; var word: ByteBuffer = default;
     for (var i: usize = 0; program_argument(i, &word); i++) { if !vector_push(&words, check_copy({data: word.data, length: word.length})) { no_memory(); } }
     if words.length >= 3 && words.data[0] == "do" && words.data[1] == "parity" { return compare_with_old_check(&words); }
+    if words.length >= 3 && words.data[0] == "do" && words.data[1] == "tested" { return find_forgotten_tests(&words); }
     if words.length != 1 { return table_usage(); }
     var check: Check = default; var rows: Rows = default;
     if !fill_table(&check, words.data[0]) { return 2; }

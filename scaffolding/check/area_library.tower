@@ -1,0 +1,222 @@
+import tower;
+import library.text_builder;
+import build;
+import steps;
+
+// Test blocks of the library, of the compiler's modules and of the language, in files called
+// NAME_test.tower. They run as machine code or in the compiler's interpreter, once with 1 and
+// once with 4 threads in the compiler. A suite is a file that imports many short ones.
+
+fn area_library(check: Check*): void {
+    set(check, "texts", "core/bytes core/utf8");
+    // These count what they allocate, and can refuse it.
+    set(check, "counted-parts", "core/allocate-counted core/work-serial {texts}");
+    native_libraries(check);
+    interpreted_libraries(check);
+    interpreted_compiler(check);
+    interpreted_once(check);
+    printed_values(check);
+}
+
+// A test block that no step of the whole table runs fails here. tested.tower explains how. The
+// inputs are there to fail, and another test looks at how they do.
+fn forgotten_tests(check: Check*): void {
+    set(check, "inputs", "scaffolding/tests/driver_inputs");
+    step(check, {name: "tests/all of them ran", shows: "test blocks ran.", reads: "{repo} {build}/tested",
+        run: "{table} do tested {state} {inputs} scaffolding/tests/test_declaration_inputs scaffolding/examples/tests/score.tower", ..default});
+}
+
+// A file below {scaffolding}, without .tower. The tests of FILE_test.tower run too, and those
+// beside everything that it imports. FILE_test alone runs only its own tests, so it is here only
+// if there is no FILE, or if that one needs more. `options` are for the compiler, null for none.
+struct TestFile { file: u8*; options: u8*; }
+// As machine code. They need `parts` beside core/memory, null for nothing.
+struct NativeFile { file: u8*; options: u8*; parts: u8*; }
+
+fn native_libraries(check: Check*): void {
+    // The compiler adds no other files to a suite, because nothing ends like this.
+    var suite = "--test-suffix _ci_test.tower";
+    unit(check, "library/narrow-foreign", "tests/narrow_foreign_library.tower");
+    unit(check, "library/work-owner", "tests/compiler_work_owner_provider.tower");
+    var files: NativeFile[40] = {
+        {"library/stack", null, "{texts}"},
+        {"library/queue", null, "{texts}"},
+        {"library/sha256", null, null},
+        {"library/arithmetic", null, null},
+        {"library/ar_archive", null, "core/utf8"},
+        {"library/base64", null, null},
+        {"library/hex_text", null, null},
+        {"library/decimal_text", null, null},
+        {"library/libc", null, null},
+        {"library/range", null, null},
+        {"library/temporal_region", null, null},
+        {"library/float_bits", null, null},
+        {"library/float_text", null, null},
+        {"library/integer_bits", "--test-suffix _width_test.tower", null},
+        {"library/simd128_test", null, null},
+        {"library/sse2_test", null, null},
+        {"library/crc32", null, null},
+        {"library/zip_archive", "--test-suffix _crc_test.tower", "core/utf8"},
+        {"library/gzip", null, "core/utf8"},
+        {"library/graph_components", null, "core/allocate-counted {texts}"},
+        {"library/work_graph", null, null},
+        {"library/work_budget", null, "{texts}"},
+        {"library/entity_stage", "--test-suffix _ownership_test.tower", "{texts}"},
+        {"tests/library_suites/formats_suite", suite, "core/utf8"},
+        {"tests/library_suites/values_suite", suite, "core/utf8"},
+        {"tests/library_suites/json_suite", suite, "core/utf8"},
+        {"tests/library_suites/scene_suite", suite, "{texts}"},
+        {"tests/library_suites/platform_suite", suite, "core/utf8"},
+        {"tests/library_suites/media_suite", suite, "core/utf8"},
+        {"tests/flexbox/layout_suite", suite, "{texts}"},
+        {"tests/flexbox/style_suite", suite, "{texts}"},
+        {"tests/decimal_round_trips", null, null},
+        {"tests/narrow_foreign", null, "library/narrow-foreign"},
+        {"tests/compiler_buffer_contract", null, "{texts}"},
+        {"tests/compiler_buffer_owner", null, "{counted-parts}"},
+        {"tests/compiler_work_owner", null, "library/work-owner {counted-parts}"},
+        {"tests/work_arena_fault_fixture", null, "core/allocate-counted {texts}"},
+        {"tests/entity_views", null, null},
+        {"tests/generic_registry", null, null},
+        {"tests/entity_store", null, "core/allocate-counted"}
+    };
+    foreach (var &file in &files) {
+        set(check, "file", file.file);
+        native_test_rows(check, {name: "library/{file}", ..default}, "{scaffolding}/{file}.tower", file.options == null ? "" : file.options, 0, file.parts == null ? "" : file.parts);
+    }
+}
+
+// Tests of functions that are single instructions as machine code, but Tower bodies in the
+// interpreter, and some that need no machine code.
+fn interpreted_libraries(check: Check*): void {
+    var files: TestFile[9] = {
+        {"library/simd128_test", null},
+        {"library/sse2_test", null},
+        {"library/float_math", "--test-suffix _test.tower"},
+        {"library/c_integers", "--test-suffix _test.tower"},
+        {"library/vector", "--test-suffix _growth_test.tower"},
+        {"library/graphics/shader_host_test", null},
+        {"tests/entities", null},
+        {"tests/iteration_parallel_unit", null},
+        {"tests/library_suites/jobs_suite", "--test-suffix _ci_test.tower"}
+    };
+    foreach (var &file in &files) { interpreted_tests(check, file); }
+}
+
+// Files that nobody ran before the check looked for them. Once is enough for these, because the
+// other rows already compare 1 thread with 4.
+fn interpreted_once(check: Check*): void {
+    var suite = "--test-suffix _ci_test.tower";
+    // Some cannot be in a suite, because their file or one that it imports has a grammar of its
+    // own, or exports a function with the same name as another one.
+    var files: TestFile[15] = {
+        {"tests/library_suites/language_suite", suite},
+        {"tests/library_suites/graphics_suite", suite},
+        {"tests/library_suites/tools_suite", suite},
+        {"compiler/format_diagnostic_test", null},
+        {"compiler/semantic_module_cases/configured/main_test", null},
+        {"examples/increment_test", null},
+        {"examples/mandelbrot/layout_test", null},
+        {"examples/pong/scene_test", null},
+        {"library/graphics/metal/drawable_capture_test", null},
+        {"library/graphics/metal/frame_encoding_test", null},
+        {"tests/gpu_recording/d3d12_test", null},
+        {"tests/gpu_recording/metal_arm64_test", null},
+        {"tests/gpu_recording/vulkan_test", null},
+        {"tests/gpu_recording/webgpu_test", null},
+        {"tests/replacement_cases/inputs/repaired_statement_test", null}
+    };
+    foreach (var &file in &files) { interpreted_with(check, file, 4); }
+    // Nor can these be, because the compiler gives the file beside a test only to that test. Each
+    // compiles and runs that file, and compares what it prints or why it is refused.
+    var compiled: u8*[33] = {"tests/body_continuation_test", "tests/comptime_capture_values_test", "tests/comptime_flow_test",
+        "tests/comptime_test", "tests/declaration_continuations_test", "tests/declaration_inference_test", "tests/declaration_operands_test",
+        "tests/decltype_aggregate_test", "tests/decltype_expressions_test", "tests/decltype_generic_headers_test", "tests/decltype_headers_test",
+        "tests/decltype_layout_test", "tests/decltype_test", "tests/enum_expressions_test", "tests/function_values_test",
+        "tests/generic_body_lazy_test", "tests/raw_memory_cases/allocation_overflow_test", "tests/raw_memory_cases/array_field_test",
+        "tests/raw_memory_cases/byte_alias_test", "tests/raw_memory_cases/field_offsets_test", "tests/raw_memory_cases/grow_allocation_test",
+        "tests/raw_memory_cases/nested_arrays_test", "tests/raw_memory_cases/overlapping_copy_test", "tests/raw_memory_cases/pointer_array_test",
+        "tests/raw_memory_cases/pointer_offsets_test", "tests/raw_memory_cases/pointer_round_trip_test", "tests/raw_memory_cases/reallocate_zero_test",
+        "tests/raw_memory_cases/storage_imports_test", "tests/raw_memory_cases/utf8_string_test", "tests/raw_memory_cases/void_pointers_test",
+        "tests/raw_memory_cases/wide_arithmetic_test", "tests/raw_memory_cases/wide_wrapping_test", "examples/memory_test"};
+    foreach (var name in &compiled) { var file: TestFile = {file: name, options: null}; interpreted_with(check, &file, 4); }
+}
+
+// The compiler compiles its own modules, and tests them inside of itself.
+fn interpreted_compiler(check: Check*): void {
+    var files: TestFile[28] = {
+        {"compiler/lr_runtime", null},
+        {"compiler/utf8", null},
+        {"compiler/syntax_source_cases/snapshot", null},
+        {"compiler/bytecode_package", null},
+        {"compiler/generics_test", null},
+        {"compiler/generic_body_types_test", null},
+        {"compiler/semantic_control_test", null},
+        {"compiler/semantic_values_test", null},
+        {"compiler/semantic_types_test", null},
+        {"compiler/semantic_call_inference_test", null},
+        {"compiler/semantic_expressions_test", null},
+        {"compiler/semantic_defer", null},
+        {"compiler/semantic_iteration", null},
+        {"compiler/semantic_iteration_test", "--test-suffix _spec.tower"},
+        {"compiler/semantic_layout_test", "--test-suffix _spec.tower"},
+        {"compiler/semantic_aggregates_test", "--test-suffix _spec.tower"},
+        {"tests/operators", null},
+        {"tests/null_operators", null},
+        {"tests/compound_operators", null},
+        {"tests/decltype_lazy_body", null},
+        {"tests/decltype_type_fields", null},
+        {"tests/sizeof_array_bounds", null},
+        {"tests/large_records", null},
+        {"tests/forward", null},
+        {"tests/check_hooks_cases/check_hooks", null},
+        {"tests/semantic_statements_cfg_inputs/exchange", null},
+        {"tests/fixture_diagnostics", null},
+        {"host/driver_options", "--test-suffix _native_test.tower"}
+    };
+    foreach (var &file in &files) { interpreted_tests(check, file); }
+}
+
+// The list of the tests that ran has a line for each. A row at the end finds test blocks that
+// are in no list, so nobody has to count them here.
+fn interpreted_tests(check: Check*, file: TestFile*): void {
+    interpreted_with(check, file, 1);
+    interpreted_with(check, file, 4);
+}
+fn interpreted_with(check: Check*, file: TestFile*, threads: u32): void {
+    set_file(check, file.file, threads);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} --test {scaffolding}/{file}.tower --jobs {jobs} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+    line.text(" -o {build}/tested/interpreted/{file}-{jobs} --depfile {build}/tested/interpreted/{file}-{jobs}.d ").text(file.options == null ? "" : file.options);
+    step(check, {name: "library/{file} interpreted with {threads}", run: line_text(&line), makes: "tested/interpreted/{file}-{jobs}",
+        depfile: "{build}/tested/interpreted/{file}-{jobs}.d", shows: " passed for {scaffolding}/{file}.tower", threads: threads, ..default});
+}
+fn set_file(check: Check*, file: u8*, threads: u32): void {
+    set(check, "file", file);
+    set_number(check, "jobs", convert(u64, threads));
+    set(check, "threads", threads == 1 ? "1 thread" : "4 threads");
+}
+
+// Programs that print what the compiler found out about their types and values.
+fn printed_values(check: Check*): void {
+    var files: u8*[17] = {"tests/generation_layout_frontier", "tests/generic_cast_inference", "tests/generic_pointer_alias",
+        "tests/type_return_dependencies", "tests/type_numeric_composition", "tests/nominal_wrapper_known", "tests/numeric_wrapper_minimal",
+        "tests/numeric_wrapper_known", "tests/token_text", "tests/hygiene", "tests/syntax_holes", "tests/run_blocks", "tests/type_layout_order",
+        "tests/nested_branch_blocks", "tests/many_instances", "examples/checked_successor", "examples/checked_capacity"};
+    foreach (var name in &files) { printed_values_of(check, name, "{scaffolding}/{file}.expected"); }
+    var zeros: u8*[4] = {"tests/decltype_type_fields", "tests/alias_type_query_controls", "tests/module_loop_queries",
+        "tests/module_header_capture_controls"};
+    foreach (var name in &zeros) { printed_values_of(check, name, null); }
+}
+// Without a file with the wanted text it has to print 0.
+fn printed_values_of(check: Check*, name: u8*, wanted: u8*): void {
+    var counts: u32[2] = {1, 4};
+    foreach (var threads in &counts) {
+        set_file(check, name, threads);
+        // glibc then overwrites memory that was freed, so that a stale pointer into the compiler's
+        // stack of open blocks shows. Other C libraries ignore the variable.
+        step(check, {name: "library/{file} prints with {threads}", threads: threads, with: "MALLOC_PERTURB_=165",
+            run: "{tower} {scaffolding}/{file}.tower --interpret --jobs {jobs} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --depfile {build}/library/{file}-{jobs}.d",
+            depfile: "{build}/library/{file}-{jobs}.d", prints: wanted == null ? "0" : null, prints_file: wanted, ..default});
+    }
+}

@@ -142,6 +142,8 @@ test() {
         assert(four.row.threads <= 1);
         assert(same_text(four.row.shows, "12 tests passed for /b/a/made.tower\nmore"));
         assert(span_equal(four.environment.data[0], "KEY=value") && span_equal(four.reads.data[0], "/b/a/data"));
+        native_tests(&check, "a/all", "tests/some_test.tower", 0, "");
+        assert(same_text(planned(&check, "a/all with 1 thread").row.shows, " passed for /s/tests/some_test.tower"));
         // Tests that know where the sources are can open any of them.
         native_test_rows(&check, {name: "a/root", with: "ROOT={scaffolding} KEY=value", ..default}, "tests/some_test.tower", "", 1, "");
         native_test_rows(&check, {name: "a/file", with: "FILE={scaffolding}/one.txt", ..default}, "tests/some_test.tower", "", 1, "");

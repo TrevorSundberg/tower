@@ -263,8 +263,9 @@ fn set_file_name(check: Check*, value: u8*, step_name: u8*): void {
 }
 
 // Compiles the test blocks of a file to a program for this computer and runs it, once with 1
-// and once with 4 threads in the compiler. Exactly `count` tests must pass. `parts` are modules
-// and libraries that the tests need beside what the file imports. core/memory is always there.
+// and once with 4 threads in the compiler. Exactly `count` tests must pass, or with 0 all that
+// there are: tested.tower finds the ones that nobody runs. `parts` are modules and libraries that
+// the tests need beside what the file imports. core/memory is always there.
 // The compiler writes down which tests passed, for tested.tower, and which files they come from.
 // It doesn't know the files that the tests open themselves. So a row that tells them where the
 // sources are reads all of these, unless its `reads` names the ones that they need.
@@ -286,7 +287,8 @@ fn native_test_rows(check: Check*, row: Step, file: u8*, options: u8*, count: u3
     linked_options(check, &linked, &line);
     row.run = line_text(&line);
     var shows: TextBuilder = default; defer shows.dispose();
-    shows.value(convert(u64, count)).text(count == 1 ? " test passed for {tests-file}" : " tests passed for {tests-file}");
+    if count != 0 { shows.value(convert(u64, count)); }
+    shows.text(count == 0 ? "" : (count == 1 ? " test" : " tests")).text(" passed for {tests-file}");
     if row.shows != null { shows.text("\n").text(row.shows); }
     row.shows = line_text(&shows);
     if row.reads == null && (has_sources(row.with) || has_sources(row.folder)) { row.reads = "{scaffolding}"; }
