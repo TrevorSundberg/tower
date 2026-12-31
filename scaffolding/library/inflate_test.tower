@@ -77,6 +77,19 @@ test() {
     inflate_test_error("05e08101000000000000", FormatError.Corrupt); // Over-subscribed lengths.
 }
 
+// Two stored blocks followed by unrelated input. A short destination and a
+// truncated last block must both leave the guard byte untouched.
+test() {
+    var data: u8[15] = {0, 3, 0, 252, 255, 1, 2, 3, 1, 1, 0, 254, 255, 4, 99};
+    var out: u8[5] = {0, 0, 0, 0, 77};
+    var complete = inflate_span(&data[0], 15, &out[0], 4);
+    assert(complete.error == FormatError.None && complete.consumed == 14 && complete.produced == 4);
+    assert(out[0] == 1 && out[1] == 2 && out[2] == 3 && out[3] == 4 && out[4] == 77);
+    out[3] = 88;
+    assert(inflate_span(&data[0], 14, &out[0], 3).error == FormatError.TooLarge && out[3] == 88);
+    assert(inflate_span(&data[0], 13, &out[0], 3).error == FormatError.Truncated && out[3] == 88);
+}
+
 // Round trips through this library's encoder at sizes around its block and
 // window limits.
 test() {
@@ -98,5 +111,11 @@ test() {
         assert(deflate_compress(plain, size, &packed));
         assert(inflate_bytes(packed.data, packed.length, size, &again).error == FormatError.None);
         assert(bytes_compare(plain, size, again.data, again.length) == 0, "a round trip changed the data");
+        var span = alloc(u8, size + 1);
+        defer free(span);
+        span[size] = 77;
+        var result = inflate_span(packed.data, packed.length, span, size);
+        assert(result.error == FormatError.None && result.produced == size && result.consumed == packed.length);
+        assert(span[size] == 77 && bytes_compare(plain, size, span, size) == 0, "fixed span round trip");
     }
 }
