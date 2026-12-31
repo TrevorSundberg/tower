@@ -1,0 +1,22 @@
+import tower;
+import library.testing;
+import device;
+import raw_device;
+
+// A variable without a value has what was in its place before.
+fn leave_garbage(): u8 {
+    var bytes: u8[16384];
+    for (var i: usize = 0; i < 16384; i++) { bytes[i] = 165; }
+    return bytes[16383];
+}
+
+test() {
+    assert(leave_garbage() == 165);
+    var none: D3D12_SHADER_BYTECODE = {pShaderBytecode: null, BytecodeLength: 0};
+    var pipeline = d3d12_rgba8_triangle_pipeline(null, none, none);
+    assert(pipeline.RTVFormats[0] == D3D12Rgba8Unorm && pipeline.BlendState.RenderTarget[0].RenderTargetWriteMask == 15);
+    // Direct3D refuses a format for a target that is not there.
+    for (var i: usize = 1; i < 8; i++) {
+        assert(pipeline.RTVFormats[i] == 0 && pipeline.BlendState.RenderTarget[i].RenderTargetWriteMask == 0, "a target that is not there");
+    }
+}

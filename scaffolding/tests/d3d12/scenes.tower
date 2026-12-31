@@ -1,0 +1,392 @@
+import tower;
+import column_draws;
+import other_transforms;
+import perspective_pixels;
+import sample_assets;
+import sample_device_common;
+import shaders;
+import warp;
+import .gpu_indexed.indexed_colors as indexed_colors;
+import .gpu_timestamps.timed_indirect as timed;
+import ..examples.shader_compute.transforms;
+import ..examples.shader_compute.webgpu.word_batch;
+import ..examples.shader_indirect.shaders.draw_color as color_shader;
+import ..examples.shader_vertex_color.raster_oracle;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.graphics.d3d12.command_batch;
+import library.graphics.d3d12.device;
+import library.graphics.d3d12.frame;
+import library.graphics.d3d12.frame_binding;
+import library.graphics.d3d12.frame_commands;
+import library.graphics.d3d12.memory_shader;
+import library.graphics.d3d12.raw_device;
+import library.graphics.gpu;
+import library.graphics.gpu_readback;
+import library.graphics.graphics_shader_input;
+import library.graphics.shader_package;
+import library.graphics.word_grid;
+import library.program;
+import library.text_builder;
+
+// Draws with the part of library.graphics for Direct3D 12, on Windows' own software device and
+// without a window. What comes back has to be what plain Tower code computes: every pixel,
+// and every byte beside those that a shader may write.
+//
+//     scenes FOLDER        every scene that has to work, in one process
+//     scenes FOLDER NAME   one that has to be refused, which ends the program with 1
+//
+// FOLDER has the shaders: NAME.hlsl, which this program compiles with Windows' own compiler,
+// and NAME.dxil with its NAME.dxil.manifest.
+
+fn stop(problem: u8*, detail: u8*): void {
+    var line: TextBuilder = default;
+    line.text(problem).text(" ").text(detail);
+    program_print(line.c_text());
+    program_exit(1);
+}
+
+// The shaders of all scenes. `binding` is where a stage expects its buffer, and only the
+// numbers of sample_device_common's root signature are possible.
+struct KnownShader { entry: u8*; stage: u32; file: u8*; profile: u8*; binding: FrameBinding; }
+fn known_shader(entry: u8*, stage: u32): KnownShader {
+    var none: FrameBinding = default;
+    var words: FrameBinding = {stage: D3D12ComputeStage, root_slot: CountRootSlot, ..default};
+    var numbers: FrameBinding = {stage: D3D12VertexStage, root_slot: VertexInfoRootSlot, ..default};
+    var color: FrameBinding = {stage: D3D12PixelStage, binding: 1, root_slot: ColorRootSlot, ..default};
+    if drawn.indexed != null { words.group = drawn.indexed.group; words.binding = drawn.indexed.binding; }
+    var known: KnownShader[14] = {
+        {"vertex_count", D3D12ComputeStage, "count.hlsl", "cs_5_0", words},
+        {"flat_vertex", D3D12VertexStage, "flat_vertex.hlsl", "vs_5_0", numbers},
+        {"instance_vertex", D3D12VertexStage, "instance_vertex.hlsl", "vs_5_0", numbers},
+        {"uniform_vertex", D3D12VertexStage, "triangle.hlsl", "vs_5_0", numbers},
+        {"bound_vertex", D3D12VertexStage, "bound_vertex.hlsl", "vs_5_0", none},
+        {"perspective", D3D12VertexStage, "perspective.hlsl", "vs_5_0", none},
+        {"flat_fragment", D3D12PixelStage, "flat_fragment.hlsl", "ps_5_0", none},
+        {"uniform_fragment", D3D12PixelStage, "draw_color.hlsl", "ps_5_0", color},
+        {"smooth_fragment", D3D12PixelStage, "smooth_fragment.hlsl", "ps_5_0", none},
+        {"three_quarters", D3D12PixelStage, "three_quarters.hlsl", "ps_5_0", none},
+        {"mix_word", D3D12ComputeStage, "mix_word.dxil", null, words},
+        {"other_mix_word", D3D12ComputeStage, "other_mix_word.dxil", null, words},
+        {"words_3_23", D3D12ComputeStage, "words_3_23.dxil", null, words},
+        {"words_1_7", D3D12ComputeStage, "words_1_7.dxil", null, words}
+    };
+    foreach (var &shader in &known) { if span_equal(shader.entry, entry) && shader.stage == stage { return *shader; } }
+    return default;
+}
+fn read_shader(file: u8*, out: ByteBuffer*): void {
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(folder).text("/").text(file);
+    var error = file_read_all(path.c_text(), 1 << 24, out);
+    if error != 0 { stop("Cannot read", path.c_text()); }
+}
+
+// The scene that is drawn at the moment, and the picture that it has to give.
+struct DrawnScene {
+    pixel: function(u32, u32, u32);     // the color at x and y, with red in the lowest byte
+    quarters: u64;                      // instead: the one with perspective, this bright
+    draws: bool;                        // the compute shader asks for three vertices
+    first: u32; instances: u32; base: u32;
+    flat: bool;                         // the first vertex gives the color, otherwise a buffer
+    color_at: u64; color_binding: u32;  // where that buffer has it, and where the shader wants it
+    columns: bool; shifts: bool;        // draws of single columns. Their instances give other colors
+    indexed: IndexedWordStorage*;       // where the shader has its words, if not at 0 and 0
+}
+var folder: u8* = "";
+var drawn: DrawnScene = default;
+var pictures: u64 = 0;
+var packets: u64 = 0;
+
+export fn d3d12_host_root(device: ID3D12Device*): ID3D12RootSignature* { return sample_device_root(device, drawn.indexed); }
+export fn d3d12_host_shader(asset: u8*): GpuShader* { return bits(GpuShader*, asset); }
+export fn d3d12_host_shader_entry(shader: GpuShader*, entry: u8*, stage: u32, out: ByteBuffer*, binding: FrameBinding*): bool {
+    var known = known_shader(span_equal(entry, "main") ? bits(u8*, shader) : entry, stage);
+    if known.file == null { return false; }
+    *binding = known.binding;
+    read_shader(known.file, out);
+    if known.profile == null { return shader_dxil_compute_layout(out.data, out.length, drawn.indexed); }
+    if !bytes_push(out, 0) { return false; }
+    var code: D3DBlob* = null; defer d3d12_release(&code);
+    compile_shader(out.data, known.profile, &code);
+    var compiled = blob_bytecode(code);
+    out.length = 0;
+    return bytes_append(out, bits(u8*, compiled.pShaderBytecode), compiled.BytecodeLength);
+}
+export fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): void {
+    pictures++;
+    if drawn.quarters != 0 {
+        if !perspective_pixels_match(bits(u32*, data), width, height, pitch / sizeof(u32), drawn.quarters) { stop("Other pixels than", "with perspective"); }
+        return;
+    }
+    for (var y: u32 = 0 .. height) {
+        for (var x: u32 = 0 .. width) {
+            var found = *bits(u32*, data + convert(usize, y) * pitch + convert(usize, x) * sizeof(u32));
+            if found == drawn.pixel(x, y) { continue; }
+            var line: TextBuilder = default;
+            line.format("The color at {}, {} is {} instead of {}").value(convert(u64, x)).value(convert(u64, y)).value(convert(u64, found)).value(convert(u64, drawn.pixel(x, y)));
+            stop(line.c_text(), "");
+        }
+    }
+}
+
+// Nobody but the shader may write, and it only the number of vertices.
+struct GuardedDraw { before: u8[256]; args: DrawArguments; after: u8[12]; }
+fn guarded_draw(args: DrawArguments): GuardedDraw {
+    var packet: GuardedDraw = {args: args, ..default};
+    foreach (var &byte in &packet.before) { *byte = 165; }
+    foreach (var &byte in &packet.after) { *byte = 90; }
+    return packet;
+}
+export fn d3d12_host_count_readback(data: u8*, size: usize, offset: usize): void {
+    var wanted = guarded_draw({vertices: drawn.draws ? 3 : 0, instances: drawn.instances, first_vertex: drawn.first, first_instance: drawn.base});
+    if offset != 256 || size != sizeof(GuardedDraw) || memcmp(data, bits(u8*, &wanted), size) != 0 { stop("The draw has other", "bytes than wanted"); }
+    packets++;
+}
+
+var Width: u32 = 720; var Height: u32 = 450;
+var ClearColor: u32 = 3351057; var Orange: u32 = 2643169;
+var Opaque: u32 = 4278190080;
+fn flat_color(value: u32): u32 { return Opaque | (value * 2365747 + 5942056); }
+fn clear_pixel(x: u32, y: u32): u32 { return Opaque | ClearColor; }
+// The triangle covers the upper left half. Its long side is not part of it.
+fn inside(x: u32, y: u32, width: u32, height: u32): bool { return (2 * x + 1) * height + (2 * y + 1) * width < 2 * width * height; }
+fn triangle_pixel(x: u32, y: u32): u32 {
+    if !drawn.draws || !inside(x, y, Width, Height) { return clear_pixel(x, y); }
+    return drawn.flat ? flat_color(drawn.first - 1) : Opaque | color_shader.pixel(x, y, Orange);
+}
+// See column_draws.tower. Of several instances the last one is on top.
+fn column_pixel(x: u32, y: u32): u32 {
+    var column = x % 260;
+    if x >= 520 || !inside(column, y, 260, Height) { return clear_pixel(x, y); }
+    var indirect = column == 2 || column == 131;
+    var first: u32 = indirect || column % 2 == 0 ? 4 : 0;
+    if !drawn.shifts { return flat_color(first - 1); }
+    var instance: u32 = indirect ? drawn.base : column % 4 >= 2 ? 7 : 0;
+    return flat_color(first - 1 + instance + drawn.instances - 1);
+}
+
+// A compute shader writes how many vertices the draw after it has. The body is that of
+// examples/playground_indirect.
+fn draw_triangle(scene: DrawnScene): void {
+    drawn = scene;
+    drawn.pixel = scene.columns ? column_pixel : triangle_pixel;
+    var packet = guarded_draw({vertices: scene.draws ? 1 : 0, instances: scene.instances, first_vertex: scene.first, first_instance: scene.base});
+    var offset = convert(u64, sizeof(decltype(packet.before)));
+    var frame = gpu_begin_frame(Width, Height, GpuRgba8Unorm);
+    var shader = gpu_shader(frame, "draw");
+    var compute = gpu_compute_pipeline(frame, shader, "vertex_count");
+    var raster = gpu_render_pipeline(frame, shader, scene.shifts ? "instance_vertex" : scene.flat ? "flat_vertex" : "uniform_vertex",
+        shader, scene.flat ? "flat_fragment" : "uniform_fragment", GpuTriangleList, null, 0);
+    var command = gpu_buffer(frame, GpuStorage | GpuCopySource | GpuIndirect, sizeof(GuardedDraw), bits(void*, &packet));
+    var dispatch = gpu_begin_compute(frame);
+    gpu_set_compute_pipeline(dispatch, compute);
+    gpu_bind_compute_buffer(dispatch, compute, 0, 0, command, offset, convert(u64, sizeof(u32)));
+    gpu_dispatch(dispatch, 1, 1, 1);
+    gpu_end_compute(dispatch);
+    gpu_compute_to_indirect(frame, command);
+    // The color at 256 is the right one. The zero before it would give another picture.
+    var colors: u32[65] = default;
+    colors[convert(usize, scene.color_at) / sizeof(u32)] = Orange;
+    var uniform = scene.flat ? null : gpu_buffer(frame, GpuUniform, sizeof(decltype(colors)), bits(void*, &colors[0]));
+    var pass = gpu_begin_render(frame, ClearColor);
+    gpu_set_render_pipeline(pass, raster);
+    if !scene.flat { gpu_bind_render_buffer(pass, raster, 0, scene.color_binding, uniform, scene.color_at, convert(u64, sizeof(u32))); }
+    if scene.columns { draw_columns(pass, command, offset, scene.instances); } else { gpu_draw_indirect(pass, command, offset); }
+    gpu_end_render(pass);
+    var readback = gpu_buffer(frame, GpuCopyDestination | GpuMapRead, sizeof(GuardedDraw), null);
+    gpu_copy_buffer(frame, command, 0, readback, 0, convert(u64, sizeof(GuardedDraw)));
+    gpu_report_vertex_count(frame, readback, offset);
+    gpu_present(frame);
+}
+
+fn stream_pixel(x: u32, y: u32): u32 { return vertex_reference_pixel(bits(i32, x), bits(i32, y), 64, 32, false); }
+fn swapped_pixel(x: u32, y: u32): u32 { return vertex_reference_pixel(bits(i32, x), bits(i32, y), 64, 32, true); }
+// Two triangles from two buffers. The device itself puts the colors into the second one, as
+// in examples/playground_vertex_color.
+fn draw_streams(swap: bool): void {
+    drawn = {pixel: swap ? swapped_pixel : stream_pixel, ..default};
+    var positions: i16[12] = {-3, -3, -1, -3, -3, 2, 3, 3, 0, 3, 3, -1};
+    var colors: u32[6] = {3735928559, 19473, 854991, 1161423475, 33717, 7265};
+    var word = convert(u64, sizeof(u32));
+    var frame = gpu_begin_frame(64, 32, GpuRgba8Unorm);
+    var shader = gpu_shader(frame, "draw");
+    var streams: GpuVertexStream[2] = {{format: GpuSint16x2, location: 0, offset: 0, stride: 4}, {format: GpuUint32, location: 1, offset: 0, stride: 4}};
+    var pipeline = gpu_render_pipeline(frame, shader, "bound_vertex", shader, "flat_fragment", GpuTriangleList, &streams[0], 2);
+    var xy = gpu_buffer(frame, GpuVertex, sizeof(decltype(positions)), bits(void*, &positions[0]));
+    var source = gpu_buffer(frame, GpuCopySource, sizeof(decltype(colors)), bits(void*, &colors[0]));
+    var bound = gpu_buffer(frame, GpuCopyDestination | GpuVertex, sizeof(decltype(colors)), null);
+    gpu_copy_buffer(frame, source, 0, bound, 0, convert(u64, sizeof(decltype(colors))));
+    if swap {
+        gpu_copy_buffer(frame, source, 0, bound, 3 * word, word);
+        gpu_copy_buffer(frame, source, 3 * word, bound, 0, word);
+    }
+    var pass = gpu_begin_render(frame, ClearColor);
+    gpu_set_render_pipeline(pass, pipeline);
+    gpu_set_vertex_buffer(pass, 0, xy);
+    gpu_set_vertex_buffer(pass, 1, bound);
+    gpu_draw(pass, 6, 1, 0, 0);
+    gpu_end_render(pass);
+    gpu_present(frame);
+}
+
+// Clip w differs at the three corners, so the red between them is not a straight line. With
+// `from_memory` the pipeline gets two compiled shaders that the caller owns.
+fn draw_perspective(fragment: u8*, quarters: u64, from_memory: bool): void {
+    drawn = {quarters: quarters, ..default};
+    var positions: i16[6] = {4, -3, 12, -9, 4, 2};
+    var reds: f32[3] = {0.0, 0.5, 0.25};
+    var frame = gpu_begin_frame(64, 32, GpuRgba8Unorm);
+    var shader = gpu_shader(frame, "draw");
+    var streams: GpuVertexStream[2] = {{format: GpuSint16x2, location: 0, offset: 0, stride: 4}, {format: GpuFloat32, location: 1, offset: 0, stride: 4}};
+    var pipeline = from_memory ? memory_pipeline(frame, &streams[0]) : gpu_render_pipeline(frame, shader, "perspective", shader, fragment, GpuTriangleList, &streams[0], 2);
+    var xy = gpu_buffer(frame, GpuVertex, sizeof(decltype(positions)), bits(void*, &positions[0]));
+    var red = gpu_buffer(frame, GpuVertex, sizeof(decltype(reds)), bits(void*, &reds[0]));
+    var pass = gpu_begin_render(frame, ClearColor);
+    gpu_set_render_pipeline(pass, pipeline);
+    gpu_set_vertex_buffer(pass, 0, xy);
+    gpu_set_vertex_buffer(pass, 1, red);
+    gpu_draw(pass, 3, 1, 0, 0);
+    gpu_end_render(pass);
+    gpu_present(frame);
+}
+fn memory_shader(file: u8*, stage: WordShaderStage, out: D3D12GraphicsShader*): void {
+    var code: ByteBuffer = default; defer bytes_dispose(&code);
+    // Any place in the caller's memory will do, and the caller may use it again afterwards.
+    if !bytes_push(&code, 255) { stop("No memory for", file); }
+    var file_bytes: ByteBuffer = default; defer bytes_dispose(&file_bytes);
+    read_shader(file, &file_bytes);
+    if !bytes_append(&code, file_bytes.data, file_bytes.length) { stop("No memory for", file); }
+    var input: GpuGraphicsShaderInput = {data: code.data, capacity: code.length, offset: 1, size: file_bytes.length,
+        format: ShaderArtifact.D3D12Dxil, stage: stage, device_entry: "main", ..default};
+    if !d3d12_shader_memory(&input, out) { stop("The device's part refuses", file); }
+    fill(code.data, 0, code.length);
+}
+fn refuse_shader(input: GpuGraphicsShaderInput, why: u8*): void {
+    var out: D3D12GraphicsShader = default;
+    if d3d12_shader_memory(&input, &out) || out.data != null { stop("Nobody noticed", why); }
+}
+fn memory_pipeline(frame: GpuFrame*, streams: GpuVertexStream*): GpuRenderPipeline* {
+    var vertex: D3D12GraphicsShader = default; defer d3d12_dispose_graphics_shader(&vertex);
+    var pixel: D3D12GraphicsShader = default; defer d3d12_dispose_graphics_shader(&pixel);
+    memory_shader("perspective_vertex.dxil", WordShaderStage.Vertex, &vertex);
+    memory_shader("perspective_fragment.dxil", WordShaderStage.Fragment, &pixel);
+    var good: GpuGraphicsShaderInput = {data: vertex.data, capacity: vertex.size, size: vertex.size, format: ShaderArtifact.D3D12Dxil,
+        stage: WordShaderStage.Vertex, device_entry: "main", ..default};
+    var input = good; input.format = ShaderArtifact.VulkanSpirv; refuse_shader(input, "another format");
+    input = good; input.stage = WordShaderStage.Fragment; refuse_shader(input, "another stage");
+    input = good; input.offset = 1; refuse_shader(input, "a place outside of the memory");
+    input = good; input.size--; refuse_shader(input, "a missing byte");
+    input = good; input.device_entry = "other"; refuse_shader(input, "another entry");
+    vertex.data[0] ^= 1; refuse_shader(good, "a damaged header"); vertex.data[0] ^= 1;
+    var swapped: GpuRenderPipeline* = null;
+    if d3d12_render_pipeline_memory(frame, &pixel, &vertex, GpuTriangleList, streams, 2, &swapped) != D3D12InvalidArgument || swapped != null { stop("Nobody noticed", "swapped stages"); }
+    // The second pipeline from the same shaders is another one.
+    var pipelines: GpuRenderPipeline*[2] = default;
+    foreach (var &pipeline in &pipelines) {
+        frame_hr(d3d12_render_pipeline_memory(frame, &vertex, &pixel, GpuTriangleList, streams, 2, pipeline), "Create a pipeline from memory");
+    }
+    if pipelines[0] == null || pipelines[0] == pipelines[1] { stop("Both pipelines are", "the same"); }
+    return pipelines[1];
+}
+
+// Shaders that the compiler has written in Direct3D's own form, with what they promise.
+fn package_shader(commands: GpuFrame*): GpuShader* { return gpu_shader(commands, "mix_word"); }
+fn other_package_shader(commands: GpuFrame*): GpuShader* { return gpu_shader(commands, "other_mix_word"); }
+fn compute_words(): void {
+    drawn = default;
+    run_word_batch(mix_word, package_shader);
+    run_word_batch(other_mix_word, other_package_shader);
+    packets += 2;
+}
+fn check_packages(): void {
+    var asset: ShaderAsset = {target: "x86_64-pc-windows-msvc", format: ShaderArtifact.D3D12Dxil, module: "transforms", entry: "mix_word"};
+    var code: ByteBuffer = default; var manifest: ByteBuffer = default; var other: ByteBuffer = default;
+    defer { bytes_dispose(&code); bytes_dispose(&manifest); bytes_dispose(&other); }
+    read_shader("mix_word.dxil", &code);
+    read_shader("mix_word.dxil.manifest", &manifest);
+    var pin: ShaderHex;
+    if !shader_digest(manifest.data, manifest.length, &pin) { stop("Cannot digest", "a manifest"); }
+    if !shader_asset_matches(&asset, &pin[0], manifest.data, manifest.length, code.data, code.length) { stop("The compiler's manifest does not fit", "its shader"); }
+    code.data[code.length - 1] ^= 1;
+    if shader_asset_matches(&asset, &pin[0], manifest.data, manifest.length, code.data, code.length) { stop("Nobody noticed", "a damaged shader"); }
+    code.data[code.length - 1] ^= 1;
+    manifest.data[manifest.length - 2] ^= 1;
+    if shader_asset_matches(&asset, &pin[0], manifest.data, manifest.length, code.data, code.length) { stop("Nobody noticed", "a damaged manifest"); }
+    read_shader("other_mix_word.dxil", &other);
+    read_shader("mix_word.dxil.manifest", &manifest);
+    if shader_asset_matches(&asset, &pin[0], manifest.data, manifest.length, other.data, other.length) { stop("Nobody noticed", "the shader of another manifest"); }
+}
+
+// The body is that of examples/shader_compute/indexed. The guest says group and binding, and
+// both have to be those that the shader was compiled for.
+struct IndexedPacket { words: u32[4]; guards: u32[3]; }
+fn compute_indexed(shader: u8*, layout: IndexedWordStorage, group: u32, binding: u32, last: u32): void {
+    drawn = {indexed: &layout, ..default};
+    var input: IndexedPacket = {words: {11, 22, 33, last}, guards: {3735928559, 2779096485, 1515870810}};
+    var wanted = input;
+    wanted.words[0] = last + 1; wanted.words[1] = last ^ 255; wanted.words[2] = last * 17;
+    var commands = gpu_begin_commands();
+    var pipeline = gpu_compute_pipeline(commands, gpu_shader(commands, shader), "main");
+    var storage = gpu_buffer(commands, GpuStorage | GpuCopySource, sizeof(IndexedPacket), bits(void*, &input));
+    var readback = gpu_buffer(commands, GpuCopyDestination | GpuMapRead, sizeof(IndexedPacket), null);
+    var pass = gpu_begin_compute(commands);
+    gpu_set_compute_pipeline(pass, pipeline);
+    gpu_bind_compute_buffer(pass, pipeline, group, binding, storage, 0, convert(u64, sizeof(decltype(input.words))));
+    gpu_dispatch(pass, 1, 1, 1);
+    gpu_end_compute(pass);
+    gpu_copy_buffer(commands, storage, 0, readback, 0, convert(u64, sizeof(IndexedPacket)));
+    gpu_expect_bytes(commands, readback, 0, bits(void*, &wanted), sizeof(IndexedPacket));
+    gpu_submit(commands);
+    packets++;
+}
+
+fn all_scenes(): void {
+    draw_triangle({draws: true, instances: 1, flat: true, ..default});
+    draw_triangle({draws: false, instances: 1, flat: true, ..default});
+    draw_triangle({draws: true, instances: 1, first: 4, flat: true, ..default});
+    draw_triangle({draws: true, instances: 1, color_binding: 1, ..default});
+    draw_triangle({draws: false, instances: 1, color_binding: 1, ..default});
+    draw_triangle({draws: true, instances: 1, first: 4, color_binding: 1, ..default});
+    draw_triangle({draws: true, instances: 1, color_binding: 1, color_at: 256, ..default});
+    draw_triangle({draws: true, instances: 1, first: 4, flat: true, columns: true, ..default});
+    draw_triangle({draws: true, instances: 1, first: 4, flat: true, columns: true, shifts: true, ..default});
+    draw_triangle({draws: true, instances: 3, first: 4, base: 7, flat: true, columns: true, shifts: true, ..default});
+    drawn = {pixel: triangle_pixel, draws: true, instances: 1, flat: true, ..default};
+    timed.record_timed_indirect();
+    draw_streams(false);
+    draw_streams(true);
+    drawn = {pixel: stream_pixel, ..default};
+    indexed_colors.record_indexed_colors(false);
+    indexed_colors.record_indexed_colors(true);
+    draw_perspective("smooth_fragment", 4, false);
+    draw_perspective("three_quarters", 3, false);
+    draw_perspective(null, 4, true);
+    check_packages();
+    compute_words();
+    compute_indexed("words_3_23", {group: 3, binding: 23}, 3, 23, 4294967280);
+    compute_indexed("words_3_23", {group: 3, binding: 23}, 3, 23, 305419896);
+    compute_indexed("words_1_7", {group: 1, binding: 7}, 1, 7, 4294967280);
+    compute_indexed("words_1_7", {group: 1, binding: 7}, 1, 7, 305419896);
+}
+fn refused_scene(name: u8*): void {
+    if name == "color" { draw_triangle({draws: true, instances: 1, color_binding: 0, ..default}); }
+    if name == "group" { compute_indexed("words_3_23", {group: 3, binding: 23}, 1, 23, 1); }
+    if name == "register" { compute_indexed("words_3_23", {group: 3, binding: 23}, 3, 7, 1); }
+    // The shader and the device's root signature have to agree as well.
+    if name == "package" { compute_indexed("words_1_7", {group: 3, binding: 23}, 3, 23, 1); }
+}
+
+fn scenes(): i32 {
+    var where: ByteBuffer = default; var name: ByteBuffer = default;
+    if !program_argument(0, &where) { program_print("Usage: scenes FOLDER [NAME]"); return 2; }
+    folder = where.data;
+    if program_argument(1, &name) { refused_scene(name.data); program_print("Nothing was refused"); return 2; }
+    all_scenes();
+    var line: TextBuilder = default; defer line.dispose();
+    line.format("{} pictures and {} packets are right").value(pictures).value(packets);
+    program_print(line.c_text());
+    return 0;
+}
+program_exit(scenes());

@@ -51,3 +51,18 @@ check-hosted-elf.sh: x64 tower-optimized runs	linkers/hosted-x64-optimized runs	
 check-hosted-elf.sh: x64 reference-raw runs	linkers/hosted-x64-raw-lld runs	the ones for arm64 run too
 check-hosted-elf.sh: x64 reference-optimized runs	linkers/hosted-x64-optimized-lld runs	the ones for arm64 run too
 elf_hosted_driver.tower: ownership, determinism and malformed input	linkers/hosted Linux x64, raw
+# Packages for Windows and Apple. Nobody downloaded them. Their programs and shaders are steps now, and Windows runs them.
+check-platform-handoffs.sh: windows-tooling, build and checksums	packages/d3d12/scenes (program)	and packages/d3d12/*.dxil
+check-platform-handoffs.sh: metal, build and checksums	packages/metal/package has its manifest	and packages/metal/*.o
+check-platform-handoffs.sh: window, build and checksums	packages/metal/observers.o	made by the compiler of the same tree, not by a pinned older one
+check-platform-handoffs.sh: bound-vertex, build and checksums	packages/metal/bound_vertex.metal has its interface	made by the compiler of the same tree, not by a pinned older one
+check-platform-handoffs.sh: display, build and checksums	packages/metal/bundle.o	made by the compiler of the same tree, not by a pinned older one
+handoff_objects.tower: a nested checkout from a partial Git clone	check/private copy edits	no package needs sources from older commits any more
+handoff_objects.tower: which source files count for a package	check/engine surroundings	the check notes for each step which files it reads
+handoff_objects.tower: a pinned window compiler is used again, but not after a change or damage	check/engine results	no package has a compiler of its own any more
+handoff_objects.tower: alternating packages keep three slots	check/engine sharing	the store of the check keeps the results of steps, not packages
+# Programs that the compiler in a web page makes.
+tower-driver-tests --browser-exports: linux.elf from the browser runs	linkers/from a page/linux.elf runs
+tower-driver-tests --browser-exports: library-linux.elf from the browser runs	linkers/from a page/library-linux.elf runs
+tower-driver-tests --browser-exports: linux-arm.elf from the browser runs under QEMU	linkers/from a page/linux-arm.elf runs
+tower-driver-tests --browser-exports: library-linux-arm.elf from the browser runs under QEMU	linkers/from a page/library-linux-arm.elf runs

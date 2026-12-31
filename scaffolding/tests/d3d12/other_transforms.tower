@@ -1,0 +1,4 @@
+import tower;
+
+// mix_word of examples/shader_compute/transforms.tower after an edit.
+export fn other_mix_word(x: u32): u32 { return (x * 19 + 34) ^ 51; }

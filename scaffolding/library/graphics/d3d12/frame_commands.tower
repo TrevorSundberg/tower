@@ -26,7 +26,7 @@ extern fn d3d12_host_pixels(data: u8*, width: u32, height: u32, pitch: usize): v
 extern fn d3d12_host_count_readback(packet: u8*, size: usize, offset: usize): void;
 extern fn puts(message: u8*): i32;
 extern fn ExitProcess(code: u32): void;
-extern fn memcmp(a: void*, b: void*, size: usize): i32;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
 
 struct FrameBuffer {
     frame: D3D12Frame*; resource: ID3D12Resource*; upload: ID3D12Resource*;
@@ -605,7 +605,7 @@ fn frame_check_readbacks(f: D3D12Frame*): void {
             if f.observe != null { f.observe(data, r.size); }
         }
         if r.expected_bytes != null {
-            frame_require(memcmp(bits(void*, data), bits(void*, r.expected_bytes), r.size) == 0, "D3D12 expected buffer bytes differ");
+            frame_require(memcmp(data, r.expected_bytes, r.size) == 0, "D3D12 expected buffer bytes differ");
             if f.observe != null { f.observe(data, r.size); }
         }
         resource.lpVtbl.Unmap(resource, 0, &no_write);

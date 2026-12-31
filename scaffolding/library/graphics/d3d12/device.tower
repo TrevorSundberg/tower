@@ -95,7 +95,7 @@ fn d3d12_rgba8_triangle_pipeline(root: ID3D12RootSignature*, vs: D3D12_SHADER_BY
         StencilEnable: 0, StencilReadMask: 255, StencilWriteMask: 255, FrontFace: face, BackFace: face};
     var blend_target: D3D12_RENDER_TARGET_BLEND_DESC = {BlendEnable: 0, LogicOpEnable: 0, SrcBlend: 0,
         DestBlend: 0, BlendOp: 0, SrcBlendAlpha: 0, DestBlendAlpha: 0, BlendOpAlpha: 0, LogicOp: 0, RenderTargetWriteMask: WriteRgba};
-    var blend: D3D12_BLEND_DESC;
+    var blend: D3D12_BLEND_DESC = default;
     blend.AlphaToCoverageEnable = 0; blend.IndependentBlendEnable = 0;
     blend.RenderTarget[0] = blend_target;
     var empty_code: D3D12_SHADER_BYTECODE = {pShaderBytecode: null, BytecodeLength: 0};
@@ -103,7 +103,8 @@ fn d3d12_rgba8_triangle_pipeline(root: ID3D12RootSignature*, vs: D3D12_SHADER_BY
     var input: D3D12_INPUT_LAYOUT_DESC = {pInputElementDescs: null, NumElements: 0};
     var sample: DXGI_SAMPLE_DESC = {Count: 1, Quality: 0};
     var cached: D3D12_CACHED_PIPELINE_STATE = {pCachedBlob: null, CachedBlobSizeInBytes: 0};
-    var rp: D3D12_GRAPHICS_PIPELINE_STATE_DESC;
+    // Direct3D refuses a format for a target that is not there, so the others have to be zero.
+    var rp: D3D12_GRAPHICS_PIPELINE_STATE_DESC = default;
     rp.pRootSignature = root; rp.VS = vs; rp.PS = ps; rp.DS = empty_code; rp.HS = empty_code; rp.GS = empty_code;
     rp.StreamOutput = stream; rp.BlendState = blend; rp.SampleMask = 4294967295; rp.RasterizerState = raster;
     rp.DepthStencilState = depth; rp.InputLayout = input; rp.IBStripCutValue = 0; rp.PrimitiveTopologyType = TriangleType;

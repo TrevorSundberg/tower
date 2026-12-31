@@ -1,6 +1,9 @@
 import tower;
+import area_check;
+import area_compiler;
 import area_targets;
 import build;
+import library.byte_span;
 import library.text_builder;
 import tools.builtin_module_sources;
 import tools.guest_resource_plan;
@@ -9,9 +12,279 @@ import steps;
 // What people get beside the compiler itself.
 
 fn area_packages(check: Check*): void {
+    starting_program(check, "linux", "x64", "x86_64-unknown-linux-gnu");
+    starting_program(check, "linux", "arm64", "aarch64-unknown-linux-gnu");
+    starting_program(check, "macos", "x64", "x86_64-apple-macos11");
+    starting_program(check, "macos", "arm64", "arm64-apple-macos11");
+    starting_program(check, "windows", "x64", "x86_64-pc-windows-msvc");
+    shaders(check);
+    windows_drawing(check);
+    mac_drawing(check);
     set(check, "triple", "{own-triple}");
     moved_compiler(check);
 }
+
+// A program that starts another one, linked by the new compiler and by LLD. Both take
+// library.child_process from {build}/targets, and LLD everything else too.
+fn starting_program(check: Check*, os: u8*, processor: u8*, triple: u8*): void {
+    var linux = span_equal(os, "linux"); var windows = span_equal(os, "windows");
+    set(check, "processor", processor);
+    set(check, "place", os);
+    set(check, "place", "{place}-{processor}");
+    set(check, "triple", triple);
+    set(check, "ending", windows ? ".exe" : "");
+    set(check, "apple-cpu", span_equal(processor, "arm64") ? "arm64" : "x86_64");
+    set(check, "folder", "{build}/packages/{place}");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {repo}/distribution/example/hello.tower --target {triple} --jobs 1 -o '{folder}/hello world{ending}' --depfile {folder}/hello.d").text(with_clang());
+    if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
+    step(check, {name: "packages/{place}/hello world", run: line_text(&line), reads: linux ? "{linux-libc}/{processor}" : null,
+        makes: "'packages/{place}/hello world{ending}'", depfile: "{folder}/hello.d", ..default});
+
+    line.clear();
+    line.text("{tower} {repo}/distribution/checks/process.tower --target {triple} --jobs 1 --link {build}/targets/{triple}-process.o -o {folder}/process{ending} --depfile {folder}/process.d").text(with_clang());
+    if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
+    if windows { line.text(" --link {build}/targets/bytes.lib"); }
+    step(check, {name: "packages/{place}/process", run: line_text(&line), reads: linux ? "{linux-libc}/{processor}" : null,
+        makes: "packages/{place}/process{ending}", depfile: "{folder}/process.d", ..default});
+    starts_another(check, "process");
+
+    set(check, "libc", "{linux-libc}/{processor}/lib");
+    target_unit(check, "{repo}/distribution/checks/process", "packages/{place}/process-program", false);
+    line.clear();
+    if linux {
+        line.text("{llvm}/bin/ld.lld{exe} -pie -m ").text(span_equal(processor, "arm64") ? "aarch64linux -dynamic-linker /lib/ld-linux-aarch64.so.1" : "elf_x86_64 -dynamic-linker /lib64/ld-linux-x86-64.so.2");
+        line.text(" {libc}/Scrt1.o {libc}/crti.o {libc}/crtbeginS.o {folder}/process-program.o {build}/targets/{triple}-host-runtime.o {build}/targets/{triple}-process.o");
+        line.text(" {libc}/libc.so.6 {libc}/libgcc_s.so.1 {libc}/crtendS.o {libc}/crtn.o");
+    } else if windows {
+        line.text("{llvm}/bin/lld-link{exe} /nologo /entry:mainCRTStartup /subsystem:console /machine:x64 /timestamp:0 {folder}/process-program.o");
+        line.text(" {build}/targets/{triple}-runtime.o {build}/targets/{triple}-process.o {build}/targets/bytes.lib {build}/targets/kernel32.lib");
+    } else {
+        line.text("{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -e _main {folder}/process-program.o");
+        line.text(" {build}/targets/{triple}-runtime.o {build}/targets/{triple}-process.o {build}/targets/libSystem.tbd");
+    }
+    line.text(windows ? " /out:{folder}/process-lld{ending}" : " -o {folder}/process-lld{ending}");
+    step(check, {name: "packages/{place}/process-lld", run: line_text(&line), makes: "packages/{place}/process-lld{ending}", ..default});
+    starts_another(check, "process-lld");
+}
+fn starts_another(check: Check*, name: u8*): void {
+    set(check, "object", name);
+    var linux = span_starts_with(value_of(check, "place"), "linux-");
+    if !linux && !span_equal(value_of(check, "place"), value_of(check, "here")) { return; }
+    step(check, {name: "packages/{place}/{object} starts another program", run: "{folder}/{object}{ending}", folder: "{folder}", machine: linux ? "{place}" : null,
+        reads: linux ? "'{folder}/hello world{ending}' {linux-libc}/{processor}" : "'{folder}/hello world{ending}'",
+        with: linux ? "QEMU_LD_PREFIX={linux-libc}/{processor}" : null, prints: "42", ..default});
+}
+
+// ---- Shaders as text for Windows and macOS ----
+
+// The compiler writes SPIR-V for Vulkan. SPIRV-Cross makes text of it that Windows compiles
+// for Direct3D 12, and examples/native_metal/translate.tower text that Apple's tools compile
+// for Metal. Each of those has to have exactly one line like `interface`.
+struct Shader { name: u8*; source: u8*; stage: u8*; entry: u8*; direct3d: u8*; metal: u8*; interface: u8*; }
+fn shaders(check: Check*): void {
+    metal_translator(check);
+    // Direct3D's rows of pixels go the other way, and it does not say which vertex comes first.
+    var flip = " --flip-vert-y";
+    var numbers = " --flip-vert-y --hlsl-support-nonzero-basevertex-baseinstance --hlsl-basevertex-baseinstance-binding 1 0";
+    var main_vertex = "vertex tower_stage_out tower_stage(tower_stage_in in [[stage_in]])$";
+    var main_fragment = "fragment tower_stage_out tower_stage(tower_stage_in in [[stage_in]])$";
+    var list: Shader[12] = {
+        {"count", "examples/shader_indirect/shaders/count", "compute", "vertex_count", "", "vertex_count", "kernel void vertex_count(device *& * [[buffer(0)]]"},
+        {"flat_vertex", "examples/shader_indirect/shaders/flat_vertex", "vertex", "vertex", numbers, "flat_vertex", "vertex * flat_vertex(uint * [[vertex_id]])$"},
+        {"triangle", "examples/shader_indirect/shaders/triangle", "vertex", "vertex", numbers, "uniform_vertex", "vertex * uniform_vertex(uint * [[vertex_id]])$"},
+        {"instance_vertex", "examples/shader_indirect/shaders/instance_vertex", "vertex", "vertex", numbers, "main", "vertex * tower_stage(uint * [[vertex_id]], uint * [[instance_id]]"},
+        {"flat_fragment", "examples/shader_indirect/shaders/flat_fragment", "fragment", "pixel", "", "flat_fragment", "fragment * flat_fragment(* in [[stage_in]])$"},
+        {"draw_color", "examples/shader_indirect/shaders/draw_color", "fragment", "pixel", "", "uniform_fragment", "fragment * uniform_fragment(constant *& * [[buffer(1)]]"},
+        {"bound_vertex", "examples/shader_vertex_color/vertex", "vertex", "vertex", flip, "bound_vertex", "vertex * bound_vertex(* in [[stage_in]])$"},
+        {"perspective", "examples/shader_vertex_color/smooth_vertex", "vertex", "perspective", flip, "main", main_vertex},
+        {"smooth_fragment", "examples/shader_vertex_color/smooth_fragment", "fragment", "pixel", "", "main", main_fragment},
+        {"three_quarters", "examples/shader_vertex_color/literal_factors", "fragment", "three_quarters", "", "main", main_fragment},
+        // Direct3D gets these from the compiler itself, see packaged_shaders.
+        {"mix_word", "examples/shader_compute/transforms", "compute", "mix_word", null, "main", "kernel void tower_stage(device *& * [[buffer(0)]]"},
+        {"other_mix_word", "tests/d3d12/other_transforms", "compute", "other_mix_word", null, "main", "kernel void tower_stage(device *& * [[buffer(0)]]"}
+    };
+    foreach (var &shader in &list) {
+        set(check, "shader", shader.name); set(check, "shader-source", shader.source);
+        set(check, "stage", shader.stage); set(check, "entry", shader.entry);
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("{tower} {scaffolding}/{shader-source}.tower --target vulkan1.1 --shader-tools {spirv} --jobs 1").text(of_this_tree());
+        line.text(" --shader-stage {stage} --entry {entry} -o {build}/packages/shaders/{shader}.spv --depfile {build}/packages/shaders/{shader}.spv.d");
+        step(check, {name: "packages/shaders/{shader}.spv", run: line_text(&line), makes: "packages/shaders/{shader}.spv", depfile: "{build}/packages/shaders/{shader}.spv.d", ..default});
+        step(check, {name: "packages/shaders/{shader}.spv is valid", run: "{spirv}/bin/spirv-val{exe} --target-env vulkan1.1 {build}/packages/shaders/{shader}.spv", silent: true, ..default});
+        if shader.direct3d != null {
+            line.clear();
+            line.text("{spirv}/bin/spirv-cross{exe} {build}/packages/shaders/{shader}.spv --hlsl --shader-model 50").text(shader.direct3d).text(" --output {build}/packages/d3d12/shaders/{shader}.hlsl");
+            step(check, {name: "packages/d3d12/{shader}.hlsl", run: line_text(&line), makes: "packages/d3d12/shaders/{shader}.hlsl", ..default});
+        }
+        metal_text(check, shader.metal, shader.interface);
+    }
+    indexed_words(check, "3", "23");
+    indexed_words(check, "1", "7");
+    metal_package(check);
+}
+// A buffer in the place that the command asks for. Metal has one row of numbers for all of
+// them, and it is the binding that counts there.
+fn indexed_words(check: Check*, group: u8*, binding: u8*): void {
+    set(check, "group", group); set(check, "binding", binding);
+    set(check, "shader", "words_{group}_{binding}");
+    set(check, "stage", "compute");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/examples/shader_compute/indexed/static/select.tower --target x86_64-pc-linux-gnu --jobs 1").text(of_this_tree());
+    line.text(" --emit shader --api vulkan --shader-tools {spirv} --providers {scaffolding}/library/graphics/providers/catalog.tower");
+    line.text(" --shader-stage compute --shader-asset words --symbol selected_words --indexed-storage {group}:{binding}");
+    line.text(" -o {build}/packages/shaders/{shader}.spv --depfile {build}/packages/shaders/{shader}.spv.d");
+    step(check, {name: "packages/shaders/{shader}.spv", run: line_text(&line), makes: "packages/shaders/{shader}.spv packages/shaders/{shader}.spv.manifest",
+        depfile: "{build}/packages/shaders/{shader}.spv.d", ..default});
+    step(check, {name: "packages/shaders/{shader}.spv has its place", silent: true,
+        run: "{check} do output '1OpDecorate * DescriptorSet {group}$' '1OpDecorate * Binding {binding}$' -- {spirv}/bin/spirv-dis{exe} {build}/packages/shaders/{shader}.spv", ..default});
+    step(check, {name: "packages/shaders/{shader}.spv has its manifest", silent: true,
+        run: "{check} do lines {build}/packages/shaders/{shader}.spv.manifest '1layout=storage-rw-u32,group{group},binding{binding},stride4$' '1entry=scatter_words$' '1deviceEntry=main$' '1addressing=indexed$'", ..default});
+    metal_text(check, "main", "kernel void tower_stage(device *& * [[buffer({binding})]])$");
+}
+// The compiler starts the translator itself and writes a manifest for Apple's tools.
+fn metal_package(check: Check*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/examples/shader_compute/transforms.tower --target arm64-apple-macos11 --jobs 1").text(of_this_tree());
+    line.text(" --emit shader --api metal --shader-tools {spirv} --metal-translator {build}/packages/metal/translate{exe}");
+    line.text(" --providers {scaffolding}/library/graphics/providers/catalog.tower --shader-stage compute --shader-asset transforms --entry mix_word");
+    line.text(" -o {build}/packages/metal/package/transforms.metal --depfile {build}/packages/metal/transforms.d");
+    step(check, {name: "packages/metal/package", run: line_text(&line), with: "{cross-path}", makes: "packages/metal/package/transforms.metal packages/metal/package/transforms.metal.manifest",
+        depfile: "{build}/packages/metal/transforms.d", ..default});
+    step(check, {name: "packages/metal/package has the translator's text", run: "{check} do same {build}/packages/metal/package/transforms.metal {build}/packages/metal/mix_word.metal", silent: true, ..default});
+    step(check, {name: "packages/metal/package has its manifest", silent: true,
+        run: "{check} do lines {build}/packages/metal/package/transforms.metal.manifest '1profile=macos-metal2.2$' '1finalArtifact=transforms.metallib$' '1layout=storage-rw-u32,group0,binding0,stride4$' '1entry=mix_word$'", ..default});
+}
+// {build}/packages/metal/{shader}.metal from the same SPIR-V.
+fn metal_text(check: Check*, entry: u8*, interface: u8*): void {
+    set(check, "entry", entry);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/packages/metal/translate{exe} {build}/packages/shaders/{shader}.spv {stage} {entry} {build}/packages/metal/{shader}.metal");
+    // The buffer with the value that a draw brings along.
+    if span_equal(value_of(check, "shader"), "draw_color") { line.text(" 1"); }
+    step(check, {name: "packages/metal/{shader}.metal", run: line_text(&line), with: "{cross-path}", makes: "packages/metal/{shader}.metal", ..default});
+    line.clear();
+    line.text("{check} do lines {build}/packages/metal/{shader}.metal '1").text(interface).text("'");
+    // Metal keeps the name main for itself.
+    line.text(span_equal(entry, "main") ? " '1[[host_name(\"main\")]]$'" : " '-host_name'");
+    step(check, {name: "packages/metal/{shader}.metal has its interface", run: line_text(&line), silent: true, ..default});
+}
+fn metal_translator(check: Check*): void {
+    set(check, "triple", "{own-triple}");
+    unit(check, "packages/metal/translate", "examples/native_metal/translate.tower");
+    set(check, "cross-path", check.system == CheckSystem.Windows ? "PATH={spirv}/bin;{llvm}/bin" : check.system == CheckSystem.Linux ? "LD_LIBRARY_PATH={spirv}/lib" : "DYLD_LIBRARY_PATH={spirv}/lib");
+    program(check, "packages/metal/translate", check.system == CheckSystem.Windows ? "packages/metal/translate core/runtime file:{spirv}/bin/spirv-cross-c-shared.dll"
+        : check.system == CheckSystem.Linux ? "packages/metal/translate core/runtime file:{spirv}/lib/libspirv-cross-c-shared.so.0"
+        : "packages/metal/translate core/runtime file:{spirv}/lib/libspirv-cross-c-shared.0.dylib");
+}
+
+// ---- Programs that draw with Direct3D 12 ----
+
+// Every computer makes them, with shaders in Tower's own code and with Tower's own linker.
+// Windows runs them on the device that it brings as software, so no graphics card is needed.
+fn windows_drawing(check: Check*): void {
+    set(check, "triple", "x86_64-pc-windows-msvc");
+    set(check, "d3d12", "{build}/packages/d3d12");
+    var libraries: u8*[5] = {"d3d12", "dxgi", "d3dcompiler_47", "version", "ucrtbase"};
+    foreach (var library in &libraries) {
+        set(check, "dll", library);
+        import_library(check, "windows_{dll}", "packages/d3d12/{dll}.lib");
+    }
+    drawing_program(check, "scenes", " --providers {scaffolding}/host/tool_targets.tower");
+    // The same calls without a frame, and the layout of Direct3D's structures.
+    target_unit(check, "tests/d3d12/sdk_layout", "packages/d3d12/sdk-layout", true);
+    drawing_program(check, "clear", " --link {d3d12}/sdk-layout.o");
+    packaged_shaders(check);
+    set(check, "triple", "{own-triple}");
+    native_tests(check, "packages/d3d12/pipeline", "library/graphics/d3d12/device_test.tower", 1, "");
+    native_tests(check, "packages/d3d12/layout", "tests/d3d12/layout_test.tower", 1, "");
+    if check.system != CheckSystem.Windows || check.arm64 { return; }
+    step(check, {name: "packages/d3d12/clear runs", run: "{d3d12}/clear.exe", shows: "Windows SDK and Tower layouts matched\nGenerated DrawArguments matched 3,1,0,0", ..default});
+    step(check, {name: "packages/d3d12/scenes are right", run: "{d3d12}/scenes.exe {d3d12}/shaders", reads: "{d3d12}/shaders", shows: "18 pictures and 17 packets are right", ..default});
+    refused_scene(check, "color", "D3D12 scalar color uniform binding");
+    refused_scene(check, "group", "D3D12 raw UAV binding or range");
+    refused_scene(check, "register", "D3D12 raw UAV binding or range");
+    refused_scene(check, "package", "D3D12 shader bytecode missing");
+}
+fn drawing_program(check: Check*, name: u8*, options: u8*): void {
+    set(check, "drawing", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/d3d12/{drawing}.tower --target {triple} --jobs 1").text(of_this_tree()).text(options).text(with_clang());
+    line.text(" --link {d3d12}/d3d12.lib --link {d3d12}/dxgi.lib --link {d3d12}/d3dcompiler_47.lib --link {d3d12}/version.lib --link {d3d12}/ucrtbase.lib --link {build}/targets/kernel32.lib");
+    line.text(" -o {d3d12}/{drawing}.exe --depfile {d3d12}/{drawing}.d");
+    step(check, {name: "packages/d3d12/{drawing} (program)", run: line_text(&line), makes: "packages/d3d12/{drawing}.exe", depfile: "{d3d12}/{drawing}.d", ..default});
+}
+fn refused_scene(check: Check*, name: u8*, problem: u8*): void {
+    set(check, "scene", name);
+    step(check, {name: "packages/d3d12/a wrong {scene} is refused", run: "{d3d12}/scenes.exe {d3d12}/shaders {scene}", reads: "{d3d12}/shaders", status: 1, shows: problem, ..default});
+}
+
+// Shaders that the compiler itself hands to DXC, with a manifest that says what they promise.
+struct PackagedShader { name: u8*; source: u8*; options: u8*; }
+fn packaged_shaders(check: Check*): void {
+    // Microsoft has no DXC for other systems.
+    if check.system == CheckSystem.MacOS || check.arm64 { return; }
+    var shaders: PackagedShader[7] = {
+        {"mix_word", "examples/shader_compute/transforms", "compute --shader-asset transforms --entry mix_word"},
+        {"again", "examples/shader_compute/transforms", "compute --shader-asset transforms --entry mix_word"},
+        {"other_mix_word", "tests/d3d12/other_transforms", "compute --shader-asset other_transforms --entry other_mix_word"},
+        {"words_3_23", "examples/shader_compute/indexed/static/select", "compute --shader-asset words --symbol selected_words --indexed-storage 3:23"},
+        {"words_1_7", "examples/shader_compute/indexed/static/select", "compute --shader-asset words --symbol selected_words --indexed-storage 1:7"},
+        {"perspective_vertex", "examples/shader_vertex_color/smooth_vertex", "vertex --shader-asset vertex --entry perspective"},
+        {"perspective_fragment", "examples/shader_vertex_color/smooth_fragment", "fragment --shader-asset fragment --entry pixel"}
+    };
+    foreach (var &shader in &shaders) {
+        set(check, "shader", shader.name); set(check, "shader-source", shader.source);
+        set(check, "packaged", "{d3d12}/shaders/{shader}.dxil");
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("{tower} {scaffolding}/{shader-source}.tower --target {triple} --jobs 1").text(of_this_tree()).text(" --emit shader --api d3d12 --shader-tools {spirv}");
+        line.text(" --providers {scaffolding}/library/graphics/providers/catalog.tower --shader-stage ").text(shader.options);
+        line.text(" -o {packaged} --depfile {d3d12}/{shader}.dxil.d");
+        step(check, {name: "packages/d3d12/{shader}.dxil", run: line_text(&line), makes: "{packaged} {packaged}.manifest", depfile: "{d3d12}/{shader}.dxil.d", ..default});
+    }
+    step(check, {name: "packages/d3d12/a shader has the same bytes again", run: "{check} do same {d3d12}/shaders/mix_word.dxil {d3d12}/shaders/again.dxil", silent: true, ..default});
+    step(check, {name: "packages/d3d12/a manifest has the same bytes again", run: "{check} do same {d3d12}/shaders/mix_word.dxil.manifest {d3d12}/shaders/again.dxil.manifest", silent: true, ..default});
+}
+
+// ---- Programs that draw with Metal ----
+
+// Every computer compiles what only a Mac can link and run, because the libraries for it come
+// with Apple's tools.
+struct MacModule { name: u8*; source: u8*; options: u8*; }
+fn mac_drawing(check: Check*): void {
+    set(check, "triple", "arm64-apple-macos11");
+    var provider = " --library --providers {scaffolding}/library/graphics/providers/catalog.tower --api metal";
+    var modules: MacModule[8] = {
+        {"native", "tests/metal_frame/native", " --library"},
+        {"indirect", "tests/metal_frame/indirect_capture", " --library"},
+        {"words", "tests/metal_frame/word_capture", provider},
+        {"indexed", "tests/metal_frame/indexed_capture", provider},
+        {"window", "examples/native_metal/window", " --library"},
+        {"pixels", "examples/native_metal/check_pixels", " --library"},
+        {"observers", "tests/macos_observers", " --library"},
+        {"bundle", "examples/macos_window/bundle_window", ""}
+    };
+    foreach (var &module in &modules) {
+        set(check, "object", module.name); set(check, "object-source", module.source);
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("{tower} {scaffolding}/{object-source}.tower --target {triple} --emit object --jobs 1").text(of_this_tree()).text(module.options);
+        line.text(" -o {build}/packages/metal/{object}.o --depfile {build}/packages/metal/{object}.o.d");
+        step(check, {name: "packages/metal/{object}.o", run: line_text(&line), makes: "packages/metal/{object}.o", depfile: "{build}/packages/metal/{object}.o.d", ..default});
+    }
+    one_message(check, "gpu_draw", "'1\tb\t_objc_msgSend$' '-\tbl\t'");
+    one_message(check, "gpu_draw_indirect", "'1\tb\t_objc_msgSend$' '-\tbl\t'");
+    one_message(check, "gpu_dispatch", "'1\tbl\t' '1\tbl\t_objc_msgSend$' '-\tb\t'");
+}
+// Recording a draw or a dispatch costs one message to Metal, and no other call or branch.
+fn one_message(check: Check*, function_name: u8*, calls: u8*): void {
+    set(check, "recorded", function_name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{check} do output ").text(calls).text(" '-\tblr\t' '-\tbr\t' '-\tb.' '-\tcb' '-\ttb'");
+    line.text(" -- {llvm}/bin/llvm-objdump{exe} --macho --disassemble --no-show-raw-insn --dis-symname _{recorded} {build}/packages/metal/native.o");
+    step(check, {name: "packages/metal/{recorded} sends one message", run: line_text(&line), silent: true, ..default});
+}
+
+// ---- The compiler ----
 
 // The compiler works wherever somebody puts it, also below a folder with a space in its name. On
 // Linux it can bring Clang and the files of the C library along. Then it needs nothing else.

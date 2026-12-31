@@ -10,7 +10,7 @@ import frame_encoding;
 import readback_layout;
 import .timestamp_range;
 
-extern fn memcmp(a: void*, b: void*, size: usize): i32;
+extern fn memcmp(a: u8*, b: u8*, size: usize): i32;
 
 fn metal_add_check(handle: GpuFrame*, buffer: GpuBuffer*, offset: u64, size: usize): MetalReadCheck* {
     var frame = metal_native_frame(handle);
@@ -74,7 +74,7 @@ fn metal_submit(frame: MetalFrame*): bool {
                 print(gpu_timestamp_period(bits(GpuFrame*, frame)));
                 if !timestamps_ordered(ticks, check.timestamps) { puts("Metal timestamps are not ordered"); return false; }
             } else {
-                if check.size != 0 && memcmp(bits(void*, data + check.offset), bits(void*, check.wanted), check.size) != 0 {
+                if check.size != 0 && memcmp(data + check.offset, check.wanted, check.size) != 0 {
                     puts("Metal completed buffer bytes differ"); return false;
                 }
             }

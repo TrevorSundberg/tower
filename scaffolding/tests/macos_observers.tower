@@ -1,0 +1,9 @@
+import tower;
+import .examples.macos_window.bound_vertex_observer;
+import .examples.macos_window.display_inventory;
+import .examples.macos_window.geometry_observer;
+import .examples.macos_window.minimize_observer;
+import .examples.macos_window.vsync_observer;
+
+// Everything that watches a window on a Mac while its checks run, in one module, so that one
+// step of the check compiles all of it for macOS on any computer.

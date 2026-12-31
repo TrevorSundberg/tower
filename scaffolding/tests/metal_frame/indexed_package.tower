@@ -1,0 +1,12 @@
+import tower;
+import library.graphics.metal.frame_objects;
+
+// A package as prepare_indexed.sh writes it beside a copy of indexed_capture.tower. This one
+// lets every computer compile that file. Its pin belongs to no manifest.
+fn indexed_words(): MetalIndexedPackage {
+    return {
+        manifest_pin: "0000000000000000000000000000000000000000000000000000000000000000",
+        asset: "words", entry: "main", group: 3, binding: 23, argument: 23,
+        minimum_bytes: convert(u64, sizeof(u32[4]))
+    };
+}

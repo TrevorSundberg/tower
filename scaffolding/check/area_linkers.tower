@@ -30,6 +30,7 @@ fn area_linkers(check: Check*): void {
     windows_images(check);
     for_each_mode(check, compiler_images);
     small_programs(check);
+    page_programs(check);
     web_programs(check);
     set(check, "triple", "{own-triple}");
     programs_here(check);
@@ -122,6 +123,12 @@ fn linux_hosted(check: Check*): void {
     step(check, {name: "linkers/hosted-arrays-{processor}.o", run: "{build}/linkers/elf-arrays{exe} {processor} {build}/linkers/hosted-arrays-{processor}.o",
         makes: "linkers/hosted-arrays-{processor}.o", ..default});
     for_each_mode(check, linux_hosted_program);
+    // A computer that only runs programs has a C library without start files. Then Tower's linker
+    // writes the start of the program.
+    step(check, {name: "linkers/hosted Linux {processor}, without start files", makes: "linkers/hosted-{processor}-no-start-files", threads: 4,
+        run: "{build}/linkers/elf-hosted{exe} {build}/linkers/hosted-{processor}-no-start-files {processor} 4 {build}/linkers/hosted-program-{processor}-raw.o {build}/linkers/hosted-arrays-{processor}.o {build}/linkers/hosted-runtime-{processor}.o {libc}/libc.so.6 {libc}/libgcc_s.so.1",
+        shows: "Tower hosted ELF image linked", ..default});
+    hosted_runs(check, "hosted-{processor}-no-start-files");
 }
 fn linux_hosted_program(check: Check*): void {
     linker_input(check, "hosted-program-{processor}-{mode}", "elf_hosted_program", true);
@@ -130,13 +137,14 @@ fn linux_hosted_program(check: Check*): void {
         shows: "Tower hosted ELF image linked", ..default});
     step(check, {name: "linkers/hosted Linux {processor}, {mode}, by LLD", makes: "linkers/hosted-{processor}-{mode}-lld",
         run: "{llvm}/bin/ld.lld{exe} -m {loader-emulation} -pie --eh-frame-hdr --export-dynamic -dynamic-linker {loader} {libc}/Scrt1.o {libc}/crti.o {libc}/crtbeginS.o {build}/linkers/hosted-program-{processor}-{mode}.o {build}/linkers/hosted-arrays-{processor}.o {build}/linkers/hosted-runtime-{processor}.o {libc}/libc.so.6 {libc}/libgcc_s.so.1 {libc}/crtendS.o {libc}/crtn.o -o {build}/linkers/hosted-{processor}-{mode}-lld", ..default});
-    var programs: u8*[2] = {"hosted-{processor}-{mode}", "hosted-{processor}-{mode}-lld"};
-    foreach (var program in &programs) {
-        set(check, "hosted", program);
-        step(check, {name: "linkers/{hosted} runs", run: "{build}/linkers/{hosted} hosted", machine: "linux-{processor}",
-            with: "TOWER_HOSTED_CHECK=environment QEMU_LD_PREFIX={linux-libc}/{processor}", reads: "{linux-libc}/{processor}",
-            prints: "Tower hosted libc, unwind and dynamic export passed\nTower hosted fini order passed", ..default});
-    }
+    hosted_runs(check, "hosted-{processor}-{mode}");
+    hosted_runs(check, "hosted-{processor}-{mode}-lld");
+}
+fn hosted_runs(check: Check*, program: u8*): void {
+    set(check, "hosted", program);
+    step(check, {name: "linkers/{hosted} runs", run: "{build}/linkers/{hosted} hosted", machine: "linux-{processor}",
+        with: "TOWER_HOSTED_CHECK=environment QEMU_LD_PREFIX={linux-libc}/{processor}", reads: "{linux-libc}/{processor}",
+        prints: "Tower hosted libc, unwind and dynamic export passed\nTower hosted fini order passed", ..default});
 }
 
 fn windows_images(check: Check*): void {
@@ -281,6 +289,21 @@ fn runs_there(check: Check*, program: u8*, prints: u8*): void {
     } else if span_equal(value_of(check, "target-system"), value_of(check, "here")) {
         step(check, {name: "{there} runs", run: "{build}/{there}", prints: prints, ..default});
     }
+}
+
+// The programs that the compiler in a web page has made, see node/cross-compilation.
+fn page_programs(check: Check*): void {
+    var prints = "5\n84\n42\n8\n41\n42";
+    page_program(check, "x64", "linux.elf", prints);
+    page_program(check, "x64", "library-linux.elf", "42");
+    page_program(check, "arm64", "linux-arm.elf", prints);
+    page_program(check, "arm64", "library-linux-arm.elf", "42");
+    windows_program(check, "linkers/from a page/windows.exe runs", "{build}/cross/windows.exe", prints);
+    windows_program(check, "linkers/from a page/library-windows.exe runs", "{build}/cross/library-windows.exe", "42");
+}
+fn page_program(check: Check*, processor: u8*, image: u8*, prints: u8*): void {
+    set(check, "processor", processor); set(check, "image", image);
+    step(check, {name: "linkers/from a page/{image} runs", run: "{build}/cross/{image}", machine: "linux-{processor}", prints: prints, ..default});
 }
 
 // Programs for this computer, compiled like anybody does it: without a word about the target.

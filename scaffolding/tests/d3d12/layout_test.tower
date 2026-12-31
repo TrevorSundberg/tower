@@ -1,0 +1,7 @@
+import tower;
+import library.testing;
+import layout;
+import sdk_layout;
+
+// Direct3D's structures and function tables have the layout that the Windows SDK gives them.
+test() { assert(d3d12_layout_check() == 0); }
