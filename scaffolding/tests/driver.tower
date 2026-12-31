@@ -403,6 +403,8 @@ fn driver_test_library_storage(compiler: u8*): void {
         driver_check(driver_test_capture(&run) == 0, "module tables execution");
         driver_test_read("driver stdout.txt", i == 0 ? wanted : "0\n259\n9\n-2\n1200\n42\n41\n42\n11\n0\n2\n107\n", true);
     }
+    // Reuse the table library in a separate unit and check its project boundary.
+    driver_units_project(compiler);
     // Pointer elements keep run-time initialization, reported at the declaration.
     driver_units_fixture("driver names.tower", "import tower;\nvar Count: u32 = 2;\n  var Names: u8*[2] = {\"a\", \"b\"};\nexport fn name(i: u32): u8* { return Names[i % Count]; }\n");
     driver_check(driver_test_compile(compiler, "driver names.tower", "object", "driver names.o", "--library", null) != 0,

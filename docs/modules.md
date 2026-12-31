@@ -135,6 +135,34 @@ effects and mutable storage retain their ordinary semantics. Foundation kind,
 operation and scalar tags and foreign ABI profiles use these named bindings.
 See [struct values and bindings](struct-values-and-bindings.md).
 
+## Project root
+
+Use `--project-root` when the entry and its dependencies live in sibling
+directories. From the project directory, build an entry and a separate
+compilation unit together with
+
+```sh
+tower tools/main.tower --project-root . --unit units/library.tower -o app
+```
+
+For example, `units/library.tower` can use
+`import "../modules/answer.tower" as shared;`. The path starts at
+`units/`. The project root sets the outer limit on parent traversal.
+It adds no search directory. Paths on the command line still start at
+the working directory.
+
+With this flag the compiler resolves the entry and each unit to a file
+inside the chosen directory before reading them. Project imports must
+stay inside it too. An absolute import, a `..` step above the root
+even if a later step returns, or a link to an outside source fails.
+An imported file reached through an in-project link still resolves
+its own imports beside the link. The native compiler retains its usual
+lexical path behavior when the flag is absent.
+
+Compiler libraries have their own lookup paths. The flag applies to
+source discovery during compilation. Explicit inputs such as
+`--embed-text` and subsequent live reloads have separate file handling.
+
 ## Compiler API and dependencies
 
 `compiler/frontend_modules.tower` owns resolution, source validation, dependency

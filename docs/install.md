@@ -98,10 +98,11 @@ tower shaders.tower --emit wgsl-module --one-module -o gpu.tower
 tower shaders.tower --emit glsl-module -o gl.tower
 ```
 
-- `--project-root DIR` makes the named directory the import root. The
-  entry and additional units must be inside it. Use this when a source
-  imports code from a sibling directory. Explicit file arguments still
-  resolve from the current working directory.
+- `--project-root DIR` sets the [project boundary](modules.md#project-root)
+  for the entry, additional units and their source imports. Choose a
+  common parent when importing from a sibling directory. Imports still
+  resolve from the importing file. Explicit file arguments resolve
+  from the current working directory.
 - `--process` links the [child process provider](platform-modules.md).
   Linux programs using it need the target glibc and its startup object
   (`libc6-dev` on Debian or Ubuntu). Other Linux commands still use the

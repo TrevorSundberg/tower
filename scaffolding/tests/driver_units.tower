@@ -1,10 +1,83 @@
 import tower;
 import driver;
+import driver_platform_api;
 import .host.driver_support;
 import .host.driver_platform;
 
 fn driver_units_fixture(path: u8*, source: u8*): void {
     driver_check(driver_write_file(path, source, strlen(source)), path);
+}
+
+fn driver_project_case(compiler: u8*, root: u8*, entry: u8*, unit: u8*, problem: u8*): void {
+    var output = "driver project.exe";
+    defer driver_platform_remove(output);
+    var args: DriverArguments;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    var words: u8*[6] = {compiler, entry, "--project-root", root, "-o", output};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    if unit != null {
+        driver_argument(&args, "", "--unit"); driver_argument(&args, "", unit);
+    }
+    if problem != null {
+        driver_units_fixture(output, "keep");
+        driver_check(driver_test_capture_status(&args) == 1, problem);
+        driver_test_read("driver stderr.txt", problem, false);
+        driver_test_read(output, "keep", true);
+        return;
+    }
+    driver_check(driver_test_capture_status(&args) == 0, "project entry and unit compile together");
+    driver_arguments_dispose(&args);
+    driver_arguments_init(&args);
+    driver_argument(&args, "./", output);
+    driver_check(driver_test_capture_status(&args) == 0, "project executable runs");
+    driver_test_read("driver stdout.txt", "42\n", true);
+}
+
+fn driver_units_project(compiler: u8*): void {
+    var root = "driver project";
+    var entry = "driver project/src/main.tower";
+    var unit = "driver project/src/first.tower";
+    var bridge = "driver project/bridge.tower";
+    var value = "driver project/value.tower";
+    driver_test_directory(root); driver_test_directory("driver project/src");
+    defer driver_test_remove_directory(root);
+    defer driver_test_remove_directory("driver project/src");
+    defer driver_platform_remove(entry); defer driver_platform_remove(unit);
+    defer driver_platform_remove(bridge); defer driver_platform_remove(value);
+    driver_units_fixture(entry, "import tower; import .value; extern fn unit_first():i32; print(base()+unit_first());");
+    driver_units_fixture(value, "import tower; fn base():i32{return 2;}");
+    driver_units_fixture(unit, "import tower; import \"../bridge.tower\"; export fn unit_first():i32{return part();}");
+    driver_units_fixture(bridge, "import tower;\nimport \"../driver_tables.tower\"; fn part():i32{return call(20);}");
+
+    // Narrowing the root excludes only the second import in the unit's chain.
+    driver_project_case(compiler, ".", entry, unit, null);
+    driver_project_case(compiler, root, entry, unit, "Cannot read imported module: ../driver_tables.tower");
+    driver_test_read("driver stderr.txt", "bridge.tower:2:", false);
+    var outside = "Source is outside --project-root";
+    driver_project_case(compiler, root, "driver_tables.tower", null, outside);
+    driver_project_case(compiler, root, entry, "driver_tables.tower", outside);
+
+    // The final path is inside the project, but it has already left once.
+    driver_units_fixture(bridge, "import tower;\nimport \"../driver project/value.tower\"; fn part():i32{return base()+38;}");
+    driver_project_case(compiler, root, entry, unit, "Cannot read imported module: ../driver project/value.tower");
+
+    // The same dependency can also escape through a plain filename.
+    var alias = "driver project/alias.tower";
+    driver_platform_remove(alias);
+    var windows = driver_platform_separator(b'\\');
+    var target = windows ? "..\\driver_tables.tower" : "../driver_tables.tower";
+    if !driver_test_symlink(target, alias) {
+        // Creating a symbolic link on Windows can require Developer Mode.
+        driver_check(windows, "link nested import outside project");
+        var message = "Windows symlink fixture unavailable\n";
+        driver_platform_write(1, message, strlen(message));
+        return;
+    }
+    defer driver_platform_remove(alias);
+    driver_test_same_file(alias, "driver_tables.tower");
+    driver_units_fixture(bridge, "import tower;\nimport \"alias.tower\"; fn part():i32{return call(20);}");
+    driver_project_case(compiler, root, entry, unit, "Cannot read imported module: alias.tower");
 }
 
 fn driver_units_arguments(args: DriverArguments*, compiler: u8*, jobs: u8*): void {

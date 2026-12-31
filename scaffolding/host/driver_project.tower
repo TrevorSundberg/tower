@@ -1,0 +1,64 @@
+import tower;
+import driver_platform;
+import driver_paths;
+import driver_support;
+import .compiler.module_read_status;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+
+extern fn driver_project_resolve(path: u8*, out: ByteBuffer*): bool;
+extern fn frontend_module_read_disk(path: u8*, text: vector(u8)*): u32;
+extern fn frontend_modules_project_root(modules: void*, root: u8*): void;
+extern fn frontend_modules_read_with(modules: void*, context: void*,
+    reader: function(u32, void*, u8*, vector(u8)*)): void;
+
+// These physical directories are frozen before unit dispatch. Each module
+// keeps its lexical name so imports through an alias still find its siblings.
+struct DriverProject {
+    root: ByteBuffer;
+    library: ByteBuffer;
+    resources: ByteBuffer*; // Borrowed from the owning request.
+    bedrock: u8*;
+}
+
+fn driver_project_close(project: DriverProject*): void {
+    bytes_dispose(&project.root);
+    bytes_dispose(&project.library);
+}
+
+fn driver_project_contains(root: ByteBuffer*, path: u8*): bool {
+    if root.length == 0 || !text_starts_with(path, root.data) { return false; }
+    var i = root.length;
+    if root.data[i - 1] != b'/' {
+        if path[i] != b'/' { return false; }
+        i++;
+    }
+    return path[i] != 0;
+}
+
+fn driver_project_read(context: void*, path: u8*, text: vector(u8)*): u32 {
+    var project = bits(DriverProject*, context);
+    // The explicit Bedrock file is an input in its own right. Its siblings
+    // are not an additional library directory.
+    if driver_same(path, project.bedrock) { return frontend_module_read_disk(path, text); }
+    var root = &project.root;
+    if !driver_project_contains(root, path) {
+        // A standard library fallback gets its own boundary. A link in the
+        // project cannot switch to a different root.
+        root = driver_project_contains(&project.library, path) ? &project.library : project.resources;
+        if !driver_project_contains(root, path) { return ModuleMissing; }
+    }
+    var physical: ByteBuffer = default;
+    defer bytes_dispose(&physical);
+    if !driver_project_resolve(path, &physical) || !driver_project_contains(root, physical.data)
+        || !driver_platform_regular(physical.data) { return ModuleMissing; }
+    return frontend_module_read_disk(path, text);
+}
+
+fn driver_project_configure(project: DriverProject*, modules: void*): void {
+    if project.root.data == null { return; }
+    frontend_modules_project_root(modules, project.root.data);
+    frontend_modules_read_with(modules, bits(void*, project), driver_project_read);
+}

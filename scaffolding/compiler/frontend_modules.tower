@@ -20,6 +20,7 @@ import syntax_source;
 import syntax_types;
 import syntax_validation;
 import .library.vector;
+import .library.byte_span;
 import .library.work_budget_types;
 import .library.work_vector;
 import .library.work_vector_types;
@@ -132,6 +133,8 @@ struct ModuleEnvironment {
     define_count: usize;
     observe_source: function(void, void*, u8*, u8*, usize);
     observe_context: void*;
+    // Borrowed from the request that supplies the disk reader.
+    project_root: u8*;
     read_context: void*;
     read_input: function(u32, void*, u8*, vector(u8)*);
     disk_context: void*;
@@ -215,6 +218,10 @@ fn module_text(value: vector(u8)*): u8* {
 // Canonical lexical identity. Separators and dot segments cannot create a
 // second instance of the same module; filesystem symlinks are not followed here.
 fn module_path(path: u8*, result: vector(u8)*): bool {
+    return module_path_with_root(path, result, null);
+}
+
+fn module_path_with_root(path: u8*, result: vector(u8)*, root: u8*): bool {
     var parts: vector(usize);
     vector_init(&parts);
     result.length = 0;
@@ -299,6 +306,12 @@ fn module_path(path: u8*, result: vector(u8)*): bool {
         }
         var can_pop = parts.length > protected_parts;
         if parent {
+            // Check before popping. A later component could otherwise reenter
+            // the project and leave no evidence of the outward traversal.
+            if root != null && result.length == syntax_text_length(root) && bytes_equal(result.data, root, result.length) {
+                parts.dispose();
+                return false;
+            }
             if can_pop {
                 var last = parts.length -1;
                 var offset = parts.data[last];
@@ -495,6 +508,10 @@ export fn frontend_modules_read_with(environment: ModuleEnvironment*, context: v
     reader: function(u32, void*, u8*, vector(u8)*)): void {
     environment.read_context = context;
     environment.read_input = reader;
+}
+
+export fn frontend_modules_project_root(environment: ModuleEnvironment*, root: u8*): void {
+    environment.project_root = root;
 }
 
 // A source-only environment contains immutable aliases and inputs. The caller
@@ -918,7 +935,7 @@ export fn frontend_module_grammar(module: FrontendModule*): ModuleGrammar* {
     return &module.grammar;
 }
 
-fn module_candidate(base: u8*, name: u8*, literal: bool, result: vector(u8)*): bool {
+fn module_candidate(base: u8*, name: u8*, literal: bool, result: vector(u8)*, root: u8*): bool {
     var path: vector(u8);
     vector_init(&path);
     var absolute = name[0] == 47;
@@ -928,6 +945,7 @@ fn module_candidate(base: u8*, name: u8*, literal: bool, result: vector(u8)*): b
             absolute = name[1] == 58;
         }
     }
+    if absolute && root != null { return false; }
     if !absolute {
         module_require(node_text_set(&path, base));
     }
@@ -936,7 +954,7 @@ fn module_candidate(base: u8*, name: u8*, literal: bool, result: vector(u8)*): b
         module_require(bytes_append(&path, ".tower", 6));
     }
     module_require(path.push(0));
-    var ok = module_path(path.data, result);
+    var ok = module_path_with_root(path.data, result, root);
     path.dispose();
     return ok;
 }
@@ -1020,8 +1038,9 @@ fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vecto
     module_require(bytes_assign_text(&base, parent.source.name.data, length));
     // Virtual files have no disk siblings. In particular, a resource named
     // tower must never satisfy the wrapper's own import of the language.
+    var root = parent.graph.environment.project_root;
     var ok = module_generated_input(parent.graph.environment, parent.source.name.data) == null
-        && module_candidate(base.data, name, literal, path);
+        && module_candidate(base.data, name, literal, path, root);
     var status = ModuleMissing;
     if ok {
         status = module_read(parent.graph.environment, path.data, text);
@@ -1069,7 +1088,7 @@ fn module_resolve(parent: FrontendModule*, name: u8*, literal: bool, path: vecto
         module_require(bytes_append(&base, "/", 1));
         module_require(base.push(0));
         base.length--;
-        ok = module_candidate(base.data, name, literal, path);
+        ok = module_candidate(base.data, name, literal, path, root);
         if ok {
             status = module_read(parent.graph.environment, path.data, text);
         }

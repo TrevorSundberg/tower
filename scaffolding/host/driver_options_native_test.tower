@@ -44,11 +44,29 @@ test() {
         "Reload needs the supported Windows ABI or Mac architecture");
 
     var options: DriverOptions;
+    var rooted: u8*[6] = {"tower", "main.tower", "--project-root", "source tree", "--project-root", "."};
+    assert(driver_parse(&options, 4, &rooted[0], linux) && options.project_root == rooted[3]
+        && options.source == rooted[1], "Project root with spaces");
+    driver_dispose(&options);
+    assert(!driver_parse(&options, countof(rooted), &rooted[0], linux)
+        && options.error == convert(u32, DriverOptionError.DuplicateProjectRoot) && options.argument == rooted[4], "Duplicate project root");
+    driver_dispose(&options);
+    assert(!driver_parse_arguments(&options, 3, &rooted[1], linux, true) && options.project_root == null
+        && options.error == convert(u32, DriverOptionError.Unexpected), "The portable host owns the project root");
+    driver_dispose(&options);
+    rooted[3] = "";
+    for (var count: usize = 3 .. 5) {
+        assert(!driver_parse(&options, count, &rooted[0], linux) && options.error == convert(u32, DriverOptionError.MissingValue)
+            && options.argument == rooted[2], "Missing or empty project root");
+        driver_dispose(&options);
+    }
+
     var arguments: u8*[4];
     arguments[0] = "tower";
     arguments[1] = "main.tower";
     arguments[2] = "--run";
-    assert(driver_parse(&options, 3, &arguments[0], "target") && options.run && !options.target_explicit, "Run on host");
+    assert(driver_parse(&options, 3, &arguments[0], "target") && options.run && !options.target_explicit
+        && options.project_root == null, "Run on host without an explicit project root");
     driver_dispose(&options);
     arguments[2] = "-h";
     assert(driver_parse(&options, 3, &arguments[0], "target") && options.help && !options.run, "Short help");

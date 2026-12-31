@@ -23,6 +23,16 @@ export fn driver_platform_absolute(path: u8*, out: ByteBuffer*): bool {
     return true;
 }
 
+export fn driver_project_resolve(path: u8*, out: ByteBuffer*): bool {
+    if !driver_windows_resolve(path, out, true) { return false; }
+    for (var i: usize = 0; i < out.length; i++) {
+        if out.data[i] == *"\\" { out.data[i] = *"/"; }
+    }
+    // A DOS drive or UNC share can be compared against another resolved path.
+    return out.length >= 3 && ((out.data[1] == *":" && out.data[2] == *"/")
+        || (out.data[0] == *"/" && out.data[1] == *"/"));
+}
+
 extern fn GetLastError(): u32;
 
 export fn driver_platform_file_kind(path: u8*): DriverFileKind {

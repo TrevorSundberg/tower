@@ -6,6 +6,7 @@ import .compiler.test_file_rule;
 import driver_support;
 import driver_platform;
 import driver_paths;
+import driver_project;
 import .library.bytes_types;
 import .library.bytes_interface;
 
@@ -47,6 +48,7 @@ struct DriverRequest {
     world: void*;
     options: DriverOptions*;
     root: u8*;
+    project: DriverProject;
     source_path: ByteBuffer;
     root_path: ByteBuffer;
     bedrock_path: ByteBuffer;
@@ -79,12 +81,12 @@ fn driver_request_path(out: ByteBuffer*, override: u8*, root: u8*, name: u8*): b
     return ok;
 }
 
-// Anchor native filesystem inputs once, without resolving symlinks. Module
-// lookup then sees one lexical spelling even when imports mix relative and
-// absolute paths. Browser/source-provider keys do not pass through this boundary.
-fn driver_request_absolute(path: ByteBuffer*): bool {
+// When a project is selected the grammar aliases must use the same physical
+// directories as the library reader. Leave ordinary lexical paths unchanged.
+fn driver_request_absolute(path: ByteBuffer*, scoped: bool): bool {
     var absolute: ByteBuffer = default;
-    if !driver_platform_absolute(path.data, &absolute) {
+    var ok = scoped ? driver_project_resolve(path.data, &absolute) : driver_platform_absolute(path.data, &absolute);
+    if !ok {
         bytes_dispose(&absolute);
         return false;
     }
@@ -127,6 +129,23 @@ fn driver_request_check_grammar(request: DriverRequest*, path: u8*): bool {
     return true;
 }
 
+// Entry points use the resolved name for both the read and the module graph.
+// Child imports instead preserve the spelling selected by the importing file.
+fn driver_request_entry(request: DriverRequest*, path: u8*, absolute: ByteBuffer*): bool {
+    if request.project.root.data == null {
+        if driver_platform_absolute(path, absolute) { return true; }
+        return driver_request_failure(request, "Cannot resolve source path: ", path);
+    }
+    if !driver_project_resolve(path, absolute) {
+        return driver_request_failure(request, "Cannot read file: ", path);
+    }
+    if !driver_project_contains(&request.project.root, absolute.data) {
+        return driver_request_failure(request, "Source is outside --project-root: ", path);
+    }
+    if !driver_platform_regular(absolute.data) { return driver_request_failure(request, "Cannot read file: ", path); }
+    return true;
+}
+
 // Snapshot explicit inputs before entering the compiler. File failures return
 // through the owner, so a failed read cannot bypass request/timing destruction.
 export fn driver_request_open(request: DriverRequest*, options: DriverOptions*, root: u8*): bool {
@@ -162,29 +181,44 @@ fn driver_request_inputs(request: DriverRequest*, options: DriverOptions*, root:
             return false;
         }
     }
-    if !driver_platform_absolute(options.source, &request.source_path) {
-        return driver_request_failure(request, "Cannot resolve source path: ", options.source);
+    if options.project_root != null && !driver_project_resolve(options.project_root, &request.project.root) {
+        return driver_request_failure(request, "Cannot resolve --project-root: ", options.project_root);
     }
-    var entry = options.source;
+    if !driver_request_entry(request, options.source, &request.source_path) { return false; }
+    var entry = options.project_root == null ? options.source : request.source_path.data;
     if options.test_mode != DriverTestMode.None {
         if !frontend_test_selection_open(&request.tests, &options.test_rule, request.source_path.data) {
             return driver_request_failure(request, "Cannot form test selection for ", options.source);
         }
         entry = test_file_selection_root(&request.tests);
+        if options.project_root != null && request.tests.owner.data != null {
+            var owner: ByteBuffer = default;
+            defer bytes_dispose(&owner);
+            if !driver_request_entry(request, entry, &owner) { return false; }
+        }
         if !driver_platform_regular(entry) { return driver_request_failure(request, "Cannot read file: ", entry); }
         if !module_file_case_matches(entry) { return driver_request_failure(request, "Test entry case must match the filesystem: ", entry); }
     }
     if read_disk && !driver_request_read(request, entry, DriverSourceText) { return false; }
-    if !driver_platform_absolute(root, &request.root_path) {
+    var scoped = options.project_root != null;
+    var found = scoped ? driver_project_resolve(root, &request.root_path) : driver_platform_absolute(root, &request.root_path);
+    if !found {
         return driver_request_failure(request, "Cannot resolve resource root: ", root);
     }
-    if !driver_request_absolute(&request.bedrock_path) {
+    if !driver_request_absolute(&request.bedrock_path, scoped) {
         return driver_request_failure(request, "Cannot resolve Bedrock path: ", request.bedrock_path.data);
     }
-    if !driver_request_absolute(&request.foundation_path) {
+    if !driver_request_absolute(&request.foundation_path, scoped) {
         return driver_request_failure(request, "Cannot resolve Foundation path: ", request.foundation_path.data);
     }
     request.root = request.root_path.data;
+    if scoped {
+        request.project.resources = &request.root_path;
+        request.project.bedrock = request.bedrock_path.data;
+        var path = request.foundation_path.data;
+        if !bytes_append(&request.project.library, path, driver_basename(path))
+            || !host_text_terminate(&request.project.library) { return false; }
+    }
     return true;
 }
 
@@ -217,22 +251,14 @@ fn driver_request_configure_modules(request: DriverRequest*, modules: void*, sou
     // The parent view borrows the owned path, with its separator retained. This
     // preserves POSIX roots and Windows drive/UNC roots without host stat layouts.
     var path = request.foundation_path.data;
-    var boundary: usize = 0;
-    var i: usize = 0;
-    while path[i] != 0 {
-        var separator = path[i] == 47;
-        separator ||= driver_platform_separator(path[i]);
-        if separator {
-            boundary = i + 1;
-        }
-        ++i;
-    }
+    var boundary = driver_basename(path);
     var saved = path[boundary];
     path[boundary] = 0;
     frontend_modules_configure(modules, source, path);
+    path[boundary] = saved;
+    driver_project_configure(&request.project, modules);
     frontend_modules_allow_large(modules);
     frontend_modules_define(modules, request.options.defines, request.options.define_count);
-    path[boundary] = saved;
     frontend_modules_fallback(modules, request.root);
     var custom = request.options.bedrock[0] != 0;
     if custom {
@@ -270,6 +296,7 @@ export fn driver_request_stage(request: DriverRequest*): void {
     if request.generated is not null { return; }
     request.generated = frontend_modules_create();
     frontend_modules_configure(request.generated, request.source_path.data, request.root);
+    driver_project_configure(&request.project, request.generated);
     frontend_modules_allow_large(request.generated);
     if request.world is not null {
         if !frontend_modules_bind_world(request.generated, request.world) { abort(); }
@@ -298,6 +325,7 @@ export fn driver_request_close(request: DriverRequest*): void {
     test_file_selection_dispose(&request.tests);
     driver_arguments_dispose(&request.provider_inputs);
     bytes_dispose(&request.provider_path);
+    driver_project_close(&request.project);
     bytes_dispose(&request.source_path);
     bytes_dispose(&request.root_path);
     bytes_dispose(&request.bedrock_path);

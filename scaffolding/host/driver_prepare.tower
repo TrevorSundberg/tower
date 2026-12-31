@@ -173,6 +173,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             DriverOptionError.Unexpected => {
                 driver_error("Unexpected argument: ", options.argument);
             }
+            DriverOptionError.DuplicateProjectRoot => {
+                driver_error("Only one --project-root is allowed", "");
+            }
             DriverOptionError.EntriesPerModule => {
                 driver_error("Use --entries-per-module once with a count from 1 to 4294967295, got: ", options.argument);
             }
@@ -536,6 +539,9 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         return 0;
     }
     if options.link_executable {
+        if options.project_root != null {
+            driver_error("--project-root requires Tower source and cannot be used with --link-executable", ""); return 1;
+        }
         if options.output[0] == 0 || (options.source[0] == 0 && options.link_count == 0)
             || options.interpret || options.library || options.unit_count != 0 || options.check_format
             || !driver_same(options.emit, "exe") || options.linker[0] != 0 || options.raw[0] != 0

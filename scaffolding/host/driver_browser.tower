@@ -43,6 +43,11 @@ export fn driver_platform_executable(out: ByteBuffer*): bool {
     return driver_text(out, "/program") && host_text_terminate(out);
 }
 
+// Browser script requests have no native project root.
+export fn driver_project_resolve(path: u8*, out: ByteBuffer*): bool {
+    return driver_platform_absolute(path, out);
+}
+
 // Mounted paths are already physical: no links or relative components.
 export fn realpath(path: u8*, resolved: u8*): u8* {
     var length = strlen(path);

@@ -64,10 +64,12 @@ extern fn driver_output_name(emit: u8*, wasm: bool, windows: bool): u8*;
 
 // Inputs are snapshots; each unit owns its compiler world and LLVM context.
 // Only this coordinator configures environments, reports errors and links.
+struct DriverUnitInput { path: ByteBuffer; text: ByteBuffer; }
+
 struct DriverUnits {
     frontend: void*;
     backend: void*;
-    inputs: vector(ByteBuffer);
+    inputs: vector(DriverUnitInput);
     objects: vector(ByteBuffer);
 }
 
@@ -77,7 +79,10 @@ fn driver_units_release_compiler(batch: DriverUnits*): void {
     batch.backend = null;
     batch.frontend = null;
     // The entry snapshot is borrowed from DriverRequest, the others are owned.
-    for (var i: usize = 1; i < batch.inputs.length; i++) { bytes_dispose(&batch.inputs.data[i]); }
+    for (var i: usize = 1; i < batch.inputs.length; i++) {
+        bytes_dispose(&batch.inputs.data[i].path);
+        bytes_dispose(&batch.inputs.data[i].text);
+    }
     vector_dispose(&batch.inputs);
 }
 
@@ -92,7 +97,7 @@ fn driver_units_path(options: DriverOptions*, index: usize): u8* {
 }
 
 fn driver_units_report(batch: DriverUnits*, request: DriverRequest*, ordinal: usize, message: u8*, offset: usize): void {
-    var input = &batch.inputs.data[ordinal - 1];
+    var input = &batch.inputs.data[ordinal - 1].text;
     driver_report(message, offset, input.data, input.length, driver_units_path(request.options, ordinal - 1),
         frontend_units_environment(batch.frontend, ordinal));
 }
@@ -224,7 +229,8 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     if !vector_reserve(&batch.inputs, count) || !vector_reserve(&batch.objects, count - 1) {
         driver_error("Unable to allocate compilation unit inputs", ""); return 1;
     }
-    vector_push(&batch.inputs, request.text[DriverSourceText]);
+    var entry_input: DriverUnitInput = {path: request.source_path, text: request.text[DriverSourceText]};
+    batch.inputs.push(entry_input);
     for (var i: usize = 0; i < count; i++) {
         var path = driver_units_path(options, i);
         if driver_same(path + driver_extension(path), ".towerbc") {
@@ -233,9 +239,15 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
         if !driver_output_safe(path, output)
             || (options.depfile[0] != 0 && !driver_output_safe(path, options.depfile)) { return 1; }
         if i != 0 {
-            var input: ByteBuffer = default;
-            vector_push(&batch.inputs, input);
-            if !driver_read_file(path, &batch.inputs.data[i]) { driver_error("Cannot read file: ", path); return 1; }
+            var empty: DriverUnitInput = default;
+            batch.inputs.push(empty);
+            var input = &batch.inputs.data[i];
+            if !driver_request_entry(request, path, &input.path) {
+                driver_error("", driver_request_error(request)); return 1;
+            }
+            if !driver_read_file(options.project_root == null ? path : input.path.data, &input.text) {
+                driver_error("Cannot read file: ", path); return 1;
+            }
         }
     }
     for (var i: usize = 0; i < options.link_count; i++) {
@@ -256,12 +268,7 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     for (var i: usize = 0; i < count; i++) {
         var input = &batch.inputs.data[i];
         var path = driver_units_path(options, i);
-        var absolute: ByteBuffer = default;
-        defer bytes_dispose(&absolute);
-        if !driver_platform_absolute(path, &absolute) {
-            driver_error("Cannot resolve compilation unit path: ", path); return 1;
-        }
-        if !frontend_units_source(batch.frontend, i + 1, absolute.data, input.data, input.length) {
+        if !frontend_units_source(batch.frontend, i + 1, input.path.data, input.text.data, input.text.length) {
             var error = frontend_units_error(batch.frontend);
             if error[0] != 0 {
                 driver_units_report(&batch, request, i + 1, error, frontend_units_error_offset(batch.frontend));
@@ -270,7 +277,7 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
             driver_error("Cannot snapshot unit (check --unit-retained-bytes, allocation capacity and NUL bytes): ", path); return 1;
         }
         var environment = frontend_units_environment(batch.frontend, i + 1);
-        driver_request_configure_modules(request, environment, absolute.data);
+        driver_request_configure_modules(request, environment, input.path.data);
         frontend_modules_set_target_simd128(environment, simd);
         if i != 0 && !options.stronghold && !frontend_units_static_storage(batch.frontend, i + 1) {
             driver_error("Cannot configure library storage for ", path); return 1;

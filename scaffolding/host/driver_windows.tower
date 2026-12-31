@@ -15,14 +15,19 @@ extern fn WriteFile(file: void*, bytes: u8*, count: u32, written: u32*, overlapp
 extern fn _spawnvp(mode: i32, executable: u8*, argv: u8**): i64;
 
 extern fn _errno(): i32*;
+
+fn driver_windows_open_path(path: u8*, directories: bool): void* {
+    var share_read_write_delete: u32 = 7;
+    var open_existing: u32 = 3;
+    var backup_semantics: u32 = 0x02000000;
+    return CreateFileA(path, 0, share_read_write_delete, null, open_existing, directories ? backup_semantics : 0, null);
+}
+
 // FILE_ID_INFO follows reparse points and identifies hard links on one volume.
 struct DriverFileId { volume: u64; id: u64[2]; }
 fn driver_windows_file_id(path: u8*, id: DriverFileId*): bool {
-    var share_read_write_delete: u32 = 7;
-    var open_existing: u32 = 3;
-    var backup_semantics: u32 = 0x02000000; // Folders too
     var file_id_info: u32 = 18;
-    var file = CreateFileA(path, 0, share_read_write_delete, null, open_existing, backup_semantics, null);
+    var file = driver_windows_open_path(path, true);
     if bits(i64, file) == -1 { return false; }
     defer CloseHandle(file);
     return GetFileInformationByHandleEx(file, file_id_info, bits(void*, id), convert(u32, sizeof(DriverFileId))) != 0;
@@ -95,19 +100,23 @@ export fn driver_platform_separator(byte: u8): bool {
 
 extern fn GetFinalPathNameByHandleA(file: void*, output: u8*, capacity: u32, flags: u32): u32;
 
-// Replaces the path of a file by the one without links. It stays as it is if Windows has no
-// such path with a drive or a server.
-fn driver_windows_resolve(path: ByteBuffer*): bool {
-    var share_read_write_delete: u32 = 7; var open_existing: u32 = 3;
-    var file = CreateFileA(path.data, 0, share_read_write_delete, null, open_existing, 0, null);
-    if bits(i64, file) == -1 { return true; }
+// Executable discovery can keep the original spelling. Project checks need
+// the final path of the opened file or directory, even across junctions.
+fn driver_windows_resolve(source: u8*, path: ByteBuffer*, project: bool): bool {
+    var file = driver_windows_open_path(source, project);
+    if bits(i64, file) == -1 { return !project; }
     defer CloseHandle(file);
     var capacity = GetFinalPathNameByHandleA(file, null, 0, 0);
-    if capacity == 0 { return true; }
+    if capacity == 0 { return !project; }
+    // Wine 8 omits the trailing NUL from the size query. Reserve room for it.
+    if project {
+        if capacity == ~convert(u32, 0) { return false; }
+        capacity++;
+    }
     var resolved: ByteBuffer = default; defer bytes_dispose(&resolved);
     if !bytes_reserve(&resolved, convert(usize, capacity)) { return false; }
     var length = GetFinalPathNameByHandleA(file, resolved.data, capacity, 0);
-    if length == 0 || length >= capacity { return true; }
+    if length == 0 || length >= capacity { return !project; }
     var server = "\\\\?\\UNC\\"; var drive = "\\\\?\\";
     var remote = text_starts_with(resolved.data, server);
     path.length = 0;
@@ -128,7 +137,7 @@ export fn driver_platform_executable(out: ByteBuffer*): bool {
         }
         if length < capacity {
             out.length = convert(usize, length);
-            return host_text_terminate(out) && driver_windows_resolve(out);
+            return host_text_terminate(out) && driver_windows_resolve(out.data, out, false);
         }
         if capacity > 2147483647 {
             return false;
