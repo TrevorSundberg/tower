@@ -6,6 +6,7 @@ import driver_paths;
 import driver_types;
 import .compiler.semantic_program_types;
 import .backend.codegen_types;
+import .backend.text;
 import .library.vector;
 import .library.bytes_types;
 import .library.bytes_interface;
@@ -21,6 +22,11 @@ extern fn driver_platform_dynamic_roots(request: DriverRequest*, project: ByteBu
 
 extern fn frontend_modules_script_count(modules: void*): usize;
 
+fn driver_script_target(target: u8*): bool {
+    return backend_x64_gnu_target(target) || backend_arm64_gnu_target(target)
+        || backend_equal(target, "x86_64-pc-windows-msvc") || backend_equal(target, "arm64-apple-macos11");
+}
+
 // An executable with dynamic imports installs their source closure beside
 // itself. When it reloads them, it also links the runtime that does so.
 fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, modules: void*, output: u8*, package: ScriptPackage*): bool {
@@ -29,10 +35,7 @@ fn driver_script_package(request: DriverRequest*, program: SemanticProgram*, mod
         driver_error("Dynamic imports need files beside the executable. Build without --run using tower ", request.options.source);
         return false;
     }
-    var arm64 = driver_same(request.options.target, "aarch64-unknown-linux-gnu") || driver_same(request.options.target, "aarch64-linux-gnu");
-    var windows = driver_same(request.options.target, "x86_64-pc-windows-msvc");
-    var macos = driver_same(request.options.target, "arm64-apple-macos11");
-    if !backend_x64_gnu_target(request.options.target) && !arm64 && !windows && !macos {
+    if !driver_script_target(request.options.target) {
         driver_error("Dynamic imports require the Linux x64, Linux arm64, Windows x64 or macOS arm64 target: ", request.options.target); return false;
     }
     return driver_platform_package_scripts(request, output, package);

@@ -1,6 +1,7 @@
 import .library.testing;
 import driver_options;
 import driver_types;
+import script_package;
 
 fn check_driver_target(host: u8*, spelling: u8*, triple: u8*): void {
     var arguments: u8*[6] = {"tower", "main.tower", "--target", spelling, "--emit", "object"};
@@ -21,8 +22,6 @@ test() {
     check_driver_target(linux, "wasip1", "wasm32-wasip1");
     // The host alias selects its packaged SDK. Explicit triples keep their vendor.
     check_driver_target(linux, "linux", linux);
-    check_driver_target("aarch64-linux-gnu", "linux-arm", "aarch64-linux-gnu");
-    check_driver_target("aarch64-pc-linux-gnu", "linux-arm", "aarch64-pc-linux-gnu");
     check_driver_target("aarch64-linux-gnu", "linux", "x86_64-unknown-linux-gnu");
     check_driver_target("x86_64-linux-musl", "linux", "x86_64-unknown-linux-gnu");
     check_driver_target("x86_64-w64-windows-gnu", "windows", "x86_64-pc-windows-msvc");
@@ -30,6 +29,19 @@ test() {
     check_driver_target(linux, "x86_64-unknown-linux-gnu", "x86_64-unknown-linux-gnu");
     check_driver_target(linux, "wasm32-wasi", "wasm32-wasi");
     check_driver_target(linux, "linux-other", "linux-other");
+
+    // A matching host keeps its vendor, including when building a reloadable executable.
+    var arm: u8*[3] = { "aarch64-linux-gnu", "aarch64-unknown-linux-gnu", "aarch64-pc-linux-gnu" };
+    foreach (var triple in &arm) {
+        check_driver_target(triple, "linux-arm", triple);
+        check_driver_target(linux, triple, triple);
+        assert(driver_script_target(triple), triple);
+    }
+    assert(!driver_script_target("aarch64-pc-linux-musl"), "No dynamic runtime for musl");
+    assert(driver_script_target(linux) && driver_script_target("x86_64-pc-windows-msvc")
+        && driver_script_target("arm64-apple-macos11"), "Other native reload targets");
+    assert(!driver_script_target("x86_64-w64-windows-gnu") && !driver_script_target("x86_64-apple-macos11"),
+        "Reload needs the supported Windows ABI or Mac architecture");
 
     var options: DriverOptions;
     var arguments: u8*[4];

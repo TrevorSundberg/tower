@@ -510,6 +510,11 @@ waiting for change notifications, for file systems that do not deliver them.
 A program can read its reload counters with `dynamic_status` from
 `library.dynamic`.
 
+For a native Linux Arm64 build, `--target linux-arm` and the explicit
+GNU triples `aarch64-linux-gnu`, `aarch64-unknown-linux-gnu` and
+`aarch64-pc-linux-gnu` all use `dynamic-linux-arm64.a`. The Arm64
+sysroot must also provide the target C runtime and LLVM 19.
+
 Dynamic imports build for Linux x64 and arm64, Windows x64
 (`x86_64-pc-windows-msvc`) and macOS arm64 (`arm64-apple-macos11`)
 executables, and run in the Playground on the WebAssembly target. Each
