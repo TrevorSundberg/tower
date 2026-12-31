@@ -308,7 +308,7 @@ fn large_computer(computer: Computer*): bool {
     *computer = {threads: 4, memory: 32768 * Megabyte, free_memory: 16384 * Megabyte, ..default};
     return true;
 }
-// table NAME STATE PROGRAM WORD [--fresh | --strict]
+// table NAME STATE PROGRAM WORD [--fresh | --strict | --impatient]
 fn run_table(words: vector(u8*)*): i32 {
     var check: Check = default; var files: Files = default; var results: Results = default; var engine: Engine = default;
     this_system(&check);
@@ -335,6 +335,7 @@ fn run_table(words: vector(u8*)*): i32 {
     engine.path = "";
     engine.stop = filled(&check, null, "{state}/stop");
     engine.fresh = words.length > 5 && words.data[5] == "--fresh";
+    engine.patience = words.length > 5 && words.data[5] == "--impatient" ? 1 : 0;
     var names: vector(u8*) = default;
     var status = run_steps(&engine, &names);
     if words.data[1] == "memory" {
@@ -665,29 +666,26 @@ fn check_sharing(tester: Tester*, base: u8*): void {
     file_list_dispose(&list);
     assert(directory_list(folder, true, &list) == 0 && list.count != 0, "not again so soon");
 
-    // What another clone runs now is worth waiting for.
+    // What another clone runs now is worth waiting for, unless its check is killed or paused.
     var process: ChildProcess = default; var second: ChildProcess = default;
     var runs = plain_text(base, "/clones/go-runs"); var go = plain_text(base, "/clones/go");
-    for (var round = 0 .. 2) {
-        tester.word = round == 0 ? "first" : "second";
+    var rounds: u8*[3] = {"passes", "killed", "paused"};
+    foreach (var round in &rounds) {
+        tester.word = round;
         tester.state = states[0];
         tester.start("busy", null, &process);
         while !file_exists(runs) { assert(!process_ended(&process), "it runs"); pause(10); }
+        assert(file_remove(runs) == 0, "forget it");
         tester.state = states[1];
-        tester.start("busy", null, &second);
-        while !tester.has(".txt", "Another clone runs t/busy now") { assert(!process_ended(&second), "the second one waits"); pause(10); }
-        if round == 0 {
-            // Unless the other one is killed. Then this one runs it.
-            assert(file_remove(runs) == 0, "forget it");
-            process_stop(&process);
-            process_wait(&process);
-            while !file_exists(runs) { assert(!process_ended(&second), "the second one runs it"); pause(10); }
-        }
+        tester.start("busy", round == "paused" ? "--impatient" : null, &second);
+        while round != "paused" && !tester.has(".txt", "Another clone runs t/busy now") { assert(!process_ended(&second), "the second one waits"); pause(10); }
+        if round == "killed" { process_stop(&process); process_wait(&process); }
+        while round != "passes" && !file_exists(runs) { assert(!process_ended(&second), "the second one runs it"); pause(10); }
         assert(put_file(go, ""), "go on");
-        assert(process_wait(&second) && tester.has(".txt", round == 0 ? "Passed: 1 step ran" : "Passed: 0 steps ran, 1 result was still valid, 1 of them from other clones"), "the second one");
-        if round == 0 { assert(file_remove(runs) == 0 && file_remove(go) == 0, "forget it"); continue; }
+        assert(process_wait(&second) && tester.has(".txt", round == "passes" ? "Passed: 0 steps ran, 1 result was still valid, 1 of them from other clones" : "Passed: 1 step ran"), "the second one");
         tester.state = states[0];
-        assert(process_wait(&process) && tester.has(".txt", "Passed: 1 step ran"), "the first one");
+        assert(round == "killed" || (process_wait(&process) && tester.has(".txt", "Passed: 1 step ran")), "the first one");
+        assert(file_remove(go) == 0 && (round == "passes" || file_remove(runs) == 0), "forget it");
     }
 }
 

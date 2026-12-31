@@ -44,7 +44,8 @@ struct Work {
     users: vector(usize);       // the steps that wait for this one
     key: Digest;
     list: u32;                  // what its depfile named when it passed, see results.tower
-    elsewhere: u64;             // when another clone was seen running it. 0 if it was not
+    elsewhere: u64;             // when another clone was first seen running it. 0 if it was not
+    asked: u64;                 // when that was last looked at
     claim: void*;               // the lock that keeps them from that
     result: usize;              // its place in results.items
     threads: u32;
@@ -104,6 +105,8 @@ struct Engine {
     pace: f64;                  // by how much this computer is slower than the one that limits are
                                 // meant for, at least 1
     silence: u64;               // nanoseconds without work or output after which a step hangs
+    patience: u64;              // nanoseconds to wait while another clone runs a step. 0 is as long
+                                // as it may take until it hangs
 }
 
 // SHA-256 of 64 KiB on a fast computer, in nanoseconds.
@@ -343,14 +346,19 @@ fn start_steps(engine: Engine*): bool {
     var best = engine.queue.length;
     for (var i: usize = 0 .. engine.queue.length) {
         var work = &engine.work.data[engine.queue.data[i]];
-        if work.elsewhere != 0 && clock_now() - work.elsewhere < Second / 4 { continue; }
+        if work.elsewhere != 0 && clock_now() - work.asked < Second / 4 { continue; }
         if best != engine.queue.length && work.chain <= engine.work.data[engine.queue.data[best]].chain { continue; }
         if has_room(engine, work) { best = i; }
     }
     if best == engine.queue.length { return false; }
     var index = engine.queue.data[best];
     var work = &engine.work.data[index];
-    if shares(engine) && !claim_step(&engine.shared, &work.key, &work.claim) { work.elsewhere = clock_now(); return true; }
+    if shares(engine) && !claim_step(&engine.shared, &work.key, &work.claim) {
+        work.asked = clock_now();
+        if work.elsewhere == 0 { work.elsewhere = work.asked; }
+        // Somebody may have paused that other check. Then both run the step.
+        if work.asked - work.elsewhere < (engine.patience != 0 ? engine.patience : engine.silence + work.limit) { return true; }
+    }
     engine.queue.data[best] = engine.queue.data[engine.queue.length - 1];
     engine.queue.length--;
     // Another clone may have run it meanwhile.
