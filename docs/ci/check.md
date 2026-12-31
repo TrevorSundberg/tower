@@ -109,7 +109,9 @@ Nothing has to be installed, except for the libraries that the browser needs on 
 
 Linux has to have glibc 2.34 or later, so Ubuntu 22.04, Debian 12 or RHEL 9. The first compiler and Microsoft's shader compiler need that. The browser's folder also has the libraries and fonts of a desktop that it needs, so it runs on a server and in a container too. What the computer has itself comes first, because the driver of a graphics card needs that.
 
-When the network goes away, a download tries again for three minutes. npm gives up sooner, so its rows start it with `{check} do again`, see [helpers.tower](../../scaffolding/check/helpers.tower).
+When the network goes away, a download tries again for three minutes. npm gives up sooner, so its rows start it with `{check} do again`, see [helpers.tower](../../scaffolding/check/helpers.tower). npm also ends with 0 when it could not get an optional package, such as the program of esbuild. [packages_main.tower](../../scaffolding/check/packages_main.tower) looks for all of them.
+
+Node and esbuild look for a package in every folder above a script, so also in your home folder. The row `site/imported packages` therefore fails if a script imports a package that `playground/package-lock.json` does not have.
 
 We made one of them ourselves. `{llvm-wasm}` is LLVM as libraries for WebAssembly, which the compiler in web pages contains:
 

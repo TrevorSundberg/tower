@@ -1,0 +1,50 @@
+import tower;
+import library.testing;
+import library.byte_span;
+import library.json;
+import library.json_types;
+import library.text_builder;
+import library.vector;
+import packages;
+
+fn lock_text(): u8* {
+    return "{\"packages\": {\"\": {\"os\": [\"none\"]}, \"node_modules/a\": {}, \"node_modules/a/node_modules/b\": {\"optional\": true}, \"node_modules/@a/win\": {\"os\": [\"win32\"], \"cpu\": [\"x64\", \"ia32\"]}, \"node_modules/@a/mac\": {\"os\": [\"darwin\"]}, \"node_modules/@a/arm\": {\"cpu\": [\"arm64\"]}, \"node_modules/@a/gnu\": {\"os\": [\"linux\"], \"libc\": [\"glibc\"]}, \"node_modules/@a/musl\": {\"os\": [\"linux\"], \"libc\": [\"musl\"]}}}";
+}
+
+// The packages for one computer, one per line.
+fn needed(system: u8*, processor: u8*): u8* {
+    var lock: JsonDocument = default; var folders: vector(ByteSpan) = default; var lines: TextBuilder = default;
+    assert(json_read(&lock, lock_text(), text_length(lock_text())));
+    needed_packages(&lock, system, processor, &folders);
+    foreach (var &folder in &folders) { lines.text(*folder).byte(b'\n'); }
+    return lines.c_text();
+}
+test() {
+    assert(span_equal(needed("win32", "x64"), "node_modules/a\nnode_modules/a/node_modules/b\nnode_modules/@a/win\n"));
+    assert(span_equal(needed("darwin", "arm64"), "node_modules/a\nnode_modules/a/node_modules/b\nnode_modules/@a/mac\nnode_modules/@a/arm\n"));
+    assert(span_equal(needed("linux", "x64"), "node_modules/a\nnode_modules/a/node_modules/b\nnode_modules/@a/gnu\n"), "a package without lists runs everywhere");
+}
+
+fn names_in(text: u8*): u8* {
+    var name: ByteSpan; var lines: TextBuilder = default;
+    for (var at: usize = 0; next_package(text, &at, &name);) { lines.text(name).byte(b'\n'); }
+    return lines.c_text() ?? "";
+}
+test() {
+    assert(span_equal(names_in("import {a, b} from '@a/b';\nimport c from \"c/d/e.js\";\nimport 'f';\n"), "@a/b\nc\nf\n"));
+    assert(span_equal(names_in("await import('g'); require( `h` ); createRequire(root).resolve('@i/j/cli');"), "g\nh\n@i/j\n"));
+    assert(span_equal(names_in("it's here, /* don't */ import x from 'x';"), "x\n"), "an apostrophe hides nothing");
+}
+test() {
+    assert(span_equal(names_in("import a from './a.mjs'; import b from '../b'; import c from '/c'; import d from 'node:fs'; import 'https://e/f';"), ""));
+    assert(span_equal(names_in("path.resolve('a'); from('b'); ['import', 'c']; x('import')+'d'; import(name); import(`${e}/f`);"), ""));
+}
+
+test() {
+    var lock: JsonDocument = default; var faults: TextBuilder = default;
+    assert(json_read(&lock, lock_text(), text_length(lock_text())));
+    unlisted_packages(&lock, "x.mjs", "import 'a'; import '@a/win/bin';", &faults);
+    assert(faults.buffer.length == 0);
+    unlisted_packages(&lock, "x.mjs", "import 'b'; import '@a/none';", &faults);
+    assert(span_equal(faults.span(), "x.mjs imports b, which the lock doesn't have\nx.mjs imports @a/none, which the lock doesn't have"), "b belongs to a alone");
+}

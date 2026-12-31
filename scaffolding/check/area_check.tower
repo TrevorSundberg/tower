@@ -53,7 +53,7 @@ fn area_check(check: Check*): void {
     step(check, {name: "check/tables of every system", run: "{table} do systems {state} {scaffolding}/check/parity", reads: "{repo}",
         shows: "windows-x64: \nlinux-x64: \nlinux-arm64: \nmacos-x64: \nmacos-arm64: \nThe tables of all 5 systems are in order", ..default});
     step(check, {name: "check/folders with odd names", run: "{table} do odd-folders {repo}", shows: "Every row keeps the names of folders whole", ..default});
-    var modules = span_split("steps rows build digests order depfile used_files systems parity forgotten lines times first_run", " ");
+    var modules = span_split("steps rows build digests order depfile used_files systems parity forgotten lines times first_run packages", " ");
     foreach (var &module in &modules) {
         set(check, "module", check_copy(*module));
         module_tests(check, "check/{module}", "check/{module}_test.tower", "passed for");
@@ -62,6 +62,12 @@ fn area_check(check: Check*): void {
         prints: "Exit status 4. The next try begins in 0 seconds.\nExit status 4. The next try begins in 0 seconds.\n", ..default});
     step(check, {name: "check/again but not for ever", run: "{check} do again 0 -- {build}/check/engine{exe} child exit 5", status: 5,
         prints: "Exit status 5. The next try begins in 0 seconds.\n", ..default});
+    // A command that installs nothing, and packages that another lock names.
+    tool(check, "check/packages", "check/packages_main.tower");
+    step(check, {name: "check/packages that are missing", run: "{build}/check/packages{exe} installed {repo}/playground/package-lock.json nowhere -- {build}/check/engine{exe} child exit 0", status: 1,
+        shows: "The command ended with 0, but did not install", ..default});
+    step(check, {name: "check/packages that no lock names", run: "{build}/check/packages{exe} imports {repo}/editors/tower/package-lock.json {repo}/playground/scripts", status: 1,
+        shows: "playground/scripts/site-bundles.mjs imports esbuild, which the lock doesn't have", ..default});
     // They say nothing when all is as wanted.
     step(check, {name: "check/lines of a file", run: "{check} do lines {scaffolding}/check/lines.tower '1fn lines_check(' '-fn no_such_function('", silent: true, ..default});
     step(check, {name: "check/lines that a file lacks", run: "{check} do lines {scaffolding}/check/lines.tower '+fn no_such_function('", status: 1,

@@ -52,14 +52,16 @@ fn area_site(check: Check*): void {
 
 // The npm packages that playground/package-lock.json names, once for every step that needs
 // some. Node looks for packages in each folder above a script, so {state}/node_modules is
-// right for all of them. npm checks each file with the lock's SHA-512, and nothing of a
-// package runs while it installs. A package that npm has downloaded before needs no network.
-// When the network goes away, npm itself does not try for long.
+// right for all of them. It also looks in the folders above {state}, up to your home folder. So
+// a script may import only what the lock names. npm checks each file with the lock's SHA-512, and
+// nothing of a package runs while it installs. A package that npm has downloaded before needs no
+// network. When the network goes away, npm itself does not try for long.
 fn site_packages(check: Check*): void {
     step(check, {name: "site/package lists", run: "{check} do copy-files {repo}/playground {state} package.json package-lock.json",
         makes: "{state}/package.json {state}/package-lock.json", ..default});
-    step(check, {name: "site/packages", run: "{check} do again 10 50 120 -- {node} {npm} ci --prefix {state} --cache {cache}/npm --ignore-scripts --no-audit --no-fund --no-update-notifier",
+    step(check, {name: "site/packages", run: "{check} do again 10 50 120 -- {build}/check/packages{exe} installed {state}/package-lock.json {state} -- {node} {npm} ci --prefix {state} --cache {cache}/npm --ignore-scripts --no-audit --no-fund --no-update-notifier",
         reads: "{state}/package.json {state}/package-lock.json", makes: "{state}/node_modules", ..default});
+    step(check, {name: "site/imported packages", run: "{build}/check/packages{exe} imports {repo}/playground/package-lock.json {repo}/playground {scaffolding}", silent: true, ..default});
 }
 
 fn site_pages(site: Site*): void {

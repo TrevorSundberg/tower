@@ -1,0 +1,74 @@
+import tower;
+import library.byte_span;
+import library.json;
+import library.json_types;
+import library.text_builder;
+import library.vector;
+
+// What npm and Node don't say about the packages of a package-lock.json. See packages_main.tower.
+
+fn no_memory(): void { trap("There is no memory for this command", 0); }
+
+// Where npm puts the packages that this computer needs, in the lock's words:
+// "node_modules/esbuild". A package that runs on some systems only has lists of them. On Linux,
+// our Node needs glibc.
+fn needed_packages(lock: JsonDocument*, system: JsonText, processor: JsonText, folders: vector(ByteSpan)*): void {
+    var packages = json_member(json_root(lock), "packages");
+    foreach (var &entry in &packages) {
+        var folder = json_name(*entry);
+        // The entry without a name is the project itself.
+        if folder.length == 0 || !fits(json_member(*entry, "os"), system) || !fits(json_member(*entry, "cpu"), processor) || !fits(json_member(*entry, "libc"), "glibc") { continue; }
+        if !vector_push(folders, {data: folder.data, length: folder.length}) { no_memory(); }
+    }
+}
+fn fits(list: JsonValue, name: JsonText): bool {
+    if !json_exists(list) { return true; }
+    foreach (var &item in &list) { if json_is(*item, name) { return true; } }
+    return false;
+}
+
+// The next package that a script imports: "@codemirror/view" for '@codemirror/view/dist/index.js'.
+// Other files and Node's own modules ("node:fs") don't count.
+fn next_package(text: ByteSpan, at: usize*, name: ByteSpan*): bool {
+    while *at < text.length {
+        var start = *at;
+        var quote = text.data[start];
+        *at += 1;
+        if quote != b'\'' && quote != b'"' && quote != b'`' { continue; }
+        var end = start + 1;
+        while end < text.length && name_byte(text.data[end]) { end++; }
+        if end == start + 1 || end == text.length || text.data[end] != quote || text.data[start + 1] == b'.' || text.data[start + 1] == b'/' { continue; }
+        if !imports_here(span_slice(text, 0, start)) { continue; }
+        // A name with a scope has a slash itself.
+        var slashes = text.data[start + 1] == b'@' ? 2 : 1;
+        var stop = start + 1;
+        while stop < end && (text.data[stop] != b'/' || --slashes != 0) { stop++; }
+        *name = span_slice(text, start + 1, stop);
+        *at = end + 1;
+        return true;
+    }
+    return false;
+}
+fn name_byte(c: u8): bool {
+    return (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || span_contains("@/._-", {data: &c, length: 1});
+}
+fn imports_here(before: ByteSpan): bool {
+    while before.length != 0 && before.data[before.length - 1] == b' ' { before.length--; }
+    var forms: u8*[5] = {" from", "import", "import(", "require(", ").resolve("};
+    foreach (var form in &forms) { if span_ends_with(before, form) { return true; } }
+    return false;
+}
+
+// Writes down each package that a script imports and the lock doesn't have. Node looks for it in
+// every folder above the script, up to somebody's home folder, and so it can be there by accident.
+fn unlisted_packages(lock: JsonDocument*, script: u8*, text: ByteSpan, faults: TextBuilder*): void {
+    var packages = json_member(json_root(lock), "packages");
+    var name: ByteSpan;
+    for (var at: usize = 0; next_package(text, &at, &name);) {
+        var folder: TextBuilder = default; defer folder.dispose();
+        folder.text("node_modules/").text(name);
+        var span = folder.span();
+        if json_exists(json_member(packages, {data: span.data, length: span.length})) { continue; }
+        faults.text(faults.buffer.length == 0 ? "" : "\n").text(script).text(" imports ").text(name).text(", which the lock doesn't have");
+    }
+}

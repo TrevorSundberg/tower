@@ -1,0 +1,90 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.computer;
+import library.file_system;
+import library.file_tree;
+import library.json;
+import library.json_types;
+import library.program;
+import library.text_builder;
+import library.vector;
+import packages;
+
+//     packages installed LOCK FOLDER -- COMMAND    ends like npm's command, but fails if a package of the
+//                                   package-lock.json that this computer needs is not in FOLDER then
+//     packages imports LOCK FOLDER...    fails if a script in a folder imports a package that the
+//                                   package-lock.json doesn't have
+//
+// Not a command of {check}, because every step that uses that runs again when it changes.
+
+fn packages_main(): i32 {
+    var words: vector(u8*) = default; var word: ByteBuffer = default;
+    for (var i: usize = 0; program_argument(i, &word); i++) {
+        var text = text_copy({data: word.data, length: word.length});
+        if text == null || !vector_push(&words, text) { no_memory(); }
+    }
+    var count = words.length;
+    if count > 4 && words.data[0] == "installed" && words.data[3] == "--" { return installed_packages(&words); }
+    if count > 2 && words.data[0] == "imports" { return imported_packages(&words); }
+    program_print("Usage: packages installed LOCK FOLDER -- COMMAND, or packages imports LOCK FOLDER...");
+    return 2;
+}
+fn problem(what: u8*, path: u8*, why: u8*): i32 {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(what).text(" ").text(path).text(why[0] == 0 ? "" : ": ").text(why);
+    program_print(line.c_text());
+    return 1;
+}
+fn read_lock(path: u8*, text: ByteBuffer*, lock: JsonDocument*): bool {
+    var error = file_read_all(path, 1 << 28, text);
+    if error == 0 && json_read(lock, text.data, text.length) { return true; }
+    problem("Cannot read", path, error == 0 ? lock.error.message : file_error_text(error));
+    return false;
+}
+
+// npm leaves out an optional package that it can't get, and ends with 0. The program of esbuild
+// is such a package.
+fn installed_packages(words: vector(u8*)*): i32 {
+    if !vector_push(words, null) { no_memory(); }
+    var command = words.data + 4;
+    var process: ChildProcess = default;
+    if !process_start(&process, command, null) || !process_wait(&process) { return problem("Cannot run", command[0], ""); }
+    if process.status != 0 { return process.status; }
+    var text: ByteBuffer = default; var lock: JsonDocument = default; var computer: Computer = default;
+    var folders: vector(ByteSpan) = default;
+    if !read_lock(words.data[1], &text, &lock) { return 1; }
+    computer_look(&computer);
+    var system = computer.system == ComputerSystem.Windows ? "win32" : computer.system == ComputerSystem.Linux ? "linux" : "darwin";
+    needed_packages(&lock, system, computer.arm64 ? "arm64" : "x64", &folders);
+    foreach (var &folder in &folders) {
+        var file: TextBuilder = default; defer file.dispose();
+        file.text(words.data[2]).text("/").text(*folder).text("/package.json");
+        if !file_exists(file.c_text()) { return problem("The command ended with 0, but did not install", file.c_text(), ""); }
+    }
+    return 0;
+}
+
+fn imported_packages(words: vector(u8*)*): i32 {
+    var text: ByteBuffer = default; var script: ByteBuffer = default; var path: ByteBuffer = default;
+    var lock: JsonDocument = default; var faults: TextBuilder = default;
+    if !read_lock(words.data[1], &text, &lock) { return 1; }
+    for (var i: usize = 2 .. words.length) {
+        var files: FileList = default; defer file_list_dispose(&files);
+        if directory_list(words.data[i], true, &files) != 0 { return problem("Cannot read", words.data[i], ""); }
+        for (var j: usize = 0 .. files.count) {
+            var name = file_list_name(&files, j);
+            if files.entries[j].directory || !(path_ends_with(name, ".mjs") || path_ends_with(name, ".js") || path_ends_with(name, ".cjs")) { continue; }
+            if !path_join(&path, words.data[i], name) { no_memory(); }
+            var error = file_read_all(path.data, 1 << 28, &script);
+            if error != 0 { return problem("Cannot read", path.data, file_error_text(error)); }
+            unlisted_packages(&lock, path.data, {data: script.data, length: script.length}, &faults);
+        }
+    }
+    if faults.buffer.length == 0 { return 0; }
+    program_print(faults.c_text());
+    return 1;
+}
+program_exit(packages_main());
