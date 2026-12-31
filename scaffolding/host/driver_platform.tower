@@ -20,6 +20,10 @@ extern fn driver_platform_test_stdout(argv: u8**, file: void*): i32;
 // Resolved running executable, independent of cwd, PATH and argv[0].
 extern fn driver_platform_executable(out: ByteBuffer*): bool;
 
+// The file of a library that this process has loaded, with / between folders. Number 0 is the
+// program itself, and the result is false after the last one.
+extern fn driver_platform_loaded(index: usize, out: ByteBuffer*): bool;
+
 // Only one process at a time holds the lock of a folder. The others wait or get null.
 extern fn driver_platform_lock_directory(path: u8*, wait: bool): void*;
 extern fn driver_platform_unlock_directory(lock: void*): void;

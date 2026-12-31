@@ -87,6 +87,9 @@ fn check_rollback(): void {
     assert(run_app(null, null) == 22);
     var before: ByteBuffer = default; defer bytes_dispose(&before);
     var after: ByteBuffer = default; defer bytes_dispose(&after);
+    var files: TextBuilder = default; defer files.dispose();
+    var files_after: TextBuilder = default; defer files_after.dispose();
+    installed_files(&files, null);
     assert(file_read_all("install/app.d", 1048576, &before) == 0);
     write_source("score.tower", with_bonus);
     write_source("nested/bonus.tower", bonus);
@@ -97,13 +100,8 @@ fn check_rollback(): void {
     assert(span_equal({data: before.data, length: before.length}, {data: after.data, length: after.length}), "The list of files is the earlier one");
     assert(!directory_exists("install/nested") && run_app(null, null) == 22);
     // Nothing that was only meant for the way there stays behind.
-    var files: FileList = default; defer file_list_dispose(&files);
-    assert(directory_list("install", true, &files) == 0);
-    for (var i: usize = 0 .. files.count) {
-        var name = file_list_name(&files, i);
-        assert(files.entries[i].directory || path_ends_with(name, ".tower") || path_ends_with(name, "app.d")
-            || path_ends_with(app, name) || span_contains(name, "LLVM"), "A temporary file is still there");
-    }
+    installed_files(&files_after, null);
+    assert(span_equal(files.c_text(), files_after.c_text()), "A temporary file is still there");
     require_compile("main.tower", null, null);
     assert(directory_exists("install/nested") && run_app(null, null) == 30);
 }

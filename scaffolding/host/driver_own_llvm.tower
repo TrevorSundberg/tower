@@ -1,0 +1,53 @@
+import tower;
+import driver_paths;
+import driver_platform;
+import driver_support;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+// A program that compiles its own modules needs LLVM beside it. It gets the files that this
+// compiler runs with itself.
+
+extern fn strstr(text: u8*, part: u8*): u8*;
+extern fn strncmp(left: u8*, right: u8*, count: usize): i32;
+
+fn driver_library_name(path: u8*): u8* {
+    var name = path;
+    for (var at = path; at[0] != 0; at++) { if at[0] == b'/' { name = at + 1; } }
+    return name;
+}
+
+// The whole path of a file that the system has loaded. Linux names some of them /folder/./file, and
+// a part of itself without a folder. That one is no file, so its path is empty here.
+fn driver_loaded_file(loaded: function(bool, usize, ByteBuffer*), index: usize, out: ByteBuffer*): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    out.length = 0;
+    if !loaded(index, &path) { return false; }
+    return strstr(path.data, "/") == null ? driver_text(out, "") && host_text_terminate(out) : driver_path_full(path.data, out);
+}
+
+// LLVM first, and then all that the system has loaded from the same folder for it. If the C
+// library lies there too, it is a folder of the system, and every program finds the rest itself.
+// `loaded` is driver_platform_loaded, and a test has a list of its own.
+fn driver_own_llvm(files: DriverArguments*, loaded: function(bool, usize, ByteBuffer*)): bool {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var first = files.values.length;
+    for (var i: usize = 1; files.values.length == first && driver_loaded_file(loaded, i, &path); i++) {
+        if strstr(driver_library_name(path.data), "LLVM") != null { driver_argument(files, "", path.data); }
+        if !files.ok { return false; }
+    }
+    if files.values.length == first { return false; }
+    var llvm = files.values.data[first];
+    var folder = strlen(llvm) - strlen(driver_library_name(llvm));
+    for (var i: usize = 1; driver_loaded_file(loaded, i, &path); i++) {
+        var name = driver_library_name(path.data);
+        if path.length - strlen(name) != folder || strncmp(path.data, llvm, folder) != 0 || driver_same(path.data, llvm) { continue; }
+        if driver_same(name, "libc.so.6") {
+            while files.values.length > first + 1 { files.values.length--; free(files.values.data[files.values.length]); }
+            return true;
+        }
+        driver_argument(files, "", path.data);
+        if !files.ok { return false; }
+    }
+    return true;
+}

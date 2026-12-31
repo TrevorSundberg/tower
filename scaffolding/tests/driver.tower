@@ -22,6 +22,7 @@ import driver_stronghold;
 import driver_formatting;
 import driver_codegen_policies;
 import driver_alias_cases;
+import driver_llvm_files;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
 
@@ -750,6 +751,8 @@ fn driver_test_cli(compiler: u8*): void {
     driver_test_errors(compiler, source);
     driver_test_exported_main(compiler);
     driver_test_hidden_module(compiler);
+    var fault = driver_test_own_llvm();
+    driver_check(fault == null, fault);
     driver_test_compilation(compiler);
     driver_test_provider_selection(compiler);
     driver_test_units(compiler);

@@ -1,0 +1,41 @@
+import tower;
+import .host.driver_own_llvm;
+import .host.driver_paths;
+import .host.driver_support;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+// Which files a program with dynamic imports gets from a compiler that runs with these.
+var loaded_files: u8**;
+fn loaded_file(index: usize, out: ByteBuffer*): bool {
+    for (var i: usize = 0 .. index + 1) { if loaded_files[i] == null { return false; } }
+    out.length = 0;
+    return driver_text(out, loaded_files[index]) && host_text_terminate(out);
+}
+
+fn files_of_llvm(loaded: u8**, wanted: u8**): bool {
+    loaded_files = loaded;
+    var found: DriverArguments = default; driver_arguments_init(&found); defer driver_arguments_dispose(&found);
+    if driver_own_llvm(&found, loaded_file) != (wanted[0] != null) { return false; }
+    foreach (var name in &found.values) {
+        var path: ByteBuffer = default; defer bytes_dispose(&path);
+        if wanted[0] == null || !driver_path_full(wanted[0], &path) || !driver_same(name, path.data) { return false; }
+        wanted++;
+    }
+    return wanted[0] == null;
+}
+
+// Null, or what is wrong.
+fn driver_test_own_llvm(): u8* {
+    // Number 0 is the program itself. An empty name and one without a folder are no files.
+    var portable: u8*[9] = {"/tower/tower", "linux-vdso.so.1", "", "/tools/lib/libLLVM.so.19.1", "/usr/lib/libc.so.6",
+        "/tools/lib/./libz.so.1", "/tools/lib/././liblzma.so.5", "/tools/library/other.so", null};
+    var beside: u8*[4] = {"/tools/lib/libLLVM.so.19.1", "/tools/lib/libz.so.1", "/tools/lib/liblzma.so.5", null};
+    if !files_of_llvm(&portable[0], &beside[0]) { return "LLVM and what lies beside it"; }
+    var installed: u8*[6] = {"/tower/tower", "/usr/lib/libz.so.1", "/usr/lib/libLLVM.so.19.1", "/usr/lib/libedit.so.2", "/usr/lib/libc.so.6", null};
+    var alone: u8*[2] = {"/usr/lib/libLLVM.so.19.1", null};
+    if !files_of_llvm(&installed[0], &alone[0]) { return "only LLVM from a folder of the system"; }
+    var linked: u8*[3] = {"/tower/LLVM/tower", "/usr/lib/libc.so.6", null};
+    var none: u8*[1] = {null};
+    return files_of_llvm(&linked[0], &none[0]) ? null : "a compiler without a library of LLVM";
+}

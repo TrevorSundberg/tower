@@ -140,19 +140,33 @@ fn driver_windows_resolve(source: u8*, path: ByteBuffer*, project: bool): bool {
         && host_text_terminate(path);
 }
 
+extern fn GetCurrentProcess(): void*;
+extern fn K32EnumProcessModules(process: void*, modules: void**, size: u32, needed: u32*): i32;
+export fn driver_platform_loaded(index: usize, out: ByteBuffer*): bool {
+    var modules: void*[1024]; var needed: u32 = 0;
+    if K32EnumProcessModules(GetCurrentProcess(), &modules[0], convert(u32, sizeof(decltype(modules))), &needed) == 0
+        || index >= countof(modules) || index >= convert(usize, needed) / sizeof(void*) || !driver_windows_module(modules[index], out) { return false; }
+    for (var i: usize = 0 .. out.length) { if out.data[i] == b'\\' { out.data[i] = b'/'; } }
+    return true;
+}
+
 export fn driver_platform_executable(out: ByteBuffer*): bool {
+    return driver_windows_module(null, out) && driver_windows_resolve(out.data, out, false);
+}
+// The file of a loaded module, as the loader spells it. Null is the program itself.
+fn driver_windows_module(module: void*, out: ByteBuffer*): bool {
     var capacity: u32 = 256;
     loop {
         if !bytes_reserve(out, convert(usize, capacity)) {
             return false;
         }
-        var length = GetModuleFileNameA(null, out.data, capacity);
+        var length = GetModuleFileNameA(module, out.data, capacity);
         if length == 0 {
             return false;
         }
         if length < capacity {
             out.length = convert(usize, length);
-            return host_text_terminate(out) && driver_windows_resolve(out.data, out, false);
+            return host_text_terminate(out);
         }
         if capacity > 2147483647 {
             return false;

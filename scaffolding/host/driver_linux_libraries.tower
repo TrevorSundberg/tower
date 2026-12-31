@@ -11,17 +11,15 @@ fn driver_linux_library(target: u8*, sysroot: u8*, name: u8*, out: ByteBuffer*):
     var cross: u8* = null;
     if backend_arm64_gnu_target(target) { cross = "/usr/aarch64-linux-gnu/lib/"; }
     if backend_x64_gnu_target(target) { cross = "/usr/x86_64-linux-gnu/lib/"; }
-    return driver_linux_find_library(target, sysroot, name, cross, null, out);
+    return driver_linux_find_library(target, sysroot, name, cross, out);
 }
 
-extern fn driver_install_directory(out: ByteBuffer*, executable: u8*): bool;
-
-fn driver_linux_package_library(target: u8*, sysroot: u8*, name: u8*, host_sdk_compiler: u8*, out: ByteBuffer*): bool {
+fn driver_linux_package_library(target: u8*, sysroot: u8*, name: u8*, out: ByteBuffer*): bool {
     // The cross toolchain's runtime directory is not a source of packaged LLVM.
-    return driver_linux_find_library(target, sysroot, name, null, host_sdk_compiler, out);
+    return driver_linux_find_library(target, sysroot, name, null, out);
 }
 
-fn driver_linux_find_library(target: u8*, sysroot: u8*, name: u8*, cross: u8*, host_sdk_compiler: u8*, out: ByteBuffer*): bool {
+fn driver_linux_find_library(target: u8*, sysroot: u8*, name: u8*, cross: u8*, out: ByteBuffer*): bool {
     var arm = strstr(target, "aarch64") == target;
     var directories: u8*[7] = {
         arm ? "/usr/lib/aarch64-linux-gnu/" : "/usr/lib/x86_64-linux-gnu/",
@@ -32,13 +30,6 @@ fn driver_linux_find_library(target: u8*, sysroot: u8*, name: u8*, cross: u8*, h
         if directory == null { continue; }
         out.length = 0;
         if !driver_text(out, sysroot) || !driver_text(out, directory)
-            || !driver_text(out, name) || !host_text_terminate(out) { return false; }
-        if driver_platform_exists(out.data) { return true; }
-    }
-    // The offline compiler ships LLVM once, beside its other loader dependencies.
-    // Prefer any copy in the selected SDK before consulting the host package.
-    if host_sdk_compiler != null {
-        if !driver_install_directory(out, host_sdk_compiler) || !driver_text(out, "lib/")
             || !driver_text(out, name) || !host_text_terminate(out) { return false; }
         if driver_platform_exists(out.data) { return true; }
     }

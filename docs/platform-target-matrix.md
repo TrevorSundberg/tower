@@ -366,9 +366,9 @@ On December 11, two builds using the native compiler from `9b30164a7` produced t
 
 The driver loads a packaged host SDK from `share/tower/host-sysroot` when the requested triple names the compiler's own GNU/Linux system. An explicit `--sysroot` takes precedence. The development package omits this directory and uses the system SDK.
 
-For `import dynamic`, the native Debian 12 compiler looks for `libLLVM.so.19.1` in the SDK first. Only the automatically selected host SDK can also use the compiler's own `lib/` directory. An explicit `--sysroot` must supply LLVM itself, even when it names the packaged SDK. The driver records the selected library in the executable's depfile and copies it beside the program.
+For `import dynamic`, the compiler copies the `libLLVM.so.19.1` that it has loaded itself beside the program. An explicit `--sysroot` must supply LLVM, even when it names the packaged SDK. The driver records the selected library in the executable's depfile.
 
-On a minimal host, LLVM may need additional shared libraries from the kit. With `app` and `kit` set to the absolute paths of the trusted program directory and the unpacked `linux-x64` directory, run `LD_LIBRARY_PATH="$app:$kit/lib" "$app/live"`. The offline verifier checks the explicit SDK diagnostic, links with automatic selection, verifies the LLVM dependency and adjacent copy, then runs the program with that library search path.
+LLVM may need additional shared libraries that a minimal host doesn't have. If they lie beside this LLVM, as in the kit, the compiler copies them too, and the program names them itself. So it needs no `LD_LIBRARY_PATH`. The offline verifier checks the explicit SDK diagnostic, links with automatic selection, verifies the LLVM dependency and adjacent copy, then runs the program.
 
 For the Debian 12 test package, build the native compiler with `bash playground/scripts/build-native.sh` and copy `build/native/tower` and its adjacent `share` directory to a fresh prefix. Install Debian Clang 19.1.7 in `tools/clang`. Place `Scrt1.o` and `libc.so.6` from the matching Debian amd64 SDK under `share/tower/host-sysroot/usr/lib/x86_64-linux-gnu/`. These two files cover ordinary source-to-executable linking. Direct object linking also uses `crti.o` and `crtn.o`.
 

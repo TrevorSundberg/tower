@@ -191,7 +191,7 @@ fn link_cross_sdk(): bool {
     var path: ByteBuffer = default; defer bytes_dispose(&path);
     return driver_system_inputs(&inputs, target, root, "") && inputs.values.length == 2
         && driver_same(inputs.values.data[0], startup) && driver_same(inputs.values.data[1], libc)
-        && driver_linux_package_library(target, root, "libLLVM.so.19.1", null, &path) && driver_same(path.data, llvm);
+        && driver_linux_package_library(target, root, "libLLVM.so.19.1", &path) && driver_same(path.data, llvm);
 }
 
 fn link_memory(context: DriverLinking*): void {

@@ -51,6 +51,14 @@ export fn driver_platform_executable(out: ByteBuffer*): bool {
     }
 }
 
+extern fn _dyld_image_count(): u32;
+extern fn _dyld_get_image_name(index: u32): u8*;
+export fn driver_platform_loaded(index: usize, out: ByteBuffer*): bool {
+    if index >= convert(usize, _dyld_image_count()) { return false; }
+    out.length = 0;
+    return driver_text(out, _dyld_get_image_name(convert(u32, index))) && host_text_terminate(out);
+}
+
 export fn driver_monotonic_clock(): i32 {
     return 6;
 }

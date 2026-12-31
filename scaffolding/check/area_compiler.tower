@@ -242,10 +242,6 @@ fn dynamic_runtime(check: Check*): void {
         run: "{check} do copy {build}/compiler/share/tower/targets/kernel32.lib {build}/compiler/lib/kernel32.lib", ..default});
     import_library(check, "dynamic_windows_kernel32", "compiler/share/tower/{dynamic}-kernel32.lib");
     import_library(check, "dynamic_windows_ucrtbase", "compiler/share/tower/{dynamic}-ucrtbase.lib");
-    step(check, {name: "compiler/LLVM-C.lib", makes: "compiler/share/tower/windows-x64/LLVM-C.lib",
-        run: "{check} do link {llvm}/lib/LLVM-C.lib {build}/compiler/share/tower/windows-x64/LLVM-C.lib", ..default});
-    step(check, {name: "compiler/LLVM-C.dll", makes: "compiler/share/tower/windows-x64/LLVM-C.dll",
-        run: "{check} do link {llvm}/bin/LLVM-C.dll {build}/compiler/share/tower/windows-x64/LLVM-C.dll", ..default});
 }
 fn import_library(check: Check*, functions: u8*, makes: u8*): void {
     set(check, "functions", functions);

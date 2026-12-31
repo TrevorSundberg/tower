@@ -40,6 +40,23 @@ export fn driver_platform_executable(out: ByteBuffer*): bool {
     }
 }
 
+// What the loader tells about one file. More follows that nobody needs here.
+struct LoadedFile { address: u64; name: u8*; }
+struct LoadedSearch { left: usize; out: ByteBuffer*; found: bool; }
+extern fn dl_iterate_phdr(visit: function(i32, LoadedFile*, usize, void*), context: void*): i32;
+fn loaded_file(file: LoadedFile*, size: usize, context: void*): i32 {
+    var search = bits(LoadedSearch*, context);
+    if search.left != 0 { search.left--; return 0; }
+    search.out.length = 0;
+    search.found = driver_text(search.out, file.name) && host_text_terminate(search.out);
+    return 1;
+}
+export fn driver_platform_loaded(index: usize, out: ByteBuffer*): bool {
+    var search: LoadedSearch = {left: index, out: out, ..default};
+    dl_iterate_phdr(loaded_file, bits(void*, &search));
+    return search.found;
+}
+
 export fn driver_monotonic_clock(): i32 {
     return 1;
 }

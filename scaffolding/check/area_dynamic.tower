@@ -1,59 +1,47 @@
 import tower;
-import library.text_builder;
 import build;
-import downloads;
 import steps;
 
 // Programs that compile their own modules again while they run. The compiler puts the source of
-// these modules beside the program, and the LLVM that compiles it.
+// these modules beside the program, the LLVM that compiles it, and all that this one needs.
 
 fn area_dynamic(check: Check*): void {
-    set(check, "own-llvm", check.system == CheckSystem.Windows ? "LLVM-C.dll" : check.system == CheckSystem.Linux ? "libLLVM.so.19.1" : "libLLVM.dylib");
-    // What LLVM itself needs, as a folder without LLVM. So a program still has to find its own.
-    // A Linux without a desktop does not have all of these.
-    if check.system == CheckSystem.Linux {
-        step(check, {name: "dynamic/libraries of LLVM", makes: "dynamic/libraries",
-            run: "{check} do copy-files {llvm}/lib {build}/dynamic/libraries libgcc_s.so.1 libiconv.so.2 liblzma.so.5 libstdc++.so.6 libxml2.so.2 libz.so.1 libzstd.so.1", ..default});
-        set(check, "dynamic-needs", "LD_LIBRARY_PATH={build}/dynamic/libraries");
-    }
-    var needs = value_of(check, "dynamic-needs");
     // The same modules once as they are, and once compiled into the program for good.
-    installed(check, "example", "{scaffolding}/examples/script_import/host.tower", "dynamic/example/scripts");
+    installed(check, "example", "{scaffolding}/examples/script_import/host.tower");
+    // Windows would also look for a missing file in PATH.
     step(check, {name: "dynamic/example", run: "{build}/dynamic/example/program{exe}", reads: "{build}/dynamic/example", input: "P0\nQ0\n",
-        with: joined("TOWER_DYNAMIC=quiet ", needs ?? ""), prints: "42\n44", ..default});
+        with: "TOWER_DYNAMIC=quiet PATH=/dev/null", prints: "42\n44", ..default});
     step(check, {name: "dynamic/static-example (program)", makes: "dynamic/static-example{exe}", depfile: "{build}/dynamic/static-example.d",
         run: "{tower} {scaffolding}/examples/script_import/static_host.tower -o {build}/dynamic/static-example{exe} --depfile {build}/dynamic/static-example.d", ..default});
     step(check, {name: "dynamic/static example", run: "{build}/dynamic/static-example{exe}", prints: "42", ..default});
-    installed(check, "editable", "{scaffolding}/examples/editable_program/main.tower", "dynamic/editable/scripts");
+    installed(check, "editable", "{scaffolding}/examples/editable_program/main.tower");
     step(check, {name: "dynamic/editable program", run: "{build}/dynamic/editable/program{exe}", reads: "{build}/dynamic/editable",
-        with: needs, prints: "1\n20\n4\n99", ..default});
-    installed(check, "meter", "{scaffolding}/examples/script_meter/main.tower", "dynamic/meter/meter.tower dynamic/meter/left dynamic/meter/right");
-    step(check, {name: "dynamic/script meter", run: "{build}/dynamic/meter/program{exe}", reads: "{build}/dynamic/meter", with: needs, prints: "22", ..default});
+        prints: "1\n20\n4\n99", ..default});
+    installed(check, "meter", "{scaffolding}/examples/script_meter/main.tower");
+    step(check, {name: "dynamic/script meter", run: "{build}/dynamic/meter/program{exe}", reads: "{build}/dynamic/meter", prints: "22", ..default});
     reloads(check);
     packages(check);
     macos_module(check);
 }
-// {build}/dynamic/NAME is the folder that the compiler fills. `modules` lists the sources that it puts there.
-fn installed(check: Check*, name: u8*, source: u8*, modules: u8*): void {
+// {build}/dynamic/NAME is the folder that the compiler fills.
+fn installed(check: Check*, name: u8*, source: u8*): void {
     set(check, "installed", name); set(check, "source", source);
-    var makes: TextBuilder = default; defer makes.dispose();
-    makes.text("dynamic/{installed}/program{exe} dynamic/{installed}/{own-llvm} dynamic/{installed}/share ").text(modules);
-    step(check, {name: "dynamic/{installed} (program)", depfile: "{build}/dynamic/{installed}.d", makes: line_text(&makes),
-        run: "{tower} {source} -o {build}/dynamic/{installed}/program{exe} --depfile {build}/dynamic/{installed}.d", ..default});
+    step(check, {name: "dynamic/{installed} (program)", depfile: "{build}/dynamic/{installed}.d", makes: "dynamic/{installed}", folder: "{build}/dynamic/{installed}",
+        run:"{tower} {source} -o {build}/dynamic/{installed}/program{exe} --depfile {build}/dynamic/{installed}.d", ..default});
 }
 
 // Edits that reach a program while it runs.
 fn reloads(check: Check*): void {
-    installed(check, "reload", "{scaffolding}/tests/dynamic_reload_host.tower", "dynamic/reload/examples");
+    installed(check, "reload", "{scaffolding}/tests/dynamic_reload_host.tower");
     tool(check, "dynamic/reload-checks", "tests/dynamic_reload_driver.tower");
     var modes: u8*[4] = {"all", "fast", "native", "poll"};
     foreach (var mode in &modes) {
         set(check, "mode", mode);
         step(check, {name: "dynamic/reload, {mode}", run: "{build}/dynamic/reload-checks{exe} {build}/dynamic/reload program{exe} {mode}",
-            with: value_of(check, "dynamic-needs"), shows: "All edits reached the running program.", ..default});
+            shows: "All edits reached the running program.", ..default});
     }
     step(check, {name: "dynamic/reload, off", run: "{build}/dynamic/reload-checks{exe} {build}/dynamic/reload program{exe} off",
-        with: value_of(check, "dynamic-needs"), shows: "An edit left the running program alone", ..default});
+        shows: "An edit left the running program alone", ..default});
 }
 
 // What the compiler installs, and what stays if it fails.
@@ -67,7 +55,7 @@ fn packages(check: Check*): void {
         "running", "A program that runs can be built again"};
     for (var i: usize = 0; i < countof(cases); i += 2) {
         set(check, "case", cases[i]);
-        step(check, {name: "dynamic/package, {case}", with: value_of(check, "dynamic-needs"), shows: cases[i + 1],
+        step(check, {name: "dynamic/package, {case}", shows: cases[i + 1],
             run: "{build}/dynamic/package-checks{exe} {case} {tower} {build}/dynamic/package-checks{exe}", ..default});
     }
 }

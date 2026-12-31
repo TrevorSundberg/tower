@@ -564,11 +564,16 @@ Dynamic imports build for Linux x64 and arm64, Windows x64
 executables, and run in the Playground on the WebAssembly target. Each
 platform supplies file watching (inotify, ReadDirectoryChangesW, kqueue, or the
 page's edits in the browser) and native loading (an ELF shared object, a DLL, a
-dylib, or a WebAssembly module). The rest of the runtime is shared. A Windows
-program ships `LLVM-C.dll` from the LLVM Windows release, built into the
-runtime with `-DTOWER_WINDOWS_LLVM=`. A macOS program ships `libLLVM.dylib`
-from an LLVM 19 installation such as Homebrew `llvm@19`, built in with
-`-DTOWER_MACOS_LLVM=`. `sh .githooks/check dynamic/` builds such programs with
+dylib, or a WebAssembly module). The rest of the runtime is shared.
+
+A program for this computer gets the LLVM that the compiler itself has loaded,
+and the other files that the system has loaded from the same folder for it. A
+program for another system needs LLVM there: below `--sysroot` for Linux,
+`share/tower/windows-x64/LLVM-C.dll` for Windows and
+`share/tower/macos-arm64/libLLVM.dylib` for macOS. The CMake build puts these
+two there with `-DTOWER_WINDOWS_LLVM=` and `-DTOWER_MACOS_LLVM=`.
+
+`sh .githooks/check dynamic/` builds such programs with
 the compiler of the computer it runs on, edits their modules while they run and
 makes a build fail halfway to see that the installed files stay. It also links
 the module that a program on macOS would load, on every system.

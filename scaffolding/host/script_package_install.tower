@@ -9,6 +9,7 @@ import driver_types;
 import driver_platform;
 import package_paths_posix;
 import driver_linux_libraries;
+import driver_own_llvm;
 import .compiler.module_read_status;
 import .compiler.syntax_types;
 import .library.bytes_interface;
@@ -138,16 +139,15 @@ export fn driver_platform_package_scripts(request: DriverRequest*, output: u8*, 
     var inputs = &package.inputs;
     // A reloading program links the runtime archive for its target and the LLVM
     // that runtime compiles with. On Windows and macOS it also links the
-    // runtime's system imports, and installs the LLVM of an LLVM release.
-    var llvm_runtime: ByteBuffer = default; defer bytes_dispose(&llvm_runtime);
+    // runtime's system imports.
+    var llvm: DriverArguments; driver_arguments_init(&llvm); defer driver_arguments_dispose(&llvm);
     var windows = driver_same(request.options.target, "x86_64-pc-windows-msvc");
     var macos = driver_same(request.options.target, "arm64-apple-macos11");
     var llvm_name = windows ? "LLVM-C.dll" : macos ? "libLLVM.dylib" : "libLLVM.so.19.1";
     if package.dynamic {
         var arm64 = strstr(request.options.target, "aarch64") == request.options.target;
         if windows {
-            var names: u8*[4] = { "/dynamic-windows-x64.lib", "/dynamic-windows-x64-kernel32.lib", "/dynamic-windows-x64-ucrtbase.lib",
-                "/windows-x64/LLVM-C.lib" };
+            var names: u8*[3] = { "/dynamic-windows-x64.lib", "/dynamic-windows-x64-kernel32.lib", "/dynamic-windows-x64-ucrtbase.lib" };
             foreach (var name in &names) { driver_argument(inputs, resources.data, name); }
         } else if macos {
             var names: u8*[3] = { "/dynamic-macos-arm64.a", "/dynamic-macos-arm64-libsystem.tbd", "/dynamic-macos-arm64-llvm.tbd" };
@@ -159,16 +159,23 @@ export fn driver_platform_package_scripts(request: DriverRequest*, output: u8*, 
         foreach (var input in &inputs.values) {
             if !driver_platform_regular(input) { driver_error("Missing dynamic import runtime: ", input); return false; }
         }
-        if windows || macos {
-            if !tool_join(&path, resources.data, windows ? "windows-x64/LLVM-C.dll" : "macos-arm64/libLLVM.dylib") { return false; }
-            if !driver_platform_regular(path.data) { driver_error("Missing dynamic import runtime: ", path.data); return false; }
-        } else {
-            if !driver_linux_package_library(request.options.target, request.options.sysroot, llvm_name,
-                request.host_sdk_compiler, &path) { return false; }
-            driver_argument(inputs, "", path.data);
-            if !inputs.ok { return false; }
+        // A program for this computer gets the LLVM of this compiler. For another one it has to
+        // lie among the files of that system, or beside the runtime.
+        if !request.own_system || !driver_own_llvm(&llvm, driver_platform_loaded) {
+            if !llvm.ok { return false; }
+            if windows || macos {
+                if !tool_join(&path, resources.data, windows ? "windows-x64/LLVM-C.dll" : "macos-arm64/libLLVM.dylib") { return false; }
+                if !driver_platform_regular(path.data) { driver_error("Missing dynamic import runtime: ", path.data); return false; }
+            } else if !driver_linux_package_library(request.options.target, request.options.sysroot, llvm_name, &path) { return false; }
+            driver_argument(&llvm, "", path.data);
         }
-        if !bytes_assign_text(&llvm_runtime, path.data, path.length + 1) { return false; }
+        // Linux looks beside the program only for files that the program itself names. So it also
+        // names those that only LLVM needs. For macOS the runtime has a list of LLVM's functions.
+        foreach (var file in &llvm.values) {
+            if !macos { driver_argument(inputs, "", file); }
+            if windows { break; }
+        }
+        if !llvm.ok || !inputs.ok { return false; }
     }
     package.link_count = inputs.values.length;
     var assets: vector(ScriptAsset) = default;
@@ -190,17 +197,17 @@ export fn driver_platform_package_scripts(request: DriverRequest*, output: u8*, 
             || !bytes_append(&file.bytes, source.text.data, source.text.length)
             || !collect_asset(&assets, &file, ordinary_project.data, resources.data, install.data) { return false; }
     }
-    // A dynamic program ships the LLVM its runtime compiles with; its
-    // executable finds this copy beside itself (DT_RUNPATH $ORIGIN on Linux,
+    // A dynamic program ships the LLVM its runtime compiles with, and what this needs; its
+    // executable finds these copies beside itself (DT_RUNPATH $ORIGIN on Linux,
     // @executable_path in the macOS library stub).
-    if package.dynamic {
+    foreach (var file in &llvm.values) {
         var library: ScriptProbe = default;
         defer bytes_dispose(&library.path); defer bytes_dispose(&library.bytes);
         var destination: ByteBuffer = default;
-        if !tool_join(&destination, install.data, llvm_name) || !driver_read_file(llvm_runtime.data, &library.bytes)
-            || !bytes_append(&library.path, llvm_runtime.data, llvm_runtime.length) {
+        if !tool_join(&destination, install.data, file == llvm.values.data[0] ? llvm_name : driver_library_name(file))
+            || !driver_read_file(file, &library.bytes) || !bytes_append(&library.path, file, strlen(file) + 1) {
             bytes_dispose(&destination);
-            driver_error("Cannot bundle the LLVM runtime: ", llvm_runtime.data); return false;
+            driver_error("Cannot bundle the LLVM runtime: ", file); return false;
         }
         var asset: ScriptAsset = { input: library.path.data, destination: destination, data: library.bytes };
         if !vector_push(&assets, asset) { bytes_dispose(&destination); return false; }
