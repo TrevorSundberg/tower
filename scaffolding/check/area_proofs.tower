@@ -236,9 +236,10 @@ fn proofs_of_functions(check: Check*): void {
 // refuses an array whose owner it cannot follow, and "initial" one of the message about a
 // variable without a value.
 fn examples_run(check: Check*): void {
-    var cases: u8*[41] = {
+    var cases: u8*[42] = {
         "admission examples/stronghold_admission.tower 24 6",
         "aliases examples/stronghold_aliases.tower 42",
+        "apples examples/stronghold_apples.tower 12 9",
         "arithmetic examples/stronghold_arithmetic.tower 42",
         "borrow examples/stronghold_borrow.tower 42",
         "box-office examples/stronghold_box_office.tower 6",

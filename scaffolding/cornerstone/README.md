@@ -139,8 +139,9 @@ with a process for each worker.
   result, and every thread must succeed.
 * [Arithmetic on literals](lean/literal.tower) trusts 14 names, such as
   `Nat.add` and `Nat.lor`. The checker computes them by itself and does
-  not compare that with their definitions in the file. A file that
-  defines `Nat.add` as always zero can prove `False` without an axiom.
+  not compare that with their definitions in the file. So it accepts
+  [this file](../tests/lean_wrong_add.ndjson), which defines `Nat.add`
+  as always zero and proves `False` without an axiom.
   Exports made from Lean's own library define them as expected.
 * The input's axioms remain assumptions. A declaration marked unsafe
   or partial is excluded from the trusted environment. A checked
