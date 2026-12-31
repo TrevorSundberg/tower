@@ -38,6 +38,15 @@ test() {
     assert(deep_folder("playground/tests/cases/") && !deep_folder("scaffolding/tests/"));
 }
 
+test() {
+    var used: UsedFiles = default;
+    used.names.put("", 0, ListedFolder); used.names.put("t/", 2, ListedFolder); used.names.put("a.tower", 7, 0);
+    used.names.put("t/b.tower", 9, 0);
+    assert(is_there(&used, "a.tower") && is_there(&used, "t/") && is_there(&used, "t/b.tower"));
+    assert(!is_there(&used, "A.tower") && !is_there(&used, "t/B.tower") && !is_there(&used, "T/b.tower") && !is_there(&used, "T/"));
+    assert(!is_there(&used, "t") && !is_there(&used, "a.tower/") && !is_there(&used, "u/b.tower"));
+}
+
 // Follows files in both directions, also around a circle, and takes each one once.
 test() {
     var used: UsedFiles = default; var found: vector(u32) = default;

@@ -5,6 +5,7 @@ import library.bytes_types;
 import library.file_system;
 import library.file_tree;
 import library.libc;
+import library.text_builder;
 import library.text_map;
 import library.vector;
 import order;
@@ -26,8 +27,10 @@ struct UsedFiles {
     root: u8*;                  // the repository, with "/" at the end
     files: vector(UsedFile*);
     numbers: TextMap;           // path to its index in files, or NoFile
+    names: TextMap;             // what is in the folders that were listed. A folder ends with "/"
 }
 var NoFile: u32 = 0xffffffff;
+var ListedFolder: u32 = 1;      // in `names`. All others are 0
 
 // The number of a file or folder below the repository, or NoFile if it is not there.
 fn used_file(used: UsedFiles*, path: ByteSpan): u32 {
@@ -36,19 +39,43 @@ fn used_file(used: UsedFiles*, path: ByteSpan): u32 {
     var place: ByteBuffer = default; defer bytes_dispose(&place);
     var name = check_copy(path);
     if !path_append(&place, used.root) || !path_append(&place, name) { no_memory(); }
-    var folder = span_ends_with(path, "/");
-    var there = folder ? directory_exists(place.data) : file_exists(place.data);
-    number = there ? convert(u32, used.files.length) : NoFile;
+    number = is_there(used, path) ? convert(u32, used.files.length) : NoFile;
     if !used.numbers.put(name, path.length, number) { no_memory(); }
-    if !there { return NoFile; }
+    if number == NoFile { return number; }
     var file = alloc(UsedFile, 1);
     if file == null { no_memory(); }
     *file = {path: name, ..default};
     if !vector_push(&used.files, file) { no_memory(); }
-    if folder { use_folder(used, file, place.data); }
+    if span_ends_with(path, "/") { use_folder(used, file, place.data); }
     else if span_ends_with(path, "/builtin_modules.txt") { use_listed(used, file, place.data); }
     else if span_ends_with(path, ".tower") || span_ends_with(path, ".mjs") || span_ends_with(path, ".js") { use_named(used, file, place.data); }
     return number;
+}
+
+// True if the repository has this file or folder with exactly this name. Windows and macOS would
+// find tower.tower for "Tower.tower" too.
+fn is_there(used: UsedFiles*, path: ByteSpan): bool {
+    var end = path.length;
+    while end > 1 && path.data[end - 2] != b'/' { end--; }
+    var folder: ByteSpan = {data: path.data, length: end <= 1 ? 0 : end - 1};
+    var state: u32 = 0;
+    if folder.length != 0 && !is_there(used, folder) { return false; }
+    if !used.names.get(folder.data, folder.length, &state) || state != ListedFolder { list_names(used, folder); }
+    return used.names.get(path.data, path.length, &state);
+}
+fn list_names(used: UsedFiles*, folder: ByteSpan): void {
+    var list: FileList = default; var place: ByteBuffer = default;
+    defer { file_list_dispose(&list); bytes_dispose(&place); }
+    var name = check_copy(folder);
+    if !path_append(&place, used.root) || !path_append(&place, name) { no_memory(); }
+    // Without a copy of the repository, only the names of the steps are wanted.
+    if directory_exists(place.data) && directory_list(place.data, false, &list) != 0 { trap("The check cannot list a folder of the repository", 0); }
+    if !used.names.put(name, folder.length, ListedFolder) { no_memory(); }
+    for (var i: usize = 0 .. list.count) {
+        var entry: TextBuilder = default; defer entry.dispose();
+        entry.text(name).text(file_list_name(&list, i)).text(list.entries[i].directory ? "/" : "");
+        if !used.names.put(check_copy(entry.span()), entry.span().length, 0) { no_memory(); }
+    }
 }
 
 fn use_folder(used: UsedFiles*, folder: UsedFile*, place: u8*): void {
