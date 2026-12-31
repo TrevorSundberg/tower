@@ -1,0 +1,99 @@
+import tower;
+import .library.random;
+import .library.testing;
+import .race_checker.paths;
+import .race_checker.scripted_system;
+import .race_checker.system;
+import heap;
+import shadow;
+
+// What the marks say about any piece of memory, against a list with one entry for each byte.
+var PlainBytes: usize = 512;
+struct PlainMarks { usable: bool[PlainBytes]; random: Random; }
+fn next_number(plain: PlainMarks*, below: usize): usize { return convert(usize, plain.random.below(convert(u32, below))); }
+fn plain_first_wrong(plain: PlainMarks*, at: usize, size: usize): usize {
+    for (var i = at .. at + size) { if !plain.usable[i] { return i; } }
+    return PlainBytes;
+}
+test() {
+    // Around the end of 64 KiB, where the marks go on in another table.
+    var memory = race_system_memory(3 * convert(usize, ChunkBytes));
+    var start = (bits(u64, memory) | (ChunkBytes - 1)) + 1 + ChunkBytes - PlainBytes / 2;
+    var plain: PlainMarks;
+    plain.random.seed(1, 1);
+    fill(&plain.usable[0], 1, sizeof(plain.usable));
+    for (var round: u32 = 0 .. 2000) {
+        var at = next_number(&plain, PlainBytes / 8) * 8;
+        var size = next_number(&plain, PlainBytes - at + 1);
+        if (round & 1) == 0 {
+            var whole = size & ~convert(usize, 7);
+            mark(start + at, whole, MarkHeap);
+            fill(&plain.usable[at], 0, whole);
+        } else {
+            mark_usable(start + at, size);
+            fill(&plain.usable[at], 1, size);
+            for (var i = at + size; i < PlainBytes && (i & 7) != 0; i++) { plain.usable[i] = false; }
+        }
+        at = next_number(&plain, PlainBytes);
+        size = next_number(&plain, PlainBytes - at + 1);
+        var wrong = first_wrong(start + at, size);
+        var known = plain_first_wrong(&plain, at, size);
+        assert(wrong == (known == PlainBytes ? 0 : start + known), "the first byte that is not usable");
+    }
+}
+
+// Every block has exactly its bytes, whatever its size is, and nothing is usable around it.
+test() {
+    var sizes: usize[9] = {0, 1, 7, 8, 9, 100, 4096, 70000, 1048577};
+    foreach (var size in &sizes) {
+        var data = bits(u8*, heap_open(size, false, 7, 1));
+        var start = bits(u64, data);
+        assert((start & 15) == 0 && block_known(start) && !block_known(start + 16), "where a block starts");
+        assert(first_wrong(start, size) == 0 && first_wrong(start - 1, 1) != 0, "all of its bytes, and none before");
+        var border = SmallestBorder + (size / 8 < LargestBorder ? size / 8 : LargestBorder);
+        for (var i: u64 = 0 .. border) { assert(first_wrong(start + size + i, 1) != 0, "the border grows with the block"); }
+        assert(size == 0 || data[0] == FreshByte, "nobody finds zeros by luck");
+        var block = bits(Block*, data) - 1;
+        assert(block_near(start - 1) == block && block_near(start + size) == block && block_near(start + size / 2) == block, "whose memory it is");
+        assert(heap_close(bits(void*, data), 8, 2) && !heap_close(bits(void*, data), 9, 3), "it comes back only once");
+        assert(block.opened == 7 && block.opener == 1 && block.closed == 8 && block.closer == 2, "who did it");
+        assert(size == 0 || first_wrong(start, 1) == start && first_wrong(start + size - 1, 1) != 0, "and nobody may use it");
+    }
+    var zeros = bits(u8*, heap_open(5000, true, 7, 1));
+    for (var i: usize = 0 .. 5000) { assert(zeros[i] == 0, "zeros where the program wants them"); }
+    heap_close(bits(void*, zeros), 8, 2);
+    assert(heap_open(LargestBlock + 1, false, 7, 1) == null, "nothing is that large");
+}
+
+// Lost blocks, together for each place in the program.
+test() {
+    var before: Losses; heap_losses(&before);
+    for (var i: usize = 0 .. 5) { heap_open(10, false, 21, 4); }
+    heap_open(100, false, 22, 5);
+    heap_close(heap_open(1000, false, 22, 5), 8, 5);
+    var after: Losses; heap_losses(&after);
+    assert(after.blocks == before.blocks + 6 && after.bytes == before.bytes + 150, "how much");
+    var found: u32 = 0;
+    for (var i: usize = 0 .. after.count) {
+        var loss = &after.places[i];
+        if loss.path == 21 { assert(loss.blocks == 5 && loss.bytes == 50 && loss.thread == 4, "five from one place"); found++; }
+        if loss.path == 22 { assert(loss.blocks == 1 && loss.bytes == 100 && loss.thread == 5, "one from another"); found++; }
+    }
+    assert(found == 2, "both places");
+}
+
+// Memory that came back is used again, but not before much more has come back.
+test() {
+    var first = heap_open(1000, false, 7, 1);
+    heap_close(first, 8, 1);
+    for (var i: usize = 0 .. 100) {
+        var next = heap_open(1000, false, 7, 1);
+        assert(next != first, "not at once");
+        heap_close(next, 8, 1);
+    }
+    var large: usize = 4194304;
+    for (var bytes: usize = 0; bytes <= ReturnedMost; bytes += large) { heap_close(heap_open(large, false, 7, 1), 8, 1); }
+    var found = false;
+    for (var i: usize = 0 .. 200) { found ||= heap_open(1000, false, 7, 1) == first; }
+    assert(found, "but some time");
+}

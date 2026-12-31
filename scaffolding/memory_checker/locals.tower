@@ -1,0 +1,73 @@
+import tower;
+import .checker.callers;
+import .race_checker.system;
+import shadow;
+
+// Variables whose address a function takes lie here and not on the stack, so whoever still
+// uses them after the function has returned is found. Each thread has a ring of frames for
+// every size, and always takes the one that has not been used for the longest time.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/asan/asan_fake_stack.cpp FakeStack::Allocate, SetShadow adapted
+//   Differs: a ring has 1 MiB for each size, and its frames say themselves whether they are in use
+struct LocalRing { frames: u64; next: u64; used: u64; }
+struct Locals { rings: LocalRing[11]; }
+var SmallestFrame: u64 = 64;
+var LargestFrame: u64 = 65536;      // functions that need more keep them on the stack
+var RingBytes: u64 = 1048576;
+
+struct FrameSize { bytes: u64; kind: usize; }
+fn frame_size(size: u64): FrameSize {
+    var out: FrameSize = {bytes: SmallestFrame, kind: 0};
+    while out.bytes < size { out.bytes *= 2; out.kind++; }
+    return out;
+}
+// The last 8 bytes of a frame are behind all variables: twice the address of the name of the
+// function that has used it last, and 1 more while it does.
+fn frame_end(frame: u64, bytes: u64): u64* { return bits(u64*, frame + bytes - 8); }
+
+// The place for this many bytes, or 0 if they have to stay on the stack.
+fn locals_open(size: u64): u64 {
+    if size > LargestFrame { return 0; }
+    var frame = frame_size(size);
+    var caller = caller_now();
+    if caller.more == null { caller.more = race_memory(sizeof(Locals)); }
+    var ring = &bits(Locals*, caller.more).rings[frame.kind];
+    if ring.frames == 0 {
+        ring.frames = bits(u64, race_memory(convert(usize, RingBytes)));
+        mark(ring.frames, RingBytes, MarkOver);
+    }
+    if ring.used == RingBytes / frame.bytes { return 0; }
+    ring.used++;
+    loop {
+        var place = ring.frames + ring.next;
+        ring.next = (ring.next + frame.bytes) % RingBytes;
+        var end = frame_end(place, frame.bytes);
+        if (*end & 1) != 0 { continue; }
+        *end = bits(u64, caller.frames[caller.depth].name) * 2 + 1;
+        mark(place, frame.bytes, MarkUsable);
+        return place;
+    }
+}
+fn locals_close(place: u64, size: u64): void {
+    var frame = frame_size(size);
+    *frame_end(place, frame.bytes) -= 1;
+    bits(Locals*, caller_now().more).rings[frame.kind].used--;
+    mark(place, frame.bytes, MarkOver);
+}
+
+// The frame that has this address, and the function that has used it last.
+struct LocalFrame { place: u64; name: u8*; }
+fn locals_near(address: u64): LocalFrame {
+    for (var caller = callers.all; caller != null; caller = caller.next) {
+        if caller.more == null { continue; }
+        var bytes = SmallestFrame;
+        foreach (var &ring in &bits(Locals*, caller.more).rings) {
+            if ring.frames != 0 && address - ring.frames < RingBytes {
+                var place = address - (address - ring.frames) % bytes;
+                return {place: place, name: bits(u8*, *frame_end(place, bytes) >>> 1)};
+            }
+            bytes *= 2;
+        }
+    }
+    return default;
+}

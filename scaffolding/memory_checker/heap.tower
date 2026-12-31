@@ -1,0 +1,173 @@
+import tower;
+import .library.atomics;
+import .race_checker.paths;
+import .race_checker.system;
+import shadow;
+
+// The heap of the checked program. Marks around every block find whoever goes beyond its ends.
+// A block that the program gives back stays unused for a while, so whoever still uses it is
+// found, too.
+struct Block {
+    size: usize;
+    opened: u32;        // the path to where the program got it
+    closed: u32;        // and to where it gave it back, PathNone before that
+    opener: u32;        // the threads that did so
+    closer: u32;
+    next: Block*;       // the one that came back after it, or the next free one
+}
+
+// A block needs 32 bytes in front of it for the header, and behind it a border that grows with
+// it, because a large array is often missed by more. The sum is rounded up to one of four sizes
+// for each power of two.
+var SmallestBorder: usize = 16;
+var LargestBorder: usize = 2048;
+var LargestBlock: usize = 1099511627776; // 1 TiB. More is a mistake
+struct BlockSpace { bytes: usize; kind: usize; }
+fn block_space(size: usize): BlockSpace {
+    var border = SmallestBorder + (size / 8 < LargestBorder ? size / 8 : LargestBorder);
+    var bytes = sizeof(Block) + size + border;
+    var step: usize = 16;
+    var kind: usize = 0;
+    while step * 8 < bytes { step *= 2; kind += 4; }
+    var steps = (bytes + step - 1) / step;
+    return {bytes: step * steps, kind: kind + steps - 1};
+}
+
+struct FreeBlocks { busy: u32; first: Block*; }
+var free_blocks: FreeBlocks[144];   // one list for each kind
+
+// Memory that no block has had yet. It comes in pieces, and large blocks have one of their own.
+struct Unused { busy: u32; next: u64; left: usize; }
+var unused: Unused;
+fn unused_take(bytes: usize): Block* {
+    if bytes > PieceBytes / 16 { return bits(Block*, race_system_memory(bytes)); }
+    spin_enter(&unused.busy);
+    defer spin_leave(&unused.busy);
+    if unused.left < bytes {
+        var piece = race_system_memory(PieceBytes);
+        if piece == null { return null; }
+        mark(bits(u64, piece), PieceBytes, MarkHeap);
+        unused = {busy: unused.busy, next: bits(u64, piece), left: PieceBytes};
+    }
+    unused.next += bytes;
+    unused.left -= bytes;
+    return bits(Block*, unused.next - bytes);
+}
+
+// Whoever reads a new block before writing to it should not find zeros there by luck.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/asan/asan_flags.inc max_malloc_fill_size, malloc_fill_byte ported
+var FreshByte: u8 = 0xbe;
+var FreshBytes: usize = 4096;
+
+// Null if the system has no more memory.
+fn heap_open(size: usize, zeros: bool, path: u32, thread: u32): void* {
+    if size > LargestBlock { return null; }
+    var space = block_space(size);
+    var list = &free_blocks[space.kind];
+    spin_enter(&list.busy);
+    var block = list.first;
+    if block != null { list.first = block.next; }
+    spin_leave(&list.busy);
+    if block == null {
+        block = unused_take(space.bytes);
+        if block == null { return null; }
+    }
+    *block = {size: size, opened: path, opener: thread, ..default};
+    var place = bits(u64, block);
+    var start = bits(u64, block + 1);
+    mark(place, space.bytes, MarkHeap);
+    *mark_at(place) = MarkBlock;
+    mark_usable(start, size);
+    if zeros { fill(bits(u8*, start), 0, size); } else { fill(bits(u8*, start), FreshByte, size < FreshBytes ? size : FreshBytes); }
+    return bits(void*, start);
+}
+
+// Whether a block starts at this address, also one that has come back.
+fn block_known(address: u64): bool {
+    var marks = mark_at(address - sizeof(Block));
+    return marks != null && (address & 15) == 0 && *marks == MarkBlock;
+}
+
+// Blocks that came back. The first ones may be used again when there is too much of them.
+struct Returned { busy: u32; bytes: usize; first: Block*; last: Block*; }
+var returned: Returned;
+var ReturnedMost: usize = 67108864;
+
+// The program gives back a block. False if it has done so before.
+fn heap_close(address: void*, path: u32, thread: u32): bool {
+    var block = bits(Block*, address) - 1;
+    if tower_atomic_compare_exchange_acq_rel_u32(&block.closed, PathNone, path) != PathNone { return false; }
+    block.closer = thread;
+    block.next = null;
+    mark(bits(u64, address), block.size, MarkReturned);
+    spin_enter(&returned.busy);
+    if returned.last == null { returned.first = block; } else { returned.last.next = block; }
+    returned.last = block;
+    returned.bytes += block_space(block.size).bytes;
+    while returned.bytes > ReturnedMost {
+        var oldest = returned.first;
+        returned.first = oldest.next;
+        if oldest.next == null { returned.last = null; }
+        var space = block_space(oldest.size);
+        returned.bytes -= space.bytes;
+        var list = &free_blocks[space.kind];
+        spin_enter(&list.busy);
+        oldest.next = list.first;
+        list.first = oldest;
+        spin_leave(&list.busy);
+    }
+    spin_leave(&returned.busy);
+    return true;
+}
+
+// The last block that starts before this address and may reach it, or null.
+fn block_before(address: u64): Block* {
+    for (var at = address & ~convert(u64, 7); ; at -= 8) {
+        var marks = mark_at(at);
+        if marks == null { return null; }
+        if *marks == MarkBlock { return bits(Block*, at); }
+        // Something else than blocks is here.
+        if *marks > MarkReturned || *marks >= 8 && *marks < MarkHeap { return null; }
+    }
+    return null;
+}
+// The block that this address belongs to, or is closest to. Null if there is none.
+fn block_near(address: u64): Block* {
+    var block = block_before(address);
+    if block == null || address >= bits(u64, block + 1) { return block; }
+    // In front of a block, which may also be behind another one.
+    var other = block_before(bits(u64, block) - 1);
+    if other == null { return block; }
+    var behind = address - bits(u64, other + 1) - other.size;
+    return behind < bits(u64, block + 1) - address ? other : block;
+}
+
+// What the program has not given back, together for all blocks that it got at the same place.
+struct Loss { path: u32; thread: u32; blocks: u64; bytes: u64; }
+struct Losses { blocks: u64; bytes: u64; count: usize; places: Loss[16]; }
+fn heap_losses(out: Losses*): void {
+    *out = default;
+    for (var row: usize = 0 .. RowLength) {
+        if shadow.rows[row] == null { continue; }
+        for (var chunk: usize = 0 .. RowLength) {
+            var marks = shadow.rows[row][chunk];
+            if marks == null { continue; }
+            for (var i: usize = 0; i < convert(usize, ChunkBytes) / 8; i++) {
+                if marks[i] != MarkBlock { continue; }
+                var block = bits(Block*, (convert(u64, row) << 32) + (convert(u64, chunk) << 16) + convert(u64, i * 8));
+                if block.closed == PathNone { loss_add(out, block); }
+            }
+        }
+    }
+}
+fn loss_add(losses: Losses*, block: Block*): void {
+    losses.blocks++;
+    losses.bytes += block.size;
+    var at: usize = 0;
+    while at < losses.count && losses.places[at].path != block.opened { at++; }
+    if at == countof(losses.places) { return; }
+    if at == losses.count { losses.places[losses.count++] = {path: block.opened, thread: block.opener, ..default}; }
+    losses.places[at].blocks++;
+    losses.places[at].bytes += block.size;
+}

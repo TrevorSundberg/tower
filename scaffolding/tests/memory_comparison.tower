@@ -1,0 +1,47 @@
+import tower;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.child_process;
+import .library.file_system;
+import .library.libc;
+
+// Our memory checker beside LLVM's, as long as LLVM's runs on this system:
+//
+//     memory_comparison OURS LLVMS     both are tests/memory_programs.tower with a checker
+//
+// Each program makes every mistake. What LLVM's checker finds has to be found by ours, too.
+var OurStatus: i32 = 23;        // MemoryFault in scaffolding/memory_checker/report.tower
+var LlvmStatus: i32 = 1;        // and 23 for memory that is never given back
+
+fn run(program: u8*, name: u8*): i32 {
+    var arguments: u8*[3] = {program, name, null};
+    var process: ChildProcess = default;
+    if !process_start(&process, &arguments[0], "output.txt") || !process_wait(&process) { trap("Cannot start a program", 0); }
+    return process.status;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 3 { puts("usage: memory_comparison OURS LLVMS"); return 2; }
+    var list: ByteBuffer = default; defer bytes_dispose(&list);
+    if run(argv[1], "correct") != 0 || run(argv[2], "correct") != 0 { puts("A checker does not accept the correct programs"); return 1; }
+    if run(argv[1], "list") != 0 || file_read_all("output.txt", 65536, &list) != FileError.None { puts("Cannot read the list of mistakes"); return 1; }
+    var only_llvm: u32 = 0; var only_ours: u32 = 0; var both: u32 = 0;
+    var start: usize = 0;
+    for (var at: usize = 0 .. list.length) {
+        if list.data[at] != b'\n' { continue; }
+        list.data[at] = 0;
+        if at > start && list.data[at - 1] == b'\r' { list.data[at - 1] = 0; }
+        var name = &list.data[start];
+        start = at + 1;
+        var status = run(argv[2], name);
+        var ours = run(argv[1], name) == OurStatus;
+        var llvms = status == LlvmStatus || status == OurStatus;
+        if ours && llvms { both++; continue; }
+        puts(ours ? "Only our checker finds:" : llvms ? "ONLY LLVM'S CHECKER FINDS:" : "NOBODY FINDS:");
+        puts(name);
+        if ours { only_ours++; } else { only_llvm++; }
+    }
+    puts("Mistakes that both checkers find:"); print(both);
+    return only_llvm == 0 && both != 0 ? 0 : 1;
+}

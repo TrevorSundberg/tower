@@ -1,0 +1,162 @@
+import tower;
+import .checker.callers;
+import .checker.text;
+import .library.optimization;
+import .race_checker.paths;
+import .race_checker.system;
+import globals;
+import heap;
+import locals;
+import shadow;
+
+// The texts about wrong uses of memory.
+//
+//     ==================
+//     WRONG USE OF MEMORY: write of 1 byte at 0x1f2a5c18, right behind a block of 8 bytes
+//     By the main thread:
+//         #0 write_byte (program+0x1a2b)
+//         #1 behind_block
+//         #2 main
+//
+//     The block was allocated by the main thread:
+//         ...
+
+// The exit status after a fault.
+var MemoryFault: i32 = 23;
+
+// `wrong` is the first of the bytes that the program may not use.
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn report_access(address: u64, size: u64, write: bool, where: u64, wrong: u64): void {
+    var caller = caller_now();
+    report_start();
+    put("WRONG USE OF MEMORY: "); put(write ? "write of " : "read of "); put_count(size, "byte"); put(" at "); put_address(address);
+    if wrong != address { put(". The first "); put_count(wrong - address, "byte"); put(" would be correct, but then"); }
+    put_around(wrong, caller_path(caller, where), caller.number);
+}
+// Whether the address belongs to a block or a variable of checked code.
+fn known_place(address: u64): bool {
+    return block_near(address) != null || locals_near(address).name != null || caller_of_stack(address) != null || global_near(address) != null;
+}
+// The program gives back something that is no block, or no longer.
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn report_return(address: u64, where: u64): void {
+    var caller = caller_now();
+    report_start();
+    put("WRONG USE OF MEMORY: the program gives back "); put_address(address);
+    if block_known(address) { put(" twice"); }
+    put_around(address, caller_path(caller, where), caller.number);
+}
+
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn report_overlap(from: u64, to: u64, size: u64, where: u64): void {
+    var caller = caller_now();
+    report_start();
+    put("WRONG USE OF MEMORY: memcpy of "); put_count(size, "byte"); put(" from "); put_address(from); put(" to "); put_address(to);
+    put(" overlaps");
+    put_around(to, caller_path(caller, where), caller.number);
+}
+
+// What is at this address or closest to it, and who has come there. Ends the program.
+fn put_around(address: u64, path: u32, thread: u32): void {
+    var block = block_near(address);
+    if block != null {
+        put_distance(address, bits(u64, block + 1), block.size);
+        put("a block of "); put_count(block.size, "byte");
+        if block.closed != PathNone { put(" that it has given back before"); }
+    } else if address < ChunkBytes { put(", near the address 0"); }
+    else { put_variable(address); }
+    put("\nBy "); put_thread(thread); put(":\n");
+    put_path(path);
+    if block != null {
+        put("The block was allocated by "); put_thread(block.opener); put(":\n");
+        put_path(block.opened);
+        if block.closed != PathNone {
+            put("It was given back by "); put_thread(block.closer); put(":\n");
+            put_path(block.closed);
+        }
+    }
+    report_end(MemoryFault);
+}
+// Where the address is, seen from something else.
+fn put_distance(address: u64, start: u64, size: u64): void {
+    put(", ");
+    if address < start { put_count(start - address, "byte"); put(" before "); }
+    else if address == start { put("at the start of "); }
+    else if address < start + size { put_count(address - start, "byte"); put(" after the start of "); }
+    else if address == start + size { put("right behind "); }
+    else { put_count(address - start - size, "byte"); put(" behind the end of "); }
+}
+fn put_variable(address: u64): void {
+    var frame = locals_near(address);
+    var caller = caller_of_stack(address);
+    if caller != null { frame = {place: stack_frame(address), name: caller_function(caller, address) ?? "a function"}; }
+    if frame.name != null {
+        put(*mark_at(address) == MarkOver ? ", after the return of " : ", beside the variables of ");
+        put(frame.name);
+        if frame.place != 0 { put_locals(*bits(u8**, frame.place + 8)); }
+        return;
+    }
+    var global = global_near(address);
+    if global == null { put(", in memory that nobody has allocated"); return; }
+    put_distance(address, global.start, global.size);
+    put("the global variable "); put_name(global.name); put(" of "); put_count(global.size, "byte");
+}
+// Without what Tower puts before the name.
+fn put_name(name: u8*): void {
+    var prefix = "tower.global.";
+    var at: usize = 0;
+    while prefix[at] != 0 && name[at] == prefix[at] { at++; }
+    put(prefix[at] == 0 ? name + at : name);
+}
+
+// Where the variables of a function begin on the stack. Its first 8 bytes there have this
+// value, and the next 8 the address of a text about them. 0 if there is none.
+//
+// Upstream: llvm@19.1.1 llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp FunctionStackPoisoner::processStaticAllocas (BasePlus0, BasePlus1) ported
+var FrameMagic: u64 = 0x41b58ab3;
+fn stack_frame(address: u64): u64 {
+    for (var at = address & ~convert(u64, 31); ; at -= 32) {
+        var marks = mark_at(at);
+        if marks == null { return 0; }
+        if *marks == MarkStack && *bits(u64*, at) == FrameMagic { return at; }
+    }
+    return 0;
+}
+// The text has the count of the variables, and for each its distance from the start, its
+// size, the length of its name and the name.
+//
+// Upstream: llvm@19.1.1 llvm/lib/Transforms/Utils/ASanStackFrameLayout.cpp ComputeASanStackFrameDescription ported
+fn put_locals(words: u8*): void {
+    put(": ");
+    for (var count = read_number(&words); count != 0; count--) {
+        read_number(&words);
+        var size = read_number(&words);
+        var length = read_number(&words);
+        put_bytes(words, convert(usize, length)); put(" of "); put_count(size, "byte");
+        words += convert(usize, length) + 1;
+        if count != 1 { put(", "); }
+    }
+}
+// Reads the number and the space behind it.
+fn read_number(words: u8**): u64 {
+    var number: u64 = 0;
+    while **words >= b'0' && **words <= b'9' { number = number * 10 + convert(u64, **words - b'0'); *words += 1; }
+    *words += 1;
+    return number;
+}
+
+// The program ends. Everything that it has not given back is lost.
+fn report_losses(): void {
+    var losses: Losses;
+    heap_losses(&losses);
+    if losses.blocks == 0 { return; }
+    report_start();
+    put("LOST MEMORY: the program ends and has not given back "); put_count(losses.bytes, "byte"); put(" in "); put_count(losses.blocks, "block"); put("\n\n");
+    for (var i: usize = 0 .. losses.count) {
+        var loss = &losses.places[i];
+        put_count(loss.bytes, "byte"); put(" in "); put_count(loss.blocks, "block"); put(" allocated by "); put_thread(loss.thread); put(":\n");
+        put_path(loss.path);
+    }
+    if losses.count == countof(losses.places) { put("Others are not shown.\n"); }
+    report_end(MemoryFault);
+}

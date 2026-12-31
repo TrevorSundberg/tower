@@ -1,0 +1,119 @@
+import tower;
+import .library.link_name;
+import .library.optimization;
+import .race_checker.paths;
+import .race_checker.system;
+
+// The threads of a checked program, and the functions that each of them is in. Every checked
+// function calls caller_enter when it starts and caller_leave when it ends.
+//
+// A checker finds the current thread by the stack that it runs on. That needs no storage of
+// the system for each thread, which Tower cannot name yet, and it is as quick.
+struct Caller {
+    stack_low: u64;
+    stack_size: u64;
+    depth: usize;           // the function that it is in
+    frames: Frame*;         // the first one lowest
+    places: u64*;           // where the part of the stack ends that each of them has
+    number: u32;            // 0 is the main thread
+    next: Caller*;          // among all
+    next_ended: Caller*;
+    more: void*;            // what the checker keeps for the thread beside this
+    cache: PathCache;
+}
+var FramesPerCaller: usize = 65536;
+
+// Two tables lead from an address on a stack to its thread, one step for each 64 KiB.
+struct Callers { busy: u32; count: u32; all: Caller*; ended: Caller*; stacks: Caller**[65536]; }
+var callers: Callers;
+
+// The checker forgets what it knows about this memory, because it starts or ends to be a stack.
+extern fn checker_stack_renew(low: u64, size: u64): void;
+
+[llvm_intrinsic("llvm.stacksave.p0")] fn stack_position(): void* { var here: u8 = 0; return &here; }
+
+fn caller_now(): Caller* {
+    var here = bits(u64, stack_position());
+    var row = callers.stacks[convert(usize, (here >>> 32) & 0xffff)];
+    if row != null {
+        var caller = row[convert(usize, (here >>> 16) & 0xffff)];
+        if caller != null && here - caller.stack_low < caller.stack_size { return caller; }
+    }
+    return caller_found(here);
+}
+// The thread is new, or it has not used this part of its stack yet.
+[optimize(OptimizeCold | OptimizeNoInline)]
+fn caller_found(here: u64): Caller* {
+    var caller = caller_of_stack(here) ?? caller_open();
+    spin_enter(&callers.busy);
+    var row = &callers.stacks[convert(usize, (here >>> 32) & 0xffff)];
+    if *row == null { *row = bits(Caller**, race_memory(65536 * sizeof(Caller*))); }
+    (*row)[convert(usize, (here >>> 16) & 0xffff)] = caller;
+    spin_leave(&callers.busy);
+    return caller;
+}
+fn caller_of_stack(address: u64): Caller* {
+    spin_enter(&callers.busy);
+    defer spin_leave(&callers.busy);
+    for (var caller = callers.all; caller != null; caller = caller.next) {
+        if address - caller.stack_low < caller.stack_size { return caller; }
+    }
+    return null;
+}
+fn caller_open(): Caller* {
+    var low: u64 = 0;
+    var high: u64 = 0;
+    race_system_stack(&low, &high);
+    checker_stack_renew(low, high - low);
+    spin_enter(&callers.busy);
+    if callers.count == 0 { paths_start(); }
+    var caller = callers.ended;
+    if caller != null { callers.ended = caller.next_ended; }
+    else {
+        caller = bits(Caller*, race_memory(sizeof(Caller)));
+        caller.frames = bits(Frame*, race_memory(FramesPerCaller * sizeof(Frame)));
+        caller.frames[0].path = PathStart;
+        caller.places = bits(u64*, race_memory(FramesPerCaller * sizeof(u64)));
+        caller.next = callers.all;
+        callers.all = caller;
+    }
+    caller.depth = 0;
+    caller.number = callers.count++;
+    caller.stack_low = low;
+    caller.stack_size = high - low;
+    spin_leave(&callers.busy);
+    if caller.number != 0 { race_system_watch(bits(void*, caller)); }
+    return caller;
+}
+// The thread ends, and the system may use the memory of its stack for anything. See race_system_watch.
+export fn stack_leave(thread: void*): void {
+    var caller = bits(Caller*, thread);
+    checker_stack_renew(caller.stack_low, caller.stack_size);
+    spin_enter(&callers.busy);
+    caller.stack_size = 0;
+    caller.next_ended = callers.ended;
+    callers.ended = caller;
+    spin_leave(&callers.busy);
+}
+
+// `place` is the lower end of what the function has on the stack.
+fn caller_enter(name: u8*, place: u64): void {
+    var caller = caller_now();
+    var depth = ++caller.depth;
+    if depth == FramesPerCaller { race_refuse("a thread is in too many functions at once"); }
+    caller.frames[depth] = {name: name, path: PathNone};
+    caller.places[depth] = place;
+}
+fn caller_leave(): void { caller_now().depth--; }
+
+// The path to the instruction at `where` in the function that the thread is in.
+fn caller_path(caller: Caller*, where: u64): u32 {
+    return instruction_path(&caller.cache, &caller.frames[caller.depth], where);
+}
+// The function that has this address among its variables, or null.
+fn caller_function(caller: Caller*, address: u64): u8* {
+    for (var depth: usize = 1; depth <= caller.depth; depth++) {
+        if caller.places[depth] <= address { return caller.frames[depth].name; }
+    }
+    return null;
+}

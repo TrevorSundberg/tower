@@ -1,14 +1,15 @@
 import tower;
 import .library.byte_span;
+import .library.decimal_text;
 
 // Adds the calls of a checker to a module of LLVM text and makes an object of it:
 //
-//     instrument_llvm memory  INPUT.ll OUTPUT.o     memory errors, for LLVM's AddressSanitizer
+//     instrument_llvm memory  INPUT.ll OUTPUT.o     memory errors, for our scaffolding/memory_checker
+//     instrument_llvm address INPUT.ll OUTPUT.o     memory errors, for LLVM's AddressSanitizer
 //     instrument_llvm races   INPUT.ll OUTPUT.o     data races, for our scaffolding/race_checker
 //     instrument_llvm thread  INPUT.ll OUTPUT.o     data races, for LLVM's ThreadSanitizer
 //
-// An output that ends in .ll gets text, which the old CMake lanes give to Clang. They write
-// `address` for `memory`.
+// An output that ends in .ll gets text, which the old CMake lanes give to Clang.
 //
 // LLVM's passes choose where the calls go. They work for every system. Only Clang's driver
 // refuses the ones for which LLVM has no runtime, so this program calls the passes itself.
@@ -72,6 +73,13 @@ extern fn LLVMBuildIntToPtr(builder: void*, value: void*, type: void*, name: u8*
 extern fn LLVMReplaceAllUsesWith(value: void*, other: void*): void;
 extern fn LLVMGetCalledValue(call: void*): void*;
 extern fn LLVMGetIntrinsicID(function: void*): u32;
+extern fn LLVMParseCommandLineOptions(count: i32, options: u8**, overview: u8*): void;
+extern fn LLVMGetNamedGlobal(module: void*, name: u8*): void*;
+extern fn LLVMDeleteGlobal(global: void*): void;
+extern fn LLVMInt32TypeInContext(context: void*): void*;
+extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
+extern fn LLVMGetBasicBlockTerminator(block: void*): void*;
+extern fn LLVMDeleteFunction(function: void*): void;
 extern fn LLVMGetTargetFromTriple(triple: u8*, target: void**, error: u8**): i32;
 extern fn LLVMCreateTargetMachine(target: void*, triple: u8*, cpu: u8*, features: u8*, level: u32, relocation: u32, model: u32): void*;
 extern fn LLVMDisposeTargetMachine(machine: void*): void;
@@ -90,6 +98,7 @@ extern fn puts(text: u8*): i32;
 var FunctionAttributes: u32 = ~convert(u32, 0);
 var ReturnVerificationStatus: u32 = 2;
 var PrivateLinkage: u32 = 9;
+var ReturnOpcode: u32 = 1;
 var VariableOpcode: u32 = 26;   // alloca
 var LoadOpcode: u32 = 27;
 var StoreOpcode: u32 = 28;
@@ -107,11 +116,14 @@ struct Instrumentation {
     keeps_frames: bool; // the runtime finds a stack through frame pointers
     threads: bool;      // looks for data races
     races: bool;        // for our own race checker
+    memory: bool;       // for our own memory checker
 }
 
 fn instrumentation_of(kind: u8*, out: Instrumentation*): bool {
     var name = text_span(kind);
-    if span_equal(name, "memory") || span_equal(name, "address") {
+    if span_equal(name, "memory") {
+        *out = {attribute: "sanitize_address", passes: "asan", memory: true, ..default};
+    } else if span_equal(name, "address") {
         *out = {attribute: "sanitize_address", passes: "asan", keeps_frames: true, ..default};
     } else if span_equal(name, "thread") {
         *out = {attribute: "sanitize_thread", passes: "tsan-module,function(tsan)", threads: true, ..default};
@@ -206,18 +218,62 @@ fn check_other_sizes(context: void*, module: void*): void {
 fn name_functions(context: void*, module: void*): void {
     var entry = LLVMGetNamedFunction(module, "__tsan_func_entry");
     if entry == null { return; }
-    var prefix = "tower.fn.";   // Tower puts it before the name of a function that is not exported
     for (var at = LLVMGetFirstUse(entry); at != null; at = LLVMGetNextUse(at)) {
         var call = LLVMGetUser(at);
-        var length: usize = 0;
-        var name = LLVMGetValueName2(LLVMGetBasicBlockParent(LLVMGetInstructionParent(call)), &length);
-        if span_starts_with({data: name, length: length}, prefix) { name += text_length(prefix); length -= text_length(prefix); }
-        var text = LLVMConstStringInContext(context, name, convert(u32, length), 0);
-        var global = LLVMAddGlobal(module, LLVMTypeOf(text), "race.name");
-        LLVMSetInitializer(global, text);
-        LLVMSetGlobalConstant(global, 1);
-        LLVMSetLinkage(global, PrivateLinkage);
-        LLVMSetOperand(call, 0, global);
+        LLVMSetOperand(call, 0, function_name(context, module, LLVMGetBasicBlockParent(LLVMGetInstructionParent(call))));
+    }
+}
+fn function_name(context: void*, module: void*, function: void*): void* {
+    var prefix = "tower.fn.";   // Tower puts it before the name of a function that is not exported
+    var length: usize = 0;
+    var name = LLVMGetValueName2(function, &length);
+    if span_starts_with({data: name, length: length}, prefix) { name += text_length(prefix); length -= text_length(prefix); }
+    return private_global(module, LLVMConstStringInContext(context, name, convert(u32, length), 0), "checker.name", 1);
+}
+fn private_global(module: void*, value: void*, name: u8*, constant: i32): void* {
+    var global = LLVMAddGlobal(module, LLVMTypeOf(value), name);
+    LLVMSetInitializer(global, value);
+    LLVMSetGlobalConstant(global, constant);
+    LLVMSetLinkage(global, PrivateLinkage);
+    return global;
+}
+
+// The form in which LLVM's pass writes the calls for our memory checker. It leaves all
+// decisions to the calls, and works the same way for every system.
+fn choose_memory_calls(): void {
+    var options: u8*[10] = {"instrument_llvm",
+        "-asan-instrumentation-with-call-threshold=0", "-asan-max-inline-poisoning-size=0", "-asan-mapping-offset=0",
+        "-asan-globals-live-support=0", "-asan-use-odr-indicator=0", "-asan-guard-against-version-mismatch=0",
+        "-asan-destructor-kind=none", "-asan-use-after-return=always", "-asan-stack-dynamic-alloca=0"};
+    LLVMParseCommandLineOptions(convert(i32, countof(options)), &options[0], null);
+}
+// Every function calls checker_enter when it starts and checker_leave when it ends, so a
+// report can name the functions that the program is in. LLVM's pass has written a function
+// that hands over the global variables of the module. The checker calls that one when it sees
+// the module for the first time, because not every system would call it.
+fn call_for_functions(context: void*, module: void*): void {
+    var globals = LLVMGetNamedFunction(module, "asan.module_ctor");
+    LLVMDeleteGlobal(LLVMGetNamedGlobal(module, "llvm.global_ctors"));
+    var state: void*[2] = {LLVMConstInt(LLVMInt32TypeInContext(context), 0, 0), globals};
+    var part = private_global(module, LLVMConstStructInContext(context, &state[0], 2, 0), "checker.module", 0);
+    var types: void*[2] = {LLVMTypeOf(part), LLVMTypeOf(part)};
+    var enter_type = LLVMFunctionType(LLVMVoidTypeInContext(context), &types[0], 2, 0);
+    var leave_type = LLVMFunctionType(LLVMVoidTypeInContext(context), null, 0, 0);
+    var enter = LLVMAddFunction(module, "checker_enter", enter_type);
+    var leave = LLVMAddFunction(module, "checker_leave", leave_type);
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        if LLVMIsDeclaration(function) != 0 || function == globals { continue; }
+        var arguments: void*[2] = {function_name(context, module, function), part};
+        LLVMPositionBuilderBefore(builder, LLVMGetFirstInstruction(LLVMGetFirstBasicBlock(function)));
+        LLVMBuildCall2(builder, enter_type, enter, &arguments[0], 2, "");
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            var end = LLVMGetBasicBlockTerminator(block);
+            if LLVMGetInstructionOpcode(end) != ReturnOpcode { continue; }
+            LLVMPositionBuilderBefore(builder, end);
+            LLVMBuildCall2(builder, leave_type, leave, null, 0, "");
+        }
     }
 }
 
@@ -292,6 +348,32 @@ fn refuses_races(module: void*): bool {
             "The race checker calls this function itself, so leave out the module that defines it:");
 }
 
+// The pass calls a function for each size of a function's variables. Our checker has one for all.
+fn join_functions(module: void*, prefix: u8*, name: u8*): void {
+    for (var kind: u32 = 0; kind <= 10; kind++) {
+        var digits: DecimalText;
+        var text: u8[NameLimit];
+        call_name(prefix, {data: &digits[0], length: decimal_unsigned(&digits[0], kind)}, &text[0]);
+        var function = LLVMGetNamedFunction(module, &text[0]);
+        if function == null { continue; }
+        var joined = LLVMGetNamedFunction(module, name);
+        if joined == null { LLVMSetValueName2(function, name, text_length(name)); continue; }
+        LLVMReplaceAllUsesWith(function, joined);
+        LLVMDeleteFunction(function);
+    }
+}
+
+// Our memory checker starts the program, ends it, and has a heap of its own.
+fn rename_for_memory(module: void*): void {
+    join_functions(module, "__asan_stack_malloc_always_", "checker_locals_open");
+    join_functions(module, "__asan_stack_free_", "checker_locals_close");
+    var prefix = "memory_call_";
+    rename_calls(module, prefix, "exit malloc calloc realloc free HeapAlloc HeapReAlloc HeapFree");
+    rename_calls(module, prefix, "memcpy memmove memset memcmp strlen strcmp strncmp puts fread fwrite");
+    var main = LLVMGetNamedFunction(module, "main");
+    if main != null && LLVMIsDeclaration(main) == 0 { LLVMSetValueName2(main, "checked_main", text_length("checked_main")); }
+}
+
 fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
     if LLVMGetNamedFunction(module, "__asan_init") != null || LLVMGetNamedFunction(module, "__tsan_init") != null
         || LLVMGetNamedFunction(module, "__tsan_func_entry") != null {
@@ -299,6 +381,10 @@ fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
         return false;
     }
     if kind.races && refuses_races(module) { return false; }
+    if kind.memory && LLVMGetNamedGlobal(module, "llvm.global_ctors") != null {
+        puts("Our memory checker does not know functions that run before main yet");
+        return false;
+    }
     var wanted = LLVMGetEnumAttributeKindForName(kind.attribute, text_length(kind.attribute));
     if wanted == 0 { puts("This LLVM does not know the attribute of the checker"); return false; }
     var checked = LLVMCreateEnumAttribute(context, wanted, 0);
@@ -322,6 +408,10 @@ fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
     if kind.races {
         name_functions(context, module);
         rename_for_races(module);
+    }
+    if kind.memory {
+        call_for_functions(context, module);
+        rename_for_memory(module);
     }
     puts("Instrumented function definitions:");
     print(definitions);
@@ -364,12 +454,13 @@ fn instrument_file(kind: Instrumentation*, input: u8*, output: u8*): bool {
 export fn main(argc: i32, argv: u8**): i32 {
     var kind: Instrumentation = default;
     if argc != 4 || !instrumentation_of(argv[1], &kind) {
-        puts("usage: instrument_llvm memory|races|thread INPUT.ll OUTPUT.o|OUTPUT.ll");
+        puts("usage: instrument_llvm memory|address|races|thread INPUT.ll OUTPUT.o|OUTPUT.ll");
         return 2;
     }
     if span_equal(argv[2], argv[3]) {
         puts("Instrumentation output must differ from the frozen input");
         return 2;
     }
+    if kind.memory { choose_memory_calls(); }
     return instrument_file(&kind, argv[2], argv[3]) ? 0 : 1;
 }

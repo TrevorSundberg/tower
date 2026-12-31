@@ -1,0 +1,91 @@
+import tower;
+import .library.optimization;
+import .race_checker.system;
+
+// Which bytes of its memory the program may use. Every 8 bytes have a mark:
+//
+//     0            all of them
+//     1 to 7       only so many, the first ones
+//     from 0x80    none, and the mark says why
+//
+// LLVM's pass writes the marks beside variables on the stack, so the others are LLVM's too.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/asan/asan_internal.h kAsanHeapLeftRedzoneMagic and the others ported
+var MarkUsable: u8 = 0;
+var MarkBlock: u8 = 0xfb;       // the header of a block of the heap starts here
+var MarkHeap: u8 = 0xfa;        // between two blocks
+var MarkReturned: u8 = 0xfd;    // in a block that the program has given back
+var MarkStack: u8 = 0xf1;       // the lower end of a function's variables. Up to 0xf3 are beside them
+var MarkOver: u8 = 0xf5;        // variables of a function that has returned
+var MarkGlobal: u8 = 0xf9;      // beside a global variable
+var MarkNothing: u8 = 0xfe;     // near address 0
+
+// Two tables lead from an address to the marks for its 64 KiB, so nothing depends on where a
+// system puts programs, heaps and stacks. Without marks the program may use the memory:
+// nobody has said anything about it.
+var ChunkBytes: u64 = 65536;
+var RowBytes: u64 = 4294967296;
+var RowLength: usize = 65536;
+struct Shadow { busy: u32; rows: u8**[RowLength]; }
+var shadow: Shadow;
+
+fn mark_at(address: u64): u8* {
+    var row = shadow.rows[convert(usize, (address >>> 32) & 0xffff)];
+    if row == null { return null; }
+    var marks = row[convert(usize, (address >>> 16) & 0xffff)];
+    return marks == null ? null : marks + convert(usize, (address & 0xffff) >>> 3);
+}
+fn mark_open(address: u64): u8* {
+    var mark = mark_at(address);
+    if mark != null { return mark; }
+    spin_enter(&shadow.busy);
+    var row = &shadow.rows[convert(usize, (address >>> 32) & 0xffff)];
+    if *row == null { *row = bits(u8**, race_memory(RowLength * sizeof(u8*))); }
+    var marks = &(*row)[convert(usize, (address >>> 16) & 0xffff)];
+    if *marks == null { *marks = bits(u8*, race_memory(convert(usize, ChunkBytes) / 8)); }
+    spin_leave(&shadow.busy);
+    return mark_at(address);
+}
+// Where the next marks start behind this address. Where 4 GiB have none, those are skipped at once.
+fn chunk_end(address: u64, end: u64): u64 {
+    var row = shadow.rows[convert(usize, (address >>> 32) & 0xffff)];
+    var next = (address | ((row == null ? RowBytes : ChunkBytes) - 1)) + 1;
+    return next - address < end - address ? next : end;
+}
+
+// Marks all 8 bytes at each place from the address up to the end.
+fn mark(address: u64, size: u64, value: u8): void {
+    var end = address + size;
+    while address < end {
+        var marks = value == MarkUsable ? mark_at(address) : mark_open(address);
+        var next = chunk_end(address, end);
+        if marks != null { fill(marks, value, convert(usize, (next - address + 7) >>> 3)); }
+        address = next;
+    }
+}
+// The program may use this many bytes from here. The address is a multiple of 8.
+fn mark_usable(address: u64, size: u64): void {
+    mark(address, size & ~convert(u64, 7), MarkUsable);
+    if (size & 7) != 0 { *mark_open(address + size) = convert(u8, size & 7); }
+}
+
+// The first of these bytes that the program may not use, or 0.
+[optimize(OptimizeNoInline)]
+fn first_wrong(address: u64, size: u64): u64 {
+    var end = address + size;
+    if end < address { return address; }    // nothing is that large
+    while address < end {
+        var next = chunk_end(address, end);
+        var marks = mark_at(address);
+        while marks != null && address < next {
+            if next - address >= 64 && (address & 63) == 0 && *bits(u64*, marks) == 0 { address += 64; marks += 8; continue; }
+            var usable = (address & ~convert(u64, 7)) + (*marks == MarkUsable ? 8 : *marks < 8 ? convert(u64, *marks) : 0);
+            var last = (address | 7) + 1 < next ? (address | 7) + 1 : next;
+            if last > usable { return address > usable ? address : usable; }
+            address = last;
+            marks++;
+        }
+        address = next;
+    }
+    return 0;
+}

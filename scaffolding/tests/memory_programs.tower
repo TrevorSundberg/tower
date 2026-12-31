@@ -1,0 +1,263 @@
+import tower;
+import .library.byte_span;
+import .library.libc;
+import .library.optimization;
+import .library.threads;
+
+// Small programs for the check of memory.
+//
+//     memory_programs NAME      makes one mistake, which the check must find and name
+//     memory_programs correct   does all the same things without a mistake, up to the last
+//                               byte that belongs to the program. The check must not say anything
+//     memory_programs list      every NAME, one per line
+//
+// A mistake and its correct twin differ only in `over`, which is 1 or 0.
+//
+// The functions that use the memory are not inlined and get everything as arguments, so that
+// no optimization removes the mistake.
+[optimize(OptimizeNoInline)] export fn write_byte(data: u8*, at: usize): void { data[at] = 1; }
+[optimize(OptimizeNoInline)] export fn read_byte(data: u8*, at: usize): u32 { return convert(u32, data[at]); }
+[optimize(OptimizeNoInline)] export fn read_word(data: u8*, at: usize): u32 { return *bits(u32*, data + at); }
+[optimize(OptimizeNoInline)] export fn copy_bytes(to: u8*, from: u8*, size: usize): void { copy(to, from, size); }
+[optimize(OptimizeNoInline)] export fn fill_bytes(data: u8*, size: usize): void { fill(data, 7, size); }
+[optimize(OptimizeNoInline)] export fn give_back(data: u8*): void { free(data); }
+
+// ---- Beside memory, in the heap, on the stack and in a global variable
+
+var ArraySize: usize = 21;  // the last 8 bytes are only partly its own
+fn write_behind(data: u8*, over: usize): void { write_byte(data, ArraySize - 1 + over); }
+fn read_behind(data: u8*, over: usize): void { print(read_byte(data, ArraySize - 1 + over)); }
+fn read_before(data: u8*, over: usize): void { print(read_byte(data - over, 0)); }
+// Three of four bytes are its own.
+fn read_across(data: u8*, over: usize): void { print(read_word(data, ArraySize - 4 + over)); }
+fn copy_behind(data: u8*, over: usize): void {
+    var source: u8[ArraySize + 1];
+    fill(&source[0], 5, countof(source));
+    copy_bytes(data, &source[0], ArraySize + over);
+}
+fn copy_from_behind(data: u8*, over: usize): void {
+    var target: u8[ArraySize + 1];
+    copy_bytes(&target[0], data, ArraySize + over);
+    print(target[0]);
+}
+fn fill_behind(data: u8*, over: usize): void { fill_bytes(data, ArraySize + over); }
+
+fn in_heap(run: function(void, u8*, usize), over: usize): void {
+    var block = new_block(ArraySize);
+    run(block, over);
+    free(block);
+}
+fn on_stack(run: function(void, u8*, usize), over: usize): void {
+    var array: u8[ArraySize];
+    fill(&array[0], 5, countof(array));
+    run(&array[0], over);
+}
+var before_global: u8[ArraySize];
+var global_array: u8[ArraySize];
+fn in_global(run: function(void, u8*, usize), over: usize): void {
+    fill(&before_global[0], 5, countof(before_global));
+    fill(&global_array[0], 5, countof(global_array));
+    run(&global_array[0], over);
+}
+
+fn new_block(size: usize): u8* {
+    var block = alloc(u8, size);
+    if block == null { trap("No memory for a block", 0); }
+    fill(block, 5, size);
+    return block;
+}
+// Large arrays are often missed by more than a few bytes.
+fn far_behind(over: usize): void { var block = new_block(4096); write_byte(block, 4095 + over * 400); free(block); }
+fn between_locals(over: usize): void {
+    var first: u8[ArraySize]; var second: u8[ArraySize];
+    fill(&first[0], 5, countof(first)); fill(&second[0], 5, countof(second));
+    print(read_byte(&first[0], ArraySize - 1 + over) + read_byte(&second[0], ArraySize - 1 + over));
+}
+fn behind_text(over: usize): void { print(read_byte("text", 4 + over)); }
+
+// ---- After the end
+
+fn read_after_free(over: usize): void {
+    var block = new_block(8);
+    if over == 0 { print(read_byte(block, 7)); }
+    give_back(block);
+    if over != 0 { print(read_byte(block, 7)); }
+}
+fn write_after_free(over: usize): void {
+    var block = new_block(8);
+    if over == 0 { write_byte(block, 7); }
+    give_back(block);
+    if over != 0 { write_byte(block, 7); }
+}
+fn read_after_moving(over: usize): void {
+    var block = new_block(8);
+    var larger = realloc(u8, block, 4096);
+    if larger == null { trap("No memory for a larger block", 0); }
+    print(read_byte(over == 0 ? larger : block, 7));
+    free(larger);
+}
+fn read_after_thread(over: usize): void {
+    var block = new_block(8);
+    var thread = started(over == 0 ? leave_block : give_back_block, block);
+    thread_join(thread);
+    print(read_byte(block, 7));
+    if over == 0 { free(block); }
+}
+fn leave_block(argument: void*): void {}
+fn give_back_block(argument: void*): void { give_back(bits(u8*, argument)); }
+fn started(work: function(void, void*), argument: void*): Thread* {
+    var thread = thread_open(work, argument, convert(u32, ThreadPriority.Normal));
+    if thread == null { trap("The system refuses a thread", 0); }
+    return thread;
+}
+fn free_twice(over: usize): void { var block = new_block(8); give_back(block); if over != 0 { give_back(block); } }
+fn free_middle(over: usize): void { var block = new_block(64); give_back(block + 16 * over); }
+fn free_local(over: usize): void {
+    var array: u8[ArraySize];
+    fill(&array[0], 5, countof(array));
+    var block = new_block(ArraySize);
+    give_back(over == 0 ? block : &array[0]);
+}
+fn free_global(over: usize): void { var block = new_block(ArraySize); give_back(over == 0 ? block : &global_array[0]); }
+
+// The address of a variable gets out of its function.
+var kept: u8*;
+[optimize(OptimizeNoInline)] export fn keep_local(over: usize): void {
+    var array: u8[ArraySize];
+    fill(&array[0], 5, countof(array));
+    kept = &array[0];
+    if over == 0 { print(read_byte(kept, ArraySize - 1)); }
+}
+fn read_after_return(over: usize): void { keep_local(over); if over != 0 { print(read_byte(kept, ArraySize - 1)); } }
+
+// More functions at once than there is room for their variables beside the stack.
+fn deep(over: usize): void { print(descend(20000, over)); }
+fn descend(left: u32, over: usize): u32 {
+    var array: u8[ArraySize];
+    fill(&array[0], 1, countof(array));
+    if left == 0 { return read_byte(&array[0], ArraySize - 1 + over); }
+    return descend(left - 1, over) + read_byte(&array[0], ArraySize - 1) - 1;
+}
+
+// ---- Never given back
+
+[optimize(OptimizeNoInline)] export fn lose_block(size: usize, over: usize): void {
+    var block = new_block(size);
+    print(read_byte(block, size - 1));
+    if over == 0 { free(block); }
+}
+fn lose(over: usize): void { lose_block(40, over); }
+// Only the first block of a chain is lost, but nobody can reach the second one any more either.
+fn lose_chain(over: usize): void {
+    var first = alloc(void*, 1);
+    if first == null { trap("No memory for a chain", 0); }
+    *first = bits(void*, new_block(24));
+    print(read_byte(bits(u8*, *first), 23));
+    if over == 0 { free(bits(u8*, *first)); free(first); }
+}
+fn lose_in_thread(over: usize): void { thread_join(started(over == 0 ? use_block : lose_one, null)); }
+fn use_block(argument: void*): void { lose_block(56, 0); }
+fn lose_one(argument: void*): void { lose_block(56, 1); }
+// The program could still give it back, but does not.
+fn leave_global(over: usize): void { kept = new_block(72); if over == 0 { free(kept); } }
+
+// ---- The C library
+
+extern fn memcmp(left: u8*, right: u8*, size: usize): i32;
+extern fn memcpy(to: u8*, from: u8*, size: usize): u8*;
+fn endless_text(over: usize): void {
+    var text = new_block(ArraySize);
+    if over == 0 { text[ArraySize - 1] = 0; }
+    print(strlen(text));
+    free(text);
+}
+fn compare_behind(over: usize): void {
+    var block = new_block(ArraySize); var other = new_block(ArraySize + 1);
+    print(memcmp(block, other, ArraySize + over));
+    free(block); free(other);
+}
+fn copy_over_itself(over: usize): void {
+    var block = new_block(ArraySize);
+    memcpy(block, block + 8 - over, 8);
+    free(block);
+}
+
+// ---- Much at once
+
+// Uses every byte of many blocks and moves each of them.
+fn many_blocks(over: usize): void {
+    var blocks: u8*[40];
+    for (var i: usize = 0 .. countof(blocks)) {
+        blocks[i] = new_block(i + 1);
+        write_byte(blocks[i], i);
+        blocks[i] = realloc(u8, blocks[i], (i + 1) * 3);
+        if blocks[i] == null { trap("No memory for a larger block", 0); }
+        copy_bytes(blocks[i] + 2 * (i + 1), blocks[i], i + 1);
+    }
+    for (var i: usize = 0 .. countof(blocks)) { free(blocks[(i * 7) % countof(blocks)]); }
+    if over != 0 { write_byte(blocks[0], 0); }
+}
+// Each thread gives back blocks of the main thread, and the other way round.
+struct BlockWork { blocks: u8*[100]; }
+fn change_blocks(argument: void*): void {
+    var work = bits(BlockWork*, argument);
+    for (var i: usize = 0 .. countof(work.blocks)) {
+        write_byte(work.blocks[i], i);
+        free(work.blocks[i]);
+        work.blocks[i] = new_block(countof(work.blocks) - i);
+    }
+}
+fn many_threads(over: usize): void {
+    var work: BlockWork[4];
+    var threads: Thread*[countof(work)];
+    for (var at: usize = 0 .. countof(work)) {
+        for (var i: usize = 0 .. countof(work[at].blocks)) { work[at].blocks[i] = new_block(i + 1); }
+        threads[at] = started(change_blocks, bits(void*, &work[at]));
+    }
+    for (var at: usize = 0 .. countof(work)) {
+        thread_join(threads[at]);
+        for (var i: usize = 0 .. countof(work[at].blocks)) { write_byte(work[at].blocks[i], countof(work[at].blocks) - i - 1); free(work[at].blocks[i]); }
+    }
+    if over != 0 { free(work[3].blocks[50]); }
+}
+
+struct ArrayProgram { name: u8*; place: function(void, function(void, u8*, usize), usize); run: function(void, u8*, usize); }
+struct Program { name: u8*; run: function(void, usize); }
+export fn main(argc: i32, argv: u8**): i32 {
+    var arrays: ArrayProgram[21] = {
+        {"heap/write-behind", in_heap, write_behind}, {"stack/write-behind", on_stack, write_behind}, {"global/write-behind", in_global, write_behind},
+        {"heap/read-behind", in_heap, read_behind}, {"stack/read-behind", on_stack, read_behind}, {"global/read-behind", in_global, read_behind},
+        {"heap/read-before", in_heap, read_before}, {"stack/read-before", on_stack, read_before}, {"global/read-before", in_global, read_before},
+        {"heap/read-across", in_heap, read_across}, {"stack/read-across", on_stack, read_across}, {"global/read-across", in_global, read_across},
+        {"heap/copy-behind", in_heap, copy_behind}, {"stack/copy-behind", on_stack, copy_behind}, {"global/copy-behind", in_global, copy_behind},
+        {"heap/copy-from-behind", in_heap, copy_from_behind}, {"stack/copy-from-behind", on_stack, copy_from_behind},
+        {"global/copy-from-behind", in_global, copy_from_behind},
+        {"heap/fill-behind", in_heap, fill_behind}, {"stack/fill-behind", on_stack, fill_behind}, {"global/fill-behind", in_global, fill_behind}
+    };
+    var others: Program[22] = {
+        {"heap/far-behind", far_behind}, {"stack/between-locals", between_locals}, {"global/behind-text", behind_text},
+        {"heap/read-after-free", read_after_free}, {"heap/write-after-free", write_after_free}, {"heap/read-after-moving", read_after_moving},
+        {"heap/read-after-thread", read_after_thread}, {"stack/read-after-return", read_after_return},
+        {"heap/free-twice", free_twice}, {"heap/free-middle", free_middle}, {"stack/free", free_local}, {"global/free", free_global},
+        {"heap/lose", lose}, {"heap/lose-chain", lose_chain}, {"heap/lose-in-thread", lose_in_thread}, {"global/leave", leave_global},
+        {"heap/endless-text", endless_text}, {"heap/compare-behind", compare_behind}, {"heap/copy-over-itself", copy_over_itself},
+        {"heap/many-blocks", many_blocks}, {"heap/many-threads", many_threads}, {"stack/deep", deep}
+    };
+    if argc == 2 && span_equal(argv[1], "list") {
+        foreach (var &program in &arrays) { puts(program.name); }
+        foreach (var &program in &others) { puts(program.name); }
+        return 0;
+    }
+    if argc == 2 && span_equal(argv[1], "correct") {
+        foreach (var &program in &arrays) { program.place(program.run, 0); }
+        foreach (var &program in &others) { program.run(0); }
+        puts("No mistakes");
+        return 0;
+    }
+    if argc == 2 {
+        foreach (var &program in &arrays) { if span_equal(argv[1], program.name) { program.place(program.run, 1); return 0; } }
+        foreach (var &program in &others) { if span_equal(argv[1], program.name) { program.run(1); return 0; } }
+    }
+    puts("usage: memory_programs NAME|correct|list");
+    return 2;
+}

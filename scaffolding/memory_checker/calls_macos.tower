@@ -1,0 +1,5 @@
+import tower;
+import .race_checker.system_macos;
+import calls;
+
+// What the checker needs on macOS. The C library has everything that programs call there.

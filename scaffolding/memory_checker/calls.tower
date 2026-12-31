@@ -1,0 +1,205 @@
+import tower;
+import .checker.callers;
+import .checker.text;
+import .library.atomics;
+import .library.link_name;
+import .library.optimization;
+import .race_checker.system;
+import globals;
+import heap;
+import locals;
+import report;
+import shadow;
+
+// The functions that a checked program calls. tools/instrument_llvm.tower puts the calls of
+// checker_enter and checker_leave into it and sends those of the C library here, and LLVM's
+// pass puts in the calls that begin with __asan.
+//
+// Upstream: llvm@19.1.1 llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp initializeCallbacks (names and parameters) ported
+
+// Where the current function goes on after its return: just behind the call in the program.
+[llvm_intrinsic("llvm.addressofreturnaddress.p0")] fn return_place(): u64* { var none: u64 = 0; return &none; }
+
+// The program starts, and it ends.
+extern fn checked_main(argc: i32, argv: u8**): i32;
+extern fn fflush(file: void*): i32;
+[link_name("exit")] extern fn system_exit(status: i32): void;
+export fn main(argc: i32, argv: u8**): i32 {
+    mark(0, ChunkBytes, MarkNothing);
+    var status = checked_main(argc, argv);
+    memory_call_exit(status);
+    return status;
+}
+export fn memory_call_exit(status: i32): void {
+    fflush(null);
+    report_losses();
+    system_exit(status);
+}
+
+// Every function calls the first one when it starts and the second one when it ends. A module
+// hands over its global variables when one of its functions starts for the first time.
+struct CheckedModule { known: u32; start: function(void); }
+export fn checker_enter(name: u8*, module: CheckedModule*): void {
+    if module.known == 0 && tower_atomic_exchange_acq_rel_u32(&module.known, 1) == 0 { module.start(); }
+    caller_enter(name, bits(u64, return_place()));
+}
+export fn checker_leave(): void { caller_leave(); }
+export fn __asan_init(): void {}
+export fn __asan_register_globals(first: Global*, count: usize): void { globals_add(first, count); }
+export fn checker_stack_renew(low: u64, size: u64): void { mark(low, size, MarkUsable); }
+
+// Accesses. Almost all are to 8 bytes that the program may use completely.
+[optimize(OptimizeAlwaysInline)]
+fn check(address: u64, size: u64, write: bool, where: u64): void {
+    var marks = mark_at(address);
+    if (marks == null || *marks == MarkUsable) && (address & 7) + size <= 8 { return; }
+    var wrong = first_wrong(address, size);
+    if wrong != 0 { report_access(address, size, write, where, wrong); }
+}
+export fn __asan_load1(address: u64): void { check(address, 1, false, *return_place()); }
+export fn __asan_load2(address: u64): void { check(address, 2, false, *return_place()); }
+export fn __asan_load4(address: u64): void { check(address, 4, false, *return_place()); }
+export fn __asan_load8(address: u64): void { check(address, 8, false, *return_place()); }
+export fn __asan_load16(address: u64): void { check(address, 16, false, *return_place()); }
+export fn __asan_loadN(address: u64, size: usize): void { check(address, size, false, *return_place()); }
+export fn __asan_store1(address: u64): void { check(address, 1, true, *return_place()); }
+export fn __asan_store2(address: u64): void { check(address, 2, true, *return_place()); }
+export fn __asan_store4(address: u64): void { check(address, 4, true, *return_place()); }
+export fn __asan_store8(address: u64): void { check(address, 8, true, *return_place()); }
+export fn __asan_store16(address: u64): void { check(address, 16, true, *return_place()); }
+export fn __asan_storeN(address: u64, size: usize): void { check(address, size, true, *return_place()); }
+
+fn copy_checked(target: void*, source: void*, size: usize, where: u64): void* {
+    check(bits(u64, source), size, false, where);
+    check(bits(u64, target), size, true, where);
+    copy(target, source, size);
+    return target;
+}
+// memcpy may copy in any order, so its places must not overlap.
+fn copy_apart(target: void*, source: void*, size: usize, where: u64): void* {
+    var from = bits(u64, source); var to = bits(u64, target);
+    if from != to && from < to + size && to < from + size { report_overlap(from, to, size, where); }
+    return copy_checked(target, source, size, where);
+}
+export fn __asan_memcpy(target: void*, source: void*, size: usize): void* { return copy_apart(target, source, size, *return_place()); }
+export fn __asan_memmove(target: void*, source: void*, size: usize): void* { return copy_checked(target, source, size, *return_place()); }
+export fn __asan_memset(target: void*, value: i32, size: usize): void* {
+    check(bits(u64, target), size, true, *return_place());
+    fill(target, convert(u8, value & 255), size);
+    return target;
+}
+
+// The variables of a function. The address is that of the marks if these began at 0.
+export fn checker_locals_open(size: u64): u64 { return locals_open(size); }
+export fn checker_locals_close(place: u64, size: u64): void { locals_close(place, size); }
+fn mark_locals(marks: u64, count: usize, value: u8): void { mark(marks << 3, count * 8, value); }
+export fn __asan_set_shadow_00(marks: u64, count: usize): void { mark_locals(marks, count, 0); }
+export fn __asan_set_shadow_01(marks: u64, count: usize): void { mark_locals(marks, count, 1); }
+export fn __asan_set_shadow_02(marks: u64, count: usize): void { mark_locals(marks, count, 2); }
+export fn __asan_set_shadow_03(marks: u64, count: usize): void { mark_locals(marks, count, 3); }
+export fn __asan_set_shadow_04(marks: u64, count: usize): void { mark_locals(marks, count, 4); }
+export fn __asan_set_shadow_05(marks: u64, count: usize): void { mark_locals(marks, count, 5); }
+export fn __asan_set_shadow_06(marks: u64, count: usize): void { mark_locals(marks, count, 6); }
+export fn __asan_set_shadow_07(marks: u64, count: usize): void { mark_locals(marks, count, 7); }
+export fn __asan_set_shadow_f1(marks: u64, count: usize): void { mark_locals(marks, count, 0xf1); }
+export fn __asan_set_shadow_f2(marks: u64, count: usize): void { mark_locals(marks, count, 0xf2); }
+export fn __asan_set_shadow_f3(marks: u64, count: usize): void { mark_locals(marks, count, 0xf3); }
+// The next call does not return, so the functions on the stack never clear their marks.
+export fn __asan_handle_no_return(): void {
+    var here = bits(u64, stack_position());
+    var caller = caller_now();
+    mark(here & ~convert(u64, 7), caller.stack_low + caller.stack_size - (here & ~convert(u64, 7)), MarkUsable);
+}
+
+// The heap. Blocks that code without checks has allocated go back to the system.
+[link_name("free")] extern fn system_free(pointer: void*): void;
+fn open(size: usize, zeros: bool, where: u64): void* {
+    var caller = caller_now();
+    return heap_open(size, zeros, caller_path(caller, where), caller.number);
+}
+// False if the block comes from code without checks.
+fn close(pointer: void*, where: u64): bool {
+    var address = bits(u64, pointer);
+    if !block_known(address) {
+        if !known_place(address) { return false; }
+        report_return(address, where);
+    }
+    var caller = caller_now();
+    if !heap_close(pointer, caller_path(caller, where), caller.number) { report_return(address, where); }
+    return true;
+}
+// A new block for a new size, so whoever still uses the old one is found. Null if there is
+// no memory. Then the old block stays.
+fn move(pointer: void*, size: usize, zeros: bool, where: u64): void* {
+    var address = bits(u64, pointer);
+    if !block_known(address) {
+        if !known_place(address) { race_refuse("a block changes its size that comes from code without checks"); }
+        report_return(address, where);
+    }
+    var before = (bits(Block*, pointer) - 1).size;
+    var moved = open(size, zeros, where);
+    if moved == null { return null; }
+    check(address, before < size ? before : size, false, where);
+    copy(moved, pointer, before < size ? before : size);
+    close(pointer, where);
+    return moved;
+}
+export fn memory_call_malloc(size: usize): void* { return open(size, false, *return_place()); }
+export fn memory_call_calloc(count: usize, size: usize): void* {
+    if size != 0 && count > LargestBlock / size { return null; }
+    return open(count * size, true, *return_place());
+}
+export fn memory_call_realloc(pointer: void*, size: usize): void* {
+    if pointer == null { return open(size, false, *return_place()); }
+    if size != 0 { return move(pointer, size, false, *return_place()); }
+    if !close(pointer, *return_place()) { system_free(pointer); }
+    return null;
+}
+export fn memory_call_free(pointer: void*): void {
+    if pointer != null && !close(pointer, *return_place()) { system_free(pointer); }
+}
+
+// Functions of the C library that use memory of the program, and texts up to their zero byte.
+extern fn memcmp(left: void*, right: void*, size: usize): i32;
+extern fn fread(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn fwrite(data: void*, size: usize, count: usize, file: void*): usize;
+extern fn puts(text: u8*): i32;
+export fn memory_call_memcpy(target: void*, source: void*, size: usize): void* { return copy_apart(target, source, size, *return_place()); }
+export fn memory_call_memmove(target: void*, source: void*, size: usize): void* { return copy_checked(target, source, size, *return_place()); }
+export fn memory_call_memset(target: void*, value: i32, size: usize): void* {
+    check(bits(u64, target), size, true, *return_place());
+    fill(target, convert(u8, value & 255), size);
+    return target;
+}
+export fn memory_call_memcmp(left: void*, right: void*, size: usize): i32 {
+    check(bits(u64, left), size, false, *return_place());
+    check(bits(u64, right), size, false, *return_place());
+    return memcmp(left, right, size);
+}
+export fn memory_call_fread(data: void*, size: usize, count: usize, file: void*): usize {
+    check(bits(u64, data), size * count, true, *return_place());
+    return fread(data, size, count, file);
+}
+export fn memory_call_fwrite(data: void*, size: usize, count: usize, file: void*): usize {
+    check(bits(u64, data), size * count, false, *return_place());
+    return fwrite(data, size, count, file);
+}
+fn text_size(text: u8*, where: u64): usize {
+    var size: usize = 0;
+    loop {
+        check(bits(u64, text + size), 1, false, where);
+        if text[size++] == 0 { return size; }
+    }
+}
+fn compare_texts(left: u8*, right: u8*, most: usize, where: u64): i32 {
+    for (var i: usize = 0 .. most) {
+        check(bits(u64, left + i), 1, false, where);
+        check(bits(u64, right + i), 1, false, where);
+        if left[i] != right[i] || left[i] == 0 { return convert(i32, left[i]) - convert(i32, right[i]); }
+    }
+    return 0;
+}
+export fn memory_call_strlen(text: u8*): usize { return text_size(text, *return_place()) - 1; }
+export fn memory_call_strcmp(left: u8*, right: u8*): i32 { return compare_texts(left, right, ~convert(usize, 0), *return_place()); }
+export fn memory_call_strncmp(left: u8*, right: u8*, most: usize): i32 { return compare_texts(left, right, most, *return_place()); }
+export fn memory_call_puts(text: u8*): i32 { text_size(text, *return_place()); return puts(text); }

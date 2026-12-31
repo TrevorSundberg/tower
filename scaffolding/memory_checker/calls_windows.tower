@@ -1,0 +1,18 @@
+import tower;
+import .race_checker.system;
+import .race_checker.system_windows;
+import calls;
+
+// The heap of Windows, which programs without the C library use.
+// tools/instrument_llvm.tower sends the calls of a checked program here.
+extern fn HeapFree(heap: void*, flags: u32, pointer: void*): i32;
+var HeapZeroMemory: u32 = 8;
+export fn memory_call_HeapAlloc(heap: void*, flags: u32, size: usize): void* {
+    return open(size, (flags & HeapZeroMemory) != 0, *return_place());
+}
+export fn memory_call_HeapReAlloc(heap: void*, flags: u32, pointer: void*, size: usize): void* {
+    return move(pointer, size, (flags & HeapZeroMemory) != 0, *return_place());
+}
+export fn memory_call_HeapFree(heap: void*, flags: u32, pointer: void*): i32 {
+    return pointer == null || close(pointer, *return_place()) ? 1 : HeapFree(heap, flags, pointer);
+}
