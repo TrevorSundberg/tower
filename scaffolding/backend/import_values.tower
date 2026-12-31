@@ -13,6 +13,9 @@ var LLVMFirstOrderedIntegerPredicate: u32 = 34;
 var LLVMConstantExpressionValueKind: u32 = 10;
 var LLVMIntegerAddOpcode: u32 = 8;
 var LLVMIntegerSubtractOpcode: u32 = 10;
+var LLVMShiftLeftOpcode: u32 = 20;
+var LLVMShiftRightOpcode: u32 = 21;
+var LLVMPhiOpcode: u32 = 44;
 
 fn bi_pow2(width: u32): u64 {
     var result: u64 = 1;
@@ -351,6 +354,13 @@ fn bi_shift(c: BackendImport*, op: u32, a: void*, b: void*, type: void*, shift: 
         var positive = bi_binary(c, 3, a, factor, scalar);
         return bi_select(c, negative, inverted, positive, scalar);
     }
+    return bi_shift_by(c, op, a, b, type);
+}
+
+// The same for a count that only the running program knows.
+fn bi_shift_by(c: BackendImport*, op: u32, a: void*, b: void*, type: void*): void* {
+    if backend_failed(c.backend) { return null; }
+    var width = LLVMGetIntTypeWidth(type);
     a = bi_cast(c, a, 7, false);
     b = bi_cast(c, b, 7, false);
     b = bi_binary(c, 5, b, bi_const(c, 7, 63), 7);

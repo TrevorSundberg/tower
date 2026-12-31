@@ -5,6 +5,7 @@ import import_bindings;
 import import_foundation;
 import import_instructions;
 import import_values;
+import import_wide;
 import lowering;
 import pipeline;
 import text;
@@ -162,10 +163,12 @@ fn bi_function(c: BackendImport*, function: void*): void {
                 break;
             }
             var type = LLVMTypeOf(instruction);
-            var valued = LLVMGetTypeKind(type) != 0 && !bi_multiply_overflow_call(instruction);
+            var overflow: BackendOverflow;
+            var valued = LLVMGetTypeKind(type) != 0 && !bi_overflow_call(instruction, &overflow);
             if valued {
-                var local = bi_decl(c, bi_scalar(c, type));
-                bi_associate(c, &c.values, instruction, local);
+                var wide = bi_wide(type);
+                bi_associate(c, &c.values, instruction, bi_decl(c, wide ? SU64 : bi_scalar(c, type)));
+                if wide { bi_associate(c, &c.uppers, instruction, bi_decl(c, SU64)); }
             }
             instruction = LLVMGetNextInstruction(instruction);
         }
@@ -244,6 +247,7 @@ export fn backend_import_foundation(b: Backend*, root: void*): bool {
     var c: BackendImport = {backend: b, root: root, budget: budget, ..default};
     defer {
         work_vector_dispose(&c.values);
+        work_vector_dispose(&c.uppers);
         work_vector_dispose(&c.literals);
         work_vector_dispose(&c.blocks);
         if c.stage != null { entity_stage_discard(c.stage); }

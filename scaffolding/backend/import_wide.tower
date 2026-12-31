@@ -1,0 +1,158 @@
+import tower;
+import bindings;
+import context;
+import import_bindings;
+import import_foundation;
+import import_values;
+import text;
+import .compiler.foundation_tags;
+
+extern fn LLVMBuildLShr(builder: void*, value: void*, count: void*, name: u8*): void*;
+extern fn LLVMBuildTrunc(builder: void*, value: void*, type: void*, name: u8*): void*;
+
+// LLVM replaces a loop that adds i * i by one formula, and computes it in 65 bits and more: a product of counters
+// is halved only at the end. Such an integer, of up to 128 bits, comes back as two u64.
+struct BackendWide {
+    low: void*;
+    high: void*;
+}
+
+fn bi_wide(type: void*): bool { return LLVMGetTypeKind(type) == 8 && LLVMGetIntTypeWidth(type) > 64; }
+
+// Whether the instruction makes such an integer or reads one.
+fn bi_wide_instruction(instruction: void*): bool {
+    return bi_wide(LLVMTypeOf(instruction))
+        || LLVMGetNumOperands(instruction) != 0 && bi_wide(LLVMTypeOf(LLVMGetOperand(instruction, 0)));
+}
+
+fn bi_words(c: BackendImport*, op: u32, left: void*, right: void*): void* { return bi_binary(c, op, left, right, SU64); }
+fn bi_word(c: BackendImport*, value: u64): void* { return bi_value(c, LLVMConstInt(c.backend.i64, value, 0)); }
+fn bi_scaled(c: BackendImport*, op: u32, value: void*, bits: u32): void* {
+    return bi_words(c, op, value, bi_const(c, SU64, bi_pow2(bits)));
+}
+
+fn bi_wide_value(c: BackendImport*, value: void*): BackendWide {
+    var type = LLVMTypeOf(value);
+    if !bi_wide(type) { return {low: bi_cast(c, bi_value(c, value), SU64, false), high: bi_word(c, 0)}; }
+    var low = bi_find(&c.values, value);
+    if low != null { return {low: bi_ref(c, low), high: bi_ref(c, bi_find(&c.uppers, value))}; }
+    if LLVMIsUndef(value) != 0 || LLVMIsPoison(value) != 0 || LLVMIsNull(value) != 0 {
+        return {low: bi_word(c, 0), high: bi_word(c, 0)};
+    }
+    if LLVMGetIntTypeWidth(type) > 128 || LLVMGetValueKind(value) != LLVMConstantIntegerValueKind {
+        backend_fail(c.backend, "Unsupported LLVM value of more than 64 bits");
+        return default;
+    }
+    // The builder computes with constants at once.
+    var b = c.backend;
+    var upper = LLVMBuildLShr(b.builder, value, LLVMConstInt(type, 64, 0), "");
+    return {low: bi_value(c, LLVMBuildTrunc(b.builder, value, b.i64, "")), high: bi_value(c, LLVMBuildTrunc(b.builder, upper, b.i64, ""))};
+}
+
+// The product of two words, from the products of their halves.
+fn bi_wide_product(c: BackendImport*, a: void*, b: void*): BackendWide {
+    var half = bi_word(c, bi_pow2(32) - 1);
+    var a_low = bi_words(c, OAnd, a, half);
+    var b_low = bi_words(c, OAnd, b, half);
+    var a_high = bi_scaled(c, ODiv, a, 32);
+    var b_high = bi_scaled(c, ODiv, b, 32);
+    var first = bi_words(c, OMul, a_low, b_high);
+    var second = bi_words(c, OMul, a_high, b_low);
+    var middle = bi_scaled(c, ODiv, bi_words(c, OMul, a_low, b_low), 32);
+    middle = bi_words(c, OAdd, middle, bi_words(c, OAnd, first, half));
+    middle = bi_words(c, OAdd, middle, bi_words(c, OAnd, second, half));
+    var high = bi_words(c, OMul, a_high, b_high);
+    high = bi_words(c, OAdd, high, bi_scaled(c, ODiv, first, 32));
+    high = bi_words(c, OAdd, high, bi_scaled(c, ODiv, second, 32));
+    return {low: bi_words(c, OMul, a, b), high: bi_words(c, OAdd, high, bi_scaled(c, ODiv, middle, 32))};
+}
+
+fn bi_wide_shift(c: BackendImport*, op: u32, a: BackendWide, count: u32): BackendWide {
+    if count == 0 { return a; }
+    var left = op == LLVMShiftLeftOpcode;
+    var from = left ? a.low : a.high;
+    var to = left ? a.high : a.low;
+    var up = left ? OMul : ODiv;
+    if count >= 64 {
+        to = bi_scaled(c, up, from, count - 64);
+        from = bi_word(c, 0);
+    } else {
+        var over = bi_scaled(c, left ? ODiv : OMul, from, 64 - count);
+        to = bi_words(c, OOr, bi_scaled(c, up, to, count), over);
+        from = bi_scaled(c, up, from, count);
+    }
+    if left { return {low: from, high: to}; }
+    return {low: to, high: from};
+}
+
+fn bi_wide_less(c: BackendImport*, a: BackendWide, b: BackendWide): void* {
+    var same = bi_binary(c, OEq, a.high, b.high, SBool);
+    same = bi_binary(c, OAnd, same, bi_binary(c, OLt, a.low, b.low, SBool), SBool);
+    return bi_binary(c, OOr, bi_binary(c, OLt, a.high, b.high, SBool), same, SBool);
+}
+
+fn bi_wide_compare(c: BackendImport*, predicate: u32, a: BackendWide, b: BackendWide, width: u32): void* {
+    if predicate == 32 || predicate == 33 {
+        var different = bi_words(c, OOr, bi_words(c, OXor, a.low, b.low), bi_words(c, OXor, a.high, b.high));
+        return bi_binary(c, predicate == 32 ? OEq : ONe, different, bi_word(c, 0), SBool);
+    }
+    if predicate >= 38 { // Signed. Inverting the sign bit gives the order of unsigned integers.
+        var sign = bi_word(c, bi_pow2(width - 65));
+        a.high = bi_words(c, OXor, a.high, sign);
+        b.high = bi_words(c, OXor, b.high, sign);
+        predicate -= 4;
+    }
+    var swapped = predicate == 34 || predicate == 37; // > and <=
+    var less = swapped ? bi_wide_less(c, b, a) : bi_wide_less(c, a, b);
+    return predicate == 34 || predicate == 36 ? less : bi_binary(c, OEq, less, bi_const(c, SBool, 0), SBool);
+}
+
+// Computes the instruction. A result of up to 64 bits is returned, a wider one goes to its two variables.
+fn bi_wide_result(c: BackendImport*, instruction: void*): void* {
+    if backend_failed(c.backend) { return null; }
+    var op = LLVMGetInstructionOpcode(instruction);
+    var type = LLVMTypeOf(instruction);
+    var select = op == 46;
+    var a = bi_wide_value(c, LLVMGetOperand(instruction, select ? 1 : 0));
+    if op == 30 && !bi_wide(type) { return bi_mask(c, bi_cast(c, a.low, bi_scalar(c, type), false), type); }
+    var binary = select || op == 42 || op >= 8 && op <= 25;
+    var other = binary ? LLVMGetOperand(instruction, select ? 2 : 1) : null;
+    var b: BackendWide = default;
+    if binary { b = bi_wide_value(c, other); }
+    if op == 42 {
+        return bi_wide_compare(c, LLVMGetICmpPredicate(instruction), a, b, LLVMGetIntTypeWidth(LLVMTypeOf(other)));
+    }
+    var result = a; // zext, trunc and freeze
+    if select {
+        var condition = bi_value(c, LLVMGetOperand(instruction, 0));
+        result = {low: bi_select(c, condition, a.low, b.low, SU64), high: bi_select(c, condition, a.high, b.high, SU64)};
+    } else if op == 8 {
+        result.low = bi_words(c, OAdd, a.low, b.low);
+        var carry = bi_cast(c, bi_binary(c, OLt, result.low, a.low, SBool), SU64, false);
+        result.high = bi_words(c, OAdd, bi_words(c, OAdd, a.high, b.high), carry);
+    } else if op == 10 {
+        var borrow = bi_cast(c, bi_binary(c, OLt, a.low, b.low, SBool), SU64, false);
+        result.low = bi_words(c, OSub, a.low, b.low);
+        result.high = bi_words(c, OSub, bi_words(c, OSub, a.high, b.high), borrow);
+    } else if op == 12 {
+        result = bi_wide_product(c, a.low, b.low);
+        result.high = bi_words(c, OAdd, result.high, bi_words(c, OMul, a.low, b.high));
+        result.high = bi_words(c, OAdd, result.high, bi_words(c, OMul, a.high, b.low));
+    } else if op >= 23 && op <= 25 {
+        var bitwise = op == 23 ? OAnd : op == 24 ? OOr : OXor;
+        result = {low: bi_words(c, bitwise, a.low, b.low), high: bi_words(c, bitwise, a.high, b.high)};
+    } else if (op == LLVMShiftLeftOpcode || op == 21) && LLVMGetValueKind(other) == LLVMConstantIntegerValueKind {
+        var count = LLVMConstIntGetZExtValue(other);
+        var width = convert(u64, LLVMGetIntTypeWidth(type));
+        result = bi_wide_shift(c, op, a, convert(u32, count < width ? count : 0)); // A longer shift gives any value.
+    } else if op != 30 && op != 31 && op != 68 {
+        backend_fail(c.backend, "Unsupported LLVM instruction on an integer of more than 64 bits: ");
+        backend_decimal(&c.backend.error, convert(u64, op));
+        return null;
+    }
+    var width = LLVMGetIntTypeWidth(type);
+    if width < 128 { result.high = bi_words(c, OAnd, result.high, bi_word(c, bi_pow2(width - 64) - 1)); }
+    bi_assign(c, bi_ref(c, bi_find(&c.values, instruction)), result.low);
+    bi_assign(c, bi_ref(c, bi_find(&c.uppers, instruction)), result.high);
+    return null;
+}

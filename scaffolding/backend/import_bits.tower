@@ -1,0 +1,150 @@
+import tower;
+import bindings;
+import context;
+import import_bindings;
+import import_foundation;
+import import_values;
+import text;
+import .compiler.foundation_tags;
+import .library.float_bits;
+
+// LLVM turns ordinary loops, masks, shifts and comparisons into operations on the bits of an integer that
+// Foundation doesn't have. They come back as steps on groups of 1, 2, 4 ... bits. A width can be any number up to
+// 64: LLVM reverses the five bits of a mask as an i5.
+
+fn bi_number(c: BackendImport*, op: u32, value: void*, number: u64, scalar: u32): void* {
+    return bi_binary(c, op, value, bi_const(c, scalar, number), scalar);
+}
+
+fn bi_scalar_width(scalar: u32): u32 {
+    return scalar == SU8 ? 8 : scalar == SU16 ? 16 : scalar == SU32 ? 32 : 64;
+}
+
+// Groups of size ones and size zeros in turn, starting with ones at the lowest bit.
+fn bi_groups(width: u32, size: u32): u64 {
+    var mask: u64 = 0;
+    for (var bit: u32 = 0; bit < width; bit++) {
+        if bit / size % 2 == 0 { mask += bi_pow2(bit); }
+    }
+    return mask;
+}
+
+fn bi_population(c: BackendImport*, value: void*, width: u32, scalar: u32): void* {
+    for (var size: u32 = 1; size < width; size *= 2) {
+        var groups = bi_groups(width, size);
+        var low = bi_number(c, OAnd, value, groups, scalar);
+        var high = bi_number(c, OAnd, bi_number(c, ODiv, value, bi_pow2(size), scalar), groups, scalar);
+        value = bi_binary(c, OAdd, low, high, scalar);
+    }
+    return value;
+}
+
+// The number of zeros above the highest one. Every bit below that one is set first.
+fn bi_leading_zeros(c: BackendImport*, value: void*, width: u32, scalar: u32): void* {
+    for (var size: u32 = 1; size < width; size *= 2) {
+        value = bi_binary(c, OOr, value, bi_number(c, ODiv, value, bi_pow2(size), scalar), scalar);
+    }
+    return bi_binary(c, OSub, bi_const(c, scalar, convert(u64, width)), bi_population(c, value, width, scalar), scalar);
+}
+
+// The number of zeros below the lowest one.
+fn bi_trailing_zeros(c: BackendImport*, value: void*, width: u32, scalar: u32): void* {
+    var ones = bi_pow2(width) - 1;
+    var below = bi_binary(c, OAnd, bi_number(c, OXor, value, ones, scalar), bi_number(c, OSub, value, 1, scalar), scalar);
+    return bi_population(c, bi_number(c, OAnd, below, ones, scalar), width, scalar);
+}
+
+// Exchanges neighboring groups of size bits, then of twice as many, up to half of the scalar. The result of a
+// narrower integer is in the upper bits then.
+fn bi_reversed(c: BackendImport*, value: void*, width: u32, scalar: u32, size: u32): void* {
+    var whole = bi_scalar_width(scalar);
+    for (; size < whole; size *= 2) {
+        var groups = bi_groups(whole, size);
+        var low = bi_number(c, OMul, bi_number(c, OAnd, value, groups, scalar), bi_pow2(size), scalar);
+        var high = bi_number(c, OAnd, bi_number(c, ODiv, value, bi_pow2(size), scalar), groups, scalar);
+        value = bi_binary(c, OOr, low, high, scalar);
+    }
+    return whole == width ? value : bi_number(c, ODiv, value, bi_pow2(whole - width), scalar);
+}
+
+// The upper half of two integers side by side, moved up by the count, or the lower half moved down.
+fn bi_funnel_shift(c: BackendImport*, instruction: void*, left: bool, width: u32, scalar: u32): void* {
+    var type = LLVMTypeOf(instruction);
+    var upper = bi_value(c, LLVMGetOperand(instruction, 0));
+    var lower = bi_value(c, LLVMGetOperand(instruction, 1));
+    var moved = LLVMGetOperand(instruction, 2);
+    if LLVMGetValueKind(moved) == LLVMConstantIntegerValueKind {
+        var count = convert(u32, LLVMConstIntGetZExtValue(moved) % convert(u64, width));
+        if count == 0 { return left ? upper : lower; }
+        if !left { count = width - count; }
+        upper = bi_number(c, OMul, upper, bi_pow2(count), scalar);
+        lower = bi_number(c, ODiv, lower, bi_pow2(width - count), scalar);
+        return bi_mask(c, bi_binary(c, OOr, upper, lower, scalar), type);
+    }
+    // The other half moves in two steps, so that a count of 0 leaves nothing of it.
+    var count = bi_number(c, ORem, bi_value(c, moved), convert(u64, width), scalar);
+    var rest = bi_binary(c, OSub, bi_const(c, scalar, convert(u64, width) - 1), count, scalar);
+    if left {
+        upper = bi_shift_by(c, LLVMShiftLeftOpcode, upper, count, type);
+        lower = bi_shift_by(c, LLVMShiftRightOpcode, bi_number(c, ODiv, lower, 2, scalar), rest, type);
+    } else {
+        upper = bi_shift_by(c, LLVMShiftLeftOpcode, bi_mask(c, bi_number(c, OMul, upper, 2, scalar), type), rest, type);
+        lower = bi_shift_by(c, LLVMShiftRightOpcode, lower, count, type);
+    }
+    return bi_binary(c, OOr, upper, lower, scalar);
+}
+
+// -1, 0 or 1 for less, equal and greater.
+fn bi_order(c: BackendImport*, instruction: void*, signed: bool, scalar: u32): void* {
+    var left = LLVMGetOperand(instruction, 0);
+    var a = bi_value(c, left);
+    var b = bi_value(c, LLVMGetOperand(instruction, 1));
+    var greater = bi_compare(c, signed ? 38 : 34, a, b, LLVMTypeOf(left));
+    var less = bi_compare(c, signed ? 40 : 36, a, b, LLVMTypeOf(left));
+    var order = bi_binary(c, OSub, bi_cast(c, greater, scalar, false), bi_cast(c, less, scalar, false), scalar);
+    return bi_mask(c, order, LLVMTypeOf(instruction));
+}
+
+// Whether name is one of these operations. Its value goes to result.
+fn bi_bit_call(c: BackendImport*, instruction: void*, name: u8*, result: void**): bool {
+    if backend_failed(c.backend) { return false; }
+    var type = LLVMTypeOf(instruction);
+    if backend_prefix(name, "llvm.fabs.") || backend_prefix(name, "llvm.copysign.") {
+        var scalar = bi_scalar(c, type);
+        var integer = scalar == SF32 ? SU32 : SU64;
+        var sign = scalar == SF32 ? Float32Sign : Float64Sign;
+        var raw = bi_cast(c, bi_value(c, LLVMGetOperand(instruction, 0)), integer, true);
+        raw = bi_number(c, OAnd, raw, sign - 1, integer);
+        if backend_prefix(name, "llvm.copysign.") {
+            var from = bi_cast(c, bi_value(c, LLVMGetOperand(instruction, 1)), integer, true);
+            raw = bi_binary(c, OOr, raw, bi_number(c, OAnd, from, sign, integer), integer);
+        }
+        *result = bi_cast(c, raw, scalar, true);
+        return true;
+    }
+    var population = backend_prefix(name, "llvm.ctpop.");
+    var leading = backend_prefix(name, "llvm.ctlz.");
+    var trailing = backend_prefix(name, "llvm.cttz.");
+    var bits_reversed = backend_prefix(name, "llvm.bitreverse.");
+    var bytes_reversed = backend_prefix(name, "llvm.bswap.");
+    var left = backend_prefix(name, "llvm.fshl.");
+    var funnel = left || backend_prefix(name, "llvm.fshr.");
+    var signed_order = backend_prefix(name, "llvm.scmp.");
+    var order = signed_order || backend_prefix(name, "llvm.ucmp.");
+    if !population && !leading && !trailing && !bits_reversed && !bytes_reversed && !funnel && !order { return false; }
+    if LLVMGetTypeKind(type) != 8 || LLVMGetIntTypeWidth(type) > 64 || LLVMGetIntTypeWidth(type) == 1 {
+        backend_fail(c.backend, "This LLVM operation needs one integer of 2 to 64 bits: ");
+        backend_text(&c.backend.error, name);
+        return true;
+    }
+    var width = LLVMGetIntTypeWidth(type);
+    var scalar = bi_scalar(c, type);
+    if order { *result = bi_order(c, instruction, signed_order, scalar); return true; }
+    if funnel { *result = bi_funnel_shift(c, instruction, left, width, scalar); return true; }
+    var value = bi_mask(c, bi_value(c, LLVMGetOperand(instruction, 0)), type);
+    *result = population ? bi_population(c, value, width, scalar)
+        : leading ? bi_leading_zeros(c, value, width, scalar)
+        : trailing ? bi_trailing_zeros(c, value, width, scalar)
+        : bi_reversed(c, value, width, scalar, bits_reversed ? 1 : 8);
+    return true;
+}

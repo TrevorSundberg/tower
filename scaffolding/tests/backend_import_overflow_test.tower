@@ -33,8 +33,8 @@ fn overflow_fixture_trial(resource: u8*, width: u32, integer: u32, mode: u8*, pr
     var text: FormatResult = {checked: true, budget: &budget, ..default};
     if rejected {
         var wanted = prior ? "Earlier backend diagnostic" : integer > 64 || strcmp(mode, "vector") == 0
-            ? "Unsigned multiplication overflow requires a scalar integer up to 64 bits"
-            : "Unsigned multiplication overflow requires scalar extractvalue consumers";
+            ? "An operation with an overflow flag requires a scalar integer up to 64 bits"
+            : "An operation with an overflow flag requires scalar extractvalue consumers";
         if accepted || strcmp(backend_error(backend), wanted) != 0 { puts(backend_error(backend)); }
         assert(!accepted && strcmp(backend_error(backend), wanted) == 0
             && backend_resource_error(backend) == WorkBudgetError.None

@@ -3,8 +3,10 @@ import bindings;
 import context;
 import disassembly;
 import import_bindings;
+import import_bits;
 import import_foundation;
 import import_values;
+import import_wide;
 import text;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
@@ -16,68 +18,101 @@ import .library.work_budget_types;
 import .library.float_bits;
 
 var LLVMFloatingNegateOpcode: u32 = 66;
-var LLVMOverflowProductIndex: u32 = 0;
+var LLVMOverflowResultIndex: u32 = 0;
 var LLVMOverflowFlagIndex: u32 = 1;
 var LLVMOverflowExtractDepth: u32 = 1;
 
-fn bi_multiply_overflow_call(instruction: void*): bool {
+// LLVM joins the sum, difference or product and a test whether it wrapped into one operation with both results.
+struct BackendOverflow { op: u32; signed: bool; }
+
+fn bi_overflow_call(instruction: void*, call: BackendOverflow*): bool {
     if LLVMIsACallInst(instruction) == null { return false; }
     var function = LLVMGetCalledValue(instruction);
     if LLVMGetValueKind(function) != LLVMFunctionValueKind { return false; }
     var length: usize = 0;
-    return backend_prefix(LLVMGetValueName2(function, &length), "llvm.umul.with.overflow.");
+    var name = LLVMGetValueName2(function, &length);
+    call.signed = backend_prefix(name, "llvm.s");
+    if !call.signed && !backend_prefix(name, "llvm.u") { return false; }
+    name = &name[6];
+    call.op = backend_prefix(name, "add.") ? OAdd : backend_prefix(name, "sub.") ? OSub : OMul;
+    return backend_prefix(name, "add.with.overflow.") || backend_prefix(name, "sub.with.overflow.")
+        || backend_prefix(name, "mul.with.overflow.");
 }
 
-// LLVM folds ordinary unsigned size guards to a {product, overflow} result.
-// Materialize its scalar users once at the call's position. These are the same
-// predeclared Foundation locals as other SSA results, not a second aggregate IR.
-fn bi_multiply_overflow(c: BackendImport*, instruction: void*): void {
+fn bi_magnitude(c: BackendImport*, value: void*, type: void*): void* {
+    var scalar = bi_scalar(c, type);
+    var negative = bi_binary(c, OGe, value, bi_const(c, scalar, bi_pow2(LLVMGetIntTypeWidth(type) - 1)), SBool);
+    var negated = bi_mask(c, bi_binary(c, OSub, bi_const(c, scalar, 0), value, scalar), type);
+    return bi_select(c, negative, negated, value, scalar);
+}
+
+fn bi_overflow_flag(c: BackendImport*, call: BackendOverflow, a: void*, b: void*, result: void*, type: void*): void* {
+    var width = LLVMGetIntTypeWidth(type);
+    var scalar = bi_scalar(c, type);
+    var sign = bi_pow2(width - 1);
+    if call.op != OMul {
+        if !call.signed { return call.op == OAdd ? bi_binary(c, OLt, result, a, SBool) : bi_binary(c, OLt, a, b, SBool); }
+        // A sum wraps if both numbers have the other sign, a difference if they differ and the result left the first.
+        var other = bi_binary(c, OXor, b, call.op == OAdd ? result : a, scalar);
+        var changed = bi_binary(c, OAnd, bi_binary(c, OXor, a, result, scalar), other, scalar);
+        return bi_binary(c, OGe, changed, bi_const(c, scalar, sign), SBool);
+    }
+    // A product is too large if one factor is above the largest result divided by the other.
+    var limit = bi_const(c, scalar, bi_pow2(width) - 1);
+    if call.signed {
+        var negative = bi_binary(c, OGe, bi_binary(c, OXor, a, b, scalar), bi_const(c, scalar, sign), SBool);
+        limit = bi_select(c, negative, bi_const(c, scalar, sign), bi_const(c, scalar, sign - 1), scalar);
+        a = bi_magnitude(c, a, type);
+        b = bi_magnitude(c, b, type);
+    }
+    // Zero has a defined result, and must never bring a trap of the division.
+    var nonzero = bi_binary(c, ONe, a, bi_const(c, scalar, 0), SBool);
+    limit = bi_binary(c, ODiv, limit, bi_select(c, nonzero, a, bi_const(c, scalar, 1), scalar), scalar);
+    return bi_binary(c, OAnd, nonzero, bi_binary(c, OGt, b, limit, SBool), SBool);
+}
+
+// Materialize the scalar users of both results once at the call's position. These
+// are the same predeclared Foundation locals as other SSA results, not a second aggregate IR.
+fn bi_overflow(c: BackendImport*, instruction: void*, call: BackendOverflow): void {
     if backend_failed(c.backend) { return; }
     var left = LLVMGetOperand(instruction, 0);
     var type = LLVMTypeOf(left);
-    if LLVMGetTypeKind(type) != 8 || LLVMGetIntTypeWidth(type) > 64 {
-        backend_fail(c.backend, "Unsigned multiplication overflow requires a scalar integer up to 64 bits");
+    var bit = LLVMGetTypeKind(type) == 8 && LLVMGetIntTypeWidth(type) == 1;
+    if LLVMGetTypeKind(type) != 8 || LLVMGetIntTypeWidth(type) > 64 || bit && (call.signed || call.op != OMul) {
+        backend_fail(c.backend, "An operation with an overflow flag requires a scalar integer up to 64 bits");
         return;
     }
-    var scalar = bi_scalar(c, type);
     var a = bi_value(c, left);
     var b = bi_value(c, LLVMGetOperand(instruction, 1));
-    var product: void* = null;
-    var overflow: void* = null;
-    if LLVMGetIntTypeWidth(type) == 1 {
-        // Unsigned i1 has only 0 and 1: multiplication is AND and cannot
-        // overflow. Foundation bool has no ordered arithmetic; never construct
-        // its multiply/divide/comparison even for an unused aggregate field.
-        product = bi_binary(c, OAnd, a, b, SBool);
-        overflow = bi_const(c, SBool, 0);
-    } else {
-        product = bi_mask(c, bi_binary(c, OMul, a, b, scalar), type);
-        var nonzero = bi_binary(c, ONe, a, bi_const(c, scalar, 0), SBool);
-        // Select a nonzero divisor before evaluating the division. Zero operands
-        // have a defined product/flag and must never introduce a division trap.
-        var divisor = bi_select(c, nonzero, a, bi_const(c, scalar, 1), scalar);
-        var maximum = bi_const(c, scalar, bi_pow2(LLVMGetIntTypeWidth(type)) - 1);
-        var limit = bi_binary(c, ODiv, maximum, divisor, scalar);
-        overflow = bi_binary(c, OAnd, nonzero, bi_binary(c, OGt, b, limit, SBool), SBool);
-    }
+    // Unsigned i1 has only 0 and 1: multiplication is AND and cannot overflow. Foundation bool has no ordered
+    // arithmetic; never construct its multiply/divide/comparison even for an unused aggregate field.
+    var result = bit ? bi_binary(c, OAnd, a, b, SBool) : bi_mask(c, bi_binary(c, call.op, a, b, bi_scalar(c, type)), type);
+    var overflow = bit ? bi_const(c, SBool, 0) : bi_overflow_flag(c, call, a, b, result, type);
     var use = LLVMGetFirstUse(instruction);
     while use != null {
         if backend_failed(c.backend) { return; }
         var extraction = LLVMGetUser(use);
         if LLVMIsAExtractValueInst(extraction) == null || LLVMGetNumIndices(extraction) != LLVMOverflowExtractDepth {
-            backend_fail(c.backend, "Unsigned multiplication overflow requires scalar extractvalue consumers");
+            backend_fail(c.backend, "An operation with an overflow flag requires scalar extractvalue consumers");
             return;
         }
         var index = LLVMGetIndices(extraction)[0];
         if index > LLVMOverflowFlagIndex {
-            backend_fail(c.backend, "Invalid unsigned multiplication overflow result index");
+            backend_fail(c.backend, "Invalid result index of an operation with an overflow flag");
             return;
         }
         var local = bi_find(&c.values, extraction);
         if local == null { backend_resource_fail(c.backend, WorkBudgetError.Invalid); return; }
-        bi_assign(c, bi_ref(c, local), index == LLVMOverflowProductIndex ? product : overflow);
+        bi_assign(c, bi_ref(c, local), index == LLVMOverflowResultIndex ? result : overflow);
         use = LLVMGetNextUse(use);
     }
+}
+
+// All phis of a block read their values before the first of them changes.
+fn bi_snapshot(c: BackendImport*, copies: work_vector(BackendAssociation)*, destination: void*, value: void*, scalar: u32): void {
+    var snapshot = bi_decl(c, scalar);
+    bi_assign(c, bi_ref(c, snapshot), value);
+    bi_associate(c, copies, destination, snapshot);
 }
 
 fn bi_edge(c: BackendImport*, from: void*, to: void*): void {
@@ -104,11 +139,14 @@ fn bi_edge(c: BackendImport*, from: void*, to: void*): void {
                 break;
             }
             if LLVMGetIncomingBlock(instruction, i) == from {
-                var value = bi_value(c, LLVMGetIncomingValue(instruction, i));
-                var snapshot = bi_decl(c, bi_scalar(c, LLVMTypeOf(instruction)));
-                bi_assign(c, bi_ref(c, snapshot), value);
-                var destination = bi_find(&c.values, instruction);
-                bi_associate(c, &copies, destination, snapshot);
+                var incoming = LLVMGetIncomingValue(instruction, i);
+                if bi_wide(LLVMTypeOf(instruction)) {
+                    var words = bi_wide_value(c, incoming);
+                    bi_snapshot(c, &copies, bi_find(&c.values, instruction), words.low, SU64);
+                    bi_snapshot(c, &copies, bi_find(&c.uppers, instruction), words.high, SU64);
+                } else {
+                    bi_snapshot(c, &copies, bi_find(&c.values, instruction), bi_value(c, incoming), bi_scalar(c, LLVMTypeOf(instruction)));
+                }
                 break;
             }
             i++;
@@ -427,65 +465,10 @@ fn bi_call(c: BackendImport*, instruction: void*): void* {
     }
     // InstCombine recognizes these ordinary scalar idioms even without target
     // vectorization. Legalize their bit semantics; do not re-optimize the graph.
-    if backend_prefix(name, "llvm.fshl.i") && LLVMGetValueKind(LLVMGetOperand(instruction, 2)) == LLVMConstantIntegerValueKind {
-        var type = LLVMTypeOf(instruction);
-        var scalar = bi_scalar(c, type);
-        if backend_failed(c.backend) { return null; }
-        var width = LLVMGetIntTypeWidth(type);
-        var count = convert(u32, LLVMConstIntGetZExtValue(LLVMGetOperand(instruction, 2)) % convert(u64, width));
-        var upper = bi_value(c, LLVMGetOperand(instruction, 0));
-        if count == 0 { return upper; }
-        var lower = bi_mask(c, bi_value(c, LLVMGetOperand(instruction, 1)), type);
-        upper = bi_binary(c, OMul, upper, bi_const(c, scalar, bi_pow2(count)), scalar);
-        lower = bi_binary(c, ODiv, lower, bi_const(c, scalar, bi_pow2(width - count)), scalar);
-        return bi_mask(c, bi_binary(c, OOr, upper, lower, scalar), type);
-    }
-    if backend_prefix(name, "llvm.ctpop.") {
-        var type = LLVMTypeOf(instruction);
-        if !(LLVMGetTypeKind(type) == 8) {
-            backend_fail(c.backend, "Population count reconstruction requires a scalar integer");
-            return null;
-        }
-        var width = LLVMGetIntTypeWidth(type);
-        if !(width <= 64) {
-            backend_fail(c.backend, "Population count reconstruction supports up to 64 bits");
-            return null;
-        }
-        var scalar = bi_scalar(c, type);
-        var value = bi_mask(c, bi_value(c, LLVMGetOperand(instruction, 0)), type);
-        // Sum adjacent bit groups, doubling their width each step. The masks
-        // also cover non-power-of-two LLVM widths without out-of-range shifts.
-        var group: u32 = 1;
-        while group < width {
-            if backend_failed(c.backend) { return null; }
-            var mask: u64 = 0;
-            var bit: u64 = 1;
-            for(var position: u32 = 0; position < width; position++) {
-                if backend_failed(c.backend) { return null; }
-                var part = position / group;
-                part = part % 2;
-                var low = part == 0;
-                if low {
-                    mask = mask | bit;
-                }
-                bit = bit * 2;
-            }
-            var low = bi_binary(c, OAnd, value, bi_const(c, scalar, mask), scalar);
-            var high = bi_binary(c, ODiv, value, bi_const(c, scalar, bi_pow2(group)), scalar);
-            high = bi_binary(c, OAnd, high, bi_const(c, scalar, mask), scalar);
-            value = bi_binary(c, OAdd, low, high, scalar);
-            group = group * 2;
-        }
-        return value;
-    }
+    var operation: void* = null;
+    if bi_bit_call(c, instruction, name, &operation) { return operation; }
     if backend_prefix(name, "llvm.abs.") {
-        var type = LLVMTypeOf(instruction);
-        var scalar = bi_scalar(c, type);
-        var a = bi_value(c, LLVMGetOperand(instruction, 0));
-        var sign_width = LLVMGetIntTypeWidth(type) -1;
-        var negative = bi_binary(c, 13, a, bi_const(c, scalar, bi_pow2(sign_width)), 2);
-        var negated = bi_mask(c, bi_binary(c, 1, bi_const(c, scalar, 0), a, scalar), type);
-        return bi_select(c, negative, negated, a, scalar);
+        return bi_magnitude(c, bi_value(c, LLVMGetOperand(instruction, 0)), LLVMTypeOf(instruction));
     }
     var unsigned_add = backend_prefix(name, "llvm.uadd.sat.");
     var unsigned_subtract = backend_prefix(name, "llvm.usub.sat.");
@@ -619,11 +602,13 @@ fn bi_call(c: BackendImport*, instruction: void*): void* {
 
 fn bi_instruction(c: BackendImport*, instruction: void*, block: void*): void* {
     if backend_failed(c.backend) { return null; }
-    if bi_multiply_overflow_call(instruction) { bi_multiply_overflow(c, instruction); return null; }
-    if LLVMIsAExtractValueInst(instruction) != null && bi_multiply_overflow_call(LLVMGetOperand(instruction, 0)) {
+    var overflow: BackendOverflow;
+    if bi_overflow_call(instruction, &overflow) { bi_overflow(c, instruction, overflow); return null; }
+    if LLVMIsAExtractValueInst(instruction) != null && bi_overflow_call(LLVMGetOperand(instruction, 0), &overflow) {
         return null; // Its local was assigned once at the intrinsic call.
     }
     var op = LLVMGetInstructionOpcode(instruction);
+    if bi_wide_instruction(instruction) { return op == LLVMPhiOpcode ? null : bi_wide_result(c, instruction); }
     var type = LLVMTypeOf(instruction);
     var scalar = bi_scalar(c, type);
     var selected = op == 1;

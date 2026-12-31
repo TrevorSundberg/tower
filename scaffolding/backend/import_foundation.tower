@@ -26,6 +26,7 @@ struct BackendImport {
     stage: void*;
     budget: WorkBudget*;
     values: work_vector(BackendAssociation);
+    uppers: work_vector(BackendAssociation); // The upper words of integers of more than 64 bits.
     literals: work_vector(BackendAssociation);
     blocks: work_vector(BackendAssociation);
     serial: u64;
