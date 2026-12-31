@@ -284,14 +284,15 @@ check_devices() (
       --target vulkan1.1 --entry "$entry" -o "$work/shaders/$entry.spv"
     spirv-val --target-env vulkan1.1 "$work/shaders/$entry.spv"
   done
-  for program in gpu_draw_conformance sprite_conformance; do
-    "$native/tower" "$repo/scaffolding/tests/$program.tower" --jobs 2 --foundation "$repo/scaffolding/foundation.tower" \
-      --providers "$repo/scaffolding/host/targets.tower" --cc "$llvm_bin/clang" -o "$work/$program"
-    (cd "$work" && timeout 120 "./$program" 2>&1 | tee "$program.log")
+  # tower-platform-compile built both checks in this run. They load shaders
+  # beside the executable, so run a private copy against the modules above.
+  install -m 700 "$native/platform-tests/programs" "$work/programs"
+  for program in gpu-draw sprites; do
+    (cd "$work" && timeout 120 ./programs "$program" 2>&1 | tee "$program.log")
     grep -Fxq 'CPU (software)' "$work/$program.log"
   done
-  grep -Fxq 'PASS GPU drawing' "$work/gpu_draw_conformance.log"
-  grep -Fxq 'PASS sprites' "$work/sprite_conformance.log"
+  grep -Fxq 'PASS GPU drawing' "$work/gpu-draw.log"
+  grep -Fxq 'PASS sprites' "$work/sprites.log"
   install -Dm644 -t "$repo/build/jenkins-checks/shaders" "$work/shaders/"*.spv
   release_phase_boundary
 )
