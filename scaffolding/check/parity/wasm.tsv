@@ -2,3 +2,4 @@
 test-ide.mjs: *	wasm/language service	the module runs them all and names the first one that fails
 tower-parser-tests, WASI: *	wasm/parser tests	the same program, all in one step
 tower-interpreter-tests: *	wasm/interpreter tests	the same program, all in one step
+setup-wasi.sh: SHA-256 of the WASI SDK	tools/wasi-sysroot	the step downloads the C library alone, and compares its SHA-256. tools/wasi-builtins and tools/llvm-wasm do the same

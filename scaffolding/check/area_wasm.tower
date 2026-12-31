@@ -2,7 +2,6 @@ import tower;
 import library.byte_span;
 import library.text_builder;
 import library.vector;
-import area_check;
 import build;
 import steps;
 
@@ -21,14 +20,13 @@ import steps;
 //     script_recorder.wasm, stream_history.wasm      modules that a page starts beside them
 //     native_opcode_host.o, frame-math.o, dynamic-wasm32.a    what it links to programs
 //     parser-tests.wasm, interpreter-tests.wasm      test programs for WASI
+//     allocator-tests.wasm, runtime-tests.wasm       the same
 //
 // NAME.link beside each module lists the arguments of its link, for package_compiler_project.
+// The C library, the C++ library and LLVM come from downloads.tower.
 
 fn area_wasm(check: Check*): void {
-    // The C and C++ libraries for WebAssembly. These two downloads are the same for every
-    // system. The libraries inside of the WASI SDK aren't: its packages differ in their bytes.
-    set(check, "wasi", "{tools}/wasi-sysroot/lib");
-    set(check, "wasi-builtins", "{tools}/wasi-builtins");
+    set(check, "wasi", "{wasi-sysroot}/lib");
     tool(check, "wasm/link", "tools/link_wasi.tower");
     tool(check, "wasm/archive", "tools/archive_wasm.tower");
     binder(check);
@@ -129,7 +127,11 @@ fn llvm_reactors(check: Check*): void {
     beside_runtime(check, "backend_wasi_common_checks");
     beside_runtime(check, "backend_cli_common");
     wasm_unit(check, "backend-wasi-common", "{build}/wasm/tower_backend_wasi_common.tower");
+    // This is a large program. The checked-in compiler for Linux is too old for those.
+    var first = value_of(check, "first");
+    set(check, "first", "{tower}");
     wasm_unit(check, "backend-wasi-common-checks", "{build}/wasm/tower_backend_wasi_common_checks.tower");
+    set(check, "first", first);
     wasm_unit(check, "backend-cli-common", "{build}/wasm/tower_backend_cli_common.tower");
     wasm_unit(check, "compiler-invocation-host", "host/invocation_execution.tower");
     wasm_unit(check, "backend-wasm", "compiler/units/backend_wasi_wasm.tower");
@@ -152,7 +154,8 @@ fn llvm_reactors(check: Check*): void {
     set(check, "with-llvm", "compiler-invocation-host compiler-interpreter compiler-parser-nodes {syntax} {meaning}");
     set(check, "llvm-units", "backend-registry backend-linker {wasi-units} work-host");
     // The second library has the other processors, so that nothing of them gets into tower-llvm.
-    var llvm = " {tools}/llvm-wasm/llvm.a"; var every = " {tools}/llvm-wasm/llvm.a {tools}/llvm-wasm/llvm-native.a";
+    // Part of it looks for plug-ins. The functions in libdl.a find none.
+    var llvm = " {llvm-wasm}/llvm.a"; var every = " {llvm-wasm}/llvm.a {llvm-wasm}/llvm-native.a {wasi}/wasm32-wasip1/libdl.a";
     link(check, "tower-llvm", "{llvm-options}", "{with-llvm} backend-wasm backend-wasi-common {llvm-units}", llvm);
     link(check, "tower-llvm-checks", "{llvm-options}", "{with-llvm} backend-wasm backend-wasi-common-checks {llvm-units}", llvm);
     link(check, "tower-cross-editable", "{llvm-options}", "{with-llvm} backend-native backend-wasi-common {llvm-units}", every);
@@ -227,6 +230,12 @@ fn wasi_programs(check: Check*): void {
     set(check, "suites", "{suites} lexer-checks lr-grammar-checks lr-analysis-checks");
     link(check, "parser-tests", "-z stack-size=8388608", "parser-main {suites} {checked} evaluation-checks", "");
     link(check, "interpreter-tests", "-z stack-size=8388608", "execution-checks execution-meaning interpreter-checks {checked}", "");
+    // The compiler's two allocators, and what its runtime exports.
+    wasm_unit(check, "allocator-checks", "tests/allocator_wasi_entry.tower");
+    wasm_unit(check, "allocator-policy", "host/memory.tower");
+    link(check, "allocator-tests", "", "allocator-checks allocator-policy allocate-counted runtime-trap", "");
+    wasm_unit(check, "runtime-checks", "tests/runtime_abi.tower");
+    link(check, "runtime-tests", "", "runtime-checks {wasi-units} compiler-utf8 compiler-bytes", "");
 }
 
 // The memory of the programs that a page makes, with and without room to grow.
@@ -247,6 +256,30 @@ fn guest_program(check: Check*, name: u8*, source: u8*, runtime: u8*, memory: u8
     step(check, {name: "wasm/{guest}.wasm", run: line_text(&line), makes: "wasm/{guest}.wasm", ..default});
     step(check, {name: "wasm/{guest}", run: "{node} {scaffolding}/tests/run-allocator-wasm.mjs {build}/wasm/{guest}.wasm {guest-entry}",
         shows: "Tower Wasm allocation/growth checks passed", ..default});
+}
+
+// Tests of the same memory, each file by itself. The page's compiler collects the test blocks
+// of a file as Foundation text, and the ordinary compiler makes a page's program from it.
+struct SelectedTests { file: u8*; count: u8*; library: u8*; memory: u8*; }
+fn selected_tests(check: Check*): void {
+    var print = "{build}/wasm/guest-runtime.o --allow-undefined-symbol=tower_print";
+    var files: SelectedTests[8] = {
+        {"allocator_wasm", "1", "{wasi-libc}", "524288"}, {"allocator_wasm_test", "1", "{wasi-libc}", "524288"},
+        {"guest_runtime_main", "2", print, "131072"}, {"guest_runtime_main_test", "1", print, "131072"},
+        {"guest_runtime_abi", "1", "{build}/wasm/guest-runtime.o", "131072"}, {"guest_runtime_abi_test", "1", "{build}/wasm/guest-runtime.o", "131072"},
+        {"guest_runtime_growth", "2", "{build}/wasm/guest-runtime.o", "524288"}, {"guest_runtime_growth_test", "1", "{build}/wasm/guest-runtime.o", "524288"}
+    };
+    foreach (var &row in &files) {
+        set(check, "selected", row.file);
+        set(check, "selected-count", row.count);
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("{node} {scaffolding}/tests/run-guest-declarations.mjs {build}/wasm/tower.wasm {selected} {selected-count}");
+        line.text(" {tower} selected.tower --jobs 1 --foundation {scaffolding}/foundation.tower --target wasm32-unknown-unknown --emit object -o selected.o");
+        line.text(" -- {build}/wasm/link{exe} --freestanding --no-entry --export=tower_main --allow-undefined-symbol=tower_trap");
+        line.text(" --initial-memory=131072 --max-memory=").text(row.memory).text(" selected.o ").text(row.library).text(" -o selected.wasm");
+        step(check, {name: "wasm/tests in {selected}", run: line_text(&line), reads: "{scaffolding} {repo}/playground",
+            shows: "{selected-count} Tower test(s) passed for .tower/tests/{selected}.tower on wasm32", memory: 900, ..default});
+    }
 }
 
 // Links units and other libraries as {build}/wasm/NAME.wasm.
@@ -294,4 +327,9 @@ fn reactor_tests(check: Check*): void {
         shows: "Tower and parser tests passed.", ..default});
     step(check, {name: "wasm/interpreter tests", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/wasm/interpreter-tests.wasm", reads: "{scaffolding} {repo}/playground/src",
         shows: "Tower execution, Foundation round trips and package contracts passed", ..default});
+    step(check, {name: "wasm/allocator tests", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/wasm/allocator-tests.wasm", reads: "{scaffolding}/tests/host-wasi.mjs {repo}/playground/src",
+        shows: "Tower allocator glue passed", ..default});
+    step(check, {name: "wasm/runtime tests", run: "{node} {scaffolding}/tests/host-wasi.mjs {build}/wasm/runtime-tests.wasm", reads: "{scaffolding}/tests/host-wasi.mjs {repo}/playground/src",
+        shows: "Tower production runtime ABI passed", ..default});
+    selected_tests(check);
 }

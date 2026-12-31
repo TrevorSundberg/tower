@@ -26,7 +26,7 @@ fn downloads_case(system: CheckSystem, arm64: bool, exe: u8*): void {
         }
     }
     assert(archives > 5, "archives");
-    var names: u8*[8] = {"llvm", "clang", "node", "npm", "chromium", "spirv", "wasi-sysroot", "wasi-builtins"};
+    var names: u8*[9] = {"llvm", "clang", "node", "npm", "chromium", "spirv", "wasi-sysroot", "wasi-builtins", "llvm-wasm"};
     foreach (var name in &names) { assert(text_starts_with(value_of(&check, name), "/tools/"), name); }
 }
 // A folder that is there already is used as it is.

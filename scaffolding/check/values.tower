@@ -83,8 +83,9 @@ fn common_values(check: Check*, state: u8*): bool {
 }
 // Folders that this computer has already, in place of a download. See downloads.tower.
 fn given_tools(check: Check*): void {
-    var names: u8*[12] = {"TOWER_LLVM_ROOT", "given-llvm", "TOWER_NODE_ROOT", "given-node", "TOWER_CHROMIUM_ROOT", "given-chromium",
-        "TOWER_SPIRV_ROOT", "given-spirv", "TOWER_WASI_SYSROOT", "given-wasi-sysroot", "TOWER_WASI_BUILTINS", "given-wasi-builtins"};
+    var names: u8*[14] = {"TOWER_LLVM_ROOT", "given-llvm", "TOWER_NODE_ROOT", "given-node", "TOWER_CHROMIUM_ROOT", "given-chromium",
+        "TOWER_SPIRV_ROOT", "given-spirv", "TOWER_WASI_SYSROOT", "given-wasi-sysroot", "TOWER_WASI_BUILTINS", "given-wasi-builtins",
+        "TOWER_LLVM_WASM", "given-llvm-wasm"};
     for (var i: usize = 0; i < countof(names); i += 2) {
         var folder = getenv_or(names[i], null);
         if folder != null && folder[0] != 0 { set(check, names[i + 1], plain_text(folder, "")); }

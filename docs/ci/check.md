@@ -65,6 +65,19 @@ The path of a clone makes no difference, and a depfile gets the path of the clon
 step(check, {name: "a.lib", run: "{llvm}/bin/lld-link{exe} /lib /out:a.lib a/one.o a/two.o", folder: "{build}", reads: "{build}/a/one.o {build}/a/two.o", makes: "a.lib", ..default});
 ```
 
+## Downloads
+
+Nothing has to be installed. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already.
+
+We made one of them ourselves. `{llvm-wasm}` is LLVM as libraries for WebAssembly, which the compiler in web pages contains:
+
+- File: [tower-llvm-wasm-1e57ee22.tar.xz](https://github.com/TrevorSundberg/tower/releases/download/llvm_wasm_1e57ee22/tower-llvm-wasm-1e57ee22.tar.xz), 15,989,780 bytes, SHA-256 `88bbe159e524e2360c69c14d2adefa114ec00cd32d36f83f5d43b6e6a36d36ac`.
+- Source: LLVM 20.0.0git, commit `1e57ee22ca274b663eeb279fd86e7010a8441c99`, which `third_party/llvm-project` names. It is `aae5a38e4e5121e340541794404eb62f26e66bf0` of 6 November 2024 with one change, "Get LLVM building in WASI-SDK".
+- Compiler: Clang 23.1.0 of WASI SDK 34, with `--target=wasm32-wasip1 -O3 -DNDEBUG -ffunction-sections -fdata-sections -funwind-tables -fvisibility-inlines-hidden -fno-exceptions -fno-rtti -std=c++17`. The settings of LLVM are in [CMakeLists.txt](../../CMakeLists.txt).
+- Made by `TOWER_BROWSER_CROSS=ON playground/scripts/build-llvm.sh --reactors-only` in Tower `d9eec2ad215981b8ccb387fd3d052c25579b784e`. Its objects were published with that revision as `compiler/support-cross-0.a.gz` to `support-cross-4.a.gz`. The file has those of LLVM, collected by [archive_wasm.tower](../../scaffolding/tools/archive_wasm.tower).
+
+A new version gets a new file and a new address.
+
 ## Slow computers
 
 There are no time limits. A step hangs if it uses far more processor time than its row allows (`limit`, scaled to the speed of the computer), or if it neither computes nor writes anything for five minutes.

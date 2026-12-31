@@ -15,11 +15,13 @@ import steps;
 //                         dxc and dxv where Microsoft has them: Windows and Linux x64
 //     {wasi-sysroot}      the C library for WebAssembly: lib/wasm32-wasip1 and -wasip1-threads
 //     {wasi-builtins}     Clang's own functions for it: wasm32-unknown-wasip1 and so on
+//     {llvm-wasm}         LLVM itself for WebAssembly, for the compiler in web pages: llvm.a, and
+//                         llvm-native.a with what it needs for x86-64 and arm64
 //
 // fetch.tower does the work, once for all clones on a computer. Nothing has to be installed.
 // Where a program is there already, TOWER_LLVM_ROOT, TOWER_NODE_ROOT, TOWER_CHROMIUM_ROOT,
-// TOWER_SPIRV_ROOT, TOWER_WASI_SYSROOT and TOWER_WASI_BUILTINS can name its folder instead.
-// table.tower reads them, and the steps "tools/... version" look at the version.
+// TOWER_SPIRV_ROOT, TOWER_WASI_SYSROOT, TOWER_WASI_BUILTINS and TOWER_LLVM_WASM can name its
+// folder instead. table.tower reads them, and the steps "tools/... version" look at the version.
 //
 // For another version, change the address and the SHA-256 that the publisher states. A new
 // list gets a new folder, so another clone can go on with the old one.
@@ -80,6 +82,7 @@ fn tools(check: Check*): void {
     chromium(check);
     spirv(check);
     wasi(check);
+    llvm_wasm(check);
 }
 
 // LLVM 19.1.1 from conda-forge, which has every part for every system. LLVM's own archives
@@ -361,4 +364,13 @@ fn wasi(check: Check*): void {
     download(check, "wasi-sysroot", &sysroot, 1);
     var builtins: Archive = {"{wasi-sdk}/libclang_rt-34.0.tar.gz", "eee3e634dcf71aa22b1333391623cf5c9965a637dc428a27b1a858c026c587f1", "libclang_rt-34.0/="};
     download(check, "wasi-builtins", &builtins, 1);
+}
+
+// LLVM's libraries from third_party/llvm-project, which every page's compiler contains. Nobody
+// else publishes them, and building them takes far longer than a check may. docs/ci/check.md
+// says how they were made. There is one file for all systems.
+fn llvm_wasm(check: Check*): void {
+    var libraries: Archive = {"https://github.com/TrevorSundberg/tower/releases/download/llvm_wasm_1e57ee22/tower-llvm-wasm-1e57ee22.tar.xz",
+        "88bbe159e524e2360c69c14d2adefa114ec00cd32d36f83f5d43b6e6a36d36ac", ""};
+    download(check, "llvm-wasm", &libraries, 1);
 }

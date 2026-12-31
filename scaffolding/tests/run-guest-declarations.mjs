@@ -6,7 +6,9 @@ import {builtins, executeWasm, files} from '../../playground/tests/compiler-fixt
 import {loadTower} from '../../playground/src/tower-host.mjs';
 import {sourceLocation} from '../../playground/src/source-location.mjs';
 
-const [reactor, unit, expected, project, ...buildArgs] = process.argv.slice(2);
+// REACTOR UNIT COUNT COMMAND... The commands make selected.wasm from selected.tower, with "--" between two of them.
+const [reactor, unit, expected, ...rest] = process.argv.slice(2);
+const commands = rest.join('\0').split('\0--\0').map(command => command.split('\0'));
 const entry = '.tower/tests/' + unit + '.tower';
 const tower = await loadTower(await readFile(reactor), undefined, builtins.foundation, builtins.foundation,
   builtins.bedrock, {tower:builtins.tower, builtins, project:{entry, files}});
@@ -22,7 +24,7 @@ try {
 } finally { tower.close(); }
 
 await writeFile('selected.tower', selected.source);
-execFileSync(project, buildArgs, {stdio:'inherit'});
+for (const [program, ...args] of commands) execFileSync(program, args, {stdio:'inherit'});
 
 const result = await executeWasm({wasm:await readFile('selected.wasm'), sourceMap:selected.sourceMap});
 process.stdout.write(result.output);
