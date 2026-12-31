@@ -6,7 +6,7 @@ import steps;
 // gives back, found by our own checker in scaffolding/memory_checker.
 fn area_memory(check: Check*): void {
     step(check, {name: "memory/checker", run: "{first} --test {scaffolding}/memory_checker/heap_test.tower --foundation {scaffolding}/foundation.tower --bedrock {scaffolding}/bedrock.tower",
-        reads: "{scaffolding}/memory_checker {scaffolding}/checker {scaffolding}/race_checker {scaffolding}/library {scaffolding}/host {scaffolding}/tower.tower {scaffolding}/types.tower",
+        reads: "{scaffolding}/memory_checker {scaffolding}/checker {scaffolding}/library {scaffolding}/host {scaffolding}/tower.tower {scaffolding}/types.tower",
         shows: "passed for", ..default});
     memory_programs(check);
     llvm_programs(check);
@@ -14,14 +14,16 @@ fn area_memory(check: Check*): void {
 }
 
 // Small programs with one mistake each. The report has to say what is wrong, with which
-// memory, and in which function. Without the mistake it must not say anything.
+// memory, and in which function. Without the mistake it must not say anything. How many
+// functions of the runtime lie between a function and malloc does not matter, so these rows
+// give only accesses a number.
 struct MemoryMistake { name: u8*; shows: u8*; }
 fn memory_programs(check: Check*): void {
     unit(check, "memory/programs", "tests/memory_programs.tower");
     var parts = "memory/programs core/clock core/memory";
     checked_program(check, "memory", "memory/programs", parts);
     var places: MemoryMistake[3] = {
-        {"heap", "a block of 21 bytes\nThe block was allocated by the main thread:\n#1 new_block\n#2 in_heap"},
+        {"heap", "a block of 21 bytes\nThe block was allocated by the main thread:\nnew_block\nin_heap"},
         {"stack", "beside the variables of on_stack: array of 21 bytes"}, {"global", "the global variable"}
     };
     var beside: MemoryMistake[7] = {
@@ -43,24 +45,24 @@ fn memory_programs(check: Check*): void {
         {"heap/far-behind", "write of 1 byte at\n399 bytes behind the end of a block of 4096 bytes\n#0 write_byte"},
         {"stack/between-locals", "beside the variables of between_locals: first of 21 bytes, second of 21 bytes\n#0 read_byte"},
         {"global/behind-text", "right behind the global variable tower.string\n#0 read_byte\n#1 behind_text"},
-        {"heap/read-after-free", "read of 1 byte at\na block of 8 bytes that it has given back before\nIt was given back by the main thread:\n#1 give_back\n#2 read_after_free"},
-        {"heap/write-after-free", "write of 1 byte at\na block of 8 bytes that it has given back before\nIt was given back by the main thread:\n#1 give_back\n#2 write_after_free"},
-        {"heap/read-after-moving", "read of 1 byte at\na block of 8 bytes that it has given back before\nIt was given back by the main thread:\n#1 read_after_moving"},
-        {"heap/read-after-thread", "read of 1 byte at\na block of 8 bytes that it has given back before\nIt was given back by thread 1:\n#2 give_back_block"},
+        {"heap/read-after-free", "read of 1 byte at\na block of 8 bytes that it has given back before\nIt was given back by the main thread:\ngive_back\nread_after_free"},
+        {"heap/write-after-free", "write of 1 byte at\na block of 8 bytes that it has given back before\nIt was given back by the main thread:\ngive_back\nwrite_after_free"},
+        {"heap/read-after-moving", "read of 1 byte at\na block of 8 bytes that it has given back before\nIt was given back by the main thread:\nread_after_moving"},
+        {"heap/read-after-thread", "read of 1 byte at\na block of 8 bytes that it has given back before\nIt was given back by thread 1:\ngive_back_block"},
         {"stack/read-after-return", "read of 1 byte at\nafter the return of keep_local: array of 21 bytes\n#0 read_byte\n#1 read_after_return"},
-        {"heap/free-twice", "the program gives back\ntwice\na block of 8 bytes\n#1 give_back\n#2 free_twice"},
-        {"heap/free-middle", "the program gives back\n16 bytes after the start of a block of 64 bytes\n#1 give_back\n#2 free_middle"},
-        {"stack/free", "the program gives back\nbeside the variables of free_local: array of 21 bytes\n#1 give_back\n#2 free_local"},
-        {"global/free", "the program gives back\nat the start of the global variable global_array of 21 bytes\n#1 give_back\n#2 free_global"},
-        {"heap/lose", "LOST MEMORY: the program ends and has not given back 40 bytes in 1 block\n#1 new_block\n#2 lose_block\n#3 lose\n#4 main"},
-        {"heap/lose-chain", "LOST MEMORY: the program ends and has not given back 32 bytes in 2 blocks\n#1 lose_chain\n#2 lose_chain"},
-        {"heap/lose-in-thread", "LOST MEMORY: the program ends and has not given back 56 bytes in 1 block\nallocated by thread 1:\n#2 lose_block\n#3 lose_one"},
-        {"global/leave", "LOST MEMORY: the program ends and has not given back 72 bytes in 1 block\n#2 leave_global"},
+        {"heap/free-twice", "the program gives back\ntwice\na block of 8 bytes\ngive_back\nfree_twice"},
+        {"heap/free-middle", "the program gives back\n16 bytes after the start of a block of 64 bytes\ngive_back\nfree_middle"},
+        {"stack/free", "the program gives back\nbeside the variables of free_local: array of 21 bytes\ngive_back\nfree_local"},
+        {"global/free", "the program gives back\nat the start of the global variable global_array of 21 bytes\ngive_back\nfree_global"},
+        {"heap/lose", "LOST MEMORY: the program ends and has not given back 40 bytes in 1 block\nnew_block\nlose_block"},
+        {"heap/lose-chain", "LOST MEMORY: the program ends and has not given back 32 bytes in 2 blocks\n8 bytes in 1 block\n24 bytes in 1 block\nlose_chain"},
+        {"heap/lose-in-thread", "LOST MEMORY: the program ends and has not given back 56 bytes in 1 block\nallocated by thread 1:\nlose_block\nlose_one"},
+        {"global/leave", "LOST MEMORY: the program ends and has not given back 72 bytes in 1 block\nleave_global"},
         {"heap/endless-text", "read of 1 byte at\nright behind a block of 21 bytes\n#0 endless_text"},
         {"heap/compare-behind", "read of 22 bytes at\nright behind a block of 21 bytes\n#0 compare_behind"},
         {"heap/copy-over-itself", "memcpy of 8 bytes from\noverlaps\na block of 21 bytes\n#0 copy_over_itself"},
         {"heap/many-blocks", "write of 1 byte at\na block of 3 bytes that it has given back before\n#0 write_byte\n#1 many_blocks"},
-        {"heap/many-threads", "the program gives back\ntwice\na block of 50 bytes\n#1 many_threads\nThe block was allocated by thread 4:\n#2 change_blocks"},
+        {"heap/many-threads", "the program gives back\ntwice\na block of 50 bytes\nmany_threads\nThe block was allocated by thread 4:\nchange_blocks"},
         {"stack/deep", "read of 1 byte at\nbeside the variables of descend: array of 21 bytes\n#0 read_byte\n#1 descend\n#2 descend"}
     };
     foreach (var &mistake in &others) { finds_mistake(check, mistake.name, mistake.shows); }

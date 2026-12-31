@@ -6,6 +6,7 @@ import area_targets;
 import area_threads;
 import area_devices;
 import area_landing;
+import area_memory;
 import area_language;
 import area_execution;
 import area_wasm;
@@ -14,6 +15,7 @@ import area_editor;
 import area_examples;
 import area_site;
 import area_proofs;
+import area_storage;
 import area_stronghold;
 import area_workers;
 import area_download;
@@ -39,4 +41,6 @@ fn areas(check: Check*): void {
     area_proofs(check);
     area_stronghold(check);
     area_download(check);
+    area_storage(check);
+    area_memory(check);
 }

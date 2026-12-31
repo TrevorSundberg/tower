@@ -1,0 +1,5 @@
+# The old memory lane, playground/scripts/check-core-lane.sh with the mode address. See parity.tower.
+tower-backend-tests: address sanitizer with leak check	memory/code that LLVM makes
+tower-work-tests: address sanitizer with leak check	memory/worker threads
+tower-entity-page-reuse-tests: address sanitizer with leak check	memory/entity pages
+tower-lr-work-tests: alias-type-queries, address sanitizer with leak check	memory/compiler with several threads
