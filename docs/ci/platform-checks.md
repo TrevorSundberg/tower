@@ -9,7 +9,8 @@ program is compiled with the checked-in compiler when it is missing or older tha
 and Linux x64.
 
 It merges in memory. Files, index and branch stay as they are until the commits are on `main`, so it may be
-stopped at any time. When `main` has changed the same lines, it names them and stops. What is not committed stays.
+stopped at any time, and you can go on with the next commit. When you change one that it is checking, it stops. When
+`main` has changed the same lines, it names them and stops. What is not committed stays.
 PowerShell has no `sh`, but Git does:
 
 ```sh

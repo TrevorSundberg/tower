@@ -778,6 +778,12 @@ fn land_during_commit(): void {
     says("git pull --rebase origin main");
     same(must("log --format=%s -3"), "two\none\nbase", "The history");
     same(must("log --format=%s -2 origin/main"), "one\n1", "main");
+    // What somebody changes during the check does not land as it was.
+    meanwhile("late commit -q --amend --no-verify --allow-empty -m three");
+    refused(Land, "Your commits have changed meanwhile");
+    same(remote_main(), must("rev-parse origin/main"), "main at the remote");
+    must(Land);
+    same(must("log --format=%s -3"), "three\none\n1", "The history");
 }
 // A computer that slept has no network for a moment, so a landing tries again.
 fn land_refused(): void {

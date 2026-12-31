@@ -577,6 +577,14 @@ fn follow_main(l: Landing*): void {
     line.format("Run \"git pull --rebase {} main\" to bring this checkout to main.").text(l.remote);
     say_line(&line);
 }
+// Somebody can go on with this checkout during a landing. A commit that he adds lands the next
+// time, but one that he takes back or changes must not land any more.
+fn still_wanted(l: Landing*): bool {
+    var now = resolve(l, "refs/heads/main", "^{commit}");
+    if now != null && is_ancestor(l, l.head, now) { return true; }
+    say("Your commits have changed meanwhile, so what was checked does not land. Land again.");
+    return false;
+}
 fn land(l: Landing*): bool {
     if !on_branch_main(l) { say("This checkout is not on the branch main. Perhaps a rebase is not finished."); return false; }
     if !fetch_main_patiently(l) { return false; }
@@ -599,6 +607,7 @@ fn land(l: Landing*): bool {
         if verdict != TreeVerdict.Passed && verdict != TreeVerdict.Moved { return false; }
         var refusal: u8* = null; var pushed = false;
         if verdict == TreeVerdict.Passed {
+            if !still_wanted(l) { return false; }
             // The hook of this push checks once more. With every result kept, that takes seconds.
             var what: TextBuilder = default; defer what.dispose();
             what.text(tip).text(":refs/heads/main");
