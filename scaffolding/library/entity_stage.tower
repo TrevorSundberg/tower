@@ -204,16 +204,23 @@ fn entity_stage_prepare_result(stage: EntityStage*): WorkBudgetError {
             result = WorkBudgetError.Invalid;
             break;
         }
+        // Where a budget has no room for twice as many entries, the exact number may still fit.
         if children > node.child_capacity {
-            result = entity_children_resize_result(node, children);
+            result = entity_children_resize_result(node, entity_index_capacity(node.child_capacity, children, sizeof(EntityChild)));
+            if result == WorkBudgetError.Capacity { result = entity_children_resize_result(node, children); }
             if result != WorkBudgetError.None { break; }
         }
         // A parent can acquire children without being a registered kind.
         if entry.instances != 0 && instances > node.layout.instance_capacity {
-            var memory = entity_buffer_resize_result(store.budget, node.layout.instances, instances, node.instance_count, &result);
+            var capacity = entity_index_capacity(node.layout.instance_capacity, instances, sizeof(EntityComponent*));
+            var memory = entity_buffer_resize_result(store.budget, node.layout.instances, capacity, node.instance_count, &result);
+            if result == WorkBudgetError.Capacity {
+                capacity = instances;
+                memory = entity_buffer_resize_result(store.budget, node.layout.instances, capacity, node.instance_count, &result);
+            }
             if memory == null { break; }
             node.layout.instances = memory;
-            node.layout.instance_capacity = instances;
+            node.layout.instance_capacity = capacity;
         }
     }
     if result != WorkBudgetError.None { return result; }

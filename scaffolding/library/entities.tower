@@ -444,6 +444,13 @@ fn entity_buffer_resize_result(T: type, budget: WorkBudget*, data: T*, count: us
     return result;
 }
 
+// How many entries an index gets that needs more than it has. At least twice as many as before,
+// so that an entry is copied only a few times, however many small additions follow each other.
+fn entity_index_capacity(capacity: usize, needed: usize, size: usize): usize {
+    if capacity <= ~convert(usize, 0) / size / 2 && capacity * 2 > needed { return capacity * 2; }
+    return needed;
+}
+
 fn entity_children_free(node: Entity*): void {
     if node.children != &node.inline_children[0] { entity_buffer_free(node.children); }
 }

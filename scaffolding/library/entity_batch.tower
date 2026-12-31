@@ -97,10 +97,8 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
         var data = kind.layout.instances;
         var capacity = kind.layout.instance_capacity;
         if required > capacity {
-            // Repeated small batches must keep amortized index growth.
-            if capacity <= maximum / (2 * sizeof(EntityComponent*)) { capacity *= 2; }
+            capacity = entity_index_capacity(capacity, required, sizeof(EntityComponent*));
             if capacity < EntityComponentIndexMinimum { capacity = EntityComponentIndexMinimum; }
-            if capacity < required { capacity = required; }
             data = entity_buffer_resize_result(EntityComponent*, store.budget, null, capacity, 0, &error);
             if data == null { return error; }
             if kind.instance_count != 0 { copy(data, kind.layout.instances, kind.instance_count * sizeof(EntityComponent*)); }

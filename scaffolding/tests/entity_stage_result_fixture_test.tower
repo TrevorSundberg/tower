@@ -3,6 +3,7 @@ import entity_stage_result_fixture;
 import .library.entities;
 import .library.entity_types;
 import .library.entity_stage;
+import .library.work_budget;
 import .library.work_budget_types;
 import .host.memory;
 import .library.vector;
@@ -323,8 +324,62 @@ fn stage_result_publication(): void {
         && store.entity_count == 0 && store.component_count == 0 && entity_store_dispose(store));
 }
 
+fn stage_growth_child(parent: Entity*, first: Entity*, second: Entity*): EntityStage* {
+    var stage = entity_stage_open(parent);
+    var node = entity_stage_create(stage, parent);
+    assert(node != null && entity_component_add(node, first) != null
+        && (second == null || entity_component_add(node, second) != null), "Stage a child with its components");
+    return stage;
+}
+
+// Publish while the budget has only this many bytes left.
+fn stage_growth_publish(stage: EntityStage*, budget: WorkBudget*, left: usize): void {
+    var occupied: WorkReservation = default;
+    assert(work_budget_reserve(budget, 0, 0, budget.bytes - budget.used_bytes - left, &occupied), "Occupy the budget");
+    assert(entity_stage_publish_result(stage) == WorkBudgetError.None, "An index without room to double still grows by one");
+    assert(work_budget_release(budget, &occupied), "Give the rest of the budget back");
+}
+
+// The compiler publishes thousands of small stages into the same parents and kinds. If their
+// indexes grew by what each stage needs, every stage would copy all the entries before it.
+fn stage_index_growth(): void {
+    var rounds: usize = 1024;
+    var moves_expected: usize = 11;
+    var budget: WorkBudget = default;
+    var store: EntityStore* = null;
+    assert(work_budget_init(&budget, 1, 1 << 26, 1)
+        && entity_store_create_result(&budget, &store) == WorkBudgetError.None, "Open a store with a budget");
+    var root = entity_create(store);
+    var other = entity_create(store);
+    var kind = entity_create(store);
+    var rare = entity_create(store);
+    assert(entity_register(kind, sizeof(usize), alignof(usize), 0) && entity_register(rare, sizeof(usize), alignof(usize), 0),
+        "Register both kinds");
+    var children = root.children;
+    var instances = kind.layout.instances;
+    var child_moves: usize = 0;
+    var instance_moves: usize = 0;
+    for (var i: usize = 0; i < rounds; i++) {
+        assert(entity_stage_publish_result(stage_growth_child(root, kind, null)) == WorkBudgetError.None, "Publish one child");
+        if root.children != children { child_moves++; children = root.children; }
+        if kind.layout.instances != instances { instance_moves++; instances = kind.layout.instances; }
+    }
+    assert(root.child_count == rounds && kind.instance_count == rounds, "Every stage added one child and one component");
+    assert(child_moves == moves_expected && instance_moves == moves_expected, "Both indexes double each time");
+
+    // Both are full now. The second kind keeps the rows of the tables out of this.
+    stage_growth_publish(stage_growth_child(other, kind, rare), &budget, rounds * sizeof(EntityComponent*) * 7 / 4);
+    assert(kind.instance_count == rounds + 1 && kind.layout.instance_capacity == rounds + 1, "The kind got the exact size");
+    stage_growth_publish(stage_growth_child(root, rare, null), &budget, rounds * sizeof(EntityChild) * 7 / 4);
+    assert(root.child_count == rounds + 1 && root.child_capacity == rounds + 1, "The parent got the exact size");
+    entity_release(rare); entity_release(kind); entity_release(other); entity_release(root);
+    assert(entity_store_dispose(store) && budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(&budget),
+        "The store returns every byte");
+}
+
 test() { stage_result_lease(); }
 test() { stage_result_holds(); }
 test() { stage_queue_cost(StageQueueSmokeCount, StageQueueSmokeRounds); }
 test() { stage_result_publication(); }
+test() { stage_index_growth(); }
 test() { stage_queue_cost(StageQueueCount, StageQueueRounds); }

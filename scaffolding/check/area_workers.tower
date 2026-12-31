@@ -243,7 +243,7 @@ fn compiled_tests(check: Check*): void {
         {"entity_create_result_fixture", 1, "workers/entities workers/host-memory", "{scaffolding}/tests/entity_result_success.expected"},
         {"entity_stage_concurrent_fixture", 2, "workers/threads", null},
         {"entity_stage_reentrant_fixture", 1, "", null},
-        {"entity_stage_result_fixture", 5, "", null},
+        {"entity_stage_result_fixture", 6, "", null},
         {"work_instrumented_fixture", 1, "workers/host-memory {counted}", null},
         {"work_constructor_faults_fixture", 2, "{counted}", null},
         {"work_buffer_faults_fixture", 1, "{counted}", null},
