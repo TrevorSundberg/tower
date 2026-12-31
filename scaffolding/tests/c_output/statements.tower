@@ -1,0 +1,63 @@
+import foundation;
+
+// What needs other words in C, one kind after the other. area_c.tower knows what this prints.
+
+// A conversion keeps the bits or the value.
+{
+    var a: i32 = -1; print(bits(u32, a)); print(convert(i64, a));
+    var b: i64 = -9223372036854775808; print(convert(i64, b)); print(convert(bool, b));
+    var c: u64 = 18446744073709551615; print(bits(i64, c)); print(convert(u8, 42));
+    var p = alloc(u32, 3); p[0] = 42;
+    var q = p + 2; q = q - 2; print(q[0]);
+    var address = bits(usize, p); var r = bits(u32*, address); print(r[0]);
+    free(p);
+}
+
+// C may evaluate the arguments of a call in any order.
+var state: i32;
+fn next(): i32 { state = state + 1; return state; }
+fn pair(a: i32, b: i32): i32 { var value = a * 10; value = value + b; return value; }
+print(pair(next(), next()));
+{ var state: i32 = 7; print(state); }
+print(state);
+
+// Two types for the same bytes, and addresses that no type of C allows.
+struct Pair { first: u8; second: u64; }
+struct Row { tag: u8; pair: Pair align(16); }
+{
+    var value: Pair; value.second = 18446744073709551615;
+    var raw = bits(u8*, &value.second); raw[0] = 1; print(value.second);
+    print(sizeof(Pair)); print(alignof(Pair));
+    var row: Row; var address = bits(usize, &row.pair); var remainder = address % 16; print(remainder); print(sizeof(Row));
+    var bytes = alloc(u8, 16); var unaligned = bytes + 1; var wide = bits(u64*, unaligned);
+    *wide = 123456789; print(*wide);
+    copy(bytes, unaligned, 8); var aligned = bits(u64*, bytes); print(*aligned);
+    free(bytes);
+}
+
+// The lines after a comment that C89 would read differently still count: carry source notes ??/
+fn answer(): i32 { /* nested note */ return 42; }
+print(answer()); // trailing note \
+print(43); // ends */ early /* and starts again
+
+// Jumps, and code that no path reaches.
+fn choose(x: bool): i32 { if x { jump(yes); } else { jump(no); } label(yes); return 1; label(no); return 2; }
+fn always(): i32 { if true { return 42; } }
+fn forever(): i32 { loop { if false { break; } return 17; } return 1; }
+fn dead(): i32 { if false { jump(unused); } return 5; label(unused); return 9; }
+fn backwards(): i32 { jump(last); label(first); return 7; label(last); jump(first); }
+print(choose(false)); print(always()); print(forever()); print(dead()); print(backwards());
+
+// Addresses as text.
+{ var p: u8* = null; print(p); p = bits(u8*, convert(usize, 4660)); print(p); }
+
+// C89 has to understand only 509 characters in a row.
+{ var text = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"; print(text[599]); }
+
+// Quotients go towards zero, whatever the signs are.
+{ var a: i64 = -17; var b: i64 = -3; var q = a / b; var r = a % b; print(q); print(r); a = 17; q = a / b; r = a % b; print(q); print(r); }
+
+// The smallest numbers have no name in C.
+export fn signed32(value: i32): i32 { return value; }
+export fn signed64(value: i64): i64 { return value; }
+print(signed32(-2147483648)); print(signed64(-9223372036854775808));

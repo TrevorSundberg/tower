@@ -1,0 +1,182 @@
+import tower;
+import area_execution;
+import area_linkers;
+import build;
+import library.byte_span;
+import library.text_builder;
+import steps;
+
+// The C that the compiler writes. Clang and GCC have to accept it without a warning as every
+// kind of C and C++ that it is made for, and the programs have to do what the interpreter does.
+//
+// tests/c_output has two programs. Each becomes C with and without the optimizer. GCC and the
+// programs run on Linux x64, so in an emulator elsewhere, those with 32 bits too. each.tower
+// starts many of them in one step and names each one that does something else.
+
+fn strict(): u8* { return " -pedantic -Wall -Wextra -Werror -fPIC"; }
+
+// A language, a level of the optimizer, and the bits of an address.
+struct CDialect { name: u8*; level: u8*; bits: u8*; }
+
+// What comes together from all dialects.
+struct CLists {
+    gcc: TextBuilder[2];        // what GCC compiles as C and as C++, for each.tower
+    assembly: TextBuilder;      // what it makes of this for 64 bits
+    objects: TextBuilder;       // the programs with 64 bits before they are linked
+    runs: TextBuilder[2];       // what the programs with 64 and with 32 bits do, for each.tower
+}
+
+fn area_c(check: Check*): void {
+    // On Linux for arm64, QEMU runs a program for x64, but not the programs that this one starts.
+    var arm = check.system == CheckSystem.Linux && check.arm64;
+    set(check, "processor", arm ? "arm64" : "x64"); set(check, "cpu", arm ? "aarch64" : "x86_64");
+    linux_program(check, "c/each", "check/each.tower");
+    set(check, "triple", "{own-triple}");
+    set(check, "libc", "{linux-libc}/x64/lib");
+    c_texts(check, "all", "64"); c_texts(check, "all", "32"); c_texts(check, "traps", "64");
+    step(check, {name: "c/comments of the source are in the text", run: "{check} do lines {build}/c/text/all-raw-64.c '1carry source notes' '1nested note' '1trailing note'", silent: true, ..default});
+
+    var dialects: CDialect[8] = {{"c89", "0", "64"}, {"c89", "2", "64"}, {"c99", "2", "64"}, {"c99", "2", "32"},
+        {"c++98", "0", "64"}, {"c++98", "2", "64"}, {"c++11", "2", "64"}, {"c++11", "2", "32"}};
+    var lists: CLists = default;
+    defer { lists.assembly.dispose(); lists.objects.dispose(); for (var i = 0; i < 2; i++) { lists.gcc[i].dispose(); lists.runs[i].dispose(); } }
+    foreach (var &dialect in &dialects) { c_dialect(check, dialect, &lists); }
+
+    for (var cpp = 0; cpp < 2; cpp++) {
+        set(check, "c-language", cpp != 0 ? "c++" : "c");
+        var line: TextBuilder = default; defer line.dispose();
+        with_libc(check, &line, true);
+        line.text(cpp != 0 ? " {gcc}/cc1plus" : " {gcc}/cc1").text(" -quiet -nostdinc -isystem {gcc}/include -isystem {gcc}/headers").text(strict());
+        each_program(check, {name: "c/gcc-{c-language}", run: line_text(&line), reads: "{build}/c/text {libc} {gcc}/lib {gcc}/include {gcc}/headers",
+            folder: "{build}/c/gcc-{c-language}", makes: "c/gcc-{c-language}", limit: 3600, ..default}, &lists.gcc[cpp]);
+    }
+    c_listed(check, {name: "c/gcc", makes: "c/gcc", folder: "{build}/c/gcc", ..default}, "{clang} --target=x86_64-unknown-linux-gnu -c", &lists.assembly);
+    c_listed(check, {name: "c/programs-64", makes: "c/programs-64", shows: "Tower hosted ELF images linked", ..default},
+        "{build}/linkers/elf-hosted{exe} --each {build}/c/programs-64 x64 {libc}/Scrt1.o {libc}/crti.o -- {libc}/libc.so.6 {libc}/crtn.o --", &lists.objects);
+    for (var narrow = 0; narrow < 2; narrow++) {
+        set(check, "bits", narrow != 0 ? "32" : "64");
+        var line: TextBuilder = default; defer line.dispose();
+        with_libc(check, &line, narrow == 0);
+        each_program(check, {name: "c/run-{bits}", run: line_text(&line), folder: "{build}/c/programs-{bits}",
+            reads: narrow != 0 ? "{build}/c/programs-32 {build}/c/all-32.txt {gcc}/lib32" : "{build}/c/programs-64 {build}/c/all-64.txt {libc}", ..default}, &lists.runs[narrow]);
+    }
+
+    // A compiler with other addresses, or other gaps between fields, refuses the text.
+    c_refused(check, "64", "i386-unknown-linux-gnu", "tc_pointer_width");
+    c_refused(check, "32", "x86_64-unknown-linux-gnu", "tc_pointer_width");
+    c_refused(check, "32", "i386-unknown-linux-gnu", "tc_u64_alignment");
+}
+fn c_listed(check: Check*, row: Step, command: u8*, words: TextBuilder*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(command).text(words.c_text());
+    row.run = line_text(&line);
+    step(check, row);
+}
+fn c_refused(check: Check*, bits: u8*, machine: u8*, shows: u8*): void {
+    set(check, "bits", bits); set(check, "c-machine", machine);
+    step(check, {name: "c/a text for {bits} bits is refused for {c-machine}", run: "{clang} --target={c-machine} -nostdlibinc -isystem {gcc}/headers -fsyntax-only {build}/c/text/all-raw-{bits}.c",
+        reads: "{gcc}/headers", shows: shows, fails: true, ..default});
+}
+
+// The start of a command for a program that has Debian's C library, whatever this computer has.
+fn with_libc(check: Check*, line: TextBuilder*, wide: bool): void {
+    // Not every kernel of Linux runs programs with 32 bits.
+    if check.system == CheckSystem.Linux && (!wide || check.arm64) { line.text(wide ? "{qemu}/qemu-x86_64 " : "{qemu}/qemu-i386 "); }
+    line.text(wide ? "{linux-libc}/x64/lib64/ld-linux-x86-64.so.2 --library-path {libc};{gcc}/lib" : "{gcc}/lib32/ld-linux.so.2 --library-path {gcc}/lib32");
+}
+// Runs row.run with every line of the list. All programs have to do what it says.
+fn each_program(check: Check*, row: Step, list: TextBuilder*): void {
+    set(check, "each-row", row.name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{check} do write {build}/{each-row}.txt '").text(list.c_text()).text("'");
+    step(check, {name: "{each-row}.txt", run: line_text(&line), makes: "{each-row}.txt", ..default});
+    var programs: u64 = 0;
+    for (var i: usize = 0 .. list.buffer.length) { if list.buffer.data[i] == b'\n' { programs++; } }
+    line.clear(); row.shows = line_text(line.value(programs).text(" did what they should"));
+    line.clear(); row.run = line_text(line.text("{build}/c/each {build}/{each-row}.txt ").text(row.run));
+    row.machine = "linux-{processor}";
+    step(check, row);
+}
+
+// Both compilers read all texts with these addresses as this language.
+fn c_dialect(check: Check*, dialect: CDialect*, lists: CLists*): void {
+    var wide = span_equal(dialect.bits, "64"); var cpp = span_starts_with(dialect.name, "c++");
+    set(check, "bits", dialect.bits);
+    set(check, "c-name", dialect.name); set(check, "c-level", dialect.level); set(check, "dialect", "{c-name}-{c-level}");
+    set(check, "c-language", cpp ? "c++" : "c");
+    var clang: TextBuilder = default; defer clang.dispose();
+    clang.text("{clang} --target=x86_64-unknown-linux-gnu -nostdlibinc -isystem {gcc}/headers -c -std={c-name} -O{c-level} -x {c-language}").text(strict());
+    var texts: u8*[4] = {"all-optimized", "all-raw", "traps-optimized", "traps-raw"};
+    for (var i: usize = 0; i < (wide ? countof(texts) : 2); i++) {
+        set(check, "c-text", texts[i]); set(check, "c-text", "{c-text}-{bits}");
+        // -malign-double puts numbers with 64 bits where WebAssembly has them.
+        lists.gcc[cpp ? 1 : 0].text("0\t\t\t").text(wide ? "" : "-m32 -malign-double ").text(filled(check, null, "-std={c-name} -O{c-level} ../text/{c-text}.c -o {dialect}-{c-text}.s\n"));
+        c_runs(check, "clang", i >= 2, wide, lists); c_runs(check, "gcc", i >= 2, wide, lists);
+        if wide {
+            clang.text(filled(check, null, " {build}/c/text/{c-text}.c"));
+            lists.assembly.text(filled(check, null, " {build}/c/gcc-{c-language}/{dialect}-{c-text}.s"));
+            lists.objects.text(filled(check, null, " {build}/c/clang-{dialect}/{c-text}.o {build}/c/gcc/{dialect}-{c-text}.o"));
+        } else {
+            c_narrow(check, "clang", strict(), " -malign-double -nostdlibinc -isystem {gcc}/headers -std={c-name} -O{c-level} -x {c-language} {build}/c/text/{c-text}.c -x none");
+            c_narrow(check, "gcc", "", " {build}/c/gcc-{c-language}/{dialect}-{c-text}.s");
+        }
+    }
+    if wide {
+        step(check, {name: "c/clang-{dialect}", run: line_text(&clang), makes: "c/clang-{dialect}", folder: "{build}/c/clang-{dialect}", reads: "{gcc}/headers", ..default});
+    }
+}
+// A program with 32 bits. Tower's own linker has only processors with 64.
+fn c_narrow(check: Check*, compiler: u8*, options: u8*, input: u8*): void {
+    set(check, "c-program", compiler); set(check, "c-program", "programs-32/{c-program}-{dialect}-{c-text}");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{clang} --target=i386-unknown-linux-gnu -fuse-ld=lld -pie -nostdlib {gcc}/lib32/Scrt1.o {gcc}/lib32/crti.o").text(options).text(input);
+    line.text(" {gcc}/lib32/libgcc.a {gcc}/lib32/libc.so.6 {gcc}/lib32/crtn.o -o {build}/c/{c-program}");
+    step(check, {name: "c/{c-program}", makes: "c/{c-program}", run: line_text(&line), reads: "{gcc}/headers", ..default});
+}
+// What a program of this compiler does.
+fn c_runs(check: Check*, compiler: u8*, traps: bool, wide: bool, lists: CLists*): void {
+    set(check, "c-compiler", compiler);
+    var program = filled(check, null, "\t./{c-compiler}-{dialect}-{c-text}\n");
+    var runs = &lists.runs[wide ? 0 : 1];
+    if !traps { runs.text(wide ? "0\t@../all-64.txt\t" : "0\t@../all-32.txt\t").text(program); return; }
+    var ends: u8*[6] = {"1\tDivision by zero\t0", "1\tSigned division overflow\t1", "1\tSigned division overflow\t2",
+        "1\tNumeric conversion out of range; use bits for bit reinterpretation\t3", "1\tNumeric conversion out of range; use bits for bit reinterpretation\t4", "0\t53\t5"};
+    foreach (var end in &ends) { runs.text(end).text(program); }
+}
+
+// What the C compilers read: {build}/c/text/all-raw-64.c and its like.
+fn c_texts(check: Check*, program: u8*, bits: u8*): void {
+    var wide = span_equal(bits, "64");
+    set(check, "c-program", program); set(check, "bits", bits);
+    set(check, "c-target", wide ? "x86_64-unknown-linux-gnu" : "wasm32-unknown-unknown");
+    for (var raw = 0; raw < 2; raw++) {
+        set(check, "c-text", raw != 0 ? "{c-program}-raw-{bits}" : "{c-program}-optimized-{bits}");
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("{tower} {scaffolding}/tests/c_output/{c-program}.tower --emit c --target {c-target} --jobs 1").text(raw != 0 ? " --no-optimize" : "");
+        line.text(" -o {build}/c/text/{c-text}.c --depfile {build}/c/text/{c-text}.d");
+        step(check, {name: "c/text/{c-text}.c", run: line_text(&line), makes: "c/text/{c-text}.c", depfile: "{build}/c/text/{c-text}.d", ..default});
+    }
+    if span_equal(program, "all") { c_expected(check, wide); }
+}
+// What tests/c_output/all.tower prints. Only the interpreter shows that these numbers are right.
+fn c_expected(check: Check*, wide: bool): void {
+    set(check, "nothing", wide ? "0x0000000000000000" : "0x00000000");
+    set(check, "pointer", wide ? "0x0000000000001234" : "0x00001234");
+    var programs: u8*[13] = {
+        "253 247 238 83 1 2 251 249 208 31 5 6 false true false false true true -14 -20 -51 -5 -2 3 -17 -20 120 -3 16 17 false true true true false false 1 65531 65530 21844 2 2 65535 65533 65520 8191 1 2 false true false false true true -14 -20 -51 -5 -2 3 -17 -20 -136 -3 16 17 false true true true false false 1 4294967291 4294967290 1431655764 2 2 4294967295 4294967293 4294967280 536870911 1 2 false true false false true true -14 -20 -51 -5 -2 3 -17 -20 -136 -3 16 17 false true true true false false 1 18446744073709551611 18446744073709551610 6148914691236517204 2 2 18446744073709551615 18446744073709551613 18446744073709551600 2305843009213693951 1 2 false true false false true true -4999999997 -5000000003 -15000000000 -1666666666 -2 0 -4999999997 -4999999997 -40000000000 -625000000 4999999999 5000000000 false true true true false false",
+        "4294967295 -1 -9223372036854775808 true -1 42 42 42 12 7 2 18446744073709551361 16 8 0 32 123456789 123456789 42 43 2 42 17 5 7 {nothing} {pointer} 120 5 -2 -5 2 -2147483648 -9223372036854775808",
+        "0", "0", "0", "0",             // language_enums and the three of backend_
+        "15 16", "720 721", "42 22 7",  // examples: execution, functions, structs
+        "5 84 42", "42 true 43 42",     // memory, inference
+        "20 10", "30 20 10 10 20 30"    // templates, collections
+    };
+    var words: TextBuilder = default; defer words.dispose();
+    foreach (var program in &programs) { words.text(program).text(" "); }
+    set(check, "c-prints", line_text(&words));
+    step(check, {name: "c/all-{bits}.txt", run: "{check} do write {build}/c/all-{bits}.txt '{c-prints}'", makes: "c/all-{bits}.txt", ..default});
+    for (var i: usize = 0 .. words.buffer.length) { if words.buffer.data[i] == b' ' { words.buffer.data[i] = b'\n'; } }
+    var lines = line_text(&words);
+    var source = "{scaffolding}/tests/c_output/all.tower";
+    interpreted(check, wide ? "c/all.tower is interpreted for 64 bits" : "c/all.tower is interpreted for 32 bits", source, "--interpret --target {c-target}", {prints: lines, ..default});
+    if wide { interpreted(check, "c/all.tower is interpreted fast", source, "--interpret-fast", {prints: lines, ..default}); }
+}

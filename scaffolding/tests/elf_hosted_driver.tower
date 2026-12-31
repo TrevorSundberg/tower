@@ -21,7 +21,8 @@ export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, d
 //     links objects, archives and shared libraries to a program for Linux, and tries the linker
 //     itself on them
 // elf_hosted_driver --each FOLDER x64|arm64 INPUT... -- INPUT... -- OBJECT...
-//     makes a program of every object, with the inputs before and after it
+//     makes a program of every object, with the inputs before and after it. FOLDER/a-b is the
+//     one of the object a/b.o
 
 fn hosted_open(link: ElfLink*, processor: u8*): void {
     var machine = wasm_bytes_text(wasm_text_bytes(processor), "arm64") ? ElfMachine.Arm64 : ElfMachine.X64;
@@ -70,12 +71,14 @@ fn elf_hosted_each(argc: i32, argv: u8**): i32 {
             var next = at == ends[0] ? object : at;
             if !hosted_input(&link, argv[next], &inputs.data[next - first]) { break; }
         }
-        // The name of the program is that of the object, without the ending.
-        var name = argv[object]; var length: usize = 0;
-        for (var i: usize = 0; argv[object][i] != 0; i++) { if path_separator(argv[object][i]) { name = argv[object] + i + 1; } }
-        while name[length] != 0 && name[length] != b'.' { length++; }
-        name[length] = 0;
-        utility_check(path_join(&output, argv[2], name), "path of a program");
+        // Its name begins behind the last separator but one, and ends before the ending.
+        var path = argv[object]; var name: usize = 0; var own: usize = 0; var end: usize = 0;
+        for (; path[end] != 0; end++) { if path_separator(path[end]) { name = own; own = end + 1; } }
+        end = own;
+        while path[end] != 0 && path[end] != b'.' { end++; }
+        path[end] = 0;
+        if own != 0 { path[own - 1] = b'-'; }
+        utility_check(path_join(&output, argv[2], path + name), "path of a program");
         if !hosted_finish(&link, output.data) { puts(argv[object]); return 1; }
         count++;
     }

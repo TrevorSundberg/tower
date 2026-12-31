@@ -1,4 +1,5 @@
 import tower;
+import area_c;
 import area_check;
 import area_compiler;
 import area_linkers;
@@ -40,6 +41,7 @@ fn areas(check: Check*): void {
     area_targets(check);
     area_linkers(check);
     area_packages(check);
+    area_c(check);
     area_parity(check);
     area_workers(check);
     area_threads(check);

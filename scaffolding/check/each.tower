@@ -1,0 +1,157 @@
+import tower;
+import linux_calls;
+
+// Runs many programs for Linux one after the other, so that they need only one step of the
+// table and one start of an emulator:
+//
+//     each LIST WORD...
+//
+// Every line of the list is one program. It has the exit status that is expected, the words
+// that the program has to print, or @ and a file with them, a text for its standard input, and
+// its arguments, with a tab between the four. The command is WORD... and then those arguments.
+// A line end in what it prints counts as a space.
+//
+// Shows every program that does something else, and ends with status 1 then.
+
+var ListRoom: usize = 262144;
+var OutputRoom: usize = 65536;
+var list: u8*; var output: u8*; var output_length: usize = 0; var wanted_text: u8*;
+var words: u8*[257]; var common: usize = 0;    // the first ones are the same for every program
+
+fn say(text: u8*): void { call(SysWrite, 1, address(text), bits(i64, length_of(text))); }
+fn say_bytes(data: u8*, count: usize): void { call(SysWrite, 1, address(data), bits(i64, count)); }
+fn say_number(number: i64): void {
+    var digits: u8[24]; var at: usize = 23;
+    digits[at] = 0;
+    loop { digits[--at] = b'0' + convert(u8, number % 10); number /= 10; if number == 0 { break; } }
+    say(&digits[at]);
+}
+fn stop(text: u8*, detail: u8*): void { say(text); say(detail); say("\n"); call(SysExit, 2, 0, 0); }
+
+// Reads what is there, and puts a zero behind it.
+fn read_file(path: u8*, out: u8*, room: usize): usize {
+    var file = system_call(SysOpenAt, Here, address(path), ReadOnly, 0, 0, 0);
+    if file < 0 { stop("Cannot open ", path); }
+    var length: usize = 0;
+    loop {
+        var count = call(SysRead, file, address(out + length), bits(i64, room - 1 - length));
+        if count <= 0 { break; }
+        length += convert(usize, count);
+    }
+    if length == room - 1 { stop("Too much in ", path); }
+    call(SysClose, file, 0, 0);
+    out[length] = 0;
+    return length;
+}
+
+// Runs the words. The result is the exit status, or 128 plus the signal that ended it.
+fn run(input: u8*): i64 {
+    var pipe: i32[2] = {-1, -1}; var given: i32[2] = {-1, -1};
+    if call(SysPipe, address(&pipe[0]), CloseOnStart, 0) < 0 || call(SysPipe, address(&given[0]), CloseOnStart, 0) < 0 { stop("Cannot open a pipe", ""); }
+    // A line of the list always has room in a pipe.
+    call(SysWrite, convert(i64, given[1]), address(input), bits(i64, length_of(input)));
+    call(SysClose, convert(i64, given[1]), 0, 0);
+    var child = call(SysClone, SignalChild, 0, 0);
+    if child == 0 {
+        var nothing: u8*[1] = {null};
+        call(SysDuplicate, convert(i64, given[0]), 0, 0);
+        call(SysDuplicate, convert(i64, pipe[1]), 1, 0);
+        call(SysDuplicate, convert(i64, pipe[1]), 2, 0);
+        call(SysExecute, address(words[0]), address(&words[0]), address(&nothing[0]));
+        say("Cannot run it");
+        call(SysExit, 127, 0, 0);
+    }
+    call(SysClose, convert(i64, pipe[1]), 0, 0);
+    call(SysClose, convert(i64, given[0]), 0, 0);
+    if child < 0 { stop("Cannot start ", words[0]); }
+    output_length = 0;
+    var rest: u8[4096];
+    loop {
+        // What has no room is read all the same, or the program would wait forever.
+        var room = OutputRoom - 1 - output_length;
+        var count = room == 0 ? call(SysRead, convert(i64, pipe[0]), address(&rest[0]), sizeof(decltype(rest)))
+                              : call(SysRead, convert(i64, pipe[0]), address(output + output_length), bits(i64, room));
+        if count <= 0 { break; }
+        if room != 0 { output_length += convert(usize, count); }
+    }
+    call(SysClose, convert(i64, pipe[0]), 0, 0);
+    var status: i32 = 0;
+    system_call(SysWait, child, address(&status), 0, 0, 0, 0);
+    output[output_length] = 0;
+    return (status & 127) == 0 ? convert(i64, status >> 8 & 255) : 128 + convert(i64, status & 127);
+}
+
+// Whether the output has these words. The last line end does not count.
+fn printed(wanted: u8*): bool {
+    var length = output_length;
+    if length != 0 && output[length - 1] == b'\n' { length--; }
+    for (var i: usize = 0 .. length) { if wanted[i] == 0 || spaced(wanted[i]) != spaced(output[i]) { return false; } }
+    return wanted[length] == 0;
+}
+fn spaced(byte: u8): u8 { return byte == b'\n' ? b' ' : byte; }
+
+// Ends the text at the next such byte. The result is what comes behind it.
+fn cut(text: u8*, end: u8): u8* {
+    var at: usize = 0;
+    while text[at] != 0 && text[at] != end { at++; }
+    if text[at] == 0 { return text + at; }
+    text[at] = 0;
+    return text + at + 1;
+}
+
+// One line of the list. True if the program did what the line says.
+fn run_line(line: u8*): bool {
+    var wanted = cut(line, b'\t'); var input = cut(wanted, b'\t'); var arguments = cut(input, b'\t');
+    var status: i64 = 0;
+    for (var i: usize = 0; line[i] != 0; i++) { status = status * 10 + convert(i64, line[i] - b'0'); }
+    var count = common;
+    while arguments[0] != 0 {
+        if count == countof(words) - 1 { stop("Too many arguments in ", line); }
+        words[count++] = arguments;
+        arguments = cut(arguments, b' ');
+    }
+    words[count] = null;
+    if count == 0 { stop("There is no command in ", line); }
+    if wanted[0] == b'@' {
+        var length = read_file(wanted + 1, wanted_text, OutputRoom);
+        if length != 0 && wanted_text[length - 1] == b'\n' { wanted_text[length - 1] = 0; }
+        wanted = wanted_text;
+    }
+    var ended = run(input);
+    if ended == status && printed(wanted) { return true; }
+    say("Not as expected:");
+    for (var i = common; i < count; i++) { say(" "); say(words[i]); }
+    if input[0] != 0 { say(" < "); say(input); }
+    say("\n  status "); say_number(ended); say(" and not "); say_number(status);
+    say("\n  it printed: "); say_bytes(output, output_length);
+    say("\n  expected: "); say(wanted); say("\n");
+    return false;
+}
+
+fn each(): i64 {
+    list = alloc(u8, ListRoom); output = alloc(u8, OutputRoom); wanted_text = alloc(u8, OutputRoom);
+    // The start code for programs without a C library does not hand over the arguments.
+    var line = alloc(u8, OutputRoom);
+    if list == null || output == null || wanted_text == null || line == null { stop("There is no memory", ""); }
+    var length = read_file("/proc/self/cmdline", line, OutputRoom);
+    var path: u8* = null;
+    for (var at = length_of(line) + 1; at < length; at += length_of(line + at) + 1) {
+        if path == null { path = line + at; continue; }
+        if common == countof(words) - 1 { stop("Too many words", ""); }
+        words[common++] = line + at;
+    }
+    if path == null { stop("usage: each LIST WORD...", ""); }
+    read_file(path, list, ListRoom);
+    var count: i64 = 0; var others: i64 = 0;
+    for (var at = list; at[0] != 0;) {
+        var next = cut(at, b'\n');
+        if at[0] != 0 { count++; if !run_line(at) { others++; } }
+        at = next;
+    }
+    if count == 0 { stop("There is nothing in ", path); }
+    if others != 0 { say_number(others); say(" of "); }
+    say_number(count);
+    say(others != 0 ? " did something else\n" : " did what they should\n");
+    return others == 0 ? 0 : 1;
+}
+call(SysExit, each(), 0, 0);

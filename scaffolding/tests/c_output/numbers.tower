@@ -1,0 +1,25 @@
+import tower;
+
+// Every operation on every kind of number. C has other rules for the narrow ones, for
+// overflow and for the signs of quotients. area_c.tower knows what this prints.
+
+// Somebody could change this before the program starts, so the optimizer has to leave all
+// operations in the program.
+var nothing: u8 = 0;
+export fn change_nothing(value: u8): void { nothing = value; }
+
+fn operations(T: type, first: T, second: T): void {
+    var a = first + convert(T, nothing);
+    var b = second + convert(T, nothing);
+    print(a + b); print(a - b); print(a * b); print(a / b); print(a % b);
+    print(a & b); print(a | b); print(a ^ b); print(a << b); print(a >> b); print(~a); print(-a);
+    print(a == b); print(a != b); print(a < b); print(a <= b); print(a > b); print(a >= b);
+}
+operations(u8, 250, 3);
+operations(i8, -17, 3);
+operations(u16, 65534, 3);
+operations(i16, -17, 3);
+operations(u32, 4294967294, 3);
+operations(i32, -17, 3);
+operations(u64, 18446744073709551614, 3);
+operations(i64, -5000000000, 3);

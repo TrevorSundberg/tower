@@ -52,7 +52,7 @@ check-hosted-elf.sh: x64 reference-raw runs	linkers/hosted-x64-raw-lld runs	the 
 check-hosted-elf.sh: x64 reference-optimized runs	linkers/hosted-x64-optimized-lld runs	the ones for arm64 run too
 elf_hosted_driver.tower: ownership, determinism and malformed input	linkers/hosted Linux x64, raw
 # Packages for Windows and Apple. Nobody downloaded them. Their programs and shaders are steps now, and Windows runs them.
-check-platform-handoffs.sh: windows-tooling, build and checksums	packages/d3d12/scenes (program)	and packages/d3d12/*.dxil
+check-platform-handoffs.sh: windows-tooling, build and checksums	packages/d3d12/scenes (program)	and packages/d3d12/*.dxil, and c/* for the C output
 check-platform-handoffs.sh: metal, build and checksums	packages/metal/package has its manifest	and packages/metal/*.o
 check-platform-handoffs.sh: window, build and checksums	packages/metal/observers.o	made by the compiler of the same tree, not by a pinned older one
 check-platform-handoffs.sh: bound-vertex, build and checksums	packages/metal/bound_vertex.metal has its interface	made by the compiler of the same tree, not by a pinned older one

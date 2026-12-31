@@ -1,0 +1,13 @@
+import tower;
+
+// Faults that end a program with a message of their own. The first character of the standard
+// input says which one. It comes from a function that the C library has.
+extern fn getchar(): i32;
+
+var which = getchar();
+if which == b'0' { print(1 / 0); }
+if which == b'1' { print(-2147483648 / -1); }
+if which == b'2' { var least: i64 = -9223372036854775808; print(least % -1); }
+if which == b'3' { var less: i32 = -1; print(convert(u32, less)); }
+if which == b'4' { var large: u64 = 18446744073709551615; print(convert(i64, large)); }
+print(which);
