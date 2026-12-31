@@ -36,9 +36,19 @@ fn area_proofs(check: Check*): void {
     examples_run(check);
     wrong_runs(check);
     theorem_example(check);
-    native_test_rows(check, {name: "proofs/reports about theorems", ..default}, "tests/proof_entry_checks_test.tower",
-        "--bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower", 4, "");
+    reports_of_lean(check);
     lean_checker(check);
+}
+
+// Lean says which theorems it has accepted, and tools/prove.tower reads that. With --returned-read
+// it gives Lean the text of the first program too: rules for every word that a caller can pass.
+fn reports_of_lean(check: Check*): void {
+    unit(check, "proofs/returned-read", "tests/returned_paths/checked_read.tower");
+    program(check, "proofs/returned-read", "proofs/returned-read core/memory");
+    step(check, {name: "proofs/rules for every input word", run: "{check} do save {build}/proofs/read-rules.lean {build}/proofs/returned-read{exe}",
+        makes: "proofs/read-rules.lean", ..default});
+    native_test_rows(check, {name: "proofs/reports about theorems", with: "TOWER_READ_RULES={build}/proofs/read-rules.lean", ..default},
+        "tests/proof_entry_checks_test.tower", "--bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower", 5, "");
 }
 
 // The checker of what Lean exports, and the numbers of any size that it computes with.
@@ -100,7 +110,7 @@ fn refused_proof(check: Check*, name: u8*, message: u8*, files: u8*): void {
 
 // Control flow, calls, integer ranges and output.
 fn proofs_of_programs(check: Check*): void {
-    var cases: u8*[41] = {
+    var cases: u8*[43] = {
         "slots --mutations --slots examples/stronghold_counter.tower counter",
         "control-slots --mutations --slots examples/stronghold_control.tower control",
         "void-progress --mutations --progress examples/stronghold_void.tower",
@@ -141,7 +151,9 @@ fn proofs_of_programs(check: Check*): void {
         "fees-export --mutations --all-roots examples/stronghold_fees.tower fees",
         "returned-export --returned-entry examples/stronghold_apples.tower",
         "returned-sale-export --returned-entry examples/proofs/stronghold_returned_sale.tower",
-        "returned-loop-export --returned-entry examples/proofs/stronghold_returned_loop.tower"};
+        "returned-loop-export --returned-entry examples/proofs/stronghold_returned_loop.tower",
+        "returned-break-export --returned-entry examples/proofs/stronghold_returned_break.tower",
+        "returned-read-export --returned-entry examples/proofs/stronghold_returned_read.tower"};
     proof_group(check, "programs", &cases[0], countof(cases));
 }
 
@@ -241,7 +253,7 @@ fn proofs_of_functions(check: Check*): void {
 // refuses an array whose owner it cannot follow, and "initial" one of the message about a
 // variable without a value.
 fn examples_run(check: Check*): void {
-    var cases: u8*[44] = {
+    var cases: u8*[46] = {
         "admission examples/stronghold_admission.tower 24 6",
         "aliases examples/stronghold_aliases.tower 42",
         "apples examples/stronghold_apples.tower 12 9",
@@ -283,6 +295,8 @@ fn examples_run(check: Check*): void {
         "recursive examples/proofs/stronghold_recursive.tower 45",
         "returned-sale examples/proofs/stronghold_returned_sale.tower 21 8",
         "returned-loop examples/proofs/stronghold_returned_loop.tower 42",
+        "returned-break examples/proofs/stronghold_returned_break.tower 29",
+        "returned-read examples/proofs/stronghold_returned_read.tower 320",
         "generated examples/proofs/stronghold_generated/generated.tower 42",
         "checked-capacity examples/checked_capacity.tower refused initial 1 2",
         "checked-successor examples/checked_successor.tower 2 255"};
