@@ -7,6 +7,7 @@ import area_devices;
 import area_landing;
 import area_language;
 import area_execution;
+import area_wasm;
 import steps;
 
 // Every area of the project adds its rows here.
@@ -19,4 +20,5 @@ fn areas(check: Check*): void {
     area_landing(check);
     area_language(check);
     area_execution(check);
+    area_wasm(check);
 }

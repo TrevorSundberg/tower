@@ -1,4 +1,5 @@
 import tower;
+import backend.targets_native;
 import backend.link_types;
 import backend.text;
 import backend.linker_wasi_cross;

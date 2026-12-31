@@ -1,0 +1,5 @@
+// The same for the compiler of the download, which has a command line.
+import tower;
+import compiler.units.backend_wasi;
+import tower_runtime;
+import host.llvm_worker_cli;

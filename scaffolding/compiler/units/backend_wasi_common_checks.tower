@@ -1,0 +1,6 @@
+// backend_wasi_common with the checks of its parts, which tests call by name.
+import tower;
+import compiler.units.backend_wasi;
+import compiler.units.backend_checks;
+import compiler.units.backend_wasi_checks;
+import tower_runtime;
