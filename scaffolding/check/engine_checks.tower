@@ -20,6 +20,7 @@ import engine;
 import order;
 import programs;
 import results;
+import shared;
 import steps;
 import store;
 import strict;
@@ -132,7 +133,8 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
     if word == "leave" {
         var arguments: u8*[5] = {me, "child", "beat", one, null};
         var process: ChildProcess = default;
-        if !process_start(&process, &arguments[0], null) || !file_grows(one, 20000) { return 3; }
+        if !process_start(&process, &arguments[0], null) { return 3; }
+        while !file_grows(one, 1000) { if process_ended(&process) { return 3; } }
         print_text("left");
         return 0;
     }
@@ -147,8 +149,16 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
     if word == "meet" {
         // Passes only if the other one runs at the same time.
         put_file(one, "here");
-        for (var i = 0 .. 2000) { if file_exists(two) { print_text("met"); return 0; } pause(10); }
-        return 1;
+        while !file_exists(two) { pause(10); }
+        print_text("met");
+        return 0;
+    }
+    if word == "hold" {
+        // Says that it runs, and goes on when it may.
+        put_file(plain_text(one, "-runs"), "");
+        while !file_exists(one) { pause(10); }
+        print_text("held");
+        return 0;
     }
     if word == "log" {
         get_file(one, &text);
@@ -248,8 +258,21 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/device", run: "{me} child say 'uses: a pretend card'", shows: "card", ..default});
         return true;
     }
-    if name == "shared" {
+    if name == "tools" {
         add(check, {name: "t/shared", run: "{me} child names {state}/tools/one/here.txt {state}/tools/one/.download", makes: "{state}/tools/one", ..default});
+        return true;
+    }
+    if name == "clones" {
+        add(check, {name: "t/make", run: "{me} child copy {state}/source.txt {build}/out/t.txt", reads: "{state}/source.txt", makes: "out", ..default});
+        add(check, {name: "t/listed", run: "{me} child compile {state}/more.txt {build}/l.txt {build}/l.d", makes: "l.txt", depfile: "{build}/l.d", ..default});
+        add(check, {name: "t/use", run: "{me} child read {build}/l.txt", reads: "{build}/out", shows: "more", ..default});
+        // The path of this clone in a file. That file is not shared, and its user reads it.
+        add(check, {name: "t/path", run: "{me} child write {build}/p.txt {state}/source.txt", makes: "p.txt", ..default});
+        add(check, {name: "t/after", run: "{me} child read {build}/p.txt", shows: "source", ..default});
+        return true;
+    }
+    if name == "busy" {
+        add(check, {name: "t/busy", run: "{me} child hold {state}/../go {word}", shows: "held", ..default});
         return true;
     }
     if name == "views" {
@@ -302,6 +325,7 @@ fn run_table(words: vector(u8*)*): i32 {
     results.files = &files;
     results.folder = state;
     if words.data[1] == "short" { results.limit = 1; results.keep = 2; }
+    if words.data[1] == "clones" || words.data[1] == "busy" { shared_open(&engine.shared, &files, state, state); }
     var message: TextBuilder = default; defer message.dispose();
     if !results_open(&results, &message) { print_text(message.c_text()); return 9; }
     engine.check = &check;
@@ -356,7 +380,8 @@ fn Tester_run(tester: Tester*, table: u8*, option: u8*, status: i32, wanted: u8*
     foreach (var &line in &lines) {
         if process.status == status && span_contains(text, *line) { continue; }
         var message: TextBuilder = default; defer message.dispose();
-        message.format("Table {} ended with status {} instead of {}, or did not print: {}\n").text(table).value(process.status).value(status).text(*line);
+        if process.status != status { message.format("Table {} ended with status {} instead of {}\n").text(table).value(process.status).value(status); }
+        else { message.format("Table {} did not print: {}\n").text(table).text(*line); }
         print_text(message.c_text());
         platform_write(1, text.data, text.length > 5000 ? 5000 : text.length);
         trap("The engine did something else", 0);
@@ -519,7 +544,7 @@ fn check_surroundings(tester: Tester*, base: u8*): void {
     // Other clones use {tools}, too. So nobody but the step empties what it makes there.
     tester.open(base, "/shared");
     tester.put("/tools/one/here.txt", "for all");
-    tester.run("shared", "--strict", 0, "Passed: 1 step ran\nStrictly passed: 1 step");
+    tester.run("tools", "--strict", 0, "Passed: 1 step ran\nStrictly passed: 1 step");
     assert(get_file(tester.path("/tools/one/.download"), &tester.text) && span_equal(tester.text.data, "for all"), "it had its files");
 }
 fn check_strict(tester: Tester*, base: u8*): void {
@@ -542,6 +567,130 @@ fn check_strict(tester: Tester*, base: u8*): void {
         && file_exists(tester.path("/files/a.txt")) && file_exists(tester.path("/build/m/m.txt")), "everything is back");
 }
 
+// What is in a file of a clone.
+fn Tester_has(tester: Tester*, name: u8*, wanted: u8*): bool {
+    return get_file(tester.path(name), &tester.text) && span_contains({data: tester.text.data, length: tester.text.length}, wanted);
+}
+// An empty clone with the files that the table "clones" reads.
+fn Tester_clone(tester: Tester*, base: u8*, name: u8*): u8* {
+    tester.open(base, name);
+    tester.put("/source.txt", "text");
+    tester.put("/more.txt", "more");
+    return tester.state;
+}
+// Takes the end away from files that all clones share: from the results, their depfiles or
+// what the steps made. That is what a killed check would leave if it wrote in place.
+enum Cut: u8 { Results, Depfiles, Outputs }
+fn cut_files(common: u8*, what: Cut, half: bool): void {
+    var folder = plain_text(common, what == Cut.Outputs ? "/store" : "/results");
+    var list: FileList = default; var path: ByteBuffer = default; var text: ByteBuffer = default;
+    defer { file_list_dispose(&list); bytes_dispose(&path); bytes_dispose(&text); }
+    var count = 0;
+    assert(directory_list(folder, true, &list) == 0, "what is kept");
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        if list.entries[i].directory || (what != Cut.Outputs && path_ends_with(name, ".d") != (what == Cut.Depfiles)) { continue; }
+        assert(path_join(&path, folder, name) && get_file(path.data, &text) && text.length > 1, "read it");
+        assert(file_write_atomic(path.data, text.data, half ? text.length / 2 : text.length - 1) == 0, "write a part of it");
+        count++;
+    }
+    assert(count != 0, "something was cut");
+}
+fn check_sharing(tester: Tester*, base: u8*): void {
+    var clones: u8*[3] = {"/clones/one-1111", "/clones/two-2222", "/clones/three-3333"};
+    var states: u8*[3];
+    assert(tree_remove(plain_text(base, "/clones")) == 0, "an empty folder");
+    for (var i: usize = 0 .. countof(clones)) { states[i] = tester.clone(base, clones[i]); }
+    tester.state = states[0];
+    tester.run("clones", null, 0, "Passed: 5 steps ran, 0 results were still valid. ");
+    tester.state = states[1];
+    tester.run("clones", null, 0, "Passed: 2 steps ran, 3 results were still valid, 3 of them from other clones");
+    assert(tester.has("/build/out/t.txt", "text") && tester.has("/build/l.txt", "more"), "what the steps made there");
+    assert(tester.has("/build/l.d", "two-2222") && !tester.has("/build/l.d", "one-1111"), "a depfile with the paths of this clone");
+    tester.run("clones", null, 0, "Passed: 0 steps ran, 5 results were still valid. ");
+    // A file that only a depfile names decides here too, whoever has changed it first.
+    tester.put("/more.txt", "more of it");
+    tester.run("clones", null, 0, "Passed: 2 steps ran, 3 results were still valid. ");
+    tester.state = states[0];
+    tester.put("/more.txt", "more of it");
+    tester.run("clones", null, 0, "Passed: 0 steps ran, 5 results were still valid, 2 of them from other clones");
+    // In all clones that is one file with several names. If somebody writes into it, every
+    // clone finds out, and one of them makes it again.
+    var file: void* = null;
+    assert(file_open_write(tester.path("/build/l.txt"), &file) == 0 && file_write_at(file, 0, "other", 5) == 0 && file_finish(file) == 0, "write into a file");
+    for (var i: usize = 0 .. 2) {
+        tester.state = states[1 - i];
+        tester.run("clones", null, 0, i == 0 ? "Passed: 1 step ran, 4 results were still valid. "
+            : "Passed: 0 steps ran, 5 results were still valid, 1 of them from other clones");
+        assert(tester.has("/build/l.txt", "more of it"), "it is whole again");
+    }
+    // Another engine may judge in another way.
+    tester.state = states[2];
+    tester.put("/engine.tower", "different");
+    tester.run("clones", null, 0, "Passed: 5 steps ran, 0 results were still valid. ");
+    // Nobody takes a part of a file. What was cut is made again, and then it is whole for all.
+    var common = plain_text(base, "/clones/common");
+    var cuts: Cut[3] = {Cut.Results, Cut.Depfiles, Cut.Outputs};
+    foreach (var cut in &cuts) {
+        for (var half = 0 .. 2) {
+            cut_files(common, cut, half == 1);
+            tester.clone(base, clones[0]);
+            tester.run("clones", null, 0, cut == Cut.Results ? "Passed: 5 steps ran, 0 results were still valid. "
+                : cut == Cut.Depfiles ? "Passed: 2 steps ran, 3 results were still valid, 3 of them from other clones"
+                : "Passed: 3 steps ran, 2 results were still valid, 2 of them from other clones");
+            assert(tester.has("/build/out/t.txt", "text") && tester.has("/build/l.txt", "more"), "what this clone made");
+        }
+    }
+    // It stays when the clone is deleted.
+    assert(tree_remove(states[0]) == 0, "delete a clone");
+    states[1] = tester.clone(base, clones[1]);
+    tester.run("clones", null, 0, "Passed: 2 steps ran, 3 results were still valid, 3 of them from other clones");
+    // --fresh takes nothing from others.
+    tester.run("clones", "--fresh", 0, "Passed: 5 steps ran, 0 results were still valid. ");
+
+    // Cleaning, but only once an hour. It also removes a folder that a killed check has begun.
+    var folder = plain_text(common, "/store");
+    var list: FileList = default;
+    assert(directory_list(folder, false, &list) == 0 && list.count > 1, "what is kept");
+    var begun: TextBuilder = default;
+    begun.text(folder).text("/").text(file_list_name(&list, 0)).text(".12ab");
+    assert(directory_create(begun.c_text()) == 0 && put_file(plain_text(begun.c_text(), "/part"), "part"), "a part of a folder");
+    var shared: Shared = {folder: common, ..default};
+    clean_shared(&shared, 0);
+    file_list_dispose(&list);
+    assert(directory_list(folder, true, &list) == 0 && list.count == 0, "nothing fits into no bytes");
+    states[0] = tester.clone(base, clones[0]);
+    tester.run("clones", null, 0, "Passed: 3 steps ran, 2 results were still valid, 2 of them from other clones");
+    clean_shared(&shared, 0);
+    file_list_dispose(&list);
+    assert(directory_list(folder, true, &list) == 0 && list.count != 0, "not again so soon");
+
+    // What another clone runs now is worth waiting for.
+    var process: ChildProcess = default; var second: ChildProcess = default;
+    var runs = plain_text(base, "/clones/go-runs"); var go = plain_text(base, "/clones/go");
+    for (var round = 0 .. 2) {
+        tester.word = round == 0 ? "first" : "second";
+        tester.state = states[0];
+        tester.start("busy", null, &process);
+        while !file_exists(runs) { assert(!process_ended(&process), "it runs"); pause(10); }
+        tester.state = states[1];
+        tester.start("busy", null, &second);
+        while !tester.has(".txt", "Another clone runs t/busy now") { assert(!process_ended(&second), "the second one waits"); pause(10); }
+        if round == 0 {
+            // Unless the other one is killed. Then this one runs it.
+            assert(file_remove(runs) == 0, "forget it");
+            process_stop(&process);
+            process_wait(&process);
+            while !file_exists(runs) { assert(!process_ended(&second), "the second one runs it"); pause(10); }
+        }
+        assert(put_file(go, ""), "go on");
+        assert(process_wait(&second) && tester.has(".txt", round == 0 ? "Passed: 1 step ran" : "Passed: 0 steps ran, 1 result was still valid, 1 of them from other clones"), "the second one");
+        if round == 0 { assert(file_remove(runs) == 0 && file_remove(go) == 0, "forget it"); continue; }
+        tester.state = states[0];
+        assert(process_wait(&process) && tester.has(".txt", "Passed: 1 step ran"), "the first one");
+    }
+}
+
 fn engine_checks(): i32 {
     var words: vector(u8*) = default;
     var word: ByteBuffer = default;
@@ -558,6 +707,7 @@ fn engine_checks(): i32 {
     else if group == "order" { check_order(&tester, base); }
     else if group == "surroundings" { check_surroundings(&tester, base); }
     else if group == "strict" { check_strict(&tester, base); }
+    else if group == "sharing" { check_sharing(&tester, base); }
     else { program_print("There is no such group"); return 2; }
     var line: TextBuilder = default; defer line.dispose();
     program_print(line.text("PASS engine ").text(group).c_text());

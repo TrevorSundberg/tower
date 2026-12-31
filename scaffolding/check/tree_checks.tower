@@ -24,11 +24,11 @@ import values;
 
 // Checks a small repository from beginning to end. This program has all the roles:
 //
-//     tree-checks PATH-OF-THIS-PROGRAM    changes the repository and looks at what a check does
-//     ... files [OPTIONS]                 what a user starts in the repository
-//     ... FILE/check.tower -o PROGRAM     its compiler, which only copies itself
-//     ... --inside STATE TREE             so this is its check program too, with small_table
-//     ... child WORD                      the steps of that table
+//     tree-checks GROUP PATH-OF-THIS-PROGRAM   changes the repository and looks at what a check does
+//     ... files [OPTIONS]                      what a user starts in the repository
+//     ... FILE/check.tower -o PROGRAM          its compiler, which only copies itself
+//     ... --inside STATE TREE                  so this is its check program too, with small_table
+//     ... child WORD                           the steps of that table
 //
 // It writes only into the folder for temporary files. Git has to be in PATH.
 
@@ -85,7 +85,6 @@ fn small_table(check: Check*, state: u8*): bool {
     if text.data == "spoil" { step(check, {name: "t/spoil", run: "{first} child write {repo}/sub/new.txt", shows: "wrote", ..default}); }
     if text.data == "wait" { step(check, {name: "t/wait", run: "{first} child wait {state}/../go", shows: "waited", ..default}); }
     if text.data == "stop" {
-        step(check, {name: "t/1", run: "{first} child wait {state}/stop", shows: "waited", ..default});
         step(check, {name: "t/2", run: "{first} child read {build}/x", shows: "x", ..default});
         step(check, {name: "t/x", run: "{first} child wait {state}/stop {build}/x", makes: "x", ..default});
     }
@@ -141,7 +140,7 @@ fn Tester_run(tester: Tester*, option: u8*, value: u8*, status: i32, wanted: u8*
 fn Tester_kept(tester: Tester*, name: u8*): u8* { return plain_text(tester.state, name); }
 fn find_state_folder(context: void*, name: u8*, status: FileStatus*): void {
     var tester = bits(Tester*, context);
-    if status.directory { tester.state = plain_text(plain_text(tester.base, "/checks/"), name); }
+    if status.directory && !span_equal(name, "common") { tester.state = plain_text(plain_text(tester.base, "/checks/"), name); }
 }
 fn time_of(path: u8*): i64 {
     var status: FileStatus = default;
@@ -149,7 +148,8 @@ fn time_of(path: u8*): i64 {
     return status.modified;
 }
 
-fn check_repository(tester: Tester*): void {
+// A new repository, in which one check has passed. Returns its tree.
+fn new_repository(tester: Tester*): u8* {
     assert(tree_remove(tester.base) == 0 && directory_create(plain_text(tester.base, "/checks")) == 0, "an empty folder");
     tester.clone = plain_text(tester.base, "/small clone");
     // Everything that make_program names, and a few files.
@@ -170,8 +170,13 @@ fn check_repository(tester: Tester*): void {
     var first = tester.git("git rev-parse HEAD^{tree}");
 
     tester.run(null, null, 0, "Passed: 2 steps ran, 0 results were still valid");
-    tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
     directory_scan(plain_text(tester.base, "/checks"), tester, find_state_folder);
+    return first;
+}
+// What a check takes from the clone, and how it is started.
+fn check_edits(tester: Tester*): void {
+    var first = new_repository(tester);
+    tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
     var kept = time_of(tester.kept("/files/sub/b.txt"));
 
     // A check was killed while Git worked: its locks are left, and a file that is in no tree.
@@ -193,10 +198,18 @@ fn check_repository(tester: Tester*): void {
     assert(!file_exists(tester.kept("/files/new.txt")), "removed files");
     // A tree that Git has, whatever the files are.
     tester.run("--tree", first, 0, "Passed: 0 steps ran, 2 results were still valid");
+    // The check program of an older commit reads these two files, and has to find this tree.
+    var listing: ByteBuffer = default; defer bytes_dispose(&listing);
+    tester.git(plain_text("git ls-tree -r -t -z ", first));
+    assert(get_file(tester.kept("/git/listing"), &listing) && bytes_compare(listing.data, listing.length, tester.text.data, tester.text.length) == 0
+        && get_file(tester.kept("/git/files.txt"), &listing) && text_starts_with(listing.data, plain_text(first, " ")), "what an older program reads");
     tester.run("--list", null, 0, "t/a\nt/b");
     tester.run("t/c", null, 2, "No step has a name that begins with t/c");
     tester.run("--strict", null, 0, "Strictly passed: 2 steps ran");
-
+}
+// What happens when somebody writes into the private copy, or another version has prepared it.
+fn check_repairs(tester: Tester*): void {
+    new_repository(tester);
     // A step that writes into the files under test. Nothing of that run counts.
     tester.put("/a.txt", "text 3");
     tester.put("/table.txt", "spoil");
@@ -214,19 +227,28 @@ fn check_repository(tester: Tester*): void {
     tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");
     var lines = tester.kept("/results-new.txt");
     assert(get_file(lines, &tester.text) && ended_well(&tester.text) && file_write_atomic(lines, tester.text.data, tester.text.length - 2) == 0
-        && put_file(tester.kept("/files/a.txt"), "text 5"), "a killed check");
+        && put_file(tester.kept("/files/a.txt"), "text 5") && tree_remove(plain_text(tester.base, "/checks/common")) == 0, "a killed check");
     tester.run(null, null, 0, "    a.txt\nPassed: 1 step ran, 1 result was still valid");
-    // An older check program wrote down only the tree, and starts the one of these files.
+    // An older or newer program has prepared the files, and starts the check program of these.
+    // Its mark has another form, or it has changed the files since.
     var mark = tester.kept("/git/files.txt");
-    assert(get_file(mark, &tester.text) && tester.text.length > 40 && file_write_atomic(mark, tester.text.data, 40) == 0, "a mark without a look");
+    assert(get_file(mark, &tester.text) && tester.text.length > 40, "a mark");
     var words: u8*[6] = {tester.me, "--inside", tester.state, check_copy({data: tester.text.data, length: 40}), "--fresh", null};
-    var inner: ChildProcess = default;
     var environment: Environment = default; defer environment.dispose();
     tester.environment(&environment);
     var options: ProcessOptions = {environment: environment.list(), output: plain_text(tester.base, "/inner.txt"), tree: true, ..default};
-    assert(process_open(&inner, &words[0], &options), "start the check program of these files");
-    tester.wants(&inner, options.output, 0, "Passed: 2 steps ran, 0 results were still valid");
-
+    for (var changed = 0 .. 2) {
+        assert(put_file(mark, words[3]), "a mark of another version");
+        if changed == 1 { assert(put_file(tester.kept("/files/a.txt"), "other"), "another way to write files"); }
+        var inner: ChildProcess = default;
+        assert(process_open(&inner, &words[0], &options), "start the check program of these files");
+        tester.wants(&inner, options.output, 0, "Passed: 2 steps ran, 0 results were still valid");
+        assert(get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 4") && get_file(mark, &tester.text) && tester.text.length > 41, "it has prepared them again");
+    }
+}
+// Several checks at once, and one that has to stop.
+fn check_several(tester: Tester*): void {
+    new_repository(tester);
     // Two checks of one clone: the second waits. The files of the first stay as they were.
     tester.put("/table.txt", "wait");
     var process: ChildProcess = default; var second: ChildProcess = default;
@@ -237,16 +259,17 @@ fn check_repository(tester: Tester*): void {
     tester.put("/a.txt", "text 5");
     tester.start(null, null, other, &second);
     while !get_file(other, &tester.text) || tester.text.length == 0 { assert(!process_ended(&second), "the second one says that it waits"); pause(10); }
-    assert(!process_ended(&second) && get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 4"), "the second one waits");
+    assert(!process_ended(&second) && get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text a"), "the second one waits");
     assert(put_file(plain_text(tester.base, "/checks/go"), ""), "go on");
     tester.wants(&process, output, 0, "Passed: 1 step ran, 2 results were still valid");
     tester.wants(&second, other, 0, "Another check of this clone is running\nPassed: 1 step ran, 2 results were still valid");
 
-    // Somebody asks to stop: what runs may end, and nothing new starts.
+    // Somebody asks to stop: what runs may end, and nothing new starts. No other clone is here.
     tester.put("/table.txt", "stop");
     tester.git("git add -A");
     var tree = tester.git("git write-tree");
-    tester.run("--moved", tree, 3, "Stopped: 2 steps ran, 2 results were still valid");
+    tester.run("--moved", tree, 3, "Stopped: 1 step ran, 2 results were still valid");
+    assert(!span_contains({data: tester.text.data, length: tester.text.length}, "nother clone"), "nobody else runs anything");
 }
 fn say_moved(context: void*): bool { return true; }
 
@@ -254,20 +277,25 @@ fn tree_checks(): i32 {
     var words: vector(u8*) = default;
     var word: ByteBuffer = default;
     for (var i: usize = 0; program_argument(i, &word); i++) { add_text(&words, check_copy({data: word.data, length: word.length})); }
-    if words.length == 0 { program_print("Usage: tree-checks PATH-OF-THIS-PROGRAM"); return 2; }
-    if words.data[0] == "child" && words.length > 2 { return child(&words); }
-    if words.data[0] == "--inside" { return check_inside(&words, small_table); }
-    if span_contains(words.data[0], "check.tower") { return compile(&words); }
-    if words.data[0] == "files" {
+    var group = words.length == 0 ? "" : words.data[0];
+    if group == "child" && words.length > 2 { return child(&words); }
+    if group == "--inside" { return check_inside(&words, small_table); }
+    if span_contains(group, "check.tower") { return compile(&words); }
+    if group == "files" {
         for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }
         words.length--;
         if words.length != 2 || words.data[0] != "--moved" { return check_files(&words); }
         var request: TreeRequest = {repository: find_repository(null, null), tree: words.data[1], moved: say_moved, context: null};
         match check_tree(&request) { TreeVerdict.Passed => { return 0; } TreeVerdict.Failed => { return 1; } TreeVerdict.Moved => { return 3; } _ => { return 2; } }
     }
-    var tester: Tester = {me: words.data[0], base: plain_text(getenv_or("TMPDIR", getenv_or("TEMP", "/tmp")), "/tree"), ..default};
-    check_repository(&tester);
-    program_print("PASS private copy");
+    if words.length != 2 { program_print("Usage: tree-checks GROUP PATH-OF-THIS-PROGRAM"); return 2; }
+    var tester: Tester = {me: words.data[1], base: plain_text(getenv_or("TMPDIR", getenv_or("TEMP", "/tmp")), "/tree"), ..default};
+    if group == "edits" { check_edits(&tester); }
+    else if group == "repairs" { check_repairs(&tester); }
+    else if group == "several" { check_several(&tester); }
+    else { program_print("There is no such group"); return 2; }
+    var line: TextBuilder = default; defer line.dispose();
+    program_print(line.text("PASS private copy ").text(group).c_text());
     return 0;
 }
 program_exit(tree_checks());

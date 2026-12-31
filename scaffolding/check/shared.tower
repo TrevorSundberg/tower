@@ -1,0 +1,286 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.hex_text;
+import library.sha256;
+import library.stable_sort;
+import library.text_builder;
+import library.vector;
+import digests;
+import order;
+import results;
+import steps;
+import store;
+
+// Results that count in every clone on this computer. A step that has passed in one clone
+// does not run in another where its command, its environment and the contents of everything
+// that it reads are the same.
+//
+//     ~/.cache/tower/check/common/results/KEY/READ       how it passed, what it read and made
+//                                            /READ.d     its depfile
+//                                /store/DIGEST           what steps made. See store.tower
+//                                /running/KEY            locked while the step runs somewhere
+//
+// Each clone checks in a folder of its own, .../check/NAME-ID. Keys and depfiles leave out that
+// last part. Whatever else a step makes is shared only if it does not hold it.
+struct Shared {
+    folder: u8*;                // ".../check/common", or null if nothing is shared
+    clone: u8*;                 // NAME-ID. It is in every path of this clone, however that is written
+    engine: Digest;             // the files that decide how steps run and when they pass
+    repo: u8*;                  // {repo}, or null
+    look: Digest;               // of {repo} before the check. See folder_look
+}
+struct SharedResult {
+    result: Result;             // without its list
+    depfile: Digest;            // of READ.d
+    names: ByteBuffer;          // the files that its depfile named, one per line
+    numbers: vector(u32);
+}
+fn any_clone(): u8* { return "{clone}"; }
+
+// Opens the common folder for the check in `state`. `sources` is the folder of this file in the
+// tree under test: another check may judge in another way.
+fn shared_open(shared: Shared*, files: Files*, state: u8*, sources: u8*): void {
+    var start = text_length(state);
+    while start > 0 && state[start - 1] != b'/' { start--; }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text({data: state, length: start}).text("common");
+    shared.folder = check_copy(line.span());
+    var own = state + start;
+    shared.clone = check_copy(own);
+    var hash: Sha256; sha256_init(&hash);
+    var names = span_split("engine digests results store shared order depfile steps emulated machines emulator emulator_protocol", " ");
+    foreach (var &name in &names) {
+        line.clear();
+        line.text(sources).text("/").text(*name).text(".tower");
+        var digest = file_digest(files, file_number(files, line.span()));
+        mix_digest(&hash, &digest);
+    }
+    shared.engine = finish_digest(&hash);
+}
+
+// A text for a key, the same in every clone.
+fn mix_shared(shared: Shared*, state: Sha256*, text: u8*): void {
+    if text == null || shared.clone == null || !span_contains(text, shared.clone) { mix_text(state, text); return; }
+    var same: ByteBuffer = default; defer bytes_dispose(&same);
+    if !bytes_append(&same, text, text_length(text)) || !bytes_replace_all(&same, shared.clone, any_clone(), null) { no_memory(); }
+    mix_bytes(state, same.data, same.length);
+}
+fn shared_path(shared: Shared*, kind: u8*, key: Digest*): u8* {
+    var hash: Sha256; sha256_init(&hash);
+    mix_digest(&hash, &shared.engine);
+    mix_digest(&hash, key);
+    var digest = finish_digest(&hash);
+    var name: u8[64];
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(shared.folder).text(kind).text(digest_name(&digest, &name[0]));
+    return check_copy(line.span());
+}
+
+// Whether a file, or one in a folder, holds the name of this clone, also in UTF-16.
+fn holds_clone(shared: Shared*, path: u8*): bool {
+    var list: FileList = default; var full: ByteBuffer = default; var data: ByteBuffer = default;
+    defer { file_list_dispose(&list); bytes_dispose(&full); bytes_dispose(&data); }
+    if !directory_exists(path) { return file_read_all(path, maxof(usize) - 1, &data) != 0 || names_clone(shared, &data); }
+    if directory_list(path, true, &list) != 0 { return true; }
+    for (var i: usize = 0 .. list.count) {
+        if list.entries[i].directory { continue; }
+        if !path_join(&full, path, file_list_name(&list, i)) { no_memory(); }
+        if file_read_all(full.data, maxof(usize) - 1, &data) != 0 || names_clone(shared, &data) { return true; }
+    }
+    return false;
+}
+fn names_clone(shared: Shared*, data: ByteBuffer*): bool {
+    var name = shared.clone;
+    var length = text_length(name);
+    for (var i: usize = 0; i + length <= data.length; i++) {
+        if (data.data[i] | 32) != (name[0] | 32) { continue; }
+        for (var wide: usize = 1 .. 3) {
+            var same: usize = 1;
+            while same < length && i + same * wide < data.length && (data.data[i + same * wide] | 32) == (name[same] | 32) { same++; }
+            if same == length { return true; }
+        }
+    }
+    return false;
+}
+
+// Puts the common name into a text. False if it would not be possible to get the text back.
+fn without_clone(shared: Shared*, text: ByteBuffer*): bool {
+    if span_contains({data: text.data, length: text.length}, any_clone()) { return false; }
+    if !bytes_replace_all(text, shared.clone, any_clone(), null) { no_memory(); }
+    return !names_clone(shared, text);
+}
+fn text_digest(text: u8*, length: usize): Digest {
+    var hash: Sha256; sha256_init(&hash);
+    mix_bytes(&hash, text, length);
+    return finish_digest(&hash);
+}
+// Whether a file ends with the digest of all that is before. A part of one does not.
+fn is_whole(text: ByteBuffer*): bool {
+    if text.length < 67 { return false; }
+    var start = text.length - 67;       // "e ", a digest and a line end
+    var reader: LineReader = {text: {data: text.data, length: text.length}, at: start + 2, good: true};
+    var said = reader.digest(b'\n');
+    var digest = text_digest(text.data, start);
+    return reader.good && same_digest(&said, &digest);
+}
+
+// Offers a step that has passed to the other clones. If that does not work, they run it
+// themselves. `depfile` is that of its row, or null.
+fn share_result(shared: Shared*, files: Files*, results: Results*, makes: vector(u32)*, depfile: u8*, result: Result*): void {
+    if shared.folder == null { return; }
+    var count = result.made.length - (depfile == null ? 0 : 1);
+    for (var i: usize = 0 .. count) {
+        var path = file_path(files, makes.data[i]);
+        if !text_starts_with(path, files.build) || holds_clone(shared, path) { return; }
+    }
+    var made: vector(Digest) = {data: result.made.data, length: count, ..default};
+    store_outputs(shared.folder, files, makes, &made);
+
+    var folder = shared_path(shared, "/results/", &result.key); defer free(folder);
+    if directory_create(folder) != 0 { return; }
+    var name: u8[64];
+    var path: TextBuilder = default; defer path.dispose();
+    path.text(folder).text("/").text(digest_name(&result.read, &name[0]));
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("t ").value(result.time).text(" ").value(result.processor).text(" ").value(result.memory).text("\n");
+    foreach (var &digest in &made) { line.text("m "); write_digest(&line, digest); line.text("\n"); }
+    line.text("n ").text(result.notes).text("\n");
+    if result.list != NoList {
+        foreach (var number in &results.lists.data[result.list].numbers) { line.text("p ").text(file_path(files, number)).text("\n"); }
+    }
+    if !line.ok() { no_memory(); }
+    if !without_clone(shared, &line.buffer) { return; }
+    if depfile != null {
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        if file_read_all(depfile, maxof(usize) - 1, &text) != 0 || !without_clone(shared, &text) { return; }
+        var other = beside(path.c_text(), ".d"); defer free(other);
+        if file_write_atomic(other, text.data, text.length) != 0 { return; }
+        var digest = text_digest(text.data, text.length);
+        line.text("d "); write_digest(&line, &digest); line.text("\n");
+    }
+    var digest = text_digest(line.buffer.data, line.buffer.length);
+    line.text("e "); write_digest(&line, &digest); line.text("\n");
+    if !line.ok() { no_memory(); }
+    file_write_atomic(path.c_text(), line.buffer.data, line.buffer.length);
+}
+fn beside(path: u8*, ending: u8*): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    return check_copy(line.text(path).text(ending).span());
+}
+
+fn SharedResult_clear(shared: SharedResult*): void {
+    vector_dispose(&shared.result.made); vector_dispose(&shared.numbers); bytes_dispose(&shared.names);
+    *shared = default;
+}
+// Reads one of the files that share_result wrote. False if it makes no sense.
+fn read_shared(shared: Shared*, files: Files*, path: u8*, found: SharedResult*): bool {
+    found.clear();
+    if file_read_all(path, 1 << 30, &found.names) != 0 || !is_whole(&found.names) { return false; }
+    if !bytes_replace_all(&found.names, any_clone(), shared.clone, null) { no_memory(); }
+    var result = &found.result;
+    var lines = span_lines({data: found.names.data, length: found.names.length});
+    foreach (var &line in &lines) {
+        if line.length < 2 { continue; }
+        var reader: LineReader = {text: *line, at: 2, good: true};
+        var kind = line.data[0];
+        if kind == b't' { result.time = reader.number(b' '); result.processor = reader.number(b' '); result.memory = reader.number(b' '); }
+        else if kind == b'm' { if !vector_push(&result.made, reader.digest(b' ')) { no_memory(); } }
+        else if kind == b'n' { result.notes = check_copy(reader.rest()); }
+        else if kind == b'p' { if !vector_push(&found.numbers, file_number(files, reader.rest())) { no_memory(); } }
+        else if kind == b'd' { found.depfile = reader.digest(b' '); }
+        else if kind != b'e' { return false; }
+        if !reader.good { return false; }
+    }
+    return result.notes != null;
+}
+// Puts what another clone's step made into {build}, and adds the digest of the depfile. False
+// if something of it is gone.
+fn take_shared(shared: Shared*, files: Files*, makes: vector(u32)*, depfile: u8*, path: u8*, found: SharedResult*): bool {
+    var made = &found.result.made;
+    if made.length + (depfile == null ? 0 : 1) != makes.length { return false; }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if depfile != null {
+        var other = beside(path, ".d"); defer free(other);
+        if file_read_all(other, 1 << 30, &text) != 0 { return false; }
+        var digest = text_digest(text.data, text.length);
+        if !same_digest(&digest, &found.depfile) { return false; }
+    }
+    if !take_outputs(shared.folder, files, makes, made) { return false; }
+    if depfile == null { return true; }
+    if !bytes_replace_all(&text, any_clone(), shared.clone, null) { no_memory(); }
+    var number = makes.data[makes.length - 1];
+    forget_files(files, number);
+    if make_parent(file_path(files, number)) != 0 || file_write_atomic(file_path(files, number), text.data, text.length) != 0 { return false; }
+    if !vector_push(made, file_digest(files, number)) { no_memory(); }
+    return true;
+}
+
+// Locks a step, so that the other clones wait for its result instead of running it too. False
+// if one of them runs it now.
+fn claim_step(shared: Shared*, key: Digest*, lock: void**): bool {
+    *lock = null;
+    if shared.folder == null { return true; }
+    var path = shared_path(shared, "/running/", key); defer free(path);
+    return make_parent(path) != 0 || file_lock(path, false, lock) != convert(u32, FileError.Denied);
+}
+
+struct UsedResult { path: u8*; time: i64; }
+fn UsedResult_compare(left: UsedResult, right: UsedResult): i32 { return left.time > right.time ? -1 : left.time < right.time ? 1 : 0; }
+
+// Now and then, keeps the results that were used last and what their steps made, up to this
+// many bytes. It takes no room as long as a clone has it in {build}.
+fn clean_shared(shared: Shared*, limit: u64): void {
+    if shared.folder == null { return; }
+    var lock: void* = null;
+    var mark = beside(shared.folder, "/cleaned"); defer free(mark);
+    var folder = beside(shared.folder, "/results"); defer free(folder);
+    var status: FileStatus = default;
+    var minute: i64 = 60000000000;
+    var now = clock_unix_seconds() * 1000000000;
+    if file_status(mark, &status) == 0 && now - status.modified < 10 * minute { return; }
+    file_set_modified(mark, now);
+    if file_lock(mark, false, &lock) != 0 { return; }
+    defer file_unlock(lock);
+    // First the store: a result that is written from now on names something that stays.
+    var stock: Stock = default; var list: FileList = default; var used: vector(UsedResult) = default;
+    defer { file_list_dispose(&list); vector_dispose(&used); }
+    if !open_stock(&stock, shared.folder) || directory_list(folder, true, &list) != 0 { return; }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    for (var i: usize = 0 .. list.count) {
+        var name = file_list_name(&list, i);
+        if list.entries[i].directory || path_ends_with(name, ".d") { continue; }
+        if !path_join(&path, folder, name) || !vector_push(&used, {path: check_copy({data: path.data, length: path.length}), time: list.entries[i].modified}) { no_memory(); }
+    }
+    var scratch = alloc(UsedResult, used.length + 1); defer free(scratch);
+    if scratch == null { no_memory(); }
+    stable_sort(used.data, scratch, used.length);
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    foreach (var &item in &used) {
+        var good = now - item.time < 14 * 24 * 60 * minute && file_read_all(item.path, 1 << 30, &text) == 0;
+        var lines = span_lines({data: text.data, length: good ? text.length : 0});
+        foreach (var &line in &lines) {
+            if !span_starts_with(*line, "m ") { continue; }
+            var reader: LineReader = {text: *line, at: 2, good: true};
+            var digest = reader.digest(b' ');
+            good = good && keep_stock(&stock, &digest, limit);
+        }
+        if !good { var other = beside(item.path, ".d"); file_remove(item.path); file_remove(other); free(other); }
+        free(item.path);
+    }
+    close_stock(&stock);
+    // Folders that are empty now, and locks that nobody can need any more.
+    for (var i: usize = 0 .. list.count) {
+        if list.entries[i].directory && path_join(&path, folder, file_list_name(&list, i)) { directory_remove(path.data); }
+    }
+    var running = beside(shared.folder, "/running"); defer free(running);
+    directory_scan(running, bits(void*, running), remove_old_lock);
+}
+fn remove_old_lock(context: void*, name: u8*, status: FileStatus*): void {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if clock_unix_seconds() * 1000000000 - status.modified > 86400000000000 && path_join(&path, bits(u8*, context), name) { file_remove(path.data); }
+}

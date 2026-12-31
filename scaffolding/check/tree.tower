@@ -19,6 +19,7 @@ import order;
 import programs;
 import results;
 import steps;
+import shared;
 import store;
 import strict;
 import tree_types;
@@ -195,24 +196,18 @@ fn open_git(place: Place*): bool {
 // The options that make files/ hold exactly the bytes that Git has.
 var ExactFiles: u8* = "core.autocrlf=false";
 
-// The names, sizes and times of all files below files/. Zeros if it can't be read.
 fn files_look(place: Place*): Digest {
     var folder = place_path(place, "/files"); defer free(folder);
-    var list: FileList = default; defer file_list_dispose(&list);
-    if directory_list(folder, true, &list) != 0 { return default; }
-    var state: Sha256; sha256_init(&state);
-    for (var i: usize = 0 .. list.count) {
-        var entry = &list.entries[i];
-        // Reading a folder can change its own time.
-        if entry.directory { continue; }
-        mix_text(&state, file_list_name(&list, i));
-        mix_number(&state, entry.size);
-        mix_number(&state, bits(u64, entry.modified));
-    }
-    return finish_digest(&state);
+    return folder_look(folder);
 }
 // What files/ holds: a tree, and how the files looked when Git had written them. The tree is
 // empty if that is not known.
+//
+// This mark and git/listing are for the check program of the files under test. It can be older
+// or newer than the program that starts it, because it comes from another commit. So both have
+// to be there with these names and in this form as long as anybody checks a commit of today.
+// Where a newer program needs something else, it writes another file, too. An old program that
+// finds nothing new under the old name takes what is left there for right.
 struct FilesMark { text: ByteBuffer; tree: ByteSpan; look: Digest; }
 fn read_mark(place: Place*, mark: FilesMark*): void {
     var path = place_path(place, "/git/files.txt"); defer free(path);
@@ -279,6 +274,8 @@ fn restore_files(place: Place*, run: Engine*): bool {
     if !remove_added(place, run, &line) { return false; }
     var results = place_path(place, "/results-new.txt"); defer free(results);
     if run == null && file_read_all(results, 1 << 30, &list) == 0 && !ended_well(&list) { file_remove(results); }
+    // The times alone can differ, too. Before a run that is nothing to talk about.
+    if run == null && line.buffer.length == 0 { return true; }
     say_line(run == null ? "Something wrote into the files under test. They are restored:"
         : "FAILED: a step wrote into {repo}. That is restored, and what passed in this run does not count:", line.c_text(), "");
     return true;
@@ -379,8 +376,10 @@ fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
     var place: Place = {state: state, ..default};
     var mark: FilesMark = default; defer bytes_dispose(&mark.text);
     read_mark(&place, &mark);
-    // An older check program that starts this one may not have looked at the files.
-    return mark.tree.length != 0 || write_mark(&place, tree);
+    shared_open(&opened.engine.shared, &opened.files, state, filled(check, null, "{repo}/scaffolding/check"));
+    opened.engine.shared.repo = filled(check, null, "{repo}");
+    opened.engine.shared.look = mark.look;
+    return true;
 }
 // Makes the check program of the files under test, unless it is there. A table of one row.
 fn make_program(place: Place*, tree: u8*): i32 {
@@ -454,11 +453,28 @@ fn check_tree(request: TreeRequest*): TreeVerdict {
     return run_check(&place, null, &tree, request.moved, request.context);
 }
 
-// Earlier outputs may take 2 GiB, but only a small part of what is free on the disk.
-fn store_limit(state: u8*): u64 {
+// How many bytes old outputs may take, a part of what is free. Those that count in all clones
+// save the most time. The others go when less than 15 GiB are free.
+fn free_part(state: u8*, part: u64, most: u64): u64 {
     var free_bytes: u64 = 0;
     if disk_space(state, &free_bytes) != 0 { return 0; }
-    return free_bytes / 64 < 2048 * Megabyte ? free_bytes / 64 : 2048 * Megabyte;
+    return free_bytes / part < most ? free_bytes / part : most;
+}
+fn store_limit(state: u8*): u64 {
+    var limit = free_part(state, 60, 2048 * Megabyte);
+    return limit < 256 * Megabyte ? 0 : limit;
+}
+fn shared_limit(state: u8*): u64 { return free_part(state, 8, 6144 * Megabyte); }
+// Prepares the files again if the program that started this one has not left the mark that this
+// one knows. That is quick when they are right.
+fn know_files(state: u8*, tree: u8*): bool {
+    var place: Place = {state: state, ..default};
+    var mark: FilesMark = default; var wanted: ByteBuffer = default;
+    defer { bytes_dispose(&mark.text); bytes_dispose(&wanted); }
+    read_mark(&place, &mark);
+    if mark.tree.length != 0 && span_equal(mark.tree, tree) { return true; }
+    if !bytes_assign_text(&wanted, tree, strlen(tree)) { no_memory(); }
+    return bring_back(state) && prepare_files(&place, null, &wanted);
 }
 // The part that the check program of the files under test does, started by run_check:
 // --inside STATE TREE [--fresh] [--strict] [--list] [NAME...]
@@ -478,13 +494,14 @@ fn check_inside(words: vector(u8*)*, fill: function(bool, Check*, u8*)): i32 {
         foreach (var &item in &opened.check.steps) { say_line(item.row.name, "", ""); }
         return 0;
     }
-    if !open_engine(&opened, state, words.data[2]) { return 2; }
+    if !know_files(state, words.data[2]) || !open_engine(&opened, state, words.data[2]) { return 2; }
     var status = run_steps(&opened.engine, &names);
     if opened.engine.ran != 0 { clean_store(&opened.results, store_limit(state)); }
     if status != 2 && !files_kept(state, &opened.engine) { opened.engine.spoiled = true; status = 1; results_drop(&opened.results); }
     if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }
     if status == 2 { return 2; }
     say_summary(&opened.engine);
+    if opened.engine.ran != 0 { clean_shared(&opened.engine.shared, shared_limit(state)); }
     if !strictly || status != 0 { return status; }
     var strict: Strict = default;
     status = run_strictly(&strict, &opened.engine, &names);

@@ -150,6 +150,21 @@ fn look_at(files: Files*, number: u32): Digest {
     if file_status(path, &status) != 0 { return default; }
     return status.directory ? folder_digest(files, path) : content_digest(files, number, &status);
 }
+// The names, sizes and times of all files in a folder. Zeros if it can't be read.
+fn folder_look(folder: u8*): Digest {
+    var list: FileList = default; defer file_list_dispose(&list);
+    if directory_list(folder, true, &list) != 0 { return default; }
+    var state: Sha256; sha256_init(&state);
+    for (var i: usize = 0 .. list.count) {
+        var entry = &list.entries[i];
+        // Reading a folder can change its own time.
+        if entry.directory { continue; }
+        mix_text(&state, file_list_name(&list, i));
+        mix_number(&state, entry.size);
+        mix_number(&state, bits(u64, entry.modified));
+    }
+    return finish_digest(&state);
+}
 fn folder_digest(files: Files*, path: u8*): Digest {
     var list: FileList = default; defer file_list_dispose(&list);
     var error = directory_list(path, true, &list);

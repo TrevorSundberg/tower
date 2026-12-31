@@ -53,6 +53,16 @@ So a step that reads a file without saying so is wrong: it would pass although t
 
 A failure is never kept. If a step writes into the files under test, the whole run fails, the files are restored, and nothing of that run counts.
 
+## Results of other clones
+
+What passed in one clone also counts in all others on this computer, if everything named above has the same contents there. The last line of a check says how many results came that way. If two clones want the same step, one runs it, and the other does something else until it is done. `--fresh` and `--strict` take nothing from others.
+
+The path of a clone makes no difference, and a depfile gets the path of the clone that takes it. But if another output holds the path of its clone, every clone has to make its own. This happens when a program writes down the names of its files. Then let the step run in `{build}` with short names, and name the files again in `reads`:
+
+```tower
+step(check, {name: "a.lib", run: "{llvm}/bin/lld-link{exe} /lib /out:a.lib a/one.o a/two.o", folder: "{build}", reads: "{build}/a/one.o {build}/a/two.o", makes: "a.lib", ..default});
+```
+
 ## Slow computers
 
 There are no time limits. A step hangs if it uses far more processor time than its row allows (`limit`, scaled to the speed of the computer), or if it neither computes nor writes anything for five minutes.
@@ -65,7 +75,7 @@ A row with `machine: "linux-x64"` or `"linux-arm64"` has a program for that syst
 
 ## Where everything is
 
-`~/.cache/tower/check/NAME-ID/` belongs to one clone. `TOWER_CHECK` names another folder for all of them. It can be deleted when no check runs, and then the next check runs everything again.
+`~/.cache/tower/check/NAME-ID/` belongs to one clone, and `common/` next to it has what all clones share. `TOWER_CHECK` names another folder for all of them. Each can be deleted when no check runs. Then the next check runs everything again, except for what `common/` still has.
 
 | Folder | Contents |
 | --- | --- |
@@ -73,6 +83,9 @@ A row with `machine: "linux-x64"` or `"linux-arm64"` has a program for that syst
 | `build/` | what the steps made, `{build}`. Files that no row makes are removed |
 | `steps/` | what a failed step left behind |
 | `output/` | what each step printed the last time |
-| `store/` | what the steps made for earlier contents of the files, up to 2 GiB |
+| `store/` | what the steps made for earlier contents of the files, up to 2 GiB. Nothing when less than 15 GiB are free |
+| `common/` | results that count in all clones, and what those steps made. The oldest go when that is more than 6 GiB or an eighth of what is free |
+
+The same file has several names in `build/`, `store/` and `common/`, so it takes room only once.
 
 The check tests itself with the rows `check/...`.

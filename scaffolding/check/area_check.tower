@@ -10,15 +10,19 @@ fn area_check(check: Check*): void {
     step(check, {name: "check/process trees", run: "{build}/check/process-tree{exe} {build}/check/process-tree{exe}",
         shows: "PASS process trees", ..default});
     tool(check, "check/engine", "check/engine_checks.tower");
-    var groups = span_split("results failures hanging order surroundings strict", " ");
+    var groups = span_split("results failures hanging order surroundings strict sharing", " ");
     foreach (var &group in &groups) {
         set(check, "group", check_copy(*group));
         step(check, {name: "check/engine {group}", run: "{build}/check/engine{exe} {group} {build}/check/engine{exe}",
             shows: "PASS engine {group}", ..default});
     }
     tool(check, "check/tree", "check/tree_checks.tower");
-    step(check, {name: "check/private copy", run: "{build}/check/tree{exe} {build}/check/tree{exe}", with: "PATH={git}",
-        shows: "PASS private copy", threads: 2, ..default});
+    groups = span_split("edits repairs several", " ");
+    foreach (var &group in &groups) {
+        set(check, "group", check_copy(*group));
+        step(check, {name: "check/private copy {group}", run: "{build}/check/tree{exe} {group} {build}/check/tree{exe}", with: "PATH={git}",
+            shows: "PASS private copy {group}", ..default});
+    }
     tool(check, "check/fetch-checks", "check/fetch_checks.tower");
     step(check, {name: "check/unpacking and downloads", run: "{build}/check/fetch-checks{exe}", shows: "PASS downloads", ..default});
     // What a system does by itself is in host/. All of that compiles on every computer. The

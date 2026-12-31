@@ -20,6 +20,7 @@ import emulated;
 import machines;
 import order;
 import results;
+import shared;
 import steps;
 import store;
 
@@ -27,7 +28,7 @@ import store;
 // passed. A step whose files are as they were when it passed does not run again.
 
 // A new number makes every kept result invalid. For a change in how steps are run or judged.
-var EngineVersion: u64 = 3;
+var EngineVersion: u64 = 4;
 var Megabyte: u64 = 1048576;
 var Second: u64 = 1000000000;
 var LongStep: u64 = 10000000000;        // a step that took longer gets a line of its own
@@ -43,6 +44,9 @@ struct Work {
     users: vector(usize);       // the steps that wait for this one
     key: Digest;
     list: u32;                  // what its depfile named when it passed, see results.tower
+    elsewhere: u64;             // when another clone was seen running it. 0 if it was not
+    claim: void*;               // the lock that keeps them from that
+    result: usize;              // its place in results.items
     threads: u32;
     memory: u64;                // bytes that it is expected to need
     time: u64;                  // nanoseconds that it is expected to take
@@ -65,6 +69,7 @@ struct Engine {
     check: Check*;
     files: Files*;
     results: Results*;
+    shared: Shared;             // results of other clones
     order: Order;
     state: u8*;                 // the folder of this check. Holds steps/ and output/
     fresh: bool;                // ignore what was kept
@@ -78,6 +83,11 @@ struct Engine {
     running: vector(usize);
     failures: vector(usize);
     ran: usize; kept: usize; blocked: usize; wanted: usize;
+    others: usize;              // how many of the kept ones came from other clones
+    offers: vector(usize);      // steps that have passed and that the other clones do not have yet
+    offered: u64;               // when the last ones were offered
+    looking: u64;               // nanoseconds that the look at {repo} took then
+    waits: bool;                // for another clone, as the last line said
     devices: vector(u8*);       // "uses: ..." and "missing: ..." lines, each once
     began: u64;
     spoke: u64;                 // when the last line was printed
@@ -186,26 +196,27 @@ fn step_key(engine: Engine*, work: Work*): Digest {
     var state: Sha256; sha256_init(&state);
     mix_digest(&state, &engine.base);
     mix_text(&state, row.name);
-    foreach (var word in &work.plan.words) { mix_text(&state, word); }
+    var shared = &engine.shared;
+    foreach (var word in &work.plan.words) { mix_shared(shared, &state, word); }
     mix_number(&state, 0);
-    foreach (var word in &work.plan.environment) { mix_text(&state, word); }
+    foreach (var word in &work.plan.environment) { mix_shared(shared, &state, word); }
     mix_number(&state, 0);
     var texts: u8*[7] = {row.folder, row.depfile, row.input, row.shows, row.prints, row.prints_file, row.machine};
-    foreach (var text in &texts) { mix_text(&state, text); }
+    foreach (var text in &texts) { mix_shared(shared, &state, text); }
     mix_number(&state, convert(u64, bits(u32, row.status)));
     mix_number(&state, (row.fails ? 1 : 0) + (row.silent ? 2 : 0));
     foreach (var number in &work.paths.reads) {
         var digest = file_digest(engine.files, number);
-        mix_text(&state, file_path(engine.files, number));
+        mix_shared(shared, &state, file_path(engine.files, number));
         mix_digest(&state, &digest);
     }
     return finish_digest(&state);
 }
 // The contents of a list of files. False if one of them is made by a step that has not
 // passed yet, so nobody knows yet what it will be.
-fn list_digest(engine: Engine*, list: u32, out: Digest*): bool {
+fn list_digest(engine: Engine*, numbers: vector(u32)*, out: Digest*): bool {
     var state: Sha256; sha256_init(&state);
-    foreach (var number in &engine.results.lists.data[list].numbers) {
+    foreach (var number in numbers) {
         var path = file_path(engine.files, number);
         if text_starts_with(path, engine.order.build) {
             var maker: usize;
@@ -230,8 +241,37 @@ fn kept_result(engine: Engine*, work: Work*): Result* {
     for (var result = newest_result(engine.results, work.plan.row.name); result != null; result = older_result(engine.results, result)) {
         if !same_digest(&result.key, &work.key) { continue; }
         var read: Digest = default;
-        if result.list != NoList && (!list_digest(engine, result.list, &read) || !same_digest(&read, &result.read)) { continue; }
+        if result.list != NoList && (!list_digest(engine, &engine.results.lists.data[result.list].numbers, &read) || !same_digest(&read, &result.read)) { continue; }
+        if result.made.length != work.paths.makes.length { continue; }
         if outputs_are(engine, work, &result.made) || take_outputs(engine.state, engine.files, &work.paths.makes, &result.made) { return result; }
+    }
+    return null;
+}
+fn shares(engine: Engine*): bool { return engine.shared.folder != null && !engine.fresh && engine.before == null; }
+// A result of another clone that counts here too. From now on this clone has it as well.
+fn shared_result(engine: Engine*, work: Work*): Result* {
+    if !shares(engine) { return null; }
+    var folder = shared_path(&engine.shared, "/results/", &work.key); defer free(folder);
+    var list: FileList = default; var path: ByteBuffer = default; var found: SharedResult = default;
+    defer { file_list_dispose(&list); bytes_dispose(&path); found.clear(); }
+    if directory_list(folder, false, &list) != 0 { return null; }
+    for (var i: usize = 0 .. list.count) {
+        var name: LineReader = {text: file_list_name(&list, i), good: true, ..default};
+        var wanted = name.digest(b' ');
+        if !path_join(&path, folder, file_list_name(&list, i)) { no_memory(); }
+        if !name.good || !read_shared(&engine.shared, engine.files, path.data, &found) { continue; }
+        var read: Digest = default;
+        if found.numbers.length != 0 && !list_digest(engine, &found.numbers, &read) { continue; }
+        if !same_digest(&read, &wanted) || !take_shared(&engine.shared, engine.files, &work.paths.makes, work.plan.row.depfile, path.data, &found) { continue; }
+        file_set_modified(path.data, clock_unix_seconds() * 1000000000);     // so that it is not removed as old
+        var result = found.result;
+        found.result = default;
+        result.name = work.plan.row.name; result.key = work.key; result.read = read;
+        result.list = listing_number(engine.results, &found.numbers);
+        keep_result(engine.results, &result);
+        store_outputs(engine.state, engine.files, &work.paths.makes, &result.made);
+        engine.others++;
+        return newest_result(engine.results, result.name);
     }
     return null;
 }
@@ -241,13 +281,14 @@ fn step_ready(engine: Engine*, index: usize): void {
     var work = &engine.work.data[index];
     work.key = step_key(engine, work);
     var result = kept_result(engine, work);
-    if result == null {
-        work.phase = Phase.Queued;
-        if !vector_push(&engine.queue, index) { no_memory(); }
-        return;
-    }
+    if result == null { result = shared_result(engine, work); }
+    if result != null { step_kept(engine, index, result); return; }
+    work.phase = Phase.Queued;
+    if !vector_push(&engine.queue, index) { no_memory(); }
+}
+fn step_kept(engine: Engine*, index: usize, result: Result*): void {
     engine.kept++;
-    work.list = result.list;
+    engine.work.data[index].list = result.list;
     count_notes(engine, result.notes);
     step_passed(engine, index);
 }
@@ -302,18 +343,24 @@ fn start_steps(engine: Engine*): bool {
     var best = engine.queue.length;
     for (var i: usize = 0 .. engine.queue.length) {
         var work = &engine.work.data[engine.queue.data[i]];
+        if work.elsewhere != 0 && clock_now() - work.elsewhere < Second / 4 { continue; }
         if best != engine.queue.length && work.chain <= engine.work.data[engine.queue.data[best]].chain { continue; }
         if has_room(engine, work) { best = i; }
     }
     if best == engine.queue.length { return false; }
     var index = engine.queue.data[best];
+    var work = &engine.work.data[index];
+    if shares(engine) && !claim_step(&engine.shared, &work.key, &work.claim) { work.elsewhere = clock_now(); return true; }
     engine.queue.data[best] = engine.queue.data[engine.queue.length - 1];
     engine.queue.length--;
+    // Another clone may have run it meanwhile.
+    var result = shared_result(engine, work);
+    if result != null { release_step(work); step_kept(engine, index, result); return true; }
     engine.ran++;
     var problem = engine.before == null ? null : engine.before(engine, index);
-    if problem == null { problem = start_step(engine, &engine.work.data[index]); }
+    if problem == null { problem = start_step(engine, work); }
     if problem != null { step_failed(engine, index, problem); return true; }
-    engine.work.data[index].phase = Phase.Running;
+    work.phase = Phase.Running;
     if !vector_push(&engine.running, index) { no_memory(); }
     return true;
 }
@@ -323,12 +370,7 @@ fn file_problem(what: u8*, path: u8*, error: u32): u8* {
     if error != 0 { line.text(": ").text(file_error_text(error)); }
     return check_copy(line.span());
 }
-fn make_parent(path: u8*): u32 {
-    var parent: ByteBuffer = default; defer bytes_dispose(&parent);
-    if !bytes_append(&parent, path, text_length(path) + 1) { no_memory(); }
-    parent.length--;
-    return path_parent(&parent) ? directory_create(parent.data) : 0;
-}
+fn release_step(work: Work*): void { if work.claim != null { file_unlock(work.claim); work.claim = null; } }
 // Null if it runs now. Otherwise what is in the way.
 fn start_step(engine: Engine*, work: Work*): u8* {
     var row = &work.plan.row;
@@ -537,7 +579,7 @@ fn judge_step(engine: Engine*, work: Work*, result: Result*): u8* {
         }
         found.numbers.length = kept;
         result.list = listing_number(engine.results, &found.numbers);
-        if result.list != NoList && !list_digest(engine, result.list, &result.read) { return "it read a file that no step makes any more"; }
+        if result.list != NoList && !list_digest(engine, &engine.results.lists.data[result.list].numbers, &result.read) { return "it read a file that no step makes any more"; }
     }
     var notes: TextBuilder = default; defer notes.dispose();
     if work.job.system != null { notes.text("@").text(work.job.system); }
@@ -588,6 +630,8 @@ fn step_ended(engine: Engine*, index: usize): void {
     if engine.before == null {
         keep_result(engine.results, &result);
         store_outputs(engine.state, engine.files, &work.paths.makes, &result.made);
+        work.result = engine.results.items.length - 1;
+        if engine.shared.folder != null && !vector_push(&engine.offers, index) { no_memory(); }
     }
     count_notes(engine, result.notes);
     // Its files are gone when nobody needs them. A failed step keeps them.
@@ -600,8 +644,26 @@ fn step_ended(engine: Engine*, index: usize): void {
     }
     step_passed(engine, index);
 }
+// Offers what has passed to the other clones. Only now it is certain that nobody had written
+// into the files under test by then. Looking at them takes at most 5% of the time.
+fn offer_passed(engine: Engine*, last: bool): void {
+    var start = clock_now();
+    if engine.offers.length == 0 || (!last && start - engine.offered < 3 * Second + 20 * engine.looking) { return; }
+    var shared = &engine.shared;
+    var same = true;
+    if shared.repo != null { var look = folder_look(shared.repo); same = same_digest(&look, &shared.look); }
+    engine.looking = clock_now() - start;
+    foreach (var index in &engine.offers) {
+        var work = &engine.work.data[index];
+        if same { share_result(shared, engine.files, engine.results, &work.paths.makes, work.plan.row.depfile, &engine.results.items.data[work.result]); }
+        release_step(work);
+    }
+    engine.offers.length = 0;
+    engine.offered = clock_now();
+}
 fn step_failed(engine: Engine*, index: usize, problem: u8*): void {
     var work = &engine.work.data[index];
+    release_step(work);
     work.phase = Phase.Failed;
     if !vector_push(&engine.failures, index) { no_memory(); }
     var line: TextBuilder = default; defer line.dispose();
@@ -626,13 +688,18 @@ fn say_file(path: u8*): void {
 }
 
 fn say_progress(engine: Engine*): void {
-    if clock_now() - engine.spoke < QuietTime { return; }
+    // That another clone runs what this one needs gets a line sooner.
+    var waits = engine.running.length == 0 && engine.queue.length != 0 && engine.work.data[engine.queue.data[0]].elsewhere != 0;
+    if clock_now() - engine.spoke < (waits && !engine.waits ? 3 * Second : QuietTime) { engine.waits = engine.waits && waits; return; }
+    engine.waits = waits;
     var done: usize = 0;
     foreach (var &work in &engine.work) { if work.phase == Phase.Passed || work.phase == Phase.Failed || work.phase == Phase.Blocked { done++; } }
     var line: TextBuilder = default; defer line.dispose();
-    line.format("{} of {} done. Running:").value(convert(u64, done)).value(convert(u64, engine.wanted));
+    line.format("{} of {} done. ").value(convert(u64, done)).value(convert(u64, engine.wanted));
+    if waits { line.text("Another clone runs ").text(engine.work.data[engine.queue.data[0]].plan.row.name).text(" now."); }
+    else { line.text("Running:"); }
     foreach (var index in &engine.running) { line.text(" ").text(engine.work.data[index].plan.row.name).text(","); }
-    if engine.running.length != 0 { line.buffer.length--; }
+    if !waits { line.buffer.length--; }
     say(engine, line.span());
 }
 
@@ -768,8 +835,10 @@ fn run_queue(engine: Engine*): i32 {
         while !engine.stopped && start_steps(engine) {}
         if engine.running.length == 0 && (engine.stopped || engine.queue.length == 0) { break; }
         if !watch_steps(engine) { thread_sleep_until(clock_now() + 3000000); }
+        offer_passed(engine, false);
         say_progress(engine);
     }
+    offer_passed(engine, true);
     engine.machines.close();
     return engine.failures.length != 0 ? 1 : engine.stopped ? 3 : 0;
 }
@@ -791,6 +860,7 @@ fn say_summary(engine: Engine*): void {
     line.text(engine.failures.length != 0 || engine.spoiled ? "FAILED: " : engine.stopped ? "Stopped: " : "Passed: ");
     line.format("{} {} ran, {} {} still valid").value(convert(u64, engine.ran)).text(engine.ran == 1 ? "step" : "steps")
         .value(convert(u64, engine.kept)).text(engine.kept == 1 ? "result was" : "results were");
+    if engine.others != 0 { line.format(", {} of them from other clones").value(convert(u64, engine.others)); }
     if engine.failures.length != 0 { line.format(", {} failed").value(convert(u64, engine.failures.length)); }
     if engine.blocked != 0 { line.format(", {} could not run because of that").value(convert(u64, engine.blocked)); }
     line.text(". ");
