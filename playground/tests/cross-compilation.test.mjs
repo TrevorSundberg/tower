@@ -89,7 +89,7 @@ const imports = {
     pending = executeWasm(results[id]).then(run => { results[id].output = run.output; });
   },
   execution_ready:() => !pending,
-  save_binary:(_, id, library) => writeFileSync(new URL((library ? 'library-' : '') + filename, output), binary(id)),
+  save_binary:(_, id, library) => writeFileSync(new URL((library ? 'library-' : '') + filename, output), binary(id), {mode:0o755}),
 };
 
 async function run(name, key) {
