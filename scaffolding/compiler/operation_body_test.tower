@@ -1,0 +1,689 @@
+import tower;
+import .library.testing;
+import .library.bit_set;
+import .library.byte_span;
+import .library.entity_types;
+import .library.random;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_buffer;
+import operation_body;
+import operation_types;
+
+fn type_of(class: OpClass): u16 { return convert(u16, class); }
+fn number(writer: BodyWriter*, value: u64, class: OpClass): u32 {
+    return body_constant(writer, {bits: value, type: type_of(class), kind: OpConstantKind.Number, ..default});
+}
+fn row(writer: BodyWriter*, code: OpCode, class: OpClass, a: u32, b: u32, c: u32): u32 {
+    return body_add(writer, {code: code, type: type_of(class), a: a, b: b, c: c}, 0);
+}
+// Equal functions have equal digests, and all others different ones.
+fn same(left: Body*, right: Body*): bool {
+    var equal = body_equal(left, right);
+    assert(equal == (left.digest[0] == right.digest[0]) && equal == (left.digest[1] == right.digest[1]), "the digests say the same");
+    return equal;
+}
+
+// The sum of `count` numbers, as the checker would write it.
+fn write_sum(writer: BodyWriter*, entities: Entity*): void {
+    body_begin(writer, 16);
+    var pointer = body_type(writer, {class: OpClass.Pointer, scalar: OpClass.I32, pointers: 1, bytes: 4, alignment: 4, ..default});
+    var data = body_add(writer, {code: OpCode.Param, type: pointer, ..default}, body_source(writer, {start: 4, end: 14, ..default}));
+    var count = body_add(writer, {code: OpCode.Param, type: type_of(OpClass.U32), a: 1, ..default}, body_source(writer, {start: 16, end: 26, ..default}));
+    body_name(writer, data, "data");
+    body_name(writer, count, "count");
+    var first: u32[2] = {number(writer, 0, OpClass.U32), number(writer, 0, OpClass.I32)};
+    var loop_row = row(writer, OpCode.Loop, OpClass.None, body_list(writer, &first[0], 2), 2, 0);
+    var i = row(writer, OpCode.Param, OpClass.U32, 0, 0, 0);
+    body_name(writer, i, "i");
+    var total = row(writer, OpCode.Param, OpClass.I32, 1, 0, 0);
+    body_name(writer, total, "total");
+    row(writer, OpCode.If, OpClass.None, row(writer, OpCode.Ge, OpClass.Bool, i, count, 0), 0, 0);
+    row(writer, OpCode.Leave, OpClass.None, body_list(writer, &total, 1), 1, loop_row);
+    row(writer, OpCode.End, OpClass.None, 0, 0, 0);
+    var address = body_add(writer, {code: OpCode.Index, type: pointer, a: data, b: i, ..default}, 0);
+    var access = body_access(writer, {alignment: 2, ..default});
+    var loaded = row(writer, OpCode.Load, OpClass.I32, address, 0, access);
+    var next: u32[2];
+    next[1] = row(writer, OpCode.Add, OpClass.I32, loaded, total, 0);
+    next[0] = row(writer, OpCode.Add, OpClass.U32, number(writer, 1, OpClass.U32), i, 0);
+    row(writer, OpCode.Next, OpClass.None, body_list(writer, &next[0], 2), 2, loop_row);
+    var result = row(writer, OpCode.End, OpClass.I32, 0, 1, 0);
+    var log = body_constant(writer, {kind: OpConstantKind.Host, type: type_of(OpClass.Function), symbol: body_symbol(writer, entities + 1), ..default});
+    row(writer, OpCode.Call, OpClass.None, log, body_list(writer, &result, 1), 1);
+    row(writer, OpCode.Return, OpClass.None, body_list(writer, &result, 1), 1, 0);
+    writer.frame_bytes = 24;
+}
+test() {
+    var entities: Entity[2];
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    write_sum(&writer, &entities[0]);
+    var body: Body = default; defer body_dispose(&body);
+    assert(body_finish(&writer, &body) == WorkBudgetError.None, "a whole function");
+    var zero = OpConstantBit; var zero_int = OpConstantBit + 1; var one = OpConstantBit + 2; var log = OpConstantBit + 3;
+    var expected_rows: Op[18] = {
+        {..default},
+        {code: OpCode.Param, type: 32, ..default},
+        {code: OpCode.Param, type: type_of(OpClass.U32), a: 1, ..default},
+        {code: OpCode.Loop, a: 0, b: 2, c: 15, ..default},
+        {code: OpCode.Param, type: type_of(OpClass.U32), ..default},
+        {code: OpCode.Param, type: type_of(OpClass.I32), a: 1, ..default},
+        {code: OpCode.Ge, type: type_of(OpClass.Bool), a: 4, b: 2, ..default},
+        {code: OpCode.If, a: 6, c: 9, ..default},
+        {code: OpCode.Leave, a: 2, b: 1, c: 3, ..default},
+        {code: OpCode.End, a: 7, ..default},
+        {code: OpCode.Index, type: 32, a: 1, b: 4, ..default},
+        {code: OpCode.Load, type: type_of(OpClass.I32), a: 10, c: 1, ..default},
+        {code: OpCode.Add, type: type_of(OpClass.I32), a: 5, b: 11, ..default},   // the earlier row first
+        {code: OpCode.Add, type: type_of(OpClass.U32), a: 4, b: one, ..default},  // and constants last
+        {code: OpCode.Next, a: 3, b: 2, c: 3, ..default},
+        {code: OpCode.End, type: type_of(OpClass.I32), a: 3, b: 1, ..default},
+        {code: OpCode.Call, a: log, b: 5, c: 1, ..default},
+        {code: OpCode.Return, a: 6, b: 1, ..default}
+    };
+    assert(body.op_count == convert(u32, countof(expected_rows)) && body_same_rows(body.ops, &expected_rows[0], body.op_count), "the rows with their links");
+    var expected_list: u32[7] = {zero, zero_int, 5, 13, 12, 15, 15};
+    assert(body.list_count == 7 && bytes_equal(bits(u8*, body.list), bits(u8*, &expected_list[0]), sizeof(decltype(expected_list))), "the values in lists");
+    assert(body.parameter_count == 2 && body.frame_bytes == 24, "the numbers of the function");
+    assert(body.constant_count == 4 && body.type_count == 1 && body.access_count == 2 && body.symbol_count == 2 && body.source_count == 3, "each entry once");
+    assert(body.symbols[0] == null && body.symbols[body.constants[3].symbol] == &entities[1], "the symbol of the call");
+    assert(body.origins[1] == 1 && body.origins[2] == 2 && body.origins[3] == 0 && body.sources[2].start == 16, "places in the source");
+    assert(body.name_count == 4 && body.names[3].row == 5 && bytes_equal(body.text + body.names[3].text, "total", 6), "names");
+    assert(body.block.capacity == bits(usize, body.symbols + body.symbol_count) - bits(usize, body.block.data), "not a byte too many");
+
+    // A writer that has been used gives the same bytes, and its view is the same as the finished body.
+    write_sum(&writer, &entities[0]);
+    var view = body_view(&writer);
+    assert(view.op_count == body.op_count && body_same_rows(view.ops, body.ops, body.op_count) && view.parameter_count == 2, "a view before the end");
+    var again: Body = default; defer body_dispose(&again);
+    assert(body_finish(&writer, &again) == WorkBudgetError.None && same(&body, &again), "the same function gives the same bytes");
+}
+// No byte of a function can change without a new digest, and none of its numbers either.
+test() {
+    var entities: Entity[2];
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    write_sum(&writer, &entities[0]);
+    var body: Body = default; defer body_dispose(&body);
+    assert(body_finish(&writer, &body) == WorkBudgetError.None, "a function");
+    var changed = body;
+    changed.block = default;
+    assert(work_buffer_resize(&changed.block, null, body.block.capacity, 0) == WorkBudgetError.None, "memory");
+    defer work_buffer_dispose(&changed.block);
+    changed.text = changed.block.data + (bits(usize, body.text) - bits(usize, body.block.data));
+    copy(changed.block.data, body.block.data, body.block.capacity);
+    assert(body_equal(&body, &changed) && body_digest(&changed, 0) == body.digest[0] && body_digest(&changed, 1) == body.digest[1], "at another address");
+    for (var at: usize = 0 .. body_content(&body)) {
+        changed.block.data[at] += 1;
+        assert(!body_equal(&body, &changed) && body_digest(&changed, 0) != body.digest[0] && body_digest(&changed, 1) != body.digest[1], "every byte counts");
+        changed.block.data[at] -= 1;
+    }
+    for (var at = body_content(&body); at < body.block.capacity; at++) { changed.block.data[at] += 1; }
+    assert(body_equal(&body, &changed) && body_digest(&changed, 0) == body.digest[0], "but not the symbols");
+    changed.frame_bytes++;
+    assert(!body_equal(&body, &changed) && body_digest(&changed, 0) != body.digest[0], "the size of the frame");
+    changed.frame_bytes--;
+    changed.symbol_count++;
+    assert(!body_equal(&body, &changed) && body_digest(&changed, 0) != body.digest[0], "the length of a column");
+}
+fn body_same_rows(left: Op*, right: Op*, count: u32): bool {
+    return bytes_equal(bits(u8*, left), bits(u8*, right), convert(usize, count) * sizeof(Op));
+}
+
+// The order of two operands is free for whole numbers, and for floats only where the table says so.
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    body_begin(&writer, 8);
+    for (var i: u32 = 0 .. 2) { row(&writer, OpCode.Param, OpClass.F32, i, 0, 0); }
+    var vector_type = body_type(&writer, {class: OpClass.F32, scalar: OpClass.F32, lanes: 4, bytes: 16, alignment: 16, ..default});
+    var codes: OpCode[8] = {OpCode.Add, OpCode.Mul, OpCode.Eq, OpCode.Ne, OpCode.Lt, OpCode.Sub, OpCode.And, OpCode.ShiftLeft};
+    var whole: bool[8] = {true, true, true, true, false, false, true, false};
+    var float: bool[8] = {false, false, true, true, false, false, false, false};
+    for (var i: usize = 0 .. 8) {
+        var compares = codes[i] == OpCode.Eq || codes[i] == OpCode.Ne || codes[i] == OpCode.Lt;
+        var at = row(&writer, codes[i], compares ? OpClass.Bool : OpClass.I32, 2, 1, 0);
+        assert(writer.ops.data[at].a == (whole[i] ? 1 : 2) && writer.ops.data[at].b == (whole[i] ? 2 : 1), "whole numbers");
+        if codes[i] == OpCode.And || codes[i] == OpCode.ShiftLeft { continue; }
+        at = row(&writer, codes[i], compares ? OpClass.Bool : OpClass.F64, 2, 1, 0);
+        assert(writer.ops.data[at].a == (float[i] ? 1 : 2), "floats");
+        at = body_add(&writer, {code: codes[i], type: compares ? type_of(OpClass.Bool) : vector_type, a: 2, b: 1, ..default}, 0);
+        assert(writer.ops.data[at].a == (float[i] ? 1 : 2), "vectors of floats");
+    }
+}
+
+// Follows all ways through a finished body, as the operations describe them. Returns the rows that it reached.
+struct Reached { rows: bool[256]; waiting: u32[256]; count: u32; }
+fn reach(reached: Reached*, row: u32): void {
+    if reached.rows[row] { return; }
+    reached.rows[row] = true;
+    reached.waiting[reached.count++] = row;
+}
+fn follow(body: Body*, reached: Reached*): void {
+    reach(reached, 1);
+    while reached.count != 0 {
+        var at = reached.waiting[--reached.count];
+        var op = body.ops[at];
+        if op.code == OpCode.Return || op.code == OpCode.Trap { continue; }
+        if op.code == OpCode.Leave { reach(reached, body.ops[op.c].c); continue; }
+        if op.code == OpCode.Next { reach(reached, op.c); continue; }
+        if op.code == OpCode.Else || op.code == OpCode.Case {
+            // The part before it has ended.
+            var end = op.c;
+            while body.ops[end].code == OpCode.Case { end = body.ops[end].c; }
+            reach(reached, end);
+            continue;
+        }
+        if op.code == OpCode.If { reach(reached, op.b != 0 ? op.b + 1 : op.c); }
+        if op.code == OpCode.Switch {
+            for (var part = at + 1; body.ops[part].code == OpCode.Case; part = body.ops[part].c) { reach(reached, part + 1); }
+            continue;
+        }
+        reach(reached, at + 1);
+    }
+}
+// Random functions with all operations and all kinds of constants. The values are any that came before.
+struct AnyFunction { random: Random; entities: Entity[4]; values: u32[256]; count: u32; ends: bool[256]; leaving_ends: u32; other_ends: u32; }
+fn AnyFunction_symbol(any: AnyFunction*, writer: BodyWriter*): u32 {
+    var which = any.random.below(6);
+    return which < 4 ? body_symbol(writer, &any.entities[which]) : 0;
+}
+fn AnyFunction_type(any: AnyFunction*, writer: BodyWriter*): u16 {
+    var class = convert(OpClass, 1 + any.random.below(OpClassCount - 1));
+    if class == OpClass.Pointer { return body_type(writer, {class: class, scalar: OpClass.U8, pointers: 1, bytes: 1, alignment: 1, symbol: any.symbol(writer), ..default}); }
+    return body_type(writer, {class: class, scalar: class, lanes: any.random.below(4) == 0 ? 4 : 0, bytes: 8, alignment: 8, symbol: any.random.below(4) == 0 ? any.symbol(writer) : 0, ..default});
+}
+fn of_type(kind: OpConstantKind): bool { return kind == OpConstantKind.Size || kind == OpConstantKind.Alignment || kind == OpConstantKind.Type; }
+fn AnyFunction_value(any: AnyFunction*, writer: BodyWriter*): u32 {
+    if any.count != 0 && any.random.below(3) != 0 { return any.values[any.random.below(any.count)]; }
+    var kind = convert(OpConstantKind, any.random.below(convert(u32, OpConstantKind.Type) + 1));
+    return body_constant(writer, {kind: kind, bits: any.random.below(3), type: any.type(writer), symbol: of_type(kind) ? any.type(writer) : any.symbol(writer)});
+}
+fn AnyFunction_field(any: AnyFunction*, writer: BodyWriter*, holds: OpHolds, count: u32, target: u32): u32 {
+    if holds == OpHolds.Value || holds == OpHolds.From || holds == OpHolds.To { return any.value(writer); }
+    if holds == OpHolds.List {
+        var values: u32[3];
+        for (var i: u32 = 0 .. count) { values[i] = any.value(writer); }
+        return body_list(writer, &values[0], count);
+    }
+    if holds == OpHolds.Count { return count; }
+    if holds == OpHolds.Row { return target; }
+    if holds == OpHolds.Access { return body_access(writer, {alignment: convert(u8, any.random.below(3)), group: convert(u16, any.random.below(2)), ..default}); }
+    if holds == OpHolds.Member { return (convert(u32, any.type(writer)) << 16) | any.random.below(4); }
+    return holds == OpHolds.Number ? any.random.below(5) : 0;
+}
+fn AnyFunction_row(any: AnyFunction*, writer: BodyWriter*, code: OpCode, target: u32): u32 {
+    var facts = operation_facts(code);
+    var count = any.random.below(4);
+    var type = facts.gives == OpGives.Nothing ? 0 : any.type(writer);
+    var a = any.field(writer, facts.a.holds, count, target);
+    var b = any.field(writer, facts.b.holds, count, target);
+    var c = any.field(writer, facts.c.holds, count, target);
+    var source = any.random.below(3) == 0 ? 0 : body_source(writer, {start: any.random.below(3), end: 9, call: any.random.below(convert(u32, writer.sources.length)), function: any.symbol(writer)});
+    var number = body_add(writer, {code: code, type: type, a: a, b: b, c: c}, source);
+    assert(number < 250, "room in the lists of the tests");
+    any.values[any.count++] = number;
+    body_name(writer, number, {data: "abcab" + any.random.below(4), length: any.random.below(3)});
+    return number;
+}
+fn AnyFunction_write(any: AnyFunction*, writer: BodyWriter*): void {
+    var begins: OpCode[4] = {OpCode.Block, OpCode.Loop, OpCode.If, OpCode.Switch};
+    body_begin(writer, 4);
+    any.count = 0;
+    fill(&any.ends[0], 0, sizeof(decltype(any.ends)));
+    var size = 1 + any.random.below(60);
+    while writer.ops.length <= size || writer.open.length != 0 || !writer.left {
+        var open = writer.open.length;
+        var finishing = writer.ops.length > size;
+        var top = open == 0 ? null : &writer.open.data[open - 1];
+        var kind = open == 0 ? OpCode.None : writer.ops.data[top.first].code;
+        var whole = open != 0 && top.last == top.first;
+        if kind == OpCode.Switch && whole { any.row(writer, OpCode.Case, 0); continue; }
+        if writer.left {
+            if open == 0 { break; }
+            if kind == OpCode.If && whole && any.random.below(2) == 0 { any.row(writer, OpCode.Else, 0); continue; }
+            if kind == OpCode.Switch && !finishing && any.random.below(3) != 0 { any.row(writer, OpCode.Case, 0); continue; }
+            var end = any.row(writer, OpCode.End, 0);
+            any.ends[end] = writer.left;
+            if writer.left { any.leaving_ends++; } else { any.other_ends++; }
+            continue;
+        }
+        var choice = any.random.below(finishing ? 4 : 12);
+        if choice >= 4 && choice < 8 {
+            any.row(writer, begins[any.random.below(4)], 0);
+        } else if choice >= 8 {
+            var code = OpCode.None;
+            while code == OpCode.None || (operation_facts(code).effects & (OpRegion | OpLeaves)) != 0 { code = convert(OpCode, any.random.below(OpCodeCount)); }
+            any.row(writer, code, 0);
+        } else if choice == 3 && open != 0 && kind != OpCode.Loop {
+            // The end of a part is reached by running into it.
+            if kind == OpCode.If && whole && any.random.below(2) == 0 { any.row(writer, OpCode.Else, 0); continue; }
+            any.row(writer, OpCode.End, 0);
+            assert(!writer.left, "somebody got here");
+            any.other_ends++;
+        } else if choice != 0 && open != 0 {
+            var target = writer.open.data[any.random.below(convert(u32, open))].first;
+            var next = writer.ops.data[target].code == OpCode.Loop && any.random.below(2) == 0;
+            any.row(writer, next ? OpCode.Next : OpCode.Leave, target);
+        } else { any.row(writer, any.random.below(4) == 0 ? OpCode.Trap : OpCode.Return, 0); }
+    }
+}
+
+// Wherever the writer says that a row can be reached it is so, and nowhere else.
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    var any: AnyFunction = default; any.random.seed(1, 1);
+    for (var round: u32 = 0 .. 4000) {
+        any.write(&writer);
+        var body: Body = default; defer body_dispose(&body);
+        assert(body_finish(&writer, &body) == WorkBudgetError.None, "every way ends");
+        var reached: Reached = default;
+        follow(&body, &reached);
+        assert(!reached.rows[body.op_count], "nothing runs over the end");
+        for (var at: u32 = 1 .. body.op_count) {
+            var code = body.ops[at].code;
+            if code == OpCode.End { assert(reached.rows[at] != any.ends[at], "whether the end can be reached"); }
+            else if code != OpCode.Else && code != OpCode.Case { assert(reached.rows[at], "nobody can write a row that nothing reaches"); }
+        }
+    }
+    assert(any.leaving_ends > 1000 && any.other_ends > 1000, "both kinds of ends");
+}
+
+// Mistakes are found where they are made, and nothing after them counts.
+fn mistake(kind: u32, writer: BodyWriter*): void {
+    body_begin(writer, 4);
+    var truth = number(writer, 1, OpClass.Bool);
+    if kind == 0 { row(writer, OpCode.Return, OpClass.None, 0, 0, 0); row(writer, OpCode.Print, OpClass.None, truth, 0, 0); }
+    if kind == 1 { row(writer, OpCode.End, OpClass.None, 0, 0, 0); }
+    if kind == 2 { row(writer, OpCode.Block, OpClass.None, 0, 0, 0); row(writer, OpCode.Else, OpClass.None, 0, 0, 0); }
+    if kind == 3 { row(writer, OpCode.If, OpClass.None, truth, 0, 0); row(writer, OpCode.Else, OpClass.None, 0, 0, 0); row(writer, OpCode.Else, OpClass.None, 0, 0, 0); }
+    if kind == 4 { row(writer, OpCode.If, OpClass.None, truth, 0, 0); row(writer, OpCode.Case, OpClass.None, 0, 0, 0); }
+    if kind == 5 { row(writer, OpCode.Loop, OpClass.None, 0, 0, 0); row(writer, OpCode.End, OpClass.None, 0, 0, 0); }
+    if kind == 6 { row(writer, OpCode.Switch, OpClass.None, truth, 0, 0); row(writer, OpCode.End, OpClass.None, 0, 0, 0); }
+    if kind == 7 { row(writer, OpCode.Leave, OpClass.None, 0, 0, 3); }
+    if kind == 8 { row(writer, OpCode.Print, OpClass.None, truth, 0, 0); return; }                                                        // no return at the end
+    if kind == 9 { row(writer, OpCode.Block, OpClass.None, 0, 0, 0); row(writer, OpCode.Return, OpClass.None, 0, 0, 0); return; }         // no end
+    if kind == 10 { row(writer, OpCode.Block, OpClass.None, 0, 0, 0); row(writer, OpCode.Label, OpClass.None, 0, 0, 0); }
+    if kind == 11 { row(writer, OpCode.Switch, OpClass.None, truth, 0, 0); row(writer, OpCode.Print, OpClass.None, truth, 0, 0); }        // before the first case
+    assert(writer.error == WorkBudgetError.Invalid && row(writer, OpCode.Label, OpClass.None, 0, 0, 0) == 0, "remembered");
+}
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    for (var kind: u32 = 0 .. 12) {
+        mistake(kind, &writer);
+        var body: Body = default;
+        assert(body_finish(&writer, &body) == WorkBudgetError.Invalid && body.block.data == null, "it gives no body");
+    }
+}
+
+// Entries with equal content share a number, and no others do. Against a plain list.
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    var entities: Entity[40];
+    var random: Random; random.seed(1, 1);
+    body_begin(&writer, 0);
+    var constants: OpConstant[300]; var constant_numbers: u32[300]; var types: OpType[300]; var type_numbers: u16[300];
+    var letters = "abcabcaabbabacbcaccbabcacbbabcbacbabcabcabcbbacbacbabcbabcbabcabcabcabcbacb";
+    for (var i: u32 = 0 .. 300) {
+        constants[i] = {bits: random.below(5), type: convert(u16, 1 + random.below(3)), kind: random.below(2) == 0 ? OpConstantKind.Number : OpConstantKind.Text, symbol: random.below(2)};
+        constant_numbers[i] = body_constant(&writer, constants[i]);
+        assert((constant_numbers[i] & OpConstantBit) != 0, "a constant as a value");
+        var class = random.below(2) == 0 ? OpClass.I32 : OpClass.Pointer;
+        types[i] = {class: class, scalar: class == OpClass.I32 ? OpClass.I32 : OpClass.U8, pointers: convert(u8, class == OpClass.I32 ? 0 : 1 + random.below(2)), lanes: convert(u8, random.below(3)),
+            symbol: random.below(3), bytes: 4, alignment: 4, ..default};
+        type_numbers[i] = body_type(&writer, types[i]);
+        for (var j: u32 = 0 .. i) {
+            assert((constant_numbers[i] == constant_numbers[j]) == bytes_equal(bits(u8*, &constants[i]), bits(u8*, &constants[j]), sizeof(OpConstant)), "constants");
+            assert((type_numbers[i] == type_numbers[j]) == bytes_equal(bits(u8*, &types[i]), bits(u8*, &types[j]), sizeof(OpType)), "types");
+        }
+        assert((type_numbers[i] < OpTypeFirst) == (class == OpClass.I32 && types[i].lanes == 0 && types[i].symbol == 0), "simple types have no entry");
+        var which = random.below(40);
+        var symbol = body_symbol(&writer, &entities[which]);
+        assert(writer.symbols.data[symbol] == &entities[which], "symbols");
+        // Names that are parts of each other must not be mixed up.
+        var from = random.below(70); var length = 1 + random.below(5);
+        body_name(&writer, i, {data: letters + from, length: length});
+        var text = writer.text.data + writer.names.data[i].text;
+        assert(bytes_equal(text, letters + from, length) && text[length] == 0, "names");
+    }
+    assert(writer.symbols.length <= 41 && writer.text.length < 300 * 6 / 2, "each only once");
+    assert(body_symbol(&writer, null) == 0 && body_access(&writer, default) == 0, "nothing has number 0");
+    assert(body_type(&writer, {class: OpClass.Pointer, pointers: 1, ..default}) == type_of(OpClass.Pointer), "a pointer to nothing known");
+    assert(writer.error == WorkBudgetError.None, "no failure");
+}
+// Two different things can have the same hash. Here it is so for things of another kind and for others of the same.
+// The function before this one had the wanted constant, and its entries still lie in memory.
+fn body_same_hash(writer: BodyWriter*, hash: u32, kind: BodyEntry, number: u32): void {
+    assert(writer.entries.add(null, writer.entries.find(hash), (convert(u32, kind) << BodyEntryShift) | number) == WorkBudgetError.None, "memory");
+}
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    body_begin(&writer, 0);
+    for (var i: u32 = 0 .. 4) { number(&writer, 4 + i, OpClass.I32); }
+    body_begin(&writer, 0);
+    number(&writer, 1, OpClass.I32); number(&writer, 2, OpClass.I32);
+    body_type(&writer, {class: OpClass.I32, scalar: OpClass.I32, lanes: 4, ..default});
+    body_name(&writer, 1, "abc");
+    var seven: OpConstant = {bits: 7, type: type_of(OpClass.I32), kind: OpConstantKind.Number, ..default};
+    body_same_hash(&writer, body_hash(BodyEntry.Constant, &seven), BodyEntry.Type, 3);
+    body_same_hash(&writer, body_hash(BodyEntry.Constant, &seven), BodyEntry.Constant, 1);
+    assert(body_constant(&writer, seven) == (OpConstantBit | 2) && body_constant(&writer, seven) == (OpConstantBit | 2) && writer.constants.data[2].bits == 7, "a third constant");
+    body_same_hash(&writer, body_text_hash("ab"), BodyEntry.Constant, 0);
+    body_same_hash(&writer, body_text_hash("ab"), BodyEntry.Text, 0);
+    body_same_hash(&writer, body_text_hash("ab"), BodyEntry.Text, 3);
+    body_name(&writer, 2, "ab");
+    assert(writer.names.data[1].text == 4 && writer.text.length == 7, "a second name");
+}
+
+// Whatever allocation the budget refuses, the writer says so, gives everything back and can go on.
+test() {
+    var entities: Entity[2];
+    var expected_body: Body = default; defer body_dispose(&expected_body);
+    var plain: BodyWriter = default; defer body_writer_dispose(&plain);
+    write_sum(&plain, &entities[0]);
+    assert(body_finish(&plain, &expected_body) == WorkBudgetError.None, "without a budget");
+    var refused: u32 = 0;
+    for (var bytes: usize = 16;; bytes += 16) {
+        var budget: WorkBudget = default;
+        assert(work_budget_init(&budget, 1, bytes, 1), "a budget");
+        var writer: BodyWriter = {budget: &budget, ..default};
+        write_sum(&writer, &entities[0]);
+        var body: Body = default;
+        var result = body_finish(&writer, &body);
+        assert((result == WorkBudgetError.None) == (body.block.data != null) && result != WorkBudgetError.Invalid, "a body or a reason");
+        if result == WorkBudgetError.None {
+            assert(same(&body, &expected_body), "the same as without a budget");
+        } else { refused++; }
+        body_dispose(&body);
+        body_writer_dispose(&writer);
+        assert(budget.used_bytes == 0 && work_budget_dispose(&budget), "everything comes back");
+        if result == WorkBudgetError.None { break; }
+    }
+    assert(refused > 20, "many places");
+}
+
+// A very large function, and small ones after it.
+test() {
+    var rows: u32 = 1000000;
+    var budget: WorkBudget = default;
+    assert(work_budget_init(&budget, 1, 1000000000, 1), "a budget");
+    var writer: BodyWriter = {budget: &budget, ..default};
+    body_begin(&writer, 100);
+    var last = row(&writer, OpCode.Param, OpClass.U32, 0, 0, 0);
+    for (var i: u32 = 0 .. rows) {
+        var constant = number(&writer, i % 5000, OpClass.U32);
+        last = body_add(&writer, {code: i % 2 == 0 ? OpCode.Add : OpCode.Sub, type: type_of(OpClass.U32), a: last, b: i % 3 == 0 ? constant : last / 2 + 1, ..default},
+            body_source(&writer, {start: i, end: i + 1, ..default}));
+    }
+    row(&writer, OpCode.Return, OpClass.None, body_list(&writer, &last, 1), 1, 0);
+    var body: Body = default;
+    assert(body_finish(&writer, &body) == WorkBudgetError.None && body.op_count == rows + 3 && body.constant_count == 5000 && body.source_count == rows + 1, "all rows");
+    for (var i: u32 = 0 .. rows) {
+        var op = body.ops[i + 2];
+        var other = i % 3 == 0 ? (i % 5000) | OpConstantBit : (i + 1) / 2 + 1;
+        // Only a sum may be turned around.
+        var turned = i % 2 == 0 && other < i + 1;
+        assert(op.a == (turned ? other : i + 1) && op.b == (turned ? i + 1 : other) && body.sources[body.origins[i + 2]].start == i, "each row");
+    }
+    var large = budget.used_bytes - body.block.capacity;
+    body_dispose(&body);
+    body_begin(&writer, 100);
+    assert(budget.used_bytes < large / 100, "a small function gives the memory of the large one back");
+    body_writer_dispose(&writer);
+    assert(budget.used_bytes == 0 && work_budget_dispose(&budget), "and all of it at the end");
+}
+
+// Takes all rows over, as a pass does that finds nothing to change.
+fn copied(writer: BodyWriter*, from: BodyCopy*, body: Body*, output: Body*): void {
+    body_begin(writer, body.op_count);
+    body_copy_begin(from, writer, body);
+    for (var at: u32 = 1 .. body.op_count) { body_copy_row(from, at); }
+    body_copy_end(from);
+    writer.frame_bytes = body.frame_bytes;
+    assert(body_finish(writer, output) == WorkBudgetError.None, "a copy");
+}
+test() {
+    var entities: Entity[2];
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    var from: BodyCopy = default; defer body_copy_dispose(&from);
+    var body: Body = default; defer body_dispose(&body);
+    write_sum(&writer, &entities[0]);
+    assert(body_finish(&writer, &body) == WorkBudgetError.None, "a function");
+    var copy_of_it: Body = default; defer body_dispose(&copy_of_it);
+    copied(&writer, &from, &body, &copy_of_it);
+    assert(same(&body, &copy_of_it), "without a change every byte stays");
+
+    // Labels: a way back, one forward, and one to a label with a parameter.
+    body_begin(&writer, 10);
+    var truth = row(&writer, OpCode.Param, OpClass.Bool, 0, 0, 0);
+    var head = row(&writer, OpCode.Label, OpClass.None, 0, 0, 0);
+    row(&writer, OpCode.If, OpClass.None, truth, 0, 0);
+    var forward = row(&writer, OpCode.Jump, OpClass.None, body_list(&writer, &truth, 1), 1, 0);
+    row(&writer, OpCode.End, OpClass.None, 0, 0, 0);
+    row(&writer, OpCode.Jump, OpClass.None, 0, 0, head);
+    body_target(&writer, forward, row(&writer, OpCode.Label, OpClass.None, 1, 0, 0));
+    var given = row(&writer, OpCode.Param, OpClass.Bool, 0, 0, 0);
+    row(&writer, OpCode.Return, OpClass.None, body_list(&writer, &given, 1), 1, 0);
+    var jumps: Body = default; defer body_dispose(&jumps);
+    assert(body_finish(&writer, &jumps) == WorkBudgetError.None && jumps.parameter_count == 1, "a function with labels");
+    var same_jumps: Body = default; defer body_dispose(&same_jumps);
+    copied(&writer, &from, &jumps, &same_jumps);
+    assert(jumps.ops[forward].c > forward && same(&jumps, &same_jumps), "a jump finds its label");
+}
+
+// A row of the old body, or an entry of it, means the same as one of the copy. `now` has the new number of each old row,
+// and for one that was left out the value in its place: a new row or an old constant.
+struct Compared { old: Body*; new: Body*; now: u32[256]; }
+fn Compared_type(both: Compared*, one: u32, other: u32): bool {
+    if one < OpTypeFirst || other < OpTypeFirst { return one == other; }
+    var left = both.old.types[one - OpTypeFirst]; var right = both.new.types[other - OpTypeFirst];
+    if both.old.symbols[left.symbol] != both.new.symbols[right.symbol] { return false; }
+    left.symbol = 0; right.symbol = 0;
+    return body_same(&left, &right);
+}
+fn Compared_value(both: Compared*, one: u32, other: u32): bool {
+    if (one & OpConstantBit) == 0 { one = both.now[one]; }
+    if ((one | other) & OpConstantBit) == 0 { return one == other && one != 0; }
+    if (one & other & OpConstantBit) == 0 { return false; }
+    var left = both.old.constants[one & ~OpConstantBit]; var right = both.new.constants[other & ~OpConstantBit];
+    return left.kind == right.kind && left.bits == right.bits && both.type(left.type, right.type)
+        && (of_type(left.kind) ? both.type(left.symbol, right.symbol) : both.old.symbols[left.symbol] == both.new.symbols[right.symbol]);
+}
+fn Compared_field(both: Compared*, holds: OpHolds, one: u32, other: u32, count: u32): bool {
+    if holds == OpHolds.Value || holds == OpHolds.From || holds == OpHolds.To { return both.value(one, other); }
+    if holds == OpHolds.Row { return both.now[one] == other; }
+    if holds == OpHolds.Access { return body_same(&both.old.accesses[one], &both.new.accesses[other]); }
+    if holds == OpHolds.Member { return (one & 65535) == (other & 65535) && both.type(one >> 16, other >> 16); }
+    if holds != OpHolds.List { return one == other; }
+    for (var i: u32 = 0 .. count) { if !both.value(both.old.list[one + i], both.new.list[other + i]) { return false; } }
+    return true;
+}
+fn Compared_source(both: Compared*, one: u32, other: u32): bool {
+    if one == 0 || other == 0 { return one == other; }
+    var left = both.old.sources[one]; var right = both.new.sources[other];
+    return left.start == right.start && left.end == right.end && both.old.symbols[left.function] == both.new.symbols[right.function] && both.source(left.call, right.call);
+}
+fn Compared_row(both: Compared*, at: u32): bool {
+    var one = both.old.ops[at]; var other = both.new.ops[both.now[at]];
+    var facts = operation_facts(one.code);
+    if one.code != other.code || !both.type(one.type, other.type) || !both.source(both.old.origins[at], both.new.origins[both.now[at]]) { return false; }
+    if !both.field(facts.c.holds, one.c, other.c, 0) { return false; }
+    if both.field(facts.a.holds, one.a, other.a, one.b) && both.field(facts.b.holds, one.b, other.b, one.c) { return true; }
+    // The copy sorts operands by their new numbers.
+    return (facts.rules & (OpSwaps | OpSwapsFloats)) != 0 && other.a < other.b && both.value(one.a, other.b) && both.value(one.b, other.a);
+}
+
+// What the rows of a body use, directly or not.
+struct Used { constants: BitSet; types: BitSet; symbols: BitSet; accesses: BitSet; sources: BitSet; }
+fn Used_dispose(used: Used*): void { used.constants.dispose(); used.types.dispose(); used.symbols.dispose(); used.accesses.dispose(); used.sources.dispose(); }
+fn Used_type(used: Used*, body: Body*, type: u32): void {
+    if type >= OpTypeFirst && used.types.add(type - OpTypeFirst) { used.symbols.add(body.types[type - OpTypeFirst].symbol); }
+}
+fn Used_value(used: Used*, body: Body*, value: u32): void {
+    if (value & OpConstantBit) == 0 || !used.constants.add(value & ~OpConstantBit) { return; }
+    var constant = body.constants[value & ~OpConstantBit];
+    used.type(body, constant.type);
+    if of_type(constant.kind) { used.type(body, constant.symbol); } else { used.symbols.add(constant.symbol); }
+}
+fn Used_field(used: Used*, body: Body*, holds: OpHolds, field: u32, count: u32): void {
+    if holds == OpHolds.Value || holds == OpHolds.From || holds == OpHolds.To { used.value(body, field); }
+    if holds == OpHolds.List { for (var i: u32 = 0 .. count) { used.value(body, body.list[field + i]); } }
+    if holds == OpHolds.Access { used.accesses.add(field); }
+    if holds == OpHolds.Member { used.type(body, field >> 16); }
+}
+fn Used_all(used: Used*, body: Body*): void {
+    assert(used.constants.reset(null, body.constant_count) == WorkBudgetError.None && used.types.reset(null, body.type_count) == WorkBudgetError.None
+        && used.symbols.reset(null, body.symbol_count) == WorkBudgetError.None && used.accesses.reset(null, body.access_count) == WorkBudgetError.None
+        && used.sources.reset(null, body.source_count) == WorkBudgetError.None, "memory");
+    used.symbols.add(0); used.accesses.add(0); used.sources.add(0);
+    for (var at: u32 = 1 .. body.op_count) {
+        var op = body.ops[at]; var facts = operation_facts(op.code);
+        used.type(body, op.type);
+        used.field(body, facts.a.holds, op.a, op.b); used.field(body, facts.b.holds, op.b, op.c); used.field(body, facts.c.holds, op.c, 0);
+        for (var source = body.origins[at]; used.sources.add(source); source = body.sources[source].call) { used.symbols.add(body.sources[source].function); }
+    }
+}
+
+// Leaves out rows of random functions and puts their first value in their place. All others keep their meaning, and
+// what nobody uses any more is gone.
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    var from: BodyCopy = default; defer body_copy_dispose(&from);
+    var used: Used = default; defer used.dispose();
+    var any: AnyFunction = default; any.random.seed(1, 2);
+    var both: Compared; var left_out: u32 = 0; var names: u32 = 0;
+    for (var round: u32 = 0 .. 4000) {
+        any.write(&writer);
+        var body: Body = default; defer body_dispose(&body);
+        assert(body_finish(&writer, &body) == WorkBudgetError.None, "a function");
+        var whole: Body = default; defer body_dispose(&whole);
+        copied(&writer, &from, &body, &whole);
+        assert(same(&body, &whole), "without a change every byte stays");
+        body_begin(&writer, body.op_count);
+        body_copy_begin(&from, &writer, &body);
+        both.now[0] = 0;
+        var last: u32 = 0; var kept: bool[256] = default;
+        for (var at: u32 = 1 .. body.op_count) {
+            var op = body.ops[at]; var facts = operation_facts(op.code);
+            if (facts.effects & (OpRegion | OpLeaves)) == 0 && facts.a.holds == OpHolds.Value && any.random.below(3) == 0 {
+                from.rows.data[at] = body_copy_value(&from, op.a);
+                both.now[at] = (op.a & OpConstantBit) != 0 ? op.a : both.now[op.a];
+                left_out++;
+                continue;
+            }
+            both.now[at] = ++last;
+            kept[at] = true;
+            assert(body_copy_row(&from, at) == last, "the next row");
+        }
+        body_copy_end(&from);
+        var copy_of_it: Body = default; defer body_dispose(&copy_of_it);
+        assert(body_finish(&writer, &copy_of_it) == WorkBudgetError.None && copy_of_it.op_count == last + 1, "a copy");
+        both.old = &body; both.new = &copy_of_it;
+        for (var at: u32 = 1 .. body.op_count) { assert(!kept[at] || both.row(at), "the same meaning"); }
+        // The names go to the values that stand in place of the rows.
+        var next: u32 = 0;
+        for (var i: u32 = 0 .. body.name_count) {
+            var now = both.now[body.names[i].row];
+            if (now & OpConstantBit) != 0 { continue; }
+            var name = copy_of_it.names[next++]; var text = body.text + body.names[i].text;
+            assert(name.row == now && bytes_equal(copy_of_it.text + name.text, text, text_length(text) + 1), "its name");
+        }
+        assert(next == copy_of_it.name_count, "no other names");
+        names += next;
+        used.all(&copy_of_it);
+        for (var at: u32 = 1 .. body.op_count) { if !kept[at] { used.value(&copy_of_it, from.rows.data[at]); } }
+        assert(used.constants.count() == copy_of_it.constant_count && used.types.count() == copy_of_it.type_count && used.symbols.count() == copy_of_it.symbol_count
+            && used.accesses.count() == copy_of_it.access_count && used.sources.count() == copy_of_it.source_count, "nothing that nobody uses");
+    }
+    assert(left_out > 1000 && names > 10000, "many rows, and many names");
+}
+
+// A value takes the place of another one, and what only the old one needed is gone.
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    var from: BodyCopy = default; defer body_copy_dispose(&from);
+    body_begin(&writer, 4);
+    var x = body_add(&writer, {code: OpCode.Param, type: type_of(OpClass.U32), ..default}, body_source(&writer, {start: 1, end: 2, ..default}));
+    var nothing = body_add(&writer, {code: OpCode.Add, type: type_of(OpClass.U32), a: x, b: number(&writer, 0, OpClass.U32), ..default}, body_source(&writer, {start: 5, end: 6, ..default}));
+    var double = body_add(&writer, {code: OpCode.Mul, type: type_of(OpClass.U32), a: nothing, b: number(&writer, 2, OpClass.U32), ..default}, body_source(&writer, {start: 7, end: 8, ..default}));
+    body_name(&writer, nothing, "nothing");
+    body_name(&writer, double, "double");
+    row(&writer, OpCode.Return, OpClass.None, body_list(&writer, &double, 1), 1, 0);
+    var body: Body = default; defer body_dispose(&body);
+    assert(body_finish(&writer, &body) == WorkBudgetError.None, "x + 0, and that times 2");
+
+    body_begin(&writer, 4);
+    body_copy_begin(&from, &writer, &body);
+    body_copy_row(&from, x);
+    from.rows.data[nothing] = body_copy_value(&from, body.ops[nothing].a);
+    body_copy_row(&from, double);
+    body_copy_row(&from, double + 1);
+    body_copy_end(&from);
+    var shorter: Body = default; defer body_dispose(&shorter);
+    assert(body_finish(&writer, &shorter) == WorkBudgetError.None && shorter.op_count == 4, "one row less");
+    assert(shorter.ops[2].code == OpCode.Mul && shorter.ops[2].a == 1 && shorter.constant_count == 1 && shorter.constants[0].bits == 2, "x times 2, without the 0");
+    assert(shorter.source_count == 3 && shorter.sources[shorter.origins[2]].start == 7, "and without the place of the sum");
+    assert(shorter.name_count == 2 && shorter.names[0].row == 1 && shorter.names[1].row == 2, "x has the name of the value that it stands for");
+
+    // A row that was left out has no value.
+    body_begin(&writer, 4);
+    body_copy_begin(&from, &writer, &body);
+    body_copy_row(&from, x);
+    body_copy_row(&from, double);
+    assert(writer.error == WorkBudgetError.Invalid, "somebody still needs it");
+}
+
+// fn NAME(x) { return callee(x) * factor; }, or without a call if there is no callee
+fn write_product(writer: BodyWriter*, factor: u64, callee: Entity*, output: Body*): void {
+    body_begin(writer, 4);
+    var x = row(writer, OpCode.Param, OpClass.U32, 0, 0, 0);
+    if callee != null {
+        var function = body_constant(writer, {kind: OpConstantKind.Function, type: type_of(OpClass.Function), symbol: body_symbol(writer, callee), ..default});
+        x = body_add(writer, {code: OpCode.Call, type: type_of(OpClass.U32), a: function, b: body_list(writer, &x, 1), c: 1}, body_source(writer, {start: 100, end: 110, ..default}));
+    }
+    x = body_add(writer, {code: OpCode.Mul, type: type_of(OpClass.U32), a: x, b: number(writer, factor, OpClass.U32), ..default}, body_source(writer, {start: 200, end: 210, ..default}));
+    row(writer, OpCode.Return, OpClass.None, body_list(writer, &x, 1), 1, 0);
+    assert(body_finish(writer, output) == WorkBudgetError.None, "a function");
+}
+// Puts the rows of the callee in place of the call in row 2.
+fn inlined(writer: BodyWriter*, outer: BodyCopy*, inner: BodyCopy*, caller: Body*, callee: Body*, symbol: Entity*, output: Body*): void {
+    body_begin(writer, 10);
+    body_copy_begin(outer, writer, caller);
+    body_copy_begin(inner, writer, callee);
+    body_copy_row(outer, 1);
+    inner.call = body_copy_source(outer, caller.origins[2]);
+    inner.function = body_symbol(writer, symbol);
+    inner.rows.data[1] = body_copy_value(outer, caller.list[caller.ops[2].b]);
+    for (var at: u32 = 2 .. callee.op_count - 1) { body_copy_row(inner, at); }
+    outer.rows.data[2] = body_copy_value(inner, callee.list[callee.ops[callee.op_count - 1].a]);
+    for (var at: u32 = 3 .. caller.op_count) { body_copy_row(outer, at); }
+    body_copy_end(inner);
+    body_copy_end(outer);
+    assert(body_finish(writer, output) == WorkBudgetError.None, "a call less");
+}
+test() {
+    var entities: Entity[3]; var functions: Body[3] = default; var results: Body[2] = default;
+    var writer: BodyWriter = default; var outer: BodyCopy = default; var inner: BodyCopy = default;
+    defer { body_writer_dispose(&writer); body_copy_dispose(&outer); body_copy_dispose(&inner); }
+    defer { foreach (var &body in &functions) { body_dispose(body); } foreach (var &body in &results) { body_dispose(body); } }
+    write_product(&writer, 3, null, &functions[0]);
+    write_product(&writer, 5, &entities[0], &functions[1]);
+    write_product(&writer, 7, &entities[1], &functions[2]);
+    inlined(&writer, &outer, &inner, &functions[1], &functions[0], &entities[0], &results[0]);
+    inlined(&writer, &outer, &inner, &functions[2], &results[0], &entities[1], &results[1]);
+    var body = &results[1];
+    assert(body.op_count == 6 && body.constant_count == 3, "x * 3 * 5 * 7");
+    var factors: u64[3] = {3, 5, 7}; var depths: u32[3] = {2, 1, 0};
+    for (var i: u32 = 0 .. 3) {
+        var op = body.ops[i + 2];
+        assert(op.code == OpCode.Mul && op.a == i + 1 && body.constants[op.b & ~OpConstantBit].bits == factors[i], "one product after the other");
+        // From the product through the calls that led to it.
+        var source = body.sources[body.origins[i + 2]]; var depth: u32 = 0;
+        assert(source.start == 200, "its own place");
+        while source.call != 0 {
+            depth++;
+            assert(body.symbols[source.function] == &entities[i + depth - 1], "the function that the place belongs to");
+            source = body.sources[source.call];
+            assert(source.start == 100, "the place of a call");
+        }
+        assert(depth == depths[i] && source.function == 0, "up to the function itself");
+    }
+}

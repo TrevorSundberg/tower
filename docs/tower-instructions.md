@@ -113,7 +113,7 @@ All numbers count from the start of the function. So its rows stay the same when
 |---|---:|---|
 | rows | 16 | |
 | origins | 4 | For each row, the number of its entry in `sources` |
-| list | 4 | A value for which a row has no field: arguments, first values of a loop, results, the constants of a `case` |
+| list | 4 | A value for which a row has no field: arguments, first values of a loop, results, the constants of a `case`. An empty list has the place 0 |
 | constants | 16 | A number, a text, a function, a module variable, the size of a type. Equal constants have the same number |
 | types | 24 | A pointer, struct, array, enum or signature, with its size and alignment. Simple types have fixed numbers below 32 and need no entry |
 | accesses | 8 | Alignment, memory order, kind of memory and which accesses never touch each other. Entry 0 is the ordinary access |
@@ -121,9 +121,9 @@ All numbers count from the start of the function. So its rows stay the same when
 | names, text | 8, 1 | The names of values from the source |
 | symbols | | The entities behind numbers in the other columns. This is the only column with addresses of the running compiler, so it stands last |
 
-Beside the columns stand the size of the frame, the number of parameters and a digest of 16 bytes. More than 2^31 rows or constants, 65,535 types, or 65,535 fields in a struct end with a message.
+Beside the columns stand the size of the frame, the number of parameters and a digest of 16 bytes. More than 2^31 rows, 2^29 constants, 65,504 types, or 65,535 fields in a struct end with a message.
 
-**While a function is written**, every column grows on its own, in memory that belongs to one worker. **When it is finished**, all columns move into one block of the exact size, with zeros in the gaps. Nobody changes that block again. A pass reads finished functions and writes a new one.
+**While a function is written**, every column grows on its own, in memory that belongs to one worker. **When it is finished**, all columns move into one block of the exact size. The columns with the largest entries come first, so the only gap is in front of the symbols, and it is filled with zeros. Nobody changes that block again. A pass reads finished functions and writes a new one.
 
 So each function can be one job, and no locks are needed. The coordinator puts the finished blocks in place, in the order of the program. Two builds are equal if the blocks are equal, without the last column. That is how the tests compare 1, 2, 4 and 8 workers.
 
@@ -278,7 +278,7 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 |---|---|---|---|
 | Readers understand shifts | the checker, interpreters and writers | wasm | being written |
 | The operations and their test | `compiler/operation_types.tower` | wasm | done |
-| Columns of a function, how they are written and packed | `compiler/operation_body.tower`, and in `library` a set of bits, a map from bytes to numbers and the order of copies | workers | written, not in the repository yet |
+| Columns of a function, how they are written and packed | `compiler/operation_body.tower`, and in `library` `bit_set`, `hash_index` and `ordered_copies` | workers | done |
 | How often and how long a value is used | `compiler/operation_uses.tower` | temporal | written, not in the repository yet |
 | Checker of rows | | proofs | a draft of wasm finds a broken example for each rule |
 | Checked program to rows, and a model that runs rows for the tests | | wasm | a draft gives the results of the checked program for the first execution suites |

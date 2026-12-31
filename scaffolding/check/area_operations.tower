@@ -6,4 +6,6 @@ import steps;
 // with tests of its own, and each of these files needs a line here.
 fn area_operations(check: Check*): void {
     module_tests(check, "operations/operation_types", "compiler/operation_types_test.tower", "2 tests passed");
+    // These need memory from the system, so they run as machine code.
+    native_tests(check, "operations/operation_body", "compiler/operation_body_test.tower", 13, "{texts}");
 }

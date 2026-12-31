@@ -1,0 +1,530 @@
+import tower;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.entity_types;
+import .library.hash_index;
+import .library.work_budget_types;
+import .library.work_buffer;
+import .library.work_buffer_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.xxhash;
+import operation_types;
+
+// The instructions of one function and all that they refer to, in one block of memory. It never
+// changes. A pass reads it, writes a new one and puts that in its place. All numbers count from
+// the start of a column of this body, so another worker or another run gets the same bytes.
+struct Body {
+    block: WorkBuffer;
+    ops: Op*;              // Row 0 is empty. The parameters of the function come first.
+    origins: u32*;         // The entry of `sources` for each row.
+    list: u32*;            // Values that did not fit into a row.
+    constants: OpConstant*;
+    types: OpType*;        // Entry n is type number OpTypeFirst + n.
+    accesses: OpAccess*;   // Entry 0 is the ordinary access.
+    sources: OpSource*;    // Entry 0 is for rows without a place.
+    names: OpName*;
+    text: u8*;             // The names, each with a 0 behind it.
+    symbols: Entity**;     // Entry 0 is null. Whoever keeps the body keeps these entities.
+    op_count: u32; list_count: u32; constant_count: u32; type_count: u32; access_count: u32;
+    source_count: u32; name_count: u32; text_count: u32; symbol_count: u32;
+    parameter_count: u32;
+    frame_bytes: u64;      // The size of the variables in memory, as the checker laid them out.
+    digest: u64[2];        // Of everything but the symbols. The same function has the same one on every computer.
+}
+fn body_dispose(body: Body*): void {
+    work_buffer_dispose(&body.block);
+    *body = default;
+}
+
+// Whether two finished functions are the same but for their symbols, which are addresses. So the
+// tests compare what different numbers of workers have made.
+fn body_equal(left: Body*, right: Body*): bool {
+    var one = body_numbers(left); var other = body_numbers(right);
+    return body_same(&one, &other) && bytes_equal(left.block.data, right.block.data, body_content(left));
+}
+// Everything that stands beside the columns.
+struct BodyNumbers { counts: u32[10]; frame_bytes: u64; }
+fn body_numbers(body: Body*): BodyNumbers {
+    return {frame_bytes: body.frame_bytes, counts: {body.op_count, body.list_count, body.constant_count, body.type_count, body.access_count,
+        body.source_count, body.name_count, body.text_count, body.symbol_count, body.parameter_count}};
+}
+// One half of the digest.
+fn body_digest(body: Body*, seed: u64): u64 {
+    var numbers = body_numbers(body);
+    return xxhash64(xxhash64(seed, bits(u8*, &numbers), sizeof(BodyNumbers)), body.block.data, body_content(body));
+}
+// How many bytes the columns before the symbols take.
+fn body_content(body: Body*): usize { return bits(usize, body.text + body.text_count) - bits(usize, body.block.data); }
+fn body_same(T: type, left: T*, right: T*): bool { return bytes_equal(bits(u8*, left), bits(u8*, right), sizeof(T)); }
+
+// Writes a body row by row. Each worker keeps one and uses it for one function after the other,
+// so its columns seldom have to grow. Failures are remembered: every call after one does nothing
+// and returns 0, and body_finish tells what went wrong.
+struct BodyWriter {
+    budget: WorkBudget*;     // Set before the first function. It outlives the writer.
+    error: WorkBudgetError;  // Invalid: a mistake of the caller at row ops.length.
+    ops: work_vector(Op);
+    origins: work_vector(u32);
+    list: work_vector(u32);
+    constants: work_vector(OpConstant);
+    types: work_vector(OpType);
+    accesses: work_vector(OpAccess);
+    sources: work_vector(OpSource);
+    names: work_vector(OpName);
+    text: work_vector(u8);
+    symbols: work_vector(Entity*);
+    entries: HashIndex;      // Finds constants, types, accesses, names and symbols by their content.
+    open: work_vector(BodyStretch);
+    frame_bytes: u64;
+    // Nothing can reach the next row: the last one leaves, or it is a Switch, or it ends a stretch
+    // that every way leaves. Then only an Else, Case, End or Label may follow. Ask this before you
+    // add a row.
+    left: bool;
+    traits: BodyTraits[OpCodeCount];
+}
+// The few facts about a code that are needed for every row.
+struct BodyTraits { flags: u8; a: OpHolds; b: OpHolds; c: OpHolds; }
+// A beginning without an end yet, its latest Else or Case, and whether any way leads to its end.
+struct BodyStretch { first: u32; last: u32; reached: bool; }
+
+var BodySwaps: u8 = 1;
+var BodySwapsFloats: u8 = 2;
+var BodyLeaves: u8 = 4;
+var BodyBegins: u8 = 8;
+var BodyDivides: u8 = 16;   // An end, or the start of the next part. It may follow a row that leaves.
+// A worker gives columns back that are larger than this and not needed any more.
+var BodyKeptRows: usize = 65536;
+
+fn body_writer_dispose(writer: BodyWriter*): void {
+    work_vector_dispose(&writer.ops);
+    work_vector_dispose(&writer.origins);
+    work_vector_dispose(&writer.list);
+    work_vector_dispose(&writer.constants);
+    work_vector_dispose(&writer.types);
+    work_vector_dispose(&writer.accesses);
+    work_vector_dispose(&writer.sources);
+    work_vector_dispose(&writer.names);
+    work_vector_dispose(&writer.text);
+    work_vector_dispose(&writer.symbols);
+    work_vector_dispose(&writer.open);
+    writer.entries.dispose();
+}
+
+// Starts a function with about this many rows.
+fn body_begin(writer: BodyWriter*, rows: usize): void {
+    if writer.ops.capacity > BodyKeptRows && writer.ops.capacity / 8 > rows { body_writer_dispose(writer); }
+    if writer.traits[convert(u32, OpCode.End)].flags == 0 { body_traits(writer); }
+    writer.ops.length = 0; writer.origins.length = 0; writer.list.length = 0; writer.constants.length = 0; writer.types.length = 0;
+    writer.accesses.length = 0; writer.sources.length = 0; writer.names.length = 0; writer.text.length = 0; writer.symbols.length = 0;
+    writer.open.length = 0;
+    writer.frame_bytes = 0;
+    writer.left = false;
+    writer.error = work_vector_reserve_result(&writer.ops, writer.budget, rows + 1);
+    if writer.error == WorkBudgetError.None { writer.error = work_vector_reserve_result(&writer.origins, writer.budget, rows + 1); }
+    if writer.error == WorkBudgetError.None { writer.error = writer.entries.reset(writer.budget, convert(u32, rows / 4)); }
+    // The entries with number 0.
+    body_push(writer, &writer.ops, init(Op) {..default});
+    body_push(writer, &writer.origins, 0);
+    body_push(writer, &writer.accesses, init(OpAccess) {..default});
+    body_push(writer, &writer.sources, init(OpSource) {..default});
+    body_push(writer, &writer.symbols, bits(Entity*, null));
+}
+fn body_traits(writer: BodyWriter*): void {
+    for (var i: u32 = 0 .. OpCodeCount) {
+        var facts = operation_facts(convert(OpCode, i));
+        var traits: BodyTraits = {a: facts.a.holds, b: facts.b.holds, c: facts.c.holds, ..default};
+        if (facts.rules & OpSwaps) != 0 { traits.flags |= BodySwaps; }
+        if (facts.rules & OpSwapsFloats) != 0 { traits.flags |= BodySwapsFloats; }
+        if (facts.effects & OpLeaves) != 0 { traits.flags |= BodyLeaves; }
+        writer.traits[i] = traits;
+    }
+    var begins: OpCode[4] = {OpCode.Block, OpCode.Loop, OpCode.If, OpCode.Switch};
+    var divides: OpCode[4] = {OpCode.Else, OpCode.Case, OpCode.Label, OpCode.End};
+    for (var i: usize = 0 .. 4) {
+        writer.traits[convert(u32, begins[i])].flags |= BodyBegins;
+        writer.traits[convert(u32, divides[i])].flags |= BodyDivides;
+    }
+}
+fn body_code_traits(writer: BodyWriter*, code: OpCode): BodyTraits {
+    return convert(u32, code) < OpCodeCount ? writer.traits[convert(u32, code)] : default;
+}
+
+// The number that the element gets.
+fn body_push(T: type, writer: BodyWriter*, column: work_vector(T)*, element: T): u32 {
+    if writer.error != WorkBudgetError.None { return 0; }
+    var at = column.length;
+    if at == column.capacity {
+        writer.error = at >= convert(usize, OpConstantBit) ? WorkBudgetError.Capacity : work_vector_reserve_result(column, writer.budget, at + 1);
+        if writer.error != WorkBudgetError.None { return 0; }
+    }
+    column.data[at] = element;
+    column.length = at + 1;
+    return convert(u32, at);
+}
+
+// The number of a new row, which is also the name of its value. The writer fills in what the ends
+// and beginnings of stretches know of each other: a of End and Else, b of If when there is an
+// Else, c of Block, Loop, If, Else, Switch and Case. A Jump forward gets its label from body_target.
+fn body_add(writer: BodyWriter*, op: Op, origin: u32): u32 {
+    if writer.error != WorkBudgetError.None { return 0; }
+    var flags = body_code_traits(writer, op.code).flags;
+    if writer.left && (flags & BodyDivides) == 0 { writer.error = WorkBudgetError.Invalid; return 0; }
+    if (flags & (BodyBegins | BodyDivides)) != 0 { body_link(writer, &op); }
+    if (flags & BodyLeaves) != 0 {
+        writer.left = true;
+        if op.code == OpCode.Leave { body_reaches_end(writer, op.c); }
+    }
+    // Where the order is free the earlier row comes first, and constants last. So equal
+    // computations look equal.
+    if (flags & BodySwaps) != 0 && op.b < op.a && ((flags & BodySwapsFloats) != 0 || !body_is_float(writer, op.type)) {
+        var second = op.a;
+        op.a = op.b;
+        op.b = second;
+    }
+    body_push(writer, &writer.origins, origin);
+    return body_push(writer, &writer.ops, op);
+}
+// Where a Jump goes, once its label has a row.
+fn body_target(writer: BodyWriter*, jump: u32, label: u32): void {
+    if writer.error == WorkBudgetError.None { writer.ops.data[jump].c = label; }
+}
+fn body_is_float(writer: BodyWriter*, type: u16): bool {
+    var class = operation_class(writer.types.data, type);
+    return class == OpClass.F32 || class == OpClass.F64;
+}
+fn body_link(writer: BodyWriter*, op: Op*): void {
+    var row = convert(u32, writer.ops.length);
+    if op.code == OpCode.Label {
+        writer.left = false;
+        if writer.open.length != 0 { writer.error = WorkBudgetError.Invalid; }
+        return;
+    }
+    if (body_code_traits(writer, op.code).flags & BodyBegins) != 0 {
+        body_push(writer, &writer.open, init(BodyStretch) {first: row, last: row, reached: false});
+        writer.left = op.code == OpCode.Switch;
+        return;
+    }
+    if writer.open.length == 0 { writer.error = WorkBudgetError.Invalid; return; }
+    var ops = writer.ops.data;
+    var stretch = &writer.open.data[writer.open.length - 1];
+    var kind = ops[stretch.first].code;
+    var whole = stretch.last == stretch.first;   // without an Else or Case so far
+    var ends = op.code == OpCode.End;
+    if op.code == OpCode.Else && (kind != OpCode.If || !whole) || op.code == OpCode.Case && kind != OpCode.Switch
+        // A round of a loop ends with Next, or leaves. A switch has a case for everything.
+        || kind == OpCode.Loop && !writer.left || kind == OpCode.Switch && whole && ends { writer.error = WorkBudgetError.Invalid; return; }
+    // The way through the part that ends here. Without an Else there is also one around it.
+    if kind != OpCode.Switch || !whole { stretch.reached ||= !writer.left; }
+    if kind == OpCode.If && whole && ends { stretch.reached = true; }
+    if op.code != OpCode.Case { op.a = stretch.first; }
+    if op.code == OpCode.Else { ops[stretch.first].b = row; }
+    if !whole { ops[stretch.last].c = row; }
+    stretch.last = row;
+    writer.left = false;
+    if ends {
+        ops[stretch.first].c = row;
+        writer.left = !stretch.reached;
+        writer.open.length--;
+    }
+}
+// The open stretches stand in the order of their rows.
+fn body_reaches_end(writer: BodyWriter*, first: u32): void {
+    var from: usize = 0;
+    var to = writer.open.length;
+    while from < to {
+        var middle = (from + to) / 2;
+        if writer.open.data[middle].first < first { from = middle + 1; } else { to = middle; }
+    }
+    if from == writer.open.length || writer.open.data[from].first != first { writer.error = WorkBudgetError.Invalid; return; }
+    writer.open.data[from].reached = true;
+}
+
+// Several values, for the rows that take a list. Returns the place of the first one. An empty list
+// has the place 0, so that the same function always has the same bytes.
+fn body_list(writer: BodyWriter*, values: u32*, count: u32): u32 {
+    if count == 0 { return 0; }
+    var first = convert(u32, writer.list.length);
+    for (var i: u32 = 0 .. count) { body_push(writer, &writer.list, values[i]); }
+    return writer.error == WorkBudgetError.None ? first : 0;
+}
+// A place in the source. Neighbours from the same place share an entry.
+fn body_source(writer: BodyWriter*, source: OpSource): u32 {
+    if writer.error != WorkBudgetError.None { return 0; }
+    var last = &writer.sources.data[writer.sources.length - 1];
+    if last.start == source.start && last.end == source.end && last.call == source.call && last.function == source.function {
+        return convert(u32, writer.sources.length - 1);
+    }
+    return body_push(writer, &writer.sources, source);
+}
+// The name of a value or variable, for people.
+fn body_name(writer: BodyWriter*, row: u32, name: ByteSpan): void {
+    if name.length == 0 { return; }
+    body_push(writer, &writer.names, init(OpName) {row: row, text: body_text(writer, name)});
+}
+
+// The columns whose entries are found by their content. Each entry is there once.
+enum BodyEntry: u32 { None, Constant, Type, Access, Symbol, Text }
+var BodyEntryShift: u32 = 29;
+var BodyEntryMask: u32 = 536870911;
+
+// A constant as a value that a row can take.
+fn body_constant(writer: BodyWriter*, constant: OpConstant): u32 {
+    var number = body_entry(writer, &writer.constants, BodyEntry.Constant, constant);
+    return writer.error == WorkBudgetError.None ? number | OpConstantBit : 0;
+}
+// The number of a type. A simple one is its class and needs no entry.
+fn body_type(writer: BodyWriter*, type: OpType): u16 {
+    var simple = type.pointers == 0 && type.scalar == type.class || type.pointers == 1 && type.scalar == OpClass.None;
+    if simple && type.lanes == 0 && type.symbol == 0 { return convert(u16, type.class); }
+    var number = body_entry(writer, &writer.types, BodyEntry.Type, type) + OpTypeFirst;
+    if number > convert(u32, maxof(u16)) { writer.error = WorkBudgetError.Capacity; }
+    return writer.error == WorkBudgetError.None ? convert(u16, number) : 0;
+}
+fn body_access(writer: BodyWriter*, access: OpAccess): u32 {
+    var none: OpAccess = default;
+    if body_same(&access, &none) { return 0; }
+    return body_entry(writer, &writer.accesses, BodyEntry.Access, access);
+}
+fn body_symbol(writer: BodyWriter*, symbol: Entity*): u32 {
+    if symbol == null { return 0; }
+    return body_entry(writer, &writer.symbols, BodyEntry.Symbol, symbol);
+}
+
+// Every entry consists of whole words, without gaps.
+fn body_hash(T: type, kind: BodyEntry, entry: T*): u32 {
+    var hash = convert(u32, kind);
+    var words = bits(u32*, entry);
+    for (var i: usize = 0 .. sizeof(T) / sizeof(u32)) { hash = hash_pair(hash, words[i]); }
+    return hash;
+}
+fn body_entry(T: type, writer: BodyWriter*, column: work_vector(T)*, kind: BodyEntry, entry: T): u32 {
+    if writer.error != WorkBudgetError.None { return 0; }
+    var search = writer.entries.find(body_hash(kind, &entry));
+    loop {
+        var item = writer.entries.next(&search);
+        if item == 0 { break; }
+        if item >> BodyEntryShift == convert(u32, kind) && body_same(&column.data[item & BodyEntryMask], &entry) { return item & BodyEntryMask; }
+    }
+    var number = body_push(writer, column, entry);
+    return body_remember(writer, search, kind, number);
+}
+fn body_remember(writer: BodyWriter*, search: HashSearch, kind: BodyEntry, number: u32): u32 {
+    if writer.error != WorkBudgetError.None { return 0; }
+    if number > BodyEntryMask { writer.error = WorkBudgetError.Capacity; return 0; }
+    writer.error = writer.entries.add(writer.budget, search, (convert(u32, kind) << BodyEntryShift) | number);
+    return writer.error == WorkBudgetError.None ? number : 0;
+}
+fn body_text_hash(name: ByteSpan): u32 { return convert(u32, xxhash64(0, name.data, name.length) >> 32); }
+fn body_text(writer: BodyWriter*, name: ByteSpan): u32 {
+    if writer.error != WorkBudgetError.None { return 0; }
+    var search = writer.entries.find(body_text_hash(name));
+    loop {
+        var item = writer.entries.next(&search);
+        if item == 0 { break; }
+        var at = item & BodyEntryMask;
+        if item >> BodyEntryShift == convert(u32, BodyEntry.Text) && at + name.length < writer.text.length
+            && bytes_equal(writer.text.data + at, name.data, name.length) && writer.text.data[at + name.length] == 0 { return at; }
+    }
+    var number = convert(u32, writer.text.length);
+    for (var i: usize = 0 .. name.length) { body_push(writer, &writer.text, name.data[i]); }
+    var end: u8 = 0;
+    body_push(writer, &writer.text, end);
+    return body_remember(writer, search, BodyEntry.Text, number);
+}
+
+// What the writer has so far, to read it like a finished body. It holds until the next row.
+fn body_view(writer: BodyWriter*): Body {
+    var body: Body = default;
+    body_columns(writer, null, &body);
+    return body;
+}
+// Packs everything into one block of exactly the right size. If that fails, `output` stays as it is
+// and the writer keeps what it has.
+fn body_finish(writer: BodyWriter*, output: Body*): WorkBudgetError {
+    if writer.error == WorkBudgetError.None && (writer.open.length != 0 || !writer.left) { writer.error = WorkBudgetError.Invalid; }
+    if writer.error != WorkBudgetError.None { return writer.error; }
+    var body: Body = default;
+    var result = work_buffer_resize(&body.block, writer.budget, body_columns(writer, null, &body), 0);
+    if result != WorkBudgetError.None { return result; }
+    body_columns(writer, body.block.data, &body);
+    body.digest[0] = body_digest(&body, 0);
+    body.digest[1] = body_digest(&body, 1);
+    *output = body;
+    return WorkBudgetError.None;
+}
+// The columns lie one behind the other, those with large elements first, so there are no gaps.
+// Only the symbols differ from run to run, because they are addresses. So they come last.
+// Without a block nothing is copied. Returns the size of all.
+fn body_columns(writer: BodyWriter*, block: u8*, body: Body*): usize {
+    var at: usize = 0;
+    body.constants = body_column(&writer.constants, block, &at, &body.constant_count);
+    body.types = body_column(&writer.types, block, &at, &body.type_count);
+    body.ops = body_column(&writer.ops, block, &at, &body.op_count);
+    body.sources = body_column(&writer.sources, block, &at, &body.source_count);
+    body.accesses = body_column(&writer.accesses, block, &at, &body.access_count);
+    body.names = body_column(&writer.names, block, &at, &body.name_count);
+    body.origins = body_column(&writer.origins, block, &at, &body.op_count);
+    body.list = body_column(&writer.list, block, &at, &body.list_count);
+    body.text = body_column(&writer.text, block, &at, &body.text_count);
+    while at % sizeof(Entity*) != 0 { if block != null { block[at] = 0; } at++; }
+    body.symbols = body_column(&writer.symbols, block, &at, &body.symbol_count);
+    body.frame_bytes = writer.frame_bytes;
+    var first: u32 = 1;
+    while first + body.parameter_count < body.op_count && body.ops[first + body.parameter_count].code == OpCode.Param { body.parameter_count++; }
+    return at;
+}
+fn body_column(T: type, column: work_vector(T)*, block: u8*, at: usize*, count: u32*): T* {
+    var from = *at;
+    var bytes = column.length * sizeof(T);
+    *at = from + bytes;
+    *count = convert(u32, column.length);
+    if block == null { return column.data; }
+    if bytes != 0 { copy(block + from, column.data, bytes); }
+    return bits(T*, block + from);
+}
+
+// Takes rows of a finished body over into a writer. A pass goes through the old rows and decides
+// about each one: take it over, set the value that stands in its place in `rows`, or leave it out.
+// Constants, types and the like come along when the first row uses them, so what nobody uses any
+// more is gone. Several of these can feed one writer, for example the caller and what it inlines.
+struct BodyCopy {
+    body: Body*;
+    writer: BodyWriter*;
+    rows: work_vector(u32);        // For each old row the value it has now, a row or a constant. 0 for none.
+    constants: work_vector(u32);   // For each old entry the number it has now, plus 1. 0 while no row needed it.
+    types: work_vector(u32);
+    accesses: work_vector(u32);
+    sources: work_vector(u32);
+    symbols: work_vector(u32);
+    jumps: work_vector(BodyJump);  // Those whose label came later.
+    // For an inlined function: the new source entry of its call and the new number of its symbol.
+    call: u32; function: u32;
+}
+struct BodyJump { row: u32; label: u32; }
+
+fn body_copy_dispose(from: BodyCopy*): void {
+    work_vector_dispose(&from.rows);
+    work_vector_dispose(&from.constants);
+    work_vector_dispose(&from.types);
+    work_vector_dispose(&from.accesses);
+    work_vector_dispose(&from.sources);
+    work_vector_dispose(&from.symbols);
+    work_vector_dispose(&from.jumps);
+}
+fn body_copy_begin(from: BodyCopy*, writer: BodyWriter*, body: Body*): void {
+    from.writer = writer;
+    from.body = body;
+    from.call = 0;
+    from.function = 0;
+    from.jumps.length = 0;
+    body_copy_empty(writer, &from.rows, body.op_count);
+    body_copy_empty(writer, &from.constants, body.constant_count);
+    body_copy_empty(writer, &from.types, body.type_count);
+    body_copy_empty(writer, &from.accesses, body.access_count);
+    body_copy_empty(writer, &from.sources, body.source_count);
+    body_copy_empty(writer, &from.symbols, body.symbol_count);
+}
+fn body_copy_empty(writer: BodyWriter*, numbers: work_vector(u32)*, count: u32): void {
+    if writer.error == WorkBudgetError.None { writer.error = work_vector_reserve_result(numbers, writer.budget, count); }
+    if writer.error != WorkBudgetError.None { return; }
+    numbers.length = count;
+    if count != 0 { fill(numbers.data, 0, count * sizeof(u32)); }
+}
+
+// What an old value is now. A row that was left out has none, so nobody may use it.
+fn body_copy_value(from: BodyCopy*, value: u32): u32 {
+    var writer = from.writer;
+    if writer.error != WorkBudgetError.None { return 0; }
+    if (value & OpConstantBit) == 0 {
+        if from.rows.data[value] == 0 { writer.error = WorkBudgetError.Invalid; }
+        return from.rows.data[value];
+    }
+    var known = &from.constants.data[value & ~OpConstantBit];
+    if *known == 0 {
+        var constant = from.body.constants[value & ~OpConstantBit];
+        constant.type = body_copy_type(from, constant.type);
+        var of_type = constant.kind == OpConstantKind.Size || constant.kind == OpConstantKind.Alignment || constant.kind == OpConstantKind.Type;
+        constant.symbol = of_type ? body_copy_type(from, convert(u16, constant.symbol)) : body_copy_symbol(from, constant.symbol);
+        *known = (body_constant(writer, constant) & ~OpConstantBit) + 1;
+    }
+    return (*known - 1) | OpConstantBit;
+}
+fn body_copy_symbol(from: BodyCopy*, symbol: u32): u32 {
+    if symbol == 0 || from.writer.error != WorkBudgetError.None { return 0; }
+    var known = &from.symbols.data[symbol];
+    if *known == 0 { *known = body_symbol(from.writer, from.body.symbols[symbol]) + 1; }
+    return *known - 1;
+}
+fn body_copy_type(from: BodyCopy*, type: u16): u16 {
+    if type < OpTypeFirst || from.writer.error != WorkBudgetError.None { return type; }
+    var known = &from.types.data[type - OpTypeFirst];
+    if *known == 0 {
+        var entry = from.body.types[type - OpTypeFirst];
+        entry.symbol = body_copy_symbol(from, entry.symbol);
+        *known = convert(u32, body_type(from.writer, entry)) + 1;
+    }
+    return convert(u16, *known - 1);
+}
+fn body_copy_access(from: BodyCopy*, access: u32): u32 {
+    if access == 0 || from.writer.error != WorkBudgetError.None { return 0; }
+    var known = &from.accesses.data[access];
+    if *known == 0 { *known = body_access(from.writer, from.body.accesses[access]) + 1; }
+    return *known - 1;
+}
+fn body_copy_source(from: BodyCopy*, source: u32): u32 {
+    if source == 0 { return from.call; }
+    if from.writer.error != WorkBudgetError.None { return 0; }
+    var known = &from.sources.data[source];
+    if *known == 0 {
+        var entry = from.body.sources[source];
+        // As deep as calls were inlined into each other.
+        entry.call = body_copy_source(from, entry.call);
+        entry.function = entry.function == 0 ? from.function : body_copy_symbol(from, entry.function);
+        *known = body_source(from.writer, entry) + 1;
+    }
+    return *known - 1;
+}
+
+// Takes over one row with all that it refers to. The writer links the parts of stretches.
+fn body_copy_row(from: BodyCopy*, row: u32): u32 {
+    var writer = from.writer;
+    var op = from.body.ops[row];
+    var traits = body_code_traits(writer, op.code);
+    op.type = body_copy_type(from, op.type);
+    op.a = body_copy_field(from, traits.a, op.a, op.b);
+    op.b = body_copy_field(from, traits.b, op.b, op.c);
+    op.c = body_copy_field(from, traits.c, op.c, 0);
+    var now = body_add(writer, op, body_copy_source(from, from.body.origins[row]));
+    if writer.error != WorkBudgetError.None { return 0; }
+    from.rows.data[row] = now;
+    if op.code == OpCode.Jump && op.c == 0 { body_push(writer, &from.jumps, init(BodyJump) {row: now, label: from.body.ops[row].c}); }
+    return now;
+}
+fn body_copy_field(from: BodyCopy*, holds: OpHolds, field: u32, count: u32): u32 {
+    if from.writer.error != WorkBudgetError.None { return 0; }
+    if holds == OpHolds.Value || holds == OpHolds.From || holds == OpHolds.To { return body_copy_value(from, field); }
+    if holds == OpHolds.Access { return body_copy_access(from, field); }
+    // The end of a stretch and a later label have no row yet.
+    if holds == OpHolds.Row { return from.rows.data[field]; }
+    if holds == OpHolds.Member { return (convert(u32, body_copy_type(from, convert(u16, field >> 16))) << 16) | (field & 65535); }
+    if holds != OpHolds.List || count == 0 { return field; }
+    var first = convert(u32, from.writer.list.length);
+    for (var i: u32 = 0 .. count) { body_push(from.writer, &from.writer.list, body_copy_value(from, from.body.list[field + i])); }
+    return first;
+}
+// After the last row of the old body.
+fn body_copy_end(from: BodyCopy*): void {
+    var writer = from.writer;
+    if writer.error != WorkBudgetError.None { return; }
+    foreach (var &jump in &from.jumps) {
+        writer.ops.data[jump.row].c = from.rows.data[jump.label];
+        if from.rows.data[jump.label] == 0 { writer.error = WorkBudgetError.Invalid; }
+    }
+    for (var i: u32 = 0 .. from.body.name_count) {
+        var name = from.body.names[i];
+        var row = from.rows.data[name.row];
+        var text = from.body.text + name.text;
+        if row != 0 && (row & OpConstantBit) == 0 { body_name(writer, row, text); }
+    }
+}
