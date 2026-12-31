@@ -5,6 +5,9 @@ struct PosixUsage { user: i64; user_micros: i64; system: i64; system_micros: i64
 extern fn wait4(id: i32, status: i32*, options: i32, usage: PosixUsage*): i32;
 extern fn kill(id: i32, signal: i32): i32;
 extern fn usleep(microseconds: u32): i32;
+extern fn open(path: u8*, flags: i32): i32;
+extern fn creat(path: u8*, mode: u32): i32;
+extern fn close(fd: i32): i32;
 
 var PosixEndSignal: i32 = 15;           // a supervisor ends its tree on this one
 var PosixKillSignal: i32 = 9;
@@ -16,6 +19,20 @@ fn posix_exit_status(status: i32): i32 {
 }
 fn posix_micros(seconds: i64, micros: i64): u64 { return convert(u64, seconds) * 1000000000 + convert(u64, micros & 4294967295) * 1000; }
 fn posix_most(value: u64*, other: u64): void { if other > *value { *value = other; } }
+
+// A program opens its files only after process_open has returned. This opens them before, so that
+// the caller finds them there, and so that nothing starts without them. Windows does the same.
+fn posix_files_ready(options: ProcessOptions*): bool {
+    var files: u8*[3] = {options.input, options.output, options.errors};
+    for (var i: usize = 0 .. 3) {
+        if files[i] == null { continue; }
+        var file: i32 = i == 0 ? open(files[i], 0) : options.append ? open(files[i], 1) : -1;
+        if file < 0 && i != 0 { file = creat(files[i], 420); }          // mode 644
+        if file < 0 { return false; }
+        close(file);
+    }
+    return true;
+}
 
 // Each platform passes the calling thread's errno address, and how many bytes the system
 // means by one when it reports memory.

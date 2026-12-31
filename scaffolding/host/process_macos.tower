@@ -28,7 +28,6 @@ extern fn posix_spawnattr_setsigmask(attributes: void**, set: u32*): i32;
 extern fn posix_spawnp(id: i32*, file: u8*, actions: void**, attributes: void**, arguments: u8**, environment: u8**): i32;
 extern fn fork(): i32;
 extern fn _exit(status: i32): void;
-extern fn close(fd: i32): i32;
 extern fn access(path: u8*, mode: i32): i32;
 extern fn fcntl(file: i32, command: i32): i32;
 extern fn getpid(): i32;
@@ -191,6 +190,7 @@ export fn process_open(process: ChildProcess*, arguments: u8**, given: ProcessOp
     if arguments == null || arguments[0] == null || arguments[0][0] == 0 { return false; }
     var none: ProcessOptions = default;
     var options = given == null ? &none : given;
+    if !posix_files_ready(options) { return false; }
     var actions: void* = null; var attributes: void* = null;
     if posix_spawn_file_actions_init(&actions) != 0 { return false; }
     defer posix_spawn_file_actions_destroy(&actions);

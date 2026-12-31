@@ -14,7 +14,6 @@ extern fn execvp(file: u8*, arguments: u8**): i32;
 extern fn execvpe(file: u8*, arguments: u8**, environment: u8**): i32;
 extern fn _exit(status: i32): void;
 extern fn dup2(from: i32, to: i32): i32;
-extern fn close(fd: i32): i32;
 extern fn openat(directory: i32, path: u8*, flags: i32, mode: u32): i32;
 extern fn read(fd: i32, data: u8*, count: usize): i64;
 extern fn chdir(path: u8*): i32;
@@ -119,6 +118,7 @@ export fn process_open(process: ChildProcess*, arguments: u8**, given: ProcessOp
     if arguments == null || arguments[0] == null || arguments[0][0] == 0 { return false; }
     var none: ProcessOptions = default;
     var options = given == null ? &none : given;
+    if !posix_files_ready(options) { return false; }
     var parent = getpid();
     var id = fork();
     if id < 0 { return false; }

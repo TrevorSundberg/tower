@@ -111,6 +111,18 @@ fn check_all(name: u8*): i32 {
     assert(process_open(&process, &words[0], &options) && process_wait(&process) && process.status == 5, "again");
     assert(has_text("out.txt", "outouterr") && has_text("err.txt", "err"), "one file, longer");
 
+    // The files are there as soon as it runs, and without them nothing starts.
+    words[2] = "nothing";
+    options = {tree: true, output: "early.txt", ..default};
+    for (var i = 0 .. 20) {
+        assert(process_open(&process, &words[0], &options) && file_exists("early.txt"), "its output is there at once");
+        assert(process_wait(&process) && process.status == 12 && file_remove("early.txt") == 0, "and it ends");
+    }
+    options.output = "no such folder/out.txt";
+    assert(!process_open(&process, &words[0], &options), "an output that nobody can write");
+    options = {input: "no such file", ..default};
+    assert(!process_open(&process, &words[0], &options), "an input that is not there");
+
     // Time, memory and bytes of a tree.
     words[2] = "work";
     options = {tree: true, output: "work.txt", ..default};
