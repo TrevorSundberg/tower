@@ -25,3 +25,11 @@ fn spring_panel(): SpringPanel {
     }
     trap("Expected INTGINE_SPRING_PANEL to be low, high or unset",1);
 }
+
+// Select the control sequence before reading any observations.
+fn spring_transitions(): bool {
+    var setting = getenv("INTGINE_SPRING_TRANSITIONS");
+    if setting == null || setting[0] == 0 { return false; }
+    if strcmp(setting,"1") == 0 { return true; }
+    trap("Expected INTGINE_SPRING_TRANSITIONS to be 1, empty or unset",1);
+}

@@ -1,8 +1,9 @@
-// Read one complete controls/spring_cadence.tower launch. Keep the
+// Read one complete steady or mixed spring cadence launch. Keep the
 // uninstrumented timing ranks separate from callback observations.
 import tower;
 import library.decimal_text;
 import .fixture;
+import .spring_panel;
 import spring_launch_data;
 
 // The Windows affinity mask can have bit 63 set. The clock and its
@@ -32,14 +33,24 @@ fn count_call(counts: Counts*, row: Call*): void {
     if row.ticks-row.finish > row.ticks/2 { ++counts.drain; }
 }
 
-fn read_block(input: Input*, launch: Launch*, block: i64, result: Block*): void {
+fn read_block(input: Input*, launch: Launch*, block: i64, mixed: bool, result: Block*): void {
     var counts: i64[4] = {3,17,65,129};
     var gaps: i64[4] = {0,35,150,300};
-    var pass = block/32;
-    var cell = pass == 0 ? block/2 : 31-block/2;
-    var bodies = counts[cell%4];
+    var sweep = block/32;
+    var cell = sweep == 0 ? block/2 : 31-block/2;
     var delay = gaps[cell/4];
-    var trace: i64 = block%2 == pass ? 0 : 1;
+    var bodies = counts[cell%4];
+    var pass = sweep;
+    var mode = block%2;
+    // Both schedules use eight blocks per gap and reverse gap and mode order.
+    // Mixed launches group each mode by step in the 65,3,3,65 cycle.
+    if mixed {
+        var step = block%4;
+        bodies = step == 0 || step == 3 ? 65 : 3;
+        pass = 4*sweep+step;
+        mode = block/4%2;
+    }
+    var trace: i64 = mode == sweep ? 0 : 1;
     var lanes = bodies < 4 ? bodies : 4;
     var calls: Call[127];
     var overlaps: u64 = 0;
@@ -110,6 +121,7 @@ fn read_block(input: Input*, launch: Launch*, block: i64, result: Block*): void 
         overlaps, unresolved};
 }
 
+var mixed = spring_transitions();
 var input: Input = default;
 var header: u8* = "mask,hz,constrained,bodies,requested_us,pass,traced,sample,gap_ticks,dispatch_ticks,caller_entry_ticks,last_entry_ticks,last_finish_ticks,overlap_ticks,zero_spans";
 for (var i: usize = 0; header[i] != 0; ++i) {
@@ -118,7 +130,7 @@ for (var i: usize = 0; header[i] != 0; ++i) {
 end_row(&input,next_byte(&input));
 var launch: Launch = default;
 var results: Block[64] = default;
-for (var i: i64 = 0; i < 64; ++i) { read_block(&input,&launch,i,&results[i]); }
+for (var i: i64 = 0; i < 64; ++i) { read_block(&input,&launch,i,mixed,&results[i]); }
 if next_byte(&input) != -1 { trap("Trailing spring cadence data",1); }
 
 var columns: u8* = "mask,hz,constrained,bodies,requested_us,pass,traced,median_ticks,p95_ticks,zero_calls,later_peer,entry_gap_majority,drain_majority,slow_later_peer,slow_entry_gap_majority,slow_drain_majority,overlap_calls,zero_span_calls\n";

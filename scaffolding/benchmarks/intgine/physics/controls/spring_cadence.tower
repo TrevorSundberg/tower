@@ -4,8 +4,10 @@
 // Build controls/spring_cadence.tower in place of fixed/check_springs.tower
 // in the physics README Windows x64 check.exe recipe. Set process affinity
 // before pool creation. Run once per grant and profile, redirect stdout to CSV.
-// Each mode and cell uses a fresh four-wide pool, 16 warmups and 127 recorded calls.
-// Pass 0 runs ordinary then traced, pass 1 reverses cells and call modes.
+// The default runs 16 warmups and 127 measured calls per size, gap and mode.
+// INTGINE_SPRING_TRANSITIONS=1 keeps the pool for 65,3,3,65 cycles, with
+// 16 warmup cycles and 127 measured cycles per gap and mode. The CSV groups
+// calls by step, with pass = 4*sweep + step. Sweep 1 reverses gaps and modes.
 // Expect 8,128 data rows. The actual gap includes checks, setup and a spin
 // to the requested minimum. Entry and finish are QPC ticks from call start,
 // including scheduling delay. Untraced callback fields are zero-filled.
@@ -50,7 +52,7 @@ fn callbacks(row: Observation*, spans: SpringInterval*, ids: usize*, lanes: i32,
     for (var i: i32 = 0; i < lanes; ++i) {
         var s = &spans[i];
         var first = row.bodies*i/lanes;
-        if s.thread != ids[i] || s.first != convert(i64,first) ||
+        if s.thread != ids[i == lanes-1 ? 3 : i] || s.first != convert(i64,first) ||
             s.count != convert(i64,row.bodies*(i+1)/lanes-first) ||
             s.start < start || s.end < s.start || s.end > stop { trap("Invalid fixed interval",1); }
         if s.start == s.end { ++row.zero; }
@@ -74,53 +76,73 @@ fn callbacks(row: Observation*, spans: SpringInterval*, ids: usize*, lanes: i32,
     }
 }
 
-fn measure(rows: Observation*, n: i32, us: i32, pass: i32, trace: bool, hz: i64, mask: usize, constrained: bool): void {
+fn inverted(v: Body): Body {
+    return {p: {x: ~v.p.x,y: ~v.p.y},v: {x: ~v.v.x,y: ~v.v.y}};
+}
+
+fn measure(rows: Observation*, size: i32, us: i32, sweep: i32, trace: bool, hz: i64,
+    mask: usize, constrained: bool, mixed: bool): void {
     var group = spring_pool_open(4);
     if group == null { trap("Cannot open fixed spring pool",1); }
     defer spring_pool_close(group);
     if group.peers != 3 || group.constrained != constrained || affinity() != mask { trap("Wrong fixed grant",1); }
-    var lanes = n < 4 ? n : 4;
+    // The caller takes the last active lane. The third peer skips short calls.
     var ids: usize[4];
-    for (var i: i32 = 0; i < lanes; ++i) {
-        ids[i] = i == lanes-1 ? spring_worker_thread() : convert(usize,GetThreadId(group.slots[i].thread));
+    for (var i: i32 = 0; i < 4; ++i) {
+        ids[i] = i == 3 ? spring_worker_thread() : convert(usize,GetThreadId(group.slots[i].thread));
         if ids[i] == 0 { trap("Missing fixed worker",1); }
         for (var j: i32 = 0; j < i; ++j) {
             if ids[j] == ids[i] { trap("Repeated fixed worker",1); }
         }
     }
-    var input = alloc(Body,convert(usize,n)*3);
+    var sizes: i32[4] = {size,3,3,size};
+    var steps: i32 = mixed ? 4 : 1;
+    var capacity = mixed ? size+1 : size;
+    var input = alloc(Body,convert(usize,capacity)*3 + (mixed ? 3 : 0));
     if input == null { trap("Cannot allocate spring buffers",1); }
     defer free(input);
-    var output = input+n;
-    var reference = output+n;
-    for (var i: i32 = 0; i < n; ++i) { input[i] = seed(i); }
-    spring_range(input,n,0,reference,n);
+    var output = input+capacity;
+    var full = output+capacity;
+    var partial = full+capacity;
+    for (var i: i32 = 0; i < capacity; ++i) { input[i] = seed(i); }
+    spring_range(input,size,0,full,size);
+    // The final body's neighbour depends on the length. A prefix is not a serial oracle.
+    if mixed { spring_range(input,3,0,partial,3); }
     // Round up without assuming a particular QPC frequency.
     var delay = convert(i64,us);
     var pause = (hz/1000000)*delay + ((hz%1000000)*delay+999999)/1000000;
     var last = spring_worker_clock();
     for (var k: i32 = -16; k < 127; ++k) {
-        var spans: SpringInterval[4] = default;
-        for (var i: i32 = 0; i < n; ++i) {
-            var v = reference[i];
-            output[i] = {p: {x: ~v.p.x,y: ~v.p.y},v: {x: ~v.v.x,y: ~v.v.y}};
+        for (var step: i32 = 0; step < steps; ++step) {
+            var n = sizes[step];
+            var lanes = n < 4 ? n : 4;
+            var reference = n == size ? full : partial;
+            var spans: SpringInterval[4] = default;
+            for (var i: i32 = 0; i < n; ++i) { output[i] = inverted(reference[i]); }
+            for (var i: i32 = n; i < capacity; ++i) { output[i] = inverted(input[i]); }
+            var start = spring_worker_clock();
+            while start-last < pause { tower_atomic_relax(); start = spring_worker_clock(); }
+            var result = trace ? spring_pool_trace(group,input,n,output,n,n,&spans[0],4)
+                               : spring_pool_step(group,input,n,output,n,n);
+            var stop = spring_worker_clock();
+            if result != (trace ? lanes : 1) || group.busy || group.jobs != null ||
+                group.active != convert(usize,lanes-1) || start < last || stop < start {
+                trap("Invalid fixed dispatch",1);
+            }
+            for (var i: i32 = 0; i < capacity; ++i) {
+                var required_row = i < n ? reference[i] : inverted(input[i]);
+                if !same(input[i],seed(i)) || !same(output[i],required_row) { trap("Incorrect spring row or guard",1); }
+            }
+            var row: Observation = {bodies: n, requested: us, pass: steps*sweep+step, traced: trace, sample: k,
+                gap: start-last, total: stop-start, ..default};
+            if trace {
+                callbacks(&row,&spans[0],&ids[0],lanes,start,stop);
+                if lanes == 3 && (spans[3].thread != 0 || spans[3].first != 0 || spans[3].count != 0 ||
+                    spans[3].start != 0 || spans[3].end != 0) { trap("Unexpected fourth callback",1); }
+            }
+            if k >= 0 { rows[127*step+k] = row; }
+            last = stop;
         }
-        var start = spring_worker_clock();
-        while start-last < pause { tower_atomic_relax(); start = spring_worker_clock(); }
-        var result = trace ? spring_pool_trace(group,input,n,output,n,n,&spans[0],4)
-                           : spring_pool_step(group,input,n,output,n,n);
-        var stop = spring_worker_clock();
-        if result != (trace ? lanes : 1) || group.busy || group.jobs != null || start < last || stop < start {
-            trap("Invalid fixed dispatch",1);
-        }
-        for (var i: i32 = 0; i < n; ++i) {
-            if !same(input[i],seed(i)) || !same(output[i],reference[i]) { trap("Incorrect spring row",1); }
-        }
-        var row: Observation = {bodies: n, requested: us, pass: pass, traced: trace, sample: k,
-            gap: start-last, total: stop-start, ..default};
-        if trace { callbacks(&row,&spans[0],&ids[0],lanes,start,stop); }
-        if k >= 0 { rows[k] = row; }
-        last = stop;
     }
     if affinity() != mask { trap("Process affinity changed",1); }
 }
@@ -146,19 +168,23 @@ var mask = affinity();
 var constrained = windows_short_wait(3);
 var sizes: i32[4] = {3,17,65,129};
 var gaps: i32[4] = {0,35,150,300};
-var cells = countof(sizes)*countof(gaps);
-var rows = alloc(Observation,4*cells*127);
+var mixed = enabled("INTGINE_SPRING_TRANSITIONS");
+var cells = mixed ? countof(gaps) : countof(sizes)*countof(gaps);
+var rows = alloc(Observation,8128);
 if rows == null { trap("Cannot allocate observations",1); }
 var used: usize = 0;
 for (var pass: i32 = 0; pass < 2; ++pass) {
     for (var i: usize = 0; i < cells; ++i) {
         var index = pass == 0 ? i : cells-1-i;
         for (var mode: i32 = 0; mode < 2; ++mode) {
-            measure(rows+used,sizes[index%countof(sizes)],gaps[index/countof(sizes)],pass,mode != pass,hz,mask,constrained);
-            used += 127;
+            var size = mixed ? 65 : sizes[index%countof(sizes)];
+            var gap = gaps[mixed ? index : index/countof(sizes)];
+            measure(rows+used,size,gap,pass,mode != pass,hz,mask,constrained,mixed);
+            used += mixed ? 4*127 : 127;
         }
     }
 }
+if used != 8128 { trap("Incomplete spring cadence launch",1); }
 var header: u8* = "mask,hz,constrained,bodies,requested_us,pass,traced,sample,gap_ticks,dispatch_ticks,caller_entry_ticks,last_entry_ticks,last_finish_ticks,overlap_ticks,zero_spans\n";
 var length: usize = 0;
 while header[length] != 0 { ++length; }

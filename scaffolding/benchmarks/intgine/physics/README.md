@@ -529,7 +529,7 @@ ordinary samples and a tie across the slow-call boundary.
 
 ```sh
 set -eu
-unset INTGINE_SPRING_PANEL
+unset INTGINE_SPRING_PANEL INTGINE_SPRING_TRANSITIONS
 controls=scaffolding/benchmarks/intgine/physics/controls
 out=$(mktemp -d)
 for name in read_spring_cadence spring_cadence_fixture; do
@@ -557,3 +557,53 @@ The three `slow_` columns repeat these counts for ranks 121 through 127
 within that block. Equal times retain sample order. The last two columns
 count calls with positive overlap and calls with at least one zero span.
 A late entry alone cannot distinguish a delayed wake from delayed scheduling.
+
+### Measure a change in body count on a live pool
+
+Use the same Windows probe with `INTGINE_SPRING_TRANSITIONS=1`. Select
+that mode on the reader too. Both programs default to the steady panel
+when the variable is empty or absent. Other values fail. With logical
+CPUs 0 through 2 available, run these commands in Command Prompt and
+check the launch exit status before reading the file.
+
+```bat
+set "INTGINE_SPRING_TRANSITIONS=1"
+start "" /b /wait /affinity 7 check.exe > transitions.csv
+set "INTGINE_SPRING_TRANSITIONS="
+```
+
+Each gap and mode now gets one pool for 16 warmup cycles followed by
+127 measured cycles. A cycle runs 65, 3, 3 and 65 bodies. The caller
+keeps the last active range and the third peer sits out the short calls.
+The serial reference changes with the last body's neighbour. The probe
+checks both references and guards the unused output suffix. This extra
+work is outside the timer and can increase the actual gap.
+
+The CSV still has 8,128 samples. It groups each step's measurements
+together. Within a gap and mode, `sample` identifies the cycle. Keep the
+four transitions separate when ranking. The second sweep reverses gaps
+and modes while retaining the order within each cycle.
+
+| Previous bodies | Current bodies | First sweep pass | Second sweep pass |
+| ---: | ---: | ---: | ---: |
+| 65 | 65 | 0 | 4 |
+| 65 | 3 | 1 | 5 |
+| 3 | 3 | 2 | 6 |
+| 3 | 65 | 3 | 7 |
+
+Use the Linux executables built above. The fixture adds one tick to
+ordinary calls at step 2 so combining the two three-body steps changes
+the expected ranks. The last command reads the Windows capture.
+
+```sh
+INTGINE_SPRING_TRANSITIONS=1 "$out/spring_cadence_fixture" > "$out/cycle.csv"
+INTGINE_SPRING_TRANSITIONS=1 "$out/read_spring_cadence" < "$out/cycle.csv" > "$out/cycle-ranks.csv"
+test "$(wc -l < "$out/cycle-ranks.csv")" -eq 65
+test "$(grep -Ec ',3,[0-9]+,[26],0,64,121,0,0,0,0,0,0,0,0,0$' "$out/cycle-ranks.csv")" -eq 8
+test "$(grep -c ',0,63,120,1,0,0,0,0,0,0,0,0$' "$out/cycle-ranks.csv")" -eq 24
+test "$(grep -c ',1,24,40,1,66,7,59,7,7,0,59,61$' "$out/cycle-ranks.csv")" -eq 32
+INTGINE_SPRING_TRANSITIONS=1 "$out/read_spring_cadence" < transitions.csv > transition-ranks.csv
+```
+
+Keep each sweep paired with its own process and compiler profile.
+The two sweeps share a process. This measures Tower dispatch only.

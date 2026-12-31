@@ -2,13 +2,14 @@
 import tower;
 import library.decimal_text;
 import .fixture;
+import .spring_panel;
 
-fn block(bodies: u64, us: u64, pass: u64, traced: bool): void {
+fn block(bodies: u64, us: u64, pass: u64, traced: bool, ordinary_offset: u64): void {
     var mask: u64 = (convert(u64,1) << 63) | 3;
     var hz: u64 = 1000001;
     var gap = (us*hz+999999)/1000000;
     for (var s: u64 = 0; s < 127; ++s) {
-        var row: u64[15] = {mask,hz,0,bodies,us,pass,traced ? 1 : 0,s,gap,126-s,0,0,0,0,0};
+        var row: u64[15] = {mask,hz,0,bodies,us,pass,traced ? 1 : 0,s,gap,126-s+ordinary_offset,0,0,0,0,0};
         if traced {
             if s == 0 {
                 // The entire dispatch fits within one clock tick.
@@ -35,6 +36,7 @@ fn block(bodies: u64, us: u64, pass: u64, traced: bool): void {
     }
 }
 
+var transitions = spring_transitions();
 var header: u8* = "mask,hz,constrained,bodies,requested_us,pass,traced,sample,gap_ticks,dispatch_ticks,caller_entry_ticks,last_entry_ticks,last_finish_ticks,overlap_ticks,zero_spans\n";
 var length: usize = 0;
 while header[length] != 0 { ++length; }
@@ -42,9 +44,22 @@ send(header,length);
 var sizes: u64[4] = {3,17,65,129};
 var gaps: u64[4] = {0,35,150,300};
 for (var pass: u64 = 0; pass < 2; ++pass) {
+    if transitions {
+        var sizes_in_cycle: u64[4] = {65,3,3,65};
+        for (var i: usize = 0; i < countof(gaps); ++i) {
+            var gap = gaps[pass == 0 ? i : countof(gaps)-1-i];
+            for (var mode: u64 = 0; mode < 2; ++mode) {
+                for (var step: u64 = 0; step < 4; ++step) {
+                    // Distinguish the second three-body call even after ranking.
+                    block(sizes_in_cycle[step],gap,4*pass+step,mode != pass,step == 2 ? 1 : 0);
+                }
+            }
+        }
+        continue;
+    }
     for (var i: usize = 0; i < 16; ++i) {
         var cell = pass == 0 ? i : 15-i;
-        block(sizes[cell%4],gaps[cell/4],pass,pass == 1);
-        block(sizes[cell%4],gaps[cell/4],pass,pass == 0);
+        block(sizes[cell%4],gaps[cell/4],pass,pass == 1,0);
+        block(sizes[cell%4],gaps[cell/4],pass,pass == 0,0);
     }
 }
