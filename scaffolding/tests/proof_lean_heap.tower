@@ -1,7 +1,7 @@
 import tower;
 import frontend_units;
 import proof_program;
-import proof_lean_flow;
+import proof_lean_calls_interface;
 import .library.platform;
 import .library.decimal_text;
 import proof_lean_heap_code;

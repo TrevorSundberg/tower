@@ -228,7 +228,7 @@ fn lean_pair_program(): void {
     puts("#print axioms PairAdmission.protectedPair");
 }
 
-fn lean_pair_controls(): void {
+export fn lean_pair_controls(): void {
     puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel SharedRead ArgumentList");
     puts("namespace PairAdmission");
     puts("set_option maxHeartbeats 20000000");

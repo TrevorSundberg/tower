@@ -1,7 +1,9 @@
 import tower;
-import frontend_units;
+import utility_checks;
 import .compiler.semantic_program_types;
 import .compiler.syntax_version_types;
+import .library.bytes_interface;
+import .library.bytes_types;
 import .library.vector;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -27,6 +29,9 @@ extern fn semantic_program_dispose(program: SemanticProgram*): void;
 extern fn sem_resource_message(error: WorkBudgetError): u8*;
 extern fn entity_create_result(store: void*, error: WorkBudgetError*): void*;
 extern fn entity_release(node: void*): usize;
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn strcmp(a: u8*, b: u8*): i32;
+extern fn strlen(text: u8*): usize;
 
 // The programs that the proof checker reads.
 //
@@ -66,7 +71,7 @@ fn proof_compile(root: ProofRoot*, path: u8*, source: u8*, length: usize, width:
     if p.program.resource.error != WorkBudgetError.None {
         p.error = sem_resource_message(p.program.resource.error);
     } else if p.program.error.length != 0 {
-        units_check(vector_push(&p.program.error, 0), "proof program diagnostic");
+        utility_check(vector_push(&p.program.error, 0), "proof program diagnostic");
         p.error = p.program.error.data;
     }
     return p;
@@ -107,18 +112,20 @@ fn proof_world_open(p: ProofProgram*, root: ProofRoot*, path: u8*): bool {
     return proof_language(p, root, "/bedrock.tower", false);
 }
 fn proof_language(p: ProofProgram*, root: ProofRoot*, name: u8*, foundation: bool): bool {
-    var source: vector(u8) = default; defer source.dispose();
-    units_read(root.path, name, &source);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    utility_check(bytes_append(&path, root.path, strlen(root.path)) && bytes_append(&path, name, strlen(name) + 1)
+        && driver_read_file(path.data, &source), "a file of the language is missing");
     var ok = syntax_baseline_install(p.world, p.modules, source.data, foundation, &p.diagnostic);
     if !ok { p.error = syntax_version_diagnostic_text(&p.diagnostic); }
     return ok;
 }
 fn proof_world_close(p: ProofProgram*): void {
     if p.modules != null { frontend_modules_destroy(p.modules); }
-    units_check(p.world == null || (frontend_world_clear(p.world) && compiler_world_dispose(p.world)),
+    utility_check(p.world == null || (frontend_world_clear(p.world) && compiler_world_dispose(p.world)),
         "a part of a proof program is still in use");
     syntax_version_diagnostic_dispose(&p.diagnostic);
-    units_check(!p.budget.initialized || work_budget_dispose(&p.budget), "a proof program leaves memory behind");
+    utility_check(!p.budget.initialized || work_budget_dispose(&p.budget), "a proof program leaves memory behind");
 }
 
 // Remembers the modules that the last source of a world has imported.
@@ -129,7 +136,7 @@ fn proof_file(root: ProofRoot*, name: u8*): void {
     foreach (var file in &root.files) { if strcmp(file, name) == 0 { return; } }
     var length = strlen(name) + 1;
     var file = alloc(u8, length);
-    units_check(file != null && vector_push(&root.files, file), "list of files");
+    utility_check(file != null && vector_push(&root.files, file), "list of files");
     copy(file, name, length);
 }
 
@@ -143,7 +150,7 @@ fn proof_depfile(root: ProofRoot*, output: u8*, path: u8*): bool {
 
 fn proof_root_close(root: ProofRoot*): void {
     foreach (var p in &root.programs) {
-        units_check(!p.used, "a proof program is still in use");
+        utility_check(!p.used, "a proof program is still in use");
         proof_world_close(p);
         free(p);
     }

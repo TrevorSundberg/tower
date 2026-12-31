@@ -1,11 +1,12 @@
 import tower;
 import utility_checks;
-import frontend_units;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.foundation_memory;
 import .library.vector;
 import proof_lean_nat;
+
+extern fn sem_get(node: void*): FoundationNode*;
 
 // Read the lowered root directly, without access to the interpreter's trace.
 // Unsupported control or expression forms must fail the projection.

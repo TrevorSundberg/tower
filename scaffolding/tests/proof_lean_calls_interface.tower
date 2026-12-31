@@ -1,0 +1,34 @@
+import tower;
+import proof_program;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import .library.vector;
+import .library.work_budget_types;
+
+// What proof_check.tower uses of the object proof_lean_calls.tower.
+enum WriteFixture: u8 {
+    None, Counter, Control, RangeError, Entry, Callback, RecursiveSum, ClosedEntry, AllRoots, BoxOffice,
+    Rides, Parcel, LoopCounter, Seats, Tickets, Fees, Admission, LocalAddress, Repeated, Team
+}
+
+extern fn stronghold_check(program: SemanticProgram*, budget: WorkBudget*, at: usize*): u8*;
+
+extern fn lean_slots(root: ProofRoot*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool;
+extern fn lean_selected_slots(root: ProofRoot*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool, symbol: u8*): bool;
+extern fn lean_guard_slots(narrow: ProofProgram*, wide: ProofProgram*): bool;
+extern fn lean_owner_slots(frame: FoundationNode*, name: u8*, size: u8*): void;
+extern fn lean_shapes(ids: vector(void*)*, name: u8*, physical: bool): void;
+extern fn lean_export_tests(clock_case: bool): void;
+extern fn lean_conversion_tests(): void;
+extern fn lean_reader_rules(): void;
+extern fn lean_tally(): void;
+
+extern fn lean_borrowed_program(root: ProofRoot*, path: u8*, fixture: bool, shared: bool*): bool;
+extern fn lean_borrow_paths(root: ProofRoot*, high: u8*, low: u8*): bool;
+extern fn lean_caller_access_controls(): void;
+extern fn lean_pair_controls(): void;
+extern fn lean_vector_controls(): void;
+extern fn lean_binding_controls(): void;
+extern fn lean_loan_target_controls(): void;
+extern fn lean_instruction_controls(): void;
+extern fn lean_named_controls(): void;

@@ -1,5 +1,4 @@
 import tower;
-import frontend_units;
 import proof_program;
 import utility_checks;
 import proof_lean_nat;

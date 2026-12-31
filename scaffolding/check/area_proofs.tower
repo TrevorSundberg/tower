@@ -16,12 +16,13 @@ import steps;
 
 fn area_proofs(check: Check*): void {
     unit(check, "proofs/check", "tests/proof_check.tower");
+    unit(check, "proofs/calls", "tests/proof_lean_calls.tower");
     unit(check, "proofs/decisions", "tests/proof_lean_decision_chain.tower");
     unit(check, "proofs/copies", "tests/proof_lean_copy_expansion.tower");
     unit(check, "proofs/exports", "tests/proof_lean_exported_execution.tower");
     unit(check, "proofs/capacity", "tests/proof_lean_capacity.tower");
     unit(check, "proofs/held", "tests/proof_lean_saved_loan.tower");
-    set(check, "parts", "proofs/check proofs/decisions proofs/copies proofs/exports proofs/capacity proofs/held");
+    set(check, "parts", "proofs/check proofs/calls proofs/decisions proofs/copies proofs/exports proofs/capacity proofs/held");
     program(check, "proofs/check", "{parts} core/frontend core/evaluation core/memory core/threads");
     unit(check, "proofs/runs", "tests/proof_runs.tower");
     program(check, "proofs/runs", "proofs/runs core/frontend core/interpreter core/memory core/threads");

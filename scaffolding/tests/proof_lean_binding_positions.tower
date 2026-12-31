@@ -279,7 +279,7 @@ fn lean_binding_caller(): void {
 }
 
 // Only the regression fixture assumes two distinct transfers.
-fn lean_binding_controls(): void {
+export fn lean_binding_controls(): void {
     puts("open TopLevel");
     puts("namespace BindingStack");
     puts("set_option maxHeartbeats 6500000");

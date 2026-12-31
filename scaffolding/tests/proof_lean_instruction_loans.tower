@@ -363,7 +363,7 @@ fn lean_instruction_program(): void {
     puts("#print axioms FromCode.admissions");
 }
 
-fn lean_instruction_controls(): void {
+export fn lean_instruction_controls(): void {
     puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel ReaderOrigin WriteOrigin");
     puts("namespace FromCode");
     puts("set_option maxHeartbeats 4200000");

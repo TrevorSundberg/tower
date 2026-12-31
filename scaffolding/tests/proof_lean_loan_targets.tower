@@ -405,7 +405,7 @@ fn lean_target_replay(): void {
     puts("#print axioms Targets.admissions");
 }
 
-fn lean_loan_target_controls(): void {
+export fn lean_loan_target_controls(): void {
     puts("open Reentrant BorrowedBody TopLevel WriteOrigin");
     puts("namespace Targets");
     puts("set_option maxHeartbeats 4600000");

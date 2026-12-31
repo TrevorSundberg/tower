@@ -1,5 +1,6 @@
 import tower;
-import frontend_units;
+import utility_checks;
+import proof_lean_calls_interface;
 import proof_program;
 import proof_lean_nat;
 import proof_lean_flow;
@@ -30,6 +31,8 @@ import .library.work_vector_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn strlen(text: u8*): usize;
 extern fn frontend_modules_location(environment: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
 extern fn entity_create_related_result(node: void*, error: WorkBudgetError*): void*;
@@ -155,7 +158,7 @@ fn lean_slot(program: SemanticProgram*, ids: vector(void*)*, id: usize, t: Found
 
 // Keep the physical layout from Foundation. The proof derives the containing
 // frame, pointer targets and fixed callback identities from the instructions.
-fn lean_shapes(ids: vector(void*)*, name: u8*, physical: bool): void {
+export fn lean_shapes(ids: vector(void*)*, name: u8*, physical: bool): void {
     lean_text("def "); lean_text(name); puts(" : List SlotShape := [");
     for (var i = 0 .. ids.length) {
         if i != 0 { puts(","); }
@@ -174,7 +177,7 @@ fn lean_shapes(ids: vector(void*)*, name: u8*, physical: bool): void {
 
 // Owner records name physical slots in instruction order. Export the original
 // declaration table separately so the kernel can check those names and ranges.
-fn lean_owner_slots(frame: FoundationNode*, name: u8*, size: u8*): void {
+export fn lean_owner_slots(frame: FoundationNode*, name: u8*, size: u8*): void {
     lean_shapes(&frame.locals, name, true);
     lean_text("def "); lean_text(size); lean_text(" : Nat := ");
     lean_index(frame.frame_size); puts("");
@@ -967,7 +970,7 @@ fn lean_check_access_visits(program: SemanticProgram*, budget: WorkBudget*, imag
     return loads == image.accesses.length && calls == (team ? 3 : 0);
 }
 
-fn lean_slots(root: ProofRoot*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
+export fn lean_slots(root: ProofRoot*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool): bool {
     return lean_selected_slots(root, path, mutate, fixture, progress, null);
 }
 
@@ -990,7 +993,7 @@ fn lean_select_caller(roots: work_vector(void*)*, layout: u8*, symbol: u8*): boo
     return false;
 }
 
-fn lean_selected_slots(root: ProofRoot*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool, symbol: u8*): bool {
+export fn lean_selected_slots(root: ProofRoot*, path: u8*, mutate: bool, fixture: WriteFixture, progress: bool, symbol: u8*): bool {
     return lean_slot_projection(root, path, mutate, fixture, progress, symbol, null);
 }
 
@@ -999,7 +1002,7 @@ fn lean_selected_slots(root: ProofRoot*, path: u8*, mutate: bool, fixture: Write
 // Keep the original declaration identities and indices. Only the
 // top-level block is new and empty. The owner and initializer have
 // separate heap and entry proofs over the very same compilation.
-fn lean_guard_slots(narrow: ProofProgram*, wide: ProofProgram*): bool {
+export fn lean_guard_slots(narrow: ProofProgram*, wide: ProofProgram*): bool {
     var guards: ProofProgram*[2] = {narrow, wide};
     return lean_slot_projection(null, null, false, WriteFixture.AllRoots, true, null, &guards[0]);
 }
@@ -1532,7 +1535,7 @@ fn lean_slot_projection(root: ProofRoot*, path: u8*, mutate: bool, fixture: Writ
 // Execute the independently callable export, even when its top-level
 // example call folded to a literal. These are tests, separate from the
 // universally quantified type and memory theorem above.
-fn lean_export_tests(clock_case: bool): void {
+export fn lean_export_tests(clock_case: bool): void {
     puts("def exportValue (sig : ExportType) (f : Flow) (tag input kind expected : Nat) : Bool :=");
     puts("  match invokeChecked 64 sig f [(tag,input)] externalState with");
     puts("  | .done q (.returned k y) => decide (k = kind ∧ y = expected ∧ q.mem.live.length = 0)");
@@ -1572,7 +1575,7 @@ fn lean_export_tests(clock_case: bool): void {
     }
 }
 
-fn lean_conversion_tests(): void {
+export fn lean_conversion_tests(): void {
     puts("def conversionCase (sig : ExportType) (f : Flow) (src dst x : Nat) (expected : Option Nat) :=");
     puts("  let result := invokeChecked 64 sig f [(src,x)] externalState");
     puts("  match result with");

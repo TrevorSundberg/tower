@@ -1,0 +1,8 @@
+// The proofs about calls: a program's slots and control flow, readers, and borrowed arguments.
+// They are an object of their own, because together with the rest of proof_check.tower they
+// need more memory than the first compiler for Linux allows for one unit.
+import proof_lean_slots;
+import proof_lean_readers;
+import proof_lean_tally;
+import proof_lean_borrowed_pair;
+import proof_lean_borrow_paths;

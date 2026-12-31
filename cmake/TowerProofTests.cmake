@@ -6,6 +6,7 @@ set(proof_examples "${proof_root}/examples/proofs")
 tower_runtime_object(tower-proof-check "${proof_root}/tests/proof_check.tower" "${proof_triple}")
 # Compile proof text separately to stay within the bootstrap compiler's
 # semantic memory budget. All objects use the same target.
+tower_runtime_object(tower-proof-calls "${proof_root}/tests/proof_lean_calls.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-decisions "${proof_root}/tests/proof_lean_decision_chain.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-copies "${proof_root}/tests/proof_lean_copy_expansion.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-exports "${proof_root}/tests/proof_lean_exported_execution.tower" "${proof_triple}")
@@ -13,7 +14,7 @@ tower_runtime_object(tower-proof-capacity "${proof_root}/tests/proof_lean_capaci
 tower_runtime_object(tower-proof-held "${proof_root}/tests/proof_lean_saved_loan.tower" "${proof_triple}")
 tower_runtime_object(tower-proof-returned "${proof_root}/tests/proof_lean_return_input.tower" "${proof_triple}")
 # The first object includes library/bytes, so of tower-compiler-utilities only utf8 is linked.
-add_executable(tower-proof-check "${tower-proof-check_OBJECT}" "${tower-proof-decisions_OBJECT}"
+add_executable(tower-proof-check "${tower-proof-check_OBJECT}" "${tower-proof-calls_OBJECT}" "${tower-proof-decisions_OBJECT}"
   "${tower-proof-copies_OBJECT}" "${tower-proof-exports_OBJECT}" "${tower-proof-capacity_OBJECT}" "${tower-proof-held_OBJECT}"
   "${tower-proof-returned_OBJECT}" "${CMAKE_CURRENT_BINARY_DIR}/tower-compiler-utf8.o")
 set_target_properties(tower-proof-check PROPERTIES LINKER_LANGUAGE CXX)

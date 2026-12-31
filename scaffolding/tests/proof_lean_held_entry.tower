@@ -7,7 +7,7 @@ import proof_lean_exported_frame;
 import proof_lean_heap;
 import proof_lean_held_controls;
 import proof_lean_nat;
-import proof_lean_slots;
+import proof_lean_calls_interface;
 import proof_program;
 import .stronghold.array_owner;
 import .stronghold.profile;

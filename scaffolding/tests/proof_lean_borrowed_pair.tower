@@ -20,7 +20,7 @@ import proof_lean_borrow_sites;
 extern fn lean_shared_calls(): void;
 
 // Check both compiler projections against the same access and cleanup rules.
-fn lean_borrowed_program(root: ProofRoot*, path: u8*, fixture: bool, shared: bool*): bool {
+export fn lean_borrowed_program(root: ProofRoot*, path: u8*, fixture: bool, shared: bool*): bool {
     lean_scalar_locals();
     lean_computed_loan();
     lean_private_storage();

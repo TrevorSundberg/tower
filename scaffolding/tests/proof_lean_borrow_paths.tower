@@ -15,7 +15,7 @@ fn lean_branch_widths(root: ProofRoot*, path: u8*): bool {
         && !shared4 && !shared8;
 }
 
-fn lean_borrow_paths(root: ProofRoot*, high: u8*, low: u8*): bool {
+export fn lean_borrow_paths(root: ProofRoot*, high: u8*, low: u8*): bool {
     lean_borrow_join();
     lean_borrow_arms();
     puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel SharedRead ArgumentList");

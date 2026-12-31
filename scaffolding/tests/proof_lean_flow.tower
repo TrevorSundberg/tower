@@ -1,5 +1,6 @@
 import tower;
-import frontend_units;
+import utility_checks;
+import proof_lean_calls_interface;
 import .stronghold.profile;
 import .library.work_budget_types;
 import .library.work_vector_types;
@@ -12,12 +13,14 @@ import .library.vector;
 import .compiler.foundation_memory;
 import .compiler.foundation_meaning;
 
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn strlen(text: u8*): usize;
 extern fn semantic_size(t: FoundationType*): usize;
 extern fn semantic_alignment(t: FoundationType*): usize;
 
 // Mutation tests can vary the declared layout separately from slot types.
 // Production callers always supply the independently selected target width.
-fn stronghold_check(program: SemanticProgram*, budget: WorkBudget*, at: usize*): u8* {
+export fn stronghold_check(program: SemanticProgram*, budget: WorkBudget*, at: usize*): u8* {
     return stronghold_check_program(program, program.pointer_bytes, budget, at, null);
 }
 
@@ -3331,7 +3334,6 @@ struct ProjectedAccess {
     address: u64;
     size: usize;
 }
-enum WriteFixture: u8 { None, Counter, Control, RangeError, Entry, Callback, RecursiveSum, ClosedEntry, AllRoots, BoxOffice, Rides, Parcel, LoopCounter, Seats, Tickets, Fees, Admission, LocalAddress, Repeated, Team }
 struct AccessAudit {
     derive_writes: bool;
     events: vector(TraceEvent);

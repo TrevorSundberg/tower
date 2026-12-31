@@ -3,7 +3,7 @@ import utility_checks;
 import frontend_units;
 import proof_program;
 import proof_lean_heap;
-import proof_lean_slots;
+import proof_lean_calls_interface;
 import proof_lean_array_entry;
 import proof_lean_array_boundary;
 import proof_lean_nat;

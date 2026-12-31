@@ -5,7 +5,7 @@ import proof_lean_scoped_arg;
 
 // Run after the ordinary all-roots export. These controls use its
 // actual function headers, operand reports and slot layouts.
-fn lean_tally(): void {
+export fn lean_tally(): void {
     puts("namespace Reentrant");
     puts("set_option backward.match.sparseCases false");
     puts("set_option maxRecDepth 16384");

@@ -18,7 +18,7 @@ import proof_lean_scoped_arg;
 
 // Share the executable semantics and the loan proofs. There are
 // no fixture inputs, precomputed reports or example-specific axioms.
-fn lean_reader_rules(): void {
+export fn lean_reader_rules(): void {
     lean_scope_rules();
     lean_flow_rules();
     lean_history_rules();

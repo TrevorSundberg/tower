@@ -706,7 +706,7 @@ fn lean_named_caller(): void {
     puts("#print axioms NamedLoans.admissions");
 }
 
-fn lean_named_controls(): void {
+export fn lean_named_controls(): void {
     puts("open Reentrant Loans Lifetime Recover ScopedArg PrivateRead BorrowedBody TopLevel ReaderOrigin WriteOrigin");
     puts("namespace NamedLoans");
     puts("set_option maxHeartbeats 4200000");
