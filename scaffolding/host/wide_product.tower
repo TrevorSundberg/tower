@@ -1,0 +1,11 @@
+import tower;
+import library.float_bits;
+
+// LLVM calls this for a product of more than 64 bits. It makes one from an ordinary check
+// such as `a > maxof(u64) / b` before a multiplication, and WebAssembly has no instruction
+// for it.
+export fn __multi3(out: u64*, a: u64, a_high: u64, b: u64, b_high: u64): void {
+    var product = float_product(a, b);
+    out[0] = product.low;
+    out[1] = product.high + a * b_high + a_high * b;
+}

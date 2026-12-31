@@ -1,9 +1,9 @@
 import tower;
-import library.byte_span;
-import library.bytes;
-import library.bytes_types;
-import library.testing;
-import library.vector;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.testing;
+import .library.vector;
 import tool_words;
 import wasi_link_recipe;
 

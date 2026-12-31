@@ -1,0 +1,65 @@
+import tower;
+import tool_failure;
+import wasm_library;
+import .backend.wasm_bytes;
+import .compiler.utf8;
+import .library.ar_archive;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.program;
+import .library.vector;
+
+// Makes one library out of WebAssembly objects and other libraries:
+//
+//     archive_wasm NAME.a INPUT...
+//
+// The same inputs in the same order give the same bytes on every computer.
+// Build it with --providers scaffolding/host/tool_targets.tower.
+
+fn file_name(path: ByteSpan): WasmBytes {
+    var start = path.length;
+    while start != 0 && path.data[start - 1] != b'/' && path.data[start - 1] != b'\\' { start--; }
+    return { data: path.data + start, length: path.length - start };
+}
+
+fn archive_command(): bool {
+    var library: WasmLibrary = default;
+    // The library borrows the bytes of its inputs, and the names of single objects.
+    var words: vector(ByteBuffer) = default; var files: vector(ByteBuffer) = default;
+    defer {
+        wasm_library_dispose(&library);
+        foreach (var &word in &words) { bytes_dispose(word); } vector_dispose(&words);
+        foreach (var &file in &files) { bytes_dispose(file); } vector_dispose(&files);
+    }
+    loop {
+        var word: ByteBuffer = default;
+        if !program_argument(words.length, &word) { break; }
+        if !vector_push(&words, word) { bytes_dispose(&word); return tool_failed("No memory left", "", ""); }
+    }
+    if words.length < 2 { program_print("usage: archive_wasm NAME.a INPUT..."); return false; }
+    for (var at: usize = 1; at < words.length; at++) {
+        var path = words.data[at].data;
+        if span_equal(path, words.data[0].data) { return tool_failed("The output is one of the inputs:", path, ""); }
+        var file: ByteBuffer = default;
+        var error = file_read_all(path, maxof(usize) - 1, &file);
+        if error != 0 || !vector_push(&files, file) {
+            bytes_dispose(&file);
+            return tool_failed("Cannot read", path, error == 0 ? "out of memory" : file_error_text(error));
+        }
+        if !wasm_library_add(&library, file_name(path), {data: file.data, length: file.length}) {
+            tool_failed("Cannot add", path, wasm_read_message(library.error));
+            if library.member.length != 0 { tool_failed("The fault is in its object", {data: library.member.data, length: library.member.length}, ""); }
+            return false;
+        }
+    }
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    if ar32_write(library.members.data, library.members.length, library.symbols.data, library.symbols.length,
+        maxof(usize) - 1, &out) != ArResult.Ok { return tool_failed("Cannot build", words.data[0].data, ""); }
+    var error = file_write_atomic(words.data[0].data, out.data, out.length);
+    return error == 0 || tool_failed("Cannot write", words.data[0].data, file_error_text(error));
+}
+
+program_exit(archive_command() ? 0 : 1);

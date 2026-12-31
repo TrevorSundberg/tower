@@ -1,0 +1,17 @@
+import tower;
+import wide_product;
+import .library.testing;
+
+fn is_product(a: u64, a_high: u64, b: u64, b_high: u64, low: u64, high: u64): bool {
+    var product: u64[2] = default;
+    __multi3(&product[0], a, a_high, b, b_high);
+    return product[0] == low && product[1] == high;
+}
+
+test() {
+    var all = maxof(u64);
+    assert(is_product(all, 0, all, 0, 1, all - 1));
+    assert(is_product(3, 1, 5, 0, 15, 5) && is_product(3, 0, 5, 1, 15, 3));
+    // -1 times -1, and -2 times 3
+    assert(is_product(all, all, all, all, 1, 0) && is_product(all - 1, all, 3, 0, all - 5, all));
+}
