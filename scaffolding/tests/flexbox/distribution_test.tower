@@ -3,6 +3,7 @@ import library.testing;
 import ..library.flexbox;
 import ..library.flexbox.model;
 import ..library.flexbox.config;
+import ..library.flexbox.children;
 import ..library.flexbox.pixels;
 
 struct Allocation {
@@ -152,6 +153,37 @@ fn allocation_length(a: Allocation*, basis: f32, floor: f32, factor: f32): FlexS
     item.min_width = flex_points(floor);
     item.shrink = factor;
     return item;
+}
+
+// Keep the basis inside the open interval around zero. Check both
+// signs at the boundary and reuse the same item as its factors change.
+test() {
+    var a: Allocation = default;
+    allocation_begin(&a, 100, 100, false, false);
+    a.options.scale = 0;
+    var item = allocation_child(&a, 1);
+    item.width = flex_points(10);
+    item.grow = 0.00001;
+    item.shrink = 1;
+    allocation_run(&a);
+    var width = a.storage[1].layout.size.width;
+    assert(width > 10 && width < 10.001, "preserve the ten-point basis before growth");
+    flex_set_grow(&a.tree, 2, 0.25);
+    var factors: f32[5] = {0.0001, 0.00009999, -0.0001, -0.00009999, 0};
+    foreach (var factor in &factors) {
+        flex_set_shrink(&a.tree, 2, factor);
+        allocation_run(&a);
+        var edge = factor == 0.0001 || factor == -0.0001;
+        assert(a.storage[1].layout.size.width == (edge ? 25 : 32.5), "signed shrink threshold");
+    }
+
+    // A second flexible item still participates in candidate counting.
+    flex_set_shrink(&a.tree, 2, 1);
+    var peer = allocation_child(&a, 1);
+    peer.width = flex_points(0);
+    peer.grow = 0.00001;
+    allocation_run(&a);
+    assert(a.storage[1].layout.size.width == 32.5, "tiny peer prevents the zero basis");
 }
 
 // The deficit limit can apply before or after the first freeze.
@@ -777,6 +809,36 @@ fn direct_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSiz
     sample.y = y;
     sample.calls++;
     return sample.result;
+}
+
+// Removing the sibling leaves a single measured item on the copy.
+// The original still owns the measured child and its cached size.
+test() {
+    for (var shrink = 0; shrink < 2; shrink++) {
+        var a: Allocation = default;
+        allocation_begin(&a, 100, 100, false, false);
+        var links: FlexLink[6];
+        var tree = &a.tree;
+        flex_share_storage(tree, &links[0], countof(links));
+        a.storage[0].style.axis = FlexAxis.Column;
+        var label = allocation_child(&a, 1);
+        label.grow = shrink == 0 ? 0.00001 : 0.5;
+        label.shrink = shrink == 0 ? 1 : 0.00001;
+        var sample: DirectMeasure = { result: { width: 10, height: 10 }, ..default };
+        flex_set_measure(tree, 2, bits(usize, &sample), direct_measure);
+        var peer = allocation_child(&a, 1);
+        peer.grow = 1;
+        peer.shrink = 1;
+        allocation_run(&a);
+        var original = a.storage[1].layout.size.height;
+        var copy = flex_clone(tree, 1);
+        assert(flex_remove_child(tree, copy, 3) && flex_child_at(tree, copy, 0) == 2);
+        flex_layout(tree, copy, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        var private_label = flex_child_at(tree, copy, 0);
+        assert(private_label != 2 && flex_child_at(tree, 1, 0) == 2);
+        assert(a.storage[1].layout.size.height == original && sample.calls == 1);
+        assert(flex_node(tree, private_label).layout.size.height == (shrink == 0 ? 11 : 55));
+    }
 }
 
 test() {

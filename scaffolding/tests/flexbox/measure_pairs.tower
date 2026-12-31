@@ -127,6 +127,7 @@ fn fixed(p: Pair*, root: FlexStyle*, example: Example): void {
     if example == Example.Spent {
         p.owner.width = 282;
         root.height = flex_points(200);
+        root.grow_set = true;
         flex_set(&child.padding, FlexEdge.All, flex_points(100));
         return;
     }

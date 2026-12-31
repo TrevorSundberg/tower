@@ -336,29 +336,98 @@ fn zero_line(env: void*, yoga: void*): void {
     }
 }
 
-struct TrackRead { calls: usize; sentinel: void*; }
+struct TrackRead {
+    calls: usize; sentinel: void*;
+    first: void*; second: void*; last: void*; key: usize; order: usize*;
+}
 
-fn track_failure(env: void*, info: void*): void* {
+fn read_track(env: void*, info: void*): void* {
     var data: void*;
     assert(napi_get_cb_info(env, info, null, null, null, &data) == 0);
     var trace = bits(TrackRead*, data);
     trace.calls++;
+    if trace.order != null {
+        *trace.order = *trace.order * 10 + trace.key;
+        if trace.calls == 2 && trace.second != null { return trace.second; }
+        if trace.calls < 3 { return trace.first; }
+        if trace.last != null { return trace.last; }
+    }
     assert(napi_throw(env, trace.sentinel) == 0);
     return null;
 }
 
-fn throwing_track(host: FlexJsHost*, trace: TrackRead*): void* {
+fn track_property(host: FlexJsHost*, track: void*, key: u8*, trace: TrackRead*): void {
     var env = host.env;
-    var track = track_value(env, FlexTrackUnit.Points, 10);
     var global: void*;
     var callback: void*;
     assert(napi_get_global(env, &global) == 0);
-    assert(napi_create_function(env, "read", 4, track_failure, bits(void*, trace), &callback) == 0);
+    assert(napi_create_function(env, "read", 4, read_track, bits(void*, trace), &callback) == 0);
     var descriptor = object(env);
     assert(napi_set_named_property(env, descriptor, "get", callback) == 0);
-    var args: void*[3] = { track, flex_js_string(host, "value"), descriptor };
+    var args: void*[3] = { track, flex_js_string(host, key), descriptor };
     method(env, property(env, global, "Object"), "defineProperty", 3, &args[0]);
+}
+
+fn throwing_track(host: FlexJsHost*, trace: TrackRead*): void* {
+    var track = track_value(host.env, FlexTrackUnit.Points, 10);
+    track_property(host, track, "value", trace);
     return track;
+}
+
+// 1 = min, 2 = max, 3 = type. A range reads both sides for validation,
+// then each twice for type and value. The third lookup changes or throws.
+fn ordered_tracks(env: void*, yoga: void*): void {
+    for (var step = 0; step < 6; step++) {
+        var c: StyleCase = default;
+        var grid: FlexJsGrid = default;
+        var old: FlexTrack = default;
+        var next: FlexTrack = default;
+        start_style(&c, env, yoga, false);
+        defer end_style(&c);
+        add_box(&c, 0, FlexUndefined, FlexUndefined);
+        flex_edit(&c.tree, 1).display_grid = true;
+        one(env, c.refs[1], "setDisplay", property(env, yoga, "DISPLAY_GRID"));
+        add_box(&c, 1, FlexUndefined, 10);
+        install_tracks(&c, &grid, true, false, single_track(env, track_value(env, FlexTrackUnit.Points, 40)), &old, 1);
+        default_layout(&c, 100, 20);
+        var single = step == 1 || step == 4;
+        var point = track_value(env, FlexTrackUnit.Points, 25);
+        var changed = track_value(env, FlexTrackUnit.Points, 60);
+        var item = single ? point : bounded_track(env, point, point);
+        var order: usize = 0;
+        var low: TrackRead = { key: single ? 3 : 1, order: &order, sentinel: object(env),
+            first: single ? number(env, 1) : point, last: single ? number(env, 0) : changed, ..default };
+        var high: TrackRead = { key: 2, order: &order, first: point, last: changed, sentinel: object(env), ..default };
+        if step == 5 {
+            // A nested tag appearing only after preflight reaches the
+            // native setter. Both sides then resolve to auto.
+            low.second = item;
+            high.second = item;
+        }
+        if step == 2 || step == 4 { low.last = null; }
+        if step == 3 { high.last = null; }
+        track_property(&c.host, item, single ? "type" : "min", &low);
+        if !single { track_property(&c.host, item, "max", &high); }
+        var input = single_track(env, item);
+        var out: void*;
+        var setter = property(env, c.refs[1], "setGridTemplateColumns");
+        var status = napi_call_function(env, c.refs[1], setter, 1, &input, &out);
+        var thrown = step == 3 ? high.sentinel : low.sentinel;
+        var succeeds = step < 2 || step == 5;
+        if succeeds { assert(status == 0); }
+        else { assert(equal(env, caught(&c.host, status), thrown)); }
+        var reads = order;
+        assert(reads == (single ? 333 : (step == 2 ? 1211 : 121122)));
+        order = 0;
+        low.calls = 0;
+        high.calls = 0;
+        var ok = flex_js_set_tracks(&c.host, &c.styles[1], &grid, true, false, input, &next, 1);
+        assert(ok == succeeds && order == reads);
+        if !ok { assert(equal(env, caught(&c.host, c.host.status), thrown)); }
+        assert(c.nodes[0].dirty && boolean(env, no_args(env, c.refs[1], "isDirty")));
+        default_layout(&c, 100, 20);
+        assert(c.nodes[1].layout.size.width == (ok ? (step == 0 ? 60 : 100) : 40));
+    }
 }
 
 // Structural rejection must win over an unrelated value getter. Once
@@ -433,8 +502,50 @@ fn track_getters(env: void*, yoga: void*, columns: bool, automatic: bool): void 
     }
 }
 
+// Read the node itself during the first grid edit, before the setter returns.
+struct JustifyNotice { node: FlexNode*; self: bool; local: usize; reference: usize; }
+
+fn justify_changed(context: usize, id: usize): void {
+    var notice = bits(JustifyNotice*, context);
+    var grid = notice.node.style.grid;
+    assert(grid != null && (notice.self ? grid.justify_self : flex_grid_items(grid)) == FlexAlign.Center);
+    notice.local++;
+}
+
+fn justify_reference(env: void*, info: void*): void* {
+    var data: void*;
+    var ref: void*;
+    var count: usize = 1;
+    assert(napi_get_cb_info(env, info, &count, &ref, null, &data) == 0 && count == 1);
+    var notice = bits(JustifyNotice*, data);
+    assert(numeric(env, no_args(env, ref, notice.self ? "getJustifySelf" : "getJustifyItems")) == 2);
+    notice.reference++;
+    return ref;
+}
+
+fn first_justify(env: void*, yoga: void*, self: bool): void {
+    var c: StyleCase = default;
+    var grid: FlexJsGrid = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    var id = add_box(&c, 0, FlexUndefined, FlexUndefined);
+    default_layout(&c, 80, 60);
+    var notice: JustifyNotice = { node: &c.nodes[0], self: self, ..default };
+    var handler: void*;
+    assert(napi_create_function(env, "read", 4, justify_reference, bits(void*, &notice), &handler) == 0);
+    one(env, c.refs[id], "setDirtiedFunc", handler);
+    c.nodes[0].context = bits(usize, &notice);
+    c.nodes[0].dirtied = justify_changed;
+    one(env, c.refs[id], self ? "setJustifySelf" : "setJustifyItems", property(env, yoga, "JUSTIFY_CENTER"));
+    flex_js_set_justify(&c.styles[id], &grid, self, FlexJsJustify.Center);
+    assert(notice.local == 1 && notice.reference == 1);
+    c.nodes[0].dirtied = null;
+    no_args(env, c.refs[id], "unsetDirtiedFunc");
+}
+
 fn compare_grid(env: void*, yoga: void*): void {
     for (var i = 0; i < 2; i++) {
+        first_justify(env, yoga, i == 1);
         alignment_defaults(env, yoga, i == 1);
         lines(env, yoga, i == 1);
         grid_sizes(env, yoga, true, i == 1);
@@ -446,6 +557,7 @@ fn compare_grid(env: void*, yoga: void*): void {
     grid_copy_history(env, yoga);
     reject_nested(env, yoga);
     raw_tracks(env, yoga);
+    ordered_tracks(env, yoga);
     zero_line(env, yoga);
-    puts("node-grid cases=10 line-reads=96 justify-reads=46 layouts=15 raw-layouts=12 zero-layouts=2 getter-errors=24 getter-layouts=72 copy-layouts=3 copy-reads=12 track-copies=2 failures=0");
+    puts("node-grid cases=10 line-reads=96 justify-reads=46 layouts=15 raw-layouts=12 zero-layouts=2 getter-errors=24 getter-layouts=72 copy-layouts=3 copy-reads=12 track-copies=2 ordered-layouts=12 justify-notices=2 failures=0");
 }

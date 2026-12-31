@@ -12,6 +12,7 @@ import ..library.flexbox.model;
 import ..library.flexbox.grid;
 import ..library.flexbox.style;
 import ..library.flexbox.sizing;
+import ..library.flexbox.pixels;
 
 // Getters borrow their results from the Style. Inspect them before
 // another mutation. The original owner releases all track storage.
@@ -23,6 +24,8 @@ extern fn _ZN8facebook4yoga10resolveRefEP6YGNode(ref: ReferenceNode*): void*;
 extern fn _ZN8facebook4yoga4Node5styleEv(node: void*): void*;
 extern fn _ZNK8facebook4yoga5StyleeqERKS1_(a: void*, b: void*): bool;
 extern fn _ZNK8facebook4yoga5Style19gridTemplateColumnsEv(s: void*): Buffer*;
+extern fn _ZNK8facebook4yoga5Style15gridAutoColumnsEv(s: void*): Buffer*;
+extern fn _ZNK8facebook4yoga5Style16gridTemplateRowsEv(s: void*): Buffer*;
 extern fn _ZNK8facebook4yoga5Style12gridAutoRowsEv(s: void*): Buffer*;
 extern fn _ZNK8facebook4yoga5Style15gridColumnStartEv(s: void*): NativeLine*;
 extern fn _ZNK8facebook4yoga5Style12gridRowStartEv(s: void*): NativeLine*;
@@ -172,7 +175,108 @@ fn compare_styles(c: Comparison*, key: usize, seed: usize, wrong: bool): void {
     }
 }
 
+// Read the native vector after each public setter call. The YGUnit
+// ordinal is separate from both the setter tag and the Tower unit.
+enum BoundKind: u8 { Undefined, Point, Percent, Auto, MaxContent, FitContent, Stretch }
+
+fn bound_matches(local: FlexTrackSize, native_size: Sizing): bool {
+    var kind = BoundKind.Undefined;
+    var number = local.value;
+    if flex_track_undefined(local) { number = FlexUndefined; }
+    else if local.unit == FlexTrackUnit.Auto { kind = BoundKind.Auto; number = FlexUndefined; }
+    else if local.unit == FlexTrackUnit.MaxContent { kind = BoundKind.MaxContent; number = FlexUndefined; }
+    else if local.unit == FlexTrackUnit.Points { kind = BoundKind.Point; }
+    else if local.unit == FlexTrackUnit.Percent { kind = BoundKind.Percent; }
+    else if local.unit == FlexTrackUnit.Fr { kind = BoundKind.Stretch; }
+    else if local.unit == FlexTrackUnit.FitContent { kind = BoundKind.FitContent; }
+    else { return false; }
+    if native_size.kind != convert(u8, kind) { return false; }
+    if number != number { return native_size.value != native_size.value; }
+    return bits(u32, number) == bits(u32, native_size.value);
+}
+
+fn list_bounds(style: void*, horizontal: bool, automatic: bool): Buffer {
+    if horizontal {
+        if automatic { return *_ZNK8facebook4yoga5Style15gridAutoColumnsEv(style); }
+        return columns(style);
+    }
+    if automatic { return *_ZNK8facebook4yoga5Style12gridAutoRowsEv(style); }
+    return *_ZNK8facebook4yoga5Style16gridTemplateRowsEv(style);
+}
+
+fn audit_list(key: usize, wrong: bool, trials: usize*): usize {
+    var horizontal = key < 2;
+    var automatic = key % 2 != 0;
+    var node: FlexNode;
+    var tree = flex_tree(&node, 1);
+    var root = flex_add(&tree, 0);
+    var grid: FlexGrid = default;
+    var slot: FlexTrack;
+    if !flex_resize_tracks(&tree, root, &grid, horizontal, automatic, { data: &slot, count: 1 }) {
+        trap("Cannot allocate track slot", 0);
+    }
+
+    var other = YGNodeNew();
+    defer YGNodeFreeRecursive(other);
+    var given: FlexTrack;
+    var input: FlexGrid = default;
+    var axis = horizontal ? &input.columns : &input.rows;
+    var tracks: FlexTracks = { data: &given, count: 1 };
+    if automatic { axis.automatic = tracks; }
+    else { axis.tracks = tracks; }
+
+    var samples: f32[8] = {0, bits(f32, 0x80000000), -12.5, 3.25, bits(f32, 0x7f7fffff),
+        FlexUndefined, bits(f32, 0x7f800000), bits(f32, 0xff800000)};
+    var count = sizeof(decltype(samples)) / sizeof(f32);
+    var sides = (convert(usize, FlexTrackUnit.FitContent) + 1) * count;
+    var errors: usize = 0;
+    var rejected: usize = 0;
+    for (var i: usize = 0; i < sides; i++) {
+        var low: FlexTrackSize = { unit: convert(FlexTrackUnit, i / count), value: samples[i % count] };
+        for (var j: usize = 0; j <= sides; j++) {
+            given = { min: low, ..default };
+            if j < sides {
+                given.range = true;
+                given.max = { unit: convert(FlexTrackUnit, j / count), value: samples[j % count] };
+            }
+            oracle_grid(other, &input);
+            var list = list_bounds(native(other), horizontal, automatic);
+            if entries(list, sizeof(Column)) != 1 { trap("Unexpected native track count", 0); }
+            var stored = bits(Column*, list.begin);
+            var ok = flex_set_raw_track(&tree, root, horizontal, automatic, 0, given);
+            if !ok { rejected++; }
+            if wrong && low.unit == FlexTrackUnit.Fr && low.value == 3.25 && j == 0 {
+                slot.min = { unit: FlexTrackUnit.Points, value: 0 };
+            }
+            if !ok || !bound_matches(flex_track_minimum(&slot), stored.low) ||
+                !bound_matches(flex_track_maximum(&slot), stored.high) {
+                if errors == 0 {
+                    printf("DIFF %s list=%zu min=%zu max=%zu %s native-low=%u native-high=%u\n",
+                        "track", key, i, j, ok ? "stored" : "rejected", stored.low.kind, stored.high.kind);
+                }
+                errors++;
+            }
+            (*trials)++;
+        }
+    }
+    printf("CASE %s list=%zu rejected=%zu errors=%zu\n", "track", key, rejected, errors, "", 0, 0);
+    return errors;
+}
+
+fn track_inputs(wrong: bool): i32 {
+    var trials: usize = 0;
+    var errors: usize = 0;
+    for (var key: usize = 0; key < 4; key++) { errors += audit_list(key, wrong, &trials); }
+    printf("TOTAL %s writes=%zu bounds=%zu errors=%zu\n", "track", trials, trials * 2, errors, "", 0, 0);
+    return errors == 0 ? 0 : 1;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc >= 2 && strcmp(argv[1], "--tracks") == 0 {
+        if argc == 2 { return track_inputs(false); }
+        if argc == 3 && strcmp(argv[2], "--wrong") == 0 { return track_inputs(true); }
+        return 2;
+    }
     var variants = argc > 1 && strcmp(argv[1], "--variants") == 0;
     if variants { argv++; argc--; }
     var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;

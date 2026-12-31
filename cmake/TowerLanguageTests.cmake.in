@@ -81,8 +81,8 @@ if(driver_tests)
   register_language_tests(sse2-interpreted library/sse2_test 1 INTERPRETED)
   # Each pair compiles the shared Flexbox implementation once and pools
   # the two 60-second limits. Keep explicit discovery and both job counts.
-  register_language_tests(flexbox-layout-sizing tests/flexbox/layout_suite 358 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(flexbox-components-style tests/flexbox/style_suite 260 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-layout-sizing tests/flexbox/layout_suite 360 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-components-style tests/flexbox/style_suite 262 ${compiler_memory_links} --test-suffix _ci_test.tower)
   foreach(jobs IN ITEMS 1 4)
     set_tests_properties(tower-selected-flexbox-layout-sizing-jobs-${jobs}
       tower-selected-flexbox-components-style-jobs-${jobs} PROPERTIES TIMEOUT 120)

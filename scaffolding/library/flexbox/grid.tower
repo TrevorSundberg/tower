@@ -125,17 +125,23 @@ fn flex_valid_fit_limit(value: f32): bool {
     return value >= 0 && flex_finite(value);
 }
 
-// A malformed fit-content limit has the same sizing functions as auto.
-// Leave borrowed declarations intact when resolving the effective maximum.
+// The native range setter takes two sizing functions. Neither side can
+// encode another range or a fit-content limit. Keep borrowed inputs intact.
+fn flex_track_bound(size: FlexTrackSize): FlexTrackSize {
+    if size.unit == FlexTrackUnit.MinMax || size.unit == FlexTrackUnit.FitContent { return default; }
+    return size;
+}
+
 fn flex_track_maximum(track: FlexTrack*): FlexTrackSize {
-    if track.range { return track.max; }
-    if track.min.unit == FlexTrackUnit.FitContent && !flex_valid_fit_limit(track.min.value) { return default; }
+    if track.range { return flex_track_bound(track.max); }
+    if track.min.unit == FlexTrackUnit.MinMax ||
+        (track.min.unit == FlexTrackUnit.FitContent && !flex_valid_fit_limit(track.min.value)) { return default; }
     return track.min;
 }
 
 fn flex_valid_track(track: FlexTrack*): bool {
     if track.min.unit == FlexTrackUnit.MinMax { return false; }
-    return !track.range || (track.min.unit != FlexTrackUnit.Fr && track.min.unit != FlexTrackUnit.FitContent &&
+    return !track.range || (track.min.unit != FlexTrackUnit.FitContent &&
         track.max.unit != FlexTrackUnit.MinMax && track.max.unit != FlexTrackUnit.FitContent);
 }
 
@@ -143,19 +149,31 @@ fn flex_valid_track(track: FlexTrack*): bool {
 // repeat still refers to the same indices. Every accepted write dirties
 // the node, including a write of the current value.
 fn flex_set_track(tree: FlexTree*, id: usize, columns: bool, automatic: bool, index: usize, value: FlexTrack): bool {
+    return flex_valid_track(&value) && flex_set_raw_track(tree, id, columns, automatic, index, value);
+}
+
+// Accept the native numeric tags, including those that would be invalid
+// nested declarations in the structured API.
+fn flex_set_raw_track(tree: FlexTree*, id: usize, columns: bool, automatic: bool, index: usize, value: FlexTrack): bool {
     var grid = flex_node(tree, id).style.grid;
-    if grid == null || !flex_valid_track(&value) { return false; }
+    if grid == null { return false; }
     var axis = columns ? &grid.columns : &grid.rows;
     var list = automatic ? axis.automatic : axis.tracks;
-    if index >= list.count || list.data == null { return false; }
-    if !value.range { value.min = flex_track_maximum(&value); }
+    if index >= list.count || !flex_valid_track_storage(list) { return false; }
+    if value.range {
+        value.min = flex_track_bound(value.min);
+        value.max = flex_track_bound(value.max);
+    } else { value.min = flex_track_maximum(&value); }
     list.data[index] = value;
     flex_dirty(tree, id);
     return true;
 }
 
 fn flex_edit_track_axis(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool): FlexTrackAxis* {
-    var style = flex_edit(tree, id);
+    return flex_attach_track_axis(flex_edit(tree, id), storage, columns);
+}
+
+fn flex_attach_track_axis(style: FlexStyle*, storage: FlexGrid*, columns: bool): FlexTrackAxis* {
     if style.grid == null { *storage = default; }
     else if style.grid != storage { *storage = *style.grid; }
     style.grid = storage;
@@ -168,7 +186,8 @@ fn flex_edit_track_axis(tree: FlexTree*, id: usize, storage: FlexGrid*, columns:
 fn flex_resize_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool,
     automatic: bool, list: FlexTracks): bool {
     if storage == null || !flex_valid_track_storage(list) { return false; }
-    var axis = flex_edit_track_axis(tree, id, storage, columns);
+    flex_finish_display_edit(tree);
+    var axis = flex_attach_track_axis(&flex_node(tree, id).style, storage, columns);
     var slots = automatic ? &axis.automatic : &axis.tracks;
     if list.data != slots.data {
         for (var i: usize = 0; i < slots.count && i < list.count; i++) { list.data[i] = slots.data[i]; }
@@ -179,6 +198,8 @@ fn flex_resize_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: b
         list.data[i] = { min: { unit: FlexTrackUnit.Points, value: FlexUndefined }, ..default };
     }
     *slots = list;
+    // A dirtied callback can copy the style, including the new count.
+    flex_dirty(tree, id);
     return true;
 }
 
@@ -192,12 +213,14 @@ fn flex_replace_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: 
     for (var i: usize = 0; i < list.count; i++) {
         if !flex_valid_track(&list.data[i]) { return false; }
     }
-    var axis = flex_edit_track_axis(tree, id, storage, columns);
+    flex_finish_display_edit(tree);
+    var axis = flex_attach_track_axis(&flex_node(tree, id).style, storage, columns);
     if automatic { axis.automatic = list; }
     else {
         axis.tracks = list;
         axis.repeat = default;
     }
+    flex_dirty(tree, id);
     return true;
 }
 
@@ -582,7 +605,11 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
         var margins = flex_span(child.layout.margin, row);
         var scroll = child.style.overflow == FlexOverflow.Hidden || child.style.overflow == FlexOverflow.Scroll;
         var floor = frame + margins;
-        if minimum >= 0 {
+        // A point-sized item contributes its measured outer size, even
+        // when overflow is clipped or a smaller minimum is set.
+        var declared = row ? child.style.width : child.style.height;
+        if declared.unit == FlexUnit.Points { floor = flex_max(floor, length); }
+        else if minimum >= 0 {
             floor = flex_max(frame, minimum + (child.style.content_box ? frame : 0)) + margins;
         } else if !scroll {
             if !row { floor += child.item.ascent; }
@@ -595,15 +622,16 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
         // Its minimum under a fit-content offer can be just the frame,
         // as for a scrollable item.
         if (scroll || minimum >= 0 || band.floor == FlexFloor.Percent) &&
-            (band.automatic || band.capped) && !strip.intrinsic_offer {
+            band.adaptive && band.floor != FlexFloor.MaxContent && !strip.intrinsic_offer {
             length = floor;
         }
-        // A fresh definite resolution can reuse the previous max-content
-        // measurement. A non-content minimum stays independent of that value.
+        // A flexible track can use the max-content measurement again
+        // when distributing space. Keep its separate minimum here.
         var from_content = !scroll && !(minimum >= 0) && band.floor == FlexFloor.Auto;
-        if band.flexible && (band.weight == 0 || (!from_content && strip.definite &&
+        if band.flexible && (band.weight == 0 || (!from_content &&
             !(flex_specified(child, row, FlexUndefined) >= 0))) { length = floor; }
-        if length > band.limit && !band.automatic { length = band.limit; }
+        // A max-content minimum can raise even a fixed upper bound.
+        if length > band.limit && !band.automatic && band.floor != FlexFloor.MaxContent { length = band.limit; }
         if band.flexible {
             // Share even a lone flexible track by its weight. The
             // product rounds to binary32 before division by the same
@@ -649,7 +677,7 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
         } else { limited += band.limit; }
     }
     if max_floor && (!content || flexible) { return; }
-    if !max_floor && !strip.intrinsic_offer && content && !flexible {
+    if !max_floor && content && !flexible {
         strip.pending_max = true;
     }
     if !max_floor && !(flex_specified(child, strip.horizontal, FlexUndefined) >= 0) {
@@ -665,8 +693,8 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
             // The fraction uses the entire demand after the other tracks
             // settle. An explicit minimum still contributes to its floor.
             length = base;
-        } else if !strip.intrinsic_offer {
-            if (content && !automatic) || growth_only { length = base; }
+        } else if !strip.intrinsic_offer && ((content && !automatic) || growth_only) {
+            length = base;
         } else if (fixed_bounds || !automatic || scroll || minimum >= 0) && length > limited {
             // A limited minimum can use fit-content arguments as bounds.
             // A visible item's automatic content minimum can exceed them.
@@ -706,7 +734,7 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
             eligible++;
         }
         if eligible == 0 {
-            if beyond || (fixed_bounds && !(minimum > 0)) { break; }
+            if beyond { break; }
             beyond = true;
             continue;
         }
@@ -827,7 +855,7 @@ fn flex_grid_fractions(tree: FlexTree*, head: usize, strip: FlexStrip*, gap: f32
                     var band = &strip.bands[i];
                     if i + 1 != end { space -= gap; }
                     if band.flexible { flexible = true; }
-                    if band.weight > 0 && !band.frozen { weights += band.weight; }
+                    if band.flexible && !band.frozen { weights += band.weight; }
                     else if band.flexible { space -= band.extent + band.planned; }
                     else { space -= flex_max(band.limit, band.extent); }
                 }
@@ -838,7 +866,7 @@ fn flex_grid_fractions(tree: FlexTree*, head: usize, strip: FlexStrip*, gap: f32
                 var retry = false;
                 for (var i = at; i < end; i++) {
                     var band = &strip.bands[i];
-                    if band.weight > 0 && !band.frozen && band.weight * rate < band.extent + band.planned {
+                    if band.flexible && !band.frozen && band.weight * rate < band.extent + band.planned {
                         band.frozen = true;
                         retry = true;
                     }
@@ -876,6 +904,7 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
     var active = 0;
     var automatic = 0;
     var weights: f32 = 0;
+    var fractional = false;
     var indefinite = strip.fraction;
     strip.minimum = 0;
     strip.visible_end = 0;
@@ -892,6 +921,7 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
         active++;
         if band.automatic { automatic++; }
         if band.flexible {
+            fractional = true;
             weights += band.weight;
             indefinite = flex_max(indefinite, band.extent / flex_max(band.weight, 1));
         }
@@ -934,7 +964,8 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
         // capped. Continue only if the pool or participant set shrank.
         if participants == previous && !(room < before) { break; }
     }
-    while weights > 0 {
+    // Signed weights can cancel, while their tracks still need to freeze.
+    while fractional {
         // Fractional tracks share the space left after reserving each
         // gutter and inflexible minimum in line order. Rebuild that
         // allowance after freezing a track, preserving subtraction order.
@@ -945,14 +976,14 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
             if band.collapsed { continue; }
             remaining--;
             if remaining > 0 { left -= gap; }
-            if band.frozen || band.weight <= 0 { left -= band.extent; }
+            if band.frozen || !band.flexible { left -= band.extent; }
         }
         var rate = flex_or(left / flex_max(weights, 1), indefinite);
         var changed = false;
         var next_weight: f32 = 0;
         for (var i = 0; i < count; i++) {
             var band = &strip.bands[i];
-            if band.frozen || band.weight <= 0 { continue; }
+            if band.frozen || !band.flexible { continue; }
             // Rebuild the remaining sum in track order. Subtracting a
             // frozen weight from a rounded total can alter the next rate.
             if band.extent <= rate * band.weight { next_weight += band.weight; continue; }
@@ -962,8 +993,11 @@ fn flex_fill_bands(strip: FlexStrip*, available: f32, gap: f32): void {
         if changed { weights = next_weight; continue; }
         for (var i = 0; i < count; i++) {
             var band = &strip.bands[i];
-            if band.frozen || band.weight <= 0 { continue; }
-            band.extent = rate * band.weight;
+            // A later negative rate can grow a previously frozen negative track.
+            if band.flexible {
+                var target = rate * band.weight;
+                if target > band.extent { band.extent = target; }
+            }
         }
         break;
     }
