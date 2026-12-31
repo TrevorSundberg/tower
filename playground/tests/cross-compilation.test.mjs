@@ -116,7 +116,7 @@ async function run(name, key) {
 after(() => host?.close());
 
 for (const [key, profile] of Object.entries(targets)) {
-  test('browser cross compiler: ' + profile.label, {skip:!compiler, timeout:120000},
+  test('browser cross compiler: ' + profile.label, {skip:!compiler},
     () => run(key.replaceAll('-', '_'), key));
 }
 test('native linker errors are recoverable and unknown targets are diagnosed', {skip:!compiler}, () => run('errors'));

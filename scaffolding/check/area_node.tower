@@ -40,6 +40,7 @@ fn area_node(check: Check*): void {
     language_tests(&tests);
     compiler_tests(&tests);
     page_tests(&tests);
+    product_tests(&tests);
     other_tests(check);
 }
 
@@ -91,12 +92,24 @@ fn language_tests(tests: NodeTests*): void {
 
 // The same source in the interpreter and in the compiler with LLVM, whose result Node runs.
 fn compiler_tests(tests: NodeTests*): void {
+    node_test(tests, {name: "backend-worlds", count: 1, images: "llvm-checks", with: "TOWER_REQUIRE_BACKEND_TESTS=1", ..default});
     node_test(tests, {name: "c-source", count: 6, images: "tower llvm",
         sources: "playground/tests/fixtures/c_source/ examples/increment", ..default});
     node_test(tests, {name: "compiler-bytes", count: 3, images: "tower llvm", threads: 2,
         sources: "library/bytes_cases/ library/bytes", ..default});
     node_test(tests, {name: "compiler-utf8", count: 3, images: "tower llvm", threads: 2,
         sources: "tests: utf8_roundtrip utf8_roundtrip.expected utf8_wasm_cases", ..default});
+    sources(tests, "tests/stress/ tests/semantic_invalid/ tests/generic_body_browser/ tests/compiletime_browser/ tests:");
+    sources(tests, "generic_body_lazy body_continuation");
+    sources(tests, "body_continuation_test comptime comptime_test comptime_capture_values comptime_capture_values_test");
+    sources(tests, "comptime_flow comptime_flow_test declaration_continuations declaration_continuations_test");
+    sources(tests, "declaration_inference declaration_inference_test declaration_operands declaration_operands_test");
+    sources(tests, "decltype decltype_test decltype_aggregate decltype_aggregate_test decltype_expressions");
+    sources(tests, "decltype_expressions_test decltype_generic_headers decltype_generic_headers_test decltype_headers");
+    sources(tests, "decltype_headers_test decltype_layout decltype_layout_test decltype_lazy_body");
+    sources(tests, "decltype_lazy_body_browser decltype_type_fields decltype_type_fields_browser enum_expressions");
+    sources(tests, "enum_expressions_test generic_body_cases");
+    node_test(tests, {name: "compiletime", count: 90, images: "tower llvm", ..default});
     node_test(tests, {name: "default", count: 7, images: "tower llvm", threads: 2,
         sources: "tests/default_inputs/ tests: default_struct_values default_struct_values.expected.txt", ..default});
     node_test(tests, {name: "defer", count: 6, images: "tower llvm", sources: "compiler/semantic_defer_test/ tests/defer_cases/ tests/defer_scopes", ..default});
@@ -116,20 +129,75 @@ fn compiler_tests(tests: NodeTests*): void {
     sources(tests, "compiler/semantic_types_test/ tests/inference_inputs/ examples/inference");
     sources(tests, "tests: inference_bindings inference_bindings.expected tests/semantic_invalid/aggregate_inferred_copy");
     node_test(tests, {name: "inference", count: 7, images: "tower llvm", ..default});
+    sources(tests, "playground/tests/fixtures/llvm_execution/ examples: execution functions increment tests/stress/llvm_functions");
+    sources(tests, "tests: type_object_values computed_type_arguments function_values integer_negation floating_point");
+    sources(tests, "narrow_integers narrow_floats narrow_output floating_output named_initialization");
+    sources(tests, "unwritten_module_variables body_continuation struct_values known_bindings llvm-scalar-idioms.json");
+    node_test(tests, {name: "llvm-execution", count: 54, images: "tower llvm", memory: 1000, ..default});
+    node_test(tests, {name: "module-scopes", count: 23, images: "tower llvm", memory: 550, ..default});
+    sources(tests, "tests/operator_inputs/ tests/default_inputs/invalid/compound_reset tests/increment/literal_place");
+    sources(tests, "tests/syntax_invalid/operator_arrow library: syntax_selectors vector_bits tests: compound_operators_test");
+    sources(tests, "array_copies array_copies.expected byte_literals byte_literals.expected implicit_conversions");
+    sources(tests, "implicit_conversions.expected method_calls method_calls.expected null_operators");
+    sources(tests, "null_operators.expected number_literals number_literals.expected operators operators.expected");
+    sources(tests, "statement_forms statement_forms.expected text_equality text_equality.expected");
+    node_test(tests, {name: "operators", count: 20, images: "tower llvm", threads: 2, memory: 1100, ..default});
+    sources(tests, "tests: platform_abort platform_abort_parameter platform_abort_result platform_abort_staged");
+    sources(tests, "platform_abort_unused platform_calls platform_reads platform_twice_consumer platform_twice_provider");
+    sources(tests, "platform_unknown_external platform_writes platform_writes.expected playground/src: platform_abort_test");
+    sources(tests, "platform_calls_test platform_calls_wasm_test platform_observations platform_reads_test");
+    sources(tests, "platform_wasm_imports_test platform_writes_test");
+    node_test(tests, {name: "platform", count: 5, images: "tower llvm", ..default});
+    sources(tests, "tests/raw_memory_cases/ examples: memory memory_test memory.expected tests: foreign_host_calls");
+    sources(tests, "foreign_host_calls.expected linking");
+    node_test(tests, {name: "raw-memory", count: 26, images: "tower llvm foreign native", ..default});
     node_test(tests, {name: "structs", count: 12, images: "tower llvm", sources: "tests/struct_cases/ examples/structs", ..default});
+    sources(tests, "tests/template_inputs/ compiler/generics_cases/ examples: templates templates.expected");
+    sources(tests, "tests/semantic_invalid: type_numeric_mutable type_numeric_mutable.expected tests: compiler_scans");
+    sources(tests, "compiler_scans.expected type_identity_composition type_identity_composition.expected");
+    sources(tests, "type_numeric_composition type_numeric_composition.expected type_numeric_known");
+    sources(tests, "type_numeric_known.expected type_numeric_negation type_numeric_negation.expected");
+    node_test(tests, {name: "templates", count: 16, images: "tower llvm", ..default});
 }
 
 // Several threads, the website's own copy of the compiler, and what the pages do with a graphics card.
 fn page_tests(tests: NodeTests*): void {
+    sources(tests, "tests/worker_modules/ tests/semantic_invalid/ playground/tests: compiler_threads_determinism_test.tower");
+    sources(tests, "compiler_threads_handoff_test.tower compiler_threads_pool_test.tower compiler_threads_trap_test.tower");
+    sources(tests, "tests: body_continuation computed_type_arguments decltype_aggregate decltype_generic_headers");
+    sources(tests, "decltype_layout decltype_lazy_body generic_body_lazy worker_declaration_matrix worker_iteration");
+    sources(tests, "tests/stress: generic_workers type_fields window workers");
+    node_test(tests, {name: "compiler-threads", count: 5, images: "tower threads work", threads: 3, memory: 700, ..default});
     node_test(tests, {name: "compiler_object_budget", count: 1, ..default});
     node_test(tests, {name: "native-opcode-guest", count: 2, ..default});
     node_test(tests, {name: "script-compute", count: 3, ..default});
     node_test(tests, {name: "shader-grid", count: 2, ..default});
+    sources(tests, "builtin_modules.txt library/ examples/byte_inspector/ examples/temporal_receipt/");
+    sources(tests, "backend/foreign_grammar");
+    node_test(tests, {name: "temporal-project", count: 2, images: "llvm", ..default});
     node_test(tests, {name: "webgpu-active-pass", count: 1, ..default});
     node_test(tests, {name: "webgpu-resident-handles", count: 8, ..default});
 }
 
+// The compiler that builds itself and programs for other systems in a page, and the Roku player.
+fn product_tests(tests: NodeTests*): void {
+    sources(tests, "playground/tests/fixtures/compiler_workers/ tests: inferred_parallel_unit iteration_parallel_unit");
+    sources(tests, "known_parallel_unit parallel_unit tests/semantic_invalid: enum_mix enum_number");
+    node_test(tests, {name: "compiler-workers", count: 8, images: "tower llvm cross project", threads: 2, memory: 1100, ..default});
+    // It looks for targets/ in the folder above cross/, where it leaves a program for each system.
+    // area_linkers.tower starts those that run here.
+    node_test(tests, {name: "cross-compilation", count: 7, images: "tower cross", makes: "cross",
+        sources: "tests/cross_target_program playground/tests/fixtures/cross_compilation/",
+        with: "TOWER_CROSS_BUILD={build}/cross/..", reads: "{build}/targets", ..default});
+    node_test(tests, {name: "dynamic-program", count: 3, images: "llvm dynamic", sources: "examples/dynamic_reload/", ..default});
+    node_test(tests, {name: "roku/integers", count: 4, images: "tower packages", makes: "node/roku-integers",
+        sources: "playground/tests/roku/fixtures/", with: "TOWER_TEST_ROKU_DEVICE={build}/node/roku-integers", ..default});
+}
+
 fn other_tests(check: Check*): void {
+    // What the compiler for this computer makes for a page. raw-memory runs it.
+    step(check, {name: "node/native-compiled", run: "{tower} {scaffolding}/tests/linking.tower -o {build}/node/native-compiled.wasm --target wasm32-unknown-unknown --link {build}/wasm/foreign-fixture.a --foundation {scaffolding}/foundation.tower --depfile {build}/node/native-compiled.d",
+        makes: "node/native-compiled.wasm", depfile: "{build}/node/native-compiled.d", ..default});
     block_tests(check, "seed propagation", "examples/shader_compute/seed_propagation/propagate_test", "{scaffolding}/examples/shader_compute/seed_propagation", "3 tests passed");
 }
 // The test blocks of a file, in the interpreter. They ran nowhere before.

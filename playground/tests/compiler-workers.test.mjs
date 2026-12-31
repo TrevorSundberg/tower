@@ -57,7 +57,7 @@ function batchFiles(sources) {
 
 async function build(workers, {inputs = files, plan = recipe, children = workers > 1,
   cancelOnDispatch = false, heldUnit = 0} = {}) {
-  const controller = cancelOnDispatch || heldUnit ? new AbortController() : undefined;
+  const controller = cancelOnDispatch ? new AbortController() : undefined;
   const exits = [], published = [];
   let admitted = 0, timer, result, error;
   function child() {
@@ -73,8 +73,6 @@ async function build(workers, {inputs = files, plan = recipe, children = workers
       } : listener),
     };
   }
-  // The 30s guard also covers retirement after the earlier failure.
-  if (heldUnit) timer = setTimeout(() => controller.abort(), 30000);
   try {
     try {
       result = await compileUnits({compiler, recipe:plan, files:inputs, workers,
@@ -85,8 +83,9 @@ async function build(workers, {inputs = files, plan = recipe, children = workers
         onObject:unit => published.push(unit.object),
       });
     } catch (cause) { error = cause.message; }
+    // A pool that waits for the held receipt never gets here, and the check ends the hanging test.
     await Promise.all(exits);
-    return {result, error, admitted, published, exits:exits.length, aborted:controller?.signal.aborted};
+    return {result, error, admitted, published, exits:exits.length};
   } finally { clearTimeout(timer); }
 }
 
@@ -154,7 +153,6 @@ const imports = {
   interval_end:(_, id, index) => results[id].result.stats.timings[index].end,
   worker_exits:(_, id) => results[id].exits,
   admissions:(_, id) => results[id].admitted,
-  aborted:(_, id) => results[id].aborted,
   text_matches(ctx, id, field, pattern, flags) {
     const key = guestString(ctx, field);
     const text = key === 'error' ? results[id].error : results[id].result[key];

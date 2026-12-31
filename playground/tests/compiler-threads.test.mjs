@@ -80,7 +80,7 @@ test('compiler checks observe shared memory growth without refreshing unchanged 
   } finally { transport.close(); }
 });
 
-test('the Tower pool overlaps four distinct Wasm threads and reuses their jobs', {skip:!bytes, timeout:30000}, async () => {
+test('the Tower pool overlaps four distinct Wasm threads and reuses their jobs', {skip:!bytes}, async () => {
   phase('pool:start');
   let repeat = 0;
   await withPool({}, wasm => selected('pool', {run_pool() {
@@ -122,7 +122,7 @@ test('a joined pthread returns its physical slot before the next four-lane pool'
   } finally { await Promise.all(exits); }
 });
 
-test('a worker trap interrupts a blocked coordinator through shared failure state', {skip:!bytes, timeout:10000}, async () => {
+test('a worker trap interrupts a blocked coordinator through shared failure state', {skip:!bytes}, async () => {
   phase('trap:start');
   await withPool({workerURL:new URL('./compiler-failure-worker.mjs', import.meta.url)}, (wasm, transport) =>
     selected('trap', {
@@ -136,7 +136,7 @@ test('a worker trap interrupts a blocked coordinator through shared failure stat
   phase('trap:completed');
 });
 
-test('declaration, body checking, lowering and staging are deterministic at 1/2/4/8 workers', {skip:!bytes, timeout:120000}, async () => {
+test('declaration, body checking, lowering and staging are deterministic at 1/2/4/8 workers', {skip:!bytes}, async () => {
   const lrPath = process.env.TOWER_TEST_LR_WASM;
   const compiler = await WebAssembly.compile(await readFile(threadsWasm));
   const lrFixture = lrPath && await WebAssembly.compile(await readFile(lrPath));

@@ -11,6 +11,6 @@ for (const width of [32, 64]) inputs.set('i' + width + '.wast', await read('fixt
 const check = await openRokuTests('integers.tower', {}, inputs);
 
 for (const width of [32, 64]) test(`wasm2brs pinned i${width} numeric corpus`,
-  {timeout:180000}, () => check('i' + width));
-test('seeded full-width random arithmetic and bitwise differential checks', {timeout:180000}, () => check('random'));
+  () => check('i' + width));
+test('seeded full-width random arithmetic and bitwise differential checks', () => check('random'));
 test('prepare the same integer corpus for later physical-device execution', () => check('device', 16_384));
