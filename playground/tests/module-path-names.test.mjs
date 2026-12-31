@@ -65,8 +65,9 @@ const providerByEntry = new Map([
   ['library/program.tower', 'target_linux'],
 ]);
 const providerParsers = new Map();
-// The example Makefiles place these generated modules beside their copied entry.
+// The build makes these modules: beside the copied entry, or as embedded.NAME with --embed-text.
 const generatedByEntry = new Map([
+  ['examples/compiled_object/package_anywhere.tower', ['embedded/transformed.tower']],
   ['examples/shader_package/history/vulkan_check.tower', ['products.tower']],
   ['examples/shader_package/static/app.tower', ['vertex_input.tower', 'original_input.tower', 'edited_input.tower']],
 ]);
