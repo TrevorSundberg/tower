@@ -349,6 +349,14 @@ fn sem_implicit_probe(node: void*): bool {
     return sem_equal(label, "CoreLocation") || sem_equal(label, "CoreCall") || sem_equal(label, "TowerInvoke") || sem_equal(label, "CoreLoad");
 }
 
+// Whether an operand has a pointer or number type, where its context wants a
+// struct. `name + 2` for a ByteSpan adds to the pointer and converts the sum.
+fn sem_implicit_source(c: SemanticContext*, operand: void*, expected_type: FoundationType*): bool {
+    if expected_type == null || !semantic_aggregate(expected_type) || c.implicit_conversions == null || !sem_implicit_probe(operand) { return false; }
+    var probed = sem_operand(c, operand, null);
+    return sem_ok(c) && probed != null && !semantic_aggregate(&sem_get(probed).type);
+}
+
 fn sem_implicit_narrowed_operation(c: SemanticContext*, left: void*, expected_type: FoundationType*): bool {
     if expected_type == null || c.implicit_conversions == null || !sem_implicit_integer(expected_type) || !sem_implicit_probe(left) { return false; }
     if c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, left), c.language_module, true) { return false; }

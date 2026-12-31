@@ -231,6 +231,9 @@ The two parameters and the result can all have different types. For example,
 a matrix times a vector returns a vector. An explicit type on `point` checks
 the product. If the left operand has an implicit conversion to the expected
 type, that conversion still takes precedence over looking up its operator.
+If the expected type has no such operator, the whole result converts. So
+`show(name + 2)` passes the text after the second byte to a `ByteSpan`
+parameter.
 
 ```tower
 import tower;

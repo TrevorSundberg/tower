@@ -797,6 +797,7 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
     // address to a void* parameter as it would in C.
     var opaque = input != null && input.pointers == 1 && input.scalar == SVoid && input.record == null && (op == OAdd || op == OSub);
     var infer = comparison || input == null || opaque || sem_implicit_narrowed_operation(c, left, input);
+    var source = !infer && sem_implicit_source(c, left, input);
     if !sem_ok(c) { return n; }
     if infer {
         var anchor = left;
@@ -819,6 +820,8 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
     if semantic_aggregate(receiver) {
         var wanted: u8* = null;
         if sem_operator_call(c, n, value.left, right, op, &wanted) || !sem_ok(c) { return sem_surface_expected(c, n, expected_type); }
+        // The struct that the left operand converts to has no such operator.
+        if source { sem_surface_binary(c, n, left, right, op, null); return sem_surface_expected(c, n, expected_type); }
         if wanted != null {
             sem_fail(c, n, sem_cat(c, "Binary operators require scalar or pointer operands; to define this one for ",
                 sem_cat(c, sem_name(sem_get(receiver.record)), sem_cat(c, ", declare a function '", sem_cat(c, wanted, "'")))));
@@ -1261,7 +1264,8 @@ fn sem_surface(c: SemanticContext*, n: void*, expected_type: FoundationType*): v
         if value == null { return default; }
         var infer = sem_tokens(c, left) == "null" && expected_type == null;
         if !sem_ok(c) { return default; }
-        var input = expected_type;
+        var input = sem_implicit_source(c, left, expected_type) ? null : expected_type;
+        if !sem_ok(c) { return n; }
         if infer {
             var known = sem_operand(c, right, null);
             if !sem_ok(c) {

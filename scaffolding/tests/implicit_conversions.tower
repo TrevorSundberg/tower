@@ -80,6 +80,22 @@ fn opaque_set(p: void*): bool { return p != null; }
 var opaque_target: Kind = Kind.One;
 print(opaque_set(&opaque_target));
 
+// A sum of a pointer and a fallback for null convert as a whole.
+struct Name { text: u8*; length: usize; }
+[implicit] fn name_of(text: u8*): Name {
+    var length: usize = 0;
+    while text[length] != 0 { length++; }
+    return {text: text, length: length};
+}
+fn name_length(name: Name): usize { return name.length; }
+fn name_second(name: Name): u8 { return name.text[1]; }
+var greeting = "hello";
+var nobody: u8* = null;
+print(name_length(greeting + 2));
+print(name_second(greeting + 2) == b'l');
+print(name_length(nobody ?? "four"));
+print(name_length(greeting ?? "four"));
+
 // Row needs the forward Width conversion. Waiting for last as well would
 // form a cycle through its Row parameter. Inspect is ordinary metadata.
 struct Width { count: u32; }
