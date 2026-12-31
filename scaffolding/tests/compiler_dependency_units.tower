@@ -197,6 +197,8 @@ fn unit_mixed_receipts(root: u8*, bedrock: u8*, foundation: u8*, capacity_unit: 
     // The unit without capacity must finish while both peers are held.
     while frontend_units_failed(batch) == 0 {
         units_check(!frontend_units_step(batch, false), "Peers are held");
+        units_check(frontend_units_failed(batch) != 0 || units_memory_snapshot(batch).used_lanes >= count,
+            "The unit without capacity must not succeed");
         thread_sleep_until(clock_now() + UnitAdmissionPauseNanoseconds);
     }
     var first = frontend_units_failed(batch);
