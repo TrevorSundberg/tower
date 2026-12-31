@@ -103,9 +103,9 @@ test() {
     thread_close(small, null);
     assert(thread_of_stack(0x10000) == null, "the thread has ended");
     small.stack = stack_range(0x10010, 0x1fff0);
-    assert(thread_of_stack(0x10010) == small && thread_of_stack(0x1ffef) == small, "a stack may begin and end within a page");
+    assert(thread_of_stack(0x10010) == small && thread_of_stack(0x1fff0 - 1) == small, "a stack may begin and end within a page");
     var endless = stack_range(0x10000, 0x7ffffffff000);
-    assert(stack_holds(endless, 0x7fffffffefff) && !stack_holds(endless, 0x7ffffffff000), "a stack without a limit");
+    assert(stack_holds(endless, 0x7ffffffff000 - 1) && !stack_holds(endless, 0x7ffffffff000), "a stack without a limit");
     assert(!stack_holds(endless, 0x10000) && stack_size(endless) == StackMost * StackPage, "counts from its upper end");
 }
 
