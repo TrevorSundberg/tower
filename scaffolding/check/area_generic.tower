@@ -42,13 +42,7 @@ fn generic_system(check: Check*): void {
     unit(check, "generic/{opcode-system}/check", "tests/native_generic/check.tower");
     unit(check, "generic/{opcode-system}/no-probe", "tests/native_generic/process_probe_none.tower");
     unit(check, "generic/{opcode-system}/foreign", "tests/native_generic/foreign_callee.tower");
-    set(check, "generic-library", "opcodes/threads {opcode-library}");
-    if wasm_guests(check) {
-        // The signals of a program without threads. They are those of the C library.
-        bound_unit(check, "generic/wasm32/signals", "host/work_wasi.tower",
-            "--keep work_signal_open --keep work_signal_close --keep work_signal_post --keep work_signal_try --exports bound");
-        set(check, "generic-library", "generic/wasm32/signals {opcode-library} file:{wasi-libc}");
-    }
+    set(check, "generic-library", wasm_guests(check) ? "{opcode-library}" : "opcodes/threads {opcode-library}");
     generic_guests(check);
     generic_more(check);
     generic_intervals(check);
@@ -62,6 +56,8 @@ fn generic_guests(check: Check*): void {
     var edits = "AB#X12aZ XB#X12aZ AB#X12aZ9876543210 A '' hex:41422358310a0a425a A#X12aZ AB#X12aZ";
     // The usual program of some reads what nobody wrote if its input is shorter than this.
     var full = "AB#X12aZ9876543210 XB#X12aZ9876543210 AB#X12aZ98765432109 AZ#X12aZ98765432109 AB#X12aZ9876543210";
+    var swept: TextBuilder = default; defer swept.dispose();
+    swept.text("sweep:abc sweep:car sweep: ").text(edits);
     var stores = "revisions GDDEH ADDEH EDDEH ADDEH FDDEH DDDEH EEFEH EDDEH GDDEH GDDEH";
     var results = "revisions 7ABCDEFGHI 4ABCDEFGHI 0ABCDEFGHI 4ABCDEFGHI 7ABCDEFGHI 0ABCDEFGHI 7ABCDEFGHI 5ABCDEFGHI 7ABCDEFGHI 1ABCDEFGHI 4ABCDEFGHI 0ABCDEFGHI 7ABCDEFGHI 3ABCDEFGHI 0ABCDEFGHI 4BCDEFGHIJ 1CDEFGHIJK 3DEFGHIJKL 7EFGHIJKLM";
     var slots = "revisions ADE AAE AAF ADF AAG ADG ADE HAE DAE DAF HAF HAG DAG HAE sweep:ADE";
@@ -256,7 +252,7 @@ fn generic_guests(check: Check*): void {
         {name: "rot13", words: "revisions", more: edits, ..default},
         {name: "rot13_unoptimized", words: "revisions sweep:!", more: edits, source: "whole_program_rot13_fixture.tower", options: "--no-optimize", ..default},
         {name: "rolling_hash", words: "revisions abc ab abc abc abd ab! '' '' ab! abc abcdef ab a abc abcd 1Za 1?3 1Za 1Za 1Za 1?3 1Za 1Za",
-            also: "path_length literal_exit loop_decision final_iteration nested_loop quotient range_scan local_resize local_release slot_growth nested_inputs conditional_marker edited_pool growing_write inserted_visit", more: "sweep:abc sweep:car sweep:", ..default},
+            also: "path_length literal_exit loop_decision final_iteration nested_loop quotient range_scan local_resize local_release slot_growth nested_inputs conditional_marker edited_pool growing_write inserted_visit", more: line_text(&swept), ..default},
         {name: "bulk_hash", words: hashed, more: edits, ..default},
         {name: "bulk_hash_unoptimized", words: hashed, more: edits, source: "whole_program_bulk_hash_fixture.tower", options: "--no-optimize", ..default},
         {name: "conditional_copy", words: "revisions !BC !BZ aBZ !BZ !BZ sweep:!BC sweep:aBC sweep:aBC-", more: edits, ..default},

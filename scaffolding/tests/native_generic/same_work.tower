@@ -5,6 +5,7 @@ import ..library.bytes;
 import ..library.bytes_types;
 import ..library.file_system;
 import ..library.libc;
+import ..library.program;
 import ..library.text_builder;
 
 // Compares what two runs of check.tower had to do, by what they printed:

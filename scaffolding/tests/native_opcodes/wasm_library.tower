@@ -24,3 +24,18 @@ export fn atoi(text: u8*): i32 {
     for (var i: usize = 0; text[i] >= b'0' && text[i] <= b'9'; i++) { value = value * 10 + convert(i32, text[i] - b'0'); }
     return value;
 }
+
+// The signals of a program without threads. Nobody else can post one, so a count is enough.
+export fn work_signal_open(): void* {
+    var signal = alloc(u32, 1);
+    if signal != null { *signal = 0; }
+    return signal;
+}
+export fn work_signal_close(signal: void*): void { free(signal); }
+export fn work_signal_post(signal: void*): void { *bits(u32*, signal) += 1; }
+export fn work_signal_try(signal: void*): bool {
+    var count = bits(u32*, signal);
+    if *count == 0 { return false; }
+    *count -= 1;
+    return true;
+}
