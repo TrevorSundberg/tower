@@ -21,12 +21,32 @@ fn area_execution(check: Check*): void {
     suite(check, "functions", "Function values: typed calls, nullability, staging, cache, round trips and worker determinism pass.");
     suite(check, "negation", "Integer negation: zero, signed minima, unsigned wrapping, staging and Foundation pass.");
     suite(check, "floating", "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.");
+    suite(check, "retained-sources", "Retained source edits/repeats/failure repair and suspended execution replacement: exact results and zero owners passed.");
     // The program finds its files no matter where it runs, also among them.
     reading_step(check, {name: "execution/floating in the compiler's folder", run: "{build}/execution/suites{exe} {scaffolding} floating",
         folder: "{scaffolding}", shows: "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.", ..default});
+    declared_tests(check);
     small_programs(check);
     package_checks(check, "development package", "");
     package_checks(check, "package without Clang", "PATH={build}/without-clang");
+}
+
+// Tests in a source and in its companion files, and the fixtures that the compiler has to refuse,
+// for 1 and for 4 threads of the compiler.
+fn declared_tests(check: Check*): void {
+    var counts: u8*[2] = {"1", "4"};
+    var sizes: u8*[2] = {"4", "8"};
+    foreach (var count in &counts) {
+        set(check, "count", count);
+        reading_step(check, {name: "execution/tests in a source, workers {count}", run: "{build}/execution/suites{exe} {scaffolding} test-declarations {count} source",
+            shows: "Registered fixture stdout\nTests in sources and their companion files pass, workers: {count}", ..default});
+        foreach (var bytes in &sizes) {
+            set(check, "bytes", bytes);
+            reading_step(check, {name: "execution/refused fixtures, {bytes} byte pointers, workers {count}",
+                run: "{build}/execution/suites{exe} {scaffolding} test-declarations {count} {bytes}",
+                shows: "fixtures refused for {bytes} byte pointers, workers: {count}", ..default});
+        }
+    }
 }
 
 // Programs that the compiler runs itself.

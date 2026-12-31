@@ -166,10 +166,10 @@ fn fixture_file_checks(modules: void*, root: u8*): void {
     fixture_memory_trial(modules, &selection, source, 0, "0\n1\n");
 }
 
-// Exercise the ordinary companion bodies under both guest ABIs. A null file
+// Exercise the ordinary companion bodies under a guest ABI. A null file
 // probe admits only registered companions and data; each child shares the
 // declaration world's budget, whose teardown checks memory and worker leases.
-fn fixture_diagnostic_profiles(modules: void*, root: u8*): void {
+fn fixture_diagnostic_profile(modules: void*, root: u8*, width: u32): usize {
     var directory = "/tests/semantic_invalid/";
     var files: u8*[3] = {"staged_rejections.tower", "staged_rejections_test.tower", "staged_rejections.fixtures"};
     var data: vector(u8) = default;
@@ -206,25 +206,24 @@ fn fixture_diagnostic_profiles(modules: void*, root: u8*): void {
     units_read(root, "/tests/semantic_invalid/staged_rejections.tower", &source);
     frontend_modules_configure(modules, entry, root);
     var rule = test_file_default_rule();
-    for (var width: u32 = 4; width <= 8; width *= 2) {
-        var selection: TestFileSelection = default;
-        defer test_file_selection_dispose(&selection);
-        execution_check(frontend_test_selection_open(&selection, &rule, entry), "open diagnostic fixtures");
-        var discovery: TestFileDiscovery = {selection: &selection, ..default};
-        var session: ExecutionSession = default;
-        defer execution_session_close(&session);
-        {
-            var previous = frontend_modules_swap_test_discovery(modules, &discovery);
-            defer frontend_modules_swap_test_discovery(modules, previous);
-            var compiled = execution_session_compile_tests(&session, source.data, source.length, width, modules);
-            if !compiled { puts(session.error.data ?? "Fixture compilation failed"); }
-            execution_check(compiled && subjects != 0 && session.program.test_count != 0, "compile diagnostic tests");
-        }
-        var access: ExecutionFixtureAccess = {selection: &selection, modules: modules};
-        session.fixtures = &access;
-        var rejected = run_file_fixture(&session, subjects * 100000);
-        if session.machine.failed { puts(session.error.data ?? "Registered fixture failed without a diagnostic"); }
-        execution_check(session.machine.done && !session.machine.failed, "registered diagnostic fields and guest ownership");
-        execution_check(rejected == subjects, "check each declared rejection");
+    var selection: TestFileSelection = default;
+    defer test_file_selection_dispose(&selection);
+    execution_check(frontend_test_selection_open(&selection, &rule, entry), "open diagnostic fixtures");
+    var discovery: TestFileDiscovery = {selection: &selection, ..default};
+    var session: ExecutionSession = default;
+    defer execution_session_close(&session);
+    {
+        var previous = frontend_modules_swap_test_discovery(modules, &discovery);
+        defer frontend_modules_swap_test_discovery(modules, previous);
+        var compiled = execution_session_compile_tests(&session, source.data, source.length, width, modules);
+        if !compiled { puts(session.error.data ?? "Fixture compilation failed"); }
+        execution_check(compiled && subjects != 0 && session.program.test_count != 0, "compile diagnostic tests");
     }
+    var access: ExecutionFixtureAccess = {selection: &selection, modules: modules};
+    session.fixtures = &access;
+    var rejected = run_file_fixture(&session, subjects * 100000);
+    if session.machine.failed { puts(session.error.data ?? "Registered fixture failed without a diagnostic"); }
+    execution_check(session.machine.done && !session.machine.failed, "registered diagnostic fields and guest ownership");
+    execution_check(rejected == subjects, "check each declared rejection");
+    return rejected;
 }
