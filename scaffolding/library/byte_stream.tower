@@ -114,3 +114,26 @@ fn ByteWindow_forget(window: ByteWindow*): FormatError {
     window.given = 0;
     return FormatError.None;
 }
+
+// Bytes that can be read at any place, such as a file. `read` fills all of them or fails.
+struct ByteStorage {
+    context: void*;
+    size: u64;
+    read: function(FormatError, void*, u64, u8*, usize);
+}
+fn ByteStorage_load(storage: ByteStorage*, at: u64, out: u8*, count: usize): FormatError {
+    if at > storage.size || convert(u64, count) > storage.size - at { return FormatError.Truncated; }
+    return count == 0 ? FormatError.None : storage.read(storage.context, at, out, count);
+}
+// The bytes from `at` to `end`, as what a decoder reads.
+struct ByteSection { storage: ByteStorage*; at: u64; end: u64; }
+fn ByteSection_source(section: ByteSection*): ByteSource { return {context: section, read: byte_section_read}; }
+fn byte_section_read(context: void*, out: u8*, room: usize, count: usize*): FormatError {
+    var section = bits(ByteSection*, context);
+    var left = section.end - section.at;
+    var part = left < convert(u64, room) ? convert(usize, left) : room;
+    try section.storage.load(section.at, out, part);
+    section.at += convert(u64, part);
+    *count = part;
+    return FormatError.None;
+}

@@ -1,0 +1,175 @@
+import library.testing;
+import archive_cases;
+import archive_entry;
+import byte_stream;
+import byte_stream_cases;
+import bytes;
+import bytes_types;
+import format_error;
+import gzip_decode;
+import tar_read;
+import text_builder;
+
+// Archives that Python's tarfile wrote, packed with gzip: the common format, GNU tar's and POSIX's.
+var TarUstar: u8* = "1f8b080000000000020aed98cb6e83301045bdee5724ea3e7e7bd2cf495aa2a298878048c9dfd741b80b9a452a1543c53d1b5fb141f2d178ecd97136392240d6f66b60bcf6591aab0c9130fd77278d611bcb127069bb43137ec9d64957559e2fcf3f39f84fe7bfb994b3fa976ae49fac20b611f03f39af5b7ecc4bde7ebe30b0d6facf8ababb4d5bff2e34f4a7cf7f2984d6a8ff64fe8fbe7a3fcfe65ffeecff1412fca7e00a564d5fff45d5646cb6fa57469971fd3b8bf33f0937000000dface9fc3f55fe236b84e243d03198186c0c2e068a611fc3db10a48841f253eeb35d77ed9e78ff8dfbbf56ced87fdefffb8bd5b03d7157845c9cffc7c6c0aadeffeda198f1feff60fe23b50af52f530ca731fff1dce7e57962ff44f49bf99fbecf7fd4c4eae17ff05fe7f5a2ea3fbcff4df0eff0fe0700000000f873be00d92ab27100280000";
+var TarGnu: u8* = "1f8b080000000000020aeddabb6ec230140660cf7d8a549d135fe24bbb752f2f11dad04698048550c1dbd744355201a9cd60276afe6fc911030c3fc7c736649404c71ca354ff742e9f7dcda512d21826fbd7356792248a44b0df75459b2464a6baa6b1747af91b81fce3e5dfeeeb51f3e7e2227f23a5210943fec13ddcd36555d3ddc71d81b9f67fb9d976c7b0fdafa51cb0fe1b6372f47fb4fc97b6795d8f963fbf957fce907f0c0798b5beff374d5b92d1fa5f48b7d9bfe87fcdb1fe4771040080b339adff19cde8f3a2a9df1755bd0e38ff6fccfdf3f98f1bf1e32c78daff2b459205e67f9cf3dfaab16f65cb982fb82f842f725f485f285f685f185f3cfae2e9bbe0fe9db97be7ca965977e870f5329bfc7fbdffb9dcff0bc335ee7fa3406bcedb14e6bf1037e63fc7fc8fb6fe17e967d91e53ebbe06695d6cca74a417b0f8fccbfc07cfffdc1d0970ff1f055a10fd4f772ef9f1eeffaf7fffe55c6877fee731fe9c82f96fa90db7f7f3f91b6306e4cff2d3efbf2270f4c87f22fb7faeaef7ff82242f98ffc161eb8ff94f57451bf23306afff39d7a7ff7f8b185f3dcc7f4bb7d57652fb3f66b47b241aeb3f0000000000000000000000000000c09f7c012b402dfd00500000";
+var TarPax: u8* = "1f8b080000000000020aed9acd4e8340148559fb1418d774fe195d185dbaf415a8524b4a81506adaf7f14d7c3107749a4a9bd49accd084f36db861018bc3b9e7ce30131238871ab452ddd5d0bf7635938a4bada9eceec74cca20548107d6ab26a9cd2b8371d294654e2e4f7f1d437f7ffad7eb6250fd19efe9af15d54148a1bf736eaec9342bc86a7e1580b1fa3f5d56cdd6adff6313e87feeff8c5221e07f6ffa4ff3f2653198feec30ffb5a9a0bf0f3660d474fe5f96751a0ce67f2eb9ecfb3f56e8ff5ed8020000d831a6fe3f2113f2f89c6c9ed2e435addde5ff91dcdfadff3815bfd6826645c09999ff37c87fe730c1c22a69e6f7dd20382b73f315506a0b660b6e0b610b690b658bd816da16b7b6b8fb29987d32334fcef274d26c1a6c3c0dbefe772cfbc9fd9ffefccf35e7d8fff5e3ff238e842b90ff5ef35f1cc97f81fcf7e27fa5f6f23f89ded37a1be565f11615c9328d06ba81b9c06bfe3b16f5ecfc17a62560ffdf0bc79c075720ff7de67febff83fc67c87f1f70ba17ff9f1f08de31e6ff83dbae7f32ffcdb0dfffffa715f2df9bfedfbe8719c6aaffca4c7ec180fe3f38ffc50437fe673e0ea7c2ff39c9b362e1587fadf539e7ff447bfe8b3b961efa5fcafe1f3f9cff39e67f1f3025c3d6fedd2200db7fe3ecffb3a476f98eb3fbbf60edb810721f5f1bf23f2755565dd4fc67d67fd2e47f8cfe0f00000000000000000000000000fc8b2f8ea1aa2f00500000";
+
+fn tar_append(context: void*, data: u8*, length: usize): FormatError {
+    return bytes_append(bits(ByteBuffer*, context), data, length) ? FormatError.None : FormatError.OutOfMemory;
+}
+fn tar_unpack(text: u8*, out: ByteBuffer*): void {
+    var packed: ByteBuffer = default; defer bytes_dispose(&packed);
+    stream_unhex(text, &packed);
+    var input = byte_input(packed.data, packed.length);
+    assert(gzip_decode(&input, {context: out, write: tar_append}) == FormatError.None);
+}
+// Writes the first `length` bytes in pieces and then says that this was all.
+fn tar_pieces(archive: ByteBuffer*, length: usize, piece: usize, log: ArchiveLog*): FormatError {
+    log.text.clear();
+    log.left = 0;
+    var tar: TarReader = {visitor: log.visitor(), ..default};
+    defer tar.dispose();
+    var sink = tar.sink();
+    for (var at: usize = 0; at < length; at += piece) {
+        try sink.write(sink.context, archive.data + at, length - at < piece ? length - at : piece);
+    }
+    return tar.finish();
+}
+fn tar_case(text: u8*, wanted: u8*): void {
+    var archive: ByteBuffer = default; var log: ArchiveLog = default;
+    defer { bytes_dispose(&archive); log.text.dispose(); }
+    tar_unpack(text, &archive);
+    var pieces: usize[4] = {archive.length, 1, 700, 512};
+    foreach (var piece in &pieces) {
+        assert(tar_pieces(&archive, archive.length, piece, &log) == FormatError.None);
+        archive_log_check(&log, wanted);
+    }
+}
+
+var TarFirst: u8* = "folder ./\nfolder tool/\nfile tool/run 83598621*\nfile tool/empty 0\nfile tool/block 990604637\nfile tool/more 183845953\n";
+fn tar_list(middle: u8*, end: u8*): TextBuilder {
+    var list: TextBuilder = default;
+    list.text(TarFirst).text(middle).text("same tool/same -> tool/run\nlink tool/link -> run\n").text(end).text("other tool/pipe\n");
+    return list;
+}
+var TarLong1: u8* = "file tool/folder00/folder01/folder02/folder03/folder04/folder05/folder06/folder07/folder08/folder09/folder10/folder11/file.txt 2454873071\n";
+var TarLong2: u8* = "file tool/a-very-long-name-a-very-long-name-a-very-long-name-a-very-long-name-a-very-long-name-a-very-long-name-a-very-long-name-a-very-long-name-.txt 2935175370\n";
+var TarFar: u8* = "link tool/far -> a-very-long-name-a-very-long-name-a-very-long-name-a-very-long-name-a-very-long-name-a-very-long-name-a-very-long-name-a-very-long-name-.txt\n";
+
+test() {
+    var list = tar_list(TarLong1, ""); defer list.dispose();
+    tar_case(TarUstar, list.c_text());
+}
+test() {
+    var middle: TextBuilder = default; defer middle.dispose();
+    middle.text(TarLong1).text(TarLong2);
+    var list = tar_list(middle.c_text(), TarFar); defer list.dispose();
+    tar_case(TarGnu, list.c_text());
+}
+test() {
+    var middle: TextBuilder = default; defer middle.dispose();
+    middle.text(TarLong1).text(TarLong2).text("file tool/ä.txt 2310764162\n");
+    var list = tar_list(middle.c_text(), TarFar); defer list.dispose();
+    tar_case(TarPax, list.c_text());
+}
+
+// An archive that stops anywhere is never complete, and a header has a checksum.
+test() {
+    var archive: ByteBuffer = default; var log: ArchiveLog = default;
+    defer { bytes_dispose(&archive); log.text.dispose(); }
+    tar_unpack(TarPax, &archive);
+    var end = archive.length;
+    while archive.data[end - 1] == 0 { end--; }
+    end += (512 - end % 512) % 512;
+    for (var cut: usize = 0; cut < end; cut += 256) {
+        assert(tar_pieces(&archive, cut, 10000, &log) == FormatError.Truncated, "cut");
+    }
+    assert(tar_pieces(&archive, end + 512, 10000, &log) == FormatError.None, "the first block of zeros is the end");
+    for (var at: usize = 512; at < 1024; at += 7) {
+        archive.data[at] ^= 4;
+        var error = tar_pieces(&archive, archive.length, 10000, &log);
+        assert(error == FormatError.BadChecksum || (at >= 768 && at < 774 && error == FormatError.BadSignature), "a changed header");
+        archive.data[at] ^= 4;
+    }
+}
+
+// Writes the checksum of a header that a test has changed.
+fn tar_seal(header: u8*): void {
+    fill(header + 148, b' ', 8);
+    var sum: u32 = 0;
+    for (var i: usize = 0 .. 512) { sum += convert(u32, header[i]); }
+    for (var i: usize = 0 .. 6) { header[153 - i] = b'0' + convert(u8, (sum >> (convert(u32, i) * 3)) & 7); }
+    header[154] = 0;
+}
+// "tool/block" with another size field, and other types.
+test() {
+    var archive: ByteBuffer = default; var log: ArchiveLog = default;
+    defer { bytes_dispose(&archive); log.text.dispose(); }
+    tar_unpack(TarUstar, &archive);
+    var header = archive.data + 5 * 512;
+    assert(header[0] == b't' && header[5] == b'b', "tool/block");
+    fill(header + 124, 0, 12);
+    header[124] = 128; header[134] = 2;                       // 512 as a binary number
+    tar_seal(header);
+    assert(tar_pieces(&archive, archive.length, 1000, &log) == FormatError.None, "a binary size");
+    header[127] = 1;
+    tar_seal(header);
+    assert(tar_pieces(&archive, archive.length, 1000, &log) == FormatError.Corrupt, "more than 64 bits");
+    header[124] = 255;
+    tar_seal(header);
+    assert(tar_pieces(&archive, archive.length, 1000, &log) == FormatError.Corrupt, "less than nothing");
+    copy(header + 124, "00000001000", 12);
+    header[156] = b'S';
+    tar_seal(header);
+    assert(tar_pieces(&archive, archive.length, 1000, &log) == FormatError.Unsupported, "a sparse file");
+    header[156] = b'5';
+    tar_seal(header);
+    assert(tar_pieces(&archive, archive.length, 1000, &log) == FormatError.Unsupported, "a folder with contents");
+    header[156] = b'L';
+    copy(header + 124, "77777777777", 12);
+    tar_seal(header);
+    assert(tar_pieces(&archive, archive.length, 1000, &log) == FormatError.TooLarge, "a name of 8 GB");
+}
+// Texts about the next entry: "tool/more" gets another size and name.
+fn tar_text_case(type: u8, text: u8*, wanted: FormatError, line: u8*): void {
+    var archive: ByteBuffer = default; var log: ArchiveLog = default;
+    defer { bytes_dispose(&archive); log.text.dispose(); }
+    tar_unpack(TarUstar, &archive);
+    var header = archive.data + 5 * 512;
+    var data = header + 512;
+    fill(data, 0, 512);
+    var length: usize = 0;
+    while text[length] != 0 { data[length] = text[length]; length++; }
+    fill(header + 124, b'0', 11);
+    header[133] = b'0' + convert(u8, length / 8 % 8); header[134] = b'0' + convert(u8, length % 8);
+    header[132] = b'0' + convert(u8, length / 64);
+    header[156] = type;
+    tar_seal(header);
+    assert(tar_pieces(&archive, archive.length, 1000, &log) == wanted, "the result");
+    if wanted == FormatError.None { assert(span_find_text(log.text.c_text(), line), "the entry"); }
+}
+fn span_find_text(text: u8*, line: u8*): bool {
+    for (var at: usize = 0; text[at] != 0; at++) {
+        var i: usize = 0;
+        while line[i] != 0 && text[at + i] == line[i] { i++; }
+        if line[i] == 0 { return true; }
+    }
+    return false;
+}
+test() {
+    tar_text_case(b'x', "14 path=a\nb/c\n", FormatError.None, "file a\nb/c 183845953\n");
+    tar_text_case(b'x', "13 size=1300\n13 mtime=1.5\n", FormatError.None, "file tool/more 183845953\n");
+    tar_text_case(b'L', "other/name", FormatError.None, "file other/name 183845953\n");
+    tar_text_case(b'g', "12 comment=x\n", FormatError.Corrupt, "");
+    tar_text_case(b'g', "13 comment=x\n", FormatError.None, "file tool/more 183845953\n");
+    tar_text_case(b'g', "10 path=x\n", FormatError.Unsupported, "");
+    tar_text_case(b'x', "22 GNU.sparse.major=1\n", FormatError.Unsupported, "");
+    tar_text_case(b'x', "8 path=\n", FormatError.Corrupt, "");
+    tar_text_case(b'x', "2 \n", FormatError.Corrupt, "");
+    tar_text_case(b'x', "0 \n", FormatError.Corrupt, "");
+    tar_text_case(b'x', "path=x\n", FormatError.Corrupt, "");
+    tar_text_case(b'x', "9 size=x\n", FormatError.Corrupt, "");
+    tar_text_case(b'x', "99999999999999999999999 path=x\n", FormatError.Corrupt, "");
+    tar_text_case(b'Y', "x", FormatError.Unsupported, "");
+}

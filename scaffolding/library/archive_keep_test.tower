@@ -1,0 +1,70 @@
+import library.testing;
+import archive_entry;
+import archive_keep;
+import byte_span;
+import bytes;
+import bytes_types;
+
+fn keep_case(words: u8*, path: u8*, wanted: u8*): void {
+    var keep: ArchiveKeep = default; var out: ByteBuffer = default;
+    defer { keep.dispose(); bytes_dispose(&out); }
+    var list = span_split(words, " ");
+    if words[0] != 0 { foreach (var &word in &list) { assert(!keep_word_wrong(word) && keep.add(*word)); } }
+    var found = keep.place(path, &out);
+    assert(found == (wanted != null) && (!found || span_equal({data: out.data, length: out.length}, wanted)), path);
+    var used = false;
+    foreach (var one in &keep.used) { used ||= one; }
+    assert(used == (found && words[0] != 0), "used");
+}
+test() {
+    keep_case("", "./a/b", "a/b");
+    keep_case("", "a/b/", "a/b");
+    keep_case("", "./", "");
+    keep_case("a/b", "a/b", "a/b");
+    keep_case("a/b", "./a/b", "a/b");
+    keep_case("a/b", "a/b/c", null);
+    keep_case("a/b", "a/bc", null);
+    keep_case("a/b/", "a/b/c/d", "a/b/c/d");
+    keep_case("a/b/", "a/b/", null);
+    keep_case("a/b/", "a/bc", null);
+    keep_case("x a/b=c", "a/b", "c");
+    keep_case("a/=", "a/b/c", "b/c");
+    keep_case("a/b/=x/", "a/b/c", "x/c");
+    keep_case("a/b=first a/=second/", "a/b", "first");
+    keep_case("a/b=first a/=second/", "a/c", "second/c");
+    assert(keep_word_wrong("=") && keep_word_wrong("=a") && keep_word_wrong("a=") && keep_word_wrong("a/=b") && keep_word_wrong("a=b/"));
+    assert(keep_word_wrong(""));
+}
+
+test() {
+    var good: u8*[8] = {"a", "a/b.c", ".hidden/..b", "a b/c-d_e+f,g@h", "console", "com", "com10", "nullify.txt"};
+    foreach (var path in &good) { assert(archive_path_safe(path), path); }
+    var bad: u8*[30] = {"", "/a", "../a", "a/../b", "a/..", "a//b", "a/", "./a", "a/./b", "C:/a", "C:a", "a:b", "a\\b", "..\\a",
+        "a.", "a./b", "a ", "a /b", "nul", "NUL.txt", "a/con", "a/Aux.h/b", "com1", "lpt9.x", "COM0", "nul .txt", "a?", "a*b", "a|b", "a\nb"};
+    foreach (var path in &bad) { assert(!archive_path_safe(path), path); }
+    assert(archive_path_safe("ä/b"), "a letter with two dots");
+    var control: u8[3] = {b'a', 0, b'b'};
+    assert(!archive_path_safe({data: &control[0], length: 3}), "a NUL");
+    control[1] = 127;
+    assert(!archive_path_safe({data: &control[0], length: 3}), "a control character");
+}
+
+fn link_case(kind: ArchiveKind, path: u8*, target: u8*, wanted: u8*): void {
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    var entry: ArchiveEntry = {kind: kind, path: path, target: target, ..default};
+    var found = archive_link(&entry, &out);
+    assert(found == (wanted != null) && (!found || span_equal(out.data, wanted)), target);
+}
+test() {
+    link_case(ArchiveKind.SymbolicLink, "bin/ld.lld", "lld", "bin/lld");
+    link_case(ArchiveKind.SymbolicLink, "./bin/npm", "../lib/./npm.js", "lib/npm.js");
+    link_case(ArchiveKind.SymbolicLink, "a/b/c", "../../d/", "d");
+    link_case(ArchiveKind.SymbolicLink, "a", "b//c", "b/c");
+    link_case(ArchiveKind.SymbolicLink, "a", "../b", null);
+    link_case(ArchiveKind.SymbolicLink, "a/b", "../../c", null);
+    link_case(ArchiveKind.SymbolicLink, "a/b", "..", null);
+    link_case(ArchiveKind.SymbolicLink, "a/b", "/etc/passwd", null);
+    link_case(ArchiveKind.SymbolicLink, "a/b", "", null);
+    link_case(ArchiveKind.HardLink, "a/b/c", "./a/d", "a/d");
+    link_case(ArchiveKind.HardLink, "a/b/c", "../d", null);
+}

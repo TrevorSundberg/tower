@@ -1,0 +1,176 @@
+import tower;
+import archive_entry;
+import byte_stream;
+import bytes;
+import bytes_types;
+import crc32;
+import format_error;
+import inflate;
+import unaligned;
+import zip_archive;
+
+// Reads ZIP archives, also those over 4 GB (ZIP64), in the order of their directory:
+//
+//     var zip: ZipReader = default;
+//     defer zip.dispose();
+//     try zip.open(&storage);
+//     while zip.left != 0 {
+//         try zip.next();
+//         ... zip.entry
+//         try zip.read(sink);     // if its contents are wanted
+//     }
+//
+// Encrypted files, archives in several parts and other methods than Stored and Deflate are
+// Unsupported.
+
+struct ZipReader {
+    storage: ByteStorage*;
+    directory: ByteBuffer;
+    at: usize;
+    left: u64;             // entries that next() has not told about
+    entry: ArchiveEntry;   // the current one. Its path is valid until next()
+    path: ByteBuffer;
+    method: u32;
+    crc: u32;
+    packed: ByteSection;   // where its contents are
+    encrypted: bool;
+}
+var ZipDirectoryLimit: u64 = 268435456;
+var ZipLocalBytes: usize = 30;
+var ZipCentralBytes: usize = 46;
+var ZipEndBytes: usize = 22;
+var ZipEnd64Bytes: usize = 56;
+var ZipLocator64Bytes: usize = 20;
+var ZipEnd64: u32 = 101075792;
+var ZipLocator64: u32 = 117853008;
+
+fn zip_short(data: u8*): u32 { return convert(u32, data[0]) | convert(u32, data[1]) << 8; }
+
+fn ZipReader_dispose(zip: ZipReader*): void { bytes_dispose(&zip.directory); bytes_dispose(&zip.path); }
+
+fn ZipReader_open(zip: ZipReader*, storage: ByteStorage*): FormatError {
+    zip.storage = storage;
+    if storage.size < convert(u64, ZipEndBytes) { return FormatError.BadSignature; }
+    // A comment of up to 65535 bytes may follow the last record.
+    var length = ZipEndBytes + 65535;
+    if storage.size < convert(u64, length) { length = convert(usize, storage.size); }
+    var start = storage.size - convert(u64, length);
+    var tail: ByteBuffer = default; defer bytes_dispose(&tail);
+    if !bytes_reserve(&tail, length) { return FormatError.OutOfMemory; }
+    try storage.load(start, tail.data, length);
+    var at = length - ZipEndBytes;
+    while load_u32(tail.data + at) != convert(u32, ZipSignature.End)
+        || at + ZipEndBytes + convert(usize, zip_short(tail.data + at + 20)) != length {
+        if at == 0 { return FormatError.BadSignature; }
+        at--;
+    }
+    var end = tail.data + at;
+    var part = zip_short(end + 4); var count = convert(u64, zip_short(end + 10));
+    var size = convert(u64, load_u32(end + 12)); var offset = convert(u64, load_u32(end + 16));
+    if at >= ZipLocator64Bytes && load_u32(end - ZipLocator64Bytes) == ZipLocator64 {
+        var record: u8[56];
+        try storage.load(load_u64(end - ZipLocator64Bytes + 8), &record[0], sizeof(record));
+        if load_u32(&record[0]) != ZipEnd64 { return FormatError.Corrupt; }
+        part = load_u32(&record[16]); count = load_u64(&record[32]);
+        size = load_u64(&record[40]); offset = load_u64(&record[48]);
+    }
+    if part != 0 { return FormatError.Unsupported; }
+    if size > ZipDirectoryLimit { return FormatError.TooLarge; }
+    if count > size / convert(u64, ZipCentralBytes) { return FormatError.Corrupt; }
+    zip.directory.length = 0;
+    if !bytes_reserve(&zip.directory, convert(usize, size) + 1) { return FormatError.OutOfMemory; }
+    try storage.load(offset, zip.directory.data, convert(usize, size));
+    zip.directory.length = convert(usize, size);
+    zip.at = 0;
+    zip.left = count;
+    return FormatError.None;
+}
+
+fn ZipReader_next(zip: ZipReader*): FormatError {
+    var left = zip.directory.length - zip.at;
+    var record = zip.directory.data + zip.at;
+    if zip.left == 0 || left < ZipCentralBytes || load_u32(record) != convert(u32, ZipSignature.Central) { return FormatError.Corrupt; }
+    var name_length = convert(usize, zip_short(record + 28));
+    var extra_length = convert(usize, zip_short(record + 30));
+    var length = ZipCentralBytes + name_length + extra_length + convert(usize, zip_short(record + 32));
+    if length > left { return FormatError.Corrupt; }
+    zip.at += length;
+    zip.left--;
+
+    zip.encrypted = (record[8] & 1) != 0;
+    zip.method = zip_short(record + 10);
+    zip.crc = load_u32(record + 16);
+    var packed = convert(u64, load_u32(record + 20)); var size = convert(u64, load_u32(record + 24));
+    var header = convert(u64, load_u32(record + 42));
+    // Whatever has no room above follows here, always in this order.
+    var full = convert(u64, maxof(u32));
+    var extra = record + ZipCentralBytes + name_length;
+    for (var at: usize = 0; at + 4 <= extra_length;) {
+        var part_length = convert(usize, zip_short(extra + at + 2));
+        if part_length > extra_length - at - 4 { return FormatError.Corrupt; }
+        if zip_short(extra + at) == 1 {
+            var numbers: u64*[3] = {&size, &packed, &header};
+            var from = at + 4;
+            foreach (var number in &numbers) {
+                if *number != full { continue; }
+                if from + 8 > at + 4 + part_length { return FormatError.Corrupt; }
+                *number = load_u64(extra + from);
+                from += 8;
+            }
+        }
+        at += 4 + part_length;
+    }
+
+    zip.path.length = 0;
+    if !bytes_append(&zip.path, record + ZipCentralBytes, name_length) || !bytes_push(&zip.path, 0) { return FormatError.OutOfMemory; }
+    zip.path.length--;
+    for (var i: usize = 0 .. name_length) { if zip.path.data[i] == 0 { return FormatError.Corrupt; } }
+    zip.entry = {path: zip.path.data, size: size, ..default};
+    // Only archives from Unix have a type and permissions here.
+    var mode: u32 = record[5] == 3 ? load_u32(record + 38) >> 16 : 0;
+    var type = mode & 61440;
+    if name_length != 0 && zip.path.data[name_length - 1] == b'/' { zip.entry.kind = ArchiveKind.Folder; }
+    else if type != 0 && type != 32768 { zip.entry.kind = ArchiveKind.Other; }
+    zip.entry.executable = (mode & 73) != 0;
+    if zip.entry.kind != ArchiveKind.File { zip.entry.size = 0; }
+    // Its own header has another length than the entry here.
+    var local: u8[30];
+    try zip.storage.load(header, &local[0], sizeof(local));
+    if load_u32(&local[0]) != convert(u32, ZipSignature.Local) { return FormatError.Corrupt; }
+    var start = header + convert(u64, ZipLocalBytes) + convert(u64, zip_short(&local[26])) + convert(u64, zip_short(&local[28]));
+    if start > zip.storage.size || packed > zip.storage.size - start { return FormatError.Truncated; }
+    zip.packed = {storage: zip.storage, at: start, end: start + packed};
+    return FormatError.None;
+}
+
+struct ZipContents { sink: ByteSink; crc: u32; left: u64; }
+fn zip_contents_write(context: void*, data: u8*, length: usize): FormatError {
+    var contents = bits(ZipContents*, context);
+    if convert(u64, length) > contents.left { return FormatError.Corrupt; }
+    contents.left -= convert(u64, length);
+    contents.crc = crc32_update(contents.crc, data, length);
+    return contents.sink.write(contents.sink.context, data, length);
+}
+// The contents of the current entry, checked. The sink can have all of them before an error.
+fn ZipReader_read(zip: ZipReader*, sink: ByteSink): FormatError {
+    if zip.entry.kind != ArchiveKind.File { return FormatError.None; }
+    if zip.encrypted { return FormatError.Unsupported; }
+    var contents: ZipContents = {sink: sink, left: zip.entry.size, ..default};
+    var section = zip.packed;
+    var input: ByteInput = default;
+    try input.open(section.source());
+    defer input.dispose();
+    if zip.method == convert(u32, ZipMethod.Deflate) {
+        try inflate_stream(&input, {context: &contents, write: zip_contents_write});
+        try input.need(1);
+        if input.at != input.end { return FormatError.Corrupt; }
+    } else if zip.method == convert(u32, ZipMethod.Stored) {
+        while true {
+            try input.need(1);
+            if input.at == input.end { break; }
+            try zip_contents_write(&contents, input.data + input.at, input.end - input.at);
+            input.at = input.end;
+        }
+    } else { return FormatError.Unsupported; }
+    return contents.left != 0 ? FormatError.Corrupt : contents.crc != zip.crc ? FormatError.BadChecksum : FormatError.None;
+}

@@ -1,0 +1,128 @@
+import tower;
+import archive_entry;
+import byte_span;
+import bytes;
+import bytes_types;
+import vector;
+import zip_archive;
+
+// Which files of an archive are wanted and where they go. Each word of the list is one of
+//
+//     bin/clang               this file, where it is
+//     bin/clang-19=bin/clang  this file under another name
+//     lib/clang/              everything in this folder
+//     package/bin/=bin/       everything in it, in another folder. "package/=" is the top one
+//
+// The first word that fits counts. An empty list keeps everything.
+
+struct ArchiveKeep {
+    words: vector(ByteSpan);   // borrowed
+    used: vector(bool);        // the archive had something for this word
+}
+fn ArchiveKeep_dispose(keep: ArchiveKeep*): void { vector_dispose(&keep.words); vector_dispose(&keep.used); }
+// False if there is no memory.
+fn ArchiveKeep_add(keep: ArchiveKeep*, word: ByteSpan): bool { return vector_push(&keep.words, word) && vector_push(&keep.used, false); }
+
+fn keep_split(word: ByteSpan, from: ByteSpan*, to: ByteSpan*): void {
+    var equals: usize;
+    var found = span_find(word, "=", 0, &equals);
+    *from = found ? span_slice(word, 0, equals) : word;
+    *to = found ? span_slice(word, equals + 1, word.length) : word;
+}
+// A word that cannot mean anything.
+fn keep_word_wrong(word: ByteSpan): bool {
+    var from: ByteSpan; var to: ByteSpan;
+    keep_split(word, &from, &to);
+    var folder = span_ends_with(from, "/");
+    return from.length == 0 || (folder ? to.length != 0 && !span_ends_with(to, "/") : to.length == 0 || span_ends_with(to, "/"));
+}
+
+// Replaces out by the path of a file of the archive in the folder of what is unpacked. False
+// if it is not wanted. An empty path means that there was no memory.
+fn ArchiveKeep_place(keep: ArchiveKeep*, path: ByteSpan, out: ByteBuffer*): bool {
+    path = archive_plain(path);
+    out.length = 0;
+    if keep.words.length == 0 { bytes_append(out, path.data, path.length) && bytes_push(out, 0) && keep_end(out); return true; }
+    for (var i: usize = 0 .. keep.words.length) {
+        var from: ByteSpan; var to: ByteSpan;
+        keep_split(keep.words.data[i], &from, &to);
+        var folder = span_ends_with(from, "/");
+        if folder ? path.length <= from.length || !span_starts_with(path, from) : !span_equal(path, from) { continue; }
+        keep.used.data[i] = true;
+        var rest = folder ? path.length - from.length : 0;
+        if !bytes_append(out, to.data, to.length) || !bytes_append(out, path.data + from.length, rest) || !bytes_push(out, 0) { out.length = 0; }
+        else { out.length--; }
+        return true;
+    }
+    return false;
+}
+fn keep_end(out: ByteBuffer*): bool { out.length--; return true; }
+
+// Without "./" at the start and "/" at the end. Tar archives often have both.
+fn archive_plain(path: ByteSpan): ByteSpan {
+    while span_starts_with(path, "./") { path = span_slice(path, 2, path.length); }
+    if span_ends_with(path, "/") { path.length--; }
+    return path.length == 1 && path.data[0] == b'.' ? default : path;
+}
+
+// Whether a relative path names the same new file inside of a folder on every system. That
+// excludes everything that leads outside, and what Windows takes for a device or a stream.
+fn archive_path_safe(path: ByteSpan): bool {
+    if !zip_name_valid(path.data, path.length) { return false; }
+    var from: usize = 0;
+    for (var at: usize = 0; at <= path.length; at++) {
+        if at != path.length && path.data[at] != b'/' {
+            var c = path.data[at];
+            if c < 32 || c == 127 || c == b'<' || c == b'>' || c == b'"' || c == b'|' || c == b'?' || c == b'*' { return false; }
+            continue;
+        }
+        var last = path.data[at - 1];
+        if last == b'.' || last == b' ' || device_name(span_slice(path, from, at)) { return false; }
+        from = at + 1;
+    }
+    return true;
+}
+// "NUL" and the like are devices in every folder of Windows, also as "nul.txt".
+fn device_name(name: ByteSpan): bool {
+    var letters: u8[4]; var length: usize = 0;
+    while length < name.length && name.data[length] != b'.' && name.data[length] != b' ' {
+        if length == sizeof(letters) { return false; }
+        var c = name.data[length];
+        letters[length] = c >= b'A' && c <= b'Z' ? c + 32 : c;
+        length++;
+    }
+    var word: ByteSpan = {data: &letters[0], length: length};
+    if length == 3 { return span_equal(word, "con") || span_equal(word, "prn") || span_equal(word, "aux") || span_equal(word, "nul"); }
+    return length == 4 && letters[3] >= b'0' && letters[3] <= b'9' && (span_starts_with(word, "com") || span_starts_with(word, "lpt"));
+}
+
+// Replaces out by the path in the archive that a link leads to. False if that is outside.
+fn archive_link(entry: ArchiveEntry*, out: ByteBuffer*): bool {
+    out.length = 0;
+    var target = text_span(entry.target);
+    if target.length == 0 || target.data[0] == b'/' { return false; }
+    if entry.kind == ArchiveKind.SymbolicLink {
+        // From the folder that the link is in.
+        var path = archive_plain(entry.path);
+        var length = path.length;
+        while length != 0 && path.data[length - 1] != b'/' { length--; }
+        if !bytes_append(out, path.data, length) { return false; }
+    }
+    for (var at: usize = 0; at < target.length;) {
+        var end = at;
+        while end < target.length && target.data[end] != b'/' { end++; }
+        var part = span_slice(target, at, end);
+        at = end + 1;
+        if part.length == 0 || span_equal(part, ".") { continue; }
+        if !span_equal(part, "..") {
+            if !bytes_append(out, part.data, part.length) || !bytes_push(out, b'/') { return false; }
+            continue;
+        }
+        if out.length == 0 { return false; }
+        out.length--;
+        while out.length != 0 && out.data[out.length - 1] != b'/' { out.length--; }
+    }
+    if out.length == 0 { return false; }
+    out.data[--out.length] = 0;
+    return true;
+}

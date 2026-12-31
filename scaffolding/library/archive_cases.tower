@@ -1,0 +1,42 @@
+import library.testing;
+import archive_entry;
+import byte_span;
+import byte_stream;
+import bytes;
+import crc32;
+import format_error;
+import text_builder;
+
+// For the tests of archive readers: one line for each entry, "KIND PATH", then "-> TARGET" or
+// the size and the CRC-32 of the contents, and "*" if it can be run.
+
+struct ArchiveLog { text: TextBuilder; left: u64; crc: u32; executable: bool; }
+
+fn ArchiveLog_visitor(log: ArchiveLog*): ArchiveVisitor { return {context: log, entry: archive_log_entry, data: archive_log_data}; }
+fn archive_log_entry(context: void*, entry: ArchiveEntry*): FormatError {
+    var log = bits(ArchiveLog*, context);
+    assert(log.left == 0, "the contents before were complete");
+    var kinds: u8*[5] = {"file ", "folder ", "same ", "link ", "other "};
+    log.text.text(kinds[convert(usize, entry.kind)]).text(entry.path);
+    log.executable = entry.executable;
+    log.crc = 0;
+    log.left = entry.size;
+    if entry.kind == ArchiveKind.File { if entry.size == 0 { archive_log_end(log); } return FormatError.None; }
+    if entry.target != null { log.text.text(" -> ").text(entry.target); }
+    log.text.text("\n");
+    return FormatError.None;
+}
+fn archive_log_data(context: void*, data: u8*, length: usize): FormatError {
+    var log = bits(ArchiveLog*, context);
+    assert(length != 0 && convert(u64, length) <= log.left, "no more than the size");
+    log.crc = crc32_update(log.crc, data, length);
+    log.left -= convert(u64, length);
+    if log.left == 0 { archive_log_end(log); }
+    return FormatError.None;
+}
+fn archive_log_end(log: ArchiveLog*): void {
+    log.text.format(" {}{}\n").value(log.crc).value(log.executable ? "*" : "");
+}
+fn archive_log_check(log: ArchiveLog*, wanted: u8*): void {
+    assert(log.left == 0 && span_equal(log.text.span(), wanted), "the entries");
+}

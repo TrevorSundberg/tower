@@ -1,0 +1,190 @@
+import tower;
+import archive_entry;
+import byte_span;
+import byte_stream;
+import bytes;
+import bytes_types;
+import format_error;
+
+// Reads tar archives of any size, with the long names of POSIX (pax) and of GNU tar. The
+// archive comes in pieces, as a decoder hands them out:
+//
+//     var tar: TarReader = {visitor: visitor, ..default};
+//     defer tar.dispose();
+//     try gzip_decode(&input, tar.sink());
+//     try tar.finish();
+//
+// Sparse files, archives in several volumes and those from before 1988 are not read.
+
+struct TarReader {
+    visitor: ArchiveVisitor;
+    block: u8[512];
+    filled: usize;         // how much of a header is in block
+    left: u64;             // of the contents after the last header
+    padding: usize;        // and then to the end of their last block
+    special: u8;           // the contents are a text about the next entry, of this type
+    text: ByteBuffer;
+    path: ByteBuffer; target: ByteBuffer; size: u64;
+    has_path: bool; has_target: bool; has_size: bool;   // a text has said so
+    ended: bool;
+}
+// Longer than any system allows for a path.
+var TarTextLimit: u64 = 1048576;
+
+fn TarReader_sink(tar: TarReader*): ByteSink { return {context: tar, write: tar_write}; }
+fn TarReader_dispose(tar: TarReader*): void {
+    bytes_dispose(&tar.text); bytes_dispose(&tar.path); bytes_dispose(&tar.target);
+}
+// To be called after the last piece. An archive marks its end, so nothing can be missing.
+fn TarReader_finish(tar: TarReader*): FormatError { return tar.ended ? FormatError.None : FormatError.Truncated; }
+
+fn tar_write(context: void*, data: u8*, length: usize): FormatError {
+    var tar = bits(TarReader*, context);
+    while length != 0 && !tar.ended {
+        var part = length;
+        if tar.left != 0 {
+            if convert(u64, part) > tar.left { part = convert(usize, tar.left); }
+            if tar.special == 0 { try tar.visitor.data(tar.visitor.context, data, part); }
+            else if !bytes_append(&tar.text, data, part) { return FormatError.OutOfMemory; }
+            tar.left -= convert(u64, part);
+            if tar.left == 0 && tar.special != 0 { try tar_text(tar); }
+        } else if tar.padding != 0 {
+            if part > tar.padding { part = tar.padding; }
+            tar.padding -= part;
+        } else {
+            if part > sizeof(tar.block) - tar.filled { part = sizeof(tar.block) - tar.filled; }
+            copy(&tar.block[tar.filled], data, part);
+            tar.filled += part;
+            if tar.filled == sizeof(tar.block) { tar.filled = 0; try tar_header(tar); }
+        }
+        data += part;
+        length -= part;
+    }
+    return FormatError.None;
+}
+
+// Octal digits, or a binary number with the highest bit of the field set.
+fn tar_number(field: u8*, width: usize, number: u64*): bool {
+    var value: u64 = 0;
+    if field[0] >= 128 {
+        for (var i: usize = 1 .. width) {
+            if value >> 55 != 0 { return false; }
+            value = value << 8 | convert(u64, field[i]);
+        }
+        *number = value;
+        return field[0] == 128;
+    }
+    var at: usize = 0;
+    while at < width && field[at] == b' ' { at++; }
+    while at < width && field[at] >= b'0' && field[at] <= b'7' {
+        value = value << 3 | convert(u64, field[at] - b'0');
+        at++;
+    }
+    *number = value;
+    return at == width || field[at] == 0 || field[at] == b' ';
+}
+// Text up to a NUL or the end of its field, and a NUL that the length does not count.
+fn tar_field(out: ByteBuffer*, field: u8*, width: usize): bool {
+    var length: usize = 0;
+    while length < width && field[length] != 0 { length++; }
+    if !bytes_append(out, field, length) || !bytes_push(out, 0) { return false; }
+    out.length--;
+    return true;
+}
+
+fn tar_header(tar: TarReader*): FormatError {
+    var block = &tar.block[0];
+    var sum: u64 = 0;
+    for (var i: usize = 0 .. sizeof(tar.block)) { sum += i >= 148 && i < 156 ? 32 : convert(u64, block[i]); }
+    if sum == 8 * 32 && block[148] == 0 { tar.ended = true; return FormatError.None; }
+    if !span_equal({data: block + 257, length: 5}, "ustar") { return FormatError.BadSignature; }
+    var stored: u64; var size: u64;
+    if !tar_number(block + 148, 8, &stored) || stored != sum { return FormatError.BadChecksum; }
+    if !tar_number(block + 124, 12, &size) { return FormatError.Corrupt; }
+
+    var type = block[156];
+    tar.special = type == b'x' || type == b'g' || type == b'L' || type == b'K' ? type : 0;
+    if tar.special != 0 {
+        if size > TarTextLimit { return FormatError.TooLarge; }
+        tar.text.length = 0;
+    } else if tar.has_size { size = tar.size; }
+    tar.left = size;
+    tar.padding = convert(usize, (512 - size % 512) % 512);
+    if tar.special != 0 { return size == 0 ? FormatError.Corrupt : FormatError.None; }
+
+    var entry: ArchiveEntry = default;
+    if type == 0 || type == b'0' || type == b'7' { entry.kind = ArchiveKind.File; }
+    else if type == b'1' { entry.kind = ArchiveKind.HardLink; }
+    else if type == b'2' { entry.kind = ArchiveKind.SymbolicLink; }
+    else if type == b'5' { entry.kind = ArchiveKind.Folder; }
+    else if type == b'3' || type == b'4' || type == b'6' { entry.kind = ArchiveKind.Other; }
+    else { return FormatError.Unsupported; }
+    if size != 0 && entry.kind != ArchiveKind.File { return FormatError.Unsupported; }
+    var mode: u64;
+    if !tar_number(block + 100, 8, &mode) { return FormatError.Corrupt; }
+    if !tar.has_path {
+        // POSIX has the front of a longer path here. GNU tar keeps other things in this place.
+        tar.path.length = 0;
+        if block[262] == 0 && block[345] != 0 && (!tar_field(&tar.path, block + 345, 155) || !bytes_push(&tar.path, b'/')) {
+            return FormatError.OutOfMemory;
+        }
+        if !tar_field(&tar.path, block, 100) { return FormatError.OutOfMemory; }
+    }
+    if entry.kind == ArchiveKind.HardLink || entry.kind == ArchiveKind.SymbolicLink {
+        if !tar.has_target {
+            tar.target.length = 0;
+            if !tar_field(&tar.target, block + 157, 100) { return FormatError.OutOfMemory; }
+        }
+        entry.target = tar.target.data;
+    }
+    entry.path = tar.path.data;
+    entry.size = size;
+    entry.executable = (mode & 73) != 0;   // any of the three permissions to run it
+    tar.has_path = false; tar.has_target = false; tar.has_size = false;
+    return tar.visitor.entry(tar.visitor.context, &entry);
+}
+
+fn tar_text(tar: TarReader*): FormatError {
+    var data = tar.text.data;
+    if tar.special == b'L' || tar.special == b'K' {
+        return tar_said(tar, tar.special == b'L', {data: data, length: tar.text.length});
+    }
+    // Lines of "LENGTH KEY=VALUE". The length counts the whole line, and a value may have
+    // several lines.
+    for (var at: usize = 0; at < tar.text.length;) {
+        var left = tar.text.length - at;
+        var length: usize = 0; var digits: usize = 0;
+        while digits < left && data[at + digits] >= b'0' && data[at + digits] <= b'9' && length <= left {
+            length = length * 10 + convert(usize, data[at + digits] - b'0');
+            digits++;
+        }
+        if length > left || length < digits + 2 || data[at + digits] != b' ' || data[at + length - 1] != b'\n' { return FormatError.Corrupt; }
+        var line: ByteSpan = {data: data + at + digits + 1, length: length - digits - 2};
+        var equals: usize;
+        if !span_find(line, "=", 0, &equals) { return FormatError.Corrupt; }
+        var key: ByteSpan = {data: line.data, length: equals};
+        var value: ByteSpan = {data: line.data + equals + 1, length: line.length - equals - 1};
+        var path = span_equal(key, "path"); var target = span_equal(key, "linkpath"); var size = span_equal(key, "size");
+        if span_starts_with(key, "GNU.sparse.") || (tar.special == b'g' && (path || target || size)) { return FormatError.Unsupported; }
+        if path || target { try tar_said(tar, path, value); }
+        if size {
+            tar.size = 0;
+            tar.has_size = true;
+            if value.length == 0 || value.length > 18 { return FormatError.Corrupt; }
+            for (var i: usize = 0 .. value.length) {
+                if value.data[i] < b'0' || value.data[i] > b'9' { return FormatError.Corrupt; }
+                tar.size = tar.size * 10 + convert(u64, value.data[i] - b'0');
+            }
+        }
+        at += length;
+    }
+    return FormatError.None;
+}
+fn tar_said(tar: TarReader*, is_path: bool, value: ByteSpan): FormatError {
+    var out = is_path ? &tar.path : &tar.target;
+    out.length = 0;
+    if !tar_field(out, value.data, value.length) { return FormatError.OutOfMemory; }
+    if is_path { tar.has_path = true; } else { tar.has_target = true; }
+    // GNU tar ends its text with a NUL. Nothing may follow it.
+    return out.length == 0 || out.length + 1 < value.length ? FormatError.Corrupt : FormatError.None;
+}

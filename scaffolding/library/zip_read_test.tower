@@ -1,0 +1,53 @@
+import library.testing;
+import archive_cases;
+import archive_entry;
+import byte_stream;
+import byte_stream_cases;
+import bytes;
+import bytes_types;
+import format_error;
+import text_builder;
+import zip_read;
+
+// An archive that Python's zipfile wrote: with and without compression, permissions and a
+// symbolic link of Unix, a file with ZIP64 sizes, and a comment that looks like an end.
+var ZipSample: u8* = "504b030414000000000042089f5d00000000000000000000000005000000746f6f6c2f504b030414000000000042089f5da14d65780f0000000f0000000f000000746f6f6c2f73746f7265642e74787473746f72656420636f6e74656e7473504b030414000000080042089f5dd0f2f21e0f000000c800000008000000746f6f6c2f72756e5356d44fcaccd32fcee0521ed22c00504b030414000000080042089f5d0000000002000000000000000a000000746f6f6c2f656d7074790300504b03042d000000080042089f5d49fe3f5fffffffffffffffff0e001400746f6f6c2f6c617267652e74787401001000a00000000000000015000000000000004bce2fcd2b2956482c56c8492c4a4f55481e647c00504b030414000000000042089f5dc0a47650030000000300000009000000746f6f6c2f6c696e6b72756e504b0102140314000000000042089f5d000000000000000000000000050000000000000000000000ed4100000000746f6f6c2f504b0102140014000000000042089f5da14d65780f0000000f0000000f0000000000000000000000800123000000746f6f6c2f73746f7265642e747874504b0102140314000000080042089f5dd0f2f21e0f000000c8000000080000000000000000000000ed815f000000746f6f6c2f72756e504b0102140014000000080042089f5d0000000002000000000000000a0000000000000000000000800194000000746f6f6c2f656d707479504b01022d002d000000080042089f5d49fe3f5f15000000a00000000e00000000000000000000008001be000000746f6f6c2f6c617267652e747874504b0102140314000000000042089f5dc0a476500300000003000000090000000000000000000000ffa113010000746f6f6c2f6c696e6b504b05060000000006000600510100003d0100001300504b0506206973206e6f20656e642068657265";
+
+fn zip_test_read(context: void*, at: u64, out: u8*, count: usize): FormatError {
+    copy(out, bits(ByteBuffer*, context).data + convert(usize, at), count);
+    return FormatError.None;
+}
+fn zip_log(archive: ByteBuffer*, log: ArchiveLog*): FormatError {
+    log.text.clear();
+    log.left = 0;
+    var storage: ByteStorage = {context: archive, size: convert(u64, archive.length), read: zip_test_read};
+    var zip: ZipReader = default;
+    defer zip.dispose();
+    try zip.open(&storage);
+    while zip.left != 0 {
+        try zip.next();
+        try archive_log_entry(log, &zip.entry);
+        try zip.read({context: log, write: archive_log_data});
+    }
+    return FormatError.None;
+}
+
+test() {
+    var archive: ByteBuffer = default; var log: ArchiveLog = default;
+    defer { bytes_dispose(&archive); log.text.dispose(); }
+    stream_unhex(ZipSample, &archive);
+    assert(zip_log(&archive, &log) == FormatError.None);
+    archive_log_check(&log, "folder tool/\nfile tool/stored.txt 2019904929\nfile tool/run 519238352*\nfile tool/empty 0\nfile tool/large.txt 1598029385\nother tool/link\n");
+    // Something in front of the archive moves everything.
+    var length = archive.length;
+    for (var cut: usize = 0; cut < length; cut += 5) {
+        archive.length = cut;
+        assert(zip_log(&archive, &log) != FormatError.None, "cut");
+    }
+    archive.length = length;
+    for (var at: usize = 0; at < length; at++) {
+        archive.data[at] ^= 1;
+        zip_log(&archive, &log);                              // must come back, whatever it says
+        archive.data[at] ^= 1;
+    }
+}

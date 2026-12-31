@@ -1,0 +1,22 @@
+import tower;
+import format_error;
+
+// What tar_read and zip_read tell about an archive. Neither of them touches a file.
+
+enum ArchiveKind: u8 { File, Folder, HardLink, SymbolicLink, Other }
+
+struct ArchiveEntry {
+    path: u8*;         // as the archive has it: it can be absolute, or lead elsewhere with ".."
+    target: u8*;       // of a link. A hard link counts from the top of the archive, a symbolic
+                       // one from the folder that it is in. Otherwise null
+    size: u64;         // of a file. Nothing else has contents
+    kind: ArchiveKind;
+    executable: bool;
+}
+// Gets every entry, and after a file its contents in pieces, until there are `size` bytes.
+// What it is given ends with the call. A failure ends the reader, with the same error.
+struct ArchiveVisitor {
+    context: void*;
+    entry: function(FormatError, void*, ArchiveEntry*);
+    data: function(FormatError, void*, u8*, usize);
+}
