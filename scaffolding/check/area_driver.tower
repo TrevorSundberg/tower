@@ -1,4 +1,7 @@
 import tower;
+import library.text_builder;
+import library.vector;
+import tools.builtin_module_sources;
 import build;
 import steps;
 
@@ -12,6 +15,11 @@ fn area_driver(check: Check*): void {
     system_functions(check);
     test_lists(check);
     shader_tools(check);
+    driver_program(check);
+    driver_requests(check);
+    formatter(check);
+    code_shapes(check);
+    code_of_floats(check);
 }
 
 // Without --target the compiler makes a program for the system that it runs on. It knows that by
@@ -59,4 +67,176 @@ fn test_lists(check: Check*): void {
 fn shader_tools(check: Check*): void {
     step(check, {name: "driver/names a missing shader tool", status: 1, shows: "Missing shader SDK input:\nnowhere/bin/spirv-as",
         run: "{tower} {scaffolding}/tests/shader_entries/edges.tower --target vulkan1.1 --entry edges --shader-tools nowhere -o edges.spv", ..default});
+}
+
+// tests/driver.tower and the files beside it: one program that runs the compiler in many
+// ways. Each mode gets an empty folder of its own.
+fn driver_program(check: Check*): void {
+    driver_unit(check, "checks", "import tests.driver_{os-family}; import tests.driver_test_entry;");
+    unit(check, "driver/checks-main", check.system == CheckSystem.Windows ? "tests/driver_standalone.tower" : "tests/driver_posix_standalone.tower");
+    program(check, "driver/checks", "driver/checks driver/checks-main core/bytes core/runtime");
+    // The files of the language, and what the modes read besides.
+    var inputs: vector(u8*) = default; defer vector_dispose(&inputs);
+    var modules = builtin_module_sources();
+    foreach (var name in &modules.paths) { if !vector_push(&inputs, name) { no_memory(); } }
+    list_words(check, "driver/inputs", "tests/control_rewrites tests/backend_execution_roots.tower", &inputs);
+    list_words(check, "driver/inputs", "tests/backend_void_returns.tower tests/llvm-scalar-idioms.json tests/work_view_invalid_dispose.tower", &inputs);
+    list_words(check, "driver/inputs", "tests/syntax_invalid examples/foreach.tower", &inputs);
+    copied_files(check, "driver/inputs", &inputs);
+
+    unit(check, "storage/runtime-abi", "tests/runtime_abi.tower");
+    program(check, "storage/runtime-abi", "storage/runtime-abi core/memory core/utf8 core/bytes");
+    driver_mode(check, "command line", "{tower} {build}/core/runtime-bind{exe} {build}/storage/runtime-abi{exe}");
+    driver_mode(check, "async functions", "--async {tower}");
+    set(check, "shelves", "{scaffolding}/examples/proofs/stronghold_access");
+    driver_mode(check, "Stronghold", "--stronghold-profile {tower} {shelves}/dependent.tower {shelves}/can_transfer.tower");
+    driver_mode(check, "Stronghold references", "--stronghold-references {tower} {shelves}/held.tower {shelves}/can_transfer.tower");
+    driver_mode(check, "Stronghold units", "--stronghold-units {tower}");
+    driver_mode(check, "affected tests", "--affected-tests {tower}");
+    driver_mode(check, "storage of a library", "--library-storage {tower}");
+    driver_mode(check, "borrowed views have no dispose", "--work-view-invalid-dispose {tower} {build}/driver/inputs/tests/work_view_invalid_dispose.tower");
+    driver_mode(check, "native test runtime", "--native-test-link {tower} {build}/core/native-test.o");
+    driver_mode(check, "code generation policies", "--codegen-policies {tower}");
+    driver_mode(check, "module paths", "--module-paths {tower} {build}/driver/inputs");
+    driver_mode(check, "formatting", "--formatting {tower} {build}/driver/inputs");
+    driver_mode(check, "programs against the interpreter", "--native-differential {tower} {build}/driver/inputs");
+    driver_mode(check, "packages for wasm32 against the interpreter", "--package-differential {tower} {build}/driver/inputs wasm32-unknown-unknown");
+    driver_mode(check, "packages for wasm64 against the interpreter", "--package-differential {tower} {build}/driver/inputs wasm64-unknown-unknown");
+}
+fn driver_mode(check: Check*, name: u8*, words: u8*): void {
+    set(check, "mode", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/driver/checks{exe} ").text(words);
+    step(check, {name: "driver/{mode}", run: line_text(&line), shows: "Driver checks passed", ..default});
+}
+// The driver's modules without its start, and other modules beside them, as {build}/driver/NAME.o.
+fn driver_unit(check: Check*, name: u8*, imports: u8*): void {
+    driver_source(check, name, imports);
+    unit(check, "driver/{driver-unit}", "{build}/driver/{driver-unit}.tower");
+}
+fn driver_source(check: Check*, name: u8*, imports: u8*): void {
+    set(check, "driver-unit", name);
+    set(check, "driver-modules", "import tower; import host.driver_support; import host.driver_timing; import host.driver_windows_arguments;");
+    set(check, "driver-modules", "{driver-modules} import host.driver_link; import host.driver_prepare;");
+    set(check, "driver-modules", check.system == CheckSystem.Windows
+        ? "{driver-modules} import host.driver_windows; import host.driver_native_windows; import host.driver_paths_windows;"
+        : "{driver-modules} import host.driver_posix; import host.driver_{os}; import host.driver_paths_posix; import host.driver_stat_{os-cpu};");
+    set(check, "driver-tests", imports);
+    step(check, {name: "driver/{driver-unit} source", makes: "driver/{driver-unit}.tower",
+        run: "{check} do write {build}/driver/{driver-unit}.tower '{driver-modules} {driver-tests}'", ..default});
+}
+
+// The compiler's own requests, run in one process that counts what they allocate.
+fn driver_requests(check: Check*): void {
+    set(check, "counted", "core/allocate-counted core/work-serial");
+    set(check, "resources", "{build}/compiler/share/tower");
+    driver_unit(check, "requests", "import tests.driver_request_{os-family}; import tests.driver_request_main;");
+    program(check, "driver/requests", "driver/requests {counted} core/compiler core/evaluation core/memory");
+    step(check, {name: "driver/requests own what they open", run: "{build}/driver/requests{exe} {resources}", shows: "Tower CLI request ownership passed", ..default});
+    // The same as test blocks. They use modules of the driver, so one program has all of these.
+    driver_source(check, "request-tests", "import tests.driver_request_{os-family}; import tests.driver_request_test;");
+    // The compiler looks for a file with more tests beside this one, and says that it did.
+    step(check, {name: "driver/request-tests without more", makes: "driver/request-tests_ci_test.tower",
+        run: "{check} do write {build}/driver/request-tests_ci_test.tower 'import tower;'", ..default});
+    native_test_rows(check, {name: "driver/driver_request_test.tower", with: "TOWER_DRIVER_REQUEST_ROOT={resources}",
+        reads: "{resources} {build}/driver/request-tests_ci_test.tower", ..default},
+        "{build}/driver/request-tests.tower", "--test-suffix _ci_test.tower --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower",
+        5, "{counted} core/compiler core/evaluation");
+}
+
+// area_language.tower has the other tests of the formatter.
+fn formatter(check: Check*): void {
+    unit(check, "driver/format-services", "compiler/syntax_session_format_inputs/native.tower");
+    native_test_rows(check, {name: "driver/formatter_suite.tower", folder: "{scaffolding}",
+        reads: "{scaffolding}/compiler/syntax_session_format_inputs {scaffolding}/tests/increment_builtin.tower {scaffolding}/examples/increment.tower", ..default},
+        "tests/library_suites/formatter_suite.tower", "--test-suffix _ci_test.tower", 15, "driver/format-services {counted} core/compiler core/evaluation");
+    // The files of the list have to stay as they are. Those with a mistake have to be refused.
+    native_test_rows(check, {name: "driver/format_repository_test.tower", folder: "{build}/driver/inputs", with: "TOWER_FORMAT_FILE_LIST={inputs}/formatted_files.txt",
+        reads: "{build}/driver/inputs {inputs}/formatted_files.txt", ..default}, "tests/format_repository_test.tower", "", 1, "{parser}");
+}
+
+// What LLVM makes of small modules: single instructions, and no calls or branches where the
+// processor needs none. The patterns are those of "{check} do lines".
+fn code_shapes(check: Check*): void {
+    // Every operation of library.simd128 is the instruction that Clang uses for wasm_simd128.h.
+    // A constant shuffle stays one, saturating subtraction has LLVM's general form, a lane is
+    // loaded as 64 bits, and an interleave with zero is an extension.
+    code_shape(check, "simd_kernels", "--target wasm32-unknown-unknown --target-features +simd128",
+        "+define '-call *@tower.fn' -tower.simd.shuffle +@llvm.wasm.shuffle( +llvm.usub.sat.v16i8 -llvm.wasm.sub.sat '+insertelement <2 x i64>' '-trunc i64 * to i32' '+zext <8 x i8> * to <8 x i16>'");
+    code_shape(check, "dynamic_shift_words", "", "'+lshr i64' '- phi ' '-br label' '-br i1' '-sdiv '");
+    // One arithmetic shift, not a biased unsigned division.
+    code_shape(check, "signed_shift_constants", "--target wasm32-unknown-unknown", "'+ashr i32 %*, 1$' -udiv -lshr '-xor i'");
+    // Without simd128, 9 to 16 bytes are two words at folded offsets.
+    code_shape(check, "small_copies", "--target wasm32-unknown-unknown --address-semantics object",
+        "'+getelementptr inbounds i8, ptr %*, i32 8$' -llvm.memmove -llvm.memcpy");
+    // With a hint for wider loops LLVM would add floats in another order. It keeps the hint away
+    // from the sum, but not from the loop that only multiplies.
+    code_shape(check, "float_reduction_order", "--target x86_64-pc-linux-gnu", "'+fmul <8 x float>' -vector.reduce.fadd '-fadd <'");
+}
+fn code_shape(check: Check*, name: u8*, options: u8*, patterns: u8*): void {
+    set(check, "code", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/{code}.tower --library --jobs 1 --emit llvm-optimized --foundation {scaffolding}/foundation.tower ").text(options);
+    line.text(" -o {build}/driver/{code}.ll --depfile {build}/driver/{code}.d");
+    step(check, {name: "driver/{code}.ll", run: line_text(&line), makes: "driver/{code}.ll", depfile: "{build}/driver/{code}.d", ..default});
+    line.clear();
+    line.text("{check} do lines {build}/driver/{code}.ll ").text(patterns);
+    step(check, {name: "driver/code of {code}", run: line_text(&line), silent: true, ..default});
+}
+
+// Arithmetic with floats that gives the same bits on every computer, and its machine code.
+fn code_of_floats(check: Check*): void {
+    float_tests(check, "f32_lowering", "native", 3);
+    float_tests(check, "f32_lowering", "deterministic", 3);
+    float_tests(check, "scalar_products", "deterministic", 2);
+    float_tests(check, "float_width_conversion", "deterministic", 3);
+    native_test_rows(check, {name: "driver/float_width_conversion_native_test.tower", ..default},
+        "tests/float_width_conversion_native_test.tower", "--test-suffix _native_test.tower", 3, "");
+    // The caller may have changed how the processor rounds. Code with the same bits everywhere
+    // must neither notice that nor change it.
+    module_unit(check, {name: "driver/float-environment", source: "tests/float_environment_{os-family}.tower", newer: true, ..default});
+    native_test_rows(check, {name: "driver/f32_lowering_native_test.tower", ..default},
+        "tests/f32_lowering_native_test.tower", "--test-suffix _native_test.tower --numeric-semantics deterministic", 1, "driver/float-environment");
+    native_tests(check, "driver/dynamic_shift_words_test.tower", "tests/dynamic_shift_words_test.tower", 1, "");
+    native_tests(check, "driver/signed_shift_constants_test.tower", "tests/signed_shift_constants_test.tower", 1, "");
+    // No comparison calls the slow function of the runtime, which would give the same answers.
+    var targets: u8*[4] = {"{triple}", "wasm32-unknown-unknown", "x86_64-pc-windows-msvc", "x86_64-w64-windows-gnu"};
+    foreach (var target in &targets) {
+        set(check, "for", target);
+        machine_code(check, "scalar_comparisons", "{for}", "--library --target {for}");
+        step(check, {name: "driver/comparisons for {for}", silent: true,
+            run: "{check} do output +f64_comparison_mask -tower_strict_float_binary -- {llvm}/bin/llvm-nm{exe} {code}", ..default});
+    }
+    set(check, "for", "x86_64-pc-linux-gnu");
+    var product = "--target {for} --emit object --symbol selected_product --object-target {for} --numeric-semantics {how}";
+    set(check, "how", "native");
+    machine_code(check, "selected_scalar_product", "{how}", product);
+    step(check, {name: "driver/product, native", silent: true,
+        run: "{check} do output +mulss -product_sum64 -mxcsr -tower_strict_float -- {llvm}/bin/llvm-objdump{exe} -dr {code}", ..default});
+    set(check, "how", "deterministic");
+    machine_code(check, "selected_scalar_product", "{how}", product);
+    step(check, {name: "driver/product, deterministic", silent: true,
+        run: "{check} do output +stmxcsr -product_sum64 -tower_strict_float_binary -- {llvm}/bin/llvm-objdump{exe} -dr {code}", ..default});
+    // Callers from C can link the four conversions without Tower's runtime.
+    machine_code(check, "float_width_conversion", "{for}", "--library --target {for}");
+    step(check, {name: "driver/conversions need no runtime", run: "{llvm}/bin/llvm-nm{exe} -u {code}", silent: true, ..default});
+    set(check, "for", "wasm32-unknown-unknown");
+    machine_code(check, "float_width_conversion", "{for}", "--library --target {for}");
+    step(check, {name: "driver/conversions as WebAssembly", silent: true,
+        run: "{check} do output -tower_strict_float_convert -- {llvm}/bin/llvm-nm{exe} -u {code}", ..default});
+}
+fn float_tests(check: Check*, file: u8*, semantics: u8*, count: u32): void {
+    set(check, "file", file); set(check, "how", semantics);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("--numeric-semantics ").text(semantics);
+    native_test_rows(check, {name: "driver/{file}_test.tower, {how}", ..default}, "tests/{file}_test.tower", line_text(&line), count, "");
+}
+// Compiles a module of tests/ to an object. {code} is its path afterwards.
+fn machine_code(check: Check*, file: u8*, variant: u8*, options: u8*): void {
+    set(check, "file", file); set(check, "variant", variant);
+    set(check, "code", "{build}/driver/{file}-{variant}.o");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/{file}.tower --jobs 1 --foundation {scaffolding}/foundation.tower ").text(options);
+    line.text(" -o {code} --depfile {code}.d");
+    step(check, {name: "driver/{file}-{variant}.o", run: line_text(&line), makes: "{code}", depfile: "{code}.d", ..default});
 }

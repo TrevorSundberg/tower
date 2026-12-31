@@ -1,0 +1,9 @@
+// The formatter's tests, all at once and one by one, because each file has to work by itself.
+// One program for all of them, so that the shared modules compile once.
+import ..compiler.syntax_session_format_test;
+import ..compiler.syntax_session_format_cases_test;
+import ..compiler.syntax_session_format_cases_affixes_test;
+import ..compiler.syntax_session_format_cases_comments_test;
+import ..compiler.syntax_session_format_cases_declarations_test;
+import ..compiler.syntax_session_format_cases_increment_test;
+import ..compiler.syntax_session_format_cases_refusal_test;

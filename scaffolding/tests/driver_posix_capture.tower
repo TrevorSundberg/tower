@@ -2,6 +2,7 @@ import tower;
 import .host.driver_posix_api;
 import .host.driver_tool_path as tool_path;
 import .library.bytes_types;
+import .library.bytes_interface;
 
 export fn driver_test_posix_tool(out: ByteBuffer*, name: u8*): bool {
     out.length = 0;
@@ -46,13 +47,22 @@ extern fn rmdir(path: u8*): i32;
 
 export fn driver_test_remove_directory(path: u8*): void { rmdir(path); }
 export fn driver_test_symlink(target: u8*, path: u8*): bool { return symlink(target, path) == 0; }
+extern fn link(source: u8*, output: u8*): i32;
+export fn driver_test_hard_link(target: u8*, path: u8*): bool { return link(target, path) == 0; }
+export fn driver_test_folder_link(target: u8*, path: u8*): bool { return symlink(target, path) == 0; }
 export fn driver_test_make_executable(path: u8*): bool { return driver_posix_chmod(path, DriverTestPrivateMode) == 0; }
+
+export fn driver_test_copy_tree(from: u8*, to: u8*): bool {
+    var tool: ByteBuffer = default; defer bytes_dispose(&tool);
+    if !driver_test_posix_tool(&tool, "cp") { return false; }
+    var words: u8*[5] = {tool.data, "-R", from, to, null};
+    return driver_test_run_status(&words[0]) == 0;
+}
 
 extern fn fork(): i32;
 extern fn execv(path: u8*, argv: u8**): i32;
 extern fn _exit(code: i32): void;
 extern fn waitpid(pid: i32, status: i32*, flags: i32): i32;
-extern fn alarm(seconds: u32): u32;
 
 export fn driver_test_run_status(argv: u8**): i64 {
     var exec_failure: i32 = 127; var interrupted: i32 = 4;
@@ -60,10 +70,7 @@ export fn driver_test_run_status(argv: u8**): i64 {
     var transport_failure: i64 = -256;
     var pid = fork();
     if pid < 0 { return transport_failure; }
-    if pid == 0 {
-        var deadline_seconds: u32 = 30;
-        alarm(deadline_seconds); execv(argv[0], argv); _exit(exec_failure);
-    }
+    if pid == 0 { execv(argv[0], argv); _exit(exec_failure); }
     var status: i32 = 0;
     loop {
         if waitpid(pid, &status, 0) == pid { break; }

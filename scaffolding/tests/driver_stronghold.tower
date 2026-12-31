@@ -80,7 +80,7 @@ fn profile_link(compiler: u8*, jobs: u8*, entry: u8*, provider: u8*, reason: u8*
     var args: DriverArguments = default;
     driver_arguments_init(&args);
     defer driver_arguments_dispose(&args);
-    var words: u8*[8] = {compiler, entry, "--profile", "stronghold", "--jobs", jobs, "-o", "unit_result"};
+    var words: u8*[8] = {compiler, entry, "--profile", "stronghold", "--jobs", jobs, "-o", "unit_result.exe"};
     foreach (var word in &words) { driver_argument(&args, "", word); }
     if provider != null {
         driver_units_fixture("provider.tower", provider);
@@ -91,14 +91,14 @@ fn profile_link(compiler: u8*, jobs: u8*, entry: u8*, provider: u8*, reason: u8*
         driver_argument(&args, "", "symbols.ll");
         driver_platform_remove("symbols.ll");
     }
-    driver_platform_remove("unit_result");
+    driver_platform_remove("unit_result.exe");
     driver_check(args.ok && driver_test_capture_status(&args) == (reason == null ? 0 : 1), provider ?? entry);
-    driver_check(driver_platform_exists("unit_result") == (reason == null), "Stronghold unit output");
+    driver_check(driver_platform_exists("unit_result.exe") == (reason == null), "Stronghold unit output");
     if reason != null { driver_test_read("driver stderr.txt", reason, false); return; }
     var run: DriverArguments = default;
     driver_arguments_init(&run);
     defer driver_arguments_dispose(&run);
-    driver_argument(&run, "", "./unit_result");
+    driver_argument(&run, "", "./unit_result.exe");
     driver_check(run.ok && driver_test_capture_status(&run) == 0, "Run checked source units");
     driver_test_read("driver stdout.txt", "42\n", true);
 }
@@ -349,6 +349,11 @@ fn driver_test_stronghold_units(compiler: u8*): void {
     profile_refuse(compiler, "entry.tower", "--unit", "stronghold-unit-2.o", "stronghold-unit-2.o");
     profile_unit(compiler, "4", "import tower; export fn advance(x:i32):i32 {var missing:i32;return missing;}", "Stronghold needs an initial value");
     driver_test_read("driver stderr.txt", "provider.tower:1:", false);
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    var words: u8*[10] = {compiler, "entry.tower", "--profile", "stronghold", "--target", "wasm32-unknown-unknown", "--unit", "provider.tower", "-o", "unit_result.wasm"};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    driver_check(args.ok && driver_test_capture_status(&args) == 1 && !driver_platform_exists("unit_result.wasm"), "Stronghold units for WebAssembly");
+    driver_test_read("driver stderr.txt", "Stronghold cannot link source units for WebAssembly yet", false);
     profile_unit(compiler, "1", "import tower; export fn advance(x:u32):i32 {return 42;}", "Stronghold found a different signature");
     profile_unit(compiler, "4", "import tower; export fn other():i32 {return 42;}", "Stronghold cannot find a checked export");
     profile_unit(compiler, "4", "import tower; export fn advance(x:i32):i32 {return x+1;} export fn unused():i32 {var y:i32; return y;}", "Stronghold needs an initial value");

@@ -23,7 +23,6 @@ extern fn CreateSymbolicLinkA(path: u8*, target: u8*, flags: u32): u8;
 extern fn _spawnv(mode: i32, path: u8*, argv: u8**): i64;
 extern fn WaitForSingleObject(handle: void*, milliseconds: u32): u32;
 extern fn GetExitCodeProcess(handle: void*, code: u32*): i32;
-extern fn TerminateProcess(handle: void*, code: u32): i32;
 extern fn CloseHandle(handle: void*): i32;
 
 export fn driver_test_run_status(argv: u8**): i64 {
@@ -41,14 +40,9 @@ export fn driver_test_run_status(argv: u8**): i64 {
     if child < 0 { return transport_failure; }
     var handle = bits(void*, child);
     defer CloseHandle(handle);
-    var deadline_ms: u32 = 30000; var finished: u32 = 0;
-    if WaitForSingleObject(handle, deadline_ms) != finished {
-        var deadline_exit: u32 = 124; var infinite: u32 = ~convert(u32, 0);
-        TerminateProcess(handle, deadline_exit); WaitForSingleObject(handle, infinite);
-        return transport_failure;
-    }
-    var code: u32 = 0;
-    return GetExitCodeProcess(handle, &code) != 0 ? convert(i64, code) : transport_failure;
+    var finished: u32 = 0; var infinite: u32 = ~convert(u32, 0); var code: u32 = 0;
+    return WaitForSingleObject(handle, infinite) == finished && GetExitCodeProcess(handle, &code) != 0
+        ? convert(i64, code) : transport_failure;
 }
 
 export fn driver_test_directory(path: u8*): bool { return _mkdir(path) == 0; }
@@ -75,12 +69,44 @@ export fn driver_test_close(fd: i32): void {
     _close(fd);
 }
 
-export fn driver_test_platform_cases(): void {}
+// Every file may be run on Windows.
+export fn driver_test_make_executable(path: u8*): bool { return true; }
 
-// ELF browser-export execution is a Linux host test, not a Windows capability.
-export fn driver_test_make_executable(path: u8*): bool { return false; }
+extern fn CreateHardLinkA(path: u8*, target: u8*, security: void*): i32;
+export fn driver_test_hard_link(target: u8*, path: u8*): bool { return CreateHardLinkA(path, target, null) != 0; }
 
-// The module-path suite attempts symlinks and reports unavailable privileges.
-// Executable relocation cases below remain POSIX-only; ordinary argv cases use
-// the same driver suite and GetModuleFileNameA implementation.
-export fn driver_test_cli_platform(compiler: u8*): void {}
+extern fn CreateFileA(path: u8*, access: u32, sharing: u32, security: void*, disposition: u32, flags: u32, template_file: void*): void*;
+extern fn DeviceIoControl(device: void*, control: u32, input: void*, input_bytes: u32, output: void*, output_bytes: u32, returned: u32*, overlapped: void*): i32;
+extern fn driver_platform_absolute(path: u8*, out: ByteBuffer*): bool;
+
+// A junction, because everyone may make one. Its data has a header of 8 bytes, the place and
+// length of two names, and then both names in UTF-16: the target after "\??\", and nothing.
+export fn driver_test_folder_link(target: u8*, path: u8*): bool {
+    var full: ByteBuffer = default; defer bytes_dispose(&full);
+    if !driver_platform_absolute(target, &full) || !host_text_terminate(&full) || _mkdir(path) != 0 { return false; }
+    var data: u16[512] = default; var names: usize = 8;
+    var prefix = "\\??\\"; var length: usize = 0;
+    for (var i: usize = 0; prefix[i] != 0; i++) { data[names + length++] = convert(u16, prefix[i]); }
+    for (var i: usize = 0; i < full.length && names + length + 2 < countof(data); i++) { data[names + length++] = convert(u16, full.data[i]); }
+    var name_bytes = convert(u16, length * sizeof(u16)); var end_bytes = convert(u16, sizeof(u16));
+    var mount_point: u16 = 0xA000;
+    data[0] = 3; data[1] = mount_point; data[2] = 8 + name_bytes + 2 * end_bytes;
+    data[5] = name_bytes; data[6] = name_bytes + end_bytes;
+    var generic_write: u32 = 0x40000000; var open_existing: u32 = 3; var folder_itself: u32 = 0x02200000;
+    var folder = CreateFileA(path, generic_write, 0, null, open_existing, folder_itself, null);
+    if bits(i64, folder) == -1 { return false; }
+    defer CloseHandle(folder);
+    var set_reparse_point: u32 = 0x000900A4; var returned: u32 = 0;
+    return DeviceIoControl(folder, set_reparse_point, bits(void*, &data[0]), convert(u32, data[2]) + 8, null, 0, &returned, null) != 0;
+}
+
+extern fn GetSystemDirectoryA(output: u8*, capacity: u32): u32;
+export fn driver_test_copy_tree(from: u8*, to: u8*): bool {
+    var tool: ByteBuffer = default; defer bytes_dispose(&tool);
+    if !bytes_reserve(&tool, 300) { return false; }
+    tool.length = convert(usize, GetSystemDirectoryA(tool.data, 261));
+    if tool.length == 0 || !driver_text(&tool, "\\robocopy.exe") || !host_text_terminate(&tool) { return false; }
+    // Status 1 says that it copied everything.
+    var words: u8*[9] = {tool.data, from, to, "/E", "/NFL", "/NDL", "/NJH", "/NJS", null};
+    return driver_test_run_status(&words[0]) == 1;
+}

@@ -4,7 +4,7 @@ import driver_linking_test;
 import .host.driver_support;
 
 // Linux x64 validation over explicit tool/artifact inputs. Reuse the normal
-// driver capture transport and its child deadline; do not invoke a shell.
+// driver capture transport; do not invoke a shell.
 struct DriverLinking {
     compiler: DriverDifferentials;
     clang: u8*; ar: u8*; target_linker: u8*; wasm_archive: u8*; llvm: u8*;

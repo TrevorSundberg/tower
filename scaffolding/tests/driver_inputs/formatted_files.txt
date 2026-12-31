@@ -1,0 +1,8 @@
+foundation.tower
+examples/foreach.tower
+library/arithmetic.tower
+library/stack.tower
+tests/syntax_invalid/for_braces.tower
+tests/syntax_invalid/match_default.tower
+tests/syntax_invalid/operator_arrow.tower
+tests/syntax_invalid/while_braces.tower

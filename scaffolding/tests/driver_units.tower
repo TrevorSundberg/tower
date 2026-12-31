@@ -93,7 +93,7 @@ fn driver_units_dependencies(args: DriverArguments*, compiler: u8*, jobs: u8*, d
     driver_argument(args, "", "--unit");
     driver_argument(args, "", "driver units second.tower");
     driver_argument(args, "", "--jobs"); driver_argument(args, "", jobs);
-    driver_argument(args, "", "-o"); driver_argument(args, "", "driver units executable");
+    driver_argument(args, "", "-o"); driver_argument(args, "", "driver units executable.exe");
     driver_argument(args, "", "--depfile"); driver_argument(args, "", depfile);
 }
 
@@ -157,7 +157,7 @@ fn driver_test_units(compiler: u8*): void {
         driver_test_read("driver units.d", "driver\\ units\\ dependency.tower", false);
         driver_test_read("driver units.d", "driver\\ units\\ notice.txt", false);
         driver_arguments_init(&args);
-        driver_argument(&args, "", "./driver units executable");
+        driver_argument(&args, "", "./driver units executable.exe");
         driver_check(driver_test_capture(&args) == 0, "multi-unit executable runs");
         driver_arguments_dispose(&args);
         driver_test_read("driver stdout.txt", "42\n", true);

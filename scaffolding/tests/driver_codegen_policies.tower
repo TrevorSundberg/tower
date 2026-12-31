@@ -2,7 +2,11 @@ import tower;
 import driver;
 import .library.bytes_types;
 import .library.bytes_interface;
+import .library.vector;
+import .host.driver_paths;
+import .host.driver_platform;
 import .host.driver_support;
+import driver_platform_api;
 
 extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
 
@@ -341,12 +345,12 @@ fn driver_policies_aggregates(compiler: u8*): void {
         driver_argument(&args, "", compiler); driver_argument(&args, "", "driver aggregates run.tower");
         driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
         if mode == 1 { driver_argument(&args, "", "--small-aggregates"); driver_argument(&args, "", "registers"); }
-        driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver aggregates");
+        driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver aggregates.exe");
         driver_check(driver_test_capture(&args) == 0, "aggregate program");
         var run: DriverArguments = default;
         driver_arguments_init(&run);
         defer driver_arguments_dispose(&run);
-        driver_argument(&run, "", "./driver aggregates");
+        driver_argument(&run, "", "./driver aggregates.exe");
         driver_check(driver_test_capture(&run) == 0, "aggregate program execution");
         driver_test_read("driver stdout.txt", "91\n166\n1619\n3437\n6705\n18711\n", true);
     }
@@ -382,12 +386,12 @@ fn driver_policies_bounds_run(compiler: u8*, source: u8*, interpret: bool, mode:
     driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
     driver_argument(&args, "", "--array-bounds"); driver_argument(&args, "", mode);
     if interpret { driver_argument(&args, "", "--interpret"); return driver_test_capture(&args); }
-    driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver bounds");
+    driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver bounds.exe");
     driver_check(driver_test_capture(&args) == 0, "bounds program build");
     var run: DriverArguments = default;
     driver_arguments_init(&run);
     defer driver_arguments_dispose(&run);
-    driver_argument(&run, "", "./driver bounds");
+    driver_argument(&run, "", "./driver bounds.exe");
     return driver_test_capture(&run);
 }
 
@@ -684,6 +688,38 @@ fn driver_policies_embedded_text(compiler: u8*): void {
     driver_policies_failure(compiler, source, &body[0], countof(body), &args[0], 4, "UTF-8 without NUL bytes");
 }
 
+// A file has several names. The depfile names the same file for each of them. A name with other
+// capital letters is another file, also where the system opens this one for it.
+fn driver_policies_embedded_names(compiler: u8*): void {
+    var source = "driver name.tower"; var output = "driver name.ll"; var depfile = "driver name.d";
+    var body: u8*[3] = { "import tower;", "import embedded.worker as worker;", "export fn read_text(): u8* { return worker.data(); }" };
+    driver_policies_fixture(source, &body[0], countof(body));
+    driver_test_directory("assets");
+    var file = "assets/worker.js"; var wrong = "assets/WORKER.js"; var payload = "tower-payload\n";
+    driver_check(driver_write_file(file, payload, strlen(payload)), file);
+    var absolute: ByteBuffer = default; defer bytes_dispose(&absolute);
+    driver_check(driver_platform_absolute(file, &absolute), "absolute path of a text");
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    var worker = "worker=";
+    driver_argument(&args, worker, file); driver_argument(&args, worker, absolute.data);
+    if driver_platform_separator(b'\\') {
+        for (var i: usize = 0; i < absolute.length; i++) { if absolute.data[i] == b'\\' { absolute.data[i] = b'/'; } }
+        driver_argument(&args, worker, absolute.data); driver_argument(&args, worker, "assets\\worker.js");
+    }
+    driver_check(args.ok, "names of a text");
+    var options: u8*[4] = { "--depfile", depfile, "--embed-text", null };
+    foreach (var name in &args.values) {
+        options[3] = name;
+        driver_platform_remove(output); driver_platform_remove(depfile);
+        driver_check(driver_policies_compile(compiler, source, "llvm", output, &options[0], countof(options)) == 0, name);
+        driver_policies_text(output, "tower-payload", true);
+        driver_check(driver_test_depends(depfile, "/assets/worker.js"), name);
+    }
+    options[3] = "worker=assets/WORKER.js";
+    driver_policies_failure(compiler, source, &body[0], countof(body), &options[2], 2, driver_platform_exists(wrong)
+        ? "--embed-text path case must match the filesystem" : "Cannot read --embed-text file");
+}
+
 fn driver_policies_builtins(compiler: u8*): void {
     var source = "driver builtins.tower";
     var path = "driver builtins.ll";
@@ -738,6 +774,7 @@ fn driver_test_codegen_policies(compiler: u8*): void {
     driver_policies_sanitizers(compiler);
     driver_policies_builtins(compiler);
     driver_policies_embedded_text(compiler);
+    driver_policies_embedded_names(compiler);
     driver_policies_defines(compiler);
     driver_policies_hidden(compiler);
     driver_policies_hints(compiler);

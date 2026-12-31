@@ -1,0 +1,56 @@
+import tower;
+
+// A state of the processor in which arithmetic with floats goes wrong unless code cares: it
+// rounds up, takes numbers near zero as zero, stops the program at an invalid or inexact
+// result, and has an underflow on record. Most Arm processors cannot stop.
+
+extern fn fegetenv(environment: u32*): i32;
+extern fn fesetenv(environment: u32*): i32;
+extern fn fesetround(direction: i32): i32;
+extern fn feraiseexcept(errors: i32): i32;
+
+// C's numbers for rounding up, and the bits that change with it in MXCSR and in FPCR.
+var UpX64: i32 = 0x800;
+var UpArm: i32 = 0x400000;
+var UpInMxcsr: u32 = 0x4000;
+var UpInFpcr: u32 = 0x400000;
+var DenormalsAreZeroInMxcsr: u32 = 0x8040;
+var DenormalsAreZeroInFpcr: u32 = 0x1000000;
+var MasksInMxcsr: u32 = 0x1f80;
+var UnderflowInMxcsr: u32 = 16;
+var UnderflowInFpsr: u32 = 8;
+
+// C's fenv_t, which each system arranges in its own way.
+struct Environment { words: u32[16]; }
+var before: Environment = default;
+var control: usize = 0;     // the word with MXCSR or FPCR
+var record: usize = 0;      // the word with MXCSR or FPSR
+
+fn changed_word(old: Environment*, now: Environment*, bit: u32): usize {
+    var at: usize = 0;
+    while at < countof(now.words) && ((old.words[at] ^ now.words[at]) & bit) == 0 { at++; }
+    return at;
+}
+
+// Returns 1, but the optimizer cannot know that.
+export fn float_environment_open(): u32 {
+    var raised: Environment = default;
+    var now: Environment = default;
+    if fegetenv(&before.words[0]) != 0 { return 0; }
+    var x64 = fesetround(UpX64) == 0;
+    if !x64 && (feraiseexcept(convert(i32, UnderflowInFpsr)) != 0 || fegetenv(&raised.words[0]) != 0 || fesetround(UpArm) != 0) { return 0; }
+    if fegetenv(&now.words[0]) != 0 { return 0; }
+    control = changed_word(x64 ? &before : &raised, &now, x64 ? UpInMxcsr : UpInFpcr);
+    record = x64 ? control : changed_word(&before, &raised, UnderflowInFpsr);
+    if control == countof(now.words) || record == countof(now.words) { return 0; }
+    now.words[control] |= x64 ? DenormalsAreZeroInMxcsr : DenormalsAreZeroInFpcr;
+    if x64 { now.words[control] &= ~MasksInMxcsr; now.words[record] |= UnderflowInMxcsr; }
+    return fesetenv(&now.words[0]) == 0 ? 1 : 0;
+}
+// Everything that a call has to leave as it was.
+export fn float_environment_state(): u64 {
+    var now: Environment = default;
+    fegetenv(&now.words[0]);
+    return (convert(u64, now.words[control]) << 32) | convert(u64, now.words[record]);
+}
+export fn float_environment_close(): void { fesetenv(&before.words[0]); }

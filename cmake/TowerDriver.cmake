@@ -21,25 +21,14 @@ function(tower_driver_guest_selections)
   # The request services provide driver I/O. The guest owns its allocator and
   # links the same descriptor and directory calls as the standalone driver tests.
   tower_runtime_object(driver-posix-capture "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/driver_posix_capture.tower" "${triple}")
-  add_custom_target(tower-driver-formatting-support DEPENDS "${driver-posix-capture_OBJECT}"
+  add_custom_target(tower-driver-guest-support DEPENDS "${driver-posix-capture_OBJECT}"
     tower-guest-native-test-libc tower-driver-request-services tower-selected-test-count)
-  add_dependencies(tower-driver-tests tower-driver-formatting-support)
+  add_dependencies(tower-driver-tests tower-driver-guest-support)
   set(guest_args
     --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
     --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
     --test-native-runtime "${guest}" --link "${driver-posix-capture_OBJECT}" --link "$<TARGET_FILE:tower-driver-request-services>"
     --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-driver-request-services>")
-  # The owner also discovers 7 digest, 5 decimal and 3 hexadecimal tests.
-  tower_native_test_selections(driver-formatting driver_formatting "24 tests" "9 tests" ${guest_args})
-  foreach(selection IN ITEMS owner direct)
-    foreach(jobs IN ITEMS 1 4)
-      set(name "tower-driver-formatting-${selection}-jobs-${jobs}")
-      set(work "${CMAKE_CURRENT_BINARY_DIR}/${name}")
-      file(MAKE_DIRECTORY "${work}/tmp")
-      set_tests_properties("${name}" PROPERTIES WORKING_DIRECTORY "${work}"
-        ENVIRONMENT "TMPDIR=${work}/tmp;TOWER_FORMAT_COMPILER=$<TARGET_FILE:tower>;TOWER_FORMAT_LIBRARY=${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
-    endforeach()
-  endforeach()
   if(TOWER_C_OUTPUT_TESTS)
     foreach(mode IN ITEMS backend profiles)
       set(unit driver_c_cases)
@@ -439,10 +428,15 @@ function(tower_driver_integrate)
           --test-native-runtime "${test_runtime}" --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower")
         set_tests_properties(tower-driver-native-values-native PROPERTIES LABELS "native;focused")
         set(environment_test "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/f32_lowering_native_test.tower")
+        set(environment_object "${CMAKE_CURRENT_BINARY_DIR}/float-environment.o")
+        add_test(NAME tower-driver-float-environment-object COMMAND tower
+          "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/tests/float_environment_posix.tower" --library --jobs 1 -o "${environment_object}")
+        set_tests_properties(tower-driver-float-environment-object PROPERTIES FIXTURES_SETUP float_environment LABELS "native;focused")
         add_test(NAME tower-driver-float-environment COMMAND tower-selected-test-count "1 test passed for ${environment_test}"
           "$<TARGET_FILE:tower>" --test "${environment_test}" --test-suffix _native_test.tower
-          --numeric-semantics deterministic --jobs 1 --test-details --test-native-runtime "${test_runtime}" --link -lm)
-        set_tests_properties(tower-driver-float-environment PROPERTIES LABELS "native;focused")
+          --numeric-semantics deterministic --jobs 1 --test-details --test-native-runtime "${test_runtime}"
+          --link "${environment_object}" --link -lm)
+        set_tests_properties(tower-driver-float-environment PROPERTIES FIXTURES_REQUIRED float_environment LABELS "native;focused")
         # A reference helper produces the same answers. Check the ordinary object too.
         foreach(target IN ITEMS "${triple}" wasm32-unknown-unknown x86_64-pc-windows-msvc x86_64-w64-windows-gnu)
           set(comparison_object "${CMAKE_CURRENT_BINARY_DIR}/scalar-comparisons-${target}.o")

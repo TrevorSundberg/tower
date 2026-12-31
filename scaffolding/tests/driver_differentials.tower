@@ -9,7 +9,8 @@ import .library.bytes_interface;
 
 extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
 
-struct DriverDifferentials { compiler: u8*; grammar: u8*; filter: u8*; native: bool; checks: usize; }
+// Without a filter and a target all cases run, packages for both targets.
+struct DriverDifferentials { compiler: u8*; grammar: u8*; filter: u8*; target: u8*; native: bool; checks: usize; }
 struct DriverExecutionResult { code: i64; output: ByteBuffer; error: ByteBuffer; }
 var DriverExecutionSuccess: i64 = 0;
 var DriverExecutionFailure: i64 = 1;
@@ -61,7 +62,7 @@ fn driver_execution_same(actual: DriverExecutionResult*, reference: DriverExecut
 }
 
 fn driver_execution_native(context: DriverDifferentials*, wanted: u8*): void {
-    var source = "execution_case.tower"; var executable = "./execution_program";
+    var source = "execution_case.tower"; var executable = "./execution_program.exe";
     var reference = driver_execution_command(context, source, null, "--interpret", null, null, true, null);
     defer driver_execution_close(&reference);
     driver_check(reference.code == DriverExecutionSuccess, "native reference execution");
@@ -95,6 +96,7 @@ fn driver_package_profile(bytes: ByteBuffer*, optimize: bool): void {
 }
 
 fn driver_execution_package(context: DriverDifferentials*, source: u8*, target: u8*, fails: bool, dependency: u8*): void {
+    if context.target != null && !driver_same(context.target, target) { return; }
     var package = "execution_case.towerbc"; var reconstructed = "execution_reconstructed.tower";
     var depfile: u8* = dependency == null ? null : "execution_dependencies.d";
     var reference = driver_execution_command(context, source, target, "--interpret", null, null, true, null);
@@ -207,8 +209,12 @@ fn driver_execution_modules(context: DriverDifferentials*): void {
     }
 }
 
+// `filter` is the name of a case, or of a target for packages.
 fn driver_test_differentials(compiler: u8*, grammar: u8*, filter: u8*, native: bool): i32 {
-    var context: DriverDifferentials = { compiler: compiler, grammar: grammar, filter: filter, native: native, checks: 0 };
+    var context: DriverDifferentials = { compiler: compiler, grammar: grammar, filter: filter, native: native, ..default };
+    if !native && filter != null && (driver_same(filter, "wasm32-unknown-unknown") || driver_same(filter, "wasm64-unknown-unknown")) {
+        context.target = filter; context.filter = null;
+    }
     driver_execution_cases(&context);
     driver_execution_file(&context, "backend_execution_roots", "45\n2\n");
     driver_execution_file(&context, "backend_void_returns", "0\n");

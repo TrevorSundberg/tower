@@ -5,10 +5,20 @@ import driver_linking;
 import driver_targets;
 import driver_c_tools;
 import driver_c_validation_test;
+import driver_differentials;
 import .host.driver_support;
 
-// Only the standalone executable dispatches the aggregate by command line.
+// Only the standalone executable dispatches the aggregate by command line. The last line of
+// output tells a mode that came to its end from a program that did nothing.
 export fn driver_tests(argc: i32, argv: u8**): i32 {
+    var status = driver_tests_run(argc, argv);
+    if status == 0 && !(argc > 1 && driver_same(argv[1], "--arguments")) {
+        driver_message(DriverDifferentialStdout, "Driver checks passed", "", true);
+    }
+    return status;
+}
+
+fn driver_tests_run(argc: i32, argv: u8**): i32 {
     if argc > 1 {
         if driver_same(argv[1], "--windows-linking") {
             var required_arguments: i32 = 8; var usage: i32 = 2;

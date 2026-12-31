@@ -1,0 +1,35 @@
+import tower;
+
+// See float_environment_posix.tower.
+
+extern fn _controlfp_s(current: u32*, wanted: u32, changed: u32): i32;
+extern fn _statusfp(): u32;
+extern fn _clearfp(): u32;
+extern fn fesetexceptflag(flags: u32*, errors: i32): i32;
+
+var Direction: u32 = 0x300;
+var Up: u32 = 0x200;
+var Denormals: u32 = 0x3000000;
+var DenormalsAreZero: u32 = 0x1000000;
+var Masks: u32 = 0x1f;
+var Underflow: u32 = 2;
+
+var before: u32 = 0;
+
+export fn float_environment_open(): u32 {
+    var now: u32 = 0;
+    var flags = Underflow | (Underflow << 24); // The x87 unit has its own, which must say the same
+    if _controlfp_s(&before, 0, 0) != 0 || _controlfp_s(&now, Up | DenormalsAreZero, Direction | Denormals | Masks) != 0
+        || fesetexceptflag(&flags, convert(i32, Underflow)) != 0 { return 0; }
+    return (_statusfp() & Underflow) == 0 ? 0 : (now & Direction) / Up;
+}
+export fn float_environment_state(): u64 {
+    var now: u32 = 0;
+    _controlfp_s(&now, 0, 0);
+    return (convert(u64, now) << 32) | convert(u64, _statusfp());
+}
+export fn float_environment_close(): void {
+    var now: u32 = 0;
+    _clearfp();
+    _controlfp_s(&now, before, Direction | Denormals | Masks);
+}

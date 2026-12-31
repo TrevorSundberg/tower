@@ -1,0 +1,114 @@
+import tower;
+import driver;
+import driver_platform_api;
+import driver_differentials;
+import .host.driver_support;
+import .host.driver_platform;
+import .library.bytes_types;
+import .library.bytes_interface;
+
+// The compiler in another folder, and files that have a second name. An output must never
+// replace an input or the compiler itself, whatever name it has.
+
+// A text with permission to run is no program, and no shell runs it instead. Windows does not
+// even look at a file whose name does not end like that of a program.
+fn driver_test_text_program(): void {
+    var path = "./driver executable text";
+    driver_check(driver_write_file(path, "exit 0\n", 7) && driver_test_make_executable(path), "executable text fixture");
+    var args: DriverArguments;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", path);
+    driver_check(driver_test_capture(&args) == 1, "executable text does not fall back to a shell");
+    driver_test_read("driver stderr.txt", driver_platform_separator(b'\\') ? "Cannot find tool: " : "Cannot execute tool: ", false);
+    driver_platform_remove(path);
+}
+
+// Makes a second name for a file of the current folder.
+fn driver_test_alias(target: u8*, path: u8*): void {
+    driver_platform_remove(path);
+    driver_check(driver_test_symlink(target, path) || driver_test_hard_link(target, path), path);
+}
+
+fn driver_test_aliases(compiler: u8*): void {
+    var source = "driver fixture with spaces.tower";
+    var alias = "./driver alias.exe";
+    driver_test_relocate_compiler(compiler);
+    var relocated = driver_test_relocated();
+    var depfile = "driver relocated/result.d";
+    driver_check(driver_test_compile(relocated, source, "object", "driver relocated/result.o", "--depfile", depfile) == 0,
+        "complete relocated compiler package");
+    driver_check(driver_test_depends(depfile, "driver\\ relocated/share/tower/bedrock.tower")
+        && !driver_test_depends(depfile, "share/tower/runtime-"), "object emission does not depend on a link runtime");
+    driver_check(driver_test_compile(relocated, source, "exe", "driver relocated/result.exe", "--depfile", depfile) == 0
+        && driver_test_depends(depfile, "driver\\ relocated/share/tower/runtime-"), "relocated executable link");
+
+    driver_test_linked_compiler(compiler, source, alias);
+
+    driver_test_alias(relocated, alias);
+    var kinds: u8*[2] = {"exe", "object"};
+    foreach (var kind in &kinds) {
+        driver_check(driver_test_compile(relocated, source, kind, alias, "", null) == 1,
+            "output cannot replace the running compiler under another name");
+        driver_test_read("driver stderr.txt", "overwrite the Tower compiler", false);
+    }
+    driver_test_alias(source, alias);
+    driver_check(driver_test_compile(compiler, source, "object", alias, "", null) == 1,
+        "object output cannot overwrite the source under another name");
+    driver_test_read("driver stderr.txt", "different from the input", false);
+    driver_test_read(source, "import tower;\nprint(42);\n", true);
+    driver_test_double_suffix(compiler, source);
+
+    var object = "driver relocated/result.o";
+    var before: ByteBuffer = default; defer bytes_dispose(&before);
+    var after: ByteBuffer = default; defer bytes_dispose(&after);
+    driver_check(driver_read_file(object, &before) && before.length > 0, "read link input before collision");
+    driver_platform_remove(alias);
+    driver_check(driver_test_hard_link(object, alias), "link input hard link fixture");
+    driver_check(driver_test_compile(compiler, source, "exe", alias, "--link", object) == 1,
+        "executable output cannot overwrite a linked object");
+    driver_test_read("driver stderr.txt", "different from the input: driver relocated/result.o", false);
+    driver_check(driver_read_file(object, &after) && driver_execution_equal(&before, &after), "preserve link input bytes");
+    driver_platform_remove(alias);
+}
+
+// The compiler looks for its files where it really is, not where a link to it is. Windows has
+// symbolic links to files only for some people, so there the link to its folder has to do.
+fn driver_test_linked_compiler(compiler: u8*, source: u8*, alias: u8*): void {
+    var windows = driver_platform_separator(b'\\');
+    var folder = "driver linked folder"; var depfile = "driver linked compiler.d";
+    driver_check(driver_test_folder_link("driver relocated", folder), "folder link fixture");
+    driver_check(driver_test_compile(windows ? "./driver linked folder/tower.exe" : "./driver linked folder/tower", source, "exe",
+        "driver linked result.exe", "--depfile", depfile) == 0
+        && driver_test_depends(depfile, "driver\\ relocated/share/tower/runtime-"), "compiler behind a linked folder");
+    driver_test_remove_directory(folder);
+    driver_platform_remove(folder);
+
+    driver_platform_remove(alias);
+    var linked = driver_test_symlink(compiler, alias);
+    driver_check(linked || windows, "compiler symlink fixture");
+    if linked {
+        driver_check(driver_test_compile(alias, source, "exe", "driver linked result.exe", "", null) == 0, "resource lookup follows the running executable");
+    }
+}
+
+// Without -o the program gets the name of its source without .tower. That may be the name of
+// another source. On Windows it ends with .exe instead.
+fn driver_test_double_suffix(compiler: u8*, source: u8*): void {
+    var other = "driver other.tower";
+    var twice = "driver other.tower.tower";
+    var windows = driver_platform_separator(b'\\');
+    driver_check(driver_write_file(other, "keep", 4), "double suffix fixture");
+    driver_test_alias(source, twice);
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", compiler);
+    driver_argument(&args, "", twice);
+    driver_check(driver_test_capture(&args) == (windows ? 0 : 1), "implicit executable preserves another Tower file");
+    if windows { driver_check(driver_platform_exists("driver other.tower.exe"), "name of the implicit executable"); }
+    else { driver_test_read("driver stderr.txt", "Refusing to replace a Tower source file", false); }
+    driver_test_read(other, "keep", true);
+    driver_platform_remove(twice);
+    driver_platform_remove(other);
+}

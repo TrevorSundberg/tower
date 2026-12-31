@@ -135,23 +135,3 @@ fn format_bedrock_and_foundation(compiler: u8*, library: u8*): void {
     format_expect_bytes("format grammar/check_clause_out.tower", check_canonical, strlen(check_canonical));
     assert(driver_format_command(compiler, "format grammar/check_clause_out.tower", null, true) == 0, "check clause grammar canonical check");
 }
-
-fn format_test_input(name: u8*): u8* {
-    var value = getenv(name);
-    assert(value != null, name);
-    return value;
-}
-
-fn format_selected_fixture(): FormatFixture {
-    return format_fixture(format_test_input("TOWER_FORMAT_COMPILER"));
-}
-
-test() { format_canonical_and_overwrite(format_selected_fixture()); }
-test() { format_imports_and_unchecked_names(format_selected_fixture()); }
-test() { format_reject_syntax(format_selected_fixture()); }
-test() { format_reject_missing_module(format_selected_fixture()); }
-test() { format_reject_changed_grammar(format_selected_fixture()); }
-test() { format_reject_invalid_utf8(format_selected_fixture()); }
-test() { format_reject_embedded_nul(format_selected_fixture()); }
-test() { format_output_errors_and_empty_source(format_selected_fixture()); }
-test() { format_bedrock_and_foundation(format_test_input("TOWER_FORMAT_COMPILER"), format_test_input("TOWER_FORMAT_LIBRARY")); }

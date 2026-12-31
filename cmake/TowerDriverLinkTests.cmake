@@ -1,8 +1,8 @@
-# The formatter and these selected guests share the driver's capture transport.
+# These selected guests use the driver's capture transport.
 function(tower_driver_file_suite suite unit count guest capture exports)
   set(root "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
-  # Owner discovery adds 9 formatter, 7 SHA-256, 5 decimal and 3 hexadecimal tests.
-  math(EXPR total "24 + ${count}")
+  # Owner discovery adds 7 SHA-256, 5 decimal and 3 hexadecimal tests.
+  math(EXPR total "15 + ${count}")
   tower_native_test_selections("driver-${suite}" "${unit}" "${total} tests" "${count} tests"
     --bedrock "${root}/bedrock.tower" --foundation "${root}/foundation.tower"
     --test-native-runtime "${guest}" --link "${capture}" --link "$<TARGET_FILE:tower-driver-request-services>"
@@ -16,13 +16,12 @@ function(tower_driver_file_suite suite unit count guest capture exports)
         configure_file("${TOWER_DRIVER_BROWSER_EXPORTS}/${file}" "${work}/${file}" COPYONLY)
       endforeach()
       set_tests_properties("${name}" PROPERTIES WORKING_DIRECTORY "${work}" TIMEOUT 180
-        ENVIRONMENT "TMPDIR=${work}/tmp;TOWER_DRIVER_COMPILER=$<TARGET_FILE:tower>;TOWER_DRIVER_SOURCES=${root};TOWER_FORMAT_COMPILER=$<TARGET_FILE:tower>;TOWER_FORMAT_LIBRARY=${root};${ARGN}")
+        ENVIRONMENT "TMPDIR=${work}/tmp;TOWER_DRIVER_COMPILER=$<TARGET_FILE:tower>;TOWER_DRIVER_SOURCES=${root};${ARGN}")
     endforeach()
   endforeach()
 endfunction()
 
 function(tower_driver_file_selections guest capture)
-  tower_driver_file_suite(module-paths driver_module_paths 4 "${guest}" "${capture}" "")
   option(TOWER_DRIVER_LINK_TESTS "Run linking selections with the built Wasm archive and browser exports" OFF)
   if(NOT TOWER_DRIVER_LINK_TESTS)
     return()

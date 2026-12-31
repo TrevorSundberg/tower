@@ -331,11 +331,12 @@ Configure the native build with `-DTOWER_DRIVER_TESTS=ON` and build
 
 Direct commands are `tower-driver-tests --native-differential COMPILER SCAFFOLDING`
 and `tower-driver-tests --package-differential COMPILER SCAFFOLDING`; append a case
-name such as `print`, `factorial` or `modules` to focus a run. Use explicit paths
+name such as `print`, `factorial` or `modules` to focus a run, or for packages the
+target `wasm32-unknown-unknown` or `wasm64-unknown-unknown`. Use explicit paths
 and a writable working directory. Each CTest has a separate output directory;
 direct runs retain sources, binaries and capture logs there for inspection.
 Unknown filters fail. Child exit statuses are preserved, including abnormal
-termination, with a 30-second child limit and a 20-minute CTest limit.
+termination. The check and CTest stop a run that hangs.
 
 Linux native builds with `TOWER_BACKEND_TESTS=ON` also provide
 `tower-backend-source-tests` and CTest `tower-backend-source-worlds`. They run
@@ -407,9 +408,9 @@ it does not duplicate that fixture corpus or require a general JSON library.
 The same runner owns the CLI C-output, explicit 32/64-bit profile and captured
 browser C comparisons. See [C backend validation](../../docs/c-backend.md) for
 the optional CTest matrix, required Clang/GCC multilib tools, direct commands
-and MSVC artifact handoff. These modes use the same raw-status capture and
-30-second child limit. They keep generated sources and outputs in their working
-directory; run different modes concurrently only in separate directories.
+and MSVC artifact handoff. These modes use the same raw-status capture. They
+keep generated sources and outputs in their working directory; run different
+modes concurrently only in separate directories.
 
 The runner also replaces the native linking and browser-export shell tests:
 
@@ -420,8 +421,8 @@ tower-driver-tests --windows-linking COMPILER SCAFFOLDING CLANG LLVM_AR LLD_LINK
 tower-driver-tests --target-packs COMPILER SCAFFOLDING LLVM_BIN PACK_DIRECTORY
 ```
 
-These modes execute on Linux x64, using absolute compiler/tool/input paths and
-the same 30-second child deadline. For `--linking`, run in `build/linking` after
+These modes execute on Linux x64, using absolute compiler/tool/input paths.
+For `--linking`, run in `build/linking` after
 `build-wasm.sh`; pass its `wasm-fixture.a` rather than rebuilding that archive.
 The checks exercise archive callbacks, separate runtime linking, native/interpreter
 agreement, LLVM's C API and native-to-Wasm output. They preserve
@@ -485,7 +486,7 @@ Each command writes `measurements.json` only after all selected cases succeed.
 It removes an old report first and rejects missing/stale products, changed
 outputs, failed processes and incomplete timing reports. Unknown filters fail.
 Run measurements serially without concurrent builds/tests; they are not automatic
-CTest benchmarks. The existing 30-second per-child limit applies. Keep compiler
+CTest benchmarks. Keep compiler
 executables, their resources and the source/grammar tree unchanged throughout.
 The Linux host description comes from `/usr/bin/uname -srm`.
 
@@ -1005,12 +1006,6 @@ results. Policy checks also cover target link arguments, timing serialization,
 argument boundaries and temporary cleanup after tool failure. Fixtures stay out
 of the production driver object. The standalone runner uses the Tower guest
 runtime artifact for allocation, output and traps.
-
-On native Linux x64, building `tower-driver-tests` supplies the compiler,
-guests and providers for `ctest --test-dir <build> -R "^tower-driver-formatting"`.
-CTest runs the legacy formatter and the owner and direct selections at one and
-four compiler jobs. Each registration gets a separate working directory for
-its source files, captured streams and temporary compiler outputs.
 
 For browser backend service ownership checks, configure the LLVM browser build
 with `-DTOWER_BACKEND_TESTS=ON`, rebuild it, then run

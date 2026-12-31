@@ -21,6 +21,7 @@ import driver_units;
 import driver_stronghold;
 import driver_formatting;
 import driver_codegen_policies;
+import driver_alias_cases;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
 
@@ -230,6 +231,20 @@ fn driver_test_read(path: u8*, wanted: u8*, exact: bool): void {
     bytes_dispose(&out);
 }
 
+// Whether a dependency file names this path. Windows has two backslashes for some of its "/".
+fn driver_test_depends(depfile: u8*, path: u8*): bool {
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    driver_check(driver_read_file(depfile, &out), depfile);
+    var kept: usize = 0;
+    for (var i: usize = 0; i < out.length; i++) {
+        var separator = out.data[i] == b'\\' && i + 1 < out.length && out.data[i + 1] == b'\\';
+        out.data[kept++] = separator ? b'/' : out.data[i];
+        if separator { i++; }
+    }
+    if kept != 0 { out.data[kept] = 0; }
+    return kept != 0 && strstr(out.data, path) != null;
+}
+
 fn driver_test_capture_result(args: DriverArguments*, raw: bool): i64 {
     fflush(null);
     var output = fopen("driver stdout.txt", "wb");
@@ -284,21 +299,22 @@ fn driver_test_same_file(left: u8*, right: u8*): void {
 
 extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
 
+// Where driver_test_relocate_compiler puts the compiler.
+fn driver_test_relocated(): u8* {
+    return driver_platform_separator(b'\\') ? "./driver relocated/tower.exe" : "./driver relocated/tower";
+}
+
+// Copies the compiler with its resources to another folder.
 fn driver_test_relocate_compiler(compiler: u8*): void {
     driver_test_directory("driver relocated");
     driver_test_directory("driver relocated/share");
     var bytes: ByteBuffer = default; defer bytes_dispose(&bytes);
     var root: ByteBuffer = default; defer bytes_dispose(&root);
     driver_check(driver_read_file(compiler, &bytes)
-        && driver_write_file("driver relocated/tower", bytes.data, bytes.length)
-        && driver_test_make_executable("driver relocated/tower"), "relocate compiler");
-    driver_check(driver_resource_root(&root, compiler), "relocation resource root");
-    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
-    driver_argument(&args, "", "cp");
-    driver_argument(&args, "", "-R");
-    driver_argument(&args, "", root.data);
-    driver_argument(&args, "", "driver relocated/share");
-    driver_check(driver_command(&args) == 0, "relocate resource tree");
+        && driver_write_file(driver_test_relocated(), bytes.data, bytes.length)
+        && driver_test_make_executable(driver_test_relocated()), "relocate compiler");
+    driver_check(driver_resource_root(&root, compiler)
+        && driver_test_copy_tree(root.data, "driver relocated/share/tower"), "relocate resource tree");
 }
 
 fn driver_test_compile(compiler: u8*, source: u8*, kind: u8*, output: u8*, extra: u8*, value: u8*): i32 {
@@ -394,12 +410,12 @@ fn driver_test_library_storage(compiler: u8*): void {
         driver_argument(&args, "", sources[i]);
         driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
         if i == 1 { driver_argument(&args, "", "--link"); driver_argument(&args, "", "driver tables.o"); }
-        driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver tables");
+        driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver tables.exe");
         driver_check(driver_test_capture(&args) == 0, sources[i]);
         var run: DriverArguments = default;
         driver_arguments_init(&run);
         defer driver_arguments_dispose(&run);
-        driver_argument(&run, "", "./driver tables");
+        driver_argument(&run, "", "./driver tables.exe");
         driver_check(driver_test_capture(&run) == 0, "module tables execution");
         driver_test_read("driver stdout.txt", i == 0 ? wanted : "0\n259\n9\n-2\n1200\n42\n41\n42\n11\n0\n2\n107\n", true);
     }
@@ -450,15 +466,15 @@ fn driver_test_link_depfile(compiler: u8*): void {
         driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
         driver_argument(&args, "", "--link"); driver_argument(&args, "", "driver library.o");
         driver_argument(&args, "", "--depfile"); driver_argument(&args, "", "driver linked.d");
-        driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver linked");
+        driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver linked.exe");
         driver_check(driver_test_capture(&args) == 0, "separate library linking");
         driver_arguments_dispose(&args);
         driver_test_read("driver linked.d", "driver\\ library.o", false);
-        driver_test_read("driver linked.d", "share/tower/runtime-", false);
+        driver_check(driver_test_depends("driver linked.d", "share/tower/runtime-"), "the link runtime is a dependency");
         driver_test_read("driver linked.d", "driver\\ link.tower", false);
         if units != 0 { driver_test_read("driver linked.d", "driver\\ link\\ unit.tower", false); }
         driver_arguments_init(&args);
-        driver_argument(&args, "", "./driver linked");
+        driver_argument(&args, "", "./driver linked.exe");
         driver_check(driver_test_capture(&args) == 0, "linked library execution");
         driver_test_read("driver stdout.txt", "42\n42\n43\n", true);
         driver_arguments_dispose(&args);
@@ -571,6 +587,21 @@ fn driver_test_errors(compiler: u8*, source: u8*): void {
     driver_arguments_dispose(&args);
 }
 
+// An executable runs its top-level statements. Nothing would call an exported main, so the
+// compiler refuses it for every system. Objects and WebAssembly modules have callers of their own.
+fn driver_test_exported_main(compiler: u8*): void {
+    var source = "driver main.tower"; var entry = "driver entry.tower"; var output = "driver refused";
+    driver_units_fixture(source, "import tower;\nexport fn main(count: i32, words: u8**): i32 { return 7; }\n");
+    driver_units_fixture(entry, "import tower;\nprint(1);\n");
+    for (var i: usize = 0; i < 2; i++) {
+        driver_check(driver_test_compile(compiler, i == 0 ? source : entry, "exe", output, i == 0 ? "" : "--unit", source) == 1, "exported main in an executable");
+        driver_test_read("driver stderr.txt", "driver main.tower:2:1: An executable starts at its top-level statements, so this 'main' would never run", false);
+        driver_check(!driver_platform_exists(output), "a refused main leaves no executable");
+    }
+    driver_check(driver_test_compile(compiler, source, "object", "driver main.o", "--library", null) == 0, "exported main of a library");
+    driver_check(driver_test_compile(compiler, source, "exe", "driver main.wasm", "--target", "wasm32-unknown-unknown") == 0, "exported main of a WebAssembly module");
+}
+
 fn driver_test_cli_program(compiler: u8*): void {
     driver_test_directory("driver cli");
     var source = "driver cli/short name.tower";
@@ -670,22 +701,23 @@ fn driver_test_cli(compiler: u8*): void {
     driver_argument(&args, "", compiler);
     driver_argument(&args, "", source);
     driver_argument(&args, "", "-o");
-    driver_argument(&args, "", "driver executable");
+    driver_argument(&args, "", "driver executable.exe");
     var check13 = driver_test_capture(&args) == 0;
     driver_check(check13, "CLI executable linking");
     driver_arguments_dispose(&args);
     driver_arguments_init(&args);
-    driver_argument(&args, "", "./driver executable");
+    driver_argument(&args, "", "./driver executable.exe");
     var check14 = driver_test_capture(&args) == 0;
     driver_check(check14, "compiled executable runs");
     driver_test_read("driver stdout.txt", "42\n", true);
     driver_arguments_dispose(&args);
     driver_test_outputs(compiler, source);
     driver_test_errors(compiler, source);
+    driver_test_exported_main(compiler);
     driver_test_compilation(compiler);
     driver_test_provider_selection(compiler);
     driver_test_units(compiler);
-    driver_test_cli_platform(compiler);
+    driver_test_aliases(compiler);
 }
 
 fn driver_test_run(argc: i32, argv: u8**): i32 {
@@ -801,7 +833,7 @@ fn driver_test_run(argc: i32, argv: u8**): i32 {
     }
     driver_test_policies();
     driver_test_process(argv[0]);
-    driver_test_platform_cases();
+    driver_test_text_program();
     if argc > 1 {
         driver_test_cli(argv[1]);
     }
@@ -855,6 +887,7 @@ fn driver_test_runtime_trap(tool: u8*): void {
     var failed = result == 1;
     driver_check(failed, "internal runtime trap terminates the child");
     driver_test_read("driver stderr.txt", "Tower compiler internal trap at ", false);
-    driver_test_read("driver stderr.txt", ": Division by zero\n", false);
+    // The C library of Windows ends a line of text with two bytes.
+    driver_test_read("driver stderr.txt", driver_platform_separator(b'\\') ? ": Division by zero\r\n" : ": Division by zero\n", false);
     driver_arguments_dispose(&args);
 }

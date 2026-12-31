@@ -6,8 +6,6 @@ enum DriverWindowsRunner: u32 { Unavailable, Direct, Wine }
 extern fn driver_test_posix_tool(out: ByteBuffer*, name: u8*): bool;
 extern fn driver_test_windows_runner(out: ByteBuffer*): DriverWindowsRunner;
 
-extern fn driver_test_cli_platform(compiler: u8*): void;
-
 extern fn driver_test_file(file: void*): i32;
 
 extern fn driver_test_dup(fd: i32): i32;
@@ -16,14 +14,20 @@ extern fn driver_test_dup2(source: i32, destination: i32): i32;
 
 extern fn driver_test_close(fd: i32): void;
 
-extern fn driver_test_platform_cases(): void;
-
 extern fn driver_test_directory(path: u8*): bool;
 
 extern fn driver_test_remove_directory(path: u8*): void;
 
+// Another name for a file. A symbolic link's target is relative to the link, a hard link's to
+// the current folder. Windows needs a right for symbolic links that few people have.
 extern fn driver_test_symlink(target: u8*, path: u8*): bool;
+extern fn driver_test_hard_link(target: u8*, path: u8*): bool;
+// A second name for a folder of the current folder. driver_test_remove_directory removes it.
+extern fn driver_test_folder_link(target: u8*, path: u8*): bool;
+// Copies a folder. The destination must not exist yet.
+extern fn driver_test_copy_tree(from: u8*, to: u8*): bool;
 extern fn driver_test_make_executable(path: u8*): bool;
 
-// Explicit executable paths; preserve exit codes and negative transport/signals.
+// Explicit executable paths; preserve exit codes and negative transport/signals. Without a time
+// limit, because nobody knows how slow the computer is. The check stops a program that hangs.
 extern fn driver_test_run_status(argv: u8**): i64;
