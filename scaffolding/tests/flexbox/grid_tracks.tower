@@ -2,6 +2,11 @@
 // Compare the four grid track lists at declaration, copy and edit time.
 // A direct mutation on an unshared list is the control for indexed writes.
 import tower;
+import ..library.flexbox;
+import ..library.flexbox.children;
+import ..library.flexbox.checked;
+import ..library.flexbox.errors;
+import ..library.flexbox.pixels;
 import oracle;
 import trees;
 import style_checks;
@@ -485,19 +490,199 @@ fn signed_history(id: usize, verbose: bool): Comparison {
     return c;
 }
 
+// Observe publication by copying to an independent clean root inside
+// the dirty callback. In copy tests just count changes to that root.
+struct TrackNotice {
+    tree: FlexTree*; storage: FlexStyleStorage*; target: ReferenceNode*;
+    local: usize; native: usize;
+}
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, cb: function(void, ReferenceNode*)): void;
+extern fn YGNodeGetDirtiedFunc(node: ReferenceNode*): function(void, ReferenceNode*);
+extern fn YGNodeSetContext(node: ReferenceNode*, data: TrackNotice*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): TrackNotice*;
+extern fn YGNodeReset(node: ReferenceNode*): void;
+
+fn track_notice(context: usize, id: usize): void {
+    var p = bits(TrackNotice*, context);
+    p.local++;
+    if p.target != null && !flex_copy_style(p.tree, 2, &flex_node(p.tree, id).style, p.storage) {
+        trap("Listener copy failed", 0);
+    }
+}
+
+fn reference_notice(node: ReferenceNode*): void {
+    var p = YGNodeGetContext(node);
+    p.native++;
+    if p.target != null { YGNodeCopyStyle(p.target, node); }
+}
+
+fn clean_track_root(tree: FlexTree*, refs: ReferenceNode**, id: usize): void {
+    flex_layout(tree, id, 100, 80, FlexDirection.Ltr);
+    YGNodeCalculateLayout(refs[id], 100, 80, 1);
+    flex_mark_layout_seen(tree, id);
+    YGNodeSetHasNewLayout(refs[id], false);
+}
+
+fn copy_track_style(tree: FlexTree*, refs: ReferenceNode**, storage: FlexStyleStorage*, c: Comparison*): void {
+    var source = &tree.nodes[0].style;
+    var target = &tree.nodes[1].style;
+    var equal = flex_same_style(source, target);
+    if !flex_copy_style(tree, 2, source, storage) { trap("Track copy failed", 0); }
+    YGNodeCopyStyle(refs[2], refs[1]);
+    compare_flag(c, "equality", equal != YGNodeIsDirty(refs[2]));
+    compare_flag(c, "copied", flex_same_style(source, target));
+    compare_nodes(tree, refs, c, false);
+}
+
+// For each pair, native style copying decides whether the two inputs
+// are equivalent. Include zero versus stretch and missing numeric sizes.
+fn track_input(sample: usize, source: bool): FlexTrack {
+    var fr: FlexTrackSize = { unit: FlexTrackUnit.Fr, value: 1.5 };
+    var bad: FlexTrackSize = { unit: FlexTrackUnit.Fr, value: bits(f32, 0x7f800000) };
+    var fit: FlexTrackSize = { unit: FlexTrackUnit.FitContent, value: 5 };
+    var nested: FlexTrackSize = { unit: FlexTrackUnit.MinMax, value: 17 };
+    var point = point_track(22).min;
+    var absent = point_track(FlexUndefined).min;
+    var auto: FlexTrackSize = default;
+    if sample == 0 { return { min: fr, max: point, range: true }; }
+    if sample == 1 { return { min: source ? fr : point_track(0).min, max: point, range: true }; }
+    if sample == 2 { return { min: source ? bad : absent, max: point, range: true }; }
+    if sample == 3 { return { min: fr, max: source ? bad : absent, range: true }; }
+    if sample == 4 { return { min: fr, max: fr, range: source }; }
+    if sample == 5 { return { min: source ? nested : auto, ..default }; }
+    if sample == 6 { return { min: source ? nested : fr, max: fr, range: source }; }
+    if sample == 7 { return { min: point, max: source ? nested : auto, range: true }; }
+    if sample == 8 { return { min: source ? fit : auto, max: point, range: true }; }
+    if sample == 9 { return { min: point, max: source ? fit : auto, range: true }; }
+    if sample == 10 && source { return { min: nested, max: fit, range: true }; }
+    if sample == 11 && source { return { min: fit, max: nested, range: true }; }
+    if (sample == 12 || sample == 13) && source {
+        return { min: { unit: FlexTrackUnit.FitContent, value: sample == 12 ? -1 : 0 }, ..default };
+    }
+    if sample == 14 { return { min: source ? bad : auto, max: absent, range: !source }; }
+    if sample == 15 { return { min: source ? fr : auto, max: fr, range: !source }; }
+    return default;
+}
+
+fn track_observation(key: usize, notice: bool, direct: bool, wrong: bool): Comparison {
+    var columns = key % 2 == 0;
+    var automatic = key % 4 >= 2;
+    var sample = key / 4;
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var cfg = YGConfigNew();
+    defer YGConfigFree(cfg);
+    var refs: ReferenceNode*[3] = { null, YGNodeNewWithConfig(cfg), YGNodeNewWithConfig(cfg) };
+    defer YGNodeFreeRecursive(refs[1]);
+    defer YGNodeFreeRecursive(refs[2]);
+    var grids: FlexGrid[2] = default;
+    var slots: FlexTrack[2];
+    var saved: FlexTrack[2];
+    var storage: FlexStyleStorage = { tracks: &saved[0], track_capacity: 2, ..default };
+    var p: TrackNotice = { tree: &tree, storage: &storage, target: notice ? refs[2] : null, ..default };
+    var c: Comparison = { name: notice ? "notice" : (direct ? "direct-copy" : "raw-copy"),
+        seed: key + 1, verbose: true, ..default };
+    for (var id: usize = 1; id <= 2; id++) {
+        flex_add(&tree, 0);
+        if notice { continue; }
+        var list: FlexTracks = { data: &slots[id - 1], count: 1 };
+        if !flex_resize_tracks(&tree, id, &grids[id - 1], columns, automatic, list) { trap("Resize failed", 0); }
+        set_reference_count(refs[id], columns, automatic, 1);
+        clean_track_root(&tree, &refs[0], id);
+        var input = track_input(sample, id == 1);
+        if id == 1 && sample >= 5 && sample <= 11 {
+            var accepted = flex_set_track(&tree, id, columns, automatic, 0, input);
+            var result = flex_try_replace_tracks(&tree, id, &grids[0], columns, automatic, { data: &input, count: 1 });
+            compare_flag(&c, "rejected", !accepted && result.kind == FlexErrorKind.Argument &&
+                !nodes[0].dirty && flex_track_undefined(slots[0].min));
+        }
+        if direct {
+            slots[id - 1] = input;
+            flex_dirty(&tree, id);
+        } else {
+            var rejected = !flex_set_raw_track(&tree, id, columns, automatic, 1, input);
+            compare_flag(&c, "out-of-range", rejected && !nodes[id - 1].dirty && flex_track_undefined(slots[id - 1].min));
+            if !flex_set_raw_track(&tree, id, columns, automatic, 0, input) { trap("Raw edit failed", 0); }
+        }
+        set_reference_track(refs[id], columns, automatic, 0, input);
+        clean_track_root(&tree, &refs[0], id);
+    }
+    var observed: usize = notice ? 1 : 2;
+    nodes[observed - 1].context = bits(usize, &p);
+    nodes[observed - 1].dirtied = track_notice;
+    YGNodeSetContext(refs[observed], &p);
+    YGNodeSetDirtiedFunc(refs[observed], reference_notice);
+    if notice {
+        var counts: i32[8] = { 1, 1, -1, -1, -2, 2, 1, 0 };
+        var replacement = point_track(17);
+        for (var step: usize = 0; step < countof(counts); step++) {
+            clean_track_root(&tree, &refs[0], 1);
+            clean_track_root(&tree, &refs[0], 2);
+            if counts[step] >= 0 {
+                var list: FlexTracks = { data: &slots[0], count: convert(usize, counts[step]) };
+                if !flex_resize_tracks(&tree, 1, &grids[0], columns, automatic, list) { trap("Resize failed", 0); }
+                set_reference_count(refs[1], columns, automatic, list.count);
+            } else {
+                // The list already has one element and no repeat. Replacing it
+                // with a one-track list is equivalent to a native indexed write.
+                var value = step == 4 ? replacement : track_input(15, step == 2);
+                if step == 4 {
+                    if !flex_replace_tracks(&tree, 1, &grids[0], columns, automatic,
+                        { data: &replacement, count: 1 }) { trap("Replace failed", 0); }
+                } else if !flex_set_track(&tree, 1, columns, automatic, 0, value) { trap("Write failed", 0); }
+                set_reference_track(refs[1], columns, automatic, 0, value);
+            }
+            compare_nodes(&tree, &refs[0], &c, false);
+            compare_flag(&c, "notices", p.local == step + 1 && p.local == p.native);
+            compare_flag(&c, "copy-changed", YGNodeIsDirty(refs[2]) == (step != 1 && step != 3));
+            clean_track_root(&tree, &refs[0], 2);
+            copy_track_style(&tree, &refs[0], &storage, &c);
+            compare_flag(&c, "repeat-copy", !nodes[1].dirty && !YGNodeIsDirty(refs[2]));
+        }
+        return c;
+    }
+
+    if wrong { slots[0] = point_track(31); }
+    for (var pass = 0; pass < 2; pass++) {
+        copy_track_style(&tree, &refs[0], &storage, &c);
+        var changed = sample == 1 || sample == 4 || sample == 13;
+        compare_flag(&c, "listener", p.local == p.native && p.native == (changed ? 1 : 0));
+        clean_track_root(&tree, &refs[0], 2);
+    }
+    if !flex_reset(&tree, 2) { trap("Reset failed", 0); }
+    YGNodeReset(refs[2]);
+    compare_flag(&c, "reset", nodes[1].context == 0 && nodes[1].dirtied == null && nodes[1].style.grid == null &&
+        YGNodeGetContext(refs[2]) == null && YGNodeGetDirtiedFunc(refs[2]) == null);
+    compare_nodes(&tree, &refs[0], &c, false);
+    clean_track_root(&tree, &refs[0], 2);
+    copy_track_style(&tree, &refs[0], &storage, &c);
+    compare_flag(&c, "restored", nodes[1].dirty);
+    clean_track_root(&tree, &refs[0], 2);
+    if !flex_set_track(&tree, 1, columns, automatic, 0, point_track(37)) { trap("Rewrite failed", 0); }
+    set_reference_track(refs[1], columns, automatic, 0, point_track(37));
+    copy_track_style(&tree, &refs[0], &storage, &c);
+    compare_flag(&c, "independent", nodes[1].dirty);
+    return c;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     if argc >= 2 && strcmp(argv[1], "--caps") == 0 { return cap_range(argc, argv); }
     if argc >= 2 && strcmp(argv[1], "--stress") == 0 { return stress_range(argc, argv, false); }
     if argc >= 2 && strcmp(argv[1], "--stress-wrong") == 0 { return stress_range(argc, argv, true); }
+    var notice = argc == 2 && strcmp(argv[1], "--notice") == 0;
+    var direct = argc == 2 && strcmp(argv[1], "--direct-copy") == 0;
+    var wrong = argc == 2 && strcmp(argv[1], "--raw-copy-wrong") == 0;
+    var copying = direct || wrong || (argc == 2 && strcmp(argv[1], "--raw-copy") == 0);
     var resize = argc == 2 && strcmp(argv[1], "--resize") == 0;
     var signed = argc == 2 && strcmp(argv[1], "--signed") == 0;
-    if argc > 1 && !resize && !signed { return 2; }
+    if argc > 1 && !resize && !signed && !copying && !notice { return 2; }
     var failed: usize = 0;
     var visits: usize = 0;
     var errors: usize = 0;
-    var count: usize = signed ? 224 : (resize ? 16 : 52);
+    var count: usize = notice || wrong ? 4 : (copying ? 64 : signed ? 224 : (resize ? 16 : 52));
     for (var i: usize = 0; i < count; i++) {
-        var c = signed ? signed_history(i + 1, true) : (resize ? resize_history(i) :
+        var c = notice || copying ? track_observation(i, notice, direct, wrong) :
+            signed ? signed_history(i + 1, true) : (resize ? resize_history(i) :
             (i < 32 ? limit_history(i / 8, i % 8) : edit_history((i - 32) % 10, i >= 42)));
         if c.errors != 0 { failed++; }
         visits += c.visits;

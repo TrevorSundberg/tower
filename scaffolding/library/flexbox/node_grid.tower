@@ -44,7 +44,8 @@ fn flex_js_set_justify(target: FlexJsStyle*, grid: FlexJsGrid*, self: bool, code
     var align = modes[convert(usize, code)];
     if self { grid.data.justify_self = align; }
     else { flex_grid_set_items(&grid.data, align); }
-    flex_edit(target.tree, target.id).grid = &grid.data;
+    flex_node(target.tree, target.id).style.grid = &grid.data;
+    flex_dirty(target.tree, target.id);
 }
 
 fn flex_js_grid_line(grid: FlexJsGrid*, columns: bool, end: bool): FlexLineIndex* {
@@ -68,8 +69,16 @@ fn flex_js_set_line(host: FlexJsHost*, target: FlexJsStyle*, grid: FlexJsGrid*,
     return true;
 }
 
-fn flex_js_track_field(host: FlexJsHost*, object: void*, key: u8*): f64 {
-    var field = flex_js_get(host, object, key);
+// Access a range side separately for its type and its value. Each
+// property read may return a different object or throw.
+fn flex_js_track_field(host: FlexJsHost*, item: void*, side: u8*, key: u8*): f64 {
+    var target = item;
+    if side != null {
+        target = flex_js_get(host, item, side);
+        var tag = flex_js_kind(host, target);
+        if tag == FlexJsUndefined || tag == FlexJsNull { return 0; }
+    }
+    var field = flex_js_get(host, target, key);
     var kind = flex_js_kind(host, field);
     if kind == FlexJsUndefined || kind == FlexJsNull { return 0; }
     return flex_js_numeric(host, field);
@@ -86,27 +95,21 @@ fn flex_js_minmax(host: FlexJsHost*, item: void*): bool {
     return flex_js_kind(host, code) == FlexJsNumber && flex_js_numeric(host, code) == convert(f64, convert(u32, FlexTrackUnit.MinMax));
 }
 
-fn flex_js_track_size(host: FlexJsHost*, item: void*, nested: bool, result: FlexTrackSize*): bool {
+fn flex_js_track_size(host: FlexJsHost*, item: void*, side: u8*, result: FlexTrackSize*): bool {
     var kind = flex_js_kind(host, item);
     if host.status != 0 { return false; }
-    if kind == FlexJsUndefined || kind == FlexJsNull {
-        if !nested { return flex_js_throw(host, "Expected a grid track"); }
-        *result = default;
-        return true;
-    }
-    var code = flex_js_track_field(host, item, "type");
+    if kind == FlexJsUndefined || kind == FlexJsNull { return flex_js_throw(host, "Expected a grid track"); }
+    var code = flex_js_track_field(host, item, side, "type");
     if host.status != 0 { return false; }
     if !(code >= 0 && code <= convert(f64, convert(u32, FlexTrackUnit.FitContent))) ||
         convert(f64, convert(u32, code)) != code { return flex_js_throw(host, "Unknown grid track type"); }
     var unit = convert(FlexTrackUnit, convert(u32, code));
-    if unit == FlexTrackUnit.MinMax {
-        if nested { return flex_js_nested_track(host); }
-        *result = { unit: unit, ..default };
-        return true;
-    }
-    var value = convert(f32, flex_js_track_field(host, item, "value"));
+    // Preflight already rejected nested declarations. A getter can
+    // still change its tag afterwards, when native conversion applies.
+    if unit == FlexTrackUnit.MinMax { unit = FlexTrackUnit.Auto; }
+    var value = convert(f32, flex_js_track_field(host, item, side, "value"));
     if host.status != 0 { return false; }
-    if unit == FlexTrackUnit.FitContent && (nested || !flex_valid_fit_limit(value)) {
+    if unit == FlexTrackUnit.FitContent && (side != null || !flex_valid_fit_limit(value)) {
         unit = FlexTrackUnit.Auto;
     }
     if unit == FlexTrackUnit.Auto || unit == FlexTrackUnit.MaxContent { value = 0; }
@@ -138,12 +141,11 @@ fn flex_js_fill_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, c
         var item: void*;
         if !flex_js_ok(host, napi_get_element(host.env, input, i, &item)) { return false; }
         var track: FlexTrack = default;
-        if !flex_js_track_size(host, item, false, &track.min) { return false; }
-        if track.min.unit == FlexTrackUnit.MinMax {
+        if flex_js_minmax(host, item) {
             track.range = true;
-            if !flex_js_track_size(host, flex_js_get(host, item, "min"), true, &track.min) ||
-                !flex_js_track_size(host, flex_js_get(host, item, "max"), true, &track.max) { return false; }
-        }
+            if !flex_js_track_size(host, item, "min", &track.min) ||
+                !flex_js_track_size(host, item, "max", &track.max) { return false; }
+        } else if !flex_js_track_size(host, item, null, &track.min) { return false; }
         candidate[convert(usize, i)] = track;
     }
     return true;

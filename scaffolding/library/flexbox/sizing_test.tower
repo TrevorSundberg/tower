@@ -392,15 +392,23 @@ test() {
     }
 }
 
+fn label_without_context(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    assert(context == 0);
+    return { width: 10, height: 10 };
+}
+
 test() {
     var t: LabelTrial = default;
     label_begin(&t, 500, 500);
-    var item = label_add(&t, 1);
+    var id = flex_add(&t.tree, 1);
+    flex_set_measure(&t.tree, id, 0, label_without_context);
+    var item = flex_edit(&t.tree, id);
     flex_set(&item.margin, FlexEdge.Left, flex_auto());
     label_run(&t);
     label_rect(&t, 2, 490, 0, 10, 10);
 
     label_begin(&t, FlexUndefined, 200);
+    flex_set_grow(&t.tree, 1, 0);
     item = label_add(&t, 1);
     flex_set(&item.padding, FlexEdge.All, flex_points(100));
     flex_layout(&t.tree, 1, 282, FlexUndefined, FlexDirection.Ltr);

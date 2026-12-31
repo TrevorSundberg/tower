@@ -510,8 +510,10 @@ After changing a shared declaration, dirty every node that uses it.
 Use `flex_replace_tracks` from `flexbox.grid` to replace an explicit
 or automatic list in one operation. Supply private `FlexGrid` storage for
 the edited node. A shared grid can be the source if the destination is
-distinct. Rejecting a nested minmax or flexible minimum leaves the node
-unchanged.
+distinct. A nested minmax or fit-content bound fails without changing
+the node. The typed API accepts a fractional minimum. It retains the
+fraction for style comparison and uses a zero floor for sizing. The
+CSS fixture reader rejects fractional minima.
 
 For a single attached track, use
 `flex_set_track(tree, id, columns, automatic, index, value)` with
@@ -520,6 +522,12 @@ the grid and its track list. The operation preserves a template's
 repeat pattern and dirties the node on successful assignment.
 A negative or non-finite fit-content limit behaves as auto. A zero
 limit remains distinct.
+
+Use `flex_set_raw_track` with the same arguments to match Yoga's
+numeric track setters. A bare minmax tag, or a minmax or fit-content
+tag on either side of a range, becomes auto. Use `flex_set_track`
+to reject these malformed declarations. The setters, resize and list
+replacement publish the updated grid before notifying dirty listeners.
 
 Use `flex_resize_tracks(tree, id, storage, columns, automatic, list)`
 to change the count while retaining the common prefix and repeat.
@@ -773,6 +781,13 @@ in the owner suite. `open` has no credited equivalent.
   The hosted minimum program first compares 48 rows under three
   successive masks, including separate starting sizes and total
   weights for clamped bases. These 288 visits are counted separately.
+- [x] Retain the intrinsic basis when a sole flexible child has either
+  factor strictly between −0.0001 and 0.0001. A nonzero factor still
+  counts when a second child participates. Check both endpoints and
+  the height of a measured child after detaching its sibling from a
+  shallow copy in [distribution_test.tower](../scaffolding/tests/flexbox/distribution_test.tower).
+  At scale one a growth factor of 0.00001 gives the label 11 pixels.
+  With growth 0.5 and shrinkage 0.00001 it gets 55 pixels.
 - [x] Cover the 5 persistence and 9 persistent-cloning cases plus
   2 config callbacks, 3 shared ownership cases, 3 absolute descendant
   cases and a web-basis change during cloning in
@@ -1790,8 +1805,13 @@ in the owner suite. `open` has no credited equivalent.
   Compare all six acknowledgement cases through the public accessors
   and inspect the stored flags independently, including fresh and clean
   roots and a reset.
-  The additional 24 throwing getter cases check 72 layouts, including
-  partial updates after resize and retries. See the
+  Another 24 failed setters check 72 layouts, including eight
+  preflight rejections and 16 throwing getters after resize.
+  Six [ordered getter cases](../scaffolding/tests/flexbox/node_grid.tower)
+  compare conversion order, a changed type or value after preflight,
+  and the identity of three thrown objects across 12 layouts.
+  On the first edit to justify-items or justify-self, check that
+  each callback sees the new alignment on the node. See the
   [host checks](flexbox-bindings.md#tower-host-checks).
 - [x] Compare all six authored alignment and justification getters in
   [alignment_values.tower](../scaffolding/tests/flexbox/alignment_values.tower).
@@ -1962,7 +1982,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 618 unit tests.
+  run separately from the 622 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2449,6 +2469,26 @@ in the owner suite. `open` has no credited equivalent.
   at its parent-assigned left inset when a direct call reuses its
   exact size. Both 64 and 64 + 1/16384 preserve the 10-point inset
   without calling the measurement function.
+- [x] Compare [native track storage](../scaffolding/tests/flexbox/native_grid_style.tower)
+  in both axes and both list kinds. Read both bounds after each of
+  12,768 raw setters. Check every pair of seven tags with eight payloads
+  including signed zeros, negative values, NaN and infinities. A changed
+  fractional minimum must fail once in each list.
+- [x] In [track edits](../scaffolding/tests/flexbox/grid_tracks.tower)
+  copy a resized or replaced grid from a dirtied callback. Four histories
+  check 128 node observations. Another 128 histories check copy, equality,
+  reset and independent storage after indexed writes and direct edits.
+  Four deliberately altered copies must fail.
+- [x] Keep the [intrinsic and signed fraction cases](../scaffolding/tests/flexbox/grid_witness_test.tower)
+  small. A max-content minimum of 60 beats a fixed maximum of 45.
+  With indefinite width a 0.5fr maximum can instead yield a 30-point
+  grid. With a 25% minimum the panel then gets 15. In a 100-point grid,
+  two factors of −1 and 1 can still give the second child 20 or 100,
+  depending on the first minimum. Compare the final sizes after freezing
+  tracks, including a negative rate. An 80-point child with a 12-point
+  minimum takes 80 in a zero-weight column. Across two auto floors
+  with 20-point ceilings the same child can push both columns to 40.
+  A nested child can also raise a max-content minimum on the second pass.
 - [x] Distinguish a [missing track size from auto](../scaffolding/tests/flexbox/model_test.tower).
   In a 100 by 40 grid with a nested 13 by 7 leaf the grid child
   must be zero wide when its column has no sizing functions.
@@ -2848,19 +2888,19 @@ cmake --build "$base" --parallel 8
 Run the 306 library tests, the 246 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 54 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
-four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
+six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-72 lifecycle tests, 33 distribution tests, 90 event tests, 46 style tests
+72 lifecycle tests, 35 distribution tests, 90 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 618 declarations with one and
+compiler's semantic memory budget. CI runs these 622 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 112 layout checks
-  and 246 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 142 style, configuration and event checks
+  and 248 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 144 style, configuration and event checks
   and 118 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
@@ -3614,6 +3654,13 @@ for mode in 0 1; do
     done
     "$out/cache_cases-$mode" --replay || exit 1
     "$out/grid_tracks-$mode" --resize || exit 1
+    for kind in notice raw-copy direct-copy; do
+      "$out/grid_tracks-$mode" "--$kind" || exit 1
+    done
+    rc=0
+    log="$out/grid-copy-wrong-$mode.log"
+    "$out/grid_tracks-$mode" --raw-copy-wrong > "$log" || rc=$?
+    test "$rc" = 1 && grep -Fx 'grid-tracks visits=40 errors=16 failures=4' "$log" || exit 1
     "$out/grid_tracks-$mode" --signed || exit 1
     "$out/grid_tracks-$mode" --stress || exit 1
     "$out/grid_tracks-$mode" --caps || exit 1
@@ -3931,6 +3978,10 @@ for name in native_children native_edges native_grid_style native_predicates att
   FLEXBOX_FUSED_SIZES=0 "$out/$name" || exit 1
 done
 "$out/native_edges" --edits || exit 1
+"$out/native_grid_style" --tracks || exit 1
+rc=0
+"$out/native_grid_style" --tracks --wrong > "$out/track-bound-bad.log" || rc=$?
+test "$rc" = 1 && grep -Fxq 'TOTAL track writes=12768 bounds=25536 errors=4' "$out/track-bound-bad.log" || exit 1
 "$out/native_grid_style" --variants || exit 1
 rc=0
 "$out/native_grid_style" --variants --wrong > "$out/grid-style-bad.log" || rc=$?

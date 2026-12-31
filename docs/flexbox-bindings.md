@@ -686,9 +686,12 @@ The [grid adapter](../scaffolding/library/flexbox/node_grid.tower)
 keeps flex-start and flex-end distinct from the logical start and end.
 An omitted justify-items value reads as stretch. Explicit auto survives
 a round trip. Keep one initially empty `FlexJsGrid` per fresh or reset
-style. Call `flex_js_set_tracks` with a dense array, stable track types
-and a scratch buffer disjoint from every live track list. Avoid
-reentering layout or changing the input during conversion.
+style. Call `flex_js_set_tracks` with a dense array and a scratch buffer
+disjoint from every live track list. Avoid reentering layout or changing
+the array during conversion. Track getters can run more than once.
+After the nesting check the wrapper reads each range side separately
+for its type and value. If a getter supplies a minmax tag only during
+numeric conversion, that tag reaches the native setter as auto.
 
 **The grid can borrow scratch even when the setter returns false.**
 Insufficient storage and nested minmax rejection leave the list alone.

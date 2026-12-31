@@ -2,6 +2,8 @@
 import library.testing;
 import ..library.flexbox;
 import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.grid;
 
 // Logical placement follows the grid. Published margins follow the child.
 test() {
@@ -110,5 +112,121 @@ test() {
         flex_layout(&tree, 1, 100, 40, FlexDirection.Ltr);
         assert(nodes[1].layout.raw.width == 80 && nodes[1].layout.raw.height == 40, "inherited grid alignment");
         assert(nodes[1].layout.position.left == 7 && !nodes[0].layout.overflow);
+    }
+}
+
+// A max-content floor can exceed a fixed cap. On an indefinite axis
+// a flexible maximum can use intrinsic content in a later sizing pass.
+test() {
+    for (var id = 0; id < 8; id++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        tree.scale = 0;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.justify = FlexAlign.Stretch;
+        var cell: FlexTrack = { min: { unit: FlexTrackUnit.MaxContent, ..default },
+            max: { unit: FlexTrackUnit.Points, value: 45 }, range: true };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &cell, count: 1 };
+        root.grid = &grid;
+        var panel = flex_edit(&tree, flex_add(&tree, 1));
+        var leaf = flex_edit(&tree, flex_add(&tree, 2));
+        leaf.width = flex_points(60);
+        var offer: f32 = 100;
+        if id >= 4 {
+            offer = 40;
+            if id < 6 { panel.min_width = flex_points(12); }
+            else { panel.overflow = FlexOverflow.Hidden; }
+            if id % 2 == 0 { cell.max = default; }
+            else { cell.max = cell.min; cell.min = default; }
+        } else if id > 0 {
+            offer = FlexUndefined;
+            cell.max = { unit: FlexTrackUnit.Fr, value: 0.5 };
+            if id == 2 { cell.min = { unit: FlexTrackUnit.Percent, value: 25 }; }
+            if id == 3 { cell.min = default; }
+        }
+        var widths: f32[8] = {60, 30, 15, 60, 60, 40, 60, 40};
+        flex_layout(&tree, 1, offer, 80, FlexDirection.Ltr);
+        assert(nodes[0].layout.size.width == (id == 3 ? 60 : (id == 1 || id == 2 ? 30 : offer)));
+        assert(nodes[1].layout.size.width == widths[id]);
+        assert(nodes[2].layout.size.width == 60);
+    }
+}
+
+// The typed API accepts signed factors. A zero sum still leaves two
+// tracks to size. Freezing one floor can reverse the sign of the rate.
+test() {
+    for (var id = 0; id < 3; id++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        var cells: FlexTrack[2] = default;
+        cells[0].min = { unit: FlexTrackUnit.Fr, value: -1 };
+        cells[1].min = { unit: FlexTrackUnit.Fr, value: 1 };
+        if id == 1 {
+            cells[0].max = cells[0].min;
+            cells[0].min = { unit: FlexTrackUnit.Points, value: 0 };
+            cells[0].range = true;
+        }
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &cells[0], count: 2 };
+        root.grid = &grid;
+        var first = flex_edit(&tree, flex_add(&tree, 1));
+        var second = flex_edit(&tree, flex_add(&tree, 1));
+        if id == 2 { second.width = flex_points(180); }
+        else { first.width = flex_points(80); }
+        flex_layout(&tree, 1, 100, 20, FlexDirection.Ltr);
+        assert(nodes[1].layout.size.width == 80);
+        assert(nodes[2].layout.position.left == (id == 1 ? 0 : 80));
+        assert(nodes[2].layout.size.width == (id == 2 ? 180 : (id == 1 ? 100 : 20)));
+        if id == 2 {
+            flex_layout(&tree, 1, FlexUndefined, 20, FlexDirection.Ltr);
+            assert(nodes[1].layout.size.width == 0);
+        }
+    }
+    // A definite width survives a smaller minimum, hidden overflow
+    // and fixed caps. A nested item can still require a second pass
+    // for a max-content floor.
+    for (var id = 0; id < 6; id++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        var cells: FlexTrack[2] = default;
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &cells[0], count: 2 };
+        root.grid = &grid;
+        var first = flex_edit(&tree, flex_add(&tree, 1));
+        var second = flex_edit(&tree, flex_add(&tree, 1));
+        var span: FlexGrid = default;
+        var marker: FlexGrid = default;
+        if id < 4 { first.width = flex_points(80); }
+        else { flex_edit(&tree, flex_add(&tree, 2)).width = flex_points(80); }
+        if id < 3 {
+            cells[0].min.unit = FlexTrackUnit.Fr;
+            cells[1].min = { unit: FlexTrackUnit.Fr, value: 1 };
+            if id == 0 { first.min_width = flex_points(12); }
+            else { first.overflow = FlexOverflow.Hidden; }
+            if id == 2 { cells[0] = { range: true, max: { unit: FlexTrackUnit.MaxContent, ..default }, ..default }; }
+        } else {
+            cells[0] = { range: true, max: { unit: FlexTrackUnit.Points, value: 20 }, ..default };
+            cells[1] = cells[0];
+            if id == 4 { cells[0].min.unit = FlexTrackUnit.Points; }
+            if id == 5 { cells[0].min.unit = FlexTrackUnit.MaxContent; }
+            span.columns.start = flex_grid_line(1, false);
+            span.columns.end = flex_grid_line(2, true);
+            marker.columns.start = flex_grid_line(2, false);
+            marker.rows.start = flex_grid_line(2, false);
+            first.grid = &span;
+            second.grid = &marker;
+        }
+        var offers: f32[6] = {100, 100, 40, 40, 100, FlexUndefined};
+        var starts: f32[6] = {80, 80, 80, 40, 20, 60};
+        var widths: f32[6] = {20, 20, 0, 40, 40, 20};
+        flex_layout(&tree, 1, offers[id], 20, FlexDirection.Ltr);
+        assert(nodes[2].layout.position.left == starts[id]);
+        assert(nodes[2].layout.size.width == widths[id]);
     }
 }

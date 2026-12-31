@@ -7,10 +7,8 @@ import grid;
 // Track equality depends on both sizing functions.
 // A single fraction or fit-content limit has an automatic minimum.
 fn flex_track_minimum(track: FlexTrack*): FlexTrackSize {
-    if !track.range && (track.min.unit == FlexTrackUnit.Fr || track.min.unit == FlexTrackUnit.FitContent) {
-        return default;
-    }
-    return track.min;
+    if !track.range && track.min.unit == FlexTrackUnit.Fr { return default; }
+    return flex_track_bound(track.min);
 }
 
 fn flex_same_track_size(a: FlexTrackSize, b: FlexTrackSize): bool {

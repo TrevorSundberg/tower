@@ -162,9 +162,16 @@ fn inflate_load(state: InflateState*, count: usize): FormatError {
     return FormatError.None;
 }
 
+// With a fixed span, the reader has the complete input and the output cannot grow.
+// Keeping this choice separate from the mutable cursors lets the compiler omit both
+// stream callbacks and the allocator in a decoder that only calls inflate_span.
 fn inflate_dynamic_tables(state: InflateState*): FormatError {
+    return inflate_dynamic_tables_for(state, false);
+}
+
+fn inflate_dynamic_tables_for(state: InflateState*, fixed_span: bool): FormatError {
     var reader = &state.reader;
-    try inflate_load(state, InflateHeaderBytes);
+    if !fixed_span { try inflate_load(state, InflateHeaderBytes); }
     var literal_count = reader.read(5) + 257;
     var distance_count = reader.read(5) + 1;
     var length_count = reader.read(4) + 4;
@@ -253,6 +260,10 @@ fn inflate_copy(to: u8*, distance: usize, length: usize, room: usize): void {
 }
 
 fn inflate_codes(state: InflateState*): FormatError {
+    return inflate_codes_for(state, false);
+}
+
+fn inflate_codes_for(state: InflateState*, fixed_span: bool): FormatError {
     var literals = &state.literals;
     var distances = &state.distances;
     // Copies stay in registers. They are stored back at every exit.
@@ -261,13 +272,13 @@ fn inflate_codes(state: InflateState*): FormatError {
     defer { state.reader = reader; state.output = output; }
     loop {
         // One refill covers the longest length and distance pair, 48 bits.
-        if reader.length - reader.at < 8 {
+        if !fixed_span && reader.length - reader.at < 8 {
             state.reader = reader;
             try inflate_load(state, 8);
             reader = state.reader;
         }
         reader.refill();
-        if output.capacity - output.length < InflateMaximumMatch {
+        if !fixed_span && output.capacity - output.length < InflateMaximumMatch {
             state.output = output;
             try inflate_room(&state.output, InflateMaximumMatch);
             output = state.output;
@@ -301,28 +312,32 @@ fn inflate_codes(state: InflateState*): FormatError {
 }
 
 fn inflate_stored(state: InflateState*): FormatError {
+    return inflate_stored_for(state, false);
+}
+
+fn inflate_stored_for(state: InflateState*, fixed_span: bool): FormatError {
     var reader = &state.reader;
     var output = &state.output;
     reader.align();
-    try inflate_load(state, 4);
+    if !fixed_span { try inflate_load(state, 4); }
     if reader.length - reader.at < 4 { return FormatError.Truncated; }
     var from = reader.data + reader.at;
     var size: usize = convert(u32, from[0]) | (convert(u32, from[1]) << 8);
     var check: usize = convert(u32, from[2]) | (convert(u32, from[3]) << 8);
     if size != (check ^ 0xffff) { return FormatError.Corrupt; }
     reader.at += 4;
-    if output.window == null {
-        try inflate_room(output, size);
-        if state.input.ended && reader.length - reader.at < size { return FormatError.Truncated; }
+    if fixed_span || output.window == null {
+        if !fixed_span { try inflate_room(output, size); }
+        if (fixed_span || state.input.ended) && reader.length - reader.at < size { return FormatError.Truncated; }
         if output.capacity - output.length < size { return FormatError.TooLarge; }
     }
     while size != 0 {
-        try inflate_load(state, 1);
+        if !fixed_span { try inflate_load(state, 1); }
         var part = reader.length - reader.at;
         if part == 0 { return FormatError.Truncated; }
         if part > size { part = size; }
         if part > InflateReach { part = InflateReach; }
-        if output.window != null { try inflate_room(output, part); }
+        if !fixed_span && output.window != null { try inflate_room(output, part); }
         copy(output.data + output.length, reader.data + reader.at, part);
         output.length += part;
         reader.at += part;
@@ -332,18 +347,22 @@ fn inflate_stored(state: InflateState*): FormatError {
 }
 
 fn inflate_blocks(state: InflateState*): FormatError {
+    return inflate_blocks_for(state, false);
+}
+
+fn inflate_blocks_for(state: InflateState*, fixed_span: bool): FormatError {
     var reader = &state.reader;
     loop {
-        try inflate_load(state, 8);
+        if !fixed_span { try inflate_load(state, 8); }
         var last = reader.read(1);
         var kind = reader.read(2);
         if reader.exhausted { return FormatError.Truncated; }
         if kind == 3 { return FormatError.Corrupt; }
-        if kind == 0 { try inflate_stored(state); }
+        if kind == 0 { try inflate_stored_for(state, fixed_span); }
         else {
             if kind == 1 { inflate_fixed_tables(state); }
-            else { try inflate_dynamic_tables(state); }
-            try inflate_codes(state);
+            else { try inflate_dynamic_tables_for(state, fixed_span); }
+            try inflate_codes_for(state, fixed_span);
         }
         if last != 0 { return FormatError.None; }
     }
@@ -356,7 +375,7 @@ fn inflate_span(data: u8*, length: usize, out: u8*, out_length: usize): InflateR
     state.input = &input;
     state.reader = bit_reader(data, length);
     state.output = {out, 0, out_length, out_length, null};
-    var error = inflate_blocks(&state);
+    var error = inflate_blocks_for(&state, true);
     return {error, state.reader.align(), state.output.length};
 }
 

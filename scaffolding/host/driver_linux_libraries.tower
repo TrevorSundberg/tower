@@ -1,29 +1,38 @@
 import tower;
 import driver_support;
 import driver_platform;
+import .backend.codegen_types;
 import .library.bytes_types;
 import .library.bytes_interface;
 
 // Linux GNU target SDK paths, evaluated by the host transport. A sysroot is an
 // explicit input; no target code is executed and no external linker is invoked.
 fn driver_linux_library(target: u8*, sysroot: u8*, name: u8*, out: ByteBuffer*): bool {
-    return driver_linux_package_library(target, sysroot, name, null, out);
+    var cross: u8* = null;
+    if backend_arm64_gnu_target(target) { cross = "/usr/aarch64-linux-gnu/lib/"; }
+    if backend_x64_gnu_target(target) { cross = "/usr/x86_64-linux-gnu/lib/"; }
+    return driver_linux_find_library(target, sysroot, name, cross, null, out);
 }
 
 extern fn driver_install_directory(out: ByteBuffer*, executable: u8*): bool;
 
 fn driver_linux_package_library(target: u8*, sysroot: u8*, name: u8*, host_sdk_compiler: u8*, out: ByteBuffer*): bool {
-    var multiarch = strstr(target, "aarch64") == target ? "aarch64-linux-gnu" : "x86_64-linux-gnu";
-    var directories: u8*[6];
-    directories[0] = "/usr/lib/"; directories[1] = "/lib/";
-    directories[2] = "/usr/lib64/"; directories[3] = "/lib64/";
-    directories[4] = "/usr/lib/"; directories[5] = "/lib/";
-    var count: usize = 6; var multiarch_count: usize = 2;
-    for (var index: usize = 0; index < count; index++) {
+    // The cross toolchain's runtime directory is not a source of packaged LLVM.
+    return driver_linux_find_library(target, sysroot, name, null, host_sdk_compiler, out);
+}
+
+fn driver_linux_find_library(target: u8*, sysroot: u8*, name: u8*, cross: u8*, host_sdk_compiler: u8*, out: ByteBuffer*): bool {
+    var arm = strstr(target, "aarch64") == target;
+    var directories: u8*[7] = {
+        arm ? "/usr/lib/aarch64-linux-gnu/" : "/usr/lib/x86_64-linux-gnu/",
+        arm ? "/lib/aarch64-linux-gnu/" : "/lib/x86_64-linux-gnu/",
+        cross, "/usr/lib64/", "/lib64/", "/usr/lib/", "/lib/"
+    };
+    foreach (var directory in &directories) {
+        if directory == null { continue; }
         out.length = 0;
-        if !driver_text(out, sysroot) || !driver_text(out, directories[index]) { return false; }
-        if index < multiarch_count && (!driver_text(out, multiarch) || !driver_text(out, "/")) { return false; }
-        if !driver_text(out, name) || !host_text_terminate(out) { return false; }
+        if !driver_text(out, sysroot) || !driver_text(out, directory)
+            || !driver_text(out, name) || !host_text_terminate(out) { return false; }
         if driver_platform_exists(out.data) { return true; }
     }
     // The offline compiler ships LLVM once, beside its other loader dependencies.

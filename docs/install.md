@@ -105,7 +105,9 @@ tower shaders.tower --emit glsl-module -o gl.tower
   from the current working directory.
 - `--process` links the [child process provider](platform-modules.md).
   For a Linux program the linker reads the target's `libc.so.6`, which
-  every Linux with glibc has. Other Linux commands still use the
+  every Linux with glibc has. For `--target linux-arm` on an x64 Debian,
+  the package `libc6-dev-arm64-cross` brings it, and Tower finds it under
+  `/usr/aarch64-linux-gnu/lib`. Other Linux commands still use the
   freestanding runtime. The Windows and macOS import files are bundled.
 - A program that declares C functions with `extern fn` is linked with the C
   library of the system. A Windows computer has it as `ucrtbase.dll`, beside
@@ -203,6 +205,13 @@ The native compiler also accepts explicit LLVM triples and passes them
 through unchanged. On a matching GNU/Linux host, a short name keeps the
 host triple so Tower can find the SDK packaged beside the compiler.
 Omit `--target` when using `--run`.
+
+For a hosted GNU/Linux link, the native compiler checks each runtime
+file in `/usr/lib/<triplet>`, `/lib/<triplet>` and `/usr/<triplet>/lib`
+before the generic library directories. The triplet is `aarch64-linux-gnu`
+or `x86_64-linux-gnu`. Use `--sysroot DIR` to search only inside that
+SDK. For example, `--sysroot /usr/aarch64-linux-gnu` finds `libc.so.6`
+in `lib` under the SDK root.
 
 For a local build tool that runs other programs, both commands accept
 `tower --run tools/build.tower --project-root . --process`. Add

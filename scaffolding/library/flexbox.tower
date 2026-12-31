@@ -571,7 +571,9 @@ fn flex_sole_candidate(tree: FlexTree*, parent: FlexNode*): usize {
         var grow = flex_growth(&child.style);
         var shrink = flex_shrinkage(child);
         if grow == 0 && shrink == 0 { continue; }
-        if flexible != 0 || grow <= 0 || shrink <= 0 { return 0; }
+        // Count even tiny factors as flexible. Either near-zero factor
+        // disqualifies the shortcut that would discard the item's basis.
+        if flexible != 0 || flex_near(grow, 0) || flex_near(shrink, 0) { return 0; }
         flexible = id;
     }
     return flexible;

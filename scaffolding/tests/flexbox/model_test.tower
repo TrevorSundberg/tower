@@ -1148,7 +1148,20 @@ test() {
         else { bad.max.unit = FlexTrackUnit.MinMax; }
         assert(!flex_replace_tracks(&c.tree, 1, &grid, true, false, { data: &bad, count: 1 }));
         assert(!c.nodes[0].dirty && root.grid.columns.tracks.data == &point);
+        assert(!flex_set_track(&c.tree, 1, true, false, 0, bad));
     }
+    var fraction: FlexTrack = { min: { unit: FlexTrackUnit.Fr, value: 2 },
+        max: { unit: FlexTrackUnit.Points, value: 40 }, range: true };
+    assert(flex_replace_tracks(&c.tree, 1, &grid, true, false, { data: &fraction, count: 1 }));
+    assert(flex_set_track(&c.tree, 1, true, false, 0, fraction));
+    assert(flex_track_minimum(&fraction).unit == FlexTrackUnit.Fr);
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(c.nodes[0].layout.size.width == 40);
+    var raw: FlexTrack = { min: { unit: FlexTrackUnit.MinMax, ..default },
+        max: { unit: FlexTrackUnit.FitContent, value: 12 }, range: true };
+    assert(!flex_set_raw_track(&c.tree, 1, true, false, 1, raw) && !c.nodes[0].dirty);
+    assert(flex_set_raw_track(&c.tree, 1, true, false, 0, raw));
+    assert(c.nodes[0].dirty && fraction.min.unit == FlexTrackUnit.Auto && fraction.max.unit == FlexTrackUnit.Auto);
 }
 
 // The internal optional number is a single f32. An index into this
