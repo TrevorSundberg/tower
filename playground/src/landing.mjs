@@ -4,6 +4,7 @@
 // 13 MB download, so landing-llvm-worker.js starts only when the reader picks
 // LLVM or edits the listing. Each read_number call registers a control.
 import {byteOffsets} from './offsets.mjs';
+import {patience} from './patience.mjs';
 
 const runner = new Worker(new URL('./landing-worker.js', import.meta.url), {type:'module'});
 const compiler = new Worker(new URL('./landing-compiler-worker.js', import.meta.url), {type:'module'});
@@ -160,7 +161,7 @@ function post(engine, message) {
   llvmWorker().postMessage(message);
   state.llvmWaiting = message.id;
   clearTimeout(state.watchdog);
-  state.watchdog = setTimeout(stopLLVM, LLVMRunLimitMs);
+  state.watchdog = setTimeout(stopLLVM, patience(LLVMRunLimitMs));
 }
 
 // A new program starts with a fresh recording of the current inputs.

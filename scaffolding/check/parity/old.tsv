@@ -1809,6 +1809,8 @@ module-scopes.test.mjs: hover keeps original names and follows an alias to the c
 module-scopes.test.mjs: module ownership and cyclic import components are released with programs and queries	Node tests
 native-opcode-guest.test.mjs: compiled removal badges keep stream coordinates across a skipped display write	Node tests
 native-opcode-guest.test.mjs: compiled removal badges coalesce adjacent Base64 writes	Node tests
+native-opcode-guest.test.mjs: compiled removals inside the output keep a seam in the new output	Node tests
+native-opcode-guest.test.mjs: compiled trap belongs to one revision even when its writes are reused	Node tests
 operators.test.mjs: operators preserve values, grouping and effects through Foundation	Node tests
 operators.test.mjs: operators agree with LLVM/Wasm	Node tests
 operators.test.mjs: null_operators preserve values, grouping and effects through Foundation	Node tests
@@ -2079,6 +2081,9 @@ isolation-navigation.spec.mjs: desktop > the first same-tab navigation survives 
 landing.spec.mjs: desktop > registered inputs rerun only the lines an input edit reaches	Playwright
 landing.spec.mjs: desktop > the recorded first run shows before the engine starts and input waits for it	Playwright
 landing.spec.mjs: desktop > code edits recompile, register new inputs and report errors	Playwright
+landing.spec.mjs: desktop > LLVM runs the demo after the reader picks it	Playwright
+landing.spec.mjs: desktop > unoptimized LLVM marks every line the interpreter marks	Playwright
+landing.spec.mjs: desktop > the syntax listing runs edits and shows their LLVM IR	Playwright
 landing.spec.mjs: desktop > the landing page links to the playground at its own path	Playwright
 landing.spec.mjs: desktop > the headline rotates without moving the page	Playwright
 module-input-errors.spec.mjs: desktop > warm Execute preserves the first module error and retries failed replacements (tower.wasm)	Playwright
@@ -2193,6 +2198,9 @@ isolation-navigation.spec.mjs: mobile > the first same-tab navigation survives i
 landing.spec.mjs: mobile > registered inputs rerun only the lines an input edit reaches	Playwright
 landing.spec.mjs: mobile > the recorded first run shows before the engine starts and input waits for it	Playwright
 landing.spec.mjs: mobile > code edits recompile, register new inputs and report errors	Playwright
+landing.spec.mjs: mobile > LLVM runs the demo after the reader picks it	Playwright
+landing.spec.mjs: mobile > unoptimized LLVM marks every line the interpreter marks	Playwright
+landing.spec.mjs: mobile > the syntax listing runs edits and shows their LLVM IR	Playwright
 landing.spec.mjs: mobile > the landing page links to the playground at its own path	Playwright
 landing.spec.mjs: mobile > the headline rotates without moving the page	Playwright
 nested-source-trace.spec.mjs: mobile > Graph distinguishes entered blocks from reached expressions in each invocation	Playwright
