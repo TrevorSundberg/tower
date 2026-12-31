@@ -2,6 +2,7 @@ import tower;
 import library.text_builder;
 import build;
 import steps;
+import used_files;
 
 // Worker threads, the budgets and buffers that they share, and entities across threads.
 
@@ -108,6 +109,16 @@ fn system_tests(check: Check*): void {
     main_unit(check, "workers/affinity", "tests/work_linux_affinity_faults_main.tower");
     program(check, "workers/affinity", "workers/affinity workers/linux-capacity workers/threads-host {thread-entry} core/runtime");
     step(check, {name: "workers/processors that a thread may use", run: "{build}/workers/affinity{exe}", prints: "412\n544\n0", ..default});
+    // And what Linux itself answers. Where this is another system, the program runs in the
+    // small machine of the check, which has one processor.
+    var arm = check.system == CheckSystem.Linux && check.arm64;
+    set(check, "processor", arm ? "arm64" : "x64"); set(check, "linux-cpu", arm ? "aarch64" : "x86_64");
+    step(check, {name: "workers/linux-affinity source", makes: "workers/linux-affinity.tower",
+        run: "{check} do write {build}/workers/linux-affinity.tower 'import tower; import tests.work_linux_affinity_test; if linux_affinity_trial(false) == 0 {{ print(\"Each thread keeps to its processor\"); }'", ..default});
+    step(check, {name: "workers/linux-affinity", makes: "workers/linux-affinity", depfile: "{build}/workers/linux-affinity.d", reads: "{linux-libc}/{processor}",
+        run: "{tower} {build}/workers/linux-affinity.tower --target {linux-cpu}-unknown-linux-gnu --sysroot {linux-libc}/{processor} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/workers/linux-affinity --depfile {build}/workers/linux-affinity.d", ..default});
+    step(check, {name: "workers/processors of threads on Linux", run: "{build}/workers/linux-affinity", machine: "linux-{processor}",
+        with: "QEMU_LD_PREFIX={linux-libc}/{processor}", reads: "{linux-libc}/{processor}", prints: "Each thread keeps to its processor", ..default});
 
     if check.system == CheckSystem.Windows {
         unit(check, "workers/work-dispatch", "host/work_dispatch.tower");
@@ -261,25 +272,25 @@ fn compiler_programs(check: Check*): void {
     bound_unit(check, "workers/receipts", "tests/semantic_receipt_checks.tower", "main semantic_receipt_tests");
     bound_unit(check, "workers/failure-order", "tests/semantic_failure_order_checks.tower", "main semantic_failure_order_tests");
     unit(check, "workers/lifecycle-frontier", "tests/semantic_lifecycle_frontier_checks.tower");
-    program(check, "workers/compiler", "workers/compiler-main workers/receipts workers/failure-order workers/lifecycle-frontier {test-compiler} find:named_worker_entry");
+    program(check, "workers/compiler", "workers/compiler-main workers/receipts workers/failure-order workers/lifecycle-frontier core/files-read {test-compiler} find:named_worker_entry");
 }
 
 // What tests/lr_work_main.tower calls a suite, and what it prints at the end. Its suites
 // module-loop-queries and dependency-permutations are not here, because compiled_compiler_tests
 // runs the same functions.
-struct CompilerSuite { name: u8*; words: u8*; shows: u8*; fails: bool; }
+struct CompilerSuite { name: u8*; words: u8*; shows: u8*; fails: bool; no_files: bool; }
 
 fn compiler_tests(check: Check*): void {
     step(check, {name: "workers/code that LLVM makes for several systems", run: "{build}/workers/backend{exe}",
         shows: "Tower backend API checks passed", ..default});
     var suites: CompilerSuite[21] = {
-        {name: "parser tables", words: "lr", shows: "Native production worker policy: serial/threaded LR graph and lifetime comparisons passed.", ..default},
-        {name: "parser tables in little memory", words: "lr-bounded", ..default},
+        {name: "parser tables", words: "lr", no_files: true, shows: "Native production worker policy: serial/threaded LR graph and lifetime comparisons passed.", ..default},
+        {name: "parser tables in little memory", words: "lr-bounded", no_files: true, ..default},
         {name: "modules", words: "units", shows: "Native ECS units: independent worlds, nested budgets, decltype/comptime, deterministic failures and cancellation passed.\nDependency units: imported helpers, forward decltype/comptime, executed branches, canonical output and error order passed.", ..default},
         {name: "modules for 32 and 64 bits", words: "syntax-unit-controls", shows: "Syntax unit controls: 32/64, requested 1/4 (host-clamped), literal 42/43/44, canonical equality.", ..default},
         {name: "seeded dependencies", words: "dependency-stress", shows: "Seed=102 workers=2 mode=cycle revision=103", ..default},
-        {name: "seeded dependencies notice a wrong result", words: "dependency-stress-wrong-result", shows: "request unit=1 first actual=", fails: true},
-        {name: "declarations in any order notice a wrong result", words: "dependency-permutations-wrong-result", shows: "Permutation FAILED; checked world/budget close.", fails: true},
+        {name: "seeded dependencies notice a wrong result", words: "dependency-stress-wrong-result", shows: "request unit=1 first actual=", fails: true, ..default},
+        {name: "declarations in any order notice a wrong result", words: "dependency-permutations-wrong-result", shows: "Permutation FAILED; checked world/budget close.", fails: true, ..default},
         {name: "calls that need a declaration", words: "declaration-calls", shows: "Declaration calls: exact ambiguity, terminal retry, fresh nominal/decltype/comptime and canonical output passed.", ..default},
         {name: "code of many modules", words: "backend", shows: "Native backend units: real frontend/LLVM overlap, shared budgets, deterministic objects/errors and cancellation passed.", ..default},
         {name: "admission of modules", words: "unit-admission", shows: "Nested lane release refills outer work, preserves canonical output and drains cancellation.", ..default},
@@ -297,9 +308,10 @@ fn compiler_tests(check: Check*): void {
     foreach (var &suite in &suites) {
         set(check, "suite", suite.name);
         var line: TextBuilder = default; defer line.dispose();
-        line.text("{build}/workers/compiler{exe} {scaffolding} ").text(suite.words);
-        step(check, {name: "workers/compiler: {suite}", run: line_text(&line),
-            shows: suite.shows, silent: suite.shows == null, fails: suite.fails, memory: 1200, ..default});
+        line.text("{build}/workers/compiler{exe} ").text(suite.no_files ? "none " : "{scaffolding} ").text(suite.words);
+        var row: Step = {name: "workers/compiler: {suite}", run: line_text(&line),
+            shows: suite.shows, silent: suite.shows == null, fails: suite.fails, memory: 1200, ..default};
+        if suite.no_files { step(check, row); } else { reading_step(check, row); }
     }
     // The wrong programs of tests/nominal_wrapper_checks.tower.
     var wrong: u64 = 51; var wrong_at_once: u64 = 9;
@@ -307,24 +319,26 @@ fn compiler_tests(check: Check*): void {
     for (var first: u64 = 0; first < wrong; first += wrong_at_once) {
         var end = first + wrong_at_once;
         set_number(check, "from-case", first); set_number(check, "to-case", (end < wrong ? end : wrong) - 1);
-        step(check, {name: "workers/compiler: wrong types {from-case} to {to-case}", run: "{build}/workers/compiler{exe} {scaffolding} nominal-wrappers {from-case} {to-case}",
+        reading_step(check, {name: "workers/compiler: wrong types {from-case} to {to-case}", run: "{build}/workers/compiler{exe} {scaffolding} nominal-wrappers {from-case} {to-case}",
             shows: "Nominal wrapper and conversion diagnostics {from-case} to {to-case} of {cases} passed at both target widths with one and four workers.", memory: 1200, ..default});
     }
-    step(check, {name: "workers/compiler: wrong types with numbers", run: "{build}/workers/compiler{exe} {scaffolding} numeric-wrappers",
+    reading_step(check, {name: "workers/compiler: wrong types with numbers", run: "{build}/workers/compiler{exe} {scaffolding} numeric-wrappers",
         shows: "Numeric-only wrappers: 28 exact failure/offset, runtime-demand and joined ownership checks passed.", memory: 1200, ..default});
     // All cases of tests/semantic_lifecycle_checks.tower, a few at a time because each takes seconds.
     var cases: u64 = 42; var at_once: u64 = 3;
     for (var first: u64 = 0; first < cases; first += at_once) {
         set_number(check, "from-case", first); set_number(check, "to-case", first + at_once - 1);
-        step(check, {name: "workers/compiler: lifecycle {from-case} to {to-case}", run: "{build}/workers/compiler{exe} {scaffolding} lifecycle {from-case} {to-case}",
+        reading_step(check, {name: "workers/compiler: lifecycle {from-case} to {to-case}", run: "{build}/workers/compiler{exe} {scaffolding} lifecycle {from-case} {to-case}",
             shows: "Lifecycle case {to-case} complete: 32/64-bit, workers 1/4", memory: 1200, ..default});
     }
     set_number(check, "cases", cases);
-    step(check, {name: "workers/compiler: no other lifecycle cases", run: "{build}/workers/compiler{exe} {scaffolding} lifecycle {cases}",
+    step(check, {name: "workers/compiler: no other lifecycle cases", run: "{build}/workers/compiler{exe} none lifecycle {cases}",
         shows: "Lifecycle bounds must be ordered decimal case indices", fails: true, ..default});
 }
 
-// Test blocks that call the compiler. They open files of the repository, so they run there.
+// Test blocks that call the compiler. `reads` are the files that a test gives to it, below
+// {repo}, and the test runs there. Without them it opens none.
+struct CompilerTests { file: u8*; count: u32; parts: u8*; reads: u8*; }
 fn compiled_compiler_tests(check: Check*): void {
     set(check, "checker", "core/frontend core/evaluation core/clock workers/threads");
     // The semantics with two more functions for tests. In a list it stands before core/frontend and replaces the ordinary one.
@@ -332,14 +346,16 @@ fn compiled_compiler_tests(check: Check*): void {
     // The test stands between the pool and the real signals.
     bound_unit(check, "workers/threads-signals", "compiler/units/work_{os}.tower", "work_signal_open __real_work_signal_open");
     unit(check, "workers/module-cache-host", "compiler/syntax_session_format_inputs/native.tower");
-    var rows: CompiledTests[20] = {
+    var language = "scaffolding/tower.tower";
+    var wrong = "scaffolding/tests/semantic_invalid/";
+    var rows: CompilerTests[20] = {
         {"lr_action_rows", 3, "{checker}", null},
-        {"compiler_dependency_permutations", 1, "{checker}", null},
-        {"alias_type_query_checks", 1, "{checker}", null},
-        {"module_loop_query_checks", 1, "{checker}", null},
-        {"completion_alias_checks", 4, "{checker}", null},
-        {"generic_inspection_types_checks", 4, "{checker}", null},
-        {"generic_inspection_budget", 1, "{checker}", null},
+        {"compiler_dependency_permutations", 1, "{checker}", language},
+        {"alias_type_query_checks", 1, "{checker}", wrong},
+        {"module_loop_query_checks", 1, "{checker}", wrong},
+        {"completion_alias_checks", 4, "{checker}", language},
+        {"generic_inspection_types_checks", 4, "{checker}", "scaffolding/tests/known_cycle_a.tower"},
+        {"generic_inspection_budget", 1, "{checker}", language},
         {"interpreter_call_query", 4, "core/frontend core/evaluation core/clock core/work-serial", null},
         {"module_cache_suite", 9, "workers/module-cache-host {checker}", null},
         {"semantic_flow_checks", 36, "{checker}", null},
@@ -355,8 +371,10 @@ fn compiled_compiler_tests(check: Check*): void {
         {"semantic_capture_continuation_checks", 5, "workers/semantics-opened {checker}", null}};
     foreach (var &row in &rows) {
         set(check, "file", row.file);
+        var tests: Step = {name: "workers/tests/{file}", ..default};
+        if row.reads != null { tests.folder = "{repo}"; tests.reads = with_used(check, tests.name, row.reads); }
         // Some of them import the compiler's modules by their full names, so its library is {scaffolding}.
-        native_test_rows(check, {name: "workers/tests/{file}", folder: "{repo}", ..default}, "tests/{file}_test.tower",
+        native_test_rows(check, tests, "tests/{file}_test.tower",
             "--bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower", row.count, row.parts);
     }
 }
