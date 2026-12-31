@@ -3,6 +3,7 @@ import library.byte_span;
 import library.bytes;
 import library.bytes_types;
 import library.decimal_text;
+import library.text_map;
 import library.vector;
 
 // The table of everything that the complete check does. Each area of the project adds its
@@ -63,7 +64,7 @@ struct Step {
                     // emulator elsewhere
 }
 
-struct CheckValue { name: u8*; value: u8*; }
+struct CheckValue { name: ByteSpan; value: u8*; }
 
 // A step with every value filled in.
 struct PlannedStep {
@@ -96,6 +97,7 @@ struct Check {
     arm64: bool;                // otherwise x64
     values: vector(CheckValue);
     steps: vector(PlannedStep);
+    names: TextMap;             // the name of a step that step() has added, to its place in steps
     parts: vector(BuildPart);
     used: void*;                // for used_files.tower
     faults: ByteBuffer;         // what is wrong with the table, one line each. Must stay empty
@@ -120,10 +122,11 @@ fn check_copy(text: ByteSpan): u8* {
 // use earlier ones.
 fn set(check: Check*, name: u8*, value: u8*): void {
     var text = filled(check, name, value);
+    var key: ByteSpan = name;
     foreach (var &entry in &check.values) {
-        if span_equal(entry.name, name) { entry.value = text; return; }
+        if span_equal(entry.name, key) { entry.value = text; return; }
     }
-    if !vector_push(&check.values, {name: check_copy(name), value: text}) { no_memory(); }
+    if !vector_push(&check.values, {name: check_copy(key), value: text}) { no_memory(); }
 }
 fn set_number(check: Check*, name: u8*, value: u64): void {
     var text: DecimalText;
@@ -240,12 +243,13 @@ fn step(check: Check*, row: Step): void {
         check_fault(check, name, "nothing shows that it ran. Use makes, shows, prints, status or fails, or say silent: true", null);
         return;
     }
-    foreach (var &other in &check.steps) {
-        if !span_equal(other.row.name, name) { continue; }
-        if !same_step(other, &planned) { check_fault(check, name, "two different steps have this name", null); }
+    var place = convert(u32, check.steps.length);
+    var length = text_length(name);
+    if check.names.get(name, length, &place) {
+        if !same_step(&check.steps.data[place], &planned) { check_fault(check, name, "two different steps have this name", null); }
         return;
     }
-    if !vector_push(&check.steps, planned) { no_memory(); }
+    if !vector_push(&check.steps, planned) || !check.names.put(name, length, place) { no_memory(); }
 }
 
 fn same_text(left: u8*, right: u8*): bool {

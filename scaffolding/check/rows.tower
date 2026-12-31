@@ -71,7 +71,9 @@ fn Rows_table(rows: Rows*, check: Check*): bool {
     rows.number(&count);
     for (var i: u32 = 0; i < count && !rows.broken; i++) {
         if rows.reading && !vector_push(&check.values, default) { no_memory(); }
-        rows.text(&check.values.data[i].name); rows.text(&check.values.data[i].value);
+        var value = &check.values.data[i];
+        rows.text(&value.name.data); rows.text(&value.value);
+        value.name = value.name.data;
     }
     count = convert(u32, check.steps.length);
     rows.number(&count);

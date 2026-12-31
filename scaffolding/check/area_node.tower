@@ -310,9 +310,9 @@ fn node_test(tests: NodeTests*, test: NodeTest): void {
         var path = used.files.data[number].path;
         if in_found_folder(used, &found, path) { continue; }
         reads.text("{repo}/").text(path).byte(b' ');
-        if !text_starts_with(path, "scaffolding/") || (!span_ends_with(path, ".tower") && !span_ends_with(path, "/")) { continue; }
-        var source = path + text_length("scaffolding/");
-        with.text(source).byte(b' ');
+        var modules = "scaffolding/";
+        if !span_starts_with(path, modules) || (!span_ends_with(path, ".tower") && !span_ends_with(path, "/")) { continue; }
+        with.text(span_slice(path, text_length(modules), path.length)).byte(b' ');
     }
     with.text("'");
     if test.with != null { with.text(" ").text(test.with); }

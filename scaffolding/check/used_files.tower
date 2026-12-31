@@ -22,7 +22,7 @@ import steps;
 //     reads: with_used(check, name, "scaffolding/check/order_test.tower")
 
 struct UsedFile {
-    path: u8*;                  // below the repository. A folder ends with "/" and uses all its files
+    path: ByteSpan;             // below the repository. A folder ends with "/" and uses all its files
     uses: vector(u32);          // numbers of others
 }
 struct UsedFiles {
@@ -46,7 +46,7 @@ fn used_file(used: UsedFiles*, path: ByteSpan): u32 {
     if number == NoFile { return number; }
     var file = alloc(UsedFile, 1);
     if file == null { no_memory(); }
-    *file = {path: name, ..default};
+    *file = {path: {data: name, length: path.length}, ..default};
     if !vector_push(&used.files, file) { no_memory(); }
     if span_ends_with(path, "/") { use_folder(used, file, place.data); }
     else if span_ends_with(path, "/builtin_modules.txt") { use_listed(used, file, place.data); }
@@ -87,14 +87,14 @@ fn use_folder(used: UsedFiles*, folder: UsedFile*, place: u8*): void {
     for (var i: usize = 0 .. list.count) {
         if list.entries[i].directory { continue; }
         path.length = 0;
-        if !path_append(&path, folder.path) || !path_append(&path, file_list_name(&list, i)) { no_memory(); }
+        if !path_append(&path, folder.path.data) || !path_append(&path, file_list_name(&list, i)) { no_memory(); }
         add_number(&folder.uses, used_file(used, path.data));
     }
 }
 
 // The folder of a file, with "/" at its end.
-fn folder_of(path: u8*): ByteSpan {
-    var folder: ByteSpan = path;
+fn folder_of(path: ByteSpan): ByteSpan {
+    var folder = path;
     while folder.length != 0 && folder.data[folder.length - 1] != b'/' { folder.length--; }
     return folder;
 }
@@ -219,10 +219,10 @@ fn add_used(used: UsedFiles*, found: vector(u32)*): void {
     }
 }
 // True if a folder in the list holds this file.
-fn in_found_folder(used: UsedFiles*, found: vector(u32)*, path: u8*): bool {
+fn in_found_folder(used: UsedFiles*, found: vector(u32)*, path: ByteSpan): bool {
     foreach (var number in found) {
         var folder = used.files.data[number].path;
-        if span_ends_with(folder, "/") && !span_equal(folder, path) && text_starts_with(path, folder) { return true; }
+        if span_ends_with(folder, "/") && !span_equal(folder, path) && span_starts_with(path, folder) { return true; }
     }
     return false;
 }
