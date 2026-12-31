@@ -36,7 +36,7 @@ fn paths_start(): void {
 }
 
 fn path_hash(before: u32, value: u64): u64 {
-    var mixed = (value ^ (convert(u64, before) << 32)) * 0x9e3779b97f4a7c15;
+    var mixed = (value ^ (convert(u64, before) << 32)) * 11400714819323198485;
     return mixed ^ (mixed >>> 32);
 }
 fn path_find(path: u32, before: u32, value: u64): u32 {
