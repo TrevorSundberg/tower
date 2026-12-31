@@ -1906,3 +1906,357 @@ test() {
         assert(current.minimum == (current.stop ? 3 : 2));
     }
 }
+
+fn width_limited_text(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var size: FlexSize = { width: 24, height: 5 };
+    if x.mode == FlexMode.Exactly || x.value < size.width { size.width = x.value; }
+    if y.mode == FlexMode.Exactly || y.value < size.height { size.height = y.value; }
+    return size;
+}
+
+// The minimum gives the text 20 points for its first measurement.
+// Shrinking then fits it to 16, leaving four points free in the row.
+test() {
+    for (var i = 0; i < 4; i++) {
+        var shrink = i != 0;
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        if i == 3 { tree.errata = 0x7fffffff; }
+        flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+        var row = flex_edit(tree, flex_add(tree, 1));
+        row.axis = FlexAxis.Row;
+        row.min_width = flex_points(20);
+        row.max_width = i == 2 ? flex_points(16) : flex_percent(25);
+        var leaf = flex_add(tree, 2);
+        if shrink { flex_edit(tree, leaf).shrink = 1; }
+        flex_set_measure(tree, leaf, 0, width_limited_text);
+        run.log.count = 0;
+        var stats = event_layout(&run, 64, 37);
+        var panel = &run.nodes[1].layout;
+        var text = &run.nodes[2].layout;
+        assert(panel.raw.width == (shrink ? 20 : 16) && panel.raw.height == 5);
+        assert(text.raw.width == (shrink ? 16 : 20) && text.raw.height == 5);
+        assert(panel.size.width == panel.raw.width && text.size.width == text.raw.width);
+        assert(run.nodes[0].layout.overflow == !shrink && panel.overflow == !shrink && !text.overflow);
+        assert(stats.callbacks == (shrink ? 2 : 1));
+        expect_flex(&run.log, 2, leaf, FlexEventKind.MeasureEnd);
+        var first = run.log.entries[2];
+        assert(first.x.mode == FlexMode.AtMost && first.x.value == 20);
+        if shrink {
+            expect_flex(&run.log, 5, leaf, FlexEventKind.MeasureEnd);
+            var fit = run.log.entries[5];
+            assert(fit.x.mode == FlexMode.Exactly && fit.x.value == 16);
+            assert(fit.y.mode == FlexMode.AtMost && fit.y.value == 37);
+            assert(fit.reason == FlexReason.FlexMeasure);
+        }
+    }
+}
+
+// The empty leaf's negative margin leaves 14 points of occupied width.
+// The row keeps its minimum even though the padding exceeds the maximum.
+test() {
+    var run: EventRun = default;
+    var tree = event_tree(&run);
+    tree.errata = 0x7fffffff;
+    flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+    var row = flex_edit(tree, flex_add(tree, 1));
+    row.axis = FlexAxis.Row;
+    row.min_width = flex_points(20);
+    row.max_width = flex_percent(25);
+    flex_set(&row.padding, FlexEdge.Left, flex_points(17));
+    var leaf = flex_edit(tree, flex_add(tree, 2));
+    leaf.shrink = 1;
+    flex_set(&leaf.margin, FlexEdge.Left, flex_points(-3));
+    event_layout(&run, 64, 37);
+    var panel = &run.nodes[1].layout;
+    assert(panel.raw.width == 20 && panel.size.width == 20 && panel.raw.height == 0);
+    assert(run.nodes[2].layout.raw.width == 0 && run.nodes[2].layout.raw.height == 0);
+    assert(!run.nodes[0].layout.overflow && !panel.overflow && !run.nodes[2].layout.overflow);
+}
+
+// Wrapping a fixed child promotes the row's offer to its final size.
+// A measured child can instead shrink against a signed line budget.
+test() {
+    for (var i = 0; i < 3; i++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+        var row = flex_edit(tree, flex_add(tree, 1));
+        row.axis = FlexAxis.Row;
+        row.min_width = flex_points(20);
+        row.max_width = flex_percent(25);
+        flex_set(&row.padding, FlexEdge.Left, flex_points(17));
+        if i != 0 { row.wrap = FlexWrap.Wrap; }
+        var id = flex_add(tree, 2);
+        var child = flex_edit(tree, id);
+        if i == 2 {
+            child.shrink = 1;
+            flex_set(&child.margin, FlexEdge.Left, flex_points(-3));
+            flex_set_measure(tree, id, 0, width_limited_text);
+        } else {
+            child.width = flex_points(20);
+            child.height = flex_points(5);
+        }
+        event_layout(&run, 64, 37);
+        assert(run.nodes[1].layout.size.width == (i == 0 ? 17 : 20));
+        assert(run.nodes[2].layout.size.width == (i == 2 ? 2 : 20));
+        assert(run.nodes[1].layout.overflow == (i != 2));
+        assert(run.nodes[0].layout.overflow == (i != 2));
+    }
+}
+
+// Equal resolved limits inside the frame leave a signed inner width.
+// The measured leaf sees zero without a margin and two with a -3 margin.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+        var row = flex_edit(tree, flex_add(tree, 1));
+        row.axis = FlexAxis.Row;
+        row.min_width = flex_points(16);
+        row.max_width = flex_percent(25);
+        flex_set(&row.padding, FlexEdge.Left, flex_points(17));
+        var leaf = flex_add(tree, 2);
+        if i == 0 { flex_edit(tree, leaf).shrink = 1; }
+        else {
+            row.wrap = FlexWrap.Wrap;
+            flex_set(&flex_edit(tree, leaf).margin, FlexEdge.Left, flex_points(-3));
+        }
+        flex_set_measure(tree, leaf, 0, width_limited_text);
+        run.log.count = 0;
+        var stats = event_layout(&run, 64, 37);
+        var target_width: f32 = i == 0 ? 0 : 2;
+        expect_flex(&run.log, 2, leaf, FlexEventKind.MeasureEnd);
+        var first = run.log.entries[2];
+        assert(first.x.value == target_width && first.x.mode == FlexMode.AtMost);
+        assert(stats.callbacks == (i == 0 ? 1 : 2) && run.nodes[2].layout.size.width == target_width);
+        assert(run.nodes[1].layout.size.width == 17);
+        assert(run.nodes[1].layout.overflow == (i == 0) && run.nodes[0].layout.overflow == (i == 0));
+    }
+}
+
+// A basis query measures both leaves. Complete the first line before
+// placing the fixed sibling, even when equal bounds specify the width.
+test() {
+    for (var i = 0; i < 3; i++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        if i == 1 { tree.errata = 0x7fffffff; }
+        flex_edit(tree, flex_add(tree, 0)).items = FlexAlign.Start;
+        var row = flex_edit(tree, flex_add(tree, 1));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.max_width = i == 0 ? flex_points(16) : flex_percent(25);
+        if i == 0 { row.min_width = flex_points(16); }
+        if i == 2 {
+            row.min_width = flex_points(20);
+            flex_set(&row.padding, FlexEdge.Left, flex_points(17));
+        }
+        var leaf = flex_add(tree, 2);
+        if i != 2 { flex_set_measure(tree, leaf, 0, width_limited_text); }
+        var peer = flex_edit(tree, flex_add(tree, 2));
+        peer.width = flex_points(5);
+        peer.height = flex_points(4);
+        run.log.count = 0;
+        event_layout(&run, 64, 37);
+        assert(run.nodes[1].layout.size.width == (i == 2 ? 20 : 16));
+        assert(run.nodes[2].layout.size.width == (i == 2 ? 0 : 16));
+        assert(run.nodes[3].layout.position.top == (i == 2 ? 0 : 5));
+        var visits: usize = 0;
+        for (var j: usize = 0; j < run.log.count; j++) {
+            var entry = run.log.entries[j];
+            if entry.kind != FlexEventKind.Visit { continue; }
+            if visits == 2 { assert(entry.id == 4 && entry.visit == FlexVisit.Measure); }
+            if visits == 6 { assert(entry.id == 3 && entry.visit == FlexVisit.Layout); }
+            if visits == 7 { assert(entry.id == 4 && entry.visit == FlexVisit.Layout); }
+            visits++;
+        }
+        assert(visits == 10);
+    }
+}
+
+
+fn event_scroll_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 24, height: 19 };
+}
+
+fn event_scroll_row(run: EventRun*, axis: FlexAxis): FlexStyle* {
+    var tree = event_tree(run);
+    tree.scale = 3;
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    row.overflow = FlexOverflow.Scroll;
+    var panel = flex_edit(tree, flex_add(tree, 1));
+    panel.axis = axis;
+    panel.items = FlexAlign.Center;
+    flex_set_measure(tree, flex_add(tree, 2), 0, event_scroll_label);
+    run.log.count = 0;
+    return row;
+}
+
+// The baseline needs the label's position. Refitting the column at
+// the same width must keep that layout without publishing it twice.
+test() {
+    var run: EventRun = default;
+    event_scroll_row(&run, FlexAxis.Column).items = FlexAlign.Baseline;
+    var stats = event_layout(&run, 96, FlexUndefined);
+    assert(run.nodes[0].layout.size.height == 19 && run.log.count == 11);
+    assert(stats.callbacks == 1 && stats.measures == 2 && stats.cached_measures == 2);
+    assert(stats.layouts == 2 && stats.cached_layouts == 1);
+    expect_flex(&run.log, 7, 3, FlexEventKind.Visit);
+    assert(run.log.entries[7].visit == FlexVisit.Layout);
+    expect_flex(&run.log, 8, 2, FlexEventKind.Visit);
+    run.nodes[2].new_layout = false;
+    run.log.count = 0;
+    assert(event_layout(&run, 96, FlexUndefined).callbacks == 0);
+    expect_flex(&run.log, 1, 1, FlexEventKind.Visit);
+    assert(run.log.count == 3 && run.log.entries[1].visit == FlexVisit.CachedLayout);
+    assert(!run.nodes[2].new_layout);
+}
+
+// Finish the first line before visiting a fixed sibling on the next
+// line. Dirtying only the label lets the sibling reuse its layout.
+test() {
+    var run: EventRun = default;
+    event_scroll_row(&run, FlexAxis.Row).wrap = FlexWrap.Wrap;
+    var peer = flex_edit(&run.tree, flex_add(&run.tree, 1));
+    peer.width = flex_points(80);
+    peer.height = flex_points(29);
+    for (var pass = 0; pass < 2; pass++) {
+        if pass != 0 {
+            assert(event_layout(&run, 96, FlexUndefined).callbacks == 0);
+            assert(flex_mark_dirty(&run.tree, 3));
+        }
+        run.log.count = 0;
+        var stats = event_layout(&run, 96, FlexUndefined);
+        assert(run.nodes[3].layout.position.top == 19 && run.nodes[0].layout.size.height == 48);
+        assert(stats.callbacks == 1 && stats.measures == 3 && stats.cached_measures == 4);
+        assert(run.log.count == 15 && stats.max_cache == 3);
+        expect_flex(&run.log, 11, 2, FlexEventKind.Visit);
+        assert(run.log.entries[11].visit == FlexVisit.Layout);
+        expect_flex(&run.log, 12, 4, FlexEventKind.Visit);
+        assert(run.log.entries[12].visit == (pass == 0 ? FlexVisit.Layout : FlexVisit.CachedLayout));
+    }
+}
+
+// An exact height still measures the panel again at its allocated
+// width. Only the unwrapped line stretches to the full row height.
+test() {
+    for (var wrap = 0; wrap < 2; wrap++) {
+        var run: EventRun = default;
+        var row = event_scroll_row(&run, FlexAxis.Row);
+        if wrap != 0 { row.wrap = FlexWrap.Wrap; }
+        var stats = event_layout(&run, 96, 37);
+        assert(run.nodes[1].layout.size.height == (wrap == 0 ? 37 : 19));
+        assert(stats.callbacks == 1 && stats.measures == 3 && stats.cached_measures == 1);
+        assert(run.log.count == 11 && stats.max_cache == 3);
+        for (var i: usize = 4; i <= 5; i++) {
+            expect_flex(&run.log, i, 2, FlexEventKind.Visit);
+            assert(run.log.entries[i].visit == FlexVisit.Measure);
+        }
+    }
+}
+
+// A grid's width contribution does not publish a layout for its cell.
+// Once the row assigns the same width, a resize can reuse both boxes.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var fixed = mode == 0;
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        tree.errata = fixed ? 0 : 0x7fffffff;
+        var row = flex_edit(tree, flex_add(tree, 0));
+        row.axis = FlexAxis.Row;
+        row.items = fixed ? FlexAlign.Start : FlexAlign.Stretch;
+        var x: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 48 }, ..default };
+        var y: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 24 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &x, count: 1 };
+        grid.rows.tracks = { data: &y, count: 1 };
+        var panel = flex_edit(tree, flex_add(tree, 1));
+        panel.axis = FlexAxis.Row;
+        panel.display_grid = true;
+        panel.grid = &grid;
+        panel.ratio = fixed ? 1 : 0.5;
+        var cell = flex_edit(tree, flex_add(tree, 2));
+        cell.width = flex_points(17);
+        cell.height = flex_points(12);
+        run.log.count = 0;
+        var first = event_layout(&run, 96, 60);
+        assert(!run.nodes[0].layout.overflow);
+        assert(first.measures == 1 && first.cached_measures == (fixed ? 0 : 1));
+        expect_flex(&run.log, 1, 2, FlexEventKind.Visit);
+        assert(run.log.entries[1].visit == FlexVisit.Measure);
+        expect_flex(&run.log, fixed ? 2 : 3, 3, FlexEventKind.Visit);
+        assert(run.log.entries[fixed ? 2 : 3].visit == FlexVisit.Layout);
+        run.nodes[2].new_layout = false;
+        event_layout(&run, 96, 60);
+        run.log.count = 0;
+        var resized = event_layout(&run, 72, 60);
+        assert(resized.cached_layouts == 1 && resized.cached_measures == (fixed ? 1 : 2));
+        assert(resized.layouts == 1 && resized.measures == 0 && !run.nodes[2].new_layout);
+        expect_flex(&run.log, 1, 2, FlexEventKind.Visit);
+        assert(run.log.entries[1].visit == FlexVisit.CachedMeasure);
+        assert(run.log.entries[fixed ? 2 : 3].visit == FlexVisit.CachedLayout);
+    }
+}
+
+// A clipped leaf has a fixed size, but its absolute parent still needs
+// a measurement before placement. Skipping it leaves the same rectangle.
+test() {
+    var run: EventRun = default;
+    var tree = event_tree(&run);
+    tree.errata = 0x7fffffff;
+    tree.scale = 3;
+    flex_add(tree, 0);
+    var panel = flex_edit(tree, flex_add(tree, 1));
+    panel.position = FlexPosition.Absolute;
+    flex_set(&panel.inset, FlexEdge.Top, flex_points(0));
+    flex_set(&panel.inset, FlexEdge.Right, flex_points(0));
+    var leaf = flex_edit(tree, flex_add(tree, 2));
+    leaf.width = flex_points(16);
+    leaf.height = flex_points(16);
+    leaf.overflow = FlexOverflow.Hidden;
+
+    run.log.count = 0;
+    var stats = event_layout(&run, 358, 119);
+    assert(stats.measures == 2 && stats.layouts == 3 && run.log.count == 7);
+    var ids: usize[5] = { 3, 2, 3, 2, 1 };
+    for (var i: usize = 0; i < 5; i++) {
+        expect_flex(&run.log, i + 1, ids[i], FlexEventKind.Visit);
+        assert(run.log.entries[i + 1].visit == (i < 2 ? FlexVisit.Measure : FlexVisit.Layout));
+    }
+    var box = &run.nodes[1].layout;
+    assert(box.position.left == 342 && box.position.top == 0);
+    assert(box.size.width == 16 && box.size.height == 16);
+}
+
+// Installing a measurement callback can reuse a childless grid's
+// current layout. Keep the width that resolved the percentage padding.
+test() {
+    for (var i = 0; i < 4; i++) {
+        var run: EventRun = default;
+        var tree = event_tree(&run);
+        var id = flex_add(tree, 0);
+        var root = flex_edit(tree, id);
+        root.display_grid = i % 2 == 0;
+        root.width = flex_points(100);
+        root.height = flex_points(40);
+        flex_set(&root.padding, FlexEdge.Left, flex_percent(10));
+        if i >= 2 { flex_set_measure(tree, id, 0, event_measure); }
+        event_layout(&run, 100, 40);
+        assert(run.nodes[0].layout.padding.left == 10);
+        if i >= 2 {
+            flex_set_measure(tree, id, 0, null);
+            event_layout(&run, 200, 40);
+            assert(run.nodes[0].layout.padding.left == 20);
+        }
+        flex_set_measure(tree, id, 0, event_measure);
+        assert(!run.nodes[0].dirty);
+        var stats = event_layout(&run, 100, 40);
+        assert(stats.callbacks == 0);
+        if i < 2 { assert(stats.cached_layouts == 1); }
+        assert(run.nodes[0].layout.padding.left == 10);
+    }
+}

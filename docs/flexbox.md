@@ -1698,7 +1698,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 514 unit tests.
+  run separately from the 561 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -1730,28 +1730,144 @@ in the owner suite. `open` has no credited equivalent.
   visits are unchanged. In `--legacy 321` a row stretches the parent
   of a single scrolling column. The first layout needs 15 visits.
   Refit the column at the height assigned to its parent.
-- [ ] Finish the remaining scroll limits, measurements and visits.
-  With only the stretch-basis erratum, 319 of 8,192 height histories
-  differ in node state and 389 differ in measurements or visits.
-  There are 478 failures in their union, down from 606 including
-  visible controls. A scrolling column with measured or fixed-size
-  leaves now keeps the width limit on its first measurement.
-  Of 6,144 separate mixed histories, 2,624 still differ, down from
-  3,112. Another 160 of 384 nested histories still differ. Check
-  visible overflow, multiple scrolling siblings and the first height
-  offer when the row leaves its panel at natural height. The
-  panels overlap.
-- [ ] Check shrinking and wrapping rows with signed margins.
-  A sweep of 27,648 column layouts matched 18,483 in full.
-  The remaining 9,165 differ in at least one observed field,
-  callback or visit. Compare the measurements before changing
-  how a line distributes space.
-- [ ] Close the remaining gaps in scrolling and recorded UI layouts.
-  A wider 2,048-history comparison matched node state and callback
-  inputs across 10,240 frames. Visit order or layout statistics still
-  differed in 1,136 histories. Check the first differing visit before
-  changing cache reuse. Recheck positive flex shorthand, a zero basis
-  and overflow on the four larger recorded layouts.
+- [x] Keep the final layout of a shrinking column while measuring its
+  point-sized leaf under a height cap. In a 160 × 100 row, switching
+  from a 29-point maximum to 29% reuses the inner column. Its leaf
+  stays at 73 × 29 without a new layout flag. With WebFlexBasis on,
+  no errata and a rigid sibling, changing the column to a 19-point
+  basis still requires a stretch measurement. A 35% basis under
+  an indefinite ceiling still needs a content query. Both edits
+  reuse the leaf measurement.
+- [x] Preserve the layout of a zero-sized column containing a fixed
+  absolute leaf. A parent height change leaves the leaf alone.
+  A change to the leaf itself still publishes its new size. In both
+  x64 modes the 256 retained-leaf histories match across 2,560
+  layouts, including percentage widths and changes in direction.
+  The [sizing tests](../scaffolding/library/flexbox/sizing_test.tower)
+  also cover horizontal percentage margins and a wrapped column
+  changing from two lines to one as its maximum height rises.
+- [x] Match all 384 nested column histories across 3,072 layouts
+  in both x64 modes. These include 25,920 node observations,
+  2,418 callback invocations and 37,750 visits per mode. Apply the
+  column's maximum during the initial measurement. Keep the height
+  assigned to a stretched child even when descendant percentages
+  cannot resolve. A capped row child with a definite height can
+  still need its width measured. The 35% basis now agrees on
+  visit order under explicit heights of 29 and 65.
+- [x] Match 4,096 histories of ten layouts for a fixed leaf
+  inside a shrinking column in both x64 modes. When an automatic
+  basis is restored, measurement at 160 can publish a 16-point
+  margin while placement in 89 points uses 8.9. An exact stretch
+  can also retain overflow when a definite basis skips measurement.
+- [x] Measure a flexible viewport before distributing space if
+  either factor is below one with fractional shares enabled, or
+  if a second flexible sibling shares the line. A half shrink
+  factor takes the viewport from 37 to 33 under a 29-point cap.
+  A sibling of height 17 instead splits the 29 points in the
+  ratio of the two bases. All 384 variations now agree with Yoga
+  across 3,072 layouts per x64 mode, up from 316 histories.
+- [x] Match all 6,144 mixed scrolling and wrapping histories, up
+  from 4,468. The 49,152 layouts include 368,640 node observations,
+  33,028 callbacks and 461,160 visits per x64 mode. The
+  [regressions](../scaffolding/library/flexbox/sizing_test.tower)
+  check that a wrapped 73-point viewport and its 13-point sibling
+  need 86 points, and that a zero basis can skip measurement until
+  the allocated height is available. A label receives a 29-point
+  ceiling before line breaking even with stretch basis enabled.
+- [x] Match 4,096 histories of a scrolling viewport inside an
+  inset column. The two x64 modes each cover 24,576 layouts with
+  393,216 node observations and 22,656 callbacks. The 34-point
+  inset leaves room for a 940-point label at height 974. Reducing
+  the height to 973 sets overflow. Reuse the overflow sample when
+  restoring the earlier width. Respect the point basis supplied by
+  flex shorthand under a finite height offer, even when a percentage
+  cannot resolve. Without a height offer the web basis calculation
+  also accounts for the content contribution of the child.
+- [x] Match the height-limit comparison in both x64 modes. Each
+  of three settings covers 8,192 histories, 40,960 layouts and
+  337,920 node observations. With stretch basis alone, all errata
+  or none the previous failures numbered 478, 511 and 191.
+  Scrolling releases the limit while preserving the percentage
+  owner. A 140-point minimum raises the offer for a measured label.
+  A max-content column still offers the available height. The
+  [regressions](../scaffolding/library/flexbox/sizing_test.tower)
+  check overflow before and after a 180-point leaf shrinks to 70,
+  including the move back to a cached width.
+- [x] Fit a shrinking row to its maximum before publishing its
+  width. In a 64-point column, give a row a 20-point minimum and
+  a 25% maximum. Offer the text at most 20, then exactly 16.
+  The row finishes at 20 and the text at 16. Without shrink the
+  widths reverse and the row overflows. The five tests in
+  [events_test.tower](../scaffolding/tests/flexbox/events_test.tower)
+  include a 16-point maximum and an empty shrinking leaf whose
+  negative margin consumes three points of the row's 17-point inset.
+  Keep the occupied width signed until both insets are counted.
+  Wrapping can turn a content measurement into an exact size.
+  Retain that width even when a fixed-size child overflows.
+  The separate growing case in `registered_basis 12` keeps its
+  40-point width, including after edits.
+- [x] Match the 27,648 capped-row layouts in the x64 comparison.
+  Both arithmetic modes now agree with C++ on node state, callback
+  arguments and visit order, up from 18,483 matching layouts.
+  Keep the inner width signed when explicit bounds fall inside the
+  padding. Apply the child's negative margin before clamping its
+  measure constraint. A row with equal point bounds still measures
+  its children before placement. Finish each wrapped line before
+  placing the next one, including with the stretch-basis erratum.
+- [x] Match horizontal scrolling across 2,048 histories in each x64
+  mode. The 10,240 frames compare 71,680 node observations, 8,192
+  callbacks and 68,600 visits. There were 1,136 differing histories.
+  The [row regressions](../scaffolding/tests/flexbox/events_test.tower)
+  check baseline reuse, line order and panel height under stretch.
+- [x] Match all 22,960 public node observations and the original
+  geometry digests on the four nongrid recordings in each x64 mode.
+  The [sizing tests](../scaffolding/library/flexbox/sizing_test.tower)
+  cover the retained content basis in chat, the 22-point rendering
+  row, an absolute overlay, label constraints, zero-width allocation
+  and an unchanged icon after a text edit. All 311 measure calls
+  agreed on sequence, node, reason, inputs and results. The driver
+  used the benchmark fallback on 51 calls in each engine.
+- [x] Match the toolbar's public state over 44 histories in both x64
+  modes. At a 48-point offer a half-height child stays at 24 when
+  its sibling changes. An assigned row height of 35 or 32
+  produces 17.5 or 16. The 8,448 node observations cover a percentage
+  at four depths, a maximum, a fixed wrapper and a narrow first frame.
+- [x] Compare percentage widths during allocation and reuse. A
+  100% column inside a 60% maximum must allow a loose label query
+  after its basis is known. All 32 histories match the callbacks,
+  layout flags and visits across 96 layouts per x64 mode.
+- [x] Measure a ratio grid before publishing its cells. Row and
+  column parents each match 192 layouts and 688 visits per x64 mode.
+  The [resize check](../scaffolding/tests/flexbox/events_test.tower)
+  verifies the parent can reuse the grid without marking the cell.
+- [x] Keep a shrinking row's height offer under its maximum and
+  restore a reused label's measured percentage edges after placement.
+  The [row regressions](../scaffolding/library/flexbox/sizing_test.tower)
+  cover both directions, a fractional width, negative margins and
+  a scrolling viewport. All 3,072 histories and 18,432 layouts in
+  the horizontal-row comparison match state, calls and visits in
+  both x64 modes. The column case at 137.5 points measures the label
+  once at up to 134.0625 points and gives its row 76.4375 points.
+- [x] Remeasure percentage labels after assigning the column width.
+  Direct and nested columns match all 960 layouts in 320 histories
+  per x64 mode, including measurement arguments and visit order.
+- [x] Use the row maximum for both allocation and scrolling when a
+  rigid item exceeds it. The [viewport and label regressions](../scaffolding/library/flexbox/sizing_test.tower)
+  check width 150 in a 100-point column and both RTL offsets.
+- [x] Retain the width offer under a percentage cap through automatic
+  wrappers and use exact stretch for the initial measurement of an
+  auto-margin card. In 256 histories all 768 layouts agree on public
+  state and measurement calls, including the new-layout flags.
+- [ ] Match every visit, cache statistic and callback position in
+  the recordings. Rendering, profile and feed match. Chat differs
+  at cold visit 4,838 and on both resizes. The repeated layout and
+  dirty-label pass match. In the reductions 24 of 44 toolbar and
+  16 of 256 percentage histories still differ on visits. Check a
+  fixed sibling before a percentage label too.
+- [x] Preserve 10% left padding when installing a measure callback
+  on a childless grid. The [callback regression](../scaffolding/tests/flexbox/events_test.tower)
+  also removes the callback, doubles the owner width, then restores
+  both. Grid and flex report 10, 20 and 10 with no callback calls.
 - [ ] Verify the remaining host contracts. Some companions read a Tower
   style or layout field directly. Exercise more wrapper conversions,
   clone policies, host error transport and platform logging.
@@ -2313,21 +2429,21 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 253 library tests, the 199 checks in the
+Run the 289 library tests, the 210 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 52 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 four [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 six [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-55 lifecycle tests, 28 distribution tests, 65 event tests, 46 style tests
+55 lifecycle tests, 28 distribution tests, 76 event tests, 46 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs the same 514 declarations with one and four compiler
+compiler's semantic memory budget. CI runs the same 561 declarations with one and four compiler
 jobs. Each group keeps its 60-second limit. Add each new companion
 file to exactly one group. The current split gives
 [layout](../scaffolding/tests/flexbox/layout_suite.tower) 110 tests,
 [tree ownership and model](../scaffolding/tests/flexbox/component_suite.tower) 101,
-[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 203 and
-[style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 100.
+[sizing, distribution, baselines and values](../scaffolding/tests/flexbox/sizing_suite.tower) 239 and
+[style, configuration and events](../scaffolding/tests/flexbox/style_suite.tower) 111.
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
 combined file and line list against all five local entries.

@@ -83,8 +83,8 @@ if(driver_tests)
   # ordinary companion discovery from pulling the other groups back in.
   register_language_tests(flexbox-layout tests/flexbox/layout_suite 110 ${compiler_memory_links} --test-suffix _ci_test.tower)
   register_language_tests(flexbox-components tests/flexbox/component_suite 101 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(flexbox-sizing tests/flexbox/sizing_suite 203 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(flexbox-style tests/flexbox/style_suite 100 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-sizing tests/flexbox/sizing_suite 239 ${compiler_memory_links} --test-suffix _ci_test.tower)
+  register_language_tests(flexbox-style tests/flexbox/style_suite 111 ${compiler_memory_links} --test-suffix _ci_test.tower)
   # Keep sizing first. Give each single-worker compile the full language queue.
   if("$ENV{TOWER_LANGUAGE_CI}" STREQUAL "4")
     set_tests_properties(tower-selected-flexbox-sizing-jobs-1 PROPERTIES COST 61 RUN_SERIAL TRUE)
