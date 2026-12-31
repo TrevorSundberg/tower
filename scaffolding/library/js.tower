@@ -115,6 +115,10 @@ extern fn jsb_call_number2(handle: u32, name: u8*, a: u32, b: u32): f64;
 extern fn jsb_call_number3(handle: u32, name: u8*, a: u32, b: u32, c: u32): f64;
 extern fn jsb_call_number4(handle: u32, name: u8*, a: u32, b: u32, c: u32, d: u32): f64;
 extern fn jsb_typed_view_of(memory: u32, kind: u32, address: usize, count: usize): u32;
+extern fn jsb_bound_method(name: u8*, length: i32, callback: function(JsValue, usize, JsValue, JsValue, JsValue),
+    context: usize, owner: u32): u32;
+extern fn jsb_define_forwarded(target: u32, name: u8*, owner: u32,
+    setter: function(JsValue, usize, JsValue, JsValue, JsValue), context: usize): bool;
 extern fn jsb_function3(callback: function(JsValue, usize, JsValue, JsValue, JsValue), context: usize): u32;
 extern fn jsb_typed_copy(kind: u32, data: void*, count: usize): u32;
 extern fn jsb_typed_view(kind: u32, data: void*, count: usize): u32;
@@ -222,6 +226,21 @@ fn js_function_arguments(callback: function(JsValue, usize, JsValue), context: u
 // missing), without an arguments array.
 fn js_function3(callback: function(JsValue, usize, JsValue, JsValue, JsValue), context: usize): JsValue {
     return {handle: jsb_function3(callback, context)};
+}
+
+// A named method with an owner and two positional arguments. Its displayed
+// length is independent of how many arguments a caller actually supplies.
+// The JavaScript closure holds the owner. Its handle need not be kept.
+fn js_bound_method(name: u8*, length: i32, callback: function(JsValue, usize, JsValue, JsValue, JsValue),
+    context: usize, owner: JsValue): JsValue {
+    return {handle: jsb_bound_method(name, length, callback, context, owner.handle)};
+}
+
+// Forward reads to owner[name]. A non-null setter receives the owner,
+// the assigned value and undefined. The property is enumerable and configurable.
+fn JsValue_define_forwarded(target: JsValue, name: u8*, owner: JsValue,
+    setter: function(JsValue, usize, JsValue, JsValue, JsValue), context: usize): bool {
+    return jsb_define_forwarded(target.handle, name, owner.handle, setter, context);
 }
 
 // A new promise and its resolving functions.
