@@ -34,8 +34,10 @@ fn profile_build(compiler: u8*, entry: u8*, jobs: u8*, checked: bool, out: u8*, 
 
 fn profile_reject(compiler: u8*, text: u8*, reason: u8*): void {
     driver_units_fixture("unsafe.tower", text);
+    // Hold the worker count fixed when varying just the checked profile.
+    // Separate builds below compare one and four workers on the same source.
     profile_build(compiler, "unsafe.tower", "1", false, "ordinary.foundation", null);
-    profile_build(compiler, "unsafe.tower", "4", true, "denied.foundation", reason);
+    profile_build(compiler, "unsafe.tower", "1", true, "denied.foundation", reason);
 }
 
 fn profile_refuse(compiler: u8*, input: u8*, flag: u8*, value: u8*, message: u8*): void {
@@ -65,7 +67,9 @@ fn profile_output(compiler: u8*, source: u8*, mode: u8*, reason: u8*, answer: u8
     var args: DriverArguments = default;
     driver_arguments_init(&args);
     defer driver_arguments_dispose(&args);
-    var words: u8*[5] = {compiler, source, mode, "--profile", "stronghold"};
+    // CTest already runs the independent drivers in parallel. Keep these
+    // single-program interpreter checks within their own worker slot.
+    var words: u8*[7] = {compiler, source, mode, "--profile", "stronghold", "--jobs", "1"};
     foreach (var word in &words) { driver_argument(&args, "", word); }
     driver_check(args.ok && driver_test_capture_status(&args) == (reason == null ? 0 : 1), source);
     driver_test_read("driver stdout.txt", answer, true);
@@ -766,7 +770,7 @@ fn profile_return_edit(cases: ReturnExamples*, entry: u8*, caller: u8*, before: 
     driver_check(host_text_terminate(&text), entry);
     held_edit(&text, before, after);
     driver_units_fixture(entry, text.data);
-    profile_build(cases.compiler, entry, "4", true, "denied.foundation", reason);
+    profile_build(cases.compiler, entry, "1", true, "denied.foundation", reason);
 }
 
 fn profile_return_refusals(compiler: u8*, helpers: u8*, program: u8*): void {
@@ -1148,7 +1152,7 @@ fn driver_test_width_stock(compiler: u8*, sibling: u8*): void {
         var args: DriverArguments = default;
         driver_arguments_init(&args);
         defer driver_arguments_dispose(&args);
-        var words: u8*[7] = {compiler, source.data, "--profile", "stronghold", "--interpret", "--target", target};
+        var words: u8*[9] = {compiler, source.data, "--profile", "stronghold", "--interpret", "--target", target, "--jobs", "1"};
         foreach (var word in &words) { driver_argument(&args, "", word); }
         driver_check(args.ok && driver_test_capture_status(&args) == 0, target);
         driver_test_read("driver stdout.txt", i == 0 ? "4294967295\n5\n0\n" : "18446744073709551615\n5\n0\n", true);
