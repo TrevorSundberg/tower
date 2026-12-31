@@ -1,0 +1,28 @@
+import tower;
+import library.byte_span;
+import library.testing;
+import .backend.elf_types;
+import .backend.link_types;
+import .backend.macho_types;
+import link_exports;
+
+test() {
+    var targets: LinkTarget[4] = {{triple: "x86_64-unknown-linux-gnu", elf: ElfMachine.X64, ..default}, {triple: "aarch64-unknown-linux-gnu", elf: ElfMachine.Arm64, ..default},
+        {triple: "x86_64-apple-macos11", macho: MachoCpu.X64, mac: true, ..default}, {triple: "arm64-apple-macos11", macho: MachoCpu.Arm64, mac: true, ..default}};
+    foreach (var &target in &targets) {
+        for (var kind = 0 .. 2) {
+            var library = kind == 1;
+            var with: BackendLink = default; defer link_close(&with);
+            assert(links(target, library, target.mac ? "_wanted" : "--export-dynamic-symbol=_wanted", &with));
+            assert(output_has(&with, "_wanted") && !output_has(&with, "_unwanted"));
+            // Without the option nobody needs it.
+            var without: BackendLink = default; defer link_close(&without);
+            assert(links(target, library, null, &without) && !output_has(&without, "_wanted"));
+            // A name that nobody has is an error.
+            var missing: BackendLink = default; defer link_close(&missing);
+            assert(!links(target, library, target.mac ? "_missing" : "--export-dynamic-symbol=_missing", &missing) && missing.output.length == 0);
+            var error = target.mac ? "Link failed: undefined Mach-O symbol: _missing" : "Link failed: undefined ELF symbol: _missing";
+            assert(span_equal({data: missing.error.data, length: missing.error.length}, error));
+        }
+    }
+}

@@ -1,0 +1,126 @@
+import tower;
+import library.testing;
+import .backend.elf_shared;
+import .backend.elf_types;
+import .backend.macho_types;
+import .backend.link_inputs;
+import .backend.link_types;
+import .backend.linker_tower_hosted_elf;
+import .backend.linker_tower_macho;
+import .library.ar_archive;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.vector;
+
+// A program may look up a function by its name while it runs. No object asks for that function,
+// so the linker has to take it from an archive only because an option names it.
+
+struct LinkTarget { triple: u8*; elf: ElfMachine; macho: MachoCpu; mac: bool; }
+
+// An object with one section of code and one function in it.
+fn elf_function(out: ByteBuffer*, machine: ElfMachine, name: u8*): void {
+    var text = ElfHeaderBytes; var symbols = text + ElfAddressBytes; var strings = symbols + ElfSymbolBytes * 2;
+    var length = convert(u64, text_length(name)) + 2;
+    var sections = (strings + length + ElfAddressBytes - 1) & ~(ElfAddressBytes - 1);
+    zeros(out, sections + ElfSectionBytes * 4);
+    var data = out.data;
+    elf_put(data, convert(u64, ElfHeaderAt.Magic), ElfWordBytes, ElfMagic);
+    elf_put(data, convert(u64, ElfHeaderAt.Class), 1, ElfClass64);
+    elf_put(data, convert(u64, ElfHeaderAt.Endian), 1, ElfLittleEndian);
+    elf_put(data, convert(u64, ElfHeaderAt.Version), 1, ElfVersion);
+    elf_put(data, convert(u64, ElfHeaderAt.Type), ElfHalfBytes, ElfRelocatable);
+    elf_put(data, convert(u64, ElfHeaderAt.Machine), ElfHalfBytes, convert(u64, machine));
+    elf_put(data, convert(u64, ElfHeaderAt.FileVersion), ElfWordBytes, ElfVersion);
+    elf_put(data, convert(u64, ElfHeaderAt.Size), ElfHalfBytes, ElfHeaderBytes);
+    elf_put(data, convert(u64, ElfHeaderAt.Sections), ElfAddressBytes, sections);
+    elf_put(data, convert(u64, ElfHeaderAt.SectionSize), ElfHalfBytes, ElfSectionBytes);
+    elf_put(data, convert(u64, ElfHeaderAt.SectionCount), ElfHalfBytes, 4);
+    elf_put(data, convert(u64, ElfHeaderAt.Names), ElfHalfBytes, 3);
+    copy(data + convert(usize, strings) + 1, name, text_length(name));
+    elf_put(data, symbols + ElfSymbolBytes + convert(u64, ElfSymbolAt.Name), ElfWordBytes, 1);
+    elf_put(data, symbols + ElfSymbolBytes + convert(u64, ElfSymbolAt.Info), 1, (convert(u64, ElfBinding.Global) << convert(u64, ElfBindingShift)) | convert(u64, ElfTypeFunction));
+    elf_put(data, symbols + ElfSymbolBytes + convert(u64, ElfSymbolAt.Section), ElfHalfBytes, 1);
+    elf_part(data, sections + ElfSectionBytes, ElfSectionType.Program, text, ElfAddressBytes, ElfFlagAlloc | ElfFlagExecute);
+    elf_part(data, sections + ElfSectionBytes * 2, ElfSectionType.Symbols, symbols, ElfSymbolBytes * 2, 0);
+    elf_put(data, sections + ElfSectionBytes * 2 + convert(u64, ElfSectionAt.Link), ElfWordBytes, 3);
+    elf_put(data, sections + ElfSectionBytes * 2 + convert(u64, ElfSectionAt.Info), ElfWordBytes, 1);
+    elf_put(data, sections + ElfSectionBytes * 2 + convert(u64, ElfSectionAt.EntrySize), ElfAddressBytes, ElfSymbolBytes);
+    elf_part(data, sections + ElfSectionBytes * 3, ElfSectionType.Strings, strings, length, 0);
+}
+fn elf_part(data: u8*, at: u64, kind: ElfSectionType, offset: u64, size: u64, flags: u64): void {
+    elf_put(data, at + convert(u64, ElfSectionAt.Type), ElfWordBytes, convert(u64, kind));
+    elf_put(data, at + convert(u64, ElfSectionAt.Flags), ElfAddressBytes, flags);
+    elf_put(data, at + convert(u64, ElfSectionAt.Offset), ElfAddressBytes, offset);
+    elf_put(data, at + convert(u64, ElfSectionAt.Size), ElfAddressBytes, size);
+    elf_put(data, at + convert(u64, ElfSectionAt.Align), ElfAddressBytes, kind == ElfSectionType.Strings ? 1 : ElfAddressBytes);
+}
+fn macho_function(out: ByteBuffer*, cpu: MachoCpu, name: u8*): void {
+    var table_bytes: u64 = 24; var x64_subtype: u64 = 3; var section = MachoHeaderBytes + MachoSegmentBytes;
+    var table = section + MachoSectionBytes; var text = table + table_bytes; var symbols = text + MachoAddress;
+    var strings = symbols + MachoSymbolBytes; var length = convert(u64, text_length(name)) + 2;
+    zeros(out, strings + length);
+    var data = out.data;
+    elf_put(data, 0, MachoWord, MachoMagic);
+    elf_put(data, convert(u64, MachoHeaderAt.Cpu), MachoWord, convert(u64, cpu));
+    elf_put(data, convert(u64, MachoHeaderAt.Subtype), MachoWord, cpu == MachoCpu.X64 ? x64_subtype : 0);
+    elf_put(data, convert(u64, MachoHeaderAt.Type), MachoWord, MachoObjectKind);
+    elf_put(data, convert(u64, MachoHeaderAt.Commands), MachoWord, 2);
+    elf_put(data, convert(u64, MachoHeaderAt.CommandBytes), MachoWord, text - MachoHeaderBytes);
+    elf_put(data, MachoHeaderBytes, MachoWord, convert(u64, MachoCommand.Segment));
+    elf_put(data, MachoHeaderBytes + MachoWord, MachoWord, table - MachoHeaderBytes);
+    elf_put(data, MachoHeaderBytes + 64, MachoWord, 1);
+    copy(data + convert(usize, section), "__text", 6);
+    copy(data + convert(usize, section + convert(u64, MachoSectionAt.Segment)), "__TEXT", 6);
+    elf_put(data, section + convert(u64, MachoSectionAt.Size), MachoAddress, MachoAddress);
+    elf_put(data, section + convert(u64, MachoSectionAt.Data), MachoWord, text);
+    elf_put(data, section + convert(u64, MachoSectionAt.Flags), MachoWord, convert(u64, MachoInstructions));
+    elf_put(data, table, MachoWord, convert(u64, MachoCommand.Symbols));
+    elf_put(data, table + MachoWord, MachoWord, table_bytes);
+    elf_put(data, table + MachoWord * 2, MachoWord, symbols);
+    elf_put(data, table + MachoWord * 3, MachoWord, 1);
+    elf_put(data, table + MachoWord * 4, MachoWord, strings);
+    elf_put(data, table + MachoWord * 5, MachoWord, length);
+    elf_put(data, symbols, MachoWord, 1);
+    elf_put(data, symbols + convert(u64, MachoSymbolAt.Type), 1, convert(u64, MachoDefined | MachoExternal));
+    elf_put(data, symbols + convert(u64, MachoSymbolAt.Section), 1, 1);
+    copy(data + convert(usize, strings) + 1, name, text_length(name));
+}
+fn zeros(out: ByteBuffer*, size: u64): void {
+    bytes_dispose(out);
+    assert(bytes_reserve(out, convert(usize, size)));
+    fill(out.data, 0, convert(usize, size));
+    out.length = convert(usize, size);
+}
+fn function_object(out: ByteBuffer*, target: LinkTarget*, name: u8*): void {
+    if target.mac { macho_function(out, target.macho, name); } else { elf_function(out, target.elf, name); }
+}
+
+fn argument(backend: BackendLink*, word: u8*): void { assert(vector_push(&backend.arguments, word)); }
+// Links a start function and an archive with the functions _wanted and _unwanted. The option
+// names one that shall be exported, or is null.
+fn links(target: LinkTarget*, library: bool, exported: u8*, backend: BackendLink*): bool {
+    var start: ByteBuffer = default; var wanted: ByteBuffer = default; var unwanted: ByteBuffer = default; var archive: ByteBuffer = default;
+    defer { bytes_dispose(&start); bytes_dispose(&wanted); bytes_dispose(&unwanted); bytes_dispose(&archive); }
+    function_object(&start, target, "_begin");
+    function_object(&wanted, target, "_wanted");
+    function_object(&unwanted, target, "_unwanted");
+    var members: ArMember[2] = {{name: "unwanted.o/", name_length: 11, data: unwanted.data, length: unwanted.length},
+        {name: "wanted.o/", name_length: 9, data: wanted.data, length: wanted.length}};
+    var symbols: ArSymbol[2] = {{name: "_unwanted", length: 9, member: 0}, {name: "_wanted", length: 7, member: 1}};
+    assert(ar32_write(&members[0], 2, &symbols[0], 2, 1048576, &archive) == ArResult.Ok);
+    assert(backend_link_input_store(&backend.generated, "start.o", start.data, start.length));
+    assert(backend_link_input_store(&backend.generated, "functions.a", archive.data, archive.length));
+    var words: u8*[7] = {"link", "start.o", "functions.a", "-e", "_begin", "-o", "program"};
+    foreach (var word in &words) { argument(backend, word); }
+    if library { argument(backend, target.mac ? "-dylib" : "-shared"); }
+    else if !target.mac { argument(backend, "--dynamic-linker"); argument(backend, "/lib/ld.so"); }
+    if exported != null && target.mac { argument(backend, "-exported_symbol"); }
+    if exported != null { argument(backend, exported); }
+    return target.mac ? backend_link_tower_macho(backend, target.triple) : backend_link_tower_hosted_elf(backend, target.triple);
+}
+fn link_close(backend: BackendLink*): void {
+    backend_link_inputs_release(&backend.generated); vector_dispose(&backend.generated);
+    vector_dispose(&backend.arguments); vector_dispose(&backend.output); vector_dispose(&backend.error);
+}
+fn output_has(backend: BackendLink*, text: u8*): bool { return span_contains({data: backend.output.data, length: backend.output.length}, text); }
