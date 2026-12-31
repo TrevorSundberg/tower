@@ -1,6 +1,9 @@
 import tower;
 import .library.byte_span;
 
+// Whether a word for the linker is an option, so that no file has this name.
+fn driver_link_option(arg: u8*): bool { return arg[0] == b'-' || text_starts_with(arg, "/export:"); }
+
 fn driver_native_link_option(arg: u8*): bool {
     return text_starts_with(arg, "-Wl,--export-dynamic-symbol=") || arg == "-Wl,--export-dynamic"
         || text_starts_with(arg, "-Wl,-rpath,") || text_starts_with(arg, "-Wl,-rpath=")
