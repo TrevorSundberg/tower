@@ -2,6 +2,7 @@ import tower;
 
 // How the files of a program with dynamic imports get their places. See script_package_install.tower.
 extern fn mkdir(path: u8*, mode: u32): i32;
+extern fn unlink(path: u8*): i32;
 extern fn renameat2(old_folder: i32, old_path: u8*, new_folder: i32, new_path: u8*, flags: u32): i32;
 
 export fn script_files_make_directory(path: u8*): bool { return mkdir(path, 511) == 0; }
@@ -10,3 +11,7 @@ export fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool)
     var no_replace: u32 = 1; var exchange: u32 = 2;
     return renameat2(current_directory, temporary, current_directory, destination, replaces ? exchange : no_replace) == 0;
 }
+
+// A program that is running keeps its file even after it has lost its name.
+export fn script_files_discard(file: u8*, destination: u8*): void { unlink(file); }
+export fn script_files_tidy(destination: u8*): void {}

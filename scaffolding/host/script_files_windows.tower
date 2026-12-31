@@ -7,6 +7,7 @@ import realpath_windows;
 // How the files of a program with dynamic imports get their places. See script_package_install.tower.
 extern fn CreateDirectoryA(path: u8*, security: void*): i32;
 extern fn MoveFileExA(source: u8*, output: u8*, flags: u32): i32;
+extern fn DeleteFileA(path: u8*): i32;
 extern fn ReplaceFileA(replaced: u8*, replacement: u8*, backup: u8*, flags: u32, exclude: void*, reserved: void*): i32;
 
 export fn script_files_make_directory(path: u8*): bool { return CreateDirectoryA(path, null) != 0; }
@@ -21,3 +22,22 @@ export fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool)
     MoveFileExA(earlier.data, destination, replace_existing);
     return false;
 }
+
+// Windows doesn't delete a program that is running, nor a library that one has loaded. Such a file
+// stays beside its successor with "~" after its name, or with more of them if several versions
+// are running. A later build deletes those that nobody uses any more.
+var ScriptFilesEarlier: usize = 8;
+fn script_files_earlier(destination: u8*, file: u8*): void {
+    var replace_existing: u32 = 1;
+    var name: ByteBuffer = default; defer bytes_dispose(&name);
+    if !driver_text(&name, destination) { return; }
+    for (var i: usize = 0; i < ScriptFilesEarlier; i++) {
+        if !driver_text(&name, "~") || !host_text_terminate(&name) { return; }
+        if file == null { DeleteFileA(name.data); }
+        else if MoveFileExA(file, name.data, replace_existing) != 0 { return; }
+    }
+}
+export fn script_files_discard(file: u8*, destination: u8*): void {
+    if DeleteFileA(file) == 0 { script_files_earlier(destination, file); }
+}
+export fn script_files_tidy(destination: u8*): void { script_files_earlier(destination, null); }

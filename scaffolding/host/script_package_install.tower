@@ -21,6 +21,8 @@ extern fn strstr(text: u8*, part: u8*): u8*;
 extern fn script_files_make_directory(path: u8*): bool;
 // A finished file gets its place. An earlier file there gets the name of the temporary one.
 extern fn script_files_publish(temporary: u8*, destination: u8*, replaces: bool): bool;
+// Deletes what an earlier build had to leave, because a program was still using it.
+extern fn script_files_tidy(destination: u8*): void;
 
 // The install root is a resolved directory. Reject a redirected child before
 // creating any files in it. Build directory names are frozen during packaging.
@@ -51,6 +53,13 @@ fn script_same_file(left: u8*, right: u8*): bool {
     var first: ByteBuffer = default; defer bytes_dispose(&first);
     var second: ByteBuffer = default; defer bytes_dispose(&second);
     return tool_path_identity(&first, left) && tool_path_identity(&second, right) && driver_same(first.data, second.data);
+}
+// Whether the file has these bytes already. Then it stays as it is, so a program that has loaded
+// it or watches it notices nothing.
+fn script_file_holds(path: u8*, data: ByteBuffer*): bool {
+    var present: ByteBuffer = default; defer bytes_dispose(&present);
+    return driver_platform_file_kind(path) == DriverFileKind.Regular && driver_read_file(path, &present)
+        && bytes_compare(present.data, present.length, data.data, data.length) == 0;
 }
 struct ScriptAsset { input: u8*; destination: ByteBuffer; data: ByteBuffer; }
 fn collect_asset(assets: vector(ScriptAsset)*, file: ScriptProbe*, project: u8*, resources: u8*, install: u8*): bool {
@@ -205,6 +214,8 @@ export fn driver_platform_package_scripts(request: DriverRequest*, output: u8*, 
         if !driver_platform_spirv_distinct(asset.input, asset.destination.data) || !script_asset_parents(install.data, asset.destination.data, &package.directories) {
             driver_error("Cannot install script asset: ", asset.destination.data); return false;
         }
+        script_files_tidy(asset.destination.data);
+        if script_file_holds(asset.destination.data, &asset.data) { continue; }
         var temporary = script_stage_output(package, asset.destination.data);
         if temporary == null || !driver_write_file(temporary, asset.data.data, asset.data.length) {
             driver_error("Cannot stage script asset: ", asset.destination.data); return false;
@@ -218,6 +229,7 @@ export fn driver_platform_package_scripts(request: DriverRequest*, output: u8*, 
 export fn driver_platform_publish_scripts(package: ScriptPackage*): bool {
     var count: usize = 0;
     foreach (var &file in &package.outputs) {
+        script_files_tidy(file.destination.data);
         var kind = driver_platform_file_kind(file.destination.data);
         file.replaced = kind == DriverFileKind.Regular;
         if kind == DriverFileKind.Unavailable || !script_files_publish(file.temporary.data, file.destination.data, file.replaced) {

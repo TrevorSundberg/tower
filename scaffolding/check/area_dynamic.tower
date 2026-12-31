@@ -50,11 +50,12 @@ fn reloads(check: Check*): void {
 // What the compiler installs, and what stays if it fails.
 fn packages(check: Check*): void {
     tool(check, "dynamic/package-checks", "tests/dynamic_package_publication.tower");
-    var cases: u8*[10] = {"rollback", "A failed link leaves the installed program as it was",
+    var cases: u8*[12] = {"rollback", "A failed link leaves the installed program as it was",
         "numbers", "An edit follows the number rules of its program",
         "shared", "Two modules with the same names keep their own variables",
         "indexing", "An edit is checked like its program",
-        "path", "The whole path of a source is the same with both letters of its drive"};
+        "path", "The whole path of a source is the same with both letters of its drive",
+        "running", "A program that runs can be built again"};
     for (var i: usize = 0; i < countof(cases); i += 2) {
         set(check, "case", cases[i]);
         step(check, {name: "dynamic/package, {case}", shows: cases[i + 1],

@@ -530,6 +530,12 @@ and keeps running the previous code.
 A program whose installed files changed while it was stopped compiles them
 before its first call.
 
+You can build a program again while it runs. Installed files that would get the
+same contents are left alone. Windows cannot delete a program or a library
+while it is in use, so the earlier one stays beside its successor as
+`program.exe~` or `LLVM-C.dll~`. A later build deletes it when nobody uses it
+any more.
+
 Standard error reports each reload. `TOWER_DYNAMIC=0` turns watching off and
 `TOWER_DYNAMIC=quiet` reports only failures. `TOWER_DYNAMIC_TIER=fast` keeps
 each edit in the Fast interpreter, and `TOWER_DYNAMIC_TIER=native` skips

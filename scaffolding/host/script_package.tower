@@ -52,9 +52,12 @@ struct ScriptPackage {
 extern fn driver_platform_remove_directory(path: u8*): void;
 extern fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool;
 
+// Deletes a file that was meant for `destination` or comes from there.
+extern fn script_files_discard(file: u8*, destination: u8*): void;
+
 fn script_package_close(package: ScriptPackage*): void {
     foreach (var &file in &package.outputs) {
-        if file.temporary.length != 0 { driver_platform_remove(file.temporary.data); }
+        if file.temporary.length != 0 { script_files_discard(file.temporary.data, file.destination.data); }
         bytes_dispose(&file.temporary); bytes_dispose(&file.destination);
     }
     vector_dispose(&package.outputs);
