@@ -143,6 +143,10 @@ fn Tester_run(tester: Tester*, option: u8*, value: u8*, status: i32, wanted: u8*
     tester.wants(&process, output, status, wanted);
 }
 fn Tester_kept(tester: Tester*, name: u8*): u8* { return plain_text(tester.state, name); }
+// Whether the private copy has this tree.
+fn Tester_has_tree(tester: Tester*, tree: u8*): bool {
+    return get_file(tester.kept("/git/files.txt"), &tester.text) && text_starts_with(tester.text.data, plain_text(tree, " "));
+}
 fn find_state_folder(context: void*, name: u8*, status: FileStatus*): void {
     var tester = bits(Tester*, context);
     if status.directory && !span_equal(name, "common") { tester.state = plain_text(plain_text(tester.base, "/checks/"), name); }
@@ -201,6 +205,23 @@ fn check_edits(tester: Tester*): void {
     assert(file_remove(plain_text(tester.clone, "/new.txt")) == 0, "remove a file");
     tester.run("t/b", null, 0, "Passed: 0 steps ran, 1 result was still valid");
     assert(!file_exists(tester.kept("/files/new.txt")), "removed files");
+    // Which files are programs is only in the clone's index on Windows. It counts also for a file
+    // that an earlier check has seen.
+    tester.put("/run.sh", "run");
+    tester.run("t/b", null, 0, "Passed: 0 steps ran, 1 result was still valid");
+    assert(file_set_executable(plain_text(tester.clone, "/run.sh")) == 0, "a program");
+    tester.git("git add -A");
+    tester.git("git update-index --chmod=+x run.sh");
+    tester.run("t/b", null, 0, "Passed: 0 steps ran, 1 result was still valid");
+    assert(tester.has_tree(tester.git("git write-tree")), "the tree that a commit would have");
+    // A file that was edited right after Git had looked at it, and looks the same from outside.
+    var edited = plain_text(tester.clone, "/a.txt");
+    var moment = time_of(edited);
+    assert(file_set_modified(plain_text(tester.clone, "/.git/index"), moment) == 0, "in the same moment");
+    tester.put("/a.txt", "text 9");
+    assert(file_set_modified(edited, moment) == 0, "in the same moment");
+    tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");
+    assert(get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 9"), "what is in the file now");
     // A tree that Git has, whatever the files are.
     tester.run("--tree", first, 0, "Passed: 0 steps ran, 2 results were still valid");
     // The check program of an older commit reads these two files, and has to find this tree.

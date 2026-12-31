@@ -291,8 +291,7 @@ fn prepare_files(place: Place*, clone: u8*, tree: ByteBuffer*): bool {
     var add_words: u8*[6] = {"git", "-c", "core.safecrlf=false", "add", "-A", null};
     var add: GitRun = default;
     if tree.length == 0 {
-        copy_index(place, clone);
-        if !git_start(place, &add, &add_words[0], clone, null, "/git/add.txt") { return false; }
+        if !copy_index(place, clone) || !git_start(place, &add, &add_words[0], clone, null, "/git/add.txt") { return false; }
     }
     var mark: FilesMark = default; defer bytes_dispose(&mark.text);
     read_mark(place, &mark);
@@ -336,20 +335,37 @@ fn files_kept(state: u8*, run: Engine*): bool {
     if restore_files(&place, run) { write_mark(&place, check_copy(mark.tree)); }
     return false;
 }
-// Starts our index with the clone's own, which knows the times of all files.
-fn copy_index(place: Place*, clone: u8*): void {
+// Starts our index with the clone's own, which knows the times of all files and which of them are
+// programs. Ours also knows what has changed since, so it stays until the clone has another one.
+// False, after saying why, if that fails.
+fn copy_index(place: Place*, clone: u8*): bool {
     var own = place_path(place, "/git/clone.index"); defer free(own);
-    if file_exists(own) { return; }
-    var data: ByteBuffer = default; defer bytes_dispose(&data);
-    var environment: Environment = default; defer environment.dispose();
-    if !environment.inherit() { no_memory(); }
-    var options: ProcessOptions = {folder: clone, environment: environment.list(), ..default};
-    var words: u8*[6] = {"git", "rev-parse", "--path-format=absolute", "--git-path", "index", null};
-    var scratch = place_path(place, "/git/index-path.txt"); defer free(scratch);
-    if run_captured(&words[0], &options, scratch, &data) != 0 { return; }
-    trim_lines(&data);
-    var path = check_copy({data: data.data, length: data.length}); defer free(path);
-    if file_read_all(path, 1 << 30, &data) == 0 { file_write_atomic(own, data.data, data.length); }
+    var note = place_path(place, "/git/clone-index.txt"); defer free(note);
+    var known = place_path(place, "/git/index-path.txt"); defer free(known);
+    var path: ByteBuffer = default; var data: ByteBuffer = default; var line: TextBuilder = default;
+    defer { bytes_dispose(&path); bytes_dispose(&data); line.dispose(); }
+    var status: FileStatus = default;
+    // Git tells once where the clone's is.
+    if file_read_all(known, 1 << 16, &path) != 0 || path.length == 0 || file_status(path.data, &status) != 0 {
+        var environment: Environment = default; defer environment.dispose();
+        if !environment.inherit() { no_memory(); }
+        var options: ProcessOptions = {folder: clone, environment: environment.list(), ..default};
+        var words: u8*[6] = {"git", "rev-parse", "--path-format=absolute", "--git-path", "index", null};
+        var answer = place_path(place, "/git/answer.txt"); defer free(answer);
+        if run_captured(&words[0], &options, answer, &path) != 0 { say_line("Git does not tell where the index of ", clone, " is"); return false; }
+        trim_lines(&path);
+        write_file(known, path.data);
+        // A repository in which nobody has added a file has none.
+        if file_status(path.data, &status) != 0 { return true; }
+    }
+    line.text(path.data).text(" ").value(status.size).text(" ").value(bits(u64, status.modified));
+    if file_exists(own) && file_read_all(note, 1 << 16, &data) == 0 && span_equal({data: data.data, length: data.length}, line.c_text()) { return true; }
+    // Git looks into a file whose time is not before that of its index. So ours needs the same time.
+    file_remove(note);
+    if file_read_all(path.data, 1 << 30, &data) != 0 || file_write_atomic(own, data.data, data.length) != 0
+        || file_set_modified(own, status.modified) != 0 { say_line("Cannot copy ", path.data, ""); return false; }
+    write_file(note, line.c_text());
+    return true;
 }
 
 // Opens the engine on the private copy.
