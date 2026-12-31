@@ -1066,6 +1066,11 @@ fn driver_test_stronghold(compiler: u8*, split_copies: bool): void {
     profile_refuse(compiler, "unsafe.tower", "--emit", "object", artifact);
     profile_reject(compiler, "import tower; export fn unused():i32 { var x:i32; return x; }", initial);
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", initial);
+    // Both declarations have initializers. The profile sees storage followed by writes.
+    var pair = "Stronghold cannot check a struct variable";
+    profile_reject(compiler, "import tower; struct Pair {first:i32; second:i32;} var p:Pair={first:20,second:22}; print(p.first);", pair);
+    profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", pair);
+    profile_reject(compiler, "import tower; var values:i32[2]=default; print(values[0]);", "Stronghold cannot check a fixed-size array");
     var plain = "Stronghold needs a plain function name";
     profile_reject(compiler, "import tower; export fn `c_name(void counter(void*))`(x:i32):i32 {return x;} print(42);", plain);
     profile_refuse(compiler, "unsafe.tower", "--emit", "llvm", plain);

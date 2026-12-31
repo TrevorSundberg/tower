@@ -277,13 +277,34 @@ fn read_receipt_edits(source: ByteBuffer*, log: ByteBuffer*): bool {
         || !edited_program(&second, first.data, "bindRead d (by decide +kernel),rest",
             "bindRead c (by decide +kernel),rest") || accepts_read_report(&second, log) { return false; }
 
-    var from: u8*[8] = {"import Proof\n", "import Proof\n", "import Proof\n",
+    // Keep the named result tied to the observed caller and the same
+    // chain of local operands for every replacement word.
+    var from: u8*[22] = {"import Proof\n", "import Proof\n", "import Proof\n",
         "rows := entryRows f y mode", ".direct => [.invoke f.id (.literal x)]",
+        ".bind d.temp (.value (.local d.saved)),.output (.local d.temp)]",
+        "readCell src, .plain (.init dst.slot y)]",
+        "copied k r y ++ reported r y))⟩",
+        "\n  Grant.Good l Root.zero y h (invoke p w 126) ∧\n",
+        "\n  Reading l y d.loaded u op (invoke p w 126) ∧\n",
+        "\n    Places l d u v t ∧\n",
+        "Bound.accept p w && match reader (caller p) with\n    | some d => layout p w d", "Fall.either p w || recognizes p w",
+        "Certified p w out ∧ Named.accepts p.code w = true ∧",
+        "(Named.recognizes p.code w = true → Named.Trace.View p w out) ∧",
+        "  course l y (suffix l.g d) = some (finishNamed l y d u v t) ∧\n",
+        "    (caller p.code).rows = two l (helper p.code).id (suffix l.g d) ∧\n",
+        "observe (completeNamed l h x d u v t) = p.observed ∧ ",
+        "    ∀ y, y < 4294967296 → RunAt l h d op u v t y",
         "ReadView Printed.Narrow.input 4 Printed.Narrow.printed",
         "    ∀ y, y < 4294967296 → Proven (Root.replace p.code (caller p.code) mode y) w y",
         "#print axioms Returned.Static.Immediate.checkedRead\n"};
-    var to: u8*[8] = {"import Proof\nimport Seeds\n", "import Proof\n  import Seeds\n", "import Proof\nimport\tSeeds\n",
+    var to: u8*[22] = {"import Proof\nimport Seeds\n", "import Proof\n  import Seeds\n", "import Proof\nimport\tSeeds\n",
         "rows := entryRows f 0 mode", ".direct => [.invoke f.id (.literal 0)]",
+        ".bind d.temp (.value (.local 0)),.output (.local d.temp)]",
+        ".plain (.init dst.slot y)]",
+        "copied j r y ++ reported r y))⟩", "\n", "\n", "\n",
+        "false && match reader (caller p) with\n    | some d => layout p w d", "Fall.either p w", "Certified p w out ∧ Fall.either p.code w = true ∧", "True ∧",
+        "", "", "",
+        "    ∀ y, y < 4294967296 → ∃ other, RunAt l h other op u v t y",
         "ReadView Printed.Narrow.input 8 Printed.Narrow.printed",
         "    True", "#print axioms Returned.verified\n"};
     for (var i: usize = 0 .. countof(from)) {
@@ -306,8 +327,59 @@ fn read_receipt_edits(source: ByteBuffer*, log: ByteBuffer*): bool {
     return accepts_read_report(source, log);
 }
 
-// A correct 320 alone cannot distinguish a returned word from a print
-// of the original parameter. Check the actual ending and both audits.
+// The same load and print occur in both programs. Check the intervening
+// scalar read that supplies local 5. Reloading Foundation renumbers copy.
+fn saved_read_views(text: u8*, saved: bool): bool {
+    var source = saved
+        ? ".bind 4 (.load 3),.bind 1 (.value (.local 4)),.bind 5 (.value (.local 1)),.output (.local 5),]"
+        : ".bind 4 (.load 3),.bind 1 (.value (.local 4)),.bind 5 (.value (.local 0)),.output (.local 5),]";
+    var reloaded = saved
+        ? ".bind 3 (.load 2),.bind 4 (.value (.local 3)),.bind 5 (.value (.local 4)),.output (.local 5),]"
+        : ".bind 3 (.load 2),.bind 4 (.value (.local 3)),.bind 5 (.value (.local 0)),.output (.local 5),]";
+    var labels: u8*[4] = {"\nnamespace Narrow\n", "\nnamespace Printed.Narrow\n",
+        "\nnamespace Wide\n", "\nnamespace Printed.Wide\n"};
+    // The shared load initializes a temporary. Read it to initialize
+    // the saved local, then choose the operand for the print temporary.
+    var copies: u8*[4] = {
+        "(5,16,4,320),(4,32,4,320),(0,20,4,0),(1,32,4,320),(4,20,4,320),(0,36,4,0),",
+        "(5,16,4,320),(4,28,4,320),(0,32,4,0),(1,28,4,320),(4,32,4,320),(0,36,4,0),",
+        "(5,16,4,320),(4,40,4,320),(0,20,4,0),(1,40,4,320),(4,20,4,320),(0,44,4,0),",
+        "(5,16,4,320),(4,40,4,320),(0,44,4,0),(1,40,4,320),(4,44,4,320),(0,48,4,0),"};
+    var reads: u8*[4] = {"(1,20,4,320)", "(1,32,4,320)", "(1,20,4,320)", "(1,44,4,320)"};
+    var outputs: u8*[4] = {",(4,36,4,320),(1,36,4,320),(3,0,0,320),]",
+        ",(4,36,4,320),(1,36,4,320),(3,0,0,320),]",
+        ",(4,44,4,320),(1,44,4,320),(3,0,0,320),]",
+        ",(4,48,4,320),(1,48,4,320),(3,0,0,320),]"};
+    for (var i: usize = 0 .. countof(labels)) {
+        var next = strstr(text, labels[i]);
+        if next == null { return false; }
+        var end = strstr(next, "\ndef printed : List Nat := [");
+        if end == null { return false; }
+        next = strstr(next, i == 0 || i == 2 ? source : reloaded);
+        if next == null || bits(usize, next) >= bits(usize, end) { return false; }
+        next = strstr(next, "(5,");
+        if next == null || bits(usize, next) >= bits(usize, end) { return false; }
+        var samples: u8*[3] = {copies[i], saved ? reads[i] : "(1,16,4,320)", outputs[i]};
+        foreach (var item in &samples) {
+            var length = strlen(item);
+            if strncmp(next, item, length) != 0 { return false; }
+            next += length;
+        }
+    }
+    return true;
+}
+
+// Changing the first copy to consult the parameter preserves every
+// printed bit. It cannot certify the same chain of scalar reads.
+fn checked_saved_read(text: u8*): bool {
+    var changed: ByteBuffer = default; defer bytes_dispose(&changed);
+    return saved_read_views(text, true) && !saved_read_views(text, false)
+        && edited_program(&changed, text, "(0,20,4,0),(1,32,4,320),(4,20,4,320)",
+            "(0,20,4,0),(1,16,4,320),(4,20,4,320)")
+        && host_text_terminate(&changed) && !saved_read_views(changed.data, true);
+}
+
+// A null ending selects the saved local with its layout-specific checks.
 fn returned_read_receipt(args: u8**, work: u8*, confirmation: u8*, load: u8*, ending: u8*): bool {
     var text: ByteBuffer = default; defer bytes_dispose(&text);
     var folder = proof_folder(args, work, &text, confirmation);
@@ -320,7 +392,7 @@ fn returned_read_receipt(args: u8**, work: u8*, confirmation: u8*, load: u8*, en
         || !requested_returned(&source, &names) || !audited_report(&source, &report, &names)
         || !returned_events(source.data, &events[0], countof(events))
         || occurrences(source.data, "\ndef printed : List Nat := [320,]\n") != 4
-        || occurrences(source.data, ending) != 4
+        || !(ending == null ? checked_saved_read(source.data) : occurrences(source.data, ending) == 4)
         || !proof_file(folder, "Read.log", &report)
         || !proof_file(folder, "Read.lean", &source) || !read_receipt_edits(&source, &report) {
         return false;
@@ -349,7 +421,7 @@ fn returned_read_refused(args: u8**, work: u8*): bool {
     if fileno(out) < 0 || fileno(err) < 0 { return false; }
     var result = tool_process_streams(args[0], args, fileno(out), fileno(err));
     var text: ByteBuffer = default; defer bytes_dispose(&text);
-    var stop = "\nCould not prove the read for every input. Check that the top-level call takes one i32 literal and the caller returns or prints the loaded value immediately. See Read.log.\nProof incomplete.\n";
+    var stop = "\nCould not prove the read for every input. Use one i32 literal. Return or print the load directly, or save it in a local, print that local and end the void caller without an explicit return. See Read.log.\nProof incomplete.\n";
     var header = "Proof evidence\n";
     if result.kind != ToolProcessKind.Exited || result.exit_code != 1
         || fseek(out, 0, 0) != 0 || !tool_read_stream(out, 8192, &text)
@@ -364,12 +436,15 @@ fn returned_read_refused(args: u8**, work: u8*): bool {
     if strncmp(folder, work, strlen(work)) != 0 || strstr(folder + strlen(work), "/proof.") != folder + strlen(work) { return false; }
     // Require rejection of this particular shape, even if another Lean error
     // or a missing tool would also have resulted in a nonzero status.
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
     var log: ByteBuffer = default; defer bytes_dispose(&log);
-    if !proof_file(folder, "Read.log", &log) { return false; }
-    var declined: u8*[4] = {"Fall.either Narrow.input.code 4 = true\nis false",
-        "Fall.either Printed.Narrow.input.code 4 = true\nis false",
-        "Fall.either Wide.input.code 8 = true\nis false",
-        "Fall.either Printed.Wide.input.code 8 = true\nis false"};
+    if !tool_join(&path, folder, "Proof.ndjson") || tool_file_kind(path.data, false) != ToolFileKind.Missing
+        || !proof_file(folder, "Proof.lean", &log) || !saved_read_views(log.data, false)
+        || !proof_file(folder, "Read.log", &log) { return false; }
+    var declined: u8*[4] = {"Named.accepts Narrow.input.code 4 = true\nis false",
+        "Named.accepts Printed.Narrow.input.code 4 = true\nis false",
+        "Named.accepts Wide.input.code 8 = true\nis false",
+        "Named.accepts Printed.Wide.input.code 8 = true\nis false"};
     foreach (var verdict in &declined) { if occurrences(log.data, verdict) != 1 { return false; } }
     return true;
 }
@@ -390,11 +465,12 @@ fn returned_read_request(args: u8**, work: u8*, confirmation: u8*): bool {
     var mode = args[2];
     defer { args[1] = original; args[2] = mode; }
     args[1] = edited.data;
-    var bodies: u8*[3] = {"print(*borrow_pages(&pages));",
+    var bodies: u8*[4] = {"print(*borrow_pages(&pages));",
         "print(*borrow_pages(&pages));\n    return;",
+        "var copy = *borrow_pages(&pages);\n    print(copy);",
         "var copy = *borrow_pages(&pages);\n    print(pages);"};
-    var endings: u8*[2] = {".bind 3 (.load 2),.output (.local 3),]",
-        ".bind 3 (.load 2),.output (.local 3),.finish,]"};
+    var endings: u8*[3] = {".bind 3 (.load 2),.output (.local 3),]",
+        ".bind 3 (.load 2),.output (.local 3),.finish,]", null};
     for (var i: usize = 0 .. countof(bodies)) {
         source.length = prefix;
         if !proof_text(&source, bodies[i]) || !proof_text(&source, "\n}\n\npage_count(320);\n")

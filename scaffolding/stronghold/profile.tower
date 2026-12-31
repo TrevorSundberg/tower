@@ -196,6 +196,14 @@ fn stronghold_operation_at(n: FoundationNode*, width: u32, returning: bool): u8*
         return "Stronghold needs a callback matching the variable's declared type.";
     }
     if kind == KDeclare && n.value == null {
+        // Foundation declares aggregate storage before filling it or writing fields.
+        // The declaration alone cannot tell us whether the source omitted a value.
+        if n.type.pointers == 0 && n.type.scalar == SStruct {
+            return "Stronghold cannot check a struct variable here. Use separate variables for the fields.";
+        }
+        if n.type.pointers == 0 && n.type.scalar == SArray {
+            return "Stronghold cannot check a fixed-size array here. Use separate variables for the elements.";
+        }
         return "Stronghold needs an initial value here. Give this variable a value when declaring it.";
     }
     if kind == KBits || kind == KCopy || kind == KFill {

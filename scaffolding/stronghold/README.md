@@ -62,6 +62,11 @@ that same graph, skipping the ordinary CLI's LLVM normalization pass.
 Use a separate build for LLVM output. Precompiled bytecode cannot stand
 in for source. The Playground runs the example as ordinary Tower.
 
+Stronghold cannot yet check struct variables or fixed-size arrays, even
+with a field list or `= default`. Foundation declares their storage before
+writing the values. For a small [pair](../examples/structs.tower#L13-L15),
+try `var first = 20;` and `var second = 22;` instead.
+
 To check a proof separately, [edit `readback` and run `tower-prove`](../examples/proofs/README.md#check-an-array-program-with-one-command).
 Lean and Tower verify the guarded copies and caller in the Foundation
 model on both word widths. You can also [check a library before writing its caller](../examples/proofs/README.md#check-a-library-before-writing-a-caller).
@@ -329,11 +334,16 @@ before relying on the result.
 [Borrow a page count](../examples/proofs/README.md#prove-a-borrowed-read-for-every-page-count)
 uses `--returned-read` to prove a stronger property for a smaller set
 of programs. Pass the address of the caller's `i32` to a private
-helper that returns it. Load through the result and immediately
-print or return the word. For any 32-bit replacement of the entry
-literal, the modeled execution reads that word with permission and
-releases every stack slot. Only the original call has compiler
-observations. This command is separate from profile admission.
+helper that returns it. Read through the result and immediately
+print or return the number. A `void` caller can also save the number
+with `var copy = *borrow_pages(&pages);`, call `print(copy);` and
+end there. Changing only the print to `print(pages);` gives the same
+answer but bypasses the saved number, so this proof fails.
+
+For any 32-bit replacement of the entry literal, the modeled execution
+reads that word with permission, prints it once and releases every
+stack slot. Only the original call has compiler observations.
+This command is separate from profile admission.
 
 ## Link two checked source files
 

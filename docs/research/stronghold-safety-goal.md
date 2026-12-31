@@ -68,9 +68,15 @@ run, exact output, typed and initialized accesses, a continuous target
 lifetime, every prefix's shared permission and balanced stack cleanup.
 [The entry theorem](../../scaffolding/tests/returned_paths/checked_read.tower)
 also binds the supplied word to observations in four compiler views.
-The rule handles one forwarded address and an immediate load.
-The profile still accepts programs outside this rule. The [journal](../journal/2026-12-31.md#stronghold--prove-an-immediate-read-for-all-inputs)
-records tests, assumptions and remaining work.
+The rule handles one forwarded address and an immediate load. The
+[saved-word extension](../../scaffolding/tests/returned_paths/read_saved_result.tower)
+also follows the value through a named scalar and the print temporary.
+It checks the actual source of each copy. Printing the equal input
+parameter or adding an explicit return after the saved print passes the
+profile but falls outside that proof. The [first rule](../journal/2026-12-31.md#stronghold--prove-an-immediate-read-for-all-inputs)
+and [extension](../journal/2026-12-31.md#stronghold--prove-the-saved-value-reaches-the-print)
+have separate evidence. General scalar chains, writes across calls and
+the full admission theorem remain open.
 
 ## Acceptance order
 

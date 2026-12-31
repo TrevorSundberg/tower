@@ -832,12 +832,10 @@ input word on 32-bit and 64-bit layouts.” Open the directory under
 contains `[320,]`. The tool checks the recorded run for source and
 reloaded Foundation, each with 32-bit and 64-bit pointers.
 
-In `Read.lean`, `Returned.Static.Immediate.checkedRead` uses
-`Returned.Static.Immediate.Fall.bothEndings` to vary just the
-top-level argument. For any 32-bit word the modeled run succeeds,
-reads the live, initialized number with permission, prints that
-word once and releases every stack slot. Only the supplied call has
-recorded observations.
+Only the supplied call has recorded observations. The proof varies
+just the top-level argument in each model. For any 32-bit word the
+modeled run reads the live, initialized number with permission,
+prints that word once and releases every stack slot.
 
 Change `320` to `0` and check again. Or keep `borrow_pages` and
 replace `page_count` and the last line with this.
@@ -850,14 +848,20 @@ fn show_pages(pages: i32): void {
 show_pages(320);
 ```
 
-An explicit `return;` after the print also works. Now replace the
-print inside `show_pages` with these lines.
+An explicit `return;` after this direct print also works. To give
+the number a name, replace the entire body of `show_pages` with
+these two lines and run the same proof command again.
 
 ```tower
     var copy = *borrow_pages(&pages);
-    print(pages);
+    print(copy);
 ```
 
+This version saves one `i32` and ends after the print. Leave out
+`return;` in this version. Printing `copy` uses the saved number
+without reading through the pointer again.
+
+Now change only `print(copy);` to `print(pages);`.
 The [profile](../../stronghold/README.md#return-a-shared-address-to-the-caller)
 allows the shared read and the program still prints 320. To try the
 profile separately, build the native compiler once and run the edited
@@ -868,9 +872,17 @@ bash playground/scripts/build-native.sh
 build/native/tower "$book" --profile stronghold --interpret
 ```
 
-Run the proof command again. The extra local and the print of the
-original parameter fall outside `--returned-read`. Look in `Read.log`
-for the failed check. Restore the single print to use the load directly.
+Run the proof command again. Expect `Proof incomplete.` and look in
+`Read.log` for the failed check. The original parameter has the same
+value, but printing it bypasses the saved read. This falls outside
+`--returned-read`. Restore `print(copy);` to prove the saved read.
+
+In `Read.lean`, [`Returned.Static.Immediate.checkedRead`](../../tests/returned_paths/checked_read.tower)
+checks `Named.accepts` in all four views. `Fall.bothEndings` covers
+the immediate return and direct prints. `Named.proves` covers the
+saved number. For that case, `Named.Trace.matched` follows the load
+through the local and the compiler's temporary for printing, matching
+the recorded observations for the supplied call.
 
 The proof trusts the compiler's projection and observations, the
 Foundation model and the proof kernels. It leaves source spellings,

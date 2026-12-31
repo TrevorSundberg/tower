@@ -266,7 +266,7 @@ fn compile_read(p: ProofTools*, roots: vector(u8*)*): bool {
         return proof_error("Expected the returned read rules for this entry.");
     }
     if !proof_stage(p, p.lean, "lean", &compile[0], null, null, "Read.log") {
-        return proof_error("Could not prove the read for every input. Check that the top-level call takes one i32 literal and the caller returns or prints the loaded value immediately. See Read.log.");
+        return proof_error("Could not prove the read for every input. Use one i32 literal. Return or print the load directly, or save it in a local, print that local and end the void caller without an explicit return. See Read.log.");
     }
     return (fresh_module(p, "Read.olean") && read_output(p, "Read.log", &log)
         && requested_read(&source, &log, roots))
@@ -312,10 +312,13 @@ fn replay_proof(p: ProofTools*, names: vector(u8*)*): bool {
     // Export only checkedRead. A closed execution alone, or only one of
     // the supported endings, cannot stand in for the static proof.
     if p.mode == ProofMode.ReturnedRead {
-        var read: u8*[7] = {"Returned.verified", "Returned.Static.Immediate.bindRead",
+        var read: u8*[13] = {"Returned.verified", "Returned.Static.Immediate.bindRead",
             "Returned.Static.Immediate.Fall.bothEndings", "Returned.Static.Immediate.Fall.proves",
             "Returned.Static.Immediate.proves", "Returned.Static.Immediate.soundBytes",
-            "Returned.Static.checkedSuffix"};
+            "Returned.Static.checkedSuffix", "Returned.Static.Immediate.Named.withImmediate",
+            "Returned.Static.Immediate.Named.recognized", "Returned.Static.Immediate.Named.evaluate",
+            "Returned.Static.Immediate.Named.soundBytesNamed", "Returned.Static.Immediate.Named.proves",
+            "Returned.Static.Immediate.Named.Trace.matched"};
         foreach (var root in &read) { if !tool_path_keep(names, root) { return false; } }
     }
     // These lemmas must be reachable from Returned.verified itself.
@@ -357,7 +360,7 @@ fn usage(): void {
     puts("The output directory receives a fresh proof.XXXXXX directory for each attempt.");
     puts("Use --infer-heap instead of an export name for a closed, straight-line heap program.");
     puts("It checks one execution with successful allocations, separately from Stronghold build admission.");
-    puts("Use --returned-read for every input word when a caller returns or prints the immediate load through a forwarded i32 address.");
+    puts("Use --returned-read for every input word. Return or print the forwarded load, or save it in a local, print that local and end the void caller without an explicit return.");
     puts("Use --returned-entry instead of an export name to check returned shared addresses in one closed program.");
     puts("For an exported word-array function, give the source file followed by the export name.");
     puts("The default checks a fixed-length array program with startup code.");
