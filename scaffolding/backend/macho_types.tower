@@ -41,6 +41,8 @@ var MachoAbsolute: u8 = 2;
 var MachoDefined: u8 = 14;
 var MachoWeakReference: u16 = 64;
 var MachoWeakDefinition: u16 = 128;
+// In place of a library: the system looks in all of them when the program starts.
+var MachoAnyLibrary: u32 = 254;
 var MachoSectionTypeMask: u32 = 255;
 var MachoZeroFill: u32 = 1;
 var MachoGbZeroFill: u32 = 12;
@@ -90,6 +92,8 @@ struct MachoLink {
     // A shared library (-dylib) has no entry or __PAGEZERO and loads anywhere
     // from base 0. Given -exported_symbol names, it exports only those.
     library: bool; base: u64; install_name: WasmBytes; exported: vector(WasmBytes);
+    // Names that no input has are looked up when the program starts (-undefined dynamic_lookup).
+    lookup: bool;
     cancel: function(bool, void*); cancel_context: void*;
     page: u64; text_size: u64; data_size: u64; linkedit: u64; headers: u64;
     stub_section: usize; got_section: usize; common_section: usize; unwind_section: usize;

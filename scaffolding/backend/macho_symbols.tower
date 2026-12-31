@@ -90,6 +90,17 @@ fn macho_symbols(link: MachoLink*): bool {
         symbol.thunk = convert(u32, link.imports.length);
         if !macho_publish_symbol(link, symbol) || !vector_push(&link.imports, symbol) { return false; }
     }
+    if link.lookup {
+        foreach (var & entry in &link.objects) {
+            foreach (var & symbol in &entry.object.symbols) {
+                if !macho_external(symbol) || macho_defined(symbol) || (symbol.description & MachoWeakReference) != 0
+                    || macho_lookup(link, symbol.name) != null { continue; }
+                symbol.imported = true; symbol.dylib = MachoAnyLibrary;
+                symbol.thunk = convert(u32, link.imports.length);
+                if !macho_publish_symbol(link, symbol) || !vector_push(&link.imports, symbol) { return false; }
+            }
+        }
+    }
     foreach (var & entry in &link.objects) {
         foreach (var & symbol in &entry.object.symbols) {
             symbol.resolved = macho_external(symbol) ? macho_lookup(link, symbol.name) : symbol;

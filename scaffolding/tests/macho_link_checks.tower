@@ -143,6 +143,30 @@ fn macho_check_data_in_code(cpu: MachoCpu): void {
     elf_put(bytes.data, table + MachoWord, MachoHalf, MachoWord);
     elf_put(bytes.data, table + MachoWord + MachoHalf, MachoHalf, 0); macho_bad_data_in_code(cpu, bytes, table, "Mach-O invalid range kind");
 }
+// The same program without the texts that describe libraries. It links only if the names that
+// are missing then may be looked up when the program starts.
+fn macho_check_lookup(inputs: vector(ByteBuffer)*, cpu: MachoCpu): void {
+    var any_library: u8 = 62; // BIND_OPCODE_SET_DYLIB_SPECIAL_IMM with BIND_SPECIAL_DYLIB_FLAT_LOOKUP
+    var lookups: bool[2] = {false, true};
+    foreach (var lookup in &lookups) {
+        var link: MachoLink = default; defer macho_link_close(&link);
+        utility_check(macho_link_open(&link, cpu), "Mach-O lookup world"); link.lookup = lookup;
+        foreach (var & buffer in inputs) {
+            if *buffer.data == *"-" { continue; }
+            utility_check(macho_link_input(&link, wasm_text_bytes("input"), init(WasmBytes) { data: buffer.data, length: buffer.length }), "Mach-O lookup input");
+        }
+        if !lookup {
+            utility_check(!macho_link_run(&link) && link.error.kind == MachoError.Undefined && link.output.length == 0, "Mach-O names of no library");
+            continue;
+        }
+        utility_check(macho_link_run(&link) && link.dylibs.length == 0 && link.imports.length != 0, "Mach-O names looked up at the start");
+        foreach (var symbol in &link.imports) { utility_check(symbol.dylib == MachoAnyLibrary, "Mach-O import of any library"); }
+        utility_check(*link.bind.data == any_library, "Mach-O binding to any library");
+    }
+    var absent: MachoLink = default; defer macho_link_close(&absent); macho_check_load(&absent, inputs, cpu);
+    absent.lookup = true; absent.entry = wasm_text_bytes("missing_entry");
+    utility_check(!macho_link_run(&absent) && absent.error.kind == MachoError.Undefined, "Mach-O entry of no object");
+}
 fn macho_check_inputs(inputs: vector(ByteBuffer)*, reference: MachoLink*): void {
     var worker_limit: usize = 8;
     for (var workers: usize = 1; workers <= worker_limit; workers *= 2) {
@@ -151,6 +175,7 @@ fn macho_check_inputs(inputs: vector(ByteBuffer)*, reference: MachoLink*): void 
         utility_check(!macho_link_run(&link) && link.output.length == 0, "Mach-O single-use request clears stale output");
     }
     macho_check_overlap(inputs, reference); macho_check_signature(reference); macho_check_data_in_code(reference.cpu);
+    macho_check_lookup(inputs, reference.cpu);
     var cancel: MachoLink = default; defer macho_link_close(&cancel); macho_check_load(&cancel, inputs, reference.cpu); cancel.workers = worker_limit;
     var cancellation: MachoCancelProbe = { link: &cancel, ..default }; cancel.cancel = macho_check_cancel; cancel.cancel_context = bits(void*, &cancellation);
     utility_check(!macho_link_run(&cancel) && cancel.error.kind == MachoError.Cancelled && cancel.output.length == 0 && cancellation.polls > 1 && cancel.store.views == 0, "Mach-O cancellation drains active jobs");

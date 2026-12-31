@@ -69,9 +69,11 @@ On Windows the program needs neither Visual Studio nor the Windows SDK. Tower's 
 takes `ucrtbase.dll`, `kernel32.dll` and `kernelbase.dll` from the system folder in place of import libraries,
 as it takes `libc.so.6` on Linux. `--link` accepts other DLLs too, `/export:NAME` for a
 function that the program looks up in itself, and objects and static libraries.
-Another system needs its layer beside `host/native_test_linux.tower` and
-`host/native_test_windows.tower`, a branch in `host/driver_link_objects.tower`, and
-`driver_platform_test_stdout`.
+On macOS the program finds every name when it starts, so it needs no Xcode. Nobody has run
+such tests on a Mac yet.
+Another system needs its layer beside `host/native_test_linux.tower`,
+`host/native_test_macos.tower` and `host/native_test_windows.tower`, a branch in
+`host/driver_link_objects.tower`, and `driver_platform_test_stdout`.
 
 Native and in-memory callers pass the same typed rule to
 `frontend_test_selection_open`. The selection owns a byte key containing the

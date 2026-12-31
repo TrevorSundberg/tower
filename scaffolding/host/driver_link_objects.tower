@@ -22,6 +22,7 @@ extern fn strstr(text: u8*, part: u8*): u8*;
 struct DriverObjectLink {
     options: DriverOptions*;
     windows: bool;
+    macos: bool;
     arguments: DriverArguments;
     views: vector(DriverMappedFile);
     backend: BackendLink;
@@ -55,7 +56,16 @@ fn driver_object_link_start(link: DriverObjectLink*): bool {
         // The stack is as large as the one that Linux gives to the first thread.
         var words: u8*[6] = {"tower-pe-link", "/entry:mainCRTStartup", "/subsystem:console", "/machine:x64", "/timestamp:0", "/stack:8388608"};
         foreach (var word in &words) { driver_object_link_word(link, word); }
-    } else {
+    }
+    if link.macos {
+        // The names of the system are looked up when the program starts, as an SDK is no part of macOS.
+        var words: u8*[10] = {"tower-macho-link", "-platform_version", "macos", "11.0", "11.0", "-e", "_main", "-undefined", "dynamic_lookup", "-arch"};
+        foreach (var word in &words) { driver_object_link_word(link, word); }
+        driver_object_link_word(link, strstr(options.target, "x86_64") == options.target ? "x86_64" : "arm64");
+        if options.jobs != 0 { driver_object_link_word(link, "-threads"); }
+    }
+    var linux = !link.windows && !link.macos;
+    if linux {
         var words: u8*[4] = {"tower-elf-link", "-pie", "--export-dynamic", "--dynamic-linker"};
         foreach (var word in &words) { driver_object_link_word(link, word); }
         driver_object_link_word(link, strstr(options.target, "aarch64") == options.target ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2");
@@ -63,7 +73,7 @@ fn driver_object_link_start(link: DriverObjectLink*): bool {
     if options.jobs != 0 {
         var workers: ByteBuffer = default; defer bytes_dispose(&workers);
         if !host_json_unsigned(&workers, convert(u64, options.jobs)) || !host_text_terminate(&workers) { return false; }
-        driver_argument(&link.arguments, link.windows ? "/threads:" : "--threads=", workers.data);
+        driver_argument(&link.arguments, link.windows ? "/threads:" : link.macos ? "" : "--threads=", workers.data);
     }
     return true;
 }
@@ -77,7 +87,11 @@ fn driver_object_link_inputs(link: DriverObjectLink*): bool {
         var input = options.links[index];
         if link.windows {
             if text_starts_with(input, "/export:") { driver_object_link_word(link, input); continue; }
-        } else {
+        }
+        // libSystem is always there, and every function of a program can be found by its name.
+        if link.macos && (driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread")
+            || text_starts_with(input, "-Wl,--export-dynamic")) { continue; }
+        if !link.windows && !link.macos {
             if text_starts_with(input, "-Wl,-rpath,") || text_starts_with(input, "-Wl,-rpath=") {
                 if runpath.length != 0 && !driver_text(&runpath, ":") { return false; }
                 if !driver_text(&runpath, input + strlen("-Wl,-rpath,")) { return false; } continue;
@@ -99,15 +113,15 @@ fn driver_object_link_inputs(link: DriverObjectLink*): bool {
 
 fn driver_link_objects(options: DriverOptions*): i32 {
     if !driver_object_link_target(options.target) {
-        driver_error("Direct hosted object linking requires a Linux GNU or Windows x64 target: ", options.target); return 1;
+        driver_error("Direct hosted object linking requires a Linux GNU, Windows x64 or macOS target: ", options.target); return 1;
     }
-    var link: DriverObjectLink = { options: options, windows: strstr(options.target, "windows") != null, ..default };
+    var link: DriverObjectLink = { options: options, windows: strstr(options.target, "windows") != null, macos: strstr(options.target, "macos") != null, ..default };
     driver_arguments_init(&link.arguments); defer driver_object_link_close(&link);
     if !driver_object_link_start(&link) || !driver_object_link_inputs(&link) { return 1; }
     // What is still missing comes from the system: C's library, and on Windows the system itself.
     var windows: u8*[3] = {"ucrtbase.dll", "kernel32.dll", "kernelbase.dll"}; // the last one has WaitOnAddress
     if link.windows { foreach (var name in &windows) { if !driver_object_link_system(&link, name) { return 1; } } }
-    else if !driver_object_link_system(&link, "libc.so.6") { return 1; }
+    if !link.windows && !link.macos && !driver_object_link_system(&link, "libc.so.6") { return 1; }
     link.backend.arguments = link.arguments.values;
     if !link.arguments.ok || !backend_link_tower_native(&link.backend, options.target) {
         driver_error("", link.backend.error.data ?? "Cannot allocate linker request"); return 1;

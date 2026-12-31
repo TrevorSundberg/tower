@@ -65,6 +65,9 @@ export fn backend_link_tower_macho(backend: BackendLink*, triple: u8*): bool {
             }
             at += version_arguments; continue;
         }
+        if backend_equal(arg, "-undefined") && at + 1 < backend.arguments.length && backend_equal(backend.arguments.data[at + 1], "dynamic_lookup") {
+            link.lookup = true; at++; continue;
+        }
         if backend_equal(arg, "-pie") || backend_equal(arg, "-no_uuid") { continue; }
         if *arg == *"-" { ok = macho_fail(&link.error, MachoError.Unsupported, wasm_text_bytes(arg), 0); break; }
         ok = backend_macho_input(backend, &link, arg);

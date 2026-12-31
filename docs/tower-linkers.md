@@ -26,6 +26,8 @@ The output buffer belongs to the request until moved or closed.
 `x86_64-apple-macos11` and `arm64-apple-macos11`. Its accepted argument subset is
 explicit: object/archive/TBD input names, `-arch`, `-e`, `-o`, `-threads`,
 `-platform_version macos 11.0 11.0`, `-pie` and `-no_uuid`. Unknown options fail.
+With `-undefined dynamic_lookup`, names that no input has are looked up in all loaded
+libraries when the program starts, so neither an SDK nor a list of names is needed.
 The output name is transport metadata, not permission to write a file.
 
 The current profile includes:
@@ -135,6 +137,10 @@ into libraries first, wherever they stand, and then into DLLs.
 import library or SDK is needed. `/export:NAME` names a function that the program looks up in itself.
 The C library of Windows calls the functions of POSIX `_open`, `_unlink` and so on. A program finds
 them under their usual names too, as with Visual C++.
+
+For `x86_64-apple-macos11` and `arm64-apple-macos11` it links Mach-O objects that define `_main`.
+The program loads libSystem and the libraries whose `.tbd` files are among the inputs, and finds the
+names that it needs when it starts. No SDK is read. A `.tbd` file needs only an `install-name`.
 
 The [check](../scaffolding/check/build.tower) links all of its Windows programs like that, the compiler
 included. `scaffolding/tools/link_windows.tower` is the linker as a program of its own, and

@@ -18,6 +18,7 @@ fn check_for(system: CheckSystem): Check {
     set(&check, "llvm", "/llvm");
     set(&check, "repo", "/r");
     set(&check, "windows", "/w");
+    set(&check, "check", "/check");
     return check;
 }
 fn planned(check: Check*, name: u8*): PlannedStep* {
@@ -40,8 +41,10 @@ test() {
         archive(&check, "a/all", "{both} llvm find:start");
         unit(&check, "a/main", "main.tower");
         program(&check, "a/run", "a/main a/all");
-        // On Windows, the linker and the start code of programs are steps too.
-        assert(check.faults.length == 0 && check.steps.length == (system == CheckSystem.Windows ? 7 : 5));
+        // On Windows, the linker and the start code of programs are steps too. On macOS, it is
+        // the file that says where LLVM lies.
+        var more: usize = system == CheckSystem.Windows ? 2 : system == CheckSystem.MacOS ? 1 : 0;
+        assert(check.faults.length == 0 && check.steps.length == 5 + more);
         var one = planned(&check, "a/one.o");
         assert(has_word(one, "/s/one.tower") && has_word(one, "--library") && has_word(one, "object"));
         assert(span_equal(one.makes.data[0], "/b/a/one.o") && span_equal(one.row.depfile, "/b/a/one.o.d"));
@@ -59,6 +62,7 @@ test() {
             assert(has_word(run, "/export:start") && has_word(run, "/llvm/lib/LLVM-C.lib"));
         }
         if system == CheckSystem.Linux { assert(has_word(run, "-Wl,--export-dynamic-symbol=start") && has_word(run, "/llvm/lib/libLLVM.so")); }
+        if system == CheckSystem.MacOS { assert(has_word(run, "--link-executable") && has_word(run, "/b/core/libLLVM.tbd")); }
     }
 }
 
@@ -110,7 +114,7 @@ test() {
 
 // Test blocks run as a program of this computer, with 1 and with 4 threads in the compiler.
 test() {
-    var systems: CheckSystem[2] = {CheckSystem.Windows, CheckSystem.Linux};
+    var systems: CheckSystem[3] = {CheckSystem.Windows, CheckSystem.Linux, CheckSystem.MacOS};
     foreach (var system in &systems) {
         var check = check_for(system);
         set(&check, "tower", "/tower");
@@ -125,7 +129,8 @@ test() {
         var one = planned(&check, "a/tests with 1 thread");
         assert(has_word(one, "/s/tests/some_test.tower") && has_word(one, "/b/core/native-test.o"));
         assert(has_word(one, "/b/a/all.a") && has_word(one, "/b/core/memory.a") && !has_word(one, "/b/a/one.o"));
-        assert(has_word(one, system == CheckSystem.Windows ? "/llvm/bin/LLVM-C.dll" : "/llvm/lib/libLLVM.so"));
+        assert(has_word(one, system == CheckSystem.Windows ? "/llvm/bin/LLVM-C.dll"
+            : system == CheckSystem.Linux ? "/llvm/lib/libLLVM.so" : "/b/core/libLLVM.tbd"));
         assert(has_word(one, system == CheckSystem.Windows ? "/export:start" : "-Wl,--export-dynamic-symbol=start"));
         assert(same_text(one.row.shows, "1 test passed for /s/tests/some_test.tower"));
         // The list of the tests that passed, and of the files that they come from

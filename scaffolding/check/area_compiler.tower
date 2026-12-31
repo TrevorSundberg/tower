@@ -28,6 +28,8 @@ fn area_compiler(check: Check*): void {
     set(check, "os", check.system == CheckSystem.Windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos");
     set(check, "os-family", check.system == CheckSystem.Windows ? "windows" : "posix");
     set(check, "os-cpu", check.arm64 ? "{os}_arm64" : "{os}_x64");
+    // The two kinds of Macs have different functions for files.
+    set(check, "host-unit", check.system == CheckSystem.MacOS && !check.arm64 ? "host_macos_x64" : "host_{os}");
     runtime_libraries(check);
     compiler_libraries(check);
     compiler_checks(check);
@@ -99,7 +101,7 @@ fn runtime_libraries(check: Check*): void {
     bound_unit(check, "core/trap", "host/memory_trap.tower", "compiler_runtime_trap tower_trap --exports bound");
     unit(check, "core/output", "host/memory_output_{os-family}.tower");
     unit(check, "core/output-values", "host/platform_output.tower");
-    unit(check, "core/host", "compiler/units/host_{os}_driver.tower");
+    unit(check, "core/host", "compiler/units/{host-unit}_driver.tower");
     set(check, "printing", "guest_runtime_float_print tower_strict_float_print guest_runtime_float_binary tower_strict_float_binary");
     set(check, "printing", "{printing} guest_runtime_float_convert tower_strict_float_convert");
     set(check, "printing", "{printing} guest_runtime_float_from_integer tower_strict_float_from_integer");
@@ -123,8 +125,7 @@ fn runtime_libraries(check: Check*): void {
 
     unit(check, "core/work", "compiler/units/work_{os}.tower");
     archive(check, "core/threads", check.system == CheckSystem.Windows ? "core/work" : "core/work find:work_thread_entry");
-    set(check, "clock-source", check.system == CheckSystem.MacOS ? "portable" : "{os}");
-    unit(check, "core/clock", "host/clock_{clock-source}.tower");
+    unit(check, "core/clock", "host/clock_{os}.tower");
     // clock_gettime and getrusage for test programs that measure with them.
     if check.system == CheckSystem.Windows { unit(check, "core/posix", "tests/posix_windows.tower"); }
     set(check, "posix", check.system == CheckSystem.Windows ? "core/posix" : "");
@@ -200,7 +201,7 @@ fn compiler_checks(check: Check*): void {
     unit(check, "core/syntax-emission-checks", "tests/syntax_emission.tower");
     unit(check, "core/query-checks", "tests/evaluation_query_checks.tower");
     unit(check, "core/shared-checks", "compiler/units/shared_checks.tower");
-    unit(check, "core/host-checks", "compiler/units/host_{os}_checks.tower");
+    unit(check, "core/host-checks", "compiler/units/{host-unit}_checks.tower");
     bound_unit(check, "core/legacy-storage-checks", "host/legacy_storage.tower", "--state compiler-host-debug");
     set(check, "checks", "core/parser-checks core/frontend-world-checks core/syntax-oracle core/syntax-emission-checks");
     set(check, "checks", "{checks} core/query-checks core/shared-checks core/host-checks core/legacy-storage-checks");
@@ -216,6 +217,8 @@ fn compiler_checks(check: Check*): void {
 // linker of this system, and the functions that both take from the system.
 fn dynamic_runtime(check: Check*): void {
     var windows = check.system == CheckSystem.Windows;
+    // The compiler has none for Windows on arm64 and for Macs with an Intel processor.
+    if windows ? check.arm64 : check.system == CheckSystem.MacOS && !check.arm64 { return; }
     bound_unit(check, "core/dynamic-session", "compiler/units/dynamic_{os-cpu}.tower", "--imports temporal-frame-v1");
     unit(check, "core/dynamic-frame", "library/temporal_history.tower");
     if windows { unit(check, "core/link-pe", "backend/linker_tower_pe.tower"); }

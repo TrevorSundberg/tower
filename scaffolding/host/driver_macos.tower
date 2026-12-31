@@ -63,10 +63,30 @@ extern fn posix_spawn(pid: i32*, path: u8*, actions: void*, attributes: void*, a
 
 extern fn waitpid(pid: i32, status: i32*, flags: i32): i32;
 
+// An opaque pointer in <spawn.h>.
+extern fn posix_spawn_file_actions_init(actions: void**): i32;
+extern fn posix_spawn_file_actions_adddup2(actions: void**, from: i32, to: i32): i32;
+extern fn posix_spawn_file_actions_destroy(actions: void**): i32;
+extern fn fileno(file: void*): i32;
+
+export fn driver_platform_test_stdout(argv: u8**, file: void*): i32 {
+    var actions: void* = null;
+    var error = posix_spawn_file_actions_init(&actions);
+    if error != 0 { driver_error("Cannot start tool: ", strerror(error)); return 1; }
+    defer posix_spawn_file_actions_destroy(&actions);
+    error = posix_spawn_file_actions_adddup2(&actions, fileno(file), 1);
+    if error != 0 { driver_error("Cannot open the native test stdout descriptor", ""); return 1; }
+    return driver_macos_execute(argv[0], argv, bits(void*, &actions));
+}
+
 export fn driver_posix_execute(executable: u8*, argv: u8**): i32 {
+    return driver_macos_execute(executable, argv, null);
+}
+
+fn driver_macos_execute(executable: u8*, argv: u8**, actions: void*): i32 {
     var environment = _NSGetEnviron();
     var pid: i32 = 0;
-    var error = posix_spawn(&pid, executable, null, null, argv, *environment);
+    var error = posix_spawn(&pid, executable, actions, null, argv, *environment);
     if error != 0 {
         if error == 2 {
             driver_error("Cannot find tool: ", argv[0]);
@@ -90,9 +110,4 @@ export fn driver_posix_execute(executable: u8*, argv: u8**): i32 {
         return 1;
     }
     return driver_posix_status(status);
-}
-
-export fn driver_platform_test_stdout(argv: u8**, file: void*): i32 {
-    driver_error("Native tests cannot run on macOS yet", "");
-    return 1;
 }

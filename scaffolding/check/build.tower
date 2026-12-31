@@ -145,7 +145,7 @@ fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*)
     if check.system == CheckSystem.Windows { windows_linker(check); }
     set(check, "program-file", makes);
     var line: TextBuilder = default; defer line.dispose();
-    if linked.sanitizer != null || check.system == CheckSystem.MacOS { link_with_clang(check, linked, &line); }
+    if linked.sanitizer != null { link_with_clang(check, linked, &line); }
     else if check.system == CheckSystem.Windows {
         // With the stack that Linux gives to the first thread.
         line.text("{build}/core/link{exe} {build}/{program-file} /stack:8388608 {build}/core/start.o");
@@ -157,7 +157,7 @@ fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*)
         line.text("{first} --jobs 1 --link-executable");
         linked_files(linked, &line);
         foreach (var name in &linked.finds) { line.text(" -Wl,--export-dynamic-symbol=").text(name); }
-        if linked.llvm { line.text(" {llvm}/lib/libLLVM.so").text(linked.no_folder ? "" : " -Wl,-rpath,{llvm}/lib"); }
+        if linked.llvm { posix_llvm(check, linked, &line, " "); }
         line.text(" -lm -ldl -lpthread -o {build}/{program-file}");
     }
     step(check, {name: step_name, run: line_text(&line), makes: "{program-file}", ..default});
@@ -203,6 +203,22 @@ fn module_tests(check: Check*, name: u8*, file: u8*, shows: u8*): void {
     set(check, "test-file", file);
     step(check, {name: name, run: "{first} --test {scaffolding}/{test-file} --foundation {scaffolding}/foundation.tower --bedrock {scaffolding}/bedrock.tower",
         reads: with_used(check, name, "scaffolding/{test-file} scaffolding/bedrock.tower"), shows: shows, ..default});
+}
+
+// LLVM's library for Tower's linker, which gets the text `before` in front of every word. On
+// macOS it only learns where the library lies when the program starts. The program then looks
+// there for every name that no module has.
+fn posix_llvm(check: Check*, linked: LinkedParts*, line: TextBuilder*, before: u8*): void {
+    if check.system != CheckSystem.MacOS {
+        line.text(before).text("{llvm}/lib/libLLVM.so");
+        if !linked.no_folder { line.text(before).text("-Wl,-rpath,{llvm}/lib"); }
+        return;
+    }
+    line.text(before).text("{build}/core/libLLVM.tbd");
+    var file: TextBuilder = default; defer file.dispose();
+    file.text("{check} do write {build}/core/libLLVM.tbd '--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\n");
+    file.text("install-name: {llvm}/lib/libLLVM.dylib\n...\n'");
+    step(check, {name: "core/libLLVM.tbd", run: line_text(&file), makes: "core/libLLVM.tbd", ..default});
 }
 
 // A program without a window and without the C library, as {build}/NAME{exe}. The statements
@@ -414,7 +430,8 @@ fn linked_options(check: Check*, linked: LinkedParts*, line: TextBuilder*): void
     foreach (var &part in &linked.parts) { if !part.empty { line.text(" --link {build}/").text(part.name).text(part_ending(part)); } }
     var windows = check.system == CheckSystem.Windows;
     foreach (var name in &linked.finds) { line.text(windows ? " --link /export:" : " --link -Wl,--export-dynamic-symbol=").text(name); }
-    if linked.llvm { line.text(windows ? " --link {llvm}/bin/LLVM-C.dll" : " --link {llvm}/lib/libLLVM.so --link -Wl,-rpath,{llvm}/lib"); }
+    if linked.llvm && windows { line.text(" --link {llvm}/bin/LLVM-C.dll"); }
+    if linked.llvm && !windows { posix_llvm(check, linked, line, " --link "); }
     if check.system == CheckSystem.Linux { line.text(" --link -lm --link -ldl --link -lpthread"); }
 }
 fn part_ending(part: BuildPart*): u8* { return part.parts == null ? ".o" : ".a"; }

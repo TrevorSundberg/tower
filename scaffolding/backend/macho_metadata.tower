@@ -36,7 +36,9 @@ fn macho_fixup(link: MachoLink*, fixup: MachoFixup): bool {
     var set_pointer: u8 = 17; var rebase_segment: u8 = 32; var rebase_one: u8 = 81;
     if fixup.symbol == null { return bytes_push(&link.rebase, set_pointer) && bytes_push(&link.rebase, rebase_segment | segment) && macho_uleb(&link.rebase, offset) && bytes_push(&link.rebase, rebase_one); }
     var bind_ordinal: u8 = 32; var bind_symbol: u8 = 64; var bind_pointer: u8 = 81; var bind_addend: u8 = 96; var bind_segment: u8 = 112; var bind_one: u8 = 144;
-    return bytes_push(&link.bind, bind_ordinal) && macho_uleb(&link.bind, convert(u64, fixup.symbol.dylib))
+    var bind_any: u8 = 62;
+    return (fixup.symbol.dylib == MachoAnyLibrary ? bytes_push(&link.bind, bind_any)
+            : bytes_push(&link.bind, bind_ordinal) && macho_uleb(&link.bind, convert(u64, fixup.symbol.dylib)))
         && bytes_push(&link.bind, bind_symbol) && macho_text(&link.bind, fixup.symbol.name) && bytes_push(&link.bind, bind_pointer)
         && bytes_push(&link.bind, bind_addend) && macho_sleb(&link.bind, bits(i64, fixup.addend))
         && bytes_push(&link.bind, bind_segment | segment) && macho_uleb(&link.bind, offset) && bytes_push(&link.bind, bind_one);

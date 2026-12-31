@@ -18,7 +18,8 @@ extern fn driver_output_valid(emit: u8*): bool;
 // The targets whose objects Tower links to programs by itself, without a compiler or an SDK's
 // linker. Native tests need that for this computer.
 fn driver_object_link_target(target: u8*): bool {
-    return (strstr(target, "linux") != null && strstr(target, "gnu") != null) || driver_same(target, "x86_64-pc-windows-msvc");
+    return (strstr(target, "linux") != null && strstr(target, "gnu") != null) || driver_same(target, "x86_64-pc-windows-msvc")
+        || driver_same(target, "x86_64-apple-macos11") || driver_same(target, "arm64-apple-macos11");
 }
 
 // Each spelling selects a bundled runtime and a Tower linker. Other
