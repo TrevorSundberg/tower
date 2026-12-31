@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
 import tower;
 import .library.byte_span;
 import .library.decimal_text;
@@ -178,7 +179,8 @@ fn address_escapes(address: void*): bool {
 // it misses all fields of a struct that another thread has got. Here such a variable turns
 // into a pointer that the pass cannot follow back. The optimizer undoes that later.
 //
-// Upstream: llvm@21.1.0 llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp chooseInstructionsToInstrument (findAllocaForValue) adapted
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp ThreadSanitizer::chooseInstructionsToInstrument adapted
+//   Covers: what it asks findAllocaForValue about
 fn hide_shared_variables(context: void*, module: void*): void {
     var builder = LLVMCreateBuilderInContext(context);
     defer LLVMDisposeBuilder(builder);
@@ -464,8 +466,24 @@ var ObjectAlone: i32 = -1;
 
 // The checker learns what each call of these functions gives and takes. See memory_checker/handles.tower.
 //
-// Upstream: llvm@19.1.1 llvm/include/llvm-c/Core.h, IRReader.h, BitReader.h, BitWriter.h, Analysis.h, Error.h ported (who owns what)
-// Upstream: llvm@19.1.1 llvm/include/llvm-c/TargetMachine.h, Object.h, Disassembler.h, Transforms/PassBuilder.h ported (who owns what)
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Core.h LLVMContextCreate, LLVMContextDispose, LLVMModuleCreateWithNameInContext, LLVMDisposeModule, LLVMCreateBuilderInContext, LLVMDisposeBuilder table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Core.h LLVMCreateMemoryBufferWithContentsOfFile, LLVMCreateMemoryBufferWithMemoryRangeCopy, LLVMDisposeMemoryBuffer table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Core.h LLVMPrintModuleToFile, LLVMPrintModuleToString, LLVMPrintValueToString, LLVMDisposeMessage table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/TargetMachine.h LLVMGetTargetFromTriple, LLVMCreateTargetMachine, LLVMDisposeTargetMachine, LLVMCreateTargetDataLayout, LLVMGetDefaultTargetTriple table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/TargetMachine.h LLVMGetTargetMachineTriple, LLVMGetTargetMachineCPU, LLVMGetTargetMachineFeatureString table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/TargetMachine.h LLVMTargetMachineEmitToFile, LLVMTargetMachineEmitToMemoryBuffer table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Target.h LLVMDisposeTargetData table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Error.h LLVMGetErrorMessage, LLVMDisposeErrorMessage, LLVMConsumeError table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Transforms/PassBuilder.h LLVMCreatePassBuilderOptions, LLVMDisposePassBuilderOptions, LLVMRunPasses table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/IRReader.h LLVMParseIRInContext table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/BitReader.h LLVMParseBitcodeInContext2 table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/BitWriter.h LLVMWriteBitcodeToMemoryBuffer table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Linker.h LLVMLinkModules2 table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Analysis.h LLVMVerifyModule table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Object.h LLVMCreateBinary, LLVMDisposeBinary table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Object.h LLVMObjectFileCopySectionIterator, LLVMDisposeSectionIterator, LLVMObjectFileCopySymbolIterator, LLVMDisposeSymbolIterator table
+// Upstream: llvm@23.1.8 llvm/include/llvm-c/Disassembler.h LLVMCreateDisasm, LLVMDisasmDispose table
+//   Covers: who owns what, in all of these
 fn follow_objects(context: void*, module: void*): bool {
     var context_kind = "LLVM context"; var module_kind = "LLVM module"; var message = "LLVM message"; var buffer = "LLVM memory buffer";
     var makers: ObjectMaker[32] = {

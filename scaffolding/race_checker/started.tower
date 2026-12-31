@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.paths;
 import .checker.system;
@@ -85,7 +87,7 @@ fn started_take(handle: void*): Started* {
 // The program ends. A thread that nobody has waited for may still work, and the system keeps
 // its stack.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadFinalize, CollectThreadLeaks adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadFinalize, CollectThreadLeaks adapted
 //   Differs: LLVM says nothing about threads that have not ended yet
 export fn started_left(): void {
     if started.first == null { return; }

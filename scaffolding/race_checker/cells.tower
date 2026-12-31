@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause
+// Copyright (c) 2016, Cormac Flanagan (University of California, Santa Cruz)
+//                     and Stephen Freund (Williams College)
+// Origin: tower
 import tower;
 import .checker.system;
 import .library.atomics;
@@ -49,8 +53,9 @@ fn cell_where(cell: u64): u32 { return convert(u32, cell >>> CellWhereShift); }
 // since then. Whatever races with the new one races with the recorded one too. `access` has
 // no path yet.
 //
-// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java read, write (the "same epoch" tests) adapted
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp ContainsSameAccess adapted
+// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java FastTrackTool.read, FastTrackTool.write adapted
+//   Covers: the "same epoch" tests
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp ContainsSameAccess adapted
 //   Differs: FastTrack compares one variable, and this compares bytes and kinds as LLVM does
 fn cell_covers(cell: u64, access: u64): bool {
     // Who and when must be the same. Of bytes and kinds the cell may have more.
@@ -59,7 +64,7 @@ fn cell_covers(cell: u64, access: u64): bool {
 
 // Common bytes, a write among the two, and not both atomic.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_shadow.h Shadow::IsBothReadsOrAtomic adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_shadow.h Shadow::IsBothReadsOrAtomic adapted
 fn cells_conflict(cell: u64, access: u64): bool {
     return (cell & access & CellBytes) != 0 && ((cell | access) & (CellWrite | CellPlain)) == (CellWrite | CellPlain);
 }
@@ -117,8 +122,8 @@ fn word_leave(word: Word*, front: u64): void {
 // Records an access that the word does not know. Returns zero, or an earlier access that
 // races with it.
 //
-// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java read, write adapted
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp CheckRaces adapted
+// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java FastTrackTool.read, FastTrackTool.write adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp CheckRaces adapted
 //   Differs: FastTrack keeps the last write and the reads since then. Here an access stays
 //   until a later one covers its bytes and its kind. LLVM drops accesses by chance.
 fn word_record(word: Word*, access: u64, clock: Clock*): u64 {
@@ -185,7 +190,7 @@ fn others_reset(word: Word*): void {
 // The memory of the word is given back. That counts as a write of all of it, and then nothing
 // is left. Returns zero, or an earlier access that races with it.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryRangeFreed adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryRangeFreed adapted
 fn word_release(word: Word*, access: u64, clock: Clock*): u64 {
     var front = *word.front;
     // Most words have cells of this thread only, if they have any. A thread that comes just now

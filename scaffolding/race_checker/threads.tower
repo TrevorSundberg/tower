@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause
+// Copyright (c) 2016, Cormac Flanagan (University of California, Santa Cruz)
+//                     and Stephen Freund (Williams College)
+// Origin: tower
 import tower;
 import .checker.paths;
 import .checker.stack_range;
@@ -65,7 +69,8 @@ var threads: Threads;
 fn record_at(record: u32): ThreadRecord* { return &threads.records[record / RecordsAtOnce][record % RecordsAtOnce]; }
 // The record of whoever had the slot at that time.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_report.cpp RestoreStack (the journal of a slot) adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_report.cpp RestoreStack adapted
+//   Covers: how it finds the thread in the journal of a slot
 fn record_of(slot: usize, time: u32): ThreadRecord* {
     for (var i: u32 = 0; i < threads.record_count; i++) {
         var record = record_at(i);
@@ -76,7 +81,8 @@ fn record_of(slot: usize, time: u32): ThreadRecord* {
 
 // Gives the thread a slot whose earlier users all ended before anything that it does.
 //
-// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java create (maxEpochPerTid) adapted
+// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java FastTrackTool.create adapted
+//   Covers: maxEpochPerTid
 //   Differs: a thread takes over a slot only when its starter knows the end of the earlier
 //   one. FastTrack leaves the choice to its host. LLVM hands slots out in turns, and when
 //   they are used up it forgets all accesses so far
@@ -109,6 +115,8 @@ fn slot_take(thread: RaceThread*, starter: u32, path: u32): void {
         slot: convert(u32, slot), first: time, last: LastTime};
     threads.record_count++;
 }
+// Upstream: roadrunner@0.5 src/tools/fasttrack/FastTrackTool.java FastTrackTool.stop adapted
+//   Covers: maxEpochPerTid
 fn slot_leave(thread: RaceThread*): void {
     var time = cell_when(thread.now);
     threads.slots[thread.slot] = {taken: false, last: time};
@@ -135,8 +143,6 @@ fn thread_tick(thread: RaceThread*): void {
 // it does cannot race: whatever happened before is known to it, and whoever comes later is
 // started by it. So there is nothing to record, and only memory that was given back can still
 // be used by mistake. Long parts of many programs are like that.
-//
-// Upstream: own
 fn thread_look(thread: RaceThread*): void {
     spin_enter(&threads.busy);
     thread.alone = threads.running == 1 && !threads.system_works;
@@ -163,7 +169,7 @@ fn thread_learn_end(thread: RaceThread*, end: Clock*): void {
 
 // A thread that `starter` is about to start at `path`, or one that nobody has announced.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadCreate, ThreadStart adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadCreate, ThreadStart adapted
 fn thread_open(starter: RaceThread*, path: u32): RaceThread* {
     spin_enter(&threads.busy);
     if threads.count == 0 { paths_start(); }
@@ -192,7 +198,7 @@ fn thread_open(starter: RaceThread*, path: u32): RaceThread* {
 
 // The thread ends. `end` gets its clock for whoever waits for it, unless that is null.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadFinish adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_thread.cpp ThreadFinish adapted
 fn thread_close(thread: RaceThread*, end: Clock*): void {
     if end != null { clock_copy(end, &thread.clock); }
     spin_enter(&threads.busy);

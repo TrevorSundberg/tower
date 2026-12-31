@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.system;
 import .library.atomics;
@@ -62,7 +64,7 @@ fn word_bytes(address: u64, end: u64): u64 {
 // Forgets everything about memory that gets a new owner. Memory that no thread has used
 // needs nothing.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryResetRange adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_access.cpp MemoryResetRange adapted
 fn memory_forget(address: u64, size: u64): void {
     var end = address + size;
     while address < end {

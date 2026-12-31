@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.system;
 import .library.atomics;
@@ -52,7 +54,7 @@ fn atomic_place(call: AtomicCall*, address: u64): Sync* {
 
 // Returns the value from before the operation.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_interface_atomic.cpp AtomicLoad, AtomicStore, AtomicRMW, AtomicCAS adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_interface_atomic.cpp OpLoad::Atomic, OpStore::Atomic, AtomicRMW, OpCAS::Atomic adapted
 //   Differs: a relaxed store takes away what earlier stores have published, because a load
 //   that reads it learns nothing from them. LLVM leaves that out and says so. A comparison
 //   that fails counts as a read

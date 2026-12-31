@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.callers;
 import .checker.paths;
@@ -130,7 +132,9 @@ fn put_name(name: u8*): void {
 // Where the variables of a function begin on the stack. Its first 8 bytes there have this
 // value, and the next 8 the address of a text about them. 0 if there is none.
 //
-// Upstream: llvm@19.1.1 llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp FunctionStackPoisoner::processStaticAllocas (BasePlus0, BasePlus1) ported
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp FunctionStackPoisoner::processStaticAllocas table
+//   Covers: what it stores at BasePlus0 and BasePlus1
+// Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_internal.h kCurrentStackFrameMagic table
 var FrameMagic: u64 = 0x41b58ab3;
 fn stack_frame(address: u64): u64 {
     for (var at = address & ~convert(u64, 31); ; at -= 32) {
@@ -143,7 +147,7 @@ fn stack_frame(address: u64): u64 {
 // The text has the count of the variables, and for each its distance from the start, its
 // size, the length of its name and the name.
 //
-// Upstream: llvm@19.1.1 llvm/lib/Transforms/Utils/ASanStackFrameLayout.cpp ComputeASanStackFrameDescription ported
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Utils/ASanStackFrameLayout.cpp ComputeASanStackFrameDescription table
 fn put_locals(words: u8*): void {
     put(": ");
     for (var count = read_number(&words); count != 0; count--) {

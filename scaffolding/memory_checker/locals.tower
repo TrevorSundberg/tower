@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.callers;
 import .checker.system;
@@ -6,9 +8,6 @@ import shadow;
 // Variables whose address a function takes lie here and not on the stack, so whoever still
 // uses them after the function has returned is found. Each thread has a ring of frames for
 // every size, and always takes the one that has not been used for the longest time.
-//
-// Upstream: llvm@19.1.1 compiler-rt/lib/asan/asan_fake_stack.cpp FakeStack::Allocate, SetShadow adapted
-//   Differs: a ring has 1 MiB for each size, and its frames say themselves whether they are in use
 struct LocalRing { frames: u64; next: u64; used: u64; }
 struct Locals { rings: LocalRing[11]; }
 var SmallestFrame: u64 = 64;
@@ -26,6 +25,10 @@ fn frame_size(size: u64): FrameSize {
 fn frame_end(frame: u64, bytes: u64): u64* { return bits(u64*, frame + bytes - 8); }
 
 // The place for this many bytes, or 0 if they have to stay on the stack.
+//
+// Upstream: llvm@19.1.1 compiler-rt/lib/asan/asan_fake_stack.cpp FakeStack::Allocate, OnMalloc, SetShadow adapted
+//   Differs: a ring has 1 MiB for each size, and its frames say themselves whether they are in use
+//   Behind: since LLVM 21 the program may not use the rest of the frame behind its variables. Here it may
 fn locals_open(size: u64): u64 {
     if size > LargestFrame { return 0; }
     var frame = frame_size(size);
@@ -48,6 +51,7 @@ fn locals_open(size: u64): u64 {
         return place;
     }
 }
+// Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_fake_stack.cpp OnFree, SetShadow adapted
 fn locals_close(place: u64, size: u64): void {
     var frame = frame_size(size);
     *frame_end(place, frame.bytes) -= 1;
@@ -56,6 +60,8 @@ fn locals_close(place: u64, size: u64): void {
 }
 
 // The frame that has this address, and the function that has used it last.
+//
+// Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_fake_stack.cpp FakeStack::AddrIsInFakeStack adapted
 struct LocalFrame { place: u64; name: u8*; }
 fn locals_near(address: u64): LocalFrame {
     for (var caller = callers.all; caller != null; caller = caller.next) {

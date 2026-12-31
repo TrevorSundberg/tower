@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import buffers;
 import calls;
@@ -38,20 +40,24 @@ export fn race_call_pthread_join(thread: usize, result: void**): i32 {
     return status;
 }
 
+// Upstream: llvm@23.1.8 compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc "INTERCEPTOR(SSIZE_T, read," adapted
 export fn race_call_read(file: i32, data: u8*, size: usize): i64 {
     var got = read(file, data, size);
     if got >= 0 { file_has_read(data, convert(usize, got), *return_place()); }
     return got;
 }
+// Upstream: llvm@23.1.8 compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc "INTERCEPTOR(SSIZE_T, pread," adapted
 export fn race_call_pread(file: i32, data: u8*, size: usize, offset: i64): i64 {
     var got = pread(file, data, size, offset);
     if got >= 0 { file_has_read(data, convert(usize, got), *return_place()); }
     return got;
 }
+// Upstream: llvm@23.1.8 compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc "INTERCEPTOR(SSIZE_T, write," adapted
 export fn race_call_write(file: i32, data: u8*, size: usize): i64 {
     file_writes(data, size, *return_place());
     return write(file, data, size);
 }
+// Upstream: llvm@23.1.8 compiler-rt/lib/sanitizer_common/sanitizer_common_interceptors.inc "INTERCEPTOR(SSIZE_T, pwrite," adapted
 export fn race_call_pwrite(file: i32, data: u8*, size: usize, offset: i64): i64 {
     file_writes(data, size, *return_place());
     return pwrite(file, data, size, offset);

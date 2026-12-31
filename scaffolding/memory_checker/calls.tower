@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.callers;
 import .checker.stack_range;
@@ -17,7 +19,8 @@ import shadow;
 // checker_enter and checker_leave into it and sends those of the C library here, and LLVM's
 // pass puts in the calls that begin with __asan.
 //
-// Upstream: llvm@19.1.1 llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp initializeCallbacks (names and parameters) ported
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp AddressSanitizer::initializeCallbacks, ModuleAddressSanitizer::initializeCallbacks table
+//   Covers: the names and parameters of these functions
 
 // Where the current function goes on after its return: just behind the call in the program.
 [llvm_intrinsic("llvm.addressofreturnaddress.p0")] fn return_place(): u64* { var none: u64 = 0; return &none; }

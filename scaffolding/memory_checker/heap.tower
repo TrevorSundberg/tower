@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.paths;
 import .checker.system;
@@ -57,7 +59,7 @@ fn unused_take(bytes: usize): Block* {
 
 // Whoever reads a new block before writing to it should not find zeros there by luck.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/asan/asan_flags.inc max_malloc_fill_size, malloc_fill_byte ported
+// Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_flags.inc "ASAN_FLAG(int, max_malloc_fill_size,", "ASAN_FLAG(int, malloc_fill_byte," table
 var FreshByte: u8 = 190;
 var FreshBytes: usize = 4096;
 

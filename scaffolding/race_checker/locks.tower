@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.system;
 import .checker.text;
@@ -38,7 +40,7 @@ fn order_at(number: u32): LockOrder* { return &orders.pieces[number / OrdersAtOn
 
 // The thread is about to take a lock. `where` is the instruction behind the call.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp MutexPreLock, MutexPostLock adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp MutexPreLock, MutexPostLock adapted
 //   Differs: a thread that takes its own lock again waits forever there. Here it is a mistake
 fn lock_enter(lock: void*, where: u64): void {
     lock_use(lock, where);
@@ -53,7 +55,7 @@ fn lock_enter(lock: void*, where: u64): void {
 }
 // The thread is about to give it back.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp MutexUnlock adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp MutexUnlock adapted
 fn lock_leave(lock: void*, where: u64): void {
     lock_use(lock, where);
     var thread = thread_now();
@@ -69,7 +71,7 @@ fn lock_leave(lock: void*, where: u64): void {
 // The program is done with a lock, but maybe not with its memory. What comes there next is
 // another one.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp MutexDestroy adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl_mutex.cpp MutexDestroy adapted
 fn lock_close(lock: void*, where: u64): void {
     var address = bits(u64, lock);
     locks_freed(thread_now(), address, address + 1, where);

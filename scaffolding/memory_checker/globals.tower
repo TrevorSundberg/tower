@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.system;
 import shadow;
@@ -5,7 +7,7 @@ import shadow;
 // The global variables of the program and the texts in it. LLVM's pass puts a border behind
 // each of them and hands over this list for every module.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/asan/asan_interface_internal.h __asan_global ported
+// Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_interface_internal.h __asan_global table
 struct Global {
     start: u64;
     size: u64;

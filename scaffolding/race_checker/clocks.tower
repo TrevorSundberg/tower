@@ -1,3 +1,7 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause
+// Copyright (c) 2016, Cormac Flanagan (University of California, Santa Cruz)
+//                     and Stephen Freund (Williams College)
+// Origin: tower
 import tower;
 
 // How far every thread had come at some moment. Each thread counts its own time, which goes
@@ -11,8 +15,8 @@ struct Clock { length: usize; times: u32[SlotCount]; }
 
 // The owner of `clock` learns everything that `other` knows.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_vector_clock.cpp VectorClock::Acquire adapted
-// Upstream: roadrunner@0.5 src/tools/util/VectorClock.java max adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_vector_clock.cpp VectorClock::Acquire adapted
+// Upstream: roadrunner@0.5 src/tools/util/VectorClock.java VectorClock.max adapted
 //   Differs: a length limits the work to the slots that threads have used so far
 fn clock_join(clock: Clock*, other: Clock*): void {
     for (var i: usize = 0; i < other.length; i++) {
@@ -21,7 +25,7 @@ fn clock_join(clock: Clock*, other: Clock*): void {
     if other.length > clock.length { clock.length = other.length; }
 }
 
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_vector_clock.cpp VectorClock::ReleaseStore adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_vector_clock.cpp VectorClock::ReleaseStore adapted
 fn clock_copy(clock: Clock*, other: Clock*): void {
     for (var i: usize = 0; i < other.length; i++) { clock.times[i] = other.times[i]; }
     for (var i = other.length; i < clock.length; i++) { clock.times[i] = 0; }

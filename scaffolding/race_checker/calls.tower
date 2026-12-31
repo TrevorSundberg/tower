@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.paths;
 import .checker.system;
@@ -13,7 +15,8 @@ import stacks;
 // and those of the C library that tools/instrument_llvm.tower sends here. That tool turns
 // the calls that a program makes most often into others that get the thread.
 //
-// Upstream: llvm@19.1.1 llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp initialize (names and parameters) ported
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp ThreadSanitizer::initialize table
+//   Covers: the names and parameters of the functions that begin with __tsan
 
 // Where the current function goes on after its return: just behind the call in the program.
 [llvm_intrinsic("llvm.addressofreturnaddress.p0")] fn return_place(): u64* { var none: u64 = 0; return &none; }
@@ -22,7 +25,7 @@ import stacks;
 // ends. It gives the thread that it gets to all calls about its reads and writes, because
 // finding out who runs takes as long as the rest of a check.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_rtl.h FuncEntry, FuncExit adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl.h FuncEntry adapted
 export fn race_enter(name: u8*): RaceThread* {
     var thread = thread_known();
     return thread != null && thread.top + 1 != thread.frames_end ? frame_open(thread, name) : enter_slowly(name);
@@ -40,6 +43,7 @@ fn frame_open(thread: RaceThread*, name: u8*): RaceThread* {
     thread.top = frame;
     return thread;
 }
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_rtl.h FuncExit adapted
 export fn race_leave(thread: RaceThread*): void { thread.top--; }
 
 var PlainRead: u64 = 0x200;     // CellPlain

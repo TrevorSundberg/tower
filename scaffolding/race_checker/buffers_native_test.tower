@@ -1,3 +1,4 @@
+// Origin: tower
 import tower;
 import .checker.paths;
 import .checker.scripted_system;

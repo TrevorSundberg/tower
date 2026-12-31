@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.system;
 import accesses;
@@ -31,7 +33,7 @@ fn room_for(size: usize): Room {
 
 // Null if the system has no more memory.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserAlloc adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserAlloc adapted
 fn heap_open(thread: RaceThread*, size: usize, where: u64): void* {
     if size > LargestBlock { return null; }
     var room = room_for(size);
@@ -54,7 +56,7 @@ fn heap_open(thread: RaceThread*, size: usize, where: u64): void* {
 // from then on. Returns false if the block comes from code without checks. Then the system
 // has to free it.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserFree adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_mman.cpp OnUserFree adapted
 fn heap_close(thread: RaceThread*, pointer: void*, where: u64): bool {
     var address = bits(u64, pointer);
     if !block_known(address) { return false; }

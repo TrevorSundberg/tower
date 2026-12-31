@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.paths;
 import .checker.system;
@@ -28,6 +30,7 @@ var RaceFound: i32 = 66;    // the exit status, as in LLVM's checker
 fn report_open(what: u8*): void { report_start(); put(what); put("\n\n"); }
 fn report_close(): void { report_end(RaceFound); }
 
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_report.cpp PrintMop adapted
 fn put_access(which: u8*, cell: u64, path: u32, address: u64, size: u64, number: u32): void {
     put(which);
     if (cell & CellPlain) == 0 { put("atomic "); }
@@ -35,6 +38,7 @@ fn put_access(which: u8*, cell: u64, path: u32, address: u64, size: u64, number:
     put_number(size); put(" bytes at "); put_address(address); put(" by "); put_thread(number); put("\n");
     put_path(path);
 }
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_report.cpp PrintLocation adapted
 fn put_memory(address: u64): void {
     var block = block_around(address);
     var thread = thread_of_stack(address);
@@ -48,6 +52,7 @@ fn put_memory(address: u64): void {
         put("The memory is a global variable at "); put_place(address); put(".\n\n");
     }
 }
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_report.cpp PrintThread adapted
 fn put_start(record: ThreadRecord*): void {
     if record.number == 0 { return; }
     put("Thread "); put_number(record.number);
@@ -85,7 +90,7 @@ fn report_freed(thread: RaceThread*, at: u64, access: u64, path: u32, address: u
 // `word` is the address of the 8 bytes that both cells are about. `access` came last, at `path`,
 // and has this address and size.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_report.cpp PrintReport, PrintMop, PrintLocation adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_report.cpp PrintReport adapted
 [optimize(OptimizeCold | OptimizeNoInline)]
 fn report_race(thread: RaceThread*, word: u64, access: u64, path: u32, earlier: u64, address: u64, size: u64): void {
     var other = record_of(cell_who(earlier), cell_when(earlier));

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .library.atomics;
 import shadow;
@@ -24,7 +26,7 @@ fn block_mark(address: u64): void {
 // Remembers whether the memory of a block was given back. Returns what was true before. Far
 // behind the start of a large block that holds only where threads have left traces.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/tsan/rtl/tsan_shadow.h Shadow::FreedMarker adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/tsan/rtl/tsan_shadow.h Shadow::FreedMarker adapted
 //   Differs: LLVM marks the cells of the first 1024 bytes of a block
 var AlwaysMarked: u64 = 1048576;
 fn block_free(address: u64, size: u64, free: bool): bool {

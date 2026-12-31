@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+// Origin: tower
 import tower;
 import .checker.system;
 import .library.optimization;
@@ -10,7 +12,7 @@ import .library.optimization;
 //
 // LLVM's pass writes the marks beside variables on the stack, so the others are LLVM's too.
 //
-// Upstream: llvm@19.1.1 compiler-rt/lib/asan/asan_internal.h kAsanHeapLeftRedzoneMagic and the others ported
+// Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_internal.h kAsanHeapLeftRedzoneMagic, kAsanHeapFreeMagic, kAsanStackLeftRedzoneMagic, kAsanStackRightRedzoneMagic, kAsanStackAfterReturnMagic, kAsanGlobalRedzoneMagic table
 var MarkUsable: u8 = 0;
 var MarkBlock: u8 = 0xfb;       // the header of a block of the heap starts here
 var MarkHeap: u8 = 0xfa;        // between two blocks
