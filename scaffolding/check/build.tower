@@ -5,6 +5,7 @@ import library.bytes_types;
 import library.text_builder;
 import library.vector;
 import steps;
+import used_files;
 
 // Rows that compile modules, make libraries and link programs. Names are paths below
 // {build} without an ending.
@@ -12,6 +13,7 @@ import steps;
 //     unit(check, "regex/suite", "tests/regex_test.tower");          // {build}/regex/suite.o
 //     program(check, "regex/suite", "regex/suite core/memory");      // {build}/regex/suite{exe}
 //     native_tests(check, "regex/engine", "tests/regex_test.tower", 12, "core/utf8");
+//     module_tests(check, "regex/words", "library/words_test.tower", "3 tests passed");
 //     tool(check, "regex/words", "tools/words.tower");               // {build}/regex/words{exe}
 //
 // A list of parts holds:
@@ -193,6 +195,14 @@ fn windows_linker(check: Check*): void {
     unit(check, "core/start", "host/start_windows.tower");
     set(check, "triple", target);
     tool(check, "core/link", "tools/link_windows.tower");
+}
+
+// Runs the test blocks of a module that needs nothing from the system, in the checked-in compiler.
+// `file` is its path below {scaffolding}, `shows` what this has to print.
+fn module_tests(check: Check*, name: u8*, file: u8*, shows: u8*): void {
+    set(check, "test-file", file);
+    step(check, {name: name, run: "{first} --test {scaffolding}/{test-file} --foundation {scaffolding}/foundation.tower --bedrock {scaffolding}/bedrock.tower",
+        reads: with_used(check, name, "scaffolding/{test-file} scaffolding/bedrock.tower"), shows: shows, ..default});
 }
 
 // A program without a window and without the C library, as {build}/NAME{exe}. The statements

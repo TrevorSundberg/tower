@@ -55,6 +55,8 @@ So a step that reads a file without saying so is wrong: it would pass although t
 
 A program that looks through a folder ("every test below `tests/`") needs that folder in `reads`, or nobody notices a new file. `check --strict` finds this too, with a file `no_row_names_this_test` in each folder that the row does not name as a whole. A row with a `depfile` can give `{repo}` or `{scaffolding}` to its program without depending on all of it, because the depfile names what was read.
 
+For a Tower test, `module_tests` in [build.tower](../../scaffolding/check/build.tower) names all of that by itself, and `with_used` in [used_files.tower](../../scaffolding/check/used_files.tower) finds what a module or a script uses.
+
 A failure is never kept. If a step writes into the files under test, the whole run fails, the files are restored, and nothing of that run counts.
 
 ## Results of other clones

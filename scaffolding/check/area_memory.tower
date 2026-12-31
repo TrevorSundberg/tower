@@ -5,9 +5,7 @@ import steps;
 // Memory that a program uses although it does not belong to it, and memory that it never
 // gives back, found by our own checker in scaffolding/memory_checker.
 fn area_memory(check: Check*): void {
-    step(check, {name: "memory/checker", run: "{first} --test {scaffolding}/memory_checker/heap_test.tower --foundation {scaffolding}/foundation.tower --bedrock {scaffolding}/bedrock.tower",
-        reads: "{scaffolding}/memory_checker {scaffolding}/checker {scaffolding}/library {scaffolding}/host {scaffolding}/tower.tower {scaffolding}/types.tower",
-        shows: "passed for", ..default});
+    module_tests(check, "memory/checker", "memory_checker/heap_test.tower", "passed for");
     memory_programs(check);
     llvm_programs(check);
     memory_tests(check);

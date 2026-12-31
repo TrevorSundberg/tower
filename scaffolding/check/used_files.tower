@@ -18,6 +18,8 @@ import steps;
 //
 // A name that a program puts together while it runs is not found. It belongs into the row.
 // A file too many is possible, such as one that only a comment names.
+//
+//     reads: with_used(check, name, "scaffolding/check/order_test.tower")
 
 struct UsedFile {
     path: u8*;                  // below the repository. A folder ends with "/" and uses all its files
@@ -223,4 +225,31 @@ fn in_found_folder(used: UsedFiles*, found: vector(u32)*, path: u8*): bool {
         if span_ends_with(folder, "/") && !span_equal(folder, path) && text_starts_with(path, folder) { return true; }
     }
     return false;
+}
+
+// For the reads of a row: these files, and everything that they use. Their paths are below the
+// repository, with spaces between them.
+fn with_used(check: Check*, step: u8*, paths: u8*): u8* {
+    if check.used == null {
+        var first = alloc(UsedFiles, 1);
+        if first == null { no_memory(); }
+        *first = {root: filled(check, step, "{repo}/"), ..default};
+        check.used = first;
+    }
+    var used = bits(UsedFiles*, check.used);
+    var words: vector(u8*) = default; var found: vector(u32) = default; var reads: TextBuilder = default;
+    defer { vector_dispose(&words); vector_dispose(&found); reads.dispose(); }
+    filled_words(check, step, paths, "", &words);
+    foreach (var word in &words) {
+        var number = used_file(used, word);
+        if number != NoFile { add_number(&found, number); }
+        // Without a copy of the repository, only the names of the steps are wanted.
+        else if directory_exists(used.root) { check_fault(check, step, "there is no", word); }
+    }
+    add_used(used, &found);
+    foreach (var number in &found) {
+        var path = used.files.data[number].path;
+        if !in_found_folder(used, &found, path) { reads.text("{repo}/").text(path).byte(b' '); }
+    }
+    return check_copy(reads.span());
 }

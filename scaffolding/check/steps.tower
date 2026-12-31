@@ -97,6 +97,7 @@ struct Check {
     values: vector(CheckValue);
     steps: vector(PlannedStep);
     parts: vector(BuildPart);
+    used: void*;                // for used_files.tower
     faults: ByteBuffer;         // what is wrong with the table, one line each. Must stay empty
 }
 

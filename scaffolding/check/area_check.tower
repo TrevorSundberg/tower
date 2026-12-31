@@ -46,9 +46,7 @@ fn area_check(check: Check*): void {
     var modules = span_split("steps rows build digests order depfile downloads used_files lines", " ");
     foreach (var &module in &modules) {
         set(check, "module", check_copy(*module));
-        step(check, {name: "check/{module}", run: "{first} --test {scaffolding}/check/{module}_test.tower --foundation {scaffolding}/foundation.tower",
-            reads: "{scaffolding}/check {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
-            shows: "passed for", ..default});
+        module_tests(check, "check/{module}", "check/{module}_test.tower", "passed for");
     }
     // They say nothing when all is as wanted.
     step(check, {name: "check/lines of a file", run: "{check} do lines {scaffolding}/check/lines.tower '1fn lines_check(' '-fn no_such_function('", silent: true, ..default});

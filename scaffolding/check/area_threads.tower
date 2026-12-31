@@ -18,9 +18,7 @@ fn checker_tests(check: Check*): void {
         var name = check_copy(*test);
         set(check, "module", name);
         free(name);
-        step(check, {name: "threads/checker {module}", run: "{first} --test {scaffolding}/race_checker/{module}_test.tower --foundation {scaffolding}/foundation.tower",
-            reads: "{scaffolding}/race_checker {scaffolding}/checker {scaffolding}/library {scaffolding}/host {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
-            shows: "passed for", ..default});
+        module_tests(check, "threads/checker {module}", "race_checker/{module}_test.tower", "passed for");
     }
     // The checker against a slow and simple one, in many random programs, and its versions of
     // functions of the C library.
