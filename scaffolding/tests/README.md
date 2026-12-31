@@ -1253,10 +1253,10 @@ conflicting actions; internal assertions still guard unsupported table invariant
 
 ## Windows COFF/PE linker
 
-`pe_link_driver.tower` is a Linux-hosted byte-service runner producing real
-Windows x64 executables. Compile it with the documented bootstrap using
-`--library --emit object`, link the existing guest-host-library.o with pthread/dl,
-then run `pe_link_driver output.exe 4 --checks program.o runtime.o library.o kernel32.lib`.
+`pe_link_driver.tower` is a command-line tool producing real Windows x64
+executables. On Linux x64 use the current native compiler to build it with
+`tower scaffolding/tests/pe_link_driver.tower --foundation scaffolding/foundation.tower --bedrock scaffolding/bedrock.tower --providers scaffolding/host/targets.tower --cc clang-19 -o pe_link_driver`.
+Run `./pe_link_driver output.exe 4 --checks program.o runtime.o library.o kernel32.lib`.
 Use `pe_link_program.tower` and `pe_link_library.tower` as Windows target objects;
 repeat the program compilation with `--no-optimize`. Run both resulting EXEs on
 Windows: each must print 42, 50, 42. The 64 KiB frame exercises the actual imported

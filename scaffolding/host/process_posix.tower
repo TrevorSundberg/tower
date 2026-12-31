@@ -52,6 +52,3 @@ fn posix_wait_any(processes: ChildProcess*, count: usize, collect: function(i32,
         usleep(1000);
     }
 }
-export fn process_stop(process: ChildProcess*): void {
-    if process.id > 0 && !process.ended { kill(process.id, process.tree != null ? PosixEndSignal : PosixKillSignal); }
-}

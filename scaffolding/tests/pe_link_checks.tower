@@ -155,6 +155,10 @@ fn pe_check_dll(inputs: vector(ByteBuffer)*, probe: WasmBytes): void {
         && pe_link_input(&made, wasm_text_bytes("probe.lib"), probe), "PE DLL inputs");
     foreach (var name in &names) { utility_check(vector_push(&made.exports, wasm_text_bytes(name)), "PE DLL export"); }
     utility_check(pe_link_run(&made), "PE DLL links");
+    var address_name = wasm_text_bytes("__imp_elf_answer");
+    var direct = pe_link_candidates(&made.names, wasm_text_bytes(names[0]));
+    utility_check(direct != PeNoIndex && pe_link_candidates(&made.names, address_name) == direct,
+        "PE import address finds the bare DLL export");
     var image: WasmBytes = { data: made.output.data, length: made.output.length };
 
     var link: PeLink = default; defer pe_link_close(&link); utility_check(pe_link_open(&link), "PE DLL client world");
@@ -166,6 +170,11 @@ fn pe_check_dll(inputs: vector(ByteBuffer)*, probe: WasmBytes): void {
     var taken: u64 = 0;
     foreach (var & dll in &link.dlls) { if wasm_bytes_text(dll.name, "tower.dll") { taken = dll.count; } }
     utility_check(taken == convert(u64, sizeof(decltype(names)) / sizeof(u8*)), "PE program imports both functions under the DLL's own name");
+    var address = pe_link_lookup(&link, address_name);
+    var thunk = pe_link_lookup(&link, wasm_text_bytes(names[0]));
+    utility_check(address != null && thunk != null && address.import_address && !thunk.import_address
+        && address.import_index == thunk.import_index && address.rva != thunk.rva,
+        "PE import address and jump use distinct locations for one import");
 
     // A DLL that ends too early is refused at every length.
     var exported = &made.sections.data[convert(usize, made.export_index)];

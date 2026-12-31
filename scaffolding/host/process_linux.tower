@@ -262,3 +262,6 @@ export fn process_environment(context: void*, visit: function(void, void*, u8*))
     }
     return true;
 }
+export fn process_stop(process: ChildProcess*): void {
+    if process.id > 0 && !process.ended { kill(process.id, process.tree != null ? PosixEndSignal : PosixKillSignal); }
+}

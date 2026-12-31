@@ -59,10 +59,17 @@ export fn process_environment(context: void*, visit: function(void, void*, u8*))
     return true;
 }
 
+// Darwin reports maximum resident size in bytes. The child leads its own
+// session for tree launches, so stop the remaining group when its leader exits.
 fn macos_collect(process: ChildProcess*, options: i32): i32 {
-    // Darwin reports peak resident size in bytes.
-    return posix_collect(process, options, __error(), 1);
+    var group = process.tree != null && !process.ended;
+    var result = posix_collect(process, options, __error(), 1);
+    if group && result == 1 { kill(-process.id, PosixKillSignal); }
+    return result;
 }
 export fn process_ended(process: ChildProcess*): bool { return macos_collect(process, PosixNoWaiting) == 1; }
 export fn process_wait(process: ChildProcess*): bool { return macos_collect(process, 0) == 1; }
 export fn process_wait_any(processes: ChildProcess*, count: usize): usize { return posix_wait_any(processes, count, macos_collect); }
+export fn process_stop(process: ChildProcess*): void {
+    if process.id > 0 && !process.ended { kill(process.tree != null ? -process.id : process.id, PosixKillSignal); }
+}

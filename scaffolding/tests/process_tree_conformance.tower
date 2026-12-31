@@ -74,8 +74,14 @@ fn child(name: u8*, word: u8*): i32 {
         var data = alloc(u8, size);
         if data == null { return 9; }
         var sum: u32 = 0;
-        var end = clock_now() + 300000000;
-        while clock_now() < end { for (var i: usize = 0; i < size; i += 4096) { data[i] += 1; sum += data[i]; } }
+        // The parent stops the work after it measures enough CPU time.
+        // A busy machine can give us very little CPU per wall-clock second.
+        var end = clock_now() + 10000000000;
+        loop {
+            if clock_now() >= end { return 12; }
+            for (var i: usize = 0; i < size; i += 4096) { data[i] += 1; sum += data[i]; }
+            if size_of("enough") != 0 { break; }
+        }
         for (var i = 0 .. 100) { write_text("written", "0123456789"); }
         return sum == 0 ? 10 : 11;
     }
@@ -110,9 +116,20 @@ fn check_all(name: u8*): i32 {
     options = {tree: true, output: "work.txt", ..default};
     assert(process_open(&process, &words[0], &options), "start");
     var usage: ProcessUsage = default;
-    while !process_ended(&process) { assert(process_usage(&process, &usage), "usage of a live process"); pause(5); }
-    assert(process.status == 11 && process.used.processor > 100000000 && process.used.memory > 60000000
-        && process.used.written >= 1000, "what it used");
+    var required_cpu: u64 = 100000000;
+    var enough = false;
+    while !process_ended(&process) {
+        assert(process_usage(&process, &usage), "usage of a live process");
+        if !enough && usage.processor > required_cpu {
+            assert(write_text("enough", "x"), "finish the CPU work");
+            enough = true;
+        }
+        pause(5);
+    }
+    assert(enough && process.used.processor > required_cpu, "tree CPU time");
+    assert(process.status == 11, "work finished");
+    assert(process.used.memory > 60000000, "tree peak memory");
+    assert(process.used.written >= 1000, "tree bytes written");
     assert(process_usage(&process, &usage) && usage.processor == process.used.processor, "the same afterwards");
 
     // The end of a program ends what it left behind, but only in a tree.
@@ -131,7 +148,10 @@ fn check_all(name: u8*): i32 {
     // So does the end of the program that opened the tree, even when it is killed.
     assert(process_start(&process, &words[0], null) && beats("beat"), "a program with a tree of its own");
     process_stop(&process);
-    assert(process_wait(&process) && process.status == 137 && silent_now("beat"), "its tree ended with it");
+    assert(process_wait(&process) && process.status == 137, "owner stopped");
+    // Waiting for the owner does not wait for its supervisor. Allow it to
+    // catch one last in-flight write, then require a full quiet interval.
+    assert(silent_now("beat") || silent_now("beat"), "its tree ended with it");
     file_remove("beat");
 
     // A program that does not exist.
