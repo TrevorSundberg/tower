@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT AND SunPro
 import tower;
 import link_name;
 
@@ -27,8 +28,16 @@ fn round_even(value: f32): i32 {
 fn float_math_exponent32(word: u32): i32 { return convert(i32, (word >> 23) & 0xFF) - 127; }
 fn float_math_exponent64(word: u64): i32 { return convert(i32, (word >> 52) & 0x7FF) - 1023; }
 
-// Correctly rounded square root, bit by bit (fdlibm's e_sqrt.c in the default
-// rounding mode). Rounding this root of an f32 to f32 is also correct.
+// Correctly rounded square root, bit by bit, in the default rounding mode. Rounding
+// this root of an f32 to f32 is also correct.
+// Upstream: freebsd@15.2.0 lib/msun/src/e_sqrt.c sqrt translated
+//
+//   Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+//
+//   Developed at SunSoft, a Sun Microsystems, Inc. business.
+//   Permission to use, copy, modify, and distribute this
+//   software is freely granted, provided that this notice
+//   is preserved.
 fn float_math_sqrt(value: f64): f64 {
     var word = bits(u64, value);
     var ix0 = bits(i32, convert(u32, word >> 32));

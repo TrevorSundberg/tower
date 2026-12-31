@@ -44,6 +44,7 @@ import float_errors;
 var Exp2fTableBits: u64 = 5;
 var Exp2fTableSize: u64 = 32; // 1 << Exp2fTableBits
 
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/exp2f_data.c __exp2f_data table
 // __exp2f_data.tab[i] = uint(2^(i/N)) - (i << 52-BITS)
 // used for computing 2^(k/N) for an int |k| < 150 N as
 // double(tab[k%N] + (k << 52-BITS))
@@ -68,10 +69,12 @@ var Exp2fPoly: f64[3] = {
     0.6931471806916203,  // 0x1.62e42ff0c52d6p-1
 };
 
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/exp2f.c top12 translated
 fn exp2f_top12(x: f32): u32 {
     return bits(u32, x) >> 20;
 }
 
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/exp2f.c exp2f translated
 fn exp2f(x: f32): f32 {
     var xd = convert(f64, x);
     var abstop = exp2f_top12(x) & 0x7ff;

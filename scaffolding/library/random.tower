@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import tower;
 
 // Small deterministic generators for games, tests and simulations. They use no
@@ -7,7 +8,9 @@ import tower;
 // parallel jobs can share a seed and take their job index as the stream. The
 // top bit of the stream number is ignored.
 //
-// Random_next, Random_seed and Random_below are adapted from the PCG library for C:
+// Random_next, Random_seed and Random_below come from the PCG library for C:
+//
+//   Copyright 2014-2019 Melissa O'Neill <oneill@pcg-random.org>, and the PCG Project contributors.
 //
 //   Copyright (c) 2014-2017 Melissa O'Neill and PCG Project contributors
 //
@@ -30,6 +33,7 @@ import tower;
 //   SOFTWARE.
 struct Random { state: u64; increment: u64; }
 
+// Upstream: pcg-c@2019-07-18 include/pcg_variants.h pcg_setseq_64_xsh_rr_32_random_r, pcg_setseq_64_step_r, pcg_output_xsh_rr_64_32, pcg_rotr_32, PCG_DEFAULT_MULTIPLIER_64 translated
 fn Random_next(random: Random*): u32 {
     var old = random.state;
     random.state = old * 6364136223846793005 + random.increment;
@@ -38,6 +42,7 @@ fn Random_next(random: Random*): u32 {
     return (mixed >> turn) | (mixed << ((32 - turn) & 31));
 }
 
+// Upstream: pcg-c@2019-07-18 include/pcg_variants.h pcg_setseq_64_srandom_r translated
 fn Random_seed(random: Random*, seed: u64, stream: u64): void {
     random.state = 0;
     random.increment = (stream << 1) | 1;
@@ -47,6 +52,8 @@ fn Random_seed(random: Random*, seed: u64, stream: u64): void {
 }
 
 // Uniform in 0..bound without modulo bias. A zero bound returns zero.
+// Upstream: pcg-c@2019-07-18 include/pcg_variants.h pcg_setseq_64_xsh_rr_32_boundedrand_r translated
+//   Differs: a zero bound
 fn Random_below(random: Random*, bound: u32): u32 {
     if bound == 0 { return 0; }
     var threshold = (0 - bound) % bound;

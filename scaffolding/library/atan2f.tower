@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import tower;
 
 // The arc tangent of an f32 and of the quotient of two: ports of atanf and atan2f from musl
@@ -50,6 +51,7 @@ fn atan_abs(x: f32): f32 {
     return bits(f32, bits(u32, x) & 0x7fffffff);
 }
 
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/atanf.c atanhi, atanlo, aT table
 var AtanHi: f32[4] = {
     4.6364760399e-01, // atan(0.5)hi 0x3eed6338
     7.8539812565e-01, // atan(1.0)hi 0x3f490fda
@@ -72,6 +74,7 @@ var AtanT: f32[5] = {
     6.1687607318e-02,
 };
 
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/atanf.c atanf translated
 fn atanf(input: f32): f32 {
     var x = input;
     var ix = bits(u32, x);
@@ -124,9 +127,11 @@ fn atanf(input: f32): f32 {
     return sign != 0 ? -z : z;
 }
 
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/atan2f.c pi table
 var AtanPi: f32 = 3.1415927410e+00;    // 0x40490fdb
 var AtanPiLo: f32 = -8.7422776573e-08; // 0xb3bbbd2e
 
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/atan2f.c atan2f translated
 fn atan2f(y: f32, x: f32): f32 {
     if x != x || y != y { // isnan(x) || isnan(y)
         return x + y;

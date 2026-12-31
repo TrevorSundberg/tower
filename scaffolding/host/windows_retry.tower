@@ -7,7 +7,7 @@ extern fn Sleep(milliseconds: u32): void;
 // refuses to move or to replace it. True if the call that just failed for this reason should be
 // tried again. It then has waited a little: 10 ms, which Windows makes 16, so about two seconds
 // in all. After that the file most likely stays in use, or nobody may change it.
-// Upstream: llvm@19.1.1 llvm/lib/Support/Windows/Path.inc rename, rename_handle (Retry) adapted
+// Upstream: llvm@23.1.8 llvm/lib/Support/Windows/Path.inc rename, rename_handle idea
 fn windows_try_again(tries: u32*): bool {
     var access_denied: u32 = 5; var sharing_violation: u32 = 32; var most: u32 = 100;
     var error = GetLastError();

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 import tower;
 
 // The results of f32 functions that divide by zero, are invalid, overflow or underflow: ports of
@@ -30,28 +31,33 @@ import tower;
 //   SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 // Infinity with the sign: -1 or 1 divided by zero.
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/__math_divzerof.c __math_divzerof translated
 fn math_divzerof(sign: u32): f32 {
     var one: f32 = sign != 0 ? -1.0 : 1.0;
     return one / 0.0;
 }
 
 // NaN.
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/__math_invalidf.c __math_invalidf translated
 fn math_invalidf(x: f32): f32 {
     return (x - x) / (x - x);
 }
 
 // y * y with the sign, for a y that overflows or underflows when squared.
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/__math_xflowf.c __math_xflowf translated
 fn math_xflowf(sign: u32, y: f32): f32 {
     var signed = sign != 0 ? -y : y;
     return signed * y;
 }
 
 // Infinity: 0x1p97f squared.
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/__math_oflowf.c __math_oflowf translated
 fn math_oflowf(sign: u32): f32 {
     return math_xflowf(sign, bits(f32, 0x70000000));
 }
 
 // Zero: 0x1p-95f squared.
+// Upstream: wasi-libc@sdk-35 libc-top-half/musl/src/math/__math_uflowf.c __math_uflowf translated
 fn math_uflowf(sign: u32): f32 {
     return math_xflowf(sign, bits(f32, 0x10000000));
 }
