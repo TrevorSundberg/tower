@@ -1,0 +1,605 @@
+import tower;
+import component_kinds;
+import frontend_cache;
+import frontend_modules;
+import frontend_revision_types;
+import grammar_observer;
+import grammar_types;
+import lr_analysis;
+import parser_markers;
+import parser_nodes;
+import parser_state;
+import parser_stream;
+import parser_table_types;
+import parser_types;
+import syntax_emission;
+import syntax_emission_types;
+import syntax_highlights;
+import syntax_lexer;
+import syntax_nodes;
+import syntax_pending;
+import syntax_reader;
+import syntax_replacement_owner;
+import syntax_revision;
+import syntax_session_next;
+import syntax_session_pins;
+import syntax_session_scan;
+import syntax_session_setup;
+import syntax_session_state;
+import syntax_session_types;
+import syntax_template_types;
+import syntax_types;
+import syntax_validation;
+import syntax_version;
+import syntax_version_build;
+import syntax_version_types;
+import syntax_view;
+import syntax_witness;
+import .library.vector;
+import .library.work_budget_types;
+
+// Reads the declarations of an imported file without a table for each of them.
+//
+// Every declaration makes a new grammar that counts for the text after it. Its table takes far
+// longer than the declaration, and usually nobody needs it: the next declaration only uses
+// rules that the older table knows too. So the reader goes on with the older table as long as
+// declarations only add to the grammar, and builds the next table when something else comes:
+//
+// - a declaration that the older table cannot read, a statement, an import or the end,
+// - a rule in use or a token that is replaced, or a new skip rule,
+// - a replacement that runs code, because its text is read with the grammar of its place.
+//
+// The new table then has to prove that all the ones that were left out would have been built and
+// would have read the same: syntax_witness.tower says why it can. Two more things are looked up
+// here. Each grammar on the way is validated as soon as its declaration has been read. And each
+// replacement has to be possible in the first grammar that a table would have compiled it for:
+// ahead_replacements(). Its text also gets the colors of its place: ahead_color().
+//
+// Nothing of a declaration is visible outside of the reader before the proof. Without a proof,
+// and after an error anywhere, the reader goes back and builds every table. So errors are always
+// found where declarations are read one by one, and are reported the same way.
+
+extern fn compiler_world_type(world: void*, kind: u32): void*;
+extern fn compiler_world_work_budget(world: void*): WorkBudget*;
+extern fn entity_release(node: void*): usize;
+extern fn entity_child_at(parent: void*, index: usize): void*;
+extern fn entity_child_count(node: void*): usize;
+extern fn entity_component_get(node: void*, kind: void*): void*;
+extern fn entity_component_data(component: void*): void*;
+extern fn bytes_compare(left: u8*, left_length: usize, right: u8*, right_length: usize): i32;
+extern fn parser_structure_cache_dispose(cache: ParserStructureCache*): void;
+
+fn ahead_node(entity: void*, kind: void*): SyntaxNode* {
+    return bits(SyntaxNode*, entity_component_data(entity_component_get(entity, kind)));
+}
+
+fn ahead_place(value: SyntaxSession*): SyntaxAheadPlace {
+    var module = bits(FrontendModule*, value.inputs.module);
+    var ahead = &value.ahead;
+    var place: SyntaxAheadPlace = {cursor: value.cursor, highlights: value.highlights.items.length, error_offset: value.error_offset,
+        revision: value.revision, declaration: value.declaration, tokens: ahead.tokens.length, births: ahead.births.length, ..default};
+    if module != null { place.prefix = module.source_prefix; place.group = module.appendix_group; }
+    return place;
+}
+
+fn ahead_return(value: SyntaxSession*, place: SyntaxAheadPlace*): void {
+    var module = bits(FrontendModule*, value.inputs.module);
+    if module != null { module.source_prefix = place.prefix; module.appendix_group = place.group; }
+    value.cursor = place.cursor;
+    value.highlights.items.length = place.highlights;
+    value.error_offset = place.error_offset;
+    value.revision = place.revision;
+    value.declaration = place.declaration;
+    value.ahead.tokens.length = place.tokens;
+    value.ahead.births.length = place.births;
+    // Whoever reads this again finds its error again. Missing memory stays an error.
+    if value.resource_error != WorkBudgetError.None { return; }
+    value.error.length = 0;
+    if value.error.data != null { value.error.data[0] = 0; }
+    value.error_fallback = null;
+    value.error_length = 0;
+}
+
+fn ahead_same(left: void*, right: void*, kind: void*): bool {
+    return left == right || syntax_nodes_equal(left, right, kind, true) == 1
+        && ahead_node(left, kind).before_identifier == ahead_node(right, kind).before_identifier;
+}
+
+// Do two declarations of a token cut the text in the same way? The seed has its styles without
+// the attributes that bedrock.tower writes.
+fn ahead_same_token(left: void*, right: void*, kind: void*): bool {
+    if left == right { return true; }
+    var a = ahead_node(left, kind);
+    var b = ahead_node(right, kind);
+    return a.kind == b.kind && a.contextual == b.contextual && a.before_identifier == b.before_identifier
+        && bytes_compare(a.name.data, a.name.length, b.name.data, b.name.length) == 0
+        && bytes_compare(a.text.data, a.text.length, b.text.data, b.text.length) == 0
+        && bytes_compare(a.style.data, a.style.length, b.style.data, b.style.length) == 0;
+}
+
+fn ahead_find(grammar: FrontendRevision*, name: u8*, length: usize): usize {
+    return syntax_rule_find(grammar.rules.data, grammar.rules.length, name, length);
+}
+
+// The rule that a term names, or lr_none().
+fn ahead_target(grammar: FrontendRevision*, term: SyntaxNode*): usize {
+    return term.literal || term.terminal_set ? lr_none() : ahead_find(grammar, term.text.data, term.text.length);
+}
+
+// Can a declaration or a statement use the rule?
+fn ahead_used(grammar: FrontendRevision*, wanted: SyntaxRuleView*, kind: void*): bool {
+    var seen: vector(bool) = default;
+    var pending: vector(usize) = default;
+    defer { seen.dispose(); pending.dispose(); }
+    if !seen.reserve(grammar.rules.length) || !pending.reserve(grammar.rules.length) { return true; }
+    fill(seen.data, 0, grammar.rules.length * sizeof(bool));
+    var roots: u8*[5] = default;
+    roots[0] = "Statement";
+    roots[1] = "GrammarDeclaration";
+    roots[2] = "GrammarTokenDeclaration";
+    roots[3] = "GrammarSkipDeclaration";
+    roots[4] = "ImportDeclaration";
+    for (var i = 0 .. countof(roots)) {
+        var root = ahead_find(grammar, roots[i], syntax_text_length(roots[i]));
+        if root != lr_none() { seen.data[root] = true; pending.data[pending.length++] = root; }
+    }
+    while pending.length != 0 {
+        var rule = &grammar.rules.data[pending.data[--pending.length]];
+        if rule == wanted { return true; }
+        for (var i = 0 .. rule.count) {
+            foreach (var entity in &ahead_node(rule.alternatives[i], kind).items) {
+                var target = ahead_target(grammar, ahead_node(entity, kind));
+                if target != lr_none() && !seen.data[target] { seen.data[target] = true; pending.data[pending.length++] = target; }
+            }
+        }
+    }
+    return false;
+}
+
+// Does the alternative, or a set of tokens in it, have the literal?
+fn ahead_writes(alternative: void*, text: u8*, length: usize, kind: void*): bool {
+    foreach (var entity in &ahead_node(alternative, kind).items) {
+        var term = ahead_node(entity, kind);
+        if term.literal && bytes_compare(term.text.data, term.text.length, text, length) == 0
+            || term.terminal_set && ahead_writes(entity, text, length, kind) { return true; }
+    }
+    return false;
+}
+
+fn ahead_has_literal(grammar: FrontendRevision*, literal: SyntaxNode*, kind: void*): bool {
+    foreach (var alternative in &grammar.alternatives) {
+        if ahead_writes(alternative, literal.text.data, literal.text.length, kind) { return true; }
+    }
+    return false;
+}
+
+// Nobody misses the productions of an unused rule. Its literals still count for the lexer.
+fn ahead_replaceable(last: FrontendRevision*, rule: SyntaxRuleView*, next: FrontendRevision*, kind: void*): bool {
+    if ahead_used(last, rule, kind) { return false; }
+    for (var i = 0 .. rule.count) {
+        foreach (var entity in &ahead_node(rule.alternatives[i], kind).items) {
+            var term = ahead_node(entity, kind);
+            if term.terminal_set || term.literal && !ahead_has_literal(next, term, kind) { return false; }
+        }
+    }
+    return true;
+}
+
+// A declaration can say again what a rule already has. The new alternatives are as old as the
+// ones whose place they take.
+fn ahead_inherit(births: vector(SyntaxAheadBirth)*, old: SyntaxRuleView*, rule: SyntaxRuleView*): bool {
+    for (var i = 0 .. old.count) {
+        if old.alternatives[i] == rule.alternatives[i] { continue; }
+        for (var at = births.length; at != 0; --at) {
+            if births.data[at - 1].alternative != old.alternatives[i] { continue; }
+            if !births.push({alternative: rule.alternatives[i], step: births.data[at - 1].step}) { return false; }
+            break;
+        }
+    }
+    return true;
+}
+
+// Does `next` have all that `last` has, at the same places? Notes which declaration brings each
+// new alternative. Both leave out the rules that wait for others, as a table does.
+fn ahead_extends(value: SyntaxSession*, last: FrontendRevision*, next: FrontendRevision*, kind: void*): bool {
+    var birth: SyntaxAheadBirth = {step: value.ahead.items.length + 1, ..default};
+    if next.tokens.length < last.tokens.length { return false; }
+    for (var i = 0 .. next.tokens.length) {
+        var entry = next.tokens.data[i];
+        if i < last.tokens.length ? !ahead_same_token(last.tokens.data[i], entry, kind) : ahead_node(entry, kind).kind == SyntaxKind.Skip { return false; }
+    }
+    var at: usize = 0;
+    foreach (var &rule in &next.rules) {
+        var first: usize = 0;
+        while at < last.rules.length {
+            var old = &last.rules.data[at];
+            var order = bytes_compare(old.name, old.name_length, rule.name, rule.name_length);
+            if order > 0 { break; }
+            at++;
+            if order == 0 {
+                while first < old.count && first < rule.count && ahead_same(old.alternatives[first], rule.alternatives[first], kind) { first++; }
+                if first == old.count {
+                    if !ahead_inherit(&value.ahead.births, old, rule) { return false; }
+                    break;
+                }
+                first = 0;
+            }
+            // Replaced, or left out because its new alternatives wait for a missing rule.
+            if !ahead_replaceable(last, old, next, kind) { return false; }
+            if order == 0 { break; }
+        }
+        for (var i = first .. rule.count) {
+            birth.alternative = rule.alternatives[i];
+            if !value.ahead.births.push(birth) { return false; }
+        }
+    }
+    for (; at < last.rules.length; ++at) { if !ahead_replaceable(last, &last.rules.data[at], next, kind) { return false; } }
+    return true;
+}
+
+// The grammar of a table for this revision: with Bedrock's rules, and without the ones that wait
+// for a missing rule. Null when a table would report an error.
+fn ahead_ready(value: SyntaxSession*, candidate: FrontendRevision*, kind: void*): FrontendRevision* {
+    var diagnostic: SyntaxVersionDiagnostic = default;
+    defer syntax_version_diagnostic_dispose(&diagnostic);
+    var definitions = syntax_revision_overlay_result(value.pins.bedrock, candidate.rules.data, candidate.rules.length,
+        candidate.tokens.data, candidate.tokens.length, kind, &diagnostic.resource_error);
+    if definitions == null { return null; }
+    defer frontend_revision_release(definitions);
+    var pending: SyntaxPendingRevision* = null;
+    var ready = syntax_version_validate(definitions, kind, &diagnostic, &pending);
+    syntax_pending_destroy(pending);
+    return ready;
+}
+
+fn ahead_parse(value: SyntaxSession*): void* {
+    var stream = parser_stream_create(sizeof(SyntaxSession*), ParserInputService.Syntax);
+    if stream == null { return null; }
+    defer parser_stream_destroy(stream);
+    *bits(SyntaxSession**, parser_stream_get_userdata(stream)) = value;
+    var error = WorkBudgetError.None;
+    var recognizer = parser_recognizer_create_prefix_result(bits(ParserHostTable*, value.pins.version.table), stream, &error);
+    if recognizer == null { return null; }
+    defer parser_recognizer_destroy(recognizer);
+    value.recognizer = bits(void*, recognizer);
+    value.ahead.failed = false;
+    value.ahead.recording = true;
+    var root: void* = null;
+    var running = true;
+    while running {
+        var next = parser_recognizer_step(recognizer, &running);
+        if root != null { entity_release(root); }
+        root = next;
+    }
+    value.ahead.recording = false;
+    value.recognizer = null;
+    return root;
+}
+
+// Reads one declaration with the table that is there. False when the declaration needs its own
+// table, or when anything is wrong with it.
+fn ahead_take(value: SyntaxSession*, item: SyntaxAheadItem*): bool {
+    var ahead = &value.ahead;
+    var rows = &value.highlights.items;
+    value.declaration = true;
+    value.recent_count = 0;
+    item.start = value.cursor;
+    item.first = ahead.tokens.length;
+    item.known = ahead.ready.tokens.length;
+    item.root = ahead_parse(value);
+    if item.root == null || value.resource_error != WorkBudgetError.None || ahead.failed { return false; }
+    var span = syntax_session_match(item.root);
+    item.end = span.start + span.length;
+    value.cursor = item.end;
+    value.error_offset = item.start;
+    while rows.length != 0 && rows.data[rows.length - 1].start >= item.end { rows.length--; }
+    while ahead.tokens.length > item.first && ahead.tokens.data[ahead.tokens.length - 1].start >= item.end { ahead.tokens.length--; }
+    item.count = ahead.tokens.length - item.first;
+    var construct = entity_child_at(item.root, 0);
+    var label = node_text_get(&syntax_session_match(construct).label);
+    item.rule = syntax_session_text(label, "GrammarDeclaration");
+    var skipped = syntax_session_text(label, "GrammarSkipDeclaration");
+    if !item.rule && !skipped && !syntax_session_text(label, "GrammarTokenDeclaration") { return false; }
+    if !syntax_session_read_declaration(value, construct, item.rule, skipped) { return false; }
+    var kind = compiler_world_type(value.inputs.world, CompilerSyntax);
+    var node = ahead_node(construct, kind);
+    if node.check != null || node.replacement != null && ahead_node(node.replacement, kind).kind == SyntaxKind.RunTemplate { return false; }
+    if item.rule ? !syntax_session_appendix(value, construct, item.start) : !syntax_session_pattern(value, construct) { return false; }
+    var error: vector(u8) = default;
+    defer error.dispose();
+    var resource_error = WorkBudgetError.None;
+    var candidate = syntax_revision_declare_result(value.pins.grammar, construct, kind, &error, &resource_error);
+    if candidate == null { return false; }
+    defer frontend_revision_release(candidate);
+    var ready = ahead_ready(value, candidate, kind);
+    if ready == null { return false; }
+    defer frontend_revision_release(ready);
+    if !ahead_extends(value, ahead.ready, ready, kind) || !ahead.items.push(*item) { return false; }
+    syntax_session_pin_revision(&value.pins.grammar, candidate);
+    syntax_session_pin_revision(&ahead.ready, ready);
+    value.revision++;
+    return true;
+}
+
+// The declaration that brought each alternative of the grammar, or 0.
+fn ahead_steps(grammar: FrontendRevision*, births: vector(SyntaxAheadBirth)*, steps: vector(usize)*): bool {
+    var count = grammar.alternatives.length;
+    if !steps.reserve(count) { return false; }
+    steps.length = count;
+    fill(steps.data, 0, count * sizeof(usize));
+    foreach (var &birth in births) {
+        for (var i = 0 .. count) { if grammar.alternatives.data[i] == birth.alternative { steps.data[i] = birth.step; } }
+    }
+    return true;
+}
+
+fn ahead_step(grammar: FrontendRevision*, steps: vector(usize)*, rule: SyntaxRuleView*, alternative: usize): usize {
+    var offset = bits(usize, &rule.alternatives[alternative]) - bits(usize, grammar.alternatives.data);
+    return steps.data[offset / sizeof(void*)];
+}
+
+// For each rule the declaration after which a statement can use it, or lr_none().
+fn ahead_reach(grammar: FrontendRevision*, steps: vector(usize)*, kind: void*, reach: vector(usize)*): bool {
+    var count = grammar.rules.length;
+    var done: vector(bool) = default;
+    defer done.dispose();
+    if !done.reserve(count) || !reach.reserve(count) { return false; }
+    reach.length = count;
+    for (var i = 0 .. count) { done.data[i] = false; reach.data[i] = lr_none(); }
+    var first = ahead_find(grammar, "Statement", syntax_text_length("Statement"));
+    if first != lr_none() { reach.data[first] = 0; }
+    loop {
+        var next = lr_none();
+        for (var i = 0 .. count) {
+            if !done.data[i] && reach.data[i] != lr_none() && (next == lr_none() || reach.data[i] < reach.data[next]) { next = i; }
+        }
+        if next == lr_none() { return true; }
+        done.data[next] = true;
+        var rule = &grammar.rules.data[next];
+        for (var i = 0 .. rule.count) {
+            var step = ahead_step(grammar, steps, rule, i);
+            if step < reach.data[next] { step = reach.data[next]; }
+            foreach (var entity in &ahead_node(rule.alternatives[i], kind).items) {
+                var target = ahead_target(grammar, ahead_node(entity, kind));
+                if target != lr_none() && step < reach.data[target] { reach.data[target] = step; }
+            }
+        }
+    }
+}
+
+// Has the grammar after `since` declarations all productions of this tree? A set of tokens would
+// also have to know since when it has the token.
+fn ahead_tree(version: SyntaxVersion*, steps: vector(usize)*, tree: void*, since: usize): bool {
+    var grammar = version.grammar;
+    var pending: vector(void*) = default;
+    defer pending.dispose();
+    if !pending.push(tree) { return false; }
+    while pending.length != 0 {
+        var entity = pending.data[--pending.length];
+        var children = entity_child_count(entity);
+        var data = bits(ParserMatchData*, entity_component_data(entity_component_get(entity, version.kinds.`match`)));
+        if data.rule == lr_none() {
+            if children != 0 { return false; }
+            continue;
+        }
+        if data.alternative != 0 {
+            var rule = syntax_revision_rule(grammar, data.label.data, data.label.length);
+            if rule == null || data.alternative > rule.count || ahead_step(grammar, steps, rule, data.alternative - 1) > since { return false; }
+            foreach (var term in &ahead_node(rule.alternatives[data.alternative - 1], version.kinds.syntax).items) {
+                if ahead_node(term, version.kinds.syntax).terminal_set { return false; }
+            }
+        }
+        for (var i = 0 .. children) { if !pending.push(entity_child_at(entity, i)) { return false; } }
+    }
+    return true;
+}
+
+// Every table compiles all replacements that a statement can use, also the ones of older
+// declarations. A table that was left out would have read the text of a replacement as the last
+// table did when its grammar had the productions, and when nothing else could win: `steady`.
+// It would have tried the same categories: the rule itself, and then the rules that consist of
+// it. The answer is only given for one such rule, because two that fit are an error.
+fn ahead_replacements(value: SyntaxSession*, version: SyntaxVersion*): bool {
+    var owner = bits(SyntaxReplacementOwner*, version.replacements);
+    if owner.entries.length == 0 { return true; }
+    var grammar = version.grammar;
+    var kind = version.kinds.syntax;
+    var steps: vector(usize) = default;
+    var reach: vector(usize) = default;
+    defer { steps.dispose(); reach.dispose(); }
+    if !ahead_steps(grammar, &value.ahead.births, &steps) || !ahead_reach(grammar, &steps, kind, &reach) { return false; }
+    for (var i = 0 .. owner.entries.length) {
+        var entry = &owner.entries.data[i];
+        if entry.tree == null { continue; }
+        var production = syntax_emission_find_index(bits(SyntaxEmission*, version.emission), owner.productions.data[i]);
+        if production == null { return false; }
+        var own = ahead_find(grammar, production.name, syntax_text_length(production.name));
+        if own == lr_none() || production.alternative >= grammar.rules.data[own].count { return false; }
+        var since = ahead_step(grammar, &steps, &grammar.rules.data[own], production.alternative);
+        if since < reach.data[own] { since = reach.data[own]; }
+        if since >= value.ahead.items.length { continue; }
+        if !entry.steady || entry.attempts > 2 || !ahead_tree(version, &steps, entry.tree, since) { return false; }
+        if entry.attempts == 1 { continue; }
+        var other = ahead_find(grammar, entry.category.data, entry.category.length);
+        if other == lr_none() || reach.data[other] > since { return false; }
+        var parent = &grammar.rules.data[other];
+        var direct = false;
+        for (var j = 0 .. parent.count) {
+            var sequence = ahead_node(parent.alternatives[j], kind);
+            if sequence.items.length != 1 || ahead_step(grammar, &steps, parent, j) > since { continue; }
+            var term = ahead_node(sequence.items.data[0], kind);
+            direct ||= term.repetition == 0 && ahead_target(grammar, term) == own;
+        }
+        if !direct { return false; }
+    }
+    return true;
+}
+
+// Are bodies of replacements still read by the rules of Bedrock? Only these are looked into.
+fn ahead_bodies(value: SyntaxSession*, grammar: FrontendRevision*, kind: void*): bool {
+    var names: u8*[4] = default;
+    names[0] = "GrammarTemplate";
+    names[1] = "GrammarTemplateBlock";
+    names[2] = "GrammarTemplateItems";
+    names[3] = "GrammarTemplateItem";
+    var count: usize = 1;
+    for (var i = 0 .. countof(names)) {
+        var length = syntax_text_length(names[i]);
+        for (var at: usize = 0; at < count; ++at) {
+            var known: usize;
+            var seed = syntax_revision_reference(value.pins.bedrock, names[i], length, at, &known, kind);
+            var now = syntax_revision_reference(grammar, names[i], length, at, &count, kind);
+            if known != count || seed == null || now == null || !ahead_same(seed, now, kind) { return false; }
+        }
+        count = 1;
+    }
+    var character = "GrammarCharacter";
+    var seed = syntax_revision_reference(value.pins.bedrock, character, syntax_text_length(character), 0, &count, kind);
+    var now = syntax_revision_reference(grammar, character, syntax_text_length(character), 0, &count, kind);
+    return seed != null && now != null && ahead_same_token(seed, now, kind);
+}
+
+// The body of a replacement is cut by the words that the grammar of its place has. An older
+// table did not know all of them. Only the colors show it, so this makes their rows again.
+fn ahead_color(value: SyntaxSession*, version: SyntaxVersion*, witness: SyntaxWitness*, index: usize): bool {
+    var item = &value.ahead.items.data[index];
+    var body = syntax_session_node(syntax_session_node(entity_child_at(item.root, 0)).replacement);
+    var rows = &value.highlights.items;
+    var first = syntax_session_row(value, body.start);
+    if first == rows.length { return false; }
+    var revision = rows.data[first].revision;
+    var rest: vector(SyntaxHighlightSpan) = default;
+    defer rest.dispose();
+    for (var i = syntax_session_row(value, body.end) .. rows.length) { if !rest.push(rows.data[i]) { return false; } }
+    rows.length = first;
+    var at = body.start;
+    while at < body.end {
+        // The lexer of a declaration, in a state that takes all words.
+        var choice: LexiconChoice;
+        lexicon_skip(witness.lexicon, value.source, value.source_length, at, &choice);
+        if choice.length == 0 {
+            for (var i = 0 .. item.known) {
+                var entry = &witness.lexicon.tokens.data[i];
+                if !entry.contextual || entry == witness.character { lexicon_candidate(entry, value.source, value.source_length, at, &choice); }
+            }
+            var byte = convert(usize, value.source[at]);
+            for (var i = witness.places.data[byte] .. witness.places.data[byte + 1]) {
+                var row = &witness.lexicon.literals.data[i];
+                if row.length < choice.length || !lexicon_prefix(value.source, value.source_length, at, row.text, row.length) { continue; }
+                var here = !witness.fresh.data[i];
+                foreach (var &birth in &value.ahead.births) {
+                    if here || birth.step > index { break; }
+                    here = ahead_writes(birth.alternative, row.text, row.length, version.kinds.syntax);
+                }
+                if here { choice.length = row.length; choice.id = row.id; choice.style = row.word ? "keyword" : "operator"; }
+            }
+        }
+        if choice.length == 0 || !syntax_highlights_push(&value.highlights, at, at + choice.length, revision, choice.style, choice.id,
+            choice.skipped || choice.id == SyntaxTokenId.String) { return false; }
+        at += choice.length;
+    }
+    foreach (var &row in &rest) { if !rows.push(*row) { return false; } }
+    return at == body.end;
+}
+
+fn ahead_proof(value: SyntaxSession*, version: SyntaxVersion*): bool {
+    var ahead = &value.ahead;
+    var older = value.pins.version;
+    var emission = bits(SyntaxEmission*, version.emission);
+    var witness: SyntaxWitness = default;
+    defer syntax_witness_dispose(&witness);
+    if !syntax_witness_open(&witness, bits(ParserHostTable*, version.table), bits(SyntaxLexicon*, version.lexicon))
+        || !syntax_witness_since(&witness, bits(SyntaxEmission*, older.emission), older.grammar.tokens.length, emission) { return false; }
+    if !ahead_bodies(value, version.grammar, version.kinds.syntax) { witness.body = lr_none(); }
+    // The first declaration was read with the table of its place.
+    for (var i: usize = 1; i < ahead.items.length; ++i) {
+        var item = &ahead.items.data[i];
+        var tokens = &ahead.tokens.data[item.first];
+        // A grammar on the way knows that a declaration begins here when the first token is a
+        // literal. It is one of the literals that declarations begin with, also there, and the
+        // witness objects to a longer token.
+        if item.count == 0 || tokens.id < SyntaxTokenId.Literal || tokens.start != item.start { return false; }
+        var replacement = syntax_session_node(entity_child_at(item.root, 0)).replacement;
+        var body: SyntaxHoleRange = default;
+        if replacement != null {
+            var node = syntax_session_node(replacement);
+            body = {start: node.start - 1, end: node.end + 1};
+        }
+        if !syntax_witness_read(&witness, value.source, value.source_length, tokens, item.count, &body, true) { return false; }
+        if witness.colors && !ahead_color(value, version, &witness, i) { return false; }
+    }
+    return ahead_replacements(value, version);
+}
+
+// Builds the table for the grammar that the reader has reached, and hands over the declarations.
+fn ahead_settle(value: SyntaxSession*, structures: ParserStructureCache*): void {
+    var ahead = &value.ahead;
+    var candidate = value.pins.grammar;
+    var several = ahead.items.length > 1;
+    var diagnostic: SyntaxVersionDiagnostic = {current_source: value.inputs.source, offset: value.error_offset, ..default};
+    defer syntax_version_diagnostic_dispose(&diagnostic);
+    grammar_observe(value.inputs.world, GrammarPhase.Build, true, candidate.rules.length, candidate.tokens.length);
+    var version = syntax_version_build_reusing(value.inputs.world, candidate, value.pins.bedrock, &diagnostic, structures, several);
+    grammar_observe(value.inputs.world, GrammarPhase.Build, false, candidate.rules.length, candidate.tokens.length);
+    defer syntax_version_release(version);
+    if version == null || several && !ahead_proof(value, version) {
+        grammar_observe(value.inputs.world, GrammarPhase.Reread, true, ahead.items.length, 0);
+        grammar_observe(value.inputs.world, GrammarPhase.Reread, false, ahead.items.length, 0);
+        ahead.resume = value.cursor;
+        ahead_return(value, &ahead.start);
+        syntax_session_pin_revision(&value.pins.grammar, ahead.grammar);
+        syntax_ahead_drop(value);
+        return;
+    }
+    syntax_session_pin_version(&value.pins.version, version);
+    value.direct_declaration = true;
+    var module = bits(FrontendModule*, value.inputs.module);
+    foreach (var &item in &ahead.items) {
+        if !syntax_session_publish(value, item.root, entity_child_at(item.root, 0), item.start, item.end, item.rule, !item.rule) { break; }
+        if module != null { frontend_module_record_grammar(module, item.root, true, candidate); }
+    }
+    syntax_ahead_drop(value);
+}
+
+// True when a declaration has been read. False when the ordinary reader has to go on, with the
+// table for its place or from the first declaration that nobody could speak for.
+fn syntax_ahead(value: SyntaxSession*, structures: ParserStructureCache*): bool {
+    var ahead = &value.ahead;
+    if value.error.length != 0 || value.resource_error != WorkBudgetError.None || value.cursor < ahead.resume
+        || !value.declaration && !value.declarations_only { return false; }
+    // A limited budget has to keep room for the next grammar, so it also gets every table.
+    var budget = compiler_world_work_budget(value.inputs.world);
+    if budget != null && budget.bytes != maxof(usize) { return false; }
+    syntax_session_skip(value, &value.cursor, &value.highlights);
+    if value.cursor != value.source_length && syntax_session_declaration(value, value.cursor) {
+        var place = ahead_place(value);
+        if ahead.items.length == 0 {
+            ahead.start = place;
+            syntax_session_pin_revision(&ahead.grammar, value.pins.grammar);
+            syntax_session_pin_revision(&ahead.ready, value.pins.version.grammar);
+        }
+        var item: SyntaxAheadItem = default;
+        if ahead_take(value, &item) { return true; }
+        if item.root != null { entity_release(item.root); }
+        ahead_return(value, &place);
+    }
+    if ahead.items.length != 0 && value.resource_error == WorkBudgetError.None { ahead_settle(value, structures); }
+    else { syntax_ahead_drop(value); }
+    return false;
+}
+
+// Import readers consume successive declarations in source order. The active version pins its
+// full table. Keep the latest frozen structure for reuse by an equivalent declaration until
+// this reader returns.
+export fn syntax_read_import(opaque: void*): void {
+    var value = bits(SyntaxSession*, opaque);
+    var structures: ParserStructureCache = {world: value.inputs.world,
+        budget: compiler_world_work_budget(value.inputs.world), limit: 1, ..default};
+    defer parser_structure_cache_dispose(&structures);
+    loop {
+        if syntax_ahead(value, &structures) { continue; }
+        var root = syntax_session_next(value, &structures);
+        if root == null { return; }
+        entity_release(root);
+    }
+}

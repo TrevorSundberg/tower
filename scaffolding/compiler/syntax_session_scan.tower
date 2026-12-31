@@ -101,6 +101,9 @@ fn syntax_session_read(stream: ParserStream*, value: SyntaxSession*, host: Synta
     *id = result.id;
     *start = result.start + input.base;
     *length = result.length;
+    if value.ahead.recording && result.id != SyntaxTokenId.End {
+        value.ahead.failed ||= !value.ahead.tokens.push({id: result.id, start: result.start, end: result.start + result.length});
+    }
     if result.resource_error != WorkBudgetError.None {
         if value.resource_error == WorkBudgetError.None { value.resource_error = result.resource_error; }
         parser_stream_resource_fail(stream, result.resource_error);

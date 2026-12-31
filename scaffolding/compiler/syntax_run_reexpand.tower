@@ -24,7 +24,7 @@ export fn syntax_run_version(world: void*, source: FrontendRevision*, diagnostic
     defer frontend_revision_release(seed);
     var budget = compiler_world_work_budget(world);
     if budget != null && budget.bytes != maxof(usize) { return syntax_version_build(world, source, seed, diagnostic); }
-    return syntax_version_build_reusing(world, source, seed, diagnostic, syntax_world_structures(world, seed));
+    return syntax_version_build_reusing(world, source, seed, diagnostic, syntax_world_structures(world, seed), false);
 }
 
 export fn syntax_run_render(version: SyntaxVersion*, rule: SyntaxExpansionRule*, site: void*, trace: void*,

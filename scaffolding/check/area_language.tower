@@ -122,6 +122,11 @@ fn parser_tests(check: Check*): void {
     parser_test(check, "lr_analysis", 29, "language/lr_grammar {parser}");
     parser_test(check, "syntax_live_attributes_test", 6, "{parser}");
     parser_test(check, "syntax_emission_entry_test", 1, "{parser}");
+    // One table for many declarations: the same result as with a table for each, and how many.
+    parser_test(check, "read_ahead", 16, "{parser}");
+    native_test_rows(check, {name: "language/read_ahead_language.tower", with: "TOWER_LANGUAGE_ROOT={scaffolding}",
+        reads: "{scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower", ..default},
+        "tests/read_ahead_language.tower", "", 6, "{parser}");
     native_test_rows(check, {name: "language/backend_execution_index_test.tower", with: "TOWER_EXECUTION_INDEX_ROOT={scaffolding}",
         reads: "{scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower {scaffolding}/tests/backend_execution_roots.tower", ..default},
         "tests/backend_execution_index_test.tower", "", 1, "{parser}");

@@ -37,6 +37,8 @@ extern fn lexicon_bind_identifier(value: void*, table: LexerTable*): void;
 extern fn syntax_replacement_candidate(owner: void*, category: u8*): SyntaxReplacement*;
 extern fn syntax_replacement_host(owner: void*): void*;
 extern fn syntax_replacement_sequence(owner: void*): void*;
+extern fn syntax_replacement_witness(owner: void*): bool;
+extern fn syntax_witness_template(table: void*, lexicon: void*, source: u8*, size: usize, tokens: SyntaxRecentToken*, count: usize): bool;
 extern fn syntax_replacement_tree(owner: void*, tree: void*): void;
 extern fn syntax_replacement_error(owner: void*, error: u8*): void;
 extern fn syntax_replacement_resource_fail(owner: void*, error: WorkBudgetError): void;
@@ -157,7 +159,9 @@ export fn syntax_replacement_attempt_prepared(context: void*, category: u8*, str
     var previous = cache == null ? null : template_prepared(cache, version, &text, capture_key);
     var built: SyntaxVersion* = null;
     defer syntax_version_release(built);
-    var status = template_compile(version, &text, structures, &product, previous, cache == null ? null : &built);
+    var status = template_compile(version, &text, structures, &product, previous, cache == null ? null : &built,
+        syntax_replacement_witness(owner) ? &replacement.steady : null);
+    replacement.attempts++;
     if built != null {
         var entry = &cache.entries[cache.next];
         syntax_session_pin_version(&entry.grammar, built);
@@ -240,11 +244,12 @@ fn template_prepare_table(grammar: SyntaxVersion*, text: SyntaxTemplateText*, st
 // with typed holes. `version` stays live until remapping completes; the
 // caller owns the detached tree only after the complete parse succeeds.
 export fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*): u32 {
-    return template_compile(version, text, structures, product, null, null);
+    return template_compile(version, text, structures, product, null, null, null);
 }
 
 fn template_compile(version: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*,
-    previous: SyntaxVersion*, built: SyntaxVersion**): u32 {
+    previous: SyntaxVersion*, built: SyntaxVersion**, steady: bool*): u32 {
+    if steady != null { *steady = false; }
     product.offset = text.base;
     if text.length > maxof(usize) - text.base || text.count > convert(usize, SyntaxTokenId.End) - convert(usize, SyntaxTokenId.Hole)
         || text.count != 0 && text.captures == null {
@@ -298,6 +303,7 @@ fn template_compile(version: SyntaxVersion*, text: SyntaxTemplateText*, structur
     if recognizer is null { return template_product_error(product, resource_error, "Unable to allocate replacement recognizer"); }
     defer parser_recognizer_destroy(recognizer);
     session.recognizer = bits(void*, recognizer);
+    session.ahead.recording = steady != null;
     var root: void* = null;
     defer { if root is not null { entity_release(root); } }
     var running = true;
@@ -344,5 +350,9 @@ fn template_compile(version: SyntaxVersion*, text: SyntaxTemplateText*, structur
         return template_product_error(product, WorkBudgetError.Invalid, "Unable to detach replacement template");
     }
     product.tree = body;
+    if steady != null {
+        var read = &session.ahead;
+        *steady = !read.failed && syntax_witness_template(grammar.table, grammar.lexicon, text.text, text.length, read.tokens.data, read.tokens.length);
+    }
     return TemplateAttemptReady;
 }

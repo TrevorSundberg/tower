@@ -1,0 +1,100 @@
+import tower;
+import library.testing;
+import .library.vector;
+import .library.work_budget;
+import .compiler.component_kinds;
+import .compiler.grammar_types;
+import .compiler.syntax_session_types;
+import .compiler.syntax_types;
+
+// Every program starts with the files of the language, so all of them pay for its tables. The
+// reader builds one table for many declarations as long as it can prove that nothing is lost
+// (compiler/syntax_session_ahead.tower). Without a proof it reads the declarations again and
+// builds a table for each. That is right, but it costs seconds. This test notices it.
+
+extern fn compiler_world_create_result(lanes: usize, budget: WorkBudget*, world: void**): WorkBudgetError;
+extern fn compiler_world_dispose(world: void*): bool;
+extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
+extern fn compiler_node_get(node: void*, kind: u32): void*;
+extern fn frontend_modules_create(): void*;
+extern fn frontend_modules_bind_world(environment: void*, world: void*): bool;
+extern fn frontend_modules_configure(environment: void*, entry: u8*, library: u8*): void;
+extern fn frontend_modules_destroy(environment: void*): void;
+extern fn frontend_module_root_world(world: void*, source: u8*, environment: void*): void*;
+extern fn frontend_module_session(module: void*): void*;
+extern fn frontend_module_destroy(module: void*): void;
+extern fn frontend_world_clear(world: void*): bool;
+extern fn syntax_read_import(session: void*): void;
+extern fn syntax_get_error(session: void*): u8*;
+extern fn getenv(name: u8*): u8*;
+extern fn puts(text: u8*): i32;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
+extern fn fread(data: void*, size: usize, count: usize, file: void*): usize;
+
+struct Counted { tables: usize; again: usize; }
+
+fn counted_event(context: void*, phase: GrammarPhase, entering: bool, rules: usize, tokens: usize): void {
+    var value = bits(Counted*, context);
+    if entering && phase == GrammarPhase.Build { value.tables++; }
+    if entering && phase == GrammarPhase.Reread { value.again++; }
+}
+
+fn text_add(out: vector(u8)*, text: u8*): void { for (var i: usize = 0; text[i] != 0; ++i) { assert(out.push(text[i]), "Memory for a path"); } }
+
+fn read_language(world: void*, modules: void*, folder: u8*, name: u8*): void {
+    var path: vector(u8) = default;
+    var text: vector(u8) = default;
+    defer { path.dispose(); text.dispose(); }
+    text_add(&path, folder); text_add(&path, "/"); text_add(&path, name);
+    assert(path.push(0), "Memory for a path");
+    var file = fopen(path.data, "rb");
+    if file == null { puts(path.data); }
+    assert(file != null, "A file of the language");
+    var part: u8[4096];
+    loop {
+        var count = fread(bits(void*, &part[0]), 1, countof(part), file);
+        if count == 0 { break; }
+        for (var i = 0 .. count) { assert(text.push(part[i]), "Memory for a file"); }
+    }
+    fclose(file);
+    assert(text.push(0), "Memory for a file");
+
+    var counted: Counted = default;
+    compiler_world_grammar(world).observer = {context: bits(void*, &counted), event: counted_event};
+    frontend_modules_configure(modules, path.data, folder);
+    var module = frontend_module_root_world(world, text.data, modules);
+    assert(module != null, "Module of a language file");
+    var session = bits(SyntaxSession*, frontend_module_session(module));
+    syntax_read_import(bits(void*, session));
+    compiler_world_grammar(world).observer = default;
+    var error = syntax_get_error(bits(void*, session));
+    if error[0] != 0 { puts(error); }
+    assert(error[0] == 0, "The language has no error");
+    var declarations: usize = 0;
+    foreach (var item in &bits(SyntaxNode*, compiler_node_get(session.inputs.document, CompilerSyntax)).items) {
+        if compiler_node_get(item, CompilerSyntax) != null { declarations++; }
+    }
+    if counted.again != 0 || counted.tables * 4 > declarations { puts(path.data); }
+    assert(counted.again == 0, "The reader has to go back in this file: a declaration or its replacement has no proof");
+    assert(counted.tables * 4 <= declarations, "This file needs too many tables: how many of its rules replace others?");
+    frontend_module_destroy(module);
+}
+
+test() {
+    var folder = getenv("TOWER_LANGUAGE_ROOT");
+    assert(folder != null && folder[0] != 0, "TOWER_LANGUAGE_ROOT names the folder of tower.tower");
+    var budget: WorkBudget = default;
+    var world: void* = null;
+    assert(work_budget_init(&budget, 1, maxof(usize), 1), "Budget for a reader");
+    assert(compiler_world_create_result(1, &budget, &world) == WorkBudgetError.None, "World for a reader");
+    var modules = frontend_modules_create();
+    assert(frontend_modules_bind_world(modules, world), "Environment for a reader");
+    // The files that import others come after them, so the first one that fails is to blame.
+    read_language(world, modules, folder, "bedrock.tower");
+    read_language(world, modules, folder, "foundation_syntax.tower");
+    read_language(world, modules, folder, "tower.tower");
+    frontend_modules_destroy(modules);
+    assert(frontend_world_clear(world) && compiler_world_dispose(world), "Everything of the reader is given back");
+    assert(budget.live == 0 && budget.used_bytes == 0 && work_budget_dispose(&budget), "Its memory too");
+}

@@ -55,6 +55,39 @@ struct SyntaxRecentToken { id: u32; start: usize; end: usize; }
 // A table rooted at one rule of a grammar version, for operands that select it.
 struct SyntaxOperandTable { base: SyntaxVersion*; name: vector(u8); version: SyntaxVersion*; }
 
+// What the reader goes back to when it has read too far ahead.
+struct SyntaxAheadPlace {
+    cursor: usize;
+    highlights: usize;
+    error_offset: usize;
+    revision: usize;
+    declaration: bool;
+    group: bool;   // appendix_group and
+    prefix: usize; // source_prefix of the module
+    tokens: usize; // The number of rows in SyntaxAhead.
+    births: usize;
+}
+
+// A declaration that was read with an older table, and its tokens. `known` is the number of
+// tokens that the grammar of its place has. `colors` asks to cut its replacement again.
+struct SyntaxAheadItem { root: void*; start: usize; end: usize; first: usize; count: usize; known: usize; rule: bool; colors: bool; }
+
+// Which of the declarations has brought an alternative to the grammar, from one on.
+struct SyntaxAheadBirth { alternative: void*; step: usize; }
+
+// Declarations that wait for a table that speaks for all of them: syntax_session_ahead.tower.
+struct SyntaxAhead {
+    items: vector(SyntaxAheadItem);
+    tokens: vector(SyntaxRecentToken);
+    births: vector(SyntaxAheadBirth);
+    start: SyntaxAheadPlace;
+    grammar: FrontendRevision*; // At the start.
+    ready: FrontendRevision*;   // After the last item, without rules that wait for others.
+    resume: usize;              // Up to here each declaration gets its own table.
+    recording: bool;
+    failed: bool;
+}
+
 struct SyntaxSession {
     storage: WorkBuffer;
     inputs: SyntaxSessionInputs;
@@ -95,6 +128,7 @@ struct SyntaxSession {
     recent: SyntaxRecentToken[8];
     recent_next: usize;
     recent_count: usize;
+    ahead: SyntaxAhead;
 }
 
 // The k-th most recent token, counting from one.

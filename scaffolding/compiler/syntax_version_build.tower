@@ -112,11 +112,12 @@ export fn syntax_version_lexicon_result(value: SyntaxVersion*, error: WorkBudget
 
 extern fn syntax_world_template_structures(world: void*, bedrock: FrontendRevision*): ParserStructureCache*;
 
-fn syntax_version_replacements(value: SyntaxVersion*, diagnostic: SyntaxVersionDiagnostic*, shared: ParserStructureCache*): bool {
+fn syntax_version_replacements(value: SyntaxVersion*, diagnostic: SyntaxVersionDiagnostic*, shared: ParserStructureCache*, witness: bool): bool {
     diagnostic.fallback = "Unable to allocate replacement preparation storage";
     var owner = syntax_replacement_owner_create(bits(void*, value), bits(SyntaxEmission*, value.emission), value.kinds.syntax, value.kinds.`match`);
     if owner is null { diagnostic.resource_error = WorkBudgetError.Memory; return false; }
     value.replacements = bits(void*, owner);
+    owner.witness = witness;
     var plan: SyntaxReplacementPlan = {
         rules: value.grammar.rules.data, count: value.grammar.rules.length,
         current_source: diagnostic.current_source,
@@ -136,10 +137,12 @@ fn syntax_version_replacements(value: SyntaxVersion*, diagnostic: SyntaxVersionD
 }
 
 export fn syntax_version_build(world: void*, source: FrontendRevision*, bedrock: FrontendRevision*, diagnostic: SyntaxVersionDiagnostic*): SyntaxVersion* {
-    return syntax_version_build_reusing(world, source, bedrock, diagnostic, null);
+    return syntax_version_build_reusing(world, source, bedrock, diagnostic, null, false);
 }
 
-fn syntax_version_build_reusing(world: void*, source: FrontendRevision*, bedrock: FrontendRevision*, diagnostic: SyntaxVersionDiagnostic*, reuse: ParserStructureCache*): SyntaxVersion* {
+// A `witness` also finds out which replacements smaller grammars would read the same way.
+fn syntax_version_build_reusing(world: void*, source: FrontendRevision*, bedrock: FrontendRevision*, diagnostic: SyntaxVersionDiagnostic*,
+    reuse: ParserStructureCache*, witness: bool): SyntaxVersion* {
     diagnostic.resource_error = WorkBudgetError.None;
     if diagnostic.text_storage.data != null { syntax_version_diagnostic_dispose(diagnostic); }
     diagnostic.text.length = 0;
@@ -185,7 +188,7 @@ fn syntax_version_build_reusing(world: void*, source: FrontendRevision*, bedrock
     // Finite ledgers must keep their headroom for the next grammar.
     var templates = reuse != null && (table.budget == null || table.budget.bytes == maxof(usize))
         ? syntax_world_template_structures(world, bedrock) : null;
-    if !syntax_version_replacements(value, diagnostic, templates) { return null; }
+    if !syntax_version_replacements(value, diagnostic, templates, witness) { return null; }
     diagnostic.fallback = "";
     published = true;
     return value;

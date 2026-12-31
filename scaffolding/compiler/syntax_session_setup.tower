@@ -21,6 +21,7 @@ import .library.work_budget_types;
 
 extern fn abort(): void;
 extern fn compiler_world_work_budget(world: void*): WorkBudget*;
+extern fn syntax_read_import(session: void*): void;
 
 fn syntax_session_resource_fail(value: SyntaxSession*, error: WorkBudgetError): void {
     if value.resource_error == WorkBudgetError.None { value.resource_error = error; }
@@ -171,11 +172,7 @@ export fn syntax_baseline_install(world: void*, environment: void*, source: u8*,
     var session = syntax_session_open_result(world, environment, source, null, foundation ? SyntaxBedrockBaseline : SyntaxSeedBaseline, &diagnostic.resource_error);
     if session == null { diagnostic.fallback = "Unable to acquire syntax session resources"; return false; }
     defer syntax_destroy(bits(void*, session));
-    loop {
-        var root = syntax_next(bits(void*, session));
-        if root is null { break; }
-        entity_release(root);
-    }
+    syntax_read_import(bits(void*, session));
     if session.error.length != 0 || session.resource_error != WorkBudgetError.None {
         diagnostic.resource_error = session.resource_error;
         if session.resource_error != WorkBudgetError.None { diagnostic.fallback = session.error_fallback ?? "Unable to acquire syntax resources"; }

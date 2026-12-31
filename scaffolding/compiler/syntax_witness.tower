@@ -1,0 +1,426 @@
+import tower;
+import frontend_diagnostic_types;
+import lexer_table;
+import lr_analysis;
+import lr_parser;
+import lr_runtime;
+import lr_types;
+import parser_markers;
+import parser_table_types;
+import syntax_emission;
+import syntax_emission_lexical;
+import syntax_emission_types;
+import syntax_lexer;
+import syntax_session_types;
+import syntax_template_types;
+import syntax_types;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+
+// The table of the last grammar speaks for grammars that got no table.
+//
+// Let G0, G1, ... Gn be grammars of which each has all that the one before has: rules,
+// alternatives, tokens and literals, with the same precedences. G0 and Gn have tables. A reader
+// that builds all tables stops at the first conflict, and reads the text after the last
+// declaration of Gk with the table of Gk. The functions here find out from Gn's table that G1
+// to G(n-1) have no conflict and that they read the text as G0 did.
+//
+// Conflicts. After the same symbols a state of Gk holds some of the items that Gn's state
+// holds. When no state of Gn holds two finished productions, no state of Gk does, so Gk never
+// has to choose between two reductions. This has to be looked up, because Gk can have such a
+// conflict where Gn has none: one state of Gk can stand for several states of Gn.
+// When Gk can both shift t and reduce r after some symbols, then Gn can do both there too. Gn
+// has a table, so precedence decided: r has one, and all items that shift t have one in common.
+// Gk has the same r and some of these items there. It decides the same way and has a table.
+//
+// Productions. The way in which G0 read a text is open to Gk and Gn as well. They can only leave
+// it where two actions are possible for the same token, which are a shift and a reduction, and
+// precedence decides. So Gn's table reads the text and looks at each state on the way: when none
+// holds a finished production with a precedence beside an item with a precedence that shifts the
+// next token, then this is the only way, for all of them.
+//
+// Tokens. Gk's lexer knows some of the spellings that Gn's lexer knows, in the same order. Some
+// of them only count where the state accepts them, and Gk's state may accept one that Gn's state
+// refuses: one state of Gk can stand for several of Gn, and Gk may ask for the token before a
+// reduction that Gn does without asking. But then Gn's state can shift the spelling too, or
+// it holds a finished production that the spelling can follow in some state of Gn. A spelling
+// that could win against the token that was read, and that is accepted in this wide sense in one
+// of the states between the last token and this one, is an objection.
+//
+// An objection is no error in the grammar. The reader then builds every table.
+struct SyntaxWitness {
+    runtime: LRRuntime*;
+    states: ParserHostState*;
+    lexicon: SyntaxLexicon*;
+    finished: vector(usize); // The finished production of each state, or lr_none().
+    follow: vector(u64);     // For each production, the terminals with an action where it is finished.
+    words: usize;            // of `follow` for one production
+    literals: usize;         // Literals have the numbers from SyntaxTokenId.Literal on.
+    places: vector(usize);   // Where the literals begin that start with each byte, and their end.
+    // For the bodies of replacements: what G0 did not know.
+    tokens: usize;           // Tokens from this one on are new.
+    fresh: vector(bool);     // For each literal, whether it is new.
+    body: usize;             // The production of GrammarTemplate, or lr_none() when a language has changed it.
+    character: LexiconToken*;
+    colors: bool;            // The last body holds a word that G0 did not know.
+}
+
+// A token of the text, and the spellings that could win against it.
+struct SyntaxWitnessToken {
+    id: u32;
+    start: usize;
+    length: usize;
+    rivals: u32[16];
+    count: usize;
+}
+
+fn syntax_witness_dispose(value: SyntaxWitness*): void {
+    value.finished.dispose();
+    value.follow.dispose();
+    value.places.dispose();
+    value.fresh.dispose();
+    *value = default;
+}
+
+fn witness_mark(row: u64*, first: u32, last: u32, base: u32, count: usize, offset: usize): void {
+    if last < base || count == 0 { return; }
+    var low = first > base ? convert(usize, first - base) : 0;
+    var high = convert(usize, last - base);
+    if high >= count { high = count - 1; }
+    for (var i = low; i <= high; ++i) {
+        var bit = offset + i;
+        row[bit / 64] |= convert(u64, 1) << convert(u64, bit % 64);
+    }
+}
+
+fn witness_marks(value: SyntaxWitness*, production: usize, first: u32, last: u32): void {
+    var row = &value.follow.data[production * value.words];
+    var tokens = value.lexicon.tokens.length;
+    witness_mark(row, first, last, SyntaxTokenId.Name, 2, 0);
+    witness_mark(row, first, last, SyntaxTokenId.Token, tokens, 2);
+    witness_mark(row, first, last, SyntaxTokenId.Literal, value.literals, 2 + tokens);
+}
+
+fn witness_follows(value: SyntaxWitness*, production: usize, id: u32): bool {
+    var tokens = value.lexicon.tokens.length;
+    var bit = id >= SyntaxTokenId.Literal ? 2 + tokens + convert(usize, id - SyntaxTokenId.Literal)
+        : id >= SyntaxTokenId.Token ? 2 + convert(usize, id - SyntaxTokenId.Token) : convert(usize, id - SyntaxTokenId.Name);
+    if bit >= value.words * 64 { return true; }
+    return ((value.follow.data[production * value.words + bit / 64] >> convert(u64, bit % 64)) & 1) != 0;
+}
+
+fn witness_literals(value: SyntaxWitness*): bool {
+    var rows = &value.lexicon.literals;
+    if !value.places.reserve(257) { return false; }
+    value.places.length = 257;
+    var next: usize = 0;
+    for (var i = 0 .. rows.length) {
+        var row = &rows.data[i];
+        if row.length == 0 || row.id < SyntaxTokenId.Literal { return false; }
+        var number = convert(usize, row.id - SyntaxTokenId.Literal) + 1;
+        if number > value.literals { value.literals = number; }
+        var byte = convert(usize, row.text[0]);
+        if byte + 1 < next { return false; } // The lexicon has its literals in order.
+        while next <= byte { value.places.data[next++] = i; }
+    }
+    while next < 257 { value.places.data[next++] = rows.length; }
+    return true;
+}
+
+// False when the table cannot speak for others, or when there is no memory for it.
+fn syntax_witness_open(value: SyntaxWitness*, table: ParserHostTable*, lexicon: SyntaxLexicon*): bool {
+    var runtime = bits(LRRuntime*, table.runtime);
+    *value = {runtime: runtime, states: table.states.data, lexicon: lexicon, body: lr_none(), ..default};
+    if !witness_literals(value) { return false; }
+    var count = table.states.length;
+    var rules = runtime.rules.data;
+    value.words = (2 + lexicon.tokens.length + value.literals + 63) / 64;
+    var words = runtime.rules.length * value.words;
+    if !value.finished.reserve(count) || !value.follow.reserve(words) { return false; }
+    value.finished.length = count;
+    value.follow.length = words;
+    fill(value.follow.data, 0, words * sizeof(u64));
+    for (var state = 0 .. count) {
+        var items = &table.states.data[state].contexts;
+        var found = lr_none();
+        for (var i = 0 .. items.length) {
+            var item = &items.data[i];
+            if item.term != rules[item.production].count { continue; }
+            if found != lr_none() && found != item.production { return false; }
+            found = item.production;
+        }
+        value.finished.data[state] = found;
+        if found == lr_none() { continue; }
+        var actions = &runtime.states.data[state].row.actions;
+        for (var i = 0 .. actions.length) { witness_marks(value, found, actions.data[i].first, actions.data[i].last); }
+        // A row has no action for a token that precedence takes from both sides.
+        for (var i = 0 .. items.length) {
+            var item = &items.data[i];
+            if item.terminal { witness_marks(value, found, item.first, item.last); }
+        }
+    }
+    return true;
+}
+
+// Compares the literals and tokens of G0, which are in `older`, with those of the table.
+fn syntax_witness_since(value: SyntaxWitness*, older: SyntaxEmission*, tokens: usize, newer: SyntaxEmission*): bool {
+    var rows = &value.lexicon.literals;
+    if !value.fresh.reserve(rows.length) { return false; }
+    value.fresh.length = rows.length;
+    for (var i = 0 .. rows.length) { value.fresh.data[i] = syntax_emission_literal(older, rows.data[i].text) == SyntaxTokenId.End; }
+    value.tokens = tokens;
+    value.body = syntax_emission_find_name(newer, "GrammarTemplate", 0);
+    var character = syntax_emission_terminal(newer, "GrammarCharacter");
+    foreach (var &entry in &value.lexicon.tokens) { if entry.id == character { value.character = entry; } }
+    return value.character != null;
+}
+
+// Does an item of the state shift the token? With `ranked`, an item that has a precedence.
+fn witness_shifts(value: SyntaxWitness*, state: usize, id: u32, ranked: bool): bool {
+    var items = &value.states[state].contexts;
+    for (var i = 0 .. items.length) {
+        var item = &items.data[i];
+        if item.terminal && item.first <= id && id <= item.last
+            && (!ranked || value.runtime.rules.data[item.production].precedence != 0) { return true; }
+    }
+    return false;
+}
+
+fn witness_accepts(value: SyntaxWitness*, state: usize, id: u32): bool {
+    var production = value.finished.data[state];
+    return production != lr_none() && witness_follows(value, production, id) || witness_shifts(value, state, id, false);
+}
+
+// Would precedence have to decide between two actions for the token?
+fn witness_ranked(value: SyntaxWitness*, state: usize, id: u32): bool {
+    var production = value.finished.data[state];
+    return production != lr_none() && value.runtime.rules.data[production].precedence != 0 && witness_shifts(value, state, id, true);
+}
+
+fn witness_rival(word: SyntaxWitnessToken*, id: u32): bool {
+    if word.count == countof(word.rivals) { return false; }
+    word.rivals[word.count++] = id;
+    return true;
+}
+
+// Finds the token in this lexicon, and its rivals. The caller also looks up which token this
+// table chooses. That covers all spellings that win without asking the state.
+fn witness_token(value: SyntaxWitness*, source: u8*, size: usize, declaration: bool, word: SyntaxWitnessToken*): bool {
+    var literal = word.id >= SyntaxTokenId.Literal;
+    var literals = value.lexicon.literals.data;
+    var byte = convert(usize, source[word.start]);
+    var from = value.places.data[byte];
+    var end = value.places.data[byte + 1];
+    if literal {
+        word.id = SyntaxTokenId.End;
+        for (var i = from .. end) {
+            if literals[i].length == word.length && lexicon_prefix(source, size, word.start, literals[i].text, word.length) { word.id = literals[i].id; }
+        }
+        if word.id == SyntaxTokenId.End { return false; }
+    }
+    var tokens = &value.lexicon.tokens;
+    var own = tokens.length;
+    for (var i = 0 .. tokens.length) { if tokens.data[i].id == word.id { own = i; } }
+    if own == tokens.length && !literal { return false; }
+    for (var i = 0 .. tokens.length) {
+        if i == own { continue; }
+        var entry = &tokens.data[i];
+        var length = lex_table_match(entry.table, source, size, word.start);
+        // A literal wins against tokens of its length.
+        if length < word.length || length == word.length && literal { continue; }
+        var wins = length > word.length;
+        if !entry.contextual {
+            if wins { return false; }
+            // A contextual token takes the place of an earlier one that the state refuses.
+            wins = tokens.data[own].contextual && i < own && !(tokens.data[own].before_identifier && entry.id == SyntaxTokenId.Name);
+        } else {
+            // The state accepts the token that was read, so of the same length only an earlier
+            // one can win, or one that goes before names.
+            wins ||= i < own || entry.before_identifier && word.id == SyntaxTokenId.Name;
+        }
+        if wins && !witness_rival(word, entry.id) { return false; }
+    }
+    // Outside of declarations a literal needs no state.
+    if !declaration { return true; }
+    for (var i = from .. end) {
+        var row = &literals[i];
+        if row.length < word.length || row.length == word.length && literal || !lexicon_prefix(source, size, word.start, row.text, row.length) { continue; }
+        if !witness_rival(word, row.id) { return false; }
+    }
+    return true;
+}
+
+// Outside of declarations the lexer picks spaces and comments like all other tokens.
+fn witness_trivia(value: SyntaxWitness*, source: u8*, size: usize, from: usize, to: usize, state: usize): bool {
+    while from < to {
+        var choice: LexiconChoice;
+        lexicon_choose(value.lexicon, source, size, from, false, value.runtime, state, &choice);
+        if !choice.skipped || choice.length == 0 { return false; }
+        foreach (var &entry in &value.lexicon.tokens) {
+            if entry.contextual && entry.id != choice.id && witness_accepts(value, state, entry.id)
+                && lex_table_match(entry.table, source, size, from) >= choice.length { return false; }
+        }
+        from += choice.length;
+    }
+    return from == to;
+}
+
+// Adds a number to a short list in rising order. False when the list is full.
+fn witness_insert(list: usize*, count: usize*, limit: usize, number: usize): bool {
+    var at: usize = 0;
+    while at < *count && list[at] < number { at++; }
+    if at < *count && list[at] == number { return true; }
+    if *count == limit { return false; }
+    for (var i = *count; i > at; --i) { list[i] = list[i - 1]; }
+    list[at] = number;
+    *count += 1;
+    return true;
+}
+
+fn witness_remove(list: usize*, count: usize*): usize {
+    var first = list[0];
+    *count -= 1;
+    for (var i = 0 .. *count) { list[i] = list[i + 1]; }
+    return first;
+}
+
+// Does the state only stand behind the first brace of a replacement?
+fn witness_inside(value: SyntaxWitness*, state: usize): bool {
+    var items = &value.states[state].contexts;
+    var found = false;
+    for (var i = 0 .. items.length) {
+        var item = &items.data[i];
+        if item.term == 0 { continue; }
+        if item.production != value.body || item.term != 1 { return false; }
+        found = true;
+    }
+    return found;
+}
+
+// The body of a replacement takes every token, so a grammar on the way may cut its text at other
+// places than G0 did, and still only the end counts. This follows all cuts at once: at each open
+// place what G0 finds there, and each longer spelling that came later. A brace counts when no
+// cut goes beyond it and nothing longer begins there.
+fn witness_body(value: SyntaxWitness*, source: u8*, size: usize, body: SyntaxHoleRange*): bool {
+    var open: usize[8] = default;
+    var count: usize = 1;
+    var depth: usize = 1;
+    open[0] = body.start + 1;
+    while count != 0 {
+        var place = witness_remove(&open[0], &count);
+        var trivia: LexiconChoice;
+        lexicon_skip(value.lexicon, source, size, place, &trivia);
+        if trivia.length != 0 {
+            if !witness_insert(&open[0], &count, countof(open), place + trivia.length) { return false; }
+            continue;
+        }
+        if place >= body.end { return false; }
+        var longer: usize[8] = default;
+        var news: usize = 0;
+        var known = lex_table_match(value.character.table, source, size, place);
+        for (var i = 0 .. value.lexicon.tokens.length) {
+            var entry = &value.lexicon.tokens.data[i];
+            if entry.contextual || entry.skipped { continue; }
+            var length = lex_table_match(entry.table, source, size, place);
+            if i < value.tokens { if length > known { known = length; } }
+            else if length != 0 && !witness_insert(&longer[0], &news, countof(longer), length) { return false; }
+        }
+        var byte = convert(usize, source[place]);
+        for (var i = value.places.data[byte] .. value.places.data[byte + 1]) {
+            var row = &value.lexicon.literals.data[i];
+            if !lexicon_prefix(source, size, place, row.text, row.length) { continue; }
+            if !value.fresh.data[i] { if row.length > known { known = row.length; } }
+            else if !witness_insert(&longer[0], &news, countof(longer), row.length) { return false; }
+        }
+        if known == 0 { return false; }
+        value.colors ||= news != 0;
+        while news != 0 && longer[0] <= known { witness_remove(&longer[0], &news); }
+        if known == 1 && (byte == b'{' || byte == b'}') {
+            if news != 0 || count != 0 { return false; }
+            if byte == b'{' { depth++; } else { depth--; }
+            if depth == 0 { return place + 1 == body.end; }
+        }
+        if !witness_insert(&open[0], &count, countof(open), place + known) { return false; }
+        for (var i = 0 .. news) { if !witness_insert(&open[0], &count, countof(open), place + longer[i]) { return false; } }
+    }
+    return false;
+}
+
+// Reads the text with this table and says whether all grammars from G0 on read these tokens with
+// the same productions. `tokens` are the ones that were read. A literal may have another number
+// here. A declaration ends without a look at what follows. `body` spans the replacement of a
+// declaration with its braces, or nothing.
+fn syntax_witness_read(value: SyntaxWitness*, source: u8*, size: usize, tokens: SyntaxRecentToken*, count: usize,
+    body: SyntaxHoleRange*, declaration: bool): bool {
+    var error = WorkBudgetError.None;
+    var control = lr_parser_create_result(value.runtime, declaration, false, &error);
+    if control == null { return false; }
+    defer lr_parser_destroy(control);
+    var place: usize = 0;
+    var bodies = body != null && body.end != 0;
+    value.colors = false;
+    var at: usize = 0;
+    loop {
+        var word: SyntaxWitnessToken = {id: SyntaxTokenId.End, start: size, ..default};
+        var ending = at == count;
+        if !ending {
+            word = {id: tokens[at].id, start: tokens[at].start, length: tokens[at].end - tokens[at].start, ..default};
+            if word.start >= size || word.length == 0 { return false; }
+            if word.id >= SyntaxTokenId.Hole {
+                var trivia: LexiconChoice;
+                lexicon_skip(value.lexicon, source, size, word.start, &trivia);
+                if trivia.length != 0 { return false; }
+            } else if !witness_token(value, source, size, declaration, &word) { return false; }
+        }
+        var asked = false;
+        loop {
+            var state = control.stack.data[control.stack.length - 1].state;
+            if declaration || !asked {
+                for (var i = 0 .. word.count) { if witness_accepts(value, state, word.rivals[i]) { return false; } }
+            }
+            if !declaration && !asked {
+                if !witness_trivia(value, source, size, place, word.start, state) { return false; }
+                asked = ending;
+            }
+            if witness_ranked(value, state, word.id) { return false; }
+            if ending && declaration {
+                // An item that can go on would make a grammar on the way ask for a token.
+                var items = &value.states[state].contexts;
+                for (var i = 0 .. items.length) { if items.data[i].terminal { return false; } }
+            }
+            var step: LRStep;
+            var kind = lr_parser_step(control, asked, word.id, false, word.start, word.length, &step);
+            if kind == ParserAction.NeedInput {
+                if ending { return false; }
+                if word.id < SyntaxTokenId.Hole {
+                    var choice: LexiconChoice;
+                    lexicon_choose(value.lexicon, source, size, word.start, declaration, value.runtime, state, &choice);
+                    if choice.id != word.id || choice.length != word.length { return false; }
+                }
+                asked = true;
+                continue;
+            }
+            if kind == ParserAction.Accept { return ending && !bodies; }
+            if kind != ParserAction.Shift && kind != ParserAction.Reduce || ending && kind == ParserAction.Shift
+                || !lr_parser_commit(control, &step, lr_none(), lr_none()) { return false; }
+            if kind == ParserAction.Shift { break; }
+        }
+        place = word.start + word.length;
+        at++;
+        if !bodies || word.start != body.start { continue; }
+        if !witness_inside(value, control.stack.data[control.stack.length - 1].state) || !witness_body(value, source, size, body) { return false; }
+        while at < count && tokens[at].start + 1 < body.end { at++; }
+        if at == count || tokens[at].start + 1 != body.end { return false; }
+        bodies = false;
+    }
+}
+
+// The same for the text of a replacement, which its own table has just read.
+export fn syntax_witness_template(table: void*, lexicon: void*, source: u8*, size: usize, tokens: SyntaxRecentToken*, count: usize): bool {
+    var value: SyntaxWitness = default;
+    var same = syntax_witness_open(&value, bits(ParserHostTable*, table), bits(SyntaxLexicon*, lexicon))
+        && syntax_witness_read(&value, source, size, tokens, count, null, false);
+    syntax_witness_dispose(&value);
+    return same;
+}

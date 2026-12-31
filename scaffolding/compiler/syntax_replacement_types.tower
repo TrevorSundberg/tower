@@ -19,4 +19,7 @@ struct SyntaxReplacement {
     check_body: void*;
     alternative: void*;
     captures: vector(SyntaxReplacementCapture);
+    // For a grammar that speaks for smaller ones: syntax_witness.tower.
+    attempts: usize; // Categories that were tried.
+    steady: bool;    // The text has only one reading, in the smaller ones too.
 }

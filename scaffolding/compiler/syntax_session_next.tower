@@ -85,10 +85,23 @@ fn syntax_session_fail_static(value: SyntaxSession*, message: u8*): void* {
 fn syntax_session_error_bytes(value: SyntaxSession*, text: u8*, length: usize): void {
     syntax_session_error_assign(value, text, length);
 }
+// The first row that begins at the position or after it. Rows stand in the order of the text.
+fn syntax_session_row(value: SyntaxSession*, position: usize): usize {
+    var rows = &value.highlights.items;
+    var low: usize = 0;
+    var high = rows.length;
+    while low < high {
+        var middle = low + (high - low) / 2;
+        if rows.data[middle].start < position { low = middle + 1; } else { high = middle; }
+    }
+    return low;
+}
+
 fn syntax_session_comments(value: SyntaxSession*, declaration: SyntaxNode*, through: usize): bool {
-    for (var i: usize = 0; i < value.highlights.items.length; ++i) {
+    for (var i = syntax_session_row(value, value.comment_cursor); i < value.highlights.items.length; ++i) {
         var row = &value.highlights.items.data[i];
-        if !syntax_session_text(row.kind, "comment") || row.start < value.comment_cursor || row.end > through { continue; }
+        if row.start >= through { break; }
+        if !syntax_session_text(row.kind, "comment") || row.end > through { continue; }
         if declaration.replacement is not null {
             var body = syntax_session_node(declaration.replacement);
             if row.start >= body.start && row.end <= body.end { continue; }
@@ -156,7 +169,7 @@ fn syntax_session_install(value: SyntaxSession*, candidate: FrontendRevision*, d
         }
     } else {
         grammar_observe(value.inputs.world, GrammarPhase.Build, true, candidate.rules.length, candidate.tokens.length);
-        version = syntax_version_build_reusing(value.inputs.world, candidate, value.pins.bedrock, &diagnostic, declarations);
+        version = syntax_version_build_reusing(value.inputs.world, candidate, value.pins.bedrock, &diagnostic, declarations, false);
         grammar_observe(value.inputs.world, GrammarPhase.Build, false, candidate.rules.length, candidate.tokens.length);
     }
     syntax_session_resource_fail(value, diagnostic.resource_error);
@@ -201,7 +214,9 @@ fn syntax_session_read_declaration(value: SyntaxSession*, construct: void*, rule
         var body = syntax_session_node(construct).replacement;
         if body != null {
             var count: usize;
-            var identifier = syntax_revision_reference(value.pins.version.grammar, "Identifier", 10, 0, &count, syntax_kind);
+            // A reader that is ahead of its table has the grammar of this place.
+            var grammar = value.ahead.ready ?? value.pins.version.grammar;
+            var identifier = syntax_revision_reference(grammar, "Identifier", 10, 0, &count, syntax_kind);
             if identifier != null {
                 entity_retain(identifier);
                 syntax_session_node(body).template_identifier = identifier;
@@ -213,6 +228,77 @@ fn syntax_session_read_declaration(value: SyntaxSession*, construct: void*, rule
         else { syntax_session_error_bytes(value, error.data, error.length); }
     }
     return ready;
+}
+
+// The rest of the module is no source of its own when a rule has [source_appendix].
+fn syntax_session_appendix(value: SyntaxSession*, construct: void*, start: usize): bool {
+    if value.formatting || value.inputs.module == null { return true; }
+    var module = bits(FrontendModule*, value.inputs.module);
+    foreach (var attribute in &syntax_session_node(construct).attributes) {
+        if grammar_attribute_kind(&syntax_session_node(attribute).name) == GrammarAttributeKind.SourceAppendix {
+            if module.source_prefix != module.source.text.length { syntax_session_fail_static(value, "Duplicate source appendix"); return false; }
+            module.source_prefix = start;
+            module.appendix_group = syntax_session_node(attribute).items.length != 0;
+        }
+    }
+    if module.source_prefix < module.source.text.length && module.source_resume == module.source.text.length {
+        // Only a redefinition has a previous spelling to preserve.
+        // New alternatives reserve names from their expansion as usual.
+        var rule_node = syntax_session_node(construct);
+        if !rule_node.append && syntax_revision_rule(value.pins.grammar, rule_node.name.data, rule_node.name.length) != null {
+            foreach (var alt in &rule_node.items) { syntax_session_node(alt).appendix = true; }
+        }
+    }
+    return true;
+}
+
+// Adds a declaration that counts now to the document, with its comments and highlights.
+fn syntax_session_publish(value: SyntaxSession*, root: void*, construct: void*, start: usize, end: usize, rule: bool, lexical: bool): bool {
+    if !value.formatting && value.inputs.module != null {
+        var module = bits(FrontendModule*, value.inputs.module);
+        if module.appendix_group && module.source_resume == module.source.text.length { module.grammar_end = end; }
+    }
+    var declaration = syntax_session_node(construct);
+    declaration.start = start;
+    declaration.end = end;
+    if !syntax_session_comments(value, declaration, end) { return false; }
+    tower_node_attach(root, value.inputs.document);
+    if !vector_push(&syntax_session_node(value.inputs.document).items, construct) {
+        syntax_session_resource_fail(value, WorkBudgetError.Memory);
+        return false;
+    }
+    var capture = false;
+    var name = syntax_session_match(tower_node_get_child_member(construct, "name"));
+    var template_start = end;
+    if declaration.replacement is not null { template_start = syntax_session_node(declaration.replacement).start - 1; }
+    else if declaration.check is not null { template_start = syntax_session_node(declaration.check).start - 1; }
+    for (var i = syntax_session_row(value, start); i < value.highlights.items.length; ++i) {
+        var row = &value.highlights.items.data[i];
+        if row.start >= template_start { break; }
+        if syntax_session_text(row.kind, "comment") { continue; }
+        var attribute_name = false;
+        if syntax_session_text(row.kind, "identifier") {
+            foreach (var attribute in &declaration.attributes) {
+                var span = syntax_session_match(attribute);
+                if span is not null && row.start >= span.start && row.end <= span.start + span.length {
+                    attribute_name = true;
+                    break;
+                }
+            }
+        }
+        if attribute_name {
+            syntax_highlights_style(&value.highlights, i, "attribute");
+            continue;
+        }
+        if syntax_session_text(row.kind, "identifier") {
+            if rule { syntax_highlights_style(&value.highlights, i, capture ? "capture" : "rule"); }
+            else {
+                if lexical && row.start == name.start && row.end == name.start + name.length { syntax_highlights_style(&value.highlights, i, "rule"); }
+            }
+        }
+        capture = row.end - row.start == 1 && value.source[row.start] == 36;
+    }
+    return true;
 }
 
 fn syntax_session_pattern(value: SyntaxSession*, construct: void*): bool {
@@ -586,21 +672,6 @@ export fn syntax_next(opaque: void*): void* {
     return syntax_session_next(bits(SyntaxSession*, opaque), null);
 }
 
-// Import readers consume successive declarations in source order. The active
-// version pins its full table. Keep the latest frozen structure for reuse by
-// an adjacent equivalent declaration until this reader returns.
-export fn syntax_read_import(opaque: void*): void {
-    var value = bits(SyntaxSession*, opaque);
-    var structures: ParserStructureCache = {world: value.inputs.world,
-        budget: compiler_world_work_budget(value.inputs.world), limit: 1, ..default};
-    defer parser_structure_cache_dispose(&structures);
-    loop {
-        var root = syntax_session_next(value, &structures);
-        if root == null { return; }
-        entity_release(root);
-    }
-}
-
 fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache*): void* {
     if value.error.length != 0 || value.resource_error != WorkBudgetError.None { return null; }
     fill(&value.expansion_stats, 0, sizeof(SyntaxSessionExpansionStats));
@@ -722,71 +793,12 @@ fn syntax_session_next(value: SyntaxSession*, declarations: ParserStructureCache
     if lexical || rule {
         value.error_offset = start;
         if !syntax_session_read_declaration(value, construct, rule, skipped) { return null; }
-        if rule && !value.formatting && value.inputs.module != null {
-            var module = bits(FrontendModule*, value.inputs.module);
-            foreach (var attribute in &syntax_session_node(construct).attributes) {
-                if grammar_attribute_kind(&syntax_session_node(attribute).name) == GrammarAttributeKind.SourceAppendix {
-                    if module.source_prefix != module.source.text.length { return syntax_session_fail_static(value, "Duplicate source appendix"); }
-                    module.source_prefix = start;
-                    module.appendix_group = syntax_session_node(attribute).items.length != 0;
-                }
-            }
-            if module.source_prefix < module.source.text.length && module.source_resume == module.source.text.length {
-                // Only a redefinition has a previous spelling to preserve.
-                // New alternatives reserve names from their expansion as usual.
-                var rule_node = syntax_session_node(construct);
-                if !rule_node.append && syntax_revision_rule(value.pins.grammar, rule_node.name.data, rule_node.name.length) != null {
-                    foreach (var alt in &rule_node.items) { syntax_session_node(alt).appendix = true; }
-                }
-            }
-        }
+        if rule && !syntax_session_appendix(value, construct, start) { return null; }
         if lexical && !syntax_session_pattern(value, construct) { return null; }
         if !syntax_session_declare(value, construct, declarations) { return null; }
     }
     if value.declaration {
-        if !value.formatting && value.inputs.module != null {
-            var module = bits(FrontendModule*, value.inputs.module);
-            if module.appendix_group && module.source_resume == module.source.text.length { module.grammar_end = value.cursor; }
-        }
-        var declaration = syntax_session_node(construct);
-        declaration.start = start;
-        declaration.end = value.cursor;
-        if !syntax_session_comments(value, declaration, value.cursor) { return null; }
-        tower_node_attach(root, value.inputs.document);
-        if !vector_push(&syntax_session_node(value.inputs.document).items, construct) {
-            syntax_session_resource_fail(value, WorkBudgetError.Memory);
-            return null;
-        }
-        var capture = false;
-        var name = syntax_session_match(tower_node_get_child_member(construct, "name"));
-        var template_start = lr_none();
-        if declaration.replacement is not null { template_start = syntax_session_node(declaration.replacement).start - 1; }
-        else if declaration.check is not null { template_start = syntax_session_node(declaration.check).start - 1; }
-        for (var i: usize = 0; i < value.highlights.items.length; ++i) {
-            var row = &value.highlights.items.data[i];
-            if row.start < start || row.start >= template_start || syntax_session_text(row.kind, "comment") { continue; }
-            var attribute_name = false;
-            if syntax_session_text(row.kind, "identifier") {
-                foreach (var attribute in &declaration.attributes) {
-                    var span = syntax_session_match(attribute);
-                    if span is not null && row.start >= span.start && row.end <= span.start + span.length {
-                        attribute_name = true;
-                        break;
-                    }
-                }
-            }
-            if attribute_name {
-                syntax_highlights_style(&value.highlights, i, "attribute");
-                continue;
-            }
-            if syntax_session_text(row.kind, "identifier") {
-                if rule { syntax_highlights_style(&value.highlights, i, capture ? "capture" : "rule"); }
-                else {
-                    if lexical && row.start == name.start && row.end == name.start + name.length { syntax_highlights_style(&value.highlights, i, "rule"); }
-                }
-            }
-            capture = row.end - row.start == 1 && value.source[row.start] == 36;
-        }
+        if !syntax_session_publish(value, root, construct, start, value.cursor, rule, lexical) { return null; }
     } else {
         if !value.formatting && value.inputs.module != null {
             var module = bits(FrontendModule*, value.inputs.module);

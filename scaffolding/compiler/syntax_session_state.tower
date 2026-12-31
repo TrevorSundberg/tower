@@ -15,6 +15,7 @@ import .library.work_budget_types;
 extern fn syntax_session_operands_dispose(value: SyntaxSession*): void;
 
 extern fn compiler_buffer_free(memory: void*): void;
+extern fn entity_release(node: void*): usize;
 extern fn compiler_world_work_budget(world: void*): WorkBudget*;
 
 export fn syntax_session_allocate(world: void*, environment: void*): SyntaxSession* {
@@ -46,6 +47,25 @@ export fn syntax_session_suffix(value: SyntaxSession*, text: u8*): u8* {
     return text;
 }
 
+// Forgets the declarations that were read ahead.
+fn syntax_ahead_drop(value: SyntaxSession*): void {
+    var ahead = &value.ahead;
+    foreach (var &item in &ahead.items) { entity_release(item.root); }
+    ahead.items.length = 0;
+    ahead.tokens.length = 0;
+    ahead.births.length = 0;
+    syntax_session_pin_revision(&ahead.grammar, null);
+    syntax_session_pin_revision(&ahead.ready, null);
+}
+
+fn syntax_ahead_dispose(value: SyntaxSession*): void {
+    var ahead = &value.ahead;
+    syntax_ahead_drop(value);
+    ahead.items.dispose();
+    ahead.tokens.dispose();
+    ahead.births.dispose();
+}
+
 export fn syntax_session_progress(value: SyntaxSession*): void {
     value.resource_error = WorkBudgetError.None;
     value.source = value.inputs.source ?. text.data;
@@ -63,6 +83,8 @@ export fn syntax_session_progress(value: SyntaxSession*): void {
     value.declarations_only = true;
     value.comment_cursor = 0;
     value.declaration = false;
+    syntax_ahead_drop(value);
+    value.ahead.resume = 0;
     value.error.length = 0;
     value.error_fallback = null;
     if value.error.data is not null { value.error.data[0] = 0; }
@@ -77,6 +99,7 @@ export fn syntax_destroy(opaque: void*): void {
     lr_completion_destroy(bits(LRCompletion*, value.completion));
     compiler_buffer_free(bits(void*, value.completion_suffix));
     syntax_session_operands_dispose(value);
+    syntax_ahead_dispose(value);
     syntax_version_cache_dispose(&value.cache);
     syntax_session_inputs_dispose(&value.inputs);
     syntax_session_pins_dispose(&value.pins);

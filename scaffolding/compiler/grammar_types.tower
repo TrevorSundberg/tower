@@ -18,7 +18,8 @@ enum GrammarPhase: u32 {
     BodyDiscovery, BodyWave, BodyPrepare, SemanticDeclarations, SemanticQueries,
     SemanticLayout, SemanticKnown, SemanticLifecycle, SemanticFinish,
     SemanticStages, SemanticDispatch, SemanticKernel, SemanticAdmission,
-    SemanticLowering, SemanticPhasePublish, SemanticLifecycleQueries, SemanticDispose, SemanticCaptureRead, Count
+    SemanticLowering, SemanticPhasePublish, SemanticLifecycleQueries, SemanticDispose, SemanticCaptureRead,
+    Reread, Count // Reread: declarations that were read ahead are read again, now with a table for each.
 }
 struct GrammarObserver {
     // Borrowed until the world's synchronous work drains. Coordinator phases

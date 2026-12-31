@@ -91,7 +91,7 @@ fn syntax_version_cached_from(value: SyntaxVersionCache*, world: void*, definiti
     var version = syntax_version_retain(donor);
     if version == null {
         grammar_observe(world, GrammarPhase.Build, true, definitions.rules.length, definitions.tokens.length);
-        version = syntax_version_build_reusing(world, definitions, bedrock, diagnostic, structures ?? &value.structures);
+        version = syntax_version_build_reusing(world, definitions, bedrock, diagnostic, structures ?? &value.structures, false);
         grammar_observe(world, GrammarPhase.Build, false, definitions.rules.length, definitions.tokens.length);
     } else {
         diagnostic.fallback = "";

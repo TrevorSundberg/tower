@@ -34,6 +34,8 @@ struct SyntaxReplacementOwner {
     resource_error: WorkBudgetError;
     failed: bool;
     frozen: bool;
+    witness: bool;
+    steady: bool; // of the selected category
 }
 
 fn replacement_release(node: void*): void {
@@ -179,6 +181,8 @@ export fn syntax_replacement_host(value: SyntaxReplacementOwner*): void* {
     return value.host;
 }
 
+export fn syntax_replacement_witness(value: SyntaxReplacementOwner*): bool { return value.witness; }
+
 export fn syntax_replacement_sequence(value: SyntaxReplacementOwner*): void* {
     return value.sequence;
 }
@@ -234,6 +238,7 @@ export fn syntax_replacement_select(context: void*): void {
         value.uses.data[i] = captures.data[i].uses;
     }
     replacement_release(value.selected);
+    value.steady = value.current.steady;
     value.selected = value.current.tree;
     value.current.tree = null;
 }
@@ -263,6 +268,7 @@ export fn syntax_replacement_commit(context: void*, alternative: usize): void {
     if value.selected is not null {
         current.tree = value.selected;
         value.selected = null;
+        current.steady = value.steady;
         current.category.move(&value.category);
         for(var i: usize = 0; i < current.captures.length; ++i) {
             current.captures.data[i].uses = value.uses.data[i];
