@@ -30,7 +30,8 @@ fn half(value: f32): u16 {
 }
 
 struct Case { layer: u32; enabled: u32; mip: u32; }
-fn variant(i: i32): Case {
+var Cases: u32 = 4;
+fn variant(i: u32): Case {
     if i == 0 { return {1, 1, 1}; }
     if i == 1 { return {2, 1, 0}; }
     if i == 2 { return {1, 0, 1}; }
@@ -44,3 +45,4 @@ var EntriesByte: usize = 8640;
 var EntryStride: usize = 256;
 var LayerByte: usize = 192;
 var StateBytes = EntriesByte + 128 * EntryStride;
+var StateWords = StateBytes / sizeof(u32);

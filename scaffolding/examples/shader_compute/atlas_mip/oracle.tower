@@ -1,19 +1,8 @@
 import tower;
+import library.testing;
 import fixture;
 
-extern fn fopen(path: u8*, mode: u8*): void*;
-extern fn fwrite(data: void*, size: usize, count: usize, file: void*): usize;
-extern fn fclose(file: void*): i32;
-extern fn getenv(name: u8*): u8*;
-extern fn atoi(text: u8*): i32;
-extern fn exit(code: i32): void;
-
-fn write_file(path: u8*, data: void*, size: usize): bool {
-    var file = fopen(path, "wb");
-    if file == null { return false; }
-    var count = fwrite(data, 1, size, file);
-    return fclose(file) == 0 && count == size;
-}
+// What the atlas shader reads and has to write, computed on the CPU one texel at a time.
 
 fn sample(plane: u32, x: u32, y: u32, z: u32, mip: u32, channel: u32): f32 {
     // Two adjacent footprints reproduce Draw's weighted and zero-weight probes.
@@ -35,8 +24,21 @@ fn sample(plane: u32, x: u32, y: u32, z: u32, mip: u32, channel: u32): f32 {
     return convert(f32, (x * 3 + y * 7 + x * y + z * 17 + mip * 43 + channel * 23) % 97 + plane * 100);
 }
 
-fn reference_word(c: Case, image: u32, x: u32, y: u32, z: u32, k: u32, edited: bool): u16 {
-    var guard = half(convert(f32, k + 1));
+// What a device may write into one channel. Vulkan allows a quotient to be off by 2.5 units in
+// the last place, and a number between two halves to become either of them. So a weighted mean
+// has a range. Everything else in the shader is exact for these inputs.
+struct HalfRange { nearest: u16; lowest: u16; highest: u16; }
+fn exactly(value: f32): HalfRange { var word = half(value); return {word, word, word}; }
+fn quotient(value: f32): HalfRange {
+    if value == 0.0 { return exactly(value); }
+    var error: u32 = 3;         // 2.5, and the half unit that `value` itself is off
+    var dropped: u32 = 8191;    // the bits of an f32 that a half has no room for
+    var raw = bits(u32, value);
+    return {half(value), half(bits(f32, (raw - error) & ~dropped)), half(bits(f32, (raw + error + dropped) & ~dropped))};
+}
+
+fn reference_word(c: Case, image: u32, x: u32, y: u32, z: u32, k: u32, edited: bool): HalfRange {
+    var guard = exactly(convert(f32, k + 1));
     if c.enabled == 0 || c.layer != z || x >= OutputWidth || y >= OutputHeight { return guard; }
     var total: f32 = 0.0; var plain: f32 = 0.0; var weighted: f32 = 0.0;
     for (var tap: u32 = 0; tap < 4; tap++) {
@@ -45,15 +47,14 @@ fn reference_word(c: Case, image: u32, x: u32, y: u32, z: u32, k: u32, edited: b
         var v = sample(image - Planes, sx, sy, z, c.mip, k);
         total += w; plain += v; weighted += w * v;
     }
-    if image == Planes && k == 3 { return half(total * (edited ? 0.5 : 0.25)); }
-    return half(total > 0.0 ? weighted / total : plain * 0.25);
+    if image == Planes && k == 3 { return exactly(total * (edited ? 0.5 : 0.25)); }
+    return total > 0.0 ? quotient(weighted / total) : exactly(plain * 0.25);
 }
 
-fn run(): bool {
-    if getenv("ATLAS_CASE") == null { return false; }
-    var c = variant(atoi(getenv("ATLAS_CASE")));
-    var input = alloc(u16, input_words()); if input == null { return false; } defer free(input);
-    var output = alloc(u16, output_words()); if output == null { return false; } defer free(output);
+// `input` gets both planes with their mips and then the outputs as they are before the shader
+// runs, `output` what they may be after it, and `state` the tree. `edited` belongs to the
+// shader whose direct alpha is scaled by one half.
+fn oracle(c: Case, edited: bool, input: u16*, output: HalfRange*, state: u32[StateWords]*): void {
     var n: usize = 0; var dst: usize = 0;
     for (var image: u32 = 0; image < Planes * 2; image++) {
         for (var mip: u32 = 0; mip < (image < Planes ? MipLevels : 1); mip++) {
@@ -64,7 +65,7 @@ fn run(): bool {
                             if image < Planes { input[n] = half(sample(image, x, y, z, mip, k)); }
                             else {
                                 input[n] = half(convert(f32, k + 1));
-                                output[dst] = reference_word(c, image, x, y, z, k, getenv("ATLAS_EDIT") != null);
+                                output[dst] = reference_word(c, image, x, y, z, k, edited);
                                 dst++;
                             }
                             n++;
@@ -74,12 +75,10 @@ fn run(): bool {
             }
         }
     }
-    var state: u32[StateBytes / sizeof(u32)] = default;
+    *state = default;
     var entry: u32 = c.mip == 1 ? 127 : 13;
-    state[EntryIndexByte / sizeof(u32)] = entry;
-    state[EnabledByte / sizeof(u32)] = c.enabled;
-    state[(EntriesByte + convert(usize, entry) * EntryStride + LayerByte) / sizeof(u32)] = bits(u32, convert(f32, c.layer) + 0.5);
-    return n == input_words() && dst == output_words() && write_file("state.bin", bits(void*, &state), sizeof(decltype(state)))
-        && write_file("upload.bin", bits(void*, input), n * sizeof(u16)) && write_file("expected.bin", bits(void*, output), dst * sizeof(u16));
+    (*state)[EntryIndexByte / sizeof(u32)] = entry;
+    (*state)[EnabledByte / sizeof(u32)] = c.enabled;
+    (*state)[(EntriesByte + convert(usize, entry) * EntryStride + LayerByte) / sizeof(u32)] = bits(u32, convert(f32, c.layer) + 0.5);
+    assert(n == input_words() && dst == output_words(), "fills every word");
 }
-exit(run() ? 0 : 1);

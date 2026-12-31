@@ -44,11 +44,14 @@ fn device_opening(device: GpuDevice*): bool {
     return false;
 }
 
-// Before the end: the kind of device, and that its driver found nothing wrong.
+// Before the end: the kind of device, and that the layer which checks every call found nothing
+// wrong. The rows of the check say with TOWER_REQUIRE_VALIDATION that they brought that layer.
 fn device_finished(device: GpuDevice*): void {
     var stats: GpuDeviceStats;
     gpu_device_stats(device, &stats);
     if stats.adapter != GpuAdapterKind.Unknown { program_print(gpu_adapter_kind_name(stats.adapter)); }
     if stats.messages != 0 { program_print(gpu_device_detail(device)); }
     assert(stats.messages == 0, "the driver has no complaints");
+    if stats.validation { program_print("checked by Vulkan's validation layer"); }
+    else { assert(getenv("TOWER_REQUIRE_VALIDATION") == null, "finds Vulkan's validation layer"); }
 }

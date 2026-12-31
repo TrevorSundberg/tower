@@ -6,16 +6,12 @@ every provider of `library.graphics.gpu`. A native host calls
 `record_timed_indirect` from its frame script; the browser appends that call to
 the project entry.
 
-## Headless Vulkan
+## Vulkan without a window
 
-The headless host waits for the fence, hashes the complete 720 × 450 RGBA8 capture and compares it with the CPU fixture. The Khronos validation and synchronization layers must report zero warnings and errors. The indirect example's Makefile builds and validates the three shaders from their Tower sources. On this Linux host, run the reference and hardware checks in separate output directories.
-
-```sh
-recipe="$PWD/scaffolding/examples/native_gpu_indirect/Makefile"
-mkdir -p build/gpu_timestamps/{hardware,software}
-VK_DRIVER_FILES=/etc/vulkan/icd.d/nvidia_icd.json make -C build/gpu_timestamps/hardware -f "$recipe" check-timestamps
-VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json make -C build/gpu_timestamps/software -f "$recipe" check-timestamps
-```
+[frames.tower](../gpu_frame/frames.tower) runs this frame on Vulkan together with a texture copy and
+two indexed draws. It compares every pixel with what the processor gets, compares the bytes around
+the vertex count, and refuses ticks that run backwards. The [complete check](../../../docs/ci/check.md)
+runs it as `devices/frames`, on SwiftShader and on every graphics card of the computer.
 
 Results on December 10, 2026 (Linux 5.15, Debian 12, Vulkan loader 1.3.239):
 

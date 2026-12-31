@@ -1,0 +1,67 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.libc;
+import library.program;
+import library.text_builder;
+import library.graphics.vulkan.device.more_abi;
+import library.graphics.vulkan.readback_abi;
+import library.graphics.vulkan.readback_device;
+import library.graphics.vulkan.validation_instance;
+
+// What a test program needs that calls Vulkan itself: the device that its arguments name, and
+// Khronos' validation layer, which finds wrong uses that a driver forgives.
+//
+// The rows of the check bring the layer along, and say so with TOWER_REQUIRE_VALIDATION. A
+// program that somebody starts by hand without a layer still compares its pictures.
+
+fn validation_layer_exists(): bool {
+    var count: u32 = 0;
+    if vkEnumerateInstanceLayerProperties(&count, null) != 0 || count == 0 { return false; }
+    var layers = alloc(VkLayerProperty, convert(usize, count)) ?? return false;
+    defer free(layers);
+    if vkEnumerateInstanceLayerProperties(&count, layers) < 0 { return false; }
+    for (var i: usize = 0 .. convert(usize, count)) {
+        if strcmp(&layers[i].name[0], "VK_LAYER_KHRONOS_validation") == 0 { return true; }
+    }
+    return false;
+}
+
+// Calls `run` with an instance. True if it succeeded and the layer had no complaints.
+fn with_checked_instance(T: type, name: u8*, request: T, run: function(bool, VkInstanceHandle*, T)): bool {
+    if validation_layer_exists() {
+        var messages: u32 = 0;
+        if !with_validation_instance(name, false, &messages, readback_validation_labels(), request, run) { return false; }
+        if messages != 0 { return vk_failure("Vulkan's validation layer complained"); }
+        program_print("checked by Vulkan's validation layer");
+        return true;
+    }
+    if getenv("TOWER_REQUIRE_VALIDATION") != null { return vk_failure("There is no validation layer"); }
+    var app: VkApplicationInfo = {pApplicationName: name, apiVersion: VkApi13, ..default};
+    var info: VkInstanceCreateInfo = {sType: VkInstanceTag, pApplicationInfo: &app, ..default};
+    var instance: VkInstanceHandle*;
+    if !vk_ok("vkCreateInstance", vkCreateInstance(&info, null, &instance)) { return false; }
+    defer vkDestroyInstance(instance, null);
+    program_print("not checked by Vulkan's validation layer, which this computer lacks");
+    return run(instance, request);
+}
+
+// The first device, or the one whose name follows "adapter" as argument number `at`.
+fn choose_card(instance: VkInstanceHandle*, at: usize, properties: VkPhysicalDeviceProperties*): VkPhysicalDeviceHandle* {
+    var word: ByteBuffer = default; defer bytes_dispose(&word);
+    var named = program_argument(at, &word) && strcmp(word.data, "adapter") == 0 && program_argument(at + 1, &word);
+    var count: u32 = 64;
+    var devices: VkPhysicalDeviceHandle*[64];
+    if !vk_ok("graphics cards", vkEnumeratePhysicalDevices(instance, &count, &devices[0])) { return null; }
+    for (var i: usize = 0 .. convert(usize, count)) {
+        vkGetPhysicalDeviceProperties(devices[i], properties);
+        if named && strcmp(&properties.deviceName[0], word.data) != 0 { continue; }
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("uses: ").text(&properties.deviceName[0]);
+        program_print(line.c_text());
+        program_print(vk_device_kind(properties.deviceType));
+        return devices[i];
+    }
+    vk_failure("There is no such graphics card");
+    return null;
+}

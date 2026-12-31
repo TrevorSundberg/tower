@@ -44,7 +44,7 @@ fn check_chain(info: VkInstanceCreateInfo*): InstanceCheck* {
         debug = bits(VkMessengerInfo*, features.pNext);
     }
     assert(debug.sType == 1000128004 && debug.pNext == null && debug.flags == 0
-        && debug.severity == 4352 && debug.kinds == 7 && debug.callback == readback_message && debug.user != null,
+        && debug.severity == 4352 && debug.kinds == 6 && debug.callback == readback_message && debug.user != null,
         "debug descriptor and callback");
     // The test's counter is the first member, and the application owns it across destruction.
     var state = bits(InstanceCheck*, debug.user);

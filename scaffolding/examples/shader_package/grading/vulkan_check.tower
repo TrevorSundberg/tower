@@ -12,6 +12,7 @@ import library.graphics.vulkan.readback_mapping;
 import library.graphics.vulkan.bound_buffer;
 import library.graphics.vulkan.primary_command;
 import library.graphics.vulkan.shader_module;
+import {VkSamplerCreateInfo, vkCreateSampler, vkDestroySampler} from library.graphics.vulkan.device.more_abi;
 import library.graphics.vulkan.synchronization2_abi;
 import sample_device;
 fn bind_sample(device: VkDeviceHandle*, p: CountedPipelines*, image: VkImageViewHandle*, sampler: VkSamplerHandle*, image_slot: u32, sampler_slot: u32): bool {

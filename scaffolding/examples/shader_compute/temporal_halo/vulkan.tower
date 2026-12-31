@@ -14,6 +14,7 @@ import library.graphics.vulkan.readback_oracle;
 import library.graphics.vulkan.bound_buffer;
 import library.graphics.vulkan.primary_command;
 import library.graphics.vulkan.shader_module;
+import {VkSamplerCreateInfo, vkCreateSampler, vkDestroySampler} from library.graphics.vulkan.device.more_abi;
 import examples.shader_package.grading.sample_device;
 
 var General: u32 = 1;

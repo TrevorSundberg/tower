@@ -19,6 +19,7 @@ import steps;
 //     {spirv}             shader tools: bin/spirv-val, spirv-as, spirv-dis and spirv-cross, and
 //                         dxc and dxv where Microsoft has them: Windows and Linux x64.
 //                         SPIRV-Cross is also there as a C library, in bin or lib
+//     {vulkan-layers}     Vulkan's validation layer, for VK_LAYER_PATH
 //     {wasi-sysroot}      the C library for WebAssembly: lib/wasm32-wasip1 and -wasip1-threads
 //     {wasi-builtins}     Clang's own functions for it: wasm32-unknown-wasip1 and so on
 //     {llvm-wasm}         LLVM itself for WebAssembly, for the compiler in web pages: llvm.a, and
@@ -30,10 +31,10 @@ import steps;
 //
 // fetch.tower does the work, once for all clones on a computer. Nothing has to be installed.
 // Where a program is there already, TOWER_FIRST_ROOT, TOWER_LLVM_ROOT, TOWER_NODE_ROOT,
-// TOWER_CHROMIUM_ROOT, TOWER_SPIRV_ROOT, TOWER_WASI_SYSROOT, TOWER_WASI_BUILTINS,
-// TOWER_LLVM_WASM, TOWER_QEMU_ROOT, TOWER_LINUX_KERNELS_ROOT and TOWER_LINUX_LIBC_ROOT can name
-// its folder instead. values.tower reads them, and the steps "tools/... version" look at the
-// version.
+// TOWER_CHROMIUM_ROOT, TOWER_SPIRV_ROOT, TOWER_VULKAN_LAYERS_ROOT, TOWER_WASI_SYSROOT,
+// TOWER_WASI_BUILTINS, TOWER_LLVM_WASM, TOWER_QEMU_ROOT, TOWER_LINUX_KERNELS_ROOT and
+// TOWER_LINUX_LIBC_ROOT can name its folder instead. values.tower reads them, and the steps
+// "tools/... version" look at the version.
 //
 // For another version, change the address and the SHA-256 that the publisher states. A new
 // list gets a new folder, so another clone can go on with the old one.
@@ -97,6 +98,7 @@ fn tools(check: Check*): void {
     node(check);
     chromium(check);
     spirv(check);
+    vulkan_layers(check);
     wasi(check);
     llvm_wasm(check);
     qemu(check);
@@ -336,6 +338,12 @@ fn node(check: Check*): void {
     version(check, "node", "{node} --version", "v22.");
 }
 
+// Microsoft's shader compiler for D3D12.
+fn windows_dxc(keep: u8*): Archive {
+    return {"https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/dxc_2025_07_14.zip",
+        "9ad895a6b039e3a8f8c22a1009f866800b840a74b50db9218d13319e215ea8a4", keep};
+}
+
 // The browser of the page tests. It never shows a window. playground/package-lock.json has
 // the Playwright that drives it, and that one names this version in its browsers.json.
 fn chromium(check: Check*): void {
@@ -346,11 +354,14 @@ fn chromium(check: Check*): void {
         {"mac-x64", "89c56fb080ab4e9ba76656d5669af2b2dfc313c11434871e8f4e351c08a5ffca", ""},
         {"mac-arm64", "b08e7beaf02a19e2ee5ed6955f9c3853ab9176cd5bb57ba87afbb82e9f81cc29", ""}
     };
-    var file = systems[check.system == CheckSystem.Windows ? 0 : (check.system == CheckSystem.Linux ? 1 : 3) + (check.arm64 ? 1 : 0)];
-    set(check, "chromium-system", file.url);
-    file.url = "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/{chromium-system}/chrome-headless-shell-{chromium-system}.zip";
-    file.keep = "chrome-headless-shell-{chromium-system}/=";
-    download(check, "chromium", &file, 1);
+    // Chrome uses Microsoft's shader compiler when a page draws on a graphics card, and looks for it
+    // beside itself. The archives for Windows leave it out.
+    var files: Archive[2] = {systems[check.system == CheckSystem.Windows ? 0 : (check.system == CheckSystem.Linux ? 1 : 3) + (check.arm64 ? 1 : 0)],
+        windows_dxc("bin/x64/dxcompiler.dll=dxcompiler.dll")};
+    set(check, "chromium-system", files[0].url);
+    files[0].url = "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.6/{chromium-system}/chrome-headless-shell-{chromium-system}.zip";
+    files[0].keep = "chrome-headless-shell-{chromium-system}/=";
+    download(check, "chromium", &files[0], check.system == CheckSystem.Windows ? 2 : 1);
     version(check, "chromium", "{chromium}/chrome-headless-shell{exe} --version", " 159.0.8154.6");
 }
 
@@ -358,14 +369,12 @@ fn chromium(check: Check*): void {
 // and SPIRV-Cross as a library into those for Metal. The compiler takes this folder as
 // --shader-tools.
 fn spirv(check: Check*): void {
-    var microsoft = "https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/";
     var windows: Archive[4] = {
         {"{conda}/win-64/spirv-tools-2026.5-ha52be66_0.conda",
             "720b222d90cb8948ad4a3820b31245995881b50e3949ae38c05e47486b32f14a", renamed("spirv-val.exe spirv-as.exe spirv-dis.exe SPIRV-Tools.dll", "Library/bin/", "", "bin/", "")},
         {"{conda}/win-64/spirv-cross-1.4.370.0-h18f690b_0.conda",
             "64215edead75721129179ec1f2d7ac7275b13965e6b8c76448ecf084e73224a6", renamed("spirv-cross.exe spirv-cross-c-shared.dll", "Library/bin/", "", "bin/", "")},
-        {joined(microsoft, "dxc_2025_07_14.zip"),
-            "9ad895a6b039e3a8f8c22a1009f866800b840a74b50db9218d13319e215ea8a4", "bin/x64/=bin/"},
+        windows_dxc("bin/x64/=bin/"),
         {"{conda}/win-64/vc14_runtime-14.44.35208-h1871962_44.conda",
             "3bdabb4d5edeb46f6a73eb33d988588cc5a77f1e15df4d09dd7718075b8fd541", renamed("msvcp140 vcruntime140 vcruntime140_1", "Library/bin/", ".dll", "bin/", ".dll")}
     };
@@ -374,7 +383,7 @@ fn spirv(check: Check*): void {
             "2df656506e65e7c522a1eb9c8cc90649abf667b1bc363de49c6145947cd676d4", "bin/spirv-val bin/spirv-as bin/spirv-dis lib/libSPIRV-Tools.so"},
         {"{conda}/linux-64/spirv-cross-1.4.370.0-h4dbf13b_0.conda",
             "7ed8d2e77d3a4329c0d7e10ff858883bee930b892af02dddcb3e10d6b4cac14b", "bin/spirv-cross lib/libspirv-cross-c-shared.so.0.70.0=lib/libspirv-cross-c-shared.so.0"},
-        {joined(microsoft, "linux_dxc_2025_07_14.x86_64.tar.gz"),
+        {"https://github.com/microsoft/DirectXShaderCompiler/releases/download/v1.8.2505.1/linux_dxc_2025_07_14.x86_64.tar.gz",
             "f2213da1fc99dc8778c8823078e16ba97c7f80f86a1d4520ab1adf4b462bc48c", "bin/dxc bin/dxv lib/libdxcompiler.so lib/libdxil.so"},
         {"{conda}/linux-64/libzlib-1.3.1-hb9d3cd8_2.conda",
             "d4bfe88d7cb447768e31650f06257995601f89076080e76df55e3112d4e47dc4", "lib/libz.so.1.3.1=lib/libz.so.1"},
@@ -419,6 +428,53 @@ fn spirv(check: Check*): void {
     // Its two builds of 1.8.2505.1 say it in different ways.
     if check.system == CheckSystem.Windows { version(check, "dxc", "{spirv}/bin/dxc{exe} --version", "1.8.2505"); }
     if check.system == CheckSystem.Linux && !check.arm64 { version(check, "dxc", "{spirv}/bin/dxc --version", "1.9(dev;4950-b106a961)"); }
+}
+
+// Khronos' validation layer. The loader of Vulkan puts it between a program and its driver, and
+// it says which calls break a rule. Its C++ library lies beside it, where the system finds it.
+fn vulkan_layers(check: Check*): void {
+    var linux = "lib/libVkLayer_khronos_validation.so=libVkLayer_khronos_validation.so share/vulkan/explicit_layer.d/=";
+    var macos = "lib/libVkLayer_khronos_validation.dylib=libVkLayer_khronos_validation.dylib share/vulkan/explicit_layer.d/=";
+    var windows: Archive[2] = {
+        {"{conda}/win-64/vulkan-validation-layers-1.4.370.0-h18f690b_0.conda",
+            "38f487ac734fa86b0f0a3c2917e64dce16a19b7fb047dcbab39af990fad9fec1", renamed("VkLayer_khronos_validation.dll VkLayer_khronos_validation.json", "Library/bin/", "", "", "")},
+        {"{conda}/win-64/vc14_runtime-14.44.35211-hb23f87c_46.conda",
+            "b30991eb5d5142bb97f062f9d56b737f4b0d024b0623c5ae117ca985943ba0ef", renamed("msvcp140.dll vcruntime140.dll vcruntime140_1.dll", "Library/bin/", "", "", "")}
+    };
+    var linux_x64: Archive[3] = {
+        {"{conda}/linux-64/vulkan-validation-layers-1.4.370.0-h0e34353_0.conda",
+            "915bc3b92d372163fddebaf3c47706c9ae474a9cf667ae89ae7c5698a5ee8970", linux},
+        {"{conda}/linux-64/libstdcxx-15.2.0-h8f9b012_7.conda",
+            "1b981647d9775e1cdeb2fab0a4dd9cd75a6b0de2963f6c3953dbd712f78334b3", "lib/libstdc++.so.6.0.34=libstdc++.so.6"},
+        {"{conda}/linux-64/libgcc-15.2.0-h767d61c_7.conda",
+            "08f9b87578ab981c7713e4e6a7d935e40766e10691732bba376d4964562bcb45", "lib/libgcc_s.so.1=libgcc_s.so.1"}
+    };
+    var linux_arm64: Archive[3] = {
+        {"{conda}/linux-aarch64/vulkan-validation-layers-1.4.370.0-h82234cf_0.conda",
+            "e6e06ef6789089e51dcc05ee140ccbff62c0d57ba8cc32e226e051ff482d324a", linux},
+        {"{conda}/linux-aarch64/libstdcxx-15.2.0-h3f4de04_7.conda",
+            "4c6d1a2ae58044112233a57103bbf06000bd4c2aad44a0fd3b464b05fa8df514", "lib/libstdc++.so.6.0.34=libstdc++.so.6"},
+        {"{conda}/linux-aarch64/libgcc-15.2.0-he277a41_7.conda",
+            "616f5960930ad45b48c57f49c3adddefd9423674b331887ef0e69437798c214b", "lib/libgcc_s.so.1=libgcc_s.so.1"}
+    };
+    var macos_x64: Archive[2] = {
+        {"{conda}/osx-64/vulkan-validation-layers-1.4.370.0-h3499a18_0.conda",
+            "d7e275537c07f04f1251017cc4fc9d48ead2194faeb422a7ba315bf5b66c7eec", macos},
+        {"{conda}/osx-64/libcxx-22.1.0-h19cb2f5_1.conda",
+            "fa002b43752fe5860e588435525195324fe250287105ebd472ac138e97de45e6", "lib/libc++.1.0.dylib=libc++.1.dylib"}
+    };
+    var macos_arm64: Archive[2] = {
+        {"{conda}/osx-arm64/vulkan-validation-layers-1.4.370.0-he2592e3_0.conda",
+            "5fda81905a4d9867584d21e9c2da311ed12d413dde873c747c655c10358af222", macos},
+        {"{conda}/osx-arm64/libcxx-22.1.0-h55c6f16_1.conda",
+            "ce1049fa6fda9cf08ff1c50fb39573b5b0ea6958375d8ea7ccd8456ab81a0bcb", "lib/libc++.1.0.dylib=libc++.1.dylib"}
+    };
+    if check.system == CheckSystem.Windows { download(check, "vulkan-layers", &windows[0], countof(windows)); }
+    else if check.system == CheckSystem.Linux {
+        if check.arm64 { download(check, "vulkan-layers", &linux_arm64[0], countof(linux_arm64)); }
+        else { download(check, "vulkan-layers", &linux_x64[0], countof(linux_x64)); }
+    } else if check.arm64 { download(check, "vulkan-layers", &macos_arm64[0], countof(macos_arm64)); }
+    else { download(check, "vulkan-layers", &macos_x64[0], countof(macos_x64)); }
 }
 
 // The C library of WASI SDK 34 and the functions that Clang calls. The bytes are the same on

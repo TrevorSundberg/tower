@@ -93,7 +93,9 @@ fn vulkan_open_instance(device: VulkanDevice*, options: GpuDeviceOptions*): bool
         }
         free(layers);
     }
-    var messenger: VulkanMessengerInfo = {sType: 1000128004, severity: 4352, kinds: 7, callback: vulkan_message,
+    // Warnings and errors about rules and speed. Vulkan's loader sends general ones about the
+    // layers of other programs on the computer, which are no fault of this one.
+    var messenger: VulkanMessengerInfo = {sType: 1000128004, severity: 4352, kinds: 6, callback: vulkan_message,
         user: bits(void*, device), ..default};
     var extensions: u8*[3];
     var extension_count: usize = 0;

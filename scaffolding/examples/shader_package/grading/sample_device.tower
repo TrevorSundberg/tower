@@ -14,14 +14,6 @@ import library.graphics.vulkan.primary_command;
 import library.graphics.vulkan.shader_module;
 import library.graphics.vulkan.synchronization2_abi;
 
-struct VkSamplerCreateInfo {
-    sType: u32; pNext: void*; flags: u32; magFilter: u32; minFilter: u32; mipmapMode: u32;
-    addressModeU: u32; addressModeV: u32; addressModeW: u32; mipLodBias: f32; anisotropyEnable: u32;
-    maxAnisotropy: f32; compareEnable: u32; compareOp: u32; minLod: f32; maxLod: f32;
-    borderColor: u32; unnormalizedCoordinates: u32;
-}
-extern fn vkCreateSampler(device: VkDeviceHandle*, info: VkSamplerCreateInfo*, allocator: VkAllocationCallbacks*, sampler: VkSamplerHandle**): i32;
-extern fn vkDestroySampler(device: VkDeviceHandle*, sampler: VkSamplerHandle*, allocator: VkAllocationCallbacks*): void;
 extern fn fwrite(data: u8*, size: usize, count: usize, stream: void*): usize;
 extern fn getenv(name: u8*): u8*;
 extern fn exit(code: i32): void;

@@ -40,6 +40,11 @@ js_bridge/await_run.mjs: await_checks in Node	bridge/in Node: await
 js_bridge/browsers.mjs: bridge_checks in Chromium with a strict content policy	bridge/in the browser on SwiftShader	once more on every graphics card
 js_bridge/await_run.mjs: mixed_checks, fibers and await together	bridge/in the browser on SwiftShader
 js_bridge/fiber_run.mjs: fiber_checks	bridge/in the browser on SwiftShader
+atlas_mip/build.sh: the shader is valid for Vulkan 1.1	devices/atlas is valid
+atlas_mip/device.sh: case 0 on SwiftShader has the bytes of the oracle and no validation message	devices/atlas on SwiftShader	once more on every graphics card. The old check had no validation layer that could print a message
+atlas_mip/device.sh: case 1 on SwiftShader has the bytes of the oracle and no validation message	devices/atlas on SwiftShader	once more on every graphics card. The old check had no validation layer that could print a message
+atlas_mip/device.sh: case 2 on SwiftShader has the bytes of the oracle and no validation message	devices/atlas on SwiftShader	once more on every graphics card. The old check had no validation layer that could print a message
+atlas_mip/device.sh: case 3 on SwiftShader has the bytes of the oracle and no validation message	devices/atlas on SwiftShader	once more on every graphics card. The old check had no validation layer that could print a message
 base64-late-reply.spec.mjs: *	website/base64-late-reply
 bedrock.spec.mjs: *	website/bedrock
 c-source.spec.mjs: *	website/c-source

@@ -141,7 +141,24 @@ fn vulkan_result_text(device: VulkanDevice*, result: i32, call: u8*): void {
         if value == 0 { break; }
     }
     if result < 0 { digits[--at] = b'-'; }
-    vulkan_text(device, vulkan_text(device, vulkan_text(device, 0, call), " returned "), &digits[at]);
+    var end = vulkan_text(device, vulkan_text(device, vulkan_text(device, 0, call), " returned "), &digits[at]);
+    var name = vulkan_result_name(result);
+    if name != null { vulkan_text(device, vulkan_text(device, vulkan_text(device, end, " ("), name), ")"); }
+}
+
+// The official name of a failure. The loader also says VK_ERROR_OUT_OF_HOST_MEMORY for other
+// reasons, for example when it can't open a driver that VK_DRIVER_FILES names.
+fn vulkan_result_name(result: i32): u8* {
+    match result {
+        -1 => { return "VK_ERROR_OUT_OF_HOST_MEMORY"; } -2 => { return "VK_ERROR_OUT_OF_DEVICE_MEMORY"; }
+        -3 => { return "VK_ERROR_INITIALIZATION_FAILED"; } -4 => { return "VK_ERROR_DEVICE_LOST"; }
+        -5 => { return "VK_ERROR_MEMORY_MAP_FAILED"; } -6 => { return "VK_ERROR_LAYER_NOT_PRESENT"; }
+        -7 => { return "VK_ERROR_EXTENSION_NOT_PRESENT"; } -8 => { return "VK_ERROR_FEATURE_NOT_PRESENT"; }
+        -9 => { return "VK_ERROR_INCOMPATIBLE_DRIVER"; } -10 => { return "VK_ERROR_TOO_MANY_OBJECTS"; }
+        -11 => { return "VK_ERROR_FORMAT_NOT_SUPPORTED"; } -1000000000 => { return "VK_ERROR_SURFACE_LOST_KHR"; }
+        -1000001004 => { return "VK_ERROR_OUT_OF_DATE_KHR"; }
+        _ => { return null; }
+    }
 }
 
 // ---- Memory --------------------------------------------------------------------

@@ -4,7 +4,7 @@ import .readback_device;
 import .readback_validation;
 fn validated_upload(messages: u32*, need_sync2: bool, run: function(bool, ReadbackDevice*)): bool {
     var debug: VkMessengerInfo = { sType: VkDebugMessengerTag, severity: VkDebugWarningsAndErrors,
-        kinds: VkDebugAllMessageTypesV1, callback: readback_message, user: bits(void*, messages), ..default };
+        kinds: VkDebugOwnMessageTypes, callback: readback_message, user: bits(void*, messages), ..default };
     var app: VkApplicationInfo = { sType: VkApplicationTag, pApplicationName: "Tower staged buffer upload", apiVersion: VkApi13, ..default };
     var extension = "VK_EXT_debug_utils";
     var info: VkInstanceCreateInfo = { sType: VkInstanceTag, pNext: bits(void*, &debug), pApplicationInfo: &app,

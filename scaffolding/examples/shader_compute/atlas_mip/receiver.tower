@@ -1,10 +1,19 @@
 import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.libc;
+import library.program;
+import library.testing;
+import library.text_builder;
 import library.graphics.word_grid;
 import fixture;
-import .array_mip.vulkan_level;
+import oracle;
 import library.graphics.vulkan.readback_clear;
 import library.graphics.vulkan.synchronization2_abi;
 import library.graphics.vulkan.counted_abi;
+import library.graphics.vulkan.counted_capture;
 import library.graphics.vulkan.counted_pipeline;
 import library.graphics.vulkan.counted_record;
 import library.graphics.vulkan.counted_device;
@@ -12,12 +21,20 @@ import library.graphics.vulkan.readback_device;
 import library.graphics.vulkan.readback_abi;
 import library.graphics.vulkan.readback_image;
 import library.graphics.vulkan.readback_mapping;
-import library.graphics.vulkan.readback_oracle;
 import library.graphics.vulkan.bound_buffer;
 import library.graphics.vulkan.primary_command;
 import examples.shader_package.grading.sample_device;
 import library.graphics.vulkan.shader_module;
-import library.graphics.vulkan.counted_capture;
+import tests.platform.vulkan_card;
+
+// Runs the atlas shader on a device and compares both complete outputs with the oracle:
+//     receiver ATLAS.spv [adapter NAME]
+// The compiler has written the module's SHA-256 beside it, into ATLAS.spv.manifest. Without a
+// name the first device is taken. ATLAS_EDIT says that the shader is the edited one. Each case
+// leaves its inputs and outputs in a folder, "0" to "3", where webgpu.mjs finds them.
+
+struct AtlasShader { path: ByteBuffer; size: usize; manifest: ByteBuffer; sha256: ByteSpan; }
+struct AtlasCase { folder: u8; input: u16*; wanted: HalfRange*; state: u32[StateWords]; }
 
 var ArrayView: u32 = 5;
 var General: u32 = 1;
@@ -68,15 +85,14 @@ fn bind_group(device: VkDeviceHandle*, owner: AtlasBindings*, group: u32, images
     return true;
 }
 
-fn prepare(device: VkDeviceHandle*, owner: AtlasBindings*, images: ReadbackImage*, state: BoundBuffer*): bool {
+fn prepare(device: VkDeviceHandle*, shader: AtlasShader*, owner: AtlasBindings*, images: ReadbackImage*, state: BoundBuffer*): bool {
     if !bind_group(device, owner, 0, images, state) || !bind_group(device, owner, 1, images, state) { return false; }
     var range: VkPushConstantRange = {stageFlags: VkComputeShader, size: convert(u32, FrameWords * sizeof(u32)), ..default};
     var layout: VkPipelineLayoutCreateInfo = {sType: VkPipelineLayoutTag, setLayoutCount: 2, pSetLayouts: &owner.layout[0],
         pushConstantRangeCount: 1, pPushConstantRanges: &range, ..default};
     if !vk_ok("pipeline layout", vkCreatePipelineLayout(device, &layout, null, &owner.pipeline_layout)) { return false; }
     var module: VkShaderModuleHandle* = null;
-    if !checked_shader_file(vk_create_shader_module, device, getenv("ATLAS_SPV"), convert(usize, atoi(getenv("ATLAS_BYTES"))),
-        getenv("ATLAS_SHA256"), &module) { return false; }
+    if !checked_shader_file(vk_create_shader_module, device, shader.path.data, shader.size, shader.sha256.data, &module) { return false; }
     defer vkDestroyShaderModule(device, module, null);
     var info: VkComputePipelineCreateInfo = {sType: VkComputePipelineTag, layout: owner.pipeline_layout,
         stage: {sType: VkShaderStageTag, stage: VkComputeShader, module: module, pName: "main", ..default}, ..default};
@@ -91,7 +107,37 @@ fn image_barrier(cmd: VkCommandBufferHandle*, image: ReadbackImage*, old_layout:
     vkCmdPipelineBarrier(cmd, from_stage, to_stage, 0, 0, null, 0, null, 1, &barrier);
 }
 
-fn execute(ctx: ReadbackDevice*, c: Case): bool {
+fn fill_buffer(device: VkDeviceHandle*, buffer: BoundBuffer*, words: u16*, count: usize): bool {
+    var mapped: void*;
+    if !vk_ok("map upload", vkMapMemory(device, buffer.memory, 0, VkWholeSize, 0, &mapped)) { return false; }
+    for (var i: usize = 0 .. count) { bits(u16*, mapped)[i] = words[i]; }
+    vkUnmapMemory(device, buffer.memory);
+    return true;
+}
+fn keep(folder: u8, name: u8*, data: void*, size: usize): void {
+    var path: TextBuilder = default; defer path.dispose();
+    path.byte(folder);
+    assert(directory_create(path.c_text()) == 0, "makes the folder of a case");
+    path.text("/").text(name);
+    assert(file_write_atomic(path.c_text(), bits(u8*, data), size) == 0, "keeps what a case reads and writes");
+}
+fn compare(own: AtlasCase*, bytes: u8*): bool {
+    var actual = bits(u16*, bytes);
+    keep(own.folder, "vulkan.bin", bytes, output_words() * sizeof(u16));
+    for (var i: usize = 0 .. output_words()) {
+        var wanted = &own.wanted[i];
+        if actual[i] >= wanted.lowest && actual[i] <= wanted.highest { continue; }
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("Case ").byte(own.folder).text(" differs at word ").value(i).text(": ").hex(convert(u64, actual[i]), 4)
+            .text(" and not ").hex(convert(u64, wanted.nearest), 4).text(", with ").hex(convert(u64, wanted.lowest), 4)
+            .text(" to ").hex(convert(u64, wanted.highest), 4).text(" allowed");
+        program_print(line.c_text());
+        return false;
+    }
+    return true;
+}
+
+fn execute(ctx: ReadbackDevice*, shader: AtlasShader*, c: Case, own: AtlasCase*): bool {
     var device = ctx.device;
     var upload: BoundBuffer = default; var state: BoundBuffer = default; var result: BoundBuffer = default;
     defer { vk_release_bound_buffer(device, &result); vk_release_bound_buffer(device, &state); vk_release_bound_buffer(device, &upload); }
@@ -99,8 +145,8 @@ fn execute(ctx: ReadbackDevice*, c: Case): bool {
     if !vk_create_bound_buffer(ctx, &upload, convert(u64, input_words() * sizeof(u16)), VkTransferSrcUsage, host, {"create upload","bind upload"})
         || !vk_create_bound_buffer(ctx, &state, convert(u64, StateBytes), VkStorageBufferUsage, host, {"create state","bind state"})
         || !vk_create_bound_buffer(ctx, &result, convert(u64, output_words() * sizeof(u16)), VkTransferDstUsage, VkHostVisible, {"create readback","bind readback"})
-        || !upload_buffer(device, &upload, "upload.bin", input_words() * sizeof(u16))
-        || !upload_buffer(device, &state, "state.bin", StateBytes) { return false; }
+        || !fill_buffer(device, &upload, own.input, input_words())
+        || !fill_buffer(device, &state, bits(u16*, &own.state), StateBytes / sizeof(u16)) { return false; }
     var images: ReadbackImage[Planes * 2] = default;
     defer { for (var i: u32 = 0; i < 2 * Planes; i++) { vk_release_readback_image(&images[i]); } }
     var primary: PrimaryCommand = default;
@@ -123,7 +169,7 @@ fn execute(ctx: ReadbackDevice*, c: Case): bool {
         image_barrier(cmd, &images[i], VkTransferDstOptimal, General, VkStageTransfer, VkTransferWrite, VkStageCompute, ShaderRead | VkShaderWrite);
     }
     var bindings: AtlasBindings = default; defer close_bindings(device, &bindings);
-    if !prepare(device, &bindings, &images[0], &state) { return false; }
+    if !prepare(device, shader, &bindings, &images[0], &state) { return false; }
     vkCmdBindPipeline(cmd, VkComputeBindPoint, bindings.pipeline);
     vkCmdBindDescriptorSets(cmd, VkComputeBindPoint, bindings.pipeline_layout, 0, 2, &bindings.set[0], 0, null);
     var frame: u32[FrameWords] = default; frame[InfoZ] = c.mip;
@@ -138,20 +184,58 @@ fn execute(ctx: ReadbackDevice*, c: Case): bool {
         offset += words(i, 0) * sizeof(u16);
     }
     counted_buffer_barrier(cmd, result.handle, VkStageTransfer, VkStageHost, VkTransferWrite, VkHostRead);
-    return finish(ctx, cmd) && vk_read_mapped(device, result.memory, result.flags, {"map", "invalidate", true}, {"vulkan.bin", offset}, save);
+    return finish(ctx, cmd) && vk_read_mapped(device, result.memory, result.flags, {"map", "invalidate", true}, own, compare);
 }
-fn check(): bool {
-    if getenv("ATLAS_CASE") == null || getenv("ATLAS_SPV") == null || getenv("ATLAS_SHA256") == null || getenv("ATLAS_BYTES") == null { return vk_failure("set ATLAS_CASE, ATLAS_SPV, ATLAS_SHA256 and ATLAS_BYTES"); }
-    var app: VkApplicationInfo = {pApplicationName: "dual-plane array readback", apiVersion: VkApi13, ..default};
-    var info: VkInstanceCreateInfo = {sType: 1, pApplicationInfo: &app, ..default};
-    var instance: VkInstanceHandle*; if !vk_ok("instance", vkCreateInstance(&info, null, &instance)) { return false; }
-    defer vkDestroyInstance(instance, null);
-    var physical: VkPhysicalDeviceHandle*; var props: VkPhysicalDeviceProperties;
-    if !readback_select_physical(instance, 0, &props, &physical) { return false; }
+fn check_case(ctx: ReadbackDevice*, shader: AtlasShader*, number: u32): bool {
+    var c = variant(number);
+    var own: AtlasCase = {folder: b'0' + convert(u8, number), ..default};
+    own.input = alloc(u16, input_words()) ?? return false; defer free(own.input);
+    own.wanted = alloc(HalfRange, output_words()) ?? return false; defer free(own.wanted);
+    var nearest = alloc(u16, output_words()) ?? return false; defer free(nearest);
+    oracle(c, getenv("ATLAS_EDIT") != null, own.input, own.wanted, &own.state);
+    for (var i: usize = 0 .. output_words()) { nearest[i] = own.wanted[i].nearest; }
+    keep(own.folder, "upload.bin", own.input, input_words() * sizeof(u16));
+    keep(own.folder, "state.bin", &own.state, StateBytes);
+    keep(own.folder, "expected.bin", nearest, output_words() * sizeof(u16));
+    return execute(ctx, shader, c, &own);
+}
+
+fn read_shader(shader: AtlasShader*): bool {
+    var status: FileStatus = default;
+    var name: TextBuilder = default; defer name.dispose();
+    if !program_argument(0, &shader.path) { return vk_failure("Usage: receiver ATLAS.spv [adapter NAME]"); }
+    name.text(shader.path.data).text(".manifest");
+    if file_status(shader.path.data, &status) != 0 || file_read_all(name.c_text(), 100000, &shader.manifest) != 0 {
+        return vk_failure("Cannot read the shader and its manifest");
+    }
+    shader.size = convert(usize, status.size);
+    var lines = span_lines({data: shader.manifest.data, length: shader.manifest.length});
+    foreach (var &line in &lines) {
+        if !span_starts_with(*line, "sha256=") { continue; }
+        shader.sha256 = span_slice(*line, text_length("sha256="), line.length);
+        shader.sha256.data[shader.sha256.length] = 0;    // in place of the line's end
+        return true;
+    }
+    return vk_failure("The manifest has no SHA-256");
+}
+
+fn run_cases(instance: VkInstanceHandle*, shader: AtlasShader*): bool {
+    var properties: VkPhysicalDeviceProperties;
+    var physical = choose_card(instance, 1, &properties) ?? return false;
     var ctx: ReadbackDevice = default;
     if !readback_create_device(physical, VkComputeQueue, "compute queue required", null, &ctx) { return false; }
     defer vkDestroyDevice(ctx.device, null);
-    return execute(&ctx, variant(atoi(getenv("ATLAS_CASE"))));
+    for (var number: u32 = 0; number < Cases; number++) {
+        if !check_case(&ctx, shader, number) { return false; }
+    }
+    return true;
 }
-
-exit(check() ? 0 : 1);
+fn receiver(): i32 {
+    var shader: AtlasShader = default;
+    defer { bytes_dispose(&shader.manifest); bytes_dispose(&shader.path); }
+    if !read_shader(&shader) { return 2; }
+    if !with_checked_instance("dual-plane array readback", &shader, run_cases) { return 1; }
+    program_print("PASS atlas");
+    return 0;
+}
+program_exit(receiver());

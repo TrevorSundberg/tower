@@ -12,6 +12,7 @@ import library.graphics.vulkan.readback_mapping;
 import library.graphics.vulkan.bound_buffer;
 import library.graphics.vulkan.primary_command;
 import library.graphics.vulkan.shader_module;
+import {VkSamplerCreateInfo, vkCreateSampler, vkDestroySampler} from library.graphics.vulkan.device.more_abi;
 import library.graphics.vulkan.synchronization2_abi;
 import examples.shader_package.grading.sample_device;
 import library.graphics.stage_artifact;

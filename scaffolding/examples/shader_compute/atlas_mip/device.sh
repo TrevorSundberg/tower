@@ -5,24 +5,16 @@ mode=${3:-both}
 case "$mode" in both|native) ;; *) echo 'expected native or both' >&2; exit 2;; esac
 modules=$(realpath -e "${1:?compiled module directory}")
 out=$(realpath -m "${2:?new device output directory}")
-(
-    project=$(mktemp -d)
-    trap 'rm -rf -- "$project"' EXIT
-    "${TOWERC:?Linux SDK compiler}" "$here/receiver_project.tower" --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" -o "$project/build"
-    TOWER_PROJECT_DIR="$here" ATLAS_RECEIVER_OUT="$out" "$project/build"
-)
+mkdir "$out"
+src=$(realpath "$here/../../..")
+"${TOWERC:?Linux SDK compiler}" "$here/receiver.tower" --foundation "$src/foundation.tower" --providers "$src/host/tool_targets.tower" \
+    --target x86_64-pc-linux-gnu --cc "${TOWER_LLVM_ROOT:-/usr/lib/llvm-19}/bin/clang" --sysroot "${TOWER_SYSROOT:-/}" \
+    --link "${VULKAN_LOADER:?Vulkan loader library}" -o "$out/receiver"
 cd "$out"
-export ATLAS_SPV=$modules/atlas.spv
-ATLAS_BYTES=$(stat -c%s "$ATLAS_SPV")
-ATLAS_SHA256=$(sed -n 's/^sha256=//p' "$ATLAS_SPV.manifest")
-export ATLAS_BYTES ATLAS_SHA256
-for i in 0 1 2 3; do
-    mkdir "$i"
-    (cd "$i"; export ATLAS_CASE=$i; ../oracle; ../vulkan 2>&1 | tee vulkan.log
-     grep -Fxq 'fence=signaled' vulkan.log
-     if grep -Ei 'VUID-|SYNC-HAZARD|validation (warning|error)' vulkan.log; then exit 1; fi
-     cmp expected.bin vulkan.bin; sha256sum upload.bin state.bin expected.bin vulkan.bin)
-done
+./receiver "$modules/atlas.spv" 2>&1 | tee vulkan.log
+grep -Fxq 'PASS atlas' vulkan.log
+if grep -Ei 'VUID-|SYNC-HAZARD|validation (warning|error)' vulkan.log; then exit 1; fi
+sha256sum [0-3]/*.bin
 if [[ $mode == native ]]; then exit 0; fi
 cp "$modules/atlas.wgsl" "$here/webgpu.mjs" .
 touch index.html

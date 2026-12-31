@@ -92,6 +92,19 @@ A row with `machine: "linux-x64"` or `"linux-arm64"` has a program for that syst
 
 Outside of Linux that is a whole small machine. There is one for each system, and its steps take turns. It takes 0.6 GB of memory for x64 and 1.1 GB for arm64, so it starts only when 3 GB are free, or a quarter of the memory of a small computer. It ends after ten seconds without a step. On Linux, QEMU translates only the program, and nothing waits.
 
+## Graphics, sound and windows
+
+No step shows a window, plays a sound or touches your clipboard. The programs under test get a window, a sound device and a clipboard that only the test sees, and the browser runs without a window.
+
+What draws has two steps:
+
+- **"... on SwiftShader"** draws on the processor and gives the same result on every computer. SwiftShader comes with the browser of the tests.
+- **"... on every graphics card"** runs the same check on each card that the computer has. On a computer without one it says so and passes.
+
+Each of them prints `uses:` and the name of the device. If a program then draws on another one, the step fails. A new graphics driver changes no file of the project, so use `--fresh` after installing one.
+
+Drivers forgive a lot. So the programs that use Vulkan run with [Khronos' validation layer](https://github.com/KhronosGroup/Vulkan-ValidationLayers), which the check downloads. It looks at every call, and a step fails if one of them breaks a rule of Vulkan.
+
 ## Where everything is
 
 `~/.cache/tower/check/NAME-ID/` belongs to one clone, and `common/` next to it has what all clones share. `TOWER_CHECK` names another folder for all of them. Each can be deleted when no check runs. Then the next check runs everything again, except for what `common/` still has.

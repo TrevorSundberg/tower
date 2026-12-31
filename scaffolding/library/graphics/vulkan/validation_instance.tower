@@ -20,7 +20,9 @@ var VkDebugMessengerTag: u32 = 1000128004;
 var VkValidationFeaturesTag: u32 = 1000247000;
 var VkSyncValidation: u32 = 4;
 var VkDebugWarningsAndErrors: u32 = 4352;
-var VkDebugAllMessageTypesV1: u32 = 7;
+// About rules and speed. Vulkan's loader sends general messages about the layers of other
+// programs on the computer, which are no fault of this one.
+var VkDebugOwnMessageTypes: u32 = 6;
 var VkApplicationTag: u32 = 0;
 var VkInstanceTag: u32 = 1;
 
@@ -43,7 +45,7 @@ fn readback_validation_labels(): ValidationLabels {
 fn with_validation_instance(T: type, app_name: u8*, external_layer: bool, messages: u32*,
     labels: ValidationLabels, request: T, run: function(bool, VkInstanceHandle*, T)): bool {
     var debug: VkMessengerInfo = { sType: VkDebugMessengerTag, severity: VkDebugWarningsAndErrors,
-        kinds: VkDebugAllMessageTypesV1, callback: readback_message, user: bits(void*, messages), ..default };
+        kinds: VkDebugOwnMessageTypes, callback: readback_message, user: bits(void*, messages), ..default };
     var enable = VkSyncValidation;
     var validation: VkValidationFeatures = { sType: VkValidationFeaturesTag, pNext: bits(void*, &debug),
         enabledCount: 1, enabled: &enable, ..default };
