@@ -341,16 +341,16 @@ fn spirv(check: Check*): void {
             "26b2f3075cabffe3714d13464b0062ed37ff10685ebb3d58d592c1661826126c", "bin/spirv-val bin/spirv-as bin/spirv-dis lib/libSPIRV-Tools.dylib"},
         {"{conda}/osx-64/spirv-cross-1.4.370.0-h3499a18_0.conda",
             "70929434963c7e44f930dd1c33becda2caf1a350f6a5834b12c279f942ac3386", "bin/spirv-cross lib/libspirv-cross-c-shared.0.70.0.dylib=lib/libspirv-cross-c-shared.0.dylib"},
-        {"{conda}/osx-64/libcxx-22.1.0-h63f8a51_1.conda",
-            "7b4e9d6e17ae21923098889213cdccb7d4990d197d730c59e136d755cfb66558", "lib/libc++.1.0.dylib=lib/libc++.1.dylib"}
+        {"{conda}/osx-64/libcxx-22.1.0-h19cb2f5_1.conda",
+            "fa002b43752fe5860e588435525195324fe250287105ebd472ac138e97de45e6", "lib/libc++.1.0.dylib=lib/libc++.1.dylib"}
     };
     var macos_arm64: Archive[3] = {
         {"{conda}/osx-arm64/spirv-tools-2026.5-h0f53146_0.conda",
             "8bdc6e63fb1cdeeafb327717919bf9c5438ca2529f173672c99fb0b008f3f7d1", "bin/spirv-val bin/spirv-as bin/spirv-dis lib/libSPIRV-Tools.dylib"},
         {"{conda}/osx-arm64/spirv-cross-1.4.370.0-he2592e3_0.conda",
             "e867fab39cd698b585ed371cb56b38166d240d78c2a1062b2558f36137269fa0", "bin/spirv-cross lib/libspirv-cross-c-shared.0.70.0.dylib=lib/libspirv-cross-c-shared.0.dylib"},
-        {"{conda}/osx-arm64/libcxx-22.1.0-h32743e6_1.conda",
-            "972933df68e5d0e49cd826d9098ee7c1a359addce5ef3d11c3b6418ee41ebb12", "lib/libc++.1.0.dylib=lib/libc++.1.dylib"}
+        {"{conda}/osx-arm64/libcxx-22.1.0-h55c6f16_1.conda",
+            "ce1049fa6fda9cf08ff1c50fb39573b5b0ea6958375d8ea7ccd8456ab81a0bcb", "lib/libc++.1.0.dylib=lib/libc++.1.dylib"}
     };
     if check.system == CheckSystem.Windows { download(check, "spirv", &windows[0], countof(windows)); }
     else if check.system == CheckSystem.Linux {
