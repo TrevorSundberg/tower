@@ -356,8 +356,8 @@ fn set_text(check: Check*, name: u8*, text: u8*): void {
 // A source file while somebody edits it. A history mirrors each edit, and both interpreters
 // run what the file then says.
 fn live_edits(check: Check*): void {
-    whole_program(check, "live-edits", "tests/temporal_live_edits/live_edits.tower", "");
-    step(check, {name: "temporal/live edits", run: "{build}/temporal/live-edits{exe}", shows: "\nunchanged\t14\t0\t0\timport tower; print(2 + 3 * 4);", ..default});
+    whole_program(check, "live-edits-at-once", "tests/temporal_live_edits/live_edits.tower", "");
+    step(check, {name: "temporal/live edits", run: "{build}/temporal/live-edits-at-once{exe}", shows: "\nunchanged\t14\t0\t0\timport tower; print(2 + 3 * 4);", ..default});
     var revisions: LiveEdits;
     live_revisions(&revisions);
     var modes: u8*[2] = {"interpret", "interpret-fast"};
