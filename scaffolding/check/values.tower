@@ -76,9 +76,6 @@ fn common_values(check: Check*, state: u8*): bool {
     set(check, "table", "{state}/program/check{exe}");
     var tools = getenv_or("TOWER_TOOLS", null);
     set(check, "tools", tools == null ? "{cache}/tools" : plain_text(tools, ""));
-    // For the check program itself. Everything else uses what downloads.tower gets.
-    set(check, "llvm", windows ? "{cache}/llvm-19.1.1" : "/usr/lib/llvm-19");
-    set(check, "clang", "{llvm}/bin/clang{exe}");
     given_tools(check);
     // For steps that need Git: with "PATH={git}".
     set(check, "git", git_folder(check));

@@ -814,8 +814,9 @@ fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
     mix_number(&state, EngineVersion);
     mix_number(&state, convert(u64, engine.check.system) * 2 + (engine.check.arm64 ? 1 : 0));
     mix_text(&state, engine.path);
+    // PATH names LLVM's folder. A download never changes there, and may still be missing now.
     var llvm = value_of(engine.check, "llvm");
-    if llvm != null {
+    if llvm != null && !(engine.files.tools != null && text_starts_with(llvm, engine.files.tools)) {
         var digest = file_digest(engine.files, file_number(engine.files, llvm));
         mix_digest(&state, &digest);
     }

@@ -14,6 +14,7 @@ import library.text_builder;
 import library.threads;
 import library.vector;
 import digests;
+import {llvm} from downloads;
 import engine;
 import order;
 import programs;
@@ -381,12 +382,17 @@ fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
     opened.engine.shared.look = mark.look;
     return true;
 }
-// Makes the check program of the files under test, unless it is there. A table of one row.
+// Makes the check program of the files under test, unless it is there. LLVM comes first, because the
+// compiler needs it. This program downloads it: {table} is what the second step makes.
 fn make_program(place: Place*, tree: u8*): i32 {
     var opened: Opened = default;
     var check = &opened.check;
     if !common_values(check, place.state) { return 2; }
     set(check, "build", "{state}/program");
+    var own: ByteBuffer = default; defer bytes_dispose(&own);
+    if !executable_directory(&own) { say_line("This program can't find its own folder", "", ""); return 2; }
+    set(check, "table", plain_text(own.data, "/check.exe"));
+    llvm(check);
     step(check, {name: "check program", run: check.system == CheckSystem.Windows
         ? "{first} {scaffolding}/check/check.tower -o {build}/check{exe} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/check.d --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"
         : "{first} {scaffolding}/check/check.tower -o {build}/check{exe} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/check.d",

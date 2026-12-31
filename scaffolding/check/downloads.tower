@@ -74,8 +74,8 @@ fn joined(first: u8*, second: u8*): u8* {
 }
 
 fn tools(check: Check*): void {
-    set(check, "conda", "https://conda.anaconda.org/conda-forge");
     llvm(check);
+    version(check, "llvm", "{clang} --version", "clang version 19.1.1");
     node(check);
     chromium(check);
     spirv(check);
@@ -86,6 +86,7 @@ fn tools(check: Check*): void {
 // cannot run our compiler: the one for Windows was built without WebAssembly and lacks 79
 // functions that we call, and there is none for Intel Macs.
 fn llvm(check: Check*): void {
+    set(check, "conda", "https://conda.anaconda.org/conda-forge");
     var programs = "llc opt llvm-ar llvm-dis llvm-dwarfdump llvm-extract llvm-link llvm-nm llvm-objcopy llvm-objdump llvm-readobj llvm-symbolizer";
     var end = check.arm64 ? "-aarch64.a" : "-x86_64.a";
     // What the memory checker, the thread checker and the overflow checks link in.
@@ -241,7 +242,6 @@ fn llvm(check: Check*): void {
     } else if check.arm64 { download(check, "llvm", &macos_arm64[0], countof(macos_arm64)); }
     else { download(check, "llvm", &macos_x64[0], countof(macos_x64)); }
     set(check, "clang", "{llvm}/bin/clang{exe}");
-    version(check, "llvm", "{clang} --version", "clang version 19.1.1");
 }
 
 // Node 22 runs the tests of the editor grammar and of the web pages.

@@ -14,6 +14,7 @@ import library.program;
 import library.text_builder;
 import library.threads;
 import library.vector;
+import {llvm} from downloads;
 import order;
 import programs;
 import results;
@@ -78,6 +79,7 @@ fn compile(words: vector(u8*)*): i32 {
 // table.txt in the repository says what else there is to do.
 fn small_table(check: Check*, state: u8*): bool {
     if !common_values(check, state) { return false; }
+    llvm(check);
     step(check, {name: "t/a", run: "{first} child read {repo}/a.txt", shows: "text", ..default});
     step(check, {name: "t/b", run: "{first} child read {repo}/sub/b.txt", shows: "text", ..default});
     var text: ByteBuffer = default; defer bytes_dispose(&text);
@@ -95,7 +97,10 @@ struct Tester { me: u8*; base: u8*; clone: u8*; state: u8*; text: ByteBuffer; }
 fn Tester_put(tester: Tester*, name: u8*, text: u8*): void { assert(put_file(plain_text(tester.clone, name), text), "write a file"); }
 fn Tester_environment(tester: Tester*, environment: Environment*): void {
     var line: TextBuilder = default; defer line.dispose();
+    var given: TextBuilder = default; defer given.dispose();
     assert(environment.inherit() && environment.change(line.text("TOWER_CHECK=").text(tester.base).text("/checks").span()), "an environment");
+    // The compiler of this test only copies itself, so nothing has to be downloaded.
+    assert(environment.change(given.text("TOWER_LLVM_ROOT=").text(tester.base).text("/no-llvm").span()), "an environment");
 }
 fn Tester_git(tester: Tester*, text: u8*): u8* {
     var words: vector(u8*) = default; defer vector_dispose(&words);
