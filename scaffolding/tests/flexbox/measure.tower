@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import tower;
 import oracle;
+import ..library.flexbox.children;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 import measure_trace;
@@ -100,7 +101,6 @@ fn measure_history(trial: History, calls: usize*): Comparison {
     var reference = before;
     flex_set_measure(&tree, id, bits(usize, &before), trace_measure);
     var config = oracle_open(&tree, &refs[0], 4);
-    defer oracle_close(config, &refs[0]);
     YGNodeSetContext(refs[id], &reference);
     YGNodeSetMeasureFunc(refs[id], reference_measure);
     var c: Comparison = { name: "measure-cache", seed: convert(usize, trial), verbose: true, ..default };
@@ -125,6 +125,13 @@ fn measure_history(trial: History, calls: usize*): Comparison {
             compare_number(&c, "padding-after", box.padding.top, 20);
             compare_flag(&c, "percent-invalidation", before.count > measured);
         } else { compare_flag(&c, "reuse", before.count == measured); }
+    }
+    oracle_close(config, &refs[0]);
+    if trial == History.Inset {
+        // The fractional inset case counts calls through recursive teardown.
+        flex_release(&tree, root, true);
+        compare_flag(&c, "recursive-release", tree.released == tree.count);
+        compare_flag(&c, "calls-after-release", before.count == 1 && reference.count == 1);
     }
     *calls += reference.count;
     return c;

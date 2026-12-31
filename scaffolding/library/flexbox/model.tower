@@ -352,6 +352,15 @@ fn flex_node(tree: FlexTree*, id: usize): FlexNode* {
     return &tree.nodes[id - 1];
 }
 
+fn flex_has_new_layout(tree: FlexTree*, id: usize): bool {
+    return flex_node(tree, id).new_layout;
+}
+
+// Consuming a result leaves dirtiness and other nodes unchanged.
+fn flex_mark_layout_seen(tree: FlexTree*, id: usize): void {
+    flex_node(tree, id).new_layout = false;
+}
+
 // An embedding view may establish a containing block, for example
 // through a transform. Like the native setter, this records metadata
 // without invalidating a published layout.
@@ -672,6 +681,13 @@ fn flex_edit(tree: FlexTree*, id: usize): FlexStyle* {
     }
     flex_dirty(tree, id);
     return &node.style;
+}
+
+fn flex_set_direction(tree: FlexTree*, id: usize, direction: FlexDirection): void {
+    var node = flex_node(tree, id);
+    if node.style.direction == direction { return; }
+    node.style.direction = direction;
+    flex_dirty(tree, id);
 }
 
 fn flex_set_order(tree: FlexTree*, id: usize, order: i32): void {

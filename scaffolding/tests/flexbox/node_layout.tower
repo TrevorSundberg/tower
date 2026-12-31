@@ -577,6 +577,15 @@ fn unconstrained(env: void*, yoga: void*): void {
     finish_pair(&pair);
 }
 
+fn check_seen(pair: Pair*, id: usize, fresh: bool, dirty: bool): void {
+    var env = pair.host.env;
+    var node = flex_node(&pair.tree, id);
+    var ref = pair.refs[id];
+    assert(node.new_layout == fresh && node.dirty == dirty);
+    assert(flex_has_new_layout(&pair.tree, id) == fresh && boolean(env, no_args(env, ref, "hasNewLayout")) == fresh);
+    assert(boolean(env, no_args(env, ref, "isDirty")) == dirty);
+}
+
 fn seen(env: void*, yoga: void*): void {
     for (var mode = 0; mode < 6; mode++) {
         var pair: Pair = default;
@@ -589,39 +598,31 @@ fn seen(env: void*, yoga: void*): void {
             insert(&pair, first, 0);
             assert(flex_child_at(&pair.tree, 1, 1) == last);
         } else { begin_pair(&pair, env, yoga, FlexUndefined, FlexUndefined); }
-        if mode == 2 || mode == 3 { pair_layout(&pair, FlexUndefined, FlexUndefined, 2); }
+        var calculated = mode == 2 || mode == 3;
+        if calculated { pair_layout(&pair, FlexUndefined, FlexUndefined, 2); }
         for (var id: usize = 1; id <= pair.tree.count; id++) {
-            assert(flex_node(&pair.tree, id).new_layout && boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
+            check_seen(&pair, id, true, !calculated);
         }
         for (var id: usize = 1; id <= pair.tree.count; id++) {
             // Acknowledge the older child twice while its sibling is still unseen.
             var times = mode == 5 && id == 2 ? 2 : 1;
             for (var step = 0; step < times; step++) {
-                flex_node(&pair.tree, id).new_layout = false;
+                flex_mark_layout_seen(&pair.tree, id);
                 no_args(env, pair.refs[id], "markLayoutSeen");
-                if mode != 5 { continue; }
                 for (var i: usize = 1; i <= pair.tree.count; i++) {
-                    var node = flex_node(&pair.tree, i);
-                    assert(node.new_layout == (i > id));
-                    assert(node.new_layout == boolean(env, no_args(env, pair.refs[i], "hasNewLayout")));
-                    assert(node.dirty && boolean(env, no_args(env, pair.refs[i], "isDirty")));
+                    check_seen(&pair, i, i > id, !calculated);
                 }
             }
-        }
-        for (var id: usize = 1; id <= pair.tree.count; id++) {
-            assert(!flex_node(&pair.tree, id).new_layout && !boolean(env, no_args(env, pair.refs[id], "hasNewLayout")));
         }
         if mode == 4 {
             assert(flex_reset(&pair.tree, 1));
             no_args(env, pair.refs[1], "reset");
-            assert(pair.storage[0].new_layout && boolean(env, no_args(env, pair.refs[1], "hasNewLayout")));
+            check_seen(&pair, 1, true, true);
         }
-        if mode == 5 {
-            set_size(&pair, first, FlexUndefined, 30);
-        }
+        if mode == 5 { set_size(&pair, first, FlexUndefined, 30); }
         if mode == 1 || mode == 3 || mode == 5 {
             pair_layout(&pair, FlexUndefined, FlexUndefined, 2);
-            for (var id: usize = 1; id <= pair.tree.count; id++) { assert(flex_node(&pair.tree, id).new_layout); }
+            for (var id: usize = 1; id <= pair.tree.count; id++) { check_seen(&pair, id, true, false); }
             if mode == 5 { assert(pair.storage[1].layout.position.top == 30); }
         }
         finish_pair(&pair);

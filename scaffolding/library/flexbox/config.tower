@@ -30,6 +30,9 @@ fn flex_config_has(config: FlexConfig*, mask: u32): bool {
 }
 
 fn flex_config_add(config: FlexConfig*, mask: u32): void {
+    // Adding an empty mask still advances the revision. No bit can
+    // overlap, so a retained layout must visit the node again.
+    if mask == 0 { config.version++; return; }
     if !flex_config_has(config, mask) { flex_config_errata(config, config.errata | mask); }
 }
 
