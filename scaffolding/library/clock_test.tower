@@ -43,6 +43,26 @@ fn thread_check_entry(argument: void*): void {
     }
     state.value += 5;
 }
+// Each level keeps 4 KiB, and the next one reads there, so that no compiler can save them.
+var DeepLevels: u32 = 4096;
+fn thread_deep_sum(above: u32*, level: u32): u32 {
+    var kept: u32[1024];
+    kept[level % 1024] = *above + 1;
+    return level == 0 ? kept[0] : thread_deep_sum(&kept[level % 1024], level - 1) + kept[level % 1024] - *above;
+}
+fn thread_deep_entry(argument: void*): void {
+    var state = bits(ThreadCheck*, argument);
+    state.value = thread_deep_sum(&state.started, DeepLevels);
+}
+// Far more stack than any system gives a thread by itself.
+fn thread_deep_case(): void {
+    var state: ThreadCheck = default;
+    var levels = convert(usize, DeepLevels) + 256;
+    var thread = thread_open_deep(thread_deep_entry, bits(void*, &state), ThreadPriority.Normal, levels * 4224);
+    assert(thread != null, "a thread with a large stack");
+    thread_join(thread);
+    assert(state.value == DeepLevels * 2 + 1, "a deep recursion has its stack");
+}
 fn thread_cases(): void {
     var state: ThreadCheck = {value: 7, ..default};
     var thread = thread_open(thread_check_entry, bits(void*, &state), ThreadPriority.High);
@@ -54,6 +74,7 @@ fn thread_cases(): void {
     while !thread_done(thread) { wait_moment(&looks, "a returned thread is done"); }
     thread_join(thread);
     assert(state.value == 12, "join makes the thread's writes visible");
+    thread_deep_case();
     sleep_cases();
 }
 

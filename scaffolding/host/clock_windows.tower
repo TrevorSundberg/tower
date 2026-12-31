@@ -16,6 +16,7 @@ extern fn CloseHandle(handle: void*): i32;
 var WindowsHighResolution: u32 = 2;
 var WindowsTimerAccess: u32 = 1048578;    // SYNCHRONIZE | TIMER_MODIFY_STATE
 var WindowsForever: u32 = 4294967295;
+var WindowsStackReserve: u32 = 65536;    // the size of a stack is what it may grow to
 var WindowsUnixEpoch: u64 = 116444736000000000; // 100 ns units from 1601 to 1970
 
 export fn clock_now(): u64 {
@@ -42,10 +43,13 @@ fn windows_priority(priority: u32): i32 {
     return priority == convert(u32, ThreadPriority.Realtime) ? 15 : 0;
 }
 export fn thread_open(entry: function(void, void*), argument: void*, priority: u32): Thread* {
+    return thread_open_deep(entry, argument, priority, 0);
+}
+export fn thread_open_deep(entry: function(void, void*), argument: void*, priority: u32, stack: usize): Thread* {
     var thread = alloc(WindowsThread, 1);
     if thread == null { return null; }
     *thread = {entry: entry, argument: argument, ..default};
-    thread.handle = CreateThread(null, 0, windows_thread_entry, bits(void*, thread), 0, null);
+    thread.handle = CreateThread(null, stack, windows_thread_entry, bits(void*, thread), WindowsStackReserve, null);
     if thread.handle == null { free(thread); return null; }
     SetThreadPriority(thread.handle, windows_priority(priority));
     return bits(Thread*, thread);

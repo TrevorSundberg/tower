@@ -21,7 +21,8 @@ exports:
                _host_statistics64, _ioctl, _kevent, _kqueue, _link, _listen, _mach_host_self, _mach_timebase_info,
                _nanosleep, _openat, _poll, _posix_spawn_file_actions_addinherit_np, _posix_spawnattr_setpgroup,
                _posix_spawnattr_setsigdefault, _posix_spawnattr_setsigmask, _pread, _proc_listpids,
-               _proc_pid_rusage, _proc_pidinfo, _pthread_create, _pthread_join, _pthread_self, _puts, _pwrite,
+               _proc_pid_rusage, _proc_pidinfo, _pthread_attr_destroy, _pthread_attr_init, _pthread_attr_setstacksize,
+               _pthread_create, _pthread_join, _pthread_self, _puts, _pwrite,
                _readlink, _realpath, _recv, _send, _setsid, _setsockopt, _signal, _socket, _time, _utimensat ]
   - targets: [ x86_64-macos ]
     symbols: [ ___bzero, '_opendir$INODE64', '_readdir$INODE64', '_lstat$INODE64' ]

@@ -5,6 +5,9 @@ import library.threads;
 
 extern fn pthread_create(thread: usize*, attributes: void*, entry: function(void*, void*), argument: void*): i32;
 extern fn pthread_join(thread: usize, result: void**): i32;
+extern fn pthread_attr_init(attributes: void*): i32;
+extern fn pthread_attr_setstacksize(attributes: void*, size: usize): i32;
+extern fn pthread_attr_destroy(attributes: void*): i32;
 extern fn tower_atomic_load_acquire_u32(address: u32*): u32;
 extern fn tower_atomic_store_release_u32(address: u32*, value: u32): void;
 
@@ -15,13 +18,25 @@ fn posix_thread_entry(argument: void*): void* {
     tower_atomic_store_release_u32(&thread.done, 1);
     return null;
 }
-// Priorities need privileges on Linux, so they are ignored.
-export fn thread_open(entry: function(void, void*), argument: void*, priority: u32): Thread* {
+fn posix_thread_open(entry: function(void, void*), argument: void*, attributes: void*): Thread* {
     var thread = alloc(PosixThread, 1);
     if thread == null { return null; }
     *thread = {entry: entry, argument: argument, ..default};
-    if pthread_create(&thread.id, null, posix_thread_entry, bits(void*, thread)) != 0 { free(thread); return null; }
+    if pthread_create(&thread.id, attributes, posix_thread_entry, bits(void*, thread)) != 0 { free(thread); return null; }
     return bits(Thread*, thread);
+}
+// Priorities need privileges on Linux, so they are ignored.
+export fn thread_open(entry: function(void, void*), argument: void*, priority: u32): Thread* {
+    return posix_thread_open(entry, argument, null);
+}
+var PosixStackUnit: usize = 65536; // macOS takes only whole pages, and no system has larger ones
+export fn thread_open_deep(entry: function(void, void*), argument: void*, priority: u32, stack: usize): Thread* {
+    var storage: u64[8] = default; // pthread_attr_t has at most 64 bytes
+    var attributes = bits(void*, &storage[0]);
+    if pthread_attr_init(attributes) != 0 { return null; }
+    defer pthread_attr_destroy(attributes);
+    if pthread_attr_setstacksize(attributes, (stack / PosixStackUnit + 1) * PosixStackUnit) != 0 { return null; }
+    return posix_thread_open(entry, argument, attributes);
 }
 export fn thread_done(thread: Thread*): bool { return tower_atomic_load_acquire_u32(&bits(PosixThread*, thread).done) != 0; }
 export fn thread_join(argument: Thread*): void {
