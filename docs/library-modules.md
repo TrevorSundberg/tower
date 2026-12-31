@@ -203,8 +203,8 @@ so `tower --test` without a native runtime cannot run most of these tests.
   `stable_sort` a merge sort for any type with `<`.
 - `jobs` is a parallel loop on the threads of a `work_pool`, and `job_lists`
   collects its results in an order that does not depend on the number of workers.
-  A program links one host: `host.jobs_linux`, `host.jobs_windows`, or
-  `host.jobs_portable`, which has no threads.
+  A program links one host: `host.jobs_linux`, `host.jobs_windows`, `host.jobs_macos`,
+  or `host.jobs_portable`, which has no threads.
 - `atomics` declares the atomic operations that the compiler lowers. A target
   without them links `host.atomics_portable`.
 

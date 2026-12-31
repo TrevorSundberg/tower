@@ -89,8 +89,9 @@ this program's own one.
 
 `computer` tells the system, the threads and the memory of the computer. A tool that
 opens no window can use
-[tool_targets.tower](../scaffolding/host/tool_targets.tower) as its providers. It then
-builds in seconds and needs no other library, on Windows not even the Windows SDK.
+[tool_targets.tower](../scaffolding/host/tool_targets.tower) as its providers, for
+Windows, Linux and macOS. It then builds in seconds and needs no other library, on
+Windows not even the Windows SDK.
 
 ## Files
 
@@ -98,7 +99,7 @@ builds in seconds and needs no other library, on Windows not even the Windows SD
   `FileError` list for every platform. The rules, such as repeating a rename while a
   virus scanner holds the file, are shared Tower code. `file_link` gives a file a second
   name without a copy, and `file_lock` lets one program at a time do something, also when
-  the program that holds the lock is killed.
+  the program that holds the lock is killed. `disk_space` tells how many bytes are free.
 - `file_tree`: paths and sorted recursive listings.
 - `file_requests`: the same work without waiting. A page has only this one, for the
   files it is served and for the browser's storage.
