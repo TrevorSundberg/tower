@@ -2,6 +2,7 @@ import tower;
 // host/target_portable.tower, but with Linux's program arguments for the checks.
 import .host.program_desktop;
 import .host.program_linux;
+import .host.alert_headless;
 import .host.clock_portable;
 import .host.threads_none;
 import .host.files_portable;

@@ -2,6 +2,7 @@ import tower;
 // Windows x64.
 import program_desktop;
 import program_windows;
+import alert_windows;
 import clock_windows;
 import files_windows;
 import process_windows;

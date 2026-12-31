@@ -1,0 +1,15 @@
+import tower;
+import library.libc;
+import library.bytes;
+import library.bytes_types;
+import library.program_types;
+
+// program_alert without a display. The last alert is kept for checks, as a line for the
+// title and the text after it.
+var headless_alert: ByteBuffer = default;
+export fn program_host_alert(title: u8*, text: u8*): bool {
+    if !bytes_assign_text(&headless_alert, title, strlen(title)) || !bytes_append(&headless_alert, "\n", 1)
+        || !bytes_append(&headless_alert, text, strlen(text) + 1) { return false; }
+    headless_alert.length--;       // without the NUL
+    return true;
+}

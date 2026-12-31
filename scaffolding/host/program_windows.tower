@@ -34,16 +34,6 @@ export fn program_host_output(): void {
     windows_terminal = freopen("CONOUT$", "w", __acrt_iob_func(1)) != null;
     freopen("CONOUT$", "w", __acrt_iob_func(2));
 }
-export fn program_host_alert(title: u8*, text: u8*): bool {
-    if windows_output() { return false; }
-    // user32 is loaded here so that programs do not link it.
-    var user = LoadLibraryA("user32.dll");
-    if user == null { return false; }
-    var box = bits(function(i32, void*, u16*, u16*, u32), GetProcAddress(user, "MessageBoxW"));
-    var wide_title: u16[256]; var wide_text: u16[4096];
-    if box == null || !windows_wide(title, &wide_title[0], 256) || !windows_wide(text, &wide_text[0], 4096) { return false; }
-    return box(null, &wide_text[0], &wide_title[0], 65552) != 0;          // MB_ICONERROR, MB_SETFOREGROUND
-}
 export fn program_argument(index: usize, out: ByteBuffer*): bool {
     // shell32 is loaded here so that programs do not link it.
     var shell = LoadLibraryA("shell32.dll");

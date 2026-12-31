@@ -2,6 +2,7 @@ import tower;
 // Linux x64 without a display.
 import program_desktop;
 import program_linux;
+import alert_headless;
 import clock_linux;
 import files_linux;
 import requests_desktop;
