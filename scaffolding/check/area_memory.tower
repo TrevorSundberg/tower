@@ -16,7 +16,8 @@ fn area_memory(check: Check*): void {
 // Small programs with one mistake each. The report has to say what is wrong, with which
 // memory, and in which function. Without the mistake it must not say anything. How many
 // functions of the runtime lie between a function and malloc does not matter, so these rows
-// give only accesses a number.
+// give only accesses a number. Threads get their numbers in the order in which they first use
+// memory, so with several of them a row can't know the number.
 struct MemoryMistake { name: u8*; shows: u8*; }
 fn memory_programs(check: Check*): void {
     unit(check, "memory/programs", "tests/memory_programs.tower");
@@ -62,7 +63,7 @@ fn memory_programs(check: Check*): void {
         {"heap/compare-behind", "read of 22 bytes at\nright behind a block of 21 bytes\n#0 compare_behind"},
         {"heap/copy-over-itself", "memcpy of 8 bytes from\noverlaps\na block of 21 bytes\n#0 copy_over_itself"},
         {"heap/many-blocks", "write of 1 byte at\na block of 3 bytes that it has given back before\n#0 write_byte\n#1 many_blocks"},
-        {"heap/many-threads", "the program gives back\ntwice\na block of 50 bytes\nmany_threads\nThe block was allocated by thread 4:\nchange_blocks"},
+        {"heap/many-threads", "the program gives back\ntwice\na block of 50 bytes\nmany_threads\nThe block was allocated by thread\nchange_blocks"},
         {"stack/deep", "read of 1 byte at\nbeside the variables of descend: array of 21 bytes\n#0 read_byte\n#1 descend\n#2 descend"}
     };
     foreach (var &mistake in &others) { finds_mistake(check, mistake.name, mistake.shows); }
