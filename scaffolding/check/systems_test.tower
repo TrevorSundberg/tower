@@ -1,44 +1,53 @@
 import tower;
 import library.byte_span;
 import library.testing;
+import digests;
 import steps;
 import systems;
-import used_files;
 
-// A table for this system. The repository has the file a.txt and nothing else.
 fn table(system: CheckSystem): Check {
     var check: Check = {system: system, ..default};
     set(&check, "repo", "/w/files");
     set(&check, "build", "/w/build");
     set(&check, "exe", system == CheckSystem.Windows ? ".exe" : "");
-    var used = files_of(&check);
-    used.names.put("", 0, ListedFolder); used.names.put("a.txt", 5, 0);
     return check;
+}
+// The repository has the file a.txt and nothing else.
+fn small_tree(): Files {
+    var files: Files = {repo: "/w/files/", ..default};
+    assert(add_tree_entry(&files, "a.txt", "0123456789012345678901234567890123456789", 0));
+    return files;
 }
 fn has_fault(check: Check*, text: u8*): bool { return span_contains({data: check.faults.data, length: check.faults.length}, text); }
 
 // A program and a folder can have the same name only where the name of a program ends with .exe.
 test() {
     var systems: CheckSystem[3] = {CheckSystem.Windows, CheckSystem.Linux, CheckSystem.MacOS};
+    var tree = small_tree();
     foreach (var system in &systems) {
-        var check = table(system);
+        var check = table(system); var windows = system == CheckSystem.Windows;
         step(&check, {name: "program", run: "x", makes: "t/live{exe}", ..default});
         step(&check, {name: "text", run: "x", makes: "t/live/a.txt", ..default});
-        table_faults(&check);
-        assert(has_fault(&check, "text: program makes /w/build/t/live too, which holds /w/build/t/live/a.txt\n") == (system != CheckSystem.Windows));
-        assert(system != CheckSystem.Windows || check.faults.length == 0);
+        table_faults(&check, &tree);
+        assert(has_fault(&check, "text: program makes /w/build/t/live too, which holds /w/build/t/live/a.txt\n") == !windows);
+        assert(!windows || check.faults.length == 0);
+        // Without the first of these two rows, the folder would be taken for the program.
+        check = table(system);
+        step(&check, {name: "text", run: "x", makes: "t/live/a.txt", ..default});
+        step(&check, {name: "run", run: "{build}/t/live{exe}", silent: true, ..default});
+        table_faults(&check, &tree);
+        assert(has_fault(&check, windows ? "run: no step makes /w/build/t/live.exe\n" : "run: its program is a folder: /w/build/t/live\n"));
     }
 }
 
 // Windows and macOS find a.txt for A.txt, Linux does not. The rows of an emulator are looked at too.
 test() {
-    var check = table(CheckSystem.Windows);
+    var check = table(CheckSystem.Windows); var tree = small_tree();
     step(&check, {name: "right", run: "x {repo}/a.txt {repo}/b/../a.txt", reads: "{repo}", silent: true, ..default});
-    step(&check, {name: "wrong", run: "x --in={repo}/A.txt {repo}/../a.txt", reads: "{repo}/b", silent: true, ..default});
+    step(&check, {name: "wrong", run: "x --in={repo}/A.txt", reads: "{repo}/b", silent: true, ..default});
     step(&check, {name: "arm", run: "x", machine: "linux-arm65", silent: true, ..default});
-    table_faults(&check);
+    table_faults(&check, &tree);
     assert(!has_fault(&check, "right: "));
     assert(has_fault(&check, "wrong: there is no /w/files/A.txt\n") && has_fault(&check, "wrong: there is no /w/files/b\n"));
-    assert(has_fault(&check, "wrong: there is no /w/files/../a.txt\n"));
     assert(has_fault(&check, "arm: there is no such machine: linux-arm65\n"));
 }

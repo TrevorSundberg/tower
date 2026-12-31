@@ -2,7 +2,18 @@ import tower;
 import library.bytes;
 import library.bytes_types;
 import library.byte_span;
+import library.utf8;
 import steps;
+
+// Whether a text is UTF-8. A compiler on Windows that is too old for that writes names in the code
+// page of the computer, and nobody finds those files.
+fn is_utf8(text: ByteSpan): bool {
+    for (var at: usize = 0; at < text.length;) {
+        var from = at;
+        if utf8_next(text.data, text.length, &at) == 65533 && at == from + 1 { return false; }
+    }
+    return true;
+}
 
 // Reads a dependency file in Make's format, "TARGET: FILE FILE \" with "\ " for a space in a
 // name, and calls visit(context, path) for each file behind a colon. "\:" is a colon, as

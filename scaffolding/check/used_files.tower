@@ -65,11 +65,6 @@ fn is_there(used: UsedFiles*, path: ByteSpan): bool {
     if !used.names.get(folder.data, folder.length, &state) || state != ListedFolder { list_names(used, folder); }
     return used.names.get(path.data, path.length, &state);
 }
-fn is_file_or_folder(used: UsedFiles*, path: ByteSpan): bool {
-    if is_there(used, path) { return true; }
-    var folder: TextBuilder = default; defer folder.dispose();
-    return is_there(used, folder.text(path).text("/").span());
-}
 fn list_names(used: UsedFiles*, folder: ByteSpan): void {
     var list: FileList = default; var place: ByteBuffer = default;
     defer { file_list_dispose(&list); bytes_dispose(&place); }
@@ -142,7 +137,8 @@ fn deep_folder(path: u8*): bool {
     return depth > 3;
 }
 
-// The next module that a text imports, as a path: "../a/b.tower" for .a.b.
+// The next module that a text imports, as a path: "../a/b.tower" for .a.b. The word can also stand in
+// a comment or a text. So the search goes on right behind it, and not at the next semicolon.
 fn next_import(text: ByteSpan, at: usize*, name: ByteBuffer*): bool {
     while span_find(text, "import ", *at, at) {
         var start = *at;
@@ -169,7 +165,6 @@ fn next_import(text: ByteSpan, at: usize*, name: ByteBuffer*): bool {
         if name.length == 0 { continue; }
         if !bytes_push(name, 0) { no_memory(); }
         name.length--;
-        *at = end;
         return true;
     }
     return false;
@@ -193,28 +188,6 @@ fn next_relative(text: ByteSpan, at: usize*, name: ByteBuffer*): bool {
         return true;
     }
     return false;
-}
-
-// Joins a folder and a name in one of its files, without "." and "..". False if the name
-// leads out of the repository.
-fn relative_path(folder: ByteSpan, name: u8*, out: ByteBuffer*): bool {
-    out.length = 0;
-    if !bytes_append(out, folder.data, folder.length) { no_memory(); }
-    var parts = span_split(name, "/");
-    foreach (var &part in &parts) {
-        if part.length == 0 || span_equal(part, ".") { continue; }
-        if span_equal(part, "..") {
-            if out.length == 0 { return false; }
-            out.length--;
-            while out.length != 0 && out.data[out.length - 1] != b'/' { out.length--; }
-            continue;
-        }
-        if !bytes_append(out, part.data, part.length) { no_memory(); }
-        if part.data[part.length] != 0 && !bytes_push(out, b'/') { no_memory(); }
-    }
-    if out.length == 0 || !bytes_push(out, 0) { return false; }
-    out.length--;
-    return true;
 }
 
 // Adds to a list of files everything that they use, directly or through others.

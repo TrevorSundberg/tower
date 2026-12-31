@@ -2,6 +2,7 @@ import tower;
 import library.byte_span;
 import library.bytes;
 import library.bytes_types;
+import library.clock;
 import library.file_system;
 import library.file_tree;
 import library.hex_text;
@@ -19,10 +20,20 @@ import unpacked;
 //   elsewhere       a file with the same size and time as in an earlier run has the same digest
 //   otherwise       SHA-256 of its bytes
 //
-// A folder that belongs to the system, such as an installed compiler, counts by the names,
-// sizes and times of its files alone.
+// A folder outside of {state}, such as an installed compiler, counts by the names, sizes and times of
+// its files alone.
 // All zeros mean that there is no such file.
 struct Digest { words: u64[4]; }
+
+// For a file that is there, but cannot be read just now. It is never the same twice, so no result
+// fits it.
+var UnreadFiles: u64 = 0;
+fn unread_digest(): Digest {
+    var digest: Digest = default;
+    UnreadFiles++;
+    digest.words[0] = bits(u64, clock_unix_seconds()); digest.words[1] = clock_now(); digest.words[2] = UnreadFiles; digest.words[3] = 1;
+    return digest;
+}
 
 fn same_digest(left: Digest*, right: Digest*): bool {
     for (var i: usize = 0 .. 4) { if left.words[i] != right.words[i] { return false; } }
@@ -46,6 +57,15 @@ fn finish_digest(state: Sha256*): Digest {
     return *bits(Digest*, &bytes);
 }
 
+// What runs a step, judges it, reads its files and keeps its result, all below {scaffolding}. Every
+// result belongs to these files. So whatever a wrong version of one of them lets pass counts no
+// more when it is repaired. The rows, their order and their values are not here: a mistake there
+// gives a step other words or files, and so another key. area_check.tower compares this list with
+// what the engine uses.
+fn judges(): u8* {
+    return "check/engine check/digests check/unpacked check/order check/results check/store check/shared check/depfile library/byte_span library/bytes library/child_process library/file_system library/file_tree library/process_environment library/sha256 library/text_map library/utf8 library/vector host/files_linux host/files_macos host/files_posix host/files_windows host/process_linux host/process_macos host/process_posix host/process_windows";
+}
+
 struct KnownFile {
     path: u8*;
     length: usize;
@@ -63,6 +83,7 @@ struct Files {
     repo: u8*;                  // "{repo}/"
     tools: u8*;                 // "{tools}/"
     build: u8*;                 // "{build}/"
+    state: u8*;                 // "{state}/", in which steps make files, too
     tree: TextMap;              // path below {repo} to its place in ids
     ids: vector(Digest);
     listing: ByteBuffer;        // owns the names in tree
@@ -81,11 +102,13 @@ fn file_number(files: Files*, path: ByteSpan): u32 {
 fn file_path(files: Files*, number: u32): u8* { return files.items.data[number].path; }
 
 // Forgets a file, or a folder and everything in it. For what a step is about to write: then
-// only the bytes tell what it is, whatever size and time it gets.
+// only the bytes tell what it is, whatever size and time it gets. The folders that it is in will
+// be others, too.
 fn forget_files(files: Files*, number: u32): void {
     var path = file_path(files, number);
     var length = files.items.data[number].length;
     foreach (var &item in &files.items) {
+        if item.length < length && path[item.length] == b'/' && text_starts_with(path, item.path) { item.known = false; continue; }
         if item.length < length || (item.length > length && item.path[length] != b'/') || !text_starts_with(item.path, path) { continue; }
         item.known = false;
         if item.looked { item.looked = false; item.changed = true; }
@@ -153,31 +176,46 @@ fn look_at(files: Files*, number: u32): Digest {
         if read_unpacked(folder, &wrong) != 0 || wrong.buffer.length != 0 { return default; }
     }
     var status: FileStatus = default;
-    if file_status(path, &status) != 0 { return default; }
+    var error = file_status(path, &status);
+    if error != 0 { return no_file(error); }
     return status.directory ? folder_digest(files, path) : content_digest(files, number, &status);
 }
-// The names, sizes and times of all files in a folder. Zeros if it can't be read.
-fn folder_look(folder: u8*): Digest {
+fn no_file(error: u32): Digest {
+    return error == convert(u32, FileError.NotFound) || error == convert(u32, FileError.BadPath) ? default : unread_digest();
+}
+// How a folder looks from outside. Zeros if it can't be read.
+struct FolderLook {
+    files: Digest;              // the names, sizes and times of its files
+    all: Digest;                // also its folders, and which files may be run
+}
+fn folder_look(folder: u8*): FolderLook {
+    var look: FolderLook = default;
     var list: FileList = default; defer file_list_dispose(&list);
-    if directory_list(folder, true, &list) != 0 { return default; }
-    var state: Sha256; sha256_init(&state);
+    if directory_list(folder, true, &list) != 0 { return look; }
+    var files: Sha256; var all: Sha256; sha256_init(&files); sha256_init(&all);
     for (var i: usize = 0 .. list.count) {
         var entry = &list.entries[i];
+        mix_text(&all, file_list_name(&list, i));
+        mix_number(&all, (entry.directory ? 1 : 0) + (entry.executable ? 2 : 0));
         // Reading a folder can change its own time.
         if entry.directory { continue; }
-        mix_text(&state, file_list_name(&list, i));
-        mix_number(&state, entry.size);
-        mix_number(&state, bits(u64, entry.modified));
+        mix_text(&files, file_list_name(&list, i));
+        mix_number(&files, entry.size);
+        mix_number(&files, bits(u64, entry.modified));
     }
-    return finish_digest(&state);
+    look.files = finish_digest(&files);
+    mix_digest(&all, &look.files);
+    look.all = finish_digest(&all);
+    return look;
 }
 fn folder_digest(files: Files*, path: u8*): Digest {
     var list: FileList = default; defer file_list_dispose(&list);
     var error = directory_list(path, true, &list);
-    if error != 0 { return default; }
+    if error != 0 { return no_file(error); }
     var state: Sha256; sha256_init(&state);
     var full: ByteBuffer = default; defer bytes_dispose(&full);
-    var ours = files.build != null && text_starts_with(path, files.build);
+    var ours = files.state != null && text_starts_with(path, files.state);
+    var shared = files.build != null && text_starts_with(path, files.build);
     for (var i: usize = 0 .. list.count) {
         var name = file_list_name(&list, i);
         var entry = &list.entries[i];
@@ -188,8 +226,11 @@ fn folder_digest(files: Files*, path: u8*): Digest {
         if entry.directory { continue; }
         if !ours { mix_number(&state, entry.size); mix_number(&state, bits(u64, entry.modified)); continue; }
         if !path_join(&full, path, name) { no_memory(); }
+        // What is in {build} can have names in other clones, too. If somebody has written through one
+        // of those, a folder on Windows still shows the old size and time.
         var status: FileStatus = {size: entry.size, modified: entry.modified, ..default};
-        var digest = content_digest(files, file_number(files, full.data), &status);
+        if shared { error = file_status(full.data, &status); }
+        var digest = error != 0 ? no_file(error) : content_digest(files, file_number(files, full.data), &status);
         mix_digest(&state, &digest);
     }
     return finish_digest(&state);
@@ -199,14 +240,15 @@ fn content_digest(files: Files*, number: u32, status: FileStatus*): Digest {
     if item.looked && item.size == status.size && item.modified == status.modified { return item.content; }
     var file: void* = null;
     var size: u64 = 0;
-    if file_open(item.path, &file, &size) != 0 { return default; }
+    var error = file_open(item.path, &file, &size);
+    if error != 0 { return no_file(error); }
     defer file_close(file);
     var state: Sha256; sha256_init(&state);
     var step: usize = 1048576;
     if !bytes_reserve(&files.block, step) { no_memory(); }
     for (var at: u64 = 0; at < size;) {
         var count = size - at < convert(u64, step) ? convert(usize, size - at) : step;
-        if file_read_at(file, at, files.block.data, count) != 0 { return default; }
+        if file_read_at(file, at, files.block.data, count) != 0 { return unread_digest(); }
         sha256_update(&state, files.block.data, count);
         at += convert(u64, count);
     }

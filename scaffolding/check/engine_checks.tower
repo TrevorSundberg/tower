@@ -243,6 +243,7 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/no-program", run: "{state}/no-program", shows: "x", ..default});
         // By chance good.txt is there already, or it is not.
         add(check, {name: "t/unnamed", run: "{me} child names {state}/more.d {build}/unnamed.d", shows: "wrote", depfile: "{build}/unnamed.d", ..default});
+        add(check, {name: "t/code-page", run: "{me} child names {state}/page.d {build}/page.d", shows: "wrote", depfile: "{build}/page.d", ..default});
         return true;
     }
     if name == "much" { add(check, {name: "t/much", run: "{me} child much 50000", shows: "x", ..default}); return true; }
@@ -308,6 +309,52 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/after", run: "{me} child read {build}/p.txt", shows: "source", ..default});
         return true;
     }
+    if name == "filled" {
+        // As with the new compiler: some steps make files in a folder that others count as a whole.
+        set(check, "tower", "{build}/c/tower.txt");
+        add(check, {name: "t/share", run: "{me} child write {build}/c/share.txt x", makes: "c/share.txt", ..default});
+        add(check, {name: "t/link", run: "{me} child copy {state}/source.txt {tower}", reads: "{state}/source.txt", makes: "c/tower.txt", ..default});
+        add(check, {name: "t/runs", run: "{me} child read {tower}", shows: "right", ..default});
+        // This one reads the folder before it writes into it.
+        add(check, {name: "t/adds", run: "{me} child copy {state}/more.txt {build}/d/more.txt", reads: "{state}/more.txt {build}/d", makes: "d/more.txt", ..default});
+        add(check, {name: "t/first", run: "{me} child write {build}/d/first.txt x", makes: "d/first.txt", ..default});
+        add(check, {name: "t/looks", run: "{me} child beside {build}/d more.txt", shows: "right", ..default});
+        return true;
+    }
+    if name == "swapped" {
+        add(check, {name: "t/both", run: "{me} child compile {state}/more.txt {build}/one.txt {build}/two.txt", reads: "{state}/more.txt",
+            makes: value_of(check, "word") == "word" ? "one.txt two.txt" : "two.txt one.txt", ..default});
+        add(check, {name: "t/use", run: "{me} child read {build}/one.txt", prints: "more", ..default});
+        return true;
+    }
+    if name == "again" {
+        // Like npm, which writes everything anew.
+        add(check, {name: "t/packages", run: "{me} child copy {state}/more.txt {state}/packages/p.txt", reads: "{state}/more.txt", with: "GIVEN={word}", makes: "{state}/packages", ..default});
+        add(check, {name: "t/imports", run: "{me} child read {state}/packages/p.txt", reads: "{state}/packages", shows: "more", ..default});
+        return true;
+    }
+    if name == "elsewhere" {
+        // Every computer does here what Linux does with a program for Arm.
+        check.system = CheckSystem.Linux; check.arm64 = false;
+        set(check, "repo", "{state}/files");
+        set(check, "qemu", "{state}/qemu");
+        add(check, {name: "t/here", run: "{me} child read {repo}/a.txt", shows: "text a", ..default});
+        add(check, {name: "t/arm", run: "{me} child read {repo}/a.txt", machine: "linux-arm64", shows: "translated\ntext a", ..default});
+        if value_of(check, "word") == "sly" { add(check, {name: "t/sly", run: "{me} child beside {repo}/folder ../b.txt", machine: "linux-arm64", shows: "text b", ..default}); }
+        return true;
+    }
+    if name == "asked" {
+        add(check, {name: "t/tool", run: "{me} child write {build}/tool.txt tool", makes: "tool.txt", ..default});
+        add(check, {name: "release/one", run: "{me} child copy {build}/tool.txt {build}/release/one.txt", makes: "release/one.txt", asked: true, ..default});
+        add(check, {name: "release/both", run: "{me} child copy {build}/release/one.txt {build}/release/both.txt", makes: "release/both.txt", asked: true, ..default});
+        add(check, {name: "release/other", run: "{me} child write {build}/other.txt x", makes: "other.txt", asked: true, ..default});
+        return true;
+    }
+    if name == "always" {
+        add(check, {name: "t/cards", run: "{me} child copy {state}/cards.txt {build}/cards.txt", makes: "cards.txt", always: true, ..default});
+        add(check, {name: "t/draws", run: "{me} child read {build}/cards.txt", shows: "card", ..default});
+        return true;
+    }
     if name == "busy" {
         add(check, {name: "t/busy", run: "{me} child hold {state}/../go {word}", shows: "held", ..default});
         return true;
@@ -348,7 +395,7 @@ fn large_computer(computer: Computer*): bool {
     *computer = {threads: 4, memory: 32768 * Megabyte, free_memory: 16384 * Megabyte, ..default};
     return true;
 }
-// table NAME STATE PROGRAM WORD [--fresh | --strict | --impatient]
+// table NAME STATE PROGRAM WORD [--fresh | --strict | --impatient | --take | --ask]
 fn run_table(words: vector(u8*)*): i32 {
     var check: Check = default; var files: Files = default; var results: Results = default; var engine: Engine = default;
     this_system(&check);
@@ -357,15 +404,17 @@ fn run_table(words: vector(u8*)*): i32 {
     set(&check, "build", "{state}/build");
     set(&check, "me", words.data[3]);
     set(&check, "word", words.data[4]);
+    set(&check, "system-files", "{state}/system.txt {state}/no-such-file");
     engine.threads = 4;
     engine.look = large_computer;
     if !table_rows(&check, words.data[1], &engine) { return 9; }
     files.build = filled(&check, null, "{build}/");
+    files.state = filled(&check, null, "{state}/");
     files.tools = filled(&check, null, "{state}/tools/");
     results.files = &files;
     results.folder = state;
     if words.data[1] == "short" { results.limit = 1; results.keep = 2; }
-    if words.data[1] == "clones" || words.data[1] == "busy" { shared_open(&engine.shared, &files, state, state); }
+    if words.data[1] == "clones" || words.data[1] == "busy" || words.data[1] == "always" { shared_open(&engine.shared, &files, state, state); }
     var message: TextBuilder = default; defer message.dispose();
     if !results_open(&results, &message) { print_text(message.c_text()); return 9; }
     engine.check = &check;
@@ -376,7 +425,9 @@ fn run_table(words: vector(u8*)*): i32 {
     engine.stop = filled(&check, null, "{state}/stop");
     engine.fresh = words.length > 5 && words.data[5] == "--fresh";
     engine.patience = words.length > 5 && words.data[5] == "--impatient" ? 1 : 0;
+    engine.taken = words.length > 5 && words.data[5] == "--take" ? "release" : null;
     var names: vector(u8*) = default;
+    if words.length > 5 && words.data[5] == "--ask" { add_text(&names, "release"); }
     var status = run_steps(&engine, &names);
     if words.data[1] == "memory" {
         var result = newest_result(&results, "t/memory");
@@ -387,6 +438,8 @@ fn run_table(words: vector(u8*)*): i32 {
     if status == 2 { return 2; }
     say_summary(&engine);
     if words.length < 6 || words.data[5] != "--strict" || status != 0 { return status; }
+    // There a machine runs a program for Arm.
+    if words.data[4] == "windows" { check.system = CheckSystem.Windows; }
     var repo = filled(&check, null, "{state}/files");
     list_files(&files, repo);
     var strict: Strict = default;
@@ -451,6 +504,21 @@ fn check_results(tester: Tester*, base: u8*): void {
     tester.run("chain", null, 0, "Passed: 1 step ran, 4 results were still valid");
     tester.word = "word";
     tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
+    // An update of the system.
+    tester.put("/system.txt", "version 2");
+    tester.run("chain", null, 0, "Passed: 5 steps ran, 0 results were still valid");
+    assert(file_remove(tester.path("/system.txt")) == 0, "the old system");
+    tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
+    // Windows refuses to read this file as long as somebody has a lock on it. Then nobody knows
+    // whether it has changed.
+    for (var i = 0 .. 2) {
+        var lock: void* = null;
+        tester.put("/source.txt", i == 0 ? "3" : "4");
+        assert(file_lock(tester.path("/source.txt"), false, &lock) == 0, "lock a file");
+        tester.run("chain", null, 0, "Passed: 1 step ran, 4 results were still valid");
+        file_unlock(lock);
+    }
+    tester.put("/source.txt", "1");
     // What a step made comes back, or its step runs again. Its user does not care.
     tester.put("/build/a.txt", "two");
     assert(file_remove(tester.path("/build/sub/b.txt")) == 0, "remove a file");
@@ -473,6 +541,37 @@ fn check_results(tester: Tester*, base: u8*): void {
     tester.run("chain", null, 0, "Passed: 0 steps ran, 5 results were still valid");
     assert(bytes_push(&program, 0) && file_write_atomic(tester.program, program.data, program.length) == 0 && file_set_executable(tester.program) == 0, "change a program");
     tester.run("chain", null, 0, "Passed: 5 steps ran, 0 results were still valid");
+
+    // A folder is another one as soon as a step has written into it. Otherwise a broken compiler
+    // would pass with the results of the one before it.
+    tester.open(base, "/filled");
+    tester.put("/source.txt", "right"); tester.put("/more.txt", "right");
+    tester.run("filled", null, 0, "Passed: 6 steps ran, 0 results were still valid");
+    // t/adds finds its own file there now, but t/link does not run the compiler that it makes.
+    tester.run("filled", null, 0, "Passed: 1 step ran, 5 results were still valid");
+    tester.run("filled", null, 0, "Passed: 0 steps ran, 6 results were still valid");
+    tester.put("/source.txt", "wrong");
+    tester.run("filled", null, 1, "FAILED t/runs: it did not print: right\nFAILED: 2 steps ran, 4 results were still valid, 1 failed");
+    tester.put("/source.txt", "right"); tester.put("/more.txt", "wrong");
+    tester.run("filled", null, 1, "FAILED t/looks: it did not print: right\nFAILED: 2 steps ran, 4 results were still valid, 1 failed");
+    tester.put("/more.txt", "right");
+    tester.run("filled", null, 0, "Passed: ");
+    assert(tester.has("/build/c/tower.txt", "right") && tester.has("/build/d/more.txt", "right"), "what belongs to these files");
+
+    // A step has run again and made the same as before, wherever that is.
+    tester.open(base, "/again");
+    tester.put("/more.txt", "more");
+    tester.run("again", null, 0, "Passed: 2 steps ran, 0 results were still valid");
+    tester.word = "another";
+    tester.run("again", null, 0, "Passed: 1 step ran, 1 result was still valid");
+
+    // The same command, and a row that names its files in another order.
+    tester.open(base, "/swapped");
+    tester.put("/more.txt", "more");
+    tester.run("swapped", null, 0, "Passed: 2 steps ran, 0 results were still valid");
+    tester.word = "swapped";
+    tester.run("swapped", null, 0, "Passed: 1 step ran, 1 result was still valid");
+    assert(!tester.has("/build/one.txt", "one.txt: ") && tester.has("/build/two.txt", "one.txt: "), "each has its own contents");
 
     // Other bytes with the same size and time, in a file and in a folder that a row names.
     var names: u8*[2] = {"out/t.txt", "out"};
@@ -527,14 +626,40 @@ fn check_results(tester: Tester*, base: u8*): void {
     tester.run("killed", null, 0, "Passed: 1 step ran, 1 result was still valid");
     assert(get_file(tester.path("/build/s.txt"), &tester.text) && span_equal(tester.text.data, "value 1"), "what belongs to these files");
 }
+// Steps that are left out of an ordinary check, and steps that belong to every one.
+fn check_marks(tester: Tester*, base: u8*): void {
+    tester.open(base, "/asked");
+    tester.run("asked", null, 0, "Passed: 1 step ran, 0 results were still valid. \n s. 3 steps run only when asked: release/one, release/both, release/other.");
+    tester.run("asked", "--strict", 0, "Passed: 0 steps ran\nStrictly passed: 1 step ran\n s. 3 steps run only when asked: release/one, release/both, release/other.");
+    tester.run("asked", "--take", 0, "Passed: 2 steps ran, 1 result was still valid. \n s. 1 step runs only when asked: release/other.");
+    tester.run("asked", "--ask", 0, "Passed: 1 step ran, 3 results were still valid. ");
+    assert(!tester.has(".txt", "only when asked"), "nobody takes a part for a whole check");
+
+    // What a step finds out about the computer counts for its users, in all clones.
+    assert(tree_remove(plain_text(base, "/always")) == 0, "an empty folder");
+    var one = tester.clone(base, "/always/one-1111");
+    tester.put("/cards.txt", "card 1");
+    tester.run("always", null, 0, "Passed: 2 steps ran, 0 results were still valid. ");
+    tester.run("always", null, 0, "Passed: 1 step ran, 1 result was still valid. ");
+    tester.put("/cards.txt", "card 2");
+    tester.run("always", null, 0, "Passed: 2 steps ran, 0 results were still valid. ");
+    tester.clone(base, "/always/two-2222");
+    tester.put("/cards.txt", "card 1");
+    tester.run("always", null, 0, "Passed: 1 step ran, 1 result was still valid, 1 of them from other clones");
+    tester.state = one;
+    tester.put("/cards.txt", "card 1");
+    tester.run("always", null, 0, "Passed: 1 step ran, 1 result was still valid. ");
+}
 fn check_failures(tester: Tester*, base: u8*): void {
     tester.open(base, "/wrong");
     var names: TextBuilder = default; defer names.dispose();
     tester.put("/more.d", names.text(tester.path("/build/unnamed.d")).text(": ").text(tester.path("/build/good.txt")).text("\n").c_text());
-    var wanted = "FAILED t/failing: exit status 1\nthe reason\nand more\nFAILED t/crashing: exit status\nFAILED t/crash-is-no-failure: exit status\ninstead of a failure\nFAILED t/other-status: exit status 4 instead of 5\nFAILED t/loud: it printed something\nFAILED t/not-shown: it did not print: goodbye\nFAILED t/other-text: its output differs from what it must be, first in line 2\n    must be: there\n    printed: (nothing more)\nFAILED t/warning: it wrote error output\na warning\nFAILED t/no-file: it did not make\nFAILED t/no-program: exit status 127. The program is missing or cannot run here\nFAILED t/unnamed: it read\ngood.txt, which its row does not mention\nFailed:\n    t/failing\n    t/no-program\nFAILED: 16 steps ran, 0 results were still valid, 11 failed, 1 could not run because of that";
+    // Another name is there, so this one is not only a file that a compiler has looked for.
+    tester.put("/page.d", names.byte(b' ').byte(235).text(".c\n").c_text());
+    var wanted = "FAILED t/failing: exit status 1\nthe reason\nand more\nFAILED t/crashing: exit status\nFAILED t/crash-is-no-failure: exit status\ninstead of a failure\nFAILED t/other-status: exit status 4 instead of 5\nFAILED t/loud: it printed something\nFAILED t/not-shown: it did not print: goodbye\nFAILED t/other-text: its output differs from what it must be, first in line 2\n    must be: there\n    printed: (nothing more)\nFAILED t/warning: it wrote error output\na warning\nFAILED t/no-file: it did not make\nFAILED t/no-program: exit status 127. The program is missing or cannot run here\nFAILED t/unnamed: it read\ngood.txt, which its row does not mention\nFAILED t/code-page: a name in it is not UTF-8:\nFailed:\n    t/failing\n    t/no-program\nFAILED: 17 steps ran, 0 results were still valid, 12 failed, 1 could not run because of that";
     tester.run("wrong", null, 1, wanted);
     // What failed is never kept.
-    tester.run("wrong", null, 1, "FAILED t/failing: exit status 1\nFAILED: 11 steps ran, 5 results were still valid, 11 failed, 1 could not run because of that");
+    tester.run("wrong", null, 1, "FAILED t/failing: exit status 1\nFAILED: 12 steps ran, 5 results were still valid, 12 failed, 1 could not run because of that");
     tester.open(base, "/much");
     tester.run("much", null, 1, "FAILED t/much: exit status 1\nthe end");
     assert(tester.text.length > 50000 * 62, "all that a failed step printed");
@@ -669,6 +794,23 @@ fn check_strict(tester: Tester*, base: u8*): void {
     tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/changing: it changed a file that its row only reads:\n/files/c.txt");
     assert(!directory_exists(tester.path("/files-away")) && !directory_exists(tester.path("/build-away"))
         && file_exists(tester.path("/files/a.txt")) && file_exists(tester.path("/build/m/m.txt")), "everything is back");
+
+    // QEMU can translate a program by itself, and then it sees the whole disk.
+    tester.open(base, "/elsewhere");
+    tester.put("/files/a.txt", "text a");
+    tester.put("/files/b.txt", "text b");
+    tester.put("/files/folder/1", "1");
+    var program: ByteBuffer = default; defer bytes_dispose(&program);
+    var qemu = tester.path("/qemu/qemu-aarch64");
+    assert(directory_create(tester.path("/qemu")) == 0 && get_file(tester.me, &program)
+        && file_write_atomic(qemu, program.data, program.length) == 0 && file_set_executable(qemu) == 0, "a program that plays QEMU");
+    tester.word = "good";
+    tester.run("elsewhere", "--strict", 0, "Passed: 2 steps ran\nStrictly passed: 2 steps ran");
+    tester.word = "sly";
+    tester.run("elsewhere", "--strict", 1, "Passed: 1 step ran\nFAILED t/sly: exit status 3\nFAILED: 3 steps ran with only the files that their rows name, 1 failed");
+    // A machine does not. Nobody shall think that these steps ran again.
+    tester.word = "windows";
+    tester.run("elsewhere", "--strict", 0, "Passed: 0 steps ran\nNot run again, because a machine for another system has only the files that a row names: t/arm\nStrictly passed: 1 step ran");
 }
 
 // What is in a file of a clone.
@@ -719,19 +861,27 @@ fn check_sharing(tester: Tester*, base: u8*): void {
     tester.put("/more.txt", "more of it");
     tester.run("clones", null, 0, "Passed: 0 steps ran, 5 results were still valid, 2 of them from other clones");
     // In all clones that is one file with several names. If somebody writes into it, every
-    // clone finds out, and one of them makes it again.
-    var file: void* = null;
-    assert(file_open_write(tester.path("/build/l.txt"), &file) == 0 && file_write_at(file, 0, "other", 5) == 0 && file_finish(file) == 0, "write into a file");
-    for (var i: usize = 0 .. 2) {
-        tester.state = states[1 - i];
-        tester.run("clones", null, 0, i == 0 ? "Passed: 1 step ran, 4 results were still valid. "
-            : "Passed: 0 steps ran, 5 results were still valid, 1 of them from other clones");
-        assert(tester.has("/build/l.txt", "more of it"), "it is whole again");
+    // clone finds out, and one of them makes it again. The first to look is the clone in which it
+    // was written, and for a file in a folder the other one. There Windows lists the old size.
+    var names: u8*[2] = {"/build/l.txt", "/build/out/t.txt"}; var texts: u8*[2] = {"more of it", "text"};
+    for (var which: usize = 0 .. 2) {
+        var file: void* = null;
+        tester.state = states[0];
+        assert(file_open_write(tester.path(names[which]), &file) == 0 && file_write_at(file, 0, "other", 5) == 0 && file_finish(file) == 0, "write into a file");
+        for (var i: usize = 0 .. 2) {
+            tester.state = states[which == 0 ? i : 1 - i];
+            tester.run("clones", null, 0, i == 0 ? "Passed: 1 step ran, 4 results were still valid. "
+                : "Passed: 0 steps ran, 5 results were still valid, 1 of them from other clones");
+            assert(tester.has(names[which], texts[which]), "it is whole again");
+        }
     }
-    // Another engine may judge in another way.
-    tester.state = states[2];
-    tester.put("/engine.tower", "different");
-    tester.run("clones", null, 0, "Passed: 5 steps ran, 0 results were still valid. ");
+    // Another engine may judge in another way, also in a clone that has its own results.
+    for (var i: usize = 1 .. 3) {
+        tester.state = states[i];
+        tester.put("/check/engine.tower", "different");
+        tester.run("clones", null, 0, i == 1 ? "Passed: 5 steps ran, 0 results were still valid. "
+            : "Passed: 4 steps ran, 1 result was still valid, 1 of them from other clones");
+    }
     // Nobody takes a part of a file. What was cut is made again, and then it is whole for all.
     var common = plain_text(base, "/clones/common");
     var cuts: Cut[3] = {Cut.Results, Cut.Depfiles, Cut.Outputs};
@@ -798,11 +948,17 @@ fn engine_checks(): i32 {
     for (var i: usize = 0; program_argument(i, &word); i++) { add_text(&words, check_copy({data: word.data, length: word.length})); }
     if words.length >= 2 && words.data[0] == "child" { return child(getenv_or("ME", ""), &words); }
     if words.length >= 5 && words.data[0] == "table" { return run_table(&words); }
+    if words.length >= 3 && words.data[1] == "child" {
+        // It plays QEMU, which gets a program and its words.
+        var rest: vector(u8*) = {data: words.data + 1, length: words.length - 1, ..default};
+        print_text("translated\n");
+        return child("", &rest);
+    }
     if words.length != 2 { program_print("Usage: engine-checks GROUP PATH-OF-THIS-PROGRAM"); return 2; }
     var group = words.data[0];
     var tester: Tester = {me: words.data[1], ..default};
     var base = plain_text(getenv_or("TMPDIR", getenv_or("TEMP", "/tmp")), "/engine");
-    if group == "results" { check_results(&tester, base); }
+    if group == "results" { check_results(&tester, base); check_marks(&tester, base); }
     else if group == "failures" { check_failures(&tester, base); }
     else if group == "hanging" { check_hanging(&tester, base); }
     else if group == "order" { check_order(&tester, base); }

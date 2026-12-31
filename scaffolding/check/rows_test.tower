@@ -13,6 +13,8 @@ fn full_table(check: Check*): void {
         input: "in\n", shows: "s", prints: "p", prints_file: "/pf", status: -2147483647, fails: true, threads: 3, memory: 4000000000, limit: 7,
         alone: "screen", machine: "linux-x64", ..default});
     step(check, {name: "a/few", run: "x", silent: true, ..default});
+    step(check, {name: "a/cards", run: "x", makes: "cards", always: true, ..default});
+    step(check, {name: "release/all", run: "x", makes: "all", asked: true, ..default});
     check_fault(check, "a/few", "is wrong", null);
 }
 
@@ -21,11 +23,11 @@ test() {
     assert(sizeof(Step) == 128);
     var check: Check = default; var other: Check = default; var rows: Rows = default;
     full_table(&check);
-    assert(check.steps.length == 2 && rows.table(&check));
+    assert(check.steps.length == 4 && rows.table(&check));
     rows.reading = true;
     assert(rows.table(&other) && rows.at == rows.bytes.length);
-    assert(other.steps.length == 2 && span_equal(value_of(&other, "build"), "/work/build") && span_equal(value_of(&other, "empty"), ""));
-    for (var i: usize = 0 .. 2) {
+    assert(other.steps.length == 4 && span_equal(value_of(&other, "build"), "/work/build") && span_equal(value_of(&other, "empty"), ""));
+    for (var i: usize = 0 .. 4) {
         var a = &check.steps.data[i]; var b = &other.steps.data[i];
         assert(same_step(a, b) && span_equal(a.row.name, b.row.name) && a.row.threads == b.row.threads && a.row.memory == b.row.memory);
         // Whoever wrote the row may have freed these texts since.

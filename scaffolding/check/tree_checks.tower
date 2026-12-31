@@ -52,6 +52,22 @@ fn child(words: vector(u8*)*): i32 {
         platform_write(1, text.data, text.length);
         return 0;
     }
+    if word == "there" { print_text("there"); return file_exists(path) ? 0 : 3; }
+    if word == "folder" { print_text("made"); return directory_create(path) == 0 && put_file(words.data[3], "x") ? 0 : 3; }
+    if word == "case" {
+        // Reads a file in a folder, and gives it the name with which it was asked for.
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("x: ").text(path).text("/a.txt ").text(path).text("/").text(words.data[3]).text("\n");
+        return get_file(plain_text(plain_text(path, "/"), words.data[3]), &text) && put_file(words.data[4], line.c_text()) ? 0 : 3;
+    }
+    if word == "dots" {
+        // Reads a file in a folder, and names it like a compiler that started somewhere else.
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("x: ").text(path).text("/sub/../a.txt ").text(path).text("/./sub/b.txt\n");
+        if !get_file(plain_text(path, "/a.txt"), &text) || !put_file(words.data[3], line.c_text()) { return 3; }
+        platform_write(1, text.data, text.length);
+        return 0;
+    }
     if word == "write" { print_text("wrote"); return put_file(path, "x") && (words.length < 4 || put_file(words.data[3], "x")) ? 0 : 3; }
     if word == "wait" {
         // Says that it runs, and goes on when it may.
@@ -94,6 +110,11 @@ fn small_table(check: Check*, state: u8*): bool {
         step(check, {name: "t/spoil", run: "{first} child write {repo}/sub/new.txt {build}/x", shows: "wrote", makes: "x", ..default});
         step(check, {name: "t/later", run: "{first} child read {build}/x", shows: "x", ..default});
     }
+    if text.data == "dots" { step(check, {name: "t/dots", run: "{first} child dots {repo} {build}/dots.d", shows: "text", depfile: "{build}/dots.d", ..default}); }
+    if text.data == "case" { step(check, {name: "t/case", run: "{first} child case {repo} SUB/b.txt {build}/case.d", depfile: "{build}/case.d", ..default}); }
+    if text.data == "missing" { step(check, {name: "t/missing", run: "{first} child read {repo}/a.txt", reads: "{repo}/sub/bb.txt", shows: "text", ..default}); }
+    if text.data == "folder" { step(check, {name: "t/folder", run: "{first} child folder {repo}/extra/folder {build}/x", shows: "made", makes: "x", ..default}); }
+    if text.data == "held" { step(check, {name: "t/held", run: "{first} child there {repo}/sub/held.exe", shows: "there", ..default}); }
     if text.data == "site" { step(check, {name: "t/site", run: "{first} child write {build}/site/page.html", makes: "site", ..default}); }
     if text.data == "wait" { step(check, {name: "t/wait", run: "{first} child wait {state}/../go", shows: "waited", ..default}); }
     if text.data == "stop" {
@@ -177,12 +198,14 @@ fn time_of(path: u8*): i64 {
     return status.modified;
 }
 
-fn Tester_compiler(tester: Tester*, folder: u8*): void {
-    var check: Check = default; this_system(&check);
-    var path = plain_text(folder, check.system == CheckSystem.Windows ? "/tower.exe" : "/tower");
+// A copy of this program, with something behind it.
+fn Tester_program(tester: Tester*, path: u8*, ending: u8*): void {
     var program: ByteBuffer = default; defer bytes_dispose(&program);
-    assert(put_file(path, "") && get_file(tester.me, &program) && file_write_atomic(path, program.data, program.length) == 0 && file_set_executable(path) == 0, "a compiler");
+    assert(put_file(path, "") && get_file(tester.me, &program) && bytes_append(&program, ending, text_length(ending))
+        && file_write_atomic(path, program.data, program.length) == 0 && file_set_executable(path) == 0, "a program");
 }
+fn on_windows(): bool { var check: Check = default; this_system(&check); return check.system == CheckSystem.Windows; }
+fn Tester_compiler(tester: Tester*, folder: u8*): void { tester.program(plain_text(folder, on_windows() ? "/tower.exe" : "/tower"), ""); }
 
 // A new repository, in which one check has passed. Returns its tree.
 fn new_repository(tester: Tester*): u8* {
@@ -244,6 +267,17 @@ fn check_edits(tester: Tester*): void {
     tester.git("git update-index --chmod=+x run.sh");
     tester.run("t/b", null, 0, "Passed: 0 steps ran, 1 result was still valid");
     assert(tester.has_tree(tester.git("git write-tree")), "the tree that a commit would have");
+    // A second worktree shares all of this, but has an index of its own.
+    var clone = tester.clone;
+    tester.git("git worktree add --quiet --detach ../two");
+    tester.clone = plain_text(tester.base, "/two");
+    tester.put("/ignored.txt", "x");
+    tester.git("git add --force ignored.txt");
+    tester.run("t/b", null, 0, "Passed: 0 steps ran, 1 result was still valid");
+    assert(tester.has_tree(tester.git("git write-tree")), "the tree that a commit in the second worktree would have");
+    tester.clone = clone;
+    tester.run("t/b", null, 0, "Passed: 0 steps ran, 1 result was still valid");
+    assert(tester.has_tree(tester.git("git write-tree")), "and again in the first one");
     // A file that was edited right after Git had looked at it, and looks the same from outside. It is
     // still the same file: a new one would show when it was made.
     var edited = plain_text(tester.clone, "/a.txt");
@@ -268,6 +302,27 @@ fn check_edits(tester: Tester*): void {
     tester.run("--times", "t/c", 2, "No step has a name that begins with t/c");
     tester.run("t/c", null, 2, "No step has a name that begins with t/c");
     tester.run("--strict", null, 0, "Strictly passed: 2 steps ran");
+    // What runs and judges the steps is a part of every result. For the check program of these files
+    // that is the program which somebody has started, and for all others these files say it.
+    tester.put("/scaffolding/library/child_process.tower", "other");
+    tester.run(null, null, 0, "Passed: 2 steps ran, 0 results were still valid");
+    assert(file_remove(plain_text(tester.clone, "/scaffolding/library/child_process.tower")) == 0, "remove a file");
+    var inner = tester.kept(on_windows() ? "/program/check.exe" : "/program/check"); var me = tester.me;
+    for (var i = 0 .. 2) {
+        if i == 1 { tester.program(plain_text(tester.base, "/other/check.exe"), "other"); tester.me = plain_text(tester.base, "/other/check.exe"); }
+        var made = time_of(inner);
+        tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
+        assert((time_of(inner) == made) == (i == 0), "another program judges for itself");
+    }
+    tester.me = me;
+    // Git knows a file by one name only. A depfile may have others.
+    tester.put("/table.txt", "dots");
+    tester.run(null, null, 0, "Passed: 1 step ran, 2 results were still valid");
+    tester.put("/a.txt", "text 7");
+    tester.run(null, null, 0, "Passed: 2 steps ran, 1 result was still valid");
+    // A mistyped name in a row would never change, whatever happens to the file that it means.
+    tester.put("/table.txt", "missing");
+    tester.run(null, null, 2, "t/missing: there is no \n/files/sub/bb.txt");
     // What the steps have made, for whoever started the check. Nothing of an older folder stays.
     var out = plain_text(tester.clone, "/ignored site");
     tester.put("/table.txt", "site");
@@ -293,6 +348,40 @@ fn check_edits(tester: Tester*): void {
     tester.compiler(tester.first);
     tester.run(null, null, 0, "Passed: 3 steps ran, 0 results were still valid");
 }
+// A commit removes a file that Windows cannot remove, such as a running program. A step may not
+// find it any more, also when the check has ended there once.
+fn check_held(tester: Tester*): void {
+    tester.program(plain_text(tester.clone, "/sub/held.exe"), "");
+    tester.put("/table.txt", "held");
+    tester.run(null, null, 0, "Passed: 1 step ran, 2 results were still valid");
+    var go = plain_text(tester.base, "/go");
+    var words: u8*[5] = {tester.kept("/files/sub/held.exe"), "child", "wait", go, null};
+    var held: ChildProcess = default;
+    var options: ProcessOptions = {output: plain_text(tester.base, "/held.txt"), tree: true, ..default};
+    assert(process_open(&held, &words[0], &options), "a program in the private copy");
+    while !file_exists(plain_text(go, "-runs")) { assert(!process_ended(&held), "it runs"); pause(10); }
+    assert(file_remove(plain_text(tester.clone, "/sub/held.exe")) == 0, "the commit");
+    if on_windows() { tester.run(null, null, 2, "Cannot remove "); } else { tester.run(null, null, 1, "FAILED t/held: exit status 3"); }
+    assert(put_file(go, "") && process_wait(&held), "it ends");
+    tester.run(null, null, 1, "FAILED t/held: exit status 3");
+    tester.put("/table.txt", "nothing");
+}
+// Names that differ only in upper and lower case. Many disks have room for one of these files.
+fn check_names(tester: Tester*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    tester.git("git add -A");
+    line.text("git update-index --add --cacheinfo 100644,").text(tester.git("git rev-parse :sub/b.txt")).text(",A.txt");
+    tester.git(line.c_text());
+    var tree = tester.git("git write-tree");
+    tester.git("git update-index --force-remove A.txt");
+    var one = tester.git("git config --default false core.ignorecase") == "true";
+    // There a program also finds a file under another name than Git's.
+    tester.put("/table.txt", "case");
+    if one { tester.run("t/case", null, 1, "FAILED t/case: it read \n/files/SUB/b.txt, but Git has no file of that name"); }
+    tester.put("/table.txt", "nothing");
+    tester.run("--tree", tree, one ? 2 : 0, one ? "This disk does not keep all files as Git has them:\n    A.txt" : "Passed: 0 steps ran, 2 results were still valid");
+    tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");
+}
 // What happens when somebody writes into the private copy, or another version has prepared it.
 fn check_repairs(tester: Tester*): void {
     new_repository(tester);
@@ -302,12 +391,28 @@ fn check_repairs(tester: Tester*): void {
     tester.run(null, null, 1, "FAILED: a step wrote into {repo}\nsub/new.txt (new), while this ran: \nt/spoil\nFAILED: 2 steps ran, 2 results were still valid");
     assert(!file_exists(tester.kept("/files/sub/new.txt")), "it is gone again");
     tester.run(null, null, 1, "FAILED: a step wrote into {repo}\nFAILED: 2 steps ran, 2 results were still valid. ");
+    // An empty folder is something new, too.
+    tester.put("/table.txt", "folder");
+    tester.run(null, null, 1, "FAILED: a step wrote into {repo}\nextra/ (new), while this ran: \nt/folder\nFAILED: 1 step ran, 2 results were still valid");
+    assert(!directory_exists(tester.kept("/files/extra")), "it is gone again");
     tester.put("/a.txt", "text 3"); tester.put("/table.txt", "nothing");
     tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");
     // Somebody else who writes into the private copy.
     assert(put_file(tester.kept("/files/a.txt"), "text 4") && file_remove(tester.kept("/files/sub/b.txt")) == 0, "change the private copy");
     tester.run(null, null, 0, "Something wrote into the files under test. They are restored:\n    a.txt\n    sub/b.txt\nPassed: 0 steps ran, 2 results were still valid");
     assert(get_file(tester.kept("/files/a.txt"), &tester.text) && span_equal(tester.text.data, "text 3") && file_exists(tester.kept("/files/sub/b.txt")), "they are back");
+    assert(directory_create(tester.kept("/files/sub/empty")) == 0 && put_file(tester.kept("/files/sub/.git/config"), ""), "folders of somebody else");
+    tester.run(null, null, 0, "Something wrote into the files under test. They are restored:\n    sub/empty/ (new)\n    sub/.git (new)\nPassed: 0 steps ran, 2 results were still valid");
+    assert(!directory_exists(tester.kept("/files/sub/empty")) && !directory_exists(tester.kept("/files/sub/.git")), "they are gone again");
+    // Windows does not have that right.
+    if !on_windows() {
+        assert(file_set_executable(tester.kept("/files/a.txt")) == 0, "somebody makes it a program");
+        tester.run(null, null, 0, "Something wrote into the files under test. They are restored:\n    a.txt\nPassed: 0 steps ran, 2 results were still valid");
+        var status: FileStatus = default;
+        assert(file_status(tester.kept("/files/a.txt"), &status) == 0 && !status.executable, "it is none again");
+    }
+    check_held(tester);
+    check_names(tester);
     // In a check that was killed, a step may have read that.
     tester.put("/a.txt", "text 4");
     tester.run(null, null, 0, "Passed: 1 step ran, 1 result was still valid");

@@ -48,6 +48,18 @@ test() {
     assert(check.faults.length == 0 && check.steps.length == 1);
     step(&check, {name: "a/b", run: "x z", fails: true, ..default});
     assert(check.faults.length != 0 && check.steps.length == 1);
+    check.faults.length = 0;
+    step(&check, {name: "a/b", run: "x y", fails: true, always: true, ..default});
+    assert(check.faults.length != 0 && check.steps.length == 1);
+}
+
+// One word asks for everything that a check leaves out.
+test() {
+    var check = check_with_build();
+    step(&check, {name: "release/one", run: "x", makes: "one", asked: true, ..default});
+    step(&check, {name: "releases/two", run: "x", makes: "two", asked: true, ..default});
+    assert(check.steps.length == 1 && span_equal({data: check.faults.data, length: check.faults.length},
+        "releases/two: it runs only when asked, so its name has to begin with release/\n"));
 }
 
 // A missing value and an open quote are faults.

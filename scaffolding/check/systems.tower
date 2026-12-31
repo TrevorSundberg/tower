@@ -2,6 +2,7 @@ import tower;
 import library.byte_span;
 import library.bytes;
 import library.bytes_types;
+import library.file_system;
 import library.file_tree;
 import library.text_builder;
 import library.vector;
@@ -10,8 +11,8 @@ import downloads;
 import machines;
 import order;
 import parity;
+import programs;
 import steps;
-import used_files;
 import values;
 
 // Every system has a table of its own. Some rows are only for one of them, and the name of a
@@ -24,38 +25,24 @@ import values;
 // STATE is the folder of the check. FOLDER has the lists of parity.tower: the steps that they name
 // have to be in every table.
 
-// Adds what the engine would refuse to check.faults, and rows that name a file which is not there.
-fn table_faults(check: Check*): void {
-    var files: Files = default;
+// Adds what the engine would refuse to check.faults. `tree` has the names of the files under test.
+fn table_faults(check: Check*, tree: Files*): void {
+    var files: Files = {repo: tree.repo, tree: tree.tree, ids: tree.ids, ..default};
     var order: Order = {check: check, files: &files, ..default};
     read_machines(check);
     order_steps(&order);
-    missing_files(&order, files_of(check));
-}
-fn missing_files(order: Order*, used: UsedFiles*): void {
-    var count = order.files.items.length;
-    var known = alloc(u8, count + 1); defer free(known);
-    if known == null { no_memory(); }
-    fill(known, 0, count);
-    var name: ByteBuffer = default; defer bytes_dispose(&name);
-    for (var i: usize = 0 .. order.paths.length) {
-        foreach (var number in &order.paths.data[i].reads) {
-            if known[number] != 0 { continue; }
-            known[number] = 1;
-            var path = file_path(order.files, number);
-            if !text_starts_with(path, used.root) { continue; }
-            // Without "." and "..", which some rows have in the middle.
-            if !relative_path("", path + text_length(used.root), &name) || !is_file_or_folder(used, name.data) {
-                check_fault(order.check, step_name(order.check, i), "there is no", path);
-            }
-        }
-    }
 }
 
 // The tables of all systems. `rows` adds the rows to one that has the values of its system.
 fn every_system(state: u8*, lists: u8*, rows: function(void, Check*), report: TextBuilder*): bool {
     var here: Check = default; this_system(&here);
     var cache = cache_folder(here.system) ?? return false;
+    var tree: Files = {repo: plain_text(state, "/files/"), ..default}; var listing: ByteBuffer = default;
+    // Git's list of the files under test. What its tree is called doesn't matter here.
+    if file_read_all(plain_text(state, "/git/listing"), 1 << 30, &listing) != 0 || !read_tree(&tree, &listing, "0000000000000000000000000000000000000000") {
+        report.text("There are no files under test\n");
+        return false;
+    }
     var names = span_split("windows-x64 linux-x64 linux-arm64 macos-x64 macos-arm64", " ");
     var fine = true; var count: usize = 0;
     foreach (var &name in &names) {
@@ -68,7 +55,7 @@ fn every_system(state: u8*, lists: u8*, rows: function(void, Check*), report: Te
         var ready = check.faults.length == 0 && (check.steps.length != 0 || file_exists(value_of(&check, "first")));
         if !ready { check.faults.length = 0; set(&check, "given-first", "{tools}/first"); }
         rows(&check);
-        table_faults(&check);
+        table_faults(&check, &tree);
         here.used = check.used;
         var said: TextBuilder = default; defer said.dispose();
         var listed = parity_check(&check, lists, {unfinished: true, ..default}, &said);

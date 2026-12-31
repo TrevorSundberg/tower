@@ -57,6 +57,11 @@ struct Step {
     fails: bool;    // must end with a status of 1 to 126, so by itself and not by a crash
     silent: bool;   // prints nothing when it passes. If it does print something, it failed. With
                     // prints or prints_file, that is about its error output
+    always: bool;   // runs in every check, because it looks at the computer itself, such as at its
+                    // graphics cards. Its users run again when what it makes has changed
+    asked: bool;    // a check leaves it out, unless somebody asks with "check release" or --copy
+                    // needs what it makes. Only for what people get and no old test covers. Its
+                    // name begins with "release/", and the last line of every check names it
     threads: u32;   // threads that it keeps busy. 0 is one
     memory: u32;    // megabytes that it needs at most. 0 is 400. Earlier runs correct it
     limit: u32;     // seconds of processor time after which it hangs for sure, measured on a
@@ -257,6 +262,7 @@ fn step(check: Check*, row: Step): void {
     if planned.words.length == 0 { check_fault(check, name, "it has no command", null); return; }
     var prints = row.prints != null || row.prints_file != null;
     var proves = row.makes != null || row.shows != null || prints || row.status != 0 || row.fails;
+    if row.asked && !text_starts_with(name, "release/") { check_fault(check, name, "it runs only when asked, so its name has to begin with release/", null); return; }
     if row.silent && row.shows != null { check_fault(check, name, "it is silent and shows something", null); return; }
     if !proves && !row.silent {
         check_fault(check, name, "nothing shows that it ran. Use makes, shows, prints, status or fails, or say silent: true", null);
@@ -304,5 +310,5 @@ fn same_step(left: PlannedStep*, right: PlannedStep*): bool {
         && same_text(a.shows, b.shows) && same_text(a.prints, b.prints) && same_text(a.prints_file, b.prints_file)
         && same_text(a.alone, b.alone)
         && same_text(a.machine, b.machine) && a.status == b.status && a.fails == b.fails && a.silent == b.silent
-        && a.limit == b.limit;
+        && a.always == b.always && a.asked == b.asked && a.limit == b.limit;
 }

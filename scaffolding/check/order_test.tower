@@ -1,5 +1,7 @@
 import tower;
 import library.byte_span;
+import library.bytes;
+import library.bytes_types;
 import library.testing;
 import library.vector;
 import digests;
@@ -100,6 +102,32 @@ test() {
     assert(span_equal(file_path(&files, order.paths.data[3].reads.data[0]), "/w/build/compiler/tower"));
 }
 
+// The step that makes {tower} does not run it. So what else is in the folder is nothing to it.
+test() {
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    step(&check, {name: "share", run: "x", makes: "compiler/share", ..default});
+    step(&check, {name: "link", run: "x -o {tower}", makes: "compiler/tower", ..default});
+    order_steps(&order);
+    assert(check.faults.length == 0 && check.steps.data[1].needs.length == 0 && order.paths.data[1].reads.length == 0);
+}
+
+// Another spelling of a path means the same file.
+test() {
+    var texts: u8*[12] = {"/w/build/./a/../b", "/w/build/b", "C:\\w\\.\\b\\", "C:/w/b", "../a/./b", "../a/./b", "./a/", "a", "/", "/", "//server/x/../y", "//server/y"};
+    for (var i: usize = 0; i < countof(texts); i += 2) {
+        var path = plain_path(texts[i]);
+        assert(span_equal(path, texts[i + 1]));
+        free(path);
+    }
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    step(&check, {name: "make", run: "x", makes: "a/one", ..default});
+    step(&check, {name: "use", run: "x {build}/b/../a/./one", silent: true, ..default});
+    order_steps(&order);
+    assert(check.faults.length == 0 && needs(&check, 1, 0));
+}
+
 // What is wrong with a table is said, and by the name of the step.
 test() {
     var check: Check = default; var files: Files = default;
@@ -112,6 +140,33 @@ test() {
     order_steps(&order);
     assert(has_fault(&check, "a: no step makes /w/build/none"));
     assert(has_fault(&check, "c: b makes /w/build/out/one too") && has_fault(&check, "d: ") && has_fault(&check, "e: reads needs"));
+}
+// The files of the repository are known, with their upper and lower case.
+test() {
+    var check: Check = default; var files: Files = {repo: "/w/files/", ..default};
+    var order = new_order(&check, &files);
+    var listing: ByteBuffer = default;
+    var line: u8* = "100644 blob 0000000000000000000000000000000000000001\ta.txt";
+    assert(bytes_append(&listing, line, text_length(line) + 1) && read_tree(&files, &listing, "0000000000000000000000000000000000000002"));
+    step(&check, {name: "good", run: "x {repo}/a.txt {repo}", silent: true, ..default});
+    step(&check, {name: "bad", run: "x {repo}/A.txt", reads: "{repo}/a.txt/b", silent: true, ..default});
+    order_steps(&order);
+    assert(!has_fault(&check, "good:") && has_fault(&check, "bad: there is no /w/files/A.txt") && has_fault(&check, "bad: there is no /w/files/a.txt/b"));
+}
+// A step that runs a folder, and what only runs when asked.
+test() {
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    step(&check, {name: "make", run: "x", makes: "t/live", ..default});
+    step(&check, {name: "run", run: "{build}/t x", silent: true, ..default});
+    step(&check, {name: "release/one", run: "x", makes: "release/one", asked: true, ..default});
+    step(&check, {name: "release/two", run: "x {build}/release/one", silent: true, asked: true, ..default});
+    order_steps(&order);
+    assert(has_fault(&check, "run: its program is a folder: /w/build/t") && !has_fault(&check, "release/two:"));
+    step(&check, {name: "all", run: "x {build}/release/one", silent: true, ..default});
+    var again: Order = {check: &check, files: &files, ..default};
+    order_steps(&again);
+    assert(has_fault(&check, "all: it belongs to every check, but needs a step that runs only when asked: release/one"));
 }
 test() {
     var check: Check = default; var files: Files = default;

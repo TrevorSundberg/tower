@@ -70,6 +70,10 @@ fn system_values(check: Check*, state: u8*, cache: u8*): void {
     set(check, "build", "{state}/build");
     set(check, "exe", windows ? ".exe" : "");
     set(check, "windows", plain_text(getenv_or("SYSTEMROOT", "C:/Windows"), ""));
+    // What an update of the system changes.
+    set(check, "system-files", windows ? "{windows}/System32/ntdll.dll {windows}/System32/kernel32.dll {windows}/System32/kernelbase.dll {windows}/System32/user32.dll {windows}/System32/ucrtbase.dll"
+        : check.system == CheckSystem.MacOS ? "/System/Library/CoreServices/SystemVersion.plist"
+        : "/etc/os-release /lib/x86_64-linux-gnu/libc.so.6 /lib/aarch64-linux-gnu/libc.so.6 /lib64/libc.so.6 /usr/lib/libc.so.6");
     set(check, "triple", windows ? (check.arm64 ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc")
         : check.system == CheckSystem.Linux ? (check.arm64 ? "aarch64-unknown-linux-gnu" : "x86_64-unknown-linux-gnu")
         : (check.arm64 ? "arm64-apple-macos11" : "x86_64-apple-macos11"));

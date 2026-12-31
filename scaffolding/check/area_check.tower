@@ -1,8 +1,11 @@
 import tower;
 import library.byte_span;
 import library.file_tree;
+import library.text_builder;
 import build;
+import digests;
 import steps;
+import used_files;
 
 // The check itself: its table, its engine, and the programs that it starts others with.
 fn area_check(check: Check*): void {
@@ -11,18 +14,19 @@ fn area_check(check: Check*): void {
     step(check, {name: "check/process trees", run: "{build}/check/process-tree{exe} {build}/check/process-tree{exe}",
         shows: "PASS process trees", ..default});
     tool(check, "check/engine", "check/engine_checks.tower");
+    var judging = judging_files(check);
     var groups = span_split("results failures hanging order surroundings strict sharing", " ");
     foreach (var &group in &groups) {
         set(check, "group", check_copy(*group));
         step(check, {name: "check/engine {group}", run: "{build}/check/engine{exe} {group} {build}/check/engine{exe}",
-            shows: "PASS engine {group}", ..default});
+            reads: judging, shows: "PASS engine {group}", ..default});
     }
     tool(check, "check/tree", "check/tree_checks.tower");
     groups = span_split("edits repairs several", " ");
     foreach (var &group in &groups) {
         set(check, "group", check_copy(*group));
         step(check, {name: "check/private copy {group}", run: "{build}/check/tree{exe} {group} {build}/check/tree{exe}", with: "PATH={git}",
-            shows: "PASS private copy {group}", ..default});
+            reads: "{git}/git{exe}", shows: "PASS private copy {group}", ..default});
     }
     tool(check, "check/fetch-checks", "check/fetch_checks.tower");
     step(check, {name: "check/unpacking and downloads", run: "{build}/check/fetch-checks{exe} {build}/check/fetch-checks{exe}", shows: "PASS downloads", ..default});
@@ -63,6 +67,28 @@ fn area_check(check: Check*): void {
         shows: "lines.tower has no line like fn no_such_function(", ..default});
     step(check, {name: "check/lines of a command", run: "{check} do output +42$ -43 -- {first} {scaffolding}/tests/driver_inputs/statement.tower --interpret", silent: true, ..default});
     first_compiler_files(check);
+}
+
+// The files of judges(), so that one which is gone is a fault of the table. Another fault is a
+// module that the engine uses and that is in none of these two lists.
+fn judging_files(check: Check*): u8* {
+    // These decide the words and files of a step, which its key has, or what is printed and how fast.
+    var others = "bedrock foundation foundation_syntax tower types check/emulated check/emulator check/emulator_protocol check/machines check/programs check/steps library/atomics library/bytes_types library/clock library/computer library/decimal_text library/fixed_decimal library/float_bits library/float_decimal library/float_text library/hex_text library/integer_bits library/json library/json_types library/json_writer library/libc library/loopback library/platform library/stable_sort library/text_builder library/threads";
+    var used = span_split(with_used(check, "check/engine", "scaffolding/check/engine.tower"), " ");
+    foreach (var &path in &used) {
+        if path.length == 0 { continue; }
+        var name = check_copy(span_slice(*path, text_length("{repo}/scaffolding/"), path.length - text_length(".tower"))); defer free(name);
+        if !in_words(judges(), name) && !in_words(others, name) { check_fault(check, "check/engine", "judges() in digests.tower lacks", name); }
+    }
+    var reads: TextBuilder = default; defer reads.dispose();
+    var names = span_split(judges(), " ");
+    foreach (var &name in &names) { reads.text("{scaffolding}/").text(*name).text(".tower "); }
+    return check_copy(reads.span());
+}
+fn in_words(words: u8*, name: u8*): bool {
+    var parts = span_split(words, " ");
+    foreach (var &part in &parts) { if span_equal(*part, name) { return true; } }
+    return false;
 }
 
 // The compilers in Git are as they were published: every file has its digest in the list beside it.

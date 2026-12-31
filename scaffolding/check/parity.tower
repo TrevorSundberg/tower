@@ -18,7 +18,8 @@ import steps;
 //
 // A test that only seemed to run needs no step. "suite: *" in an area's file stands for all
 // old names that start with "suite: ", for a step that runs the whole suite. A part whose name
-// ends with "on Windows" counts only there, because some of its steps exist nowhere else.
+// ends with "on Windows" counts only there, because some of its steps exist nowhere else. A step
+// that runs only when asked takes nothing over.
 
 struct OldTest { name: ByteSpan; part: ByteSpan; idle: bool; elsewhere: bool; taken: bool; }
 struct OldPart { name: ByteSpan; missing: usize; }
@@ -96,7 +97,7 @@ fn parity_take(parity: Parity*, name: ByteSpan): bool {
     return found;
 }
 
-fn parity_read_area(parity: Parity*, file: ParityFile*): void {
+fn parity_read_area(parity: Parity*, check: Check*, file: ParityFile*): void {
     var number: usize = 0;
     var lines = span_lines(file.text);
     foreach (var &line in &lines) {
@@ -108,6 +109,8 @@ fn parity_read_area(parity: Parity*, file: ParityFile*): void {
         // A line without a real step takes nothing over.
         if !parity.steps.get(step.data, step.length, &index) {
             parity_problem(parity, file.name, number).format("there is no step \"{}\" for {}\n").text(step).text(old);
+        } else if check.steps.data[index].row.asked {
+            parity_problem(parity, file.name, number).format("{} runs only when asked, so it cannot stand for {}\n").text(step).text(old);
         } else if !parity_take(parity, old) {
             parity_problem(parity, file.name, number).format("the old check has no test \"{}\"\n").text(old);
         }
@@ -130,7 +133,7 @@ fn parity_compare(parity: Parity*, check: Check*, old: ByteSpan, areas: ParityFi
         var name = check.steps.data[i].row.name;
         if !parity.steps.put(name, text_length(name), convert(u32, i)) { return false; }
     }
-    for (var i: usize = 0 .. count) { parity_read_area(parity, areas + i); }
+    for (var i: usize = 0 .. count) { parity_read_area(parity, check, areas + i); }
     var needed: usize = 0; var taken: usize = 0;
     var most = all ? parity.tests.length : NamesOfPart;
     foreach (var &test in &parity.tests) {

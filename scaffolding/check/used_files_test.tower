@@ -21,6 +21,11 @@ test() {
     assert(span_equal(modules, "tower.tower\n../library/bytes.tower\n../../a/b.tower\nd/e.tower\nscripts/score.tower\nf/g-h.tower\n"));
 }
 test() {
+    // "closure" is no file, and nobody looks for it in vain.
+    var modules = names_in(true, "// This composes the import closure\n\nimport dep;\nvar s = \"no import \";\nfn f() {}\nimport a.b;\n");
+    assert(span_equal(modules, "closure.tower\ndep.tower\na/b.tower\n"));
+}
+test() {
     var paths = names_in(false, "import {a} from './a.mjs'; // don't\nimport fs from 'node:fs';\nconst u = new URL('cases/', import.meta.url), v = \"../b.js\";\nread('cases/x.tower'); read(`./${name}`);\n");
     assert(span_equal(paths, "./a.mjs\ncases/\n../b.js\n"));
 }

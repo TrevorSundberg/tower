@@ -27,8 +27,6 @@ import store;
 // Runs the steps of a table, as many at once as this computer can take, and keeps what
 // passed. A step whose files are as they were when it passed does not run again.
 
-// A new number makes every kept result invalid. For a change in how steps are run or judged.
-var EngineVersion: u64 = 4;
 var Megabyte: u64 = 1048576;
 var Second: u64 = 1000000000;
 var LongStep: u64 = 10000000000;        // a step that took longer gets a line of its own
@@ -85,6 +83,8 @@ struct Engine {
     failures: vector(usize);
     ran: usize; kept: usize; blocked: usize; wanted: usize;
     others: usize;              // how many of the kept ones came from other clones
+    taken: u8*;                 // what --copy takes from {build}, or null
+    left: vector(usize);        // steps of a whole check that ran only if somebody had asked
     offers: vector(usize);      // steps that have passed and that the other clones do not have yet
     offered: u64;               // when the last ones were offered
     looking: u64;               // nanoseconds that the look at {repo} took then
@@ -206,6 +206,9 @@ fn step_key(engine: Engine*, work: Work*): Digest {
         mix_shared(shared, &state, file_path(engine.files, number));
         mix_digest(&state, &digest);
     }
+    // A result has what they contain, in this order.
+    mix_number(&state, 0);
+    foreach (var number in &work.paths.makes) { mix_shared(shared, &state, file_path(engine.files, number)); }
     if work.job.system != null { mix_digest(&state, &shared.machines); }
     return finish_digest(&state);
 }
@@ -234,7 +237,7 @@ fn outputs_are(engine: Engine*, work: Work*, made: vector(Digest)*): bool {
     return true;
 }
 fn kept_result(engine: Engine*, work: Work*): Result* {
-    if engine.fresh { return null; }
+    if engine.fresh || work.plan.row.always { return null; }
     for (var result = newest_result(engine.results, work.plan.row.name); result != null; result = older_result(engine.results, result)) {
         if !same_digest(&result.key, &work.key) { continue; }
         var read: Digest = default;
@@ -247,7 +250,7 @@ fn kept_result(engine: Engine*, work: Work*): Result* {
 fn shares(engine: Engine*): bool { return engine.shared.folder != null && !engine.fresh && engine.before == null; }
 // A result of another clone that counts here too. From now on this clone has it as well.
 fn shared_result(engine: Engine*, work: Work*): Result* {
-    if !shares(engine) { return null; }
+    if !shares(engine) || work.plan.row.always { return null; }
     var folder = shared_path(&engine.shared, "/results/", &work.key); defer free(folder);
     var list: FileList = default; var path: ByteBuffer = default; var found: SharedResult = default;
     defer { file_list_dispose(&list); bytes_dispose(&path); found.clear(); }
@@ -353,7 +356,7 @@ fn start_steps(engine: Engine*): bool {
     if best == engine.queue.length { return false; }
     var index = engine.queue.data[best];
     var work = &engine.work.data[index];
-    if shares(engine) && !claim_step(&engine.shared, &work.key, &work.claim) {
+    if shares(engine) && !work.plan.row.always && !claim_step(&engine.shared, &work.key, &work.claim) {
         work.asked = clock_now();
         if work.elsewhere == 0 { work.elsewhere = work.asked; }
         // Somebody may have paused that other check. Then both run the step.
@@ -502,7 +505,7 @@ fn comes_after(engine: Engine*, work: Work*, other: usize): bool {
     return false;
 }
 
-struct FoundFiles { engine: Engine*; work: Work*; numbers: vector(u32); folder: u8*; unknown: u8*; there: bool; }
+struct FoundFiles { engine: Engine*; work: Work*; numbers: vector(u32); folder: u8*; unknown: u8*; other: u8*; there: bool; }
 fn found_file(context: void*, text: ByteSpan): void {
     var found = bits(FoundFiles*, context);
     var path = plain_path(text); defer free(path);
@@ -510,10 +513,14 @@ fn found_file(context: void*, text: ByteSpan): void {
         var full: ByteBuffer = default; defer bytes_dispose(&full);
         if !path_join(&full, found.folder, path) { no_memory(); }
         free(path);
-        path = check_copy({data: full.data, length: full.length});
+        path = plain_path({data: full.data, length: full.length});
     }
-    var number = file_number(found.engine.files, path);
-    if !found.there { var digest = file_digest(found.engine.files, number); found.there = !no_digest(&digest); }
+    var files = found.engine.files;
+    var number = file_number(files, path);
+    var digest = file_digest(files, number);
+    if !no_digest(&digest) { found.there = true; }
+    // Windows and macOS find data.txt as Data.txt, too. Git does not, so nobody would notice a change.
+    else if files.repo != null && found.other == null && text_starts_with(path, files.repo) && exists(path) { found.other = check_copy(path); }
     foreach (var made in &found.work.paths.makes) { if made == number { return; } }
     foreach (var read in &found.work.paths.reads) { if read == number { return; } }
     var maker: usize;
@@ -574,11 +581,16 @@ fn judge_step(engine: Engine*, work: Work*, result: Result*): u8* {
         if error != 0 { return file_problem("cannot read", row.depfile, error); }
         var own = step_place(engine, work, "/steps/", ""); defer free(own);
         var found: FoundFiles = {engine: engine, work: work, folder: row.folder == null ? own : row.folder, ..default};
+        if !is_utf8({data: text.data, length: text.length}) { return file_problem("a name in it is not UTF-8:", row.depfile, 0); }
         if !read_depfile({data: text.data, length: text.length}, &found, found_file) { return file_problem("not in Make's format:", row.depfile, 0); }
         // A compiler can name files that it looked for in vain, but not only those.
         if !found.there { return file_problem("none of these files exists:", row.depfile, 0); }
         if found.unknown != null {
             line.text("it read ").text(found.unknown).text(", which its row does not mention");
+            return check_copy(line.span());
+        }
+        if found.other != null {
+            line.text("it read ").text(found.other).text(", but Git has no file of that name. Look at upper and lower case");
             return check_copy(line.span());
         }
         vector_sort_u32(found.numbers.data, found.numbers.length);
@@ -636,7 +648,7 @@ fn step_ended(engine: Engine*, index: usize): void {
     if problem == null && engine.after != null { problem = engine.after(engine, index); }
     if problem != null { step_failed(engine, index, problem); return; }
     work.list = result.list;
-    if engine.before == null {
+    if engine.before == null && !work.plan.row.always {
         keep_result(engine.results, &result);
         store_outputs(engine.state, engine.files, &work.paths.makes, &result.made);
         work.result = engine.results.items.length - 1;
@@ -660,7 +672,7 @@ fn offer_passed(engine: Engine*, last: bool): void {
     if engine.offers.length == 0 || (!last && start - engine.offered < 3 * Second + 20 * engine.looking) { return; }
     var shared = &engine.shared;
     var same = true;
-    if shared.repo != null { var look = folder_look(shared.repo); same = same_digest(&look, &shared.look); }
+    if shared.repo != null { var look = folder_look(shared.repo); same = same_digest(&look.all, &shared.look); }
     engine.looking = clock_now() - start;
     foreach (var index in &engine.offers) {
         var work = &engine.work.data[index];
@@ -746,8 +758,31 @@ fn want_steps(engine: Engine*, names: vector(u8*)*): bool {
         say(engine, line.span());
         good = false;
     }
-    if names.length == 0 { for (var i: usize = 0 .. engine.work.length) { want_step(engine, i); } }
+    if names.length != 0 { return good; }
+    var taken: ByteBuffer = default; defer bytes_dispose(&taken);
+    if engine.taken != null && !path_join(&taken, engine.order.build, engine.taken) { no_memory(); }
+    for (var i: usize = 0 .. engine.work.length) {
+        if !engine.work.data[i].plan.row.asked || (engine.taken != null && makes_part(engine, i, taken.data)) { want_step(engine, i); }
+    }
+    for (var i: usize = 0 .. engine.work.length) { if engine.work.data[i].phase == Phase.Unwanted && !vector_push(&engine.left, i) { no_memory(); } }
     return good;
+}
+// Whether a step makes this folder or file, a part of it, or a folder with it.
+fn makes_part(engine: Engine*, index: usize, path: u8*): bool {
+    foreach (var number in &engine.work.data[index].paths.makes) {
+        var made = file_path(engine.files, number);
+        var i: usize = 0;
+        while made[i] != 0 && made[i] == path[i] { i++; }
+        if (made[i] == 0 || made[i] == b'/') && (path[i] == 0 || path[i] == b'/') { return true; }
+    }
+    return false;
+}
+// Nobody shall take a check for complete that left something out.
+fn say_left(engine: Engine*, line: TextBuilder*): void {
+    if engine.left.length == 0 { return; }
+    line.format(" {} {} only when asked:").value(convert(u64, engine.left.length)).text(engine.left.length == 1 ? "step runs" : "steps run");
+    for (var i: usize = 0 .. engine.left.length) { line.text(i == 0 ? " " : ", ").text(engine.work.data[engine.left.data[i]].plan.row.name); }
+    line.text(".");
 }
 fn want_step(engine: Engine*, index: usize): void {
     var work = &engine.work.data[index];
@@ -800,12 +835,7 @@ fn prepare_work(engine: Engine*): void {
 fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
     engine.began = clock_now();
     engine.spoke = engine.began;
-    foreach (var &plan in &engine.check.steps) {
-        if !emulated(engine.check, plan.row.machine) { continue; }
-        var files = machine_files(engine.check, plan.row.machine);
-        if files == null { check_fault(engine.check, plan.row.name, "there is no such machine:", plan.row.machine); }
-        else { filled_words(engine.check, plan.row.name, files, "", &plan.reads); }
-    }
+    read_machines(engine.check);
     engine.order.check = engine.check;
     engine.order.files = engine.files;
     order_steps(&engine.order);
@@ -821,9 +851,17 @@ fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
     clean_build(engine);
     open_environment(engine);
     var state: Sha256; sha256_init(&state);
-    mix_number(&state, EngineVersion);
+    mix_digest(&state, &engine.shared.engine);
     mix_number(&state, convert(u64, engine.check.system) * 2 + (engine.check.arm64 ? 1 : 0));
     mix_text(&state, engine.path);
+    // Everything runs with the system's own libraries, so an update of it repeats every step.
+    var own = value_of(engine.check, "system-files");
+    var names_of_files = span_split(own == null ? "" : own, " ");
+    foreach (var &name in &names_of_files) {
+        if name.length == 0 { continue; }
+        var digest = file_digest(engine.files, file_number(engine.files, *name));
+        mix_digest(&state, &digest);
+    }
     // PATH names LLVM's folder. A download never changes there, and may still be missing now.
     var llvm = value_of(engine.check, "llvm");
     if llvm != null && !(engine.files.tools != null && text_starts_with(llvm, engine.files.tools)) {
@@ -888,5 +926,6 @@ fn say_summary(engine: Engine*): void {
     if engine.blocked != 0 { line.format(", {} could not run because of that").value(convert(u64, engine.blocked)); }
     line.text(". ");
     seconds(&line, clock_now() - engine.began).text(".");
+    say_left(engine, &line);
     say(engine, line.span());
 }

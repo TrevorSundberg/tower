@@ -10,6 +10,7 @@ fn table(): Check {
     set(&check, "build", "/build");
     step(&check, {name: "regex/suite runs", run: "suite", shows: "passed", ..default});
     step(&check, {name: "site/pages", run: "pages", shows: "passed", ..default});
+    step(&check, {name: "release/pages", run: "pages", shows: "passed", asked: true, ..default});
     assert(check.faults.length == 0);
     return check;
 }
@@ -72,8 +73,9 @@ test() {
 
 // A step that doesn't exist takes nothing over, and an unknown old name is a spelling mistake.
 test() {
-    var wrong = compare("tower-regex\tnative\t1\n", "tower-regex\tregex/gone\ntower-rejex\tregex/suite runs\n");
+    var wrong = compare("tower-regex\tnative\t1\n", "tower-regex\tregex/gone\ntower-rejex\tregex/suite runs\ntower-regex\trelease/pages\n");
     assert(!wrong.fine);
+    assert(says(&wrong, "site.tsv:3: release/pages runs only when asked, so it cannot stand for tower-regex\n"));
     assert(says(&wrong, "site.tsv:1: there is no step \"regex/gone\" for tower-regex\n"));
     assert(says(&wrong, "site.tsv:2: the old check has no test \"tower-rejex\"\n"));
     assert(says(&wrong, "nobody has taken over: tower-regex (native)\n0 of 1 tests"));

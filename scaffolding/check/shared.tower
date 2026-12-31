@@ -30,10 +30,10 @@ import store;
 struct Shared {
     folder: u8*;                // ".../check/common", or null if nothing is shared
     clone: u8*;                 // NAME-ID. It is in every path of this clone, however that is written
-    engine: Digest;             // the files that decide how steps run and when they pass
+    engine: Digest;             // of the files that judges() names
     machines: Digest;           // those that run a step for another system
     repo: u8*;                  // {repo}, or null
-    look: Digest;               // of {repo} before the check. See folder_look
+    look: Digest;               // of {repo} before the check. See FolderLook
 }
 struct SharedResult {
     result: Result;             // without its list
@@ -43,8 +43,7 @@ struct SharedResult {
 }
 fn any_clone(): u8* { return "{clone}"; }
 
-// Opens the common folder for the check in `state`. `sources` is the folder of this file in the
-// tree under test: another check may judge in another way.
+// Opens the common folder for the check in `state`. `sources` is {scaffolding}.
 fn shared_open(shared: Shared*, files: Files*, state: u8*, sources: u8*): void {
     var start = text_length(state);
     while start > 0 && state[start - 1] != b'/' { start--; }
@@ -53,8 +52,8 @@ fn shared_open(shared: Shared*, files: Files*, state: u8*, sources: u8*): void {
     shared.folder = check_copy(line.span());
     var own = state + start;
     shared.clone = check_copy(own);
-    shared.engine = sources_digest(files, sources, "engine digests results store shared order depfile steps");
-    shared.machines = sources_digest(files, sources, "emulated machines emulator emulator_protocol");
+    shared.engine = sources_digest(files, sources, judges());
+    shared.machines = sources_digest(files, sources, "check/emulated check/machines check/emulator check/emulator_protocol");
 }
 fn sources_digest(files: Files*, folder: u8*, modules: u8*): Digest {
     var hash: Sha256; sha256_init(&hash);
@@ -77,13 +76,9 @@ fn mix_shared(shared: Shared*, state: Sha256*, text: u8*): void {
     mix_bytes(state, same.data, same.length);
 }
 fn shared_path(shared: Shared*, kind: u8*, key: Digest*): u8* {
-    var hash: Sha256; sha256_init(&hash);
-    mix_digest(&hash, &shared.engine);
-    mix_digest(&hash, key);
-    var digest = finish_digest(&hash);
     var name: u8[64];
     var line: TextBuilder = default; defer line.dispose();
-    line.text(shared.folder).text(kind).text(digest_name(&digest, &name[0]));
+    line.text(shared.folder).text(kind).text(digest_name(key, &name[0]));
     return check_copy(line.span());
 }
 

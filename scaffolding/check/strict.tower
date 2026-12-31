@@ -24,7 +24,9 @@ import store;
 // {repo} that its row does not name: nobody would notice a new file there. To find that out,
 // each folder that is not there as a whole gets a file with a name that explains itself.
 //
-// Not seen: other places, such as {tools}, {llvm} and the system.
+// Not seen: other places, such as {tools}, {llvm} and the system. A machine for another system has
+// only the files that the row names, so its steps do not run again. On Linux QEMU translates such a
+// program by itself, and that one sees the whole disk.
 
 struct Seen { path: u8*; size: u64; modified: i64; }
 struct Strict {
@@ -304,18 +306,22 @@ fn run_strictly(strict: Strict*, first: Engine*, names: vector(u8*)*): i32 {
         computer: first.computer, look: first.look, pace: first.pace, silence: first.silence, before: open_view, after: close_view, context: strict, ..default};
     engine.order.build = view_folder(strict, 0, "");
     engine.order.build[text_length(first.state) + 6] = 0;   // "{state}/view/"
+    var elsewhere: TextBuilder = default; defer elsewhere.dispose();
     for (var i: usize = 0 .. first.work.length) {
-        var wanted = names.length == 0;
-        foreach (var name in names) { if text_starts_with(first.work.data[i].plan.row.name, name) { wanted = true; } }
-        // An emulator has only the files that a row names anyway.
-        if wanted && first.work.data[i].job.system == null { view_step(strict, i); }
+        var work = &first.work.data[i];
+        var wanted = names.length == 0 && work.phase == Phase.Passed;
+        foreach (var name in names) { if text_starts_with(work.plan.row.name, name) { wanted = true; } }
+        if !wanted { continue; }
+        if work.job.system == null || first.check.system == CheckSystem.Linux { view_step(strict, i); continue; }
+        elsewhere.text(elsewhere.buffer.length == 0 ? " " : ", ").text(work.plan.row.name);
     }
     for (var i: usize = 0 .. strict.steps.length) {
         var work = vector_extend(&engine.work);
         if work == null || !vector_push(&engine.queue, i) { no_memory(); }
         var other = &first.work.data[strict.steps.data[i]];
         *work = {plan: &strict.check.steps.data[i], paths: &engine.order.paths.data[i], phase: Phase.Queued, list: NoList,
-            threads: other.threads, memory: other.memory, time: other.time, chain: other.time, limit: other.limit, ..default};
+            threads: other.threads, memory: other.memory, time: other.time, chain: other.time, limit: other.limit,
+            job: {system: other.job.system, ..default}, ..default};
     }
     engine.wanted = strict.steps.length;
     if !put_away(first.state) { bring_back(first.state); return 1; }
@@ -330,12 +336,18 @@ fn run_strictly(strict: Strict*, first: Engine*, names: vector(u8*)*): i32 {
     }
     if !bring_back(first.state) { return 1; }
     var line: TextBuilder = default; defer line.dispose();
+    if elsewhere.buffer.length != 0 {
+        line.text("Not run again, because a machine for another system has only the files that a row names:").text(elsewhere.span());
+        say_text(line.c_text());
+        line.clear();
+    }
     line.text(status == 0 ? "Strictly passed: " : status == 3 ? "Stopped: " : "FAILED: ")
-        .format("{} steps ran with only the files that their rows name").value(convert(u64, engine.ran));
+        .format("{} {} ran with only the files that their rows name").value(convert(u64, engine.ran)).text(engine.ran == 1 ? "step" : "steps");
     if engine.failures.length != 0 {
         line.format(", {} failed:").value(convert(u64, engine.failures.length));
         foreach (var index in &engine.failures) { line.text("\n    ").text(engine.work.data[index].plan.row.name); }
     } else { line.text(". "); seconds(&line, clock_now() - engine.began).text("."); }
+    say_left(first, &line);
     say_text(line.c_text());
     return status;
 }
