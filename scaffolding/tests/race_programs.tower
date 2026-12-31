@@ -71,6 +71,16 @@ fn add_one(argument: void*): void { bits(Shared*, argument).value++; }
 fn main_adds_one(shared: Shared*): void { shared.value++; }
 fn race_plain(): void { beside(add_one, main_adds_one); }
 
+// The main thread uses an array of its own without any pointer.
+fn add_to_second(values: void*): void { bits(u64*, values)[1]++; }
+fn race_own_array(): void {
+    var values: u64[4] = default;
+    var thread = started(add_to_second, bits(void*, &values));
+    values[1]++;
+    thread_join(thread);
+    print(values[1]);
+}
+
 // One side takes the lock. The other one has forgotten it.
 fn add_with_gate(argument: void*): void {
     var shared = bits(Shared*, argument);
@@ -423,8 +433,8 @@ fn calm_pool(): void {
 
 struct Case { name: u8*; run: function(void); }
 export fn main(argc: i32, argv: u8**): i32 {
-    var cases: Case[25] = {
-        {name: "plain", run: race_plain}, {name: "one-lock", run: race_one_lock}, {name: "two-locks", run: race_two_locks},
+    var cases: Case[26] = {
+        {name: "plain", run: race_plain}, {name: "own-array", run: race_own_array}, {name: "one-lock", run: race_one_lock}, {name: "two-locks", run: race_two_locks},
         {name: "relaxed-store", run: race_relaxed_store}, {name: "relaxed-load", run: race_relaxed_load},
         {name: "relaxed-overwrite", run: race_relaxed_overwrite}, {name: "early-signal", run: race_early_signal},
         {name: "before-join", run: race_before_join}, {name: "last-byte", run: race_last_byte}, {name: "copy", run: race_copy},

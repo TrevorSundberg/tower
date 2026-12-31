@@ -67,6 +67,11 @@ extern fn LLVMCreateBuilderInContext(context: void*): void*;
 extern fn LLVMDisposeBuilder(builder: void*): void;
 extern fn LLVMPositionBuilderBefore(builder: void*, instruction: void*): void;
 extern fn LLVMBuildCall2(builder: void*, type: void*, function: void*, arguments: void**, count: u32, name: u8*): void*;
+extern fn LLVMBuildPtrToInt(builder: void*, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMBuildIntToPtr(builder: void*, value: void*, type: void*, name: u8*): void*;
+extern fn LLVMReplaceAllUsesWith(value: void*, other: void*): void;
+extern fn LLVMGetCalledValue(call: void*): void*;
+extern fn LLVMGetIntrinsicID(function: void*): u32;
 extern fn LLVMGetTargetFromTriple(triple: u8*, target: void**, error: u8**): i32;
 extern fn LLVMCreateTargetMachine(target: void*, triple: u8*, cpu: u8*, features: u8*, level: u32, relocation: u32, model: u32): void*;
 extern fn LLVMDisposeTargetMachine(machine: void*): void;
@@ -85,14 +90,19 @@ extern fn puts(text: u8*): i32;
 var FunctionAttributes: u32 = ~convert(u32, 0);
 var ReturnVerificationStatus: u32 = 2;
 var PrivateLinkage: u32 = 9;
+var VariableOpcode: u32 = 26;   // alloca
 var LoadOpcode: u32 = 27;
 var StoreOpcode: u32 = 28;
+var ElementOpcode: u32 = 29;    // getelementptr
+var CompareOpcode: u32 = 42;    // icmp
+var CallOpcode: u32 = 45;
 var OptimizeLess: u32 = 1;
 var RelocationPic: u32 = 2;
 var ObjectFile: u32 = 1;
 
 struct Instrumentation {
     attribute: u8*;     // what the pass looks for on a function
+    before: u8*;        // passes that run before, or null
     passes: u8*;
     keeps_frames: bool; // the runtime finds a stack through frame pointers
     threads: bool;      // looks for data races
@@ -108,7 +118,7 @@ fn instrumentation_of(kind: u8*, out: Instrumentation*): bool {
     } else if span_equal(name, "races") {
         // Loads and stores of plain locals disappear first. Nothing is inlined yet, so a
         // report still names the function that a reader finds in the source.
-        *out = {attribute: "sanitize_thread", passes: "function(sroa,early-cse,simplifycfg),function(tsan)", threads: true, races: true, ..default};
+        *out = {attribute: "sanitize_thread", before: "function(sroa,early-cse,simplifycfg)", passes: "function(tsan)", threads: true, races: true, ..default};
     } else { return false; }
     return true;
 }
@@ -128,6 +138,41 @@ fn run_passes(module: void*, passes: u8*, machine: void*): bool {
     puts(message);
     LLVMDisposeErrorMessage(message);
     return false;
+}
+
+// Whether somebody else can learn an address in a variable of a function.
+fn address_escapes(address: void*): bool {
+    for (var use = LLVMGetFirstUse(address); use != null; use = LLVMGetNextUse(use)) {
+        var user = LLVMGetUser(use);
+        var opcode = LLVMGetInstructionOpcode(user);
+        if opcode == LoadOpcode || opcode == CompareOpcode { continue; }
+        if opcode == StoreOpcode && LLVMGetOperand(user, 0) != address { continue; }
+        if opcode == ElementOpcode && !address_escapes(user) { continue; }
+        if opcode == CallOpcode && LLVMGetIntrinsicID(LLVMGetCalledValue(user)) != 0 { continue; } // like llvm.memset
+        return true;
+    }
+    return false;
+}
+// LLVM's pass leaves out what a function does with a variable of its own, unless its address
+// gets away. Until version 20 it asks that about the address of the one field or element, so
+// it misses all fields of a struct that another thread has got. Here such a variable turns
+// into a pointer that the pass cannot follow back. The optimizer undoes that later.
+//
+// Upstream: llvm@21.1.0 llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp chooseInstructionsToInstrument (findAllocaForValue) adapted
+fn hide_shared_variables(context: void*, module: void*): void {
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
+            for (var at = LLVMGetFirstInstruction(block); at != null; at = LLVMGetNextInstruction(at)) {
+                if LLVMGetInstructionOpcode(at) != VariableOpcode || !address_escapes(at) { continue; }
+                LLVMPositionBuilderBefore(builder, LLVMGetNextInstruction(at));
+                var number = LLVMBuildPtrToInt(builder, at, LLVMInt64TypeInContext(context), "");
+                LLVMReplaceAllUsesWith(at, LLVMBuildIntToPtr(builder, number, LLVMTypeOf(at), ""));
+                LLVMSetOperand(number, 0, at);
+            }
+        }
+    }
 }
 
 // LLVM's pass leaves out loads and stores of other sizes than 1, 2, 4, 8 and 16 bytes, like
@@ -270,6 +315,8 @@ fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
         definitions++;
     }
     if definitions == 0 && LLVMGetFirstGlobal(module) == null { puts("Input defines nothing to instrument"); return false; }
+    if kind.before != null && !run_passes(module, kind.before, null) { return false; }
+    if kind.threads { hide_shared_variables(context, module); }
     if !run_passes(module, kind.passes, null) { return false; }
     if kind.threads { check_other_sizes(context, module); }
     if kind.races {

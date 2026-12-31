@@ -37,8 +37,9 @@ fn race_programs(check: Check*, kind: u8*, report: u8*): void {
         : check.system == CheckSystem.Linux ? "threads/once find:backend_register_targets" : "threads/once find:backend_targets_once_entry");
     checked_program(check, kind, "threads/race-programs", "threads/race-programs {once} core/clock core/threads core/memory");
     set(check, "report", report);
-    var racing: RacingCase[15] = {
+    var racing: RacingCase[16] = {
         {name: "plain", one: "add_one", other: "main_adds_one"},
+        {name: "own-array", one: "add_to_second", other: "race_own_array"},
         {name: "one-lock", one: "add_with_gate", other: "main_adds_one"},
         {name: "two-locks", one: "add_with_gate", other: "main_adds_with_other_gate"},
         {name: "relaxed-store", one: "give_relaxed", other: "main_takes"},
