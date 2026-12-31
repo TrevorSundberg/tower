@@ -1,16 +1,32 @@
 import tower;
 import .library.bytes_types;
-import .library.file_posix;
+import .library.file_system;
+import .library.libc;
+import .library.program;
+import .library.vector;
 
-extern fn fopen(path: u8*, mode: u8*): void*;
-extern fn fclose(file: void*): i32;
-extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
+// The command line and the files of the programs that try Tower's linkers on real objects.
+// Each of them is a tool without a window, for every system.
 
 fn link_fixture_read(path: u8*, bytes: ByteBuffer*): bool {
-    return file_read_bytes(path, 536870912, bytes);
+    var limit: usize = 536870912;
+    return file_read_all(path, limit, bytes) == FileError.None;
 }
-fn link_fixture_write(path: u8*, bytes: ByteBuffer*): bool {
-    var file = fopen(path, "wb"); if file == null { return false; }
-    var written = fwrite(bytes.data, 1, bytes.length, file);
-    return fclose(file) == 0 && written == bytes.length;
+// The images are programs, so they can be run.
+fn link_fixture_write(path: u8*, data: u8*, length: usize): bool {
+    return file_write_atomic(path, data, length) == FileError.None && file_set_executable(path) == FileError.None;
+}
+
+// Calls run with the arguments as the main function of a C program gets them, and returns
+// its status. The name of the program is empty.
+fn link_fixture_main(run: function(i32, i32, u8**)): i32 {
+    var arguments: vector(u8*) = default;
+    if !vector_push(&arguments, "") { return 1; }
+    for (var index: usize = 0; ; index++) {
+        var word: ByteBuffer = default; // stays until the program ends
+        if !program_argument(index, &word) { break; }
+        if !vector_push(&arguments, word.data) { return 1; }
+    }
+    if !vector_push(&arguments, null) { return 1; }
+    return run(convert(i32, arguments.length - 1), arguments.data);
 }

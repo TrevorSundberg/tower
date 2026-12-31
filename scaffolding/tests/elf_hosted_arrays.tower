@@ -7,6 +7,7 @@ import .backend.elf_relocate;
 import .backend.wasm_bytes;
 import .library.bytes;
 import .library.bytes_types;
+import .library.program;
 
 // Data-only relocatable fixture. All invoked constructor/destructor bodies are
 // ordinary Tower functions in elf_hosted_program; no instruction seed is used.
@@ -18,7 +19,7 @@ fn hosted_array_section(out: ByteBuffer*, headers: ByteBuffer*, names: ByteBuffe
     if kind == ElfSectionType.Strings { section.alignment = 1; }
     return elf_emit_section(headers, names, &section) && bytes_append(out, contents.data, contents.length);
 }
-export fn main(argc: i32, argv: u8**): i32 {
+fn elf_hosted_arrays(argc: i32, argv: u8**): i32 {
     var argument_count: i32 = 3;
     if argc != argument_count { puts("elf_hosted_arrays x64|arm64 output.o"); return 1; }
     var machine = wasm_bytes_text(wasm_text_bytes(argv[1]), "arm64") ? ElfMachine.Arm64 : ElfMachine.X64;
@@ -68,5 +69,6 @@ export fn main(argc: i32, argv: u8**): i32 {
     elf_put(out.data, convert(u64, ElfHeaderAt.Size), ElfHalfBytes, ElfHeaderBytes); elf_put(out.data, convert(u64, ElfHeaderAt.Sections), ElfAddressBytes, section_at);
     elf_put(out.data, convert(u64, ElfHeaderAt.SectionSize), ElfHalfBytes, ElfSectionBytes); elf_put(out.data, convert(u64, ElfHeaderAt.SectionCount), ElfHalfBytes, section_count);
     elf_put(out.data, convert(u64, ElfHeaderAt.Names), ElfHalfBytes, names_index);
-    utility_check(link_fixture_write(argv[2], &out), "write data-only constructor fixture"); return 0;
+    utility_check(link_fixture_write(argv[2], out.data, out.length), "write data-only constructor fixture"); return 0;
 }
+program_exit(link_fixture_main(elf_hosted_arrays));

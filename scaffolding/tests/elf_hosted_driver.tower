@@ -8,16 +8,13 @@ import .backend.elf_link_world;
 import .backend.wasm_bytes;
 import .library.bytes;
 import .library.bytes_types;
+import .library.program;
 import .library.vector;
 import .library.entities;
 import .library.entity_types;
-import .host.memory;
-import .host.work_linux;
-import .host.work_dispatch;
 
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { abort(); }
-export fn work_kernel_execute(job: void*): void { abort(); }
-export fn main(argc: i32, argv: u8**): i32 {
+fn elf_hosted_driver(argc: i32, argv: u8**): i32 {
     var first_input: i32 = 4;
     if argc <= first_input { puts("usage: elf_hosted_driver output x64|arm64 workers object-or-archive-or-DSO ..."); return 1; }
     var machine = wasm_bytes_text(wasm_text_bytes(argv[2]), "arm64") ? ElfMachine.Arm64 : ElfMachine.X64;
@@ -42,7 +39,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         var name: ByteBuffer = default; defer bytes_dispose(&name);
         bytes_assign_text(&name, link.error.name.data, link.error.name.length); puts(name.data); return 1;
     }
-    utility_check(link_fixture_write(argv[1], &link.output), "write hosted executable");
+    utility_check(link_fixture_write(argv[1], link.output.data, link.output.length), "write hosted executable");
     elf_hosted_checks(&link, &inputs);
     puts("Tower hosted ELF image linked"); print(link.jobs_run); print(link.jobs_peak); return 0;
 }
+program_exit(link_fixture_main(elf_hosted_driver));

@@ -3,10 +3,16 @@ import tower;
 // What the kernel of Linux offers to programs without a C library, for the machine's own
 // program (emulator_guest.tower) and the one that tests it (emulator_probe.tower).
 
-var Arm64: bool = false; // --define Arm64=true
-
 // Of the runtime for programs without a C library: host/runtime_platform.tower.
 extern fn system_call(number: i64, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64): i64;
+
+// Call 63 tells the names of the system on x64, and always works. On arm64 it reads from a
+// file, and no file has a number like this address.
+fn runs_on_arm64(): bool {
+    var names: u8[512];
+    return system_call(63, bits(i64, &names[0]), 0, 0, 0, 0, 0) != 0;
+}
+var Arm64: bool = runs_on_arm64();
 
 // Numbers that differ between the processors. arm64 has only the newer calls.
 var SysRead: i64 = Arm64 ? 63 : 0;

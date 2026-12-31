@@ -52,11 +52,10 @@ trap 'rm -rf -- "$scratch"' EXIT
 cd "$scratch"
 native=${TOWER_NATIVE_BUILD:-$HOME/.cache/tower/native}
 bootstrap="$repo/bootstrap/linux-x64/tower"
-driver="$repo/build/native/tower"
 clang="$("${LLVM_CONFIG:-llvm-config-19}" --bindir)/clang"
 for helper in driver arrays; do
-  "$bootstrap" "$repo/scaffolding/tests/elf_hosted_$helper.tower" --library -o "$helper.o"
-  "$driver" --link-executable "$helper.o" "$native/guest-host-library.o" -o "$helper"
+  "$bootstrap" "$repo/scaffolding/tests/elf_hosted_$helper.tower" -o "$helper" --cc "$clang" \
+    --foundation "$repo/scaffolding/foundation.tower" --providers "$repo/scaffolding/host/tool_targets.tower"
 done
 # Some Linux executors have LLVM and the native SDK but no cross GCC installation.
 # Extract the four link-time packages into this job's scratch directory in that case.

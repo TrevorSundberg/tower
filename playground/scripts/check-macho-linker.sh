@@ -31,17 +31,9 @@ case $("$cc" -print-target-triple) in
   *) echo "The Mach-O host driver requires an x86_64 Linux GNU toolchain" >&2; exit 1 ;;
 esac
 mkdir "$host"
-tools=$host
-if [[ ${2:-} == --use-built-cli ]]; then
-  tools=${TOWER_TOOLS_BUILD:-$HOME/.cache/tower/tools}
-fi
-cmake -S . -B "$tools" -G Ninja -DTOWER_TOOLS_ONLY=ON -DCMAKE_BUILD_TYPE=Release -DTOWER_BOOTSTRAP_COMPILER="$bootstrap" \
-  -DCMAKE_C_COMPILER="$cc" -DCMAKE_CXX_COMPILER="$bin/clang++" -DTOWER_RUNTIME_HOST_CC="$cc" \
-  -DTOWER_RUNTIME_LLVM_CONFIG="$(command -v "$LLVM_CONFIG")"
-cmake --build "$tools" --target tower-macho-link-inputs --parallel 1
 driver=$host/driver
-# Resolve the host CRT, system libraries and linker again for each release.
-"$cc" "$tools/macho_link_driver.o" "$tools/guest-host-library.o" -pthread -ldl -Wl,--export-dynamic -o "$driver"
+"$bootstrap" scaffolding/tests/macho_link_driver.tower -o "$driver" --cc "$cc" \
+  --foundation scaffolding/foundation.tower --providers scaffolding/host/tool_targets.tower
 "$driver" "$host/imports.tbd" --imports
 
 check_image() {

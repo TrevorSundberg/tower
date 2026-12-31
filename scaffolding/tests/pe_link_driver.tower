@@ -1,5 +1,6 @@
 import tower;
 import utility_checks;
+import link_fixture_file;
 import pe_link_checks;
 import .backend.pe_types;
 import .backend.pe_link;
@@ -8,29 +9,20 @@ import .backend.wasm_bytes;
 import .backend.coff_import;
 import .library.bytes;
 import .library.bytes_types;
-import .library.file_posix;
+import .library.program;
 import .library.vector;
 import .library.entities;
 import .library.entity_types;
-import .host.memory;
-import .host.work_linux;
-import .host.work_dispatch;
 
-extern fn fopen(path: u8*, mode: u8*): void*;
-extern fn fclose(file: void*): i32;
-extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { abort(); }
-export fn work_kernel_execute(job: void*): void { abort(); }
 
-export fn main(argc: i32, argv: u8**): i32 {
+fn pe_link_driver(argc: i32, argv: u8**): i32 {
     // Emit precisely the same lazy OS import used by the byte service so the
     // external reference linker receives identical inputs in differential runs.
     if argc == 3 && wasm_bytes_text(wasm_text_bytes(argv[2]), "--probe-import") {
         var archive: vector(u8) = default; defer vector_dispose(&archive);
         utility_check(coff_import_archive(&archive, convert(u32, PeMachineX64), "__chkstk", "kernelbase.dll"), "reference probe import");
-        var file = fopen(argv[1], "wb"); utility_check(file != null, "probe import output");
-        var written = fwrite(archive.data, 1, archive.length, file);
-        utility_check(fclose(file) == 0 && written == archive.length, "probe import write"); return 0;
+        utility_check(link_fixture_write(argv[1], archive.data, archive.length), "probe import write"); return 0;
     }
     var first_input: i32 = 3;
     if argc <= first_input { puts("usage: pe_link_driver output workers object-or-archive ..."); return 1; }
@@ -43,7 +35,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     utility_check(pe_link_open(&link), "PE world"); link.workers = convert(usize, *argv[2] - *"0");
     for (var at = first_input; at < argc; at++) {
         var buffer: ByteBuffer = default;
-        utility_check(file_read_bytes(argv[at], ~convert(usize, 0), &buffer), "PE input read");
+        utility_check(link_fixture_read(argv[at], &buffer), "PE input read");
         utility_check(vector_push(&inputs, buffer), "PE input ownership");
     }
     if checks {
@@ -65,8 +57,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         pe_check_inputs(&inputs, probe_bytes, &link); pe_check_patch_matrix(&inputs, probe_bytes); pe_check_byte_service(&inputs, probe_bytes, &link);
         pe_check_patch_errors(&inputs, probe_bytes); pe_check_dll(&inputs, probe_bytes);
     }
-    var file = fopen(argv[1], "wb"); utility_check(file != null, "PE output open");
-    var written = fwrite(link.output.data, 1, link.output.length, file);
-    utility_check(fclose(file) == 0 && written == link.output.length, "PE output write");
+    utility_check(link_fixture_write(argv[1], link.output.data, link.output.length), "PE output write");
     puts("Tower PE image linked"); print(link.jobs_run); print(link.jobs_peak); return 0;
 }
+program_exit(link_fixture_main(pe_link_driver));

@@ -75,6 +75,7 @@ export fn program_argument(index: usize, out: ByteBuffer*): bool {
 }
 
 export fn puts(text: u8*): i32 { program_print(text); return 0; }
+export fn fflush(stream: void*): i32 { return 0; } // nothing waits
 export fn exit(status: i32): void { program_exit(status); }
 export fn abort(): void { program_exit(3); }
 // The text stays until the program ends.
