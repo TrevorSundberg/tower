@@ -531,14 +531,10 @@ tower-selected-base64-jobs-1	language checks	2.39
 tower-selected-base64-jobs-4	language checks	2.69
 tower-selected-decimal-text-jobs-1	language checks	2.65
 tower-selected-decimal-text-jobs-4	language checks	2.28
-tower-selected-flexbox-layout-jobs-1	language checks	32.98
-tower-selected-flexbox-layout-jobs-4	language checks	32.03
-tower-selected-flexbox-components-jobs-1	language checks	29.38
-tower-selected-flexbox-components-jobs-4	language checks	25.07
-tower-selected-flexbox-sizing-jobs-1	language checks	33.02
-tower-selected-flexbox-sizing-jobs-4	language checks	27
-tower-selected-flexbox-style-jobs-1	language checks	34.87
-tower-selected-flexbox-style-jobs-4	language checks	35.25
+tower-selected-flexbox-layout-sizing-jobs-1	language checks
+tower-selected-flexbox-layout-sizing-jobs-4	language checks
+tower-selected-flexbox-components-style-jobs-1	language checks
+tower-selected-flexbox-components-style-jobs-4	language checks
 tower-selected-integer-bits-jobs-1	language checks	3.59
 tower-selected-integer-bits-jobs-4	language checks	4.82
 tower-selected-float-text-jobs-1	language checks	3.68
@@ -559,6 +555,10 @@ tower-selected-library-values-jobs-1	language checks	22.56
 tower-selected-library-values-jobs-4	language checks	21.31
 tower-selected-library-jobs-jobs-1	language checks	3.49
 tower-selected-library-jobs-jobs-4	language checks	3.71
+tower-selected-library-javascript-package-jobs-1	language checks
+tower-selected-library-javascript-package-jobs-4	language checks
+tower-selected-library-browser-output-jobs-1	language checks
+tower-selected-library-browser-output-jobs-4	language checks
 tower-selected-library-json-jobs-1	language checks	16.68
 tower-selected-library-json-jobs-4	language checks	17.48
 tower-selected-library-scene-jobs-1	language checks	14.28

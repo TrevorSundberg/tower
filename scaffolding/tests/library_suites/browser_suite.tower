@@ -1,0 +1,4 @@
+// Pages, and packages for JavaScript.
+// One program for many short tests, so that the shared library compiles once.
+import ..library.browser_output_test;
+import ..library.javascript_package_test;

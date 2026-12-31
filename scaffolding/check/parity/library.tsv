@@ -44,13 +44,13 @@ tower-selected-library-scene-jobs-1	library/tests/library_suites/scene_suite wit
 tower-selected-library-scene-jobs-4	library/tests/library_suites/scene_suite with 4 threads
 tower-selected-library-platform-jobs-1	library/tests/library_suites/platform_suite with 1 thread
 tower-selected-library-platform-jobs-4	library/tests/library_suites/platform_suite with 4 threads
-tower-selected-flexbox-layout-jobs-1	library/tests/flexbox/layout_suite with 1 thread
-tower-selected-flexbox-layout-jobs-4	library/tests/flexbox/layout_suite with 4 threads
-tower-selected-flexbox-sizing-jobs-1	library/tests/flexbox/layout_suite with 1 thread	this suite imports the one of these tests
-tower-selected-flexbox-sizing-jobs-4	library/tests/flexbox/layout_suite with 4 threads	this suite imports the one of these tests
-tower-selected-flexbox-components-jobs-1	library/tests/flexbox/style_suite with 1 thread	this suite imports the one of these tests
-tower-selected-flexbox-components-jobs-4	library/tests/flexbox/style_suite with 4 threads	this suite imports the one of these tests
-tower-selected-flexbox-style-jobs-1	library/tests/flexbox/style_suite with 1 thread
-tower-selected-flexbox-style-jobs-4	library/tests/flexbox/style_suite with 4 threads
+tower-selected-flexbox-layout-sizing-jobs-1	library/tests/flexbox/layout_suite with 1 thread
+tower-selected-flexbox-layout-sizing-jobs-4	library/tests/flexbox/layout_suite with 4 threads
+tower-selected-flexbox-components-style-jobs-1	library/tests/flexbox/style_suite with 1 thread
+tower-selected-flexbox-components-style-jobs-4	library/tests/flexbox/style_suite with 4 threads
 tower-selected-library-jobs-jobs-1	library/tests/library_suites/jobs_suite interpreted with 1 thread
 tower-selected-library-jobs-jobs-4	library/tests/library_suites/jobs_suite interpreted with 4 threads
+tower-selected-library-javascript-package-jobs-1	library/tests/library_suites/browser_suite interpreted with 1 thread	this suite imports the one of these tests
+tower-selected-library-javascript-package-jobs-4	library/tests/library_suites/browser_suite interpreted with 4 threads	this suite imports the one of these tests
+tower-selected-library-browser-output-jobs-1	library/tests/library_suites/browser_suite interpreted with 1 thread	this suite imports the one of these tests
+tower-selected-library-browser-output-jobs-4	library/tests/library_suites/browser_suite interpreted with 4 threads	this suite imports the one of these tests

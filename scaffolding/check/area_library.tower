@@ -89,7 +89,7 @@ fn native_libraries(check: Check*): void {
 // Tests of functions that are single instructions as machine code, but Tower bodies in the
 // interpreter, and some that need no machine code.
 fn interpreted_libraries(check: Check*): void {
-    var files: TestFile[9] = {
+    var files: TestFile[10] = {
         {"library/simd128_test", null},
         {"library/sse2_test", null},
         {"library/float_math", "--test-suffix _test.tower"},
@@ -98,7 +98,8 @@ fn interpreted_libraries(check: Check*): void {
         {"library/graphics/shader_host_test", null},
         {"tests/entities", null},
         {"tests/iteration_parallel_unit", null},
-        {"tests/library_suites/jobs_suite", "--test-suffix _ci_test.tower"}
+        {"tests/library_suites/jobs_suite", "--test-suffix _ci_test.tower"},
+        {"tests/library_suites/browser_suite", "--test-suffix _ci_test.tower"}
     };
     foreach (var &file in &files) { interpreted_tests(check, file); }
 }

@@ -1,9 +1,7 @@
-// Options of the command line, what the browser shows, edits of a program that runs, and storage
-// that jobs share.
+// Options of the command line, edits of a program that runs, and storage that jobs share.
 // One program for many short tests, so that the shared library compiles once.
 import ..check.parity_test;
 import ..host.driver_options_native_test;
-import ..library.browser_output_test;
 import ..library.temporal_source_diff_test;
 import ..library.temporal_stdin_test;
 import .temporal_oracles.regions_test;
