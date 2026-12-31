@@ -527,12 +527,19 @@ fn check_swept_scene(reordered: bool): void {
     close_sweep_world(&world);
     crude_transform_store_set_local(transforms, bodies[6].id, default);
     crude_transform_store_set_local(transforms, shots[0].id, {position: {x: {raw: 4*u}, ..default}, ..default});
+    // One cast hits, one overlaps but fails the layer check, and one moves
+    // entirely to the right of the wall. All three must advance.
+    shot_rows[2].previous.x.raw = 4*u;
+    crude_transform_store_set_local(transforms, shots[2].id, {position: {x: {raw: 6*u}, ..default}, ..default});
     require(open_sweep_world(&world, kinds, entities, transforms, &calls, tagged_circle) &&
         update_world_swept_points(i32, i32, &world, point_kind, kinds.circles.identity, entities, transforms,
-            &policies, point_filter, null, &totals) && totals.static_rectangles == 1 && totals.hits == 1 &&
+            &policies, point_filter, null, &totals) && totals.static_rectangles == 1 &&
+        totals.pairs == 2 && totals.narrow_tests == 1 && totals.hits == 1 &&
+        shot_rows[1].previous.x.raw == 8*u && shot_rows[1].hit.count == 0 &&
+        shot_rows[2].previous.x.raw == 6*u && shot_rows[2].hit.count == 0 &&
         shot_rows[0].previous.x.raw == -u && shot_rows[0].hit.count == 1 &&
         shot_rows[0].hit.contact.other == convert(i16, bodies[6].id.index) &&
-        shot_rows[0].hit.contact.shape == ShapeKind.StaticRectangle, "last group hit used the wrong receiver");
+        shot_rows[0].hit.contact.shape == ShapeKind.StaticRectangle, "mixed sweep lost its receiver, pair counts or miss endpoint");
     close_sweep_world(&world);
     // The second dense circle has the leftmost edge at -2. One segment
     // ends there and the policy moves the start of another there. The

@@ -440,9 +440,12 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
             hit = select_swept_contact_ordered(&segment, &groups[0], convert(i32, active), &eligibility, reject, &y_ordered[0]);
             if hit.group >= 0 { hit.group = receivers[hit.group]; }
         }
-        totals.pairs += convert(usize, hit.pairs);
-        totals.narrow_tests += convert(usize, hit.narrow_tests);
-        if hit.group >= 0 { ++totals.hits; }
+        // Only overlapping pairs can reach narrow phase or publish a hit.
+        if hit.pairs != 0 {
+            totals.pairs += convert(usize, hit.pairs);
+            totals.narrow_tests += convert(usize, hit.narrow_tests);
+            if hit.group >= 0 { ++totals.hits; }
+        }
         publish_swept_contact(entities, transforms, input.owner, input.point, &hit, swept_receiver(world, &hit));
     }
     world.points.length = 0;
