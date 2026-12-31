@@ -117,10 +117,14 @@ fn units_import_refusal_bytes(sample: UnitMemorySample*, input: usize): usize {
     return allowance - allowance / 8;
 }
 
+// Without a limit the compiler keeps prepared grammars that it does without otherwise (see
+// syntax_run_version). So the reference has one too, far above what it needs.
+var UnitReferenceBytes: usize = 1073741824;
+
 // Calibrate compilation storage with the same checked source and fresh owners.
 // Tight input/header expectations below stay independent of this measurement.
 fn units_memory_measure(bedrock: u8*, foundation: u8*, root: u8*, path: u8*, source: u8*): UnitMemorySample {
-    var batch = frontend_units_create(1, 1, 8, 1, 1, bedrock, foundation, root);
+    var batch = frontend_units_create_bounded(1, 1, UnitReferenceBytes, 8, 1, 1, bedrock, foundation, root);
     units_memory_check(batch != null, "Reference constructor baseline");
     defer frontend_units_close(batch);
     var sample: UnitMemorySample = { constructed: units_memory_snapshot(batch), ..default };
