@@ -5,7 +5,7 @@
 # These parts ran in a Linux machine, at 50ba098dc: native, native language, address, thread, bootstrap comparison, IDE reactor
 # tests, linker handoffs, hosted ELF, WASI tests, commit hook checks. The names of the others come from the scripts and test files.
 # "check.sh on Windows" is what check.sh ran on Windows x64, as of 4b025fc72. Its browser suite was the part Playwright once more.
-# The tests that came with ad37d6509 of 1 January 2027 have no time.
+# The tests that came with ad37d6509 and 908449be2 of 1 January 2027 have no time.
 tower-temporal-scalar-project	native	2.35
 tower-shader-spirv-filter_pixel	native	3.56
 tower-temporal-scalar-recorder	native	1.39
@@ -337,6 +337,8 @@ tower-proof-held-entry	native language	28.31
 tower-proof-returned-export	native language
 tower-proof-returned-sale-export	native language
 tower-proof-returned-loop-export	native language
+tower-proof-returned-break-export	native language
+tower-proof-returned-read-export	native language
 tower-proof-heap-reuse	native language	7.14
 build-bootstrap.sh: SHA-256 of the checked-in compiler and its files	inputs
 setup-wasi.sh: SHA-256 of the WASI SDK	inputs

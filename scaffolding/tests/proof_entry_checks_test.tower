@@ -2,7 +2,7 @@ import library.testing;
 import proof_entry_checks;
 import proof_entry_cli;
 import .tools.proof_entry_roots;
-import tools.tool_files_linux;
+import tools.tool_streams_posix;
 import compiler.host_text;
 import library.bytes;
 import library.bytes_types;
@@ -25,7 +25,12 @@ test() { assert(batch_requests(), "Several requests in one command"); }
 test() {
     var rules: ByteBuffer = default; defer bytes_dispose(&rules);
     var log: ByteBuffer = default; defer bytes_dispose(&log);
-    assert(tool_read_file(getenv("TOWER_READ_RULES"), 1048576, &rules) && host_text_terminate(&rules), "The rules for every input word");
+    assert(tool_read_file(getenv("TOWER_READ_RULES"), 1048576, &rules), "The rules for every input word");
+    // Windows ends every line that a program prints with a carriage return, too.
+    var length: usize = 0;
+    for (var i: usize = 0 .. rules.length) { if rules.data[i] != b'\r' { rules.data[length++] = rules.data[i]; } }
+    rules.length = length;
+    assert(host_text_terminate(&rules), "Memory for the rules");
     assert(proof_text(&log, "'Returned.Static.Immediate.checkedRead' does not depend on any axioms\n") && host_text_terminate(&log), "A report for them");
     assert(read_receipt_edits(&rules, &log), "The proof for every input word");
 }

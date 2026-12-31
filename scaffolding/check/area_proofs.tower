@@ -250,8 +250,8 @@ fn proofs_of_functions(check: Check*): void {
 
 // Every example as a program. Its output was worked out by hand from the source, and both
 // interpreters have to print it. "owns" is a word of the message with which Stronghold
-// refuses an array whose owner it cannot follow, and "initial" one of the message about a
-// variable without a value.
+// refuses an array whose owner it cannot follow, and "fields" one of the message about a
+// variable with a struct.
 fn examples_run(check: Check*): void {
     var cases: u8*[46] = {
         "admission examples/stronghold_admission.tower 24 6",
@@ -298,7 +298,7 @@ fn examples_run(check: Check*): void {
         "returned-break examples/proofs/stronghold_returned_break.tower 29",
         "returned-read examples/proofs/stronghold_returned_read.tower 320",
         "generated examples/proofs/stronghold_generated/generated.tower 42",
-        "checked-capacity examples/checked_capacity.tower refused initial 1 2",
+        "checked-capacity examples/checked_capacity.tower refused fields 1 2",
         "checked-successor examples/checked_successor.tower 2 255"};
     case_group(check, "runs{exe}", "examples", &cases[0], countof(cases));
     access_examples_run(check);
