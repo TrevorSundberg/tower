@@ -107,9 +107,11 @@ New checked-in compilers have the change in them. Then the first of the two fail
 
 ## Downloads
 
-Nothing has to be installed, except for the libraries that the browser needs on a Linux without a desktop. [docker/Dockerfile](../../docker/Dockerfile) gets them with `npx playwright install-deps chromium`. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already.
+Nothing has to be installed, except for one library on Linux: the compiler in `bootstrap/linux-x64` starts only with the `libLLVM.so.19.1` of Ubuntu or Debian, in the package `libllvm19`. It uses a part of LLVM that the downloaded one does not have. That ends with the next first compiler. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already.
 
 Linux has to have glibc 2.34 or later, so Ubuntu 22.04, Debian 12 or RHEL 9. The first compiler and Microsoft's shader compiler need that. The browser's folder also has the libraries and fonts of a desktop that it needs, so it runs on a server and in a container too. What the computer has itself comes first, because the driver of a graphics card needs that.
+
+In a container the check uses only the processors and the memory that the container may use, such as with `docker run --cpus 6 --memory 6g`. Keep the clone and `~/.cache` in a volume, not in a mounted folder of Windows or macOS, which is many times slower.
 
 Behind a proxy, set `HTTPS_PROXY` as for curl. The steps that download get it, and also `ALL_PROXY`, `NO_PROXY`, `CURL_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and `NODE_EXTRA_CA_CERTS`. Files in your home folder, such as `.curlrc` and `.npmrc`, don't count.
 
