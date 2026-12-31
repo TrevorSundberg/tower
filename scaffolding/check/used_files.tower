@@ -258,7 +258,9 @@ fn with_used(check: Check*, step: u8*, paths: u8*): u8* {
 // for with_used: its scripts, and modules that only a text in the test names. The step reads
 // all that they use. TOWER_TEST_SOURCES lists the modules among them, and compiler-fixtures.mjs in
 // playground/tests and host-wasi.mjs in scaffolding/tests give the compiler no others.
-fn test_with_files(check: Check*, files: u8*, test: Step): void {
+fn test_with_files(check: Check*, files: u8*, test: Step): void { step(check, with_files(check, files, test)); }
+// The same row, for one that is changed again before it goes into the table.
+fn with_files(check: Check*, files: u8*, test: Step): Step {
     var reads: TextBuilder = default; var with: TextBuilder = default;
     defer { reads.dispose(); with.dispose(); }
     reads.text(with_used(check, test.name, files));
@@ -272,8 +274,7 @@ fn test_with_files(check: Check*, files: u8*, test: Step): void {
     with.text("'");
     if test.reads != null { reads.text(test.reads); }
     if test.with != null { with.text(" ").text(test.with); }
-    test.reads = reads.c_text();
-    test.with = with.c_text();
-    if test.reads == null || test.with == null { no_memory(); }
-    step(check, test);
+    test.reads = check_copy(reads.span());
+    test.with = check_copy(with.span());
+    return test;
 }

@@ -209,9 +209,9 @@ fn website_tests(check: Check*, tests: PageTests): void {
     set(check, "page-tests", tests.name);
     var row = browser_tests("{page-tests}.spec.mjs");
     row.name = "website/{page-tests}";
-    // compiler-fixtures.mjs reads every source file unless TOWER_TEST_SOURCES names some.
-    row.with = "TOWER_SITE={build}/site TOWER_REQUIRE_BACKENDS=1 TOWER_REQUIRE_THREADS=1 TOWER_TEST_SOURCES=";
-    row.reads = line_of("{build}/site ", with_used(check, tests.name, line_of("playground/playwright.config.mjs playground/tests/browser/skip-reporter.mjs playground/tests/browser/{page-tests}.spec.mjs ", tests.uses ?? "", "")), "");
+    row.with = "TOWER_SITE={build}/site TOWER_REQUIRE_BACKENDS=1 TOWER_REQUIRE_THREADS=1";
+    row.reads = "{build}/site";
+    row = with_files(check, line_of("playground/playwright.config.mjs playground/tests/browser/skip-reporter.mjs playground/tests/browser/{page-tests}.spec.mjs ", tests.uses ?? "", ""), row);
     row.shows = " passed (";
     row.memory = tests.memory == 0 ? 2000 : tests.memory;
     row.threads = tests.threads == 0 ? 2 : tests.threads;
