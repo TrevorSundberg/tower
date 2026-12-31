@@ -129,7 +129,8 @@ This command can link the complete Tower compiler against the LLVM DSO.
 
 For `x86_64-pc-windows-msvc` the same command links COFF objects and libraries on Windows.
 The objects have to define `mainCRTStartup`. DLLs are inputs like shared objects on Linux:
-the linker reads the names that a DLL exports and imports the ones that the program uses.
+the linker reads the names that a DLL exports and imports the ones that the program uses. It looks
+into libraries first, wherever they stand, and then into DLLs.
 `ucrtbase.dll`, `kernel32.dll` and `kernelbase.dll` from the system folder are always added last, so no
 import library or SDK is needed. `/export:NAME` names a function that the program looks up in itself.
 The C library of Windows calls the functions of POSIX `_open`, `_unlink` and so on. A program finds

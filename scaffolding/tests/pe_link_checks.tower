@@ -177,6 +177,16 @@ fn pe_check_dll(inputs: vector(ByteBuffer)*, probe: WasmBytes): void {
         && address.import_index == thunk.import_index && address.rva != thunk.rva,
         "PE import address and jump use distinct locations for one import");
 
+    // If a library has the functions too, it comes first, wherever it stands.
+    var both: PeLink = default; defer pe_link_close(&both);
+    utility_check(pe_link_open(&both) && pe_link_input(&both, wasm_text_bytes("tower.dll"), image), "PE DLL before a library");
+    for (var at: usize = 0; at < inputs.length; at++) {
+        var bytes: WasmBytes = { data: inputs.data[at].data, length: inputs.data[at].length };
+        utility_check(pe_link_input(&both, wasm_text_bytes("client"), bytes), "PE DLL and library input");
+    }
+    utility_check(pe_link_input(&both, wasm_text_bytes("probe.lib"), probe) && pe_link_run(&both), "PE program links against a DLL and a library");
+    foreach (var & dll in &both.dlls) { utility_check(!wasm_bytes_text(dll.name, "tower.dll"), "PE library goes before a DLL"); }
+
     // A DLL that ends too early is refused at every length.
     var exported = &made.sections.data[convert(usize, made.export_index)];
     for (var length: u64 = 0; length < exported.output + exported.size; length++) {

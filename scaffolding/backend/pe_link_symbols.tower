@@ -98,6 +98,11 @@ fn pe_link_symbols(link: PeLink*): bool {
     for (var index: usize = 0; index < link.archives.length; index++) {
         var archive = link.archives.data[index].archive;
         foreach (var & symbol in &archive.archive.symbols) { if !pe_link_candidate(&names, &candidates, symbol.name, index, symbol.member) { return false; } }
+    }
+    // Every library goes before every DLL. The compiler names the functions of its runtime in
+    // libraries, so a program that needs no others is the same on Windows and elsewhere.
+    for (var index: usize = 0; index < link.archives.length; index++) {
+        var archive = link.archives.data[index].archive;
         for (var at: usize = 0 .. archive.exports.length) { if !pe_link_candidate(&names, &candidates, archive.exports.data[at].name, index, at) { return false; } }
     }
     foreach (var & entry in &link.objects) { if !pe_link_index(link, entry.object, &pending) { return false; } }
