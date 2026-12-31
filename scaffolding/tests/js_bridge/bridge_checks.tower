@@ -374,6 +374,67 @@ fn check_callbacks(): void {
     check(hypot.number() == 5.0, "call of four");
 }
 
+fn bound_sum(context: usize, owner: JsValue, first: JsValue, second: JsValue): JsValue {
+    if first.is_undefined() && second.is_undefined() { return owner; }
+    if first.is_null() { return js_throw(second); }
+    return js_number(owner.get_number("base") + convert(f64, context) + first.number() * 10.0 + second.number());
+}
+
+fn set_base(context: usize, owner: JsValue, value: JsValue, unused: JsValue): JsValue {
+    check(unused.is_undefined(), "the forwarded setter receives only the assigned value");
+    if value.is_object() { return js_throw(value); }
+    return owner.set_number("base", value.number() + convert(f64, context)) ? js_undefined() : js_failed();
+}
+
+fn check_bound_methods(): void {
+    var before = js_live_handles();
+    var scope = js_scope_open();
+    var target = js_object();
+    var owner = js_object();
+    owner.set_number("base", 7.0);
+    owner.set_literal("label", "original");
+    check(target.define_forwarded("base", owner, set_base, 4), "install forwarded accessor");
+    check(target.define_forwarded("label", owner, null, 0), "install read-only accessor");
+    var methods: JsValue[3] = default;
+    for (var length = 0; length <= 2; length++) {
+        methods[length] = js_bound_method("sum", length, bound_sum, 3, owner);
+    }
+    // Reuse the slot and supply a different receiver after the original handle is gone.
+    owner.release();
+    var other = js_object();
+    other.set_number("base", 100.0);
+    for (var length = 0; length <= 2; length++) {
+        var method = methods[length];
+        check(method.get("name").equals("sum") && method.get("length").same(js_int(length)), "bound method name and length");
+        check(method.call3("call", other, js_int(3), js_int(2)).i32() == 42, "both arguments regardless of length or receiver");
+        check(method.invoke0().get("label").equals("original"), "missing arguments and captured owner");
+        check(method.construct(null, 0).failed() && js_exception().instanceof("TypeError"), "bound method is not a constructor");
+    }
+    var descriptor = js_global("Object").call2("getOwnPropertyDescriptor", target, js_literal("base"));
+    check(descriptor.get_bool("enumerable") && descriptor.get_bool("configurable"), "forwarded property flags");
+    var proxy = js_new2("Proxy", target, js_object());
+    check(proxy.set_number("base", 8.0) && methods[0].invoke0().get_i32("base") == 12, "setter updates the method owner");
+    check(descriptor.get("get").call1("call", other).i32() == 12, "detached getter reads the current owner value");
+    check(descriptor.get("set").call3("call", other, js_int(2), js_int(99)).ok() && proxy.get_i32("base") == 6,
+        "detached setter ignores its receiver and extra arguments");
+    check(js_global("Reflect").call3("set", target, js_literal("label"), js_int(1)).same(js_bool(false))
+        && target.get("label").equals("original"), "a null setter gives a read-only property");
+
+    var error = js_object();
+    check(methods[1].invoke2(js_null(), error).failed() && js_exception().same(error), "bound method exception identity");
+    check(!target.set("base", error) && js_exception().same(error) && target.get_i32("base") == 6, "forwarded setter exception");
+    check(js_bound_method("bad", -1, bound_sum, 0, other).failed() && js_exception().instanceof("RangeError"), "negative method length");
+    check(js_bound_method("bad", 3, bound_sum, 0, other).failed() && js_exception().instanceof("RangeError"), "excessive method length");
+    check(js_bound_method("bad", 1, null, 0, other).failed() && js_exception().instanceof("TypeError"), "missing method callback");
+    var failed = js_throw(error);
+    check(js_bound_method("bad", 1, bound_sum, 0, failed).failed() && !target.define_forwarded("bad", failed, null, 0)
+        && js_exception().same(error) && !target.has("bad"), "failed owner propagates without installing a property");
+    check(!js_global("Object").call1("freeze", target).define_forwarded("new", other, null, 0)
+        && js_exception().instanceof("TypeError"), "defining a forwarded property on a frozen object fails");
+    scope.close();
+    check(js_live_handles() == before, "bound methods and forwarded properties leave no handles");
+}
+
 fn check_typed_arrays(): void {
     var data = alloc(u8, 16);
     defer free(data);
@@ -657,6 +718,7 @@ export fn bridge_checks(options_handle: u32): u32 {
     check_byte_order_mark();
     check_null_globals();
     check_callbacks();
+    check_bound_methods();
     check_typed_arrays();
     check_scopes();
     check(!js_pending(), "no exception left pending");

@@ -115,6 +115,18 @@ test() {
     assert(!flex_config_has(&settings, a) && flex_config_has(&settings, b));
     flex_config_remove(&settings, b);
     assert(settings.errata == 0 && settings.version == 5);
+
+    flex_config_add(&settings, 0);
+    assert(settings.errata == 0 && settings.version == 6);
+    flex_config_remove(&settings, 0);
+    flex_config_errata(&settings, 0);
+    assert(settings.version == 6);
+    flex_config_add(&settings, a);
+    flex_config_add(&settings, a | b);
+    assert(settings.errata == a && settings.version == 7);
+    flex_config_add(&settings, 0);
+    flex_config_add(&settings, 0);
+    assert(settings.errata == a && settings.version == 9);
 }
 
 test() {

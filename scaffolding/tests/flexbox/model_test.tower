@@ -762,18 +762,41 @@ test() {
     var padding = node.layout.padding;
     assert(padding.left == 5 && padding.right == 5 && padding.top == 5 && padding.bottom == 5);
     root = property_tree(&c, 0);
-    assert(node.new_layout);
+    assert(node.new_layout && flex_has_new_layout(&c.tree, 1));
     for (var i = 0; i < 2; i++) {
-        node.new_layout = false;
-        assert(!node.new_layout);
+        flex_mark_layout_seen(&c.tree, 1);
+        assert(!node.new_layout && !flex_has_new_layout(&c.tree, 1));
+        assert(node.dirty == (i == 0));
         property_run(&c, FlexUndefined, FlexUndefined);
-        assert(node.new_layout);
+        assert(node.new_layout && flex_has_new_layout(&c.tree, 1));
     }
-    node.new_layout = false;
+    flex_mark_layout_seen(&c.tree, 1);
     assert(flex_reset(&c.tree, 1) && node.new_layout);
     root.direction = FlexDirection.Rtl;
     property_run(&c, FlexUndefined, FlexUndefined);
     assert(node.layout.direction == FlexDirection.Rtl);
+
+    // The dirty callback observes the new declaration, while the last
+    // published layout still reflects the previous direction.
+    var seen: DirectionRead = { node: node, ..default };
+    node.context = bits(usize, &seen);
+    node.dirtied = read_direction;
+    flex_set_direction(&c.tree, 1, FlexDirection.Rtl);
+    assert(seen.calls == 0 && !node.dirty);
+    flex_set_direction(&c.tree, 1, FlexDirection.Ltr);
+    assert(seen.calls == 1 && node.dirty);
+    assert(seen.style == FlexDirection.Ltr && seen.layout == FlexDirection.Rtl);
+    property_run(&c, FlexUndefined, FlexUndefined);
+    assert(node.layout.direction == FlexDirection.Ltr && !node.dirty);
+}
+
+struct DirectionRead { node: FlexNode*; calls: usize; style: FlexDirection; layout: FlexDirection; }
+
+fn read_direction(context: usize, id: usize): void {
+    var seen = bits(DirectionRead*, context);
+    seen.calls++;
+    seen.style = seen.node.style.direction;
+    seen.layout = seen.node.layout.direction;
 }
 
 struct PropertyMeasure { answer: FlexSize; fill: bool; calls: usize; }

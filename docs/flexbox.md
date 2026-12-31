@@ -45,7 +45,13 @@ An incompatible request, changed direction or configuration revision
 can still require layout. Use the same sequence for all participating
 roots to reproduce this behavior across arenas.
 
-Call `flex_edit` for each edit session. This dirties the ancestor chain.
+Call `flex_edit` to start a batch of edits. It dirties the ancestor
+chain before returning writable storage. A callback can therefore see
+the old style even when an assignment repeats the current value.
+For a single direction change, `flex_set_direction` skips equal writes
+and publishes the new value before invoking the dirtied callback.
+For several fields together, edit a detached style and use
+`flex_copy_style` to compare and publish the result.
 Finish edits before calling `flex_layout` and reacquire the style pointer
 for the next edit. A style pointer exposes only the final display of a
 session. Use `flex_set_display` for each transition through
@@ -134,8 +140,11 @@ Direct field assignment alone cannot express that distinction.
 
 Pass `FlexUndefined` for unconstrained dimensions. Coordinates are relative to
 the parent. Read `layout.size` for published dimensions, `layout.raw` for
-unrounded dimensions and `layout.position` for the four edges. Callers can
-clear `new_layout` after consuming a result. Measured leaves take a context
+unrounded dimensions and `layout.position` for the four edges. Check
+`flex_has_new_layout(tree, id)` and call `flex_mark_layout_seen(tree, id)`
+after consuming a result. This clears only that node's `new_layout` flag.
+Acknowledging a result leaves its dirty flag alone.
+Measured leaves take a context
 and two constraints. Assigning a measure callback does not dirty a
 clean node. Use `flex_mark_dirty` to request another measurement.
 It returns false for a node without a measure callback. Use `flex_dirty`
@@ -230,6 +239,12 @@ configuration change in place does not dirty clean ancestors. Call
 `flex_dirty` on affected nodes if their parents could reuse a cached
 layout. Do not modify a config during layout. The compiler does not
 check the lifetime of a config pointer stored in a node.
+
+The errata operations have distinct revision rules. Setting an identical
+mask or removing zero leaves the revision alone. Adding a mask with any
+bit already present skips the entire addition. Adding zero overlaps no
+bits and advances the revision on every call, forcing a fresh layout
+when the node is visited.
 
 `flex_default_config()` returns the shared default. Treat the pointer
 as read-only. Use a value copy or `flex_config()` for edits. A node with
@@ -1772,6 +1787,9 @@ in the owner suite. `open` has no credited equivalent.
   acknowledge a parent, the older child twice and its sibling.
   After each call, compare the new-layout and dirty flags of all three
   nodes. Acknowledging one node leaves the other flags unchanged.
+  Compare all six acknowledgement cases through the public accessors
+  and inspect the stored flags independently, including fresh and clean
+  roots and a reset.
   The additional 24 throwing getter cases check 72 layouts, including
   partial updates after resize and retries. See the
   [host checks](flexbox-bindings.md#tower-host-checks).
@@ -1807,6 +1825,8 @@ in the owner suite. `open` has no credited equivalent.
   observations of live nodes. Match retired IDs without dereferencing
   them. Check 265 releases, 18 clones, three dirtied callbacks and
   354 visits. Changing the first release ID must fail all 50 runs.
+  In cases 28 through 30, release the original before the absolute
+  clone, then verify the surviving copy before its own release.
   Verify the wrapper identity of each source in cases 39 through 42,
   45 and 47. This covers the transparent leaf and reverse wrapping.
   In case 41, each clone callback must read the previous hidden
@@ -2382,11 +2402,19 @@ in the owner suite. `open` has no credited equivalent.
   Check 123 subscriber deliveries, 13 layouts, 29 node states and six
   callback invocations. Verify removal and reset as well as delivery.
   Test ten independent faults. This exercises a single calling thread.
+- [x] Compare [direction writes](../scaffolding/tests/flexbox/model_test.tower)
+  on a clean root. An equal assignment leaves it clean. A real change
+  invokes the callback once with the new declaration and the previous
+  published direction. Check the new direction after layout.
+- [x] In the [fractional inset cache case](../scaffolding/tests/flexbox/measure.tower)
+  count the single measurement through recursive release of both trees.
 - [x] Compare [15 configuration, child and ownership registrations](../scaffolding/tests/flexbox/registered_ownership.tower)
-  with 31 layouts, 153 node samples and 105 ordered visits. Include the
+  with 35 layouts, 161 node samples and 109 ordered visits. Include the
   generated display-contents case without a matching HTML file.
   Changing one input must fail all 15 histories. Inspect native versions
-  after changes and repeated writes. Check the default config at runtime
+  after changes and repeated writes. Adding zero twice to a nonempty
+  mask forces two new layouts. Removing zero and adding an overlapping
+  mask each reuse the cached result. Check the default config at runtime
   and dispatch through a copy with its original logger and arguments.
   Compare a component copy directly with the native node copy constructor.
   Clearing its owner must leave the source attached. Separately observe

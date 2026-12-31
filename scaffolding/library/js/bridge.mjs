@@ -614,6 +614,33 @@ function createBridge({print = text => console.log(text), extensions = []} = {})
       try { return Number(get(handle).byteLength || 0) >>> 0; } catch (error) { fail(error); return 0; }
     },
 
+    // Methods keep the value itself, so releasing the original slot is safe.
+    // A default parameter sets the displayed arity without dropping arguments.
+    jsb_bound_method(address, length, callback, context, handle) {
+      if (!handle) return FAILED;
+      if (!callback) return fail(new TypeError('A Tower callback is null'));
+      if (length < 0 || length > 2) return fail(new RangeError('Expected a method length from 0 to 2'));
+      try {
+        const owner = get(handle), key = name(address);
+        if (!length) return slot({[key](a = undefined, b) { return enter3(callback, context, owner, a, b); }}[key]);
+        if (length === 1) return slot({[key](a, b = undefined) { return enter3(callback, context, owner, a, b); }}[key]);
+        return slot({[key](a, b) { return enter3(callback, context, owner, a, b); }}[key]);
+      } catch (error) { return fail(error); }
+    },
+    jsb_define_forwarded(target, address, handle, setter, context) {
+      if (!target || !handle) return 0;
+      try {
+        const owner = get(handle), key = name(address);
+        const descriptor = {
+          configurable: true, enumerable: true,
+          get() { return owner[key]; },
+          set(value) { return enter3(setter, context, owner, value, undefined); }
+        };
+        if (!setter) descriptor.set = undefined;
+        Object.defineProperty(get(target), key, descriptor);
+        return 1;
+      } catch (error) { fail(error); return 0; }
+    },
     // A JavaScript function whose first three arguments go to a Tower
     // `function(JsValue, usize, JsValue, JsValue, JsValue)`.
     jsb_function3(callback, context) {

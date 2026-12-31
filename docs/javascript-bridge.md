@@ -146,8 +146,24 @@ JavaScript function that runs `f(context, first argument)` as an entry;
 `js_function3` makes a JavaScript function whose first three arguments
 become the parameters of a `function(JsValue, usize, JsValue, JsValue,
 JsValue)` (undefined when missing), without an arguments array. The bridge calls it
-through the export `jsb_callback`, which `library/js.tower` defines. The
-context word is the caller's, typically the address of a state struct.
+through the exports `jsb_callback` and `jsb_callback3` in `library/js.tower`.
+The context word is the caller's, typically the address of a state struct.
+
+`js_bound_method(name, length, callback, context, owner)` creates a named
+JavaScript method. Even when extracted from its object or called through
+a proxy, it calls `callback(context, owner, first, second)`. Missing
+arguments are undefined. The displayed length can be 0, 1 or 2. The
+method still forwards both arguments when supplied.
+
+`target.define_forwarded(name, owner, setter, context)` installs an
+enumerable, configurable property. Its getter reads `owner[name]` on
+each access. A write calls `setter(context, owner, value, undefined)`.
+The setter decides whether to update the owner. Pass a null setter for a
+read-only property. Both helpers take a static name. Their JavaScript
+closures retain the owner directly, so the original handle can be released.
+Keep any Tower state addressed by the context alive while callers can
+still invoke the functions.
+
 `js_promise(&resolve, &reject)` makes a promise and its resolving functions.
 `value.then(fulfilled, rejected, context)` attaches callbacks (either may be
 `null`); the callback's result settles the derived promise and a failed result
