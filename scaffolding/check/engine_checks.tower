@@ -83,6 +83,26 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
         line.text(two).text(": ").text(one).text("\n");
         return get_file(one, &text) && put_file(two, text.data) && put_file(three, line.c_text()) ? 0 : 3;
     }
+    if word == "in" {
+        // The same with a file in a folder, which gets only its place.
+        var path: ByteBuffer = default; var line: TextBuilder = default; defer { bytes_dispose(&path); line.dispose(); }
+        if !path_join(&path, one, "a.txt") { return 3; }
+        line.text(two).text(": ").text(path.data).text("\n");
+        return get_file(path.data, &text) && put_file(two, text.data) && put_file(three, line.c_text()) ? 0 : 3;
+    }
+    if word == "look" {
+        // Prints the names of all files in the same folder, or makes a file of them, with a depfile.
+        var path: ByteBuffer = default; var list: FileList = default; defer { bytes_dispose(&path); file_list_dispose(&list); }
+        if !bytes_assign_text(&path, one, strlen(one)) || !path_parent(&path) || directory_list(path.data, false, &list) != 0 { return 3; }
+        var names: TextBuilder = default; var line: TextBuilder = default; defer { names.dispose(); line.dispose(); }
+        line.text(two).text(":");
+        for (var i: usize = 0 .. list.count) {
+            names.text(file_list_name(&list, i)).text("\n");
+            line.text(" ").text(path.data).text("/").text(file_list_name(&list, i));
+        }
+        if strlen(two) == 0 { print_text(names.c_text()); return 0; }
+        return put_file(two, names.c_text()) && put_file(three, line.text("\n").c_text()) ? 0 : 3;
+    }
     if word == "names" { get_file(one, &text); print_text("wrote"); return put_file(two, text.data) ? 0 : 3; }
     if word == "dated" {
         // Whatever it writes looks the same from outside. "fail..." fails afterwards, "sleep..."
@@ -283,7 +303,10 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/made", run: "{me} child write {build}/m/m.txt made", makes: "m/m.txt", ..default});
         add(check, {name: "t/user", run: "{me} child read {build}/m/m.txt", shows: "made", ..default});
         add(check, {name: "t/listed", run: "{me} child compile {repo}/a.txt {build}/l.txt {build}/l.d", makes: "l.txt", depfile: "{build}/l.d", ..default});
+        add(check, {name: "t/place", run: "{me} child in {repo} {build}/p.txt {build}/p.d", makes: "p.txt", depfile: "{build}/p.d", ..default});
         var word = value_of(check, "word");
+        if word == "looking" { add(check, {name: "t/looking", run: "{me} child look {repo}/folder/1", shows: "1", ..default}); }
+        if word == "gathering" { add(check, {name: "t/gathering", run: "{me} child look {repo}/folder/1 {build}/g.txt {build}/g.d", makes: "g.txt", depfile: "{build}/g.d", ..default}); }
         if word == "sly" { add(check, {name: "t/sly", run: "{me} child beside {repo}/folder ../b.txt", shows: "text b", ..default}); }
         if word == "own" { add(check, {name: "t/own", run: "{me} child beside {state} files/b.txt", shows: "text b", ..default}); }
         if word == "changing" { add(check, {name: "t/changing", run: "{me} child write {repo}/c.txt other", shows: "wrote", ..default}); }
@@ -556,12 +579,18 @@ fn check_strict(tester: Tester*, base: u8*): void {
     tester.put("/files/folder/1", "1");
     tester.put("/files/folder/2", "2");
     tester.word = "good";
-    tester.run("views", "--strict", 0, "Passed: 6 steps ran\nStrictly passed: 6 steps ran");
-    tester.run("views", "--strict", 0, "Passed: 0 steps ran\nStrictly passed: 6 steps ran");
+    tester.run("views", "--strict", 0, "Passed: 7 steps ran\nStrictly passed: 7 steps ran");
+    // t/place has read a.txt. Its row only says where that is, so another file does not count.
+    tester.put("/files/c.txt", "text d");
+    tester.run("views", "--strict", 0, "Passed: 0 steps ran\nStrictly passed: 7 steps ran");
     tester.word = "sly";
-    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/sly: exit status 3\nFAILED: 7 steps ran with only the files that their rows name, 1 failed");
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/sly: exit status 3\nFAILED: 8 steps ran with only the files that their rows name, 1 failed");
     tester.word = "own";
-    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/own: exit status 3\nFAILED: 7 steps ran");
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/own: exit status 3\nFAILED: 8 steps ran");
+    tester.word = "looking";
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/looking: it looks through a folder of {repo} that its row does not name\nFAILED: 8 steps ran");
+    tester.word = "gathering";
+    tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/gathering: it looks through a folder of {repo} that its row does not name\nFAILED: 8 steps ran");
     tester.word = "changing";
     tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/changing: it changed a file that its row only reads:\n/files/c.txt");
     assert(!directory_exists(tester.path("/files-away")) && !directory_exists(tester.path("/build-away"))

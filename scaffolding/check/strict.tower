@@ -20,7 +20,9 @@ import store;
 // the last time. The real two folders are away meanwhile. So a step fails that opens a file
 // without saying so, and with it one whose result would stay valid when that file changes.
 //
-// It also fails if it changes a file that it only reads.
+// It also fails if it changes a file that it only reads, or if it looks through a folder of
+// {repo} that its row does not name: nobody would notice a new file there. To find that out,
+// each folder that is not there as a whole gets a file with a name that explains itself.
 //
 // Not seen: other places, such as {tools}, {llvm} and the system.
 
@@ -35,9 +37,14 @@ struct Strict {
     seen: vector(Views);        // one for each step
     listing: ByteSpan;          // Git's list of {repo}
 }
-struct Views { files: vector(Seen); parent: ByteBuffer; }
+struct Views {
+    files: vector(Seen);
+    parent: ByteBuffer;
+    whole: vector(u8*);         // folders below {repo} that are there with everything in them
+}
 
 var StrictFolders: u8*[2] = {"/files", "/build"};
+fn stranger(): u8* { return "no_row_names_this_test"; }
 
 // "{state}/view/NUMBER"
 fn view_folder(strict: Strict*, index: usize, rest: u8*): u8* {
@@ -148,7 +155,9 @@ fn show_path(strict: Strict*, index: usize, path: u8*): u8* {
         var view = view_folder(strict, index, name); defer free(view);
         if !path_join(&full, view, inside) { no_memory(); }
         directory_create(full.data);
-        return span_equal(name, "/files") ? show_tree(strict, index, real, inside) : show_folder(strict, index, name, real, inside);
+        if !span_equal(name, "/files") { return show_folder(strict, index, name, real, inside); }
+        add_text(&strict.seen.data[index].whole, check_copy({data: full.data, length: full.length}));
+        return show_tree(strict, index, real, inside);
     }
     return null;
 }
@@ -204,6 +213,41 @@ fn show_file(strict: Strict*, index: usize, name: u8*, real: u8*, inside: u8*): 
     return null;
 }
 
+// Adds a file beside the others in each folder that is not there as a whole, with their
+// endings: "x_test.tower" and "x.test.mjs" get no_row_names_this_test.tower and .test.mjs.
+fn add_strangers(strict: Strict*, index: usize): u8* {
+    var views = &strict.seen.data[index];
+    var folder = view_folder(strict, index, "/files/"); defer free(folder);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    foreach (var &file in &views.files) {
+        if !text_starts_with(file.path, folder) { continue; }
+        var whole = false;
+        foreach (var shown in &views.whole) { whole = whole || (text_starts_with(file.path, shown) && file.path[text_length(shown)] == b'/'); }
+        if whole { continue; }
+        var name = text_length(file.path);
+        while file.path[name - 1] != b'/' { name--; }
+        var ending = file.path + name;
+        while *ending != 0 && *ending != b'.' { ending++; }
+        if !bytes_assign_text(&path, file.path, name) || !bytes_append(&path, stranger(), text_length(stranger()))
+            || !bytes_append(&path, ending, text_length(ending) + 1) { no_memory(); }
+        if exists(path.data) { continue; }
+        var text: u8* = "This file is not in the project. A program that finds it looks through its folder, so the row has to name the folder in reads.\n";
+        var error = file_write_atomic(path.data, text, text_length(text));
+        if error != 0 { return file_problem("cannot write", path.data, error); }
+    }
+    return null;
+}
+// Whether the program has printed the name of such a file, or its depfile has it.
+fn found_stranger(engine: Engine*, index: usize): bool {
+    var work = &engine.work.data[index];
+    var output = output_path(engine, work); defer free(output);
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if file_read_all(output, 1 << 30, &text) == 0 && span_contains({data: text.data, length: text.length}, stranger()) { return true; }
+    if work.list == NoList { return false; }
+    foreach (var number in &engine.results.lists.data[work.list].numbers) { if span_contains(file_path(engine.files, number), stranger()) { return true; } }
+    return false;
+}
+
 fn open_view(engine: Engine*, index: usize): u8* {
     var strict = bits(Strict*, engine.context);
     var number = strict.steps.data[index];
@@ -221,12 +265,11 @@ fn open_view(engine: Engine*, index: usize): u8* {
         if problem != null { return problem; }
     }
     var list = first.work.data[number].list;
-    if list == NoList { return null; }
-    foreach (var read in &first.results.lists.data[list].numbers) {
-        var problem = show_path(strict, index, file_path(first.files, read));
+    for (var i: usize = 0 .. list == NoList ? 0 : first.results.lists.data[list].numbers.length) {
+        var problem = show_path(strict, index, file_path(first.files, first.results.lists.data[list].numbers.data[i]));
         if problem != null { return problem; }
     }
-    return null;
+    return add_strangers(strict, index);
 }
 fn close_view(engine: Engine*, index: usize): u8* {
     var strict = bits(Strict*, engine.context);
@@ -241,6 +284,7 @@ fn close_view(engine: Engine*, index: usize): u8* {
         }
         if !made { return file_problem("it changed a file that its row only reads:", file.path, 0); }
     }
+    if found_stranger(engine, index) { return "it looks through a folder of {repo} that its row does not name in reads"; }
     var view = view_folder(strict, index, ""); defer free(view);
     tree_remove(view);
     return null;

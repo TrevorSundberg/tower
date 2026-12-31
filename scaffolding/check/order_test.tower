@@ -58,6 +58,20 @@ test() {
     assert(needs(&check, 2, 0) && check.steps.data[2].needs.length == 1 && check.steps.data[3].needs.length == 2);
 }
 
+// With a depfile, {repo} and {scaffolding} alone only tell where the files are.
+test() {
+    var check: Check = default; var files: Files = default;
+    var order = new_order(&check, &files);
+    set(&check, "scaffolding", "{repo}/scaffolding");
+    step(&check, {name: "places", run: "x {repo} --in={scaffolding} {scaffolding}/tests", with: "ROOT={repo}/", folder: "{scaffolding}", makes: "a", depfile: "{build}/a.d", ..default});
+    step(&check, {name: "named", run: "x {repo}", reads: "{scaffolding}", makes: "b", depfile: "{build}/b.d", ..default});
+    step(&check, {name: "all", run: "x {repo} {scaffolding}", makes: "c", ..default});
+    order_steps(&order);
+    assert(check.faults.length == 0 && order.paths.data[0].reads.length == 1 && order.paths.data[1].reads.length == 1 && order.paths.data[2].reads.length == 2);
+    assert(span_equal(file_path(&files, order.paths.data[0].reads.data[0]), "/w/files/scaffolding/tests"));
+    assert(span_equal(file_path(&files, order.paths.data[1].reads.data[0]), "/w/files/scaffolding"));
+}
+
 // {tower} waits for everything that makes up the compiler's folder.
 test() {
     var check: Check = default; var files: Files = default;

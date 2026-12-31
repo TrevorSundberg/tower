@@ -51,6 +51,8 @@ A step runs again only when something changed that it depends on: its command, i
 
 So a step that reads a file without saying so is wrong: it would pass although that file changed. `check --strict NAME` finds such a step. It runs the step again in a folder in which all other files are missing. Use it for every new row. It does not see what a step reads outside of the project, such as in the system's folders.
 
+A program that looks through a folder ("every test below `tests/`") needs that folder in `reads`, or nobody notices a new file. `check --strict` finds this too, with a file `no_row_names_this_test` in each folder that the row does not name as a whole. A row with a `depfile` can give `{repo}` or `{scaffolding}` to its program without depending on all of it, because the depfile names what was read.
+
 A failure is never kept. If a step writes into the files under test, the whole run fails, the files are restored, and nothing of that run counts.
 
 ## Results of other clones

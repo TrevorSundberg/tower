@@ -632,9 +632,9 @@ fn step_ended(engine: Engine*, index: usize): void {
     var result: Result = {name: work.plan.row.name, key: work.key, list: NoList, time: work.ended - work.began,
         processor: work.used.processor, memory: work.used.memory, notes: "", ..default};
     var problem = judge_step(engine, work, &result);
+    work.list = result.list;
     if problem == null && engine.after != null { problem = engine.after(engine, index); }
     if problem != null { step_failed(engine, index, problem); return; }
-    work.list = result.list;
     if engine.before == null {
         keep_result(engine.results, &result);
         store_outputs(engine.state, engine.files, &work.paths.makes, &result.made);
