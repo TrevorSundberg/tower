@@ -457,7 +457,10 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     if !prepare_files(place, clone, tree) { return TreeVerdict.Stopped; }
     var own: ByteBuffer = default; defer bytes_dispose(&own);
     if !executable_directory(&own) { say_line("This program can't find its own folder", "", ""); return TreeVerdict.Stopped; }
-    var status = make_program(place.state, tree.data, "check", "{state}/program", "", plain_text(own.data, "/check.exe"));
+    // .githooks/check gives it this name, and tower --run the other one.
+    var self = plain_text(own.data, "/check.exe");
+    if !file_exists(self) { self = plain_text(own.data, place.system == CheckSystem.Windows ? "/program.exe" : "/program"); }
+    var status = make_program(place.state, tree.data, "check", "{state}/program", "", self);
     if status != 0 { return status == 1 ? TreeVerdict.Failed : TreeVerdict.Stopped; }
 
     // The rest is up to the check program of these files.
