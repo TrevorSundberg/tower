@@ -1,13 +1,17 @@
 import tower;
 import library.byte_span;
+import build;
 import steps;
 
 // Data races between threads, found by our own checker in scaffolding/race_checker.
 fn area_threads(check: Check*): void {
     checker_tests(check);
+    race_programs(check, "races", "DATA RACE");
+    // LLVM's checker stays beside ours until ours has found everything that LLVM's finds.
+    if check.system != CheckSystem.Windows { race_programs(check, "thread", "WARNING: ThreadSanitizer: data race"); }
 }
 
-// The parts of the checker that need no system, in the interpreter.
+// The parts of the checker that need no system.
 fn checker_tests(check: Check*): void {
     var tests = span_split("cells threads accesses", " ");
     foreach (var &test in &tests) {
@@ -17,5 +21,49 @@ fn checker_tests(check: Check*): void {
         step(check, {name: "threads/checker {module}", run: "{first} --test {scaffolding}/race_checker/{module}_test.tower --foundation {scaffolding}/foundation.tower",
             reads: "{scaffolding}/race_checker {scaffolding}/library {scaffolding}/host {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/types.tower",
             shows: "passed for", ..default});
+    }
+    // The checker against a slow and simple one, in many random programs.
+    native_test_rows(check, {name: "threads/checker atomics", ..default}, "race_checker/atomics.tower", "--test-suffix _native_test.tower", 1, "");
+}
+
+// Small programs that race, or do not. The first ones must fail with a report about the two
+// functions that race. Which of them comes first is chance.
+struct RacingCase { name: u8*; one: u8*; other: u8*; }
+struct CalmCase { name: u8*; prints: u8*; }
+fn race_programs(check: Check*, kind: u8*, report: u8*): void {
+    add_part(check, {name: "threads/race-programs", source: "{scaffolding}/tests/race_programs.tower", ..default});
+    checked_program(check, kind, "threads/race-programs", "threads/race-programs core/clock core/threads core/memory");
+    set(check, "report", report);
+    var racing: RacingCase[13] = {
+        {name: "plain", one: "add_one", other: "main_adds_one"},
+        {name: "one-lock", one: "add_with_gate", other: "main_adds_one"},
+        {name: "two-locks", one: "add_with_gate", other: "main_adds_with_other_gate"},
+        {name: "relaxed-store", one: "give_relaxed", other: "main_takes"},
+        {name: "relaxed-load", one: "give", other: "main_takes_relaxed"},
+        {name: "early-signal", one: "finish_too_early", other: "main_waits"},
+        {name: "before-join", one: "add_one", other: "main_reads"},
+        {name: "last-byte", one: "write_across", other: "main_writes_byte"},
+        {name: "copy", one: "copy_all", other: "main_writes_byte"},
+        {name: "freed-memory", one: "write_block", other: "race_freed_memory"},
+        {name: "reused-memory", one: "write_block", other: "race_reused_memory"},
+        {name: "pool", one: "pool_adds_one", other: "work_pool_entry"},
+        // LLVM's checker does not find this one. Its authors say so in tsan_interface_atomic.cpp.
+        {name: "relaxed-overwrite", one: "give_and_overwrite", other: "main_takes_second"}
+    };
+    foreach (var &case in &racing) {
+        if span_equal(kind, "thread") && span_equal(case.name, "relaxed-overwrite") { continue; }
+        set(check, "case", case.name); set(check, "one", case.one); set(check, "other", case.other);
+        step(check, {name: "threads/{kind} finds {case}", run: "{build}/{kind}/threads/race-programs{exe} {case}", status: 66,
+            shows: "{report}\n{one}\n{other}", ..default});
+    }
+    var calm: CalmCase[9] = {
+        {name: "calm-locks", prints: "4000"}, {name: "calm-flag", prints: "2000"}, {name: "calm-counter", prints: "4004\n4"},
+        {name: "calm-signals", prints: "2000"}, {name: "calm-start-and-join", prints: "4928"},
+        {name: "calm-readers", prints: "64000"}, {name: "calm-moved-blocks", prints: "116400"},
+        {name: "calm-moved-stacks", prints: "Threads got the stacks of earlier ones"}, {name: "calm-pool", prints: "2646700"}
+    };
+    foreach (var &case in &calm) {
+        set(check, "case", case.name); set(check, "prints", case.prints);
+        step(check, {name: "threads/{kind} accepts {case}", run: "{build}/{kind}/threads/race-programs{exe} {case}", prints: "{prints}", ..default});
     }
 }

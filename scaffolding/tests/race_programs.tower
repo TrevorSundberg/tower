@@ -1,0 +1,394 @@
+import tower;
+import .host.jobs_memory;
+import .library.atomics;
+import .library.byte_span;
+import .library.clock;
+import .library.threads;
+import .library.work_gate;
+import .library.work_pool;
+
+// Small programs with several threads, for scaffolding/race_checker and for LLVM's
+// ThreadSanitizer: race_programs NAME
+//
+// The first ones have a race. A checker must find it in every run, however the system
+// schedules the threads. The others are correct, and a checker must not say anything.
+// Nothing here waits for luck: a race counts when nothing orders two accesses, also if one
+// of them comes long before the other.
+
+struct Shared {
+    gate: void*;
+    other_gate: void*;
+    signal: void*;
+    flag: u32;
+    both_done: u32;
+    value: u64;
+    bytes: u8[32];
+}
+struct Work { shared: Shared*; index: u32; seen: u64; }
+var Threads: usize = 4;
+var Rounds: usize = 1000;
+
+fn shared_open(shared: Shared*): void {
+    *shared = {gate: work_gate_open(), other_gate: work_gate_open(), signal: work_signal_open(), ..default};
+    if shared.gate == null || shared.other_gate == null || shared.signal == null { trap("No memory for the locks", 0); }
+}
+fn shared_close(shared: Shared*): void {
+    work_gate_close(shared.gate);
+    work_gate_close(shared.other_gate);
+    work_signal_close(shared.signal);
+}
+fn started(entry: function(void, void*), argument: void*): Thread* {
+    var thread = thread_open(entry, argument, convert(u32, ThreadPriority.Normal));
+    if thread == null { trap("The system refuses a thread", 0); }
+    return thread;
+}
+// Runs one thread beside the second part of a program, which the main thread does.
+fn beside(entry: function(void, void*), main_part: function(void, Shared*)): void {
+    var shared: Shared;
+    shared_open(&shared);
+    var thread = started(entry, bits(void*, &shared));
+    main_part(&shared);
+    thread_join(thread);
+    shared_close(&shared);
+}
+// The same threads several times, each with its own Work. Returns the sum of what they saw.
+fn together(entry: function(void, void*), shared: Shared*): u64 {
+    var work: Work[Threads];
+    var threads: Thread*[Threads];
+    for (var i: usize = 0; i < Threads; i++) {
+        work[i] = {shared: shared, index: convert(u32, i), ..default};
+        threads[i] = started(entry, bits(void*, &work[i]));
+    }
+    var sum: u64 = 0;
+    for (var i: usize = 0; i < Threads; i++) { thread_join(threads[i]); sum += work[i].seen; }
+    return sum;
+}
+
+// ---- Programs with a race
+
+fn add_one(argument: void*): void { bits(Shared*, argument).value++; }
+fn main_adds_one(shared: Shared*): void { shared.value++; }
+fn race_plain(): void { beside(add_one, main_adds_one); }
+
+// One side takes the lock. The other one has forgotten it.
+fn add_with_gate(argument: void*): void {
+    var shared = bits(Shared*, argument);
+    work_gate_enter(shared.gate);
+    shared.value++;
+    work_gate_leave(shared.gate);
+}
+fn race_one_lock(): void { beside(add_with_gate, main_adds_one); }
+
+fn main_adds_with_other_gate(shared: Shared*): void {
+    work_gate_enter(shared.other_gate);
+    shared.value++;
+    work_gate_leave(shared.other_gate);
+}
+fn race_two_locks(): void { beside(add_with_gate, main_adds_with_other_gate); }
+
+// The flag says that the value is ready. That needs a store with release and a load with
+// acquire. Tower's library has no weaker ones, so these programs call the checker directly.
+extern fn __tsan_atomic32_load(address: u32*, order: i32): u32;
+extern fn __tsan_atomic32_store(address: u32*, value: u32, order: i32): void;
+var Relaxed: i32 = 0;
+fn give_relaxed(argument: void*): void {
+    var shared = bits(Shared*, argument);
+    shared.value = 42;
+    __tsan_atomic32_store(&shared.flag, 1, Relaxed);
+}
+fn main_takes(shared: Shared*): void {
+    while tower_atomic_load_acquire_u32(&shared.flag) == 0 { tower_atomic_relax(); }
+    print(shared.value);
+}
+fn race_relaxed_store(): void { beside(give_relaxed, main_takes); }
+
+fn give(argument: void*): void {
+    var shared = bits(Shared*, argument);
+    shared.value = 42;
+    tower_atomic_store_release_u32(&shared.flag, 1);
+}
+fn main_takes_relaxed(shared: Shared*): void {
+    while __tsan_atomic32_load(&shared.flag, Relaxed) == 0 { tower_atomic_relax(); }
+    print(shared.value);
+}
+fn race_relaxed_load(): void { beside(give, main_takes_relaxed); }
+
+// A relaxed store after the one with release: whoever reads the new value learns nothing.
+// Another relaxed flag says that both stores are done. A thread that saw the first one
+// would have learned about the value.
+fn give_and_overwrite(argument: void*): void {
+    var shared = bits(Shared*, argument);
+    shared.value = 42;
+    tower_atomic_store_release_u32(&shared.flag, 1);
+    __tsan_atomic32_store(&shared.flag, 2, Relaxed);
+    __tsan_atomic32_store(&shared.both_done, 1, Relaxed);
+}
+fn main_takes_second(shared: Shared*): void {
+    while __tsan_atomic32_load(&shared.both_done, Relaxed) == 0 { tower_atomic_relax(); }
+    if tower_atomic_load_acquire_u32(&shared.flag) != 2 { trap("The second store came after the flag behind it", 0); }
+    print(shared.value);
+}
+fn race_relaxed_overwrite(): void { beside(give_and_overwrite, main_takes_second); }
+
+// The worker says that it is done, and then stores the result.
+fn finish_too_early(argument: void*): void {
+    var shared = bits(Shared*, argument);
+    work_signal_post(shared.signal);
+    shared.value = 42;
+}
+fn main_waits(shared: Shared*): void {
+    work_signal_wait(shared.signal);
+    print(shared.value);
+}
+fn race_early_signal(): void { beside(finish_too_early, main_waits); }
+
+// The main thread looks at the result before it has waited for the end.
+fn main_reads(shared: Shared*): void { print(shared.value); }
+fn race_before_join(): void { beside(add_one, main_reads); }
+
+// Eight bytes that start at the sixth one end in the next word. Only the last of them is
+// the one that the main thread writes.
+fn write_across(argument: void*): void { *bits(u64*, &bits(Shared*, argument).bytes[5]) = 1; }
+fn main_writes_byte(shared: Shared*): void { shared.bytes[12] = 1; }
+fn race_last_byte(): void { beside(write_across, main_writes_byte); }
+
+// One byte in the middle of memory that the other thread copies as a whole.
+fn copy_all(argument: void*): void {
+    var mine: u8[32];
+    copy(&mine[0], &bits(Shared*, argument).bytes[0], sizeof(mine));
+}
+fn race_copy(): void { beside(copy_all, main_writes_byte); }
+
+// A block of the heap that has moved from one owner to the next.
+struct Moved { memory: u64*; count: usize; }
+var MovedBytes: usize = 20000;
+fn write_block(argument: void*): void { bits(Moved*, argument).memory[3] = 1; }
+fn use_block(moved: Moved*, joined: bool): Thread* {
+    var thread = started(write_block, bits(void*, moved));
+    if joined { thread_join(thread); return null; }
+    return thread;
+}
+// The thread still has the old address when the main thread gives the memory back.
+fn race_freed_memory(): void {
+    var moved: Moved = {memory: alloc(u64, MovedBytes / 8), ..default};
+    var thread = use_block(&moved, false);
+    free(moved.memory);
+    thread_join(thread);
+}
+// Everything was in order in the first life of the memory. In the second one it is not.
+fn race_reused_memory(): void {
+    var moved: Moved = {memory: alloc(u64, MovedBytes / 8), ..default};
+    use_block(&moved, true);
+    moved.memory = allocated_again(moved.memory);
+    var thread = use_block(&moved, false);
+    moved.memory[3] = 2;
+    thread_join(thread);
+}
+// Gives a block back and asks for others until the system returns the same memory.
+fn allocated_again(memory: u64*): u64* {
+    var address = bits(usize, memory);
+    free(memory);
+    for (var tries: usize = 0; tries < 10000; tries++) {
+        var again = alloc(u64, MovedBytes / 8);
+        if bits(usize, again) == address { return again; }
+    }
+    trap("The system never gives the same memory again", 0);
+    return null;
+}
+
+fn pool_adds_one(job: void*): void { *bits(u64*, job) += 1; }
+fn race_pool(): void {
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, 2, pool_adds_one) || !pool.threaded { trap("The pool has no threads", 0); }
+    var value: u64 = 0;
+    work_pool_submit(&pool, bits(void*, &value));
+    work_pool_submit(&pool, bits(void*, &value));
+    while pool.running != 0 { work_pool_receive(&pool, true); }
+    work_pool_close(&pool);
+    print(value);
+}
+
+// ---- Correct programs. Each prints what only a correct run can compute.
+
+fn many_with_gate(argument: void*): void {
+    var work = bits(Work*, argument);
+    for (var i: usize = 0; i < Rounds; i++) {
+        work_gate_enter(work.shared.gate);
+        work.shared.value++;
+        work_gate_leave(work.shared.gate);
+    }
+}
+fn calm_locks(): void {
+    var shared: Shared;
+    shared_open(&shared);
+    together(many_with_gate, &shared);
+    print(shared.value);
+    shared_close(&shared);
+}
+
+// The value goes back and forth. The flag says whose turn it is.
+fn play(shared: Shared*, turn: u32): void {
+    for (var i: usize = 0; i < Rounds; i++) {
+        while tower_atomic_load_acquire_u32(&shared.flag) != turn { tower_atomic_relax(); }
+        shared.value++;
+        tower_atomic_store_release_u32(&shared.flag, 1 - turn);
+    }
+}
+fn play_second(argument: void*): void { play(bits(Shared*, argument), 1); }
+fn main_plays_first(shared: Shared*): void {
+    play(shared, 0);
+    while tower_atomic_load_acquire_u32(&shared.flag) != 0 { tower_atomic_relax(); }
+    print(shared.value);
+}
+fn calm_flag(): void { beside(play_second, main_plays_first); }
+
+// Each thread takes numbers from one counter. Whoever takes the last one knows that all
+// others have stored what they took before.
+fn take_numbers(argument: void*): void {
+    var work = bits(Work*, argument);
+    for (var i: usize = 0; i < Rounds; i++) { work.seen += tower_atomic_fetch_add_acq_rel_u32(&work.shared.flag, 1); }
+    work.shared.bytes[work.index] = 1;
+    if tower_atomic_fetch_add_acq_rel_u32(&work.shared.flag, 1) == convert(u32, Threads * (Rounds + 1)) - 1 {
+        for (var i: usize = 0; i < Threads; i++) { work.shared.value += work.shared.bytes[i]; }
+    }
+}
+fn calm_counter(): void {
+    var shared: Shared;
+    shared_open(&shared);
+    together(take_numbers, &shared);
+    print(shared.flag);
+    print(shared.value);
+    shared_close(&shared);
+}
+
+fn hand_over(argument: void*): void {
+    var shared = bits(Shared*, argument);
+    for (var i: usize = 0; i < Rounds; i++) {
+        work_signal_wait(shared.signal);
+        shared.value++;
+        tower_atomic_store_release_u32(&shared.flag, convert(u32, i) + 1);
+    }
+}
+fn main_hands_over(shared: Shared*): void {
+    for (var i: u32 = 0; i < convert(u32, Rounds); i++) {
+        shared.value++;
+        work_signal_post(shared.signal);
+        while tower_atomic_load_acquire_u32(&shared.flag) != i + 1 { tower_atomic_relax(); }
+    }
+    print(shared.value);
+}
+fn calm_signals(): void { beside(hand_over, main_hands_over); }
+
+// Neighbours in the same eight bytes, and what a thread gets and returns without any lock.
+fn write_own_byte(argument: void*): void {
+    var work = bits(Work*, argument);
+    for (var i: usize = 0; i < Rounds; i++) { work.shared.bytes[work.index]++; }
+    work.seen = convert(u64, work.shared.bytes[work.index]) + work.shared.value;
+}
+fn calm_start_and_join(): void {
+    var shared: Shared;
+    shared_open(&shared);
+    shared.value = 1000;
+    print(together(write_own_byte, &shared));
+    shared.value = 0;
+    fill(&shared.bytes[0], 0, sizeof(shared.bytes));
+    shared_close(&shared);
+}
+
+// All read the same table. The main thread changes it before and after.
+fn read_table(argument: void*): void {
+    var work = bits(Work*, argument);
+    for (var i: usize = 0; i < 32; i++) { work.seen += work.shared.bytes[i]; }
+}
+fn calm_readers(): void {
+    var shared: Shared;
+    shared_open(&shared);
+    var sum: u64 = 0;
+    for (var round: usize = 0; round < 20; round++) {
+        for (var i: usize = 0; i < 32; i++) { shared.bytes[i] = convert(u8, i + round); }
+        sum += together(read_table, &shared);
+    }
+    print(sum);
+    shared_close(&shared);
+}
+
+// Blocks go through the heap from one thread to another. Nothing else orders their owners.
+fn move_blocks(argument: void*): void {
+    var work = bits(Work*, argument);
+    for (var i: usize = 0; i < Rounds; i++) {
+        var count = 1 + i % 60;
+        var block = alloc(u64, count);
+        for (var at: usize = 0; at < count; at++) { block[at] = at; }
+        work.seen += block[count - 1];
+        free(block);
+    }
+}
+fn calm_moved_blocks(): void {
+    var shared: Shared;
+    shared_open(&shared);
+    print(together(move_blocks, &shared));
+    shared_close(&shared);
+}
+
+// Threads that end before the next one starts. Nobody waits for them until all are over, so
+// nothing orders two of them, but the system gives them the same stack.
+struct StackUser { ready: u32; place: usize; }
+fn use_stack(argument: void*): void {
+    var user = bits(StackUser*, argument);
+    var local: u64[512];
+    for (var i: usize = 0; i < 512; i++) { local[i] = i; }
+    user.place = bits(usize, &local[0]);
+    tower_atomic_store_release_u32(&user.ready, 1);
+}
+fn calm_moved_stacks(): void {
+    var users: StackUser[60] = default;
+    var threads: Thread*[60];
+    for (var i: usize = 0; i < 60; i++) {
+        threads[i] = started(use_stack, bits(void*, &users[i]));
+        thread_sleep_until(clock_now() + 2000000);
+    }
+    var same: usize = 0;
+    for (var i: usize = 0; i < 60; i++) {
+        thread_join(threads[i]);
+        for (var k: usize = 0; k < i; k++) { if users[k].place == users[i].place { same++; break; } }
+    }
+    puts(same == 0 ? "The system gave every thread a new stack" : "Threads got the stacks of earlier ones");
+}
+extern fn puts(text: u8*): i32;
+
+fn pool_squares(job: void*): void { var value = bits(u64*, job); *value = *value * *value; }
+fn calm_pool(): void {
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, 3, pool_squares) || !pool.threaded { trap("The pool has no threads", 0); }
+    var values: u64[200];
+    for (var i: usize = 0; i < 200; i++) { values[i] = i; }
+    var next: usize = 0;
+    var sum: u64 = 0;
+    while next < 200 || pool.running != 0 {
+        if next < 200 && work_pool_submit(&pool, bits(void*, &values[next])) { next++; continue; }
+        var done = work_pool_receive(&pool, true);
+        if done != null { sum += *bits(u64*, done); }
+    }
+    work_pool_close(&pool);
+    print(sum);
+}
+
+struct Case { name: u8*; run: function(void); }
+export fn main(argc: i32, argv: u8**): i32 {
+    var cases: Case[22] = {
+        {name: "plain", run: race_plain}, {name: "one-lock", run: race_one_lock}, {name: "two-locks", run: race_two_locks},
+        {name: "relaxed-store", run: race_relaxed_store}, {name: "relaxed-load", run: race_relaxed_load},
+        {name: "relaxed-overwrite", run: race_relaxed_overwrite}, {name: "early-signal", run: race_early_signal},
+        {name: "before-join", run: race_before_join}, {name: "last-byte", run: race_last_byte}, {name: "copy", run: race_copy},
+        {name: "freed-memory", run: race_freed_memory}, {name: "reused-memory", run: race_reused_memory}, {name: "pool", run: race_pool},
+        {name: "calm-locks", run: calm_locks}, {name: "calm-flag", run: calm_flag}, {name: "calm-counter", run: calm_counter},
+        {name: "calm-signals", run: calm_signals}, {name: "calm-start-and-join", run: calm_start_and_join},
+        {name: "calm-readers", run: calm_readers}, {name: "calm-moved-blocks", run: calm_moved_blocks},
+        {name: "calm-moved-stacks", run: calm_moved_stacks}, {name: "calm-pool", run: calm_pool}
+    };
+    if argc == 2 {
+        foreach (var &item in &cases) { if span_equal(item.name, argv[1]) { item.run(); return 0; } }
+    }
+    puts("usage: race_programs NAME");
+    return 2;
+}
