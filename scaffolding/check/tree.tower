@@ -403,7 +403,8 @@ fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
 // Makes one of the two programs of the files under test in a folder of its own, unless it is there:
 // the check program, or the one with the rows. LLVM comes first, because the compiler needs it. The
 // program that runs now downloads it. `self` is its path, or null for the one of these files.
-fn make_program(state: u8*, tree: u8*, name: u8*, folder: u8*, self: u8*): i32 {
+// `options` are for the compiler.
+fn make_program(state: u8*, tree: u8*, name: u8*, folder: u8*, options: u8*, self: u8*): i32 {
     var opened: Opened = default;
     var check = &opened.check;
     if !common_values(check, state) { return 2; }
@@ -411,20 +412,22 @@ fn make_program(state: u8*, tree: u8*, name: u8*, folder: u8*, self: u8*): i32 {
     set(check, "program", name);
     if self != null { set(check, "self", self); }
     llvm(check);
-    step(check, {name: "{program} program", run: check.system == CheckSystem.Windows
-        ? "{first} {scaffolding}/check/{program}.tower -o {build}/{program}{exe} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/{program}.d --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"
-        : "{first} {scaffolding}/check/{program}.tower -o {build}/{program}{exe} --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/{program}.d",
-        makes: "{program}{exe}", depfile: "{build}/{program}.d", ..default});
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{first} {scaffolding}/check/{program}.tower -o {build}/{program}{exe} --foundation {scaffolding}/foundation.tower");
+    line.text(" --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/{program}.d");
+    if check.system == CheckSystem.Windows { line.text(" --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"); }
+    step(check, {name: "{program} program", run: check_copy(line.text(options).span()), makes: "{program}{exe}", depfile: "{build}/{program}.d", ..default});
     if !open_engine(&opened, state, tree) { return 2; }
     var names: vector(u8*) = default;
     var status = run_steps(&opened.engine, &names);
     if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }
     return status;
 }
-// Fills the table with the rows of the files under test. Their program makes the bytes that it
-// prints. 0, or the exit status of a check that ends here.
+// Fills the table with the rows of the files under test, which a program of their own prints. That
+// one is compiled often and has little to do, so nothing is optimized. It takes half the time. The
+// result is 0, or the exit status of a check that ends here.
 fn own_table(check: Check*, state: u8*, tree: u8*): i32 {
-    var status = make_program(state, tree, "table", "{state}/table", null);
+    var status = make_program(state, tree, "table", "{state}/table", " --no-optimize", null);
     if status != 0 { return status; }
     this_system(check);
     var program = plain_text(state, check.system == CheckSystem.Windows ? "/table/table.exe" : "/table/table"); defer free(program);
@@ -454,7 +457,7 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     if !prepare_files(place, clone, tree) { return TreeVerdict.Stopped; }
     var own: ByteBuffer = default; defer bytes_dispose(&own);
     if !executable_directory(&own) { say_line("This program can't find its own folder", "", ""); return TreeVerdict.Stopped; }
-    var status = make_program(place.state, tree.data, "check", "{state}/program", plain_text(own.data, "/check.exe"));
+    var status = make_program(place.state, tree.data, "check", "{state}/program", "", plain_text(own.data, "/check.exe"));
     if status != 0 { return status == 1 ? TreeVerdict.Failed : TreeVerdict.Stopped; }
 
     // The rest is up to the check program of these files.
