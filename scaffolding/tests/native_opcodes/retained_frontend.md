@@ -296,6 +296,17 @@ recorder applies these offsets when decoding the group, including on
 a later edit that preserves the positions. Undo can cancel the offset
 entirely.
 
+Two edits may move the cut within a gap between the same producers.
+For reader pages, use the ID just after the last stationary writer.
+For writer pages, use the ID just after the last stationary allocation
+or stack lifetime, even when no store has used that lifetime yet. Keep
+the exact cut for the incoming reader index. Zero stays fixed in both
+columns. Matching page cuts let the recorder add the offsets, since
+neither edit moves an ID across its cut. Equal and opposite offsets
+alone are insufficient. Writers 10 and 12 can move to 8 and 10 on
+deletion, then to 8 and 12 on insertion between them. Cancelling both
+offsets would wrongly reconnect a reader to 10.
+
 A group crossing a private boundary or needing incompatible offsets uses
 individual translation. Restoring a write still checks its address and
 lifetime. Compare decoded links with the fresh history even when the two

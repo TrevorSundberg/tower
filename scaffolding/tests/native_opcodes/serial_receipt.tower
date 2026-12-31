@@ -211,9 +211,12 @@ fn check_writer_shifts(): void {
     for (var pass: usize = 0; pass < 5; ++pass) {
         var m: CallShift = {before:4,after:5,prefix:4,bindings:&map[0],birth_pivot:2,..default};
         if pass == 0 { m.after = 4; }
+        // The insertion left no births at 2 or 3. The new cut must
+        // compose with the old page even though the raw pivot moved.
+        if pass == 1 { m.birth_pivot = 3; m.birth_floor = 2; }
         if pass == 2 { m.after = 2; map[4] = 2; }
         if pass == 3 { m.birth_pivot = 1; map[1] = 2; map[4] = 5; }
-        if pass == 4 { m.birth_pivot = 0; map[1] = 3; }
+        if pass == 4 { m.birth_pivot = 0; m.birth_floor = 2; map[1] = 3; }
         var next: Trace = default;
         var dst = &next.ranges.writes;
         require(extend_writers(&next,old,&m,0,count) &&
@@ -224,7 +227,8 @@ fn check_writer_shifts(): void {
             var original = writer_fixture(i);
             var item = writer_at(old,i);
             var copy = writer_at(dst,i);
-            require(item.id == original.id+5 && item.birth == (original.birth < 2 ? original.birth : original.birth+2) &&
+            require((item.birth < 2 || item.birth >= 4) && item.id == original.id+5 &&
+                item.birth == (original.birth < 2 ? original.birth : original.birth+2) &&
                 copy.id == moved_id(&m,item.id) && copy.birth == moved_id(&m,item.birth),"Incorrect writer lifetime");
         }
         dispose(&next);
@@ -600,10 +604,67 @@ fn check_stack_reuse(): void {
         s.problem != null && s.lane.stack == InterpreterRootBase,"Oversized local wrapped");
 }
 
+// Drop a repeated scalar before a call. The read wrote only the caller's
+// first slot. The callee can still make the first store to the marked slot.
+fn check_stack_cut(s: Serial*, caller: usize, marked: usize, last: usize): void {
+    var old = &s.old;
+    var t = &s.draft;
+    old.ranges.enabled = true;
+    t.ranges.enabled = true;
+    var prefix: Visit[6] = {
+        {site:1,value:convert(u64,caller),..default},{site:2,value:convert(u64,marked),..default},
+        {site:3,value:convert(u64,last),..default},
+        {site:4,inputs:{2,0,0},..default},{site:5,value:1,inputs:{0,1,0},..default},{site:6,..default}
+    };
+    for (var id: u32 = 1; id <= convert(u32,countof(prefix)); ++id) {
+        require(append(s,prefix[id-1],site_binding(s.lane,id)) == id && push_private(&old.first,id),
+            "Missing stack prefix");
+    }
+    s.input_id = 5;
+    s.input_base = caller;
+    old.ranges.call = 8;
+    s.lane.pc = 7;
+    var byte: u8 = 73;
+    require(bytes_push(&old.input,byte) && bytes_push(&t.input,byte) &&
+        vector_push(&old.ranges.readers,convert(u32,0)) && vector_push(&t.ranges.readers,convert(u32,0)),
+        "Missing stack input");
+    old.observed = 1;
+    t.observed = 1;
+    transfer(s,caller,1,&byte,s.input_id);
+    require(extend_rows(&old.visits,&t.visits,countof(prefix)) &&
+        vector_push(&old.visits,init(SavedVisit){header:6,..default}) &&
+        vector_push(&old.visits,init(SavedVisit){header:7,first:2,..default}) &&
+        push_private(&old.first,old.ranges.call) && vector_push(&old.ranges.outer,old.ranges.call) &&
+        push_private(&old.read_ids,s.input_id) && push_private(&t.read_ids,s.input_id) &&
+        push_writer(&old.ranges.writes,init(WriterOccurrence){s.input_id,1}),"Missing original call");
+    old.visits.data[5].next = 7;
+    for (var i: u32 = 0; i <= old.ranges.call; ++i) {
+        require(vector_push(&old.ranges.incoming,convert(u32,0)),"Missing incoming slot");
+    }
+    var range: ReturnRange = {last:old.ranges.call,..default};
+    var candidate = &range;
+    var dirty: CallChanges = default;
+    var m: CallShift = {before:7,after:6,prefix:7,..default};
+    require(range_matches(s,&m,&candidate,&dirty),"Cannot align stack prefix");
+    defer { s.scratch_bytes -= (convert(usize,m.prefix)+1)*sizeof(u32); free(m.bindings); }
+    transfer(s,marked,1,&byte,8);
+    require(s.problem == null && m.pivot == 7 && m.writer_pivot == 7 && m.birth_pivot == 7 &&
+        m.writer_floor == 6 && m.birth_floor == 5 && stored_writers(&t.ranges.writes) == 2 &&
+        writer_at(&t.ranges.writes,1).birth == 4,"Lost an unwritten stack lifetime");
+}
+
 fn check_stack_intervals(): void {
-    var s: Serial = {isolated:true,..default};
+    var steps: CompiledEntryStep[8] = default;
+    var kinds: NativeOpcode[7] = {NativeOpcode.StackSlot,NativeOpcode.StackSlot,NativeOpcode.StackSlot,
+        NativeOpcode.StackBegin,NativeOpcode.Read,NativeOpcode.Scalar,NativeOpcode.Call};
+    for (var i: usize = 0; i < countof(kinds); ++i) { steps[i+1].tag = convert(u32,kinds[i])+1; }
+    for (var i: usize = 1; i <= 4; ++i) { steps[i].width = 8; }
+    steps[2].width |= NativeSlotMarked;
+    var s: Serial = {isolated:true,steps:&steps[0],sites:countof(steps),limit:8,..default};
     s.lane = &s.coordinator;
-    s.lane.stack = InterpreterRootBase;
+    s.lane.owner = &s;
+    require(open_lane(&s,s.lane),"Missing stack bindings");
+    defer dispose(&s.old);
     defer dispose(&s.draft);
     defer release_work(&s);
     var n: usize = 4096;
@@ -617,6 +678,7 @@ fn check_stack_intervals(): void {
     claim(&s,marked,8,Area.Stack,4);
     require(s.problem == null && s.stack_spans.length == 3 && locate(&s,marked+1,7).generation == 4,
         "Lost an out-of-order lifetime start");
+    check_stack_cut(&s,caller,marked,last);
     require(locate(&s,marked+1,8) == null && s.problem != null,"Read across adjacent stack lifetimes");
     s.problem = null;
     claim(&s,marked,1,Area.Constant,0);
@@ -2561,12 +2623,14 @@ fn check_grouped_uses(): void {
     s.pending = 2;
     require(tw_native_discard(&s,2) && !tw_native_accept(&s,2) && draft.shared_bytes == 0 &&
         trace_storage(old) == size && old.groups.data[1].owners == 1,"Discard lost a reader group");
-    // Writer 1 survives in place. Only the interior writers move by one.
-    var bindings: u32[2] = {0,1};
-    var m: CallShift = {before:2,after:3,prefix:1,bindings:&bindings[0],uses:1,writer_pivot:2,..default};
-    require(vector_push(&draft.uses,init(ByteUse){3,2}) && extend_uses(draft,old,&m,count) &&
-        stored_uses(draft) == count+1 && use_at(draft,0).writer == 2 &&
-        draft.seam.length == 1 && draft.shifts.length == 2 && draft.shared_bytes == old.group_bytes &&
+    // The old groups and the private seam have no writer 2.
+    // Normalize the raw cut at 3 to the same cut as the later undo.
+    var bindings: u32[3] = {0,1,2};
+    var m: CallShift = {before:2,after:3,prefix:2,bindings:&bindings[0],uses:1,writer_pivot:3,writer_floor:2,..default};
+    require(vector_push(&draft.uses,init(ByteUse){3,1}) && extend_uses(draft,old,&m,count) &&
+        stored_uses(draft) == count+1 && use_at(draft,0).writer == 1 &&
+        draft.seam.length == 1 && draft.shifts.length == 2 && draft.shifts.data[0].pivot == 2 &&
+        draft.shared_bytes == old.group_bytes &&
         draft.groups.data[0] == old.groups.data[0] && draft.groups.data[1] == old.groups.data[1],
         "Rebuilt full pages after inserting one dependency");
     // A further edit with no displacement must carry both translations.
@@ -2579,13 +2643,13 @@ fn check_grouped_uses(): void {
     var alternate: u32[4] = {0,2,3,4};
     var shifted: CallShift = {before:3,after:4,prefix:3,bindings:&alternate[0],writer_pivot:1,..default};
     require(extend_uses(&other,draft,&shifted,count+1) && other.shared_bytes == 0 &&
-        use_at(&other,0).writer == 3,"Combined incompatible shifts");
+        use_at(&other,0).writer == 2,"Combined incompatible shifts");
     for (var i: usize = 0; i < count; ++i) {
         var a = use_at(old,i);
         var b = use_at(draft,i+1);
         var c = use_at(&same,i+1);
         var d = use_at(&other,i+1);
-        require(b.reader == a.reader+1 && b.writer == (a.writer <= 1 ? a.writer : a.writer+1),
+        require(a.writer != 2 && b.reader == a.reader+1 && b.writer == (a.writer <= 1 ? a.writer : a.writer+1),
             "Shift changed a reader or writer");
         require(c.reader == b.reader && c.writer == b.writer && d.reader == b.reader+1 &&
             d.writer == (b.writer == 0 ? 0 : b.writer+1),"Second edit lost a producer");
@@ -2604,6 +2668,7 @@ fn check_grouped_uses(): void {
         require(b.reader == a.reader && b.writer == a.writer,"Undo changed a reader or writer");
     }
     dispose(&restored);
+    check_crossed_cut(old);
     dispose(draft);
     require(extend_uses(draft,old,null,UseRows-1) && extend_uses(draft,old,null,UseRows+1),
         "Cannot build private prefix");
@@ -2617,6 +2682,29 @@ fn check_grouped_uses(): void {
         old.groups.data[0].owners == 1 && old.groups.data[1].owners == 1 && draft_storage(old) == trace_storage(old) &&
         use_at(old,UseRows-1).reader == 65543 && use_at(old,2*UseRows-1).reader == 145536 &&
         use_at(old,UseRows+1).writer == 79999,"Parent retirement lost a memory producer");
+}
+
+// Delete two pure rows before producer 7, then insert two after it.
+// The readers return to their original IDs, but producer 7 stays at 5.
+// Equal and opposite deltas must not cancel across that producer.
+fn check_crossed_cut(old: Trace*): void {
+    var shorter: Trace = default;
+    var next: Trace = default;
+    defer dispose(&shorter);
+    defer dispose(&next);
+    var remove: u32[8] = {0,1,2,3,0,0,4,5};
+    var insert: u32[6] = {0,1,2,3,4,5};
+    var drop: CallShift = {before:7,after:5,prefix:7,bindings:&remove[0],writer_pivot:4,writer_floor:2,..default};
+    var grow: CallShift = {before:5,after:7,prefix:5,bindings:&insert[0],writer_pivot:6,writer_floor:6,..default};
+    var count = stored_uses(old);
+    require(extend_uses(&shorter,old,&drop,count) && shorter.shared_bytes == old.group_bytes &&
+        use_at(&shorter,2).writer == 5 && extend_uses(&next,&shorter,&grow,count) &&
+        next.shared_bytes == 0 && stored_uses(&next) == count,"Reused a page across a stationary producer");
+    for (var i: usize = 0; i < count; ++i) {
+        var a = use_at(old,i);
+        var b = use_at(&next,i);
+        require(a.reader == b.reader && b.writer == (a.writer == 7 ? 5 : a.writer),"Cancelled a partial undo");
+    }
 }
 
 // Insert one occurrence and one transfer byte before a matched call.

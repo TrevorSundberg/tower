@@ -5853,11 +5853,15 @@ struct CallShift {
     cut: u32;
     pivot: u32;
     gap: u32;
+    // Only page descriptors use these bounds. The incoming reader index
+    // still uses the exact, verified writer_pivot below.
+    writer_floor: u32;
     bindings: u32*;
     fixed: u32;
     // Nonzero only after matching all prefix stores in occurrence order.
     writer_pivot: u32;
     birth_pivot: u32;
+    birth_floor: u32;
     edges: usize;
     uses: usize;
     transfers: usize;
@@ -6009,6 +6013,14 @@ fn borrow_moved_block(s: Serial*, m: CallShift*, prior_tail: usize): bool {
     return true;
 }
 
+// A shifted page's second IDs must stay on the same side of its cut in
+// both revisions. Use the first ID after the last stationary producer.
+// Explicit shifts without a computed bound keep their original cut.
+fn page_cut(verified: u32, lower: u32): u32 {
+    if lower == 0 { return verified; }
+    return lower <= verified ? lower : 0;
+}
+
 // Page lookup stays constant time. A second splice at a different cut
 // uses the ordinary edge translator for pages with incompatible offsets.
 fn borrow_group(groups: vector(UseGroup*)*, shifts: vector(UseShift)*, previous: vector(UseShift)*,
@@ -6044,7 +6056,7 @@ fn borrow_uses(t: Trace*, old: Trace*, m: CallShift*, at: usize): bool {
     var count = t.groups.length;
     if t.uses.length != 0 && t.seam.length != 0 { return false; }
     var change: UseShift = default;
-    if m != null { change = {m.writer_pivot,m.after-m.before}; }
+    if m != null { change = {page_cut(m.writer_pivot,m.writer_floor),m.after-m.before}; }
     var p = old.groups.data[slot];
     if !borrow_group(&t.groups,&t.shifts,&old.shifts,slot,p,change) { return false; }
     if t.uses.length != 0 {
@@ -6489,13 +6501,13 @@ fn after_writer(writers: WriterList*, lo: usize, id: u32): usize {
 fn extend_writers(t: Trace*, old: WriterList*, m: CallShift*, start: usize, end: usize): bool {
     var dst = &t.ranges.writes;
     if end < start || end > stored_writers(old) { return false; }
+    var change: UseShift = {page_cut(m.birth_pivot,m.birth_floor),m.after-m.before};
     var at = start;
     while at < end {
         if dst.tail.length == UseRows && !seal_writers(dst) { return false; }
         var slot = at/UseRows;
         if dst.tail.length == 0 && at%UseRows == 0 && slot < old.pages.length && end-at >= UseRows &&
-            borrow_group(&dst.pages,&dst.shifts,&old.shifts,slot,old.pages.data[slot],
-                init(UseShift){m.birth_pivot,m.after-m.before}) {
+            borrow_group(&dst.pages,&dst.shifts,&old.shifts,slot,old.pages.data[slot],change) {
             var bytes = group_size(old.pages.data[slot]);
             dst.bytes += bytes;
             t.shared_bytes += bytes;
@@ -6921,6 +6933,11 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
     // Confirm the binding map agrees before using that compact translation.
     m.writer_pivot = m.pivot;
     m.birth_pivot = m.pivot;
+    // Zero is never translated. align_prefix excludes producers in the
+    // inserted or deleted interval, so a moved ID lands at or above pivot
+    // even on deletion. Track the stationary IDs independently by column.
+    m.writer_floor = 1;
+    m.birth_floor = 1;
     for (var id: u32 = 1; id <= first; ++id) {
         if old.visits.data[id-1].header == ExtendedVisit { ++tails; }
         if id >= m.pivot && id < m.pivot+m.gap { continue; }
@@ -6936,8 +6953,11 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
         var kind = bits(NativeOpcode,convert(u64,s.steps[a.site].tag-1));
         // A write in a shared call may still belong to a prefix allocation.
         // Its lifetime can have a different binding from the shifted site.
-        if moved_id(m,id) != dest && (kind == NativeOpcode.Allocate || kind == NativeOpcode.Reallocate ||
-            kind == NativeOpcode.StackSlot || kind == NativeOpcode.StackBegin) { m.birth_pivot = 0; }
+        if kind == NativeOpcode.Allocate || kind == NativeOpcode.Reallocate ||
+            kind == NativeOpcode.StackSlot || kind == NativeOpcode.StackBegin {
+            if moved_id(m,id) != dest { m.birth_pivot = 0; }
+            if id < m.pivot { m.birth_floor = id+1; }
+        }
         if kind == NativeOpcode.Move {
             var width = convert(usize,saved_word(old,b.inputs[2]));
             if width > sizeof(b.value) { m.transfer_start += width; }
@@ -6948,6 +6968,7 @@ fn range_matches(s: Serial*, m: CallShift*, candidate: ReturnRange**, dirty: Cal
             var item = writer_at(&t.ranges.writes,writes++);
             if item.id != dest || item.birth != moved_id(m,prior.birth) { return false; }
             if moved_id(m,id) != dest { m.writer_pivot = 0; }
+            if id < m.pivot { m.writer_floor = id+1; }
             if kind == NativeOpcode.Read || kind == NativeOpcode.Reallocate { continue; }
             var changed = a.value != b.value;
             var different = false;
