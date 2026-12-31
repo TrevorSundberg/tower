@@ -15,8 +15,8 @@ import steps;
 //
 //     needed_libraries LLVM_READOBJ PROGRAM FOLDER
 //
-// FOLDER has the libraries that come with the program. Says which others the program or one of
-// these needs. A computer with a desktop has them all, so there nobody would notice.
+// FOLDER has the libraries that come with the program, files with ".so" in the name. Says which
+// others the program or one of these needs. A computer with a desktop has them all, so there nobody would notice.
 
 fn in_glibc(name: ByteSpan): bool {
     var names = span_split("libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libresolv.so.2 libutil.so.1", " ");
@@ -38,7 +38,7 @@ fn needed_libraries(): i32 {
     var first: u8*[3] = {given[0].data, "--needed-libs", given[1].data};
     foreach (var word in &first) { if !vector_push(&words, word) { no_memory(); } }
     for (var i: usize = 0 .. files.count) {
-        if files.entries[i].directory { continue; }
+        if files.entries[i].directory || !span_contains(file_list_name(&files, i), ".so") { continue; }
         var path: ByteBuffer = default;
         if !path_join(&path, folder, file_list_name(&files, i)) || !vector_push(&words, path.data) { no_memory(); }
         var name = last_name(path.data);
