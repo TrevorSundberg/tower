@@ -114,24 +114,8 @@ fn sem_check_register_capture(c: SemanticContext*, cap_entity: void*, root_base:
     return id;
 }
 
-fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usize): void {
-    if !sem_ok(c) { return; }
-    // The program owns these functions until the checks finish. Their
-    // syntax components retain both the body and the grammar alternative.
-    var defs: vector(void*) = default;
-    defer defs.dispose();
-    var has_checks = false;
-    foreach (var fn_entity in &c.program.functions) {
-        if sem_check_is_definition(fn_entity) {
-            if !sem_run_definition(fn_entity) { has_checks = true; }
-            if !defs.push(fn_entity) {
-                sem_resource_record(c.program, WorkBudgetError.Memory, 0);
-                return;
-            }
-        }
-    }
-    if defs.length == 0 { return; }
-
+// Visits every node of the program and runs the check functions of its grammar alternatives.
+fn sem_checks_walk(c: SemanticContext*, roots: void**, bases: usize*, count: usize, defs: vector(void*)*, has_checks: bool): void {
     var capture_seq: u64 = convert(u64, c.syntax_anchors.count) + 16;
     var instances = has_checks ? sem_check_instances(c) : null;
     if !sem_ok(c) { return; }
@@ -191,7 +175,7 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
                     if !sem_ok(c) { break; }
                     if sem_run_body(entry.check_body) { continue; }
                     var def_fn: void* = null;
-                    foreach (var candidate in &defs) {
+                    foreach (var candidate in defs) {
                         var def = bits(SyntaxCheckData*, compiler_node_get(candidate, CompilerSyntaxCheck));
                         if def.check_body == entry.check_body && def.alternative == entry.alternative {
                             def_fn = candidate;
@@ -287,7 +271,37 @@ fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usiz
             }
         }
     }
+}
 
+// Whether a node of this world uses an alternative with a check. Few nodes have a check or a run.
+fn sem_check_used(c: SemanticContext*): bool {
+    var kind = compiler_node_type(c.program.root, CompilerSyntaxCheck);
+    for (var i = 0 .. entity_query_count(kind)) {
+        var data = bits(SyntaxCheckData*, entity_component_data(entity_query_at(kind, i)));
+        foreach (var &entry in &data.entries) { if !sem_run_body(entry.check_body) { return true; } }
+    }
+    return false;
+}
+
+fn sem_checks_run(c: SemanticContext*, roots: void**, bases: usize*, count: usize): void {
+    if !sem_ok(c) { return; }
+    // The program owns these functions until the checks finish. Their
+    // syntax components retain both the body and the grammar alternative.
+    var defs: vector(void*) = default;
+    defer defs.dispose();
+    var has_checks = false;
+    foreach (var fn_entity in &c.program.functions) {
+        if sem_check_is_definition(fn_entity) {
+            if !sem_run_definition(fn_entity) { has_checks = true; }
+            if !defs.push(fn_entity) {
+                sem_resource_record(c.program, WorkBudgetError.Memory, 0);
+                return;
+            }
+        }
+    }
+    if defs.length == 0 { return; }
+    // Without a check function the walk can find only a use whose function is missing.
+    if has_checks || sem_check_used(c) { sem_checks_walk(c, roots, bases, count, &defs, has_checks); }
     if !sem_ok(c) { return; }
     // Remove synthetic check wrapper functions so canonical Foundation and backends never see them.
     var root_node = sem_get(c.program.root);
