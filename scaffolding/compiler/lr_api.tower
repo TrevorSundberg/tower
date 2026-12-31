@@ -1,6 +1,9 @@
 import tower;
 import lr_types;
+import parser_table_types;
 import .library.work_budget_types;
+import .library.work_buffer_types;
+import .library.work_vector_types;
 
 // Opaque owning handles and borrowed records for separate Tower compiler units.
 extern fn lr_grammar_create(root: void*, rule: void*, reference: void*, string: void*, range: void*): void*;
@@ -40,6 +43,9 @@ extern fn lr_grammar_finish(grammar: void*): void;
 extern fn lr_grammar_detach(grammar: void*): void;
 
 extern fn lr_grammar_pending(grammar: void*): usize;
+
+extern fn lr_dense_create_result(grammar: void*, constructs: bool, budget: WorkBudget*, fits: bool*,
+    states: work_vector(ParserHostState)*, contexts: WorkBuffer*, error: WorkBudgetError*): void*;
 
 extern fn lr_analysis_create(rules: LRProduction*, rule_count: usize, symbols: LRSymbol*, symbol_count: usize, names: usize): void*;
 extern fn lr_analysis_create_result(rules: LRProduction*, rule_count: usize, symbols: LRSymbol*, symbol_count: usize,
@@ -88,6 +94,7 @@ extern fn lr_runtime_destroy(runtime: void*): void;
 extern fn lr_runtime_conflict(runtime: void*, conflict: LRConflict*): bool;
 
 extern fn lr_runtime_specialize(runtime: void*, states: void*): void;
+extern fn lr_runtime_specialize_symbols(runtime: void*, symbols: LRSymbol*): void;
 
 extern fn lr_runtime_row_count(runtime: void*): usize;
 

@@ -1,5 +1,6 @@
 import tower;
 import library.testing;
+import lr_dense_same;
 import .library.vector;
 import .library.work_budget;
 import .compiler.component_kinds;
@@ -10,7 +11,8 @@ import .compiler.syntax_types;
 // Every program starts with the files of the language, so all of them pay for its tables. The
 // reader builds one table for many declarations as long as it can prove that nothing is lost
 // (compiler/syntax_session_ahead.tower). Without a proof it reads the declarations again and
-// builds a table for each. That is right, but it costs seconds. This test notices it.
+// builds a table for each. That is right, but it costs seconds. So does a grammar that the fast
+// builder (compiler/lr_dense.tower) leaves to the other one. This test notices both.
 
 extern fn compiler_world_create_result(lanes: usize, budget: WorkBudget*, world: void**): WorkBudgetError;
 extern fn compiler_world_dispose(world: void*): bool;
@@ -26,6 +28,7 @@ extern fn frontend_module_destroy(module: void*): void;
 extern fn frontend_world_clear(world: void*): bool;
 extern fn syntax_read_import(session: void*): void;
 extern fn syntax_get_error(session: void*): u8*;
+extern fn parser_table_grammar(table: void*): void*;
 extern fn getenv(name: u8*): u8*;
 extern fn puts(text: u8*): i32;
 extern fn fopen(path: u8*, mode: u8*): void*;
@@ -78,6 +81,8 @@ fn read_language(world: void*, modules: void*, folder: u8*, name: u8*): void {
     if counted.again != 0 || counted.tables * 4 > declarations { puts(path.data); }
     assert(counted.again == 0, "The reader has to go back in this file: a declaration or its replacement has no proof");
     assert(counted.tables * 4 <= declarations, "This file needs too many tables: how many of its rules replace others?");
+    assert(same_table(parser_table_grammar(session.pins.version.table), true) == SameTable.Table,
+        "The fast builder makes the last table of this file, and the other one makes the same");
     frontend_module_destroy(module);
 }
 

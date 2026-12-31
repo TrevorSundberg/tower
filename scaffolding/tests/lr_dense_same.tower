@@ -1,0 +1,110 @@
+import tower;
+import library.testing;
+import .compiler.frontend_diagnostic_types;
+import .compiler.lr_api;
+import .compiler.lr_types;
+import .compiler.parser_table_types;
+import .library.work_budget_types;
+import .library.work_buffer;
+import .library.work_buffer_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// compiler/lr_dense.tower makes the tables of nearly every grammar. lr_analysis, lr_states,
+// lr_lalr and lr_runtime make the others, more slowly and in another way. For a grammar that both
+// can read, every number has to be the same.
+extern fn lr_runtime_default(value: void*, state: usize): usize;
+extern fn lr_runtime_action(value: void*, state: usize, id: u32, action: LRAction*): bool;
+
+enum SameTable: u32 { NotDense, Table, Conflict }
+
+fn same_action(left: LRAction*, right: LRAction*): bool {
+    return left.first == right.first && left.last == right.last && left.rule == right.rule && left.state == right.state;
+}
+
+fn same_table(grammar: void*, constructs: bool): SameTable {
+    var error = WorkBudgetError.None;
+    var fits = false;
+    var states: work_vector(ParserHostState) = default;
+    var contexts: WorkBuffer = default;
+    var dense = lr_dense_create_result(grammar, constructs, null, &fits, &states, &contexts, &error);
+    defer { lr_runtime_destroy(dense); states.dispose(); work_buffer_dispose(&contexts); }
+    assert(error == WorkBudgetError.None, "The dense builder has no reason to fail");
+    assert(fits == (dense != null), "It says when it leaves a grammar to the other builder");
+    if !fits { return SameTable.NotDense; }
+
+    var rules = lr_grammar_rule_data(grammar);
+    var symbols = lr_grammar_symbol_data(grammar);
+    var names = lr_grammar_name_count(grammar);
+    var analysis = lr_analysis_create(rules, lr_grammar_rule_count(grammar), symbols, lr_grammar_symbol_count(grammar), names);
+    assert(analysis != null, "Analysis of the other builder");
+    defer lr_analysis_destroy(analysis);
+    for (var i = 0 .. names) { lr_analysis_order(analysis, i, lr_grammar_name_order(grammar, i)); }
+    assert(lr_analysis_compute(analysis), "First terminals of the other builder");
+    var expected_states = lr_states_create(analysis);
+    assert(expected_states != null, "States of the other builder");
+    defer lr_states_destroy(expected_states);
+    assert(lr_states_lalr(expected_states, constructs), "Lookahead of the other builder");
+    var runtime = lr_runtime_create(expected_states);
+    assert(runtime != null, "Table of the other builder");
+    defer lr_runtime_destroy(runtime);
+
+    var count = lr_states_count(expected_states);
+    assert(states.length == count, "The same number of states");
+    for (var index = 0 .. count) {
+        var state = &states.data[index];
+        assert(state.origin == lr_states_origin(expected_states, index), "A state begins with the same symbol");
+        var items = lr_items_data(lr_states_items(expected_states, index));
+        var length = lr_items_count(lr_states_items(expected_states, index));
+        assert(state.contexts.length == length, "A state has as many items");
+        var at: usize = 0;
+        for (var pass = 0 .. 2) {
+            for (var i = 0 .. length) {
+                var item = &items[i];
+                if lr_kernel(analysis, item) != (pass == 0) { continue; }
+                var context = &state.contexts.data[at++];
+                assert(context.production == item.rule && context.term == item.position, "A state has the same items in the same order");
+                var rule = &rules[item.rule];
+                if item.position == rule.count { assert(!context.terminal && context.first == 0, "Nothing comes behind a complete item"); continue; }
+                var symbol = &symbols[rule.begin + item.position];
+                var terminal = symbol.nonterminal == maxof(usize);
+                assert(context.terminal == terminal && context.first == (terminal ? symbol.first : 0)
+                    && context.last == (terminal ? symbol.last : 0), "An item has the same next terminal");
+            }
+            if pass == 0 { assert(state.kernels == at, "The begun items come first"); }
+        }
+    }
+
+    var left: LRConflict; var right: LRConflict;
+    var conflict = lr_runtime_conflict(runtime, &left);
+    assert(lr_runtime_conflict(dense, &right) == conflict, "Both find a conflict, or neither");
+    if conflict {
+        assert(left.state == right.state && same_action(&left.left, &right.left) && same_action(&left.right, &right.right), "The same first conflict");
+        count = left.state;
+    }
+    assert(lr_runtime_row_count(runtime) == lr_runtime_row_count(dense), "As many different rows");
+    for (var index = 0 .. count) {
+        var length = lr_runtime_action_count(runtime, index);
+        assert(lr_runtime_action_count(dense, index) == length, "A state has as many actions");
+        for (var i = 0 .. length) {
+            var action = &lr_runtime_actions(runtime, index)[i];
+            assert(same_action(action, &lr_runtime_actions(dense, index)[i]), "A state has the same actions");
+            var found: LRAction;
+            assert(lr_runtime_action(dense, index, action.first, &found) && same_action(action, &found), "A parser finds an action by its first terminal");
+            assert(lr_runtime_action(dense, index, action.last, &found) && same_action(action, &found), "and by its last one");
+            var unknown: LRAction;
+            if action.last < LRTokenPropagation - 1 {
+                assert(lr_runtime_action(runtime, index, action.last + 1, &unknown) == lr_runtime_action(dense, index, action.last + 1, &found), "and nothing behind it");
+            }
+        }
+        assert(lr_runtime_default(runtime, index) == lr_runtime_default(dense, index), "The same rule without a look at the next terminal");
+        var gotos = lr_runtime_goto_count(runtime, index);
+        assert(lr_runtime_goto_count(dense, index) == gotos, "A state has as many names");
+        for (var i = 0 .. gotos) {
+            var x = lr_runtime_goto_data(runtime, index)[i];
+            var y = lr_runtime_goto_data(dense, index)[i];
+            assert(x.nonterminal == y.nonterminal && x.state == y.state, "A name leads to the same state");
+        }
+    }
+    return conflict ? SameTable.Conflict : SameTable.Table;
+}

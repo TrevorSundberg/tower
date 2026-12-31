@@ -122,6 +122,8 @@ fn parser_tests(check: Check*): void {
     parser_test(check, "lr_analysis", 29, "language/lr_grammar {parser}");
     parser_test(check, "syntax_live_attributes_test", 6, "{parser}");
     parser_test(check, "syntax_emission_entry_test", 1, "{parser}");
+    // The builder of nearly all tables against the one for the rest.
+    parser_test(check, "lr_dense", 9, "{parser}");
     // One table for many declarations: the same result as with a table for each, and how many.
     parser_test(check, "read_ahead", 16, "{parser}");
     native_test_rows(check, {name: "language/read_ahead_language.tower", with: "TOWER_LANGUAGE_ROOT={scaffolding}",

@@ -500,6 +500,27 @@ buffer count; five warmups precede eleven recorded parses at each size. This
 measures the list grammar and accepted-tree release, excluding reset and grammar
 construction. It does not count every host allocation or measure browser latency.
 
+### Tables of token grammars
+
+`compiler/lr_dense.tower` builds the table of a grammar whose terminals never
+overlap. Nearly every table is of this kind. The builder numbers terminals and
+nonterminals without gaps and keeps a set of terminals as bits. It finds the
+states from their shifted items, then follows the lookaheads along links between
+the items and joins the sets with the digraph algorithm of DeRemer and Pennello.
+States, items, actions, rows and the first conflict are the same, number by
+number, as those of the constructors in the sections below.
+`tests/lr_dense.tower` compares both on random grammars, and
+`tests/read_ahead_language.tower` on the last table of each language file.
+
+`parser_table_build` still uses the constructors below when
+
+- two terminals of the grammar overlap, as in the table for the patterns of tokens,
+- a name in the grammar is never empty and has no terminal that it can begin with,
+- the world of the compiler has a limit for its memory, because tests count what
+  these constructors allocate there and refuse some of it.
+
+A table of the dense builder reports the `Table` event and none for single phases.
+
 ### LR phase results and physical scheduling storage
 
 The FIRST, LR(0) state and LALR constructors expose per-call results through

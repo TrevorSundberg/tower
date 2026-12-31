@@ -37,6 +37,7 @@ struct LRRuntime {
     sequence_states: work_vector(usize);
     sequence_rule: usize;
     conflict: LRConflict;
+    block: WorkBuffer; // of lr_dense: it holds the states, rows and rules together
 }
 
 fn lr_action_less(a: LRAction*, b: LRAction*): bool {
@@ -133,17 +134,14 @@ export fn lr_runtime_destroy(value: LRRuntime*): void {
     if value == null {
         return;
     }
-    var index: usize = 0;
-    for(; index != value.states.length; index++) {
-        work_vector_dispose(&value.states.data[index].gotos);
+    if value.block.data != null { work_buffer_dispose(&value.block); }
+    else {
+        foreach (var &state in &value.states) { work_vector_dispose(&state.gotos); }
+        foreach (var row in &value.rows) { lr_row_destroy(row); }
+        value.states.dispose();
+        value.rows.dispose();
+        value.rules.dispose();
     }
-    index = 0;
-    for(; index != value.rows.length; index++) {
-        lr_row_destroy(value.rows.data[index]);
-    }
-    value.states.dispose();
-    value.rows.dispose();
-    value.rules.dispose();
     value.sequence_states.dispose();
     symbol_sequence_destroy(value.sequence);
     var storage = value.storage;
@@ -210,25 +208,20 @@ fn lr_precedence_choice(source: LRStates*, state: usize, a: LRAction*, b: LRActi
         power = candidate.precedence;
         direction = candidate.associativity;
     }
-    var missing = power == 0;
-    if missing {
-        return 0;
-    }
+    return lr_precedence_decide(rule, power, direction, a_shift);
+}
+
+// One token can end a rule or be shifted by others that share a precedence. The answer is 1 for
+// the first of both, 2 for the second, 3 for neither and 0 for a conflict.
+fn lr_precedence_decide(rule: LRProduction*, power: u32, direction: u32, shift_first: bool): u32 {
+    if rule.precedence == 0 || power == 0 { return 0; }
     var reduce = rule.precedence > power;
     if rule.precedence == power {
-        var incompatible = rule.associativity != direction;
-        if incompatible {
-            return 0;
-        }
-        if direction == 3 {
-            return 3;
-        }
+        if rule.associativity != direction { return 0; }
+        if direction == 3 { return 3; }
         reduce = direction == 1;
     }
-    if reduce != a_shift {
-        return 1;
-    }
-    return 2;
+    return reduce != shift_first ? 1 : 2;
 }
 
 fn lr_row_normalize(row: LRRow*, conflict: LRConflict*, state: usize, source: LRStates*): void {
@@ -356,60 +349,44 @@ fn lr_row_hash(row: LRRow*): usize {
 // Singleton tokens have a direct hash index; arbitrary character ranges use
 // binary search. The grammar size determines table size, not source length.
 fn lr_row_index(row: LRRow*, error: WorkBudgetError*): bool {
-    var singles: usize = 0;
-    var index: usize = 0;
-    row.reduction = lr_none();
-    for(; index != row.actions.length; index++) {
-        var action = &row.actions.data[index];
-        var single = action.first == action.last;
-        if single {
-            singles++;
-            if action.first == LRTokenEnd {
-                row.reduction = action.rule;
-            }
-        }
-    }
-    var maximum = maxof(usize);
-    if singles > maximum / 2 { *error = WorkBudgetError.Invalid; return false; }
-    var needed = singles *2;
-    var size: usize = 1;
-    loop {
-        if size > needed {
-            break;
-        }
-        if size > maximum / 2 { *error = WorkBudgetError.Invalid; return false; }
-        size = size * 2;
-    }
+    var size = lr_row_direct_size(row.actions.data, row.actions.length);
+    if size == 0 { *error = WorkBudgetError.Invalid; return false; }
     *error = row.direct.reserve_result(row.budget, size);
     if *error != WorkBudgetError.None { return false; }
     row.direct.length = size;
-    var bytes = size *sizeof(usize);
-    fill(row.direct.data, 255, bytes);
-    var mask = size -1;
-    index = 0;
-    loop {
-        if index == row.actions.length {
-            return true;
-        }
+    lr_row_direct_fill(row);
+    return true;
+}
+
+// A power of two that leaves more than half of the slots free, or zero if there is none.
+fn lr_row_direct_size(actions: LRAction*, count: usize): usize {
+    var singles: usize = 0;
+    for (var i = 0 .. count) { if actions[i].first == actions[i].last { singles++; } }
+    var maximum = maxof(usize);
+    if singles > maximum / 2 { return 0; }
+    var size: usize = 1;
+    while size <= singles * 2 {
+        if size > maximum / 2 { return 0; }
+        size *= 2;
+    }
+    return size;
+}
+
+// Fills the slots, and finds the rule that every action of the row reduces, if there is one.
+fn lr_row_direct_fill(row: LRRow*): void {
+    fill(row.direct.data, 255, row.direct.length * sizeof(usize));
+    row.reduction = lr_none();
+    foreach (var &action in &row.actions) {
+        if action.first == action.last && action.first == LRTokenEnd { row.reduction = action.rule; }
+    }
+    var mask = row.direct.length - 1;
+    for (var index = 0 .. row.actions.length) {
         var action = &row.actions.data[index];
-        if action.rule != row.reduction {
-            row.reduction = lr_none();
-        }
-        var single = action.first == action.last;
-        if single {
-            var bucket = convert(usize, action.first);
-            bucket = bucket * 16777619;
-            bucket = bucket & mask;
-            loop {
-                if row.direct.data[bucket] == lr_none() {
-                    break;
-                }
-                bucket++;
-                bucket = bucket & mask;
-            }
-            row.direct.data[bucket] = index;
-        }
-        index++;
+        if action.rule != row.reduction { row.reduction = lr_none(); }
+        if action.first != action.last { continue; }
+        var bucket = convert(usize, action.first) * 16777619 & mask;
+        while row.direct.data[bucket] != lr_none() { bucket = (bucket + 1) & mask; }
+        row.direct.data[bucket] = index;
     }
 }
 
@@ -679,6 +656,10 @@ export fn lr_runtime_action(value: LRRuntime*, state: usize, id: u32, result: LR
 // One nonempty terminal-only root production is a proven finite-state chain.
 // Keep its LR state correspondence for exactly the same lexical/error context.
 export fn lr_runtime_specialize(value: LRRuntime*, source: LRStates*): void {
+    lr_runtime_specialize_symbols(value, source.analysis.symbols);
+}
+
+export fn lr_runtime_specialize_symbols(value: LRRuntime*, symbols: LRSymbol*): void {
     var root: usize = lr_none();
     var index: usize = 0;
     for(; index != value.rules.length; index++) {
@@ -705,7 +686,7 @@ export fn lr_runtime_specialize(value: LRRuntime*, source: LRStates*): void {
     index = 0;
     for(; index != rule.count; index++) {
         var position = rule.begin + index;
-        var symbol = &source.analysis.symbols[position];
+        var symbol = &symbols[position];
         invalid = symbol.nonterminal != lr_none();
         if invalid {
             return;
@@ -733,7 +714,7 @@ export fn lr_runtime_specialize(value: LRRuntime*, source: LRStates*): void {
             break;
         }
         var position = rule.begin + index;
-        var symbol = &source.analysis.symbols[position];
+        var symbol = &symbols[position];
         var action: LRAction;
         ok = lr_runtime_action(value, value.sequence_states.data[index], symbol.first, &action);
         ok &&= action.state != lr_none();

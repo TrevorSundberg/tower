@@ -1,0 +1,156 @@
+import tower;
+import library.testing;
+import lr_dense_same;
+import lr_grammar_fixtures;
+import .compiler.component_kinds;
+import .compiler.grammar_types;
+import .compiler.lr_api;
+import .compiler.lr_types;
+import .compiler.parser_types;
+import .library.vector;
+import .library.work_budget_types;
+
+struct Shape {
+    names: u32;
+    tokens: u32;
+    rules: u32;       // of one name, at most
+    length: u32;      // of one rule, at most
+    begins: bool;     // Every rule begins with a token of its own, so nearly nothing is in conflict.
+    priorities: bool;
+    ranges: bool;     // Some tokens are ranges, and none of them overlaps another one.
+}
+
+fn pick(random: u32*, limit: u32): u32 { *random = *random * 1664525 + 1013904223; return (*random >> 8) % limit; }
+
+// The order of the names is not the order in which they come up.
+fn name_text(index: u32, text: u8*): void {
+    text[0] = convert(u8, b'A' + (index * 7 + 3) % 26);
+    text[1] = convert(u8, b'a' + index / 26);
+    text[2] = 0;
+}
+
+fn token_add(world: void*, rule: void*, id: u32, last: u32): void {
+    var node = lr_grammar_test_child(world, rule);
+    if id != last {
+        var range = bits(ParserRangeData*, compiler_world_component(world, node, CompilerParserRange));
+        assert(range != null, "Memory for a range");
+        range.start = id;
+        range.end = last;
+        return;
+    }
+    var data = bits(ParserStringData*, compiler_world_component(world, node, CompilerParserString));
+    assert(data != null && data.ids.push(id), "Memory for a token");
+}
+
+// Rules for each name in turn. The first one has only tokens or nothing, so that the name has an end.
+fn random_rules(world: void*, root: void*, shape: Shape*, random: u32*): void {
+    var text: u8[3];
+    var own = shape.tokens;
+    for (var name = 0 .. shape.names) {
+        var count = 1 + pick(random, shape.rules);
+        for (var rule = 0 .. count) {
+            name_text(name, &text[0]);
+            var node = lr_grammar_test_rule(world, root, &text[0], false);
+            if shape.priorities && pick(random, 3) == 0 {
+                var data = bits(ParserRuleData*, compiler_world_component(world, node, CompilerParserRule));
+                data.precedence = 1 + pick(random, 3);
+                data.associativity = 1 + pick(random, 3);
+            }
+            var length = rule == 0 ? pick(random, 2) : pick(random, shape.length + 1);
+            if shape.begins && (length != 0 || rule != 0) { token_add(world, node, ++own, own); }
+            for (var i = 0 .. length) {
+                if rule == 0 || pick(random, 100) < 45 {
+                    var id = 1 + pick(random, shape.tokens);
+                    if shape.ranges && pick(random, 4) == 0 { token_add(world, node, id * 1000, id * 1000 + 999); }
+                    else { token_add(world, node, id, id); }
+                } else {
+                    name_text(pick(random, shape.names), &text[0]);
+                    lr_grammar_test_reference(world, node, &text[0], "");
+                }
+            }
+        }
+    }
+}
+
+struct Counts { tables: usize; conflicts: usize; others: usize; }
+
+fn random_tables(shape: Shape*, times: usize, seed: u32, counts: Counts*): void {
+    var world = compiler_world_create();
+    assert(world != null, "World for grammars");
+    var kinds: FrontendKinds;
+    lr_grammar_test_kinds(world, &kinds);
+    var random = seed;
+    for (var time = 0 .. times) {
+        var root = entity_create(compiler_world_store(world));
+        random_rules(world, root, shape, &random);
+        var grammar = lr_grammar_create(root, kinds.rule, kinds.reference, kinds.string, kinds.range);
+        assert(grammar != null && lr_grammar_pending(grammar) == maxof(usize), "Every name of a grammar has a rule");
+        for (var constructs = 0 .. 2) {
+            var kind = same_table(grammar, constructs == 1);
+            if kind == SameTable.Table { counts.tables++; }
+            if kind == SameTable.Conflict { counts.conflicts++; }
+            if kind == SameTable.NotDense { counts.others++; }
+        }
+        lr_grammar_destroy(grammar);
+        entity_release(root);
+    }
+    assert(compiler_world_dispose(world), "Everything is given back");
+}
+
+// Small grammars with every kind of trouble: empty rules, cycles, names that need themselves.
+test() {
+    var counts: Counts = default;
+    for (var names: u32 = 1 .. 6) {
+        for (var tokens: u32 = 1 .. 5) {
+            var shape: Shape = {names: names, tokens: tokens, rules: 3, length: 3, ranges: tokens == 4, ..default};
+            random_tables(&shape, 60, names * 100 + tokens, &counts);
+        }
+    }
+    assert(counts.tables > 300 && counts.conflicts > 300, "Enough tables and enough conflicts");
+}
+
+// Priorities decide some conflicts and leave others.
+test() {
+    var counts: Counts = default;
+    for (var names: u32 = 1 .. 5) {
+        var shape: Shape = {names: names, tokens: 3, rules: 4, length: 3, priorities: true, ..default};
+        random_tables(&shape, 200, names, &counts);
+    }
+    assert(counts.tables > 100 && counts.conflicts > 300, "Enough tables and enough conflicts");
+}
+
+// Larger ones, mostly without a conflict, so that all of their rows are compared.
+test() {
+    var counts: Counts = default;
+    var shape: Shape = {names: 70, tokens: 60, rules: 5, length: 5, begins: true, ranges: true, ..default};
+    random_tables(&shape, 12, 9, &counts);
+    shape = {names: 25, tokens: 6, rules: 4, length: 4, begins: true, ..default};
+    random_tables(&shape, 60, 10, &counts);
+    shape = {names: 30, tokens: 40, rules: 6, length: 4, priorities: true, ..default};
+    random_tables(&shape, 20, 11, &counts);
+    assert(counts.tables > 20 && counts.conflicts > 20, "Enough tables and enough conflicts");
+}
+
+// Grammars that the dense builder leaves to the other one: ranges that overlap, and names whose
+// rules never begin with anything.
+test() {
+    var world = compiler_world_create();
+    var kinds: FrontendKinds;
+    lr_grammar_test_kinds(world, &kinds);
+    for (var kind = 0 .. 4) {
+        var root = entity_create(compiler_world_store(world));
+        var rule = lr_grammar_test_rule(world, root, "Start", false);
+        token_add(world, rule, 10, 20);
+        if kind != 0 { lr_grammar_test_reference(world, rule, "Other", ""); }
+        var other = lr_grammar_test_rule(world, root, "Other", false);
+        if kind == 1 { token_add(world, other, 20, 30); }
+        if kind == 2 { lr_grammar_test_reference(world, other, "Other", ""); token_add(world, other, 3, 3); }
+        if kind == 3 { token_add(world, other, 21, 21); }
+        var grammar = lr_grammar_create(root, kinds.rule, kinds.reference, kinds.string, kinds.range);
+        assert(grammar != null, "A small grammar");
+        assert(same_table(grammar, false) == (kind == 1 || kind == 2 ? SameTable.NotDense : SameTable.Table), "Only these need the other builder");
+        lr_grammar_destroy(grammar);
+        entity_release(root);
+    }
+    assert(compiler_world_dispose(world), "Everything is given back");
+}

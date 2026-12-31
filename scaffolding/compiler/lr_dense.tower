@@ -1,0 +1,894 @@
+import tower;
+import frontend_diagnostic_types;
+import lr_analysis;
+import lr_grammar;
+import lr_runtime;
+import lr_types;
+import parser_table_types;
+import .library.integer_bits;
+import .library.stable_sort;
+import .library.vector;
+import .library.work_arena_api;
+import .library.work_arena_types;
+import .library.work_budget_types;
+import .library.work_buffer;
+import .library.work_buffer_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// LALR(1) tables for a grammar whose terminals never overlap, which is every grammar of tokens.
+// Terminals and nonterminals get dense numbers, so a set of terminals is a few words and one
+// table needs a handful of allocations.
+//
+// The result is the one of lr_states, lr_lalr and lr_runtime, number by number: the same states
+// in the same order, the same items, actions and rows, and the same first conflict. They stay for
+// the grammars that this file leaves to them, see dense_open. tests/lr_dense.tower compares both.
+//
+// States are found from the first one, newest first. A state is known by its shifted items. The
+// lookahead of an item flows along links: to the item behind the next symbol, and to the rules of
+// that symbol if the rest of the rule can be empty. Those rules share one node for each state, the
+// edge of their nonterminal. Sets are then joined over these links with the digraph algorithm of
+// F. DeRemer and T. Pennello, "Efficient Computation of LALR(1) Look-Ahead Sets", ACM TOPLAS 4(4),
+// 1982, pages 615 to 649, section 4, which visits each link once, also in a cycle.
+
+struct LRDenseItem { rule: u32; position: u32; }
+
+struct LRDenseState {
+    origin: usize;    // the symbol of the first edge that leads here
+    kernel: usize;    // its shifted items in LRDense.kernels
+    kernels: usize;
+    hash: usize;
+    items: usize;     // in LRDense.items, sorted by rule and position
+    item_count: usize;
+    edges: usize;     // in LRDense.edges, sorted by rank
+    edge_count: usize;
+    gotos: usize;     // so many of them are nonterminals. They come first
+    finals: usize;    // in LRDense.finals: the rules that end here
+    final_count: usize;
+}
+
+struct LRDenseEdge {
+    symbol: usize;
+    rank: usize;
+    state: usize;
+    power: u32;       // the precedence that all rules with this terminal share, or zero
+    direction: u32;
+}
+
+// A shifted item is the node of its place in `kernels`, the edge of a nonterminal the complement
+// of its number. dense_node brings both together when all are known.
+struct LRDenseLink { source: u32; destination: u32; }
+struct LRDenseFinal { rule: usize; node: u32; }
+struct LRDenseRow { first: usize; count: usize; hash: usize; next: usize; }
+
+struct LRDense {
+    budget: WorkBudget*;
+    error: WorkBudgetError;
+    columns: WorkArena;     // everything whose length the grammar decides
+    rules: LRProduction*;
+    rule_count: usize;
+    symbols: LRSymbol*;
+    symbol_count: usize;
+    names: usize;
+    terminals: SymbolRange*; // sorted, with the end of the input behind them
+    terminal_count: usize;
+    words: usize;           // of a set of terminals
+    ranks: usize*;          // of each symbol: nonterminals in their order, then terminals
+    rank_count: usize;
+    orders: usize*;         // of each nonterminal
+    starts: usize*;         // the rules of each nonterminal in `productions`
+    productions: usize*;
+    nullable: u8*;
+    first: u64*;
+    rest: u64*;             // what can come behind a symbol in its rule
+    rest_nullable: u8*;
+
+    states: work_vector(LRDenseState);
+    kernels: work_vector(LRDenseItem);
+    items: work_vector(LRDenseItem);
+    edges: work_vector(LRDenseEdge);
+    finals: work_vector(LRDenseFinal);
+    links: work_vector(LRDenseLink);
+    follow: work_vector(u64);
+    follow_count: usize;
+    pending: work_vector(usize);
+    slots: work_vector(usize); // states by their hash, plus one
+
+    // For one state at a time.
+    stamp: usize;
+    seen: usize*;           // of each nonterminal: the last state that has its rules
+    stack: usize*;
+    rule_bits: u64*;
+    rank_bits: u64*;
+    heads: usize*;          // of each rank: its items in the state
+    tails: usize*;
+    shifted: usize*;        // the first symbol of a shifted item and of another one
+    fresh: usize*;
+    follows: u32*;          // of each nonterminal rank: the number of its edge
+    nexts: usize*;          // of each item of the state: the next one in its list, and its node
+    nodes: u32*;
+}
+
+var LRDenseMaximum: usize = 1073741824; // of anything that gets a number
+
+fn dense_ok(value: LRDense*, error: WorkBudgetError): bool {
+    value.error = error;
+    return error == WorkBudgetError.None;
+}
+
+fn dense_column(T: type, value: LRDense*, count: usize, output: T**): bool {
+    if count > maxof(usize) / sizeof(T) { return dense_ok(value, WorkBudgetError.Invalid); }
+    var data: u8* = null;
+    if !dense_ok(value, work_arena_allocate_result(&value.columns, count * sizeof(T), alignof(T), &data)) { return false; }
+    fill(data, 0, count * sizeof(T));
+    *output = bits(T*, data);
+    return true;
+}
+
+// Room for so many more. The caller writes them without another check.
+fn dense_room(T: type, value: LRDense*, values: work_vector(T)*, more: usize): bool {
+    if more > LRDenseMaximum || values.length > LRDenseMaximum - more { return dense_ok(value, WorkBudgetError.Invalid); }
+    return dense_ok(value, values.reserve_result(value.budget, values.length + more));
+}
+
+fn dense_bit(index: usize): u64 { return convert(u64, 1) << convert(u64, index % 64); }
+fn dense_words(count: usize): usize { return (count + 63) / 64; }
+fn dense_join(target: u64*, source: u64*, words: usize): void { for (var i = 0 .. words) { target[i] |= source[i]; } }
+
+fn dense_close(value: LRDense*): void {
+    value.states.dispose();
+    value.kernels.dispose();
+    value.items.dispose();
+    value.edges.dispose();
+    value.finals.dispose();
+    value.links.dispose();
+    value.follow.dispose();
+    value.pending.dispose();
+    value.slots.dispose();
+    work_arena_dispose(&value.columns);
+}
+
+// False without an error: the general builder has to make this table. It is for terminals that
+// overlap, because an item can then follow the edge of a smaller range, for names without a rule
+// or without an end, whose rules it leaves out of the lookahead, and for clients that build their
+// own columns.
+fn dense_open(value: LRDense*, grammar: LRGrammar*, budget: WorkBudget*): bool {
+    *value = {budget: budget, rules: lr_grammar_rule_data(grammar), rule_count: lr_grammar_rule_count(grammar),
+        symbols: lr_grammar_symbol_data(grammar), symbol_count: lr_grammar_symbol_count(grammar),
+        names: lr_grammar_name_count(grammar), ..default};
+    var limit = LRDenseMaximum / 64;
+    if value.rule_count == 0 || value.rule_count > limit || value.symbol_count > limit || value.names > limit { return false; }
+    var next: usize = 0;
+    for (var i = 0 .. value.rule_count) {
+        var rule = &value.rules[i];
+        if rule.owner >= value.names || rule.begin != next || rule.count > value.symbol_count - next { return false; }
+        next += rule.count;
+    }
+    var size = (value.rule_count + value.symbol_count + value.names) * 64 + 4096;
+    if !work_arena_init(&value.columns, budget, size) { return dense_ok(value, WorkBudgetError.Invalid); }
+    return dense_numbers(value, grammar) && dense_sets(value) && dense_scratch(value);
+}
+
+fn dense_numbers(value: LRDense*, grammar: LRGrammar*): bool {
+    var keys: u64* = null;
+    var spare: u64* = null;
+    var taken: u8* = null; // names by their order
+    if !dense_column(value, value.symbol_count, &keys) || !dense_column(value, value.symbol_count, &spare)
+        || !dense_column(value, value.names, &taken) || !dense_column(value, value.names, &value.orders)
+        || !dense_column(value, value.symbol_count, &value.ranks) { return false; }
+    var count: usize = 0;
+    for (var i = 0 .. value.symbol_count) {
+        var symbol = &value.symbols[i];
+        if symbol.nonterminal != lr_none() {
+            if symbol.nonterminal >= value.names { return false; }
+            continue;
+        }
+        if symbol.first > symbol.last || symbol.last >= LRTokenPropagation { return false; }
+        keys[count++] = (convert(u64, symbol.first) << 32) | convert(u64, symbol.last);
+    }
+    stable_sort(keys, spare, count);
+    var different: usize = 0;
+    for (var i = 0 .. count) {
+        if different != 0 && keys[different - 1] == keys[i] { continue; }
+        if different != 0 && convert(u32, keys[different - 1] & 4294967295) >= convert(u32, keys[i] >> 32) { return false; }
+        keys[different++] = keys[i];
+    }
+    value.terminal_count = different + 1;
+    value.words = dense_words(value.terminal_count);
+    if !dense_column(value, value.terminal_count, &value.terminals) { return false; }
+    for (var i = 0 .. different) {
+        value.terminals[i] = {first: convert(u32, keys[i] >> 32), last: convert(u32, keys[i] & 4294967295)};
+    }
+    value.terminals[different] = {first: LRTokenEnd, last: LRTokenEnd};
+    value.rank_count = value.names + different;
+    for (var i = 0 .. value.names) {
+        var order = lr_grammar_name_order(grammar, i);
+        if order >= value.names || taken[order] != 0 { return false; }
+        taken[order] = 1;
+        value.orders[i] = order;
+    }
+    for (var i = 0 .. value.symbol_count) {
+        var symbol = &value.symbols[i];
+        if symbol.nonterminal != lr_none() { value.ranks[i] = value.orders[symbol.nonterminal]; continue; }
+        var low: usize = 0;
+        var high = different;
+        while low + 1 < high {
+            var middle = low + (high - low) / 2;
+            if value.terminals[middle].first <= symbol.first { low = middle; } else { high = middle; }
+        }
+        value.ranks[i] = value.names + low;
+    }
+    return true;
+}
+
+fn dense_sets(value: LRDense*): bool {
+    var words = value.words;
+    if !dense_column(value, value.names + 1, &value.starts) || !dense_column(value, value.rule_count, &value.productions)
+        || !dense_column(value, value.names, &value.nullable) || !dense_column(value, value.names * words, &value.first)
+        || !dense_column(value, value.symbol_count * words, &value.rest)
+        || !dense_column(value, value.symbol_count, &value.rest_nullable) { return false; }
+    for (var i = 0 .. value.rule_count) { value.starts[value.rules[i].owner + 1]++; }
+    for (var i = 0 .. value.names) { value.starts[i + 1] += value.starts[i]; }
+    // Filled from the end, so that the starts come back to their places.
+    for (var i = value.rule_count; i != 0;) {
+        i--;
+        var owner = value.rules[i].owner;
+        value.productions[--value.starts[owner + 1]] = i;
+    }
+    for (var i = 0 .. value.names) { value.starts[i] = value.starts[i + 1]; }
+    value.starts[value.names] = value.rule_count;
+
+    var changed = true;
+    while changed {
+        changed = false;
+        for (var i = 0 .. value.rule_count) {
+            var rule = &value.rules[i];
+            if value.nullable[rule.owner] != 0 { continue; }
+            var at: usize = 0;
+            while at < rule.count {
+                var name = value.symbols[rule.begin + at].nonterminal;
+                if name == lr_none() || value.nullable[name] == 0 { break; }
+                at++;
+            }
+            if at == rule.count { value.nullable[rule.owner] = 1; changed = true; }
+        }
+    }
+
+    // The first terminals of a name flow to every rule that can begin with it.
+    var links: work_vector(LRDenseLink) = default;
+    defer links.dispose();
+    if !dense_ok(value, links.reserve_result(value.budget, value.symbol_count)) { return false; }
+    for (var i = 0 .. value.rule_count) {
+        var rule = &value.rules[i];
+        for (var at = rule.begin .. rule.begin + rule.count) {
+            var name = value.symbols[at].nonterminal;
+            if name == lr_none() {
+                var terminal = value.ranks[at] - value.names;
+                value.first[rule.owner * words + terminal / 64] |= dense_bit(terminal);
+                break;
+            }
+            links.data[links.length++] = {source: convert(u32, name), destination: convert(u32, rule.owner)};
+            if value.nullable[name] == 0 { break; }
+        }
+    }
+    var graph: LRDenseGraph = default;
+    if !dense_graph_open(value, &graph, value.names, value.first, &links) { return false; }
+    for (var i = 0 .. value.names) { dense_graph_solve(&graph, i); }
+    for (var i = 0 .. value.names) {
+        var any: u64 = 0;
+        for (var word = 0 .. words) { any |= value.first[i * words + word]; }
+        if any == 0 && value.nullable[i] == 0 { return false; }
+    }
+
+    for (var i = 0 .. value.rule_count) {
+        var rule = &value.rules[i];
+        for (var at = rule.count; at != 0;) {
+            at--;
+            var symbol = rule.begin + at;
+            if at + 1 == rule.count { value.rest_nullable[symbol] = 1; continue; }
+            var name = value.symbols[symbol + 1].nonterminal;
+            var set = value.rest + symbol * words;
+            if name == lr_none() {
+                var terminal = value.ranks[symbol + 1] - value.names;
+                set[terminal / 64] |= dense_bit(terminal);
+                continue;
+            }
+            dense_join(set, value.first + name * words, words);
+            if value.nullable[name] != 0 {
+                dense_join(set, set + words, words);
+                value.rest_nullable[symbol] = value.rest_nullable[symbol + 1];
+            }
+        }
+    }
+    return true;
+}
+
+fn dense_scratch(value: LRDense*): bool {
+    return dense_column(value, value.names, &value.seen) && dense_column(value, value.names, &value.stack)
+        && dense_column(value, dense_words(value.rule_count), &value.rule_bits)
+        && dense_column(value, dense_words(value.rank_count), &value.rank_bits)
+        && dense_column(value, value.rank_count, &value.heads) && dense_column(value, value.rank_count, &value.tails)
+        && dense_column(value, value.rank_count, &value.shifted) && dense_column(value, value.rank_count, &value.fresh)
+        && dense_column(value, value.names, &value.follows)
+        && dense_column(value, value.rule_count + value.symbol_count, &value.nexts)
+        && dense_column(value, value.rule_count + value.symbol_count, &value.nodes);
+}
+
+// Sets that flow along links. A node ends with its own set and those of every node that reaches it.
+struct LRDenseGraph {
+    words: usize;
+    sets: u64*;
+    starts: u32*;   // the sources of each node in `sources`
+    sources: u32*;
+    cursors: u32*;
+    lows: u32*;     // zero: not visited, the largest number: finished
+    places: u32*;   // on the stack, from one
+    parents: u32*;
+    stack: u32*;
+    top: usize;
+}
+
+fn dense_graph_open(value: LRDense*, graph: LRDenseGraph*, count: usize, sets: u64*, links: work_vector(LRDenseLink)*): bool {
+    *graph = {words: value.words, sets: sets, ..default};
+    if !dense_column(value, count + 2, &graph.starts) || !dense_column(value, links.length, &graph.sources)
+        || !dense_column(value, count, &graph.cursors) || !dense_column(value, count, &graph.lows)
+        || !dense_column(value, count, &graph.places) || !dense_column(value, count, &graph.parents)
+        || !dense_column(value, count, &graph.stack) { return false; }
+    // Counted two places ahead. Writing the sources then moves each start to its own place.
+    foreach (var &link in links) { graph.starts[link.destination + 2]++; }
+    for (var i: usize = 2 .. count + 2) { graph.starts[i] += graph.starts[i - 1]; }
+    foreach (var &link in links) { graph.sources[graph.starts[link.destination + 1]++] = link.source; }
+    return true;
+}
+
+fn dense_graph_visit(graph: LRDenseGraph*, node: usize): void {
+    graph.stack[graph.top++] = convert(u32, node);
+    graph.lows[node] = convert(u32, graph.top);
+    graph.places[node] = convert(u32, graph.top);
+    graph.cursors[node] = graph.starts[node];
+}
+
+fn dense_graph_solve(graph: LRDenseGraph*, root: usize): void {
+    if graph.lows[root] != 0 { return; }
+    var words = graph.words;
+    var node = root;
+    dense_graph_visit(graph, node);
+    loop {
+        var set = graph.sets + node * words;
+        if graph.cursors[node] != graph.starts[node + 1] {
+            var source = convert(usize, graph.sources[graph.cursors[node]++]);
+            if graph.lows[source] == 0 {
+                graph.parents[source] = convert(u32, node);
+                node = source;
+                dense_graph_visit(graph, node);
+                continue;
+            }
+            if graph.lows[source] < graph.lows[node] { graph.lows[node] = graph.lows[source]; }
+            dense_join(set, graph.sets + source * words, words);
+            continue;
+        }
+        if graph.lows[node] == graph.places[node] {
+            // All nodes above this one reach each other, so they share its set.
+            loop {
+                var member = convert(usize, graph.stack[--graph.top]);
+                graph.lows[member] = maxof(u32);
+                if member == node { break; }
+                copy(graph.sets + member * words, set, words * sizeof(u64));
+            }
+        }
+        if node == root { return; }
+        var parent = convert(usize, graph.parents[node]);
+        if graph.lows[node] < graph.lows[parent] { graph.lows[parent] = graph.lows[node]; }
+        dense_join(graph.sets + parent * words, set, words);
+        node = parent;
+    }
+}
+
+// The rules of a name, and of every name that one of them can begin with.
+fn dense_predict(value: LRDense*, name: usize): void {
+    if value.seen[name] == value.stamp { return; }
+    var depth: usize = 0;
+    value.seen[name] = value.stamp;
+    value.stack[depth++] = name;
+    while depth != 0 {
+        var owner = value.stack[--depth];
+        for (var i = value.starts[owner] .. value.starts[owner + 1]) {
+            var index = value.productions[i];
+            var rule = &value.rules[index];
+            value.rule_bits[index / 64] |= dense_bit(index);
+            if rule.count == 0 { continue; }
+            var next = value.symbols[rule.begin].nonterminal;
+            if next == lr_none() || value.seen[next] == value.stamp { continue; }
+            value.seen[next] = value.stamp;
+            value.stack[depth++] = next;
+        }
+    }
+}
+
+// Puts an item into the list of its next symbol. An edge keeps the symbol that the general builder
+// meets first: it looks at the shifted items and the first rule before the others.
+fn dense_item(value: LRDense*, state: LRDenseState*, rule_index: usize, position: usize): void {
+    var at = state.item_count++;
+    value.items.data[state.items + at] = {rule: convert(u32, rule_index), position: convert(u32, position)};
+    var rule = &value.rules[rule_index];
+    if position == rule.count { return; }
+    var symbol = rule.begin + position;
+    var rank = value.ranks[symbol];
+    value.nexts[at] = lr_none();
+    if (value.rank_bits[rank / 64] & dense_bit(rank)) == 0 {
+        value.rank_bits[rank / 64] |= dense_bit(rank);
+        value.heads[rank] = at;
+        value.shifted[rank] = lr_none();
+        value.fresh[rank] = lr_none();
+    } else { value.nexts[value.tails[rank]] = at; }
+    value.tails[rank] = at;
+    var before = position != 0 || rule_index == 0 ? &value.shifted[rank] : &value.fresh[rank];
+    if *before == lr_none() { *before = symbol; }
+}
+
+fn dense_hash(items: LRDenseItem*, count: usize): usize {
+    var hash: u32 = 2166136261;
+    for (var i = 0 .. count) { hash = ((hash ^ items[i].rule) * 16777619 ^ items[i].position) * 16777619; }
+    return convert(usize, hash ^ hash >> 15);
+}
+
+fn dense_same(left: LRDenseItem*, right: LRDenseItem*, count: usize): bool {
+    for (var i = 0 .. count) { if left[i].rule != right[i].rule || left[i].position != right[i].position { return false; } }
+    return true;
+}
+
+fn dense_slots(value: LRDense*): bool {
+    if value.slots.length >= (value.states.length + 1) * 2 { return true; }
+    var length: usize = value.slots.length == 0 ? 256 : value.slots.length * 2;
+    if !dense_ok(value, value.slots.reserve_result(value.budget, length)) { return false; }
+    value.slots.length = length;
+    fill(value.slots.data, 0, length * sizeof(usize));
+    // The first state has no shifted item, so nobody looks for it.
+    for (var i: usize = 1 .. value.states.length) {
+        var slot = value.states.data[i].hash & (length - 1);
+        while value.slots.data[slot] != 0 { slot = (slot + 1) & (length - 1); }
+        value.slots.data[slot] = i + 1;
+    }
+    return true;
+}
+
+// The state of the items that wait at the end of `kernels`. A known state gives them back.
+fn dense_state(value: LRDense*, count: usize, origin: usize): usize {
+    var kernel = value.kernels.length;
+    var items = value.kernels.data + kernel;
+    var hash = dense_hash(items, count);
+    var mask = value.slots.length - 1;
+    var slot = hash & mask;
+    while value.slots.data[slot] != 0 {
+        var index = value.slots.data[slot] - 1;
+        var state = &value.states.data[index];
+        if state.hash == hash && state.kernels == count && dense_same(value.kernels.data + state.kernel, items, count) { return index; }
+        slot = (slot + 1) & mask;
+    }
+    if !dense_room(value, &value.states, 1) || !dense_room(value, &value.pending, 1) { return lr_none(); }
+    var index = value.states.length;
+    value.states.data[value.states.length++] = {origin: origin, kernel: kernel, kernels: count, hash: hash, ..default};
+    value.pending.data[value.pending.length++] = index;
+    value.slots.data[slot] = index + 1;
+    value.kernels.length += count;
+    return index;
+}
+
+fn dense_link(value: LRDense*, source: u32, destination: u32): void {
+    value.links.data[value.links.length++] = {source: source, destination: destination};
+}
+
+fn dense_expand(value: LRDense*, index: usize): bool {
+    var state = value.states.data[index];
+    state.items = value.items.length;
+    state.edges = value.edges.length;
+    state.finals = value.finals.length;
+    value.stamp++;
+    var most = state.kernels + value.rule_count;
+    if !dense_room(value, &value.items, most) || !dense_room(value, &value.edges, most)
+        || !dense_room(value, &value.finals, most) || !dense_room(value, &value.kernels, most)
+        || !dense_room(value, &value.links, 2 * most + 1) { return false; }
+    for (var i = 0 .. state.kernels) {
+        var item = value.kernels.data[state.kernel + i];
+        var rule = &value.rules[item.rule];
+        if item.position == rule.count { continue; }
+        var name = value.symbols[rule.begin + item.position].nonterminal;
+        if name != lr_none() { dense_predict(value, name); }
+    }
+    // Both lists are sorted, and a rule's own beginning comes before its shifted items.
+    var shifted: usize = 0;
+    for (var word = 0 .. dense_words(value.rule_count)) {
+        var rules = value.rule_bits[word];
+        value.rule_bits[word] = 0;
+        while rules != 0 {
+            var rule = word * 64 + trailing_zeros(rules);
+            rules &= rules - 1;
+            while shifted < state.kernels && value.kernels.data[state.kernel + shifted].rule < rule {
+                var item = value.kernels.data[state.kernel + shifted++];
+                dense_item(value, &state, item.rule, item.position);
+            }
+            if index == 0 && rule == 0 { continue; }
+            dense_item(value, &state, rule, 0);
+        }
+    }
+    while shifted < state.kernels {
+        var item = value.kernels.data[state.kernel + shifted++];
+        dense_item(value, &state, item.rule, item.position);
+    }
+    value.items.length += state.item_count;
+    return dense_edges(value, &state, index);
+}
+
+fn dense_edges(value: LRDense*, state: LRDenseState*, index: usize): bool {
+    // Every name gets its node before a link needs it.
+    var words = value.words;
+    for (var word = 0 .. dense_words(value.rank_count)) {
+        var ranks = value.rank_bits[word];
+        value.rank_bits[word] = 0;
+        while ranks != 0 {
+            var rank = word * 64 + trailing_zeros(ranks);
+            ranks &= ranks - 1;
+            var symbol = value.shifted[rank] != lr_none() ? value.shifted[rank] : value.fresh[rank];
+            value.edges.data[value.edges.length++] = {symbol: symbol, rank: rank, ..default};
+            state.edge_count++;
+            if rank >= value.names { continue; }
+            state.gotos++;
+            value.follows[rank] = ~convert(u32, value.follow_count++);
+        }
+    }
+    if !dense_room(value, &value.follow, state.gotos * words) { return false; }
+    fill(value.follow.data + value.follow.length, 0, state.gotos * words * sizeof(u64));
+    var follow = value.follow.data + value.follow.length;
+    value.follow.length += state.gotos * words;
+
+    // The node of every item: its own, or the edge of its rule's name.
+    var items = value.items.data + state.items;
+    var own: usize = 0;
+    for (var i = 0 .. state.item_count) {
+        var item = items[i];
+        var rule = &value.rules[item.rule];
+        var node: u32 = 0;
+        if item.position != 0 || index == 0 && item.rule == 0 { node = convert(u32, state.kernel + own++); }
+        else { node = value.follows[value.orders[rule.owner]]; }
+        value.nodes[i] = node;
+        if item.position != rule.count { continue; }
+        value.finals.data[value.finals.length++] = {rule: convert(usize, item.rule), node: node};
+        state.final_count++;
+    }
+    value.states.data[index] = *state;
+    // The first rule can also be one of the rules of its name.
+    if index == 0 && value.seen[value.rules[0].owner] == value.stamp {
+        dense_link(value, value.follows[value.orders[value.rules[0].owner]], convert(u32, state.kernel));
+    }
+
+    for (var i = 0 .. state.edge_count) {
+        if !dense_slots(value) || !dense_room(value, &value.kernels, state.item_count) { return false; }
+        var edge = &value.edges.data[state.edges + i];
+        var name = i < state.gotos;
+        var count: usize = 0;
+        var mixed = false;
+        for (var at = value.heads[edge.rank]; at != lr_none(); at = value.nexts[at]) {
+            var item = items[at];
+            var rule = &value.rules[item.rule];
+            value.kernels.data[value.kernels.length + count++] = {rule: item.rule, position: item.position + 1};
+            if name {
+                var symbol = rule.begin + item.position;
+                dense_join(follow + i * words, value.rest + symbol * words, words);
+                if value.rest_nullable[symbol] != 0 { dense_link(value, value.nodes[at], value.follows[edge.rank]); }
+                continue;
+            }
+            // One rule without a precedence, or with another one, leaves the conflict to the grammar.
+            mixed ||= rule.precedence == 0;
+            mixed ||= count > 1 && (rule.precedence != edge.power || rule.associativity != edge.direction);
+            edge.power = rule.precedence;
+            edge.direction = rule.associativity;
+        }
+        if mixed { edge.power = 0; }
+        var target = dense_state(value, count, edge.symbol);
+        if target == lr_none() { return false; }
+        edge.state = target;
+        var kernel = value.states.data[target].kernel;
+        count = 0;
+        for (var at = value.heads[edge.rank]; at != lr_none(); at = value.nexts[at]) {
+            dense_link(value, value.nodes[at], convert(u32, kernel + count++));
+        }
+    }
+    return true;
+}
+
+fn dense_node(node: u32, kernels: usize): u32 { return node < 2147483648 ? node : convert(u32, kernels) + ~node; }
+
+// Only the items at the end of a rule need their lookahead, so the others are visited on the way.
+fn dense_lookahead(value: LRDense*, graph: LRDenseGraph*, constructs: bool): bool {
+    var words = value.words;
+    var kernels = value.kernels.length;
+    var count = kernels + value.follow_count;
+    var sets: u64* = null;
+    if !dense_column(value, count * words, &sets) { return false; }
+    copy(sets + kernels * words, value.follow.data, value.follow.length * sizeof(u64));
+    var end = value.terminal_count - 1;
+    sets[end / 64] |= dense_bit(end);
+    // A reader of single constructs also stops where the next one can begin.
+    if constructs { dense_join(sets, value.first + value.rules[0].owner * words, words); }
+    foreach (var &link in &value.links) {
+        link.source = dense_node(link.source, kernels);
+        link.destination = dense_node(link.destination, kernels);
+    }
+    if !dense_graph_open(value, graph, count, sets, &value.links) { return false; }
+    foreach (var &final in &value.finals) {
+        final.node = dense_node(final.node, kernels);
+        dense_graph_solve(graph, final.node);
+    }
+    return true;
+}
+
+struct LRDenseTable {
+    graph: LRDenseGraph;
+    actions: work_vector(LRAction);
+    rows: work_vector(LRDenseRow);
+    buckets: usize*;     // rows by their hash, plus one
+    bucket_count: usize;
+    row_of: usize*;      // of each state
+    once: u64*;          // terminals at which a rule of the state ends, and those at which two do
+    twice: u64*;
+    shifts: u64*;
+    ends: usize*;        // the rule for each terminal
+    conflict: LRConflict;
+}
+
+fn dense_action(range: SymbolRange, rule: usize, state: usize): LRAction {
+    return {first: range.first, last: range.last, rule: rule, state: state};
+}
+
+// False at the first conflict. Two rules that end at the same terminal come before a rule against a
+// shift, wherever they are in the row, because no precedence decides between them.
+fn dense_row(value: LRDense*, table: LRDenseTable*, index: usize): bool {
+    var words = value.words;
+    var state = &value.states.data[index];
+    var finals = value.finals.data + state.finals;
+    fill(table.once, 0, words * sizeof(u64));
+    fill(table.twice, 0, words * sizeof(u64));
+    fill(table.shifts, 0, words * sizeof(u64));
+    for (var i = 0 .. state.final_count) {
+        var set = table.graph.sets + convert(usize, finals[i].node) * words;
+        for (var word = 0 .. words) { table.twice[word] |= table.once[word] & set[word]; table.once[word] |= set[word]; }
+    }
+    for (var word = 0 .. words) {
+        if table.twice[word] == 0 { continue; }
+        var terminal = word * 64 + trailing_zeros(table.twice[word]);
+        var found: usize = 0;
+        table.conflict = {state: index, ..default};
+        for(var i: usize = 0; found != 2; i++) {
+            if (table.graph.sets[convert(usize, finals[i].node) * words + word] & dense_bit(terminal)) == 0 { continue; }
+            var action = dense_action(value.terminals[terminal], finals[i].rule, lr_none());
+            if found++ == 0 { table.conflict.left = action; } else { table.conflict.right = action; }
+        }
+        return false;
+    }
+    for (var i: usize = 0; state.final_count > 1 && i < state.final_count; i++) {
+        var set = table.graph.sets + convert(usize, finals[i].node) * words;
+        for (var word = 0 .. words) {
+            for (var bits_left = set[word]; bits_left != 0; bits_left &= bits_left - 1) {
+                table.ends[word * 64 + trailing_zeros(bits_left)] = finals[i].rule;
+            }
+        }
+    }
+    var edge = value.edges.data + state.edges + state.gotos;
+    for (var i = 0 .. state.edge_count - state.gotos) {
+        var terminal = edge[i].rank - value.names;
+        table.shifts[terminal / 64] |= dense_bit(terminal);
+    }
+    var begin = table.actions.length;
+    for (var word = 0 .. words) {
+        for (var bits_left = table.once[word] | table.shifts[word]; bits_left != 0; bits_left &= bits_left - 1) {
+            var terminal = word * 64 + trailing_zeros(bits_left);
+            var range = value.terminals[terminal];
+            var last = table.actions.data + table.actions.length;
+            var shifted = (table.shifts[word] & dense_bit(terminal)) != 0;
+            if shifted {
+                *last = dense_action(range, lr_none(), edge.state);
+                table.actions.length++;
+                edge++;
+            }
+            if (table.once[word] & dense_bit(terminal)) == 0 { continue; }
+            var rule = state.final_count == 1 ? finals[0].rule : table.ends[terminal];
+            if shifted {
+                var taken = edge - 1;
+                var choice = range.first != range.last ? 0
+                    : lr_precedence_decide(&value.rules[rule], taken.power, taken.direction, true);
+                if choice == 0 {
+                    table.conflict = {state: index, left: *last, right: dense_action(range, rule, lr_none())};
+                    return false;
+                }
+                if choice == 2 { *last = dense_action(range, rule, lr_none()); }
+                if choice == 3 { table.actions.length--; }
+                continue;
+            }
+            if table.actions.length != begin {
+                var before = last - 1;
+                if before.rule == rule && before.state == lr_none() && range.first - before.last <= 1 { before.last = range.last; continue; }
+            }
+            *last = dense_action(range, rule, lr_none());
+            table.actions.length++;
+        }
+    }
+    return true;
+}
+
+fn dense_row_hash(actions: LRAction*, count: usize): usize {
+    var hash: usize = 2166136261;
+    for (var i = 0 .. count) {
+        var action = &actions[i];
+        hash = (hash ^ convert(usize, action.first)) * 16777619;
+        hash = (hash ^ convert(usize, action.last)) * 16777619;
+        hash = (hash ^ action.rule) * 16777619;
+        hash = (hash ^ action.state) * 16777619;
+    }
+    return hash;
+}
+
+fn dense_actions_same(left: LRAction*, right: LRAction*, count: usize): bool {
+    for (var i = 0 .. count) {
+        if left[i].first != right[i].first || left[i].last != right[i].last
+            || left[i].rule != right[i].rule || left[i].state != right[i].state { return false; }
+    }
+    return true;
+}
+
+// Equal rows are kept once. A conflict ends the table: the states behind it stay without a row.
+fn dense_rows(value: LRDense*, table: LRDenseTable*): bool {
+    var words = value.words;
+    var count = value.states.length;
+    table.conflict.state = lr_none();
+    table.bucket_count = count * 2 + 1;
+    if !dense_column(value, table.bucket_count, &table.buckets) || !dense_column(value, count, &table.row_of)
+        || !dense_column(value, words, &table.once) || !dense_column(value, words, &table.twice)
+        || !dense_column(value, words, &table.shifts) || !dense_column(value, value.terminal_count, &table.ends) { return false; }
+    for (var index = 0 .. count) {
+        if !dense_room(value, &table.actions, value.terminal_count + 1) || !dense_room(value, &table.rows, 1) { return false; }
+        var begin = table.actions.length;
+        if !dense_row(value, table, index) { table.actions.length = begin; return true; }
+        var length = table.actions.length - begin;
+        var hash = dense_row_hash(table.actions.data + begin, length);
+        var bucket = hash % table.bucket_count;
+        var row = table.buckets[bucket];
+        while row != 0 {
+            var other = &table.rows.data[row - 1];
+            if other.hash == hash && other.count == length
+                && dense_actions_same(table.actions.data + other.first, table.actions.data + begin, length) { break; }
+            row = other.next;
+        }
+        if row == 0 {
+            table.rows.data[table.rows.length++] = {first: begin, count: length, hash: hash, next: table.buckets[bucket]};
+            row = table.rows.length;
+            table.buckets[bucket] = row;
+        } else { table.actions.length = begin; }
+        table.row_of[index] = row;
+    }
+    return true;
+}
+
+fn dense_take(T: type, place: u8**, count: usize): T* {
+    var result = bits(T*, *place);
+    *place += count * sizeof(T);
+    return result;
+}
+
+// Moves everything that a parser needs into one block. Its parts are ordered by their alignment.
+fn dense_runtime(value: LRDense*, table: LRDenseTable*): LRRuntime* {
+    var runtime = lr_runtime_open(value.budget, &value.error);
+    if runtime == null { return null; }
+    var states = value.states.length;
+    var rows = table.rows.length;
+    var gotos: usize = 0;
+    foreach (var &state in &value.states) { gotos += state.gotos; }
+    var directs: usize = 0;
+    foreach (var &row in &table.rows) { directs += lr_row_direct_size(table.actions.data + row.first, row.count); }
+    var bytes = states * sizeof(LRRuntimeState) + rows * (sizeof(LRRow) + sizeof(LRRow*)) + table.actions.length * sizeof(LRAction)
+        + value.rule_count * sizeof(LRProduction) + gotos * sizeof(LRGoto) + directs * sizeof(usize);
+    if !dense_ok(value, work_buffer_resize(&runtime.block, value.budget, bytes, 0)) { lr_runtime_destroy(runtime); return null; }
+    var place = runtime.block.data;
+    fill(place, 0, states * sizeof(LRRuntimeState) + rows * sizeof(LRRow));
+    runtime.states = {data: dense_take(LRRuntimeState, &place, states), length: states, capacity: states, ..default};
+    var made = dense_take(LRRow, &place, rows);
+    runtime.rows = {data: dense_take(LRRow*, &place, rows), length: rows, capacity: rows, ..default};
+    runtime.rules = {data: dense_take(LRProduction, &place, value.rule_count), length: value.rule_count, capacity: value.rule_count, ..default};
+    copy(runtime.rules.data, value.rules, value.rule_count * sizeof(LRProduction));
+    var actions = dense_take(LRAction, &place, table.actions.length);
+    copy(actions, table.actions.data, table.actions.length * sizeof(LRAction));
+    var goto_data = dense_take(LRGoto, &place, gotos);
+    for (var i = 0 .. rows) {
+        var source = &table.rows.data[i];
+        var row = &made[i];
+        runtime.rows.data[i] = row;
+        row.hash = source.hash;
+        row.actions = {data: actions + source.first, length: source.count, capacity: source.count, ..default};
+        var size = lr_row_direct_size(row.actions.data, source.count);
+        row.direct = {data: dense_take(usize, &place, size), length: size, capacity: size, ..default};
+        lr_row_direct_fill(row);
+    }
+    // A parser looks a name up by its number, and the edges are in the order of the names.
+    var targets = value.heads;
+    for (var index = 0 .. states) {
+        if table.row_of[index] == 0 { break; }
+        var state = &value.states.data[index];
+        var target = &runtime.states.data[index];
+        target.row = &made[table.row_of[index] - 1];
+        target.gotos = {data: goto_data, length: state.gotos, capacity: state.gotos, ..default};
+        for (var i = 0 .. state.gotos) {
+            var edge = &value.edges.data[state.edges + i];
+            var name = value.symbols[edge.symbol].nonterminal;
+            value.rank_bits[name / 64] |= dense_bit(name);
+            targets[name] = edge.state;
+        }
+        for (var word = 0 .. dense_words(value.names)) {
+            for (var names = value.rank_bits[word]; names != 0; names &= names - 1) {
+                var name = word * 64 + trailing_zeros(names);
+                *goto_data = {nonterminal: name, state: targets[name]};
+                goto_data++;
+            }
+            value.rank_bits[word] = 0;
+        }
+    }
+    runtime.conflict = table.conflict;
+    return runtime;
+}
+
+// What messages say about a state: its items, those that a parser has already begun first.
+fn dense_contexts(value: LRDense*, states: work_vector(ParserHostState)*, storage: WorkBuffer*): bool {
+    var count = value.states.length;
+    var bytes = value.items.length * sizeof(FrontendContextPosition);
+    if !dense_ok(value, states.reserve_result(value.budget, count))
+        || !dense_ok(value, work_buffer_resize(storage, value.budget, bytes, 0)) { return false; }
+    fill(storage.data, 0, bytes);
+    states.length = count;
+    var next = bits(FrontendContextPosition*, storage.data);
+    for (var index = 0 .. count) {
+        var state = &value.states.data[index];
+        var target = &states.data[index];
+        *target = {origin: state.origin, contexts: {data: next, length: state.item_count}, ..default};
+        for (var pass = 0 .. 2) {
+            for (var i = 0 .. state.item_count) {
+                var item = value.items.data[state.items + i];
+                var rule = &value.rules[item.rule];
+                var begun = item.position != 0 || item.rule == 0 || rule.count == 0;
+                if begun != (pass == 0) { continue; }
+                next.production = convert(usize, item.rule);
+                next.term = convert(usize, item.position);
+                if item.position != rule.count {
+                    var symbol = &value.symbols[rule.begin + item.position];
+                    next.terminal = symbol.nonterminal == lr_none();
+                    if next.terminal { next.first = symbol.first; next.last = symbol.last; }
+                }
+                next++;
+                if begun { target.kernels++; }
+            }
+        }
+    }
+    return true;
+}
+
+// Null with fits: the error says why. Null without: lr_analysis and the others have to build it.
+export fn lr_dense_create_result(grammar: LRGrammar*, constructs: bool, budget: WorkBudget*, fits: bool*,
+    states: work_vector(ParserHostState)*, contexts: WorkBuffer*, error: WorkBudgetError*): LRRuntime* {
+    var value: LRDense;
+    var table: LRDenseTable = default;
+    defer {
+        *error = value.error;
+        table.actions.dispose();
+        table.rows.dispose();
+        dense_close(&value);
+    }
+    *fits = dense_open(&value, grammar, budget) || value.error != WorkBudgetError.None;
+    if !*fits || value.error != WorkBudgetError.None { return null; }
+    if !dense_room(&value, &value.states, 1) || !dense_room(&value, &value.kernels, 1) || !dense_slots(&value) { return null; }
+    value.kernels.data[value.kernels.length++] = default;
+    value.states.data[value.states.length++] = {origin: lr_none(), kernels: 1, ..default};
+    if !dense_expand(&value, 0) { return null; }
+    while value.pending.length != 0 {
+        if !dense_expand(&value, value.pending.data[--value.pending.length]) { return null; }
+    }
+    if !dense_lookahead(&value, &table.graph, constructs) || !dense_rows(&value, &table) { return null; }
+    if states != null && !dense_contexts(&value, states, contexts) { return null; }
+    return dense_runtime(&value, &table);
+}
