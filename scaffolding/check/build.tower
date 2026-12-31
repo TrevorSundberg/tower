@@ -38,8 +38,10 @@ fn module_unit(check: Check*, unit: BuildPart): void {
     line.text("{build}/core/runtime-bind{exe} {build}/{unit}.unbound.ll {build}/{unit}.ll ").text(unit.names);
     step(check, {name: "{unit}.ll", run: line_text(&line), makes: "{unit}.ll", ..default});
     line.clear();
-    // With -target alone, Clang adds the version of the installed Visual C++ to the triple.
+    // With -target alone, Clang adds the version of an installed Visual C++ to the triple.
     line.text("{clang} -target {triple} -Xclang -triple -Xclang {triple} -O2");
+    // Without this, Clang writes the time into an object for Windows.
+    if span_contains(value_of(check, "triple"), "windows") { line.text(" -mno-incremental-linker-compatible"); }
     // Without this, Clang calls functions of libgcc for atomic operations.
     if check.arm64 && check.system == CheckSystem.Linux { line.text(" -mno-outline-atomics"); }
     if unit.runtime { line.text(" -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all"); }
