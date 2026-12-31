@@ -434,12 +434,13 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     var options: ProcessOptions = {tree: true, ..default};
     if !process_open(&inner, words.data, &options) { say_line("Cannot start ", program, ""); return TreeVerdict.Stopped; }
     var asked = clock_now();
-    while !process_ended(&inner) {
-        thread_sleep_until(clock_now() + 20000000);
-        if moved == null || clock_now() - asked < 3 * Second { continue; }
+    while moved != null && !process_ended(&inner) {
+        thread_sleep_until(clock_now() + Second / 10);
+        if clock_now() - asked < 3 * Second { continue; }
         asked = clock_now();
         if moved(context) { write_file(stop, "stop"); moved = null; }
     }
+    if !process_wait(&inner) { say_line("Cannot wait for ", program, ""); return TreeVerdict.Stopped; }
     match inner.status {
         0 => { return TreeVerdict.Passed; }
         3 => { return TreeVerdict.Moved; }

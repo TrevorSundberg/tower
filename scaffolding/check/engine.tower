@@ -839,11 +839,21 @@ fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
 }
 // Runs what is in the queue, and all that gets into it meanwhile.
 fn run_queue(engine: Engine*): i32 {
+    var changed = clock_now(); var asked: u64 = 0;
     loop {
-        if !engine.stopped && engine.stop != null && file_exists(engine.stop) { engine.stopped = true; }
+        if engine.stop != null && clock_now() - asked >= Second / 4 {
+            asked = clock_now();
+            if file_exists(engine.stop) { engine.stopped = true; }
+        }
+        var ran = engine.ran;
         while !engine.stopped && start_steps(engine) {}
         if engine.running.length == 0 && (engine.stopped || engine.queue.length == 0) { break; }
-        if !watch_steps(engine) { thread_sleep_until(clock_now() + 3000000); }
+        if watch_steps(engine) || engine.ran != ran { changed = clock_now(); }
+        else {
+            // Each look takes time from the steps. So the longer they run, the fewer there are.
+            var pause = (clock_now() - changed) / 32;
+            thread_sleep_until(clock_now() + (pause < Second / 500 ? Second / 500 : pause > Second / 5 ? Second / 5 : pause));
+        }
         offer_passed(engine, false);
         say_progress(engine);
     }
