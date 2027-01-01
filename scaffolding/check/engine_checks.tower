@@ -356,8 +356,8 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         set(check, "repo", "{state}/files");
         set(check, "qemu", "{state}/qemu");
         add(check, {name: "t/here", run: "{me} child read {repo}/a.txt", shows: "text a", ..default});
-        add(check, {name: "t/arm", run: "{me} child read {repo}/a.txt", machine: "linux-arm64", shows: "translated\ntext a", ..default});
-        if value_of(check, "word") == "sly" { add(check, {name: "t/sly", run: "{me} child beside {repo}/folder ../b.txt", machine: "linux-arm64", shows: "text b", ..default}); }
+        add(check, {name: "t/arm", run: "{repo}/arm child read {repo}/a.txt", machine: "linux-arm64", shows: "translated\ntext a", ..default});
+        if value_of(check, "word") == "sly" { add(check, {name: "t/sly", run: "{repo}/arm child beside {repo}/folder ../b.txt", machine: "linux-arm64", shows: "text b", ..default}); }
         return true;
     }
     if name == "asked" {
@@ -842,6 +842,9 @@ fn check_strict(tester: Tester*, base: u8*): void {
     var qemu = tester.path("/qemu/qemu-aarch64");
     assert(directory_create(tester.path("/qemu")) == 0 && get_file(tester.me, &program)
         && file_write_atomic(qemu, program.data, program.length) == 0 && file_set_executable(qemu) == 0, "a program that plays QEMU");
+    // It only looks at the words behind this one, but the check wants to see a program for Linux.
+    var start: u8[5] = {127, b'E', b'L', b'F', 2}; var arm = tester.path("/files/arm");
+    assert(file_write_atomic(arm, &start[0], countof(start)) == 0 && file_set_executable(arm) == 0, "the start of a program for Linux");
     tester.word = "good";
     tester.run("elsewhere", "--strict", 0, "Passed: 2 steps ran\nStrictly passed: 2 steps ran");
     tester.word = "sly";
