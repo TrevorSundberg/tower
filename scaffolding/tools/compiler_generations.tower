@@ -22,6 +22,8 @@ import bootstrap_symbols;
 //     differs UNIT TARGET OLD NEW [LIST LIST]     fails if they do not
 //     modules same TARGET OLD NEW...      the same for all modules of a compiler. It fails if
 //     modules differs TARGET OLD NEW...   one of them differs, or if none does
+//     modules itself TARGET OLD NEW...    like same, where the compiler of NEW was compiled by
+//                                         itself, and the one of OLD by an older one
 //     names UNIT TARGET -- NM...          fails if the object needs a function from elsewhere
 //                                         that bootstrap_symbols.tower does not allow
 //
@@ -213,7 +215,8 @@ fn compare_modules(words: vector(u8*)*, wanted: bool): i32 {
         if !wanted { line.format(". Take the line about them out of changed_code in {}").text(Table); }
     } else {
         line.format("{} of {} modules for {}: the two compilers write different code.").value(count).value(all).text(words.data[2]).text(differ.span());
-        if wanted { line.format("\nIf you wanted to change the generated code, say in changed_code in {} for \"compiler\" and this target why. docs/ci/check.md explains it.").text(Table); }
+        if words.data[1] == "same" { line.format("\nIf you wanted to change the generated code, say in changed_code in {} for \"compiler\" and this target why. docs/ci/check.md explains it.").text(Table); }
+        if words.data[1] == "itself" { line.text("\nBoth are the new compiler. An older one has compiled the first, and that one the second. What they write must not depend on that, so this is always a fault."); }
     }
     say(line.c_text() ?? "");
     return (count == 0) == wanted ? 0 : 1;
@@ -256,9 +259,9 @@ fn compiler_generations(): i32 {
     var name: u8* = count == 0 ? "" : words.data[0];
     if name == "listing" && count > 4 { return listing(&words); }
     if (name == "same" || name == "differs") && (count == 5 || count == 7) { return compare(&words, name == "same"); }
-    if name == "modules" && count > 4 && count % 2 == 1 { return compare_modules(&words, words.data[1] == "same"); }
+    if name == "modules" && count > 4 && count % 2 == 1 { return compare_modules(&words, words.data[1] != "differs"); }
     if name == "names" && count > 4 { return names(&words); }
-    say("Usage: listing LLVM LIST -- COMPILER..., same UNIT TARGET OLD NEW [LIST LIST], differs UNIT TARGET OLD NEW [LIST LIST], modules same|differs TARGET OLD NEW..., or names UNIT TARGET -- NM...");
+    say("Usage: listing LLVM LIST -- COMPILER..., same UNIT TARGET OLD NEW [LIST LIST], differs UNIT TARGET OLD NEW [LIST LIST], modules same|differs|itself TARGET OLD NEW..., or names UNIT TARGET -- NM...");
     return 2;
 }
 program_exit(compiler_generations());

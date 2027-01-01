@@ -142,7 +142,7 @@ fn compiles_itself(check: Check*, reason: u8*, second: bool): void {
     var biggest: vector(BuildPart) = default; defer vector_dispose(&biggest);
     listed_modules(check, name, "core/semantics core/parser core/backend-native", &biggest);
     foreach (var &part in &biggest) { compile_again(check, *part, "third", "{build}/generations/second/tower{exe}"); }
-    compare_modules(check, name, "same", "generations/second/", "generations/third/", &biggest);
+    compare_modules(check, name, "itself", "generations/second/", "generations/third/", &biggest);
 }
 // {build}/generations/GENERATION/NAME.o. The second generation also writes the text from which the
 // checkers for races and memory start, so that unit_text in build.tower need not compile it.
@@ -175,7 +175,7 @@ fn compare_modules(check: Check*, name: u8*, mode: u8*, old: u8*, new: u8*, modu
     foreach (var &part in modules) {
         line.text(" {build}/").text(old).text(part.name).text(".o {build}/").text(new).text(part.name).text(".o");
     }
-    step(check, {name: name, run: line_text(&line), shows: mode == "same" ? "both compilers write the same" : "write different code", ..default});
+    step(check, {name: name, run: line_text(&line), shows: mode == "differs" ? "write different code" : "both compilers write the same", ..default});
 }
 
 // The compiler takes its language from the file that it gets, and not from its own copy.
