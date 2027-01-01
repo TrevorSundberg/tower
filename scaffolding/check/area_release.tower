@@ -188,6 +188,7 @@ fn release_folder(check: Check*, platform: u8*): void {
     line.text(" lib/version.txt= {repo}/distribution/VERSION lib/built-from.txt= {build}/{to}/built-from.txt LICENSE= {repo}/LICENSE");
     line.text(" toolchain.json= {build}/{to}/toolchain.json");
     language_folder(check, &line, "share/tower= {build}/compiler/share/tower", "");
+    if dynamic_runtime(check, "{to}/reload") { line.text(" share/tower= {build}/{to}/reload"); }
     step(check, {name: "{to}/folder", run: line_text(&line), makes: "release/{other}/tower", ..default});
     // No commit, no date and no path, so the same inputs give the same archive.
     step(check, {name: "{to}/built-from.txt", makes: "{to}/built-from.txt",
@@ -195,13 +196,13 @@ fn release_folder(check: Check*, platform: u8*): void {
     step(check, {name: "{to}/folder has every library", run: "{build}/core/needed-libraries{exe} {llvm}/bin/llvm-readobj{exe} {build}/release/{other}/tower",
         shows: windows ? "Nothing is missing in 7 files" : target_system(check) == CheckSystem.Linux ? "Nothing is missing in 9 files" : "Nothing is missing in 8 files", ..default});
 }
-// The language is the same for all systems, so it comes from the folder of this computer's
-// compiler. What only that one needs lies beside it: what programs link that load their imports again.
+// Take the shared sources without the build computer's runtime. A computer without
+// reload support has nothing to exclude and the packer checks every exclusion.
 fn language_folder(check: Check*, line: TextBuilder*, folder: u8*, below: u8*): void {
     line.text(" ").text(folder);
-    if value_of(check, "dynamic") != null { line.text(" -").text(below).text("{dynamic}*"); }
+    if value_of(check, "host-dynamic") != null { line.text(" -").text(below).text("{host-dynamic}*"); }
 }
-// Without LLVM, which is a download of the check.
+// Without LLVM or the runtime for dynamic imports. The first compiler only builds the next one.
 fn first_archive(check: Check*): void {
     var line: TextBuilder = default; defer line.dispose();
     line.text("{build}/core/pack{exe} {build}/release/first/{other}.tar.gz tower{other-exe}= {build}/release/{other}/tower/tower{other-exe} check.exe= {build}/{to}/check.exe");
