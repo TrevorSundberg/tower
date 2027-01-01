@@ -1,0 +1,121 @@
+import tower;
+import array_owner;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
+
+// Track origins, not values. A zero result and a zero read from memory
+// are observably different for a caller that lent no bytes.
+var ByteAbsent: u8 = 0;
+var BytePending: u8 = 1;
+var ByteData: u8 = 2;
+var ByteLength: u8 = 3;
+var ByteEmpty: u8 = 4;
+var ByteLoaded: u8 = 5;
+
+fn byte_node(n: FoundationNode*, kind: u32): bool {
+    return array_edges(n, kind, false, kind == KCall ? 2 : 0)
+        && !n.global && !n.staged_initializer && !n.static_initializer
+        && n.attributes.length == 0 && n.index_limit == 0 && (!n.constant || kind == KOperand);
+}
+
+fn byte_literal(item: void*, width: u32, scalar: u32): bool {
+    if item == null { return false; }
+    var n = sem_get(item);
+    return byte_node(n, KOperand) && n.constant && n.binding == null
+        && owned_element_type(&n.type, width, scalar, 0) && n.bits <= 1;
+}
+
+fn byte_slot(f: FoundationNode*, item: void*): bool {
+    if item == null { return false; }
+    var n = sem_get(item);
+    return n != null && n.index < f.locals.length && f.locals.data[n.index] == item;
+}
+
+fn byte_origin(f: FoundationNode*, item: void*, ready: u8*): u8 {
+    if item == null { return ByteAbsent; }
+    var n = sem_get(item);
+    if !byte_node(n, KOperand) || n.constant || !byte_slot(f, n.binding) { return ByteAbsent; }
+    var source = sem_get(n.binding);
+    if n.type.pointer_bytes != source.type.pointer_bytes || !semantic_type_equal(&n.type, &source.type) {
+        return ByteAbsent;
+    }
+    return ready[source.index];
+}
+
+// Both input lengths must be safe, independent of which one a particular
+// caller supplies. The empty arm must end the call before the first load.
+fn byte_empty_exit(f: FoundationNode*, branch: FoundationNode*, width: u32, ready: u8*): bool {
+    if !byte_node(branch, KIf) || byte_origin(f, branch.value, ready) != ByteEmpty { return false; }
+    var arm = sem_get(branch.body);
+    if !byte_node(arm, KBlock) || arm.locals.length != 0 || arm.items.length != 1
+        || arm.items.data[0] == null { return false; }
+    var end = sem_get(arm.items.data[0]);
+    return byte_node(end, KReturn) && byte_literal(end.value, width, SU8) && sem_get(end.value).bits == 0;
+}
+
+// Parameters and the frame layout have already been checked. Reuse the
+// ordinary reader scratch space. Block membership, order of declaration
+// and frame layout need not give the same order after Foundation reload.
+fn byte_reader(f: FoundationNode*, width: u32, ready: u8*): bool {
+    if !byte_node(f, KFunction) || !owned_element_type(&f.type, width, SU8, 0)
+        || f.parameters.length != 2 || f.locals.length < 2 { return false; }
+    var body = sem_get(f.body);
+    if !byte_node(body, KBlock) || body.locals.length != f.locals.length - 2
+        || body.items.length != f.locals.length { return false; }
+    fill(ready, ByteAbsent, f.locals.length);
+    for (var i: usize = 0 .. 2) {
+        var raw = f.parameters.data[i];
+        if raw != f.locals.data[i] || raw == null { return false; }
+        var p = sem_get(raw);
+        if !byte_node(p, KParameter) || !owned_element_type(&p.type, width,
+            i == 0 ? SU8 : SUSize, i == 0 ? 1 : 0) { return false; }
+        ready[i] = i == 0 ? ByteData : ByteLength;
+    }
+    foreach (var member in &body.locals) {
+        if !byte_slot(f, member) || ready[sem_get(member).index] != ByteAbsent { return false; }
+        ready[sem_get(member).index] = BytePending;
+    }
+    var guarded = false;
+    var loaded = false;
+    for (var i = 0 .. body.items.length) {
+        var raw = body.items.data[i];
+        if raw == null || sem_get(raw) == null { return false; }
+        var n = sem_get(raw);
+        if i == body.items.length - 1 {
+            return guarded && loaded && byte_node(n, KReturn) && byte_origin(f, n.value, ready) == ByteLoaded;
+        }
+        if n.kind == KIf {
+            if guarded || !byte_empty_exit(f, n, width, ready) { return false; }
+            guarded = true;
+            continue;
+        }
+        if !byte_node(n, KDeclare) || !byte_slot(f, raw) || ready[n.index] != BytePending { return false; }
+        var value = sem_get(n.value);
+        if value == null || value.type.pointer_bytes != width || n.type.pointer_bytes != width
+            || !semantic_type_equal(&value.type, &n.type) {
+            return false;
+        }
+        if value.kind == KOperand {
+            var origin = byte_origin(f, n.value, ready);
+            if origin == ByteAbsent || origin == BytePending { return false; }
+            ready[n.index] = origin;
+        } else if value.kind == KBinary {
+            if !byte_node(value, KBinary) || !owned_element_type(&value.type, width, SBool, 0)
+                || byte_origin(f, value.left, ready) != ByteLength || !byte_literal(value.right, width, SUSize)
+                || value.op != OEq || sem_get(value.right).bits != 0 { return false; }
+            ready[n.index] = ByteEmpty;
+        } else if value.kind == KIndex {
+            if !guarded || loaded || !byte_node(value, KIndex) || value.byte_offset != 0
+                || !owned_element_type(&value.type, width, SU8, 0)
+                || byte_origin(f, value.left, ready) != ByteData || !byte_literal(value.right, width, SUSize)
+                || sem_get(value.right).bits != 0 { return false; }
+            ready[n.index] = ByteLoaded;
+            loaded = true;
+        } else { return false; }
+    }
+    return false;
+}
