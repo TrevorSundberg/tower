@@ -249,6 +249,36 @@ differs, these apply:
   source, one line each, and keep them current. The check reads these lines.
   [Ported code](docs/ported-code.md) has their form.
 
+## Write Tower so Temporal can stay on
+
+- Aim for fast, always-on Temporal with a small history. When writing Tower,
+  split work where one result can change independently of another. Give
+  each helper explicit inputs and results or bounded output views. Test
+  the helper on its own and through its caller. Keep ordinary loops,
+  pointers, containers and local mutation available.
+- Keep temporary work private to the invocation or worker. Identify who
+  owns scratch, how it starts, its last reader and whether any reference
+  can escape. Make aliases, allocation effects and shared writes visible.
+  Let the compiler infer dependencies from checked operations and actual
+  reads. Never rely on unchanged pointer identity or a hand-kept list of
+  dependencies for ordinary Tower code.
+- Use the shared compiler to prove when a helper can run directly. Inline
+  or unroll where it pays. Omit private bookkeeping only when repair,
+  exact convergence, reader transfer, inspection, limits, traps and
+  scheduling remain equivalent. Keep general repair for the rest. See
+  [the checklist example](docs/temporal-opcode.md#private-scratch-and-independent-calls).
+- At the smallest external interface, specify what the provider observes,
+  when an answer expires, and what can be prepared, published or cancelled.
+  Account for new, moved and removed calls, retries, failure and resource
+  lifetime. An access declaration alone cannot authorize repeating an
+  effect. See [external call decisions](docs/temporal-opcode.md#external-call-decisions).
+- Measure recording overhead against ordinary execution as well as repair
+  against fresh recording. Count history bytes written, live bytes, scratch,
+  allocator and process peaks, and whole calls skipped. A smaller trace
+  alone does not establish a speedup. Before joining independent results
+  in one helper, edit each input separately and count how many results
+  have to be recomputed. The rules below still apply.
+
 ## Temporal re-execution direction
 
 - Accept every edit. Repair re-executes the operations an edit affects. It

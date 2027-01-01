@@ -246,30 +246,27 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     if (parameters.push_bytes != 0 || paired) && (asset.format != ShaderArtifact.VulkanSpirv && asset.format != ShaderArtifact.BrowserWgsl) {
         driver_error(paired ? "Compute resource pairs require Vulkan or WebGPU" : "Compute parameter blocks require Vulkan or WebGPU", ""); return 1;
     }
-    var binary: ByteBuffer = default; var manifest: ByteBuffer = default;
+    var binary: DriverOutput = default; var manifest: DriverOutput = default;
     var metadata: ByteBuffer = default; var data: ByteBuffer = default;
-    defer bytes_dispose(&binary); defer bytes_dispose(&manifest);
+    defer driver_close_output(&binary); defer driver_close_output(&manifest);
     defer bytes_dispose(&metadata); defer bytes_dispose(&data);
-    if !driver_spirv_stage(options.output, &binary) { return 1; }
-    defer driver_platform_remove(binary.data);
-    var status = driver_shader_binary(request, asset.format, stage, graphics, &tools, &code, binary.data);
+    if !driver_stage_output(&binary, options.output) { return 1; }
+    var status = driver_shader_binary(request, asset.format, stage, graphics, &tools, &code, binary.path);
     if status != 0 { driver_error("Cannot produce shader ", asset.module); return status; }
-    if !driver_read_file(binary.data, &data) || !shader_resource_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics, parameters.push_bytes == 0 ? null : &parameters, paired ? &pair : null) {
+    if !driver_read_file(binary.path, &data) || !shader_resource_manifest(&metadata, &asset, data.data, data.length, stage, local, indexed, graphics, parameters.push_bytes == 0 ? null : &parameters, paired ? &pair : null) {
         if asset.format == ShaderArtifact.D3D12Dxil && indexed != null {
             driver_error("Expected cs_6_0 DXIL with one raw UAV at group:binding ", options.indexed_storage);
         } else { driver_error(asset.format == ShaderArtifact.MacMetalSource ? "Invalid prepared MSL for " : "Invalid finalized shader for ", asset.module); }
         return 1;
     }
-    if !driver_spirv_stage(receipt.data, &manifest) { return 1; }
-    defer driver_platform_remove(manifest.data);
-    if !driver_write_file(manifest.data, metadata.data, metadata.length) { driver_error("Cannot write ", receipt.data); return 1; }
-    var deps: ByteBuffer = default; defer bytes_dispose(&deps);
-    defer { if deps.data != null { driver_platform_remove(deps.data); } }
+    if !driver_stage_output(&manifest, receipt.data) { return 1; }
+    if !driver_write_file(manifest.path, metadata.data, metadata.length) { driver_error("Cannot write ", receipt.data); return 1; }
+    var deps: DriverOutput = default; defer driver_close_output(&deps);
     if options.depfile[0] != 0 {
-        if !driver_spirv_stage(options.depfile, &deps) { return 1; }
+        if !driver_stage_output(&deps, options.depfile) { return 1; }
         var inputs = &request.provider_inputs;
         foreach (var name in &request.provider_missing.values) { driver_argument(inputs, "", name); }
-        if !inputs.ok || !frontend_modules_depfile_inputs(request.modules, options.output, deps.data, false, inputs.values.data, inputs.values.length) {
+        if !inputs.ok || !frontend_modules_depfile_inputs(request.modules, options.output, deps.path, false, inputs.values.data, inputs.values.length) {
             driver_error("Cannot write shader depfile: ", options.depfile); return 1;
         }
     }
@@ -283,8 +280,8 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     var lock = driver_platform_lock_directory(parent.data, true);
     if lock == null { driver_error("Cannot lock shader package directory: ", parent.data); return 1; }
     defer driver_platform_unlock_directory(lock);
-    var published = (deps.data == null || driver_publish(deps.data, options.depfile, "Cannot publish shader depfile: "))
-        && driver_publish(binary.data, options.output, "Cannot publish shader asset: ")
-        && driver_publish(manifest.data, receipt.data, "Cannot publish shader manifest: ");
+    var published = driver_finish_output(&deps, "Cannot publish shader depfile: ")
+        && driver_finish_output(&binary, "Cannot publish shader asset: ")
+        && driver_finish_output(&manifest, "Cannot publish shader manifest: ");
     return published ? 0 : 1;
 }

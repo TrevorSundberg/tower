@@ -64,6 +64,7 @@ extern fn im_fibers_dispose(fibers: IMFibers*): void;
 extern fn im_fibers_drop_storage(fibers: IMFibers*): void;
 extern fn im_fibers_create(budget: WorkBudget*): IMFibers*;
 extern fn im_fibers_apply_at(fibers: IMFibers*, budget: WorkBudget*, op: IMSyncOp, a: u64, value: u64*): u8;
+extern fn im_fibers_may_return(fibers: IMFibers*, op: IMSyncOp, a: u64, recorded: u64): bool;
 extern fn im_fibers_finish(fibers: IMFibers*, budget: WorkBudget*): bool;
 extern fn im_fibers_target(fibers: IMFibers*, budget: WorkBudget*): usize;
 extern fn im_function_may_sync(function: void*, memo: work_vector(usize)*, budget: WorkBudget*): bool;
@@ -750,6 +751,16 @@ fn graph_sync_first(h: TemporalOpcodeHistory*, id: usize): bool {
     return false;
 }
 
+// The old schedule used the argument and producer recorded before
+// this edit, even if the new call selects another object at the join.
+fn graph_schedule_operand(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: usize, old: bool): u64 {
+    var row = h.rows.at(id-1);
+    if row.count == 0 { return 0; }
+    if !old { return opcode_read_operand(h, r, convert(usize, row.first)); }
+    var source = opcode_recorded_history(h, r, id);
+    return opcode_recorded_operand(source, convert(usize, source.rows.at(id-1).first));
+}
+
 // Derive the guest thread schedule as of a position into k, a new
 // schedule (im_fibers_create). The scheduler replays every thread
 // operation before the position in order (im_fibers_apply_at) with its
@@ -777,7 +788,15 @@ fn graph_schedule_derive(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistor
         var row = h.rows.at(id-1);
         r.inspected++;
         var old = at >= old_from;
-        if old ? row.dormant : opcode_dormant(row, r, id) { continue; }
+        if old ? row.dormant : opcode_dormant(row, r, id) {
+            // A pending retirement still contributes to the published
+            // count, but its operation is absent from the new prefix.
+            if search != null && !row.dormant && graph_sync_row(row) {
+                synced++;
+                if synced == h.live_sync { break; }
+            }
+            continue;
+        }
         if cur > 1 && k.fibers.data[cur-1].spawn == 0 {
             if row.invocation != 0 || row.called == null { return lost; }
             var started = &k.fibers.data[cur-1];
@@ -809,14 +828,7 @@ fn graph_schedule_derive(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistor
             if !events.push(budget, event) || !events.push(budget, hash) { return "Cannot index the old guest thread schedule"; }
         }
         var op = bits(IMSyncOp, convert(u8, row.detail));
-        var a: u64 = 0;
-        if row.count != 0 {
-            var edge = convert(usize, row.first);
-            if old {
-                var source = opcode_recorded_history(h, r, id);
-                a = opcode_recorded_operand(source, convert(usize, source.rows.at(id-1).first));
-            } else { a = opcode_read_operand(h, r, edge); }
-        }
+        var a = graph_schedule_operand(h, r, id, old);
         var recorded = old ? row.value : opcode_candidate_value(h, r, id);
         var value: u64 = 0;
         var status = IMSyncDone;
@@ -833,8 +845,7 @@ fn graph_schedule_derive(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistor
         k.offset = sem_get(row.node).start;
         cur = graph_derive_settle(k, budget);
         // A search only needs the states before old thread operations.
-        // Count the published rows, excluding pending creations. A pending
-        // retirement skipped in the prefix can only delay this bound.
+        // Count the published rows, excluding pending creations.
         if search != null && !row.dormant {
             synced++;
             if synced == h.live_sync { break; }
@@ -862,7 +873,13 @@ fn graph_place_stack(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistory*, 
         var base = invocation == 0 ? InterpreterRootBase : h.rows.at(invocation-1).extent;
         return base+fm_arm_function(f, pc).frame_size;
     }
+    // A zero-byte Graph frame has no lifetime row and leaves its
+    // caller's stack end unchanged. A worker entry has its argument.
     var function = invocation == 0 ? graph.request.entry : h.rows.at(invocation-1).called;
+    while invocation != 0 && function != null && sem_get(function).frame_size == 0 {
+        invocation = h.rows.at(invocation-1).invocation;
+        function = invocation == 0 ? graph.request.entry : h.rows.at(invocation-1).called;
+    }
     var base = graph_invocation_base(h, r, invocation);
     if function == null || base == ~convert(usize, 0) { return ~convert(usize, 0); }
     return base+im_align(sem_get(function).frame_size);
@@ -1320,6 +1337,9 @@ fn graph_schedule_frames(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistor
         top.call = h.rows.at(guard.invocation-1).node;
         top.call_offset = sem_get(top.call).start;
     } else { top.has_return_guard = graph_entry_return_guard(h, flow); }
+    // The rebuilt callers already have their ordinals. The new top
+    // frame must count earlier visits too, before its first new call.
+    if !graph_frame_call_counts(h, r, m, guard.invocation, opcode_position(h, id)) { return "Cannot rebuild temporal call ordinals"; }
     return null;
 }
 
@@ -1764,23 +1784,44 @@ fn graph_schedule_writer(row: TemporalOccurrence*): bool {
         || kind == TemporalOpcode.LifetimeByte;
 }
 
-// A live call at site in an invocation at or after a position.
-fn graph_later_call(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, invocation: usize, site: usize, position: usize): bool {
-    var order = &h.call_order;
+// Search groups, so repeating later calls cannot widen the bracket for
+// an earlier invocation. Within one invocation the sites are static.
+fn graph_call_group(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, invocation: usize, site: usize): usize {
+    var count = opcode_call_groups(h);
     var lo: usize = 0;
-    var hi = order.length;
+    var hi = count;
     while lo < hi {
-        var mid = lo+(hi-lo)/2;
-        var row = h.rows.at(convert(usize, order.data[mid])-1);
+        var mid = opcode_forward_mid(lo, hi, count);
+        var at = opcode_call_begin(h, mid);
+        var row = h.rows.at(convert(usize, h.call_order.data[at])-1);
         r.inspected++;
         if row.invocation < invocation || (row.invocation == invocation && bits(usize, row.node) < site) { lo = mid+1; } else { hi = mid; }
     }
-    for (var i = lo; i < order.length; i++) {
-        var id = convert(usize, order.data[i]);
-        var row = h.rows.at(id-1);
-        r.inspected++;
-        if row.invocation != invocation || bits(usize, row.node) != site { break; }
-        if !opcode_dormant(row, r, id) && opcode_position(h, id) >= position { return true; }
+    return lo;
+}
+
+// A live call at site in an invocation at or after a position. Work back
+// past any pending retirements within that site only.
+fn graph_later_call(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, invocation: usize, site: usize, position: usize): bool {
+    var count = opcode_call_groups(h);
+    for (var group = graph_call_group(h, r, invocation, site); group < count; group++) {
+        var begin = opcode_call_begin(h, group);
+        for (var i = opcode_call_begin(h, group+1); i > begin; i--) {
+            var id = convert(usize, h.call_order.data[i-1]);
+            var row = h.rows.at(id-1);
+            r.inspected++;
+            if row.invocation != invocation || bits(usize, row.node) != site || opcode_thread_entry(row) { return false; }
+            if opcode_position(h, id) < position { break; }
+            if !opcode_dormant(row, r, id) { return true; }
+            // A long dormant tail can follow a live early call. Probe
+            // both ends without counting any row twice. Singleton groups
+            // never enter this path, so the key is already established.
+            if i-1 > begin {
+                var early = convert(usize, h.call_order.data[begin++]);
+                r.inspected++;
+                if opcode_position(h, early) >= position && !opcode_dormant(h.rows.at(early-1), r, early) { return true; }
+            }
+        }
     }
     return false;
 }
@@ -1863,6 +1904,118 @@ fn graph_schedule_try(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHistory*,
     return true;
 }
 
+// A different call count can rejoin only if no live call at the site
+// remains (graph_schedule_covered). A live group end prevents that at
+// every candidate. With a dense prefix through this call, only this
+// call can have the required count before it. Ignore no dormant slots.
+fn graph_schedule_ordinal_visit(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, frame: IMFrame*, node: void*): usize {
+    if h.call_ends.length == 0 { return 0; }
+    var key = bits(usize, node);
+    var group = graph_call_group(h, r, frame.invocation, key);
+    if group == opcode_call_groups(h) { return 0; }
+    var begin = opcode_call_begin(h, group);
+    var end = opcode_call_begin(h, group+1);
+    var count: u64 = 0;
+    foreach (var &entry in &frame.call_counts) {
+        if entry.key == convert(u64, key) { count = entry.value; break; }
+    }
+    if count >= convert(u64, end-begin) { return 0; }
+    var at = begin+convert(usize, count);
+    var call = convert(usize, h.call_order.data[at]);
+    var row = h.rows.at(call-1);
+    var last = convert(usize, h.call_order.data[end-1]);
+    r.inspected += 2;
+    if row.invocation != frame.invocation || row.node != node || row.called == null || opcode_thread_entry(row)
+        || opcode_dormant(h.rows.at(last-1), r, last) { return 0; }
+    for (var i = begin; i <= at; i++) {
+        var current = convert(usize, h.call_order.data[i]);
+        r.inspected++;
+        if opcode_dormant(h.rows.at(current-1), r, current) { return 0; }
+    }
+    // Only use a directly recorded operation of this call. A gap,
+    // another target, or a dormant visit keeps the full search.
+    var position = opcode_position(h, call);
+    if position == 0 || position >= h.rows.length { return 0; }
+    var id = opcode_at(h, position+1);
+    if id == 0 { return 0; }
+    var op = h.rows.at(id-1);
+    r.inspected++;
+    if op.dormant || op.invocation != call || op.node != node || !graph_sync_row(op) { return 0; }
+    return id;
+}
+
+// Fast compares every guard's depth, instruction and previous ID. With
+// a local top guard, the old operation must therefore be a direct child
+// of a guard at that instruction under the same parent. Require both
+// that guard and its operation to be unique. Bound even a wide parent.
+fn graph_schedule_guard_visit(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, guard: FMGuard*, depth: usize,
+    invocation: usize, node: void*): usize {
+    if !h.children.enabled || guard.depth != depth || guard.previous == 0 { return 0; }
+    var budget: usize = 512;
+    var parent = guard.previous;
+    for (var level: usize = 0 .. 2) {
+        var found: usize = 0;
+        var span = opcode_control_head(h, parent);
+        while span != 0 {
+            var range = h.children.spans.data[convert(usize, span)-1];
+            span = range.next;
+            var count = convert(usize, range.last-range.first)+1;
+            if count > budget { return 0; }
+            budget -= count;
+            for (var child = convert(usize, range.first); child <= convert(usize, range.last); child++) {
+                var row = h.rows.at(child-1);
+                r.inspected++;
+                if row.control != parent || row.invocation != invocation { continue; }
+                if level == 0 {
+                    if row.kind != TemporalOpcode.Guard || graph_fast_pc(h, child) != guard.pc { continue; }
+                } else if row.dormant || row.node != node || !graph_sync_row(row) { continue; }
+                if found != 0 && found != child { return 0; }
+                found = child;
+            }
+        }
+        if found == 0 { return 0; }
+        parent = found;
+    }
+    return parent;
+}
+
+fn graph_schedule_frame_visit(region: GraphRegion*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*,
+    invocation: usize, node: void*): usize {
+    if h.instructions.length == 0 {
+        var m = region.machine;
+        if m == null || m.frames.length == 0 { return 0; }
+        var frame = &m.frames.data[m.frames.length-1];
+        if frame.invocation != invocation { return 0; }
+        return graph_schedule_ordinal_visit(h, r, frame, node);
+    }
+    var f = region.engine;
+    if f == null || f.recording == null { return 0; }
+    var guards = &f.recording.guards;
+    if guards.length == 0 { return 0; }
+    return graph_schedule_guard_visit(h, r, &guards.data[guards.length-1], f.activation.frames.length, invocation, node);
+}
+
+// Equal schedulers must give the same result on the old input. Reject
+// only for a uniform suffix or a proven unique eligible visit. The
+// ordinary search still checks the whole state.
+fn graph_schedule_possible(region: GraphRegion*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, k: IMFibers*,
+    node: void*, invocation: usize, after: usize): bool {
+    var site: TemporalSyncSite = default;
+    if !opcode_sync_candidate(h, node, after, &site) { return false; }
+    var id = convert(usize, site.sample);
+    if id == 0 {
+        // A mixed site can still have just one eligible old operation.
+        if region == null || node == null { return true; }
+        id = graph_schedule_frame_visit(region, h, r, invocation, node);
+        if id == 0 || id > region.first || opcode_position(h, id) <= after { return true; }
+    }
+    r.inspected++;
+    if site.visits == 1 && graph_op_frame(h, id) != invocation { return false; }
+    var row = h.rows.at(id-1);
+    var op = bits(IMSyncOp, convert(u8, row.detail));
+    return im_fibers_may_return(k, op, graph_schedule_operand(h, r, id, true), row.value);
+}
+
 // The region is about to run a thread operation. The first old operation
 // after its change whose state before it equals the region's state here,
 // with the old rows between reaching later rows only through what the
@@ -1880,7 +2033,8 @@ fn graph_schedule_match(graph: ExecutionGraphTemporal*, machine: IMState*, task:
     // The running fiber must have those same calls, including in a worker.
     if invocation > region.first { return false; }
     // Delay indexing until a new operation could have an old occurrence.
-    if region.sched_after != 0 && (h.sync_sites & im_sync_site_bit(node)) == 0 { return false; }
+    if region.sched_after != 0 && ((h.sync_sites & im_sync_site_bit(node)) == 0
+        || !graph_schedule_possible(region, h, r, k, node, invocation, region.sched_after)) { return false; }
     var hash = graph_schedule_hash(h, k, k.loaded, node, invocation);
     if region.sched_after != 0 {
         var search: GraphScheduleSearch = {machine:machine, hash:hash, after:region.sched_after};
@@ -1954,7 +2108,7 @@ var GraphRetireDormant: u8 = 3;
 
 // The mark of a byte version's writer, or zero outside the retired rows.
 fn graph_version_mark(h: TemporalOpcodeHistory*, marks: work_vector(u8)*, version: usize): u8 {
-    var producer = opcode_unpack_operand(h.versions.data[version-1].packed_source).producer;
+    var producer = opcode_unpack_operand(opcode_version(h, version-1).packed_source).producer;
     return producer != 0 && producer <= marks.length ? marks.data[producer-1] : 0;
 }
 
@@ -2055,7 +2209,7 @@ fn graph_schedule_retire_end(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHi
         if row.called != null && !opcode_changed_call(h, r, id) { return "Cannot retain changed temporal call site"; }
         opcode_set_dormant(h, id, true);
         // Bulk retirement changes the private row without a publication toggle.
-        if graph_sync_row(row) { h.live_sync--; }
+        if graph_sync_row(row) { opcode_sync_change(h, row.node, id, false); }
         if !opcode_is_recorder(row) { r.retired++; }
         run.toggled++;
     }
@@ -2063,6 +2217,15 @@ fn graph_schedule_retire_end(graph: ExecutionGraphTemporal*, h: TemporalOpcodeHi
     region.retired_end = true;
     if bulk != 0 {
         if !opcode_moved_open(h, &r.moved) { return "Cannot stage retired region versions"; }
+        // A terminal bulk splice writing a new address must copy the old
+        // slots before insertion. Get that union now, so bulk retirements
+        // relink the private cells in place instead of keeping a second
+        // change table alive until the first insertion. No addresses move
+        // until placement. Denial leaves the ordinary sparse path intact.
+        if region.recorder.bulk && !r.moved.dense && region.recorder.memory.length > h.memory.length {
+            var births = false;
+            if graph_region_bulk(h, region.first, &births) { graph_region_reserve_union(h, r, region, true); }
+        }
         var bytes = opcode_moved_bytes(h, &r.moved);
         for (var slot: usize = 0; slot < bytes.length; slot++) {
             var head = opcode_moved_head(h, &r.moved, slot);
@@ -2256,16 +2419,16 @@ fn graph_prepare_links(run: GraphTemporalRun*, h: TemporalOpcodeHistory*): bool 
     var r = &run.repair;
     if !r.resized && r.selections.length == 0 { return true; }
     var count = r.resized ? r.resized_edges : h.edges.length;
-    var widen = false;
-    if h.edges.small != null {
-        widen = count > OpcodeShortLimit || h.rows.length > OpcodeShortLimit;
+    var wide = false;
+    if h.edges.storage != TemporalUseStorage.Full {
         foreach (var &source in &r.sources) {
-            if opcode_pack_operand(*source) > OpcodeEdgeLimit { widen = true; break; }
+            if opcode_pack_operand(*source) > OpcodeEdgeLimit { wide = true; break; }
         }
     }
-    if count <= h.edges.capacity && !widen { return true; }
-    if run.history.rows.length != 0 { return opcode_prepare_uses(h, count, widen); }
-    return opcode_copy_uses(&run.history.edges, &h.edges, h.budget, count, h.edges.small != null && !widen);
+    var storage = opcode_use_storage(h, count, wide);
+    if count <= h.edges.capacity && storage == h.edges.storage { return true; }
+    if run.history.rows.length != 0 { return opcode_prepare_uses(h, count, wide); }
+    return opcode_copy_use_table(&run.history.edges, &h.edges, h.budget, count, storage);
 }
 
 fn graph_take_stable_history(run: GraphTemporalRun*, prior: GraphTemporalRun*): void {
@@ -2368,9 +2531,10 @@ fn graph_trim_candidate(run: GraphTemporalRun*, edges: usize): void {
     opcode_trim_table(&h.initial_words,h.budget);
     opcode_trim_table(&h.initial_users,h.budget);
     opcode_trim_table(&h.initial_births,h.budget);
+    opcode_trim_table(&h.call_ends,h.budget);
     if edges != 0 && !h.borrowed_edges { opcode_trim_uses(h,edges); }
     opcode_trim_table(&h.instructions,h.budget);
-    if !graph_large_growth(h) { opcode_trim_table(&h.versions,h.budget); }
+    if !graph_large_growth(h) { opcode_trim_versions(h); }
     if !run.borrowed_memory { opcode_trim_table(&h.memory,h.budget); }
     opcode_trim_table(&h.lane_versions,h.budget);
 }
@@ -2391,12 +2555,19 @@ fn graph_accept(graph: ExecutionGraphTemporal*): bool {
     graph.accepted = run;
     graph.candidate = null;
     graph_run_close(prior);
+    opcode_sync_trim(&run.history);
     // A shrinking allocation can move. Retire the old run first.
     if private_rows {
-        if graph_large_growth(&run.history) { opcode_trim_table(&run.history.versions,run.history.budget); }
+        if graph_large_growth(&run.history) { opcode_trim_versions(&run.history); }
         else { opcode_rows_trim(&run.history.rows,run.history.budget); }
     }
     graph_compact(graph);
+    // A cold recording and a compaction both sort all call IDs anew.
+    // Build optional bounds after all required publication allocations.
+    if !run.had_prior || run.compacted {
+        opcode_group_calls(&run.history);
+        opcode_trim_table(&run.history.call_ends, run.history.budget);
+    }
     return true;
 }
 
@@ -2432,8 +2603,10 @@ fn graph_trim_growth(run: GraphTemporalRun*, c: TemporalCompaction*, kept: usize
         || run.repair.dispatched.length < h.guest_rows-h.guest_rows/10 { return false; }
     var size = sizeof(TemporalOccurrence);
     if c.dead_edges > h.edges.length { return false; }
+    // Cold links use four u32 fields on both hosts. A wider repaired
+    // table cannot increase the lower bound on the fresh recording.
     var minimum = graph_cold_table_bytes(kept, size)
-        + graph_cold_table_bytes(h.edges.length-c.dead_edges, sizeof(TemporalUse));
+        + graph_cold_table_bytes(h.edges.length-c.dead_edges, sizeof(TemporalIndexedUse));
     // Fast records a PC at a dispatched row's position. Even if every
     // retired row preceded the last dispatch, a cold index needs slots
     // through the surviving position. A synthetic or retired tail gives
@@ -2458,9 +2631,10 @@ fn graph_trim_growth(run: GraphTemporalRun*, c: TemporalCompaction*, kept: usize
             if version != 0 { addresses++; }
             while version != 0 {
                 versions++;
-                version = h.versions.data[version-1].previous;
+                version = opcode_version(h, version-1).previous;
             }
         }
+        // A fresh recording owns native byte links. Only staged copies narrow.
         minimum += graph_cold_table_bytes(versions, sizeof(TemporalVersionLink))
             + graph_cold_table_bytes(addresses, sizeof(TemporalByteVersion));
     }
@@ -2505,7 +2679,7 @@ fn graph_rebuild_waste(h: TemporalOpcodeHistory*, c: TemporalCompaction*, kept: 
         + h.rows.pages.capacity*sizeof(WorkBuffer)
         + graph_table_slack(h.rows.length, h.rows.slots(), sizeof(TemporalOccurrence))
         + graph_table_slack(h.edges.length, h.edges.capacity, h.edges.width())
-        + graph_table_slack(h.versions.length, h.versions.capacity, sizeof(TemporalVersionLink))
+        + graph_table_slack(h.versions.length, h.versions.capacity, opcode_version_width(h))
         + graph_table_slack(h.memory.length, h.memory.capacity, sizeof(TemporalByteVersion));
 }
 
@@ -2684,8 +2858,8 @@ fn graph_check_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*, fast: bo
         trap("Temporal sized rebuild kept other byte versions", 0);
     }
     for (var v: usize = 0 .. out.versions.length) {
-        if rebuilt.versions.data[v].packed_source != out.versions.data[v].packed_source
-            || rebuilt.versions.data[v].previous != out.versions.data[v].previous { trap("Temporal sized rebuild linked versions differently", 0); }
+        if opcode_version(&rebuilt, v).packed_source != opcode_version(out, v).packed_source
+            || opcode_version(&rebuilt, v).previous != opcode_version(out, v).previous { trap("Temporal sized rebuild linked versions differently", 0); }
     }
     for (var m: usize = 0 .. out.memory.length) {
         var a = &rebuilt.memory.data[m]; var z = &out.memory.data[m];
@@ -2837,13 +3011,6 @@ fn graph_read_slot(h: TemporalOpcodeHistory*, read: TemporalOccurrence*, address
     return lo;
 }
 
-// Bracket a position from the front before bisecting. Adding observations
-// beyond the bracket cannot increase the search for an early decision.
-fn graph_read_mid(lo: usize, hi: usize, count: usize): usize {
-    if hi == count && lo < hi-lo { return lo+lo; }
-    return lo+(hi-lo)/2;
-}
-
 fn graph_read_after(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, position: usize): usize {
     var lo: usize = 0;
     var hi = h.reads.length;
@@ -2852,7 +3019,7 @@ fn graph_read_after(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, positio
         if opcode_position(h,h.reads.data[hi-1]) <= position { return hi; }
     }
     while lo < hi {
-        var mid = graph_read_mid(lo,hi,h.reads.length);
+        var mid = opcode_forward_mid(lo,hi,h.reads.length);
         r.inspected++;
         if opcode_position(h,h.reads.data[mid]) > position { hi = mid; } else { lo = mid+1; }
     }
@@ -2872,6 +3039,7 @@ fn graph_opcode_prepare(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*):
         run.history.checked = &graph.checked_flow;
         run.history.budget = m.budget;
         run.history.limit = GraphStepLimit;
+        run.history.edges.storage = opcode_interpreter_storage();
         run.history.children.enabled = true;
         m.opcodes = &run.history;
         m.graph = &graph.observer;
@@ -2926,7 +3094,7 @@ fn graph_opcode_prepare(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*):
     var lo: usize = 0;
     var hi = resized && first_byte == 0 ? 0 : h.reads.length;
     while lo < hi {
-        var mid = graph_read_mid(lo,hi,h.reads.length);
+        var mid = opcode_forward_mid(lo,hi,h.reads.length);
         var read = &prior.input.reads.data[mid];
         run.input_read_probes++;
         var last = read.cursor+read.count;
@@ -3088,7 +3256,34 @@ fn graph_stage_index(from: TemporalOpcodeHistory*, run: GraphTemporalRun*): bool
 }
 
 fn graph_copy_index(from: TemporalOpcodeHistory*, to: TemporalOpcodeHistory*): bool {
-    return graph_copy_tables(from, to, false) && im_copy_vector(&to.memory, &from.memory, from.memory.length, from.budget);
+    return graph_copy_tables(from, to, false);
+}
+
+// Copy only the occupied version slots. A structural preview already
+// detaches this table to append its own stores. Pack the existing links
+// during that copy when both indices fit, including every tagged producer.
+// Subsequent appends widen before an unrepresentable link is installed.
+fn graph_copy_versions(to: TemporalOpcodeHistory*, from: TemporalOpcodeHistory*, detach: bool): bool {
+    if to == from || to.versions.data != null || to.versions.capacity != 0 || to.versions.length != 0
+        || !opcode_link_slots(from.versions.data,from.versions.length,from.versions.capacity,opcode_version_width(from)) { return false; }
+    var n = from.versions.length;
+    if n == 0 { return true; }
+    var indexed = from.indexed_versions;
+    if detach && !indexed && n <= OpcodeEdgeLimit && sizeof(TemporalIndexLink) < sizeof(TemporalVersionLink) {
+        indexed = true;
+        for (var i: usize = 0 .. n) {
+            if !opcode_version_fits(opcode_version(from,i)) { indexed = false; break; }
+        }
+    }
+    to.indexed_versions = indexed;
+    if !opcode_reserve_versions(to,n+n/8) && !opcode_reserve_versions(to,n) { return false; }
+    if indexed == from.indexed_versions {
+        copy(to.versions.data,from.versions.data,n*opcode_version_width(from));
+    } else {
+        for (var i: usize = 0 .. n) { opcode_set_version(to,i,opcode_version(from,i)); }
+    }
+    to.versions.length = n;
+    return true;
 }
 
 // A trap can leave the recorder inside a call. Its call stack is scratch.
@@ -3132,20 +3327,19 @@ fn graph_copy_tables(from: TemporalOpcodeHistory*, to: TemporalOpcodeHistory*, b
         to.borrowed_edges = true;
     } else {
         var count = from.edges.length;
-        if !opcode_copy_uses(&to.edges, &from.edges, b, count+count/8, from.edges.small != null)
-            && !opcode_copy_uses(&to.edges, &from.edges, b, count, from.edges.small != null) { return false; }
+        if !opcode_copy_use_table(&to.edges, &from.edges, b, count+count/8, from.edges.storage)
+            && !opcode_copy_use_table(&to.edges, &from.edges, b, count, from.edges.storage) { return false; }
     }
-    to.versions.reserve(b, from.versions.length+from.versions.length/8);
+    if !graph_copy_versions(to, from, borrow_edges) { return false; }
     // The live bits are an index: a copy that cannot hold them reads its rows.
     opcode_live_copy(to, from);
-    return im_copy_vector(&to.register_arguments,&from.register_arguments,from.register_arguments.length,b)
+    var copied = im_copy_vector(&to.register_arguments,&from.register_arguments,from.register_arguments.length,b)
         && im_copy_vector(&to.edge_blocks,&from.edge_blocks,from.edge_blocks.length,b)
         && im_copy_vector(&to.definitions.words,&from.definitions.words,from.definitions.words.length,b)
         && im_copy_vector(&to.children.groups, &from.children.groups, from.children.groups.length, b)
         && im_copy_vector(&to.children.spans, &from.children.spans, from.children.spans.length, b)
         && im_copy_vector(&to.call_order,&from.call_order,from.call_order.length,b)
         && opcode_rows_copy(&to.rows, &from.rows, b)
-        && im_copy_vector(&to.versions, &from.versions, from.versions.length, b)
         && im_copy_vector(&to.writer_samples.addresses,&from.writer_samples.addresses,from.writer_samples.addresses.length,b)
         && im_copy_vector(&to.writer_samples.ends,&from.writer_samples.ends,from.writer_samples.ends.length,b)
         && im_copy_vector(&to.writer_samples.bindings,&from.writer_samples.bindings,from.writer_samples.bindings.length,b)
@@ -3158,7 +3352,14 @@ fn graph_copy_tables(from: TemporalOpcodeHistory*, to: TemporalOpcodeHistory*, b
         && im_copy_vector(&to.order_anchors, &from.order_anchors, from.order_anchors.length, b)
         && im_copy_vector(&to.order_slots, &from.order_slots, from.order_slots.length, b)
         && im_copy_vector(&to.order_pieces, &from.order_pieces, from.order_pieces.length, b)
-        && opcode_public_copy(from, to);
+        && opcode_public_copy(from, to)
+        && (borrow_edges || im_copy_vector(&to.memory, &from.memory, from.memory.length, b));
+    if !copied { return false; }
+    // Keep optional indexes behind the required copies. A denied group
+    // table leaves singleton groups and the complete ordered calls.
+    opcode_sync_copy(to, from);
+    if !im_copy_vector(&to.call_ends, &from.call_ends, from.call_ends.length, b) { to.call_ends.dispose(); }
+    return true;
 }
 
 // Place new stable IDs between the last recorded copy lane and its successor.
@@ -3199,7 +3400,7 @@ fn graph_extend_copy(graph: ExecutionGraphTemporal*, id: usize): u8* {
         var version = h.versions.length+1;
         if !opcode_rows_append(h, init(TemporalOccurrence){ node: op.node, invocation: op.invocation, control: op.control, taken_arm:op.taken_arm,
             kind: TemporalOpcode.TransferByte, operation: id, extent: id, first: h.edges.length, dormant: true, ..default })
-            || !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), previous: 0})
+            || !opcode_append_version(h, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), previous: 0})
             || !opcode_note_lane_version(h, lane, version) { return "Cannot allocate temporal copy occurrence"; }
         if !opcode_control_add(h,op.control,lane) { return "Cannot retain copy control dependency"; }
         opcode_edge(h, lane, initial);
@@ -3263,7 +3464,7 @@ fn graph_extend_frame(graph: ExecutionGraphTemporal*, id: usize): u8* {
         if h.failed { return "Cannot select a stack birth producer"; }
         h.rows.at(lane-1).allocation = id;
         h.rows.at(lane-1).detail = address;
-        if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
+        if !opcode_append_version(h, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
             return "Cannot retain stack birth byte";
         }
         opcode_queue(r, lane); opcode_set_flags(r, lane, opcode_flags(r, lane) | OpcodeControlToggle);
@@ -3408,7 +3609,7 @@ fn graph_extend_read_range(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, 
         h.rows.at(lane-1).operation = id;
         h.rows.at(lane-1).address = destination;
         h.input.data[slot] = lane;
-        if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
+        if !opcode_append_version(h, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
             return "Cannot stage new stdin byte version";
         }
         var at = slot == read.extent ? opcode_position(h, id) : opcode_position(h, h.input.data[slot-1]);
@@ -4094,7 +4295,9 @@ fn graph_opcode_finish(graph: ExecutionGraphTemporal*): void {
             graph_stop(graph, "Cannot reserve changed literal memory", 0); return;
         }
     }
-    run.result = opcode_candidate_value(h,r,graph_last_live(h,r));
+    // A stopped entry never returned. The final row can carry a trap
+    // offset, which graph_trap_result has already recorded separately.
+    run.result = run.stop == 0 ? opcode_candidate_value(h,r,graph_last_live(h,r)) : 0;
     run.reused = graph_reused(h, r);
     machine.done = true;
 }
@@ -4359,7 +4562,7 @@ fn graph_place_reallocation(run: GraphTemporalRun*, call: usize, birth: usize, f
         held.address = convert(usize, pointer)+lanes;
         held.detail = start+lanes;
         opcode_edge(h, lane, opcode_word(1));
-        if h.failed || !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
+        if h.failed || !opcode_append_version(h, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(lane)), ..default}) {
             return "Cannot retain a reallocation copy lane";
         }
         if !opcode_note_lane_version(h, lane, h.versions.length) { return "Cannot retain a reallocation copy lane"; }
@@ -4648,7 +4851,7 @@ fn graph_insert_literal(run: GraphTemporalRun*, use: usize): u8* {
         if id == 0 { return b.error; }
         h.rows.at(id-1).detail = i;
         h.rows.at(id-1).allocation = birth;
-        if !h.versions.push(h.budget, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(id)), ..default}) {
+        if !opcode_append_version(h, init(TemporalVersionLink){packed_source: opcode_pack_operand(opcode_word(id)), ..default}) {
             return "Cannot reserve literal byte producers";
         }
     }
@@ -5627,15 +5830,7 @@ fn graph_bulk_receipt(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: u
     return dispatched == 0 || r.dispatched.push(h.budget, dispatched);
 }
 
-// Link the byte versions a bulk region recorded. A written byte's versions
-// already chain in execution order: the oldest follows the candidate's
-// writer before the region and the first writer after the region follows
-// the newest. Later readers of the displaced writer wake once per byte.
-// When the region retired every old row after it, no live row reads the
-// displaced writer, and every live birth after the region is its own,
-// which imported its writers when it ran.
-fn graph_region_splice(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, region: GraphRegion*, position: usize): u8* {
-    if !opcode_moved_open(h, &r.moved) { return "Cannot stage bulk region versions"; }
+fn graph_region_reserve_union(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, region: GraphRegion*, retire: bool): void {
     // The region and the candidate are already sorted. When the region is
     // larger, one pass over both maps is bounded by the changed work.
     // Reserve the union before the first insertion copies the candidate.
@@ -5650,24 +5845,39 @@ fn graph_region_splice(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, regi
             if slot == bytes.length || bytes.data[slot].address != cell.address { needed++; }
         }
         // If the reservation fails, each insertion still checks its own growth.
-        if needed > bytes.length { r.moved.bytes.reserve(h.budget, needed); }
+        if needed > bytes.length {
+            if !r.moved.bytes.reserve(h.budget, needed) { return; }
+            if retire { opcode_expand_byte_map(h, &r.moved); }
+        }
     }
+}
+
+// Link the byte versions a bulk region recorded. A written byte's versions
+// already chain in execution order: the oldest follows the candidate's
+// writer before the region and the first writer after the region follows
+// the newest. Later readers of the displaced writer wake once per byte.
+// When the region retired every old row after it, no live row reads the
+// displaced writer, and every live birth after the region is its own,
+// which imported its writers when it ran.
+fn graph_region_splice(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, region: GraphRegion*, position: usize): u8* {
+    if !opcode_moved_open(h, &r.moved) { return "Cannot stage bulk region versions"; }
+    graph_region_reserve_union(h, r, region, false);
     for (var i: usize = 0; i < region.recorder.memory.length; i++) {
         var cell = &region.recorder.memory.data[i];
         var newest_version = opcode_region_version(cell);
         if newest_version == 0 { continue; }
         var oldest = newest_version;
-        while h.versions.data[oldest-1].previous != 0 { oldest = h.versions.data[oldest-1].previous; }
+        while opcode_version(h, oldest-1).previous != 0 { oldest = opcode_version(h, oldest-1).previous; }
         if region.retired_end {
             if !opcode_link_chain(h, &r.moved, cell.address, oldest, newest_version, position) { return "Cannot link bulk region versions"; }
             continue;
         }
         // The detached chain has not yet changed this address in the candidate.
         var displaced = graph_region_before(region.recorder.owner, cell.address);
-        var writer = opcode_unpack_operand(h.versions.data[oldest-1].packed_source).producer;
+        var writer = opcode_unpack_operand(opcode_version(h, oldest-1).packed_source).producer;
         // The region's births imported its own writers. A later birth that
         // saw no writer before the region imports the newest one.
-        var newest = opcode_unpack_operand(h.versions.data[newest_version-1].packed_source).producer;
+        var newest = opcode_unpack_operand(opcode_version(h, newest_version-1).packed_source).producer;
         if displaced.producer == 1 && !opcode_prepare_later_birth(h, r, cell.address, newest) {
             return "Temporal repair requires a new allocation lifetime byte";
         }
@@ -6134,22 +6344,21 @@ fn graph_call_counts(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, invoca
 
 // The counts of the calls at or before a position.
 fn graph_call_counts_to(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, invocation: usize, limit: usize, out: work_vector(FMCallCount)*): bool {
-    var order = &h.call_order;
-    var lo: usize = 0;
-    var hi = order.length;
-    while lo < hi {
-        var mid = lo+(hi-lo)/2;
-        if h.rows.at(convert(usize, order.data[mid])-1).invocation < invocation { lo = mid+1; } else { hi = mid; }
-    }
-    for (var i = lo; i < order.length; i++) {
-        var id = convert(usize, order.data[i]);
-        var row = h.rows.at(id-1);
-        r.inspected++;
-        if row.invocation != invocation { break; }
-        if opcode_dormant(row, r, id) || opcode_position(h, id) > limit { continue; }
-        var last = out.length == 0 ? null : &out.data[out.length-1];
-        if last != null && last.invocation == invocation && last.site == row.node { last.ordinal++; continue; }
-        if !out.push(h.budget, init(FMCallCount){invocation: invocation, site: row.node, ordinal: 1}) { return false; }
+    var count = opcode_call_groups(h);
+    for (var group = graph_call_group(h, r, invocation, 0); group < count; group++) {
+        var end = opcode_call_begin(h, group+1);
+        for (var i = opcode_call_begin(h, group); i < end; i++) {
+            var id = convert(usize, h.call_order.data[i]);
+            var row = h.rows.at(id-1);
+            r.inspected++;
+            if row.invocation != invocation { return true; }
+            // Worker entries count starts independently of the caller.
+            if opcode_thread_entry(row) || opcode_position(h, id) > limit { break; }
+            if opcode_dormant(row, r, id) { continue; }
+            var last = out.length == 0 ? null : &out.data[out.length-1];
+            if last != null && last.invocation == invocation && last.site == row.node { last.ordinal++; continue; }
+            if !out.push(h.budget, init(FMCallCount){invocation: invocation, site: row.node, ordinal: 1}) { return false; }
+        }
     }
     return true;
 }
@@ -6378,7 +6587,9 @@ fn graph_tree_frames(graph: ExecutionGraphTemporal*, m: IMState*, h: TemporalOpc
         var function = invocation == 0 ? graph.request.entry : h.rows.at(invocation-1).called;
         var flow = checked_flow_prepare(h, function);
         if flow == 0 { return "Temporal continuation requires a checked caller"; }
-        var base = graph_invocation_base(h, r, invocation);
+        // A zero-byte callee starts at the just-rebuilt caller's end.
+        // opcode_begin_lifetime records no birth for an empty frame.
+        var base = d != 0 && sem_get(function).frame_size == 0 ? m.stack : graph_invocation_base(h, r, invocation);
         if base == ~convert(usize, 0) { return "Missing temporal frame birth"; }
         var top = d+1 == chain.length && !foreign;
         *replay = { replay: { owner: bits(void*, replay), value: graph_replay_value, again: top && mode == GraphResumeAgain, ..default },
@@ -6705,7 +6916,7 @@ fn graph_region_drive(graph: ExecutionGraphTemporal*, budget: usize, tick: usize
         // these extra slots before materializing the pending edges.
         var versions = &history.versions;
         if versions.length < versions.capacity {
-            opcode_resize_storage(bits(u8**, &versions.data), versions.length, &versions.capacity, sizeof(TemporalVersionLink), &versions.reservation, history.budget);
+            opcode_resize_storage(bits(u8**, &versions.data), versions.length, &versions.capacity, opcode_version_width(history), &versions.reservation, history.budget);
         }
         // Reclaim excessive row slack while the operands are still packed.
         // Publication still verifies the live bound after resolving survivors.
@@ -6713,7 +6924,7 @@ fn graph_region_drive(graph: ExecutionGraphTemporal*, budget: usize, tick: usize
         var size = sizeof(TemporalOccurrence);
         var slack = graph_table_slack(history.rows.length, history.rows.slots(), size);
         var allowance = history.rows.slots()*size/8 + history.edges.length*history.edges.width()/8
-            + pending*(sizeof(TemporalUse)/8) + history.versions.capacity*sizeof(TemporalVersionLink)/8 + 4096;
+            + pending*(sizeof(TemporalIndexedUse)/8) + history.versions.capacity*opcode_version_width(history)/8 + 4096;
         if history.rows.pages.length == 0 && slack > allowance {
             opcode_resize_storage(bits(u8**, &history.rows.data), history.rows.length, &history.rows.capacity, size, &history.rows.reservation, history.budget);
         }
@@ -7185,6 +7396,9 @@ fn graph_publish_changed_memory(run: GraphTemporalRun*, machine: IMState*): void
 fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, prior: GraphTemporalRun*): void {
     run.repair.recorded = null;
     if prior != null {
+        // Capture the old ID bound before transferring a stable history.
+        // Placement changes positions, never the IDs of published rows.
+        var prior_rows = prior.history.rows.length;
         var same_reads = run.input.borrowed_reads;
         var h = graph_opcode_history(graph,run);
         foreach (var &patch in &run.input.read_patch) {
@@ -7260,9 +7474,8 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
                 opcode_assign_head(&run.history,&run.history.memory.data[head.id-1],version);
                 if version == 0 { scan_memory = true; }
             }
-            var versions = &run.history.versions;
             foreach (var &change in &moved.predecessors.entries) {
-                versions.data[change.id-1].previous = change.value;
+                opcode_version_relink(&run.history, change.id-1, convert(usize,change.value));
             }
             moved.published_predecessors = moved.predecessors.entries.length;
             foreach (var &change in &moved.sample_activity.entries) {
@@ -7299,12 +7512,11 @@ fn graph_opcode_publish(graph: ExecutionGraphTemporal*, run: GraphTemporalRun*, 
             if dormant != row.dormant {
                 run.toggled++;
                 if graph_sync_row(row) {
-                    if dormant { run.history.live_sync--; }
-                    else {
-                        run.history.live_sync++;
-                        run.history.sync_sites |= im_sync_site_bit(row.node);
-                    }
+                    opcode_sync_update(&run.history, row.node, edit.id, !dormant, edits, prior_rows);
+                    if !dormant { run.history.sync_sites |= im_sync_site_bit(row.node); }
                 }
+            } else if !dormant && run.history.threaded && graph_sync_row(row) {
+                opcode_sync_changed(&run.history, row.node);
             }
             opcode_set_dormant(&run.history, i+1, dormant);
         }

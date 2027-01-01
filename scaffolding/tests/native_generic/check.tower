@@ -70,6 +70,10 @@ var process_owner = false;
 // can differ across processes. Another process can select windows by work,
 // but only the differential on the same pins can supply byte receipts.
 var pinned_pair = false;
+// A late reference or same-pin comparison still has to finish every
+// batch. Its nonzero status follows the final process receipts.
+var pair_reference = false;
+var pair_late: u64;
 struct OwnerReceipt { kind: u8; number: u64; occurrences: u64; executed: u64; retained: u64; fresh: u64; prior: u64; }
 var owner_receipts: vector(OwnerReceipt);
 var owner_matched: usize = 0;
@@ -456,18 +460,19 @@ fn preview_stream(owner: GenGuest*, revision: u32, changes: usize, stream: u32, 
 
 fn check_held_blocks(q: GenSeq*): usize {
     if q.chunks.length != 0 { return q.chunks.length; }
-    return q.flat.capacity == GenSeqSplit ? 1 : 0;
+    return q.flat.capacity == GenSeqSplit || q.flat.capacity == GenSiteSplit ? 1 : 0;
 }
 
 fn check_site_minimum(n: usize): usize {
     if n <= GenSeqSplit/2 { return 0; }
-    var least = n/(GenSeqSplit-1);
-    if n%(GenSeqSplit-1) != 0 { least++; }
+    var least = n/(GenSiteSplit-1);
+    if n%(GenSiteSplit-1) != 0 { least++; }
     return least;
 }
 
 fn check_site_bytes(n: usize): usize {
     if n < GenSeqSplit { return gen_seq_canon(n); }
+    if n < GenSiteSplit { return GenSeqBlockBytes; }
     var least = check_site_minimum(n);
     return least*GenSeqBlockBytes+gen_pushed_capacity(least)*sizeof(vector(u64));
 }
@@ -645,17 +650,56 @@ fn check_writes(owner: GenGuest*, fresh: Fresh*): void {
     if owner.pending != 0 { require(tw_native_same_writes(owner) == same, "Wrong preview display reuse decision"); }
 }
 
+// Check the group representation independently of the recorder's eligibility
+// predicate and compare the queue total with the independent site walk.
+fn check_is_word_reader(s: GenSession*, id: u32): bool {
+    if id == 0 || id > s.rows.length || !gen_live(s, id) { return false; }
+    var row = gen_row(s, id);
+    if row.site == 0 || row.site > s.site_count || (row.flags & (GenFault | GenStepLimit)) != 0 { return false; }
+    var kind = gen_kind(s, row.site);
+    return kind == GenericKind.Load && gen_fixed_memory(row, kind)
+        && gen_size(s, row.site) == 8 && (gen_memory_address(row) & 7) == 0;
+}
+
+fn check_word_queue(s: GenSession*, b: GenByte*, address: u64): usize {
+    require((address & 7) == 0 && gen_seq_length(&b.writes) == 0, "A word reader group overlapped a writer");
+    var last: u64 = 0;
+    var q = &b.reads;
+    var count: usize = 0;
+    for (var p: GenPos = default; !gen_seq_end(q, p); gen_seq_next(q, &p)) {
+        var entry = gen_seq_at(q, p);
+        var id = gen_entry_row(entry);
+        require(gen_entry_byte(entry) == 0 && check_is_word_reader(s, id) && gen_memory_address(gen_row(s, id)) == address
+            && gen_label(s, id) > last, "A grouped reader lost its load, address or order");
+        last = gen_label(s, id);
+        count++;
+    }
+    require(count == gen_seq_length(q), "Wrong grouped load count");
+    return count;
+}
+
+
 // Rows can wait outside their site lists during a splice or a schedule.
 // Afterwards each list holds exactly its site's live rows, by activation
 // and then by occurrence. The same members in this order are the same
 // list, whichever way it was built.
-fn check_site_lists(s: GenSession*): void {
+fn check_site_lists(s: GenSession*): usize {
+    var words: usize = 0;
     require(s.sched_sites == 0, "Rows still wait outside their site lists");
     var listed: usize = 0;
     var opens: usize = 0;
     for (var i: u32 = 0 .. s.site_count) {
         var q = &s.site_rows[i];
         require(q.one != GenNoValue, "Site still marked for replacement");
+        foreach (var &chunk in &q.chunks) {
+            require(chunk.data != null && chunk.length > 0 && chunk.length < GenSiteSplit && chunk.capacity == GenSiteSplit,
+                "A site chunk lost its entries or its spare word");
+        }
+        // Derive the boundaries from verified rows, independently of
+        // the stored widths. The first chunk has no boundary on its left.
+        var first: usize = 1;
+        var frame: u32 = 0;
+        var word_site = gen_kind(s, i+1) == GenericKind.Load && gen_size(s, i+1) == 8;
         if gen_kind(s, i+1) == GenericKind.Sync && gen_sync_can_open(gen_sync_op(s, i+1)) {
             opens += gen_seq_length(q);
         }
@@ -670,11 +714,26 @@ fn check_site_lists(s: GenSession*): void {
                 "Site list is out of order or holds another site's row");
             scope = owner;
             label = row.label;
+            if p.at == 0 && p.c != 0 {
+                if p.c > first && row.frame != frame {
+                    require(bits(u32*, q.chunks.data[first].data)[GenSiteSplit-1] == convert(u32, p.c-first),
+                        "A site boundary crossed a frame or stopped inside one");
+                    first = p.c;
+                }
+                frame = row.frame;
+            }
             listed++;
+            if word_site && (row.flags & (GenFault | GenStepLimit)) == 0 && gen_fixed_memory(row, GenericKind.Load)
+                && (gen_memory_address(row) & 7) == 0 { words++; }
+        }
+        if q.chunks.length > first {
+            require(bits(u32*, q.chunks.data[first].data)[GenSiteSplit-1] == convert(u32, q.chunks.length-first),
+                "A site boundary missed the last run of chunks");
         }
     }
     require(listed == s.live, "Site lists lost a live row");
     require(opens == s.live_opens, "Opening operations disagree with the live site lists");
+    return words;
 }
 
 // Deferred indexing must preserve the producer even when its
@@ -761,7 +820,7 @@ fn check_trace(owner: GenGuest*, recorded: Fresh*): GenGuestMetrics {
         metrics.history = gen_retained_bytes(&owner.run);
     }
     check_history_charge(owner, metrics.history);
-    check_site_lists(&owner.run);
+    require(check_site_lists(&owner.run) == check_byte_index(&owner.run), "An aligned load is missing its reader group");
 
     require(metrics.reads == recorded.metrics.reads, "Edited and fresh read counts differ");
     require(metrics.occurrences == recorded.metrics.occurrences && count != 0, "Edited and fresh occurrence counts differ");
@@ -828,7 +887,8 @@ fn retired_at(s: GenSession*, index: usize): u32 {
 // A compaction keeps byte records in place and trusts these counts to
 // decide which pages and records it gives back. Every record with history
 // has exactly one address, and the counts per page and in total are exact.
-fn check_byte_index(s: GenSession*): void {
+fn check_byte_index(s: GenSession*): usize {
+    var words: usize = 0;
     var named = alloc(u8, s.byte_count+1);
     require(named != null, "Cannot check the byte index");
     defer free(named);
@@ -842,12 +902,18 @@ fn check_byte_index(s: GenSession*): void {
         require(index < s.pages.length, "Byte page outside the directory");
         var slots = s.pages.data[index];
         var count: usize = 0;
-        for (var slot: usize = 0 .. GenPageSize) {
+        for (var slot: usize = 0 .. gen_page_width(s)) {
             if slots[slot] == 0 { continue; }
             var at = convert(usize, slots[slot])-1;
             require(at < s.byte_count && named[at] == 0, "Two addresses share one byte record");
             named[at] = 1;
-            if !gen_byte_empty(s.byte_chunks.data[at/GenByteChunk]+at%GenByteChunk) { count++; }
+            var b = gen_byte_at(s, at);
+            if !gen_byte_empty(b) { count++; }
+            if slot >= GenPageSize {
+                var page = s.page_map.keys[i]-1;
+                var address = (page << GenPageBits) | convert(u64, (slot-GenPageSize)*8);
+                words += check_word_queue(s, b, address);
+            }
         }
         require(count == convert(usize, s.page_live.data[index]), "Wrong count of live bytes on a page");
         live += count;
@@ -857,6 +923,7 @@ fn check_byte_index(s: GenSession*): void {
     for (var at: usize = 0 .. s.byte_count) {
         require(named[at] != 0 || gen_byte_empty(s.byte_chunks.data[at/GenByteChunk]+at%GenByteChunk), "Byte history lost its address");
     }
+    return words;
 }
 
 // Three conditions keep every accepted history within the allowance, for
@@ -898,7 +965,6 @@ fn check_initial_bytes(s: GenSession*, retained: usize, fresh: GenSession*, fres
 
 fn check_history(owner: GenGuest*, recorded: Fresh*): u64 {
     var s = &owner.run;
-    check_byte_index(s);
     var retained = check_trace(owner, recorded).history;
     var fresh_bytes = recorded.metrics.history;
     require(s.seq_blocks == recorded.blocks, "Edited ordered sets disagree with fresh block accounting");
@@ -1573,6 +1639,75 @@ fn check_first_signal(): i32 {
         if result != 0 { return result; }
     }
     return 0;
+}
+
+// Keep the last page of a partially empty group. Relocating it alone
+// can settle the first table. With two more live pages the row storage
+// itself exceeds the budget. Exercise a pooled table on both word sizes.
+fn check_sparse_trim(): void {
+    for (var keep: usize = 1; keep <= 3; keep += 2) {
+        var s: GenSession = default;
+        s.rows.pool = &s.pool;
+        defer { gen_table_dispose(&s.rows); gen_pool_dispose(&s.pool); }
+        var last = 4*GenPoolGrowthShare;
+        require(gen_table_reserve(&s.rows, last << GenRowPageBits, GenRowPageBits), "Cannot open grouped row pages");
+        for (var i: usize = 0 .. keep-1) {
+            s.rows.length = i << GenRowPageBits;
+            require(gen_table_push(&s.rows, init(GenRow){serial:convert(u32, i+1), ..default}, GenRowPageBits), "Cannot keep a grouped row");
+        }
+        s.rows.length = last << GenRowPageBits;
+        require(gen_table_push(&s.rows, init(GenRow){serial:3, ..default}, GenRowPageBits), "Cannot keep the last row");
+        for (var i = keep-1; i < last; i++) { gen_page_release(&s.rows, i, GenRowPageBits); }
+        s.live = keep;
+        var storage = gen_excess(&s);
+        require(storage.total > storage.limit && 2*storage.pool >= storage.total-storage.limit, "Missing pool pressure");
+        require(gen_trim_pool(&s, &storage) == (keep == 1) && s.costs.pages_relocated == (keep == 1 ? 1 : 0)
+            && s.rows.pages.data[last][0].serial == 3, "Relocated rows without room to settle the table");
+    }
+}
+
+// Force a wrapped probe chain with three survivors and a missing fourth
+// key. Their new ids follow occurrence order, including a full-width id.
+fn check_sparse_row_ids(): void {
+    var collisions: u32[4];
+    var found: usize = 0;
+    for (var id: u32 = 1; id < 256 && found < countof(collisions); id++) {
+        if gen_map_start(convert(u64, id), 7) != 7 { continue; }
+        collisions[found] = id;
+        found++;
+    }
+    require(found == countof(collisions), "Missing compaction map collisions");
+    var last = ~convert(u32, 0);
+    var ids: u32[4] = {collisions[2], last, collisions[0], collisions[1]};
+    var order: vector(u32) = {data:&ids[0], length:countof(ids), capacity:countof(ids)};
+    var map: GenRowMap = default;
+    var live = payload.live;
+    var allocations = payload.allocations;
+    if check_peak {
+        require(!payload.active && refuse_at == 0, "Unexpected meter state before the compaction map");
+        payload.active = true;
+        refuse_at = 1;
+        require(!gen_row_map_build(&map, &order, convert(usize, last)) && refuse_at == 0
+            && map.order == null && gen_row_map_slots(&map) == 0, "Refused compaction map kept a borrow");
+        gen_row_map_dispose(&map);
+    }
+    require(gen_row_map_build(&map, &order, convert(usize, last)), "Cannot index colliding survivors");
+    require(map.order == order.data && map.direct.capacity == 0 && map.sparse.capacity == 8
+        && map.sparse.data[7] == 1 && map.sparse.data[0] != 0, "Compaction map missed a wrapped collision");
+    if check_peak {
+        require(payload.allocations == allocations+1 && payload.live == live+32, "Wrong sparse compaction storage");
+    }
+    require(ids[0] == collisions[2] && ids[1] == last && ids[2] == collisions[0] && ids[3] == collisions[1],
+        "Compaction changed its borrowed order");
+    for (var i: usize = 0 .. countof(ids)) {
+        require(gen_moved(&map, ids[i]) == convert(u32, i+1), "Compaction lost a colliding survivor");
+    }
+    require(gen_moved(&map, collisions[3]) == 0 && gen_moved(&map, 0) == 0
+        && gen_moved(&map, last-1) == 0, "Compaction renamed a missing row");
+    gen_row_map_dispose(&map);
+    if check_peak { payload.active = false; }
+    require(map.order == null && gen_row_map_slots(&map) == 0 && payload.live == live,
+        "Compaction map leaked its storage or borrow");
 }
 
 // A compaction map indexes only the survivors once they are fewer than
@@ -2535,7 +2670,9 @@ fn run_images(images: vector(ByteBuffer)*, cancel: u8*, verify: function(bool, u
     if verify != null && (over_time != 0 || discard_late != 0 || restore_late != 0) {
         end_line();
         say("Linked guest repair exceeded 1.5 times fresh plus 0.5 ms\n");
-        return 1;
+        if !pair_reference && !pinned_pair { return 1; }
+        pair_late += over_time+discard_late+restore_late;
+        return 0;
     }
     check_report(" differential passed\n", strlen(" differential passed\n"));
     return 0;
@@ -2609,6 +2746,115 @@ fn trace_edit(before: u8*, after: u8*): i32 {
     field("dispatched=", convert(u64, work.dispatched)); field(" occurrences=", convert(u64, work.occurrences)); field(" inspected=", convert(u64, work.inspected));
     field(" forwarded=", convert(u64, tw_native_forwarded(owner))); field(" skipped=", convert(u64, tw_native_skipped(owner))); end_line();
     return 0;
+}
+
+// Remove one reader using the shared position, then a run with shared
+// bounds. The neighbouring flat lanes can have different entry widths.
+// Repeat across a split, leaving part of each touched chunk alive.
+fn check_adjacent_reader_cut(s: GenSession*, at: u64, n: usize): void {
+    var left = &gen_byte(s, at, false).reads;
+    var right = &gen_byte(s, at+1, false).reads;
+    var mixed = n == GenSeqSplit-1;
+    if mixed {
+        require(left.flat.capacity == GenSiteSplit && right.flat.capacity == GenSeqSplit,
+            "Missing adjacent reader lanes of different widths");
+    } else {
+        require(left.chunks.length == 3 && right.chunks.length == 3
+            && left.chunks.data[0].length == GenSeqSplit && right.chunks.data[0].length == GenSeqSplit,
+            "Missing the reader boundary inside the cut");
+    }
+    var held = mixed ? 3*GenSeqBlockBytes : 3*(3*GenSeqBlockBytes+8*sizeof(GenSeqPart));
+    var lo = mixed ? GenSeqSplit/4+1 : GenSeqSplit-GenSeqSplit/4+1;
+    var hi = lo+GenSeqSplit/2-1;
+    require(gen_range_room(s, 8), "Cannot reserve a shared reader cut");
+    gen_unread_range(s, convert(u32, lo), at, 2);
+    s.mark_pass++;
+    gen_unread_run(s, at, 2, convert(u64, lo+1), convert(u64, hi), null);
+    // Two shortened flats now fit half a block apiece. Across the
+    // split they each need two blocks. The word lane stays untouched.
+    require(s.seq_cost == held && s.seq_canon == held-(mixed ? GenSeqBlockBytes : 2*GenSeqBlockBytes)
+        && s.seq_blocks == (mixed ? 1 : 7), "Wrong adjacent reader cut charge");
+    for (var pass: usize = 0 .. 2) {
+        for (var lane: u64 = 0; lane < 3; lane++) {
+            var b = lane == 2 ? gen_word_byte(s, at, false) : gen_byte(s, at+lane, false);
+            var q = &b.reads;
+            var p: GenPos = default;
+            for (var i: usize = 1; i <= n; i++) {
+                if pass == 0 && lane < 2 && i >= lo && i <= hi { continue; }
+                require(!gen_seq_end(q, p) && gen_seq_at(q, p) == convert(u64, i) << 8,
+                    "A reader cut or restoration displaced an occurrence");
+                gen_seq_next(q, &p);
+            }
+            require(gen_seq_end(q, p), "A reader cut or restoration left an extra occurrence");
+        }
+        if pass == 0 {
+            for (var i = lo; i <= hi; i++) {
+                require(gen_read_range(s, convert(u32, i), at, 2), "Cannot restore the adjacent readers");
+            }
+        }
+    }
+    require(s.seq_cost == held && s.seq_canon == held && s.seq_blocks == (mixed ? 3 : 9),
+        "Restoring adjacent readers left the wrong storage charge");
+}
+
+// Byte and aligned-word readers share the row ID width of site lists.
+// Unlike sites, a recording appends them in chronological order.
+fn check_reader_blocks(): void {
+    var s: GenSession = {mode:GenMode.Evaluate, ..default};
+    defer gen_session_close(&s);
+    if sizeof(usize) == 8 { s.rows.pool = &s.pool; }
+    var at = GenHeapStart;
+    for (var i: usize = 1; i <= 3*GenSeqSplit; i++) {
+        var id = convert(u32, i);
+        require(gen_table_push(&s.rows, init(GenRow){label:convert(u64, id), ..default}, GenRowPageBits),
+            "Cannot reserve a reader row");
+        if i == GenSeqSplit {
+            // Only this lane promotes. Removing the temporary reader
+            // leaves the same visits and a different physical width.
+            require(gen_read_range(&s, id, at, 1), "Cannot promote the first reader lane");
+            gen_unread_range(&s, id, at, 1);
+            check_adjacent_reader_cut(&s, at, i-1);
+        }
+        require(gen_read_range(&s, id, at, 2) && gen_read_load(&s, id, at, 8), "Cannot subscribe three reader lists");
+        if i == GenSeqSplit+8 {
+            var held = 3*GenSeqBlockBytes;
+            require(s.seq_cost == held && s.seq_canon == held && s.seq_blocks == 3,
+                "Readers did not promote within their original blocks");
+            require(gen_range_room(&s, 8), "Cannot open a reader retirement pass");
+            s.mark_pass++;
+            gen_unread_run(&s, at, 2, 11, 30, null);
+            // A second cut on these shorter flats reuses the first
+            // lane's position and crosses the last charged block.
+            var last = convert(u32, 30+GenSeqSplit/2);
+            s.mark_pass++;
+            gen_unread_run(&s, at, 2, 31, convert(u64, last), null);
+            require(s.seq_cost == held && s.seq_canon == 2*GenSeqBlockBytes && s.seq_blocks == 1,
+                "A shared cut charged a short reader as a full block");
+            for (var j: u32 = 11; j <= last; j++) {
+                require(gen_read_range(&s, j, at, 2), "Cannot restore the middle of a reader list");
+            }
+            require(s.seq_cost == held && s.seq_canon == held && s.seq_blocks == 3,
+                "Restoring readers changed the physical charge");
+        }
+    }
+    var cost = 3*(3*GenSeqBlockBytes+8*sizeof(GenSeqPart));
+    require(s.bytes_live == 3 && s.seq_cost == cost && s.seq_canon == cost && s.seq_blocks == 9,
+        "Chronological reader lists lost their append charge");
+    for (var lane: u64 = 0; lane < 3; lane++) {
+        var b = lane == 2 ? gen_word_byte(&s, at, false) : gen_byte(&s, at+lane, false);
+        var q = &b.reads;
+        var p: GenPos = default;
+        for (var i: usize = 1; i <= 3*GenSeqSplit; i++) {
+            require(!gen_seq_end(q, p) && gen_seq_at(q, p) == convert(u64, i) << 8,
+                "An adjacent reader lost its occurrence");
+            gen_seq_next(q, &p);
+        }
+        require(gen_seq_end(q, p), "An adjacent reader gained an occurrence");
+    }
+    check_adjacent_reader_cut(&s, at, 3*GenSeqSplit);
+    gen_erase_memory(&s, 1, convert(u64, 3*GenSeqSplit), null);
+    require(s.seq_blocks == 0 && s.bytes_live == 0 && s.seq_canon == 0 && s.seq_cost == 0,
+        "Releasing reader blocks lost their storage width");
 }
 
 // Inserting the missing writer splits the set exactly after that writer.
@@ -2760,6 +3006,231 @@ fn check_place_sets(s: GenSession*, base: u64, masks: u32*, count: usize): bool 
     return s.seq_cost == cost && s.seq_canon == canon;
 }
 
+// Scan each prefix, including the empty directory. Neither a four-byte
+// load nor a foreign result of width eight proves a word reader exists.
+fn check_site_features(load_first: bool): void {
+    var sites: u32[1+4*GenericSiteWords] = default;
+    var load = convert(u32, bits(u8, GenericKind.Load));
+    var foreign = convert(u32, bits(u8, GenericKind.Foreign));
+    sites[1] = load_first ? load : foreign;
+    sites[2] = 8;
+    sites[1+GenericSiteWords] = load;
+    sites[2+GenericSiteWords] = 4;
+    sites[1+2*GenericSiteWords] = load_first ? foreign : load;
+    sites[2+2*GenericSiteWords] = 8;
+    sites[1+3*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Store));
+    sites[2+3*GenericSiteWords] = 8;
+    for (var n: u32 = 0; n <= 4; n++) {
+        var s: GenSession = {sites:&sites[0], site_count:n, ..default};
+        var scanned = gen_site_features(&s);
+        var word = n >= 3 || (n != 0 && load_first);
+        require(s.no_word_loads == !word && s.foreign_sites == (n >= 3 || (n != 0 && !load_first)),
+            "A guest feature was missing or inferred from the wrong site");
+        require(scanned == (n < 3 ? n : 3), "The site scan missed its first complete feature pair");
+    }
+}
+
+// An eight-byte store alone needs no word slots. The last site can
+// still require them, even for a value conveyed through scratch.
+fn check_site_pages(word: bool): void {
+    var size: u64 = word ? 8 : 4;
+    var sites: u32[1+2*GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Store));
+    sites[2] = 8;
+    sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Load)) | (GenericSiteWide << 8) | (1 << 16);
+    sites[2+GenericSiteWords] = convert(u32, size);
+    var s: GenSession = {sites:&sites[0], site_count:2, ..default};
+    defer gen_session_close(&s);
+    require(gen_page_width(&s) == GenPageSlots, "An unscanned site directory lost word slots");
+    gen_site_features(&s);
+    var width = word ? GenPageSlots : GenPageSize;
+    var end = GenHeapStart+convert(u64, GenPageSize);
+    var row: GenRow = {label:1, site:2, ..default};
+    gen_save_address(&row, end-size);
+    require(gen_page_width(&s) == width && gen_table_push(&s.rows, row, GenRowPageBits)
+        && gen_read_load(&s, 1, end-size, size), "Cannot enter the last reader on a guest page");
+    var charge = width*sizeof(u32)+s.pages.capacity*sizeof(u32*)+s.page_live.capacity*sizeof(u32)
+        +s.page_map.capacity*2*sizeof(u64);
+    require(gen_page_bytes(&s) == charge && gen_page_canon(&s, 1) == charge,
+        "Guest page width and storage charges disagree");
+    require(!gen_region_index_fits(&s, width-1) && gen_region_index_fits(&s, width)
+        && !gen_capture_index_fits(&s, width-1) && gen_capture_index_fits(&s, width),
+        "An indexed scan charged the wrong guest page width");
+    require(!gen_block_idle(&s, end-1, 1) && gen_block_idle(&s, end-size-1, 1)
+        && (gen_word_byte(&s, end-1, false) != null) == word, "Wrong ownership at the end of a guest page");
+    gen_wake_page(&s, gen_byte_key(end-1), 0, end-1, end, 0, GenNoValue);
+    require(s.queue.length == 1 && gen_pop(&s) == 1, "A partial lifetime missed its final reader");
+    // Lifetime changes enqueue directly. A writer wakes readers during
+    // propagation, after the replacement path has finished.
+    s.mode = GenMode.Evaluate;
+    gen_wake_readers(&s, end-1, 0, true);
+    require(s.queue.length == 1 && gen_pop(&s) == 1, "The last byte missed its guest page reader");
+    require(gen_pack_bytes(&s, null, 1), "Cannot pack the guest page");
+    require(check_byte_index(&s) == (word ? 1 : 0), "Packing lost the final guest page reader");
+    gen_wake_readers(&s, end-1, 0, true);
+    require(s.queue.length == 1 && gen_pop(&s) == 1, "The last byte lost its reader after packing");
+    gen_erase_memory(&s, 1, 1, null);
+    require(s.costs.erase_slots == width && s.bytes_live == 0 && s.pages_live == 0 && s.problem == null,
+        "A guest page left a reader or charged the wrong erase cost");
+    if !word {
+        require(gen_word_byte(&s, end-1, true) == null && s.problem != null,
+            "A missing load site allowed a reader beyond the page");
+    }
+}
+
+// Put the first aligned load at the end of a page. A change to its
+// final byte must reach it before there is any ordinary byte history.
+// The same value then passes through unaligned and aligned addresses.
+fn check_word_readers(): void {
+    require(GenPageSlots == GenPageSize+GenPageSize/8, "Wrong grouped page width");
+    var sites: u32[1+4*GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Op));
+    sites[2] = 8;
+    sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Load)) | (1 << 16);
+    sites[2+GenericSiteWords] = 8;
+    sites[1+2*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Store)) | (2 << 16);
+    sites[2+2*GenericSiteWords] = 1;
+    sites[1+3*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Write)) | (3 << 16);
+    var scratch: u8[8] = default;
+    var bytes: u8[3*GenPageSize];
+    var offset = 2*GenPageSize-8-bits(usize, &bytes[0])%GenPageSize;
+    var memory = &bytes[0]+offset;
+    var base = convert(u64, bits(usize, memory));
+    fill(memory, b'x', 16);
+    var state: GenSession = {sites:&sites[0], site_count:4, scratch:&scratch[0], mode:GenMode.Record,
+        linked:true, stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
+    var s = &state;
+    defer gen_session_close(s);
+    s.site_rows = alloc(GenSeq, 4);
+    require(s.site_rows != null, "Cannot allocate word reader sites");
+    fill(s.site_rows, 0, 4*sizeof(GenSeq));
+    require(bytes_append(&s.loan_image, memory, 16) && vector_push(&s.allocs,
+        init(GenAlloc){base:base, size:16, kind:GenAllocKind.Loan, ..default}) && gen_order_insert(s, 1),
+        "Cannot prepare word reader loan");
+    for (var id: u32 = 1; id <= 2; id++) {
+        require(gen_new_row(s, 1, 0, 0) == id, "Cannot record word address");
+        gen_row(s, id).value = base;
+    }
+    require(gen_begin_memory(s, 2, base, 1, 0) == 3 && gen_apply_load(s, 3, false)
+        && s.bytes_live == 1 && s.pages_live == 1 && gen_byte(s, base+7, false) == null
+        && check_byte_index(s) == 1, "The aligned word did not own exactly one reader");
+    s.mode = GenMode.Evaluate;
+    var edit: GenHeapEdit = {address:memory+7, before:b'x', after:b'y'};
+    for (var pass: usize = 0 .. 2) {
+        if pass != 0 { edit = s.heap_undo.data[0]; }
+        require(gen_heap_edits_set(s, &edit, 1) && gen_apply_heap_edits(s)
+            && s.queue.length == 1 && gen_pop(s) == 3 && gen_apply_load(s, 3, true)
+            && gen_row(s, 3).value == gen_scalar_from(s.loan_image.data, 8) && check_byte_index(s) == 1,
+            "The last byte missed its only word reader");
+    }
+    // The two-byte capture crosses a page. Byte seven has a word
+    // reader at the join and the adjacent byte has none.
+    s.cap_until = gen_label(s, 3);
+    gen_capture_clear(s);
+    require(gen_capture_bytes(s, base+7, 2, s.cap_until, false) && captured_bytes(s) == 1
+        && s.cap_address == base+7, "A crossing join lost its word reader or captured the adjacent byte");
+    gen_capture_clear(s);
+    s.cap_until = 0;
+    var found = false;
+    var key = base >> GenPageBits;
+    var index = gen_map_get(&s.page_map, key, &found);
+    require(found && !gen_block_idle(s, base+7, 1) && gen_block_idle(s, base-1, 1)
+        && gen_block_idle(s, base+8, 1), "A partial overlap or an adjacent byte has the wrong lifetime");
+    gen_wake_page(s, key, index, base+7, base+8, 0, GenNoValue);
+    require(s.queue.length == 1 && gen_pop(s) == 3, "A partial lifetime change skipped its word reader");
+    require(gen_transfer_displaced(s, 1, 2, gen_label(s, 3)) && s.queue.length == 0,
+        "An equal address woke its reader");
+    gen_row(s, 1).value = base+8;
+    gen_wake_users(s, 1);
+    require(s.queue.length == 0, "The old producer kept its word reader");
+    for (var pass: usize = 0 .. 3) {
+        var prior = gen_memory_address(gen_row(s, 3));
+        var addr = pass == 0 ? base+1 : pass == 1 ? base+8 : base;
+        gen_row(s, 2).value = addr;
+        gen_wake_users(s, 2);
+        require(s.queue.length == 1 && gen_pop(s) == 3 && gen_apply_load(s, 3, true)
+            && gen_memory_address(gen_row(s, 3)) == addr && gen_row(s, 3).value == gen_scalar_from(memory, 8)
+            && check_byte_index(s) == (pass == 0 ? 0 : 1), "Equal bytes lost the new word subscription");
+        // The array stays put. After a move across equal bytes, change
+        // the byte left behind and one newly selected byte independently.
+        // Only the new range may wake the load, including on undo.
+        var left = prior < addr ? prior : prior+7;
+        var entered = prior < addr ? addr+7 : addr;
+        for (var active: usize = 0 .. 2) {
+            var offset = convert(usize, (active == 0 ? left : entered)-base);
+            var change: GenHeapEdit = {address:memory+offset, before:b'x', after:b'y'};
+            var undo = s.heap_undo.length;
+            for (var reverse: usize = 0 .. 2) {
+                if reverse != 0 { change = s.heap_undo.data[undo]; }
+                require(gen_heap_edits_set(s, &change, 1) && gen_apply_heap_edits(s)
+                    && s.loan_image.data[offset] == change.after && s.heap_undo.length == undo+reverse+1,
+                    "Cannot edit a selected array in place");
+                if active != 0 {
+                    require(s.queue.length == 1 && gen_pop(s) == 3 && gen_apply_load(s, 3, true),
+                        "Array edit missed the current selection");
+                }
+                require(s.queue.length == 0 && gen_memory_address(gen_row(s, 3)) == addr
+                    && gen_row(s, 3).value == gen_scalar_from(s.loan_image.data+convert(usize, addr-base), 8),
+                    "Array edit kept a displaced reader or stale value");
+            }
+        }
+        for (var i: u64 = 0 .. 16) {
+            var b = gen_byte(s, base+i, false);
+            var should_read = pass == 0 && i >= 1 && i <= 8;
+            var count: usize = b == null ? 0 : gen_seq_length(&b.reads);
+            require(count == (should_read ? 1 : 0), "Wrong byte subscription after overlap");
+            gen_wake_readers(s, base+i, 0, true);
+            if base+i >= addr && base+i < addr+8 {
+                require(s.queue.length == 1 && gen_pop(s) == 3, "A moved word missed an input");
+            }
+            require(s.queue.length == 0, "The previous address still woke its load");
+        }
+    }
+    // A regular eight-byte reader and a grouped reader will retire
+    // together. The second store shadows byte zero, never byte seven.
+    s.mode = GenMode.Record;
+    require(gen_begin_access(s, 4, 1, base, 8, 0, 0, 0) == 4 && gen_apply_write(s, 4, false),
+        "Cannot record an ordinary reader over the word");
+    for (var store: u32 = 5; store <= 7; store += 2) {
+        var addr = store == 5 ? base+7 : base;
+        require(gen_begin_memory(s, 3, addr, 0, 0) == store, "Cannot record a partial word writer");
+        gen_row(s, store).value = b'x';
+        require(gen_apply_store(s, store, false) && gen_begin_memory(s, 2, base, 0, 0) == store+1
+            && gen_apply_load(s, store+1, false), "Cannot record the following word reader");
+    }
+    s.stop_label = gen_stop_label(s);
+    require(gen_build_base(s, true) && check_byte_index(s) == 3, "Missing mixed word readers");
+    gen_candidate_reset(s);
+    s.mode = GenMode.Evaluate;
+    gen_wake_readers(s, base+7, 0, true);
+    require(s.queue.length == 2 && gen_pop(s) == 3 && gen_pop(s) == 4, "The next byte writer did not bound a wake");
+    for (var pass: usize = 0 .. 2) {
+        gen_row(s, 5).value = pass == 0 ? b'y' : b'x';
+        require(gen_apply_store(s, 5, true) && s.queue.length == 2 && gen_pop(s) == 6 && gen_pop(s) == 8,
+            "A different byte's writer hid a grouped reader");
+        var word = gen_scalar_from(pass == 0 ? "xxxxxxxy" : "xxxxxxxx", 8);
+        require(gen_apply_load(s, 6, true) && gen_apply_load(s, 8, true)
+            && gen_row(s, 6).value == word && gen_row(s, 8).value == word, "Wrong current byte in grouped reads");
+    }
+    gen_retire_span(s, 4, 7, 4, false, true);
+    require(s.problem == null && gen_finish_candidate(s) && gen_accept(s) && s.bytes_live == 1
+        && check_byte_index(s) == 2 && gen_compact(s, 0) && s.live == 4 && check_byte_index(s) == 2,
+        "The word index lost a survivor while retiring overlapping byte readers");
+    s.mode = GenMode.Evaluate;
+    gen_wake_readers(s, base+7, 0, true);
+    require(s.queue.length == 2 && gen_pop(s) == 3 && gen_pop(s) == 4, "A displaced writer still blocked the rejoined load");
+    gen_row(s, 2).value = base+8;
+    gen_wake_users(s, 2);
+    require(s.queue.length == 1 && gen_pop(s) == 3 && gen_apply_load(s, 3, true), "Cannot move the surviving word");
+    gen_alloc(s, 1).size = 15;
+    gen_wake_alloc(s, 1, gen_label(s, 3), gen_label(s, 4));
+    require(s.queue.length == 1 && gen_pop(s) == 3 && !gen_apply_load(s, 3, true)
+        && s.problem == null && s.trap_row == 3 && !gen_live(s, 4) && s.bytes_live == 0
+        && check_byte_index(s) == 0 && gen_block_idle(s, base, 16),
+        "Faulting a word retained a reader at or after the trap");
+}
+
+
 // A run may merge with a previous dispatch. The first ID in the
 // compressed span is a later writer from the accepted history. Its
 // successor IDs belong to the new path, possibly in descending order.
@@ -2906,6 +3377,45 @@ fn check_seq_place(): void {
         var q = &gen_byte(&s, base+i, false).writes;
         require(q.one == convert(u64, gen_seq_length(q)-1), "A repeated append kept a stale insertion hint");
     }
+}
+
+// Three aligned readers of one word surround writes to lanes zero and
+// one. The first writer reads before writing. An ordinary reader of
+// lane three and an aligned reader on the next page have their own ranges.
+fn check_wake_ranges(): void {
+    var s: GenSession = {mode:GenMode.Evaluate, ..default};
+    defer gen_session_close(&s);
+    var base = GenHeapStart+convert(u64, GenPageSize)-8;
+    for (var id: u32 = 1; id <= 8; id++) {
+        require(gen_table_push(&s.rows, init(GenRow){label:convert(u64, id)*8, ..default}, GenRowPageBits),
+            "Cannot record wake range rows");
+    }
+    require(gen_write_range(&s, 1, base, 9, "abcdefghi") && gen_read_load(&s, 2, base, 8)
+        && gen_read_range(&s, 3, base, 1) && gen_write_range(&s, 3, base, 1, "a")
+        && gen_read_load(&s, 4, base, 8) && gen_write_range(&s, 5, base+1, 1, "b")
+        && gen_read_load(&s, 6, base, 8) && gen_read_range(&s, 7, base+3, 1)
+        && gen_read_load(&s, 8, base+8, 8), "Cannot record grouped wake ranges");
+
+    var wake: GenWakeRange = default;
+    var from = gen_label(&s, 2);
+    require(gen_wake_lane(&s, base, from, &wake) == from && s.queue.length == 2
+        && gen_wake_lane(&s, base+1, from, &wake) == gen_label(&s, 3)+1 && s.queue.length == 3
+        && gen_wake_lane(&s, base, from, &wake) == GenNoValue
+        && gen_wake_lane(&s, base+2, from, &wake) == gen_label(&s, 5)+1 && s.queue.length == 4
+        && gen_wake_lane(&s, base+3, from, &wake) == GenNoValue && s.queue.length == 5
+        && gen_wake_lane(&s, base+4, from, &wake) == GenNoValue
+        && gen_wake_lane(&s, base+8, from, &wake) == from && s.queue.length == 6,
+        "Repeated a covered word search or missed a wider reader interval");
+    require(gen_pop(&s) == 2 && gen_pop(&s) == 3 && gen_pop(&s) == 4 && gen_pop(&s) == 6
+        && gen_pop(&s) == 7 && gen_pop(&s) == 8, "Grouped wakes lost occurrence order");
+    require(gen_rewrite(&s, 1, base, 9, base, 9, "ABcdefghi") && s.queue.length == 3
+        && gen_pop(&s) == 2 && gen_pop(&s) == 3 && gen_pop(&s) == 4, "Ignored a partial writer at the wake boundary");
+    require(gen_rewrite(&s, 1, base, 9, base, 9, "ABCDefghI") && s.queue.length == 5
+        && gen_pop(&s) == 2 && gen_pop(&s) == 4 && gen_pop(&s) == 6 && gen_pop(&s) == 7 && gen_pop(&s) == 8,
+        "A covered word hid an ordinary or adjacent reader");
+    require(gen_rewrite(&s, 1, base, 9, base, 0, null) && s.queue.length == 6
+        && gen_pop(&s) == 2 && gen_pop(&s) == 3 && gen_pop(&s) == 4 && gen_pop(&s) == 6
+        && gen_pop(&s) == 7 && gen_pop(&s) == 8, "Shortening a writer lost its grouped reader interval");
 }
 
 // Move a writer right and back. Only the middle of the overlap
@@ -3278,12 +3788,12 @@ fn check_region_tail(): void {
     *s.site_rows = default;
     require(vector_push(&s.frames, 0) && gen_start_site_pass(&s), "Cannot begin a region tail");
     var q = s.site_rows;
-    for (var i: usize = 1; i <= 2*GenSeqSplit; i++) {
+    for (var i: usize = 1; i <= 2*GenSiteSplit; i++) {
         var row: GenRow = {site:1, label:convert(u64, i), ..default};
         require(gen_table_push(&s.rows, row, GenRowPageBits)
             && gen_index_new_site(&s, convert(u32, i), 1, 0, row.label), "Cannot index a region tail");
         var last = gen_seq_chunk(q, gen_seq_count(q)-1);
-        require(gen_entry_row(last.data[last.length-1]) == convert(u32, i) && s.seq_cost == gen_seq_cost(q)
+        require(gen_entry_row(gen_part_word(last, last.length-1)) == convert(u32, i) && s.seq_cost == gen_seq_cost(q)
             && s.seq_canon == check_site_bytes(i) && gen_seq_length(q) == i, "Wrong region tail order or storage");
     }
 }
@@ -3371,7 +3881,7 @@ fn check_join_sites(visits: usize): void {
     gen_wake_users(&s, 4);
     require(s.queue.length == 2 && gen_pop(&s) == 5 && gen_pop(&s) == join,
         "The replacement lost a reader or changed their order");
-    if visits == GenSeqSplit+GenSeqSplit/2 {
+    if visits == GenSeqSplit+GenSeqSplit/2 || visits == GenSiteSplit+GenSiteSplit/2 {
         // Restoring the later child first crosses an append capacity
         // boundary. Restoring the earlier child must keep them ordered.
         var q = &s.site_rows[1];
@@ -3394,35 +3904,44 @@ fn check_join_sites(visits: usize): void {
             require(gen_index_new_site(&s, id, 2, 4, convert(u64, id)), "Cannot append a replacement visit");
         }
         s.mode = GenMode.Idle;
-        require(s.seq_cost < held && s.seq_cost == gen_seq_cost(&s.site_rows[0])+gen_seq_cost(q) && s.seq_canon == canon
-            && q.chunks.length == 2 && q.chunks.data[0].length == GenSeqSplit-1 && q.chunks.data[1].length > 2
-            && gen_reaching(&s, 2, 0, GenNoValue) == join && gen_reaching(&s, 2, 4, GenNoValue) == join-1,
-            "Replacement tail lost a visit or allocated the recording's extra chunk");
-        // Open a gap at the start of the second chunk. Restoring one
-        // visit overflows its full neighbour and moves the insertion hint.
-        // Check the charge and the physical capacity on insertion and undo.
-        var packed = s.seq_cost;
-        var scope = gen_scope(&s, 4);
-        var middle = gen_entry_row(q.chunks.data[1].data[0]);
-        var label = convert(u64, middle);
-        var gap = gen_seq_canon(2)+check_site_bytes(visits-1);
-        require(gap == canon && held == gen_seq_canon(2)+gen_seq_canon(visits+1),
-            "An append split changed the packed site minimum");
-        require(gen_erase_key(&s, q, scope, label, label+1, null) == 2 && s.seq_cost == packed && s.seq_canon == gap,
-            "Lost storage or a charge at the packed boundary");
-        s.mode = GenMode.Region;
-        var p: GenPos = default;
-        require(gen_index_new_site(&s, middle, 2, 4, label) && q.chunks.length == 2 && q.chunks.data[0].length < GenSeqSplit-1
-            && s.seq_cost == packed && s.seq_cost == gen_seq_cost(&s.site_rows[0])+gen_seq_cost(q) && s.seq_canon == canon
-            && gen_after_hint(&s, q, scope, label+1, &p) && p.c == 1 && gen_entry_row(gen_seq_at(q, p)) == middle+2
-            && gen_reaching(&s, 2, 4, label) == middle-1 && gen_reaching(&s, 2, 4, label+1) == middle,
-            "Lost a visit or moved its hint outside the packed sequence");
-        s.mode = GenMode.Idle;
-        require(gen_erase_key(&s, q, scope, label, label, null) == 1 && s.seq_cost == packed && s.seq_canon == gap
-            && gen_reaching(&s, 2, 4, label+2) == middle-1 && gen_reaching(&s, 2, 4, label+3) == middle+2,
-            "Undo changed a neighbour or charge at the packed boundary");
+        if visits == GenSeqSplit+GenSeqSplit/2 {
+            require(q.chunks.length == 0 && q.flat.capacity == GenSiteSplit && s.seq_cost == held && held == canon
+                && s.seq_canon == canon && gen_reaching(&s, 2, 0, GenNoValue) == join
+                && gen_reaching(&s, 2, 4, GenNoValue) == join-1, "Replacement lost its compact flat block");
+            for (var id: u32 = 5; id < join; id++) {
+                require(gen_reaching(&s, 2, 4, convert(u64, id+1)) == id, "Compact restore reordered child visits");
+            }
+        } else {
+            require(s.seq_cost < held && s.seq_cost == gen_seq_cost(&s.site_rows[0])+gen_seq_cost(q) && s.seq_canon == canon
+                && q.chunks.length == 2 && q.chunks.data[0].length == GenSiteSplit-1 && q.chunks.data[1].length > 2
+                && gen_reaching(&s, 2, 0, GenNoValue) == join && gen_reaching(&s, 2, 4, GenNoValue) == join-1,
+                "Replacement tail lost a visit or allocated the recording's extra chunk");
+            // Open a gap at the start of the second chunk. Restoring one
+            // visit overflows its full neighbour and moves the insertion hint.
+            // Check the charge and the physical capacity on insertion and undo.
+            var packed = s.seq_cost;
+            var scope = gen_scope(&s, 4);
+            var middle = bits(u32*, q.chunks.data[1].data)[0];
+            var label = convert(u64, middle);
+            var gap = gen_seq_canon(2)+check_site_bytes(visits-1);
+            require(gap == canon && held == gen_seq_canon(2)+3*GenSeqBlockBytes+8*sizeof(GenSeqPart),
+                "An append split changed the packed site minimum");
+            require(gen_erase_key(&s, q, scope, label, label+1, null) == 2 && s.seq_cost == packed && s.seq_canon == gap,
+                "Lost storage or a charge at the packed boundary");
+            s.mode = GenMode.Region;
+            var p: GenPos = default;
+            require(gen_index_new_site(&s, middle, 2, 4, label) && q.chunks.length == 2 && q.chunks.data[0].length < GenSiteSplit-1
+                && s.seq_cost == packed && s.seq_cost == gen_seq_cost(&s.site_rows[0])+gen_seq_cost(q) && s.seq_canon == canon
+                && gen_after_hint(&s, q, scope, label+1, &p) && p.c == 1 && gen_entry_row(gen_seq_at(q, p)) == middle+2
+                && gen_reaching(&s, 2, 4, label) == middle-1 && gen_reaching(&s, 2, 4, label+1) == middle,
+                "Lost a visit or moved its hint outside the packed sequence");
+            s.mode = GenMode.Idle;
+            require(gen_erase_key(&s, q, scope, label, label, null) == 1 && s.seq_cost == packed && s.seq_canon == gap
+                && gen_reaching(&s, 2, 4, label+2) == middle-1 && gen_reaching(&s, 2, 4, label+3) == middle+2,
+                "Undo changed a neighbour or charge at the packed boundary");
+        }
     }
-    if visits == 3*GenSeqSplit {
+    if visits == 3*GenSiteSplit {
         // Site 2 can donate two blocks. A split at site 1 takes one.
         var donor = &s.site_rows[1];
         var target = &s.site_rows[0];
@@ -3440,16 +3959,16 @@ fn check_join_sites(visits: usize): void {
         require(vector_reserve(&target.chunks, 2), "Cannot reserve split directory");
         s.seq_cost += target.chunks.capacity*sizeof(vector(u64));
         var held: usize = 0;
-        for (var id = join+1; gen_seq_length(target) < GenSeqSplit; id++) {
+        for (var id = join+1; gen_seq_length(target) < GenSiteSplit; id++) {
             var row: GenRow = {site:1, serial:id, label:convert(u64, id), ..default};
-            if gen_seq_length(target)+1 == GenSeqSplit { held = s.seq_cost; s.memo_active = true; }
+            if gen_seq_length(target)+1 == GenSiteSplit { held = s.seq_cost; s.memo_active = true; }
             require(gen_table_push(&s.rows, row, GenRowPageBits) && gen_index_new_site(&s, id, 1, 0, row.label),
                 "Cannot grow first site across a split");
         }
         s.memo_active = false;
         require(s.memo_packed && donor.chunks.length == 4 && target.chunks.length == 2 && target.chunks.data[1].data == block
             && s.spare_chunks != null && s.seq_cost == held
-            && s.seq_canon == check_site_bytes(GenSeqSplit)+check_site_bytes(gen_seq_length(donor)),
+            && s.seq_canon == check_site_bytes(GenSiteSplit)+check_site_bytes(gen_seq_length(donor)),
             "Splice split lost the donated block or its charge");
         gen_dispose_spares(&s);
         require(s.spare_chunks == null && held-s.seq_cost == GenSeqSplit*sizeof(u64)
@@ -3741,7 +4260,7 @@ fn check_join_bytes(walk_old: bool, walk_replacement: bool): void {
     require(!gen_can_retire_sites(&s, 3, 5) && !gen_indexed_interval(&s, 3, 5, true)
         && gen_can_retire_sites(&s, 3, 4), "Missed the release boundary");
     gen_retire(&s, 4, false);
-    var threshold = 2*GenPageSize;
+    var threshold = 2*GenPageSlots;
     require(!gen_capture_index_fits(&s, threshold-1) && gen_capture_index_fits(&s, threshold),
         "Wrong scan budget for a sparse two-page capture");
     s.sched_sites = 1;
@@ -4509,6 +5028,102 @@ fn check_gap_link(s: GenSession*, tail: u64): u64 {
     return label-start;
 }
 
+// The middle sibling returns without a join. The next sibling and
+// the caller both visit it. Insert the first surviving caller visit
+// after recording the later one, then retire a nearer visit by label.
+fn check_decision_siblings(): void {
+    var sites: u32[1+8*GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Op));
+    sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Call));
+    sites[1+2*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Return));
+    sites[1+3*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Branch));
+    sites[1+3*GenericSiteWords+4] = 5;
+    sites[1+4*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Join));
+    sites[1+5*GenericSiteWords] = sites[1+3*GenericSiteWords];
+    sites[1+5*GenericSiteWords+4] = 7;
+    sites[1+6*GenericSiteWords] = sites[1+4*GenericSiteWords];
+    sites[1+7*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Tick));
+    var s: GenSession = {sites:&sites[0], site_count:8, mode:GenMode.Record, heap_dirty:GenNoValue, ..default};
+    defer gen_session_close(&s);
+    s.site_rows = alloc(GenSeq, 8);
+    require(s.site_rows != null, "Cannot allocate sibling sites");
+    fill(s.site_rows, 0, 8*sizeof(GenSeq));
+    var root = gen_new_row(&s, 1, 0, 0);
+    require(root != 0 && gen_new_row(&s, 5, 0, 0) != 0, "Missing previous caller join");
+    var d = gen_new_row(&s, 4, 0, 0);
+    var first = gen_new_row(&s, 6, 0, 0);
+    require(d != 0 && first != 0, "Missing nested decisions");
+    var hidden = 3*GenRebuildRows;
+    for (var i: usize = 0 .. hidden) {
+        require(gen_new_row(&s, i == GenJoinProbe ? 5 : 1, 0, 0) != 0, "Cannot record hidden path");
+    }
+    var buried = first+1+convert(u32, GenJoinProbe);
+    var inner = gen_new_row(&s, 7, 0, 0);
+    require(inner != 0, "Missing inner join");
+    for (var i: usize = 0 .. GenJoinProbe) { require(gen_new_row(&s, 1, 0, 0) != 0, "Cannot extend caller path"); }
+    var producer = gen_new_row(&s, 1, 0, 0);
+    var branches: u32[3] = default;
+    for (var i: usize = 0 .. countof(branches)) {
+        var call = gen_new_row(&s, 2, 0, 0);
+        require(call != 0 && gen_new_access(&s, call) != null && vector_push(&s.frames, call), "Cannot enter sibling");
+        branches[i] = gen_new_row(&s, 4, 0, 0);
+        require(branches[i] != 0 && (i == 1 || gen_new_row(&s, 5, 0, 0) != 0), "Missing sibling path");
+        var ret = gen_new_row(&s, 3, 0, 0);
+        require(ret != 0, "Cannot return from sibling");
+        gen_row(&s, call).incoming = ret;
+        s.frames.length--;
+    }
+    var last = gen_new_row(&s, 8, 0, 0);
+    var later = gen_new_row(&s, 5, 0, 0);
+    var reader = gen_new_row(&s, 1, 1, 0);
+    require(producer != 0 && last != 0 && later != 0 && reader != 0 && gen_set_operand(&s, reader, 0, producer, true),
+        "Missing crossing reader");
+    for (var i: usize = 0 .. GenJoinProbe) { require(gen_new_row(&s, 1, 0, 0) != 0, "Cannot extend surviving tail"); }
+    s.cursor = last;
+    var end = gen_new_row(&s, 5, 0, 0);
+    s.cursor = s.tail;
+    s.mode = GenMode.Evaluate;
+    require(end > later && gen_before(&s, end, later) && gen_decision_capture_join(&s, gen_row(&s, d), 5) == buried,
+        "Did not find the first caller visit before retirement");
+    require(gen_decision_capture_join(&s, gen_row(&s, branches[0]), 5) == branches[0]+1
+        && gen_decision_capture_join(&s, gen_row(&s, branches[2]), 5) == branches[2]+1, "Lost a sibling join");
+    require(gen_decision_capture_join(&s, gen_row(&s, branches[1]), 5) == 0, "Joined a later sibling after returning");
+    gen_retire_span(&s, first+1, inner-1, hidden, true, false);
+    require(s.problem == null && s.pending_run == first+1 && !gen_live(&s, buried) && (gen_row(&s, buried).flags & GenRetired) == 0,
+        "Missing deferred retirement inside the path");
+    require(gen_decision_capture_join(&s, gen_row(&s, d), 5) == end, "Missed the first live caller join in link order");
+    var empty: GenRun = default;
+    require(gen_decision_capture_join(&s, gen_row(&s, first), 7) == inner && gen_next_live(&s, first) == inner
+        && gen_capture_decision_rows(&s, inner, inner, 0, gen_label(&s, inner), &empty)
+        && empty.first == 0 && empty.last == 0 && empty.count == 0, "Hidden path left a nonempty interval");
+    s.cap_until = gen_label(&s, end);
+    var run: GenRun = default;
+    // Two inner boundaries, the caller's visits, and three complete
+    // calls of four, three and four rows. One reader crosses the join.
+    require(gen_capture_decision_rows(&s, first, end, 0, s.cap_until, &run)
+        && run.first == first && run.last == last && run.count == GenJoinProbe+15 && s.costs.stamp_walked == 0,
+        "Decision capture counted hidden rows or stamped the interval");
+    require(s.rebind.length == 1 && s.rebind.data[0].producer == producer, "Did not collect the crossing reader");
+    s.rebind.length = 0;
+    gen_retire(&s, inner+1, false);
+    gen_retire(&s, last, false);
+    run = default;
+    require(s.problem == null && s.pending_run == 0 && gen_capture_decision_rows(&s, first, end, 0, s.cap_until, &run)
+        && run.first == first && run.last == last-1 && run.count == GenJoinProbe+13,
+        "A hole changed the last live return or the displaced count");
+    gen_retire_span(&s, run.first, run.last, run.count, true, false);
+    require(s.problem == null && s.live == GenJoinProbe+6 && gen_next_live(&s, d) == end && gen_next_live(&s, end) == later
+        && gen_seq_length(&s.site_rows[4]) == 3, "Retiring siblings crossed the caller join");
+    require(gen_compare_rebind(&s, 0, false, false, s.cap_until) && gen_producer(&s, reader, 0) == root
+        && s.queue.length == 0, "Equal caller value lost the surviving reader");
+    gen_row(&s, producer).value++;
+    gen_wake_users(&s, producer);
+    require(s.queue.length == 0, "Displaced producer still woke the reader");
+    gen_row(&s, root).value++;
+    gen_wake_users(&s, root);
+    require(s.queue.length == 1 && gen_pop(&s) == reader, "Caller lost its transferred reader");
+}
+
 // A bounded probe of the kept ends must not count the replacement.
 fn check_join_gap(): void {
     var total = GenJoinProbe+3;
@@ -4550,6 +5165,7 @@ fn check_join_gap(): void {
     gen_row(&s, last-1).site = 1;
     require(gen_index_site(&s, last-1, 1, 0) && gen_decision_gap(&s, last-4, 1, &target) == 0,
         "Skipped an earlier visit to a repeated join");
+    require(gen_decision_capture_join(&s, gen_row(&s, last-4), 1) == 0, "Bypassed a possible indexed capture");
     s.memo_keep = 1;
     s.memo_start = 2;
     s.cursor = 1;
@@ -4571,6 +5187,22 @@ fn check_join_gap(): void {
     gen_row(&s, last).count = convert(u16, GenJoinProbe);
     require(!gen_join_consumers(&s, last) && gen_join_gap(&s, total, last) == total-2,
         "Counting a gap must not skip the users of a wide call");
+    var decision = gen_row(&s, last-4);
+    require(gen_decision_capture_join(&s, decision, 1) == last-1, "Skipped the first join after relabel");
+    gen_row(&s, last).frame = 1;
+    decision.frame = 1;
+    require(gen_decision_capture_join(&s, decision, 1) == last, "Joined another activation");
+    gen_row(&s, last).frame = 0;
+    decision.frame = 0;
+    s.threaded = true;
+    require(gen_decision_capture_join(&s, decision, 1) == 0, "Skipped a scheduled decision");
+    s.threaded = false;
+    s.sched_sites = last;
+    require(gen_decision_capture_join(&s, decision, 1) == 0, "Searched an incomplete site index");
+    s.sched_sites = 0;
+    s.trap_row = last;
+    require(gen_decision_capture_join(&s, decision, 1) == 0, "Skipped a trapped path");
+    s.trap_row = 0;
     s.retired_rows = 1;
     require(gen_join_gap(&s, total, last) == 0, "Counted through an earlier retirement");
     s.retired_rows = 0;
@@ -4666,7 +5298,7 @@ fn check_retired_return(): void {
 // A child visits the same site four splits' worth of times. When
 // the caller returns, its own visits go before those of the child.
 // This keeps the directory at eight slots where appending needs 16.
-fn check_site_blocks(caller: bool): void {
+fn check_site_blocks(caller: bool, split: usize): void {
     var s: GenSession = {mode:GenMode.Record, site_count:1, ..default};
     defer gen_session_close(&s);
     s.site_rows = alloc(GenSeq, 1);
@@ -4674,26 +5306,268 @@ fn check_site_blocks(caller: bool): void {
     var q = s.site_rows;
     *q = default;
     require(gen_table_push(&s.rows, init(GenRow){label:1, ..default}, GenRowPageBits), "Cannot create a child frame");
-    var total = 9*GenSeqSplit/2;
+    var total = 9*split/2;
     for (var n: usize = 1; n <= total; n++) {
-        var frame: u32 = caller && n > 4*GenSeqSplit ? 0 : 1;
+        var frame: u32 = caller && n > 4*split ? 0 : 1;
         var label = convert(u64, n+1);
         require(gen_table_push(&s.rows, init(GenRow){frame:frame, label:label, ..default}, GenRowPageBits)
             && gen_index_ordered_site(&s, convert(u32, n+1), 1, frame, label), "Cannot grow the site block test");
         check_record_blocks(&s);
     }
-    require(q.chunks.length == (caller ? 8 : 9) && q.chunks.capacity == (caller ? 8 : 16)
-        && s.seq_blocks == 5 && s.seq_canon == 5*GenSeqBlockBytes+8*sizeof(vector(u64)),
-        "A return and an append must share the safe lower bound");
-    require(gen_fit_seq(&s, q) && q.chunks.length == 5 && q.chunks.capacity == 8
-        && s.seq_cost == s.seq_canon, "Site fitting kept unneeded blocks");
+    if split == GenSeqSplit {
+        require(q.chunks.length == 4 && q.chunks.capacity == 8 && s.seq_blocks == 3
+            && s.seq_canon == 3*GenSeqBlockBytes+8*sizeof(vector(u64)), "Wrong original-size compact site");
+        require(gen_fit_seq(&s, q) && q.chunks.length == 3 && q.chunks.capacity == 8 && s.seq_cost == s.seq_canon,
+            "Original-size site retained spare blocks");
+    } else {
+        require(q.chunks.length == (caller ? 8 : 9) && q.chunks.capacity == (caller ? 8 : 16)
+            && s.seq_blocks == 5 && s.seq_canon == 5*GenSeqBlockBytes+8*sizeof(vector(u64)),
+            "A return and an append must share the safe lower bound");
+        require(gen_fit_seq(&s, q) && q.chunks.length == 5 && q.chunks.capacity == 8
+            && s.seq_cost == s.seq_canon, "Site fitting kept unneeded blocks");
+    }
     for (var n = total; n != 0; n--) {
         var p: GenPos = {c:gen_seq_count(q), ..default};
         require(gen_seq_prev(q, &p), "Lost a visit while shrinking the site");
         gen_seq_remove_at(&s, q, p);
-        var needed: usize = n-1 <= GenSeqSplit/2 ? 0 : (n-2)/(GenSeqSplit-1)+1;
+        var needed: usize = n-1 <= GenSeqSplit/2 ? 0 : (n-2)/(GenSiteSplit-1)+1;
         require(s.seq_blocks == needed && gen_seq_length(q) == n-1, "Stale site charge after a removal");
     }
+}
+
+// Denial alone works with the meter off. Only allocations made with
+// measurement active have a tracked payload and a counted release.
+// The source, directories and held edge pages predate this interval.
+fn check_compact_denied(s: GenSession*, q: GenSeq*, map: GenRowMap*, moves: GenIndexMoves*, deny: usize): void {
+    var before = payload;
+    require(check_peak && !before.active && refuse_at == 0, "Unexpected meter state before compact denial");
+    payload.active = true;
+    defer { payload.active = before.active; }
+    var partial: GenSeq = default;
+    var issued = convert(u64, deny-1);
+    var held = issued*convert(u64, GenSeqBlockBytes);
+    refuse_at = deny;
+    if moves == null {
+        // Rename takes a flat block, a directory, then an upper block.
+        require(!gen_move_seq(s, map, q, &partial) && refuse_at == 0 && s.problem != null,
+            "Did not refuse the selected compact allocation");
+        if deny == 3 { held = convert(u64, GenSeqBlockBytes+8*sizeof(GenSeqPart)); }
+    } else {
+        // Restoration visits the last chunk first. On failure the
+        // caller still owns the detached pages and the restored suffix.
+        require(!gen_restore_indexes(s, moves) && refuse_at == 0 && s.problem != null
+            && moves.pages != null && q.chunks.length == 2 && q.chunks.data[0].data == null
+            && (q.chunks.data[1].data != null) == (deny == 2),
+            "A denied restoration lost its partial ownership");
+        if deny == 2 {
+            var last = &q.chunks.data[1];
+            require(last.capacity == GenSiteSplit && last.length == GenSeqSplit+1
+                && bits(u32*, last.data)[GenSiteSplit-1] == 1, "A restored suffix lost its boundary");
+            for (var i: usize = 0 .. last.length) {
+                require(bits(u32*, last.data)[i] == convert(u32, GenSeqSplit+i+1),
+                    "A restored suffix changed its row IDs");
+            }
+        }
+    }
+    require(payload.allocations == before.allocations+issued && payload.releases == before.releases
+        && payload.resizes == before.resizes && payload.live == before.live+held,
+        "A compact denial missed a partial allocation");
+    if moves == null { gen_seq_dispose(null, &partial); }
+    else {
+        gen_drain_blocks(&moves.pages, true);
+        gen_seq_dispose(null, q);
+    }
+    require(payload.allocations == before.allocations+issued && payload.releases == before.releases+issued
+        && payload.resizes == before.resizes && payload.live == before.live,
+        "A compact denial retained a partial allocation");
+}
+
+// Index moves normally borrow grouped Wasm edge pages. The native
+// edge table has the same directory but allocates single pages there.
+// Give the two spare slots the storage the move routine expects.
+fn check_move_pages(s: GenSession*): void {
+    require(s.edges.pool == null && gen_table_reserve(&s.edges,
+        gen_page_start(GenSmallPages+1, GenEdgePageBits), GenEdgePageBits), "Cannot reserve index move pages");
+    var group = (convert(usize, 1) << (GenPageGrowth+GenEdgePageBits))*sizeof(GenEdge);
+    for (var i = GenSmallPages; i < s.edges.pages.length; i++) {
+        var bytes = (gen_page_units(i, GenEdgePageBits) << GenEdgePageBits)*sizeof(GenEdge);
+        if bytes < group {
+            var page = gen_page_new(null, group);
+            require(page != null, "Cannot provide a grouped edge page");
+            gen_page_free(null, bits(u8*, s.edges.pages.data[i]));
+            s.edges.pages.data[i] = bits(GenEdge*, page);
+            bytes = group;
+        }
+        // Slot zero belongs to the spare list. Check before writing
+        // any record, including on the denied restoration path.
+        require(GenIndexMovesPerPage >= 2 && (GenIndexMovesPerPage+1)*sizeof(GenIndexMove) <= bytes,
+            "An edge page is too small for the index moves");
+    }
+}
+
+// A compact site and a byte list exchange a physical block. Only the
+// former has an implicit zero byte. The source of a denied rename stays
+// usable until all partial output allocations have been released.
+fn check_compact_storage(deny: usize, restore: bool): void {
+    var s: GenSession = {mode:GenMode.Record, site_count:1, ..default};
+    defer gen_session_close(&s);
+    s.site_rows = alloc(GenSeq, 1);
+    require(s.site_rows != null, "Cannot reserve a compact site");
+    var q = s.site_rows;
+    *q = default;
+    require(sizeof(GenSeqPart) == sizeof(vector(u64)) && GenSiteSplit*sizeof(u32) == GenSeqBlockBytes,
+        "The compact site added directory storage");
+    var ids: u32[GenSiteSplit+2] = default;
+    for (var i: usize = 1 .. countof(ids)) {
+        var label = convert(u64, i);
+        ids[i] = convert(u32, i);
+        require(gen_table_push(&s.rows, init(GenRow){site:1, label:label, ..default}, GenRowPageBits)
+            && gen_index_ordered_site(&s, ids[i], 1, 0, label), "Cannot grow the compact source");
+        if i == GenSeqSplit || i == GenSiteSplit-1 {
+            require(q.chunks.length == 0 && q.flat.capacity == GenSiteSplit && q.flat.length == i
+                && s.seq_cost == GenSeqBlockBytes && gen_seq_retained_bytes(q) == s.seq_cost
+                && s.seq_canon == s.seq_cost && s.seq_blocks == 1, "Wrong compact promotion charge");
+            for (var j: usize = 0 .. i) {
+                require(bits(u32*, q.flat.data)[j] == convert(u32, j+1), "Lost an ID while narrowing");
+            }
+        }
+    }
+    var charge = 2*GenSeqBlockBytes+8*sizeof(GenSeqPart);
+    require(s.seq_cost == charge && s.seq_cost == gen_seq_retained_bytes(q) && s.seq_canon == charge
+        && q.chunks.length == 2 && q.chunks.data[0].length == GenSeqSplit
+        && q.chunks.data[1].length == GenSeqSplit+1, "Wrong first compact split");
+    var map: GenRowMap = {direct:{data:&ids[0], length:countof(ids), capacity:countof(ids)}, ..default};
+    if deny != 0 && !restore {
+        check_compact_denied(&s, q, &map, null, deny);
+        require(s.seq_cost == charge && gen_seq_retained_bytes(q) == charge, "Denied rename changed its source charge");
+        for (var i: usize = 1 .. countof(ids)) {
+            require(gen_reaching(&s, 1, 0, convert(u64, i+1)) == ids[i], "Denied rename changed the source site");
+        }
+        return;
+    }
+    check_move_pages(&s);
+    var moves: GenIndexMoves = {remaining:2, search:s.edges.pages.length, ..default};
+    var list: GenSpareChunk* = null;
+    gen_hold_chunks(&s.edges, &moves, q, &list);
+    require(moves.remaining == 0 && q.chunks.data[0].data == null && q.chunks.data[1].data == null,
+        "A compact chunk was never held");
+    gen_drain_blocks(&list, true);
+    if restore {
+        check_compact_denied(&s, q, &map, &moves, deny);
+        return;
+    }
+    require(gen_restore_indexes(&s, &moves) && gen_seq_retained_bytes(q) == charge
+        && bits(u32*, q.chunks.data[1].data)[GenSiteSplit-1] == 1, "A compact move lost its spare width");
+    for (var i: usize = 1 .. countof(ids)) {
+        require(gen_reaching(&s, 1, 0, convert(u64, i+1)) == ids[i], "Restoration changed a compact site");
+    }
+    // Rename the last entry onto a new slot. Preserve both chunk
+    // allocations and the boundary count across the in-place rename.
+    var storage = q.chunks.data[1].data;
+    ids[GenSiteSplit+1]++;
+    require(gen_table_push(&s.rows, init(GenRow){site:1, label:convert(u64, GenSiteSplit+1), ..default}, GenRowPageBits),
+        "Cannot add a compact destination row");
+    s.seq_cost = 0;
+    s.seq_canon = 0;
+    s.seq_blocks = 0;
+    require(gen_replace_seq(&s, &map, q) && q.chunks.data[1].data == storage
+        && bits(u32*, storage)[GenSeqSplit] == ids[GenSiteSplit+1]
+        && bits(u32*, storage)[GenSiteSplit-1] == 1 && s.seq_cost == charge && s.seq_canon == charge && s.seq_blocks == 2
+        && gen_reaching(&s, 1, 0, GenNoValue) == ids[GenSiteSplit+1], "Rename changed compact storage or lost a visit");
+    q.one = GenNoValue;
+    require(gen_erase_key(&s, q, 0, 1, GenNoValue, null) == GenSiteSplit+1
+        && s.spare_chunks == bits(GenSpareChunk*, storage) && q.flat.capacity == GenSiteSplit
+        && s.seq_cost == charge && s.seq_canon == 0, "Lost the compact donor");
+    q.one = 0;
+    for (var i: usize = 1; i <= GenSeqSplit; i++) {
+        require(gen_seq_insert(&s, &s.reads, (convert(u64, i) << 8) | 255), "Cannot refill a donated block");
+    }
+    require(s.spare_chunks == null && s.reads.chunks.data[1].data == storage
+        && s.reads.chunks.data[1].capacity == GenSeqSplit && s.seq_cost == charge+GenSeqBlockBytes+8*sizeof(GenSeqPart)
+        && s.seq_canon == gen_seq_canon(GenSeqSplit), "Recycling confused physical capacity and site capacity");
+    var p: GenPos = default;
+    for (var i: usize = 1; i <= GenSeqSplit; i++) {
+        require(gen_seq_at(&s.reads, p) == ((convert(u64, i) << 8) | 255), "The non-site list lost a payload byte");
+        gen_seq_next(&s.reads, &p);
+    }
+    for (var i: usize = 1 .. 10) {
+        require(gen_index_ordered_site(&s, convert(u32, i), 1, 0, convert(u64, i)), "Cannot reuse the pending site");
+    }
+    require(gen_fit_seq(&s, q) && q.flat.capacity == 16 && gen_seq_retained_bytes(q) == 16*sizeof(u64)
+        && s.seq_cost == s.seq_canon, "Compact flat did not return to small literals");
+    for (var i: usize = 0 .. 9) {
+        require(q.flat.data[i] == convert(u64, i+1) << 8, "Expanding a compact ID changed its word");
+    }
+}
+
+// Retire the prefix of a promoted flat. Another site's full block and
+// live rows keep the short site's old storage inside the slack budget.
+// Dense renaming can return it without touching the other allocation.
+fn check_promoted_remap(keep: usize, failure: usize): void {
+    var sites: u32[1+2*GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Op));
+    sites[1+GenericSiteWords] = sites[1];
+    var s: GenSession = {site_count:2, sites:&sites[0], mode:GenMode.Record, ..default};
+    defer gen_session_close(&s);
+    if sizeof(usize) == 8 { s.rows.pool = &s.pool; }
+    s.site_rows = alloc(GenSeq, 2);
+    require(s.site_rows != null, "Cannot reserve remap sites");
+    fill(s.site_rows, 0, 2*sizeof(GenSeq));
+    for (var site: u32 = 1; site <= 2; site++) {
+        var visits = site == 1 ? GenSeqSplit : GenSeqSplit+GenSeqSplit/2;
+        for (var i: usize = 0 .. visits) {
+            require(gen_new_row(&s, site, 0, 0) != 0, "Cannot promote a remap site");
+        }
+    }
+    var q = &s.site_rows[0];
+    var other = &s.site_rows[1];
+    var lost = GenSeqSplit-keep;
+    for (var i: usize = 0 .. lost) { gen_retire(&s, convert(u32, i+1), false); }
+    require(s.problem == null && s.live == keep+GenSeqSplit+GenSeqSplit/2 && q.flat.length == keep
+        && q.flat.capacity == GenSiteSplit && other.flat.capacity == GenSiteSplit
+        && s.seq_cost == 2*GenSeqBlockBytes && s.seq_cost-s.seq_canon <= s.live*sizeof(GenRow)/GenExcessShare,
+        "The promoted remap did not start inside its budget");
+    var address = q.flat.data;
+    var untouched = other.flat.data;
+    if failure != 0 {
+        // Fail the reservation, then in a separate case fail the final
+        // lookup after the temporary destination owns the mapped prefix.
+        var ids: u32[GenSeqSplit+1] = default;
+        for (var i: usize = 1; i <= keep; i++) { ids[lost+i] = convert(u32, i); }
+        var map: GenRowMap = {direct:{data:&ids[0], length:countof(ids), capacity:countof(ids)}, ..default};
+        // Dense compaction rebuilds all charges in site order.
+        s.seq_cost = 0; s.seq_canon = 0; s.seq_blocks = 0;
+        var before = payload;
+        require(check_peak && !before.active && refuse_at == 0, "Unexpected meter state before short remap");
+        if failure == 1 { refuse_at = 1; } else { ids[GenSeqSplit] = 0; }
+        payload.active = true;
+        var ok = gen_replace_seq(&s, &map, q);
+        payload.active = before.active;
+        var issued: u64 = failure == 1 ? 0 : 1;
+        require(!ok && refuse_at == 0 && s.problem != null
+            && strcmp(s.problem, failure == 1 ? "Cannot compact temporal history" : "Temporal history names a reclaimed row") == 0
+            && payload.allocations == before.allocations+issued && payload.releases == before.releases+issued
+            && payload.live == before.live && payload.resizes == before.resizes,
+            "A failed short remap lost its error or leaked the destination");
+        require(q.flat.data == address && q.flat.capacity == GenSiteSplit && q.flat.length == keep
+            && other.flat.data == untouched && gen_seq_retained_bytes(q) == GenSeqBlockBytes
+            && s.seq_cost == 0 && s.seq_canon == 0 && s.seq_blocks == 0, "A failed remap displaced its source");
+        check_site_lists(&s);
+        return;
+    }
+    gen_candidate_reset(&s);
+    require(gen_compact_dense(&s, 0), "Cannot compact promoted sites");
+    var small = keep <= GenSeqSplit/2;
+    var capacity = small ? gen_pushed_capacity(keep) : GenSiteSplit;
+    var blocks: usize = small ? 1 : 2;
+    require(q.flat.length == keep && q.flat.capacity == capacity && q.chunks.capacity == 0
+        && (small || q.flat.data == address) && other.flat.data == untouched && other.flat.capacity == GenSiteSplit
+        && s.seq_blocks == blocks && (s.rows.pool == null || gen_pool_blocks(&s) == blocks)
+        && s.seq_cost == s.seq_canon && s.seq_cost == gen_seq_retained_bytes(q)+gen_seq_retained_bytes(other),
+        "Dense remap kept a short site's block or rebuilt a site that fits");
+    check_site_lists(&s);
+    require(gen_reaching(&s, 1, 0, GenNoValue) == convert(u32, keep)
+        && gen_reaching(&s, 2, 0, GenNoValue) == convert(u32, s.live), "Dense remap lost a renamed endpoint");
 }
 
 fn check_middle_growth(): void {
@@ -4702,18 +5576,18 @@ fn check_middle_growth(): void {
     defer gen_seq_dispose(null, &q);
     require(gen_seq_first(&q, 1), "Cannot open an ordered set");
     for (var i: usize = 1 .. 16) {
-        require(gen_insert_grow(&s, &q, init(GenPos){c:0, at:i}, convert(u64, i+1)), "Cannot fill an ordered set");
+        require(gen_insert_grow(&s, &q, init(GenPos){c:0, at:i}, convert(u64, i+1), false), "Cannot fill an ordered set");
     }
     var middle: GenPos = {c:0, at:8};
     if check_peak {
         var data = q.flat.data;
         refuse_at = 1;
-        require(!gen_insert_grow(&s, &q, middle, 99) && refuse_at == 0 && q.flat.data == data && q.flat.length == 16
+        require(!gen_insert_grow(&s, &q, middle, 99, false) && refuse_at == 0 && q.flat.data == data && q.flat.length == 16
             && q.flat.capacity == 16 && s.seq_cost == gen_seq_canon(16), "A failed growth changed an ordered set");
     }
     // A smaller vector offsets part of a spare block's payload in
     // another set. Its header still belongs to the repair.
-    require(gen_insert_grow(&s, &q, middle, 99) && q.flat.capacity == 24 && q.flat.data[8] == 99 && q.flat.data[9] == 9
+    require(gen_insert_grow(&s, &q, middle, 99, false) && q.flat.capacity == 24 && q.flat.data[8] == 99 && q.flat.data[9] == 9
         && s.seq_cost == 24*sizeof(u64) && s.seq_canon == gen_seq_canon(17), "A middle insertion took a full doubling");
     if sizeof(usize) == 8 {
         var t: GenSession = {mode:GenMode.Record, ..default};
@@ -4722,7 +5596,7 @@ fn check_middle_growth(): void {
         var full = &t.reads;
         require(gen_seq_first(full, 1), "Cannot open a pooled set");
         for (var i: usize = 1 .. GenSeqSplit/2+1) {
-            require(gen_insert_grow(&t, full, init(GenPos){c:0, at:i}, convert(u64, i+1)), "Cannot grow a pooled set");
+            require(gen_insert_grow(&t, full, init(GenPos){c:0, at:i}, convert(u64, i+1), false), "Cannot grow a pooled set");
         }
         require(t.seq_blocks == 1 && gen_excess(&t).pool == 0, "Recording missed its first block");
         gen_seq_remove_at(&t, full, init(GenPos){c:0, at:1});
@@ -4730,7 +5604,7 @@ fn check_middle_growth(): void {
             "A spare block charged its header to the recording");
     }
     for (var i: usize = 17 .. 25) {
-        require(gen_insert_grow(&s, &q, init(GenPos){c:0, at:i}, convert(u64, i)), "Cannot append after a middle insertion");
+        require(gen_insert_grow(&s, &q, init(GenPos){c:0, at:i}, convert(u64, i), false), "Cannot append after a middle insertion");
     }
     require(q.flat.capacity == 32 && s.seq_cost == gen_seq_canon(25) && s.seq_cost == s.seq_canon,
         "A surviving set lost its original growth schedule");
@@ -4882,6 +5756,85 @@ fn check_direct_reader(deny: bool): void {
         && !gen_direct_reader(gen_row(&s, 2)), "A stale direct reader survived slot reuse");
 }
 
+// A load's memory subscription and its own user are independent. Test a
+// virtual address and the address it would collide with after narrowing.
+fn check_load_reader(deny: usize): void {
+    var sites: u32[1+2*GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Op));
+    sites[2] = 8;
+    sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Load)) | (1 << 16);
+    sites[2+GenericSiteWords] = 1;
+    var scratch: u8[8] = default;
+    var owner: GenGuest = default;
+    var s = &owner.run;
+    *s = {sites:&sites[0], site_count:2, scratch:&scratch[0], mode:GenMode.Record,
+        stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
+    defer gen_session_close(s);
+    s.site_rows = alloc(GenSeq, 2);
+    require(s.site_rows != null, "Cannot allocate load reader sites");
+    fill(s.site_rows, 0, 2*sizeof(GenSeq));
+    var low = GenericGlobalLimit+37;
+    var high = GenVirtual64Base+37;
+    var small = sizeof(usize) == 8 ? high : low;
+    var wide = sizeof(usize) == 8 ? low : high;
+    var image = convert(u64, bits(usize, "x"));
+    require(vector_push(&s.allocs, init(GenAlloc){base:small, size:1, kind:GenAllocKind.Global, image:image, ..default})
+        && gen_order_insert(s, 1)
+        && vector_push(&s.allocs, init(GenAlloc){base:wide, size:1, kind:GenAllocKind.Global, image:image, ..default})
+        && gen_order_insert(s, 2)
+        && vector_push(&s.allocs, init(GenAlloc){base:37, size:1, kind:GenAllocKind.Global, image:image, ..default})
+        && gen_order_insert(s, 3) && gen_new_row(s, 1, 0, 0) == 1, "Cannot record load addresses");
+    gen_row(s, 1).value = small;
+    require(gen_begin_memory(s, 2, small, 1, 0) == 2 && gen_apply_load(s, 2, false),
+        "Cannot record a load with a compact address");
+    var hashes: u64[3] = default;
+    require(tw_native_trace(&owner, &hashes[0], 3) == 2, "Cannot digest a fixed load");
+    var digest = hashes[1];
+    require(gen_new_row(s, 1, 1, 0) == 3 && gen_set_operand(s, 3, 0, 2, true) && s.edges.used == 0
+        && gen_direct_reader(gen_row(s, 2)) && gen_memory_address(gen_row(s, 2)) == small
+        && tw_native_trace(&owner, &hashes[0], 3) == 3 && hashes[1] == digest,
+        "Storing the consumer serial changed the load");
+    s.mode = GenMode.Evaluate;
+    var serial = gen_row(s, 3).serial;
+    require(gen_apply_load(s, 2, true) && gen_row(s, 2).access == serial, "A wake erased the load's consumer");
+    var previous = small;
+    var addresses: u64[3] = {37, wide, small};
+    for (var pass: usize = 0 .. countof(addresses)) {
+        var addr = addresses[pass];
+        var old = previous;
+        previous = addr;
+        gen_row(s, 1).value = addr;
+        if deny != 0 && deny == pass {
+            refuse_at = 1;
+            require(!gen_apply_load(s, 2, true) && refuse_at == 0 && s.problem != null
+                && gen_direct_reader(gen_row(s, 2)) == (pass == 1) && gen_memory_address(gen_row(s, 2)) == old
+                && s.edges.used == pass-1 && gen_seq_length(&gen_byte(s, old, false).reads) == 1,
+                "Denied address change lost the previous load");
+            var edge = gen_reader_edge(s, gen_row(s, 2), gen_row(s, 2).users);
+            require(edge.consumer == 3 && edge.serial == serial, "Denied address change lost the reader");
+            return;
+        }
+        require(gen_apply_load(s, 2, true) && s.queue.length == 0 && gen_row(s, 2).value == b'x'
+            && gen_direct_reader(gen_row(s, 2)) == (pass != 1) && s.edges.used == (pass == 1 ? 1 : 0)
+            && gen_memory_address(gen_row(s, 2)) == addr, "Load did not change address at equal bits");
+        gen_wake_readers(s, old, 0, true);
+        require(s.queue.length == 0, "A displaced address retained its reader");
+        gen_wake_readers(s, addr, 0, true);
+        require(s.queue.length == 1 && gen_pop(s) == 2, "Lost the new address subscription");
+        gen_wake_users(s, 2);
+        require(s.queue.length == 1 && gen_pop(s) == 3, "Lost the load's consumer");
+    }
+    require(gen_compact(s, 0) && gen_direct_reader(gen_row(s, 2)) && s.edges.used == 0
+        && gen_memory_address(gen_row(s, 2)) == small && tw_native_trace(&owner, &hashes[0], 3) == 3
+        && hashes[1] == digest, "Compaction lost a direct load reader");
+    gen_retire_span(s, 2, 3, 2, false, true);
+    require(gen_run_last(s, 2) == 3 && gen_reclaim(s) && s.problem == null,
+        "Retiring a compact address damaged its run");
+    gen_wake_readers(s, small, 0, true);
+    require(s.queue.length == 0, "A retired direct load kept a byte subscription");
+}
+
+
 // A fixed-width memory row owns an address even after its producer
 // changes. Keep two distinct high addresses with identical low halves.
 fn check_fixed_address(): void {
@@ -4942,9 +5895,24 @@ fn check_fixed_address(): void {
     require(gen_propagate(s, 0) && gen_memory_address(gen_row(s, 3)) == second && gen_memory_address(gen_row(s, 4)) == second
         && gen_value_at(s, first, GenNoValue) == b'x' && gen_value_at(s, second, gen_label(s, 4)) == b'A'
         && gen_value_at(s, second, GenNoValue) == b'B', "Fixed memory did not follow its new producer");
+    // Prime the slot at the same address, extent and pass in the other
+    // role. Neither kind of visit proves that the other has happened.
+    gen_capture_clear(s);
+    s.mark_pass = s.cap_epoch;
+    require(gen_range_room(s, 8) && s.recent_ranges.length == 8, "Cannot start a short range pass");
+    var recent = s.recent_ranges.data;
+    require(!gen_erased(s, second, 1, GenErasedWrites) && gen_erased(s, second, 1, GenErasedWrites),
+        "Lost the first range removal");
     require(gen_capture_row(s, gen_row(s, 3), gen_label(s, 4), false), "Cannot capture a fixed store");
+    require(s.recent_ranges.data == recent && s.recent_ranges.length == 8
+        && !gen_erased(s, second, 1, GenErasedWrites), "A capture claimed a removed writer");
+    require(gen_capture_bytes(s, second, 1, GenNoValue, false), "Cannot repeat an evicted capture");
     var found = false;
     require(captured_byte(s, second, &found) == b'A' && found, "Lost the fixed store at a join");
+    s.cap_epoch = maxof(u32);
+    gen_capture_clear(s);
+    require(s.cap_epoch == 1 && gen_capture_bytes(s, second, 1, GenNoValue, false)
+        && captured_byte(s, second, &found) == b'B' && found, "An expired capture survived epoch wrap");
     gen_retire_span(s, 3, 4, 2, false, true);
     var byte = gen_byte(s, second, false);
     require(s.problem == null && gen_run_last(s, 3) == 4 && byte != null
@@ -4958,6 +5926,327 @@ fn check_fixed_address(): void {
     var failed = gen_begin_memory(s, 3, 37, 0, 0);
     require(failed != 0 && !gen_apply_load(s, failed, false) && s.trap_row == failed
         && gen_memory_size(s, gen_row(s, failed)) == 0 && s.problem == null, "Faulted fixed memory retained a byte range");
+}
+
+// The advanced_release arm frees two bytes and places five in the same
+// aligned span. Only the first two stores overlap the old size. All three
+// already saw the new owner. Retained loads and the former release must
+// still follow it, including a load inserted earlier in this same edit.
+fn check_release_boundary(resize: bool, earlier: bool): void {
+    var sites: u32[1+5*GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Alloc));
+    sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Free));
+    sites[1+2*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Store)) | (2 << 16);
+    sites[2+2*GenericSiteWords] = 1;
+    sites[1+3*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Load)) | (1 << 16);
+    sites[2+3*GenericSiteWords] = 1;
+    sites[1+4*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Realloc));
+    var scratch: u8[8] = default;
+    var s: GenSession = {sites:&sites[0], site_count:5, scratch:&scratch[0], mode:GenMode.Record,
+        stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
+    defer gen_session_close(&s);
+    s.site_rows = alloc(GenSeq, 5);
+    require(s.site_rows != null, "Cannot allocate release sites");
+    fill(s.site_rows, 0, 5*sizeof(GenSeq));
+    var previous = gen_current();
+    gen_set_current(&s);
+    defer gen_set_current(previous);
+    var addr = bits(u8*, convert(usize, GenHeapStart));
+    require(tower_generic_alloc_v1(1, 1, 2, 0, 0) == 1
+        && tower_generic_load_v1(4, addr, 0) == 2 && tower_generic_load_v1(4, addr+1, 0) == 3
+        && tower_generic_free_v1(2, addr, 0) == 4 && gen_alloc(&s, 1).seen == 3,
+        "Cannot record readers of the first allocation");
+    s.mode = GenMode.Region;
+    var boundary: u32 = 2;
+    if earlier {
+        s.cursor = 1;
+        boundary = tower_generic_load_v1(4, addr+1, 0);
+        require(boundary == 5 && (gen_dispatch_flags(&s, boundary) & GenNew) != 0,
+            "Cannot insert a reader before the retained loads");
+    }
+    s.cursor = 1;
+    s.region_start = 1;
+    s.region_new = gen_ids_end(&s.dispatched);
+    var birth: u32 = 0;
+    if resize {
+        birth = tower_generic_realloc_v1(5, addr, 1, 5, 0, 0, 0);
+    } else {
+        require(tower_generic_free_v1(2, addr, 0) != 0, "Cannot advance the release");
+        birth = tower_generic_alloc_v1(1, 1, 5, 0, 0);
+    }
+    require(birth != 0 && gen_heap_made(&s, birth) == 2 && gen_row(&s, birth).value == GenHeapStart
+        && s.heap_released.length == 1 && s.heap_moved.length == 1, "Did not reuse the first span");
+    var middle: u32 = 0;
+    for (var i: usize = 0; i < 3; i++) {
+        scratch[0] = convert(u8, 65+i);
+        var row = tower_generic_store_v1(3, addr+i, 0, 0);
+        require(row != 0, "Cannot insert replacement stores");
+        if i == 1 { middle = row; }
+    }
+    // Make the first surviving label the smallest possible successor.
+    require(gen_row(&s, s.cursor).next == boundary && gen_before(&s, s.cursor, boundary),
+        "Replacement did not end beside the retained load");
+    gen_row(&s, boundary).label = gen_label(&s, s.cursor)+1;
+    var before = s.evaluated;
+    var unique = s.dispatch_count;
+    require(gen_propagate(&s, 0) && s.trap_row == 0 && s.retired_rows == 0
+        && gen_row(&s, 2).value == 65 && gen_row(&s, 3).value == 66
+        && (!earlier || gen_row(&s, boundary).value == 66) && gen_heap_released(&s, 4) == 2,
+        "Release missed a retained reader or the old release");
+    require(s.dispatch_count == unique+3 && s.evaluated == before+3+convert(u64, earlier),
+        "Repeated a fresh access after advancing a release");
+    s.mode = GenMode.Evaluate;
+    gen_wake_readers(&s, GenHeapStart+1, gen_label(&s, middle), false);
+    if earlier { require(s.queue.length == 2 && gen_pop(&s) == boundary, "Lost the inserted subscriber"); }
+    require(s.queue.length == 1 && gen_pop(&s) == 3 && s.problem == null, "Lost the retained subscriber");
+}
+
+
+// The second allocation's request also changed, so its row is already
+// queued when the earlier growth moves it to a different first fit.
+fn check_retained_alloc(): void {
+    var sites: u32[1+GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Alloc));
+    var scratch: u8[8] = default;
+    var s: GenSession = {sites:&sites[0], site_count:1, scratch:&scratch[0], mode:GenMode.Record,
+        stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
+    defer gen_session_close(&s);
+    s.site_rows = alloc(GenSeq, 1);
+    require(s.site_rows != null, "Cannot allocate retained placement site");
+    s.site_rows[0] = default;
+    var previous = gen_current();
+    gen_set_current(&s);
+    defer gen_set_current(previous);
+    require(tower_generic_alloc_v1(1, 1, 16, 0, 0) == 1 && tower_generic_alloc_v1(1, 1, 40, 0, 0) == 2
+        && gen_row(&s, 2).value == GenHeapStart+16, "Cannot record two allocations");
+    var retained = gen_heap_made(&s, 2);
+    gen_access(&s, gen_row(&s, 1).access).args[1] = 24;
+    gen_access(&s, gen_row(&s, 2).access).args[1] = 41;
+    s.mode = GenMode.Evaluate;
+    gen_queue(&s, 2);
+    gen_queue(&s, 1);
+    require(gen_propagate(&s, 0) && s.trap_row == 0 && s.live == 2 && s.heap_dirty == GenNoValue
+        && s.heap_top == GenHeapStart+80 && retained != 0 && gen_heap_made(&s, 2) == retained
+        && gen_alloc(&s, retained).size == 41 && gen_alloc(&s, retained).span == 48
+        && gen_row(&s, 2).value == GenHeapStart+32, "Wrong first fit after two changed requests");
+    require(s.dispatch_count == 2 && s.evaluated == 2, "Repeated a retained allocation at its former address");
+}
+
+// The allocator is virtual. These rows occupy all but 48 bytes of
+// its range, without copying or materializing the large span. The
+// last resize has no room, so no byte reader and no release. A later
+// change can invalidate the source or let it continue in place.
+enum ResizeChange: u8 { Shift, Continue, Oversize }
+fn check_unplaced_resize(fresh: bool, change: ResizeChange): void {
+    var sites: u32[1+2*GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Alloc));
+    sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Realloc));
+    var scratch: u8[8] = default;
+    var s: GenSession = {sites:&sites[0], site_count:2, scratch:&scratch[0], mode:GenMode.Record,
+        stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
+    defer gen_session_close(&s);
+    s.site_rows = alloc(GenSeq, 2);
+    require(s.site_rows != null, "Cannot allocate unplaced resize sites");
+    fill(s.site_rows, 0, 2*sizeof(GenSeq));
+    var previous = gen_current();
+    gen_set_current(&s);
+    defer gen_set_current(previous);
+    var grows = change == ResizeChange.Continue;
+    var first: u64 = fresh && !grows ? 24 : 16;
+    var second: u64 = fresh && grows ? 64 : 16;
+    require(tower_generic_alloc_v1(1, 1, first, 0, 0) == 1 && tower_generic_alloc_v1(1, 1, second, 0, 0) == 2
+        && tower_generic_alloc_v1(1, 1, GenHeapEnd-GenHeapStart-80, 0, 0) == 3 && gen_row(&s, 3).value != 0,
+        "Cannot record bounded heap events");
+    var span = change == ResizeChange.Oversize ? GenHeapEnd+1 : convert(u64, 64);
+    var id = gen_begin_access(&s, 2, GenHeapStart+16, 1, span, 0, 0, 0);
+    require(id == 4, "Cannot record final resize");
+    var ok = gen_apply_realloc(&s, id, false);
+    if !fresh {
+        require(ok && gen_row(&s, 4).value == 0 && gen_heap_released(&s, 4) == 0
+            && (gen_heap_made(&s, 4) == 0) == (change == ResizeChange.Oversize),
+            "Failed resize recorded the wrong lifetime");
+        var changed: u32 = grows ? 2 : 1;
+        gen_access(&s, gen_row(&s, changed).access).args[1] = grows ? 64 : 24;
+        s.mode = GenMode.Evaluate;
+        gen_queue(&s, changed);
+        require(gen_propagate(&s, 0), "Cannot repair the resize source");
+    }
+    require(s.problem == null && s.live == 4, "Lost the final resize");
+    if change == ResizeChange.Shift {
+        require(s.trap_row == 4 && (gen_row(&s, 4).flags & GenFault) != 0 && gen_next_live(&s, 4) == 0,
+            "Missed changed validity on an unplaced resize");
+    } else if grows {
+        require(s.trap_row == 0 && gen_row(&s, 4).value == GenHeapStart+16
+            && gen_heap_released(&s, 4) == gen_heap_made(&s, 2), "Missed a resize that now fits in place");
+    } else {
+        require(s.trap_row == 0 && gen_row(&s, 4).value == 0 && gen_heap_made(&s, 4) == 0,
+            "Oversize request acquired a placement dependency");
+    }
+}
+
+// Check the lifetime at a surviving address with no pointer edge.
+// Removing a birth exercises the ordinary cut and join. To test a
+// deferred movement, ask the heap to settle through the retained birth
+// while the guest still owns the cursor. Propagation must wait for it.
+fn check_heap_literal_boundary(mode: GenMode, write: bool, continuity: bool): void {
+    var sites: u32[1+4*GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Alloc));
+    sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Load)) | (1 << 16);
+    sites[2+GenericSiteWords] = 1;
+    sites[1+2*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Store)) | (2 << 16);
+    sites[2+2*GenericSiteWords] = 1;
+    sites[1+3*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Free)) | (1 << 16);
+    var scratch: u8[8] = default;
+    var s: GenSession = {sites:&sites[0], site_count:4, scratch:&scratch[0], mode:GenMode.Record,
+        stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
+    defer gen_session_close(&s);
+    s.site_rows = alloc(GenSeq, 4);
+    require(s.site_rows != null, "Cannot allocate lifetime test sites");
+    fill(s.site_rows, 0, 4*sizeof(GenSeq));
+    var previous = gen_current();
+    gen_set_current(&s);
+    defer gen_set_current(previous);
+    var addr = bits(u8*, convert(usize, GenHeapStart));
+    require(tower_generic_alloc_v1(1, 1, 16, 0, 0) == 1 && tower_generic_alloc_v1(1, 1, 40, 0, 0) == 2
+        && gen_row(&s, 2).value == GenHeapStart+16, "Cannot record the old heap position");
+    scratch[0] = 0;
+    var use = write ? tower_generic_store_v1(3, addr+24, 0, 0) : tower_generic_load_v1(2, addr+24, 0);
+    var producer: u32 = continuity ? 2 : 0;
+    require(use == 3 && tower_generic_free_v1(4, addr+16, producer) == 4, "Cannot record a fixed heap address");
+    var replacement: u32 = 0;
+    s.mode = mode;
+    if mode == GenMode.Evaluate {
+        var first = gen_ids_end(&s.dispatched);
+        gen_capture_clear(&s);
+        s.cap_until = gen_label(&s, 3);
+        require(gen_capture_row(&s, gen_row(&s, 2), s.cap_until, false), "Cannot capture a departing allocation");
+        gen_retire_span(&s, 2, 2, 1, true, false);
+        require(gen_compare(&s, first, 1, 3, 0, false, false, true), "Cannot compare a departing allocation");
+    } else {
+        s.cursor = 1;
+        var size: u64 = continuity ? 9 : 1;
+        require(tower_generic_alloc_v1(1, 1, size, 0, 0) == 5 && gen_row(&s, 5).value == GenHeapStart+16
+            && gen_heap_valid(&s, gen_label(&s, 3)) && gen_row(&s, 2).value == GenHeapStart+32
+            && s.heap_moved.length == 1 && s.trap_row == 0, "Cannot defer a heap move");
+        if continuity {
+            // The last byte of the replacement is still zero. Even
+            // so, the access at +24 must now observe its lifetime.
+            replacement = gen_heap_made(&s, 5);
+            require(gen_propagate(&s, 0) && s.trap_row == 0 && s.live == 5 && replacement != 0
+                && gen_value_at(&s, GenHeapStart+24, GenNoValue) == 0 && gen_alloc(&s, replacement).seen == 3
+                && gen_arg(&s, 4, 0) == GenHeapStart+32 && gen_heap_released(&s, 4) == gen_heap_made(&s, 2),
+                "Lost a fixed address at an equal-valued change of owner");
+            require(gen_finish_candidate(&s) && gen_accept(&s), s.problem ?? "Cannot publish changed ownership");
+            gen_access(&s, gen_row(&s, 5).access).args[1] = 8;
+            s.mode = GenMode.Evaluate;
+            gen_queue(&s, 5);
+        }
+    }
+    require(gen_propagate(&s, 0) && s.trap_row == 3 && (gen_row(&s, 3).flags & GenFault) != 0
+        && gen_next_live(&s, 3) == 0 && !gen_live(&s, 4) && s.live == (mode == GenMode.Evaluate ? 2 : 4),
+        mode == GenMode.Evaluate ? "Missed a retired heap address fault" : "Missed a deferred heap address fault");
+    if continuity {
+        require(gen_heap_made(&s, 5) == replacement && gen_alloc(&s, replacement).size == 8
+            && gen_alloc(&s, replacement).span == 16, "Changed the replacement span on a one-byte shrink");
+    }
+}
+
+// A literal address has no edge to the moving allocation. Its byte
+// stays zero, but it leaves the valid range. Check a moving realloc
+// already queued by the old release and an independent later birth.
+fn check_heap_literal_alias(fresh: bool, copies: bool): void {
+    var sites: u32[1+3*GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Realloc)) | (3 << 16);
+    sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Load)) | (1 << 16);
+    sites[2+GenericSiteWords] = 1;
+    sites[1+2*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Free)) | (1 << 16);
+    var scratch: u8[8] = default;
+    var s: GenSession = {sites:&sites[0], site_count:3, scratch:&scratch[0], mode:GenMode.Record,
+        stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
+    defer gen_session_close(&s);
+    s.site_rows = alloc(GenSeq, 3);
+    require(s.site_rows != null, "Cannot allocate literal address sites");
+    fill(s.site_rows, 0, 3*sizeof(GenSeq));
+    var previous = gen_current();
+    gen_set_current(&s);
+    defer gen_set_current(previous);
+    var addr = bits(u8*, convert(usize, GenHeapStart));
+    var initial: u64 = fresh ? 24 : 16;
+    require(tower_generic_realloc_v1(1, null, 1, initial, 0, 0, 0) == 1
+        && tower_generic_realloc_v1(1, copies ? addr : null, 1, 40, convert(u32, copies), 0, 0) == 2
+        && gen_row(&s, 2).value == GenHeapStart+gen_heap_span(initial), "Wrong literal address placement");
+    var reader = tower_generic_load_v1(2, addr+24, 0);
+    if fresh {
+        require(reader == 0, "Fresh literal address did not fault");
+    } else {
+        require(reader == 3 && gen_row(&s, 3).value == 0 && tower_generic_free_v1(3, addr+16, 2) == 4,
+            "Cannot record a literal address reader");
+        gen_access(&s, gen_row(&s, 1).access).args[2] = 24;
+        s.mode = GenMode.Evaluate;
+        gen_queue(&s, 1);
+        require(gen_propagate(&s, 0) && gen_row(&s, 2).value == GenHeapStart+32,
+            "Cannot move the allocation away from a literal address");
+    }
+    require(s.problem == null && s.trap_row == 3 && (gen_row(&s, 3).flags & GenFault) != 0
+        && s.live == 3 && gen_next_live(&s, 3) == 0,
+        copies ? "Missed a literal address fault on realloc" : "Missed a literal address fault on a later birth");
+}
+
+// Like slot_growth ADE -> BDE and back. Resizing the source wakes
+// the second realloc and moves its destination, even though the
+// destination span, copied byte and subscriber's value stay equal.
+fn check_retained_realloc(grow: bool): void {
+    var sites: u32[1+4*GenericSiteWords] = default;
+    sites[1] = convert(u32, bits(u8, GenericKind.Realloc)) | (3 << 16);
+    sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Store)) | (2 << 16);
+    sites[2+GenericSiteWords] = 1;
+    sites[1+2*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Load)) | (1 << 16);
+    sites[2+2*GenericSiteWords] = 1;
+    sites[1+3*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Free)) | (1 << 16);
+    var scratch: u8[8] = default;
+    var s: GenSession = {sites:&sites[0], site_count:4, scratch:&scratch[0], mode:GenMode.Record,
+        stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
+    defer gen_session_close(&s);
+    s.site_rows = alloc(GenSeq, 4);
+    require(s.site_rows != null, "Cannot allocate retained resize sites");
+    fill(s.site_rows, 0, 4*sizeof(GenSeq));
+    var previous = gen_current();
+    gen_set_current(&s);
+    defer gen_set_current(previous);
+    var addr = bits(u8*, convert(usize, GenHeapStart));
+    var before: u64 = grow ? 16 : 24;
+    var after: u64 = grow ? 24 : 16;
+    var old = GenHeapStart+gen_heap_span(before);
+    var next = GenHeapStart+gen_heap_span(after);
+    var dest = bits(u8*, convert(usize, old));
+    require(tower_generic_realloc_v1(1, null, 1, before, 0, 0, 0) == 1
+        && gen_row(&s, 1).value == GenHeapStart, "Cannot record a resize source");
+    scratch[0] = 65;
+    require(tower_generic_store_v1(2, addr, 1, 0) == 2
+        && tower_generic_realloc_v1(1, addr, 1, 40, 1, 0, 0) == 3
+        && gen_row(&s, 3).value == old && tower_generic_load_v1(3, dest, 3) == 4
+        && gen_row(&s, 4).value == 65 && tower_generic_free_v1(4, dest, 3) == 5,
+        "Cannot record a moving resize and its readers");
+    var retained = gen_heap_made(&s, 3);
+    gen_access(&s, gen_row(&s, 1).access).args[2] = after;
+    s.mode = GenMode.Evaluate;
+    gen_queue(&s, 1);
+    require(gen_propagate(&s, 0) && s.trap_row == 0 && s.retired_rows == 0
+        && gen_heap_made(&s, 3) == retained && gen_heap_released(&s, 5) == retained
+        && gen_heap_released(&s, 3) == gen_heap_made(&s, 1), "Lost a retained resize or its releases");
+    var effect = gen_access(&s, gen_row(&s, 3).access);
+    require(effect.addr == next && effect.src == GenHeapStart && effect.size == gen_heap_span(after)
+        && effect.src_size == effect.size && gen_row(&s, 3).value == next && gen_memory_address(gen_row(&s, 4)) == next
+        && gen_row(&s, 4).value == 65 && gen_value_at(&s, next, GenNoValue) == 65
+        && gen_value_at(&s, old, GenNoValue) == 0, "Copied to the former resize destination");
+    require(s.dispatch_count == 5 && s.evaluated == 5, "Repeated a retained resize at its former address");
+    s.mode = GenMode.Evaluate;
+    gen_wake_readers(&s, old, gen_label(&s, 3), false);
+    require(s.queue.length == 0, "Kept the displaced resize reader");
+    gen_wake_readers(&s, next, gen_label(&s, 3), false);
+    require(s.queue.length == 1 && gen_pop(&s) == 4, "Lost the transferred resize reader");
+    gen_wake_readers(&s, GenHeapStart, gen_label(&s, 2), false);
+    require(s.queue.length == 1 && gen_pop(&s) == 3 && s.problem == null, "Lost the resize source reader");
 }
 
 // Retire two rows but only one allocation. The next allocation reuses
@@ -5026,7 +6315,6 @@ fn check_heap_remap(): void {
 // Try a partial head above a full page, then exhaust the supply.
 // Leave one live block in place and check every word after the move.
 fn check_index_moves(partial: bool): void {
-    if sizeof(usize) != 4 { return; }
     var s: GenSession = default;
     defer gen_session_close(&s);
     var q = &s.reads;
@@ -5040,9 +6328,10 @@ fn check_index_moves(partial: bool): void {
         require(gen_seq_append(&s, q, convert(u64, i+1)), "Cannot append index word");
     }
     s.memo_active = false;
-    require(q.chunks.length == blocks && gen_table_reserve(&s.edges,
-        gen_page_start(GenSmallPages+1, GenEdgePageBits), GenEdgePageBits), "Cannot allocate index move pages");
+    require(q.chunks.length == blocks, "Wrong number of index move blocks");
+    check_move_pages(&s);
     var saved = q.chunks.data[blocks-1].data;
+    foreach (var &chunk in &q.chunks) { chunk.data[GenSeqSplit-1] = (convert(u64, 17) << 40) | chunk.data[0]; }
     var charge = gen_seq_cost(q);
     var old: GenSpareChunk* = null;
     var moves: GenIndexMoves = default;
@@ -5067,7 +6356,8 @@ fn check_index_moves(partial: bool): void {
         "Cannot recover index storage");
     var word: u64 = 0;
     foreach (var &chunk in &q.chunks) {
-        require(chunk.data != null, "Index move lost a block");
+        require(chunk.data != null && chunk.data[GenSeqSplit-1] == ((convert(u64, 17) << 40) | chunk.data[0]),
+            "Index move lost a block or its spare word");
         for (var i: usize = 0 .. chunk.length) {
             word++;
             require(chunk.data[i] == word, "Index move changed visit order");
@@ -5292,7 +6582,7 @@ fn check_byte_pack(rename: bool): void {
 
 // Keep an output and a reader beyond the retired run. Refill all but
 // one spare page, retire again, then take every page including that one.
-fn check_detached_pages(break_owner: bool, direct: bool): void {
+fn check_detached_trial(break_owner: bool, direct: bool, larger: bool): void {
     var owner: GenGuest = {accepted:1, latest:1, ..default};
     var s = &owner.run;
     s.site_count = 1;
@@ -5308,7 +6598,7 @@ fn check_detached_pages(break_owner: bool, direct: bool): void {
     require(s.site_rows != null, "Cannot allocate detached site");
     s.site_rows[0] = default;
     var page = convert(u32, convert(usize, 1) << GenRowPageBits);
-    var gap = 20*page;
+    var gap = larger ? 40*page : 20*page;
     // The smaller contraction lists the retired rows and can still sweep
     // at publication, including after a partial refill.
     var kept: u32 = direct ? 12 : 3;
@@ -5382,7 +6672,10 @@ fn check_detached_pages(break_owner: bool, direct: bool): void {
             require(!tw_native_accept(&owner, revision) && s.problem != null
                 && strcmp(s.problem, "Temporal sweep found a pending or unowned output") == 0
                 && owner.pending == revision, "Accepted a detached output with no owner");
-            if sizeof(usize) == 4 {
+            if sizeof(usize) == 4 && !larger {
+                require(s.site_rows[0].chunks.length == 0 && s.site_rows[0].flat.capacity == GenSiteSplit
+                    && s.site_rows[0].flat.data != null, "The unsplit compact site lost its allocation on failure");
+            } else if sizeof(usize) == 4 {
                 require(s.site_rows[0].chunks.length != 0 && s.site_rows[0].chunks.data[0].data == null,
                     "Failed publication did not exercise borrowed reader storage");
             }
@@ -5852,13 +7145,457 @@ fn check_display_interval(erase_only: bool, empty: bool, empty_prefix: bool, gro
 
 enum SignalCase: u8 {
     Compacted, MissedTry, PriorPermit, ChangedTry, SingleRemoval,
-    IntervalRemoval, Wait, Observed, Immediate, Dead, SplitSite, OtherHandle
+    IntervalRemoval, Wait, Observed, Immediate, Dead, SplitSite, OtherHandle,
+    RemovePost, InsertPost, LaterJoin, ManyUses, HiddenHandle, HandleCollision,
+    PendingHandles, EqualCounts, CancelSeek, Retarget, BlockedUse, LaterOpen,
+    LaterFault, LaterLimit, InterruptedSeek, CutSeek, MixedPrefix, LongOther,
+    FramePrefix, HiddenFrame, HiddenLong, LongLimit, RecoverLimit
+}
+
+// The first try consumes the difference. Its reader observes the new
+// result and no later operation needs a changed input. Number the close
+// before the tries by site so that only occurrence order is correct.
+fn check_signal_tail(s: GenSession*, signal: u8*, path: SignalCase, tail: usize): void {
+    var insert = path == SignalCase.InsertPost;
+    var keep = gen_new_row(s, 6, 0, 0);
+    require(keep != 0, "Cannot record the conditional post");
+    if !insert { require(tower_generic_sync_v1(2, signal, null, 1, 0) != 0, "Cannot record a conditional permit"); }
+    var join = gen_new_row(s, 4, 0, 0);
+    var take = tower_generic_sync_v1(5, signal, null, 1, 0);
+    var reader = gen_new_row(s, 7, 1, 0);
+    require(join != 0 && take != 0 && gen_row(s, take).value == convert(u64, !insert) && reader != 0
+        && gen_set_operand(s, reader, 0, take, true), "Cannot bind the observed permit");
+    if path == SignalCase.LaterJoin {
+        join = gen_new_row(s, 4, 0, 0);
+        require(join != 0, "Cannot record the later equal join");
+    }
+    for (var i: usize = 0 .. tail) { require(gen_new_row(s, 7, 0, 0) != 0, "Cannot extend the unrelated tail"); }
+    var again = tower_generic_sync_v1(5, signal, null, 1, 0);
+    var close = tower_generic_sync_v1(3, signal, null, 1, 0);
+    require(again != 0 && close != 0, "Cannot record the final signal uses");
+    s.scheduling = false;
+    gen_signal_seal(s);
+    gen_candidate_reset(s);
+    s.cursor = keep;
+    if insert {
+        s.mode = GenMode.Region;
+        s.region_start = keep;
+        s.region_join = 4;
+        s.region_new = gen_ids_end(&s.dispatched);
+        require(tower_generic_sync_v1(2, signal, null, 1, 0) != 0 && s.sched_region, "Cannot adopt the inserted post");
+    } else {
+        require(gen_sched_begin(s, keep, keep, 0, false, false) && gen_sched_resume_fiber(s, 0), "Cannot remove a post");
+    }
+    require(tower_generic_join_v1(4) == 0 && s.sched_done && s.sched_match == join && s.problem == null,
+        "Missed the first equal join or the immediate permit join");
+    if path == SignalCase.LaterJoin {
+        require(s.permit_at == 0, "A partial join hid a later exact match");
+        return;
+    }
+    require(s.sched_chains.length == 0 && s.sched_old_sync == 3 && s.permit_seek && s.permit_at != 0
+        && s.sched_events.length == s.permit_at+2 && s.sched_events.data[s.permit_at].row == close
+        && s.sched_events.data[s.permit_at+1].row == take && s.sched_events.data[s.permit_at+1].chain != 0,
+        "Indexed the unrelated tail or lost a permit site head");
+    require(gen_sched_end(s) && s.permit_changes.length == 1 && s.permit_changes.data[0].last == close
+        && s.queue.length == 1 && gen_pop(s) == take && gen_sched_sync(s, take)
+        && gen_row(s, take).value == convert(u64, insert) && s.permit_changes.length == 0
+        && s.queue.length == 1 && gen_pop(s) == reader && gen_producer(s, reader, 0) == take,
+        "Lost the changed permit reader or propagated past convergence");
+}
+
+// A/B/A all arrive before their initially empty site is indexed. Removing
+// B and renumbering the survivors cannot revive the old uniformity proof.
+fn check_pending_permit_sites(s: GenSession*, a: u8*, b: u8*, other: u32): void {
+    var keep = s.cursor;
+    require(gen_new_row(s, 7, 0, 0) != 0, "Cannot leave an old site behind the replacement");
+    s.scheduling = false;
+    gen_candidate_reset(s);
+    s.cursor = keep;
+    require(gen_sched_begin(s, keep, keep, 0, false, false) && gen_sched_resume_fiber(s, 0)
+        && tower_generic_sync_v1(5, a, null, 1, 0) != 0, "Cannot start an unindexed signal site");
+    var middle = tower_generic_sync_v1(5, b, null, other, 0);
+    var bit = gen_sync_site_bit(5);
+    require(middle != 0 && tower_generic_sync_v1(5, a, null, 1, 0) != 0
+        && s.sched_sites != 0 && gen_seq_length(&s.site_rows[4]) == 0 && (s.sync_mixed & bit) == 0
+        && gen_index_pending(s) && (s.sync_mixed & bit) != 0, "Missed an interior pending handle");
+    require(gen_sched_end(s) && gen_finish_candidate(s) && gen_accept(s), "Cannot accept a mixed signal site");
+    require(gen_seq_length(&s.site_rows[4]) == 3, "Lost a pending use before retirement");
+    middle = gen_entry_row(gen_part_word(gen_seq_chunk(&s.site_rows[4], 0), 1));
+    s.mode = GenMode.Evaluate;
+    gen_wake_users(s, other);
+    require(s.queue.length == 1 && gen_pop(s) == middle && gen_producer(s, middle, 0) == other,
+        "The second handle did not own the middle use");
+    gen_retire(s, middle, false);
+    require(s.problem == null && s.retired_listed == 1 && s.retired_rows == 1 && gen_finish_candidate(s)
+        && gen_accept(s), s.problem ?? "Cannot publish the individual signal retirement");
+    require(s.retired_listed == 0 && s.retired_rows == 0 && gen_compact(s, 0),
+        s.problem ?? "Cannot compact the published signal history");
+    require((s.sync_mixed & bit) != 0 && gen_seq_length(&s.site_rows[4]) == 2
+        && gen_seq_length(&s.site_rows[0]) == 2, "Lost the mixed-site mark while collecting the history");
+    var opens = gen_seq_chunk(&s.site_rows[0], 0);
+    var uses = gen_seq_chunk(&s.site_rows[4], 0);
+    var producer = gen_entry_row(gen_part_word(opens, 0));
+    var first = gen_entry_row(gen_part_word(uses, 0));
+    var last = gen_entry_row(gen_part_word(uses, 1));
+    s.mode = GenMode.Evaluate;
+    gen_wake_users(s, gen_entry_row(gen_part_word(opens, 1)));
+    require(s.queue.length == 0, "The retired middle use kept a reader");
+    gen_wake_users(s, producer);
+    require(gen_producer(s, first, 0) == producer && gen_producer(s, last, 0) == producer
+        && s.queue.length == 2 && gen_pop(s) == first && gen_pop(s) == last, "Collection lost a surviving reader");
+}
+
+// A changed input survives the first successful try. The next try at
+// that site lies beyond many operations on a different signal. A third
+// set of visits follows convergence and must never enter the event list.
+fn check_permit_stream(s: GenSession*, a: u8*, path: SignalCase, tail: usize): void {
+    var other: u32 = 0;
+    var collision = path == SignalCase.HandleCollision;
+    var opens: usize = collision ? 64 : 1;
+    for (var i: usize = 0 .. opens) {
+        other = tower_generic_sync_v1(1, null, null, 0, 0);
+        require(other != 0, "Cannot open an unrelated signal");
+    }
+    var second = gen_row(s, other).value;
+    var b = bits(u8*, convert(usize, second));
+    require((gen_sync_slot(GenHandleBase) == gen_sync_slot(second)) == collision, "Unexpected signal handle slots");
+    if path == SignalCase.PendingHandles { check_pending_permit_sites(s, a, b, other); return; }
+    var hidden = path == SignalCase.HiddenHandle;
+    var equal = path == SignalCase.EqualCounts;
+    var retarget = path == SignalCase.Retarget;
+    var source = gen_new_row(s, 7, 0, 0);
+    require(source != 0, "Cannot record a signal producer");
+    gen_row(s, source).value = GenHandleBase;
+    var two = !equal && !retarget && !hidden;
+    if two { require(tower_generic_sync_v1(2, a, null, 1, 0) != 0, "Cannot keep a second permit"); }
+    var keep = gen_new_row(s, 6, 0, 0);
+    require(keep != 0 && tower_generic_sync_v1(2, a, null, 1, 0) != 0, "Cannot record the displaced permit");
+    if equal { require(tower_generic_sync_v1(5, a, null, 1, 0) != 0, "Cannot balance the old path"); }
+    var join = gen_new_row(s, 4, 0, 0);
+    var first: u32 = 0;
+    if two { first = tower_generic_sync_v1(5, a, null, 1, 0); }
+    var unrelated: u32 = hidden ? 5 : 8;
+    for (var i: usize = 0 .. tail) {
+        require(tower_generic_sync_v1(unrelated, b, null, other, 0) != 0, "Cannot extend the unrelated visits");
+    }
+    var take = tower_generic_sync_v1(5, a, null, source, 0);
+    var reader = gen_new_row(s, 7, 1, 0);
+    require(join != 0 && (!two || first != 0) && take != 0 && reader != 0 && gen_set_operand(s, reader, 0, take, true)
+        && gen_row(s, take).value == convert(u64, !equal), "Cannot observe the changing permit");
+    for (var i: usize = 0 .. tail) {
+        require(tower_generic_sync_v1(5, hidden ? b : a, null, hidden ? other : 1, 0) != 0, "Cannot append later tries");
+    }
+    var close = tower_generic_sync_v1(3, a, null, 1, 0);
+    require(close != 0 && tower_generic_sync_v1(unrelated, b, null, other, 0) != 0
+        && ((s.sync_mixed & gen_sync_site_bit(5)) != 0) == hidden, "Wrong signal site proof");
+    if collision { require(gen_sync_last_label(s, GenHandleBase) == 0, "Used a colliding name as a last use"); }
+    s.scheduling = false;
+    gen_signal_seal(s);
+    gen_candidate_reset(s);
+    s.cursor = keep;
+    require(gen_sched_begin(s, keep, keep, 0, false, false) && gen_sched_resume_fiber(s, 0)
+        && tower_generic_join_v1(4) == 0 && s.sched_done && s.sched_match == join, "Missed an immediate join with many uses");
+    if equal {
+        require(!s.permit_seek && s.permit_at == 0 && s.sched_chains.length == 0 && gen_sched_end(s)
+            && s.queue.length == 0, "An equal state propagated permits");
+        return;
+    }
+    if hidden {
+        require(!s.permit_seek && s.sched_chains.length != 0, "Treated an interior handle as the endpoints");
+    } else {
+        var remaining: usize = two ? 4 : 3;
+        require(s.permit_seek && s.sched_chains.length == 0 && s.sched_events.length == s.permit_at+3
+            && s.sched_old_sync == 2*tail+remaining, "Indexed the later uses of an ordered signal");
+    }
+    var cursor = s.cursor;
+    var old = gen_label(s, take);
+    s.cursor = gen_prev_live(s, s.tail);
+    gen_relabel(s, s.tail);
+    s.cursor = cursor;
+    require(old != gen_label(s, take) && gen_sched_end(s) && s.permit_changes.length == 1
+        && s.permit_changes.data[0].last == close && s.queue.length == 1, "Lost the last use across relabeling");
+    if two {
+        require(gen_pop(s) == first && gen_sched_sync(s, first) && gen_row(s, first).value == 1
+            && s.queue.length == 1 && s.permit_row == take, "Lost the next use after an unchanged result");
+    }
+    if path == SignalCase.CancelSeek {
+        gen_candidate_reset(s);
+        require(!s.permit_seek && s.permit_at == 0 && s.permit_row == 0 && s.permit_changes.length == 0
+            && s.sched_events.length == 0 && s.queue.length == 0, "Abandoning an edit kept a pending permit lookup");
+        return;
+    }
+    if retarget { gen_row(s, source).value = second; }
+    require(gen_pop(s) == take && gen_sched_sync(s, take) && s.queue.length == 1 && gen_pop(s) == reader
+        && s.permit_changes.length == 0 && !s.permit_seek, "Did not wake the changing permit reader exactly once");
+    var producer = gen_producer(s, reader, 0);
+    require(producer != 0 && gen_row(s, producer).value == 0 && (producer == take) == !retarget,
+        "The changed try did not supply the reader");
+    if retarget {
+        require(s.schedules == 2 && !gen_live(s, take) && gen_sync_word(s, gen_row(s, producer), 0) == second
+            && (s.sync_mixed & gen_sync_site_bit(5)) != 0, "Changed input bypassed the general scheduler");
+    }
 }
 
 // The first take might miss or use an earlier permit. An event at
 // the same site after the join still needs its own observation.
+// The worker waits on B, then becomes ready. In the middle of a single
+// long set of waits on A the parent blocks, the worker wakes it and exits,
+// and the parent continues at that same site. Both endpoint waits succeed.
+fn check_permit_exclusion(s: GenSession*, a: u8*, path: SignalCase, tail: usize): void {
+    var blocked = path == SignalCase.BlockedUse;
+    var b = bits(u8*, convert(usize, GenHandleBase+GenHandleStep));
+    var worker: u32 = 0;
+    if blocked {
+        var other = tower_generic_sync_v1(1, null, null, 0, 0);
+        require(other != 0 && tower_generic_sync_v1(7, null, null, 0, 0) != 0, "Cannot open a waiting worker");
+        worker = tower_generic_call_v1(9, 0, 0, 0);
+        require(worker != 0 && tower_generic_sync_v1(8, b, null, other, 0) == 0
+            && (gen_row(s, s.tail).flags & GenBlocked) != 0 && gen_sched_pop(&s.sched) == 1, "Worker did not wait");
+        s.frames.length--;
+        s.stopping = false;
+        require(tower_generic_sync_v1(3, b, null, other, 0) != 0 && s.sched.ready.length == 1, "Cannot wake the worker");
+    }
+    var keep = gen_new_row(s, 6, 0, 0);
+    require(keep != 0 && tower_generic_sync_v1(2, a, null, 1, 0) != 0, "Cannot record the old signal difference");
+    var join = gen_new_row(s, 4, 0, 0);
+    var first = tower_generic_sync_v1(5, a, null, 1, 0);
+    require(join != 0 && first != 0, "Cannot record the first use");
+    var limit = GenRowLimit;
+    defer { GenRowLimit = limit; }
+    if blocked {
+        for (var part: usize = 0 .. 2) {
+            for (var i: usize = 0 .. tail) {
+                require(tower_generic_sync_v1(2, a, null, 1, 0) != 0 && tower_generic_sync_v1(5, a, null, 1, 0) != 0,
+                    "Cannot extend the uniform wait site");
+            }
+            if part != 0 { break; }
+            require((s.sync_mixed & gen_sync_site_bit(5)) == 0 && tower_generic_sync_v1(5, a, null, 1, 0) == 0
+                && (gen_row(s, s.tail).flags & GenBlocked) != 0 && gen_sched_pop(&s.sched) == 2, "Parent did not block");
+            s.frames.data[0] = worker;
+            s.stopping = false;
+            require(tower_generic_sync_v1(10, a, null, 1, 0) != 0 && tower_generic_return_v1(11, 0, 0) != 0
+                && gen_sched_pop(&s.sched) == 1 && vector_push(&s.frames, convert(u32, 0)), "Worker did not resume the parent");
+            s.returned = 0;
+        }
+        require(gen_seq_length(&s.site_rows[4]) == 2*tail+2 && (s.sync_mixed & gen_sync_site_bit(5)) != 0
+            && ((gen_row(s, first).flags | gen_row(s, s.tail).flags) & GenBlocked) == 0, "Lost the interior wait");
+    } else {
+        for (var i: usize = 0 .. tail) { require(gen_new_row(s, 7, 0, 0) != 0, "Cannot extend the tail"); }
+        if path == SignalCase.LaterOpen {
+            require(tower_generic_sync_v1(1, null, null, 0, 0) != 0, "Cannot record the later open");
+        } else if path == SignalCase.LaterLimit {
+            GenRowLimit = s.live;
+            require(tower_generic_sync_v1(8, a, null, 1, 0) == 0 && s.trap_row == s.tail
+                && (gen_row(s, s.tail).flags & GenStepLimit) != 0 && s.sync_unbound != 0, "Missing unexecuted signal");
+        } else {
+            require(tower_generic_sync_v1(8, b, null, 0, 0) == 0 && s.trap_row == s.tail
+                && (gen_row(s, s.tail).flags & GenFault) != 0 && s.sync_unbound == 0, "Missing terminal signal fault");
+        }
+    }
+    s.stopping = false;
+    s.scheduling = false;
+    gen_signal_seal(s);
+    gen_candidate_reset(s);
+    s.cursor = keep;
+    require(gen_sched_begin(s, keep, keep, 0, false, false) && gen_sched_resume_fiber(s, 0)
+        && tower_generic_join_v1(4) == 0 && s.sched_done && s.sched_match == join
+        && !s.permit_seek && s.sched_chains.length != 0, s.problem ?? "Skipped the ordinary schedule search");
+    require(gen_sched_end(s) && s.permit_row == first && s.queue.length == 1 && gen_pop(s) == first,
+        s.problem ?? "Lost the first input after the ordinary join");
+}
+
+// A second changed decision can run before the queued head. Its old try
+// consumes A. Only B should still differ at the second join.
+fn check_interrupted_permit(s: GenSession*, a: u8*, cut: bool, tail: usize): void {
+    var other = tower_generic_sync_v1(1, null, null, 0, 0);
+    var b = bits(u8*, convert(usize, GenHandleBase+GenHandleStep));
+    var keep = gen_new_row(s, 6, 0, 0);
+    require(other != 0 && keep != 0 && tower_generic_sync_v1(2, a, null, 1, 0) != 0
+        && tower_generic_sync_v1(2, b, null, other, 0) != 0, "Cannot post the two permits");
+    var join = gen_new_row(s, 4, 0, 0);
+    var next = gen_new_row(s, 9, 0, 0);
+    var first = tower_generic_sync_v1(5, a, null, 1, 0);
+    var second = gen_new_row(s, 10, 0, 0);
+    var take = tower_generic_sync_v1(8, b, null, other, 0);
+    var reader = gen_new_row(s, 11, 1, 0);
+    require(join != 0 && next != 0 && first != 0 && second != 0 && take != 0 && gen_row(s, take).value == 1
+        && reader != 0 && gen_set_operand(s, reader, 0, take, true), "Cannot observe the second signal");
+    gen_row(s, reader).value = 1;
+    for (var i: usize = 0 .. tail) {
+        require(tower_generic_sync_v1(5, a, null, 1, 0) != 0 && tower_generic_sync_v1(8, b, null, other, 0) != 0,
+            "Cannot extend both ordered uses");
+    }
+    s.scheduling = false;
+    gen_signal_seal(s);
+    gen_candidate_reset(s);
+    s.cursor = keep;
+    require(gen_sched_begin(s, keep, keep, 0, false, false) && gen_sched_resume_fiber(s, 0)
+        && tower_generic_join_v1(4) == 0 && s.sched_match == join && s.permit_seek && gen_sched_end(s)
+        && s.queue.length == 1 && s.permit_row == first && s.permit_changes.length == 2, "Lost one of the two differences");
+    if cut {
+        gen_end_run(s, next, "stop before the pending permit", true);
+        require(!s.permit_seek && s.permit_row == 0 && s.permit_changes.length == 0 && gen_propagate(s, 0)
+            && gen_first_stop(s) == next && gen_next_live(s, next) == 0 && s.queue.length == 0, "A trap left a pending permit");
+        return;
+    }
+    s.cursor = next;
+    require(gen_sched_begin(s, next, next, 0, false, false) && gen_sched_resume_fiber(s, 0)
+        && s.permit_row == 0 && !s.permit_seek && tower_generic_join_v1(10) == 0 && s.sched_match == second && s.permit_seek
+        && gen_sched_end(s) && !gen_live(s, first) && s.permit_row == take && s.permit_changes.length == 1
+        && s.permit_changes.data[0].handle == gen_row(s, other).value, s.problem ?? "Retirement lost the next changed use");
+    require(gen_propagate(s, 0) && s.queue.length == 0 && !s.permit_seek && s.permit_changes.length == 0
+        && gen_row(s, take).value == 0 && gen_producer(s, reader, 0) == take && gen_row(s, reader).value == 0,
+        s.problem ?? "A retired head suppressed the surviving reader");
+}
+
+// Thousands of earlier visits do not make a two-use suffix expensive.
+// A returned call sorts after the caller's later uses. If another call
+// follows the join, walking back from that call can miss the first try.
+// Later tries on B can also exceed the budget for counting every use.
+fn check_permit_prefix(s: GenSession*, a: u8*, path: SignalCase, prefix: usize): void {
+    var other = tower_generic_sync_v1(1, null, null, 0, 0);
+    var b = bits(u8*, convert(usize, GenHandleBase+GenHandleStep));
+    require(other != 0, "Cannot open the second signal");
+    for (var i: usize = 0 .. prefix) {
+        var use_a = (i & 1) == 0;
+        require(tower_generic_sync_v1(5, use_a ? a : b, null, use_a ? 1 : other, 0) != 0, "Cannot extend the mixed prefix");
+    }
+    var hidden = path == SignalCase.HiddenFrame || path == SignalCase.HiddenLong;
+    var frames = hidden || path == SignalCase.FramePrefix;
+    if frames {
+        require(tower_generic_call_v1(9, 0, 0, 0) != 0 && tower_generic_sync_v1(5, b, null, other, 0) != 0
+            && tower_generic_return_v1(10, 0, 0) != 0, "Cannot record the earlier activation");
+    }
+    var keep = gen_new_row(s, 6, 0, 0);
+    require(keep != 0 && tower_generic_sync_v1(2, a, null, 1, 0) != 0, "Cannot record the displaced post");
+    var join = gen_new_row(s, 4, 0, 0);
+    if frames && !hidden { require(tower_generic_call_v1(9, 0, 0, 0) != 0, "Cannot enter the later activation"); }
+    var take = tower_generic_sync_v1(5, a, null, 1, 0);
+    var reader = tower_generic_phi_v2(11, 1, take, 0);
+    require(join != 0 && take != 0 && gen_row(s, take).value == 1 && reader != 0
+        && gen_producer(s, reader, 0) == take && gen_row(s, reader).value == 1, "Cannot observe the first later use");
+    if hidden { require(tower_generic_call_v1(9, 0, 0, 0) != 0, "Cannot place the next use in a later activation"); }
+    var last = tower_generic_sync_v1(5, hidden ? b : a, null, hidden ? other : 1, 0);
+    require(last != 0 && (!frames || tower_generic_return_v1(10, 0, 0) != 0), "Cannot leave the later activation");
+    var limited = path == SignalCase.LongLimit;
+    var many = path == SignalCase.LongOther || path == SignalCase.HiddenLong || limited;
+    for (var i: usize = 0 .. 4096) {
+        if many { require(tower_generic_sync_v1(8, b, null, other, 0) != 0, "Cannot extend the unrelated uses"); }
+        else { require(gen_new_row(s, 7, 0, 0) != 0, "Cannot extend the unrelated suffix"); }
+    }
+    var limit = GenRowLimit;
+    defer { GenRowLimit = limit; }
+    if limited {
+        GenRowLimit = s.live;
+        require(tower_generic_sync_v1(8, b, null, other, 0) == 0 && s.trap_row == s.tail
+            && (gen_row(s, s.tail).flags & GenStepLimit) != 0 && s.sync_unbound == 1, "Missing the last unexecuted try");
+        s.stopping = false;
+    }
+    s.scheduling = false;
+    gen_signal_seal(s);
+    gen_candidate_reset(s);
+    s.cursor = keep;
+    require((s.sync_mixed & gen_sync_site_bit(5)) != 0 && gen_sched_begin(s, keep, keep, 0, false, false)
+        && gen_sched_resume_fiber(s, 0), s.problem ?? "Cannot begin the change after a mixed prefix");
+    if path == SignalCase.HiddenLong {
+        require(s.sync_unbound == 0 && s.sched_old_sync == 4099 && s.sched_chains.length == 0
+            && gen_seq_length(&s.site_rows[4]) == prefix+3 && gen_row(s, take).frame == 0 && gen_row(s, last).frame != 0,
+            "Missing the caller use among the uncounted visits");
+    }
+    // Keep the step stop at the same occurrence by replacing the post
+    // with a single ordinary operation in the limited run.
+    require((!limited || tower_generic_op_v1(7, 0, 0, 0, 0) != 0) && tower_generic_join_v1(4) == 0
+        && s.sched_done && s.sched_match == join, s.problem ?? "Lost the immediate join after a long prefix");
+    var ordinary = !s.permit_seek && s.sched_chains.length != 0;
+    var needs_search = limited || (hidden && gen_seq_length(&s.site_rows[4]) > GenSiteLookupCost);
+    if !needs_search {
+        require(s.permit_seek && s.sched_chains.length == 0 && s.sched_old_sync == (many ? 4098 : 2)
+            && s.sched_events.length == s.permit_at+(many ? 3 : 2), "Indexed the suffix because of earlier mixed uses");
+    }
+    require(gen_sched_end(s) && s.permit_changes.length == 1 && s.permit_changes.data[0].last == (hidden ? take : last)
+        && s.queue.length == 1 && gen_pop(s) == take && gen_sched_sync(s, take) && gen_row(s, take).value == 0
+        && s.permit_changes.length == 0 && s.queue.length == 1 && gen_pop(s) == reader && gen_producer(s, reader, 0) == take
+        && gen_reevaluate(s, reader) && gen_row(s, reader).value == 0 && s.queue.length == 0,
+        s.problem ?? "Changed the first affected use or lost its reader");
+    if needs_search { require(ordinary, "Skipped the ordinary search for an incomplete permit set"); }
+    if limited {
+        require(s.live == GenRowLimit+1 && gen_first_stop(s) == s.tail && gen_row(s, s.tail).access == 0
+            && (gen_row(s, s.tail).flags & GenStepLimit) != 0, "Changed the unexecuted terminal try");
+    }
+}
+
+// Stop before a Sync. Shorten the run by replacing the tail with a try
+// on A and its reader. The old maximum for A was the post itself. If
+// that witness survives, removing the post will miss the new reader.
+fn check_permit_recovery(s: GenSession*, a: u8*, removed: usize): void {
+    var other = tower_generic_sync_v1(1, null, null, 0, 0);
+    var b = bits(u8*, convert(usize, GenHandleBase+GenHandleStep));
+    var keep = gen_new_row(s, 6, 0, 0);
+    var post = tower_generic_sync_v1(2, a, null, 1, 0);
+    var join = gen_new_row(s, 4, 0, 0);
+    require(other != 0 && keep != 0 && post != 0 && join != 0, "Cannot record the earlier post");
+    for (var i: usize = 0 .. GenScheduleSweepRows) {
+        require(tower_generic_sync_v1(8, b, null, other, 0) != 0, "Cannot record the retained tries");
+    }
+    var before = s.cursor;
+    for (var i: usize = 1 .. removed) {
+        require(tower_generic_sync_v1(8, b, null, other, 0) != 0, "Cannot record the displaced tries");
+    }
+    var limit = GenRowLimit;
+    defer { GenRowLimit = limit; }
+    GenRowLimit = s.live;
+    var opening = removed == GenRebuildRows;
+    var stopped = opening ? tower_generic_sync_v1(1, null, null, 0, 0) : tower_generic_sync_v1(8, b, null, other, 0);
+    require(stopped == 0 && s.trap_row == s.tail && (gen_row(s, s.tail).flags & GenStepLimit) != 0
+        && s.sync_unbound == 1 && gen_sync_last_label(s, GenHandleBase) == 0, "Trusted a use before the stopped Sync");
+    s.scheduling = false;
+    gen_signal_seal(s);
+    s.mode = GenMode.Idle;
+    s.stopping = false;
+    s.stop_label = gen_stop_label(s);
+    require(gen_build_base(s, true), "Cannot retain the terminal history");
+    gen_accept_stop(s);
+    gen_candidate_reset(s);
+    s.cursor = before;
+    require(gen_sched_begin(s, before, before, 0, false, false) && gen_sched_resume_fiber(s, 0)
+        && s.sync_uses == GenNoValue, "Excluded a slot before the unexecuted use retired");
+    var take = tower_generic_sync_v1(5, a, null, 1, 0);
+    var reader = tower_generic_phi_v2(11, 1, take, 0);
+    var slot = gen_sync_slot(GenHandleBase);
+    require(take != 0 && reader != 0 && gen_row(s, take).value == 1 && s.sync_counts[slot] == 2
+        && s.sync_last[slot] == post && gen_sync_last_label(s, GenHandleBase) == 0 && !s.sched_done,
+        "Lost a decoded use or trusted an earlier maximum");
+    require(gen_sched_end(s) && s.trap_row == 0 && s.live_opens == 2 && s.retired_rows == removed,
+        s.problem ?? "Cannot shorten the stopped schedule");
+    var swept = removed == GenScheduleSweepRows;
+    var other_slot = gen_sync_slot(GenHandleBase+GenHandleStep);
+    require((s.costs.site_retirements == 1) == (removed >= GenRebuildRows)
+        && (s.sync_unbound != 0) == swept && gen_sync_last_label(s, GenHandleBase) == 0,
+        "Published an old maximum or kept the individual step stop");
+    require(gen_finish_candidate(s) && gen_accept(s) && s.accepted_trap == 0 && s.sync_unbound == 0
+        && s.sync_counts[slot] == 2 && convert(usize, s.sync_counts[other_slot]) >= GenScheduleSweepRows,
+        s.problem ?? "The shortened schedule did not recover its use counts");
+    reader = s.tail;
+    take = gen_prev_live(s, reader);
+    if swept {
+        require(s.costs.detached_sweeps == 1 && convert(usize, s.sync_counts[other_slot]) == GenScheduleSweepRows
+            && gen_sync_last_label(s, GenHandleBase) == gen_label(s, take)
+            && gen_sync_last_label(s, GenHandleBase+GenHandleStep) == gen_label(s, gen_prev_live(s, take)),
+            "The survivor recount lost a signal or retained retired uses");
+    }
+    s.cursor = keep;
+    require(gen_sched_begin(s, keep, keep, 0, false, false) && gen_sched_resume_fiber(s, 0)
+        && tower_generic_join_v1(4) == 0 && s.sched_match == join && s.permit_seek && s.sched_chains.length == 0
+        && s.sched_old_sync == GenScheduleSweepRows+1 && s.sched_events.length == s.permit_at+2,
+        s.problem ?? "The retired step stop disabled a later permit lookup");
+    require(gen_sched_end(s) && s.permit_row == take && s.queue.length == 1 && gen_propagate(s, 0)
+        && gen_row(s, take).value == 0 && gen_producer(s, reader, 0) == take && gen_row(s, reader).value == 0
+        && s.queue.length == 0 && !s.permit_seek && gen_finish_candidate(s) && gen_accept(s),
+        s.problem ?? "The surviving try did not update its reader");
+}
+
 fn check_signal_sites(path: SignalCase, observers: usize): void {
-    var sites: u32[1+6*GenericSiteWords] = default;
+    var sites: u32[1+11*GenericSiteWords] = default;
     for (var i: usize = 0 .. 5) { sites[1+i*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Sync)); }
     sites[5] = convert(u32, GenericSync.SignalOpen);
     sites[5+GenericSiteWords] = convert(u32, GenericSync.SignalPost);
@@ -5868,18 +7605,66 @@ fn check_signal_sites(path: SignalCase, observers: usize): void {
     var scratch: u8[8] = default;
     sites[1+5*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Branch));
     sites[5+5*GenericSiteWords] = 4;
-    var s: GenSession = {site_count:6, sites:&sites[0], scratch:&scratch[0], mode:GenMode.Record,
+    var sparse = path == SignalCase.RemovePost || path == SignalCase.InsertPost || path == SignalCase.LaterJoin;
+    var stream = path == SignalCase.ManyUses || path == SignalCase.HiddenHandle || path == SignalCase.HandleCollision
+        || path == SignalCase.PendingHandles || path == SignalCase.EqualCounts || path == SignalCase.CancelSeek || path == SignalCase.Retarget;
+    var exclude = path == SignalCase.BlockedUse || path == SignalCase.LaterOpen
+        || path == SignalCase.LaterFault || path == SignalCase.LaterLimit;
+    var interrupt = path == SignalCase.InterruptedSeek || path == SignalCase.CutSeek;
+    var prefix = path == SignalCase.MixedPrefix || path == SignalCase.LongOther
+        || path == SignalCase.FramePrefix || path == SignalCase.HiddenFrame
+        || path == SignalCase.HiddenLong || path == SignalCase.LongLimit || path == SignalCase.RecoverLimit;
+    if sparse || stream || exclude || interrupt || prefix {
+        sites[1+GenericSiteWords] |= 1 << 16;
+        sites[1+2*GenericSiteWords] |= 1 << 16;
+        sites[1+4*GenericSiteWords] |= 1 << 16;
+        sites[5+2*GenericSiteWords] = convert(u32, GenericSync.SignalClose);
+        sites[5+4*GenericSiteWords] = convert(u32, GenericSync.SignalTry);
+        sites[1+6*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Op));
+        sites[1+7*GenericSiteWords] = sites[1+4*GenericSiteWords];
+        sites[5+7*GenericSiteWords] = convert(u32, GenericSync.SignalTry);
+    }
+    if path == SignalCase.BlockedUse {
+        sites[5+2*GenericSiteWords] = convert(u32, GenericSync.SignalPost);
+        sites[5+4*GenericSiteWords] = convert(u32, GenericSync.SignalWait);
+        sites[1+6*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Sync));
+        sites[5+6*GenericSiteWords] = convert(u32, GenericSync.ThreadStart);
+        sites[5+7*GenericSiteWords] = convert(u32, GenericSync.SignalWait);
+        sites[1+8*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Call)) | (GenericSiteSpawn << 8);
+        sites[1+9*GenericSiteWords] = sites[1+GenericSiteWords];
+        sites[5+9*GenericSiteWords] = convert(u32, GenericSync.SignalPost);
+        sites[1+10*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Return)) | (GenericSiteVoid << 8);
+    }
+    if interrupt {
+        sites[1+8*GenericSiteWords] = sites[1+5*GenericSiteWords];
+        sites[5+8*GenericSiteWords] = 10;
+        sites[1+9*GenericSiteWords] = sites[1+3*GenericSiteWords];
+        sites[1+10*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Phi));
+    }
+    if prefix {
+        sites[1+8*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Call));
+        sites[1+9*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Return)) | (GenericSiteVoid << 8);
+        sites[1+10*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Phi));
+    }
+    var count: usize = interrupt || path == SignalCase.BlockedUse || prefix ? 11 : 8;
+    var s: GenSession = {site_count:convert(u32, count), sites:&sites[0], scratch:&scratch[0], mode:GenMode.Record,
         heap_dirty:GenNoValue, scheduling:true, ..default};
     defer gen_session_close(&s);
-    s.site_rows = alloc(GenSeq, 6);
+    s.site_rows = alloc(GenSeq, count);
     require(s.site_rows != null, "Cannot allocate signal sites");
-    fill(s.site_rows, 0, 6*sizeof(GenSeq));
+    fill(s.site_rows, 0, count*sizeof(GenSeq));
     var previous = gen_current();
     gen_set_current(&s);
     defer gen_set_current(previous);
     require(vector_push(&s.frames, convert(u32, 0)) && gen_sched_reset(&s, &s.sched)
         && tower_generic_sync_v1(1, null, null, 0, 0) == 1, "Cannot open the checked signal");
     var signal = bits(u8*, convert(usize, GenHandleBase));
+    if sparse { check_signal_tail(&s, signal, path, observers); return; }
+    if stream { check_permit_stream(&s, signal, path, observers); return; }
+    if exclude { check_permit_exclusion(&s, signal, path, observers); return; }
+    if interrupt { check_interrupted_permit(&s, signal, path == SignalCase.CutSeek, observers); return; }
+    if path == SignalCase.RecoverLimit { check_permit_recovery(&s, signal, observers); return; }
+    if prefix { check_permit_prefix(&s, signal, path, observers); return; }
     if path == SignalCase.PriorPermit {
         require(tower_generic_sync_v1(5, signal, null, 0, 0) != 0, "Cannot post the initial permit");
         gen_signal_seal(&s);
@@ -5908,7 +7693,7 @@ fn check_signal_sites(path: SignalCase, observers: usize): void {
     var streams: GenSignalVisits[2];
     for (var i: usize = 0 .. 2) {
         var rows = &s.site_rows[i+1];
-        streams[1-i] = {rows:rows, row:gen_row(&s, gen_entry_row(gen_seq_chunk(rows, 0).data[0])),
+        streams[1-i] = {rows:rows, row:gen_row(&s, gen_entry_row(gen_part_word(gen_seq_chunk(rows, 0), 0))),
             op:gen_sync_op(&s, convert(u32, i+2)), ..default};
     }
     require(gen_signal_covered(&s, GenHandleBase, &streams[0], 2) == !foreign
@@ -6866,7 +8651,7 @@ fn check_schedule_probe(path: ScheduleProbe, tail: usize): void {
         var old = gen_row(&s, s.head).value;
         var post = tower_generic_sync_v1(3, signal, null, 0, 0);
         var full = tower_generic_sync_v1(3, signal, signal, 0, 0);
-        require(post != 0 && full != 0 && gen_inline_argument(gen_row(&s, post)) && !gen_has_access(gen_row(&s, post))
+        require(post != 0 && full != 0 && gen_inline_argument(gen_row(&s, post), GenericKind.Sync) && !gen_has_access(gen_row(&s, post))
             && gen_has_access(gen_row(&s, full)) && gen_arg(&s, full, 1) == old, "Wrong storage for a signal post");
         gen_row(&s, post).incoming = 123;
         var scan: GenTraceCursor = {next:post, ..default};
@@ -7044,7 +8829,7 @@ fn check_failed_tail(s: GenSession*, dst: u8*, first: u32, last: u32, next: u32)
 
 // A retained tick can be surrounded by zero-width reads at one cursor.
 // Growing either run must leave the same match and the same search bound.
-fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize): void {
+fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, continuation: bool): void {
     require(bytes_append(&s.input, "abcde", 5), "Cannot prepare cursor probe");
     var arriving = gen_new_row(s, 2, 0, 0);
     var first = tower_generic_read_v1(1, 0, dst, 1, 0, 0, 0);
@@ -7061,6 +8846,26 @@ fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize): void {
     var boundary = gen_new_row(s, 2, 0, 0);
     var later = tower_generic_read_v1(1, 0, dst, 0, 0, 0, 0);
     require(boundary != 0 && later != 0, "Missing boundary");
+    if continuation {
+        // After an unaligned rejoin, deleting c maps cursor two to
+        // three, strictly inside the next consuming read of cd.
+        var read = tower_generic_read_v1(1, 0, dst, 2, 0, 0, 0);
+        require(read != 0 && gen_read_start(s, read) == 2 && gen_read_end(s, read) == 4
+            && bytes_append(&s.accepted_input, s.input.data, s.input.length), "Missing the two-byte advance");
+        s.input.length = 0;
+        require(bytes_append(&s.input, "abde", 4), "Cannot delete the first byte of the advance");
+        s.mode = GenMode.Evaluate;
+        s.splice_at = 2; s.splice_removed = 1; s.splice_scan = head;
+        var probes = s.read_probes;
+        require(gen_continue_reads(s) && s.splice_scan == 0 && s.splice_row == 0
+            && s.queue.length == 1 && gen_pop(s) == read, "Lost the changed read after the rejoin");
+        require(s.read_probes == probes+2, "Walked the stationary reads after an unaligned rejoin");
+        var addr = convert(u64, bits(usize, dst));
+        require(gen_apply_read(s, read, true) && gen_read_end(s, read) == 4
+            && gen_value_at(s, addr, GenNoValue) == b'd' && gen_value_at(s, addr+1, GenNoValue) == b'e',
+            "Lost the replacement bytes after the stationary reads");
+        return;
+    }
     var advance = tower_generic_read_v1(1, 0, dst, 1, 0, 0, 0);
     require(advance != 0, "Missing advancing read");
     var after = gen_new_row(s, 2, 0, 0);
@@ -7105,17 +8910,168 @@ fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize): void {
     }
 }
 
+// Widen one request at the start of each later chunk, then undo them.
+// Equal input bytes let the old observations move with the new cursors.
+fn check_shifted_chunks(s: GenSession*, dst: u8*, chunks: usize): void {
+    var n = chunks*GenSeqSplit;
+    require(bytes_reserve(&s.input, 2*n), "Cannot prepare shifted chunk input");
+    fill(s.input.data, b'a', 2*n);
+    s.input.length = 2*n;
+    for (var i: usize = 0 .. n) {
+        require(tower_generic_read_v1(1, 0, dst, 1, 0, 0, 0) != 0, "Cannot record chunked read");
+    }
+    var q = &s.reads;
+    var count = gen_seq_count(q);
+    require(count >= 10, "Missing interior shift chunks");
+    var early = gen_entry_row(gen_seq_chunk(q, 1).data[1]);
+    var target = gen_read_start(s, early);
+    var tail = gen_seq_chunk(q, count-1);
+    var last = gen_entry_row(tail.data[0]);
+    var following = gen_entry_row(tail.data[1]);
+    s.mode = GenMode.Evaluate;
+    for (var pass: usize = 0 .. 2) {
+        for (var i: usize = 3 .. count) {
+            var chunk = gen_seq_chunk(q, pass == 0 ? count+2-i : i);
+            var read = gen_entry_row(chunk.data[0]);
+            var next = gen_entry_row(chunk.data[1]);
+            gen_access(s, gen_row(s, read).access).args[2] = pass == 0 ? 2 : 1;
+            require(gen_apply_read(s, read, true) && s.queue.length == 1 && gen_pop(s) == next
+                && gen_shift_reads(s, next, pass == 0 ? 1 : ~convert(u64, 0)), "Lost a shifted chunk boundary");
+        }
+        gen_shifts_settle(s, false);
+        require(s.read_shifts.length == (pass == 0 ? count-3 : 0), "Lost or retained a chunk shift");
+        s.memo_start = gen_entry_row(gen_seq_chunk(q, 0).data[0]);
+        s.memo_active = true;
+        // Four chunk probes. All effective cursors but the first read of
+        // the tail use the two outside boundaries. Its boundary is second
+        // from the right, needing at most four comparisons. The selected
+        // chunk has at most 128 reads in this append-only recording.
+        var before = s.costs.shift_probes;
+        var scans = s.read_probes;
+        require(gen_memo_candidate(s, 1, 0, target, true) == early && s.read_probes == scans+4
+            && s.costs.shift_probes <= before+31, "A late shift widened an early splice lookup");
+        var start = convert(u64, n-tail.length);
+        if pass == 0 { start += convert(u64, count-4); }
+        require(gen_read_start(s, last) == start && gen_memo_candidate(s, 1, 0, start, true) == last,
+            "Missed the read after a shifted chunk");
+        if pass == 0 {
+            require(gen_memo_candidate(s, 1, 0, start+1, true) == 0, "Joined inside a widened read");
+            start++;
+        }
+        require(gen_memo_candidate(s, 1, 0, start+1, true) == following,
+            "Missed the first read after the last shift");
+        s.memo_active = false;
+    }
+}
+
+// A later loop in the caller sorts before its child's two reads, and
+// a loop in a later sibling sorts after them. Both the immediate read
+// and the one past a long gap must cost the same as those loops grow.
+fn check_recursive_cursor(s: GenSession*, dst: u8*, chunks: usize, probes: usize*): void {
+    require(bytes_append(&s.input, "ab", 2), "Cannot prepare recursive read input");
+    var parent = tower_generic_call_v1(3, 0, 0, 0);
+    var child = tower_generic_call_v1(3, 0, 0, 0);
+    var first = tower_generic_read_v1(1, 0, dst, 1, 0, 0, 0);
+    for (var i: usize = 0 .. 8*GenSeqSplit) {
+        require(gen_new_row(s, 2, 0, 0) != 0, "Cannot separate the child reads");
+    }
+    var second = tower_generic_read_v1(1, 0, dst+1, 1, 0, 0, 0);
+    require(parent != 0 && child != 0 && first != 0 && second != 0 && tower_generic_return_v1(4, 0, 0) != 0
+        && tower_generic_result_v1(3, 0) != 0 && gen_frame(s) == parent, "Missing the recursive read prefix");
+    for (var pass: usize = 0 .. 2) {
+        if pass != 0 { require(tower_generic_call_v1(3, 0, 0, 0) != 0, "Cannot enter the sibling"); }
+        for (var i: usize = 0 .. chunks*GenSeqSplit) {
+            require(tower_generic_read_v1(1, 0, dst, 0, 0, 0, 0) != 0, "Cannot extend the later read loop");
+        }
+    }
+    for (var i: usize = 0 .. 2) {
+        require(tower_generic_return_v1(4, 0, 0) != 0 && tower_generic_result_v1(3, 0) != 0,
+            "Cannot return from the recursive suffix");
+    }
+    s.mode = GenMode.ToEnd;
+    s.memo_start = first;
+    s.memo_active = true;
+    require(gen_memo_seek(s, 1, child, 0, true, probes) == first
+        && gen_memo_seek(s, 1, child, 1, true, probes) == second
+        && gen_memo_seek(s, 1, child, 2, true, probes) == 0
+        && gen_memo_candidate(s, 1, child, 1, true) == second,
+        "A recursive lookup skipped a read or entered another frame");
+    s.memo_active = false;
+    if chunks == 4 || chunks == 8 { check_recursive_pack(s, dst, child, first, second, chunks == 8); }
+}
+
+// Extend the shorter history in its root after both calls return. In site
+// order the root and parent precede the child. A packed block has one
+// fewer entry than a split, so block 10 starts with ten parent visits,
+// then both child reads, then the sibling. The first jump lands at 6.
+// Its ordinary probe at 12 narrows the upper bound before the second jump.
+fn check_recursive_pack(s: GenSession*, dst: u8*, child: u32, first: u32, second: u32, larger: bool): void {
+    s.mode = GenMode.Record;
+    s.memo_start = 0;
+    require(gen_frame(s) == 0, "The recursive read did not return to the root");
+    var split = larger ? GenSiteSplit : GenSeqSplit;
+    for (var i: usize = 0 .. 6*split) {
+        require(tower_generic_read_v1(1, 0, dst, 0, 0, 0, 0) != 0, "Cannot extend the root read loop");
+    }
+    var q = &s.site_rows[0];
+    check_site_lists(s);
+    require(gen_fit_seq(s, q), "Cannot pack the nested read site");
+    check_site_lists(s);
+    if larger {
+        require(q.chunks.length == 15 && bits(u32*, q.chunks.data[1].data)[GenSiteSplit-1] == 6
+            && bits(u32*, q.chunks.data[7].data)[GenSiteSplit-1] == 4, "Missing the two earlier owner runs");
+    } else {
+        require(q.chunks.length == 8 && bits(u32*, q.chunks.data[1].data)[GenSiteSplit-1] == 3
+            && bits(u32*, q.chunks.data[4].data)[GenSiteSplit-1] == 2, "Missing the two compact owner runs");
+    }
+
+    // Seek the first read, the first entry after it, and the first entry
+    // after both reads. The last position exists but belongs to a sibling.
+    var labels: u64[3] = {gen_label(s, first), gen_label(s, first)+1, gen_label(s, second)+1};
+    var hits: u32[3] = {first, second, 0};
+    s.memo_start = first;
+    for (var i: usize = 0 .. countof(labels)) {
+        s.mode = GenMode.Evaluate;
+        var ordinary = gen_lower_key(s, q, gen_scope(s, child), labels[i]);
+        if larger { require(ordinary.c == 10 && ordinary.at == 10+i, "The mixed block lost a nested read boundary"); }
+        else { require(ordinary.c == 5 && ordinary.at == 5+i, "The compact block lost a nested read boundary"); }
+        var prior: usize = 0;
+        for (var pass: usize = 0 .. 2) {
+            s.mode = pass == 0 ? GenMode.ToEnd : GenMode.Evaluate;
+            s.memo_active = pass == 0;
+            s.splice_scan = pass == 0 ? 0 : first;
+            var probes: usize = 0;
+            var p = gen_memo_lower(s, q, child, labels[i], &probes);
+            require(p.c == ordinary.c && p.at == ordinary.at
+                && gen_memo_candidate(s, 1, child, convert(u64, i), true) == hits[i],
+                "A nested lookup changed its ordered position or crossed into a sibling");
+            require(probes != 0 && (pass == 0 || probes == prior), "The two splice callers searched different ranges");
+            prior = probes;
+            s.memo_active = false;
+            s.splice_scan = 0;
+        }
+    }
+    s.mode = GenMode.ToEnd;
+}
+
 fn check_read_cursor(stationary: bool, chunks: usize): void {
+    check_cursor_case(stationary, chunks, null, false);
+}
+
+fn check_cursor_case(stationary: bool, chunks: usize, site_probes: usize*, continuation: bool): void {
     var scratch: u8[8] = default;
-    var sites: u32[1+2*GenericSiteWords] = default;
+    var sites: u32[1+4*GenericSiteWords] = default;
     sites[1] = convert(u32, bits(u8, GenericKind.Read)) | (convert(u32, 3) << 16);
     sites[1+GenericSiteWords] = stationary ? convert(u32, bits(u8, GenericKind.Tick)) : sites[1];
-    var s: GenSession = {sites:&sites[0], site_count:2, scratch:&scratch[0], mode:GenMode.Record,
+    sites[1+2*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Call));
+    sites[1+3*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Return)) | (convert(u32, 1) << 16);
+    var count: usize = site_probes == null ? 2 : 4;
+    var s: GenSession = {sites:&sites[0], site_count:convert(u32, count), scratch:&scratch[0], mode:GenMode.Record,
         stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
     defer gen_session_close(&s);
-    s.site_rows = alloc(GenSeq, 2);
+    s.site_rows = alloc(GenSeq, count);
     require(s.site_rows != null, "Cannot allocate shifted read sites");
-    fill(s.site_rows, 0, 2*sizeof(GenSeq));
+    fill(s.site_rows, 0, count*sizeof(GenSeq));
     var previous = gen_current();
     gen_set_current(&s);
     defer gen_set_current(previous);
@@ -7123,7 +9079,9 @@ fn check_read_cursor(stationary: bool, chunks: usize): void {
     var addr = GenHeapStart-convert(u64, countof(backing));
     var dst = bits(u8*, convert(usize, addr));
     gen_register_global(&s, dst, &backing[0], convert(u64, countof(backing)), 0);
-    if chunks != 0 { check_stationary_tick(&s, dst, chunks); return; }
+    if site_probes != null { check_recursive_cursor(&s, dst, chunks, site_probes); return; }
+    if chunks != 0 && !stationary { check_shifted_chunks(&s, dst, chunks); return; }
+    if chunks != 0 { check_stationary_tick(&s, dst, chunks, continuation); return; }
     if stationary { check_unreached_cursor(&s, dst); return; }
     require(bytes_append(&s.input, "ac", 2), "Cannot prepare shifted reads");
     var failed = tower_generic_read_v1(1, 1, dst, 1, 0, 0, 0);
@@ -7272,7 +9230,7 @@ fn check_scheduled_observations(failed: bool): void {
 
 // Insert the first signal, then remove it. The old suffix ends at
 // main's return and contains a read already visited by propagation.
-fn check_scheduled_retirement(reads: usize, fault: bool): void {
+fn check_scheduled_retirement(reads: usize, fault: bool, scan: bool): void {
     var dense = reads == GenScheduleSweepRows;
     var links: usize = dense ? reads-1 : 1;
     var keep_work = reads+1 == GenScheduleSweepRows;
@@ -7285,6 +9243,10 @@ fn check_scheduled_retirement(reads: usize, fault: bool): void {
     var s: GenSession = {sites:&sites[0], site_count:3, scratch:&scratch[0], mode:GenMode.Record,
         scheduling:true, stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
     defer gen_session_close(&s);
+    if scan {
+        gen_site_features(&s);
+        require(gen_page_width(&s) == GenPageSize, "Scheduled byte reads acquired word slots");
+    }
     s.site_rows = alloc(GenSeq, 3);
     require(s.site_rows != null, "Cannot allocate schedule retirement sites");
     fill(s.site_rows, 0, 3*sizeof(GenSeq));
@@ -7340,6 +9302,9 @@ fn check_scheduled_retirement(reads: usize, fault: bool): void {
         require((s.sched_sites != 0) == (pass == 2) && gen_sched_end(&s) && s.retired_rows == old
             && s.retired_counted == 1 && !s.retired_dispatch && s.site_mark.length == 0,
             "Walked displaced sites or lost an earlier dispatch");
+        if scan {
+            require(s.costs.erase_slots == pass*GenPageSize, "Wrong page charge while retiring scheduled byte reads");
+        }
         if (pass == 1 && keep_work) || old < GenScheduleSweepRows {
             require(s.retired_listed == old, "Missing individual schedule retirements");
             if pass == 1 {
@@ -7394,7 +9359,7 @@ fn check_scheduled_retirement(reads: usize, fault: bool): void {
 
 // Both calls post to the kept signal. Replacing them with one call and
 // then restoring both must refill the post site after the old frames go.
-fn check_pending_posts(): void {
+fn check_pending_posts(split: usize): void {
     var scratch: u8[8] = default;
     var sites: u32[1+4*GenericSiteWords] = default;
     sites[1] = convert(u32, bits(u8, GenericKind.Sync));
@@ -7428,7 +9393,7 @@ fn check_pending_posts(): void {
         }
         for (var i: usize = 0 .. calls) {
             require(tower_generic_call_v1(2, 0, 0, 0) != 0, "Cannot enter posting call");
-            for (var j: usize = 0 .. GenSeqSplit) {
+            for (var j: usize = 0 .. split) {
                 require(tower_generic_sync_v1(3, signal, null, 0, 0) != 0, "Cannot post in a new frame");
             }
             require(tower_generic_return_v1(4, 0, 0) != 0, "Cannot return from posting call");
@@ -7438,32 +9403,37 @@ fn check_pending_posts(): void {
             s.mode = GenMode.Idle;
         } else {
             require(!s.sched_done && s.sched_sites == gen_row(&s, s.head).next && posts.one == GenNoValue
-                && posts.chunks.length >= 2 && gen_seq_length(posts) == before,
+                && posts.chunks.length == (before < GenSiteSplit ? 0 : before/(GenSiteSplit/2)) && gen_seq_length(posts) == before,
                 "Post site did not defer the new frames");
             var first = s.sched_first;
-            var storage = bits(usize, posts.chunks.data[0].data);
+            var storage = bits(usize, gen_seq_chunk(posts, 0).data);
             require(gen_sched_end(&s) && s.sched_sites == 0 && s.retired_rows == old && s.spare_chunks == null
-                && posts.one != GenNoValue && gen_seq_length(posts) == calls*GenSeqSplit
-                && posts.chunks.length >= 2 && bits(usize, posts.chunks.data[0].data) == storage
+                && posts.one != GenNoValue && gen_seq_length(posts) == calls*split
+                && posts.chunks.length == (calls*split < GenSiteSplit ? 0 : calls*split/(GenSiteSplit-1)+1)
+                && bits(usize, gen_seq_chunk(posts, 0).data) == storage
                 && s.site_mark.length == 4 && s.site_mark.data[2] == ((convert(u64, s.mark_pass) << 32) | convert(u64, first)),
                 "Lost pending posts during suffix retirement");
             require(s.seq_cost == gen_seq_cost(&s.site_rows[1])+gen_seq_cost(posts)+gen_seq_cost(&s.site_rows[3])
-                && s.seq_canon == 2*check_site_bytes(calls)+check_site_bytes(calls*GenSeqSplit),
+                && s.seq_canon == 2*check_site_bytes(calls)+check_site_bytes(calls*split),
                 "Wrong charge after refilling the post site");
             require(gen_finish_candidate(&s) && gen_accept(&s), "Cannot publish pending posts");
         }
-        require(s.live == 1+calls*(GenSeqSplit+2) && s.live_sync == 1+calls*GenSeqSplit
-            && gen_seq_length(posts) == calls*GenSeqSplit, "Wrong published post count");
+        require(s.live == 1+calls*(split+2) && s.live_sync == 1+calls*split
+            && gen_seq_length(posts) == calls*split, "Wrong published post count");
         if calls == 2 {
             var cost = gen_seq_cost(posts);
-            var fresh = gen_seq_canon(calls*GenSeqSplit);
-            require(pass == 0 ? cost == fresh : cost < fresh, "Deferred posts did not save a chunk on restoration");
+            var fresh = calls*split/(GenSiteSplit/2)*GenSeqBlockBytes+8*sizeof(vector(u64));
+            if split == GenSiteSplit {
+                require(pass == 0 ? cost == fresh : cost < fresh, "Deferred posts did not save a chunk on restoration");
+            } else {
+                require(cost == fresh && posts.chunks.length == 2, "Compact pending restoration lost a chunk charge");
+            }
         }
         var call = gen_row(&s, s.head).next;
         for (var i: usize = 0 .. calls) {
             require(call != 0 && gen_row(&s, call).serial == serial+1, "Kept an old posting call");
             var post = gen_row(&s, call).next;
-            for (var j: usize = 0 .. GenSeqSplit) {
+            for (var j: usize = 0 .. split) {
                 require(post != 0 && gen_reaching(&s, 3, call, gen_label(&s, gen_row(&s, post).next)) == post,
                     "Lost a published post in its frame");
                 post = gen_row(&s, post).next;
@@ -7540,7 +9510,7 @@ fn check_splice_frame_bounds(): void {
     }
     sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Alloca));
     require(gen_can_retire_calls(&s, first, lo, hi, n, false, false)
-        && gen_retire_from_sites(&s, lo, hi, n, null, true) && s.live == 1
+        && gen_retire_from_sites(&s, lo, hi, n, null, true, GenNoValue) && s.live == 1
         && gen_reaching(&s, 1, 0, GenNoValue) == hit
         && gen_seq_count(&s.site_rows[1]) == 0 && gen_seq_count(&s.site_rows[2]) == 0,
         "A splice lost the rejoin or retained an old activation");
@@ -7548,34 +9518,99 @@ fn check_splice_frame_bounds(): void {
 
 // The same site runs in the caller and in more than a chunk of
 // completed calls. Retire an interior run of whole activations.
-fn check_closed_frame_cut(): void {
-    var sites: u32[1+3*GenericSiteWords] = default;
+enum FrameCut: u8 { Unproved, Joined, Nested, WrongJoin, ParentAlloca, ChildFree }
+fn check_closed_frame_cut(probe: FrameCut): void {
+    var sites: u32[1+7*GenericSiteWords] = default;
     sites[1] = convert(u32, bits(u8, GenericKind.Op));
     sites[1+GenericSiteWords] = convert(u32, bits(u8, GenericKind.Call));
     sites[1+2*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Return));
-    var s: GenSession = {sites:&sites[0], site_count:3, ..default};
+    sites[1+3*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Branch));
+    sites[1+3*GenericSiteWords+4] = probe == FrameCut.WrongJoin ? 7 : 5;
+    sites[1+4*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Join));
+    sites[1+5*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Alloca));
+    if probe == FrameCut.ChildFree { sites[1+5*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Free)); }
+    sites[1+6*GenericSiteWords] = sites[1+4*GenericSiteWords];
+    var s: GenSession = {sites:&sites[0], site_count:7, stack_base:GenHeapEnd, heap_dirty:GenNoValue, ..default};
     defer gen_session_close(&s);
-    s.site_rows = alloc(GenSeq, 3);
+    s.site_rows = alloc(GenSeq, 7);
     require(s.site_rows != null, "Cannot allocate call sites");
-    fill(s.site_rows, 0, 3*sizeof(GenSeq));
+    fill(s.site_rows, 0, 7*sizeof(GenSeq));
     var root = gen_new_row(&s, 1, 0, 0);
+    var nested = probe == FrameCut.Nested;
+    var parent: u32 = 0;
+    if nested {
+        parent = gen_new_row(&s, 2, 0, 0);
+        require(parent != 0 && gen_new_access(&s, parent) != null && vector_push(&s.frames, parent),
+            "Cannot enter the decision's caller");
+        gen_frame_place(&s, parent, 0);
+        require(gen_new_row(&s, 1, 0, 0) == parent+1, "Missing surviving caller visit");
+    }
     var earlier: u32 = 0;
     var first: u32 = 0;
     var later: u32 = 0;
     var end: u32 = 0;
+    var release: u32 = 0;
+    var bounded = probe != FrameCut.Unproved;
     var calls = 2*GenSeqSplit;
+    var count = 3*calls;
     for (var i: usize = 0 .. calls+2) {
+        if bounded && i == 1 { require(gen_new_row(&s, 4, 0, 0) != 0, "Missing decision"); }
         var call = gen_new_row(&s, 2, 0, 0);
         require(call != 0 && vector_push(&s.frames, call), "Cannot enter test call");
         require(gen_new_row(&s, 1, 0, 0) != 0, "Cannot record called site");
+        // A displaced child and the later sibling use the same address.
+        var slot: u32 = 0;
+        if nested && (i == 1 || i == calls+1) {
+            require(gen_new_access(&s, call) != null, "Missing stack frame");
+            gen_frame_place(&s, call, 0);
+            var birth = gen_new_row(&s, 6, 0, 0);
+            require(birth != 0 && gen_new_access(&s, birth) != null, "Missing stack allocation");
+            slot = gen_new_alloc(&s, birth, 8, GenAllocKind.Stack, 6, call, 0);
+            require(slot == (i == 1 ? 1 : 2), "Cannot allocate in sibling calls");
+            gen_access(&s, gen_row(&s, birth).access).alloc = slot;
+            gen_link_frame_alloca(&s, call, slot);
+            gen_row(&s, birth).value = gen_alloc(&s, slot).base;
+            if i == 1 { count++; }
+        }
+        if i == 1 && probe == FrameCut.ChildFree {
+            release = gen_new_row(&s, 6, 0, 0);
+            require(release != 0 && gen_new_access(&s, release) != null
+                && s.allocs.push(init(GenAlloc){kind:GenAllocKind.Heap, death:release, ..default})
+                && gen_seq_insert(&s, &s.heap_rows, convert(u64, release) << 8), "Cannot record child release");
+            gen_row(&s, release).incoming = 1;
+            count++;
+        }
         var ret = gen_new_row(&s, 3, 0, 0);
         require(ret != 0, "Cannot record test return");
         gen_row(&s, call).incoming = ret;
-        s.frames.length = 0;
+        if slot != 0 { gen_alloc(&s, slot).death = ret; }
+        s.frames.length--;
         if i == 0 { earlier = call; }
         if i == 1 { first = call; }
         if i == calls { end = ret; }
         if i == calls+1 { later = call; }
+        // A shared site loses two separate ranges, one per key order.
+        if bounded && i == 1 {
+            require(gen_new_row(&s, 1, 0, 0) != 0, "Missing caller visit");
+            count++;
+            if probe == FrameCut.ParentAlloca {
+                require(gen_new_row(&s, 6, 0, 0) != 0, "Missing caller allocation");
+                count++;
+            }
+        }
+        if bounded && i == calls {
+            var join = gen_new_row(&s, 5, 0, 0);
+            require(join != 0, "Missing decision join");
+            s.cap_until = gen_label(&s, join);
+        }
+    }
+    if nested {
+        var ret = gen_new_row(&s, 3, 0, 0);
+        require(ret != 0 && gen_reaching(&s, 1, parent, GenNoValue) == first+4
+            && gen_alloc(&s, 1).base == s.stack_base && gen_alloc(&s, 2).base == s.stack_base,
+            "Missing caller visit or reused stack address");
+        gen_row(&s, parent).incoming = ret;
+        s.frames.length--;
     }
     var tail = gen_new_row(&s, 1, 0, 0);
     require(root != 0 && tail != 0 && gen_seq_count(&s.site_rows[0]) > 1, "Missing frame boundaries");
@@ -7583,10 +9618,13 @@ fn check_closed_frame_cut(): void {
         && gen_reaching(&s, 1, later, GenNoValue) == later+1, "Returning to the caller crossed a sibling activation");
     require(!gen_indexed_interval(&s, gen_label(&s, first), gen_label(&s, end), true),
         "Indexed a site shared by earlier and later activations");
-    gen_retire_span(&s, first, end, 3*calls, true, false);
-    require(s.problem == null && s.live == 8 && s.retired_rows == 3*calls
-        && gen_seq_length(&s.site_rows[0]) == 4 && gen_seq_length(&s.site_rows[1]) == 2
-        && gen_seq_length(&s.site_rows[2]) == 2, "Wrong surviving activation counts");
+    require(s.rows.used == s.live && gen_region_index_fits(&s, count) && gen_rebuild_storage(&s, count, s.live-count),
+        "Closed calls missed the decision index bounds");
+    gen_retire_span(&s, first, end, count, true, false);
+    require(s.problem == null && s.live == (nested ? 14 : (bounded ? 10 : 8)) && s.retired_rows == count && s.retired_listed == count
+        && gen_seq_length(&s.site_rows[0]) == (nested ? 5 : 4) && gen_seq_length(&s.site_rows[1]) == (nested ? 3 : 2)
+        && gen_seq_length(&s.site_rows[2]) == (nested ? 3 : 2) && gen_seq_length(&s.site_rows[5]) == (nested ? 1 : 0)
+        && gen_seq_length(&s.heap_rows) == 0 && s.heap_dirty == gen_label(&s, release), "Wrong surviving activation counts");
     require(gen_reaching(&s, 1, 0, gen_label(&s, tail)) == root
         && gen_reaching(&s, 1, 0, GenNoValue) == tail
         && gen_reaching(&s, 1, earlier, GenNoValue) == earlier+1
@@ -7594,9 +9632,26 @@ fn check_closed_frame_cut(): void {
         && gen_reaching(&s, 1, first, GenNoValue) == 0, "Activation cut crossed a surviving call");
     // The first call's row names the end of the retired run, not its return.
     require(s.retired_run == first && gen_run_last(&s, first) == end && gen_run_next(&s, end) == 0
-        && gen_row(&s, later).incoming == later+2
-        && s.site_mark.data[0] == ((convert(u64, s.mark_pass) << 32) | convert(u64, first)),
-        "Completed calls lost a return or did not share a retirement mark");
+        && gen_row(&s, later).incoming == later+(nested ? 3 : 2), "Completed calls lost a return");
+    if nested {
+        // Reclaim by birth before the lazy interval has been stamped.
+        require(gen_reaching(&s, 1, parent, GenNoValue) == parent+1
+            && gen_reaching(&s, 6, first, GenNoValue) == 0 && gen_reaching(&s, 6, later, GenNoValue) == later+2
+            && gen_dead_alloc(&s, gen_alloc(&s, 1)) && !gen_dead_alloc(&s, gen_alloc(&s, 2))
+            && gen_reclaim_allocs(&s) && s.free_allocs.length == 1 && s.free_allocs.data[0] == 1
+            && gen_alloc(&s, 1).birth == 0 && *gen_frame_allocas(&s, later) == 2
+            && gen_alloc(&s, 2).birth == later+2 && gen_alloc(&s, 2).death == later+3
+            && gen_stack_alloc(&s, later, s.stack_base, gen_label(&s, later+3)) == 2,
+            "Indexed retirement reclaimed the wrong caller or sibling allocation");
+    }
+    if probe == FrameCut.Joined || nested {
+        require(s.costs.site_retirements == 1 && s.costs.row_retirements == 0 && s.costs.rows_walked == 0
+            && s.costs.stamp_walked == 0 && s.pending_run == first, "Walked a complete decision interval");
+    } else {
+        require(s.costs.site_retirements == 0 && s.costs.row_retirements == 1 && s.costs.rows_walked == count
+            && s.site_mark.data[0] == ((convert(u64, s.mark_pass) << 32) | convert(u64, first)),
+            "Unproved calls did not share a retirement mark");
+    }
 }
 
 fn check_refilled_queue(): void {
@@ -7871,7 +9926,8 @@ fn check_retired_interval(): void {
             var serial = stop.serial;
             require(gen_finish_candidate(&s) && s.dispatch_count == 2 && gen_dispatch_at(&s, 1) == s.trap_row
                 && gen_dispatch_at(&s, 0) == first && gen_dispatch_at(&s, 2) == 0, "Wrong dispatch order at the step stop");
-            require(gen_accept(&s) && s.accepted_trap == 4 && gen_row(&s, 4).serial == serial
+            // Both the synthetic first Sync and the terminal row lack arguments.
+            require(gen_accept(&s) && s.accepted_trap == 4 && gen_row(&s, 4).serial == serial && s.sync_unbound == 2
                 && s.dispatch_count == 0 && s.retired_counted == 0, "Lost the step stop during compaction");
             continue;
         }
@@ -7965,6 +10021,8 @@ fn check_region_cut(release: bool): void {
             gen_row(&s, id).incoming = 1;
         }
     }
+    require(!gen_region_index_fits(&s, GenPageSlots-1) && gen_region_index_fits(&s, GenPageSlots),
+        "Wrong scan budget for a sparse one-page decision");
     for (var i: usize = 1 .. count/GenRetireByteCost) {
         require(gen_byte(&s, addr+convert(u64, i), true) != null, "Cannot fill decision page");
     }
@@ -7986,7 +10044,7 @@ fn check_region_cut(release: bool): void {
     gen_retire_span(&s, 2, last-1, count, true, false);
     var b = gen_byte(&s, addr, false);
     require(s.problem == null && s.live == 2 && s.retired_listed == count+1 && s.retired_rows == count+1
-        && s.costs.erase_slots == GenPageSize && s.costs.site_retirements == (release ? 0 : 1)
+        && s.costs.erase_slots == GenPageSlots && s.costs.site_retirements == (release ? 0 : 1)
         && s.heap_dirty == (release ? gen_label(&s, 5) : GenNoValue) && gen_seq_length(&s.heap_rows) == 0,
         "An indexed decision lost a heap effect or a visit");
     require(b != null && gen_seq_length(&b.reads) == 1 && gen_seq_length(&b.writes) == 1
@@ -8053,7 +10111,8 @@ fn check_pending_writes(): void {
         if pass == 2 {
             var moved = gen_label(s, last+1);
             require(lo <= moved && moved <= hi && s.heap_dirty == gen_label(s, last) && !s.heap_ready
-                && s.costs.stamp_walked == count && s.retired_hi == 0 && gen_live(s, last+1),
+                && s.costs.stamp_walked == 0 && s.pending_run == first && s.retired_lo == gen_label(s, first)
+                && s.retired_hi == gen_label(s, last) && !gen_live(s, first) && !gen_live(s, last) && gen_live(s, last+1),
                 "A relabel retired the surviving write or lost heap placement");
         } else { require(s.pending_run == first && s.costs.stamp_walked == 0, "Stamped through an outside insertion"); }
         require(gen_finish_candidate(s), "Cannot prepare the displaced display");
@@ -8080,7 +10139,7 @@ fn check_pending_writes(): void {
 
 // A second decision between two old holes has a single later join.
 // One run can stay retired by label through links outside it. An
-// interior insertion, relabel or later retirement must materialize it.
+// interior insertion or later retirement must materialize it.
 fn check_pending_decision(): void {
     for (var pass: usize = 0 .. 7) {
         var sites: u32[1+2*GenericSiteWords] = default;
@@ -8102,6 +10161,12 @@ fn check_pending_decision(): void {
         if pass == 6 {
             gen_retire(&s, join-1, false);
             require(gen_decision_gap(&s, 3, 2, &end) == 0, "A retired predecessor ended a decision gap");
+            gen_retire(&s, 10, false);
+            var run: GenRun = default;
+            require(gen_capture_decision_rows(&s, 4, join, 0, gen_label(&s, join), &run)
+                && run.first == 4 && run.last == join-2 && run.count == count-2, "Decision capture counted a retired row");
+            gen_retire_span(&s, run.first, run.last, run.count, true, false);
+            require(s.problem == null && s.live == 3 && gen_next_live(&s, 3) == join, "Capture lost the surviving join");
             continue;
         }
         if pass == 5 { gen_retire(&s, 10, false); count--; }
@@ -8122,7 +10187,11 @@ fn check_pending_decision(): void {
         if pass == 4 {
             for (var i: usize = 0 .. count) { require(gen_new_row(&s, 1, 0, 0) != 0, "Cannot grow the replacement"); }
         }
-        require((s.pending_run != 0) == (pass == 0 || pass == 4) && gen_finish_candidate(&s) && gen_accept(&s),
+        if pass == 2 {
+            require(s.costs.stamp_walked == 0 && s.retired_lo == gen_label(&s, 4) && s.retired_hi == gen_label(&s, join-1)
+                && gen_live(&s, join), "A relabel changed the pending interval");
+        }
+        require((s.pending_run != 0) == (pass == 0 || pass == 2 || pass == 4) && gen_finish_candidate(&s) && gen_accept(&s),
             "Skipped materialization or lost a listed interval");
         var kept: usize = 0;
         var previous: u32 = 0;
@@ -8262,8 +10331,8 @@ fn check_retired_span(): void {
         if variant == 0 {
             // A splice at cursor zero shares its site and frame with
             // the next retirement. Cross the pass counter boundary.
-            var stale: GenErased = {addr:32, size:1, pass:2, sets:GenErasedWrites};
-            require(gen_memo_begin(&s) && s.site_mark.length == 1 && vector_push(&s.erased, stale),
+            var stale: GenRangeVisit = {addr:32, size:1, pass:2, sets:GenErasedWrites};
+            require(gen_memo_begin(&s) && s.site_mark.length == 1 && vector_push(&s.recent_ranges, stale),
                 "Cannot mark the splice site");
             s.memo_start = 2;
             s.splice_inserted = 1;
@@ -8272,7 +10341,7 @@ fn check_retired_span(): void {
             require(!gen_memo_check(&s, 1, 0, true) && marks[0] == first && s.memo_seen.data[0] == 0,
                 "Lost a splice miss at cursor zero");
             s.mark_pass = ~convert(u32, 0);
-            require(gen_memo_begin(&s) && s.site_mark.data == marks && marks[0] == 0 && s.erased.data[0].pass == 0
+            require(gen_memo_begin(&s) && s.site_mark.data == marks && marks[0] == 0 && s.recent_ranges.data[0].pass == 0
                 && !gen_memo_check(&s, 1, 0, true) && marks[0] == first, "Stale splice or range after pass wrap");
         }
         gen_retire_span(&s, 2, 3, 2, false, false);
@@ -8484,7 +10553,18 @@ fn check_operand_runs(): void {
     table.length = 0;
     for (var id: u32 = 1; id <= 5; id++) { require(check_take_slot(&table, &slots, 1) == id, "Cannot fill one-based slots"); }
     *gen_table_at(&table, 4, 1) = 37;
-    for (var id: u32 = 1; id <= 4; id++) { require(gen_slot_free(&table, &slots, id, 1), "Cannot free one-based slots"); }
+    require(gen_slot_free(&table, &slots, 1, 1), "Cannot free the first slot");
+    if check_peak {
+        var spare: vector(u32) = default;
+        defer vector_dispose(&spare);
+        for (var deny: usize = 1; deny <= 2; deny++) {
+            refuse_at = deny;
+            require(!gen_slot_free(&table, &spare, 2, 1) && refuse_at == 0 && spare.length == 0
+                && table.emptied.length == 0 && table.used == 4 && table.live.data[0] == 1,
+                "Failed slot release changed an occupied page");
+        }
+    }
+    for (var id: u32 = 2; id <= 4; id++) { require(gen_slot_free(&table, &slots, id, 1), "Cannot free one-based slots"); }
     require(gen_table_release(&table, table.pages.length, 1) && table.held == 1, "Cannot release empty slot pages");
     gen_slots_held(&table, &slots, 1, 1);
     require(slots.length == 0 && check_take_slot(&table, &slots, 1) == 3 && check_take_slot(&table, &slots, 1) == 4
@@ -8578,9 +10658,17 @@ export fn check_process_compare(): void {
     owner_matched = 0;
 }
 
-export fn check_process_complete(): void {
-    require(pinned_pair && !process_owner, "Incomplete compiler comparison actions");
-    finish_process_owner();
+// Status 3 and the matching action count distinguish a complete but
+// late comparison from a failed or partial reference (see process_pair).
+export fn check_process_complete(): i32 {
+    require((pair_reference || pinned_pair) && !process_owner, "Incomplete compiler comparison actions");
+    if pair_late != 0 {
+        field("process_time_misses=", pair_late);
+        end_line();
+        flush_check_report();
+    }
+    if pinned_pair { finish_process_owner(); }
+    return pair_late != 0 ? 3 : 0;
 }
 
 fn finish_process_owner(): void {
@@ -8596,6 +10684,7 @@ fn finish_process_owner(): void {
 // Both executable entry points take the owner baseline after parsing
 // receipts and before opening the fixture or the compiler world.
 export fn check_process_arguments(argc: i32, argv: u8**, compiler: bool): i32 {
+    pair_reference = compiler && argc >= 3 && strcmp(argv[1], "--process-pair") == 0;
     if argc < 3 || strcmp(argv[1], compiler ? "--process-select" : "--process-owner") != 0 { return 0; }
     pinned_pair = compiler;
     process_owner = true;
@@ -8638,6 +10727,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
 
     if argc == 2 && strcmp(argv[1], "repeated") == 0 {
+        check_decision_siblings();
         // Each old tail contains its reads, the signal and main return.
         // Run the boundary before the repeated fixture lowers the step limit.
         check_serial_window(false);
@@ -8654,12 +10744,43 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_signal_sites(SignalCase.Observed, 1);
         check_signal_sites(SignalCase.Observed, 16384);
         check_signal_sites(SignalCase.Immediate, 1);
+        check_signal_sites(SignalCase.RemovePost, 32);
+        check_signal_sites(SignalCase.RemovePost, 4096);
+        check_signal_sites(SignalCase.RemovePost, 16384);
+        check_signal_sites(SignalCase.InsertPost, 16384);
+        check_signal_sites(SignalCase.LaterJoin, 4096);
+        check_signal_sites(SignalCase.ManyUses, 32);
+        check_signal_sites(SignalCase.ManyUses, 16384);
+        check_signal_sites(SignalCase.HiddenHandle, 2048);
+        check_signal_sites(SignalCase.HandleCollision, 2048);
+        check_signal_sites(SignalCase.PendingHandles, 0);
+        check_signal_sites(SignalCase.EqualCounts, 2048);
+        check_signal_sites(SignalCase.CancelSeek, 2048);
+        check_signal_sites(SignalCase.Retarget, 2048);
+        check_signal_sites(SignalCase.BlockedUse, 128);
+        check_signal_sites(SignalCase.LaterOpen, 64);
+        check_signal_sites(SignalCase.LaterFault, 64);
+        check_signal_sites(SignalCase.LaterLimit, 64);
+        check_signal_sites(SignalCase.InterruptedSeek, 128);
+        check_signal_sites(SignalCase.CutSeek, 128);
+        check_signal_sites(SignalCase.MixedPrefix, 4096);
+        check_signal_sites(SignalCase.LongOther, 4096);
+        check_signal_sites(SignalCase.FramePrefix, 4096);
+        check_signal_sites(SignalCase.HiddenFrame, 4096);
+        check_signal_sites(SignalCase.HiddenFrame, 4);
+        // Both have 4,098 later syncs. Only the 32-visit site can be read in full.
+        check_signal_sites(SignalCase.HiddenLong, GenSiteLookupCost-2);
+        check_signal_sites(SignalCase.HiddenLong, GenSiteLookupCost-3);
+        check_signal_sites(SignalCase.LongLimit, 4);
+        check_signal_sites(SignalCase.RecoverLimit, 3);
+        check_signal_sites(SignalCase.RecoverLimit, GenRebuildRows);
+        check_signal_sites(SignalCase.RecoverLimit, GenScheduleSweepRows);
         check_signal_sites(SignalCase.SplitSite, 1);
         check_signal_sites(SignalCase.OtherHandle, 2);
-        check_scheduled_retirement(GenScheduleSweepRows-2, false);
-        check_scheduled_retirement(GenScheduleSweepRows-1, false);
-        check_scheduled_retirement(GenScheduleSweepRows, false);
-        check_scheduled_retirement(GenScheduleSweepRows-2, true);
+        check_scheduled_retirement(GenScheduleSweepRows-2, false, false);
+        check_scheduled_retirement(GenScheduleSweepRows-1, false, false);
+        check_scheduled_retirement(GenScheduleSweepRows, false, false);
+        check_scheduled_retirement(GenScheduleSweepRows-2, true, false);
         check_schedule_prefix(false, false);
         check_schedule_prefix(true, false);
         check_schedule_prefix(false, true);
@@ -8700,16 +10821,41 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_schedule_probe(ScheduleProbe.Gap, 16384);
         check_schedule_probe(ScheduleProbe.Gap, 1);
         check_schedule_probe(ScheduleProbe.Interior, 16384);
+        check_read_cursor(false, 8);
+        check_read_cursor(false, 32);
         check_read_cursor(true, 4);
         check_read_cursor(true, 64);
         check_read_cursor(true, 0);
+        check_cursor_case(true, 4, null, true);
+        check_cursor_case(true, 64, null, true);
+        var near: usize = 0;
+        var far: usize = 0;
+        check_cursor_case(true, 4, &near, false);
+        check_cursor_case(true, 64, &far, false);
+        // Per search, one final key, two owners, at most four chunk
+        // comparisons and at most eight comparisons in the chosen block.
+        require(near != 0 && near == far && far <= 3*(1+2+4+8),
+            "Returning to a caller widened the recursive site search");
+        near = 0;
+        far = 0;
+        check_cursor_case(true, 8, &near, false);
+        check_cursor_case(true, 128, &far, false);
+        require(near != 0 && near == far && far <= 3*(1+2+4+8),
+            "Returning to a caller widened the full-block recursive site search");
         repeated_input = true;
         var status = check_revisions(0, null);
+        check_reader_blocks();
         check_writer_hint();
         check_shifted_hint();
         check_seq_place();
         check_load_visit(false);
         check_load_visit(true);
+        check_site_features(false);
+        check_site_features(true);
+        check_site_pages(false);
+        check_site_pages(true);
+        check_word_readers();
+        check_wake_ranges();
         check_shifted_writer();
         check_chunk_place();
         for (var guard: u32 = 0; guard < 5; guard++) { check_region_sites(guard); }
@@ -8732,11 +10878,14 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_adopt_readers(true);
         check_adopt_readers(false);
         check_join_sites(3*GenSeqSplit);
+        check_join_sites(3*GenSiteSplit);
         check_join_bytes(false, false);
         check_join_bytes(false, true);
         check_join_bytes(true, false);
         check_join_bytes(true, true);
         check_trace_depth();
+        check_sparse_row_ids();
+        check_sparse_trim();
         check_operand_runs();
         check_reader_boundary();
         check_compact_readers();
@@ -8744,12 +10893,53 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_stack_lifetime();
         check_seen_reuse();
         check_retired_return();
-        check_site_blocks(true);
-        check_site_blocks(false);
+        check_site_blocks(true, GenSeqSplit);
+        check_site_blocks(false, GenSeqSplit);
+        check_site_blocks(true, GenSiteSplit);
+        check_site_blocks(false, GenSiteSplit);
         check_middle_growth();
+        check_compact_storage(0, false);
+        check_promoted_remap(30, 0);
+        check_promoted_remap(GenSeqSplit/2, 0);
+        check_promoted_remap(GenSeqSplit/2+1, 0);
+        if check_peak {
+            check_promoted_remap(30, 1);
+            check_promoted_remap(30, 2);
+            for (var deny: usize = 1 .. 4) { check_compact_storage(deny, false); }
+            for (var deny: usize = 1 .. 3) { check_compact_storage(deny, true); }
+        }
         check_direct_reader(false);
         if check_peak { check_direct_reader(true); }
+        check_load_reader(0);
+        if check_peak { check_load_reader(1); check_load_reader(2); }
         check_fixed_address();
+        check_release_boundary(false, false);
+        check_release_boundary(false, true);
+        check_release_boundary(true, false);
+        check_release_boundary(true, true);
+        check_heap_literal_alias(true, true);
+        check_heap_literal_alias(true, false);
+        check_heap_literal_alias(false, true);
+        check_heap_literal_alias(false, false);
+        check_heap_literal_boundary(GenMode.Evaluate, false, false);
+        check_heap_literal_boundary(GenMode.Evaluate, true, false);
+        check_heap_literal_boundary(GenMode.Region, false, false);
+        check_heap_literal_boundary(GenMode.Region, true, false);
+        check_heap_literal_boundary(GenMode.ToEnd, false, false);
+        check_heap_literal_boundary(GenMode.ToEnd, true, false);
+        check_heap_literal_boundary(GenMode.Region, false, true);
+        check_heap_literal_boundary(GenMode.Region, true, true);
+        check_heap_literal_boundary(GenMode.ToEnd, false, true);
+        check_heap_literal_boundary(GenMode.ToEnd, true, true);
+        check_unplaced_resize(true, ResizeChange.Continue);
+        check_unplaced_resize(true, ResizeChange.Shift);
+        check_unplaced_resize(true, ResizeChange.Oversize);
+        check_unplaced_resize(false, ResizeChange.Oversize);
+        check_unplaced_resize(false, ResizeChange.Shift);
+        check_unplaced_resize(false, ResizeChange.Continue);
+        check_retained_alloc();
+        check_retained_realloc(true);
+        check_retained_realloc(false);
         check_heap_remap();
         check_schedule_open_bound();
         check_signal_visits(1, SignalVisitProbe.Order);
@@ -8784,10 +10974,17 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_read_cursor(false, 0);
         check_scheduled_observations(false);
         check_scheduled_observations(true);
-        check_scheduled_retirement(GenPageSize, false);
-        check_pending_posts();
+        check_scheduled_retirement(GenPageSlots, false, false);
+        check_scheduled_retirement(GenPageSize, false, true);
+        check_pending_posts(GenSeqSplit);
+        check_pending_posts(GenSiteSplit);
         check_splice_frame_bounds();
-        check_closed_frame_cut();
+        check_closed_frame_cut(FrameCut.Unproved);
+        check_closed_frame_cut(FrameCut.Joined);
+        check_closed_frame_cut(FrameCut.Nested);
+        check_closed_frame_cut(FrameCut.WrongJoin);
+        check_closed_frame_cut(FrameCut.ParentAlloca);
+        check_closed_frame_cut(FrameCut.ChildFree);
         check_refilled_queue();
         check_queue_front();
         check_frame_cuts();
@@ -8805,6 +11002,17 @@ export fn main(argc: i32, argv: u8**): i32 {
         require(gen_session_open(&opened) && opened.site_count != 0, "Cannot open a populated site directory");
         require(!check_peak || payload.live == convert(u64, gen_retained_bytes(&opened)),
             "Initial site storage disagrees with the allocator");
+        var opened_width = GenPageSize;
+        var opened_foreign = false;
+        for (var i: u32 = 0; i < opened.site_count; i++) {
+            var site = i+1;
+            if gen_kind(&opened, site) == GenericKind.Load && gen_size(&opened, site) == 8 { opened_width = GenPageSlots; }
+            if gen_kind(&opened, site) == GenericKind.Foreign { opened_foreign = true; }
+        }
+        require(gen_page_width(&opened) == opened_width && opened.foreign_sites == opened_foreign
+            && gen_byte(&opened, GenHeapStart, true) != null, "Wrong memory features for the loaded guest");
+        require(!check_peak || payload.live == convert(u64, gen_retained_bytes(&opened)),
+            "Initial page storage disagrees with the allocator");
         gen_session_close(&opened);
         require(payload.live == 0, "Closing the site directory leaked storage");
         check_dispatch_receipt();
@@ -8856,10 +11064,14 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_byte_pack(true);
         check_byte_pack(false);
         require(payload.live == 0, "Byte page lookup or packing leaked storage");
-        check_detached_pages(false, false);
-        check_detached_pages(false, true);
+        check_detached_trial(false, false, false);
+        check_detached_trial(false, true, false);
         require(payload.live == 0, "Published sweep leaked a page");
-        check_detached_pages(true, false);
+        check_detached_trial(true, false, false);
+        if sizeof(usize) == 4 {
+            check_detached_trial(false, false, true);
+            check_detached_trial(true, false, true);
+        }
         require(payload.live == 0, "Failed sweep leaked a page");
         check_output_owners();
         require(payload.live == 0, "Failed compaction leaked an output");

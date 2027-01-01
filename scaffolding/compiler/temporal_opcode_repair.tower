@@ -953,6 +953,7 @@ fn opcode_changed_call(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: 
     // A region creates many calls in many invocations. Find the site by its
     // hash, and scan only when another site has the same hash.
     var key = bits(usize, row.node) ^ (row.invocation*2654435761);
+    if opcode_thread_entry(row) { key = ~key; }
     var entry = opcode_edit_touch(&r.call_sites, key);
     if entry == null { return false; }
     var index = convert(usize, entry.value);
@@ -960,12 +961,12 @@ fn opcode_changed_call(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: 
     if index != 0 {
         var seen = &r.changed_calls.data[index-1];
         var other = h.rows.at(seen.first-1);
-        scan = other.node != row.node || other.invocation != row.invocation;
+        scan = !opcode_same_call_key(other, row);
     }
     for (var i: usize = 0; i < r.changed_calls.length && (index != 0 && (scan || i == 0)); i++) {
         var seen = &r.changed_calls.data[scan ? i : index-1];
         var other = h.rows.at(seen.first-1);
-        if other.node == row.node && other.invocation == row.invocation {
+        if opcode_same_call_key(other, row) {
             if opcode_position(h,id) < opcode_position(h,seen.first) { seen.first = id; }
             if opcode_position(h,id) > opcode_position(h,seen.last) { seen.last = id; }
             return true;
@@ -988,14 +989,14 @@ fn opcode_order_calls(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*): bool
         for (var at = first; at != 0; at--) {
             var row = h.rows.at(convert(usize,h.call_order.data[at-1])-1);
             r.inspected++;
-            if row.node != site.node || row.invocation != site.invocation { break; }
+            if !opcode_same_call_key(row, site) { break; }
             if !row.dormant { ordinal = row.detail; break; }
         }
         var last = opcode_position(h,seen.last);
         for (var at = first; at < h.call_order.length; at++) {
             var id = convert(usize,h.call_order.data[at]); var row = h.rows.at(id-1);
             r.inspected++;
-            if row.node != site.node || row.invocation != site.invocation { break; }
+            if !opcode_same_call_key(row, site) { break; }
             if opcode_dormant(row,r,id) { continue; }
             ordinal++;
             if row.detail == ordinal {
@@ -1027,7 +1028,7 @@ fn opcode_return_join(h: TemporalOpcodeHistory*, invocation: usize): usize {
 }
 
 fn opcode_version_producer(h: TemporalOpcodeHistory*, slot: usize): usize {
-    return opcode_unpack_operand(h.versions.data[slot].packed_source).producer;
+    return opcode_unpack_operand(opcode_version(h, slot).packed_source).producer;
 }
 
 // Version slots append in producer-ID order. Moving or withdrawing a byte
@@ -1085,7 +1086,7 @@ fn opcode_toggle_store(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, id: 
     var version = opcode_first_version(h, r, id);
     if version == 0 { return "Missing conditional store versions"; }
     var width: usize = 0;
-    while version+width <= h.versions.length && opcode_unpack_operand(h.versions.data[version+width-1].packed_source).producer == id { width++; }
+    while version+width <= h.versions.length && opcode_unpack_operand(opcode_version(h, version+width-1).packed_source).producer == id { width++; }
     var faulting = false;
     if creating {
         var a = row.count == 1 ? convert(u64, row.detail) : opcode_read_operand(h, r, convert(usize,row.first));
@@ -1210,7 +1211,7 @@ fn opcode_place_copy_lane(h: TemporalOpcodeHistory*, r: TemporalOpcodeRepair*, i
         // A repair notes the version of each lane it created.
         var version = opcode_lane_version(h, id);
         if version == 0 { version = h.rows.at(row.operation-1).detail+(id-row.operation-1); }
-        if version == 0 || version > h.versions.length || opcode_unpack_operand(h.versions.data[version-1].packed_source).producer != id
+        if version == 0 || version > h.versions.length || opcode_unpack_operand(opcode_version(h, version-1).packed_source).producer != id
             || !opcode_insert_binding(h, &r.moved, address, version) { return "Cannot restore copy byte version"; }
     } else {
         opcode_wake_byte_users(h, r, id, row.detail, id);
@@ -1657,7 +1658,7 @@ fn opcode_dispatch(m: IMState*, h: TemporalOpcodeHistory*, r: TemporalOpcodeRepa
             var version = opcode_first_version(h, r, id);
             var width: usize = 0;
             while version != 0 && version+width <= h.versions.length
-                && opcode_unpack_operand(h.versions.data[version+width-1].packed_source).producer == id { width++; }
+                && opcode_unpack_operand(opcode_version(h, version+width-1).packed_source).producer == id { width++; }
             outside = opcode_outside(h, r, id, convert(u64, row.extent), a, convert(u64, width));
         }
         if !creating && a != convert(u64, row.detail) {

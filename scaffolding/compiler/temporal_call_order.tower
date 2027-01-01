@@ -3,10 +3,18 @@ import temporal_opcode_types;
 import .library.work_vector;
 import .library.work_vector_types;
 
+// Frame lookups lower-bound the node. Put the ordinary calls first.
+// Use the same grouping order when rebuilding the index at compaction.
+fn opcode_compare_call_key(a: TemporalOccurrence*, b: TemporalOccurrence*): i32 {
+    if a.invocation != b.invocation { return a.invocation < b.invocation ? -1 : 1; }
+    if a.node != b.node { return bits(usize, a.node) < bits(usize, b.node) ? -1 : 1; }
+    if opcode_thread_entry(a) != opcode_thread_entry(b) { return opcode_thread_entry(b) ? -1 : 1; }
+    return 0;
+}
+
 fn opcode_call_before(h: TemporalOpcodeHistory*, left: usize, right: usize): bool {
-    var a = h.rows.at(left-1); var b = h.rows.at(right-1);
-    if a.invocation != b.invocation { return a.invocation < b.invocation; }
-    if a.node != b.node { return bits(usize,a.node) < bits(usize,b.node); }
+    var key = opcode_compare_call_key(h.rows.at(left-1), h.rows.at(right-1));
+    if key != 0 { return key < 0; }
     if h.positions.length == 0 && h.order_list.length == 0 { return left < right; }
     if h.order_list.length != 0 { return opcode_order_position(h,left) < opcode_order_position(h,right); }
     return opcode_order_lookup(h,&h.positions,left) < opcode_order_lookup(h,&h.positions,right);
@@ -19,6 +27,37 @@ fn opcode_call_slot(h: TemporalOpcodeHistory*, id: usize): usize {
         if opcode_call_before(h,convert(usize,h.call_order.data[mid]),id) { lo = mid+1; } else { hi = mid; }
     }
     return lo;
+}
+
+fn opcode_same_call_key(left: TemporalOccurrence*, right: TemporalOccurrence*): bool {
+    return opcode_compare_call_key(left, right) == 0;
+}
+
+fn opcode_same_call_site(h: TemporalOpcodeHistory*, a: u32, b: u32): bool {
+    return opcode_same_call_key(h.rows.at(convert(usize, a)-1), h.rows.at(convert(usize, b)-1));
+}
+
+// Calls at one site in an invocation are consecutive, including dormant
+// rows. Toggles cannot change their bounds. A denied index leaves each
+// call in a singleton group and the ordinary ordered search still works.
+fn opcode_group_calls(h: TemporalOpcodeHistory*): void {
+    var order = &h.call_order;
+    var ends = &h.call_ends;
+    if order.length > convert(usize, maxof(u32)) { ends.dispose(); return; }
+    ends.length = 0;
+    for (var i: usize = 0 .. order.length) {
+        if i+1 < order.length && opcode_same_call_site(h, order.data[i], order.data[i+1]) { continue; }
+        if !ends.push(h.budget, convert(u32, i+1)) { ends.dispose(); return; }
+    }
+}
+
+fn opcode_call_groups(h: TemporalOpcodeHistory*): usize {
+    return h.call_ends.length == 0 ? h.call_order.length : h.call_ends.length;
+}
+
+fn opcode_call_begin(h: TemporalOpcodeHistory*, group: usize): usize {
+    if group == 0 || h.call_ends.length == 0 { return group; }
+    return convert(usize, h.call_ends.data[group-1]);
 }
 
 // The cold trace appends call IDs in execution order. Grouping these once
@@ -45,10 +84,41 @@ fn opcode_freeze_calls(h: TemporalOpcodeHistory*): bool {
     return true;
 }
 
+// Update only the groups whose ends move with the insertion in call_order.
+// The new call either joins the next or previous row, or opens a new group.
+fn opcode_insert_call_end(h: TemporalOpcodeHistory*, at: usize, id: u32): void {
+    var order = &h.call_order;
+    var ends = &h.call_ends;
+    if ends.length == 0 && order.length != 0 { return; }
+    // Every exclusive end grows at most to order.length+1.
+    if order.length >= convert(usize, maxof(u32)) { ends.dispose(); return; }
+    var lo: usize = 0;
+    var hi = ends.length;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if convert(usize, ends.data[mid]) <= at { lo = mid+1; } else { hi = mid; }
+    }
+    if at == order.length || !opcode_same_call_site(h, id, order.data[at]) {
+        if at != 0 && opcode_same_call_site(h, id, order.data[at-1]) { lo--; }
+        else {
+            if !ends.reserve(h.budget, ends.length+1) { ends.dispose(); return; }
+            copy(ends.data+lo+1, ends.data+lo, (ends.length-lo)*sizeof(u32));
+            ends.data[lo] = convert(u32, at);
+            ends.length++;
+        }
+    }
+    for (var i = lo; i < ends.length; i++) { ends.data[i]++; }
+}
+
 fn opcode_index_new_call(h: TemporalOpcodeHistory*, id: usize): bool {
     var at = opcode_call_slot(h,id);
     var order = &h.call_order;
-    if !work_vector_reserve(order,h.budget,order.length+1) { return false; }
+    if !work_vector_reserve(order,h.budget,order.length+1) {
+        if h.call_ends.length == 0 { return false; }
+        h.call_ends.dispose();
+        if !work_vector_reserve(order,h.budget,order.length+1) { return false; }
+    }
+    opcode_insert_call_end(h, at, convert(u32, id));
     copy(order.data+at+1,order.data+at,(order.length-at)*sizeof(u32));
     order.data[at] = id; order.length++;
     return true;

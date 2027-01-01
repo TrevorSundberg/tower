@@ -84,6 +84,7 @@ var GenRetiredStart: u16 = 16384; // first of any listed run, including a single
 // that start one after another reuse one stack and only the threads alive at
 // once are limited by the region.
 var GenStackBytes: u64 = 268435456;
+var GenVirtual64Base: u64 = 123145302310912;
 var GenFiberStackBytes: u64 = 1048576;
 // Slot numbers follow fiber numbers: slot n is the stack at n-1 fiber stacks
 // into the region. The program's entry is fiber 1 and runs on the main stack.
@@ -134,6 +135,9 @@ var GenDefaultRowLimit: usize = 8388608;
 var GenRowLimit: usize = comptime(GenDefaultRowLimit);
 var GenPageBits: u64 = 8;
 var GenPageSize: usize = 256;
+// Every address has its own slot. Unless the guest rules out grouped
+// readers, one extra slot follows for each complete aligned word.
+var GenPageSlots: usize = 288;
 var GenByteChunk: usize = 256;
 // Blocks start at least this many bytes apart (gen_dispose_bytes).
 var GenReleaseGrain: usize = 8;
@@ -167,7 +171,7 @@ struct GenRow {
     // The site kind selects one meaning. Phi stores the predecessor number,
     // Call the return row, Free and Realloc the released allocation.
     // Sync, Join and Return can count the live prefix for a scheduler match.
-    // GenInlineMemory keeps the low address bits until memory retirement.
+    // A fixed address keeps its encoded low word here until memory retirement.
     // Stationary reads can point to the first read at the same cursor,
     // which hints at the next advancing read. Recheck both at use.
     // Once the row retires it links the runs of retired rows (see gen_list_retired).
@@ -212,7 +216,57 @@ struct GenHeapEdit { address: u8*; before: u8; after: u8; }
 // Only this view has capacity one. Owned vectors start at eight. Byte
 // chunks and site arrays are stable, and compaction rebinds the view
 // at its destination (gen_take_seq and gen_replace_seq).
-struct GenSeq { flat: vector(u64); chunks: vector(vector(u64)); one: u64; }
+// Entry capacities are logical. Sites and byte reader sets hold a u32 row ID
+// shifted left by eight. Once the site fills a word block, store just the
+// IDs in the same allocation. No other list ever has capacity GenSiteSplit.
+// A descriptor stays the same size, including in the table of byte slots.
+var GenSiteSplit: usize = GenSeqSplit*2;
+struct GenSeqPart { data: u64*; length: usize; capacity: usize; }
+struct GenSeq { flat: GenSeqPart; chunks: vector(GenSeqPart); one: u64; }
+
+fn gen_part_size(v: GenSeqPart*): usize {
+    return v.capacity == GenSiteSplit ? sizeof(u32) : sizeof(u64);
+}
+
+fn gen_part_word(v: GenSeqPart*, at: usize): u64 {
+    if v.capacity == GenSiteSplit { return convert(u64, bits(u32*, v.data)[at]) << 8; }
+    return v.data[at];
+}
+
+fn gen_part_set(v: GenSeqPart*, at: usize, entry: u64): void {
+    if v.capacity == GenSiteSplit { bits(u32*, v.data)[at] = gen_entry_row(entry); }
+    else { v.data[at] = entry; }
+}
+
+// Directory widths count disjoint nonempty chunks. An ordered set has at
+// most one visit per recorded row and the row IDs are u32. The spare
+// belongs to the chunk and is never read as an encoded visit.
+fn gen_part_width(v: GenSeqPart*): u64 {
+    if v.capacity == GenSiteSplit { return convert(u64, bits(u32*, v.data)[GenSiteSplit-1]); }
+    return v.data[GenSeqSplit-1];
+}
+fn gen_part_set_width(v: GenSeqPart*, width: usize): void {
+    if v.capacity == GenSiteSplit {
+        var ids = bits(u32*, v.data);
+        ids[GenSiteSplit-1] = convert(u32, width);
+    }
+    else { v.data[GenSeqSplit-1] = convert(u64, width); }
+}
+
+// Move within a list. Its chunks always have the same element size.
+// The insertion, erasure and packing ranges may overlap.
+fn gen_part_move(to: GenSeqPart*, into: usize, from: GenSeqPart*, at: usize, n: usize): void {
+    if n == 0 { return; }
+    if to.capacity == GenSiteSplit {
+        copy(bits(u32*, to.data)+into, bits(u32*, from.data)+at, n*sizeof(u32));
+    } else { gen_move_words(to.data+into, from.data+at, n); }
+}
+
+fn gen_part_reserve(v: GenSeqPart*, n: usize): bool {
+    if n <= v.capacity { return true; }
+    if v.capacity >= GenSeqSplit || n > GenSeqSplit { return false; }
+    return vector_grow(bits(u8**, &v.data), &v.capacity, n, sizeof(u64));
+}
 // A schedule replacement or a packed site can donate blocks for splits.
 // Only the allocation survives. Its first word links the free blocks
 // until the region ends. They stay charged to seq_cost until taken or freed.
@@ -228,13 +282,13 @@ fn gen_dispose_spares(s: GenSession*): void {
 }
 
 struct GenPos { c: usize; at: usize; }
-// A byte range whose every byte has a capture, in the capture of epoch.
-struct GenCaptured { addr: u64; size: u64; epoch: u32; }
-// A byte range whose entries one gen_retire_run pass already removed: from
-// the readers (GenErasedReads), the writers (GenErasedWrites) or both.
-struct GenErased { addr: u64; size: u64; pass: u32; sets: u32; }
+// These two range hints can evict each other. The byte histories and
+// captures are authoritative. With sets == 0, pass is a capture epoch.
+// Otherwise it is the retirement pass that cleared the indicated sets.
+struct GenRangeVisit { addr: u64; size: u64; pass: u32; sets: u32; }
 var GenErasedReads: u32 = 1;
 var GenErasedWrites: u32 = 2;
+var GenErasedWords: u32 = 4;
 var GenErasedSlots: usize = 64;
 var GenErasedShare: usize = 128;
 var GenErasedLimit: usize = 1024;
@@ -513,8 +567,8 @@ var GenSeqBlockBytes: usize = GenSeqSplit*sizeof(u64);
 
 fn gen_seq_pool(s: GenSession*): GenPagePool* { return s.rows.pool; }
 
-fn gen_seq_block_new(pool: GenPagePool*, v: vector(u64)*): bool {
-    if pool == null { return vector_reserve(v, GenSeqSplit); }
+fn gen_seq_block_new(pool: GenPagePool*, v: GenSeqPart*): bool {
+    if pool == null { return gen_part_reserve(v, GenSeqSplit); }
     var data = bits(u64*, gen_pool_take(pool, GenSeqBlockBytes));
     if data == null { return false; }
     *v = {data:data, length:0, capacity:GenSeqSplit};
@@ -524,49 +578,62 @@ fn gen_seq_block_new(pool: GenPagePool*, v: vector(u64)*): bool {
 // Release a set block. The caller drops or overwrites its descriptor.
 fn gen_seq_block_release(pool: GenPagePool*, data: u64*, capacity: usize): void {
     if data == null { return; }
-    if pool != null && capacity == GenSeqSplit { gen_pool_give(pool, bits(u8*, data)); return; }
+    if pool != null && capacity >= GenSeqSplit { gen_pool_give(pool, bits(u8*, data)); return; }
     free(data);
 }
 
-fn gen_seq_vector_dispose(pool: GenPagePool*, v: vector(u64)*): void {
+fn gen_seq_vector_dispose(pool: GenPagePool*, v: GenSeqPart*): void {
     gen_seq_block_release(pool, v.data, v.capacity);
     *v = default;
+}
+
+// Copy initialized entries and the separate run width. In particular,
+// the last compact visit and the width may share a single u64. Never
+// round a partial ID pair up to a whole word or truncate a non-site spare.
+fn gen_part_copy(to: u64*, from: u64*, v: GenSeqPart*, chunk: bool): void {
+    copy(to, from, v.length*gen_part_size(v));
+    if !chunk { return; }
+    if v.capacity == GenSiteSplit {
+        var ids = bits(u32*, to);
+        ids[GenSiteSplit-1] = bits(u32*, from)[GenSiteSplit-1];
+    }
+    else { to[GenSeqSplit-1] = from[GenSeqSplit-1]; }
 }
 
 // Move a set block into a group of the current move, as gen_pages_relocate
 // moves table pages, so the old group returns to the allocator. Entries
 // keep their positions. No caller holds an entry's address across a trim
 // or compaction.
-fn gen_seq_block_relocate(pool: GenPagePool*, v: vector(u64)*): usize {
-    if v.data == null || v.capacity != GenSeqSplit { return 0; }
+fn gen_seq_block_relocate(pool: GenPagePool*, v: GenSeqPart*, chunk: bool): usize {
+    if v.data == null || v.capacity < GenSeqSplit { return 0; }
     var page = bits(u8*, v.data);
     if !gen_pool_leaves(pool, gen_pool_group_of(page)) { return 0; }
     var target = gen_pool_take(pool, GenSeqBlockBytes);
     if target == null { return 0; }
-    copy(target, page, v.length*sizeof(u64));
+    gen_part_copy(bits(u64*, target), v.data, v, chunk);
     v.data = bits(u64*, target);
     gen_pool_give(pool, page);
     return 1;
 }
 
 // Whether a set owns blocks of the pool. Most bytes have a single entry.
-fn gen_seq_pooled(q: GenSeq*): bool { return q.chunks.length != 0 || q.flat.capacity == GenSeqSplit; }
+fn gen_seq_pooled(q: GenSeq*): bool { return q.chunks.length != 0 || q.flat.capacity >= GenSeqSplit; }
 
 fn gen_seq_relocate(pool: GenPagePool*, q: GenSeq*): usize {
-    if q.chunks.length == 0 { return gen_seq_block_relocate(pool, &q.flat); }
+    if q.chunks.length == 0 { return gen_seq_block_relocate(pool, &q.flat, false); }
     var moved: usize = 0;
-    foreach (var &chunk in &q.chunks) { moved += gen_seq_block_relocate(pool, chunk); }
+    foreach (var &chunk in &q.chunks) { moved += gen_seq_block_relocate(pool, chunk, true); }
     return moved;
 }
 
 // Insert into a flat or chunk. A pooled session moves a flat that would
 // double into a full block into a pooled block. Sets split before a full
 // block grows, so a block never grows.
-fn gen_seq_vector_insert(s: GenSession*, v: vector(u64)*, at: usize, value: u64): bool {
+fn gen_seq_vector_insert(s: GenSession*, v: GenSeqPart*, at: usize, value: u64): bool {
     var pool = gen_seq_pool(s);
     if pool != null && v.length == v.capacity && v.capacity*2 >= GenSeqSplit {
         if v.capacity >= GenSeqSplit { return false; }
-        var block: vector(u64) = default;
+        var block: GenSeqPart = default;
         if !gen_seq_block_new(pool, &block) { return false; }
         copy(block.data, v.data, v.length*sizeof(u64));
         block.length = v.length;
@@ -585,7 +652,11 @@ fn gen_seq_vector_insert(s: GenSession*, v: vector(u64)*, at: usize, value: u64)
         v.data = data;
         v.capacity = size;
     }
-    return gen_vector_insert(v, at, value);
+    if !gen_part_reserve(v, v.length+1) { return false; }
+    gen_part_move(v, at+1, v, at, v.length-at);
+    gen_part_set(v, at, value);
+    v.length++;
+    return true;
 }
 // Keep the smaller pages on 32-bit hosts to limit arena waste. On
 // Linux x64 each allocation is a mapping. The larger row, access and
@@ -721,6 +792,7 @@ struct GenCosts {
     site_retirements: usize;  // intervals removed from the site index at once
     row_retirements: usize;   // intervals retired row by row (gen_retire_rows)
     rows_walked: usize;       // rows gen_retire_rows visited
+    shift_probes: usize;      // comparisons against read cursor boundaries
     count_walked: usize;      // rows gen_retire_from visited to count a suffix
     stamp_walked: usize;      // rows gen_stamp_retired flagged
     erase_slots: usize;       // byte slots gen_erase_memory examined
@@ -764,14 +836,15 @@ struct GenSession {
     site_mark: vector(u64);     // pass and activation for splice misses, retirement and joins
     mark_pass: u32;
     recordings: u32;            // entries into the whole-program recorder
-    erased: vector(GenErased);  // ranges the current pass removed (see gen_erased)
+    recent_ranges: vector(GenRangeVisit);
     foreign_sites: bool;        // some site has foreign memory effects
+    no_word_loads: bool;        // proven once before allocating any byte pages
     // Storage a recording of the live rows would not hold (see gen_excess).
     seq_cost: usize;            // bytes of every ordered set
     seq_canon: usize;           // lower bound on their bytes in a fresh recording
     seq_blocks: usize;          // full blocks required even in a fresh recording
-    bytes_live: usize;          // bytes that a row reads or writes
-    pages_live: usize;          // pages with such a byte
+    bytes_live: usize;          // nonempty ordinary and grouped memory slots
+    pages_live: usize;          // pages with a nonempty slot
     wide_free: usize;           // arena bytes of reclaimed wide values
     rebound: usize;             // edges that rebinding added: some repeat an edge
     compactions: usize;
@@ -796,8 +869,8 @@ struct GenSession {
     // Memory.
     page_map: GenMap;
     pages: vector(u32*);
-    page_live: vector(u32);     // per page: bytes that a row reads or writes
-    byte_page: usize;           // the page of the latest gen_byte
+    page_live: vector(u32);     // nonempty slots in each page
+    byte_page: usize;           // page of the most recent memory slot
     byte_key: u64;              // page number plus one, zero if unknown
     byte_chunks: vector(GenByte*);
     byte_count: usize;
@@ -894,7 +967,6 @@ struct GenSession {
     cap_first: u64;                    // first word of contiguous allocation captures
     cap_run: vector(u64);
     seen: GenMap;
-    cap_recent: vector(GenCaptured);    // ranges known to be in cap_bytes (see gen_capture_bytes)
     cap_epoch: u32;
     cap_until: u64;                     // only bytes read at or after this label are captured
     displaced_at: u32;     // one-based position of the whole base in the merged display
@@ -943,9 +1015,11 @@ struct GenSession {
     // Guest threads.
     scheduling: bool;   // thread operations take effect: a recording or a schedule region
     threaded: bool;     // active schedule or published thread operations
+    permit_seek: bool;  // sched_events contains a head per ordered set of uses
+    sync_mixed: u64;    // clear bit proves a uniform, nonblocking set of uses
     live_sync: usize;   // synchronization rows in the live history
     live_opens: usize;  // visits that could create a handle or start a fiber
-    sync_unbound: usize; // Sync rows created without a decoded argument so far
+    sync_unbound: usize; // upper bound on undecoded Sync rows until a survivor recount
     sync_uses: u64;      // slots with possible uses beyond the kept prefix
     sync_counts: u32[64]; // conservative use counts, including unvisited retired intervals
     sync_last: u32[64];   // last live use in each slot, or zero if unknown or empty
@@ -1191,8 +1265,15 @@ fn gen_slot_place(T: type, table: gen_table(T)*, slots: vector(u32)*, bits: usiz
 // gen_table_release, unless new elements still come from its end.
 fn gen_slot_free(T: type, table: gen_table(T)*, slots: vector(u32)*, id: u32, bits: usize): bool {
     var p = gen_page_index(convert(usize, id)-1, bits);
-    if gen_slot_drop(table, p) && !vector_push(&table.emptied, convert(u32, p)) { return false; }
-    return vector_push(slots, id);
+    var empty = gen_slot_drop(table, p);
+    if !empty || vector_push(&table.emptied, convert(u32, p)) {
+        if vector_push(slots, id) { return true; }
+        if empty { table.emptied.length--; }
+    }
+    // The caller still holds the slot when either free list cannot grow.
+    table.live.data[p]++;
+    table.used++;
+    return false;
 }
 
 // Only a nonfinal page that just became empty is eligible for release.
@@ -1289,15 +1370,36 @@ fn gen_access(s: GenSession*, id: u32): GenAccess* { return gen_table_at(&s.acce
 // each wake. Save the last address so the old byte indexes can be removed
 // even after that producer changes. Retired links reuse incoming only
 // after removing memory effects. The flag survives for access accounting.
-fn gen_inline_argument(r: GenRow*): bool { return (r.flags & GenInlineReader) == GenInlineMemory; }
-fn gen_fixed_memory(r: GenRow*, kind: GenericKind): bool { return kind != GenericKind.Sync && gen_inline_argument(r); }
+fn gen_inline_argument(r: GenRow*, kind: GenericKind): bool {
+    return (r.flags & GenInlineMemory) != 0 && (kind == GenericKind.Load || (r.flags & GenBlocked) == 0);
+}
+fn gen_fixed_memory(r: GenRow*, kind: GenericKind): bool { return kind != GenericKind.Sync && gen_inline_argument(r, kind); }
 fn gen_direct_reader(r: GenRow*): bool { return (r.flags & GenInlineReader) == GenInlineReader; }
 fn gen_has_access(r: GenRow*): bool { return r.access != 0 && (r.flags & GenInlineMemory) == 0; }
-fn gen_memory_address(r: GenRow*): u64 { return (convert(u64, r.access) << 32) | convert(u64, r.incoming); }
+// Exchange two disjoint ranges on x64. This puts low guest addresses
+// and the virtual stack in one word. Exchanging twice restores every
+// address, including real pointers in the displaced range.
+fn gen_address_word(addr: u64): u64 {
+    if sizeof(usize) == 8 {
+        if addr >= GenVirtual64Base && addr < GenVirtual64Base+GenStackBytes {
+            return GenericGlobalLimit+(addr-GenVirtual64Base);
+        }
+        if addr >= GenericGlobalLimit && addr < GenericGlobalLimit+GenStackBytes {
+            return GenVirtual64Base+(addr-GenericGlobalLimit);
+        }
+    }
+    return addr;
+}
+fn gen_memory_address(r: GenRow*): u64 {
+    var low = convert(u64, r.incoming);
+    if gen_direct_reader(r) { return gen_address_word(low); }
+    return gen_address_word((convert(u64, r.access) << 32) | low);
+}
 fn gen_memory_size(s: GenSession*, r: GenRow*): u64 {
     return (r.flags & GenFault) != 0 ? 0 : gen_size(s, r.site);
 }
 fn gen_save_address(r: GenRow*, addr: u64): void {
+    addr = gen_address_word(addr);
     r.access = convert(u32, addr >> 32);
     r.incoming = convert(u32, addr & GenWordMask);
     r.flags |= GenInlineMemory;
@@ -1347,10 +1449,14 @@ fn gen_producer(s: GenSession*, id: u32, k: u32): u32 {
 
 // ---------------------------------------------------------------- maps
 
+fn gen_map_start(key: u64, mask: usize): usize {
+    var h = (key+1)*11400714819323198485;
+    return convert(usize, h >> 40) & mask;
+}
+
 fn gen_map_slot(m: GenMap*, key: u64): usize {
     var mask = m.capacity-1;
-    var h = (key+1)*11400714819323198485;
-    var i = convert(usize, h >> 40) & mask;
+    var i = gen_map_start(key, mask);
     loop {
         var k = m.keys[i];
         if k == 0 || k == key+1 { return i; }
@@ -1551,12 +1657,12 @@ fn gen_pushed_capacity(n: usize): usize {
     return capacity;
 }
 
-// Bytes a set holds. Every chunk holds GenSeqSplit entries: flat storage
-// doubles to that capacity before it splits, and a split reserves it for the
-// upper half, so no chunk grows past it (see gen_seq_split).
+// All completed chunks own a full physical block. A narrow flat set
+// uses the same allocation with twice the entry capacity. Never charge
+// it as if its entries still owned eight bytes.
 fn gen_seq_cost(q: GenSeq*): usize {
-    if q.flat.capacity == 1 { return q.chunks.capacity*sizeof(vector(u64)); }
-    return (q.flat.capacity+q.chunks.length*GenSeqSplit)*sizeof(u64)+q.chunks.capacity*sizeof(vector(u64));
+    if q.flat.capacity == 1 { return q.chunks.capacity*sizeof(GenSeqPart); }
+    return q.flat.capacity*gen_part_size(&q.flat)+q.chunks.length*GenSeqBlockBytes+q.chunks.capacity*sizeof(GenSeqPart);
 }
 
 // A flat set first takes a full block just past half a split.
@@ -1571,7 +1677,7 @@ fn gen_append_blocks(n: usize): usize {
 fn gen_seq_bytes(n: usize, chunks: usize): usize {
     if n <= 1 { return 0; }
     if n < GenSeqSplit { return gen_pushed_capacity(n)*sizeof(u64); }
-    return chunks*GenSeqSplit*sizeof(u64)+gen_pushed_capacity(chunks)*sizeof(vector(u64));
+    return chunks*GenSeqSplit*sizeof(u64)+gen_pushed_capacity(chunks)*sizeof(GenSeqPart);
 }
 
 fn gen_seq_canon(n: usize): usize { return gen_seq_bytes(n, gen_append_blocks(n)); }
@@ -1586,14 +1692,31 @@ fn gen_site_set(s: GenSession*, q: GenSeq*): bool {
 
 fn gen_site_blocks(n: usize): usize {
     if n <= GenSeqSplit/2 { return 0; }
-    return 1+(n-1)/(GenSeqSplit-1);
+    return 1+(n-1)/(GenSiteSplit-1);
+}
+
+// A promoted list is still flat up to its own split. Its physical
+// allocation costs exactly one block, without a descriptor directory.
+fn gen_site_bytes(n: usize, blocks: usize): usize {
+    if n >= GenSeqSplit && n < GenSiteSplit { return GenSeqBlockBytes; }
+    return gen_seq_bytes(n, blocks);
+}
+
+// ID-only reader lists append in chronological order. The first split
+// comes one block later than for writers, then every half ID block.
+// Frame-ordered sites need their own lower bound for the same width.
+fn gen_reader_blocks(n: usize): usize {
+    if n < GenSeqSplit { return gen_append_blocks(n); }
+    return n/GenSeqSplit;
 }
 
 fn gen_seq_charge(s: GenSession*, q: GenSeq*, was: usize, now: usize): void {
-    var site = (was >= GenSeqSplit || now >= GenSeqSplit) && gen_site_set(s, q);
-    var before = site ? gen_site_blocks(was) : gen_append_blocks(was);
-    var after = site ? gen_site_blocks(now) : gen_append_blocks(now);
-    s.seq_canon = s.seq_canon-gen_seq_bytes(was, before)+gen_seq_bytes(now, after);
+    var ids = (was >= GenSeqSplit || now >= GenSeqSplit) && gen_seq_chunk(q, 0).capacity == GenSiteSplit;
+    var site = ids && gen_site_set(s, q);
+    var before = site ? gen_site_blocks(was) : (ids ? gen_reader_blocks(was) : gen_append_blocks(was));
+    var after = site ? gen_site_blocks(now) : (ids ? gen_reader_blocks(now) : gen_append_blocks(now));
+    if ids { s.seq_canon = s.seq_canon-gen_site_bytes(was, before)+gen_site_bytes(now, after); }
+    else { s.seq_canon = s.seq_canon-gen_seq_bytes(was, before)+gen_seq_bytes(now, after); }
     s.seq_blocks = s.seq_blocks-before+after;
 }
 
@@ -1601,7 +1724,7 @@ fn gen_seq_charge(s: GenSession*, q: GenSeq*, was: usize, now: usize): void {
 // chronological sets or a full usable chunk for frame-ordered sites.
 fn gen_seq_steps(n: usize): bool {
     if n < GenSeqSplit { return n == 2 || (n > 8 && ((n-1) & (n-2)) == 0); }
-    return (n-GenSeqSplit)%(GenSeqSplit/2) == 0 || (n-1)%(GenSeqSplit-1) == 0;
+    return (n-GenSeqSplit)%(GenSeqSplit/2) == 0 || (n-1)%(GenSiteSplit-1) == 0;
 }
 
 // Update the session's set totals after one entry entered or left q.
@@ -1620,13 +1743,12 @@ fn gen_seq_count(q: GenSeq*): usize {
     if q.flat.length == 0 { return 0; }
     return 1;
 }
-fn gen_seq_chunk(q: GenSeq*, c: usize): vector(u64)* {
+fn gen_seq_chunk(q: GenSeq*, c: usize): GenSeqPart* {
     if q.chunks.length != 0 { return &q.chunks.data[c]; }
     return &q.flat;
 }
 fn gen_seq_end(q: GenSeq*, p: GenPos): bool { return p.c >= gen_seq_count(q); }
-fn gen_seq_ptr(q: GenSeq*, p: GenPos): u64* { return &gen_seq_chunk(q, p.c).data[p.at]; }
-fn gen_seq_at(q: GenSeq*, p: GenPos): u64 { return *gen_seq_ptr(q, p); }
+fn gen_seq_at(q: GenSeq*, p: GenPos): u64 { return gen_part_word(gen_seq_chunk(q, p.c), p.at); }
 
 fn gen_seq_next(q: GenSeq*, p: GenPos*): void {
     p.at++;
@@ -1662,7 +1784,7 @@ fn gen_key_label(s: GenSession*, scope: u64, entry: u64): u64 {
 // the tail even during recording. The caller has observed a nonempty set.
 fn gen_after_last(s: GenSession*, q: GenSeq*, count: usize, scope: u64, label: u64): bool {
     var last = gen_seq_chunk(q, count-1);
-    return gen_key_label(s, scope, last.data[last.length-1]) < label;
+    return gen_key_label(s, scope, gen_part_word(last, last.length-1)) < label;
 }
 
 // The first entry whose label is at least label, or the end.
@@ -1693,23 +1815,121 @@ fn gen_lower_bounded(s: GenSession*, q: GenSeq*, scope: u64, label: u64, count: 
 }
 
 fn gen_lower_visit(s: GenSession*, q: GenSeq*, scope: u64, label: u64, count: usize, forward: bool): GenPos {
-    var last = count-1;
-    var lo: usize = 0;
+    var probes: usize* = null;
+    if s.memo_active && q == &s.reads { probes = &s.read_probes; }
+    return gen_lower_window(s, q, scope, label, 0, 0, count-1, forward, probes);
+}
+
+// The read index counts chunk probes. A metered site search also counts
+// the comparisons inside the chosen chunk. Other searches pass null.
+fn gen_lower_window(s: GenSession*, q: GenSeq*, scope: u64, label: u64,
+    first: usize, lower: usize, last: usize, forward: bool, probes: usize*): GenPos {
+    var lo = lower;
     var hi = last;
     while lo < hi {
-        var mid = forward ? gen_forward_mid(0, lo, hi, last) : lo+(hi-lo)/2;
-        if s.memo_active && q == &s.reads { s.read_probes++; }
+        var mid = forward ? gen_forward_mid(first, lo, hi, last) : lo+(hi-lo)/2;
+        if probes != null { *probes += 1; }
         var chunk = gen_seq_chunk(q, mid);
-        if gen_key_label(s, scope, chunk.data[chunk.length-1]) < label { lo = mid+1; } else { hi = mid; }
+        if gen_key_label(s, scope, gen_part_word(chunk, chunk.length-1)) < label { lo = mid+1; } else { hi = mid; }
     }
     var chunk = gen_seq_chunk(q, lo);
     var a: usize = 0;
     var b = chunk.length-1;
     while a < b {
         var mid = a+(b-a)/2;
-        if gen_key_label(s, scope, chunk.data[mid]) < label { a = mid+1; } else { b = mid; }
+        if probes != null && scope != GenNoValue { *probes += 1; }
+        if gen_key_label(s, scope, gen_part_word(chunk, mid)) < label { a = mid+1; } else { b = mid; }
     }
     return init(GenPos){c:lo, at:a};
+}
+
+// Group the boundaries between chunks by the frame of the FIRST entry on
+// the right. A completed chunk always has a spare final word. At each run
+// start it holds the number of boundaries with that frame. The other words
+// are initialized but have no meaning. Splits consume and restore the word.
+// Frame equality and relative widths survive relabeling and descriptor moves.
+fn gen_site_boundary(s: GenSession*, q: GenSeq*, i: usize): u32 {
+    return gen_row(s, gen_entry_row(gen_part_word(&q.chunks.data[i], 0))).frame;
+}
+
+// The heads in [first,last] may have changed or moved. Include one
+// neighbour on either side and bisect just the outer two runs. A whole
+// pack or rename already visits every chunk. Ordinary insertion at the
+// beginning of a chunk goes at the end of its predecessor (gen_insert_key).
+fn gen_site_groups(s: GenSession*, q: GenSeq*, first: usize, last: usize): void {
+    var n = q.chunks.length;
+    if n < 2 || !gen_site_set(s, q) { return; }
+    if n == 2 || gen_site_boundary(s, q, 1) == gen_site_boundary(s, q, n-1) {
+        gen_part_set_width(&q.chunks.data[1], n-1);
+        return;
+    }
+    var a = first > 1 ? first-1 : 1;
+    if a >= n { a = n-1; }
+    var b = last >= n-1 ? n-1 : last+1;
+    var owner = gen_site_boundary(s, q, a);
+    var left = a;
+    if a > 1 && gen_site_boundary(s, q, a-1) == owner {
+        left = 1;
+        var hi = a-1;
+        while left < hi {
+            var mid = left+(hi-left)/2;
+            if gen_site_boundary(s, q, mid) == owner { hi = mid; } else { left = mid+1; }
+        }
+    }
+    for (var i = a+1; i <= b; i++) {
+        var next = gen_site_boundary(s, q, i);
+        if owner != next {
+            gen_part_set_width(&q.chunks.data[left], i-left);
+            left = i;
+            owner = next;
+        }
+    }
+    var end = b+1;
+    if end < n && gen_site_boundary(s, q, end) == owner {
+        end++;
+        var hi = n;
+        while end < hi {
+            var mid = end+(hi-end)/2;
+            if gen_site_boundary(s, q, mid) == owner { end = mid+1; } else { hi = mid; }
+        }
+    }
+    gen_part_set_width(&q.chunks.data[left], end-left);
+}
+
+// Returning to a caller can put arbitrarily many later visits BEFORE a
+// child's visits in site order. Jump the caller's entire run of boundaries.
+// The last chunk starting with that caller can also contain the child.
+// Retain it. One ordinary probe per jump keeps widely separated owners
+// logarithmic too. Neither bracketing pass revisits a discarded key.
+fn gen_memo_lower(s: GenSession*, q: GenSeq*, frame: u32, label: u64, probes: usize*): GenPos {
+    var scope = gen_scope(s, frame);
+    var count = gen_seq_count(q);
+    if count == 0 { return init(GenPos){c:0, at:0}; }
+    if probes != null { *probes += 1; }
+    if gen_after_last(s, q, count, scope, label) { return init(GenPos){c:count, at:0}; }
+    var forward = s.memo_active || s.splice_scan != 0;
+    var lo: usize = 0;
+    var hi = count-1;
+    var first: usize = 0;
+    if forward && frame != 0 && !s.threaded && !s.sched_region {
+        while first < hi && lo < hi {
+            if probes != null { *probes += 1; }
+            if gen_scope(s, gen_site_boundary(s, q, first+1)) >= scope { break; }
+            var width = gen_part_width(&q.chunks.data[first+1]);
+            if width == 0 || width > convert(u64, hi-first) {
+                gen_fail(s, "Invalid recursive site boundary");
+                return init(GenPos){c:count, at:0};
+            }
+            first += convert(usize, width);
+            if lo < first { lo = first; }
+            if lo == hi { break; }
+            var mid = gen_forward_mid(0, lo, hi, count-1);
+            if probes != null { *probes += 1; }
+            var chunk = gen_seq_chunk(q, mid);
+            if gen_key_label(s, scope, gen_part_word(chunk, chunk.length-1)) < label { lo = mid+1; } else { hi = mid; }
+        }
+    }
+    return gen_lower_window(s, q, scope, label, first, lo, hi, forward, probes);
 }
 
 // Below this many words a loop costs less than the call of a copy, above
@@ -1724,19 +1944,12 @@ fn gen_move_words(to: u64*, from: u64*, count: usize): void {
     else { for (var i = count; i > 0; i--) { to[i-1] = from[i-1]; } }
 }
 
-fn gen_vector_insert(v: vector(u64)*, at: usize, value: u64): bool {
-    if !vector_push(v, value) { return false; }
-    gen_move_words(v.data+at+1, v.data+at, v.length-1-at);
-    v.data[at] = value;
-    return true;
-}
-
 // Pack in key order, moving each entry at most once. No chunk position
 // survives a dispatch or publication. A donor passes its spare blocks to
 // the replacement. At publication they return to the allocator.
 fn gen_pack_chunks(pool: GenPagePool*, q: GenSeq*, list: GenSpareChunk**): void {
     // Leave space for the entry that will trigger the next split.
-    var cap = GenSeqSplit-1;
+    var cap = q.chunks.data[0].capacity-1;
     var kept: usize = 1;
     for (var i: usize = 1 .. q.chunks.length) {
         var a = &q.chunks.data[kept-1];
@@ -1744,17 +1957,13 @@ fn gen_pack_chunks(pool: GenPagePool*, q: GenSeq*, list: GenSpareChunk**): void 
         var take = cap-a.length;
         if take > b.length { take = b.length; }
         if take != 0 {
-            copy(a.data+a.length, b.data, take*sizeof(u64));
+            gen_part_move(a, a.length, b, 0, take);
             a.length += take;
         }
         if take != b.length {
             var out = &q.chunks.data[kept];
             var n = b.length-take;
-            if kept != i { copy(out.data, b.data+take, n*sizeof(u64)); }
-            else if take != 0 {
-                // The remainder slides left within the same block.
-                for (var j: usize = 0 .. n) { out.data[j] = b.data[take+j]; }
-            }
+            if kept != i || take != 0 { gen_part_move(out, 0, b, take, n); }
             out.length = n;
             kept++;
         }
@@ -1775,12 +1984,13 @@ fn gen_borrow_site(s: GenSession*, active: GenSeq*): void {
     while s.memo_donor < sites && s.memo_scanned < budget {
         var q = &s.site_rows[s.memo_donor];
         var n = q.chunks.length;
-        if q != active && n >= 3 && q.one != GenNoValue && q.flat.length >= GenSeqSplit
-            && (q.flat.length-1)/(GenSeqSplit-1)+1 < n {
+        if q != active && n >= 3 && q.one != GenNoValue && q.flat.length >= GenSiteSplit
+            && (q.flat.length-1)/(GenSiteSplit-1)+1 < n {
             if n > budget-s.memo_scanned { return; }
             s.memo_scanned += n;
             s.memo_donor++;
             gen_pack_chunks(gen_seq_pool(s), q, &s.spare_chunks);
+            gen_site_groups(s, q, 0, q.chunks.length);
             s.memo_packed = true;
             return;
         }
@@ -1797,19 +2007,22 @@ fn gen_seq_split(s: GenSession*, q: GenSeq*, c: usize, at: usize): bool {
     // can still move at most one chunk, as the insertion hint expects.
     if c+1 < q.chunks.length {
         var gap = c+1;
+        var limit = q.chunks.data[c].capacity-1;
         if q.chunks.length == q.chunks.capacity {
-            while gap-c < GenSeqNeighbours && gap+1 < q.chunks.length && q.chunks.data[gap].length == GenSeqSplit-1 { gap++; }
+            while gap-c < GenSeqNeighbours && gap+1 < q.chunks.length && q.chunks.data[gap].length == limit { gap++; }
         }
-        var room = GenSeqSplit-1-q.chunks.data[gap].length;
+        var room = limit-q.chunks.data[gap].length;
         if room != 0 {
             for (var j = gap; j > c; j--) {
                 var next = &q.chunks.data[j];
                 var current = &q.chunks.data[j-1];
-                for (var i = next.length; i > 0; i--) { next.data[i-1+room] = next.data[i-1]; }
+                gen_part_move(next, room, next, 0, next.length);
                 current.length -= room;
-                copy(next.data, current.data+current.length, room*sizeof(u64));
+                gen_part_move(next, 0, current, current.length, room);
                 next.length += room;
             }
+            gen_part_set_width(&q.chunks.data[c], 0);
+            gen_site_groups(s, q, c, gap);
             return true;
         }
     }
@@ -1832,7 +2045,7 @@ fn gen_seq_split(s: GenSession*, q: GenSeq*, c: usize, at: usize): bool {
     if replacing && (c+1 < q.chunks.length || at+1 == chunk.length) {
         keep = at <= keep ? at+1 : at;
     }
-    var upper: vector(u64) = default;
+    var upper: GenSeqPart = default;
     if s.memo_active && s.spare_chunks == null { gen_borrow_site(s, q); }
     if s.spare_chunks != null {
         var spare = s.spare_chunks;
@@ -1840,17 +2053,29 @@ fn gen_seq_split(s: GenSession*, q: GenSeq*, c: usize, at: usize): bool {
         s.seq_cost -= GenSeqSplit*sizeof(u64);
         upper = {data:bits(u64*, spare), capacity:GenSeqSplit, ..default};
     } else if !gen_seq_block_new(gen_seq_pool(s), &upper) { return false; }
-    for (var i = keep; i < chunk.length; i++) { upper.data[upper.length] = chunk.data[i]; upper.length++; }
+    // A donor supplies only the storage. The recipient sets its type.
+    upper.capacity = chunk.capacity;
+    upper.length = chunk.length-keep;
+    gen_part_move(&upper, 0, chunk, keep, upper.length);
     if !vector_push(&q.chunks, upper) { gen_seq_vector_dispose(gen_seq_pool(s), &upper); return false; }
     q.chunks.data[c].length = keep;
     var i = q.chunks.length-1;
     while i > c+1 { q.chunks.data[i] = q.chunks.data[i-1]; i--; }
     q.chunks.data[c+1] = upper;
+    // Both halves, including a recycled upper block, own an initialized
+    // spare word. A hold/restore can move a chunk of any ordered set.
+    gen_part_set_width(&q.chunks.data[c], 0);
+    gen_part_set_width(&upper, 0);
+    gen_site_groups(s, q, c, c+1);
     return true;
 }
 
 fn gen_seq_first(q: GenSeq*, entry: u64): bool {
-    if q.flat.capacity != 0 { return vector_push(&q.flat, entry); }
+    if q.flat.capacity != 0 {
+        gen_part_set(&q.flat, 0, entry);
+        q.flat.length = 1;
+        return true;
+    }
     q.one = entry;
     q.flat = {data:&q.one, length:1, capacity:1};
     return true;
@@ -1862,16 +2087,28 @@ fn gen_seq_release_flat(pool: GenPagePool*, q: GenSeq*): void {
 }
 
 // Insert entry at p (see gen_seq_insert and gen_seq_append).
-fn gen_seq_put(s: GenSession*, q: GenSeq*, p: GenPos, entry: u64): bool {
+fn gen_seq_put(s: GenSession*, q: GenSeq*, p: GenPos, entry: u64, reader: bool): bool {
     if q.flat.capacity == 1 {
-        var grown: vector(u64) = default;
-        if !vector_push(&grown, q.one) { return false; }
+        var grown: GenSeqPart = default;
+        if !gen_part_reserve(&grown, 1) { return false; }
+        grown.data[0] = q.one;
+        grown.length = 1;
         q.flat = grown;
     }
     var chunk = gen_seq_chunk(q, p.c);
     if !gen_seq_vector_insert(s, chunk, p.at, entry) { return false; }
     if q.chunks.length != 0 { q.flat.length++; }
-    if chunk.length >= GenSeqSplit {
+    if chunk.length == GenSeqSplit && chunk.capacity == GenSeqSplit && (reader || gen_site_set(s, q)) {
+        // The full word allocation is already owned and charged. Narrow
+        // from left to right, consuming each word before either of its
+        // halves can be overwritten. No borrow crosses an insertion.
+        for (var i: usize = 0 .. GenSeqSplit) {
+            var id = gen_entry_row(chunk.data[i]);
+            bits(u32*, chunk.data)[i] = id;
+        }
+        chunk.capacity = GenSiteSplit;
+    }
+    if chunk.length >= GenSeqSplit && chunk.length == chunk.capacity {
         if !gen_seq_split(s, q, p.c, p.at) { return false; }
         // A split moves the tail to the beginning of the next chunk.
         // Keep the insertion hint attached to its entry when it moves.
@@ -1884,7 +2121,7 @@ fn gen_seq_put(s: GenSession*, q: GenSeq*, p: GenPos, entry: u64): bool {
 }
 
 fn gen_seq_insert(s: GenSession*, q: GenSeq*, entry: u64): bool {
-    return gen_insert_key(s, q, GenNoValue, entry, null);
+    return gen_insert_key(s, q, GenNoValue, entry, null, false);
 }
 
 // Once the inline word is free it can remember the last insertion.
@@ -1913,12 +2150,12 @@ fn gen_place_rows(q: GenSeq*, p: GenPos, before: u64*, after: u64*): bool {
     if p.c < count {
         var chunk = gen_seq_chunk(q, p.c);
         if p.at >= chunk.length { return false; }
-        *after = chunk.data[p.at] >> 8;
-        if p.at != 0 { *before = chunk.data[p.at-1] >> 8; return true; }
+        *after = gen_part_word(chunk, p.at) >> 8;
+        if p.at != 0 { *before = gen_part_word(chunk, p.at-1) >> 8; return true; }
     } else if p.c != count || p.at != 0 { return false; }
     if p.c != 0 {
         var chunk = gen_seq_chunk(q, p.c-1);
-        *before = chunk.data[chunk.length-1] >> 8;
+        *before = gen_part_word(chunk, chunk.length-1) >> 8;
     }
     return true;
 }
@@ -1973,7 +2210,7 @@ fn gen_erase_near(s: GenSession*, q: GenSeq*, list: GenSpareChunk**, cut: GenCut
     if length == 1 {
         // These bounds and row labels are fixed for the entire byte run.
         // Adjacent bytes can name the same row with different payloads.
-        var entry = gen_seq_chunk(q, 0).data[0];
+        var entry = gen_part_word(gen_seq_chunk(q, 0), 0);
         var id = gen_entry_row(entry);
         if id != cut.row {
             var label = gen_entry_label(s, entry);
@@ -1986,10 +2223,10 @@ fn gen_erase_near(s: GenSession*, q: GenSeq*, list: GenSpareChunk**, cut: GenCut
     if gen_seq_end(q, p) { return 0; }
     var e = gen_seq_place(s, q, &cut.to);
     if p.c == e.c && p.at == e.at { return 0; }
-    if q.chunks.length == 0 && length == cut.length {
+    if q.chunks.length == 0 && length < GenSeqSplit && length == cut.length {
         var end = e.c == 0 ? e.at : length;
         if end-p.at == cut.removed && cut.removed != length {
-            gen_move_words(q.flat.data+p.at, q.flat.data+end, length-end);
+            gen_part_move(&q.flat, p.at, &q.flat, end, length-end);
             q.flat.length = length-cut.removed;
             s.seq_canon -= cut.canon;
             if length > GenSeqSplit/2 { s.seq_blocks -= gen_append_blocks(length)-gen_append_blocks(q.flat.length); }
@@ -2005,7 +2242,7 @@ fn gen_erase_near(s: GenSession*, q: GenSeq*, list: GenSpareChunk**, cut: GenCut
 
 // Insert an entry in key order. In a repair the bytes of one access share
 // their place, if the caller keeps it (see GenPlace).
-fn gen_insert_key(s: GenSession*, q: GenSeq*, scope: u64, entry: u64, place: GenPlace*): bool {
+fn gen_insert_key(s: GenSession*, q: GenSeq*, scope: u64, entry: u64, place: GenPlace*, reader: bool): bool {
     var count = gen_seq_count(q);
     // A first entry stays inline unless the empty set retained its storage.
     if count == 0 { return gen_seq_first(q, entry); }
@@ -2020,8 +2257,8 @@ fn gen_insert_key(s: GenSession*, q: GenSeq*, scope: u64, entry: u64, place: Gen
             if gen_after_last(s, q, count, scope, label) {
                 // Nearly every entry of a recording ends here.
                 var last = gen_seq_chunk(q, count-1);
-                if !gen_seq_room(q, last) { return gen_insert_grow(s, q, init(GenPos){c:count-1, at:last.length}, entry); }
-                last.data[last.length] = entry;
+                if !gen_seq_room(q, last) { return gen_insert_grow(s, q, init(GenPos){c:count-1, at:last.length}, entry, reader); }
+                gen_part_set(last, last.length, entry);
                 last.length++;
                 if q.chunks.length != 0 { q.flat.length++; }
                 return true;
@@ -2033,9 +2270,9 @@ fn gen_insert_key(s: GenSession*, q: GenSeq*, scope: u64, entry: u64, place: Gen
     if p.at == 0 && p.c > 0 { p.c--; p.at = gen_seq_chunk(q, p.c).length; }
     if q.flat.capacity != 1 { q.one = (convert(u64, p.c) << 32) | convert(u64, p.at); }
     var chunk = gen_seq_chunk(q, p.c);
-    if !gen_seq_room(q, chunk) { return gen_insert_grow(s, q, p, entry); }
-    if p.at != chunk.length { gen_move_words(chunk.data+p.at+1, chunk.data+p.at, chunk.length-p.at); }
-    chunk.data[p.at] = entry;
+    if !gen_seq_room(q, chunk) { return gen_insert_grow(s, q, p, entry, reader); }
+    if p.at != chunk.length { gen_part_move(chunk, p.at+1, chunk, p.at, chunk.length-p.at); }
+    gen_part_set(chunk, p.at, entry);
     chunk.length++;
     if q.chunks.length != 0 { q.flat.length++; }
     return true;
@@ -2043,14 +2280,14 @@ fn gen_insert_key(s: GenSession*, q: GenSeq*, scope: u64, entry: u64, place: Gen
 
 // Whether one more entry fits into the storage of a chunk. It then needs
 // no capacity accounting, except at an append-built capacity boundary.
-fn gen_seq_room(q: GenSeq*, chunk: vector(u64)*): bool {
-    return chunk.length < chunk.capacity && chunk.length+1 < GenSeqSplit && !gen_seq_steps(gen_seq_length(q)+1);
+fn gen_seq_room(q: GenSeq*, chunk: GenSeqPart*): bool {
+    return chunk.length < chunk.capacity && (chunk.capacity < GenSeqSplit || chunk.length+1 < chunk.capacity) && !gen_seq_steps(gen_seq_length(q)+1);
 }
 
-fn gen_insert_grow(s: GenSession*, q: GenSeq*, p: GenPos, entry: u64): bool {
+fn gen_insert_grow(s: GenSession*, q: GenSeq*, p: GenPos, entry: u64, reader: bool): bool {
     var length = gen_seq_length(q);
     var cost = gen_seq_cost(q);
-    var ok = gen_seq_put(s, q, p, entry);
+    var ok = gen_seq_put(s, q, p, entry, reader);
     gen_seq_account(s, q, cost, length);
     return ok;
 }
@@ -2060,14 +2297,14 @@ fn gen_seq_append(s: GenSession*, q: GenSeq*, entry: u64): bool {
     var count = gen_seq_count(q);
     if count == 0 { return gen_seq_first(q, entry); }
     var p: GenPos = {c:count-1, at:gen_seq_chunk(q, count-1).length};
-    return gen_seq_put(s, q, p, entry);
+    return gen_seq_put(s, q, p, entry, false);
 }
 
 fn gen_seq_remove_at(s: GenSession*, q: GenSeq*, p: GenPos): void {
     var cost = gen_seq_cost(q);
     var length = gen_seq_length(q);
     var chunk = gen_seq_chunk(q, p.c);
-    for (var i = p.at; i+1 < chunk.length; i++) { chunk.data[i] = chunk.data[i+1]; }
+    gen_part_move(chunk, p.at, chunk, p.at+1, chunk.length-p.at-1);
     chunk.length--;
     if q.chunks.length != 0 {
         q.flat.length--;
@@ -2076,6 +2313,7 @@ fn gen_seq_remove_at(s: GenSession*, q: GenSeq*, p: GenPos): void {
             for (var i = p.c; i+1 < q.chunks.length; i++) { q.chunks.data[i] = q.chunks.data[i+1]; }
             q.chunks.length--;
         }
+        if p.at == 0 { gen_site_groups(s, q, p.c, p.c); }
     }
     gen_seq_account(s, q, cost, length);
 }
@@ -2097,7 +2335,7 @@ fn gen_seq_remove(s: GenSession*, q: GenSeq*, id: u32): void {
 // return how many left. An emptied set gives its storage back.
 fn gen_seq_erase(s: GenSession*, q: GenSeq*, lo: u64, hi: u64, list: GenSpareChunk**): usize {
     if gen_seq_length(q) == 1 {
-        var label = gen_entry_label(s, gen_seq_chunk(q, 0).data[0]);
+        var label = gen_entry_label(s, gen_part_word(gen_seq_chunk(q, 0), 0));
         return gen_erase_one(s, q, lo <= label && label <= hi, list);
     }
     return gen_erase_key(s, q, GenNoValue, lo, hi, list);
@@ -2145,7 +2383,7 @@ fn gen_drain_blocks(list: GenSpareChunk**, ascending: bool): void {
 
 // The caller drops or overwrites the descriptor. Only release its
 // allocation here, or pass the block on to the replacement run.
-fn gen_release_chunk_storage(pool: GenPagePool*, chunk: vector(u64)*, list: GenSpareChunk**): void {
+fn gen_release_chunk_storage(pool: GenPagePool*, chunk: GenSeqPart*, list: GenSpareChunk**): void {
     if list == null || chunk.capacity < GenSeqSplit { gen_seq_block_release(pool, chunk.data, chunk.capacity); return; }
     var item = bits(GenSpareChunk*, chunk.data);
     item.next = *list;
@@ -2164,8 +2402,8 @@ fn gen_erase_keys(s: GenSession*, q: GenSeq*, scope: u64, lo: u64, through: u64,
     // The ends first: a set outside the run, or one the run holds whole,
     // needs no search.
     var last = gen_seq_chunk(q, count-1);
-    var a = gen_seq_chunk(q, 0).data[0];
-    var b = last.data[last.length-1];
+    var a = gen_part_word(gen_seq_chunk(q, 0), 0);
+    var b = gen_part_word(last, last.length-1);
     var first_label = gen_key_label(s, scope, a);
     var last_label = gen_key_label(s, scope, b);
     if last_label < lo { return 0; }
@@ -2189,6 +2427,8 @@ fn gen_erase_between(s: GenSession*, q: GenSeq*, p: GenPos, e: GenPos, site: boo
     var cost = gen_seq_cost(q);
     var length = gen_seq_length(q);
     if p.c == 0 && p.at == 0 && e.c == count {
+        // Charge while the first chunk still identifies the entry width.
+        gen_seq_charge(s, q, length, 0);
         // Reuse the first allocation when filling replacement sites.
         if q.one == GenNoValue && site && q.flat.capacity != 1 {
             if q.chunks.length != 0 {
@@ -2210,7 +2450,6 @@ fn gen_erase_between(s: GenSession*, q: GenSeq*, p: GenPos, e: GenPos, site: boo
             gen_seq_dispose(gen_seq_pool(s), q);
         }
         s.seq_cost -= cost-gen_seq_cost(q);
-        gen_seq_charge(s, q, length, 0);
         return length;
     }
     var removed: usize = 0;
@@ -2218,21 +2457,21 @@ fn gen_erase_between(s: GenSession*, q: GenSeq*, p: GenPos, e: GenPos, site: boo
         var to = q.flat.length;
         if !gen_seq_end(q, e) { to = e.at; }
         removed = to-p.at;
-        gen_move_words(q.flat.data+p.at, q.flat.data+to, q.flat.length-to);
+        gen_part_move(&q.flat, p.at, &q.flat, to, q.flat.length-to);
         q.flat.length -= removed;
         if q.flat.length == 0 { gen_seq_release_flat(gen_seq_pool(s), q); }
     } else {
         if p.c == e.c {
             var chunk = &q.chunks.data[p.c];
             removed = e.at-p.at;
-            gen_move_words(chunk.data+p.at, chunk.data+e.at, chunk.length-e.at);
+            gen_part_move(chunk, p.at, chunk, e.at, chunk.length-e.at);
             chunk.length -= removed;
         } else {
             removed += q.chunks.data[p.c].length-p.at;
             q.chunks.data[p.c].length = p.at;
             if e.c < count {
                 var chunk = &q.chunks.data[e.c];
-                if e.at != 0 { gen_move_words(chunk.data, chunk.data+e.at, chunk.length-e.at); }
+                if e.at != 0 { gen_part_move(chunk, 0, chunk, e.at, chunk.length-e.at); }
                 chunk.length -= e.at;
                 removed += e.at;
             }
@@ -2250,6 +2489,7 @@ fn gen_erase_between(s: GenSession*, q: GenSeq*, p: GenPos, e: GenPos, site: boo
             }
         }
         q.flat.length -= removed;
+        if site && (p.at == 0 || p.c != e.c) { gen_site_groups(s, q, p.c, p.c+1); }
     }
     s.seq_cost = s.seq_cost-cost+gen_seq_cost(q);
     gen_seq_charge(s, q, length, gen_seq_length(q));
@@ -2328,8 +2568,14 @@ fn gen_link(s: GenSession*, id: u32, row: GenRow*): u64 {
         right = gen_row(s, next);
         var b = right.label;
         if b-a < 2 {
-            gen_stamp_retired(s);
             gen_relabel(s, next);
+            // Only an intact, listed cut can still be lazy here. The
+            // new labels preserve its membership even if only a prefix
+            // moved. Refresh both ends before exposing the insertion.
+            if s.retired_hi != 0 {
+                s.retired_lo = gen_label(s, s.pending_run);
+                s.retired_hi = gen_label(s, s.retired_last);
+            }
             if left != null { a = left.label; }
             b = right.label;
         }
@@ -2487,7 +2733,13 @@ fn gen_finish_front(s: GenSession*): void {
 }
 
 fn gen_queue(s: GenSession*, id: u32): void {
-    if id == 0 || s.mode != GenMode.Evaluate { return; }
+    if s.mode == GenMode.Evaluate { gen_enqueue(s, id); }
+}
+
+// A move can invalidate an address before a guest run returns. Admit
+// that notification now. Only propagation removes and evaluates rows.
+fn gen_enqueue(s: GenSession*, id: u32): void {
+    if id == 0 { return; }
     var row = gen_row(s, id);
     if (row.flags & (GenQueued | GenQueueGroup)) != 0 || gen_retired(s, row) { return; }
     if s.queue_front { gen_finish_front(s); }
@@ -2722,17 +2974,22 @@ fn gen_drop_retired_prefix(s: GenSession*, pending_read: u32): usize {
     return dropped;
 }
 
-// Ordinary value definitions never own memory state. Keep the consumer
-// slot AND serial in the row until a second edge needs a list. Expansion
-// publishes only after the old edge has storage. Pruning, packing and
-// rebuilding leave the same representation for a surviving single edge.
+// Keep the consumer slot and serial in the row until another reader
+// or a wider load address needs the space. Never borrow an access slot.
 fn gen_reader_room(s: GenSession*, row: GenRow*): bool {
-    if row.access != 0 || (row.flags & GenInlineReader) != 0 || row.site == 0 || s.sites == null { return false; }
+    if row.access != 0 || (row.flags & GenBlocked) != 0 || row.site == 0 || s.sites == null { return false; }
     var kind = gen_kind(s, row.site);
+    if (row.flags & GenInlineMemory) != 0 { return kind == GenericKind.Load; }
     return kind == GenericKind.Op || kind == GenericKind.Phi || kind == GenericKind.Param;
 }
-fn gen_clear_readers(row: GenRow*): void {
-    if gen_direct_reader(row) { row.flags &= ~GenInlineReader; row.access = 0; }
+fn gen_clear_readers(s: GenSession*, row: GenRow*): void {
+    if gen_direct_reader(row) {
+        // Keep the address marker and leave incoming alone. A retired
+        // row can already be using that word to link a retired interval.
+        row.flags &= ~GenBlocked;
+        if gen_kind(s, row.site) != GenericKind.Load { row.flags &= ~GenInlineMemory; }
+        row.access = 0;
+    }
     row.users = 0;
 }
 fn gen_single_reader(row: GenRow*, consumer: u32, serial: u32): void {
@@ -2750,7 +3007,7 @@ fn gen_expand_reader(s: GenSession*, row: GenRow*): bool {
     var slot = gen_slot_place(&s.edges, &s.free_edges, GenEdgePageBits, &index);
     if slot == null { return gen_fail(s, "Cannot expand a temporal reader"); }
     *slot = {consumer:row.users, serial:row.access, next:0};
-    gen_clear_readers(row);
+    gen_clear_readers(s, row);
     row.users = index;
     return true;
 }
@@ -2792,7 +3049,7 @@ fn gen_prune_users(s: GenSession*, id: u32, displaced: u32): void {
         if edge.consumer != displaced && gen_edge_reader(s, &edge) != null {
             previous = e;
         } else {
-            if gen_direct_reader(row) { gen_clear_readers(row); return; }
+            if gen_direct_reader(row) { gen_clear_readers(s, row); return; }
             if previous == 0 { row.users = next; } else { gen_edge(s, previous).next = next; }
             if !gen_edge_free(s, e) { return; }
         }
@@ -2877,7 +3134,7 @@ fn gen_wake_users(s: GenSession*, id: u32): void {
             } else { gen_queue(s, edge.consumer); }
             previous = e;
         } else {
-            if gen_direct_reader(row) { gen_clear_readers(row); return; }
+            if gen_direct_reader(row) { gen_clear_readers(s, row); return; }
             if previous == 0 { row.users = next; } else { gen_edge(s, previous).next = next; }
             if !gen_edge_free(s, e) { return; }
         }
@@ -2999,9 +3256,12 @@ fn gen_arg(s: GenSession*, id: u32, k: u32): u64 {
     var producer = gen_producer(s, id, k);
     if producer != 0 { return gen_row(s, producer).value; }
     var row = gen_row(s, id);
-    if gen_inline_argument(row) {
-        if k != 0 { return 0; }
-        return gen_kind(s, row.site) == GenericKind.Sync ? convert(u64, row.access) : gen_memory_address(row);
+    if (row.flags & GenInlineMemory) != 0 {
+        var kind = gen_kind(s, row.site);
+        if gen_inline_argument(row, kind) {
+            if k != 0 { return 0; }
+            return kind == GenericKind.Sync ? convert(u64, row.access) : gen_memory_address(row);
+        }
     }
     return gen_access(s, row.access).args[k];
 }
@@ -3020,8 +3280,16 @@ fn gen_byte_slot(chunks: vector(GenByte*)*, at: usize): GenByte* {
     return slot;
 }
 
-fn gen_byte(s: GenSession*, addr: u64, create: bool): GenByte* {
-    var page = addr >> GenPageBits;
+// Ordinary bytes own every writer. A full aligned load reads the
+// same eight bytes together for its entire lifetime. Register that
+// reader once in a separate chronological set in this same page.
+// Both kinds own normal slots, count live storage and compact alike.
+fn gen_byte_key(addr: u64): u64 { return addr >> GenPageBits; }
+fn gen_page_width(s: GenSession*): usize { return s.no_word_loads ? GenPageSize : GenPageSlots; }
+fn gen_word_slot(offset: usize): usize { return GenPageSize+offset/8; }
+fn gen_word_load(addr: u64, size: u64): bool { return size == 8 && addr%8 == 0; }
+
+fn gen_page_slots(s: GenSession*, page: u64, create: bool): u32* {
     // Consecutive bytes often share a page. Its index survives growth
     // of either directory. Always read the current slot and its history.
     if s.byte_key != page+1 {
@@ -3029,9 +3297,10 @@ fn gen_byte(s: GenSession*, addr: u64, create: bool): GenByte* {
         var index = gen_map_get(&s.page_map, page, &found);
         if !found {
             if !create { return null; }
-            var added = alloc(u32, GenPageSize);
+            var width = gen_page_width(s);
+            var added = alloc(u32, width);
             if added == null { gen_fail(s, "Cannot allocate a temporal memory page"); return null; }
-            fill(added, 0, GenPageSize*sizeof(u32));
+            fill(added, 0, width*sizeof(u32));
             if !vector_push(&s.pages, added) { free(added); gen_fail(s, "Cannot index a temporal memory page"); return null; }
             if !vector_push(&s.page_live, convert(u32, 0)) { gen_fail(s, "Cannot index a temporal memory page"); return null; }
             index = convert(u64, s.pages.length-1);
@@ -3040,8 +3309,25 @@ fn gen_byte(s: GenSession*, addr: u64, create: bool): GenByte* {
         s.byte_page = convert(usize, index);
         s.byte_key = page+1;
     }
-    var slots = s.pages.data[s.byte_page];
-    var slot = convert(usize, addr & convert(u64, GenPageSize-1));
+    return s.pages.data[s.byte_page];
+}
+
+fn gen_byte(s: GenSession*, addr: u64, create: bool): GenByte* {
+    return gen_memory_slot(s, gen_byte_key(addr), convert(usize, addr & convert(u64, GenPageSize-1)), create);
+}
+
+fn gen_word_byte(s: GenSession*, addr: u64, create: bool): GenByte* {
+    if s.no_word_loads {
+        if create { gen_fail(s, "Word reader outside the temporal load sites"); }
+        return null;
+    }
+    var offset = convert(usize, addr & convert(u64, GenPageSize-1));
+    return gen_memory_slot(s, gen_byte_key(addr), gen_word_slot(offset), create);
+}
+
+fn gen_memory_slot(s: GenSession*, page: u64, slot: usize, create: bool): GenByte* {
+    var slots = gen_page_slots(s, page, create);
+    if slots == null { return null; }
     var id = slots[slot];
     if id == 0 {
         if !create { return null; }
@@ -3141,7 +3427,7 @@ fn gen_loaded_byte(s: GenSession*, b: GenByte*, addr: u64, place: GenPlace*, row
     var n = gen_seq_count(q);
     if n != 0 && rows.count != 0 {
         var last = gen_seq_chunk(q, n-1);
-        var entry = last.data[last.length-1];
+        var entry = gen_part_word(last, last.length-1);
         if gen_entry_row(entry)-rows.first < rows.count { return gen_entry_byte(entry); }
     }
     return gen_value_known(s, b, addr, place);
@@ -3159,26 +3445,56 @@ fn gen_value_known(s: GenSession*, b: GenByte*, addr: u64, place: GenPlace*): u8
     return gen_initial(s, addr);
 }
 
-// Wake the readers that see this byte's writer at label: those after label
-// (or at it, when inclusive) through the next writer, which reads a source
-// byte before it writes (an overlapping move).
+// One notification pass has a fixed lower bound and never drains the
+// queue or changes word subscriptions. Lanes in the same aligned word
+// can have different next writers. Their grouped reader intervals all
+// start at from, so only an extension beyond through can add readers.
+struct GenWakeRange { key: u64; through: u64; }
+
 fn gen_wake_readers(s: GenSession*, addr: u64, label: u64, inclusive: bool): void {
+    var wake: GenWakeRange = default;
+    gen_wake_lane(s, addr, inclusive ? label : label+1, &wake);
+}
+
+// Return the lower bound used for the grouped search, or GenNoValue
+// when this byte needs none. A copy reads through its own writer.
+fn gen_wake_lane(s: GenSession*, addr: u64, from: u64, wake: GenWakeRange*): u64 {
     var b = gen_byte(s, addr, false);
-    if b == null || gen_seq_count(&b.reads) == 0 { return; }
-    var from = label+1;
-    if inclusive { from = label; }
+    var ordinary = b != null && gen_seq_length(&b.reads) != 0;
+    var key = (addr >> 3)+1;
+    var same = wake.key == key;
+    if same && wake.through == GenNoValue && !ordinary { return GenNoValue; }
+    var word = gen_word_byte(s, addr, false);
+    var grouped = word != null && gen_seq_length(&word.reads) != 0;
+    if !grouped { wake.key = 0; }
+    if !ordinary && !grouped { return GenNoValue; }
     var limit = GenNoValue;
-    var w = gen_seq_lower(s, &b.writes, from);
-    if !gen_seq_end(&b.writes, w) { limit = gen_entry_label(s, gen_seq_at(&b.writes, w)); }
-    for (var p = gen_seq_lower(s, &b.reads, from); !gen_seq_end(&b.reads, p); gen_seq_next(&b.reads, &p)) {
-        var reader = gen_entry_row(gen_seq_at(&b.reads, p));
+    // A loan edit can have a word reader and no byte slot. Even when
+    // the whole word has been covered, keep this lane's own readers.
+    if b != null {
+        var w = gen_seq_lower(s, &b.writes, from);
+        if !gen_seq_end(&b.writes, w) { limit = gen_entry_label(s, gen_seq_at(&b.writes, w)); }
+        if ordinary { gen_queue_byte_readers(s, &b.reads, from, limit); }
+    }
+    if !grouped || (same && limit <= wake.through) { return GenNoValue; }
+    var first = same ? wake.through+1 : from;
+    gen_queue_byte_readers(s, &word.reads, first, limit);
+    wake.key = key;
+    wake.through = limit;
+    return first;
+}
+
+// Both lists feed the same occurrence-ordered queue before propagation.
+fn gen_queue_byte_readers(s: GenSession*, q: GenSeq*, from: u64, limit: u64): void {
+    for (var p = gen_seq_lower(s, q, from); !gen_seq_end(q, p); gen_seq_next(q, &p)) {
+        var reader = gen_entry_row(gen_seq_at(q, p));
         if gen_row(s, reader).label > limit { break; }
         gen_queue(s, reader);
     }
 }
 
-// A byte has history while a row reads or writes it. The session counts
-// such bytes and, per page, those of the page; b is the latest gen_byte.
+// A slot holds either an ordinary byte or one aligned reader set. Its
+// owning page is the last page that gen_memory_slot looked up.
 fn gen_byte_empty(b: GenByte*): bool { return gen_seq_length(&b.writes) == 0 && gen_seq_length(&b.reads) == 0; }
 fn gen_byte_entered(s: GenSession*, b: GenByte*): void {
     if !gen_byte_empty(b) { return; }
@@ -3213,7 +3529,7 @@ fn gen_read_range(s: GenSession*, id: u32, addr: u64, size: u64): bool {
         var b = gen_byte(s, addr+i, true);
         if b == null { return false; }
         gen_byte_entered(s, b);
-        if !gen_seq_insert(s, &b.reads, convert(u64, id) << 8) { return gen_fail(s, "Cannot grow temporal byte readers"); }
+        if !gen_insert_key(s, &b.reads, GenNoValue, convert(u64, id) << 8, null, true) { return gen_fail(s, "Cannot grow temporal byte readers"); }
     }
     return true;
 }
@@ -3243,20 +3559,20 @@ fn gen_enter_near(s: GenSession*, id: u32, addr: u64, size: u64, data: u8*, load
         if (rows.count != 0 || (place.after == 0 && place.before != 0)) && q.flat.length != 0 && q.flat.capacity != 1 {
             var n = gen_seq_count(q);
             var tail = gen_seq_chunk(q, n-1);
-            var last = tail.data[tail.length-1] >> 8;
+            var last = gen_part_word(tail, tail.length-1) >> 8;
             if ((place.after == 0 && last == place.before)
                 || last-convert(u64, rows.first) < convert(u64, rows.count)) && gen_seq_room(q, tail) {
                 place.before = last;
                 place.after = 0;
                 place.p = {c:n, at:0};
                 q.one = (convert(u64, n-1) << 32) | convert(u64, tail.length);
-                tail.data[tail.length] = visit;
+                gen_part_set(tail, tail.length, visit);
                 tail.length++;
                 if q.chunks.length != 0 { q.flat.length++; }
                 continue;
             }
         }
-        if !gen_insert_key(s, q, GenNoValue, visit, &place) {
+        if !gen_insert_key(s, q, GenNoValue, visit, &place, data == null) {
             return gen_fail(s, data == null ? "Cannot grow temporal byte readers" : "Cannot grow temporal byte writers");
         }
     }
@@ -3269,6 +3585,21 @@ fn gen_unread_range(s: GenSession*, id: u32, addr: u64, size: u64): void {
         var b = gen_byte(s, addr+i, false);
         if b != null { gen_byte_remove(s, b, &b.reads, id, &p); }
     }
+}
+
+fn gen_unread_load(s: GenSession*, id: u32, addr: u64, size: u64): void {
+    if !gen_word_load(addr, size) { gen_unread_range(s, id, addr, size); return; }
+    var b = gen_word_byte(s, addr, false);
+    var p: GenPos = default;
+    if b != null { gen_byte_remove(s, b, &b.reads, id, &p); }
+}
+
+fn gen_read_load(s: GenSession*, id: u32, addr: u64, size: u64): bool {
+    if !gen_word_load(addr, size) { return gen_read_range(s, id, addr, size); }
+    var b = gen_word_byte(s, addr, true);
+    if b == null { return false; }
+    gen_byte_entered(s, b);
+    return gen_insert_key(s, &b.reads, GenNoValue, convert(u64, id) << 8, null, true) || gen_fail(s, "Cannot grow temporal word readers");
 }
 
 fn gen_write_range(s: GenSession*, id: u32, addr: u64, size: u64, data: u8*): bool {
@@ -3301,6 +3632,7 @@ fn gen_byte_before(s: GenSession*, addr: u64, writers: GenSeq*, p: GenPos): u8 {
 // Compare each byte once against the final effect. An overlapping move
 // keeps the same writer on the intersection, even when its offset changes.
 fn gen_rewrite(s: GenSession*, id: u32, old_addr: u64, old_size: u64, addr: u64, size: u64, data: u8*): bool {
+    var wake: GenWakeRange = default;
     var label = gen_row(s, id).label;
     var place: GenPlace = {label:label, ..default};
     if old_addr != addr || old_size != size {
@@ -3315,9 +3647,10 @@ fn gen_rewrite(s: GenSession*, id: u32, old_addr: u64, old_size: u64, addr: u64,
             var changed = gen_entry_byte(gen_seq_at(&b.writes, p)) != gen_byte_before(s, here, &b.writes, p);
             gen_seq_remove_at(s, &b.writes, p);
             gen_byte_left(s, b);
-            if changed { gen_wake_readers(s, here, label, false); }
+            if changed { gen_wake_lane(s, here, label+1, &wake); }
         }
     }
+    wake.key = 0;
     for (var i: u64 = 0; i < size; i++) {
         var here = addr+i;
         if s.linked { gen_touch(s, here); }
@@ -3326,16 +3659,16 @@ fn gen_rewrite(s: GenSession*, id: u32, old_addr: u64, old_size: u64, addr: u64,
         var p = gen_seq_place(s, &b.writes, &place);
         var entry = (convert(u64, id) << 8) | convert(u64, data[i]);
         if !gen_seq_end(&b.writes, p) && gen_entry_row(gen_seq_at(&b.writes, p)) == id {
-            var slot = gen_seq_ptr(&b.writes, p);
+            var slot = &gen_seq_chunk(&b.writes, p.c).data[p.at];
             if *slot == entry { continue; }
             *slot = entry;
         } else {
             var before = gen_byte_before(s, here, &b.writes, p);
             gen_byte_entered(s, b);
-            if !gen_insert_key(s, &b.writes, GenNoValue, entry, &place) { return gen_fail(s, "Cannot grow temporal byte writers"); }
+            if !gen_insert_key(s, &b.writes, GenNoValue, entry, &place, false) { return gen_fail(s, "Cannot grow temporal byte writers"); }
             if before == data[i] { continue; }
         }
-        gen_wake_readers(s, here, label, false);
+        gen_wake_lane(s, here, label+1, &wake);
     }
     return true;
 }
@@ -3462,6 +3795,7 @@ fn gen_touch(s: GenSession*, addr: u64): void {
 // Readers of each byte's starting value run again, and the reversal is kept
 // until the candidate is accepted.
 fn gen_apply_heap_edits(s: GenSession*): bool {
+    var wake: GenWakeRange = default;
     foreach (var &e in &s.heap_edits) {
         var addr = convert(u64, bits(usize, e.address));
         var slot = &s.loan_image.data[convert(usize, gen_loan_offset(s, addr))];
@@ -3470,7 +3804,7 @@ fn gen_apply_heap_edits(s: GenSession*): bool {
         if !vector_push(&s.heap_undo, init(GenHeapEdit){address:e.address, before:e.after, after:e.before}) {
             return gen_fail(s, "Cannot retain an incoming heap byte");
         }
-        gen_wake_readers(s, addr, 0, true);
+        gen_wake_lane(s, addr, 0, &wake);
     }
     s.heap_edits.length = 0;
     return s.problem == null;
@@ -3730,6 +4064,11 @@ fn gen_new_alloc(s: GenSession*, birth: u32, size: u64, kind: GenAllocKind, site
 // The live heap allocation whose base is addr, for a release or reallocation.
 fn gen_heap_at(s: GenSession*, addr: u64, label: u64): u32 {
     if !gen_heap_valid(s, label) { return 0; }
+    return gen_heap_owner(s, addr, label);
+}
+
+// The heap event walk has already settled every earlier placement.
+fn gen_heap_owner(s: GenSession*, addr: u64, label: u64): u32 {
     var a = gen_find_live(s, addr, label);
     if a == 0 { return 0; }
     var record = gen_alloc(s, a);
@@ -3785,6 +4124,13 @@ fn gen_seen_stop(s: GenSession*, a: u32, stop: u64): u64 {
 // GenNoValue when no release bounds the change; see gen_death_stop).
 fn gen_wake_alloc(s: GenSession*, id: u32, label: u64, stop: u64): void {
     if s.mode != GenMode.Evaluate { return; }
+    gen_wake_accesses(s, id, label, stop);
+    var death = gen_alloc(s, id).death;
+    if death != 0 && gen_live(s, death) && gen_row(s, death).label >= label { gen_queue(s, death); }
+    if s.trap_row != 0 && gen_live(s, s.trap_row) && gen_row(s, s.trap_row).label >= label { gen_queue(s, s.trap_row); }
+}
+
+fn gen_wake_accesses(s: GenSession*, id: u32, label: u64, stop: u64): void {
     var base = gen_alloc(s, id).base;
     var end = base+gen_alloc(s, id).size;
     var until = gen_seen_stop(s, id, stop);
@@ -3793,8 +4139,8 @@ fn gen_wake_alloc(s: GenSession*, id: u32, label: u64, stop: u64): void {
         // some row touched. An allocation that spans more pages than have
         // history (1 MiB is 4,096 pages) visits those instead of looking up
         // each of its own.
-        var first = base >> GenPageBits;
-        var last = (end-1) >> GenPageBits;
+        var first = gen_byte_key(base);
+        var last = gen_byte_key(end-1);
         if last-first >= convert(u64, s.page_map.length) {
             for (var i: usize = 0; i < s.page_map.capacity; i++) {
                 var key = s.page_map.keys[i];
@@ -3809,34 +4155,46 @@ fn gen_wake_alloc(s: GenSession*, id: u32, label: u64, stop: u64): void {
             }
         }
     }
-    var death = gen_alloc(s, id).death;
-    if death != 0 && gen_live(s, death) && gen_row(s, death).label >= label { gen_queue(s, death); }
-    if s.trap_row != 0 && gen_live(s, s.trap_row) && gen_row(s, s.trap_row).label >= label { gen_queue(s, s.trap_row); }
 }
 
-// The readers and writers from label, before stop, of the bytes of one
-// page (its index in s.pages) that lie in [base, end).
+// The intersection with a nonempty range on this page. A partial change
+// at either end also reaches the word containing the affected byte.
+struct GenPageRange { first: usize; limit: usize; word_first: usize; word_limit: usize; }
+
+fn gen_page_range(s: GenSession*, page: u64, base: u64, end: u64): GenPageRange {
+    var start = page << GenPageBits;
+    var first: usize = 0;
+    if base > start { first = convert(usize, base-start); }
+    var limit = GenPageSize;
+    if end-start < convert(u64, limit) { limit = convert(usize, end-start); }
+    if s.no_word_loads { return {first:first, limit:limit, ..default}; }
+    return {first:first, limit:limit, word_first:gen_word_slot(first), word_limit:gen_word_slot(limit+7)};
+}
+
+// The readers and writers at or after label, before stop, that intersect
+// the allocation on this page.
 fn gen_wake_page(s: GenSession*, page: u64, index: u64, base: u64, end: u64, label: u64, stop: u64): void {
     var slots = s.pages.data[convert(usize, index)];
-    var start = page << GenPageBits;
-    var from: u64 = 0;
-    if base > start { from = base-start; }
-    var to = convert(u64, GenPageSize);
-    if end-start < to { to = end-start; }
-    for (var slot = from; slot < to; slot++) {
-        var byte_id = slots[convert(usize, slot)];
+    var range = gen_page_range(s, page, base, end);
+    gen_wake_slots(s, slots, range.first, range.limit, label, stop);
+    gen_wake_slots(s, slots, range.word_first, range.word_limit, label, stop);
+}
+
+fn gen_wake_slots(s: GenSession*, slots: u32*, first: usize, limit: usize, label: u64, stop: u64): void {
+    for (var slot = first; slot < limit; slot++) {
+        var byte_id = slots[slot];
         if byte_id == 0 { continue; }
         var at = convert(usize, byte_id)-1;
         var b = s.byte_chunks.data[at/GenByteChunk]+at%GenByteChunk;
         for (var p = gen_seq_lower(s, &b.reads, label); !gen_seq_end(&b.reads, p); gen_seq_next(&b.reads, &p)) {
             var reader = gen_entry_row(gen_seq_at(&b.reads, p));
             if gen_row(s, reader).label >= stop { break; }
-            gen_queue(s, reader);
+            gen_enqueue(s, reader);
         }
         for (var p = gen_seq_lower(s, &b.writes, label); !gen_seq_end(&b.writes, p); gen_seq_next(&b.writes, &p)) {
             var writer = gen_entry_row(gen_seq_at(&b.writes, p));
             if gen_row(s, writer).label >= stop { break; }
-            gen_queue(s, writer);
+            gen_enqueue(s, writer);
         }
     }
 }
@@ -4200,15 +4558,42 @@ fn gen_heap_take_at(s: GenSession*, base: u64, span: u64): bool {
     return true;
 }
 
+fn gen_heap_set_base(s: GenSession*, a: u32, at: u64): bool {
+    if gen_alloc(s, a).base != 0 {
+        // The old address can lose its last live owner with no change
+        // to the byte. The allocation event still notifies its users,
+        // release and the previous trap, including after a guest run.
+        gen_wake_accesses(s, a, gen_label(s, gen_alloc(s, a).birth)+1, gen_death_stop(s, a));
+        if s.problem != null { return false; }
+        gen_order_remove(s, a);
+    }
+    gen_alloc(s, a).base = at;
+    return at == 0 || gen_order_insert(s, a);
+}
+
+// Placement stops before the first queued event. If that event keeps
+// its span, resolve the result here instead of evaluating once at the
+// old base and once after the event moves it. Do not take the span or
+// update the result word. The event still advances in order, and the
+// applying row performs its ordinary byte and result comparisons.
+fn gen_place_retained(s: GenSession*, id: u32, a: u32): bool {
+    var record = gen_alloc(s, a);
+    if !gen_heaped(s, record.kind) { return true; }
+    var at = record.held != 0 ? gen_alloc(s, record.held).base : gen_heap_place(s, gen_label(s, id), record.span);
+    if s.problem != null { return false; }
+    if at == gen_alloc(s, a).base { return true; }
+    if !gen_heap_set_base(s, a, at) { return false; }
+    gen_wake_moved(s, id, a);
+    return s.problem == null;
+}
+
 // Heap allocation a of row id now lies at at (zero: it has no room, and the
 // row returns null when it runs again). Its users follow the pointer, the row
 // moves the bytes it copied, and its release resolves the address again
 // (gen_wake_moved); outside an evaluation the row waits in heap_moved.
 fn gen_heap_move(s: GenSession*, id: u32, a: u32, at: u64): bool {
     if s.mode == GenMode.Record { return gen_fail(s, "Temporal heap layout changed during a recording"); }
-    if gen_alloc(s, a).base != 0 { gen_order_remove(s, a); }
-    gen_alloc(s, a).base = at;
-    if at != 0 && !gen_order_insert(s, a) { return false; }
+    if !gen_heap_set_base(s, a, at) { return false; }
     gen_row(s, id).value = at;
     if s.mode == GenMode.Evaluate { gen_wake_users(s, id); gen_queue(s, id); gen_wake_moved(s, id, a); }
     else if !vector_push(&s.heap_moved, id) { return gen_fail(s, "Cannot record a moved temporal allocation"); }
@@ -4237,6 +4622,19 @@ fn gen_heap_event(s: GenSession*, id: u32): bool {
             if at != 0 && gen_heap_released(s, id) != held && !gen_heap_take_at(s, at, record.span) { return false; }
         } else {
             at = gen_heap_fit(s, record.span, true);
+        }
+        if at == 0 && record.base == 0 && gen_row_kind(s, id) == GenericKind.Realloc {
+            // A resize with no room kept its original owner. There
+            // was no copy and no release to subscribe to its lifetime.
+            // Check the previous source before advancing this event.
+            var row = gen_row(s, id);
+            var src = gen_access(s, row.access).src;
+            if src != 0 {
+                var owner = gen_heap_owner(s, src, row.label);
+                if owner == 0 || (gen_heaped(s, gen_alloc(s, owner).kind) && record.size <= gen_alloc(s, owner).span) {
+                    gen_enqueue(s, id);
+                }
+            }
         }
         if at != record.base && !gen_heap_move(s, id, a, at) { return false; }
     }
@@ -4425,7 +4823,7 @@ fn gen_release_operand_pages(s: GenSession*): void {
 }
 
 fn gen_index_site(s: GenSession*, id: u32, site: u32, frame: u32): bool {
-    return gen_insert_key(s, &s.site_rows[convert(usize, site-1)], gen_scope(s, frame), convert(u64, id) << 8, null)
+    return gen_insert_key(s, &s.site_rows[convert(usize, site-1)], gen_scope(s, frame), convert(u64, id) << 8, null, false)
         || gen_fail(s, "Cannot index temporal sites");
 }
 
@@ -4443,6 +4841,11 @@ fn gen_index_pending(s: GenSession*): bool {
         var q = &s.site_rows[convert(usize, row.site-1)];
         if q.one == GenNoValue { q.one = 0; }
         if !gen_index_new_site(s, id, row.site, row.frame, row.label) { return false; }
+        // Pending rows can share an initially empty site. Check each as
+        // it enters the index, while its older neighbours are visible.
+        if gen_kind(s, row.site) == GenericKind.Sync && !gen_sync_can_open(gen_sync_op(s, row.site)) {
+            gen_sync_check_site(s, id);
+        }
         id = row.next;
     }
     s.sched_sites = 0;
@@ -4472,8 +4875,8 @@ fn gen_index_new_site(s: GenSession*, id: u32, site: u32, frame: u32, label: u64
         var pos = convert(usize, q.one & GenWordMask)+1;
         var chunk = gen_seq_chunk(q, c);
         if gen_seq_room(q, chunk) {
-            if pos != chunk.length { gen_move_words(chunk.data+pos+1, chunk.data+pos, chunk.length-pos); }
-            chunk.data[pos] = entry;
+            if pos != chunk.length { gen_part_move(chunk, pos+1, chunk, pos, chunk.length-pos); }
+            gen_part_set(chunk, pos, entry);
             chunk.length++;
             if q.chunks.length != 0 { q.flat.length++; }
             q.one++;
@@ -4490,7 +4893,7 @@ fn gen_index_new_site(s: GenSession*, id: u32, site: u32, frame: u32, label: u64
     if q.flat.capacity == 1 { return true; }
     var n = gen_seq_count(q);
     var last = gen_seq_chunk(q, n-1);
-    if last.data[last.length-1] == entry {
+    if gen_part_word(last, last.length-1) == entry {
         q.one = (convert(u64, n-1) << 32) | convert(u64, last.length-1);
     } else {
         var p: GenPos = {c:convert(usize, q.one >> 32), at:convert(usize, q.one & GenWordMask)};
@@ -4510,10 +4913,10 @@ fn gen_index_ordered_site(s: GenSession*, id: u32, site: u32, frame: u32, label:
     var entry = convert(u64, id) << 8;
     if q.chunks.length != 0 && !gen_seq_steps(q.flat.length+1) {
         var tail = &q.chunks.data[q.chunks.length-1];
-        if tail.length+1 < GenSeqSplit {
-            var last = gen_row(s, gen_entry_row(tail.data[tail.length-1]));
+        if tail.length+1 < tail.capacity {
+            var last = gen_row(s, gen_entry_row(gen_part_word(tail, tail.length-1)));
             if (last.frame == frame ? last.label < label : last.label < gen_scope(s, frame)) {
-                tail.data[tail.length] = entry;
+                gen_part_set(tail, tail.length, entry);
                 tail.length++;
                 q.flat.length++;
                 return true;
@@ -4634,6 +5037,7 @@ fn gen_mark_retired(s: GenSession*, id: u32, r: GenRow*, kind: GenericKind): voi
     if kind == GenericKind.Sync {
         s.live_sync--;
         gen_signal_forget(s);
+        if s.sync_unbound != 0 && r.access == 0 { gen_sync_drop_unbound(s); }
         if gen_sync_can_open(gen_sync_op(s, r.site)) { s.live_opens--; }
         else if s.sync_unbound == 0 && r.access != 0 {
             var slot = gen_sync_slot(gen_sync_word(s, r, 0));
@@ -4668,7 +5072,7 @@ fn gen_retire(s: GenSession*, id: u32, region: bool): void {
     if !gen_seq_end(q, p) && gen_entry_row(gen_seq_at(q, p)) == id { gen_seq_remove_at(s, q, p); }
     else { gen_fail(s, "Missing temporal site occurrence"); return; }
     if gen_fixed_memory(r, kind) {
-        if kind == GenericKind.Load { gen_unread_range(s, id, gen_memory_address(r), gen_memory_size(s, r)); }
+        if kind == GenericKind.Load { gen_unread_load(s, id, gen_memory_address(r), gen_memory_size(s, r)); }
         else { gen_unwrite_range(s, id, gen_memory_address(r), gen_memory_size(s, r)); }
         return;
     }
@@ -4712,6 +5116,17 @@ fn gen_releases(s: GenSession*, kind: GenericKind, old: u32, id: u32): bool {
     return gen_alloc(s, old).death == id && gen_heaped(s, gen_alloc(s, old).kind);
 }
 
+// Both callers use power-of-two sizes. Rehashing is unnecessary.
+// A miss only repeats a range lookup, never a guest operation.
+fn gen_range_room(s: GenSession*, slots: usize): bool {
+    var ranges = &s.recent_ranges;
+    if ranges.length >= slots { return true; }
+    if !vector_reserve(ranges, slots) { return false; }
+    for (var i = ranges.length; i < slots; i++) { ranges.data[i] = default; }
+    ranges.length = slots;
+    return true;
+}
+
 // Byte ranges of a retired run: one removal per byte and set. A loop
 // touches the same ranges again and again, and a range one row of the pass
 // cleared holds no entry of the run any more. A slot names the sets cleared
@@ -4719,7 +5134,7 @@ fn gen_releases(s: GenSession*, kind: GenericKind, old: u32, id: u32): bool {
 // in-place reallocation copies zero bytes at the base, and a later store at
 // the base kept its entry, 2026-12-21).
 fn gen_erased(s: GenSession*, addr: u64, size: u64, sets: u32): bool {
-    var slot = &s.erased.data[gen_recent_slot(addr, s.erased.length)];
+    var slot = &s.recent_ranges.data[gen_recent_slot(addr, s.recent_ranges.length)];
     if slot.pass == s.mark_pass && slot.addr == addr {
         if slot.size >= size && (slot.sets & sets) == sets { return true; }
         if slot.size == size {
@@ -4745,6 +5160,15 @@ fn gen_unread_run(s: GenSession*, addr: u64, size: u64, lo: u64, hi: u64, list: 
     }
 }
 
+// A copy or print can already have cleared the ordinary readers of
+// this exact range. It cannot stand in for the independent word set.
+fn gen_unread_load_run(s: GenSession*, addr: u64, size: u64, lo: u64, hi: u64, list: GenSpareChunk**): void {
+    if !gen_word_load(addr, size) { gen_unread_run(s, addr, size, lo, hi, list); return; }
+    if gen_erased(s, addr, size, GenErasedWords) { return; }
+    var b = gen_word_byte(s, addr, false);
+    if b != null && gen_seq_erase(s, &b.reads, lo, hi, list) != 0 { gen_byte_left(s, b); }
+}
+
 fn gen_unwrite_run(s: GenSession*, addr: u64, size: u64, lo: u64, hi: u64, list: GenSpareChunk**): void {
     if gen_erased(s, addr, size, GenErasedWrites) { return; }
     // hi is the label of a row, so the one after it exists.
@@ -4762,11 +5186,12 @@ fn gen_unwrite_run(s: GenSession*, addr: u64, size: u64, lo: u64, hi: u64, list:
 fn gen_erase_memory(s: GenSession*, lo: u64, hi: u64, list: GenSpareChunk**): void {
     // The occupancy walk sets byte_page directly without an address.
     s.byte_key = 0;
+    var width = gen_page_width(s);
     for (var i: usize = 0 .. s.pages.length) {
         if s.page_live.data[i] == 0 { continue; }
-        s.costs.erase_slots += GenPageSize;
+        s.costs.erase_slots += width;
         var slots = s.pages.data[i];
-        for (var j: usize = 0 .. GenPageSize) {
+        for (var j: usize = 0 .. width) {
             if slots[j] == 0 { continue; }
             var at = convert(usize, slots[j])-1;
             var b = &s.byte_chunks.data[at/GenByteChunk][at%GenByteChunk];
@@ -4815,7 +5240,7 @@ var GenRetireByteCost: usize = 4;
 fn gen_region_index_fits(s: GenSession*, count: usize): bool {
     return count >= GenRebuildRows && !s.linked && !s.threaded && !s.sched_region && s.sched_sites == 0
         && !s.foreign_sites && s.live_sync == 0 && convert(usize, s.site_count) <= count/GenCaptureLookupCost
-        && s.pages.length <= count/GenPageSize && s.byte_count <= count/GenRetireByteCost;
+        && s.pages.length <= count/gen_page_width(s) && s.byte_count <= count/GenRetireByteCost;
 }
 
 // Every prior hole has left all indexes and already belongs to a
@@ -4838,8 +5263,8 @@ fn gen_indexed_interval(s: GenSession*, lo: u64, hi: u64, calls: bool): bool {
         var chunks = gen_seq_count(q);
         if chunks == 0 { continue; }
         var end = gen_seq_chunk(q, chunks-1);
-        var a = gen_row(s, gen_entry_row(gen_seq_chunk(q, 0).data[0]));
-        var b = gen_row(s, gen_entry_row(end.data[end.length-1]));
+        var a = gen_row(s, gen_entry_row(gen_part_word(gen_seq_chunk(q, 0), 0)));
+        var b = gen_row(s, gen_entry_row(gen_part_word(end, end.length-1)));
         var kind = gen_kind(s, convert(u32, i+1));
         if calls && lo <= gen_scope(s, a.frame) && gen_scope(s, b.frame) <= hi {
             // A return cannot clear an outside call. Private stack
@@ -4857,15 +5282,61 @@ fn gen_indexed_interval(s: GenSession*, lo: u64, hi: u64, calls: bool): bool {
     return true;
 }
 
-fn gen_retire_from_sites(s: GenSession*, lo: u64, hi: u64, count: usize, list: GenSpareChunk**, calls: bool): bool {
+// Test one range of the same (activation, occurrence) keys as gen_erase_keys.
+fn gen_visits_range(s: GenSession*, q: GenSeq*, scope: u64, lo: u64, through: u64, hi: u64): bool {
+    var p = gen_lower_key(s, q, scope, lo);
+    return !gen_seq_end(q, p) && gen_key_label(s, through, gen_seq_at(q, p)) <= hi;
+}
+
+// An uninterrupted serial interval from a decision to its join in the
+// same activation contains only that caller and complete child calls.
+// Earlier and later invocations may use the very same sites. Their
+// activation keys need not be adjacent to the caller's own visits.
+fn gen_closed_decision(s: GenSession*, first: u32, last: u32): bool {
+    if s.rows.used != s.live || s.arena.length != 0 { return false; }
+    var d = gen_row(s, first).prev;
+    var end = gen_row(s, last).next;
+    if d == 0 || end == 0 { return false; }
+    var branch = gen_row(s, d);
+    var join = gen_row(s, end);
+    var kind = gen_kind(s, branch.site);
+    if (kind != GenericKind.Branch && kind != GenericKind.Switch) || branch.frame != join.frame
+        || gen_kind(s, join.site) != GenericKind.Join || gen_site_word(s, branch.site, 4) != join.site { return false; }
+    var parent = gen_scope(s, branch.frame);
+    var lo = gen_label(s, first);
+    var hi = gen_label(s, last);
+    if parent >= lo { return false; }
+    // A child return points into this cut. Its private stack births
+    // leave at reclaim. Keep the ordinary lifetime handling for the
+    // caller and for any heap operation in either range.
+    for (var i: usize = 0 .. convert(usize, s.site_count)) {
+        var op = gen_kind(s, convert(u32, i+1));
+        if !gen_lifetime_site(op) { continue; }
+        var q = &s.site_rows[i];
+        if gen_seq_count(q) == 0 { continue; }
+        if gen_visits_range(s, q, parent, lo, parent, hi) { return false; }
+        if op != GenericKind.Return && op != GenericKind.Alloca && gen_visits_range(s, q, lo, lo, hi, hi) { return false; }
+    }
+    return true;
+}
+
+fn gen_retire_from_sites(s: GenSession*, lo: u64, hi: u64, count: usize, list: GenSpareChunk**, calls: bool, parent: u64): bool {
     var removed: usize = 0;
     var forgotten = false;
     for (var i: usize = 0 .. convert(usize, s.site_count)) {
         var q = &s.site_rows[i];
         if gen_seq_count(q) == 0 { continue; }
-        var owner = gen_scope(s, gen_row(s, gen_entry_row(gen_seq_chunk(q, 0).data[0])).frame);
-        var n = calls && lo <= owner && owner <= hi
-            ? gen_erase_keys(s, q, lo, lo, hi, hi, list) : gen_erase_key(s, q, owner, lo, hi, list);
+        var n: usize = 0;
+        if parent != GenNoValue {
+            // Erase child activations and then the caller's own visits.
+            // The first erase can free or repack chunks. Seek again.
+            n = gen_erase_keys(s, q, lo, lo, hi, hi, list);
+            n += gen_erase_key(s, q, parent, lo, hi, list);
+        } else {
+            var owner = gen_scope(s, gen_row(s, gen_entry_row(gen_part_word(gen_seq_chunk(q, 0), 0))).frame);
+            n = calls && lo <= owner && owner <= hi
+                ? gen_erase_keys(s, q, lo, lo, hi, hi, list) : gen_erase_key(s, q, owner, lo, hi, list);
+        }
         if n == 0 { continue; }
         removed += n;
         var kind = gen_kind(s, convert(u32, i+1));
@@ -4877,7 +5348,7 @@ fn gen_retire_from_sites(s: GenSession*, lo: u64, hi: u64, count: usize, list: G
             else if !forgotten {
                 // The interval didn't decode the removed handles. Forget
                 // maxima before any of its row slots can be recycled.
-                for (var slot: usize = 0 .. 64) { s.sync_last[slot] = 0; }
+                gen_sync_forget_last(s);
                 forgotten = true;
             }
         }
@@ -4897,7 +5368,7 @@ fn gen_retire_from_sites(s: GenSession*, lo: u64, hi: u64, count: usize, list: G
 // input indexes already contain both paths in occurrence order.
 fn gen_can_retire_schedule_sites(s: GenSession*, first: u32, last: u32, count: usize, lo: u64, hi: u64): bool {
     if last != s.tail || count < GenRebuildRows || count < convert(usize, s.site_count)
-        || s.pages.length > count/GenPageSize || s.byte_count > count/GenCaptureLookupCost { return false; }
+        || s.pages.length > count/gen_page_width(s) || s.byte_count > count/GenCaptureLookupCost { return false; }
     // On adoption earlier retirements already left every index. They are
     // listed and flagged, so the collection can skip those holes.
     // A detached sweep still requires the first uninterrupted interval.
@@ -4924,7 +5395,7 @@ fn gen_start_site_pass(s: GenSession*): bool {
     if !vector_reserve(&s.site_mark, sites) { return gen_fail(s, "Cannot index temporal sites"); }
     s.site_mark.length = sites;
     for (var i: usize = 0; i < sites; i++) { s.site_mark.data[i] = 0; }
-    for (var i: usize = 0; i < s.erased.length; i++) { s.erased.data[i] = default; }
+    for (var i: usize = 0; i < s.recent_ranges.length; i++) { s.recent_ranges.data[i] = default; }
     s.mark_pass = 1;
     return true;
 }
@@ -5005,6 +5476,11 @@ fn gen_retire_batch(s: GenSession*, first: u32, last: u32, count: usize, region:
     var by_site = joined || scheduled || (indexed && large
         && (decision ? gen_can_retire_region(s, lo, hi) : gen_can_retire_sites(s, lo, hi)));
     var calls = false;
+    var parent = GenNoValue;
+    if !by_site && decision && large && gen_closed_decision(s, first, last) {
+        parent = gen_scope(s, gen_row(s, gen_row(s, first).prev).frame);
+        by_site = true;
+    }
     if !large && s.memo_edges && s.memo_start != 0 && count >= GenRebuildRows {
         var added = s.dispatched.count-s.memo_first.index;
         if added <= s.live-count && gen_rebuild_storage(s, count, s.live-count-added) {
@@ -5030,7 +5506,13 @@ fn gen_retire_batch(s: GenSession*, first: u32, last: u32, count: usize, region:
     var list: GenSpareChunk** = null;
     if sizeof(usize) == 4 && !s.linked && count >= GenRebuildRows { list = &release; }
     if by_site {
-        if !gen_retire_from_sites(s, lo, hi, count, list, calls) { return; }
+        if !gen_retire_from_sites(s, lo, hi, count, list, calls, parent) { return; }
+        // Listed cuts can publish without a survivor recount. A Sync
+        // stopped by the step limit is the last row of its old run.
+        if collect && s.sync_unbound != 0 {
+            var tail = gen_row(s, last);
+            if tail.access == 0 && gen_kind(s, tail.site) == GenericKind.Sync { gen_sync_drop_unbound(s); }
+        }
         // A schedule counts its own displaced visits below. It must
         // preserve any recount requested by an earlier decision.
         if !scheduled && s.dispatched.count != 0 { s.retired_dispatch = true; }
@@ -5104,15 +5586,15 @@ fn gen_erase_visits(s: GenSession*, q: GenSeq*, id: u32, owner: u32, began: bool
         if began { return gen_erase_keys(s, q, lo, lo, hi, hi, list); }
         return gen_erase_key(s, q, gen_scope(s, owner), lo, hi, list);
     }
-    var v = q.flat.data;
+    var v = &q.flat;
     var n = q.flat.length;
     var key = convert(u64, id);
     var at: usize = 0;
-    while at < n && v[at] >> 8 != key { at++; }
+    while at < n && gen_part_word(v, at) >> 8 != key { at++; }
     if at == n { return 0; }
     var end = at+1;
-    while at != 0 && gen_visit_cut(s, v[at-1], owner, began, lo, hi) { at--; }
-    while end != n && gen_visit_cut(s, v[end], owner, began, lo, hi) { end++; }
+    while at != 0 && gen_visit_cut(s, gen_part_word(v, at-1), owner, began, lo, hi) { at--; }
+    while end != n && gen_visit_cut(s, gen_part_word(v, end), owner, began, lo, hi) { end++; }
     var e: GenPos = {c:0, at:end};
     if end == n { e = {c:1, at:0}; }
     return gen_erase_between(s, q, init(GenPos){c:0, at:at}, e, true, list);
@@ -5134,11 +5616,7 @@ fn gen_retire_rows(s: GenSession*, first: u32, last: u32, count: usize, region: 
     var repeat_bytes = s.bytes_live;
     if s.cap_data.length <= repeat_bytes { repeat_bytes -= s.cap_data.length; }
     while slots < GenErasedLimit && slots < count*2 && slots*GenErasedShare < repeat_bytes { slots *= 2; }
-    if !indexed && s.erased.length < slots {
-        if !vector_reserve(&s.erased, slots) { return gen_fail(s, "Cannot retire temporal rows"); }
-        for (var i = s.erased.length; i < slots; i++) { s.erased.data[i] = default; }
-        s.erased.length = slots;
-    }
+    if !indexed && !gen_range_room(s, slots) { return gen_fail(s, "Cannot retire temporal rows"); }
     var heap = false;
     var reads = false;
     var batch = count >= GenRebuildRows && count >= s.alloc_order.length;
@@ -5187,7 +5665,7 @@ fn gen_retire_rows(s: GenSession*, first: u32, last: u32, count: usize, region: 
         }
         if gen_fixed_memory(r, kind) {
             if !indexed {
-                if kind == GenericKind.Load { gen_unread_run(s, gen_memory_address(r), gen_memory_size(s, r), lo, hi, list); }
+                if kind == GenericKind.Load { gen_unread_load_run(s, gen_memory_address(r), gen_memory_size(s, r), lo, hi, list); }
                 else { gen_unwrite_run(s, gen_memory_address(r), gen_memory_size(s, r), lo, hi, list); }
             }
             continue;
@@ -5272,6 +5750,9 @@ fn gen_end_run(s: GenSession*, id: u32, message: u8*, fault: bool): void {
     s.trap_message = message;
     s.stopping = true;
     if s.mode != GenMode.Record && s.mode != GenMode.Idle { gen_retire_from(s, gen_row(s, id).next); }
+    // A terminal cut leaves no later signal input to propagate. A running
+    // schedule owns its own event list until its normal end.
+    if !s.sched_region && s.permit_row != 0 && !gen_live(s, s.permit_row) { gen_permits_clear(s); }
 }
 
 // Begin a guest row. Zero stops the guest: a stop was requested or the run ended.
@@ -5456,6 +5937,46 @@ fn gen_fault(s: GenSession*, id: u32, message: u8*): bool {
     return false;
 }
 
+// The reader shares a single occurrence, never a writer or a payload.
+// The full aligned range lies in this page. Collect all eight current
+// values, including any initial bytes with no stored writer. No page
+// directory can change in this lookup. Register the reader afterwards.
+fn gen_collect_word(s: GenSession*, id: u32, addr: u64, label: u64, waking: bool): u8* {
+    var data = gen_load_target(s, 8);
+    if data == null { return null; }
+    var rows: GenEarlierRows = default;
+    if !waking { rows = gen_earlier_rows(s, id); }
+    var place: GenPlace = {label:label, ..default};
+    var slots = gen_page_slots(s, gen_byte_key(addr), false);
+    var offset = convert(usize, addr & convert(u64, GenPageSize-1));
+    for (var i: usize = 0 .. 8) {
+        var here = addr+convert(u64, i);
+        if slots == null || slots[offset+i] == 0 { data[i] = gen_initial(s, here); }
+        else {
+            var b = gen_byte_at(s, convert(usize, slots[offset+i])-1);
+            data[i] = gen_loaded_byte(s, b, here, &place, rows);
+        }
+    }
+    s.tmp.length = 8;
+    return data;
+}
+
+// Move the serial before publishing the new address. A failed move
+// leaves the load subscribed to its previous address.
+fn gen_change_load_address(s: GenSession*, r: GenRow*, addr: u64): bool {
+    var key = gen_address_word(addr);
+    if key > GenWordMask {
+        if !gen_expand_reader(s, r) { return false; }
+        r.access = convert(u32, key >> 32);
+    } else if !gen_direct_reader(r) && r.access != 0 {
+        var high = r.access;
+        r.access = 0;
+        if !gen_fold_reader(s, r) { r.access = high; return false; }
+    }
+    r.incoming = convert(u32, key & GenWordMask);
+    return true;
+}
+
 fn gen_apply_load(s: GenSession*, id: u32, waking: bool): bool {
     var r = gen_row(s, id);
     var label = r.label;
@@ -5464,22 +5985,27 @@ fn gen_apply_load(s: GenSession*, id: u32, waking: bool): bool {
     var size = gen_size(s, site);
     var old_size = waking && (r.flags & GenFault) == 0 ? size : 0;
     var addr = gen_arg(s, id, 0);
+    if addr != old_addr && !gen_change_load_address(s, r, addr) { return false; }
     var message = gen_check(s, id, addr, size, label, false);
     if message != null {
-        gen_unread_range(s, id, old_addr, old_size);
-        gen_save_address(gen_row(s, id), addr);
+        gen_unread_load(s, id, old_addr, old_size);
         return gen_fault(s, id, message);
     }
     var data: u8* = null;
-    if !waking && size > 1 && s.mode == GenMode.Region {
+    var grouped = gen_word_load(addr, size);
+    if !grouped && !waking && size > 1 && s.mode == GenMode.Region {
         data = gen_load_target(s, size);
         if data == null || !gen_enter_near(s, id, addr, size, null, data) { return false; }
         s.tmp.length = convert(usize, size);
     } else {
-        data = gen_collect(s, addr, size, label);
-        if data == null || !gen_reread(s, id, old_addr, old_size, addr, size) { return false; }
+        if grouped { data = gen_collect_word(s, id, addr, label, waking); }
+        else { data = gen_collect(s, addr, size, label); }
+        if data == null { return false; }
+        if old_addr != addr || old_size != size {
+            gen_unread_load(s, id, old_addr, old_size);
+            if !gen_read_load(s, id, addr, size) { return false; }
+        }
     }
-    gen_save_address(gen_row(s, id), addr);
     var word = gen_scalar_from(data, size);
     if waking {
         if gen_update_value(s, id, word, data) { gen_wake_users(s, id); }
@@ -5785,19 +6311,33 @@ fn gen_next_read(s: GenSession*, label: u64): u32 {
     return 0;
 }
 
-// Search from the earliest boundary, even though it is stored last.
-// The returned index starts the range of boundaries at or before label.
+fn gen_shift_label(s: GenSession*, at: usize): u64 {
+    s.costs.shift_probes++;
+    return gen_row(s, s.read_shifts.data[at].row).label;
+}
+
+// Bound the search by the nearer end. A splice can query an early
+// read and the first read of the last chunk in the same probe. A later
+// boundary inside that chunk must not force a search from the front.
 fn gen_shift_begin(s: GenSession*, label: u64): usize {
-    var v = &s.read_shifts;
-    // Bound a lookup at the end of the read sequence even after many splices.
-    if v.length > 1 && gen_row(s, v.data[0].row).label <= label { return 0; }
     var lo: usize = 0;
-    var hi = v.length;
+    var hi = s.read_shifts.length;
+    // Descending labels. Bracket the first boundary at or before label
+    // by ruling out equal runs at both ends, doubling the reach each time.
     while lo < hi {
-        var mid = gen_forward_mid(0, lo, hi, v.length);
-        if gen_row(s, v.data[v.length-1-mid].row).label <= label { lo = mid+1; } else { hi = mid; }
+        var left = lo+lo;
+        var right = hi-1-lo;
+        if left >= right { break; }
+        if gen_shift_label(s, left) <= label { hi = left; break; }
+        if gen_shift_label(s, right) > label { lo = right+1; break; }
+        lo = left+1;
+        hi = right;
     }
-    return v.length-lo;
+    while lo < hi {
+        var mid = lo+(hi-lo)/2;
+        if gen_shift_label(s, mid) > label { lo = mid+1; } else { hi = mid; }
+    }
+    return lo;
 }
 
 fn gen_read_delta(s: GenSession*, label: u64): u64 {
@@ -6030,7 +6570,9 @@ fn gen_apply_alloc(s: GenSession*, id: u32, waking: bool): bool {
     var n: u64 = 0;
     var valid = gen_heap_request(s, count, size, &n);
     // A request in another address span gets new addresses; users of the old ones follow the pointer.
+    var pending = waking && s.heap_dirty == r.label;
     var a = gen_resize_alloc(s, gen_access(s, r.access).alloc, id, n, 0, valid, waking);
+    if a != 0 && pending && !gen_place_retained(s, id, a) { return false; }
     if valid && a == 0 {
         a = gen_new_alloc(s, id, n, GenAllocKind.Heap, site, frame, 0);
         if a == 0 {
@@ -6119,6 +6661,10 @@ fn gen_apply_realloc(s: GenSession*, id: u32, waking: bool): bool {
     var size = gen_arg(s, id, 2);
     var n: u64 = 0;
     var valid = gen_heap_request(s, count, size, &n);
+    // Propagation places births strictly before the next queued row.
+    // If this birth is next, its old base is not yet authoritative.
+    // Test before undoing the release, which also dirties this label.
+    var pending = waking && s.heap_dirty == label;
     // Undo the previous effect, then perform the reallocation again.
     if waking {
         gen_unread_range(s, id, access.src, access.src_size);
@@ -6151,6 +6697,7 @@ fn gen_apply_realloc(s: GenSession*, id: u32, waking: bool): bool {
     var a: u32 = 0;
     if makes {
         a = gen_resize_alloc(s, access.alloc, id, n, held, true, waking);
+        if a != 0 && pending && !gen_place_retained(s, id, a) { return false; }
         if a == 0 {
             a = gen_new_alloc(s, id, n, GenAllocKind.Heap, site, frame, held);
             if a == 0 {
@@ -6478,6 +7025,17 @@ fn gen_splice_rerun(s: GenSession*, id: u32): bool {
 // the unchanged suffix. Looking up the cursor at each such row would
 // make the cost of a failed probe depend on the suffix length.
 fn gen_memo_candidate(s: GenSession*, site: u32, frame: u32, old: u64, entry: bool): u32 {
+    return gen_memo_seek(s, site, frame, old, entry, null);
+}
+
+fn gen_memo_seek(s: GenSession*, site: u32, frame: u32, old: u64, entry: bool, probes: usize*): u32 {
+    var crossed: u32 = 0;
+    return gen_memo_search(s, site, frame, old, entry, probes, &crossed);
+}
+
+// On a miss, report the first retained read that passed the target
+// cursor. The continuation can use it without another lookup.
+fn gen_memo_search(s: GenSession*, site: u32, frame: u32, old: u64, entry: bool, probes: usize*, crossed: u32*): u32 {
     var start = gen_read_start(s, s.memo_start);
     if old < start { return 0; }
     // A new insertion can relabel the old rows. Ignore every new read
@@ -6488,11 +7046,15 @@ fn gen_memo_candidate(s: GenSession*, site: u32, frame: u32, old: u64, entry: bo
         p = gen_reads_from(s, old, first, GenNoValue);
         if gen_seq_end(&s.reads, p) { return 0; }
         var read = gen_entry_row(gen_seq_at(&s.reads, p));
-        if gen_read_end(s, read) != old { return 0; }
+        var end = gen_read_end(s, read);
+        if end != old {
+            if end > old { *crossed = read; }
+            return 0;
+        }
         first = gen_label(s, read)+1;
     }
     var q = &s.site_rows[convert(usize, site-1)];
-    var at = gen_lower_key(s, q, gen_scope(s, frame), first);
+    var at = gen_memo_lower(s, q, frame, first, probes);
     if gen_seq_end(q, at) { return 0; }
     // Within an activation a call result precedes the next call.
     if entry && gen_is_result(s, gen_entry_row(gen_seq_at(q, at))) {
@@ -6591,7 +7153,7 @@ fn gen_memo_check(s: GenSession*, site: u32, frame: u32, entry: bool): bool {
         // a peeled first iteration). Try the mapped cursor first on
         // every visit. At a repeated miss in this activation or the end
         // of input processing, propagate through the common continuation.
-        var p = gen_lower_key(s, q, gen_scope(s, frame), gen_row(s, s.memo_start).label);
+        var p = gen_memo_lower(s, q, frame, gen_row(s, s.memo_start).label, null);
         if !gen_seq_end(q, p) {
             var id = gen_entry_row(gen_seq_at(q, p));
             // A step stop before a read has a site but no observed cursor.
@@ -6842,42 +7404,51 @@ fn gen_capture_clear(s: GenSession*): void {
 // Forget which ranges are captured, but keep the captures.
 fn gen_capture_epoch(s: GenSession*): void {
     s.cap_epoch++;
-    if s.cap_epoch == 0 { s.cap_recent.length = 0; s.cap_epoch = 1; }
+    if s.cap_epoch == 0 {
+        foreach (var &slot in &s.recent_ranges) { if slot.sets == 0 { *slot = default; } }
+        s.cap_epoch = 1;
+    }
+}
+
+// In either chronological set the final entry alone tells whether any
+// reader reaches the join. Adjacent bytes often have the same last reader.
+fn gen_reader_reaches(s: GenSession*, b: GenByte*, reader: u64*, cached: bool*): bool {
+    if b == null { return false; }
+    var count = gen_seq_count(&b.reads);
+    if count == 0 { return false; }
+    var last = gen_seq_chunk(&b.reads, count-1);
+    if gen_part_word(last, last.length-1) != *reader {
+        *reader = gen_part_word(last, last.length-1);
+        *cached = gen_entry_label(s, *reader) >= s.cap_until;
+    }
+    return *cached;
 }
 
 fn gen_capture_bytes(s: GenSession*, addr: u64, size: u64, label: u64, over: bool): bool {
     // A loop stores to the same places again and again: a range captured
     // earlier in this capture keeps its first state.
     // Captures belong to one label until the epoch changes.
-    if s.cap_recent.length != GenCapturedSlots {
-        if !vector_reserve(&s.cap_recent, GenCapturedSlots) { return gen_fail(s, "Cannot capture temporal bytes"); }
-        s.cap_recent.length = GenCapturedSlots;
-        for (var i: usize = 0; i < GenCapturedSlots; i++) { s.cap_recent.data[i] = default; }
+    if size == 0 { return true; }
+    if s.recent_ranges.length < GenCapturedSlots {
+        var slots = s.bytes_live < GenCapturedSlots ? gen_pushed_capacity(s.bytes_live) : GenCapturedSlots;
+        if !gen_range_room(s, slots) { return gen_fail(s, "Cannot capture temporal bytes"); }
     }
-    var slot = &s.cap_recent.data[gen_recent_slot(addr, GenCapturedSlots)];
-    if slot.epoch == s.cap_epoch && slot.addr == addr && slot.size >= size { return true; }
+    var slot = &s.recent_ranges.data[gen_recent_slot(addr, s.recent_ranges.length)];
+    if slot.sets == 0 && slot.pass == s.cap_epoch && slot.addr == addr && slot.size >= size { return true; }
     var place: GenPlace = {label:label, ..default};
     var word = GenNoValue;
     var at: u64* = null;
     var reader: u64 = 0;
-    var passed = false;
+    var cached = false;
+    var prior_group = GenNoValue;
+    var reaches = false;
     for (var i: u64 = 0; i < size; i++) {
-        // gen_compare_wake wakes readers at or after the join: a byte that
-        // no row reads there needs no capture.
         var here = addr+i;
-        var b = gen_byte(s, here, false);
-        if b == null { continue; }
-        // Readers are ordered by occurrence. Only the last one is
-        // needed to establish whether any reader reaches the join. The
-        // bytes of an access mostly share it.
-        var count = gen_seq_count(&b.reads);
-        if count == 0 { continue; }
-        var last = gen_seq_chunk(&b.reads, count-1);
-        if last.data[last.length-1] != reader {
-            reader = last.data[last.length-1];
-            passed = gen_entry_label(s, reader) < s.cap_until;
+        if (here >> 3) != prior_group {
+            prior_group = here >> 3;
+            reaches = gen_reader_reaches(s, gen_word_byte(s, here, false), &reader, &cached);
         }
-        if passed { continue; }
+        if !reaches && !gen_reader_reaches(s, gen_byte(s, here, false), &reader, &cached) { continue; }
         // The first consecutive addresses need neither keys nor presence
         // bits. Once a gap enters the sparse map the run never grows,
         // so overwrites always find exactly one owner for a byte.
@@ -6909,7 +7480,7 @@ fn gen_capture_bytes(s: GenSession*, addr: u64, size: u64, label: u64, over: boo
         var value = convert(u64, gen_value_near(s, here, &place));
         *at = (*at & ~(convert(u64, 255) << (lane*8))) | (value << (lane*8)) | bit;
     }
-    *slot = {addr:addr, size:size, epoch:s.cap_epoch};
+    *slot = {addr:addr, size:size, pass:s.cap_epoch, sets:0};
     return true;
 }
 
@@ -7067,11 +7638,12 @@ fn gen_lifetime_site(kind: GenericKind): bool {
 var GenCaptureLookupCost: usize = 16;
 
 fn gen_range_index_fits(s: GenSession*, visits: usize): bool {
-    // Every page slot costs a test. Only initialized slots need an
-    // index lookup, including those left empty by earlier retirements.
+    // Charge both byte and word slots, including gaps. The directory
+    // lookup bound covers initialized slots of either kind, including
+    // those left empty by earlier retirements.
     var budget = visits/GenCaptureLookupCost;
     return convert(usize, s.site_count) <= budget && s.page_map.capacity <= budget
-        && s.byte_count <= budget && s.pages.length <= visits/GenPageSize;
+        && s.byte_count <= budget && s.pages.length <= visits/gen_page_width(s);
 }
 
 fn gen_capture_index_fits(s: GenSession*, visits: usize): bool {
@@ -7091,8 +7663,9 @@ fn gen_capture_index_fits(s: GenSession*, visits: usize): bool {
 
 fn gen_capture_writes(s: GenSession*, first: u64, end: u64, label: u64, over: bool): bool {
     for (var i: usize = 0 .. s.page_map.capacity) {
-        var page = s.page_map.keys[i];
-        if page == 0 { continue; }
+        var key = s.page_map.keys[i];
+        if key == 0 { continue; }
+        var page = key-1;
         var slots = s.pages.data[convert(usize, s.page_map.values[i])];
         for (var j: usize = 0 .. GenPageSize) {
             if slots[j] == 0 { continue; }
@@ -7100,7 +7673,7 @@ fn gen_capture_writes(s: GenSession*, first: u64, end: u64, label: u64, over: bo
             var q = &s.byte_chunks.data[at/GenByteChunk][at%GenByteChunk].writes;
             var p = gen_seq_lower(s, q, end);
             if !gen_seq_prev(q, &p) || gen_entry_label(s, gen_seq_at(q, p)) < first { continue; }
-            var addr = ((page-1) << GenPageBits)+convert(u64, j);
+            var addr = (page << GenPageBits)+convert(u64, j);
             if !gen_capture_bytes(s, addr, 1, label, over) { return false; }
         }
     }
@@ -7178,6 +7751,7 @@ fn gen_compare_allocs(s: GenSession*, key: u64, states: u64, end_label: u64): vo
 }
 
 fn gen_compare_wake(s: GenSession*, end_label: u64): void {
+    var wake: GenWakeRange = default;
     var bytes = s.cap_bytes.length == 0 ? 0 : s.cap_bytes.capacity;
     var allocations = s.cap_allocs.length == 0 ? 0 : s.cap_allocs.capacity;
     s.costs.join_map_slots += bytes+allocations;
@@ -7186,9 +7760,10 @@ fn gen_compare_wake(s: GenSession*, end_label: u64): void {
     for (var i: usize = 0 .. s.cap_data.length) {
         var addr = s.cap_down ? s.cap_address-convert(u64, i) : s.cap_address+convert(u64, i);
         var before = *gen_table_at(&s.cap_data, i, GenCapturePageBits);
-        if gen_value_near(s, addr, &place) != before { gen_wake_readers(s, addr, end_label, true); }
+        if gen_value_near(s, addr, &place) != before { gen_wake_lane(s, addr, end_label, &wake); }
     }
     gen_clear_capture_data(s);
+    wake.key = 0;
     for (var i: usize = 0; i < bytes; i++) {
         var key = s.cap_bytes.keys[i];
         if key == 0 { continue; }
@@ -7197,7 +7772,7 @@ fn gen_compare_wake(s: GenSession*, end_label: u64): void {
         for (var lane: u64 = 0; lane < GenCaptureWidth; lane++) {
             if (before >> (GenCaptureMask+lane) & 1) == 0 { continue; }
             var addr = word+lane;
-            if gen_value_near(s, addr, &place) != convert(u8, before >> (lane*8) & 255) { gen_wake_readers(s, addr, end_label, true); }
+            if gen_value_near(s, addr, &place) != convert(u8, before >> (lane*8) & 255) { gen_wake_lane(s, addr, end_label, &wake); }
         }
     }
     s.costs.join_map_slots += s.cap_run.length;
@@ -7513,13 +8088,43 @@ fn gen_decision_gap(s: GenSession*, d: u32, join: u32, end: u32*): usize {
     if join > s.site_count || gen_kind(s, join) != GenericKind.Join { return 0; }
     var q = &s.site_rows[convert(usize, join)-1];
     if gen_seq_length(q) != 1 { return 0; }
-    var id = gen_entry_row(gen_seq_chunk(q, 0).data[0]);
+    var id = gen_entry_row(gen_part_word(gen_seq_chunk(q, 0), 0));
     if gen_row(s, id).frame != gen_row(s, d).frame || !gen_before(s, d, id) { return 0; }
     // A counted gap uses the physical predecessor as its last live row.
     if s.retired_rows != 0 && !gen_live(s, gen_row(s, id).prev) { return 0; }
     var count = gen_interval_count(s, s.live, d, id);
     if count != 0 { *end = id; }
     return count;
+}
+
+// In a serial activation its first later visit to the join precedes
+// its return. Seek from the front of the same ordered site index as
+// the scheduler. Only count during capture when it must walk the rows:
+// even the entire history cannot fund the index, or the tail is too long.
+fn gen_decision_capture_join(s: GenSession*, decision: GenRow*, join: u32): u32 {
+    if s.threaded || s.live_sync != 0 || s.sched_region || s.sched_sites != 0 || s.memo_active || s.trap_row != 0 { return 0; }
+    if join == 0 || join > s.site_count || gen_kind(s, join) != GenericKind.Join { return 0; }
+    var end = gen_sync_after(s, &s.site_rows[convert(usize, join)-1], decision.frame, decision.label);
+    if !gen_live(s, end) || (gen_range_index_fits(s, s.live) && gen_join_consumers(s, end)) { return 0; }
+    return end;
+}
+
+// Calls inside the path have returned. Only their returns can supply
+// values to the caller, but stores and lifetime changes still escape.
+fn gen_capture_decision_rows(s: GenSession*, first: u32, after: u32, frame: u32, end_label: u64, run: GenRun*): bool {
+    var at = first;
+    while at != after {
+        if at == 0 { return gen_fail(s, "Lost temporal decision join"); }
+        var r = at;
+        var row = gen_row(s, r);
+        at = row.next;
+        if gen_retired(s, row) { continue; }
+        if run != null { gen_run_add(run, r); }
+        if !gen_capture_row(s, row, end_label, false) { return false; }
+        if row.users != 0 && (row.frame == frame || gen_kind(s, row.site) == GenericKind.Return)
+            && !gen_collect_displaced(s, r, end_label) { return false; }
+    }
+    return true;
 }
 
 // A decision took another successor.
@@ -7535,7 +8140,16 @@ fn gen_region(s: GenSession*, d: u32): bool {
     var count = gen_decision_gap(s, d, join, &end);
     var next = decision.next;
     if count != 0 { last = gen_row(s, end).prev; next = 0; }
+    var links: usize = 0;
+    var run: GenRun = default;
+    var capture: GenRun* = null;
     while next != 0 {
+        // Give a short path its ordinary walk. Try the index only once.
+        if links == GenJoinProbe {
+            end = gen_decision_capture_join(s, decision, join);
+            if end != 0 { capture = &run; break; }
+        }
+        links++;
         var r = next;
         var row = gen_row(s, r);
         next = row.next;
@@ -7564,26 +8178,13 @@ fn gen_region(s: GenSession*, d: u32): bool {
     gen_clear_reusable(s);
     var first = gen_next_live(s, d);
     var reads_prefix = true;
-    // The search for the join counted the displaced path. A short
-    // suffix can expose its readers directly through their operands.
-    if gen_capture_index_fits(s, count) && gen_join_consumers(s, after) {
+    // A short suffix can expose its readers directly through their operands.
+    if capture == null && gen_capture_index_fits(s, count) && gen_join_consumers(s, after) {
         var begin = gen_label(s, first);
         if !gen_capture_index(s, begin, end_label, end_label) || !gen_collect_operands(s, after, begin, end_label, &reads_prefix) { return false; }
     } else {
-        // A path rejoins in the same activation, and one fiber ran it.
-        // Calls inside it have returned, so only their returns can
-        // supply values to the caller. Their stores and lifetime
-        // changes still escape.
-        var at = first;
-        while at != after {
-            var r = at;
-            var row = gen_row(s, r);
-            at = row.next;
-            if gen_retired(s, row) { continue; }
-            if !gen_capture_row(s, gen_row(s, r), end_label, false) { return false; }
-            if row.users != 0 && (row.frame == frame || gen_kind(s, row.site) == GenericKind.Return)
-                && !gen_collect_displaced(s, r, end_label) { return false; }
-        }
+        if !gen_capture_decision_rows(s, first, after, frame, end_label, capture) { return false; }
+        if capture != null { count = run.count; last = run.last; }
     }
     var old_cursor = gen_cursor_before(s, end_label);
     gen_retire_span(s, first, last, count, true, false);
@@ -7793,7 +8394,17 @@ fn gen_heap_settle(s: GenSession*): bool {
     s.heap_moved.length = 0;
     foreach (var id in &s.heap_released) {
         var a = gen_heap_released(s, id);
-        if a != 0 { gen_wake_alloc(s, a, gen_row(s, id).label+1, GenNoValue); }
+        if a == 0 { continue; }
+        // Only a guest run defers a release. Each insertion follows the
+        // preceding one and propagation drains these releases before it
+        // runs another row. Through cursor, every access has therefore
+        // already checked the new lifetime, even at a reused address.
+        // Start strictly after the final insertion. A retained reader can
+        // itself have been inserted by an earlier run of this same edit.
+        var after = id;
+        if gen_live(s, s.cursor) && gen_before(s, id, s.cursor)
+            && (gen_dispatch_flags(s, id) & gen_dispatch_flags(s, s.cursor) & GenNew) != 0 { after = s.cursor; }
+        gen_wake_alloc(s, a, gen_label(s, after)+1, GenNoValue);
     }
     s.heap_released.length = 0;
     var label = GenNoValue;
@@ -7873,6 +8484,20 @@ fn gen_step_stop(s: GenSession*, id: u32): bool {
     return s.trap_row != 0 || gen_fail(s, "Temporal step limit did not stop at the first excess row");
 }
 
+// Before a consuming read at this same retained cursor there can only
+// be zero-width requests or failed descriptors. Input remained available
+// in both histories. No pending dependency may change a request before
+// that read. A fault or limit ends the live serial run.
+fn gen_skip_stationary(s: GenSession*, id: u32, next: u32, start: u64): bool {
+    if s.threaded || s.sched_region || s.linked || s.splice_shifted
+        || start >= convert(u64, s.accepted_input.length) || start >= convert(u64, s.input.length)
+        || !gen_cursor_hint(s, id) || !gen_cursor_hint(s, next) || !gen_before(s, id, next)
+        || ((gen_dispatch_flags(s, id) | gen_dispatch_flags(s, next)) & GenNew) != 0
+        || ((gen_row(s, id).flags | gen_row(s, next).flags) & GenFault) != 0
+        || (s.queue.length != 0 && gen_before(s, s.queue.data[0], next)) { return false; }
+    return gen_read_end(s, id) == start && gen_read_start(s, next) == start;
+}
+
 // Follow an unaligned continuation in occurrence order. An exact cursor
 // at the current read moves the suffix without consuming any queued change
 // to its address or request. A hit farther ahead must also reconcile the
@@ -7912,11 +8537,17 @@ fn gen_continue_reads(s: GenSession*): bool {
             }
             var row = gen_row(s, id);
             s.memo_start = id;
-            if old < start || (old >= gen_read_end(s, id) && gen_memo_candidate(s, row.site, row.frame, old, true) != 0) {
+            var crossed: u32 = 0;
+            if old < start || (old >= gen_read_end(s, id)
+                && gen_memo_search(s, row.site, row.frame, old, true, null, &crossed) != 0) {
                 s.splice_scan = 0;
                 s.splice_row = id;
                 gen_queue(s, id);
                 break;
+            }
+            if crossed != 0 && now == start && gen_skip_stationary(s, id, crossed, start) {
+                s.splice_scan = crossed;
+                continue;
             }
         }
         s.splice_scan = gen_next_read(s, label+1);
@@ -8173,8 +8804,7 @@ fn gen_session_close(s: GenSession*): void {
     vector_dispose(&s.reusable); gen_map_dispose(&s.cap_bytes); gen_map_dispose(&s.cap_allocs); gen_map_dispose(&s.seen);
     gen_table_dispose(&s.cap_data);
     vector_dispose(&s.cap_run);
-    vector_dispose(&s.cap_recent);
-    vector_dispose(&s.site_mark); vector_dispose(&s.erased);
+    vector_dispose(&s.site_mark); vector_dispose(&s.recent_ranges);
     vector_dispose(&s.read_shifts); vector_dispose(&s.memo_seen);
     vector_dispose(&s.slots); vector_dispose(&s.ranges); vector_dispose(&s.range_slots);
     bytes_dispose(&s.trap_text); bytes_dispose(&s.accepted_text);
@@ -8188,6 +8818,22 @@ fn gen_session_close(s: GenSession*): void {
     *s = default;
 }
 
+// Generated sites are immutable. Only a Load can register a word reader,
+// using its own declared size. Foreign, heap and bulk readers use bytes.
+// Sessions built without this scan keep both kinds of slot. Return the
+// number of sites inspected. Neither feature can disappear at a later site.
+fn gen_site_features(s: GenSession*): u32 {
+    s.no_word_loads = true;
+    for (var i: u32 = 0; i < s.site_count; i++) {
+        var site = i+1;
+        var kind = gen_kind(s, site);
+        if kind == GenericKind.Foreign { s.foreign_sites = true; }
+        if kind == GenericKind.Load && gen_size(s, site) == 8 { s.no_word_loads = false; }
+        if s.foreign_sites && !s.no_word_loads { return site; }
+    }
+    return s.site_count;
+}
+
 fn gen_session_open(s: GenSession*): bool {
     s.sites = tower_generic_sites_v4();
     s.blocks = tower_generic_blocks_v1();
@@ -8197,9 +8843,7 @@ fn gen_session_open(s: GenSession*): bool {
     s.sources = tower_native_sources_v1();
     s.scratch = tower_generic_scratch_v1();
     s.site_count = s.sites[0];
-    for (var site: u32 = 1; site <= s.site_count; site++) {
-        if gen_kind(s, site) == GenericKind.Foreign { s.foreign_sites = true; }
-    }
+    gen_site_features(s);
     // Site ids start at one. All readers index this array with site-1.
     if s.site_count != 0 {
         var count = convert(usize, s.site_count);
@@ -8211,7 +8855,7 @@ fn gen_session_open(s: GenSession*): bool {
         s.virtual_next = GenericGlobalLimit;
         s.virtual_limit = 4294901760;
     } else {
-        s.virtual_next = 123145302310912;
+        s.virtual_next = GenVirtual64Base;
         s.virtual_limit = 140737488355328;
     }
     s.stack_base = s.virtual_next;
@@ -8345,8 +8989,7 @@ fn gen_candidate_reset(s: GenSession*): void {
     if s.retired_rows >= GenRebuildRows && s.live < GenRebuildRows {
         vector_dispose(&s.queue);
         vector_dispose(&s.changed_outs);
-        vector_dispose(&s.erased);
-        vector_dispose(&s.cap_recent);
+        vector_dispose(&s.recent_ranges);
     }
     // Compaction renumbers rows: the next placement derives the cursor again.
     s.heap_ready = false;
@@ -8532,7 +9175,7 @@ fn gen_read_position(s: GenSession*, offset: u64, first: u64, stop: u64, hint: u
         var mid = gen_forward_mid(0, lo, hi, bound);
         var chunk = gen_seq_chunk(q, mid);
         if first != 0 { s.read_probes++; }
-        if gen_read_observes(s, chunk.data[chunk.length-1], offset, first, stop) { hi = mid; continue; }
+        if gen_read_observes(s, gen_part_word(chunk, chunk.length-1), offset, first, stop) { hi = mid; continue; }
         lo = mid+1;
         // A matching cursor can be inside the input but beyond every old
         // observation. Retained read ends are monotone, including faults
@@ -8542,7 +9185,7 @@ fn gen_read_position(s: GenSession*, offset: u64, first: u64, stop: u64, hint: u
             if first != 0 { s.read_probes++; }
             // Test the cursor even when the last observation is past
             // the candidate. No advance anywhere implies none before it.
-            if !gen_read_observes(s, tail.data[tail.length-1], offset, first, GenNoValue) {
+            if !gen_read_observes(s, gen_part_word(tail, tail.length-1), offset, first, GenNoValue) {
                 return init(GenPos){c:count, at:0};
             }
             if gen_below_at_stop(s, offset, stop, hint) {
@@ -8563,7 +9206,7 @@ fn gen_read_position(s: GenSession*, offset: u64, first: u64, stop: u64, hint: u
     var b = chunk.length;
     while a < b {
         var mid = a+(b-a)/2;
-        if gen_read_observes(s, chunk.data[mid], offset, first, stop) { b = mid; } else { a = mid+1; }
+        if gen_read_observes(s, gen_part_word(chunk, mid), offset, first, stop) { b = mid; } else { a = mid+1; }
     }
     p.at = a;
     return p;
@@ -9103,18 +9746,21 @@ fn gen_retire_block(s: GenSession*, a: u32, region: bool): void {
     if region && !vector_push(&s.reusable, a) { gen_fail(s, "Cannot record a reusable allocation"); }
 }
 
-// Test only the two partial pages byte by byte. A full page's live
-// count is exact even if retired rows left allocated but empty slots.
+// Full pages need only the occupancy count. For a partial page consult
+// its own slots directly, including any word crossing the boundary.
 fn gen_page_idle(s: GenSession*, page: u64, index: u64, base: u64, end: u64): bool {
     if s.page_live.data[convert(usize, index)] == 0 { return true; }
-    var start = page << GenPageBits;
-    var stop = start+convert(u64, GenPageSize);
-    if start >= base && stop <= end { return false; }
-    if start < base { start = base; }
-    if stop > end { stop = end; }
-    for (var addr = start; addr < stop; addr++) {
-        var b = gen_byte(s, addr, false);
-        if b != null && !gen_byte_empty(b) { return false; }
+    var range = gen_page_range(s, page, base, end);
+    if range.first == 0 && range.limit == GenPageSize { return false; }
+    var slots = s.pages.data[convert(usize, index)];
+    return gen_slots_idle(s, slots, range.first, range.limit)
+        && gen_slots_idle(s, slots, range.word_first, range.word_limit);
+}
+
+fn gen_slots_idle(s: GenSession*, slots: u32*, first: usize, limit: usize): bool {
+    for (var slot = first; slot < limit; slot++) {
+        var id = slots[slot];
+        if id != 0 && !gen_byte_empty(gen_byte_at(s, convert(usize, id)-1)) { return false; }
     }
     return true;
 }
@@ -9122,8 +9768,8 @@ fn gen_page_idle(s: GenSession*, page: u64, index: u64, base: u64, end: u64): bo
 fn gen_block_idle(s: GenSession*, base: u64, size: u64): bool {
     if size == 0 || s.pages_live == 0 { return true; }
     var end = base+size;
-    var first = base >> GenPageBits;
-    var last = (end-1) >> GenPageBits;
+    var first = gen_byte_key(base);
+    var last = gen_byte_key(end-1);
     var m = &s.page_map;
     if last-first >= convert(u64, m.length) {
         for (var i: usize = 0; i < m.capacity; i++) {
@@ -9424,7 +10070,7 @@ fn gen_table_canon(count: usize, bits: usize, size: usize): usize {
 
 // Page tables, their index and live counts, and the page map.
 fn gen_page_bytes(s: GenSession*): usize {
-    return s.pages.length*GenPageSize*sizeof(u32)+s.pages.capacity*sizeof(u32*)+s.page_live.capacity*sizeof(u32)
+    return s.pages.length*gen_page_width(s)*sizeof(u32)+s.pages.capacity*sizeof(u32*)+s.page_live.capacity*sizeof(u32)
         +s.page_map.capacity*(sizeof(u64)+sizeof(u64));
 }
 
@@ -9436,9 +10082,9 @@ fn gen_map_canon(n: usize): usize {
     return capacity;
 }
 
-fn gen_page_canon(count: usize): usize {
+fn gen_page_canon(s: GenSession*, count: usize): usize {
     if count == 0 { return 0; }
-    return count*GenPageSize*sizeof(u32)+gen_pushed_capacity(count)*(sizeof(u32*)+sizeof(u32))
+    return count*gen_page_width(s)*sizeof(u32)+gen_pushed_capacity(count)*(sizeof(u32*)+sizeof(u32))
         +gen_map_canon(count)*(sizeof(u64)+sizeof(u64));
 }
 
@@ -9493,7 +10139,7 @@ fn gen_measure_excess(s: GenSession*, set_bytes: usize, set_blocks: usize): GenE
     var operands = gen_table_canon(s.operands.used, GenOperandPageBits, sizeof(u32));
     var access = gen_table_canon(s.access.used, GenAccessPageBits, sizeof(GenAccess));
     var bytes = gen_byte_canon(s.bytes_live);
-    var pages = gen_page_canon(s.pages_live);
+    var pages = gen_page_canon(s, s.pages_live);
     var outs = gen_table_canon(s.outs.length-s.free_outs.length, GenOutPageBits, sizeof(GenOut));
     var allocs = gen_vector_canon(s.allocs.length-s.free_allocs.length, sizeof(GenAlloc))+gen_vector_canon(s.alloc_order.length, sizeof(u32));
     var arena = gen_buffer_canon(s.arena.length-s.wide_free);
@@ -9542,19 +10188,41 @@ fn gen_measure_excess(s: GenSession*, set_bytes: usize, set_blocks: usize): GenE
 }
 
 // The new ids of the rows a dense compaction keeps, by old id. When few
-// rows survive among many old slots, only the survivors are indexed, so
-// building and releasing the map costs as much as the rows that move.
-struct GenRowMap { direct: vector(u32); sparse: GenMap; }
-// A sparse slot holds a 64-bit key and value at most half full, and its
-// capacity rounds up to a power of two: up to 64 bytes per survivor against
-// 4 bytes per old slot. Below this share the sparse map is never larger.
+// rows survive among many old slots, index only the survivors. The caller
+// freezes their order before building the map and keeps it until disposal.
+// Each nonzero sparse slot names a one-based position in that order. The
+// old id at that position is the key, including when collisions wrap.
+struct GenRowMap { direct: vector(u32); sparse: vector(u32); order: u32*; }
+// Keep the same sparse crossover. The half-full power-of-two table
+// now owns one u32 per slot. Direct lookup avoids the extra indirection.
 var GenSparseRowShare: usize = 16;
 
+fn gen_sparse_rows(count: usize, slots: usize): bool {
+    return slots != 0 && count <= (slots-1)/GenSparseRowShare;
+}
+
+fn gen_row_map_slot(map: GenRowMap*, id: u32): usize {
+    var mask = map.sparse.capacity-1;
+    var i = gen_map_start(convert(u64, id), mask);
+    loop {
+        var moved = map.sparse.data[i];
+        if moved == 0 || map.order[convert(usize, moved)-1] == id { return i; }
+        i = (i+1) & mask;
+    }
+}
+
 fn gen_row_map_build(map: GenRowMap*, order: vector(u32)*, slots: usize): bool {
-    if order.length*GenSparseRowShare < slots {
-        if !gen_map_reserve(&map.sparse, order.length) { return false; }
+    if gen_sparse_rows(order.length, slots) {
+        if order.length == 0 { return true; }
+        // The share bounds both doubling and rounding, even on wasm32.
+        // Borrow the order only after the sole allocation succeeds.
+        if !vector_reserve(&map.sparse, gen_pushed_capacity(2*order.length)) { return false; }
+        map.sparse.length = map.sparse.capacity;
+        fill(map.sparse.data, 0, map.sparse.length*sizeof(u32));
+        map.order = order.data;
         for (var i: usize = 0; i < order.length; i++) {
-            if !gen_map_put(&map.sparse, convert(u64, order.data[i]), convert(u64, i+1)) { return false; }
+            var slot = gen_row_map_slot(map, order.data[i]);
+            map.sparse.data[slot] = convert(u32, i+1);
         }
         return true;
     }
@@ -9568,16 +10236,14 @@ fn gen_row_map_build(map: GenRowMap*, order: vector(u32)*, slots: usize): bool {
 fn gen_row_map_slots(map: GenRowMap*): usize { return map.sparse.capacity+map.direct.length; }
 
 fn gen_row_map_dispose(map: GenRowMap*): void {
+    map.order = null;
     vector_dispose(&map.direct);
-    gen_map_dispose(&map.sparse);
+    vector_dispose(&map.sparse);
 }
 
 // The new id of an old row; reclaimed and unknown rows have none.
 fn gen_moved(map: GenRowMap*, id: u32): u32 {
-    if map.sparse.capacity != 0 {
-        var found = false;
-        return convert(u32, gen_map_get(&map.sparse, convert(u64, id), &found));
-    }
+    if map.sparse.capacity != 0 { return map.sparse.data[gen_row_map_slot(map, id)]; }
     if convert(usize, id) >= map.direct.length { return 0; }
     return map.direct.data[convert(usize, id)];
 }
@@ -9619,8 +10285,11 @@ fn gen_move_seq(s: GenSession*, map: GenRowMap*, q: GenSeq*, out: GenSeq*): bool
     if n > GenSeqSplit { n = GenSeqSplit; }
     if n > 1 {
         var capacity = gen_pushed_capacity(n);
-        var reserved = capacity == GenSeqSplit ? gen_seq_block_new(gen_seq_pool(s), &out.flat) : vector_reserve(&out.flat, capacity);
+        var reserved = capacity == GenSeqSplit ? gen_seq_block_new(gen_seq_pool(s), &out.flat) : gen_part_reserve(&out.flat, capacity);
         if !reserved { return gen_fail(s, "Cannot compact temporal history"); }
+        // The temporary directory does not belong to s.site_rows.
+        // Classify the source while its owner is still available.
+        if n == GenSeqSplit && gen_seq_chunk(q, 0).capacity == GenSiteSplit { out.flat.capacity = GenSiteSplit; }
     }
     var p: GenPos = {c:0, at:0};
     while !gen_seq_end(q, p) {
@@ -9639,7 +10308,7 @@ fn gen_move_seq(s: GenSession*, map: GenRowMap*, q: GenSeq*, out: GenSeq*): bool
 // every half split. Settlement charges site slack separately and
 // packs the chunks further when the recording bound requires it.
 fn gen_append_chunks(q: GenSeq*): bool {
-    return q.chunks.length >= 2 && q.chunks.length <= q.flat.length/(GenSeqSplit/2);
+    return q.chunks.length >= 2 && q.chunks.length <= q.flat.length/(q.chunks.data[0].capacity/2);
 }
 
 // Rename entries in place when the storage already fits. On x64
@@ -9648,29 +10317,39 @@ fn gen_append_chunks(q: GenSeq*): bool {
 // gen_excess still counts all the storage retained by these sets.
 fn gen_take_seq(s: GenSession*, map: GenRowMap*, q: GenSeq*, out: GenSeq*): bool {
     if q.flat.length <= 1 || (q.chunks.capacity != 0 && !gen_append_chunks(q)) { return gen_move_seq(s, map, q, out); }
-    var extra = gen_over(gen_seq_cost(q), gen_seq_canon(q.flat.length));
+    var append = gen_seq_canon(q.flat.length);
+    if q.flat.length >= GenSeqSplit && gen_seq_chunk(q, 0).capacity == GenSiteSplit {
+        append = gen_site_bytes(q.flat.length, q.flat.length/(GenSiteSplit/2));
+    }
+    var extra = gen_over(gen_seq_cost(q), append);
     if extra != 0 && q.chunks.length != 0 {
         // Only the descriptors move. Their entries stay in the same chunks.
         if !gen_compact_vector(&q.chunks) { return gen_fail(s, "Cannot compact temporal chunk index"); }
     } else if extra != 0 {
+        // Only promoted lists have this flat capacity. Positive excess
+        // means their survivors fit a smaller word list. Renumber them
+        // there directly so one short list cannot pin a whole old group.
+        if q.flat.capacity == GenSiteSplit { return gen_move_seq(s, map, q, out); }
         var budget = (s.live*sizeof(GenRow)+s.bytes_live*sizeof(GenByte)+s.seq_canon)/GenExcessShare;
         if sizeof(usize) == 4 || gen_over(s.seq_cost, s.seq_canon)+extra > budget { return gen_move_seq(s, map, q, out); }
     }
     for (var c: usize = 0 .. gen_seq_count(q)) {
-        foreach (var &entry in gen_seq_chunk(q, c)) {
-            var id = gen_moved(map, gen_entry_row(*entry));
+        var part = gen_seq_chunk(q, c);
+        for (var i: usize = 0 .. part.length) {
+            var entry = gen_part_word(part, i);
+            var id = gen_moved(map, gen_entry_row(entry));
             if id == 0 { return gen_fail(s, "Temporal history names a reclaimed row"); }
-            *entry = (convert(u64, id) << 8) | (*entry & 255);
+            gen_part_set(part, i, (convert(u64, id) << 8) | (entry & 255));
         }
     }
     if q.chunks.length != 0 { q.one = 0; }
     // A compaction takes no slot of an older group, so the kept blocks
     // move too and the old groups empty.
     if gen_seq_pool(s) != null && s.pool.moving { s.costs.blocks_relocated += gen_seq_relocate(&s.pool, q); }
+    gen_seq_charge(s, q, 0, gen_seq_length(q));
     *out = *q;
     *q = default;
     s.seq_cost += gen_seq_cost(out);
-    gen_seq_charge(s, q, 0, gen_seq_length(out));
     return true;
 }
 
@@ -9689,6 +10368,7 @@ fn gen_replace_seq(s: GenSession*, map: GenRowMap*, q: GenSeq*): bool {
     gen_seq_dispose(gen_seq_pool(s), q);
     *q = moved;
     if q.flat.capacity == 1 { q.flat.data = &q.one; }
+    if q.chunks.length != 0 { gen_site_groups(s, q, 0, q.chunks.length); }
     return true;
 }
 
@@ -9771,7 +10451,7 @@ fn gen_preview_index(s: GenSession*, clean: bool, kept: usize, added: usize): bo
         if id == s.retired_first { id = gen_row(s, s.retired_last).next; continue; }
         var row = gen_row(s, id);
         seen++;
-        gen_clear_readers(row);
+        gen_clear_readers(s, row);
         id = clean && id == s.memo_keep ? s.retired_first : row.next;
     }
     if seen != s.live { return gen_fail(s, "Lost survivor at preview"); }
@@ -9853,7 +10533,7 @@ fn gen_compact_edges(s: GenSession*, rows: gen_table(GenRow)*, operands: gen_tab
             if gen_direct_reader(producer) {
                 if producer.users == id && producer.access == row.serial { continue; }
                 prior = {consumer:producer.users, serial:producer.access, next:0};
-                gen_clear_readers(producer);
+                gen_clear_readers(s, producer);
             } else {
                 if producer.users == 0 && gen_reader_room(s, producer) {
                     gen_single_reader(producer, id, row.serial);
@@ -9995,7 +10675,7 @@ fn gen_compact_rows(s: GenSession*, order: vector(u32)*, map: GenRowMap*, rows: 
         row.prev = moved_rows-1;
         row.next = 0;
         if convert(usize, moved_rows) < s.live { row.next = moved_rows+1; }
-        gen_clear_readers(row);
+        gen_clear_readers(s, row);
         row.frame = gen_moved(map, old.frame);
         if !gen_move_operands(s, operands, row, map) { return false; }
         if gen_has_access(old) {
@@ -10077,8 +10757,9 @@ fn gen_pack_bytes(s: GenSession*, map: GenRowMap*, chunks: usize): bool {
     if s.pages_live != s.pages.length && !gen_drop_pages(s) { return gen_fail(s, no_space); }
     // Every name of a byte without history goes before its slot is reused.
     var live: usize = 0;
+    var width = gen_page_width(s);
     foreach (var slots in &s.pages) {
-        for (var slot: usize = 0 .. GenPageSize) {
+        for (var slot: usize = 0 .. width) {
             if slots[slot] == 0 { continue; }
             var b = gen_byte_at(s, convert(usize, slots[slot])-1);
             if gen_byte_empty(b) { slots[slot] = 0; continue; }
@@ -10089,7 +10770,7 @@ fn gen_pack_bytes(s: GenSession*, map: GenRowMap*, chunks: usize): bool {
     if live != s.bytes_live { return gen_fail(s, "Temporal compaction found bytes outside the history"); }
     var empty: usize = 0;
     foreach (var slots in &s.pages) {
-        for (var slot: usize = 0 .. GenPageSize) {
+        for (var slot: usize = 0 .. width) {
             var from = convert(usize, slots[slot]);
             if from <= s.bytes_live { continue; }
             while empty < s.bytes_live && !gen_byte_empty(gen_byte_at(s, empty)) { empty++; }
@@ -10266,7 +10947,7 @@ fn gen_kept_edges(s: GenSession*): usize {
 // the old pages. Hold the surviving entries in discarded edge pages so
 // the allocator can coalesce both sets of blocks in the same pass.
 struct GenIndexMove {
-    owner: vector(u64)*;
+    owner: GenSeqPart*;
     data: u64[GenSeqSplit];
 }
 
@@ -10305,7 +10986,7 @@ fn gen_hold_chunks(edges: gen_table(GenEdge)*, moves: GenIndexMoves*, q: GenSeq*
         moves.used++;
         var item = bits(GenIndexMove*, moves.pages)+moves.used;
         item.owner = chunk;
-        copy(&item.data[0], chunk.data, chunk.length*sizeof(u64));
+        gen_part_copy(&item.data[0], chunk.data, chunk, true);
         gen_release_chunk_storage(edges.pool, chunk, list);
         chunk.data = null;
     }
@@ -10326,11 +11007,12 @@ fn gen_hold_indexes(s: GenSession*, moves: GenIndexMoves*, list: GenSpareChunk**
     gen_hold_chunks(&s.edges, moves, &s.reads, list);
     gen_hold_chunks(&s.edges, moves, &s.heap_rows, list);
     // A surviving access can have changed its address since retirement.
-    if moves.remaining == 0 || s.pages.length > retired/GenCaptureLookupCost/GenPageSize { return; }
+    var width = gen_page_width(s);
+    if moves.remaining == 0 || s.pages.length > retired/GenCaptureLookupCost/width { return; }
     for (var i: usize = 0 .. s.pages.length) {
         if s.page_live.data[i] == 0 { continue; }
         var slots = s.pages.data[i];
-        for (var j: usize = 0 .. GenPageSize) {
+        for (var j: usize = 0 .. width) {
             if moves.remaining == 0 { return; }
             if slots[j] == 0 { continue; }
             var at = convert(usize, slots[j])-1;
@@ -10351,10 +11033,9 @@ fn gen_restore_indexes(s: GenSession*, moves: GenIndexMoves*): bool {
             var pool = gen_seq_pool(s);
             if pool != null {
                 chunk.data = bits(u64*, gen_pool_take(pool, GenSeqBlockBytes));
-                chunk.capacity = GenSeqSplit;
             } else { chunk.data = alloc(u64, GenSeqSplit); }
             if chunk.data == null { return gen_fail(s, "Cannot restore temporal index"); }
-            copy(chunk.data, &item.data[0], chunk.length*sizeof(u64));
+            gen_part_copy(chunk.data, &item.data[0], chunk, true);
         }
         moves.used = GenIndexMovesPerPage;
     }
@@ -10484,10 +11165,10 @@ fn gen_sweep_detached(s: GenSession*): bool {
 
 fn gen_begin_recount(s: GenSession*): void {
     // A site interval can retire without visiting the removed names.
-    // Recount with the same survivors as the row and access pages.
-    if s.sync_unbound == 0 {
-        for (var i: usize = 0 .. 64) { s.sync_counts[i] = 0; s.sync_last[i] = 0; }
-    }
+    // Subtract decoded survivors from the exact number of live Syncs.
+    // An unexecuted row has neither an access slot nor an inline handle.
+    s.sync_unbound = s.live_sync;
+    for (var i: usize = 0 .. 64) { s.sync_counts[i] = 0; s.sync_last[i] = 0; }
     s.operand_slots = 0;
     gen_table_begin_move(&s.rows);
     gen_table_begin_move(&s.operands);
@@ -10495,9 +11176,11 @@ fn gen_begin_recount(s: GenSession*): void {
 }
 
 fn gen_count_slot(s: GenSession*, id: u32, row: GenRow*): void {
-    if s.live_sync != 0 && s.sync_unbound == 0 && row.access != 0 && gen_kind(s, row.site) == GenericKind.Sync
-        && !gen_sync_can_open(gen_sync_op(s, row.site)) {
-        gen_sync_count_use(s, id, gen_sync_word(s, row, 0), true);
+    if s.live_sync != 0 && row.access != 0 && gen_kind(s, row.site) == GenericKind.Sync {
+        s.sync_unbound--;
+        if !gen_sync_can_open(gen_sync_op(s, row.site)) {
+            gen_sync_count_use(s, id, gen_sync_word(s, row, 0), true);
+        }
     }
     s.rows.live.data[gen_page_index(convert(usize, id)-1, GenRowPageBits)]++;
     // A row's operands stay together, including at page boundaries.
@@ -10527,7 +11210,7 @@ fn gen_count_survivors(s: GenSession*, detached: usize, order: vector(u32)*): bo
             if recount {
                 row.flags &= ~(GenNew | GenDispatched);
                 gen_count_slot(s, r, row);
-                if !s.reused_edges { gen_clear_readers(row); }
+                if !s.reused_edges { gen_clear_readers(s, row); }
             }
         }
         r = row.next;
@@ -10563,8 +11246,9 @@ fn gen_compact_dense(s: GenSession*, detached: usize): bool {
     s.reused_edges = false;
     s.preview_pages = false;
     gen_table_dispose(&s.edges);
-    var map: GenRowMap = default; defer gen_row_map_dispose(&map);
+    // The sparse map borrows live_order. Drop the map first on every exit.
     var live_order: vector(u32) = default; defer vector_dispose(&live_order);
+    var map: GenRowMap = default; defer gen_row_map_dispose(&map);
     if !vector_reserve(&live_order, s.live) { return gen_fail(s, "Cannot compact temporal rows"); }
     if !gen_count_survivors(s, detached, &live_order) { return false; }
     var rows: gen_table(GenRow) = default; rows.pool = s.rows.pool;
@@ -10721,6 +11405,7 @@ fn gen_fit_seq(s: GenSession*, q: GenSeq*): bool {
     // bound and leave the other chunks in place.
     if q.chunks.length != 0 && (!gen_append_chunks(q) || (gen_site_set(s, q) && q.chunks.length > gen_site_blocks(q.flat.length))) {
         gen_pack_chunks(gen_seq_pool(s), q, null);
+        gen_site_groups(s, q, 0, q.chunks.length);
         if q.chunks.length == 1 {
             q.flat = q.chunks.data[0];
             vector_dispose(&q.chunks);
@@ -10729,14 +11414,15 @@ fn gen_fit_seq(s: GenSession*, q: GenSeq*): bool {
     if q.chunks.length == 0 {
         vector_dispose(&q.chunks);
         var old = q.flat;
-        if old.capacity > 1 && (old.length <= 1 || old.capacity > gen_pushed_capacity(old.length)) {
-            var fitted: vector(u64) = default;
+        var words = old.capacity == GenSiteSplit ? GenSeqSplit : old.capacity;
+        if words > 1 && (old.length <= 1 || words > gen_pushed_capacity(old.length)) {
+            var fitted: GenSeqPart = default;
             if old.length > 1 {
-                if !vector_reserve(&fitted, gen_pushed_capacity(old.length)) { return gen_fail(s, "Cannot compact temporal history"); }
-                copy(fitted.data, old.data, old.length*sizeof(u64));
+                if !gen_part_reserve(&fitted, gen_pushed_capacity(old.length)) { return gen_fail(s, "Cannot compact temporal history"); }
+                for (var i: usize = 0 .. old.length) { fitted.data[i] = gen_part_word(&old, i); }
                 fitted.length = old.length;
             } else if old.length == 1 {
-                q.one = old.data[0];
+                q.one = gen_part_word(&old, 0);
                 fitted = {data:&q.one, length:1, capacity:1};
             }
             q.flat = fitted;
@@ -10795,7 +11481,15 @@ fn gen_settle_storage(s: GenSession*): bool {
 // so if those make up most of what is over the budget.
 fn gen_trim_pool(s: GenSession*, storage: GenExcess*): bool {
     if storage.total <= storage.limit { return true; }
-    if 2*storage.pool >= storage.total-storage.limit && gen_relocate_pages(s) != 0 { *storage = gen_excess(s); }
+    if 2*storage.pool < storage.total-storage.limit { return false; }
+    // Relocation leaves the row table and its directory intact. If they
+    // alone exceed the budget, let dense compaction move the pages once.
+    // Restrict this to sparse survivors to keep the move's scratch small.
+    if s.rows.pool != null && gen_sparse_rows(s.live, s.rows.length) {
+        var rows = gen_table_canon(s.rows.used, GenRowPageBits, sizeof(GenRow));
+        if gen_over(gen_table_bytes(&s.rows, GenRowPageBits), rows) > storage.limit { return false; }
+    }
+    if gen_relocate_pages(s) != 0 { *storage = gen_excess(s); }
     return storage.total <= storage.limit;
 }
 
@@ -10865,7 +11559,7 @@ fn gen_trim(s: GenSession*): bool {
     var chunks = (s.bytes_live+GenByteChunk-1)/GenByteChunk;
     var spare = gen_over(s.seq_cost, s.seq_canon)
         +gen_over(s.byte_chunks.length, chunks)*GenByteChunk*sizeof(GenByte)
-        +gen_over(s.pages.length, s.pages_live)*GenPageSize*sizeof(u32);
+        +gen_over(s.pages.length, s.pages_live)*gen_page_width(s)*sizeof(u32);
     if spare >= over+storage.limit/4 {
         if !gen_fit_sets(s) { return false; }
         s.costs.byte_fits++;
@@ -11005,17 +11699,29 @@ fn gen_sync_op(s: GenSession*, site: u32): u32 { return gen_site_word(s, site, 4
 fn gen_sync_slot(handle: u64): usize {
     return convert(usize, (handle/GenHandleStep) & 63);
 }
+
+fn gen_sync_forget_last(s: GenSession*): void {
+    for (var slot: usize = 0 .. 64) { s.sync_last[slot] = 0; }
+}
+
+// Counts include insertions while an operand was unavailable. Skipping
+// removals then can only overcount, but an old maximum can precede a new
+// use or point at a released slot. Invalidate it before resuming lookup.
+fn gen_sync_drop_unbound(s: GenSession*): void {
+    s.sync_unbound--;
+    if s.sync_unbound == 0 { gen_sync_forget_last(s); }
+}
+
 // Appends and recounts visit uses in order. An insertion can precede
 // the previous maximum. Once that maximum retires, an interior insert
 // cannot establish a new one unless the slot was empty.
 fn gen_sync_count_use(s: GenSession*, id: u32, handle: u64, ordered: bool): void {
     var slot = gen_sync_slot(handle);
     var count = &s.sync_counts[slot];
-    if s.sync_unbound == 0 {
+    if ordered { s.sync_last[slot] = id; }
+    else if s.sync_unbound == 0 {
         var last = s.sync_last[slot];
-        if ordered || *count == 0 || (last != 0 && gen_label(s, last) < gen_label(s, id)) {
-            s.sync_last[slot] = id;
-        }
+        if *count == 0 || (last != 0 && gen_label(s, last) < gen_label(s, id)) { s.sync_last[slot] = id; }
     }
     if *count != convert(u32, GenWordMask) { *count += 1; }
 }
@@ -11029,6 +11735,32 @@ fn gen_sync_bit(handle: u64): u64 {
 fn gen_sync_word(s: GenSession*, row: GenRow*, k: u32): u64 {
     if (row.flags & GenInlineSync) != 0 { return k == 0 ? convert(u64, row.access) : 0; }
     return gen_access(s, row.access).args[k];
+}
+
+// Compare a newly indexed non-opening Sync to any other member. The old
+// rows agree by induction whenever the bit is clear. A blocked or failed
+// use sets the bit even if its handle matches. Changing a stored argument
+// replaces the row. Retirement only removes members, and neither
+// relabeling nor compaction changes stored arguments. Keep a marked bit
+// until the session closes, so collisions can only lose an optimization.
+fn gen_sync_site_bit(site: u32): u64 {
+    return convert(u64, 1) << convert(u64, (site-1) & 63);
+}
+
+fn gen_sync_check_site(s: GenSession*, id: u32): void {
+    if s.linked || s.foreign_sites { return; }
+    var row = gen_row(s, id);
+    var bit = gen_sync_site_bit(row.site);
+    var q = &s.site_rows[convert(usize, row.site-1)];
+    if (s.sync_mixed & bit) != 0 || gen_seq_length(q) < 2 { return; }
+    var other = gen_entry_row(gen_part_word(gen_seq_chunk(q, 0), 0));
+    if other == id {
+        var end = gen_seq_chunk(q, gen_seq_count(q)-1);
+        other = gen_entry_row(gen_part_word(end, end.length-1));
+    }
+    var prior = gen_row(s, other);
+    if row.access == 0 || prior.access == 0 || gen_retired(s, prior)
+        || gen_sync_word(s, row, 0) != gen_sync_word(s, prior, 0) { s.sync_mixed |= bit; }
 }
 
 // Only a live use of the exact handle can witness its last visit.
@@ -11659,6 +12391,7 @@ fn gen_sched_begin(s: GenSession*, keep: u32, upto: u32, cursor: u64, adopt: boo
     var start = s.sched_events.length;
     s.sched_prefix = start;
     s.sched_join = 0;
+    s.permit_seek = false;
     s.permit_at = 0;
     s.permit_row = 0;
     // A signal or gate open will increase the count before any match.
@@ -11671,11 +12404,12 @@ fn gen_sched_begin(s: GenSession*, keep: u32, upto: u32, cursor: u64, adopt: boo
         return gen_retire_schedule_tail(s, r, s.live-kept) && gen_schedule_tail_retired(s, r);
     }
     gen_permit_inputs(s);
-    // Without an adopted region the live prefix and old suffix partition
-    // the run even across earlier retirements. Count only live rows for
-    // step limits while the event index waits for a possible match.
+    // The live prefix and old suffix partition the run even across earlier
+    // retirements if no new rows intervene. At adoption, defer indexing only
+    // when the decision has a join to probe at its first replacement.
     s.sched_wait_open = false;
-    if !adopt && upto == keep && r != 0 && !s.linked && shadow.nested.length != 0 && s.live > kept {
+    if (!adopt || gen_sched_join_site(s) != 0) && upto == keep && r != 0
+        && !s.linked && shadow.nested.length != 0 && s.live > kept {
         s.sched_pending = s.live-kept;
         s.sched_wait_open = gen_sched_opens_first(s, r);
     } else if !gen_sched_index(s, 0) { return false; }
@@ -11790,7 +12524,7 @@ fn gen_signal_visits(s: GenSession*, probe: u32, first: u32, beyond: usize*): u3
     if gen_kind(s, site) != GenericKind.Join || gen_row(s, probe).frame != 0 { return first; }
     var joins = &s.site_rows[convert(usize, site-1)];
     if gen_seq_length(joins) != 1 { return first; }
-    var target = gen_entry_row(gen_seq_chunk(joins, 0).data[0]);
+    var target = gen_entry_row(gen_part_word(gen_seq_chunk(joins, 0), 0));
     if !gen_live(s, target) || gen_row(s, target).frame != 0
         || (gen_row(s, target).flags & (GenFault | GenStepLimit)) != 0 { return first; }
     var lo = gen_label(s, first);
@@ -11810,14 +12544,14 @@ fn gen_signal_visits(s: GenSession*, probe: u32, first: u32, beyond: usize*): u3
         if kind != GenericKind.Sync && kind != GenericKind.Return && kind != GenericKind.Join { continue; }
         // The entry sorts first, so its returns cannot precede the first
         // one and a final visit in this frame implies all are in it.
-        var head = gen_row(s, gen_entry_row(gen_seq_chunk(q, 0).data[0]));
+        var head = gen_row(s, gen_entry_row(gen_part_word(gen_seq_chunk(q, 0), 0)));
         if beyond != null && head.label > hi { *beyond += 1; }
         if kind == GenericKind.Return {
             if head.frame == 0 && head.label <= hi { return first; }
             continue;
         }
         var last = gen_seq_chunk(q, gen_seq_count(q)-1);
-        var tail = gen_row(s, gen_entry_row(last.data[last.length-1]));
+        var tail = gen_row(s, gen_entry_row(gen_part_word(last, last.length-1)));
         if beyond != null && tail.label > hi { *beyond += 1; }
         if tail.frame != 0 { return first; }
         if !named && kind == GenericKind.Sync && tail.label > hi && tail.access != 0
@@ -11906,7 +12640,7 @@ fn gen_sched_named_through(s: GenSession*, after: u64, only: u64): u64 {
             at = visits.length-1;
         }
         for (var j = at; j < visits.length; j++) {
-            var entry = visits.data[j];
+            var entry = gen_part_word(visits, j);
             var row = gen_row(s, gen_entry_row(entry));
             if row.label <= after || gen_retired(s, row) || row.access == 0 { continue; }
             var handle = gen_sync_word(s, row, 0);
@@ -11965,16 +12699,17 @@ fn gen_sched_signal_unreachable(s: GenSession*, probe: u32): bool {
         if q.chunks.length == 0 && q.flat.length != 0 && q.flat.length <= GenSiteLookupCost {
             var start = gen_label(s, s.sched_first);
             var handle = post ? higher : lower;
-            foreach (var entry in &q.flat) {
+            for (var k: usize = 0 .. q.flat.length) {
+                var entry = gen_part_word(&q.flat, k);
                 var old = gen_row(s, gen_entry_row(entry));
                 if old.label < start || gen_retired(s, old) || (old.access != 0 && gen_sync_word(s, old, 0) != handle) { visits--; }
             }
         } else if visits != 0 && visits <= convert(u64, s.sched_prefix) {
             // Within a single activation, all visits precede the old
             // interval if the last one does. The list can span chunks.
-            var first = gen_row(s, gen_entry_row(gen_seq_chunk(q, 0).data[0]));
+            var first = gen_row(s, gen_entry_row(gen_part_word(gen_seq_chunk(q, 0), 0)));
             var tail = gen_seq_chunk(q, gen_seq_count(q)-1);
-            var last = gen_row(s, gen_entry_row(tail.data[tail.length-1]));
+            var last = gen_row(s, gen_entry_row(gen_part_word(tail, tail.length-1)));
             if first.frame == last.frame && last.label < gen_label(s, s.sched_first) { continue; }
         }
         *need = visits >= *need ? 0 : *need-visits;
@@ -11988,10 +12723,107 @@ fn gen_sched_signal_unreachable(s: GenSession*, probe: u32): bool {
     var chunks = gen_seq_count(visits);
     if chunks == 0 { return false; }
     var tail = gen_seq_chunk(visits, chunks-1);
-    var last = gen_row(s, gen_entry_row(tail.data[tail.length-1]));
+    var last = gen_row(s, gen_entry_row(gen_part_word(tail, tail.length-1)));
     if last.frame != row.frame { return false; }
     return (rise != 0 && gen_sched_named_through(s, last.label, higher) != 0)
         || (fall != 0 && gen_sched_named_through(s, last.label, lower) != 0);
+}
+
+// Seek from the front. A frame added by a replacement can sort on either
+// side of the original activation. No chunk position survives a dispatch.
+fn gen_sync_after(s: GenSession*, q: GenSeq*, frame: u32, label: u64): u32 {
+    var count = gen_seq_count(q);
+    var scope = gen_scope(s, frame);
+    if count == 0 || gen_after_last(s, q, count, scope, label+1) { return 0; }
+    var at = gen_lower_visit(s, q, scope, label+1, count, true);
+    var id = gen_entry_row(gen_seq_at(q, at));
+    return gen_row(s, id).frame == frame ? id : 0;
+}
+
+// A unique old visit excludes later exact matches at the immediate join.
+// A single activation and a uniform handle give one ordered set of uses.
+// Keep ambiguous uses individually when a bounded walk proves coverage.
+// Only old rows follow the candidate.
+fn gen_sched_sparse_join(s: GenSession*, id: u32): bool {
+    if s.linked || s.foreign_sites || s.sync_unbound != 0 || s.sched_old_sync == 0
+        || convert(usize, s.site_count) > s.sched_pending { return true; }
+    var join = gen_row(s, id);
+    var q = &s.site_rows[convert(usize, join.site-1)];
+    if gen_seq_length(q) != 1 || gen_entry_row(gen_part_word(gen_seq_chunk(q, 0), 0)) != id { return true; }
+    var saved = s.sched_events.length;
+    defer { if !s.permit_seek { s.sched_events.length = saved; } }
+    if !vector_push(&s.sched_events, init(GenEvent){row:id, ..default}) { return gen_fail(s, "Cannot index the old schedule"); }
+    // Only replacement rows can be pending. Every old Sync is indexed.
+    // A step-limited Sync keeps sync_unbound nonzero. Exclude any open,
+    // fault or block after the join before using the ordered heads.
+    var counted = s.sched_old_sync <= GenSiteLookupCost;
+    var listed: usize = 0;
+    for (var i: u32 = 0; i < s.site_count; i++) {
+        if gen_kind(s, i+1) != GenericKind.Sync { continue; }
+        var visits = &s.site_rows[convert(usize, i)];
+        if gen_seq_length(visits) == 0 { continue; }
+        var head = gen_row(s, gen_entry_row(gen_part_word(gen_seq_chunk(visits, 0), 0)));
+        var end = gen_seq_chunk(visits, gen_seq_count(visits)-1);
+        var last = gen_entry_row(gen_part_word(end, end.length-1));
+        var tail = gen_row(s, last);
+        var single = head.frame == tail.frame;
+        if single && tail.label <= join.label { continue; }
+        var opening = gen_sync_can_open(gen_sync_op(s, i+1));
+        var ordered = !opening && single && (s.sync_mixed & gen_sync_site_bit(i+1)) == 0;
+        var first: u32 = 0;
+        if ordered && !counted {
+            first = gen_sync_after(s, visits, head.frame, join.label);
+            if !gen_live(s, first) || gen_retired(s, tail) || tail.access == 0 || gen_row(s, first).access == 0 { return true; }
+        } else {
+            // A single frame is in occurrence order. Across frames a
+            // visit before the join can hide a later use in the caller.
+            // Read a short list in full. Truncate a long one only when
+            // the exact total below can rule out any hidden use.
+            var long_list = gen_seq_length(visits) > GenSiteLookupCost;
+            if long_list && !single && !counted { return true; }
+            var start = listed;
+            var pos: GenPos = {c:gen_seq_count(visits), ..default};
+            while gen_seq_prev(visits, &pos) {
+                var one = gen_entry_row(gen_seq_at(visits, pos));
+                var row = gen_row(s, one);
+                if row.label <= join.label {
+                    if single || long_list { break; }
+                    continue;
+                }
+                if listed == s.sched_old_sync || listed-start == GenSiteLookupCost || opening
+                    || gen_retired(s, row) || row.access == 0 || (row.flags & (GenFault | GenStepLimit | GenBlocked)) != 0 { return true; }
+                listed++;
+                if ordered { first = one; continue; }
+                if !vector_push(&s.sched_events, init(GenEvent){row:one, chain:one}) { return gen_fail(s, "Cannot index the old schedule"); }
+            }
+        }
+        if first != 0 && !vector_push(&s.sched_events, init(GenEvent){row:first, chain:last}) { return gen_fail(s, "Cannot index the old schedule"); }
+    }
+    if counted && listed != s.sched_old_sync { return true; }
+    // Each tail is the last use in its set. Prefer a verified last use
+    // across sites. If a handle slot collided or lost its maximum, use
+    // the greatest of its exact tails. Keep only the head for propagation.
+    for (var i = saved+1; i < s.sched_events.length; i++) {
+        var e = &s.sched_events.data[i];
+        var last = e.chain;
+        e.chain = convert(u32, last != e.row);
+        var handle = gen_sync_word(s, gen_row(s, last), 0);
+        var known = gen_sync_last_label(s, handle);
+        if known > gen_label(s, last) { last = s.sync_last[gen_sync_slot(handle)]; }
+        var found = false;
+        var prior = gen_map_get(&s.sched_names, handle, &found);
+        if found && !gen_before(s, convert(u32, prior), last) { continue; }
+        if !gen_map_put(&s.sched_names, handle, convert(u64, last)) { return gen_fail(s, "Cannot index the old schedule"); }
+    }
+    if !gen_sched_same(s, &s.sched, &s.sched_shadow, join.label, GenScheduleMatch.Named) {
+        if !gen_sched_same(s, &s.sched, &s.sched_shadow, join.label, GenScheduleMatch.Permits) { return true; }
+        s.sched_join = convert(u32, saved+1);
+        s.permit_at = saved+1;
+        s.permit_seek = true;
+    }
+    s.sched_match = id;
+    s.sched_done = true;
+    return true;
 }
 
 fn gen_sched_index(s: GenSession*, probe: u32): bool {
@@ -12064,6 +12896,10 @@ fn gen_sched_index(s: GenSession*, probe: u32): bool {
                 s.sched_done = true;
                 s.sched_match = x;
                 return true;
+            }
+            if candidate && kind == GenericKind.Join && row.site == join_site && row.frame == gen_row(s, keep).frame {
+                if !gen_sched_sparse_join(s, x) { return false; }
+                if s.sched_done { return true; }
             }
             // At equal lengths, a mismatch before a witness for every
             // handle cannot be a rejoin. Keep these events available
@@ -12317,11 +13153,11 @@ fn gen_sched_visit(s: GenSession*, site: u32, frame: u32): bool {
     if count == 0 { return false; }
     var label = gen_label(s, s.sched_first);
     var tail = gen_seq_chunk(q, count-1);
-    var last = gen_row(s, gen_entry_row(tail.data[tail.length-1]));
+    var last = gen_row(s, gen_entry_row(gen_part_word(tail, tail.length-1)));
     if last.frame == frame { return last.label >= label; }
     var scope = gen_scope(s, frame);
     if gen_scope(s, last.frame) < scope { return false; }
-    var first = gen_row(s, gen_entry_row(gen_seq_chunk(q, 0).data[0]));
+    var first = gen_row(s, gen_entry_row(gen_part_word(gen_seq_chunk(q, 0), 0)));
     if first.frame == frame && first.label >= label { return true; }
     if gen_scope(s, first.frame) > scope { return false; }
     // The last visit is in a later activation. Bound the search from
@@ -12384,6 +13220,7 @@ fn gen_sched_event(s: GenSession*, id: u32): bool {
 }
 
 fn gen_permits_clear(s: GenSession*): void {
+    s.permit_seek = false;
     s.permit_at = 0;
     s.permit_row = 0;
     vector_dispose(&s.permit_changes);
@@ -12394,9 +13231,18 @@ fn gen_permits_clear(s: GenSession*): void {
 // Queue only the next use. Ordinary producers, exits and traps between
 // uses must be processed before this consumer can take its turn.
 fn gen_permit_next(s: GenSession*): bool {
-    while s.permit_changes.length != 0 && s.permit_at < s.sched_events.length {
-        var row = s.sched_events.data[s.permit_at].row;
-        s.permit_at++;
+    var next: u32 = 0;
+    for (var i = s.permit_at; s.permit_changes.length != 0 && i < s.sched_events.length; i++) {
+        var e = &s.sched_events.data[i];
+        if s.permit_seek {
+            // Only the previously consumed head needs to advance. If its
+            // inputs converged, no subsequent use of that handle is needed.
+            if e.row != 0 && e.row == s.permit_row {
+                var used = gen_row(s, e.row);
+                e.row = e.chain == 0 ? 0 : gen_sync_after(s, &s.site_rows[convert(usize, used.site-1)], used.frame, used.label);
+            }
+        } else { s.permit_at++; }
+        var row = e.row;
         if !gen_live(s, row) || gen_row_kind(s, row) != GenericKind.Sync || gen_row(s, row).access == 0 { continue; }
         var op = gen_sync_op(s, gen_row(s, row).site);
         if op != convert(u32, GenericSync.SignalPost) && op != convert(u32, GenericSync.SignalWait)
@@ -12404,10 +13250,15 @@ fn gen_permit_next(s: GenSession*): bool {
         var handle = gen_sync_word(s, gen_row(s, row), 0);
         foreach (var &change in &s.permit_changes) {
             if change.handle != handle { continue; }
-            s.permit_row = row;
-            gen_queue(s, row);
-            return s.problem == null;
+            if next == 0 || gen_before(s, row, next) { next = row; }
+            break;
         }
+        if !s.permit_seek && next != 0 { break; }
+    }
+    if next != 0 {
+        s.permit_row = next;
+        gen_queue(s, next);
+        return s.problem == null;
     }
     gen_permits_clear(s);
     return true;
@@ -12699,8 +13550,12 @@ export fn tower_generic_sync_v1(site: u32, first: u8*, second: u8*, p0: u32, p1:
     }
     var value: u64 = 0;
     s.sync_unbound--;
-    if !gen_sync_can_open(op) { gen_sync_count_use(s, id, a, id == s.tail); }
+    if !gen_sync_can_open(op) {
+        gen_sync_count_use(s, id, a, id == s.tail);
+        if s.sched_sites == 0 { gen_sync_check_site(s, id); }
+    }
     var outcome = gen_sched_apply(s, &s.sched, id, op, a, handle, &value);
+    if outcome == GenSyncBlocked || outcome == GenSyncFault { s.sync_mixed |= gen_sync_site_bit(site); }
     if outcome == GenSyncFailed { return 0; }
     if outcome == GenSyncFault { gen_fault(s, id, "Invalid guest thread, signal or gate handle"); return 0; }
     if outcome == GenSyncBlocked {

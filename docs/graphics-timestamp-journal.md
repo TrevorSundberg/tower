@@ -1,5 +1,21 @@
 # Graphics timestamp qualification
 
+## Related work on Temporal observations
+
+Under the [proposed provider contract](temporal-opcode.md#external-call-decisions),
+an application that reads a timestamp depends on its completed query,
+submission and period. Reusing pixels does not entitle a new submission
+to an old timestamp. Keep profiling clocks outside guest dependencies
+when the guest cannot observe them.
+
+For the [always-on experiment](journal/2026-12-31.md#always-on-temporal-and-external-providers),
+measure recording and repair on the host separately from submitted GPU
+work and the wait for readback. Count reused, submitted and cancelled
+work separately. A skipped pass has no new device duration to report.
+Verify the image alongside the timing as in the original fixture below.
+
+## Original qualification
+
 The portable frame contract lives in `scaffolding/library/graphics/timestamp_range.tower`.
 A frame owns a timestamp set. An armed render or compute pass records distinct,
 previously unwritten begin and end indices. A resolve accepts only written indices,

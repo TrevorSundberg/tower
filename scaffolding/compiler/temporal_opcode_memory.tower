@@ -48,7 +48,7 @@ fn opcode_moved_open(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*): b
 
 fn opcode_moved_previous(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, version: usize): usize {
     var change = opcode_edit_find(&memory.predecessors,version);
-    return change == null ? h.versions.data[version-1].previous : change.value;
+    return change == null ? opcode_version(h, version-1).previous : change.value;
 }
 
 fn opcode_moved_bytes(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*): work_vector(TemporalByteVersion)* {
@@ -76,7 +76,7 @@ fn opcode_moved_head(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, sl
 
 fn opcode_assign_head(h: TemporalOpcodeHistory*, cell: TemporalByteVersion*, version: usize): void {
     cell.version = version;
-    cell.packed_source = version == 0 ? opcode_pack_operand(opcode_word(1)) : h.versions.data[version-1].packed_source;
+    cell.packed_source = version == 0 ? opcode_pack_operand(opcode_word(1)) : opcode_version(h, version-1).packed_source;
 }
 
 // Inserting a previously unrecorded address can shift all subsequent sorted
@@ -98,7 +98,7 @@ fn opcode_set_previous(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, 
     // Structural growth appends into the candidate's private history before
     // publication. No accepted reader can reach one of these new slots.
     if version > memory.original_versions {
-        h.versions.data[version-1].previous = previous;
+        opcode_version_relink(h, version-1, previous);
         return true;
     }
     if opcode_moved_previous(h,memory,version) == previous { return true; }
@@ -117,7 +117,7 @@ fn opcode_selected_byte(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*,
         var version = opcode_writer_start_at(h,&memory.sample_activity,address,position,opcode_moved_head(h,memory,at),&memory.probes.samples);
         while version != 0 {
             memory.probes.reaching++;
-            var source = opcode_unpack_operand(h.versions.data[version-1].packed_source);
+            var source = opcode_unpack_operand(opcode_version(h, version-1).packed_source);
             if opcode_position(h,source.producer) < position { return source; }
             version = opcode_moved_previous(h,memory,version);
         }
@@ -142,13 +142,13 @@ fn opcode_link_version(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, 
 fn opcode_sample_activity(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, address: usize, version: usize, active: bool): bool {
     var samples = &h.writer_samples;
     if samples.addresses.length == 0 { return true; }
-    var id = opcode_unpack_operand(h.versions.data[version-1].packed_source).producer;
+    var id = opcode_unpack_operand(opcode_version(h, version-1).packed_source).producer;
     var range = opcode_sample_range(samples,address,&memory.probes.samples);
     var at = opcode_sample_slot(h,range,opcode_position(h,id),&memory.probes.samples);
     while at < range.end {
         var sampled = samples.bindings.data[at] >> 1;
         memory.probes.samples++;
-        if opcode_unpack_operand(h.versions.data[sampled-1].packed_source).producer != id { break; }
+        if opcode_unpack_operand(opcode_version(h, sampled-1).packed_source).producer != id { break; }
         if sampled == version {
             var edit = opcode_edit_touch(&memory.sample_activity,at+1);
             if edit == null { return false; }
@@ -174,7 +174,7 @@ fn opcode_unlink_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
     while version != 0 {
         memory.relocation_writer_probes++;
         var previous = opcode_moved_previous(h,memory,version);
-        if h.versions.data[version-1].packed_source == source {
+        if opcode_version(h, version-1).packed_source == source {
             return opcode_link_version(h,memory,at,newer,previous) && opcode_sample_activity(h,memory,old,version,false) ? version : 0;
         }
         newer = version;
@@ -192,14 +192,14 @@ fn opcode_has_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, o
     var version = opcode_writer_start(h,&memory.sample_activity,old,id,opcode_moved_head(h,memory,at),&memory.probes.samples);
     while version != 0 {
         memory.relocation_writer_probes++;
-        if h.versions.data[version-1].packed_source == source { return true; }
+        if opcode_version(h, version-1).packed_source == source { return true; }
         version = opcode_moved_previous(h,memory,version);
     }
     return false;
 }
 
 fn opcode_insert_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, address: usize, version: usize): bool {
-    var id = opcode_unpack_operand(h.versions.data[version-1].packed_source).producer;
+    var id = opcode_unpack_operand(opcode_version(h, version-1).packed_source).producer;
     var bytes = opcode_moved_bytes(h,memory);
     var at = opcode_next_byte_slot(bytes,address,&memory.next_insert_slot,&memory.probes.addresses);
     if at == bytes.length || bytes.data[at].address != address {
@@ -215,7 +215,7 @@ fn opcode_insert_binding(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*
     var previous = opcode_writer_start_at(h,&memory.sample_activity,address,position,opcode_moved_head(h,memory,at),&memory.probes.samples);
     while previous != 0 {
         memory.relocation_writer_probes++;
-        if opcode_position(h,opcode_unpack_operand(h.versions.data[previous-1].packed_source).producer) <= position { break; }
+        if opcode_position(h,opcode_unpack_operand(opcode_version(h, previous-1).packed_source).producer) <= position { break; }
         newer = previous;
         previous = opcode_moved_previous(h,memory,previous);
     }
@@ -241,7 +241,7 @@ fn opcode_link_chain(h: TemporalOpcodeHistory*, memory: TemporalMovedMemory*, ad
     var previous = opcode_writer_start_at(h,&memory.sample_activity,address,position,opcode_moved_head(h,memory,at),&memory.probes.samples);
     while previous != 0 {
         memory.relocation_writer_probes++;
-        if opcode_position(h,opcode_unpack_operand(h.versions.data[previous-1].packed_source).producer) <= position { break; }
+        if opcode_position(h,opcode_unpack_operand(opcode_version(h, previous-1).packed_source).producer) <= position { break; }
         newer = previous;
         previous = opcode_moved_previous(h,memory,previous);
     }

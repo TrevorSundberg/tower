@@ -123,6 +123,7 @@ fn opcode_check_fresh_history(session: ExecutionSession*, image: u8*): void {
 
 // A deferred rebuild still pays for every byte it retains.
 fn opcode_compare_history(repaired: GraphTemporalRun*, recorded: GraphTemporalRun*): void {
+    execution_check(repaired.result == recorded.result, "entry result matches a fresh recording");
     execution_check(execution_equal(&repaired.output, &recorded.output), "output matches a fresh recording");
     execution_check((repaired.stop == 0) == (recorded.stop == 0) && (recorded.stop == 0 ||
         (repaired.trap_offset == recorded.trap_offset && execution_equal(&repaired.trap_message, &recorded.trap_message))),

@@ -52,6 +52,16 @@ With just the output directory and the native build, `build.sh` runs
 [`run.sh`](run.sh) runs each named series against that guest, using
 `--check-peak` when the build includes the allocation meter.
 
+To measure whole-process memory separately, run
+`bash scaffolding/tests/temporal_slice/build.sh "$p" "$n" --compiler --check-process regrow`
+with a new output directory. The reference selects each action by work.
+The owner measures the process and checks its byte counts using the same
+pinned compiler inputs. A late repair still fails the run. After all
+comparisons finish, status 3 and a matching `process_time_misses` count
+allow the runner to collect the owner report despite that failure.
+Incomplete references cannot select an owner. Inspect the
+`*.owner.*.process` files beside the executable for peak verdicts.
+
 The [host](parse_host.tower) loads the checked-in language modules and pins
 the selected syntax sessions until the last checker closes. Single-source
 fixtures use `import tower;` or `import foundation_syntax;`. The imported

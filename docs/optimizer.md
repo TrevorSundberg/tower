@@ -4,6 +4,11 @@ One optimizer for every output: bytecode, WebAssembly, shaders, x64, arm64, C an
 
 **State, 1 January 2027:** designed and tried, and no compiler uses any of it. The numbers on this page come from a trial over the 904 functions of `scaffolding/check/check.tower`, if nothing else is said. [The modules](#f-the-modules) says which parts exist.
 
+The [Temporal design brief](temporal-shared-optimizer.md) proposes what
+to preserve when a pass copies, combines or drops rows. An inlined loop
+could run many calls together while an edit to one result still wakes
+only the readers of that result.
+
 ## The idea
 
 - A function is optimized in two halves. **The first half** makes it small: variables become values, calls are inlined, rules apply, unused work goes. Callers read the result of this half. **The second half** changes loops, and then simplifies once more. It needs no other function.

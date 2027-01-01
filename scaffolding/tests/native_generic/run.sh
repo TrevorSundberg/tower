@@ -118,7 +118,15 @@ process_pair() {
     reference=$(mktemp "$work/reference.XXXXXX")
     "${command[@]}" "${arguments[@]}" > "$reference" || status=$?
     cat "$reference"
-    if (( status == 0 )); then
+    # A linked timing failure is reported after the last batch. Require
+    # both the exit code and its exact count before selecting any windows.
+    local late_reference=0 late='^(revision=[1-9][0-9]*|discard_revision=[0-9]+|restore_revision=[0-9]+) .* over_time=1( |$)' misses
+    if (( status == 3 )) && [[ ${arguments[0]:-} = --process-pair ]]; then
+        misses=$(grep -Ec "$late" "$reference") || return "$status"
+        [[ $(tail -n 1 "$reference") == "process_time_misses=$misses" ]] || return "$status"
+        late_reference=1
+    fi
+    if (( status == 0 || late_reference )); then
         receipts=$(owner_receipts < "$reference")
         # Every reference here edits the input. Losing all actions would
         # skip the owner, and a partial parse would measure the wrong set.
@@ -143,7 +151,13 @@ process_pair() {
             "${command[@]}" "$option" "$receipts" --process-from "$from" "${arguments[@]}" > "$report" || rc=$?
             # A completed owner can both fail an exact peak and run out of
             # exact windows. Keep its failure while measuring the remainder.
-            if (( rc != 0 )); then
+            if (( rc == 3 )) && [[ $option = --process-select ]]; then
+                status=$rc
+                misses=$(grep -Ec "$late" "$report") || return "$status"
+                mapfile -t ending < <(tail -n 3 "$report")
+                [[ ${ending[0]:-} == "process_time_misses=$misses" ]] || return "$status"
+                ending=("${ending[@]:1}")
+            elif (( rc != 0 )); then
                 (( status != 0 )) || status=$rc
                 echo "${command[-1]}: process measurement failed (see $report)" >&2
                 mapfile -t ending < <(tail -n 3 "$report")
@@ -348,16 +362,25 @@ run_case() {
     elif [[ $name = rot13_unoptimized || $name = failed_read ]]; then
         # In rot13 only the last two letters take the uppercase arm.
         # Failed streams must leave the shifted stdin loop eligible too.
-        local width lower result
+        local width lower result probes short
         for width in 320 1280; do
             printf -v lower '%*s' "$width" ''
             lower=${lower// /a}AB
             "${runner[@]}" sparse_reads "$lower" "X$lower" "$lower" > "$base.sparse.$width.trace"
             result=$(tail -n 1 "$base.sparse.$width.trace")
             [[ $result == 'generic revisions=2 '*' passed' ]] || { echo "$name: missing sparse branch receipt" >&2; return 1; }
+            # A missing pair of reports must fail even when both files agree.
+            probes=$(grep '^read_probes=' "$base.sparse.$width.trace") &&
+                [[ $probes =~ ^read_probes=[1-9][0-9]*$'\n'read_probes=[1-9][0-9]*$ ]] ||
+                { echo "$name: expected two probe counts for width $width" >&2; return 1; }
+            if [[ $width == 320 ]]; then
+                short=$probes
+            elif [[ $probes != "$short" ]]; then
+                echo "$name: probe counts changed from $short to $probes with a longer suffix" >&2
+                return 1
+            fi
             echo "$name-sparse-$width: $result"
         done
-        cmp <(grep '^read_probes=' "$base.sparse.320.trace") <(grep '^read_probes=' "$base.sparse.1280.trace")
     elif [[ $name = schedule_relabel ]]; then
         # Change loop sites with and without an earlier retirement.
         local image result
@@ -574,6 +597,10 @@ run_case() {
             grep -Eq "^repair_costs kind=publish edit=$edit memo_hits=[1-9][0-9]* memo_misses=[0-9]+ site_retirements=[1-9]" "$base.trace" ||
                 { echo "$name: edit $edit did not retire the old interval by site" >&2; return 1; }
         done
+        # The equal-width reverse edit crosses complete calls. The
+        # publication relabels the run after cancellation and restore.
+        grep -Eq '^repair_costs kind=publish edit=6 memo_hits=0 memo_misses=0 site_retirements=1 row_retirements=0 rows_walked=0 count_walked=0 stamp_walked=0 ' "$base.trace" ||
+            { echo "$name: walked a closed decision interval" >&2; return 1; }
     fi
     echo "$name: $summary"
 }
@@ -649,7 +676,7 @@ check_case splice_trap $f/splice_trap.tower "" "$records$records.!..$records$rec
 # old interval can then retire by label range while the calls' rows wait.
 group=$records$records$records$records$records$records
 copied=m$group$group$group$group
-check_case splice_calls $f/splice_calls.tower --no-optimize "$copied" "c$copied" "$copied" "cc$copied" "m$copied" "c$copied"
+check_case splice_calls $f/splice_calls.tower --no-optimize "$copied" "c$copied" "$copied" "cc$copied" "m$copied" "c$copied" "m$copied"
 check_case mixed_reads $f/mixed_reads.tower "" ab0123456789 Pab0123456789 PP0123456789 PP012345678 ab0123456789 abcdef Xabcdef abcdef aYbcdef XYaYbcdef aYbcdef '' ab FBxyz FAxyz FBxyz \
     splice:DDC012C..AC.G.C123C456C789CabcCdefCghiCjklCmnoCpqrCstuC123C456C789CabcCdefCghiCjklCmnoCpqrCstu
 # A write that fails is not displayed. Removing a trap before it records it

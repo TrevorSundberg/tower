@@ -1,0 +1,513 @@
+# Make Temporal a client of Tower's shared optimizer
+
+**The idea in one sentence.** Compile a lot of local work into a fast
+helper, remember only what matters across its boundary and inside it
+for exact repair, and skip the helper when its inputs, effects and
+execution limits permit reuse.
+
+## The request for the compiler team
+
+As we bring the relevant parts of SPIRV-Tools, LLVM, Binaryen and MLIR into Tower,
+please design the shared instructions so the optimizer can answer
+three questions about ordinary Tower code.
+
+1. What can run directly with private mutable scratch?
+2. Which exact inputs can change this particular result?
+3. What is the least information Temporal must retain to repair and
+   inspect this execution correctly?
+
+The ambition is to leave Temporal enabled during normal use, including
+while Tower compiles itself. A small edit should be able to skip a large
+function. A large edit should run close to ordinary compiled speed.
+Writing a history record for every temporary load, store and arithmetic
+operation makes both goals harder.
+
+Take the useful part of the shader model. Give an invocation a few
+inputs, substantial private work, and clearly defined outputs. Inline
+helpers, specialize, unroll profitable loops and keep intermediates in
+registers or reusable local storage. Preserve the independence of the
+results that can change separately. Real shader programs can have loops,
+mutable storage, shared memory, atomics, barriers and other effects.
+The compiler still has to account for those.
+
+**Make the code inside an invocation large when that helps. Keep the
+set of things that wake together small.** The compiler could issue 64
+independent invocations together and still repair one of them tomorrow.
+
+## An ordinary Tower example
+
+```tower
+import tower;
+
+fn has_repeat(numbers: u8*): bool {
+    var seen: bool[256] = default;
+    for (var i: usize = 0 .. 4) {
+        var n = numbers[i];
+        if seen[n] { return true; }
+        seen[n] = true;
+    }
+    return false;
+}
+
+var a: u8[4] = {1, 2, 3, 4};
+var b: u8[4] = {5, 6, 6, 7};
+
+print(has_repeat(&a[0]));
+print(has_repeat(&b[0]));
+```
+
+The first call checks four boxes and ticks four. The second checks
+three and ticks two. Both start with an empty checklist. Together they
+read seven input bytes. If the checklists are provably private, keeping
+a separate history of their initialization, seven internal reads and
+six internal writes may be avoidable. The code still does that work.
+Neither checklist needs to become persistent application state.
+
+- Change A's last byte from 4 to 2. Its answer changes to true. All
+  of B can stay asleep.
+- Change 4 to 8 instead. A needs attention, but its answer is still
+  false. A consumer of only that answer can stay asleep.
+- Change B's last byte. The earlier repeat ended the call before
+  that byte. If the repeat disappears on a later edit, B must then
+  observe the current fourth byte and subscribe to its producer.
+- Redirect the pointer to equal bytes. The answer may be identical.
+  The subscription must still move. Edit each producer separately
+  to test both directions.
+
+This is why a pointer equality check, a hash alone or a handwritten
+dependency list is inadequate. Track the bytes, lengths, lifetimes,
+selectors, failed lookups, EOF and other observations that mattered
+along the path actually taken. The compiler can prove some ranges
+statically. Record the dynamic choices it cannot prove.
+
+## What the shared instructions can already tell us
+
+We tried a read-only query on this ordinary Tower source.
+
+```tower
+import tower;
+
+fn marked(x: u8): u8 {
+    var a: u8[256] = default;
+    a[x] = 1;
+    return a[7];
+}
+
+print(marked(7));
+```
+
+The result is 1 exactly when x is 7. The interesting question is
+what the compiler can establish **before** executing the function.
+
+For both 4-byte and 8-byte pointers the checked function had eight
+rows. The private query found the local owner at row 2, a zero fill
+of all 256 bytes at row 3, a one-byte write selected by x at row 5
+and a one-byte read of index 7 at row 7. The write can land anywhere
+from 0 through 255. It still touches just one byte per invocation.
+The return is a byte. No address leaves through it.
+
+Shrinking the array to 255 or widening the index to usize stopped
+the proof at the first index. Leaving out initialization or exposing
+the address as an integer stopped it too. The prototype also stops
+at operations it does not understand. An ordinary conditional is
+legal even when the analysis cannot yet explain it.
+
+This is one small part of the proposed optimization. We ran a
+private analysis on real compiler output. We did not omit records.
+To do that safely we still need the lifetime, external alias, step,
+trap, inspection and convergence checks described below.
+
+### What must be initialized, and what actually changed
+
+A [second experiment](journal/2027-01-01.md#byte-initialization-across-nested-calls-kinmenb)
+passed an interior pointer through two helpers. In a six-byte array,
+byte 2 selected byte 4 or 5. Both branches wrote byte 3. These are
+three different questions the shared analysis can answer.
+
+- Which bytes might be read before a write? The caller must supply
+  2, 4 and 5 for all paths to be safe.
+- Which bytes might be written? Include a byte if any path writes it.
+- Which bytes must have been written on a normal return? Both paths
+  wrote 3, so the caller could read it without first clearing it.
+
+The private query checked ten cases at both pointer widths. Removing
+one required initialization exposed the missing byte. Removing one
+arm's write lost the guarantee about byte 3.
+
+Temporal needs a fourth answer. **Which source supplied this visit?**
+If 4 and 5 are equal and the selector switches from 4 to 5, a reader
+of the answer can stay asleep. A later edit to 5 must now wake the
+selected read. An edit to 4 must leave it alone. Graph and Fast
+matched fresh execution at both widths over 24 publications and
+four cancelled previews per configuration. Both still recorded the
+full bodies. The proof and the runtime observation complement each
+other.
+
+## What we measured on the compiler
+
+A spelling suggestion uses three scratch rows to calculate one edit
+distance. We exercised the same distance algorithm for two word pairs.
+We compared recording its ordinary body, putting a direct call around
+each comparison, and computing both answers in one direct call.
+
+| Representation | x64 live bytes | Wasm live bytes | Distances computed by direct calls |
+| --- | ---: | ---: | ---: |
+| Record the body | 619,892 | 415,412 | Instrumented internally |
+| One call per pair | 48,268 | 28,596 | 20 |
+| One call for both pairs | 47,804 | 28,404 | 34 |
+
+Bytes are for the whole guest after the first edit. Computation counts
+cover the initial image, nine publications, six cancellations and six
+restorations on each target. A fresh direct execution for every action
+would do 44 comparisons. The combined helper ran 17 times, each time
+computing two distances. Joining the answers saved another 464 bytes
+on x64 and 192 on Wasm at the cost of 14 additional comparisons.
+
+The separate version retained about **92% less on x64 and 93% less on
+Wasm** than recording the body. These private tests ran in ordinary
+mode on x64 and metered mode on Wasm with
+explicitly declared external reads and different logical instruction
+streams. Each version had its own fresh reference. We have yet to
+demonstrate that the optimizer can make this transformation on the
+original program while preserving its entire logical history, or that
+it improves elapsed time. [Experiment and controls](journal/2026-12-31.md#where-to-stop-inlining-a-spelling-comparison).
+
+There is a second opportunity even where the body must stay inspectable.
+In one compiler growth edit, 11,864,828 visits came from 49,760 sites.
+For eligible repeat visits, 95.15% repeated the ordered producer
+**sites**, while only 5.03% repeated the actual producer **identities**.
+Share the description of the work. Preserve which occurrence supplied
+each input. [Census and limitations](journal/2026-12-31.md#charge-the-shared-and-per-visit-parts-of-a-compiler-history).
+
+## What to preserve in the shared instructions now
+
+Give the checker, optimizer, interpreters, CPU and GPU generators,
+Wasm writer, debugger and Temporal a common account of each operation.
+Use the same checked entities, structured block results, label arguments
+and operation table. Keep these passes above target-specific lowering.
+Avoid a separate Temporal compiler or a pass confined to LLVM. Keep Foundation as the semantic interchange.
+Publish analysis results as derived components of the owning world.
+Keep the existing order of the toolchain migration. We can preserve
+the necessary information before we implement the full optimization.
+
+| Shared fact | What Temporal needs it for |
+| --- | --- |
+| Logical operation, source span, call site and inlining path | Trace optimized code back to the work a visit represents. Distinguish repeated calls and unrolled iterations. |
+| Checked type, target byte layout, defined bits and arithmetic rules | Compare results exactly, including signed zero, NaN payloads and observable padding. |
+| Value uses, branch conditions, loop exits, live values and immediate post-dominators | Enter affected work, stop at convergence, and find the first valid control-flow join. |
+| Allocation identity and lifetime, address space, ranges, aliasing, initialization and escape | Separate local scratch from caller memory, shared state and other invocations. |
+| Reads, writes, possible traps, logical step charges, calls, atomics, barriers and ordered effects | Determine when work can move, run together or be omitted. End history at the same trap or limit. |
+| Proof assumptions and the inputs that justified them | Recheck a proposed transformation when the callee, code, layout, target capabilities or effect contract changes. |
+
+A source location alone cannot identify a dynamic occurrence. Keep
+the static origin mapping once for the code. Bind visits to their
+actual ordered producers at runtime. When a pass rewrites, removes,
+duplicates or combines instructions, it must update the mapping and
+proofs or invalidate the affected analysis. The mapping may be many
+to many. Keep the ordinary build free of per-visit recording costs
+when recording is off.
+
+For example, an optimizer can reuse the arithmetic of two equivalent
+expressions. Two loads through equal pointers on opposite sides of
+a store might read different versions. Moving a check above a branch
+might introduce a trap on a path that used to skip it. Unrolling a
+loop does not erase the places where an edit can change its exit.
+Treat these as concrete tests for the new passes.
+
+### Where this fits in the new row implementation
+
+There is a concrete place to start in [Tower's instructions](tower-instructions.md#what-a-function-consists-of).
+The following are proposed uses of existing facilities.
+
+- [OpSource and OpAccess](../scaffolding/compiler/operation_types.tower)
+  already describe an inlined source chain and facts such as memory
+  space, ordering, alias group and shader resource. Keep a zero group
+  unknown. Two copies of one row can still be different executions.
+  A resource number alone cannot say which bytes a visit observed.
+- [BodyCopy](../scaffolding/compiler/operation_body.tower) already
+  remaps sources and values. Try emitting a separate, optional relation
+  from logical operations to transformed rows as it copies, replaces,
+  duplicates or omits work. Include an explicit reason for omissions.
+  Freeze that relation with the body. A single old-to-new row number
+  cannot describe both an unrolled loop and two expressions sharing
+  one computed value. Do not enlarge every row to hold visit data.
+- Use [value uses](../scaffolding/compiler/operation_uses.tower) and
+  [numeric ranges](../scaffolding/compiler/operation_ranges.tower)
+  to help prove where scratch stays private. A last use of an address
+  does not prove the last use of the storage through aliases. Combine
+  this information with access and escape checks. Use the control-flow
+  graph to find joins, including early exits and paths that trap.
+
+When caching a [function summary](optimizer.md), record exactly
+which callee facts the caller used. The [row digest](tower-instructions.md#what-a-function-consists-of)
+omits symbol addresses. Rebind symbols in the new checked world
+before trusting a cached result. For a test, redirect a call to a
+function with the same signature that reads a different byte. Even
+if both return the same bits and the caller's rows look identical,
+the old read dependency is wrong. A caller that relied on the old
+byte range must also reconsider its proof.
+
+There is already a good first test in the
+[label-to-block transformation](../scaffolding/compiler/operation_blocks.tower).
+It can synthesize a local, a store and a load to carry a value across
+a jump. Preserve the logical jump and argument. Mark the additional
+traffic as compiler-generated and prove what it can affect. A callback
+only on copied rows will miss that traffic. Account for operand
+swaps and roll back the associated analysis when a writer cuts rows.
+Publish the relation when the new body is complete.
+
+For the inliner, try copying the same helper twice,
+then unroll a loop in only one copy. Check that the two copies can
+still wake separately. Change a producer to an equal one, then edit
+both producers in turn. Make one copy exit early and make its neighbor
+trap. Check the charge, the trap offset and the entry result separately.
+That tests information the optimizer needs to preserve even before
+it changes a single byte of the recorder.
+
+### Two tests for the shared optimizer
+
+**Two addresses can become one.** In the
+[device function test](../scaffolding/backend/device_fit_test.tower)
+the caller passes a selected element and element 6 to a swap that
+also increments each argument. Run with selector 2, then 6, then 2,
+starting each time with the same data. At 6 both arguments refer to
+one word. The first increment reads 16 and writes 17. The second must
+read 17 and write 18. The next swap makes output slot 1 equal to 19.
+At selector 2 that slot ends at 18. All three runs fit six functions.
+
+Both software models agree. In a deliberate error we made the second
+increment see the original word. The old case still passed. The new
+one caught 18 where it expected 19. The models refit each case.
+The first swap has the same pointer types at both selectors. Only
+at runtime do the two offsets coincide. Each call needs its own
+relation between addresses and writers.
+
+**One vector can carry four independent results.** A proposed test
+for [add4](../scaffolding/tests/driver_codegen_policies.tower) starts
+with five words `[10, 20, 30, 40, 50]`. Read the first four, add
+`[1, 2, 3, 4]` and store into the last four. All reads happen before
+any store. The result must be `[10, 11, 22, 33, 44]`. Change the
+third input from 30 to 31. Only the fourth output word changes,
+from 33 to 34, even though the third word was overwritten.
+
+Run this with vectorization on and off. Interleaving each load with
+its store would produce `[10, 11, 13, 16, 20]` on the original input.
+Preserve the version each lane read, its logical byte range and its
+destination when packing operations together. One machine instruction
+can implement several results that wake different readers.
+
+## Three decisions the optimizer can make independently
+
+**Choose a unit of invalidation.** Start with a loop iteration, a
+helper, or one result within a helper. Prefer substantial private work
+and few incoming and outgoing values. Split at independently changing
+outputs, observable writes, possible early convergence or unresolved
+effects. A single function can contain several such units.
+
+**Choose how to execute it.** Use ordinary inlining, scalar replacement
+of aggregates, propagation, dead store elimination, loop optimization
+and vectorization where valid. Keep a direct entry for ready work and
+a way to enter only the affected portion of a partially changed unit.
+Reuse stack storage or worker-owned buffers when their initial state,
+last reader and lifetime are proved. Charge scratch, initialization
+and spills. An allocation whose address, failure, budget or cleanup
+is observable cannot silently disappear.
+
+**Choose what has to survive the visit.** Keep static instructions,
+internal use relationships and layouts once. For each visit, retain
+only the dynamic facts required to distinguish it, bind its inputs,
+repair its outputs and preserve every observable part of the logical
+history. These can include exact selections, control outcomes, reader
+links, values at possible convergence points, effects and terminal
+state. Use a lossless representation. If an intermediate is needed
+for inspection or repair, retain it or split there. Do not reconstruct
+it later by rerunning a prefix.
+
+The attractive special case is a chain in which each next operation
+is known to be affected and ready. Execute through it directly. If a
+mask can make two inputs equal, check its result before continuing
+into its dependents. For example, changing 3 to 7 leaves the low two
+bits at 3. A long calculation using only those bits can stop there.
+
+Test an earlier branch that grows by one logical step. A helper
+still receives exactly the same bytes but now reaches the step
+limit just before its second store. The first store must survive
+and the history must end at the limit. The second store must never
+happen. Undo the edit and check both stores, their readers and the
+output against fresh execution. A direct entry must be able to stop
+partway through. General forward repair remains available for every
+legal program and edit.
+
+## How an edit works
+
+1. Apply the byte edit to the proposed input revision. For insertions
+   and deletions, derive positions from order. Find contiguous shifted
+   matches by indexed lookup independent of suffix length, verifying
+   all relevant recorded inputs before reuse.
+2. Wake affected consumers in occurrence order. A new producer with
+   the same bits still takes over its readers. Propagate only the
+   results or byte ranges whose bits changed.
+3. For a changed decision, follow the new path from that decision
+   to its immediate post-dominator using earlier recorded operations.
+   Compare every byte written on either path and the region's live-ins.
+   Account for writes that disappeared. A trap can end the path first.
+4. Derive scheduling state from recorded thread operations and rejoin
+   at the first equal state. Batch only work whose dependencies and
+   ordering allow it. Workers own scratch. The coordinator validates
+   producer identities and revisions, then publishes in order.
+5. Publish a successful proposal atomically to the user. Cancellation
+   leaves accepted input, output, subscriptions and resources intact.
+   No checkpoints, backward execution, suffix replay, refusal of
+   unequal lengths or whole-program recording as a repair fallback.
+
+## Ordinary Tower, Stronghold and external calls
+
+Encourage code that a person or agent can test independently. Pass
+inputs and bounded output views explicitly. Keep mutable lists,
+pointers and temporary arrays local when practical. Separate producing
+a result from publishing it. Allow existing mutable code to keep
+working. A missed proof should explain which access prevented the
+optimization. It should never turn a valid program into an error.
+
+Share ownership, initialization, lifetime and access facts with
+[Stronghold](../scaffolding/stronghold/access.md). A proof of
+exclusive scratch is valuable. Even a memory-safe function can
+observe a changing file, a clock or another worker's publication.
+Dependence, determinism and effect ordering need separate evidence.
+
+Start with [Stronghold's first byte example](../scaffolding/examples/stronghold_first_byte.tower).
+`first_byte(data, 0)` returns zero without reading the byte. Now
+change the length to one while the byte is zero. The consumer of
+the answer can stay asleep. The call now needs a subscription to
+that byte. Change the byte and check that the answer changes. Set
+the length back to zero and check that a subsequent byte edit
+does nothing to the call. Stronghold can prove when reading the
+byte is safe. Temporal needs to know when it was actually read.
+
+[Stronghold's field example](../scaffolding/examples/stronghold_fields.tower)
+gives us another test. A caller keeps a pointer to a game's name
+length while a helper increments the score. Both fields belong to
+the same record. Share the checked field offsets and the helper's
+write range. An edit to the score can leave the name-length reader
+alone. A consumer that reads the entire record still needs to see
+the edit. Change the helper to write the name length and the
+previous proof no longer applies.
+
+Keep explicit policy at the smallest boundary the compiler cannot
+inspect. Tower already has [foreign access declarations](../scaffolding/library/foreign_access.tower)
+for guest memory. A proposed additional attribute could name a Tower
+provider function for the invocation. It could inspect arguments,
+tracked observations and an optional previous result, subscribe to
+an event, refresh an answer, or prepare an effect for acceptance.
+The decision itself must be safe to run in preview.
+A newly inserted call has no previous result even if its neighbor
+has identical arguments. Removing a call can release a subscription
+or cancel prepared work. A cache hit still has to bind its readers.
+
+For a file read, track the relevant bytes, length and EOF. For a
+clock, define the tick that expires an answer. For a write, prepare
+during preview and publish once when accepted if the provider supports
+it. A nonrepeatable network operation requiring an immediate response
+needs explicit interaction semantics. The compiler cannot undo it.
+
+## Why sharing shader instructions matters
+
+The same analysis can describe a CPU helper, a SIMD batch or a shader
+invocation. Keep the meaning of a logical result independent of the
+number of lanes used to compute it. Respect address spaces, precision,
+subgroup behavior, partial batches, barriers and atomics. A shared
+instruction set does not guarantee identical target behavior.
+
+Tower's operation table already gives two useful test cases.
+`Sample` carries `OpTogether` because neighboring coordinates can
+choose the mip level. An invocation with unchanged coordinates may
+need to wake when its neighbors change. `TextureSize` observes a
+resource's extent without reading a texel. Track the version of that
+description even when no texel access was recorded.
+
+We tested this sequence on the [texture model](../scaffolding/backend/device_fit_test.tower).
+Hold y at 1 and change x from 3 to 7 to 8 and back to 7. The 4 by 2
+source mip clamps all four reads to (3, 1), giving the same 13.0.
+The 8 by 4 destination write moves from (3, 1) to (7, 1), disappears,
+then reappears. A reader of the number alone can stay asleep.
+A reader of either destination must see the correct writer.
+The fitted rows and the SPIR-V model agree on all four fresh
+executions. Removing work across edits is the next test.
+
+Keep the logical byte range separate from the physical access.
+[Tower's device lowering](../scaffolding/backend/device_memory.tower)
+can read a byte by loading a word and shifting. It can write a
+private byte by merging it into a word. Extend the
+[existing layout test](../scaffolding/backend/device_fit_test.tower)
+with an edit to a neighboring byte. A consumer of the first byte
+alone should stay asleep. A consumer of the whole word should
+observe the change, including after a private store to the first
+byte. Keep checking the physical word for valid access and races.
+Two workers updating different bytes by rewriting the same shared
+word can still lose each other's writes. Keep the current restriction
+on those shader stores.
+
+An existing pair of entries makes a useful compiler test.
+[feedback.tower](../distribution/checks/feedback.tower) defines
+`points` and imports [triangle](../distribution/checks/vertex.tower).
+Compile the module once per named entry. In a test input, change the
+diameter written by `capture` from 7.0 to 8.0. The `points` entry
+calls it. The `triangle` body does not. Keep checking the edited
+source and any diagnostics. Count whether the compiler can skip
+regenerating the unchanged triangle code. Then edit the imported
+triangle and do the reverse. Select the other entry without touching
+the source. Compare each product and diagnostic with a fresh build.
+This would test the compiler's dependencies before attempting to
+repair a live GPU submission.
+
+For a possible Vulkan provider, model an allocation with a lifetime
+and versioned subresources. A handle can stay equal while the contents
+of a mip or layer change. Two views can also alias the same storage.
+Track command order, actual reads and writes, synchronization and the
+versions still needed by accepted work or in-flight submissions.
+An overwritten frame can retire after its last reader and completion
+fence. Frame age alone is insufficient. Unknown filtering footprints
+or cross-invocation effects require conservative tracking until we
+can establish precise dependencies. This is a proposal for GPU work.
+The existing CPU texture experiment does not establish GPU replay.
+
+## A first implementation the teams can share
+
+1. Pick one scalar-input helper with a small fixed local array. Add
+   a query over the checked function that reports its inputs, result,
+   scratch owner, size, lifetime, initialization and first unproved use.
+   Exercise escaping addresses, aliases, incomplete initialization,
+   out-of-range indices and early exits. Leave recording unchanged.
+2. Carry those facts and operation origins through one real inlining
+   pass and one loop transformation. Verify the mapping after each.
+   Ask for the same analysis from an interpreter and a code generator.
+3. Generate a direct entry for the proven case. Keep the general path
+   for other cases. Demonstrate equivalent convergence, logical
+   occurrences, digest, inspection, limits, trap position and outputs
+   before omitting any private history.
+4. Move to two independent spelling comparisons in the compiler.
+   Edit just one pair in place. Change an input without changing the
+   answer. Swap equal producers and edit each separately. Insert,
+   delete, cancel, restore and undo. Show the unchanged comparison
+   disappearing entirely from the work performed on the edit.
+5. Measure ordinary execution, fresh recording and incremental repair
+   separately. Count history bytes written, retained bytes, bindings,
+   scratch, code growth, allocator peak and process peak. Report skipped
+   calls, actual operations, wrong results, refusals and fallbacks.
+   Compare separate and joined units across realistic edit patterns.
+
+Preserve all existing gates. Zero wrong results, refusals or fallbacks.
+Live history at most 9/8 of fresh plus 4 KiB. At 90% re-execution or
+more, repair at most 1.5 times fresh plus 0.5 ms and peak at most
+accepted history plus one fresh history. A speedup in one benchmark
+cannot substitute for these checks.
+
+The immediate design win is to **preserve the information needed to
+make these decisions once in Tower**. If the IR keeps origin, effects,
+control, layout and access relationships intact, the same passes that
+make ordinary code fast can help Temporal decide which work it can
+avoid and which history it can safely stop writing.
+
+See [typed repair blocks](temporal-opcode.md#direction-typed-repair-blocks),
+[private scratch](temporal-opcode.md#private-scratch-and-independent-calls)
+and [external call decisions](temporal-opcode.md#external-call-decisions).

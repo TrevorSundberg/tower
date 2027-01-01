@@ -3,6 +3,7 @@ import driver;
 import driver_platform_api;
 import .host.driver_support;
 import .host.driver_platform;
+import .host.driver_paths;
 
 fn provider_fixture(path: u8*, text: u8*): void {
     driver_check(driver_write_file(path, text, strlen(text)), path);
@@ -20,6 +21,29 @@ fn provider_trial(compiler: u8*, target: u8*, api: u8*, webidl: bool, diagnostic
     var status = driver_test_capture_status(&args);
     driver_check(status == (diagnostic == null ? 0 : 1), target);
     if diagnostic != null { driver_test_read("driver stderr.txt", diagnostic, false); }
+}
+
+// Once the rename succeeds another writer can acquire the same temporary
+// name, even before this writer finishes publishing the rest of the files.
+fn provider_reused_stage(): void {
+    var paths: DriverArguments = default; driver_arguments_init(&paths); defer driver_arguments_dispose(&paths);
+    var asset: DriverOutput = default;
+    var deps: DriverOutput = default;
+    var output = "provider stage.wgsl";
+    driver_check(driver_stage_output(&asset, output) && driver_stage_output(&deps, "provider stage.d"), "stage shader and dependencies");
+    driver_argument(&paths, "", asset.path);
+    driver_argument(&paths, "", deps.path);
+    driver_check(paths.ok, "keep temporary names through cleanup");
+    provider_fixture(asset.path, "first");
+    driver_check(driver_finish_output(&asset, "Cannot publish fixture "), "publish first file");
+    provider_fixture(paths.values.data[0], "second");
+    driver_close_output(&deps);
+    driver_close_output(&asset);
+    driver_test_read(output, "first", true);
+    driver_test_read(paths.values.data[0], "second", true);
+    driver_check(!driver_platform_exists(paths.values.data[1]), "unpublished file removed");
+    driver_platform_remove(paths.values.data[0]);
+    driver_platform_remove(output);
 }
 
 // The depfile of a shader also names where the imports of the catalog looked in vain. There is no
@@ -43,6 +67,7 @@ fn provider_shader_trial(compiler: u8*): void {
 }
 
 fn driver_test_provider_selection(compiler: u8*): void {
+    provider_reused_stage();
     provider_shader_trial(compiler);
     var linux = "x86_64-pc-linux-gnu";
     var windows = "x86_64-pc-windows-msvc";

@@ -2,6 +2,13 @@ import tower;
 import temporal_opcode_types;
 import .library.work_vector;
 
+// Bracket a position from the front before bisecting. Adding observations
+// beyond the bracket cannot increase the search for an early decision.
+fn opcode_forward_mid(lo: usize, hi: usize, count: usize): usize {
+    if hi == count && lo < hi-lo { return lo+lo; }
+    return lo+(hi-lo)/2;
+}
+
 // Stable IDs increase during recording, even when a new arm is placed
 // between older occurrences. Coalesce adjacent children of the same guard.
 fn opcode_control_group(h: TemporalOpcodeHistory*, guard: usize): usize {
@@ -11,9 +18,13 @@ fn opcode_control_group(h: TemporalOpcodeHistory*, guard: usize): usize {
     var recent = h.children.recent_group;
     if recent < hi && guard == convert(usize,groups.data[recent].guard) { return recent; }
     if guard == convert(usize,groups.data[hi-1].guard) { return hi-1; }
-    var lo: usize = 0;
+    // Distinct guard IDs increase by at least one per group. A
+    // recently appended guard cannot be farther from the end than
+    // its ID is from the last ID. Bracket old guards from the front.
+    var distance = convert(usize,groups.data[hi-1].guard)-guard;
+    var lo = distance < hi ? hi-1-distance : 0;
     while lo < hi {
-        var mid = lo+(hi-lo)/2;
+        var mid = opcode_forward_mid(lo,hi,groups.length);
         if convert(usize,groups.data[mid].guard) < guard { lo = mid+1; } else { hi = mid; }
     }
     return lo;

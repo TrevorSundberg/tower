@@ -33,18 +33,43 @@ fn complain(name: u8*, what: ByteSpan): void {
     program_print(line.text(name).text(": ").text(what).c_text() ?? name);
 }
 
-// The part that counts of the `index`th line that begins with the text. Empty if there is none.
+// Return the whole line so that a malformed extra report still counts.
 fn work_line(file: Printed*, start: u8*, index: usize): ByteSpan {
     var lines = span_lines(printed_text(file));
     foreach (var &line in &lines) {
         if !span_starts_with(*line, start) { continue; }
-        if index != 0 { index--; continue; }
-        var from: usize = 0;
-        var to: usize = line.length;
-        if span_find(*line, " dispatched=", 0, &from) { span_find(*line, " over_time=", from, &to); }
-        return span_slice(*line, from, to);
+        if index == 0 { return *line; }
+        index--;
     }
     return default;
+}
+
+fn work_count(text: ByteSpan): bool {
+    if text.length == 0 { return false; }
+    for (var i: usize = 0 .. text.length) {
+        if text.data[i] < b'0' || text.data[i] > b'9' { return false; }
+    }
+    return true;
+}
+
+// Equal truncated reports cannot show that the work stayed the same.
+fn work_fields(line: ByteSpan): ByteSpan {
+    if span_starts_with(line, "read_probes=") {
+        var probes = span_slice(line, text_length("read_probes="), line.length);
+        if work_count(probes) && probes.data[0] != b'0' { return line; }
+        return default;
+    }
+    var from: usize = 0;
+    var executed: usize = 0;
+    var end: usize = 0;
+    if !span_find(line, " dispatched=", 0, &from)
+        || !span_find(line, " executed=", from, &executed)
+        || !span_find(line, " over_time=", executed, &end)
+        || !work_count(span_slice(line, executed + text_length(" executed="), end)) { return default; }
+    var first = from + text_length(" dispatched=");
+    var stop: usize = 0;
+    if !span_find(line, " ", first, &stop) || !work_count(span_slice(line, first, stop)) { return default; }
+    return span_slice(line, from, end);
 }
 
 fn same_work(): i32 {
@@ -66,13 +91,20 @@ fn same_work(): i32 {
     defer { bytes_dispose(&left.text); bytes_dispose(&right.text); }
     if !read_printed(&left, argv[0], argv[1]) || !read_printed(&right, argv[second], argv[second + 1]) { return 1; }
     for (var i: usize = 2; i < second - 1; i++) {
-        for (var index: usize = 0; ; index++) {
+        // The insertion and the deletion each report a probe count.
+        // A numbered revision must appear exactly once.
+        var needed: usize = span_equal(argv[i], "read_probes=") ? 2 : 1;
+        for (var index: usize = 0; index <= needed; index++) {
             var a = work_line(&left, argv[i], index);
             var b = work_line(&right, argv[second + i], index);
-            if a.length == 0 && b.length == 0 && index != 0 { break; }
-            if a.length != 0 && span_equal(a, b) { continue; }
-            complain(left.name, a);
-            complain(right.name, b);
+            if index == needed {
+                if a.length == 0 && b.length == 0 { break; }
+            } else {
+                var fields = work_fields(a);
+                if fields.length != 0 && span_equal(fields, work_fields(b)) { continue; }
+            }
+            complain(left.name, a.length == 0 ? text_span(argv[i]) : a);
+            complain(right.name, b.length == 0 ? text_span(argv[second + i]) : b);
             return 1;
         }
     }

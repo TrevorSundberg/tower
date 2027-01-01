@@ -307,12 +307,22 @@ test() {
     one[0] = b; one[1] = word(&h, 1); call(&h, 1, OpClass.U32, &one[0], 2);
     give_back(&h);
     finish(&h, 2);
-    h.input[0] = 2; h.output[1] = 100; h.output[2] = 200;
-    runs(&h, null, 0);
-    gives(&h, 0, 105); gives(&h, 2, 205); gives(&h, 9, 18);
-    // all: 10 11 12 18 14 15 16 17, then 2 and 6 changed places, then 2 and output 1.
-    gives(&h, 20, 10); gives(&h, 22, 106); gives(&h, 26, 13); gives(&h, 23, 18); gives(&h, 1, 18);
-    assert(h.fit.functions.length == 6, "the entry, add and swap twice each, and the stage");
+    h.output[1] = 100; h.output[2] = 200;
+    var initial = h.output;
+    for (var round: u32 = 0 .. 3) {
+        // Only the offset changes. With two pointers to all[6], the
+        // second add sees the first add's 17. The next swap yields 19.
+        var together = round == 1;
+        h.input[0] = together ? 6 : 2;
+        h.output = initial;
+        runs(&h, null, 0);
+        gives(&h, 0, 105); gives(&h, 9, 18);
+        gives(&h, 1, together ? 19 : 18);
+        gives(&h, 2, together ? 200 : 205); gives(&h, 6, together ? 5 : 0);
+        gives(&h, 20, 10); gives(&h, 23, 18);
+        gives(&h, 22, together ? 12 : 106); gives(&h, 26, together ? 106 : 13);
+        assert(h.fit.functions.length == 6, "the entry, add and swap twice each, and the stage");
+    }
     assert(runs_short(&h, fits_into) > 40, "it has failed at many places");
 }
 
@@ -513,6 +523,19 @@ test() {
     assert(h.fit.input_count == 2 && h.fit.inputs[0] == 4 && h.fit.inputs[1] == 5, "the two words that the entry reads");
     assert(h.model.results[0] == convert(u64, float(12.0)) && h.model.texels == 1 && h.model.texel[0] == 2 && h.model.texel[1] == 1 && h.model.texel[5] == float(12.0));
     // Level 1 has 4 by 2 texels, and the image 8 by 4.
+    // The sampled value converges. The destination and store guard can still change.
+    var changes: u64[4] = {3, 7, 8, 7};
+    for (var i: usize = 0 .. 4) {
+        inputs[0] = changes[i];
+        runs(&h, &inputs[0], 2);
+        assert(h.model.results[0] == convert(u64, float(13.0)), "same clamped source color");
+        if changes[i] == 8 {
+            assert(h.model.texels == 0, "outside the image");
+        } else {
+            assert(h.model.texels == 1 && h.model.texel[0] == convert(u32, changes[i])
+                && h.model.texel[1] == 1 && h.model.texel[5] == float(13.0), "store at this destination");
+        }
+    }
     inputs[0] = 7; inputs[1] = 1000;
     runs(&h, &inputs[0], 2);
     assert(h.model.results[0] == convert(u64, float(13.0)) && h.model.texels == 0, "the edge of the texture, and nothing outside of the image");

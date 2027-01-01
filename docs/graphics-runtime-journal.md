@@ -1,5 +1,19 @@
 # Graphics runtime journal
 
+## Related work on Temporal resource lifetimes
+
+The [CPU texture experiment](journal/2026-12-31.md#test-a-late-texture-dependency-with-cpu-image-pages)
+tests a proposed connection between Temporal and the persistent device
+API. Track the allocation generation and the writer of each active
+row span. A late upload can take over the same pixels without changing
+their bits. Retain the new writer and keep in-flight storage alive
+through completion. An upload barrier alone cannot establish reuse.
+
+The next device test should run the same overlap, cancellation and
+slot-reuse sequence through a real submission. Compare exact readback
+and untouched guard bytes. See [external call decisions](temporal-opcode.md#external-call-decisions)
+for the proposed publication contract. The CPU test makes no GPU claim.
+
 ## 2026-12-10 Graphics assignment
 
 The Draw renderer at revision `3d34bef8864eb411828fc2da47cfe2574738a0b2` still performs the following graphics work directly in C or JavaScript backend code.

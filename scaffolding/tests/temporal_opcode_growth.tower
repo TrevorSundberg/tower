@@ -20,6 +20,7 @@ import .library.bytes_types;
 import .library.bytes_interface;
 import .library.work_budget;
 import .library.work_budget_types;
+import .library.work_buffer;
 
 extern fn printf(format: u8*, a: usize, b: usize): i32;
 
@@ -32,7 +33,7 @@ struct GrowthTotals {
     recordings: usize; fallbacks: usize;
 }
 
-// Exercise both representations outside the measured edit interval.
+// Exercise each representation outside the measured edit interval.
 fn growth_link_widths(): void {
     var budget: WorkBudget = default;
     var held: WorkReservation = default;
@@ -48,7 +49,7 @@ fn growth_link_widths(): void {
     execution_check(work_budget_reserve(&budget, 0, 0, budget.bytes-budget.used_bytes, &held)
         && !opcode_detach_uses(&h, slab) && h.borrowed_edges && h.edges.data == accepted.data
         && work_budget_release(&budget, &held), "denied detach retains accepted links");
-    execution_check(opcode_detach_uses(&h, slab) && !h.borrowed_edges && h.edges.small != null,
+    execution_check(opcode_detach_uses(&h, slab) && !h.borrowed_edges && h.edges.storage == TemporalUseStorage.Short,
         "detach directly into short links");
     var saved = h.edges.at(0);
     execution_check(saved.packed_operand == marker.packed_operand && saved.consumer == marker.consumer
@@ -64,30 +65,51 @@ fn growth_link_widths(): void {
     h.initial_users.data[0] = 0;
     h.initial_users.length = 1;
     var tagged = opcode_word(OpcodeInitialWord);
+    // The tagged operand fits in a short link on a 32-bit host. The
+    // 65,536th link needs wider ordinals on either host.
+    var fits = opcode_pack_operand(tagged) <= OpcodeEdgeLimit;
+    var links = h.edges.data;
     execution_check(work_budget_reserve(&budget, 0, 0, budget.bytes-budget.used_bytes, &held), "deny widening");
+    var grants = budget.generation;
+    execution_check(!opcode_reserve_edges(&h, OpcodeShortLimit+1) && budget.error == WorkBudgetError.Capacity
+        && !h.failed && h.edges.data == links && h.edges.storage == TemporalUseStorage.Short
+        && h.edges.at(1).next == 1 && h.edges.at(0).previous == 2 && opcode_edge_operand(&h, 0).producer == producer,
+        "denied ordinal promotion preserves both chains");
     opcode_rebind_use(&h, 1, tagged);
-    execution_check(h.failed && h.edges.small != null && h.edges.at(1).next == 1 && h.edges.at(0).previous == 2
-        && opcode_edge_operand(&h, 0).producer == producer && work_budget_release(&budget, &held),
-        "failed widening preserves both chains");
-    h.failed = false;
-    opcode_rebind_use(&h, 1, tagged);
-    execution_check(!h.failed && h.edges.small == null && h.edges.at(1).next == 0 && *opcode_user_head(&h, tagged) == 1
-        && opcode_edge_operand(&h, 0).producer == OpcodeInitialWord && accepted.at(0).packed_operand == marker.packed_operand,
-        "retry moves only the rebound reader to a full width producer");
+    execution_check(h.edges.data == links && h.edges.storage == TemporalUseStorage.Short && budget.generation == grants,
+        "rebinding without a grant keeps the compact lease");
+    if fits {
+        execution_check(!h.failed && *opcode_user_head(&h, tagged) == 1, "a representable tag moves without widening");
+    } else {
+        execution_check(h.failed && h.edges.at(1).next == 1 && h.edges.at(0).previous == 2
+            && opcode_edge_operand(&h, 0).producer == producer && *opcode_user_head(&h, tagged) == 0,
+            "failed widening preserves both chains");
+    }
+    execution_check(work_budget_release(&budget, &held), "release widening refusal");
+    if !fits {
+        h.failed = false;
+        opcode_rebind_use(&h, 1, tagged);
+    }
+    execution_check(!h.failed && h.edges.storage == (fits ? TemporalUseStorage.Short : TemporalUseStorage.Full)
+        && h.edges.at(1).next == 0 && h.edges.at(0).previous == 0 && *opcode_user_head(&h, tagged) == 1
+        && *opcode_user_head(&h, opcode_word(producer)) == 2 && opcode_edge_operand(&h, 0).producer == OpcodeInitialWord
+        && accepted.at(0).packed_operand == marker.packed_operand, "move only the rebound reader to the tagged producer");
     opcode_history_close(&h);
     var prior: GraphTemporalRun = default;
     prior.history = {budget: &budget, edges: accepted, borrowed_edges: true, ..default};
-    execution_check(opcode_detach_uses(&prior.history, slab) && prior.history.edges.small != null,
+    execution_check(opcode_detach_uses(&prior.history, slab) && prior.history.edges.storage == TemporalUseStorage.Short,
         "open compact accepted links");
-    var old = prior.history.edges.small;
+    var old = prior.history.edges.data;
     var retained = budget.used_bytes;
     for (var attempt: usize = 0 .. 2) {
         var trial: GraphTemporalRun = default;
         trial.repair.resized = true;
         trial.repair.resized_edges = OpcodeShortLimit+1;
         execution_check(graph_prepare_links(&trial, &prior.history) && trial.history.edges.data != null
-            && trial.history.edges.at(0).packed_operand == OpcodeEdgeLimit && prior.history.edges.small == old
-            && graph_staged_index_bytes(&trial) == trial.history.edges.capacity*sizeof(TemporalUse),
+            && trial.history.edges.at(0).packed_operand == OpcodeEdgeLimit && prior.history.edges.data == old && prior.history.edges.storage == TemporalUseStorage.Short
+            && trial.history.edges.width() == sizeof(TemporalIndexedUse)
+            && graph_staged_index_bytes(&trial) == trial.history.edges.capacity*sizeof(TemporalIndexedUse)
+            && trial.history.edges.reservation.bytes == compiler_buffer_allocation_size(graph_staged_index_bytes(&trial)),
             "reserve slot 65536 without modifying the accepted compact array");
         if attempt == 1 {
             graph_take_stable_history(&trial, &prior);
@@ -96,7 +118,7 @@ fn growth_link_widths(): void {
         }
         opcode_history_close(&trial.history);
         if attempt == 0 {
-            execution_check(budget.used_bytes == retained && prior.history.edges.small == old
+            execution_check(budget.used_bytes == retained && prior.history.edges.data == old && prior.history.edges.storage == TemporalUseStorage.Short
                 && prior.history.edges.at(0).previous == marker.previous, "cancellation keeps the compact lease and values");
         }
     }
@@ -226,6 +248,7 @@ fn temporal_opcode_growth(request: DriverRequest*): i32 {
 
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 2 { puts("usage: tower-temporal-growth <scaffolding>"); return 2; }
+    opcode_test_indexed_links();
     growth_link_widths();
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);

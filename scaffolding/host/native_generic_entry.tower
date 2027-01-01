@@ -185,9 +185,9 @@ struct GenGuestMetrics {
 
 // Count the actual chunk capacities independently of the growth model.
 fn gen_seq_retained_bytes(q: GenSeq*): usize {
-    if q.flat.capacity == 1 { return q.chunks.capacity*sizeof(vector(u64)); }
-    var total = q.flat.capacity*sizeof(u64)+q.chunks.capacity*sizeof(vector(u64));
-    foreach (var &chunk in &q.chunks) { total += chunk.capacity*sizeof(u64); }
+    if q.flat.capacity == 1 { return q.chunks.capacity*sizeof(GenSeqPart); }
+    var total = q.flat.capacity*gen_part_size(&q.flat)+q.chunks.capacity*sizeof(GenSeqPart);
+    foreach (var &chunk in &q.chunks) { total += chunk.capacity*gen_part_size(chunk); }
     return total;
 }
 
@@ -281,7 +281,7 @@ fn gen_trace_next(s: GenSession*, cursor: GenTraceCursor*, value: u64*): bool {
         } else if !fault {
             hash = gen_trace_mix(hash, r.value);
         }
-        if gen_inline_argument(r) && !fault {
+        if gen_inline_argument(r, kind) && !fault {
             // A Sync access always had four zero extent fields.
             var memory = kind != GenericKind.Sync;
             hash = gen_trace_mix(hash, memory ? gen_memory_address(r) : 0);

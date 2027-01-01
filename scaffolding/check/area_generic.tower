@@ -456,9 +456,10 @@ fn splice_runs(check: Check*): void {
 }
 fn printed_guest(check: Check*): void {
     generic_guest(check, "splice_calls", "native_generic/splice_calls.tower", "--no-optimize", "");
+    // The sixth edit crosses complete calls. Retire their interval without walking its rows.
     printed_run(check, "splice_calls", "old operations go by their places",
-        "'1generic revisions=* differential passed$' '1repair_costs kind=publish edit=1 ' '1repair_costs kind=publish edit=2 ' '-repair_costs kind=publish edit=1 memo_hits=0 ' '-repair_costs kind=publish edit=2 memo_hits=0 ' '-repair_costs kind=publish edit=1 memo_hits=* site_retirements=0 ' '-repair_costs kind=publish edit=2 memo_hits=* site_retirements=0 '",
-        "revisions {copied} c{copied} {copied} cc{copied} m{copied} c{copied}");
+        "'1generic revisions=6 * differential passed$' '1repair_costs kind=publish edit=1 ' '1repair_costs kind=publish edit=2 ' '-repair_costs kind=publish edit=1 memo_hits=0 ' '-repair_costs kind=publish edit=2 memo_hits=0 ' '-repair_costs kind=publish edit=1 memo_hits=* site_retirements=0 ' '-repair_costs kind=publish edit=2 memo_hits=* site_retirements=0 ' '1repair_costs kind=publish edit=6 memo_hits=0 memo_misses=0 site_retirements=1 row_retirements=0 rows_walked=0 count_walked=0 stamp_walked=0 '",
+        "revisions {copied} c{copied} {copied} cc{copied} m{copied} c{copied} m{copied}");
 }
 
 // Records that begin with their length, so that a byte more at the front moves all of them.

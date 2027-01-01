@@ -31,7 +31,7 @@ extern fn check_generated(images: vector(ByteBuffer)*, count: i32, limit: usize,
 extern fn check_enable_cost_clock(): void;
 extern fn check_process_arguments(argc: i32, argv: u8**, compiler: bool): i32;
 extern fn check_process_compare(): void;
-extern fn check_process_complete(): void;
+extern fn check_process_complete(): i32;
 var measuring_owner = false;
 extern fn check_linked(images: vector(ByteBuffer)*, cancel: u8*, peak: bool, limit: usize,
     verify: function(bool, u32, u8*, usize, ByteBuffer*)): i32;
@@ -1005,19 +1005,19 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     active = &primary.header;
     defer { active = null; }
-    if consumed == 0 { return parse_batches(argc, argv, series, name, resize, sweeping, peak); }
-    // Measure every batch before any fresh recording. Only the grammar
-    // and provider pins survive. Error cases name individual batch inputs.
-    measuring_owner = true;
+    if consumed != 0 {
+        // Measure every batch before any fresh recording. Only the grammar
+        // and provider pins survive. Error cases name individual batch inputs.
+        measuring_owner = true;
+        var measured = parse_batches(argc, argv, series, name, resize, sweeping, peak);
+        if measured != 0 { return measured; }
+        measuring_owner = false;
+        oracle.errors.length = 0;
+        check_process_compare();
+    }
     var status = parse_batches(argc, argv, series, name, resize, sweeping, peak);
-    if status != 0 { return status; }
-    measuring_owner = false;
-    oracle.errors.length = 0;
-    check_process_compare();
-    status = parse_batches(argc, argv, series, name, resize, sweeping, peak);
-    if status != 0 { return status; }
-    check_process_complete();
-    return 0;
+    if status != 0 || !pair { return status; }
+    return check_process_complete();
 }
 
 fn parse_batches(argc: i32, argv: u8**, series: ParseSeries, name: u8*, resize: bool, sweeping: bool, peak: bool): i32 {

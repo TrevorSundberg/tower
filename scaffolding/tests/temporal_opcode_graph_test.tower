@@ -11,6 +11,9 @@ import .compiler.foundation_tags;
 import .compiler.execution_graph_storage;
 import .compiler.execution_graph_temporal;
 import .compiler.temporal_compaction;
+import .compiler.temporal_call_order;
+import .compiler.temporal_control_ranges;
+import .compiler.fast_interpreter_types;
 import .compiler.temporal_opcodes;
 import .compiler.temporal_opcode_memory;
 import .compiler.temporal_opcode_repair;
@@ -98,6 +101,9 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
         execution_check(execution_text(&run.output, output), "expected temporal output");
         opcode_check_edit(&reference, &session, text);
         var fresh = rev == 1;
+        if fresh || run.compacted {
+            execution_check(run.history.edges.width() == sizeof(TemporalIndexedUse), "cold and rebuilt links use four u32 fields");
+        }
         var left_name = parity ? "fn parity(" : "fn evaluate_left(";
         var right_name = parity ? "fn format_parity(" : "fn evaluate_right(";
         if fresh {
@@ -1543,7 +1549,7 @@ fn opcode_test_store_address(req: DriverRequest*, width: u32): void {
     var differing: usize = 0;
     foreach (var &change in &moved.predecessors.entries) {
         execution_check(change.id != 0 && change.id <= versions, "staged predecessor names an accepted version");
-        if prior.history.versions.data[change.id-1].previous != convert(usize,change.value) { differing++; }
+        if opcode_version(&prior.history, change.id-1).previous != convert(usize,change.value) { differing++; }
     }
     execution_check(differing != 0 && moved.predecessors.entries.length < versions
         && prior.history.versions.length == versions
@@ -2729,7 +2735,8 @@ fn opcode_test_group_retirement(req: DriverRequest*, width: u32, first_visit: bo
             }
         }
         var previous: usize = 0;
-        foreach (var &link in &run.history.versions) {
+        for (var ix: usize = 0 .. run.history.versions.length) {
+            var link = opcode_version(&run.history, ix);
             var producer = opcode_unpack_operand(link.packed_source).producer;
             execution_check(producer >= previous, "producer-ordered byte version slots");
             previous = producer;
@@ -3040,6 +3047,233 @@ fn opcode_test_dispatch_width(): void {
     execution_check(work_budget_dispose(&budget), "release widened dispatch receipt");
 }
 
+// The thirteenth row of sixteen allows one extra slot when eight links
+// are full. A tagged producer needs the whole remaining native-size grant.
+fn opcode_test_version_grants(b: WorkBudget*): void {
+    var prior: TemporalOpcodeHistory = {budget:b, ..default};
+    defer opcode_history_close(&prior);
+    var h: TemporalOpcodeHistory = {budget:b, limit:32, ..default};
+    defer opcode_history_close(&h);
+    var region: TemporalRegionRecorder = default;
+    var word = opcode_word(1);
+    var tag = opcode_word(OpcodeInitialWord);
+    var ordinary: TemporalVersionLink = {packed_source:opcode_pack_operand(word), previous:0};
+    var tagged: TemporalVersionLink = {packed_source:opcode_pack_operand(tag), previous:0};
+    for (var i: usize = 0 .. 7) {
+        execution_check(opcode_append_version(&prior,ordinary),"record writer prefix");
+    }
+    execution_check(opcode_rows_reserve(&h.rows,b,16) && graph_copy_versions(&h,&prior,true)
+        && !graph_copy_versions(&h,&h,true) && !graph_copy_versions(&h,&prior,false)
+        && h.initial_words.push(b,convert(u64,31)) && h.initial_users.push(b,convert(u32,0))
+        && h.initial_births.push(b,convert(usize,1)), "detach seven links into an empty owner only");
+    for (var i: usize = 0 .. 13) { opcode_row(&h,TemporalOpcode.Constant,null,31,0); }
+    h.edges.storage = opcode_interpreter_storage();
+    h.region = &region;
+    for (var i: usize = 0 .. 7) { opcode_edge(&h,13,word); }
+    var v = &h.versions;
+    var slots = v.data;
+    var edges = h.edges.data;
+    var used = b.used_bytes;
+    var grants = b.generation;
+    h.budget = null;
+    var denied = !opcode_append_version(&h,ordinary) && !opcode_append_version(&h,tagged)
+        && !opcode_prepare_uses(&h,8,false) && !opcode_prepare_uses(&h,8,true);
+    h.budget = b;
+    execution_check(denied && v.data == slots && v.length == 7 && h.edges.data == edges && h.edges.length == 7
+        && b.used_bytes == used && b.generation == grants,"reject a foreign owner even with spare slots or widening");
+    var cap = v.capacity;
+    v.capacity = v.length-1;
+    denied = !opcode_append_version(&h,ordinary);
+    v.capacity = ~convert(usize,0);
+    denied = denied && !opcode_append_version(&h,tagged);
+    v.capacity = cap;
+    execution_check(denied && v.data == slots && v.length == 7 && v.capacity == 8 && b.generation == grants
+        && !opcode_link_slots(null,1,1,8), "reject invalid length, byte overflow and missing version storage");
+
+    opcode_binding(&h,7,word);
+    opcode_edge(&h,13,word);
+    var allowance = compiler_buffer_allocation_size(9*sizeof(TemporalVersionLink));
+    var held: WorkReservation = default;
+    execution_check(!h.failed && h.rows.slots() == 16 && v.length == 8 && v.capacity == 8
+        && opcode_version_width(&h) == 8 && opcode_region_spare(&h,8,8) == 1
+        && work_budget_reserve(b,0,0,b.bytes-b.used_bytes-allowance,&held), "leave exactly nine native writer slots");
+    grants = b.generation;
+    opcode_binding(&h,8,tag);
+    execution_check(!h.failed && !h.indexed_versions && v.length == 9 && v.capacity == 9
+        && v.reservation.bytes == allowance && b.generation == grants+1
+        && opcode_version(&h,7).packed_source == ordinary.packed_source
+        && opcode_version(&h,8).packed_source == tagged.packed_source
+        && prior.versions.length == 7 && work_budget_release(b,&held),
+        "the ninth writer receives one grant in the required representation");
+    allowance = compiler_buffer_allocation_size(9*sizeof(TemporalUse));
+    execution_check(h.edges.length == 8 && h.edges.capacity == 8
+        && work_budget_reserve(b,0,0,b.bytes-b.used_bytes-allowance,&held), "leave exactly nine native reader slots");
+    grants = b.generation;
+    opcode_edge(&h,13,tag);
+    execution_check(!h.failed && h.edges.length == 9 && h.edges.capacity == 9 && h.edges.storage == TemporalUseStorage.Full
+        && h.edges.reservation.bytes == allowance && b.generation == grants+1 && *opcode_user_head(&h,tag) == 9
+        && *opcode_user_head(&h,word) == 8 && h.edges.at(6).previous == 8 && h.edges.at(7).next == 7
+        && opcode_edge_operand(&h,8).producer == OpcodeInitialWord && work_budget_release(b,&held),
+        "the ninth reader widens directly and preserves both chains");
+    h.region = null;
+}
+
+// A detached table is private even on denial. Widen before installing
+// the first source that does not fit the staged writer representation.
+fn opcode_test_indexed_versions(b: WorkBudget*): void {
+    var h: TemporalOpcodeHistory = {budget:b, ..default};
+    defer opcode_history_close(&h);
+    opcode_binding(&h,10,opcode_word(2));
+    opcode_binding(&h,10,opcode_word(3));
+    opcode_binding(&h,20,opcode_word(4));
+    var staged: TemporalOpcodeHistory = {budget:b, ..default};
+    defer opcode_history_close(&staged);
+    execution_check(!h.failed && graph_copy_versions(&staged,&h,true)
+        && opcode_version_width(&h) == sizeof(TemporalVersionLink) && opcode_version_width(&staged) == 8
+        && staged.versions.length == 3 && opcode_version(&staged,1).previous == 1
+        && opcode_version(&staged,1).packed_source == opcode_pack_operand(opcode_word(3))
+        && opcode_index_bytes(&staged) == staged.versions.capacity*8
+        && staged.versions.reservation.bytes == compiler_buffer_allocation_size(opcode_index_bytes(&staged)),
+        "charge detached byte links by their actual width");
+    opcode_version_relink(&staged,1,0);
+    var tagged: TemporalVersionLink = {packed_source:opcode_pack_operand(opcode_word(OpcodeInitialWord)), previous:2};
+    var held: WorkReservation = default;
+    var slots = staged.versions.data;
+    var fits = opcode_version_fits(tagged);
+    execution_check(work_budget_reserve(b,0,0,b.bytes-b.used_bytes,&held)
+        && opcode_append_version(&staged,tagged) == fits && staged.versions.data == slots
+        && staged.versions.length == (fits ? 4 : 3) && opcode_version(&staged,1).previous == 0
+        && opcode_version(&h,1).previous == 1 && work_budget_release(b,&held),
+        "refused byte link widening preserves both chains and their owners");
+    if !fits { execution_check(opcode_append_version(&staged,tagged),"retry byte link promotion"); }
+    var clone: TemporalOpcodeHistory = {budget:b, ..default};
+    defer opcode_history_close(&clone);
+    execution_check(graph_copy_versions(&clone,&staged,true) && !clone.indexed_versions
+        && opcode_version(&clone,3).packed_source == tagged.packed_source
+        && opcode_version(&clone,3).previous == 2 && opcode_version(&clone,1).previous == 0,
+        "copy a previously widened table without truncating its tagged source");
+
+    // A read-only address cannot force expansion. Move a sparse head
+    // first, deny the dense reservation, then retry without inserting
+    // the region's new address or changing any accepted cell.
+    var bytes = b.used_bytes;
+    var owners = b.live;
+    var region: GraphRegion = default;
+    var r: TemporalOpcodeRepair = default;
+    var cells = &region.recorder.memory;
+    execution_check(opcode_moved_open(&h,&r.moved) && opcode_link_version(&h,&r.moved,0,0,1)
+        && cells.reserve(b,3),"prepare sparse version changes");
+    cells.length = 3;
+    cells.data[0] = {address:5, binding:opcode_pack_operand(opcode_word(1))};
+    cells.data[1] = {address:10, binding:opcode_region_binding(2)};
+    cells.data[2] = {address:20, binding:opcode_region_binding(3)};
+    graph_region_reserve_union(&h,&r,&region,true);
+    execution_check(!r.moved.dense && r.moved.bytes.capacity == 0
+        && work_budget_reserve(b,0,0,b.bytes-b.used_bytes,&held),"ignore a new address the region only reads");
+    cells.data[0].binding = opcode_region_binding(1);
+    graph_region_reserve_union(&h,&r,&region,true);
+    execution_check(!r.moved.dense && opcode_moved_head(&h,&r.moved,0) == 1 && h.memory.data[0].version == 2
+        && work_budget_release(b,&held),"denied union preserves the sparse map");
+    graph_region_reserve_union(&h,&r,&region,true);
+    execution_check(r.moved.dense && r.moved.bytes.length == 2 && r.moved.bytes.capacity >= 3
+        && r.moved.heads.entries.capacity == 0 && r.moved.bytes.data[0].address == 10
+        && opcode_moved_head(&h,&r.moved,0) == 1 && h.memory.data[0].version == 2,
+        "early reservation folds only existing heads and preserves old slot numbers");
+    execution_check(work_budget_reserve(b,0,0,b.bytes-b.used_bytes,&held)
+        && !opcode_set_previous(&h,&r.moved,2,0) && opcode_moved_previous(&h,&r.moved,2) == 1
+        && opcode_moved_head(&h,&r.moved,0) == 1 && work_budget_release(b,&held),
+        "a denied predecessor after union expansion leaves both chains intact");
+    opcode_moved_close(&r.moved);
+    cells.dispose();
+    execution_check(b.used_bytes == bytes && b.live == owners && h.memory.data[0].version == 2
+        && opcode_version(&h,1).previous == 1, "cancellation releases the union and preserves the accepted writer");
+}
+
+// Exercise the interpreter link layout independently of a guest's size.
+// The ordinary recorder keeps native slots even if its current producers fit.
+fn opcode_test_indexed_links(): void {
+    var budget: WorkBudget = default;
+    execution_check(work_budget_init(&budget, 1, 2*1024*1024, 1), "open interpreter link budget");
+    opcode_test_version_grants(&budget);
+    opcode_test_indexed_versions(&budget);
+    execution_check(budget.used_bytes == 0 && budget.live == 0, "release all staged version grants");
+    var maximum: TemporalUse = {packed_operand: OpcodeEdgeLimit, consumer: OpcodeEdgeLimit,
+        next: maxof(u32), previous: maxof(u32)};
+    var values: TemporalUse[2] = default;
+    values[1] = maximum;
+    var source: TemporalUses = {data: &values[0], length: 2, capacity: 2, ..default};
+    var table: TemporalUses = default;
+    execution_check(source.width() == sizeof(TemporalUse)
+        && opcode_copy_use_table(&table, &source, &budget, 2, opcode_interpreter_storage())
+        && table.width() == 16 && table.reservation.bytes == compiler_buffer_allocation_size(table.capacity*16),
+        "charge four u32 fields and the physical allocation header");
+    var edge = table.at(1);
+    execution_check(edge.packed_operand == maximum.packed_operand && edge.consumer == maximum.consumer
+        && edge.next == maximum.next && edge.previous == maximum.previous, "all 32 bits survive in every link field");
+    table.clear(1, 1);
+    execution_check(table.at(1).consumer == 0 && table.at(1).previous == 0, "clear by actual stride");
+    table.dispose();
+
+    if sizeof(usize) > sizeof(u32) {
+        for (var i: usize = 0 .. 2) {
+            values[1] = maximum;
+            if i == 0 { values[1].consumer++; }
+            else { values[1].packed_operand++; }
+            execution_check(!opcode_copy_use_table(&table, &source, &budget, 2, TemporalUseStorage.Indexed)
+                && table.data == null && budget.used_bytes == 0 && budget.live == 0,
+                "an oversized last link releases the replacement");
+        }
+    }
+    var h: TemporalOpcodeHistory = {budget: &budget, limit: 4, ..default};
+    h.edges.storage = opcode_interpreter_storage();
+    var producer = opcode_row(&h, TemporalOpcode.Constant, null, 31, 0);
+    var reader = opcode_row(&h, TemporalOpcode.Forward, null, 31, 0);
+    opcode_edge(&h, reader, opcode_word(producer));
+    opcode_edge(&h, reader, opcode_word(producer));
+    execution_check(!h.failed && h.edges.width() == 16 && h.edges.at(0).previous == 2 && h.edges.at(1).next == 1
+        && work_vector_push(&h.initial_users, &budget, convert(u32, 0)), "record two indexed subscriptions");
+    var tag = opcode_word(OpcodeInitialWord);
+    if opcode_pack_operand(tag) > OpcodeEdgeLimit {
+        // A fixed-size stable preview may also select a tagged producer.
+        // Its private replacement belongs to the preview until acceptance.
+        var preview: GraphTemporalRun = default;
+        preview.repair.resized = true;
+        preview.repair.resized_edges = h.edges.length;
+        execution_check(preview.repair.sources.push(&budget, tag), "stage a tagged source");
+        var before = h.edges.data;
+        var held: WorkReservation = default;
+        var reserved = budget.used_bytes;
+        execution_check(work_budget_reserve(&budget, 0, 0, budget.bytes-reserved, &held)
+            && !graph_prepare_links(&preview, &h) && preview.history.edges.data == null
+            && h.edges.data == before && work_budget_release(&budget, &held), "denied stable promotion retains accepted links");
+        execution_check(graph_prepare_links(&preview, &h) && preview.history.edges.storage == TemporalUseStorage.Full
+            && preview.history.edges.data != null && preview.history.edges.at(0).previous == 2
+            && graph_staged_index_bytes(&preview) == preview.history.edges.capacity*sizeof(TemporalUse),
+            "reserve wide stable links before publication");
+        opcode_history_close(&preview.history);
+        execution_check(budget.used_bytes == reserved && h.edges.data == before && h.edges.width() == 16,
+            "cancelling a wide preview retains the indexed owner");
+        opcode_repair_close(&preview.repair);
+        var prior = budget.used_bytes;
+        execution_check(work_budget_reserve(&budget, 0, 0, budget.bytes-prior, &held), "deny native promotion");
+        opcode_rebind_use(&h, 1, tag);
+        execution_check(h.failed && h.edges.data == before && h.edges.width() == 16
+            && opcode_edge_operand(&h, 0).producer == producer && h.edges.at(0).previous == 2
+            && h.edges.at(1).next == 1 && *opcode_user_head(&h, tag) == 0
+            && work_budget_release(&budget, &held) && budget.used_bytes == prior,
+            "a denied promotion retains both reader lists");
+        h.failed = false;
+    }
+    opcode_rebind_use(&h, 1, tag);
+    execution_check(!h.failed && h.edges.storage == TemporalUseStorage.Full && *opcode_user_head(&h, tag) == 1
+        && *opcode_user_head(&h, opcode_word(producer)) == 2 && h.edges.at(1).next == 0
+        && opcode_edge_operand(&h, 0).producer == OpcodeInitialWord,
+        "retry publishes the wide producer and removes only its displaced link");
+    opcode_history_close(&h);
+    execution_check(budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(&budget),
+        "dispose every interpreter link grant");
+}
+
 fn opcode_test_trim_recording(): void {
     var budget: WorkBudget = default;
     var bytes = compiler_buffer_allocation_size(512*sizeof(TemporalOccurrence));
@@ -3137,8 +3371,8 @@ fn opcode_test_trim_recording(): void {
         "limit region version growth");
     opcode_binding(&staged, 8, opcode_word(last));
     execution_check(!staged.failed && staged.versions.length == 9
-        && staged.versions.data[0].packed_source == opcode_pack_operand(opcode_word(last))
-        && staged.versions.data[8].packed_source == staged.versions.data[0].packed_source
+        && opcode_version(&staged, 0).packed_source == opcode_pack_operand(opcode_word(last))
+        && opcode_version(&staged, 8).packed_source == opcode_version(&staged, 0).packed_source
         && work_budget_release(&budget, &held), "grow the region byte versions within the remaining row budget");
     // Every operand lane, including the whole word, stays cached through
     // repeated reads. Two writes replace that source with a local chain.
@@ -3157,7 +3391,7 @@ fn opcode_test_trim_recording(): void {
         opcode_binding(&staged, address, init(TemporalOperand){producer: producer, lane: lane});
         var latest = opcode_region_operand(&staged, address);
         execution_check(!staged.failed && latest.producer == producer && latest.lane == lane
-            && staged.versions.data[first].previous == first && lookups == address+1,
+            && opcode_version(&staged, first).previous == first && lookups == address+1,
             "replace a cached operand with the newest local version");
     }
     // The first wide producer may follow an even or odd prefix.
@@ -3204,6 +3438,7 @@ fn opcode_test_trim_recording(): void {
     var run: GraphTemporalRun = { previous_rows:64, ..default };
     var history = &run.history;
     history.limit = 512; history.budget = &budget;
+    history.edges.storage = opcode_interpreter_storage();
     execution_check(opcode_rows_reserve(&history.rows, &budget, 600) && history.edges.reserve(&budget, 1024),
         "reserve a growing repair with spare rows and operands");
     for (var i: usize = 0; i < history.limit; i++) {
@@ -3211,7 +3446,7 @@ fn opcode_test_trim_recording(): void {
         if i != 0 { opcode_edge(history, id, opcode_word(1)); }
         execution_check(!history.failed && run.repair.dispatched.push(&budget, id), "record growth operands");
     }
-    var replacement = compiler_buffer_allocation_size(history.edges.length*sizeof(TemporalUse));
+    var replacement = compiler_buffer_allocation_size(history.edges.length*history.edges.width());
     execution_check(work_budget_reserve(&budget, 0, 0, budget.bytes-budget.used_bytes-replacement, &held),
         "leave room only for the live operands");
     var compact: TemporalCompaction = default;
@@ -3374,7 +3609,7 @@ fn opcode_test_sampled_writer_move(): void {
     execution_check(!h.failed && opcode_sample_writers(&h) && h.writer_samples.bindings.length == 2
         && opcode_moved_open(&h,&moved),"two search samples in a repeatedly written byte");
     var version = h.writer_samples.bindings.data[0] >> 1;
-    var id = opcode_unpack_operand(h.versions.data[version-1].packed_source).producer;
+    var id = opcode_unpack_operand(opcode_version(&h, version-1).packed_source).producer;
     var lane = convert(usize,TemporalWholeWord);
     execution_check(opcode_move_binding(&h,&moved,10,20,id,lane)
         && opcode_selected_byte(&h,&moved,10,id-1).producer == id-2
@@ -3385,7 +3620,7 @@ fn opcode_test_sampled_writer_move(): void {
         && opcode_selected_byte(&h,&moved,10,id+1).producer == id
         && opcode_selected_byte(&h,&moved,20,id+1).producer == 2
         && opcode_edit_find(&moved.sample_activity,1).value != 0, "reattach the original writer sample on undo");
-    var other = opcode_unpack_operand(h.versions.data[(h.writer_samples.bindings.data[1] >> 1)-1].packed_source).producer;
+    var other = opcode_unpack_operand(opcode_version(&h, (h.writer_samples.bindings.data[1] >> 1)-1).packed_source).producer;
     execution_check(opcode_move_binding(&h,&moved,10,20,other,lane) && opcode_move_binding(&h,&moved,10,20,id,lane),
         "move both samples out of their recorded byte");
     var left: usize = 1; var right: usize = 1;
@@ -3979,16 +4214,810 @@ fn opcode_test_thread_activation(req: DriverRequest*, width: u32, fast: bool): v
     }
 }
 
+// Every indexed call belongs to exactly one range. Check the order and
+// boundaries independently of the lookup, including after renumbering.
+fn opcode_check_call_ends(h: TemporalOpcodeHistory*): void {
+    var calls: usize = 0;
+    foreach (var &row in &h.rows) { if row.called != null { calls++; } }
+    execution_check(h.call_order.length == calls, "missing call in the ordered index");
+    var groups: usize = 0;
+    for (var i: usize = 0 .. calls) {
+        var id = convert(usize, h.call_order.data[i]);
+        var row = h.rows.at(id-1);
+        execution_check(row.called != null && (i == 0 || opcode_call_before(h, convert(usize, h.call_order.data[i-1]), id)),
+            "call order changed across placement or compaction");
+        if i+1 < calls {
+            var next = h.rows.at(convert(usize, h.call_order.data[i+1])-1);
+            if next.invocation == row.invocation && next.node == row.node
+                && opcode_thread_entry(next) == opcode_thread_entry(row) { continue; }
+        }
+        execution_check(groups < h.call_ends.length && convert(usize, h.call_ends.data[groups]) == i+1,
+            "wrong call group boundary");
+        groups++;
+    }
+    execution_check(h.call_ends.length == groups, "retained obsolete call groups");
+}
+
+fn opcode_test_call_groups(): void {
+    var budget: WorkBudget = default;
+    execution_check(work_budget_init(&budget, 1, 65536, 1), "open call group budget");
+    var prior: TemporalOpcodeHistory = {limit:32, budget:&budget, ..default};
+    var h: TemporalOpcodeHistory = default;
+    var nodes: u8[3] = default;
+    var sites: usize[7] = {0, 0, 2, 0, 0, 1, 2};
+    opcode_check_call_ends(&prior);
+    // Site 0 in the second row belongs to the first call's invocation.
+    // Place a new site and extend two different groups on either side.
+    for (var i: usize = 0 .. countof(sites)) {
+        var owner = i < 4 ? &prior : &h;
+        var id = opcode_row(owner, TemporalOpcode.Fixed, &nodes[sites[i]], 0, 0);
+        execution_check(id == i+1, "record call group fixture");
+        owner.rows.at(i).called = &nodes[0];
+        if i == 1 { owner.rows.at(i).invocation = 1; }
+        if i < 4 { execution_check(owner.call_order.push(&budget, convert(u32, id)), "record ordered call"); }
+        if i == 3 {
+            execution_check(opcode_freeze_calls(&prior), "order calls before grouping");
+            opcode_group_calls(&prior);
+            execution_check(graph_copy_index(&prior, &h) && h.call_ends.data != prior.call_ends.data,
+                "isolate copied call groups");
+        }
+    }
+    execution_check(graph_place_rows(&h, 4, 3, 3), "place calls between earlier visits");
+    opcode_check_call_ends(&prior);
+    // The copied index gains a long dormant tail at the first site.
+    for (var i: usize = 7 .. 23) {
+        var id = opcode_row(&h, TemporalOpcode.Fixed, &nodes[0], 0, 0);
+        execution_check(id == i+1, "append dormant call");
+        h.rows.at(i).called = &nodes[0];
+        opcode_set_dormant(&h, id, true);
+    }
+    execution_check(graph_place_rows(&h, 7, 7, 16), "place the dormant tail");
+    opcode_check_call_ends(&h);
+    var r: TemporalOpcodeRepair = default;
+    // Deny just the fourth group in the original owner. Its ordered
+    // calls have room to grow, so the new site must still be searchable.
+    execution_check(opcode_row(&prior, TemporalOpcode.Fixed, &nodes[1], 0, 0) == 5
+        && prior.call_order.reserve(&budget, 5), "make room for a fourth group");
+    prior.rows.at(4).called = &nodes[0];
+    var ends = &prior.call_ends;
+    opcode_resize_storage(bits(u8**, &ends.data), ends.length, &ends.capacity, sizeof(u32), &ends.reservation, &budget);
+    var denied: WorkReservation = default;
+    execution_check(ends.capacity == 3 && work_budget_reserve(&budget, 0, 0, budget.bytes-budget.used_bytes, &denied),
+        "bound call group growth");
+    execution_check(graph_place_rows(&prior, 4, 4, 1) && ends.length == 0 && prior.call_order.length == 5
+        && graph_later_call(&prior, &r, 0, bits(usize, &nodes[1]), 5) && work_budget_release(&budget, &denied),
+        "denied group growth hid an inserted call");
+    opcode_repair_open(&h, &r);
+    opcode_set_dormant(&h, 5, true);
+    opcode_set_flags(&r, 5, OpcodeControlToggle);
+    opcode_set_flags(&r, 4, OpcodeControlToggle);
+    var site = bits(usize, &nodes[0]);
+    r.inspected = 0;
+    execution_check(graph_later_call(&h, &r, 0, site, 1) && r.inspected == 3,
+        "searched a dormant tail instead of checking the first live call");
+    var counts: work_vector(FMCallCount) = default;
+    for (var pass: usize = 0 .. 2) {
+        if pass == 1 {
+            var other = opcode_index_bytes(&h)-h.call_ends.capacity*sizeof(u32);
+            h.call_ends.dispose();
+            var held: WorkReservation = default;
+            execution_check(work_budget_reserve(&budget, 0, 0, budget.bytes-budget.used_bytes, &held), "deny call index");
+            opcode_group_calls(&h);
+            execution_check(h.call_ends.length == 0 && opcode_index_bytes(&h) == other
+                && work_budget_release(&budget, &held), "denied groups must leave the ordered calls available");
+        }
+        counts.length = 0;
+        execution_check(graph_call_counts_to(&h, &r, 0, 4, &counts) && counts.length == 2
+            && counts.data[0].site == bits(void*, &nodes[0]) && counts.data[0].ordinal == 2
+            && counts.data[1].site == bits(void*, &nodes[2]) && counts.data[1].ordinal == 1
+            && graph_later_call(&h, &r, 0, site, 4) && !graph_later_call(&h, &r, 0, site, 5)
+            && graph_later_call(&h, &r, 1, site, 2) && !graph_later_call(&h, &r, 1, site, 3),
+            "call search crossed an invocation, missed a creation or counted a retirement");
+    }
+    counts.dispose();
+    opcode_repair_close(&r);
+    opcode_history_close(&h);
+    opcode_history_close(&prior);
+    execution_check(work_budget_dispose(&budget), "return call group storage");
+}
+
+// The first two old tries use the only signal that could return one
+// now. The later tries use another handle, with the same recorded result.
+fn opcode_test_sync_boundary(k: IMFibers*, left: u64, right: u64): void {
+    var h: TemporalOpcodeHistory = {limit:16, ..default}; defer opcode_history_close(&h);
+    var r: TemporalOpcodeRepair = default;
+    var site: u8 = 0;
+    opcode_row(&h, TemporalOpcode.Constant, null, 0, 0);
+    var a = opcode_row(&h, TemporalOpcode.Constant, null, left, 0);
+    var b = opcode_row(&h, TemporalOpcode.Constant, null, right, 0);
+    var op = convert(usize, bits(u8, IMSyncOp.SignalTry));
+    var visits: usize[4] = default;
+    for (var i: usize = 0 .. countof(visits)) {
+        var id = opcode_row(&h, TemporalOpcode.Fixed, &site, 1, op);
+        opcode_arg(&h, id, i < 2 ? a : b);
+        opcode_sync_change(&h, &site, id, true);
+        visits[i] = id;
+    }
+    execution_check(!h.failed && graph_schedule_possible(null, &h, &r, k, &site, 0, visits[0])
+        && !graph_schedule_possible(null, &h, &r, k, &site, 0, visits[1]),
+        "a repeated handle only represents the visits past the last disagreement");
+    var changed: TemporalOpcodeHistory = default; defer opcode_history_close(&changed);
+    execution_check(graph_copy_index(&h, &changed), "copy the uniform tail");
+    opcode_sync_changed(&changed, &site);
+    execution_check(graph_schedule_possible(null, &changed, &r, k, &site, 0, visits[1]),
+        "a touched operand left a stale suffix proof");
+
+    // A newer ID inserted between the final two visits changes the
+    // boundary, while the maximum stays at the same operation.
+    var inner = opcode_row(&h, TemporalOpcode.Fixed, &site, 1, op);
+    opcode_arg(&h, inner, a);
+    execution_check(!h.failed && graph_place_rows(&h, visits[3], visits[2], 1), "place an interior handle");
+    opcode_sync_change(&h, &site, inner, true);
+    execution_check(graph_schedule_possible(null, &h, &r, k, &site, 0, visits[2])
+        && !graph_schedule_possible(null, &h, &r, k, &site, 0, opcode_position(&h, inner)),
+        "an inserted disagreement must narrow the suffix in occurrence order");
+    var slot = opcode_sync_slot(&h.sync_nodes, &site);
+    execution_check(h.sync_nodes.data[slot].earlier == convert(u32, visits[1]), "remember the earlier disagreement");
+    {
+        var copy: TemporalOpcodeHistory = default; defer opcode_history_close(&copy);
+        execution_check(graph_copy_index(&h, &copy), "copy the tail before a changed input");
+        opcode_sync_changed(&copy, &site);
+        execution_check(copy.sync_nodes.data[slot].earlier == OpcodeSyncMixed
+            && graph_schedule_possible(null, &copy, &r, k, &site, 0, opcode_position(&copy, inner)),
+            "a changed input invalidates both cutoffs");
+    }
+    {
+        var copy: TemporalOpcodeHistory = default; defer opcode_history_close(&copy);
+        execution_check(graph_copy_index(&h, &copy), "copy both cutoffs");
+        opcode_set_dormant(&copy, visits[1], true);
+        opcode_sync_change(&copy, &site, visits[1], false);
+        execution_check(copy.sync_nodes.data[slot].earlier == OpcodeSyncMixed
+            && !graph_schedule_possible(null, &copy, &r, k, &site, 0, opcode_position(&copy, inner)),
+            "retiring the earlier cutoff must preserve only the shorter proof");
+        opcode_set_dormant(&copy, inner, true);
+        opcode_sync_change(&copy, &site, inner, false);
+        execution_check(graph_schedule_possible(null, &copy, &r, k, &site, 0, visits[0]),
+            "a removed earlier visit cannot be promoted");
+    }
+    {
+        var copy: TemporalOpcodeHistory = default; defer opcode_history_close(&copy);
+        execution_check(graph_copy_index(&h, &copy), "copy the tail before a different append");
+        var end = opcode_row(&copy, TemporalOpcode.Fixed, &site, 1, op);
+        opcode_arg(&copy, end, a);
+        execution_check(!copy.failed && graph_place_rows(&copy, inner, inner, 1), "append a new maximum");
+        opcode_sync_change(&copy, &site, end, true);
+        execution_check(copy.sync_nodes.data[slot].earlier == OpcodeSyncMixed
+            && copy.sync_nodes.data[slot].boundary == convert(u32, visits[3]), "a new outcome invalidates the previous proof");
+        opcode_set_dormant(&copy, end, true);
+        opcode_sync_change(&copy, &site, end, false);
+        execution_check(copy.sync_nodes.data[slot].last == 0 && copy.sync_nodes.data[slot].boundary == OpcodeSyncMixed,
+            "a removed maximum cannot represent the remaining suffix");
+    }
+    // The newer ID precedes inner in occurrence order. A promotion
+    // cannot skip this disagreement when inner retires.
+    var between = opcode_row(&h, TemporalOpcode.Fixed, &site, 1, op);
+    opcode_arg(&h, between, a);
+    execution_check(!h.failed && graph_place_rows(&h, inner, visits[2], 1), "narrow the earlier interval");
+    opcode_sync_change(&h, &site, between, true);
+    opcode_set_dormant(&h, inner, true);
+    opcode_sync_change(&h, &site, inner, false);
+    execution_check(graph_schedule_possible(null, &h, &r, k, &site, 0, visits[1])
+        && !graph_schedule_possible(null, &h, &r, k, &site, 0, opcode_position(&h, between)),
+        "promote the latest surviving disagreement in occurrence order");
+    opcode_set_dormant(&h, between, true);
+    opcode_sync_change(&h, &site, between, false);
+    execution_check(graph_schedule_possible(null, &h, &r, k, &site, 0, visits[1]),
+        "a retired cutoff cannot prove the rest of the site");
+}
+
+// The old try consumed the left token. Its candidate edge now reads
+// the right signal. Only the old edge can rule equality in or out.
+fn opcode_test_sync_outcome(): void {
+    var k = im_fibers_create(null);
+    execution_check(k != null, "create an outcome query scheduler");
+    defer im_fibers_dispose(k);
+    var left: u64 = 0;
+    var right: u64 = 0;
+    var value: u64 = 0;
+    execution_check(im_fibers_apply_at(k, null, IMSyncOp.SignalOpen, 0, &left) == IMSyncDone
+        && im_fibers_apply_at(k, null, IMSyncOp.SignalOpen, 0, &right) == IMSyncDone
+        && im_fibers_apply_at(k, null, IMSyncOp.SignalPost, left, &value) == IMSyncDone,
+        "prepare two signals with just the left token");
+    opcode_test_sync_boundary(k, left, right);
+    var site: u8 = 0;
+    var prior: TemporalOpcodeHistory = {limit:8, ..default}; defer opcode_history_close(&prior);
+    var h: TemporalOpcodeHistory = default; defer opcode_history_close(&h);
+    opcode_row(&prior, TemporalOpcode.Constant, null, 0, 0);
+    var a = opcode_row(&prior, TemporalOpcode.Constant, null, left, 0);
+    var b = opcode_row(&prior, TemporalOpcode.Constant, null, right, 0);
+    var op = convert(usize, bits(u8, IMSyncOp.SignalTry));
+    var id = opcode_row(&prior, TemporalOpcode.Fixed, &site, 1, op);
+    opcode_arg(&prior, id, a);
+    opcode_sync_change(&prior, &site, id, true);
+    execution_check(!prior.failed && graph_copy_index(&prior, &h), "copy a recorded try");
+    opcode_rebind_use(&h, convert(usize, h.rows.at(id-1).first)+1, opcode_word(b));
+    var r: TemporalOpcodeRepair = {recorded:&prior, ..default};
+    execution_check(!h.failed && graph_schedule_operand(&h, &r, id, false) == right
+        && graph_schedule_operand(&h, &r, id, true) == left
+        && graph_schedule_possible(null, &h, &r, k, &site, 0, 1)
+        && !graph_schedule_possible(null, &h, &r, k, &site, 1, 1),
+        "tested the new handle or crossed a different invocation");
+    r.recorded = null;
+    execution_check(!graph_schedule_possible(null, &h, &r, k, &site, 0, 1), "ignored an impossible recorded return");
+    var next = opcode_row(&h, TemporalOpcode.Fixed, &site, 1, op);
+    opcode_arg(&h, next, a);
+    opcode_sync_change(&h, &site, next, true);
+    execution_check(!h.failed && graph_schedule_possible(null, &h, &r, k, &site, 0, 1),
+        "one incompatible visit excluded a repeated site");
+    var alias = opcode_row(&h, TemporalOpcode.Constant, null, right, 0);
+    var third = opcode_row(&h, TemporalOpcode.Fixed, &site, 1, op);
+    opcode_arg(&h, third, alias);
+    opcode_sync_change(&h, &site, third, true);
+    execution_check(!h.failed && graph_schedule_possible(null, &h, &r, k, &site, 0, 1)
+        && !graph_schedule_possible(null, &h, &r, k, &site, 0, next),
+        "an interior handle with a possible result belongs only to its suffix");
+    opcode_set_dormant(&h, next, true);
+    opcode_sync_change(&h, &site, next, false);
+    execution_check(!graph_schedule_possible(null, &h, &r, k, &site, 0, 1)
+        && im_fibers_apply_at(k, null, IMSyncOp.SignalPost, right, &value) == IMSyncDone
+        && graph_schedule_possible(null, &h, &r, k, &site, 1, 1)
+        && im_fibers_apply_at(k, null, IMSyncOp.SignalTry, right, &value) == IMSyncDone && value == 1,
+        "grouped by producer identity or required the sample's frame on a repeated site");
+    var fourth = opcode_row(&h, TemporalOpcode.Fixed, &site, 1, op);
+    opcode_arg(&h, fourth, b);
+    // Two new visits can publish together. A touched older visit or a
+    // changed producer on either edge must not prove a uniform suffix.
+    {
+        var edits: TemporalEditRows = default;
+        defer edits.entries.dispose();
+        defer edits.buckets.dispose();
+        var sample = opcode_edit_touch(&edits, third);
+        execution_check(sample != null, "prepare a newly published sample");
+        sample.flags = OpcodeControlToggle;
+        execution_check(opcode_sync_same(&h, third, fourth, &edits, third-1)
+            && !opcode_sync_same(&h, third, fourth, &edits, third), "a prior sample still has work pending");
+        sample.flags = 0;
+        execution_check(!opcode_sync_same(&h, third, fourth, &edits, third-1), "a new sample needs a published activation");
+        sample.flags = OpcodeControlToggle;
+        var changed = opcode_edit_touch(&edits, alias);
+        execution_check(changed != null, "prepare the sample producer");
+        changed.changed = true;
+        execution_check(!opcode_sync_same(&h, third, fourth, &edits, third-1), "the sample producer is changing");
+        changed.changed = false;
+        changed = opcode_edit_touch(&edits, b);
+        execution_check(changed != null, "prepare the other producer");
+        changed.changed = true;
+        execution_check(!opcode_sync_same(&h, third, fourth, &edits, third-1), "the other producer is changing");
+    }
+    opcode_sync_change(&h, &site, fourth, true);
+    opcode_set_dormant(&h, fourth, true);
+    opcode_sync_change(&h, &site, fourth, false);
+    execution_check(!h.failed && !graph_schedule_possible(null, &h, &r, k, &site, 0, 1),
+        "retiring the last visit lost a surviving outcome witness");
+    opcode_sync_changed(&h, &site);
+    execution_check(graph_schedule_possible(null, &h, &r, k, &site, 0, 1),
+        "a carried edit used a stale outcome witness");
+    execution_check(im_fibers_may_return(k, IMSyncOp.SignalTry, 0, 1)
+        && im_fibers_may_return(k, IMSyncOp.ThreadStart, 0, 0)
+        && !im_fibers_may_return(k, IMSyncOp.ThreadStart, 0, left)
+        && !im_fibers_may_return(k, IMSyncOp.GateOpen, 0, right)
+        && !im_fibers_may_return(k, IMSyncOp.SignalOpen, 0, left)
+        && k.objects.length == 2 && k.fibers.length == 1 && k.nested.length == 1
+        && k.ready.length == 0 && k.objects.data[1].count == 0
+        && im_fibers_apply_at(k, null, IMSyncOp.SignalTry, left, &value) == IMSyncDone && value == 1
+        && !im_fibers_may_return(k, IMSyncOp.SignalTry, left, 1),
+        "the query changed the scheduler or mistook a fault for proof");
+}
+
+fn opcode_test_control_groups(): void {
+    var h: TemporalOpcodeHistory = default;
+    defer opcode_history_close(&h);
+    h.children.enabled = true;
+    // Grow on both sides of a gap, including insertions before old IDs.
+    for (var i: usize = 0 .. 65) {
+        var guard = (i%2 == 0 ? i/2 : 65-i/2-1)*3+1;
+        execution_check(opcode_control_add(&h, guard, guard+1), "record a sparse guard");
+    }
+    for (var key: usize = 0 .. 196) {
+        var at = opcode_control_group(&h, key);
+        var head = opcode_control_head(&h, key);
+        execution_check(at == (key+1)/3 && (head != 0) == (key%3 == 1)
+            && (head == 0 || convert(usize, h.children.spans.data[head-1].first) == key+1), "wrong guard or insertion rank");
+    }
+    for (var key: usize = 1 .. 194) {
+        execution_check(opcode_control_add(&h, key, key+1), "fill the gaps between sparse guards");
+    }
+    for (var key: usize = 1 .. 194) {
+        execution_check(opcode_control_group(&h, key) == key-1, "wrong rank in dense guards");
+    }
+}
+
+// Index growth, deletion through probe clusters and a contraction to one
+// node. The row IDs below are in the identity order of a cold history.
+fn opcode_test_sync_sites(): void {
+    opcode_test_control_groups();
+    opcode_test_sync_outcome();
+    var budget: WorkBudget = default;
+    execution_check(work_budget_init(&budget, 1, 65536, 1), "open synchronization site budget");
+    var h: TemporalOpcodeHistory = {budget:&budget, ..default};
+    var sites: u8[130] = default;
+    var before = opcode_index_bytes(&h);
+    for (var i: usize = 0 .. 129) { opcode_sync_change(&h, &sites[i], i+1, true); }
+    execution_check(h.sync_distinct == 129 && h.sync_nodes.length == 512
+        && opcode_index_bytes(&h) == before+h.sync_nodes.capacity*sizeof(TemporalSyncSite)
+        && !opcode_sync_may_follow(&h, &sites[129], 0), "lost exact synchronization sites");
+    var denied: TemporalOpcodeHistory = {budget:&budget, live_sync:h.live_sync, ..default};
+    var held: WorkReservation = default;
+    execution_check(work_budget_reserve(&budget, 0, 0, budget.bytes-budget.used_bytes, &held), "reserve site copy budget");
+    opcode_sync_copy(&denied, &h);
+    execution_check(denied.sync_nodes.length == 0 && work_budget_release(&budget, &held), "deny site copy");
+    opcode_sync_change(&denied, &sites[129], 130, true);
+    execution_check(opcode_sync_may_follow(&denied, &sites[0], 0), "partial synchronization index hid a visit");
+    opcode_history_close(&denied);
+    for (var i: usize = 0 .. 128) {
+        execution_check(opcode_sync_may_follow(&h, &sites[i], i) && !opcode_sync_may_follow(&h, &sites[i], i+1),
+            "lost a later site or searched before the boundary");
+        opcode_sync_change(&h, &sites[i], i+1, false);
+        execution_check(!opcode_sync_may_follow(&h, &sites[i], 0), "retained a retired synchronization site");
+    }
+    opcode_sync_trim(&h);
+    opcode_sync_change(&h, &sites[128], 130, true);
+    execution_check(h.sync_nodes.length == 8 && h.sync_distinct == 1 && h.live_sync == 2
+        && opcode_sync_may_follow(&h, &sites[128], 129) && !opcode_sync_may_follow(&h, &sites[128], 130),
+        "retained the large index or skipped a later occurrence");
+    opcode_sync_change(&h, &sites[128], 130, false);
+    execution_check(opcode_sync_may_follow(&h, &sites[128], 128), "a removed maximum hid an earlier live visit");
+    opcode_sync_change(&h, &sites[128], 129, false);
+    execution_check(h.live_sync == 0 && opcode_index_bytes(&h) == before, "empty schedule retained its site table");
+    opcode_history_close(&h);
+    execution_check(work_budget_dispose(&budget), "return synchronization site storage");
+}
+
 // Removing a balanced pair of operations lets the new arm rejoin
 // before the first shared post. A long tail must remain unindexed.
 // The initial insertion sees two sites absent from the old history.
 // Repeat with every bit set so that the first new post misses and a
 // later one has to find the continuation through the full index.
 fn opcode_test_thread_search(req: DriverRequest*, width: u32, fast: bool): void {
-    var source = "import tower; import library.platform; extern fn work_signal_open(): void*; extern fn work_signal_close(signal: void*): void; extern fn work_signal_post(signal: void*): void; extern fn work_signal_try(signal: void*): bool; var key: u8 = 0; platform_read(0, &key, 1); var gate = work_signal_open(); if key == 65 { work_signal_post(gate); work_signal_try(gate); } work_signal_post(gate); var out: u8 = 48; for (var i: usize = 0 .. 64) { if work_signal_try(gate) { out++; } work_signal_post(gate); } work_signal_close(gate); for (var j: usize = 0 .. 32) { out = out ^ 1; } platform_write(1, &out, 1);";
+    opcode_test_thread_search_case(req, width, fast, false, false);
+    var fewer = opcode_test_thread_search_case(req, width, fast, true, true);
+    var more = opcode_test_thread_search_case(req, width, fast, true, false);
+    // The four differing call sites can sort differently between compiles.
+    // Each searches at most seven old groups (five key probes plus an edge).
+    execution_check(more <= fewer+4*6, "unrelated later calls widened the first schedule match");
+    opcode_test_thread_outcome(req, width, fast, true, false);
+    opcode_test_thread_outcome(req, width, fast, false, false);
+    opcode_test_thread_outcome(req, width, fast, true, true);
+    opcode_test_thread_outcome(req, width, fast, false, true);
+    opcode_test_thread_mixed(req, width, fast, true, false, false);
+    opcode_test_thread_mixed(req, width, fast, false, false, false);
+    opcode_test_thread_mixed(req, width, fast, true, true, false);
+    opcode_test_thread_mixed(req, width, fast, false, false, true);
+    opcode_test_thread_mixed(req, width, fast, true, true, true);
+    opcode_test_thread_suspended(req, width, fast);
+}
+
+// A root thread start and its worker entry share the call node and
+// invocation. Graph numbers them in separate sequences. Fast records
+// only the worker entry as a call. The history digest omits Fixed.detail.
+fn opcode_start_ordinals(h: TemporalOpcodeHistory*, fast: bool, count: usize): u64 {
+    var site: void* = null;
+    var starts: usize = 0;
+    var workers: usize = 0;
+    var first: u64 = 0;
+    for (var at: usize = 1; at <= h.rows.length; at++) {
+        var id = opcode_at(h, at);
+        var row = h.rows.at(id-1);
+        if row.dormant { continue; }
+        if graph_sync_row(row) && bits(IMSyncOp, convert(u8, row.detail)) == IMSyncOp.ThreadStart {
+            if site == null { site = row.node; }
+            starts++;
+            execution_check(row.node == site && row.value != 0 && starts == workers+1 && graph_op_frame(h, id) == 0,
+                "every root start must succeed at the same site");
+            if !fast {
+                var call = h.rows.at(graph_op_first(h, id)-1);
+                execution_check(call.kind == TemporalOpcode.Fixed && call.node == site && call.called != null
+                    && sem_get(call.called).external && call.detail == starts, "wrong root start ordinal");
+            }
+        } else if site != null && row.node == site && row.called != null && !sem_get(row.called).external {
+            workers++;
+            execution_check(row.kind == TemporalOpcode.Fixed && row.invocation == 0 && workers == starts
+                && row.detail == workers, "wrong worker entry ordinal at the root start site");
+            if workers == 1 { first = opcode_public_id(h, id); }
+        }
+    }
+    execution_check(starts == count && workers == count && first != 0, "one worker entry per successful start");
+    return first;
+}
+
+fn opcode_test_thread_start_ordinals(req: DriverRequest*, width: u32, fast: bool, compact: bool): void {
+    // Keep enough unchanged work to leave retired calls in place on
+    // insertion. Then shrink and insert again across forced compactions.
+    var source = "import tower; import library.platform; extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*; extern fn work_thread_close(thread: void*): void; extern fn work_signal_open(): void*; extern fn work_signal_close(signal: void*): void; extern fn work_signal_post(signal: void*): void; extern fn work_signal_try(signal: void*): bool; fn worker(arg: void*): void* { work_signal_post(arg); return null; } var out: u8 = 48; for (var p: usize = 0 .. 768) { out = out ^ 1; } var key: u8 = 0; platform_read(0, &key, 1); var gate = work_signal_open(); for (var i: usize = 0 .. 2) { if i == 0 || key == 50 { var thread = work_thread_start(gate, worker); work_thread_close(thread); } } if work_signal_try(gate) { out++; } if work_signal_try(gate) { out++; } work_signal_close(gate); platform_write(1, &out, 1);";
+    execution_fixture_input(req, "thread_start_ordinals.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    opcode_compile_editable(req, &session, source, width, fast, "record repeated root thread starts");
+    var graph = session.graph_temporal;
+    var images: u8*[4] = {"1", "2", "1", "2"};
+    var retained: u64 = 0;
+    for (var i: usize = 0 .. countof(images)) {
+        var image = images[i];
+        var rebuild = i != 0 && (compact || i >= 2);
+        graph.rebuild_share = rebuild ? ~convert(usize, 0) : 0;
+        opcode_test_revision(&session, 1, convert(u32, i+1), image, "insert or undo the second root start");
+        opcode_thread_oracle(&session, image, 400000);
+        var fresh: ExecutionSession = default; defer opcode_oracle_close(&fresh);
+        opcode_fresh_session(&fresh, &session);
+        opcode_test_revision(&fresh, 1, 1, image, "fresh root starts");
+        var run = graph.accepted;
+        var cold = fresh.graph_temporal.accepted;
+        opcode_compare_history(run, cold);
+        opcode_check_call_ends(&cold.history);
+        opcode_check_call_ends(&run.history);
+        execution_check(execution_text(&run.output, image), "each worker must post once");
+        opcode_start_ordinals(&cold.history, fast, i%2+1);
+        var first = opcode_start_ordinals(&run.history, fast, i%2+1);
+        if i == 0 { retained = first; continue; }
+        execution_check(first == retained, "retain the first worker through edits to the second");
+        execution_check(run.compacted == rebuild && (rebuild || run.history.dead_rows != 0),
+            "check root ordinals with retired calls and after compaction");
+    }
+}
+
+// The worker is waiting in a zero-byte helper before the decision.
+// Distinct post and join sites keep the arm from rejoining until the
+// waiting worker has resumed, written the new marker and returned.
+fn opcode_test_thread_suspended(req: DriverRequest*, width: u32, fast: bool): void {
+    // A Foundation call passes the handle directly. Tower expression
+    // lowering gives the same argument a temporary in the helper frame.
+    var source = "import foundation; extern fn platform_read(stream: u32, data: u8*, length: usize): i64; extern fn platform_write(stream: u32, data: u8*, length: usize): i64; extern fn work_thread_start(argument: void*, entry: function(void*, void*)): void*; extern fn work_thread_close(thread: void*): void; extern fn work_signal_open(): void*; extern fn work_signal_close(signal: void*): void; extern fn work_signal_post(signal: void*): void; extern fn work_signal_wait(signal: void*): void; var key: u8 = 0; platform_read(0, &key, 1); var gate: void* = work_signal_open(); var ready: u8 = 0; var done: u8 = 0; var marker: u8 = 0; fn parked(): void { work_signal_wait(gate); } fn worker(arg: void*): void* { var wrong: bool = arg != gate; if wrong { trap(\"Wrong gate\", 0); } ready = 1; parked(); done = marker; platform_write(1, &done, 1); return null; } var thread: void* = work_thread_start(gate, worker); var late: bool = ready != 1; if late { trap(\"Worker did not run\", 0); } var early: bool = done != 0; if early { trap(\"Worker did not wait\", 0); } var choose: bool = key == 65; if choose { marker = 65; work_signal_post(gate); work_thread_close(thread); } else { marker = 66; work_signal_post(gate); work_thread_close(thread); } var failed: bool = done != key; if failed { trap(\"Worker did not complete\", 0); } work_signal_close(gate);";
+    execution_fixture_input(req, "thread_suspended.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    opcode_compile_editable(req, &session, source, width, fast, "record a waiting worker in an empty frame");
+    var graph = session.graph_temporal;
+    var images: u8*[3] = {"B", "A", "B"};
+    var block: u64 = 0;
+    var branch: u64 = 0;
+    var arm: u64 = 0;
+    var writer: u64 = 0;
+    for (var i: usize = 0 .. countof(images)) {
+        var regions = graph.schedule_regions;
+        if i == 1 { graph.rebuild_share = ~convert(usize, 0); }
+        opcode_test_revision(&session, 1, convert(u32, i+1), images[i], "resume a worker from its empty frame");
+        opcode_thread_oracle(&session, images[i], 70000);
+        opcode_check_fresh_history(&session, images[i]);
+        var run = graph.accepted;
+        var h = &run.history;
+        var wait: usize = 0;
+        var decision: usize = 0;
+        var post: usize = 0;
+        var join: usize = 0;
+        var close: usize = 0;
+        for (var at: usize = 1; at <= h.rows.length; at++) {
+            var id = opcode_at(h, at);
+            var row = h.rows.at(id-1);
+            if row.dormant || !graph_sync_row(row) { continue; }
+            var op = bits(IMSyncOp, convert(u8, row.detail));
+            if op == IMSyncOp.SignalWait {
+                wait = id;
+            } else if op == IMSyncOp.SignalPost {
+                decision = h.rows.at(graph_op_first(h, id)-1).control;
+                post = at;
+            } else if op == IMSyncOp.ThreadJoin { join = at; }
+            else if op == IMSyncOp.SignalClose { close = at; }
+        }
+        execution_check(run.writes.length == 1 && execution_text(&run.output, images[i]), "the resumed worker writes the selected marker");
+        var write = run.writes.data[0].occurrence;
+        execution_check(wait != 0 && decision != 0 && opcode_position(h, wait) < opcode_position(h, decision)
+            && opcode_position(h, decision) < post && post < join && join < opcode_position(h, write)
+            && opcode_position(h, write) < close, "wait before the decision and finish the worker during the join");
+        var k = im_fibers_create(h.budget);
+        execution_check(k != null, "allocate the decision schedule");
+        defer im_fibers_dispose(k);
+        var scratch: TemporalOpcodeRepair = default;
+        var derived: GraphDerived = default;
+        var error = graph_schedule_derive(graph, h, &scratch, k, opcode_position(h, decision), 1, h.rows.length, decision, null, &derived);
+        execution_check(error == null && derived.running == 1 && k.fibers.length == 2,
+            error ?? "the entry is deciding while its worker is live");
+        var worker = &k.fibers.data[1];
+        execution_check(worker.state == IMFiberState.Blocked && worker.place == wait, "the worker must be suspended at the wait");
+        var frame = graph_op_frame(h, wait);
+        execution_check(frame != 0, "the wait must have an owning invocation");
+        var helper = h.rows.at(frame-1);
+        execution_check(helper.invocation != 0 && helper.invocation == worker.spawn, "the helper must be called directly from the worker");
+        execution_check(helper.called != null && sem_get(helper.called).frame_size == 0, "the parked frame must be empty");
+        if i == 0 { block = opcode_public_id(h, wait); branch = opcode_public_id(h, decision); }
+        var guard = h.rows.at(decision-1);
+        execution_check(guard.kind == TemporalOpcode.Guard && branch != 0 && branch == opcode_public_id(h, decision)
+            && (i == 0 || guard.value != arm), "the edited decision selects the opposite arm");
+        arm = guard.value;
+        execution_check(block != 0 && block == opcode_public_id(h, wait) && writer != opcode_public_id(h, write)
+            && (i == 0 || graph.schedule_regions == regions+1) && graph.schedule_twice == 0 && graph.schedule_backward == 0,
+            "resume after the retained wait without running it again");
+        writer = opcode_public_id(h, write);
+    }
+}
+
+// Try the actual third visit with one ambiguity at a time on a private
+// copy. Losing either frame proof must keep ordinary search available.
+fn opcode_test_sync_frame(from: TemporalOpcodeHistory*, id: usize, fast: bool): void {
+    var history: TemporalOpcodeHistory = default; defer opcode_history_close(&history);
+    execution_check(graph_copy_index(from, &history), "copy the third visit and its frame indexes");
+    var h = &history;
+    var r: TemporalOpcodeRepair = default;
+    var node = h.rows.at(id-1).node;
+    var fourth: usize = 0;
+    for (var at = opcode_position(h, id)+1; at <= h.rows.length; at++) {
+        var next = opcode_at(h, at);
+        var row = h.rows.at(next-1);
+        if !row.dormant && row.node == node && graph_sync_row(row) { fourth = next; break; }
+    }
+    execution_check(fourth != 0 && fourth != id, "the fourth visit must follow the third");
+    if !fast {
+        var frame: IMFrame = default; defer frame.call_counts.dispose();
+        execution_check(frame.call_counts.push(h.budget, init(IMEntry){key:convert(u64, bits(usize, node)), value:2})
+            && graph_schedule_ordinal_visit(h, &r, &frame, node) == id, "the old third call has two predecessors");
+        frame.invocation = 1;
+        execution_check(graph_schedule_ordinal_visit(h, &r, &frame, node) == 0, "another activation cannot use this call count");
+        frame.invocation = 0;
+        frame.call_counts.data[0].value = 3;
+        execution_check(graph_schedule_ordinal_visit(h, &r, &frame, node) == fourth, "three preceding calls select the fourth visit");
+        frame.call_counts.data[0].value = (convert(u64, 1) << 32)+2;
+        execution_check(graph_schedule_ordinal_visit(h, &r, &frame, node) == 0, "a large count cannot wrap to the third call");
+        frame.call_counts.data[0].value = 2;
+        var last = convert(usize, h.sync_nodes.data[opcode_sync_slot(&h.sync_nodes, node)].last);
+        var final = graph_op_first(h, last);
+        opcode_repair_open(h, &r);
+        defer opcode_repair_close(&r);
+        opcode_set_flags(&r, final, OpcodeControlToggle);
+        execution_check(graph_schedule_ordinal_visit(h, &r, &frame, node) == 0, "a retiring group end cannot prove a count mismatch");
+        opcode_set_flags(&r, final, 0);
+        var start = opcode_call_begin(h, graph_call_group(h, &r, 0, bits(usize, node)));
+        opcode_set_flags(&r, convert(usize, h.call_order.data[start]), OpcodeControlToggle);
+        execution_check(graph_schedule_ordinal_visit(h, &r, &frame, node) == 0, "a pending hole changes the required ordinal");
+        return;
+    }
+    var control = h.rows.at(id-1).control;
+    var branch = *h.rows.at(control-1);
+    var guard: FMGuard = {previous:branch.control, pc:graph_fast_pc(h, control), ..default};
+    execution_check(graph_schedule_guard_visit(h, &r, &guard, 0, 0, node) == id
+        && graph_schedule_guard_visit(h, &r, &guard, 1, 0, node) == 0, "Fast requires the top guard of the same activation");
+    guard.previous = control;
+    execution_check(graph_schedule_guard_visit(h, &r, &guard, 0, 0, node) == fourth, "the next parent selects the fourth visit");
+    guard.previous = id;
+    execution_check(graph_schedule_guard_visit(h, &r, &guard, 0, 0, node) == 0, "a thread operation cannot own that guard");
+    guard.previous = branch.control;
+    guard.pc++;
+    execution_check(graph_schedule_guard_visit(h, &r, &guard, 0, 0, node) == 0, "Fast requires the matching branch instruction");
+    guard.pc--;
+    h.control = control;
+    var extra = opcode_row(h, TemporalOpcode.Fixed, node, 0, h.rows.at(id-1).detail);
+    execution_check(extra != 0 && graph_schedule_guard_visit(h, &r, &guard, 0, 0, node) == 0, "a second operation keeps ordinary search");
+    opcode_repair_open(h, &r);
+    defer opcode_repair_close(&r);
+    opcode_set_flags(&r, extra, OpcodeControlToggle);
+    execution_check(graph_schedule_guard_visit(h, &r, &guard, 0, 0, node) == 0, "a pending retirement is still a published old alternative");
+    opcode_set_flags(&r, extra, 0);
+    opcode_set_dormant(h, extra, true);
+    execution_check(graph_schedule_guard_visit(h, &r, &guard, 0, 0, node) == id, "a dormant operation is no alternative");
+    h.control = branch.control;
+    var sibling = opcode_row(h, TemporalOpcode.Guard, branch.node, 0, 0);
+    execution_check(sibling != 0 && h.instructions.reserve(h.budget, sibling), "prepare another guard under the same parent");
+    while h.instructions.length < sibling { h.instructions.data[h.instructions.length++] = 0; }
+    h.instructions.data[sibling-1] = guard.pc+1;
+    execution_check(graph_schedule_guard_visit(h, &r, &guard, 0, 0, node) == 0, "a sibling at the same instruction must remain eligible");
+}
+
+// Only round two changes. Later successes on rounds three and five
+// leave both outcomes in the old suffix, beyond the changed operation.
+fn opcode_test_thread_mixed(req: DriverRequest*, width: u32, fast: bool, short: bool, nested: bool, later: bool): void {
+    var head = "import tower; import library.platform; extern fn work_signal_open(): void*; extern fn work_signal_close(signal: void*): void; extern fn work_signal_post(signal: void*): void; extern fn work_signal_try(signal: void*): bool; ";
+    var open = nested ? "fn run(): void { " : "";
+    var body = "var key: u8 = 0; platform_read(0, &key, 1); var gate = work_signal_open(); var out: u8 = 48; for (var i: usize = 0 .. ";
+    var rounds = short ? "16" : "64";
+    var posts = later ? ") { if i < 2 || i == 3 || i == 5" : ") { if i < 2";
+    var tail = " { work_signal_post(gate); } if i == 2 && key == 65 { work_signal_post(gate); } work_signal_try(gate); work_signal_post(gate); if work_signal_try(gate) { out++; } if i == 2 { key = 0; } } work_signal_close(gate); for (var j: usize = 0 .. 32) { out = out ^ 1; } platform_write(1, &out, 1);";
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var close = nested ? " } fn outer(): void { run(); } outer();" : "";
+    execution_check(bytes_append(&source, head, strlen(head)) && bytes_append(&source, open, strlen(open))
+        && bytes_append(&source, body, strlen(body)) && bytes_append(&source, rounds, 2)
+        && bytes_append(&source, posts, strlen(posts)) && bytes_append(&source, tail, strlen(tail))
+        && bytes_append(&source, close, strlen(close)+1), "build the mixed try fixture");
+    execution_fixture_input(req, "thread_mixed.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    opcode_compile_editable(req, &session, source.data, width, fast, "record mixed signal returns");
+    var graph = session.graph_temporal;
+    var retained: u64 = 0;
+    var prefix: u64 = 0;
+    var suffix: work_vector(u64) = default; defer suffix.dispose();
+    var images: u8*[4] = {"B", "A", "B", "A"};
+    for (var i: usize = 0 .. countof(images)) {
+        var image = images[i];
+        var joins = graph.schedule_rejoins;
+        if i == 1 { graph.rebuild_share = ~convert(usize, 0); }
+        opcode_test_revision(&session, 1, convert(u32, i+1), image, "change the third round");
+        opcode_thread_oracle(&session, image, 70000);
+        opcode_check_fresh_history(&session, image);
+        var run = graph.accepted;
+        var h = &run.history;
+        var tries: usize = 0;
+        var boundary: usize = 0;
+        var post: u64 = 0;
+        var site: void* = null;
+        for (var at: usize = 1; at <= h.rows.length; at++) {
+            var id = opcode_at(h, at);
+            var row = h.rows.at(id-1);
+            if row.dormant || !graph_sync_row(row) { continue; }
+            var op = bits(IMSyncOp, convert(u8, row.detail));
+            if op == IMSyncOp.SignalTry {
+                tries++;
+                if tries == 3 {
+                    if i == 0 { prefix = opcode_public_id(h, id); }
+                    execution_check(prefix != 0 && prefix == opcode_public_id(h, id), "the second round stays in the prefix");
+                    boundary = at;
+                }
+                if i%2 == 1 && tries == 5 { boundary = at; }
+                if tries != 5 { continue; }
+                if i == 1 && short && !nested { opcode_test_sync_frame(h, id, fast); }
+                var item: TemporalSyncSite = default;
+                execution_check((graph_op_frame(h, id) != 0) == nested
+                    && (fast || h.rows.at(graph_op_first(h, id)-1).detail == 3),
+                    "the resumed frame must include the preceding two visits exactly once");
+                execution_check(row.value == convert(u64, i%2) && boundary != 0, "the third try follows the extra post");
+                site = row.node;
+                if later {
+                    execution_check(opcode_sync_candidate(h, row.node, at-1, &item) && item.sample == 0,
+                        "a mixed suffix cannot use a uniform return");
+                } else {
+                    execution_check(opcode_sync_candidate(h, row.node, boundary-1, &item) && item.sample == 0
+                        && opcode_sync_candidate(h, row.node, boundary, &item) && item.sample == item.last && item.last != 0
+                        && item.boundary == convert(u32, opcode_at(h, boundary))
+                        && (i%2 == 0 || (item.earlier != 0 && item.earlier != OpcodeSyncMixed
+                            && opcode_public_id(h, convert(usize, item.earlier)) == prefix)),
+                        i == 0 ? "the cold mixed prefix has the wrong boundary" : "the compacted mixed prefix has the wrong boundary");
+                }
+            } else if op == IMSyncOp.SignalPost && tries == 5 {
+                post = opcode_public_id(h, id);
+                // Compare even the Graph call enclosing the first shared post.
+                var rows: usize = 0;
+                var visits: usize = 0;
+                for (var p = opcode_position(h, graph_op_first(h, id)); p <= h.rows.length; p++) {
+                    var next = opcode_at(h, p);
+                    var kept = h.rows.at(next-1);
+                    if kept.dormant { continue; }
+                    var public_id = opcode_public_id(h, next);
+                    if i == 0 { execution_check(suffix.push(null, public_id), "retain the original suffix IDs"); }
+                    execution_check(rows < suffix.length && public_id == suffix.data[rows], "replaced a row after the first equal state");
+                    rows++;
+                    if kept.node == site && graph_sync_row(kept) {
+                        visits++;
+                        execution_check(kept.value == (later && (visits == 1 || visits == 3) ? 1 : 0), "wrong later try result");
+                    }
+                }
+                execution_check(rows == suffix.length && visits == (short ? 13 : 61), "retain every later visit");
+                break;
+            }
+        }
+        if i == 0 { retained = post; }
+        execution_check(post != 0 && post == retained && execution_text(&run.output, short ? "@" : "p"),
+            "retain the first shared post after the changed round");
+        if i != 0 {
+            execution_check(run.compacted && graph.schedule_rejoins == joins+1 && graph.schedule_twice == 0
+                && graph.schedule_backward == 0, "every change must compact and rejoin in order");
+            // The old arm on undo contains one extra post before the try.
+            execution_check(graph.region.sched_events.length == (i == 2 ? 4 : 2) && graph.region.sched_links.length == 0,
+                "a mixed prefix indexed the untouched signal suffix");
+        }
+    }
+}
+
+fn opcode_thread_search_source(source: ByteBuffer*, collision: bool, short: bool, shared_try: bool): void {
+    // The original posts start 49 bytes apart. The extra 15 bytes put
+    // both calls in one source-offset bucket without changing the guest.
+    var head = "import tower; import library.platform; extern fn work_signal_open(): void*; extern fn work_signal_close(signal: void*): void; extern fn work_signal_post(signal: void*): void; extern fn work_signal_try(signal: void*): bool; var key: u8 = 0; platform_read(0, &key, 1); var gate = work_signal_open(); if key == 65 { work_signal_post(gate); ";
+    var arm = shared_try ? "} work_signal_try(gate); " : "work_signal_try(gate); } ";
+    var gap = collision ? "// 64 byte gap\n" : "";
+    var body = "work_signal_post(gate); var out: u8 = 48; for (var i: usize = 0 .. ";
+    var rounds = short ? "16" : "64";
+    var tail = ") { if work_signal_try(gate) { out++; } work_signal_post(gate); } work_signal_close(gate); for (var j: usize = 0 .. 32) { out = out ^ 1; } platform_write(1, &out, 1);";
+    execution_check(bytes_append(source,head,strlen(head)) && bytes_append(source,arm,strlen(arm))
+        && bytes_append(source,gap,strlen(gap)) && bytes_append(source,body,strlen(body))
+        && bytes_append(source,rounds,2) && bytes_append(source,tail,strlen(tail)+1), "build the signal search fixture");
+}
+
+// The same first try sees a permit in just one run. After it both
+// counts are zero, so the following shared post must survive the edit.
+fn opcode_test_thread_outcome(req: DriverRequest*, width: u32, fast: bool, short: bool, repeated: bool): void {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    if repeated {
+        // Only iteration zero changes. Every iteration used a distinct
+        // load of the same gate for its initially empty first try.
+        var head = "import tower; import library.platform; extern fn work_signal_open(): void*; extern fn work_signal_close(signal: void*): void; extern fn work_signal_post(signal: void*): void; extern fn work_signal_try(signal: void*): bool; var key: u8 = 0; platform_read(0, &key, 1); var gate = work_signal_open(); var out: u8 = 48; if key != 67 { for (var i: usize = 0 .. ";
+        var rounds = short ? "16" : "64";
+        var tail = ") { if key == 65 { work_signal_post(gate); } work_signal_try(gate); work_signal_post(gate); if work_signal_try(gate) { out++; } key = 0; } } work_signal_close(gate); for (var j: usize = 0 .. 32) { out = out ^ 1; } platform_write(1, &out, 1);";
+        execution_check(bytes_append(&source,head,strlen(head)) && bytes_append(&source,rounds,2)
+            && bytes_append(&source,tail,strlen(tail)+1), "build the repeated try fixture");
+    } else { opcode_thread_search_source(&source, false, short, true); }
+    execution_fixture_input(req, "thread_outcome.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    opcode_compile_editable(req, &session, source.data, width, fast, "record a shared try with a changing result");
+    var graph = session.graph_temporal;
+    // C removes every iteration. B then publishes a new set of visits
+    // in one edit. The next A needs the same proof as on a cold B.
+    var images: u8*[7] = {"B", "A", "B", "A", "C", "B", "A"};
+    var retained: u64 = 0;
+    var prior: u64 = 0;
+    for (var i: usize = 0 .. countof(images)) {
+        if !repeated && i == 3 { break; }
+        var mask: u64 = i == 0 ? 0 : graph.accepted.history.sync_sites;
+        var joins = graph.schedule_rejoins;
+        if i == 2 { graph.rebuild_share = ~convert(usize, 0); }
+        opcode_test_revision(&session, 1, convert(u32, i+1), images[i], "change the first try result");
+        opcode_thread_oracle(&session, images[i], 70000);
+        opcode_check_fresh_history(&session, images[i]);
+        var run = graph.accepted;
+        var h = &run.history;
+        if i == 4 {
+            execution_check(h.live_sync == 2 && execution_text(&run.output, "0"),
+                "removing the loop leaves only open and close");
+            continue;
+        }
+        var inserted = i == 5;
+        var posted = images[i][0] == 65;
+        var tried: u64 = 0;
+        var post: u64 = 0;
+        var added: u64 = 0;
+        for (var at: usize = 1; at <= h.rows.length; at++) {
+            var id = opcode_at(h, at);
+            var row = h.rows.at(id-1);
+            if row.dormant || !graph_sync_row(row) { continue; }
+            var op = bits(IMSyncOp, convert(u8, row.detail));
+            if op == IMSyncOp.SignalTry {
+                tried = opcode_public_id(h, id);
+                execution_check(row.value == (posted ? 1 : 0), "wrong return from the shared try");
+                if i == 0 || inserted || (repeated && i == 2) {
+                    var item: TemporalSyncSite = default;
+                    var visits: u32 = repeated ? (short ? 16 : 64) : 1;
+                    execution_check(opcode_sync_candidate(h, row.node, 0, &item) && item.visits == visits
+                        && item.sample != 0 && convert(usize, item.sample) <= h.rows.length
+                        && !h.rows.at(convert(usize, item.sample)-1).dormant
+                        && h.rows.at(convert(usize, item.sample)-1).node == row.node && (repeated || convert(usize, item.sample) == id),
+                        "missing published try evidence");
+                } else if i == 3 {
+                    var item: TemporalSyncSite = default;
+                    execution_check(run.compacted && opcode_sync_candidate(h, row.node, 0, &item) && item.sample == 0
+                        && opcode_sync_candidate(h, row.node, at, &item) && item.sample != 0 && item.apart == convert(u32, id),
+                        "compaction lost the first differing try or admitted it to the uniform suffix");
+                }
+            }
+            if op == IMSyncOp.SignalPost {
+                if tried != 0 { post = opcode_public_id(h, id); break; }
+                added = im_sync_site_bit(row.node);
+            }
+        }
+        if i == 0 || inserted { retained = post; }
+        execution_check(post == retained && post != 0 && tried != 0 && tried != prior
+            && execution_text(&run.output, short ? "@" : "p"), "rejoin at the first shared post after a changed try");
+        prior = tried;
+        if inserted { execution_check(run.compacted, "compact the newly inserted try visits"); }
+        if i == 0 || inserted { continue; }
+        execution_check(graph.schedule_rejoins == joins+1 && graph.schedule_twice == 0 && graph.schedule_backward == 0,
+            "the changed try must rejoin once in forward order");
+        if posted {
+            if i == 1 { execution_check(added != 0 && (mask & added) == 0, "unexpected site collision before the shared try"); }
+            execution_check(graph.region.sched_events.length == 2 && graph.region.sched_links.length == 0,
+                "a mismatching try indexed the untouched signal suffix");
+        } else { execution_check(run.compacted, "compact after undoing the changed try"); }
+    }
+}
+
+fn opcode_test_thread_search_case(req: DriverRequest*, width: u32, fast: bool, collision: bool, short: bool): usize {
+    var inspected: usize = 0;
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    opcode_thread_search_source(&source, collision, short, false);
     execution_fixture_input(req, "thread_search.tower");
     var session: ExecutionSession = default; defer execution_session_close(&session);
-    opcode_compile_editable(req, &session, source, width, fast, "record repeated signal operations");
+    opcode_compile_editable(req, &session, source.data, width, fast, "record repeated signal operations");
     var graph = session.graph_temporal;
     var images: u8*[5] = {"B","A","B","A","B"};
     for (var i: usize = 0 .. countof(images)) {
@@ -3996,29 +5025,68 @@ fn opcode_test_thread_search(req: DriverRequest*, width: u32, fast: bool): void 
         if i == 3 {
             graph.rebuild_share = 0;
             graph.accepted.history.sync_sites = ~convert(u64, 0);
+            opcode_sync_forget(&graph.accepted.history);
         }
+        var mask: u64 = i == 0 ? 0 : graph.accepted.history.sync_sites;
         var old_sync = i == 0 ? 0 : graph.accepted.history.live_sync;
         var before = graph.schedule_rejoins;
         opcode_test_revision(&session, 1, convert(u32, i+1), images[i], "begin signal pair edit");
         opcode_thread_oracle(&session, images[i], 70000);
         opcode_check_fresh_history(&session, images[i]);
         var run = graph.accepted;
-        execution_check(execution_text(&run.output, "p"), "each round consumes exactly one post");
+        execution_check(execution_text(&run.output, short ? "@" : "p"), "each round consumes exactly one post");
         if i == 2 { execution_check(run.compacted, "rebuild the signal index after removing the pair"); }
         var h = &run.history;
+        opcode_check_call_ends(h);
+        if i == 1 { inspected = run.repair.inspected; }
         var live: usize = 0;
         for (var j: usize = 0 .. h.rows.length) {
             var row = h.rows.at(j);
             if !row.dormant && graph_sync_row(row) {
                 live++;
                 execution_check((h.sync_sites & im_sync_site_bit(row.node)) != 0, "missing published signal site");
+                if i <= 2 {
+                    execution_check(h.sync_nodes.length != 0, "missing signal site index");
+                    var last = convert(usize, h.sync_nodes.data[opcode_sync_slot(&h.sync_nodes, row.node)].last);
+                    execution_check(last != 0 && last <= h.rows.length && !h.rows.at(last-1).dormant
+                        && graph_sync_row(h.rows.at(last-1)) && h.rows.at(last-1).node == row.node
+                        && opcode_position(h, last) >= opcode_position(h, j+1), "lost the latest signal during remap");
+                }
             }
         }
         execution_check(live == h.live_sync, "wrong count of published thread operations");
-        if i == 0 { continue; }
+        if i == 0 {
+            // Before the first row, the first key comparison and at most
+            // one position per group prove that no call has executed.
+            var meter: TemporalOpcodeRepair = default;
+            var empty: work_vector(FMCallCount) = default;
+            execution_check(graph_call_counts_to(h, &meter, 0, 0, &empty) && empty.length == 0
+                && meter.inspected <= h.call_ends.length+1, "counted calls beyond the first position of each group");
+            if !fast {
+                // Graph records the external calls. The first key and
+                // its live tail need exactly two probes in any node order.
+                execution_check(h.call_order.length != 0, "missing Graph external calls");
+                var row = h.rows.at(convert(usize, h.call_order.data[0])-1);
+                meter.inspected = 0;
+                execution_check(graph_later_call(h, &meter, row.invocation, bits(usize, row.node), 1)
+                    && meter.inspected == 2, "later-call search widened with the number of repeated visits");
+            }
+            continue;
+        }
         execution_check(graph.schedule_rejoins == before+1 && graph.schedule_twice == 0 && graph.schedule_backward == 0,
             "the first equal state rejoins without redispatch");
         if i == 1 {
+            if collision {
+                var first: u64 = 0;
+                var second: u64 = 0;
+                for (var at: usize = 1; at <= h.rows.length; at++) {
+                    var row = h.rows.at(opcode_at(h, at)-1);
+                    if row.dormant || !graph_sync_row(row) || bits(IMSyncOp, convert(u8, row.detail)) != IMSyncOp.SignalPost { continue; }
+                    if first == 0 { first = im_sync_site_bit(row.node); }
+                    else { second = im_sync_site_bit(row.node); break; }
+                }
+                execution_check(first == second && (mask & first) != 0, "the added post must collide with the shared post");
+            }
             execution_check(graph.region.sched_events.length == 0 && graph.region.sched_links.length == 0,
                 "absent signal sites built the old schedule index");
         } else if i == 3 {
@@ -4030,6 +5098,42 @@ fn opcode_test_thread_search(req: DriverRequest*, width: u32, fast: bool): void 
         } else {
             execution_check(graph.region.sched_events.length == 4 && graph.region.sched_links.length == 0,
                 "a direct rejoin indexed the shared suffix");
+        }
+    }
+    return inspected;
+}
+
+// Removing a balanced pair leaves two published operations pending
+// retirement. Force a full search at the next decision in the same edit.
+// Its old candidates end at close, before the ordinary loop.
+fn opcode_test_thread_prefix(req: DriverRequest*, width: u32, fast: bool): void {
+    var source = "import tower; import library.platform; extern fn work_signal_open(): void*; extern fn work_signal_close(signal: void*): void; extern fn work_signal_post(signal: void*): void; extern fn work_signal_try(signal: void*): bool; var key: u8 = 0; platform_read(0, &key, 1); var gate = work_signal_open(); if key == 65 { work_signal_post(gate); work_signal_try(gate); } work_signal_post(gate); if key == 66 { work_signal_try(gate); work_signal_post(gate); } var out: u8 = 48; if work_signal_try(gate) { out++; } work_signal_close(gate); for (var j: usize = 0 .. 32) { out = out ^ 1; } platform_write(1, &out, 1);";
+    execution_fixture_input(req, "thread_prefix.tower");
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    opcode_compile_editable(req, &session, source, width, fast, "record two balanced signal edits");
+    var graph = session.graph_temporal;
+    var images: u8*[5] = {"A","B","A","B","A"};
+    for (var i: usize = 0 .. countof(images)) {
+        if i != 0 {
+            graph.accepted.history.sync_sites = ~convert(u64, 0);
+            opcode_sync_forget(&graph.accepted.history);
+        }
+        if i == 3 { graph.rebuild_share = ~convert(usize, 0); }
+        var before = graph.schedule_rejoins;
+        opcode_test_revision(&session, 1, convert(u32, i+1), images[i], "begin two signal pair edits");
+        opcode_thread_oracle(&session, images[i], 70000);
+        opcode_check_fresh_history(&session, images[i]);
+        var run = graph.accepted;
+        var h = &run.history;
+        execution_check(execution_text(&run.output, "1") && h.live_sync == 6, "each arm preserves exactly one post");
+        if i == 0 { continue; }
+        execution_check(graph.schedule_rejoins == before+2 && graph.schedule_twice == 0 && graph.schedule_backward == 0,
+            "both regions rejoin at the first equal state without redispatch");
+        if i == 3 { execution_check(run.compacted, "compact after retiring the repeated signal pair"); }
+        if i == 1 || i == 3 {
+            execution_check(graph.region.sched_events.length == 4 && graph.region.sched_links.length != 0,
+                "the full candidate index must include the shared try and close");
+            execution_check(run.repair.inspected < h.rows.length, "searched past the final operation after retiring a prefix");
         }
     }
 }
@@ -4490,6 +5594,8 @@ fn opcode_test_trap_text(req: DriverRequest*, width: u32, fast: bool): void {
         execution_check(run.stop != 0 && (i == 0 || run.had_prior) && run.traps.length == 1
             && run.traps.data[0] == run.stop && run.faults.length == 0, "the trap remains the stop when reading its message faults");
         execution_check(trap_text_matches(images[i][0], run.trap_message.data, run.trap_offset), "wrong trap text or offset");
+        execution_check(run.result == 0 && session.machine.entry_result == 0 && run.result_changed == (i == 0),
+            "a changed trap offset leaves the stopped entry result unchanged");
         opcode_check_fresh_history(&session, images[i]);
     }
 }
@@ -4525,7 +5631,129 @@ fn opcode_test_deferred_rebuild(req: DriverRequest*, width: u32, fast: bool): vo
     }
 }
 
+// The first new reader links to the old whole-word head. The next
+// reader needs a new input-lane head after the table is already private.
+// Deny only that grant and retry from the undisturbed accepted owner.
+fn opcode_test_pending_lane_budget(storage: TemporalUseStorage): void {
+    var budget: WorkBudget = default;
+    execution_check(work_budget_init(&budget, 1, 8*1024*1024, 1), "open pending budget");
+    var accepted: TemporalOpcodeHistory = {budget: &budget, limit: 512, ..default};
+    accepted.edges.storage = storage;
+    var producer = opcode_row(&accepted, TemporalOpcode.InputWord, null, 31, 0);
+    execution_check(producer == 1, "create input word");
+    accepted.rows.at(0).extent = 4;
+    var existing = opcode_row(&accepted, TemporalOpcode.Forward, null, 31, 0);
+    var whole = opcode_word(producer);
+    var part = init(TemporalOperand){producer:producer, lane:2};
+    opcode_edge(&accepted, existing, whole);
+    execution_check(!accepted.failed && accepted.edges.storage == storage && accepted.edges.length == 1
+        && accepted.edges.capacity >= 4 && accepted.rows.at(0).first == 0 && *opcode_user_head(&accepted, whole) == 1,
+        "record a single whole-word reader");
+    // The detached vector's four slots fit the same initial grant as the
+    // accepted link. The borrowed vector stays live during detachment.
+    var grant = accepted.edges.reservation.bytes;
+    var retained = budget.used_bytes;
+    for (var attempt: usize = 0 .. 2) {
+        var trial: GraphTemporalRun = default;
+        var h = &trial.history;
+        execution_check(graph_stage_index(&accepted, &trial) && h.borrowed_edges && h.edges.data == accepted.edges.data,
+            "stage the borrowed links");
+        var region = init(TemporalRegionRecorder){first:h.rows.length, collect_edges:true, bulk:true, ..default};
+        h.region = &region;
+        var second = opcode_row(h, TemporalOpcode.Forward, null, 31, 0);
+        opcode_edge(h, second, whole);
+        var third = opcode_row(h, TemporalOpcode.Forward, null, 0, 0);
+        opcode_edge(h, third, part);
+        var fourth = opcode_row(h, TemporalOpcode.Forward, null, 0, 0);
+        opcode_edge(h, fourth, part);
+        execution_check(!h.failed && h.borrowed_edges && opcode_pending_count(&region) == 3
+            && h.input_users.length == 0 && h.rows.at(0).first == 0, "collect whole and partial readers");
+        var held: WorkReservation = default;
+        if attempt == 0 {
+            execution_check(budget.bytes-budget.used_bytes > grant
+                && work_budget_reserve(&budget, 0, 0, budget.bytes-budget.used_bytes-grant, &held),
+                "allow the detached table alone");
+        }
+        opcode_link_region_edges(h);
+        execution_check(!h.borrowed_edges && h.edges.storage == storage && h.edges.data != accepted.edges.data
+            && h.edges.reservation.bytes == grant && h.edges.length >= 3 && opcode_pending_count(&region) == 0
+            && !region.collect_edges && *opcode_user_head(h, whole) == 2 && h.edges.at(0).previous == 2
+            && h.edges.at(1).consumer == second && h.edges.at(1).next == 1 && h.edges.at(1).previous == 0,
+            "keep the linked prefix and release all pending operands");
+        var edge = h.edges.at(2);
+        execution_check(edge.packed_operand == opcode_pack_operand(part) && edge.consumer == third && edge.next == 0,
+            "initialize the partial reader even on denial");
+        if attempt == 0 {
+            execution_check(h.failed && h.edges.length == 3 && edge.previous == 0 && h.input_users.length == 0
+                && h.rows.at(0).first == 0 && work_budget_release(&budget, &held), "deny only the first lane grant");
+        } else {
+            execution_check(!h.failed && h.edges.length == 4 && h.input_users.length == 4 && h.rows.at(0).first == 1
+                && *opcode_user_head(h, part) == 4 && edge.previous == 4 && h.edges.at(3).next == 3
+                && h.edges.at(3).previous == 0 && h.edges.at(3).consumer == fourth
+                && h.input_users.data[1] == 0 && h.input_users.data[3] == 0, "link partial readers in both directions");
+        }
+        h.region = null;
+        h.memory = default;
+        opcode_history_close(h);
+        execution_check(budget.used_bytes == retained && accepted.edges.at(0).previous == 0
+            && *opcode_user_head(&accepted, whole) == 1 && accepted.rows.at(0).first == 0
+            && accepted.input_users.length == 0, "cancellation keeps the accepted owners and heads");
+    }
+    opcode_history_close(&accepted);
+    execution_check(work_budget_dispose(&budget), "release pending controls");
+}
+
+fn opcode_test_transfer_slots(): void {
+    var h: TemporalOpcodeHistory = {limit: 32, ..default};
+    defer opcode_history_close(&h);
+    var zero = opcode_row(&h, TemporalOpcode.Constant, null, 0, 0);
+    var word = opcode_row(&h, TemporalOpcode.Constant, null, 0x3231, 0);
+    var left = opcode_store(&h, null, 9, 1, 0, word);
+    var pair = opcode_store(&h, null, 12, 2, 0, word);
+    var single = opcode_store(&h, null, 16, 1, 0, word);
+    var right = opcode_store(&h, null, 23, 1, 0, word);
+    var first = h.rows.length+1;
+    opcode_move(&h, null, 11, 10, 8, 0, 0);
+    execution_check(!h.failed && h.memory.length == 10, "overlapping copy closes only destination gaps");
+    for (var i: usize = 0; i < 8; i++) {
+        var row = h.rows.at(first+i-1);
+        var src = opcode_edge_operand(&h, convert(usize, row.first));
+        var writer = i == 2 || i == 3 ? pair : (i == 6 ? single : zero);
+        var dst = opcode_memory_operand(&h, 11+i);
+        execution_check(row.kind == TemporalOpcode.TransferByte && row.address == 10+i && row.detail == 11+i
+            && src.producer == writer && src.lane == (writer == zero ? TemporalWholeWord : (i == 3 ? 1 : 0))
+            && dst.producer == first+i && dst.lane == TemporalWholeWord,
+            "overlapping copy reads original lanes before publishing consecutive writers");
+    }
+    var fill = h.rows.length+1;
+    opcode_move(&h, null, 10, 0, 11, word, 0);
+    execution_check(!h.failed && h.memory.length == 13 && opcode_memory_operand(&h, 9).producer == left
+        && opcode_memory_operand(&h, 23).producer == right, "fill preserves both neighbors");
+    for (var i: usize = 0; i < 11; i++) {
+        var cell = &h.memory.data[1+i];
+        var link = opcode_version(&h, cell.version-1);
+        var previous = i > 0 && i <= 8 ? first+i-1 : 0;
+        execution_check(cell.address == 10+i && opcode_unpack_operand(link.packed_source).producer == fill+i
+            && opcode_value(&h, fill+i) == 0x31
+            && (previous == 0 ? link.previous == 0 : (link.previous != 0
+                && opcode_unpack_operand(opcode_version(&h, link.previous-1).packed_source).producer == previous)),
+            "fill chains each writer to the displaced copy or to an empty slot");
+    }
+    var versions = h.versions.length;
+    h.limit = h.rows.length+1;
+    opcode_move(&h, null, 8, 0, 0, word, 0);
+    execution_check(!h.failed && h.rows.length+1 == h.limit, "empty fill records no lanes");
+    opcode_move(&h, null, 8, 10, 2, 0, 0);
+    execution_check(h.failed && h.occurrence_limit_reached && h.rows.length == h.limit
+        && h.versions.length == versions && h.memory.length == 13 && h.memory.data[0].address == 9,
+        "exhaustion while collecting sources publishes no destinations");
+}
+
 fn temporal_opcode_graph_tests(request: DriverRequest*): void {
+    opcode_test_transfer_slots();
+    opcode_test_pending_lane_budget(TemporalUseStorage.Full);
+    opcode_test_pending_lane_budget(TemporalUseStorage.Indexed);
+    opcode_test_pending_lane_budget(TemporalUseStorage.Short);
     opcode_test_join_storage();
     opcode_test_region_storage();
     for (var engine: usize = 0; engine < 2; engine++) { opcode_test_deferred_rebuild(request, 8, engine != 0); }
@@ -4582,6 +5810,8 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     opcode_test_sampled_writer_move();
     opcode_test_generic_value_storage();
     opcode_test_next_birth();
+    opcode_test_sync_sites();
+    opcode_test_call_groups();
     opcode_test_displaced_order();
     opcode_test_displaced_writers(1,false);
     opcode_test_displaced_writers(1,true);
@@ -4590,6 +5820,7 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
     opcode_test_row_pages();
     opcode_test_dispatch_width();
     opcode_test_public_end();
+    opcode_test_indexed_links();
     opcode_test_trim_recording();
     opcode_test_conditional_fill(request,false);
     opcode_test_conditional_fill(request,true);
@@ -4651,7 +5882,9 @@ fn temporal_opcode_graph_tests(request: DriverRequest*): void {
             opcode_test_thread_exit(request, width, fast);
             opcode_test_thread_join(request, width, fast);
             opcode_test_thread_search(request, width, fast);
+            opcode_test_thread_prefix(request, width, fast);
             opcode_test_thread_activation(request, width, fast);
+            opcode_test_thread_start_ordinals(request, width, fast, false);
             opcode_test_trapped_callee(request, width, fast);
             opcode_test_thread_limit(request, width, fast);
             opcode_test_worker_memory(request, width, fast);

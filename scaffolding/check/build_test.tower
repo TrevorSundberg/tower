@@ -37,7 +37,8 @@ test() {
     foreach (var system in &systems) {
         var check = check_for(system);
         unit(&check, "a/one", "one.tower");
-        unit(&check, "a/two", "{build}/made/two.tower");
+        set(&check, "tower", "/tower");
+        module_unit(&check, {name: "a/two", source: "{build}/made/two.tower", newer: true, ..default});
         set(&check, "both", "a/one a/two");
         archive(&check, "a/all", "{both} llvm find:start file:/other/library");
         unit(&check, "a/main", "main.tower");
@@ -49,7 +50,11 @@ test() {
         var one = planned(&check, "a/one.o");
         assert(has_word(one, "/s/one.tower") && has_word(one, "--library") && has_word(one, "object"));
         assert(span_equal(one.makes.data[0], "/b/a/one.o") && span_equal(one.row.depfile, "/b/a/one.o.d"));
-        assert(has_word(planned(&check, "a/two.o"), "/b/made/two.tower"));
+        assert(has_word(one, "/first") && !has_word(one, "--depfile-missing"));
+        var two = planned(&check, "a/two.o");
+        assert(has_word(two, "/b/made/two.tower") && has_word(two, "--library") && has_word(two, "object"));
+        assert(has_word(two, system == CheckSystem.Linux ? "/tower" : "/first"));
+        assert(has_word(two, "--depfile-missing") == (system == CheckSystem.Linux));
         var all = planned(&check, "a/all.a");
         // It runs in {build}, and its names for the modules are the same in every clone.
         assert(has_word(all, "a/one.o") && has_word(all, "a/two.o") && span_equal(all.row.folder, "/b"));

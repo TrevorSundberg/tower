@@ -1,6 +1,7 @@
 import tower;
 import temporal_opcode_types;
 import temporal_control_ranges;
+import temporal_call_order;
 import temporal_opcodes;
 import foundation_types;
 import foundation_tags;
@@ -25,13 +26,13 @@ fn opcode_compact_operand(c: TemporalCompaction*, packed: usize, live: bool): us
 
 // The newest surviving version in a byte's chain at or before a version.
 fn opcode_compact_version(h: TemporalOpcodeHistory*, map: work_vector(u32)*, version: usize): usize {
-    while version != 0 && map.data[version-1] == 0 { version = h.versions.data[version-1].previous; }
+    while version != 0 && map.data[version-1] == 0 { version = opcode_version(h, version-1).previous; }
     return version == 0 ? 0 : convert(usize, map.data[version-1]);
 }
 
 // The same walk over the versions of sized survivors.
 fn opcode_kept_version(h: TemporalOpcodeHistory*, kept: TemporalCompaction*, version: usize): usize {
-    while version != 0 && opcode_sparse_get(kept, version) == 0 { version = h.versions.data[version-1].previous; }
+    while version != 0 && opcode_sparse_get(kept, version) == 0 { version = opcode_version(h, version-1).previous; }
     return version == 0 ? 0 : opcode_sparse_get(kept, version);
 }
 
@@ -42,7 +43,7 @@ fn opcode_version_run(h: TemporalOpcodeHistory*, id: usize): usize {
     var hi = h.versions.length;
     while lo < hi {
         var mid = lo+(hi-lo)/2;
-        if opcode_unpack_operand(h.versions.data[mid].packed_source).producer < id { lo = mid+1; } else { hi = mid; }
+        if opcode_unpack_operand(opcode_version(h, mid).packed_source).producer < id { lo = mid+1; } else { hi = mid; }
     }
     return lo;
 }
@@ -51,9 +52,8 @@ fn opcode_version_run(h: TemporalOpcodeHistory*, id: usize): usize {
 // IDs follow occurrence order.
 fn opcode_compact_call_before(rows: TemporalOccurrence*, left: u32, right: u32): bool {
     var a = &rows[convert(usize, left)-1]; var b = &rows[convert(usize, right)-1];
-    if a.invocation != b.invocation { return a.invocation < b.invocation; }
-    if a.node != b.node { return bits(usize, a.node) < bits(usize, b.node); }
-    return left < right;
+    var key = opcode_compare_call_key(a, b);
+    return key == 0 ? left < right : key < 0;
 }
 
 fn opcode_compact_sort_calls(rows: TemporalOccurrence*, order: work_vector(u32)*, scratch: work_vector(u32)*): void {
@@ -97,9 +97,14 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
         value_bytes += row.value_length;
         if row.value_length != 0 { through = i+1; }
     }
+    // Preserve native words for potentially tagged producers. For indexed
+    // sources the only new producers are dense row IDs with four lane bits.
+    if h.edges.storage != TemporalUseStorage.Full && k <= (OpcodeEdgeLimit >> OpcodeLaneBits) {
+        out.edges.storage = opcode_interpreter_storage();
+    }
     // The tables a fresh recording trims keep the same spare capacity here.
     if edge_count > OpcodeEdgeLimit || !opcode_rows_reserve(&out.rows, b, k+opcode_table_spare(k, sizeof(TemporalOccurrence)))
-        || !out.edges.reserve(b, edge_count+opcode_table_spare(edge_count, sizeof(TemporalUse))) { return false; }
+        || !out.edges.reserve(b, edge_count+opcode_table_spare(edge_count, out.edges.width())) { return false; }
     if !out.value_offsets.reserve(b, through) { return false; }
     out.value_offsets.length = through;
     if through != 0 { fill(out.value_offsets.data, 0, through*sizeof(usize)); }
@@ -135,7 +140,7 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
         row.users = 0;
         for (var e: usize = 0 .. convert(usize, row.count)) {
             var edge = h.edges.at(first+e);
-            out.edges.data[out.edges.length] = { packed_operand: opcode_compact_operand(c, edge.packed_operand, live), consumer: i+1, ..default };
+            out.edges.set(out.edges.length, init(TemporalUse){packed_operand: opcode_compact_operand(c, edge.packed_operand, live), consumer: i+1, ..default});
             out.edges.length++;
         }
         if row.value_length != 0 {
@@ -148,10 +153,15 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
     out.rows.length = k;
     opcode_live_rebuild(out);
     for (var e: usize = 1; e <= out.edges.length; e++) {
-        var edge = &out.edges.data[e-1];
+        var edge = out.edges.at(e-1);
         var head = &out.rows.data[opcode_unpack_operand(edge.packed_operand).producer-1].users;
         edge.next = *head;
-        if *head != 0 { out.edges.data[convert(usize, *head)-1].previous = convert(u32, e); }
+        out.edges.set(e-1, edge);
+        if *head != 0 {
+            var after = out.edges.at(convert(usize, *head)-1);
+            after.previous = convert(u32, e);
+            out.edges.set(convert(usize, *head)-1, after);
+        }
         *head = convert(u32, e);
     }
     // Byte versions grouped by writer in row order, so each transfer's lanes
@@ -175,7 +185,7 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
             var old = convert(usize, c.back.data[i]);
             var first = opcode_version_run(h, old);
             var end = first;
-            while end < versions && opcode_unpack_operand(h.versions.data[end].packed_source).producer == old { end++; }
+            while end < versions && opcode_unpack_operand(opcode_version(h, end).packed_source).producer == old { end++; }
             runs.data[i] = first;
             firsts.data[i+1] = convert(u32, end-first);
         }
@@ -183,7 +193,7 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
         if !work_vector_reserve(&vmap, b, versions) { return false; }
         vmap.length = versions;
         for (var v: usize = 0 .. versions) {
-            var producer = opcode_unpack_operand(h.versions.data[v].packed_source).producer;
+            var producer = opcode_unpack_operand(opcode_version(h, v).packed_source).producer;
             var mapped = producer < OpcodeInitialWord ? opcode_compact_id(c, producer) : 0;
             vmap.data[v] = convert(u32, mapped);
             if mapped != 0 { firsts.data[mapped]++; }
@@ -196,7 +206,7 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
         next += count;
     }
     var total = next-1;
-    if !work_vector_reserve(&out.versions, b, total+opcode_table_spare(total, sizeof(TemporalVersionLink))) { return false; }
+    if !opcode_reserve_versions(out, total+opcode_table_spare(total, opcode_version_width(out))) { return false; }
     out.versions.length = total;
     if sized {
         if !opcode_sparse_open(&vkept, b, total) { return false; }
@@ -207,9 +217,9 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
         for (var i: usize = 0 .. k) {
             var start = convert(usize, firsts.data[i+1]);
             for (var j: usize = 0 .. convert(usize, firsts.data[i+2])-start) {
-                var link = &h.versions.data[runs.data[i]+j];
-                out.versions.data[start+j-1] = { packed_source: opcode_compact_operand(c, link.packed_source, false),
-                    previous: opcode_kept_version(h, &vkept, link.previous) };
+                var link = opcode_version(h, runs.data[i]+j);
+                opcode_set_version(out, start+j-1, init(TemporalVersionLink){ packed_source: opcode_compact_operand(c, link.packed_source, false),
+                    previous: opcode_kept_version(h, &vkept, link.previous) });
             }
         }
     } else {
@@ -225,9 +235,9 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
         }
         for (var v: usize = 0 .. versions) {
             if vmap.data[v] == 0 { continue; }
-            var link = &h.versions.data[v];
-            out.versions.data[convert(usize, vmap.data[v])-1] = { packed_source: opcode_compact_operand(c, link.packed_source, false),
-                previous: opcode_compact_version(h, &vmap, link.previous) };
+            var link = opcode_version(h, v);
+            opcode_set_version(out, convert(usize, vmap.data[v])-1, init(TemporalVersionLink){ packed_source: opcode_compact_operand(c, link.packed_source, false),
+                previous: opcode_compact_version(h, &vmap, link.previous) });
         }
     }
     if !work_vector_reserve(&out.memory, b, h.memory.length+opcode_table_spare(h.memory.length, sizeof(TemporalByteVersion))) { return false; }
@@ -237,7 +247,7 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
         var cell = &h.memory.data[m];
         var head = sized ? opcode_kept_version(h, &vkept, cell.version) : opcode_compact_version(h, &vmap, cell.version);
         if head == 0 { continue; }
-        out.memory.data[out.memory.length] = { address: cell.address, packed_source: out.versions.data[head-1].packed_source, version: head };
+        out.memory.data[out.memory.length] = { address: cell.address, packed_source: opcode_version(out, head-1).packed_source, version: head };
         out.memory.length++;
     }
     for (var i: usize = 0 .. k) {
@@ -251,7 +261,7 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
         var row = &out.rows.data[i];
         if row.kind != TemporalOpcode.TransferByte || row.operation == 0 { continue; }
         var version = out.rows.data[row.operation-1].detail+(i-row.operation);
-        if version == 0 || version > total || opcode_unpack_operand(out.versions.data[version-1].packed_source).producer != i+1 { c.misplaced_lanes++; }
+        if version == 0 || version > total || opcode_unpack_operand(opcode_version(out, version-1).packed_source).producer != i+1 { c.misplaced_lanes++; }
     }
     if c.misplaced_lanes != 0 { return false; }
     // Children of each guard, in row order, as coalesced spans.
@@ -409,6 +419,24 @@ export fn opcode_compact_build(h: TemporalOpcodeHistory*, c: TemporalCompaction*
         out.edge_blocks.length = block;
     }
     out.compacted_rows = k;
+    // Compaction preserves the order and count of every published site.
+    opcode_sync_copy(out, h);
+    foreach (var &site in &out.sync_nodes) {
+        if site.last != 0 { site.last = convert(u32, opcode_compact_id(c, convert(usize, site.last))); }
+        if site.sample != 0 { site.sample = convert(u32, opcode_compact_id(c, convert(usize, site.sample))); }
+        if site.apart != 0 && site.apart != OpcodeSyncMixed {
+            site.apart = convert(u32, opcode_compact_id(c, convert(usize, site.apart)));
+            if site.apart == 0 { site.apart = OpcodeSyncMixed; }
+        }
+        if site.boundary != 0 && site.boundary != OpcodeSyncMixed {
+            site.boundary = convert(u32, opcode_compact_id(c, convert(usize, site.boundary)));
+            if site.boundary == 0 { site.boundary = OpcodeSyncMixed; site.earlier = OpcodeSyncMixed; }
+        }
+        if site.earlier != 0 && site.earlier != OpcodeSyncMixed {
+            site.earlier = convert(u32, opcode_compact_id(c, convert(usize, site.earlier)));
+            if site.earlier == 0 { site.earlier = OpcodeSyncMixed; }
+        }
+    }
     // Without samples a later walk only takes longer.
     opcode_sample_writers(out);
     return true;
