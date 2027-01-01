@@ -175,8 +175,10 @@ test() {
         flow_begin(&graph, 20);
         var result = WorkBudgetError.None;
         for (var i: u32 = 1; i < 20 && result == WorkBudgetError.None; i++) { result = flow_edge(&graph, &budget, i / 2, i); }
+        if result == WorkBudgetError.None { result = flow_edge(&graph, &budget, 4, 5); }
+        if result == WorkBudgetError.None { result = flow_edge(&graph, &budget, 5, 4); }
         if result == WorkBudgetError.None { result = flow_solve(&graph, &budget); }
-        if result == WorkBudgetError.None { assert(flow_dominates(&graph, 2, 5), "it works"); }
+        if result == WorkBudgetError.None { assert(flow_dominates(&graph, 2, 5) && graph.odd.length == 1, "it works"); }
         flow_dispose(&graph);
         assert(budget.used_bytes == 0 && work_budget_dispose(&budget), "everything comes back");
         if result == WorkBudgetError.None { break; }

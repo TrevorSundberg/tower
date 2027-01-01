@@ -227,7 +227,7 @@ fn flow_loops(graph: FlowGraph*): void {
         for (var j = graph.previous.first.data[start] .. graph.previous.first.data[start + 1]) {
             var from = graph.previous.blocks.data[j];
             if place[from] == NoBlock || place[from] < place[start] { continue; }
-            if !flow_dominates(graph, start, from) { work_vector_push(&graph.odd, null, init(FlowEdge) {from: from, to: start}); continue; }
+            if !flow_dominates(graph, start, from) { graph.odd.data[graph.odd.length++] = {from: from, to: start}; continue; }
             loop_start[start] = start;
             count = flow_join(graph, whole, waiting, count, from, start);
         }
