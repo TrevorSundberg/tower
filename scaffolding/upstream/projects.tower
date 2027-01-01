@@ -33,6 +33,8 @@ var projects: Project[30] = {
     {"aaelf64", null, "2026Q3"},
     // D. Knuth, "The Art of Computer Programming", volume 3, second edition
     {"knuth-taocp-3", null, "1998"},
+    // H. Warren, "Hacker's Delight", second edition
+    {"hackers-delight", null, "2013"},
     // B. Boissinot and others, "Revisiting Out-of-SSA Translation for Correctness, Code Quality, and Efficiency"
     {"boissinot-out-of-ssa", null, "2009"},
     // T. Lengauer, R. Tarjan, "A Fast Algorithm for Finding Dominators in a Flowgraph"
@@ -81,6 +83,7 @@ var versions: Version[33] = {
     {"yoga", "2026-12-25", "d2023f775376c1e8bf7895983a0f2d34052d22c1"},
     {"aaelf64", "2026Q3", null},
     {"knuth-taocp-3", "1998", null},
+    {"hackers-delight", "2013", null},
     {"boissinot-out-of-ssa", "2009", null},
     {"lengauer-tarjan-dominators", "1979", null},
     {"tarjan-reducibility", "1974", null},

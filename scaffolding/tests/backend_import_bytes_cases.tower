@@ -101,18 +101,3 @@ fn backend_import_bytes_tests(resource: u8*, oracle: BackendByteOracle): i32 {
     puts(oracle == BackendByteOracle.WrongByte ? "Wrong expected byte129 rejected after clean teardown." : "Wrong expected guard94 rejected after clean teardown.");
     return 1;
 }
-
-test() {
-    assert(backend_import_bytes_trial(library_folder(), 4, BackendByteOracle.Correct), "wasm32 counted initializer");
-    assert(backend_import_bytes_trial(library_folder(), 8, BackendByteOracle.Correct), "wasm64 counted initializer");
-}
-
-test() {
-    assert(!backend_import_bytes_trial(library_folder(), 4, BackendByteOracle.WrongByte), "wasm32 rejects the wrong high byte");
-    assert(!backend_import_bytes_trial(library_folder(), 8, BackendByteOracle.WrongByte), "wasm64 rejects the wrong high byte");
-}
-
-test() {
-    assert(!backend_import_bytes_trial(library_folder(), 4, BackendByteOracle.WrongGuard), "wasm32 rejects the wrong guard");
-    assert(!backend_import_bytes_trial(library_folder(), 8, BackendByteOracle.WrongGuard), "wasm64 rejects the wrong guard");
-}

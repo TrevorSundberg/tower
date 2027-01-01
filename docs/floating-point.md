@@ -50,7 +50,8 @@ that position takes the destination storage width and accepts its full bit range
 
 The reference implementation is ordinary Tower integer code in `library/float_bits.tower`,
 shared by staged evaluation, both interpreters, and linked native/Wasm runtime
-helpers. Native and Wasm values use LLVM float/double types and their scalar
+helpers. `library/float_rounding.tower` adds whole numbers, square roots and the smaller of two
+floats in the same way. Native and Wasm values use LLVM float/double types and their scalar
 calling conventions. Staging always uses this integer implementation, including when the compiled
 function uses native arithmetic.
 

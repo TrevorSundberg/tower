@@ -1,16 +1,23 @@
 import tower;
-import module_cache_suite_test;
+import library.testing;
+import module_cache_suite_cases;
 import module_cache_cases.admission_test;
 import module_cache_cases.leases_test;
 import module_cache_cases.object_trace_test;
-import test_file_rule_checks;
+import module_cache_cases.discovery_test;
 
+// The number of the first comparison that failed, or 0.
 export fn frontend_modules_tests(): usize {
+    assert(test_file_rule_checks(), "In-memory companion selection failed");
+    module_cache_empty_seed_leases();
+    module_first_import_leases();
     module_object_trace_owner_test();
     var result = module_resolution_checks();
     if result != 0 {
         return result;
     }
+    module_generated_source_checks();
+    module_nested_generated_checks();
     result = module_session_tests();
     if result != 0 { return result; }
     module_clone_budget_test(false);

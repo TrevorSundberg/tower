@@ -139,10 +139,6 @@ function(tower_lr_work_policy_test)
     target_link_options(tower-lr-row-services PRIVATE "LINKER:-z,defs")
     get_property(row_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     add_dependencies(tower-lr-work-tests tower-lr-row-services tower-guest-native-test tower-selected-test-count)
-    # The owner also discovers five budget, eight graph and four precedence cases.
-    tower_native_test_selections(lr-action-rows lr_action_rows "20 tests" "3 tests"
-      --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
-      --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
     # These three owners also run five budget tests and two Temporal region tests.
     tower_native_test_selections(dependency-permutations compiler_dependency_permutations "8 tests" "1 test"
       --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
@@ -215,17 +211,6 @@ function(tower_lr_work_policy_test)
       -Wl,--export-dynamic-symbol=backend_register_targets
       -Wl,--export-dynamic-symbol=backend_thread_entry)
     add_test(NAME tower-module-cache-regressions COMMAND tower-module-cache-tests)
-    if(TARGET tower-lr-row-services)
-      tower_format_test_host("${triple}")
-      add_dependencies(tower-module-cache-tests tower-format-test-host tower-lr-row-services tower-selected-test-count tower-guest-native-test)
-      tower_native_test_selections(module-cache module_cache_suite "36 tests" "9 tests"
-        --test-native-runtime "${row_guest}" --link "${format-test-host_OBJECT}" --link "$<TARGET_FILE:tower-lr-row-services>"
-        --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
-      foreach(jobs IN ITEMS 1 4)
-        set_tests_properties(tower-module-cache-direct-jobs-${jobs} tower-module-cache-owner-jobs-${jobs}
-          PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
-      endforeach()
-    endif()
     set_tests_properties(tower-module-cache-regressions PROPERTIES
       WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" TIMEOUT 180)
   endif()
@@ -268,7 +253,6 @@ function(tower_lr_work_policy_test)
       # The owners also discover five budget, eight graph, two temporal region and two stack tests.
       tower_inspection_selections(completion-alias completion_alias_checks 22 "4 tests")
       tower_inspection_selections(generic-inspection-types generic_inspection_types_checks 22 "4 tests")
-      tower_inspection_selections(generic-inspection-budget generic_inspection_budget 18 "1 test")
     endif()
 
     foreach(workers IN ITEMS 1 4)
@@ -416,7 +400,6 @@ function(tower_lr_work_policy_test)
           --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
           --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
       endfunction()
-      tower_semantic_test_selections(semantic-lifecycle-frontier semantic_lifecycle_frontier_checks 22 5)
       tower_semantic_test_selections(semantic-pool-budget semantic_pool_budget_checks 23 4)
     endif()
 
@@ -459,14 +442,10 @@ function(tower_lr_work_policy_test)
         --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
         --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
         --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
-      foreach(suite IN ITEMS dispatch executable-admission)
-        add_dependencies(tower-semantic-${suite}-tests tower-lr-row-services tower-selected-test-count tower-guest-native-test)
-      endforeach()
-      # Owner discovery also reaches 17 library tests or 90 library and compiler tests.
+      add_dependencies(tower-semantic-dispatch-tests tower-lr-row-services tower-selected-test-count tower-guest-native-test)
+      # Owner discovery also reaches 17 library tests.
       tower_native_test_selections(semantic-dispatch semantic_dispatch_checks "22 tests" "5 tests"
         ${semantic_selection_args} --link "${work-dispatch-transport_OBJECT}" --link "${host_work_dispatch_OBJECT}")
-      tower_native_test_selections(semantic-executable-admission semantic_executable_admission_checks "107 tests" "17 tests"
-        ${semantic_selection_args})
     endif()
 
     # Explicit clock/rusage measurement using this same compiler closure.

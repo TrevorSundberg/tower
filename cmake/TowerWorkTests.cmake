@@ -225,7 +225,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_work_native_selections(entity-stage-concurrent entity_stage_concurrent_fixture "15 tests" "2 tests"
       ${work_guest_args} ${work_transport} --link "-Wl,--export-dynamic-symbol=work_thread_entry")
     tower_work_native_selections(entity-stage-reentrant entity_stage_reentrant_fixture "6 tests" "1 test" ${work_guest_args})
-    tower_work_native_selections(entity-stage-result entity_stage_result_fixture "10 tests" "5 tests" ${work_guest_args})
+    tower_work_native_selections(entity-stage-result entity_stage_result_fixture "11 tests" "6 tests" ${work_guest_args})
     # Each guest compiles its own finalizer. Both owners also discover five budget tests.
     tower_work_native_selections(entity-page-reuse entity_page_reuse "11 tests" "6 tests" ${work_guest_args})
     tower_work_native_selections(entity-page-property entity_page_property "8 tests" "3 tests"

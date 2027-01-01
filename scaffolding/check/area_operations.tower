@@ -9,7 +9,7 @@ fn area_operations(check: Check*): void {
     tool(check, "operations/page", "tests/operation_page.tower");
     step(check, {name: "operations/page has every operation", run: "{build}/operations/page{exe} {repo}/docs/tower-instructions.md", shows: "operations stand in the page as in the table", ..default});
     // These need memory from the system, so they run as machine code.
-    native_tests(check, "operations/operation_body", "compiler/operation_body_test.tower", 13, "{texts}");
+    native_tests(check, "operations/operation_body", "compiler/operation_body_test.tower", 17, "{texts}");
     native_tests(check, "operations/operation_uses", "compiler/operation_uses_test.tower", 2, null);
     native_tests(check, "operations/operation_check", "compiler/operation_check_test.tower", 9, "{texts}");
     native_tests(check, "operations/operation_blocks", "compiler/operation_blocks_test.tower", 5, "{texts}");
@@ -19,4 +19,6 @@ fn area_operations(check: Check*): void {
     unit(check, "operations/damage", "tests/operation_damage.tower");
     checked_program(check, "memory", "operations/damage", "operations/damage core/utf8 core/memory");
     step(check, {name: "operations/changed functions", run: "{build}/memory/operations/damage{exe} 500", shows: "Every answer is right.", ..default});
+    native_tests(check, "operations/scalar_arithmetic", "compiler/scalar_arithmetic_test.tower", 6, "{texts}");
+    native_tests(check, "operations/operation_ranges", "compiler/operation_ranges_test.tower", 9, "{texts}");
 }

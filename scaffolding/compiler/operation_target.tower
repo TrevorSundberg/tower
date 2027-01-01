@@ -1,0 +1,24 @@
+import tower;
+
+// What the passes may assume about an output, and what is worth it there. Processors, graphics cards
+// and the bytecode pay differently for a choice, a call or a copied row. So no walk contains a
+// number of its own, and a new output needs a new table and no new walk.
+struct OpTarget {
+    pointer_bytes: u32;
+    traps: bool;             // If not, div, rem, convert and index always have a result, and nothing follows from them.
+    leaves_blocks: bool;     // A leave can go out of several { } at once.
+    joins_addresses: bool;   // A select can choose between two addresses.
+    odd_floats: bool;        // Infinity and NaN can be constants.
+    limits: OpLimits;
+}
+// All of them count rows, values or depth. So the result never depends on the computer.
+struct OpLimits {
+    select_rows: u32; select_values: u32;   // An if becomes selects if its parts have at most this many rows, and values.
+    inline_small: u32;       // A call of a function with at most this many rows is always inlined,
+    inline_rows: u32;        // one with at most this many usually,
+    inline_bonus: u32;       // and this many more for each argument that decides something in it.
+    inline_single: u32;      // The same for the only call of a function.
+    loop_header: u32;        // The rows in front of a loop's test that are written twice.
+    unroll_rows: u32;        // The rows that a loop may become.
+    grow_times: u32; grow_rows: u32;        // A function may become this many times as long, and this many rows longer.
+}

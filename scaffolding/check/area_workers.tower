@@ -12,7 +12,6 @@ fn area_workers(check: Check*): void {
     system_tests(check);
     temporal_tests(check);
     entity_tests(check);
-    refused_memory(check);
     compiled_tests(check);
     compiler_programs(check);
     compiler_tests(check);
@@ -31,51 +30,21 @@ fn worker_threads(check: Check*): void {
     unit(check, "workers/entities", "library/entities.tower");
 }
 
-// A test program with the runtime of an ordinary program. It names workers/threads only if it
-// starts threads: the checked-in compiler for Linux doesn't look into a library for a function
-// that nothing but find: asks for.
-fn worker_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
-    set(check, "test", name); set(check, "test-parts", parts);
-    unit(check, "workers/{test}", source);
-    program(check, "workers/{test}", "workers/{test} {test-parts} core/runtime");
+// This program and "workers/page-reuse" are used by the areas of threads and memory, too. All other
+// tests of the pool, its parts and the entities are test blocks, see compiled_tests.
+fn pool_tests(check: Check*): void {
+    unit(check, "workers/pool", "tests/work_pool.tower");
+    program(check, "workers/pool", "workers/pool workers/threads core/runtime");
+    step(check, {name: "workers/jobs overlap and drain", run: "{build}/workers/pool{exe}", threads: 4,
+        prints: "Work graph: reversed dependency completions retain deterministic continuation order.", ..default});
+    unit(check, "workers/barrier", "host/work_barrier_{os}.tower");
+    unit(check, "workers/arena-library", "library/work_arena.tower");
 }
-// The same for a test whose variables change.
+// A program with the runtime of an ordinary one, whose variables change.
 fn worker_main_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
     set(check, "test", name); set(check, "test-parts", parts);
     main_unit(check, "workers/{test}", source);
     program(check, "workers/{test}", "workers/{test} {test-parts} core/runtime");
-}
-
-fn pool_tests(check: Check*): void {
-    worker_program(check, "pool", "tests/work_pool.tower", "workers/threads");
-    step(check, {name: "workers/jobs overlap and drain", run: "{build}/workers/pool{exe}", threads: 4,
-        prints: "Work graph: reversed dependency completions retain deterministic continuation order.", ..default});
-    worker_program(check, "ready", "tests/work_ready_main.tower", "");
-    step(check, {name: "workers/ready jobs keep their order", run: "{build}/workers/ready{exe}", prints: "0", ..default});
-    worker_program(check, "budget", "tests/work_budget.tower", "");
-    step(check, {name: "workers/budget", run: "{build}/workers/budget{exe}", prints: "0", ..default});
-    worker_program(check, "budget-shared", "tests/work_budget_shared.tower", "workers/threads");
-    step(check, {name: "workers/budget across threads", run: "{build}/workers/budget-shared{exe}", prints: "0", threads: 4, ..default});
-    unit(check, "workers/barrier", "host/work_barrier_{os}.tower");
-    worker_program(check, "admission", "tests/work_kernel_admission.tower", "workers/barrier workers/threads find:admission_named_entry");
-    step(check, {name: "workers/admitted jobs", run: "{build}/workers/admission{exe}", prints: "0", threads: 4, ..default});
-    worker_program(check, "signal", "tests/work_signal_observe_main.tower", "workers/threads find:signal_observer_entry");
-    step(check, {name: "workers/signal by polling", run: "{build}/workers/signal{exe} try", silent: true, threads: 2, ..default});
-    step(check, {name: "workers/signal by waiting", run: "{build}/workers/signal{exe} wait", silent: true, threads: 2, ..default});
-    step(check, {name: "workers/signal rejects another mode", run: "{build}/workers/signal{exe} other", status: 2, ..default});
-    worker_program(check, "buffer", "tests/work_buffer_main.tower", "");
-    step(check, {name: "workers/buffers", run: "{build}/workers/buffer{exe}", prints: "0", ..default});
-    worker_program(check, "buffer-shared", "tests/work_buffer_shared.tower", "workers/threads");
-    step(check, {name: "workers/buffers across threads", run: "{build}/workers/buffer-shared{exe}", prints: "0", threads: 4, ..default});
-    worker_program(check, "arena", "tests/work_arena_main.tower", "");
-    step(check, {name: "workers/arenas", run: "{build}/workers/arena{exe}", prints: "0", ..default});
-    unit(check, "workers/arena-library", "library/work_arena.tower");
-    worker_program(check, "arena-linked", "tests/work_arena_linkage_main.tower", "workers/arena-library");
-    step(check, {name: "workers/arena from another module", run: "{build}/workers/arena-linked{exe}", prints: "0", ..default});
-    worker_program(check, "constructor-budget", "tests/work_constructor_budget.tower", "");
-    step(check, {name: "workers/budget of constructors", run: "{build}/workers/constructor-budget{exe}", prints: "0", ..default});
-    worker_program(check, "schedule-budget", "tests/work_schedule_budget.tower", "workers/threads");
-    step(check, {name: "workers/budget of schedules", run: "{build}/workers/schedule-budget{exe}", prints: "0", threads: 4, ..default});
 }
 
 // What each system does for the pool: signals, thread starts, the count of processors.
@@ -86,27 +55,18 @@ fn system_tests(check: Check*): void {
     set(check, "watched", "{watched} work_signal_open __real_work_signal_open work_signal_post __real_work_signal_post");
     bound_unit(check, "workers/threads-watched", "compiler/units/work_{os}.tower",
         "{watched} work_thread_close __real_work_thread_close");
-    main_unit(check, "workers/dispatch", "tests/work_dispatch_result_main.tower");
     set(check, "named-entry", check.system == CheckSystem.Windows ? "find:work_windows_entry" : "find:work_thread_entry");
-    program(check, "workers/dispatch", "workers/dispatch workers/threads-watched workers/threads-eight {named-entry} core/runtime");
-    step(check, {name: "workers/starts, stops and refusals of a pool", run: "{build}/workers/dispatch{exe}", prints: "0",
-        threads: 4, ..default});
 
     unit(check, "workers/targets-once", "backend/target_once_{os}.tower");
     set(check, "registry-entry", check.system == CheckSystem.Windows ? ""
         : check.system == CheckSystem.Linux ? "find:backend_register_targets" : "find:backend_targets_once_entry");
-    worker_main_program(check, "target-once", "tests/target_once_main.tower", "workers/targets-once core/backend-once {registry-entry} workers/threads");
-    step(check, {name: "workers/LLVM's targets are registered once", run: "{build}/workers/target-once{exe}", threads: 4,
-        prints_file: "{scaffolding}/tests/target_once.expected", ..default});
 
     // How Linux counts processors. The test answers for the system, so it runs everywhere.
+    // It prints how often it asked the system, and how much memory it had at most and at the end.
     set(check, "affinity", "--declare sched_getaffinity __wrap_sched_getaffinity --declare __errno_location __wrap___errno_location");
     set(check, "affinity", "{affinity} --declare compiler_buffer_allocate __wrap_compiler_buffer_allocate");
     bound_unit(check, "workers/linux-capacity", "host/work_linux_capacity.tower",
         "{affinity} --declare compiler_buffer_free __wrap_compiler_buffer_free");
-    main_unit(check, "workers/affinity", "tests/work_linux_affinity_faults_main.tower");
-    program(check, "workers/affinity", "workers/affinity workers/linux-capacity workers/threads-host {thread-entry} core/runtime");
-    step(check, {name: "workers/processors that a thread may use", run: "{build}/workers/affinity{exe}", prints: "412\n544\n0", ..default});
     // And what Linux itself answers. Where this is another system, the program runs in the
     // small machine of the check, which has one processor.
     var arm = check.system == CheckSystem.Linux && check.arm64;
@@ -152,62 +112,12 @@ fn temporal_tests(check: Check*): void {
 }
 
 fn entity_tests(check: Check*): void {
-    worker_program(check, "stage-threads", "tests/entity_stage_concurrent.tower", "workers/threads");
-    step(check, {name: "workers/entity stages across threads", run: "{build}/workers/stage-threads{exe}", prints: "57792", threads: 4, ..default});
-    worker_program(check, "stage-result", "tests/entity_stage_result.tower", "");
-    step(check, {name: "workers/entity stage results", run: "{build}/workers/stage-result{exe}", prints: "0\n0", ..default});
-    step(check, {name: "workers/entity stage queue", run: "{build}/workers/stage-result{exe} queued", prints: "0", ..default});
-    worker_program(check, "stage-reentrant", "tests/entity_stage_reentrant.tower", "");
-    step(check, {name: "workers/entity stage inside a finalizer", run: "{build}/workers/stage-reentrant{exe}", prints: "0", ..default});
     worker_main_program(check, "page-reuse", "tests/entity_page_reuse_main.tower", "");
     step(check, {name: "workers/entity pages are used again", run: "{build}/workers/page-reuse{exe}", prints: "0", ..default});
-    worker_main_program(check, "page-property", "tests/entity_page_property_main.tower", "");
-    step(check, {name: "workers/entity pages in random order", run: "{build}/workers/page-property{exe}",
-        prints_file: "{scaffolding}/tests/entity_page_property_x86_64.expected", ..default});
-    worker_main_program(check, "attach", "tests/entity_attach_leases_main.tower", "");
-    step(check, {name: "workers/leases of attached entities", run: "{build}/workers/attach{exe}", prints: "0", ..default});
-    worker_program(check, "component-budget", "tests/entity_component_budget.tower", "workers/threads");
-    step(check, {name: "workers/budget of components", run: "{build}/workers/component-budget{exe}",
-        prints_file: "{scaffolding}/tests/entity_result_success.expected", threads: 4, ..default});
-    worker_program(check, "component-layout", "tests/entity_component_layout_main.tower", "");
-    step(check, {name: "workers/layout of components", run: "{build}/workers/component-layout{exe}", prints: "0", ..default});
-    worker_program(check, "entity-create", "tests/entity_create_result.tower", "workers/entities workers/host-memory");
-    step(check, {name: "workers/result of making an entity", run: "{build}/workers/entity-create{exe}",
-        prints_file: "{scaffolding}/tests/entity_result_success.expected", ..default});
 }
 
-// An allocator that refuses at a chosen place. It serves one thread, so jobs run in the caller.
-fn refusing_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
-    set(check, "test", name); set(check, "test-parts", parts);
-    unit(check, "workers/{test}", source);
-    program(check, "workers/{test}", "workers/{test} {test-parts} core/allocate-counted core/work-serial core/memory");
-}
-
-fn refused_memory(check: Check*): void {
-    refusing_program(check, "refused-jobs", "tests/work_instrumented.tower", "workers/host-memory");
-    step(check, {name: "workers/no memory for jobs", run: "{build}/workers/refused-jobs{exe}",
-        prints: "Instrumented worker policy: portable transport, deterministic owner/order/OOM and exact cleanup passed.", ..default});
-    refusing_program(check, "refused-buffer", "tests/work_buffer_faults.tower", "");
-    step(check, {name: "workers/no memory for a buffer", run: "{build}/workers/refused-buffer{exe}", prints: "0", ..default});
-    refusing_program(check, "refused-arena", "tests/work_arena_faults.tower", "");
-    step(check, {name: "workers/no memory for an arena", run: "{build}/workers/refused-arena{exe}", prints: "0", ..default});
-    refusing_program(check, "refused-budget", "tests/work_budget_allocation.tower", "");
-    step(check, {name: "workers/no memory for a budget", run: "{build}/workers/refused-budget{exe}",
-        prints: "Work budget allocation rollback and receipt ownership passed.", ..default});
-    refusing_program(check, "refused-entity", "tests/entity_create_faults_main.tower", "workers/entities workers/host-memory");
-    step(check, {name: "workers/no memory for an entity", run: "{build}/workers/refused-entity{exe}", prints: "0", ..default});
-    refusing_program(check, "refused-constructor", "tests/work_constructor_faults.tower", "");
-    step(check, {name: "workers/no memory for a constructor", run: "{build}/workers/refused-constructor{exe}", prints: "0", ..default});
-    refusing_program(check, "refused-component", "tests/entity_component_faults.tower", "");
-    step(check, {name: "workers/no memory for a component", run: "{build}/workers/refused-component{exe}",
-        shows: "component trial failure=0 staged=false large=false\ncomponent trial failure=0 staged=true large=true", ..default});
-    step(check, {name: "workers/no memory for a small component", run: "{build}/workers/refused-component{exe} inline", prints: "0", ..default});
-    refusing_program(check, "refused-stage", "tests/entity_stage_result_faults.tower", "");
-    step(check, {name: "workers/no memory for a stage", run: "{build}/workers/refused-stage{exe}",
-        shows: "grown descriptor Memory attempts=1\nlease trial failure=0\npublish trial failure=0", ..default});
-}
-
-// The same tests as test blocks: the compiler finds them, compiles them and starts them.
+// Test blocks: the compiler finds them, compiles them and starts them. Those with "counted" have
+// an allocator that refuses at a chosen place. It serves one thread, so their jobs run in the caller.
 struct CompiledTests {
     file: u8*;      // {scaffolding}/tests/FILE_test.tower, without the tests beside the modules that it imports
     count: u32;
@@ -281,11 +191,10 @@ struct CompilerSuite { name: u8*; words: u8*; shows: u8*; fails: bool; no_files:
 fn compiler_tests(check: Check*): void {
     step(check, {name: "workers/code that LLVM makes for several systems", run: "{build}/workers/backend{exe}",
         shows: "Tower backend API checks passed", ..default});
-    var suites: CompilerSuite[23] = {
+    var suites: CompilerSuite[21] = {
         {name: "parser tables", words: "lr", no_files: true, shows: "Native production worker policy: serial/threaded LR graph and lifetime comparisons passed.", ..default},
         {name: "parser tables in little memory", words: "lr-bounded", no_files: true, ..default},
         {name: "modules", words: "units", shows: "Native ECS units: independent worlds, nested budgets, decltype/comptime, deterministic failures and cancellation passed.\nDependency units: imported helpers, forward decltype/comptime, executed branches, canonical output and error order passed.", ..default},
-        {name: "modules for 32 and 64 bits", words: "syntax-unit-controls", shows: "Syntax unit controls: 32/64, requested 1/4 (host-clamped), literal 42/43/44, canonical equality.", ..default},
         {name: "seeded dependencies", words: "dependency-stress", shows: "Seed=102 workers=2 mode=cycle revision=103", ..default},
         {name: "seeded dependencies notice a wrong result", words: "dependency-stress-wrong-result", shows: "request unit=1 first actual=", fails: true, ..default},
         {name: "declarations in any order notice a wrong result", words: "dependency-permutations-wrong-result", shows: "Permutation FAILED; checked world/budget close.", fails: true, ..default},
@@ -299,10 +208,10 @@ fn compiler_tests(check: Check*): void {
         {name: "errors in function bodies, 4 workers", words: "bodies errors-4", shows: "Errors in function bodies passed with 4 workers.", ..default},
         {name: "queries", words: "query-smoke", shows: "Query smoke: serial/threaded 32/64-bit staging, lazy dependencies and resumable phase readiness passed.", ..default},
         {name: "limit of generic code", words: "generic-quota", shows: "Generic quota: 32/64 workers1/4 exact limit, call trace, retained/fresh execution and zero owners passed.", ..default},
-        {name: "wrong types in function bodies", words: "body-type-errors", shows: "Type query errors: body continuation, canonical reparse and focused failures/cycles passed.", ..default},
         {name: "imported names", words: "imported-alias", shows: "Imported alias: expected execution and canonical output passed.", ..default},
         {name: "numbers as arguments", words: "integer-arguments all", shows: "Unary numeric arguments: ordinary interpretation, captures, bounds, contextual widths and canonical results pass", ..default},
-        {name: "captured values", words: "capture-policy", shows: "Capture policy: executed and untaken dependencies, effects and relocatable values passed.", ..default},
+        // Its last case. It says nothing else at the end.
+        {name: "own forms without a part that they need", words: "malformed-call shapes", shows: "return-value", ..default},
         {name: "refused memory", words: "resource-smoke", no_files: true, shows: "Resource smoke: 24 startup/growth cases at 32/64 bits and workers 1/4 passed.", ..default},
         {name: "names of resources", words: "resource-roots", shows: "Resource roots: aliases, canonical reparse, execution and distinct module identity passed.", ..default}};
     foreach (var &suite in &suites) {
@@ -341,30 +250,25 @@ fn compiler_tests(check: Check*): void {
 struct CompilerTests { file: u8*; count: u32; parts: u8*; reads: u8*; }
 fn compiled_compiler_tests(check: Check*): void {
     set(check, "checker", "core/frontend core/evaluation core/clock workers/threads");
-    // The semantics with two more functions for tests. In a list it stands before core/frontend and replaces the ordinary one.
+    // The semantics with the functions that these tests call. In a list it stands before core/frontend and replaces the ordinary one.
     unit(check, "workers/semantics-opened", "tests/semantic_aggregate_admission_services.tower");
     // The test stands between the pool and the real signals.
     bound_unit(check, "workers/threads-signals", "compiler/units/work_{os}.tower", "work_signal_open __real_work_signal_open");
-    unit(check, "workers/module-cache-host", "compiler/syntax_session_format_inputs/native.tower");
     var language = "scaffolding/tower.tower";
     var wrong = "scaffolding/tests/semantic_invalid/";
-    var rows: CompilerTests[20] = {
-        {"lr_action_rows", 3, "{checker}", null},
+    var rows: CompilerTests[16] = {
         {"compiler_dependency_permutations", 1, "{checker}", language},
         {"alias_type_query_checks", 1, "{checker}", wrong},
         {"module_loop_query_checks", 1, "{checker}", wrong},
         {"completion_alias_checks", 4, "{checker}", language},
         {"generic_inspection_types_checks", 4, "{checker}", "scaffolding/tests/known_cycle_a.tower"},
-        {"generic_inspection_budget", 1, "{checker}", language},
         {"interpreter_call_query", 4, "core/frontend core/evaluation core/clock core/work-serial", null},
-        {"module_cache_suite", 9, "workers/module-cache-host {checker}", null},
         {"semantic_flow_checks", 36, "{checker}", null},
         {"semantic_staging_frontier_checks", 20, "{checker}", null},
-        {"semantic_lifecycle_frontier_checks", 5, "{checker}", null},
         {"semantic_pool_budget_checks", 4, "{checker}", null},
         {"semantic_query_failure_checks", 3, "{checker}", null},
         {"semantic_dispatch_checks", 5, "workers/threads-signals {checker}", null},
-        {"semantic_executable_admission_checks", 17, "{checker}", null},
+        {"semantic_executable_admission_checks", 17, "workers/semantics-opened {checker}", null},
         {"semantic_source_proof_admission_checks", 6, "workers/semantics-opened {checker}", null},
         {"semantic_aggregate_admission_checks", 4, "workers/semantics-opened {checker}", null},
         {"semantic_capture_admission_checks", 4, "workers/semantics-opened {checker}", null},

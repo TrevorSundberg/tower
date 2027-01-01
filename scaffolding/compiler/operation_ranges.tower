@@ -1,0 +1,491 @@
+import tower;
+import .library.float_bits;
+import .library.integer_bits;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_target;
+import operation_types;
+import scalar_arithmetic;
+
+// The smallest and the largest number that a value can be. Both stand in the order of its type: a
+// signed number has its sign bit turned over, so the smallest one of each type is 0 here. Most of
+// this file therefore need not know whether a type is signed. A bool is 0 or 1. Floats and vectors
+// have no range, and get one with all numbers of 64 bits.
+struct Range { low: u64; high: u64; }
+enum Truth: u8 { No, Yes, Open }
+
+fn range_one(number: u64): Range { return {low: number, high: number}; }
+fn range_single(a: Range): bool { return a.low == a.high; }
+fn range_both(a: Range, b: Range): Range { return {low: a.low < b.low ? a.low : b.low, high: a.high > b.high ? a.high : b.high}; }
+// The same numbers counted from the other end.
+fn range_mirrored(a: Range, mask: u64): Range { return {low: mask - a.high, high: mask - a.low}; }
+
+fn range_compares(code: OpCode): bool { return convert(u32, code) >= convert(u32, OpCode.Eq) && convert(u32, code) <= convert(u32, OpCode.Ge); }
+// What a comparison says about all numbers of the two ranges.
+fn range_compare(code: OpCode, a: Range, b: Range): Truth {
+    match code {
+        OpCode.Eq => {
+            if a.high < b.low || b.high < a.low { return Truth.No; }
+            return range_single(a) && range_single(b) ? Truth.Yes : Truth.Open;
+        }
+        OpCode.Lt => { return a.high < b.low ? Truth.Yes : a.low >= b.high ? Truth.No : Truth.Open; }
+        OpCode.Le => { return a.high <= b.low ? Truth.Yes : a.low > b.high ? Truth.No : Truth.Open; }
+        OpCode.Gt => { return range_compare(OpCode.Lt, b, a); }
+        OpCode.Ge => { return range_compare(OpCode.Le, b, a); }
+        _ => {
+            var equal = range_compare(OpCode.Eq, a, b);
+            return equal == Truth.Open ? equal : equal == Truth.No ? Truth.Yes : Truth.No;
+        }
+    }
+}
+// The part of a for which the comparison with some number of b holds. All of a if there is none:
+// then this place is never reached, and nobody has to deal with a range without numbers.
+fn range_where(code: OpCode, a: Range, b: Range): Range {
+    if range_compare(code, a, b) != Truth.Open { return a; }
+    var part = a;
+    if code == OpCode.Ne {
+        // Open means that b is one of the ends of a, or that it has several numbers.
+        if !range_single(b) { return a; }
+        if a.low == b.low { part.low++; }
+        if a.high == b.low { part.high--; }
+        return part;
+    }
+    if code != OpCode.Gt && code != OpCode.Ge {
+        var last = code == OpCode.Lt ? b.high - 1 : b.high;
+        if last < part.high { part.high = last; }
+    }
+    if code != OpCode.Lt && code != OpCode.Le {
+        var first = code == OpCode.Gt ? b.low + 1 : b.low;
+        if first > part.low { part.low = first; }
+    }
+    return part;
+}
+// The comparison that is true where this one is false, and the one with its sides exchanged.
+// The first one doesn't hold for floats, because every comparison with a NaN is false.
+fn range_inverse(code: OpCode): OpCode {
+    match code {
+        OpCode.Eq => { return OpCode.Ne; }
+        OpCode.Ne => { return OpCode.Eq; }
+        OpCode.Lt => { return OpCode.Ge; }
+        OpCode.Le => { return OpCode.Gt; }
+        OpCode.Gt => { return OpCode.Le; }
+        _ => { return OpCode.Lt; }
+    }
+}
+fn range_mirror(code: OpCode): OpCode {
+    match code {
+        OpCode.Lt => { return OpCode.Gt; }
+        OpCode.Le => { return OpCode.Ge; }
+        OpCode.Gt => { return OpCode.Lt; }
+        OpCode.Ge => { return OpCode.Le; }
+        _ => { return code; }
+    }
+}
+
+// All that an operation can give, also where it has no result and nothing traps. It is the smallest
+// such range, except for some products, divisions, rests and shifts. The test counts these.
+fn range_binary(code: OpCode, width: u32, signed: bool, a: Range, b: Range): Range {
+    var mask = maxof(u64) >> (64 - width);
+    return range_operation(code, mask, signed ? (mask >> 1) + 1 : 0, a, b);
+}
+// The same with all bits of the type, and with the one that is turned over, or 0.
+fn range_operation(code: OpCode, mask: u64, sign: u64, a: Range, b: Range): Range {
+    if range_compares(code) {
+        var truth = range_compare(code, a, b);
+        return {low: truth == Truth.Yes ? 1 : 0, high: truth == Truth.No ? 0 : 1};
+    }
+    if range_single(a) && range_single(b) {
+        var result: u64;
+        scalar_integer(code, mask, sign != 0, a.low ^ sign, b.low ^ sign, &result);
+        return range_one(result ^ sign);
+    }
+    match code {
+        OpCode.Add => { return range_moved(a, b.low - sign, b.high - b.low, mask); }
+        OpCode.Sub => { return range_moved(a, sign - b.high, b.high - b.low, mask); }
+        OpCode.ShiftLeft => { return range_shifted_left(a, range_counts(b, mask), mask, sign); }
+        OpCode.ShiftRight => {
+            // The further a number moves, the closer it comes to 0, or to -1.
+            var counts = range_counts(b, mask);
+            var low = a.low < sign ? counts.low : counts.high;
+            var high = a.high < sign ? counts.high : counts.low;
+            return {low: (a.low >> low) + sign - (sign >> low), high: (a.high >> high) + sign - (sign >> high)};
+        }
+        OpCode.Min => { return {low: a.low < b.low ? a.low : b.low, high: a.high < b.high ? a.high : b.high}; }
+        OpCode.Max => { return {low: a.low > b.low ? a.low : b.low, high: a.high > b.high ? a.high : b.high}; }
+        _ => {}
+    }
+    // The others go up and down with their operands, as long as neither changes its sign.
+    var left: Range[2]; var right: Range[2];
+    var left_count = range_halves(a, sign, &left[0]); var right_count = range_halves(b, sign, &right[0]);
+    var all: Range = {low: mask, high: 0};
+    for (var i: u32 = 0 .. left_count) {
+        for (var j: u32 = 0 .. right_count) {
+            var part: Range;
+            if code == OpCode.Mul || code == OpCode.Div || code == OpCode.Rem {
+                var negative = left[i].high < sign;
+                if code != OpCode.Rem && right[j].high < sign { negative = !negative; }
+                part = range_sizes(code, range_size(left[i], sign), range_size(right[j], sign));
+                // One of the results is too large for the type.
+                if part.high > (negative ? sign : mask - sign) { return {low: 0, high: mask}; }
+                part = range_signed(part, sign, negative);
+            } else {
+                part = range_xor(range_bits(code, mask, range_xor(left[i], sign), range_xor(right[j], sign)), sign);
+            }
+            all = range_both(all, part);
+        }
+    }
+    return all;
+}
+// a moved up by a number from `by` to `by` + `spread`. If only some of the results wrap around,
+// the smallest and the largest number of the type are among them.
+fn range_moved(a: Range, by: u64, spread: u64, mask: u64): Range {
+    var low = (a.low + by) & mask;
+    var high = (a.high + by + spread) & mask;
+    return spread > mask - (a.high - a.low) || low > high ? {low: 0, high: mask} : {low: low, high: high};
+}
+// The counts of a shift, which are taken modulo the width. The sign bit makes no difference to that.
+fn range_counts(b: Range, mask: u64): Range {
+    var last = scalar_shift(mask, maxof(u64));
+    var counts: Range = {low: b.low & last, high: b.high & last};
+    return b.high - b.low > last || counts.low > counts.high ? {low: 0, high: last} : counts;
+}
+fn range_shifted_left(a: Range, counts: Range, mask: u64, sign: u64): Range {
+    var count = counts.high;
+    if range_single(counts) {
+        // Neighbours stay equally far apart, so this is like range_moved. Those that wrap around
+        // leave out only the last numbers, which have one of the lower bits.
+        var low = (((a.low ^ sign) << count) & mask) ^ sign;
+        var high = (((a.high ^ sign) << count) & mask) ^ sign;
+        if a.high - a.low <= mask >> count && low <= high { return {low: low, high: high}; }
+    } else if a.low >= sign - (sign >> count) && a.high <= sign + ((mask - sign) >> count) {
+        // Nothing is lost, even by the largest count.
+        return {low: ((a.low - sign) << (a.low < sign ? count : counts.low)) + sign, high: ((a.high - sign) << (a.high < sign ? counts.low : count)) + sign};
+    }
+    return {low: 0, high: mask & (maxof(u64) << counts.low)};
+}
+
+// The negative numbers and the others, or all in one if the range has only one kind.
+fn range_halves(a: Range, sign: u64, halves: Range*): u32 {
+    halves[0] = a;
+    if a.low >= sign || a.high < sign { return 1; }
+    halves[0].high = sign - 1;
+    halves[1] = {low: sign, high: a.high};
+    return 2;
+}
+// How far the numbers of one half are away from 0, and back.
+fn range_size(half: Range, sign: u64): Range {
+    return half.high < sign ? {low: sign - half.high, high: sign - half.low} : {low: half.low - sign, high: half.high - sign};
+}
+fn range_signed(size: Range, sign: u64, negative: bool): Range {
+    return negative ? {low: sign - size.high, high: sign - size.low} : {low: sign + size.low, high: sign + size.high};
+}
+// One bit turned over in numbers that are all alike in it.
+fn range_xor(a: Range, bit: u64): Range { return {low: a.low ^ bit, high: a.high ^ bit}; }
+// Products, quotients and rests of numbers that are not negative. If a product has more than 64 bits,
+// it can be any number, so the range has all of them and is too large for a shorter type.
+//
+// Upstream: llvm@23.1.8 mlir/lib/Interfaces/Utils/InferIntRangeCommon.cpp mlir::intrange::inferRemU, mlir::intrange::inferRemS idea
+//   Differs: a division by 0 gives the other number, and its rest is 0
+fn range_sizes(code: OpCode, a: Range, b: Range): Range {
+    if code == OpCode.Mul {
+        var high = range_product(a.high, b.high);
+        return {low: high == maxof(u64) ? 0 : a.low * b.low, high: high};
+    }
+    if code == OpCode.Div { return {low: a.low / (b.high == 0 ? 1 : b.high), high: a.high / (b.low == 0 ? 1 : b.low)}; }
+    if b.high == 0 { return {low: 0, high: 0}; }
+    if a.high < b.low { return a; }
+    if range_single(b) && a.low / b.low == a.high / b.low { return {low: a.low % b.low, high: a.high % b.low}; }
+    return {low: 0, high: a.high < b.high ? a.high : b.high - 1};
+}
+fn range_product(x: u64, y: u64): u64 {
+    if ((x | y) >> 32) == 0 { return x * y; }
+    var product = float_product(x, y);
+    return product.high == 0 ? product.low : maxof(u64);
+}
+
+// The bits of numbers that all have the same sign. These limits are exact.
+fn range_bits(code: OpCode, mask: u64, a: Range, b: Range): Range {
+    var not_a = range_mirrored(a, mask); var not_b = range_mirrored(b, mask);
+    if code == OpCode.And { return {low: mask - range_most_or(not_a, not_b), high: mask - range_least_or(not_a, not_b)}; }
+    if code == OpCode.Or { return {low: range_least_or(a, b), high: range_most_or(a, b)}; }
+    return {low: range_least_xor(a, b), high: mask - range_least_xor(a, not_b)};
+}
+fn range_top(bits_left: u64): u64 { return convert(u64, 1) << (63 - leading_zeros_u64(bits_left)); }
+// If one of the smallest numbers has a bit, the other one can take it too and have none below it.
+// The highest bit for which its range allows that gives the smallest result.
+//
+// Upstream: hackers-delight@2013 section 4-3, minOR idea
+fn range_least_or(a: Range, b: Range): u64 {
+    for (var left = a.low ^ b.low; left != 0; left ^= range_top(left)) {
+        var bit = range_top(left);
+        var other = (a.low & bit) == 0 ? &a : &b;
+        var raised = (other.low | bit) & (0 - bit);
+        if raised <= other.high { other.low = raised; break; }
+    }
+    return a.low | b.low;
+}
+// If both of the largest numbers have a bit, one of them can do without it and take all below it.
+//
+// Upstream: hackers-delight@2013 section 4-3, maxOR idea
+fn range_most_or(a: Range, b: Range): u64 {
+    for (var left = a.high & b.high; left != 0; left ^= range_top(left)) {
+        var bit = range_top(left);
+        var less = (a.high - bit) | (bit - 1);
+        if less >= a.low { a.high = less; break; }
+        less = (b.high - bit) | (bit - 1);
+        if less >= b.low { b.high = less; break; }
+    }
+    return a.high | b.high;
+}
+// As in range_least_or, but every bit that one has alone counts.
+//
+// Upstream: hackers-delight@2013 section 4-3, minXOR idea
+fn range_least_xor(a: Range, b: Range): u64 {
+    for (var left = a.low ^ b.low; left != 0; ) {
+        var bit = range_top(left);
+        var other = (a.low & bit) == 0 ? &a : &b;
+        var raised = (other.low | bit) & (0 - bit);
+        if raised <= other.high { other.low = raised; }
+        left = (a.low ^ b.low) & (bit - 1);
+    }
+    return a.low ^ b.low;
+}
+
+// What a value can be at the head of a loop. It begins in `from`, and each round adds `step`, as
+// long as the comparison of the value with one number of `limit` was true. For Ne this has to be the
+// same number in all rounds. The range is the whole type if the sum could wrap around.
+//
+// Upstream: go@1.27.5 src/cmd/compile/internal/ssa/loopbce.go findIndVar idea
+fn range_steps(width: u32, from: Range, step: u64, code: OpCode, limit: Range): Range {
+    var mask = maxof(u64) >> (64 - width);
+    if step == 0 || range_compare(code, from, limit) == Truth.No { return from; }
+    // A way down becomes one up, in the opposite order.
+    var down = step > (mask >> 1) + 1;
+    if down {
+        from = range_mirrored(from, mask);
+        limit = range_mirrored(limit, mask);
+        code = range_mirror(code);
+        step = (0 - step) & mask;
+    }
+    // The last number that can be followed by another round. With steps of 1, no number is left out.
+    var bounded = code == OpCode.Lt || code == OpCode.Le || code == OpCode.Ne && step == 1 && from.high <= limit.low;
+    var last = code == OpCode.Le ? limit.high : limit.high - 1;
+    // Long steps may pass it by, wherever in `from` they begin.
+    var rest = (last - from.low) % step;
+    if rest > from.high - from.low { last -= rest - (from.high - from.low); }
+    if !bounded || last > mask - step { return {low: 0, high: mask}; }
+    var all: Range = {low: from.low, high: last + step > from.high ? last + step : from.high};
+    return down ? range_mirrored(all, mask) : all;
+}
+
+// What is known about the rows of a writer at the place where the walk stands. In a part of an If
+// its condition is known, so ranges become smaller there and get their old size back behind it.
+struct Ranges {
+    writer: BodyWriter*;
+    target: OpTarget*;
+    rows: work_vector(Range);
+    older: work_vector(RangeFact);
+}
+struct RangeFact { range: Range; row: u32; zero: u32; }
+
+fn range_dispose(r: Ranges*): void {
+    work_vector_dispose(&r.rows);
+    work_vector_dispose(&r.older);
+}
+// For a function that the writer has just begun. An error of either of them is in the writer.
+fn range_begin(r: Ranges*, writer: BodyWriter*, target: OpTarget*): void {
+    if r.rows.capacity > BodyKeptRows && r.rows.capacity / 8 > writer.ops.capacity { range_dispose(r); }
+    r.writer = writer;
+    r.target = target;
+    r.rows.length = 0;
+    r.older.length = 0;
+    range_put(r, 0, {low: 0, high: maxof(u64)});
+}
+// For every new row, in their order. If rows were cut off, it goes on with the first of them. Facts
+// about those have to be taken back before.
+fn range_put(r: Ranges*, row: u32, range: Range): void {
+    if row < r.rows.length { r.rows.length = row; }
+    if row > r.rows.length { r.writer.error = WorkBudgetError.Invalid; }
+    body_push(r.writer, &r.rows, range);
+}
+
+// How the numbers of a type stand in order.
+struct RangeOrder { mask: u64; sign: u64; exists: bool; }
+fn range_order(r: Ranges*, type: u16): RangeOrder {
+    var types = r.writer.types.data;
+    var class = operation_class(types, type);
+    if class == OpClass.Bool { return {mask: 1, sign: 0, exists: true}; }
+    var bytes = operation_bytes(class, r.target.pointer_bytes);
+    if bytes == 0 || class == OpClass.F32 || class == OpClass.F64 || type >= OpTypeFirst && types[type - OpTypeFirst].lanes != 0 {
+        return {mask: maxof(u64), sign: 0, exists: false};
+    }
+    var mask = scalar_mask(bytes);
+    return {mask: mask, sign: operation_signed(class) ? (mask >> 1) + 1 : 0, exists: true};
+}
+// All numbers of a type.
+fn range_type(r: Ranges*, type: u16): Range { return {low: 0, high: range_order(r, type).mask}; }
+fn range_value_type(r: Ranges*, value: u32): u16 {
+    if r.writer.error != WorkBudgetError.None { return 0; }
+    return (value & OpConstantBit) == 0 ? r.writer.ops.data[value].type : r.writer.constants.data[value & ~OpConstantBit].type;
+}
+// Of a row or a constant. The address of a variable, a text or a function is never 0.
+fn range_of(r: Ranges*, value: u32): Range {
+    if r.writer.error != WorkBudgetError.None { return {low: 0, high: maxof(u64)}; }
+    if (value & OpConstantBit) == 0 { return r.rows.data[value]; }
+    var constant = r.writer.constants.data[value & ~OpConstantBit];
+    var order = range_order(r, constant.type);
+    var first: u64 = 0;
+    match constant.kind {
+        OpConstantKind.Number | OpConstantKind.Size | OpConstantKind.Alignment => {
+            if order.exists { return range_one((constant.bits & order.mask) ^ order.sign); }
+        }
+        OpConstantKind.Text | OpConstantKind.Variable | OpConstantKind.Function => { first = 1; }
+        _ => {}
+    }
+    return {low: first, high: order.mask};
+}
+
+// Of an operation that has no row yet, from what is known about its operands now.
+fn range_row(r: Ranges*, op: Op*): Range {
+    var order = range_order(r, op.type);
+    var all: Range = {low: 0, high: order.mask};
+    if !order.exists { return all; }
+    match op.code {
+        OpCode.Local => { return {low: 1, high: order.mask}; }
+        OpCode.Convert => {
+            var input = range_order(r, range_value_type(r, op.a));
+            return input.exists ? range_converted(range_of(r, op.a), &input, &order, r.target.traps) : all;
+        }
+        OpCode.Bits => {
+            var input = range_order(r, range_value_type(r, op.a));
+            return input.exists ? range_turned(range_of(r, op.a), &input, &order) : all;
+        }
+        OpCode.Select => { return range_select(r, op); }
+        _ => {}
+    }
+    if !scalar_has(op.code) { return all; }
+    var input = range_order(r, range_value_type(r, op.a));
+    return input.exists ? range_operation(op.code, input.mask, input.sign, range_of(r, op.a), range_of(r, op.b)) : all;
+}
+// The numbers of one type that the other one has too, in the order of the first.
+fn range_shared(from: RangeOrder*, to: RangeOrder*): Range {
+    return {low: from.sign > to.sign ? from.sign - to.sign : 0,
+        high: to.mask - to.sign < from.mask - from.sign ? from.sign + (to.mask - to.sign) : from.mask};
+}
+fn range_inside(a: Range, b: Range): bool { return a.low >= b.low && a.high <= b.high; }
+// A number that doesn't fit ends the program, so behind a conversion it is not in the range. Where
+// nothing traps, any number can come out then.
+fn range_converted(a: Range, from: RangeOrder*, to: RangeOrder*, traps: bool): Range {
+    if to.mask == 1 { return range_operation(OpCode.Ne, from.mask, from.sign, a, range_one(from.sign)); }
+    var shared = range_shared(from, to);
+    if !range_inside(a, shared) {
+        if !traps || a.high < shared.low || a.low > shared.high { return {low: 0, high: to.mask}; }
+        if a.low < shared.low { a.low = shared.low; }
+        if a.high > shared.high { a.high = shared.high; }
+    }
+    return {low: a.low - from.sign + to.sign, high: a.high - from.sign + to.sign};
+}
+// The same bits in another type. Signed and unsigned numbers stand in another order, but each half of
+// them is the same.
+fn range_turned(a: Range, from: RangeOrder*, to: RangeOrder*): Range {
+    var turned = from.sign ^ to.sign;
+    if from.mask > to.mask || (a.low < turned) != (a.high < turned) { return {low: 0, high: to.mask}; }
+    return range_xor(a, turned);
+}
+// One of two values. Each of them counts only as far as the condition allows it, so the smaller one
+// of x and 64 is at most 64.
+fn range_select(r: Ranges*, op: Op*): Range {
+    var truth = range_of(r, op.a);
+    if range_single(truth) { return range_of(r, truth.low != 0 ? op.b : op.c); }
+    var mark = range_mark(r);
+    range_learn(r, op.a, true);
+    var one = range_of(r, op.b);
+    range_back(r, mark);
+    range_learn(r, op.a, false);
+    var other = range_of(r, op.c);
+    range_back(r, mark);
+    return range_both(one, other);
+}
+
+// From here on a value of type bool is known. Comparisons that led to it make ranges smaller, also
+// those that were joined by And, Or and Not. It looks at a few rows at most.
+//
+// Upstream: go@1.27.5 src/cmd/compile/internal/ssa/prove.go prove, factsTable.checkpoint, factsTable.restore idea
+fn range_learn(r: Ranges*, condition: u32, holds: bool): void {
+    var values: u32[8]; var truths: bool[8];
+    values[0] = condition; truths[0] = holds;
+    var waiting: u32 = 1;
+    for (var steps: u32 = 0; waiting != 0 && steps < 16; steps++) {
+        waiting--;
+        var value = values[waiting]; var truth = truths[waiting];
+        // Nothing is new, or nobody gets here.
+        if range_single(range_of(r, value)) { continue; }
+        range_narrow(r, value, range_one(truth ? 1 : 0));
+        if (value & OpConstantBit) != 0 || r.writer.error != WorkBudgetError.None { return; }
+        var op = r.writer.ops.data[value]; var code = op.code;
+        if code != OpCode.Convert && (convert(u32, code) < convert(u32, OpCode.And) || convert(u32, code) > convert(u32, OpCode.Ge)) { continue; }
+        var order = range_order(r, range_value_type(r, op.a));
+        if !order.exists { continue; }
+        var a = range_of(r, op.a); var b = range_one(order.sign);
+        // As a bool, every number but 0 is true.
+        if code == OpCode.Convert { code = OpCode.Ne; } else { b = range_of(r, op.b); }
+        var new_a = a; var new_b = b;
+        if range_compares(code) {
+            if !truth { code = range_inverse(code); }
+            new_a = range_where(code, a, b);
+            new_b = range_where(range_mirror(code), b, a);
+        } else if code == OpCode.Xor {
+            // Not x is x ^ true.
+            if range_single(b) { new_a = range_one((truth ? 1 : 0) ^ b.low); }
+            if range_single(a) { new_b = range_one((truth ? 1 : 0) ^ a.low); }
+        } else {
+            // Both sides of an And that holds are true. If it does not hold and one side does, the other one is false.
+            var strong: u64 = code == OpCode.And ? 1 : 0;
+            var result: u64 = truth ? 1 : 0;
+            if result == strong || range_single(b) && b.low == strong { new_a = range_one(result); }
+            if result == strong || range_single(a) && a.low == strong { new_b = range_one(result); }
+        }
+        for (var i: u32 = 0; i < (op.code == OpCode.Convert ? 1 : 2); i++) {
+            var side = i == 0 ? op.a : op.b; var part = i == 0 ? new_a : new_b;
+            if order.mask != 1 { range_narrow(r, side, part); }
+            // A bool that is known now can be a condition, too.
+            else if range_single(part) && waiting < 8 { values[waiting] = side; truths[waiting] = part.low != 0; waiting++; }
+        }
+    }
+}
+// Leaves only the numbers of `range` to a value, and to those that it was converted from.
+fn range_narrow(r: Ranges*, value: u32, range: Range): void {
+    for (var steps: u32 = 0; steps < 4; steps++) {
+        if (value & OpConstantBit) != 0 || r.writer.error != WorkBudgetError.None { return; }
+        var known = r.rows.data[value];
+        if range.low < known.low { range.low = known.low; }
+        if range.high > known.high { range.high = known.high; }
+        // Both can't be true, so nobody gets here. What was known stays.
+        if range.low > range.high || range.low == known.low && range.high == known.high { return; }
+        body_push(r.writer, &r.older, init(RangeFact) {range: known, row: value, zero: 0});
+        r.rows.data[value] = range;
+        var op = r.writer.ops.data[value];
+        if op.code != OpCode.Convert && op.code != OpCode.Bits { return; }
+        var to = range_order(r, op.type); var from = range_order(r, range_value_type(r, op.a));
+        if !from.exists || to.mask == 1 { return; }
+        if op.code == OpCode.Bits { range = range_turned(range, &to, &from); }
+        else {
+            // Without a trap it is the same number only if it had to fit.
+            if !r.target.traps && !range_inside(range_of(r, op.a), range_shared(&from, &to)) { return; }
+            range = range_converted(range, &to, &from, true);
+        }
+        value = op.a;
+    }
+}
+
+fn range_mark(r: Ranges*): u32 { return convert(u32, r.older.length); }
+// Forgets all that was learned since then.
+fn range_back(r: Ranges*, mark: u32): void {
+    while r.older.length > mark {
+        r.older.length--;
+        var fact = r.older.data[r.older.length];
+        r.rows.data[fact.row] = fact.range;
+    }
+}

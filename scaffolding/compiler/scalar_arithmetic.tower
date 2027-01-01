@@ -1,0 +1,144 @@
+import tower;
+import .library.float_bits;
+import .library.float_rounding;
+import operation_types;
+
+// What Tower's instructions compute with numbers, defined once: for the optimizer, and for both
+// interpreters as soon as they use it. So a program computes the same at every level.
+//
+// A number comes in and goes out as the bits of its type, with 0 above them. Each function sets
+// `result` even if the operation can't have one. Then it is the number that the operation gives
+// where nothing ever traps, such as on a graphics card. Whoever traps doesn't look at it.
+enum ScalarFault: u8 {
+    None,
+    DivisionByZero,     // x / 0 is x, and x % 0 is 0.
+    DivisionOverflow,   // The smallest number divided by -1. It stays what it is, and the rest is 0.
+    ConversionRange     // A float becomes the nearest number of the type, a NaN the smallest one.
+                        // An integer keeps its low bits.
+}
+// The message of a program that ends there. null for None.
+fn scalar_fault_text(fault: ScalarFault): u8* {
+    if fault == ScalarFault.DivisionByZero { return "Division by zero"; }
+    if fault == ScalarFault.DivisionOverflow { return "Signed division overflow"; }
+    if fault == ScalarFault.ConversionRange { return "Numeric conversion out of range; use bits for bit reinterpretation"; }
+    return null;
+}
+
+// All bits of a number of 1, 2, 4 or 8 bytes.
+fn scalar_mask(bytes: u32): u64 { return maxof(u64) >> (64 - bytes * 8); }
+// A count of places to shift by is taken modulo the width, which is 4, 8, 16, 32 or 64.
+fn scalar_shift(mask: u64, count: u64): u64 {
+    return count & (3 | ((mask >> 4) & 4) | ((mask >> 8) & 8) | ((mask >> 16) & 16) | ((mask >> 32) & 32));
+}
+
+// The operations with two numbers that are defined here: Add to ShiftRight, Min and Max.
+fn scalar_has(code: OpCode): bool {
+    var number = convert(u32, code);
+    return number >= convert(u32, OpCode.Add) && number <= convert(u32, OpCode.ShiftRight) || code == OpCode.Min || code == OpCode.Max;
+}
+
+// For everything but floats. `mask` has all bits of the type. Addresses, bools and all others that
+// can only be compared have no sign.
+fn scalar_integer(code: OpCode, mask: u64, signed: bool, x: u64, y: u64, result: u64*): ScalarFault {
+    // With their highest bit turned over, signed numbers stand in the order of unsigned ones.
+    var sign = signed ? (mask >> 1) + 1 : 0;
+    match code {
+        OpCode.Add => { *result = (x + y) & mask; }
+        OpCode.Sub => { *result = (x - y) & mask; }
+        OpCode.Mul => { *result = (x * y) & mask; }
+        OpCode.Div | OpCode.Rem => {
+            var divide = code == OpCode.Div;
+            *result = divide ? x : 0;
+            if y == 0 { return ScalarFault.DivisionByZero; }
+            if !signed { *result = divide ? x / y : x % y; return ScalarFault.None; }
+            if x == sign && y == mask { return ScalarFault.DivisionOverflow; }
+            var left = bits(i64, (x ^ sign) - sign);
+            var right = bits(i64, (y ^ sign) - sign);
+            *result = bits(u64, divide ? left / right : left % right) & mask;
+        }
+        OpCode.And => { *result = x & y; }
+        OpCode.Or => { *result = x | y; }
+        OpCode.Xor => { *result = x ^ y; }
+        OpCode.Eq => { *result = convert(u64, x == y); }
+        OpCode.Ne => { *result = convert(u64, x != y); }
+        OpCode.Lt => { *result = convert(u64, (x ^ sign) < (y ^ sign)); }
+        OpCode.Le => { *result = convert(u64, (x ^ sign) <= (y ^ sign)); }
+        OpCode.Gt => { *result = convert(u64, (x ^ sign) > (y ^ sign)); }
+        OpCode.Ge => { *result = convert(u64, (x ^ sign) >= (y ^ sign)); }
+        OpCode.ShiftLeft => { *result = (x << scalar_shift(mask, y)) & mask; }
+        OpCode.ShiftRight => {
+            var count = scalar_shift(mask, y);
+            *result = (((x ^ sign) >> count) - (sign >> count)) & mask;
+        }
+        OpCode.Min => { *result = (x ^ sign) < (y ^ sign) ? x : y; }
+        OpCode.Max => { *result = (x ^ sign) < (y ^ sign) ? y : x; }
+        _ => { trap("This is no operation with two numbers", 0); }
+    }
+    return ScalarFault.None;
+}
+
+// The same for the class of both numbers, also for floats.
+fn scalar_binary(code: OpCode, class: OpClass, pointer_bytes: u32, x: u64, y: u64, result: u64*): ScalarFault {
+    var width = operation_bytes(class, pointer_bytes) * 8;
+    if class == OpClass.F32 || class == OpClass.F64 {
+        if code == OpCode.Min || code == OpCode.Max { *result = scalar_float_choice(x, y, code == OpCode.Max, float_layout(width)); }
+        else { *result = tower_float_binary(x, y, convert(u32, code) - convert(u32, OpCode.Add), width); }
+        return ScalarFault.None;
+    }
+    return scalar_integer(code, scalar_mask(width / 8), operation_signed(class), x, y, result);
+}
+
+// The smaller or the larger one, where a number is taken before a NaN.
+fn scalar_float_choice(x: u64, y: u64, larger: bool, layout: FloatLayout): u64 {
+    if (x & (layout.sign - 1)) > layout.infinity { x = y; }
+    if (y & (layout.sign - 1)) > layout.infinity { y = x; }
+    return float_bound_bits(x, y, larger, layout);
+}
+
+// An operation with one float. false for those that nobody computes ahead, because graphics cards
+// differ in their last bits.
+fn scalar_single(code: OpCode, class: OpClass, x: u64, result: u64*): bool {
+    var layout = float_layout(operation_bytes(class, 8) * 8);
+    match code {
+        OpCode.Abs => { *result = x & (layout.sign - 1); }
+        OpCode.Sqrt => { *result = float_root_bits(x, layout); }
+        OpCode.Floor => { *result = float_whole_bits(x, FloatRounding.Down, layout); }
+        OpCode.Ceil => { *result = float_whole_bits(x, FloatRounding.Up, layout); }
+        OpCode.Trunc => { *result = float_whole_bits(x, FloatRounding.Zero, layout); }
+        OpCode.Nearest => { *result = float_whole_bits(x, FloatRounding.Even, layout); }
+        _ => { return false; }
+    }
+    return true;
+}
+
+// The same number in another type. Bools and numbers can be converted into each other.
+fn scalar_convert(from: OpClass, to: OpClass, pointer_bytes: u32, x: u64, result: u64*): ScalarFault {
+    var width = operation_bytes(from, pointer_bytes) * 8;
+    var wanted = operation_bytes(to, pointer_bytes) * 8;
+    var mask = scalar_mask(wanted / 8);
+    var signed = operation_signed(to);
+    var high = signed ? mask >> 1 : mask;    // The largest number of the type.
+    if from == OpClass.F32 || from == OpClass.F64 {
+        var layout = float_layout(width);
+        var size = x & (layout.sign - 1);
+        if to == OpClass.F32 || to == OpClass.F64 { *result = tower_float_convert(x, width, wanted); return ScalarFault.None; }
+        // -0 is false too, and a NaN is true.
+        if to == OpClass.Bool { *result = convert(u64, size != 0); return ScalarFault.None; }
+        var fits: bool;
+        *result = tower_float_to_integer(x, width, wanted, signed, &fits);
+        if fits { return ScalarFault.None; }
+        *result = x != size || size > layout.infinity ? mask - high : high;
+        return ScalarFault.ConversionRange;
+    }
+    if to == OpClass.F32 || to == OpClass.F64 {
+        *result = tower_float_from_integer(x, width, operation_signed(from), wanted);
+        return ScalarFault.None;
+    }
+    if to == OpClass.Bool { *result = convert(u64, x != 0); return ScalarFault.None; }
+    // How far it is away from 0, and how far the type goes in this direction.
+    var bits_taken = scalar_mask(width / 8);
+    var negative = operation_signed(from) && x > bits_taken >> 1;
+    var size = negative ? (0 - x) & bits_taken : x;
+    *result = (negative ? 0 - size : size) & mask;
+    return size > (negative ? mask - high : high) ? ScalarFault.ConversionRange : ScalarFault.None;
+}

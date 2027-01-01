@@ -47,6 +47,7 @@ fn ready_sorted_selection(count: usize): void {
     }
     for(var i = count; i != 0;) { assert(work_finish(&graph, &tickets[--i], true)); }
     assert(work_order_ready(&graph));
+    for(var i: usize = 0; i < count; i++) { assert(graph.ready.data[i] == (i + 1) * 2, "Ready jobs stand in the order of their requests"); }
     // Sorted and subsequently compacted positions must both support direct
     // selection without consuming unrelated jobs or reviving a yielded receipt.
     for(var i = count; i != 0;) {

@@ -5,7 +5,8 @@ import random;
 import work_budget;
 import work_budget_types;
 
-// The things in the index are the words 1 to MostWords. The number of each is the word itself.
+// The things in the index are the words 1 to MostWords. The number of each is the word itself, or
+// MostWords more after an exchange.
 var MostWords: u32 = 600;
 // Good hashes, and bad ones: the same for all, at the end of the table, and three different ones.
 fn chosen_hash(kind: u32, word: u32): u32 {
@@ -25,7 +26,7 @@ test() {
     var index: HashIndex = default; defer index.dispose();
     var random: Random; random.seed(1, 1);
     for (var kind: u32 = 0 .. 4) {
-        var has: bool[MostWords + 1] = default;
+        var items: u32[MostWords + 1] = default;
         var count: u32 = 0;
         // Half of the rounds begin with room for all of them, the others with none.
         if kind % 2 == 0 { assert(index.reset(null, MostWords) == WorkBudgetError.None, "memory"); } else { index.dispose(); }
@@ -34,18 +35,23 @@ test() {
             var hash = chosen_hash(kind, word);
             var search = index.find(hash);
             var found: u32 = 0;
-            loop { found = index.next(&search); if found == 0 || found == word { break; } }
-            assert(found == (has[word] ? word : 0), "it has what was added and not taken out");
+            loop { found = index.next(&search); if found == 0 || found == word || found == word + MostWords { break; } }
+            assert(found == items[word], "it has what was added and not taken out");
             // First more are added than taken out, then the other way round.
-            if has[word] {
-                if random.below(3) < (round < 3000 ? 1 : 2) { index.remove(hash, word); has[word] = false; count--; }
+            if found != 0 {
+                if random.below(4) == 0 {
+                    items[word] = word * 2 + MostWords - found;
+                    index.exchange(search, items[word]);
+                } else if random.below(3) < (round < 3000 ? 1 : 2) { index.remove(hash, found); items[word] = 0; count--; }
             } else if random.below(3) < (round < 3000 ? 2 : 1) {
                 assert(index.add(null, search, word) == WorkBudgetError.None, "memory");
-                has[word] = true; count++;
+                items[word] = word; count++;
             }
             assert(index.count == count, "how many");
         }
-        for (var word: u32 = 1 .. MostWords + 1) { assert(number_of(&index, chosen_hash(kind, word), word) == (has[word] ? word : 0), "all of them"); }
+        for (var word: u32 = 1 .. MostWords + 1) {
+            assert(number_of(&index, chosen_hash(kind, word), items[word] == 0 ? word : items[word]) == items[word], "all of them");
+        }
     }
 }
 

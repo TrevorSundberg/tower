@@ -1,4 +1,5 @@
 import tower;
+import .library.bit_set;
 import .library.byte_span;
 import .library.bytes_types;
 import .library.entity_types;
@@ -81,12 +82,15 @@ struct BodyWriter {
     // that every way leaves. Then only an Else, Case, End or Label may follow. Ask this before you
     // add a row.
     left: bool;
+    unique: bool;            // Whatever constant, type, access or symbol comes is new, so nobody looks for it.
+    named: u32;              // The largest row with a name.
     traits: BodyTraits[OpCodeCount];
 }
 // The few facts about a code that are needed for every row.
 struct BodyTraits { flags: u8; a: OpHolds; b: OpHolds; c: OpHolds; }
-// A beginning without an end yet, its latest Else or Case, and whether any way leads to its end.
-struct BodyStretch { first: u32; last: u32; reached: bool; }
+// A beginning without an end yet, its latest Else or Case, and the first row from which a way leads
+// to its end, or 0.
+struct BodyStretch { first: u32; last: u32; reached: u32; }
 
 var BodySwaps: u8 = 1;
 var BodySwapsFloats: u8 = 2;
@@ -120,6 +124,8 @@ fn body_begin(writer: BodyWriter*, rows: usize): void {
     writer.open.length = 0;
     writer.frame_bytes = 0;
     writer.left = false;
+    writer.unique = false;
+    writer.named = 0;
     writer.error = work_vector_reserve_result(&writer.ops, writer.budget, rows + 1);
     if writer.error == WorkBudgetError.None { writer.error = work_vector_reserve_result(&writer.origins, writer.budget, rows + 1); }
     if writer.error == WorkBudgetError.None { writer.error = writer.entries.reset(writer.budget, convert(u32, rows / 4)); }
@@ -201,7 +207,7 @@ fn body_link(writer: BodyWriter*, op: Op*): void {
         return;
     }
     if (body_code_traits(writer, op.code).flags & BodyBegins) != 0 {
-        body_push(writer, &writer.open, init(BodyStretch) {first: row, last: row, reached: false});
+        body_push(writer, &writer.open, init(BodyStretch) {first: row, last: row, reached: 0});
         writer.left = op.code == OpCode.Switch;
         return;
     }
@@ -215,8 +221,8 @@ fn body_link(writer: BodyWriter*, op: Op*): void {
         // A round of a loop ends with Next, or leaves. A switch has a case for everything.
         || kind == OpCode.Loop && !writer.left || kind == OpCode.Switch && whole && ends { writer.error = WorkBudgetError.Invalid; return; }
     // The way through the part that ends here. Without an Else there is also one around it.
-    if kind != OpCode.Switch || !whole { stretch.reached ||= !writer.left; }
-    if kind == OpCode.If && whole && ends { stretch.reached = true; }
+    var reached = !writer.left || kind == OpCode.If && whole && ends;
+    if reached && stretch.reached == 0 { stretch.reached = row; }
     if op.code != OpCode.Case { op.a = stretch.first; }
     if op.code == OpCode.Else { ops[stretch.first].b = row; }
     if !whole { ops[stretch.last].c = row; }
@@ -224,24 +230,67 @@ fn body_link(writer: BodyWriter*, op: Op*): void {
     writer.left = false;
     if ends {
         ops[stretch.first].c = row;
-        writer.left = !stretch.reached;
+        writer.left = stretch.reached == 0;
         writer.open.length--;
     }
 }
-// The open stretches stand in the order of their rows.
 fn body_reaches_end(writer: BodyWriter*, first: u32): void {
+    var stretch = body_open_stretch(writer, first);
+    if stretch == null { writer.error = WorkBudgetError.Invalid; return; }
+    if stretch.reached == 0 { stretch.reached = convert(u32, writer.ops.length); }
+}
+// The open stretches stand in the order of their rows.
+fn body_open_stretch(writer: BodyWriter*, first: u32): BodyStretch* {
     var from: usize = 0;
     var to = writer.open.length;
     while from < to {
         var middle = (from + to) / 2;
         if writer.open.data[middle].first < first { from = middle + 1; } else { to = middle; }
     }
-    if from == writer.open.length || writer.open.data[from].first != first { writer.error = WorkBudgetError.Invalid; return; }
-    writer.open.data[from].reached = true;
+    return from < writer.open.length && writer.open.data[from].first == first ? &writer.open.data[from] : null;
+}
+// Takes back this row and all behind it, for example an If that has turned into a Select. It can be
+// any row but an Else, Case, Label or End. What began before it has to be open still, without a new
+// Else or Case, and no Label may stand behind it. Whoever has noted one of the rows has to forget it.
+fn body_cut(writer: BodyWriter*, row: u32): void {
+    if writer.error != WorkBudgetError.None { return; }
+    var ops = writer.ops.data; var rows = convert(u32, writer.ops.length);
+    var fits = row != 0 && row < rows && (body_code_traits(writer, ops[row].code).flags & BodyDivides) == 0;
+    var open = writer.open.length;
+    while open != 0 && writer.open.data[open - 1].first >= row { open--; }
+    writer.open.length = open;
+    if open != 0 && writer.open.data[open - 1].last >= row { fits = false; }
+    var list = convert(u32, writer.list.length);
+    for (var at = row; fits && at < rows; at++) {
+        var op = ops[at]; var traits = body_code_traits(writer, op.code);
+        if op.code == OpCode.Label || op.code == OpCode.End && op.a < row { fits = false; }
+        if op.code == OpCode.Leave && op.c < row {
+            var outer = body_open_stretch(writer, op.c);
+            if outer != null && outer.reached >= row { outer.reached = 0; }
+        }
+        if traits.a == OpHolds.List && op.b != 0 && op.a < list { list = op.a; }
+        if traits.b == OpHolds.List && op.c != 0 && op.b < list { list = op.b; }
+    }
+    if !fits { writer.error = WorkBudgetError.Invalid; return; }
+    writer.ops.length = row;
+    writer.origins.length = row;
+    writer.list.length = list;
+    writer.left = false;
+    if writer.named >= row { body_forget_names(writer, row); }
+}
+fn body_forget_names(writer: BodyWriter*, row: u32): void {
+    var kept: usize = 0;
+    writer.named = 0;
+    foreach (var &name in &writer.names) {
+        if name.row >= row { continue; }
+        if name.row > writer.named { writer.named = name.row; }
+        writer.names.data[kept++] = *name;
+    }
+    writer.names.length = kept;
 }
 
-// Several values, for the rows that take a list. Returns the place of the first one. An empty list
-// has the place 0, so that the same function always has the same bytes.
+// Several values, for the row that comes next. Returns the place of the first one. An empty list has
+// the place 0, so that the same function always has the same bytes.
 fn body_list(writer: BodyWriter*, values: u32*, count: u32): u32 {
     if count == 0 { return 0; }
     var first = convert(u32, writer.list.length);
@@ -261,6 +310,7 @@ fn body_source(writer: BodyWriter*, source: OpSource): u32 {
 fn body_name(writer: BodyWriter*, row: u32, name: ByteSpan): void {
     if name.length == 0 { return; }
     body_push(writer, &writer.names, init(OpName) {row: row, text: body_text(writer, name)});
+    if row > writer.named { writer.named = row; }
 }
 
 // The columns whose entries are found by their content. Each entry is there once.
@@ -299,7 +349,7 @@ fn body_hash(T: type, kind: BodyEntry, entry: T*): u32 {
     return hash;
 }
 fn body_entry(T: type, writer: BodyWriter*, column: work_vector(T)*, kind: BodyEntry, entry: T): u32 {
-    if writer.error != WorkBudgetError.None { return 0; }
+    if writer.unique || writer.error != WorkBudgetError.None { return body_push(writer, column, entry); }
     var search = writer.entries.find(body_hash(kind, &entry));
     loop {
         var item = writer.entries.next(&search);
@@ -527,4 +577,19 @@ fn body_copy_end(from: BodyCopy*): void {
         var text = from.body.text + name.text;
         if row != 0 && (row & OpConstantBit) == 0 { body_name(writer, row, text); }
     }
+}
+
+// The body without the rows that are not in `kept`, as the walk back through a function leaves it.
+// The writer begins with it, and body_finish or body_view can follow at once, but no row. The body
+// may be a view of another writer. No kept row may use one that is gone, and an Else or Case goes
+// only together with its whole part. All else gets the numbers that it would have if only the kept
+// rows had ever been written. Afterwards `rows` has the new number of each old row.
+fn body_copy_kept(from: BodyCopy*, writer: BodyWriter*, body: Body*, kept: BitSet*): void {
+    body_begin(writer, kept.count());
+    body_copy_begin(from, writer, body);
+    // In one body every entry is there once already.
+    writer.unique = true;
+    for (var at = kept.next(1); at < kept.limit; at = kept.next(at + 1)) { body_copy_row(from, at); }
+    body_copy_end(from);
+    writer.frame_bytes = body.frame_bytes;
 }

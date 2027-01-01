@@ -2,7 +2,7 @@ import tower;
 import backend_clock_native;
 import backend_constant_address_api;
 import backend_source;
-import backend_source_native_test;
+import backend_source_cases;
 
 export fn backend_source_native_run(argc: i32, argv: u8**, checks: ConstantAddressChecks*): i32 {
     return backend_source_cases(argc, argv, checks);

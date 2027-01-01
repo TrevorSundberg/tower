@@ -1,0 +1,521 @@
+import tower;
+import .library.random;
+import .library.testing;
+import .library.work_budget;
+import .library.work_budget_types;
+import operation_body;
+import operation_ranges;
+import operation_target;
+import operation_types;
+import scalar_arithmetic;
+
+var NumberCodes: OpCode[18] = {OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.Div, OpCode.Rem, OpCode.And, OpCode.Or, OpCode.Xor,
+    OpCode.Eq, OpCode.Ne, OpCode.Lt, OpCode.Le, OpCode.Gt, OpCode.Ge, OpCode.ShiftLeft, OpCode.ShiftRight, OpCode.Min, OpCode.Max};
+
+// Numbers of 4 bits have 136 ranges. So all pairs of them can be compared with all results.
+var ShortRanges: u32 = 136;
+fn short_range(number: u32): Range {
+    for (var low: u32 = 0;; low++) {
+        if number < 16 - low { return {low: low, high: low + number}; }
+        number -= 16 - low;
+    }
+}
+fn inside(x: u64, a: Range): bool { return x >= a.low && x <= a.high; }
+fn equal(a: Range, b: Range): bool { return a.low == b.low && a.high == b.high; }
+fn text_of(code: OpCode): u8* { return operation_facts(code).name; }
+
+test() {
+    // For how many of the 18,496 pairs the range is larger than it has to be, for each operation
+    // without and with a sign. A product or shift that is too large gives the whole type.
+    var larger: u32[36] = {0, 0, 0, 0, 6676, 6489, 0, 71, 1677, 1022, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13144, 12876, 0, 0, 0, 0, 0, 0};
+    for (var i: u32 = 0 .. 36) {
+        var code = NumberCodes[i / 2]; var signed = i % 2 == 1;
+        var sign: u64 = signed ? 8 : 0;
+        var results: u64[256];
+        for (var x: u64 = 0 .. 16) {
+            for (var y: u64 = 0 .. 16) {
+                var result: u64;
+                scalar_integer(code, 15, signed, x ^ sign, y ^ sign, &result);
+                results[x * 16 + y] = range_compares(code) ? result : result ^ sign;
+            }
+        }
+        var count: u32 = 0;
+        for (var one: u32 = 0 .. ShortRanges) {
+            for (var other: u32 = 0 .. ShortRanges) {
+                var a = short_range(one); var b = short_range(other);
+                var all: Range = {low: 15, high: 0};
+                for (var x = a.low; x <= a.high; x++) {
+                    for (var y = b.low; y <= b.high; y++) { all = range_both(all, range_one(results[x * 16 + y])); }
+                }
+                var found = range_binary(code, 4, signed, a, b);
+                assert(found.low <= all.low && found.high >= all.high && found.high <= 15, text_of(code));
+                if !equal(found, all) { count++; }
+            }
+        }
+        assert(count == larger[i], "no other rule gives a larger range");
+    }
+}
+
+test() {
+    // The same for what a comparison says, and for what is left of a number if it holds.
+    for (var i = convert(u32, OpCode.Eq); i <= convert(u32, OpCode.Ge); i++) {
+        var code = convert(OpCode, i);
+        for (var one: u32 = 0 .. ShortRanges) {
+            for (var other: u32 = 0 .. ShortRanges) {
+                var a = short_range(one); var b = short_range(other);
+                var yes: u32 = 0; var no: u32 = 0;
+                var part: Range = {low: 15, high: 0};
+                for (var x = a.low; x <= a.high; x++) {
+                    for (var y = b.low; y <= b.high; y++) {
+                        var result: u64;
+                        scalar_integer(code, 15, false, x, y, &result);
+                        if result == 0 { no++; continue; }
+                        yes++;
+                        part = range_both(part, range_one(x));
+                    }
+                }
+                assert(range_compare(code, a, b) == (no == 0 ? Truth.Yes : yes == 0 ? Truth.No : Truth.Open), text_of(code));
+                assert(range_compare(range_mirror(code), b, a) == range_compare(code, a, b), "the sides change places");
+                assert(equal(range_where(code, a, b), yes == 0 ? a : part), "the part for which it holds");
+            }
+        }
+    }
+}
+
+test() {
+    // A value at the head of a loop, for all steps. The model goes through all rounds from each
+    // first number with each limit, and remembers as bits which numbers there were.
+    var seen: u32[256];
+    var whole: u32 = 0; var parts: u32 = 0;
+    for (var i = convert(u32, OpCode.Eq); i <= convert(u32, OpCode.Ge); i++) {
+        var code = convert(OpCode, i);
+        for (var step: u64 = 0 .. 16) {
+            for (var first: u64 = 0 .. 16) {
+                for (var limit: u64 = 0 .. 16) {
+                    var value = first; var numbers: u32 = 0;
+                    for (var rounds: u32 = 0; rounds < 17; rounds++) {
+                        numbers |= convert(u32, 1) << convert(u32, value);
+                        var more: u64;
+                        scalar_integer(code, 15, false, value, limit, &more);
+                        if more == 0 { break; }
+                        // Steps beyond the half are steps down. The bit above all numbers says that it has wrapped around.
+                        var next = step > 8 ? value - (16 - step) : value + step;
+                        if next > 15 { numbers |= 65536; break; }
+                        value = next;
+                    }
+                    seen[first * 16 + limit] = numbers;
+                }
+            }
+            for (var one: u32 = 0 .. ShortRanges) {
+                for (var other: u32 = 0 .. ShortRanges) {
+                    var from = short_range(one); var limits = short_range(other);
+                    var numbers: u32 = 0;
+                    for (var first = from.low; first <= from.high; first++) {
+                        for (var limit = limits.low; limit <= limits.high; limit++) { numbers |= seen[first * 16 + limit]; }
+                    }
+                    var found = range_steps(4, from, step, code, limits);
+                    if (numbers & 65536) != 0 { assert(equal(found, {low: 0, high: 15}), "it could wrap around"); whole++; continue; }
+                    var all: Range = {low: 15, high: 0};
+                    for (var x: u64 = 0 .. 16) { if (numbers & (convert(u32, 1) << convert(u32, x))) != 0 { all = range_both(all, range_one(x)); } }
+                    // Nobody counts like this up to a number that must be equal, or past one that must not.
+                    if equal(found, {low: 0, high: 15}) && (code == OpCode.Eq || code == OpCode.Ne) { continue; }
+                    assert(equal(found, all), "the smallest range");
+                    parts++;
+                }
+            }
+        }
+    }
+    assert(whole > 500000 && parts > 500000, "both happen often");
+}
+
+// A number with any length, or one of the smallest and largest ones.
+fn any_number(random: Random*, mask: u64): u64 {
+    var all = (convert(u64, random.next()) << 32) | random.next();
+    var place = random.below(64);
+    var number = all >> place;
+    if random.below(3) == 0 { number = (convert(u64, 1) << place) - random.below(3); }
+    if random.below(2) == 0 { number = 0 - number; }
+    return number & mask;
+}
+fn any_range(random: Random*, mask: u64): Range {
+    var one = any_number(random, mask);
+    var other = random.below(3) == 0 ? (one + random.below(20)) & mask : random.below(4) == 0 ? one : any_number(random, mask);
+    return {low: one < other ? one : other, high: one < other ? other : one};
+}
+fn any_inside(random: Random*, a: Range): u64 {
+    var kind = random.below(6);
+    if kind == 0 { return a.low; }
+    if kind == 1 { return a.high; }
+    if kind == 2 && a.high - a.low > 3 { return a.low + random.below(4); }
+    if kind == 3 && a.high - a.low > 3 { return a.high - random.below(4); }
+    var all = (convert(u64, random.next()) << 32) | random.next();
+    return a.high - a.low == maxof(u64) ? all : a.low + all % (a.high - a.low + 1);
+}
+
+test() {
+    // Long numbers, with a few results of each pair.
+    var random: Random = default;
+    random.seed(20270101, 1);
+    for (var round: u32 = 0 .. 60000) {
+        var width = convert(u32, 8) << random.below(4); var signed = random.below(2) == 0;
+        var mask = scalar_mask(width / 8); var sign = signed ? (mask >> 1) + 1 : 0;
+        var a = any_range(&random, mask); var b = any_range(&random, mask);
+        var x: u64[8]; var y: u64[8];
+        for (var i: u32 = 0 .. 8) { x[i] = any_inside(&random, a); y[i] = any_inside(&random, b); }
+        foreach (var code in &NumberCodes) {
+            var found = range_binary(code, width, signed, a, b);
+            assert(found.low <= found.high && found.high <= mask, "a range of the type");
+            for (var i: u32 = 0 .. 8) {
+                var result: u64;
+                scalar_integer(code, mask, signed, x[i] ^ sign, y[i] ^ sign, &result);
+                assert(inside(range_compares(code) ? result : result ^ sign, found), text_of(code));
+            }
+        }
+    }
+    // Products of 64 bits, below the limit and above it.
+    var half = convert(u64, 1) << 32;
+    assert(equal(range_binary(OpCode.Mul, 64, false, {low: 3, high: half}, {low: 5, high: half - 1}), {low: 15, high: 0 - half}), "a large product");
+    assert(equal(range_binary(OpCode.Mul, 64, false, {low: 3, high: half}, {low: 5, high: half}), {low: 0, high: maxof(u64)}), "one that is too large");
+}
+
+// A writer with its ranges, as a walk uses them.
+struct Walk { writer: BodyWriter; ranges: Ranges; target: OpTarget; }
+fn Walk_begin(walk: Walk*, traps: bool): void {
+    walk.target = {pointer_bytes: 8, traps: traps, ..default};
+    body_begin(&walk.writer, 16);
+    range_begin(&walk.ranges, &walk.writer, &walk.target);
+}
+fn Walk_dispose(walk: Walk*): void { range_dispose(&walk.ranges); body_writer_dispose(&walk.writer); }
+fn Walk_row(walk: Walk*, code: OpCode, class: OpClass, a: u32, b: u32, c: u32): u32 {
+    var op: Op = {code: code, type: convert(u16, class), a: a, b: b, c: c};
+    var range = range_row(&walk.ranges, &op);
+    var row = body_add(&walk.writer, op, 0);
+    range_put(&walk.ranges, row, range);
+    return row;
+}
+fn Walk_number(walk: Walk*, class: OpClass, number: u64): u32 {
+    return body_constant(&walk.writer, {bits: number, type: convert(u16, class), kind: OpConstantKind.Number, ..default});
+}
+// Whether a value has exactly these numbers, written as bits of its type.
+fn Walk_has(walk: Walk*, value: u32, low: u64, high: u64): bool {
+    var order = range_order(&walk.ranges, range_value_type(&walk.ranges, value));
+    return equal(range_of(&walk.ranges, value), {low: (low & order.mask) ^ order.sign, high: (high & order.mask) ^ order.sign});
+}
+fn Walk_all(walk: Walk*, value: u32): bool { return equal(range_of(&walk.ranges, value), range_type(&walk.ranges, range_value_type(&walk.ranges, value))); }
+
+var Classes: OpClass[10] = {OpClass.Bool, OpClass.I8, OpClass.U8, OpClass.I16, OpClass.U16, OpClass.I32, OpClass.U32, OpClass.I64, OpClass.U64, OpClass.USize};
+
+test() {
+    // Conversions and `bits`. For short numbers with the smallest range of all results, for long ones with a few of them.
+    var walk: Walk = default; defer walk.dispose();
+    var random: Random = default;
+    random.seed(20270101, 2);
+    foreach (var from in &Classes) {
+        foreach (var to in &Classes) {
+            for (var i: u32 = 0 .. 2) {
+                var traps = i == 0;
+                walk.begin(traps);
+                var param = walk.row(OpCode.Param, from, 0, 0, 0);
+                var input = range_order(&walk.ranges, convert(u16, from)); var output = range_order(&walk.ranges, convert(u16, to));
+                var small = input.mask < 256;
+                var op: Op = {code: OpCode.Convert, type: convert(u16, to), a: param, ..default};
+                var bits_of: Op = {code: OpCode.Bits, type: convert(u16, to), a: param, ..default};
+                for (var round: u32 = 0 .. 300) {
+                    var a = any_range(&random, input.mask);
+                    range_put(&walk.ranges, param, a);
+                    var found = range_row(&walk.ranges, &op); var same_bits = range_row(&walk.ranges, &bits_of);
+                    var all: Range = {low: output.mask, high: 0}; var all_bits = all;
+                    var count: u32 = 0;
+                    for (var x = a.low;; x++) {
+                        var number = small ? x : any_inside(&random, a);
+                        var result: u64;
+                        var fault = scalar_convert(from, to, 8, number ^ input.sign, &result);
+                        if fault == ScalarFault.None || !traps { assert(inside(result ^ output.sign, found), "a converted number"); all = range_both(all, range_one(result ^ output.sign)); }
+                        if input.mask == output.mask { assert(inside(number ^ input.sign ^ output.sign, same_bits), "the same bits"); all_bits = range_both(all_bits, range_one(number ^ input.sign ^ output.sign)); }
+                        count++;
+                        if small ? x == a.high : count == 8 { break; }
+                    }
+                    if !small { continue; }
+                    if input.mask == output.mask { assert(equal(same_bits, all_bits), "the smallest range for the same bits"); }
+                    // If some numbers don't fit, and nothing traps, the range is that of the type.
+                    var whole = equal(found, range_type(&walk.ranges, convert(u16, to)));
+                    assert(equal(found, all) || whole && (all.low > all.high || !traps), "the smallest range for the same number");
+                }
+            }
+        }
+    }
+}
+
+// Functions with random rows, whose conditions are learned. They run with random parameters, and
+// every number that a row really gets has to lie in all ranges that it has there.
+struct Learned { at: u32; row: u32; range: Range; }
+struct AnyWalk { walk: Walk; random: Random; values: u32[128]; visible: u32; depth: u32; facts: Learned[512]; fact_count: u32; decided: u32; }
+// Behind this many rows only the ends of open parts follow.
+var AnyRows: u32 = 100;
+fn AnyWalk_value(any: AnyWalk*, class: OpClass): u32 {
+    // Most operands are rows with the right class, if there is one.
+    for (var tries: u32 = 0; any.visible != 0 && tries < 12; tries++) {
+        var value = any.values[any.random.below(any.visible)];
+        if any.walk.writer.ops.data[value].type == convert(u16, class) { return value; }
+    }
+    var order = range_order(&any.walk.ranges, convert(u16, class));
+    return any.walk.number(class, any_number(&any.random, order.mask));
+}
+fn AnyWalk_add(any: AnyWalk*, code: OpCode, class: OpClass, a: u32, b: u32, c: u32): u32 {
+    var row = any.walk.row(code, class, a, b, c);
+    if any.visible < 128 { any.values[any.visible++] = row; }
+    return row;
+}
+// Learns something for the rows that come next, and notes what that changes.
+fn AnyWalk_learn(any: AnyWalk*, condition: u32, holds: bool): void {
+    var ranges = &any.walk.ranges;
+    var mark = range_mark(ranges);
+    range_learn(ranges, condition, holds);
+    for (var i: usize = mark; i < ranges.older.length; i++) {
+        var row = ranges.older.data[i].row;
+        if any.fact_count < 512 { any.facts[any.fact_count++] = {at: convert(u32, any.walk.writer.ops.length), row: row, range: ranges.rows.data[row]}; }
+    }
+}
+fn AnyWalk_rows(any: AnyWalk*, count: u32): void {
+    var random = &any.random; var writer = &any.walk.writer;
+    for (var i: u32 = 0; i < count && writer.ops.length < AnyRows; i++) {
+        var class = Classes[random.below(10)];
+        var kind = random.below(10);
+        if kind < 4 && class != OpClass.Bool {
+            var code = NumberCodes[random.below(18)];
+            if range_compares(code) { code = random.below(2) == 0 ? OpCode.ShiftLeft : OpCode.And; }
+            any.add(code, class, any.value(class), any.value(class), 0);
+        } else if kind < 4 {
+            var codes: OpCode[5] = {OpCode.And, OpCode.Or, OpCode.Xor, OpCode.Eq, OpCode.Ne};
+            any.add(codes[random.below(5)], class, any.value(class), any.value(class), 0);
+        } else if kind < 6 {
+            var code = convert(OpCode, convert(u32, OpCode.Eq) + random.below(6));
+            if class == OpClass.Bool { class = OpClass.U8; }
+            var row = any.add(code, OpClass.Bool, any.value(class), any.value(class), 0);
+            if range_single(range_of(&any.walk.ranges, row)) { any.decided++; }
+        } else if kind < 7 {
+            var from = Classes[random.below(10)];
+            var same_size = operation_bytes(from, 8) == operation_bytes(class, 8) && from != OpClass.Bool && class != OpClass.Bool;
+            any.add(same_size && random.below(4) != 0 ? OpCode.Bits : OpCode.Convert, class, any.value(from), 0, 0);
+        } else if kind < 8 { any.add(OpCode.Select, class, any.value(OpClass.Bool), any.value(class), any.value(class)); }
+        else if any.depth < 4 {
+            var condition = any.value(OpClass.Bool);
+            if (condition & OpConstantBit) != 0 { continue; }
+            var visible = any.visible; var mark = range_mark(&any.walk.ranges);
+            any.depth++;
+            any.walk.row(OpCode.If, OpClass.None, condition, 0, 0);
+            any.learn(condition, true);
+            any.rows(random.below(6));
+            var leaves = random.below(2) == 0;
+            if leaves { any.walk.row(OpCode.Return, OpClass.None, 0, 0, 0); }
+            range_back(&any.walk.ranges, mark);
+            any.visible = visible;
+            if random.below(2) == 0 {
+                any.walk.row(OpCode.Else, OpClass.None, 0, 0, 0);
+                any.learn(condition, false);
+                any.rows(random.below(6));
+                range_back(&any.walk.ranges, mark);
+                any.visible = visible;
+            }
+            any.walk.row(OpCode.End, OpClass.None, 0, 0, 0);
+            any.depth--;
+            // Behind it the condition is known if its first part never gets here.
+            if leaves { any.learn(condition, false); }
+        }
+    }
+}
+// Runs it once. A trap ends it, where the output has any.
+fn AnyWalk_run(any: AnyWalk*): u32 {
+    var numbers: u64[128];
+    var writer = &any.walk.writer; var ranges = &any.walk.ranges;
+    var ops = writer.ops.data;
+    assert(writer.ops.length <= 128, "few rows");
+    var ran: u32 = 0; var fact: u32 = 0;
+    for (var row: u32 = 1; row < writer.ops.length; row++) {
+        for (; fact < any.fact_count && any.facts[fact].at <= row; fact++) {
+            if any.facts[fact].at == row { assert(inside(numbers[any.facts[fact].row], any.facts[fact].range), "what was learned is true"); }
+        }
+        var op = ops[row];
+        var operands: u32[3] = {op.a, op.b, op.c}; var given: u64[3];
+        for (var i: u32 = 0 .. 3) {
+            if (operands[i] & OpConstantBit) != 0 {
+                var constant = writer.constants.data[operands[i] & ~OpConstantBit];
+                given[i] = constant.bits;
+            } else if operands[i] < row { given[i] = numbers[operands[i]] ^ range_order(ranges, ops[operands[i]].type).sign; }
+        }
+        if op.code == OpCode.If { if given[0] == 0 { row = op.b != 0 ? op.b : op.c; } continue; }
+        if op.code == OpCode.Else { row = op.c; continue; }
+        if op.code == OpCode.Return { return ran; }
+        if op.code == OpCode.End { continue; }
+        var result: u64; var fault = ScalarFault.None;
+        var order = range_order(ranges, op.type);
+        if op.code == OpCode.Param { result = any_number(&any.random, order.mask); }
+        else if op.code == OpCode.Select { result = given[given[0] != 0 ? 1 : 2]; }
+        else if op.code == OpCode.Bits { result = given[0]; }
+        else {
+            var class = convert(OpClass, range_value_type(ranges, op.a));
+            fault = op.code == OpCode.Convert ? scalar_convert(class, convert(OpClass, op.type), 8, given[0], &result)
+                : scalar_binary(op.code, class, 8, given[0], given[1], &result);
+        }
+        if fault != ScalarFault.None && any.walk.target.traps { return ran; }
+        numbers[row] = result ^ order.sign;
+        // Nothing that was known about this row inside of a part is left at the end of the function.
+        assert(inside(numbers[row], ranges.rows.data[row]), operation_facts(op.code).name);
+        ran++;
+    }
+    return ran;
+}
+test() {
+    var any: AnyWalk = default; defer any.walk.dispose();
+    any.random.seed(20270101, 3);
+    var ran: u32 = 0; var facts: u32 = 0;
+    for (var round: u32 = 0 .. 4000) {
+        any.walk.begin(round % 2 == 0);
+        any.visible = 0; any.depth = 0; any.fact_count = 0;
+        for (var i: u32 = 0 .. 6) { any.add(OpCode.Param, Classes[any.random.below(10)], i, 0, 0); }
+        any.rows(30);
+        if !any.walk.writer.left { any.walk.row(OpCode.Return, OpClass.None, 0, 0, 0); }
+        assert(any.walk.writer.error == WorkBudgetError.None, "a function");
+        range_back(&any.walk.ranges, 0);
+        facts += any.fact_count;
+        for (var i: u32 = 0 .. 20) { ran += any.run(); }
+    }
+    assert(ran > 1000000 && facts > 20000 && any.decided > 10000, "many rows, many things learned, many conditions known");
+}
+
+test() {
+    // What the optimizer asks for, one after the other.
+    var walk: Walk = default; defer walk.dispose();
+    walk.begin(true);
+    var i = walk.row(OpCode.Param, OpClass.U32, 0, 0, 0); var n = walk.row(OpCode.Param, OpClass.U32, 1, 0, 0);
+    var ranges = &walk.ranges;
+    // `if i >= 64 { trap }` behind `i < n` and `n <= 64`.
+    range_learn(ranges, walk.row(OpCode.Gt, OpClass.Bool, n, walk.number(OpClass.U32, 64), 0), false);
+    var mark = range_mark(ranges);
+    var less = walk.row(OpCode.Lt, OpClass.Bool, i, n, 0);
+    range_learn(ranges, less, true);
+    assert(walk.has(i, 0, 63) && walk.has(n, 1, 64) && walk.has(less, 1, 1), "i is below 64");
+    assert(walk.has(walk.row(OpCode.Ge, OpClass.Bool, i, walk.number(OpClass.U32, 64), 0), 0, 0), "the check is never needed");
+    // A mask, a rest, a quotient and a longer type.
+    var x = walk.row(OpCode.Param, OpClass.U32, 2, 0, 0);
+    assert(walk.has(walk.row(OpCode.And, OpClass.U32, x, walk.number(OpClass.U32, 7), 0), 0, 7), "a mask");
+    assert(walk.has(walk.row(OpCode.Rem, OpClass.U32, x, walk.number(OpClass.U32, 10), 0), 0, 9), "a rest");
+    var wide = walk.row(OpCode.Convert, OpClass.USize, x, 0, 0);
+    assert(walk.has(wide, 0, 4294967295), "a longer type has more numbers");
+    assert(walk.has(walk.row(OpCode.Mul, OpClass.USize, wide, walk.number(OpClass.USize, 16), 0), 0, 68719476720), "so nothing wraps around in it");
+    // What is known about the longer one holds for the shorter one.
+    range_learn(ranges, walk.row(OpCode.Lt, OpClass.Bool, wide, walk.number(OpClass.USize, 5), 0), true);
+    assert(walk.has(x, 0, 4), "the same number");
+    range_back(ranges, mark);
+    assert(walk.all(i) && walk.has(n, 0, 64) && walk.all(x) && walk.has(wide, 0, 4294967295), "nothing of this is known any more");
+
+    // The smaller one of x and 64, and x without its sign.
+    walk.begin(true);
+    var s = walk.row(OpCode.Param, OpClass.I32, 0, 0, 0);
+    var limit = walk.number(OpClass.I32, 64); var zero = walk.number(OpClass.I32, 0);
+    assert(walk.has(walk.row(OpCode.Select, OpClass.I32, walk.row(OpCode.Lt, OpClass.Bool, s, limit, 0), s, limit), 2147483648, 64), "the smaller one");
+    var minus = walk.row(OpCode.Sub, OpClass.I32, zero, s, 0);
+    assert(walk.all(walk.row(OpCode.Select, OpClass.I32, walk.row(OpCode.Lt, OpClass.Bool, s, zero, 0), minus, s)), "the smallest number has no opposite one");
+    // `!(s < 0 || s > 9)`, and then `s != 9`.
+    var out = walk.row(OpCode.Or, OpClass.Bool, walk.row(OpCode.Lt, OpClass.Bool, s, zero, 0), walk.row(OpCode.Gt, OpClass.Bool, s, walk.number(OpClass.I32, 9), 0), 0);
+    var both = walk.row(OpCode.Xor, OpClass.Bool, out, walk.number(OpClass.Bool, 1), 0);
+    mark = range_mark(ranges);
+    range_learn(ranges, both, true);
+    assert(walk.has(s, 0, 9) && walk.has(out, 0, 0), "both are false");
+    range_learn(ranges, walk.row(OpCode.Ne, OpClass.Bool, s, walk.number(OpClass.I32, 9), 0), true);
+    assert(walk.has(s, 0, 8), "one less");
+    // Nobody gets to a place where this is true, and no range loses all its numbers.
+    range_learn(ranges, walk.row(OpCode.Gt, OpClass.Bool, s, walk.number(OpClass.I32, 100), 0), true);
+    assert(walk.has(s, 0, 8), "a contradiction");
+    range_back(ranges, mark);
+    range_learn(ranges, both, false);
+    assert(walk.all(s) && walk.has(out, 1, 1), "one of them is true");
+    // If the first one is false as well, it is the second one.
+    range_learn(ranges, walk.row(OpCode.Ge, OpClass.Bool, s, zero, 0), true);
+    assert(walk.has(s, 0, 2147483647), "not negative");
+
+    // Addresses. Only those of something are never null.
+    walk.begin(true);
+    var null_address = walk.number(OpClass.Pointer, 0);
+    var local = walk.row(OpCode.Local, OpClass.Pointer, 0, 0, 0); var given = walk.row(OpCode.Param, OpClass.Pointer, 0, 0, 0);
+    assert(walk.has(walk.row(OpCode.Eq, OpClass.Bool, local, null_address, 0), 0, 0) && walk.all(walk.row(OpCode.Eq, OpClass.Bool, given, null_address, 0)), "a variable has an address");
+    var kinds: OpConstantKind[5] = {OpConstantKind.Text, OpConstantKind.Variable, OpConstantKind.Function, OpConstantKind.Host, OpConstantKind.Slot};
+    for (var k: u32 = 0 .. 5) {
+        var value = body_constant(&walk.writer, {kind: kinds[k], type: convert(u16, k < 2 ? OpClass.Pointer : OpClass.Function), ..default});
+        assert(walk.has(value, k < 3 ? 1 : 0, maxof(u64)), "a constant");
+    }
+    assert(walk.has(body_constant(&walk.writer, {kind: OpConstantKind.Size, type: convert(u16, OpClass.USize), bits: 24, ..default}), 24, 24), "a size");
+
+    // Floats and vectors have no range. `!(x < y)` does not mean that x >= y, because one can be no number.
+    walk.begin(true);
+    var f = walk.row(OpCode.Param, OpClass.F32, 0, 0, 0); var one = walk.number(OpClass.F32, 1065353216);
+    var below = walk.row(OpCode.Lt, OpClass.Bool, f, one, 0);
+    range_learn(ranges, below, false);
+    assert(walk.has(below, 0, 0) && equal(range_of(ranges, f), {low: 0, high: maxof(u64)}) && equal(range_of(ranges, one), {low: 0, high: maxof(u64)}), "floats");
+    assert(walk.all(walk.row(OpCode.Eq, OpClass.Bool, one, one, 0)) && walk.all(walk.row(OpCode.Convert, OpClass.U8, one, 0, 0)), "nobody computes with them here");
+    var four = body_type(&walk.writer, {class: OpClass.U8, scalar: OpClass.U8, lanes: 4, ..default});
+    var lanes: Op = {code: OpCode.And, type: four, a: 0, b: 0, ..default};
+    assert(equal(range_row(ranges, &lanes), {low: 0, high: maxof(u64)}), "vectors");
+
+    // Rows that were cut off leave nothing behind.
+    walk.begin(true);
+    x = walk.row(OpCode.Param, OpClass.U8, 0, 0, 0);
+    var first = walk.row(OpCode.And, OpClass.U8, x, walk.number(OpClass.U8, 3), 0);
+    walk.row(OpCode.And, OpClass.U8, x, walk.number(OpClass.U8, 1), 0);
+    body_cut(&walk.writer, first);
+    var again = walk.row(OpCode.Or, OpClass.U8, x, walk.number(OpClass.U8, 8), 0);
+    assert(again == first && walk.has(again, 8, 255) && walk.ranges.rows.length == 3, "the next row takes its place");
+    range_put(&walk.ranges, 9, {low: 0, high: 0});
+    assert(walk.writer.error == WorkBudgetError.Invalid, "a row was left out");
+}
+
+test() {
+    // Whatever allocation the budget refuses, the writer says so, and nobody reads what is not there.
+    var refused: u32 = 0;
+    for (var bytes: usize = 16;; bytes += 64) {
+        var budget: WorkBudget = default;
+        assert(work_budget_init(&budget, 1, bytes, 1), "a budget");
+        var walk: Walk = default;
+        walk.writer.budget = &budget;
+        walk.begin(true);
+        var x = walk.row(OpCode.Param, OpClass.U8, 0, 0, 0);
+        for (var i: u32 = 0 .. 40) {
+            x = walk.row(OpCode.Add, OpClass.U8, x, walk.number(OpClass.U8, i), 0);
+            range_learn(&walk.ranges, walk.row(OpCode.Gt, OpClass.Bool, x, walk.number(OpClass.U8, i), 0), true);
+        }
+        var result = walk.writer.error;
+        assert(result != WorkBudgetError.Invalid && (result != WorkBudgetError.None || walk.ranges.rows.length == 82), "all rows or a reason");
+        walk.dispose();
+        assert(budget.used_bytes == 0 && work_budget_dispose(&budget), "everything comes back");
+        if result == WorkBudgetError.None { break; }
+        refused++;
+    }
+    assert(refused > 10, "many places");
+}
+
+test() {
+    // A million rows, with 10,000 parts inside of each other. A short function behind it gives the memory back.
+    var walk: Walk = default; defer walk.dispose();
+    walk.begin(true);
+    var ranges = &walk.ranges;
+    var x = walk.row(OpCode.Param, OpClass.U32, 0, 0, 0);
+    var limits: u32[10000]; var parts = convert(u32, countof(limits));
+    for (var i: u32 = 0 .. parts) { limits[i] = walk.number(OpClass.U32, i); }
+    for (var round: u32 = 0; walk.writer.ops.length < 1000000; round++) {
+        for (var i: u32 = 0 .. parts) {
+            var more = walk.row(OpCode.Gt, OpClass.Bool, x, limits[i], 0);
+            walk.row(OpCode.If, OpClass.None, more, 0, 0);
+            range_learn(ranges, more, true);
+        }
+        assert(walk.has(x, parts, 4294967295) && ranges.older.length == 2 * parts, "above all limits");
+        // Nobody asks between the ends, so everything can be forgotten at once.
+        range_back(ranges, 0);
+        for (var i: u32 = 0 .. parts) { walk.row(OpCode.End, OpClass.None, 0, 0, 0); }
+        assert(walk.all(x), "nothing is known behind them");
+    }
+    var capacity = ranges.rows.capacity;
+    assert(walk.writer.error == WorkBudgetError.None && capacity >= 1000000, "one range for each row");
+    walk.begin(true);
+    assert(ranges.rows.capacity < capacity / 8 && ranges.rows.length == 1, "a short function");
+}

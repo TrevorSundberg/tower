@@ -60,9 +60,11 @@ fn compile_unit(check: Check*, unit: BuildPart, emit: u8*, file: u8*): void {
     line.text(" --emit ").text(emit);
     line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
     line.text(" -o {build}/{unit-file} --depfile {build}/{unit-file}.d");
-    step(check, {name: "{unit-file}", run: line_text(&line), makes: "{unit-file}",
+    if unit.text { set(check, "raw-text", raw_text(unit)); line.text(" --raw-ir {build}/{raw-text}"); }
+    step(check, {name: "{unit-file}", run: line_text(&line), makes: unit.text ? "{unit-file} {raw-text}" : "{unit-file}",
         depfile: "{build}/{unit-file}.d", memory: 900, ..default});
 }
+fn raw_text(unit: BuildPart): u8* { return unit.names == null ? "text/{unit}.ll" : "text/{unit}.unbound.ll"; }
 
 // A module as {build}/NAME.o. `source` is its path below {scaffolding}, or starts with a
 // {value} of its own.
@@ -374,7 +376,7 @@ fn checked_part(check: Check*, step: u8*, part: BuildPart): u8* {
     var name = filled(check, step, "{checked}/{plain}");
     if has_part(check, name) { return name; }
     if part.source == null { archive(check, name, checked_parts(check, step, part.parts)); return name; }
-    unit_text(check, part);
+    unit_text(check, step, part);
     part.name = name;
     add_part(check, part);
     set(check, "unit", name);
@@ -382,16 +384,19 @@ fn checked_part(check: Check*, step: u8*, part: BuildPart): u8* {
         makes: "{unit}.o", ..default});
     return name;
 }
-// The module as LLVM text that is not optimized yet, {build}/text/NAME.ll. All checkers start from it.
-fn unit_text(check: Check*, part: BuildPart): void {
-    set(check, "unit", part.name);
+// The module as LLVM text that is not optimized yet, {build}/text/NAME.ll. All checkers start from it. The
+// compilation that makes the object writes it too. A module that only checked programs have gets one of its own.
+fn unit_text(check: Check*, step: u8*, part: BuildPart): void {
+    var known = part_of(check, step, part.name);
+    if known.text { return; }
+    known.text = true;
+    set(check, "unit", part.name); set(check, "unit-source", part.source);
+    set(check, "raw-text", raw_text(part));
+    var row = filled(check, step, part.names == null ? "{unit}.o" : "{unit}.unbound.ll");
+    if !step_more(check, row, "--raw-ir {build}/{raw-text}", "{raw-text}") { compile_unit(check, part, "llvm", "{raw-text}"); }
+    if part.names == null { return; }
     set(check, "unit", "text/{unit}");
-    part.name = "{unit}";
-    if has_part(check, value_of(check, "unit")) { return; }
-    add_part(check, part);
-    set(check, "unit-source", part.source);
-    compile_unit(check, part, "llvm", part.names == null ? "{unit}.ll" : "{unit}.unbound.ll");
-    if part.names != null { bind_unit(check, part.names); }
+    bind_unit(check, part.names);
 }
 // The program that adds the calls, and our own checkers.
 fn instrumenter(check: Check*): void {

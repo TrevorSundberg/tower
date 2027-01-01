@@ -1,5 +1,5 @@
 import tower;
-import backend_response_checks;
+import backend_response_cases;
 import utility_checks;
 
 extern fn tower_test_buffer_count(): usize;

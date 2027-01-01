@@ -128,19 +128,18 @@ add_test(NAME tower-backend-response COMMAND tower-backend-response-tests)
 set_tests_properties(tower-backend-response PROPERTIES TIMEOUT 30 LABELS "native;backend;focused;storage")
 
 if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND triple MATCHES "^x86_64-.*linux.*gnu")
-  # The guest compiles session.tower itself. Supply the native compiler services,
-  # platform bindings and allocator used by the standalone executable.
+  # The guest calls the cases in the standalone executable's object. Supply that one with
+  # the same compiler services, platform bindings and allocator.
   tower_guest_runtime(native-test "${triple}" posix ON UNINSTRUMENTED)
   tower_guest_runtime(host-library "${triple}" posix OFF UNINSTRUMENTED)
   tower_selected_test_count("${triple}")
   get_property(response_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
-  add_library(tower-response-services SHARED ${response_objects} "${response_runtime}")
+  add_library(tower-response-services SHARED ${response_objects} "${tower-backend-response_OBJECT}" "${response_runtime}")
   set_target_properties(tower-response-services PROPERTIES LINKER_LANGUAGE CXX)
   target_link_libraries(tower-response-services PRIVATE tower-compiler-work-serial ${source_libraries} ${source_backend_libraries})
   target_link_options(tower-response-services PRIVATE "LINKER:-z,defs")
   add_dependencies(tower-backend-response-tests tower-response-services tower-selected-test-count tower-guest-native-test)
-  # Default owner discovery also collects nine float_bits and five work_budget cases.
-  tower_native_test_selections(backend-response backend_response_checks "16 tests" "2 tests"
+  tower_native_test_selections(backend-response backend_response_checks "2 tests" "2 tests"
     --test-native-runtime "${response_guest}" --link "$<TARGET_FILE:tower-response-services>"
     --link "$<TARGET_FILE:LLVM>" --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-response-services>"
     --link "-Wl,-rpath,$<TARGET_FILE_DIR:LLVM>")

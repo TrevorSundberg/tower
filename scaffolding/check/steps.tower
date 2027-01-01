@@ -103,6 +103,7 @@ struct BuildPart {
     main: bool;     // its statements outside of functions run when the program starts
     runtime: bool;  // it defines memcpy and the like, so Clang must not put calls to them in
     newer: bool;    // a library with variables that change. The checked-in compiler for Linux is too old for that
+    text: bool;     // a checker reads its text, so the compiler writes that beside the object
 }
 
 // The computer that runs the check.
@@ -254,16 +255,9 @@ fn step(check: Check*, row: Step): void {
     planned.row.machine = filled(check, name, row.machine);
     // The caller can free its texts afterwards. What these four say is in the lists below.
     planned.row.run = null; planned.row.reads = null; planned.row.makes = null; planned.row.with = null;
-    var build = value_of(check, "build");
-    var prefix: ByteBuffer = default; defer bytes_dispose(&prefix);
-    if build == null { check_fault(check, name, "{build} has no value", null); return; }
-    if !bytes_append(&prefix, build, text_length(build)) || !bytes_append(&prefix, "/", 2) { no_memory(); }
     filled_words(check, name, row.run, "", &planned.words);
     filled_words(check, name, row.reads, "", &planned.reads);
-    filled_words(check, name, row.makes, prefix.data, &planned.makes);
-    foreach (var path in &planned.makes) {
-        if !may_replace(check, path) { check_fault(check, name, "it may only make files in the folders of the check, not", path); }
-    }
+    if !made_files(check, name, row.makes, &planned.makes) { return; }
     filled_words(check, name, row.with, "", &planned.environment);
     add_needs(check, &planned, "first", "first-needs");
     add_needs(check, &planned, "node-26", "node-26-needs");
@@ -285,6 +279,28 @@ fn step(check: Check*, row: Step): void {
         return;
     }
     if !vector_push(&check.steps, planned) || !check.names.put(name, length, place) { no_memory(); }
+}
+
+// Adds words to the end of a command that is in the table already, and files that it makes with them.
+// False if it isn't there.
+fn step_more(check: Check*, name: u8*, run: u8*, makes: u8*): bool {
+    var place: u32 = 0;
+    if !check.names.get(name, text_length(name), &place) { return false; }
+    var planned = &check.steps.data[place];
+    filled_words(check, name, run, "", &planned.words);
+    made_files(check, name, makes, &planned.makes);
+    return true;
+}
+fn made_files(check: Check*, step: u8*, makes: u8*, out: vector(u8*)*): bool {
+    var build = value_of(check, "build");
+    var prefix: ByteBuffer = default; defer bytes_dispose(&prefix);
+    if build == null { check_fault(check, step, "{build} has no value", null); return false; }
+    if !bytes_append(&prefix, build, text_length(build)) || !bytes_append(&prefix, "/", 2) { no_memory(); }
+    filled_words(check, step, makes, prefix.data, out);
+    foreach (var path in out) {
+        if !may_replace(check, path) { check_fault(check, step, "it may only make files in the folders of the check, not", path); }
+    }
+    return true;
 }
 
 // The compiler then also names the places where an import looked for a file in vain. So a step runs

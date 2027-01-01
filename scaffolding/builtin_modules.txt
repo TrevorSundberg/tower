@@ -68,6 +68,7 @@ library/float_constructors.tower
 library/float_decimal.tower
 library/float_errors.tower
 library/float_math.tower
+library/float_rounding.tower
 library/float_text.tower
 library/fmod.tower
 library/huffman.tower
