@@ -488,7 +488,7 @@ struct FlexFlow {
     direction: FlexDirection; owner_direction: FlexDirection;
     measure_limit: FlexSize;
     row: bool; reverse: bool; cross_reverse: bool; wrap: FlexWrap; wrap_overflow: bool;
-    content_main: bool; preview: bool; intrinsic_main: bool; refit: bool; unbounded_lane: bool; has_baseline: bool;
+    content_main: bool; preview: bool; intrinsic_main: bool; refit: bool; unbounded_lane: bool; has_baseline: bool; align_column_slots: bool;
     inner: FlexSize; main: f32; cross: f32; gap: f32; line_gap: f32;
     first: usize; last: usize; limit_owner: f32; limit_width: f32; exact_cross: bool; intrinsic_basis: bool; defer_edges: bool;
 }

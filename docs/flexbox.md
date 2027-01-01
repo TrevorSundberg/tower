@@ -3007,6 +3007,18 @@ in the owner suite. `open` has no credited equivalent.
   first label in the automatic-height sibling case sees a resolved
   direction and chooses 24 points. Giving that sibling a definite
   height changes the label's choice to 12.
+- [x] Use `callback_columns --repeat` with a measured grid and a
+  sibling in three slots. Repeating the grid across a line break
+  leaves the middle sibling at zero width in a 48-point column.
+  A second visit to a sibling with a two-point margin can raise
+  its height to four. A [portable case](../scaffolding/tests/flexbox/children_test.tower)
+  also checks the RTL edge and a cached label after a height edit.
+  Check each callback's view before the next stretch, including the
+  9.75-point leading edge of a centered earlier sibling. In RTL,
+  overlapping left and start margins leave the grid at 24 points.
+  Each x64 mode compares 16,464 histories, 131,712 layouts, 160,904
+  measurements and 1,697,312 node observations. Fractional peer
+  margins and distributed align-content need further checks.
 - [x] Check [grid overflow on resize](../scaffolding/tests/flexbox/grid_test.tower).
   An automatic row height, a tight height of 18, then the original
   automatic height make the parent and grid overflow flags change from
@@ -3193,23 +3205,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 310 library tests, the 266 checks in the
+Run the 310 library tests, the 274 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 59 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 60 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-82 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
+90 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 649 declarations with one and
+compiler's semantic memory budget. CI runs these 658 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 118 layout checks
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 119 layout checks
   and 251 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 149 style, configuration and event checks
-  and 131 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 139 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -3881,6 +3893,10 @@ for mode in 0 1; do
     FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --wrong > "$out/$name-negative-$mode.log" || rc=$?
     test "$rc" = 1 || exit 1
     if [ "$name" = callback_columns ]; then
+      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --repeat || exit 1
+      rc=0
+      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --repeat --wrong > "$out/$name-repeat-negative-$mode.log" || rc=$?
+      test "$rc" = 1 && grep -Fxq 'TOTAL errors before=0 during=0 after=0 fields offers=1 widths=0' "$out/$name-repeat-negative-$mode.log" || exit 1
       grep -Fxq 'TOTAL errors before=0 during=0 after=0 fields offers=1 widths=0' "$out/$name-negative-$mode.log" || exit 1
     else
       grep -Eq '^(TEST|TOTAL) .*errors=1( |$)' "$out/$name-negative-$mode.log" || exit 1
