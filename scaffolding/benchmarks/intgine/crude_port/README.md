@@ -1672,6 +1672,21 @@ save again before rerunning each tick with the corrected input. The
 generic ring evicts its oldest copy when full. Use `intgine_rewind_retire`
 for early release and `intgine_rewind_close` for final disposal.
 
+Each saved tick owns a full copy. During replay the native match checks
+large blocks against bytes left in the discarded slot. It skips a write
+only when the entire destination span already matches. It always rebuilds
+the list of live pointers and pins them again. Ordinary forward saves and
+ring turnover do no comparisons. The Temporal build uses its existing
+recordings.
+
+Generic histories copy unconditionally by default. To enable this check,
+set `history.compare = libc.memcmp` just after opening the history, before
+the first allocation, and leave it fixed. The callback must return zero
+only for identical bytes and must leave both buffers untouched. With a
+comparator, allocations and newly grown tails start zeroed. Keep every
+byte defined, including spare capacity and padding copied from elsewhere.
+Leave the callback null for heaps that cannot guarantee this.
+
 These are same-process images. Each image pins its allocations so internal
 pointers, entity generations and parent links remain valid across growth
 and deletion. Only capture a quiescent world. Join workers first and keep

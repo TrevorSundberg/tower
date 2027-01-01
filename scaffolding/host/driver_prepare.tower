@@ -3,6 +3,7 @@ import driver_types;
 import .backend.codegen_types;
 import .compiler.test_file_rule;
 import driver_support;
+import driver_paths;
 import driver_platform;
 import .library.bytes_interface;
 import .library.bytes_types;
@@ -663,6 +664,12 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     if options.unit_count != 0 && (!driver_same(options.emit, "exe") || options.interpret || options.library
         || options.raw[0] != 0 || options.optimized[0] != 0) {
         driver_error("Additional --unit inputs require executable output without interpreter, library or single-unit IR options", "");
+        return 1;
+    }
+    // Wasm modules use the executable linker even with --library. Bytecode inputs run directly.
+    if options.link_count != 0 && (!driver_same(options.emit, "exe") || options.interpret
+        || driver_same(options.source + driver_extension(options.source), ".towerbc")) {
+        driver_error("--link requires an executable or Wasm module build. Unused input: ", options.links[0]);
         return 1;
     }
     return 0;
