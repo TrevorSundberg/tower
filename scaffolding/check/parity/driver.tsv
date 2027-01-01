@@ -5,12 +5,12 @@ tower-driver-stronghold-units	driver/Stronghold units
 tower-driver-codegen-policies	driver/code generation policies
 tower-driver-formatting	driver/formatting
 tower-driver-library-storage	driver/storage of a library
-tower-driver-float-width-deterministic	driver/float_width_conversion_test.tower, deterministic with 1 thread
-tower-driver-native-values-native	driver/float_width_conversion_native_test.tower with 1 thread
-tower-driver-dynamic-shift-values	driver/dynamic_shift_words_test.tower with 1 thread
+tower-driver-float-width-deterministic	driver/float_width_conversion_test.tower, deterministic with 4 threads
+tower-driver-native-values-native	driver/float_width_conversion_native_test.tower with 4 threads
+tower-driver-dynamic-shift-values	driver/dynamic_shift_words_test.tower with 4 threads
 tower-driver-dynamic-shift-ir	driver/dynamic_shift_words.ll
 tower-driver-dynamic-shift-shape	driver/code of dynamic_shift_words
-tower-driver-signed-shift-values	driver/signed_shift_constants_test.tower with 1 thread
+tower-driver-signed-shift-values	driver/signed_shift_constants_test.tower with 4 threads
 tower-driver-signed-shift-ir	driver/signed_shift_constants.ll
 tower-driver-signed-shift-shape	driver/code of signed_shift_constants
 tower-driver-small-copies-ir	driver/small_copies.ll

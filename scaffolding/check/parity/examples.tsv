@@ -244,4 +244,4 @@ check_intgine --run-built: crude_port/world_operations_compat_check.tower	intgin
 check_intgine --run-built: crude_port/world_reflection_compat_check.tower	intgine/threads
 check_intgine --run-built: fixed_point/check_sqrt.tower	intgine/movement
 check_intgine --run-built: prediction/buffer_check.tower	intgine/data
-check_intgine --run-built: prediction/stream_check.tower	intgine/commands that arrive in pieces with 1 thread	its own platform_read gives the pieces, on every system
+check_intgine --run-built: prediction/stream_check.tower	intgine/commands that arrive in pieces with 4 threads	its own platform_read gives the pieces, on every system

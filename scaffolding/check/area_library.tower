@@ -4,8 +4,8 @@ import build;
 import steps;
 
 // Test blocks of the library, of the compiler's modules and of the language, in files called
-// NAME_test.tower. They run as machine code or in the compiler's interpreter, once with 1 and
-// once with 4 threads in the compiler. A suite is a file that imports many short ones.
+// NAME_test.tower. They run as machine code or in the compiler's interpreter, which has 4 threads
+// for it, see native_tests. A suite is a file that imports many short ones.
 
 fn area_library(check: Check*): void {
     set(check, "texts", "core/bytes core/utf8");
@@ -14,7 +14,7 @@ fn area_library(check: Check*): void {
     native_libraries(check);
     interpreted_libraries(check);
     interpreted_compiler(check);
-    interpreted_once(check);
+    interpreted_others(check);
     printed_values(check);
 }
 
@@ -112,9 +112,8 @@ fn interpreted_libraries(check: Check*): void {
     foreach (var &file in &files) { interpreted_tests(check, file); }
 }
 
-// Files that nobody ran before the check looked for them. Once is enough for these, because the
-// other rows already compare 1 thread with 4.
-fn interpreted_once(check: Check*): void {
+// Files that nobody ran before the check looked for them.
+fn interpreted_others(check: Check*): void {
     var suite = "--test-suffix _ci_test.tower";
     // Some cannot be in a suite, because their file or one that it imports has a grammar of its
     // own, exports a function with the same name as another one, or is a test as a whole: a suite
@@ -141,7 +140,7 @@ fn interpreted_once(check: Check*): void {
         {"tests/gpu_recording/webgpu_test", null},
         {"tests/replacement_cases/inputs/repaired_statement_test", null}
     };
-    foreach (var &file in &files) { interpreted_with(check, file, 4); }
+    foreach (var &file in &files) { interpreted_tests(check, file); }
     // Nor can these be, because the compiler gives the file beside a test only to that test. Each
     // compiles and runs that file, and compares what it prints or why it is refused.
     var compiled: u8*[33] = {"tests/body_continuation_test", "tests/comptime_capture_values_test", "tests/comptime_flow_test",
@@ -154,28 +153,20 @@ fn interpreted_once(check: Check*): void {
         "tests/raw_memory_cases/pointer_offsets_test", "tests/raw_memory_cases/pointer_round_trip_test", "tests/raw_memory_cases/reallocate_zero_test",
         "tests/raw_memory_cases/storage_imports_test", "tests/raw_memory_cases/utf8_string_test", "tests/raw_memory_cases/void_pointers_test",
         "tests/raw_memory_cases/wide_arithmetic_test", "tests/raw_memory_cases/wide_wrapping_test", "examples/memory_test"};
-    foreach (var name in &compiled) { var file: TestFile = {file: name, options: null}; interpreted_with(check, &file, 4); }
+    foreach (var name in &compiled) { var file: TestFile = {file: name, options: null}; interpreted_tests(check, &file); }
 }
 
-// The compiler compiles its own modules, and tests them inside of itself.
+// The compiler compiles its own modules, and tests them inside of itself. semantic_defer imports
+// generic_body_types and semantic_aggregates, _call_inference, _control, _expression_lowering,
+// _expressions, _iteration, _layout, _types and _values, so the tests of these run with its own.
 fn interpreted_compiler(check: Check*): void {
-    var files: TestFile[28] = {
+    var files: TestFile[18] = {
         {"compiler/lr_runtime", null},
         {"compiler/utf8", null},
         {"compiler/syntax_source_cases/snapshot", null},
         {"compiler/bytecode_package", null},
         {"compiler/generics_test", null},
-        {"compiler/generic_body_types_test", null},
-        {"compiler/semantic_control_test", null},
-        {"compiler/semantic_values_test", null},
-        {"compiler/semantic_types_test", null},
-        {"compiler/semantic_call_inference_test", null},
-        {"compiler/semantic_expressions_test", null},
         {"compiler/semantic_defer", null},
-        {"compiler/semantic_iteration", null},
-        {"compiler/semantic_iteration_test", "--test-suffix _spec.tower"},
-        {"compiler/semantic_layout_test", "--test-suffix _spec.tower"},
-        {"compiler/semantic_aggregates_test", "--test-suffix _spec.tower"},
         {"tests/operators", null},
         {"tests/null_operators", null},
         {"tests/compound_operators", null},
@@ -195,24 +186,16 @@ fn interpreted_compiler(check: Check*): void {
 // The list of the tests that ran has a line for each. A row at the end finds test blocks that
 // are in no list, so nobody has to count them here.
 fn interpreted_tests(check: Check*, file: TestFile*): void {
-    interpreted_with(check, file, 1);
-    interpreted_with(check, file, 4);
-}
-fn interpreted_with(check: Check*, file: TestFile*, threads: u32): void {
-    set_file(check, file.file, threads);
+    set(check, "file", file.file);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} --test {scaffolding}/{file}.tower --jobs {jobs} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
-    line.text(" -o {build}/tested/interpreted/{file}-{jobs} --depfile {build}/tested/interpreted/{file}-{jobs}.d ").text(file.options == null ? "" : file.options);
-    step(check, {name: "library/{file} interpreted with {threads}", run: line_text(&line), makes: "tested/interpreted/{file}-{jobs}",
-        depfile: "{build}/tested/interpreted/{file}-{jobs}.d", shows: " passed for {scaffolding}/{file}.tower", threads: threads, ..default});
-}
-fn set_file(check: Check*, file: u8*, threads: u32): void {
-    set(check, "file", file);
-    set_number(check, "jobs", convert(u64, threads));
-    set(check, "threads", threads == 1 ? "1 thread" : "4 threads");
+    line.text("{tower} --test {scaffolding}/{file}.tower --jobs 4 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+    line.text(" -o {build}/tested/interpreted/{file} --depfile {build}/tested/interpreted/{file}.d ").text(file.options == null ? "" : file.options);
+    step(check, {name: "library/{file} interpreted with 4 threads", run: line_text(&line), makes: "tested/interpreted/{file}",
+        depfile: "{build}/tested/interpreted/{file}.d", shows: " passed for {scaffolding}/{file}.tower", ..default});
 }
 
-// Programs that print what the compiler found out about their types and values.
+// Programs that print what the compiler found out about their types and values. They are about the
+// order in which it does its work, so they run with 1 thread and with 4.
 fn printed_values(check: Check*): void {
     var files: u8*[17] = {"tests/generation_layout_frontier", "tests/generic_cast_inference", "tests/generic_pointer_alias",
         "tests/type_return_dependencies", "tests/type_numeric_composition", "tests/nominal_wrapper_known", "tests/numeric_wrapper_minimal",
@@ -227,7 +210,9 @@ fn printed_values(check: Check*): void {
 fn printed_values_of(check: Check*, name: u8*, wanted: u8*): void {
     var counts: u32[2] = {1, 4};
     foreach (var threads in &counts) {
-        set_file(check, name, threads);
+        set(check, "file", name);
+        set_number(check, "jobs", convert(u64, threads));
+        set(check, "threads", threads == 1 ? "1 thread" : "4 threads");
         // glibc then overwrites memory that was freed, so that a stale pointer into the compiler's
         // stack of open blocks shows. Other C libraries ignore the variable.
         step(check, {name: "library/{file} prints with {threads}", threads: threads, with: "MALLOC_PERTURB_=165",

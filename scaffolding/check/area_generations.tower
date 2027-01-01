@@ -22,6 +22,7 @@ struct CodeUnit {
     name: u8*;      // as in tools/bootstrap_symbols.tower
     part: u8*;      // the same module in area_compiler.tower, made by the checked-in compiler for this computer
     source: u8*;
+    memory: u32;    // megabytes that a compiler needs for it
 }
 struct CodeTarget {
     name: u8*;
@@ -38,13 +39,13 @@ fn changed_code(unit: u8*, target: u8*): u8* {
 
 fn area_generations(check: Check*): void {
     var units: CodeUnit[7] = {
-        {"utf8", "core/utf8", "compiler/utf8.tower"},
-        {"bytes", "core/bytes", "library/bytes.tower"},
-        {"entities", "core/entity-store", "compiler/units/entities.tower"},
-        {"parser-nodes", "core/parser", "compiler/units/parser.tower"},
-        {"host", "core/host", "compiler/units/host_{code-host}_driver.tower"},
-        {"interpreter", "core/interpreter", "compiler/units/interpreter.tower"},
-        {"semantics", "core/semantics", "compiler/units/semantics.tower"}
+        {"utf8", "core/utf8", "compiler/utf8.tower", 300},
+        {"bytes", "core/bytes", "library/bytes.tower", 300},
+        {"entities", "core/entity-store", "compiler/units/entities.tower", 500},
+        {"parser-nodes", "core/parser", "compiler/units/parser.tower", 1100},
+        {"host", "core/host", "compiler/units/host_{code-host}_driver.tower", 400},
+        {"interpreter", "core/interpreter", "compiler/units/interpreter.tower", 800},
+        {"semantics", "core/semantics", "compiler/units/semantics.tower", 1400}
     };
     var targets: CodeTarget[5] = {
         {"linux-x64", "x86_64-pc-linux-gnu", "linux", true}, {"wasm32", "wasm32-unknown-unknown", "wasi", true},
@@ -80,14 +81,14 @@ fn same_code(check: Check*, code: CodeUnit*, target: CodeTarget*): void {
     var own = target.all && span_equal(target.name, value_of(check, "own-target"));
     set(check, "old-code", own ? code.part : "generations/old/{code}");
     if own { unit_by_tower(check, "generations/new/{code}", code.source); }
-    else { listed_code(check, "old", "{first}"); listed_code(check, "new", "{tower}"); }
+    else { listed_code(check, "old", "{first}", code.memory); listed_code(check, "new", "{tower}", code.memory); }
     var reason = changed_code(code.name, target.name);
     if reason == null {
         compare_code(check, "generations/{code-unit} for {code-target}", "same", "{old-code}", "generations/new/{code}", !own);
     } else {
         set(check, "reason", reason);
         compare_code(check, "generations/{code-unit} for {code-target} is new: {reason}", "differs", "{old-code}", "generations/new/{code}", !own);
-        listed_code(check, "again", "{build}/generations/second{exe}");
+        listed_code(check, "again", "{build}/generations/second{exe}", code.memory);
         compare_code(check, "generations/{code-unit} for {code-target}", "same", "generations/new/{code}", "generations/again/{code}", !own);
     }
     step(check, {name: "generations/{code-unit} for {code-target}: functions from elsewhere", shows: "all allowed",
@@ -99,8 +100,9 @@ fn unit_by_tower(check: Check*, name: u8*, source: u8*): void {
     unit(check, name, source);
     set(check, "first", first);
 }
-// {build}/generations/PLACE/{code}.o, and beside it a list of what is in LLVM's text.
-fn listed_code(check: Check*, place: u8*, compiler: u8*): void {
+// {build}/generations/PLACE/{code}.o, and beside it a list of what is in LLVM's text. The new
+// compiler has 4 threads for it and the others have 1, because the number must not change the code.
+fn listed_code(check: Check*, place: u8*, compiler: u8*, memory: u32): void {
     set(check, "code-place", place);
     set(check, "code-file", "{build}/generations/{code-place}/{code}");
     var line: TextBuilder = default; defer line.dispose();
@@ -108,10 +110,10 @@ fn listed_code(check: Check*, place: u8*, compiler: u8*): void {
     // The checked-in compilers write the whole path of a module into names like NAME@MODULE, the new one only the
     // part below the folder of the library. This can go when newer ones are checked in.
     if place == "old" { line.text("{scaffolding} "); }
-    line.text("-- ").text(compiler);
-    line.text(" {scaffolding}/{code-source} --jobs 1 --library --target {code-triple} --bedrock {scaffolding}/bedrock.tower");
+    line.text("-- ").text(compiler).text(place == "new" ? " --jobs 4" : " --jobs 1");
+    line.text(" {scaffolding}/{code-source} --library --target {code-triple} --bedrock {scaffolding}/bedrock.tower");
     line.text(" --foundation {scaffolding}/foundation.tower --optimized-ir code.ll -o {code-file}.o --depfile {code-file}.d");
-    step(check, {name: "generations/{code-place}/{code}", run: line_text(&line), depfile: "{code-file}.d", memory: 900,
+    step(check, {name: "generations/{code-place}/{code}", run: line_text(&line), depfile: "{code-file}.d", memory: memory,
         makes: "generations/{code-place}/{code}.o generations/{code-place}/{code}.txt", ..default});
 }
 fn compare_code(check: Check*, name: u8*, mode: u8*, old: u8*, new: u8*, lists: bool): void {

@@ -8,7 +8,7 @@ tower-unwritten-module-variables-optimized-compile	execution/unwritten (program)
 tower-unwritten-module-variables-optimized	execution/unwritten variables, optimized
 tower-unwritten-module-variables-unoptimized-compile	execution/unwritten-plain (program)
 tower-unwritten-module-variables-unoptimized	execution/unwritten variables, not optimized
-tower-driver-guest-memory-model	execution/guest memory model with 1 thread
+tower-driver-guest-memory-model	execution/guest memory model with 4 threads
 verify_release: development package, help	execution/package without Clang: help
 verify_release: development package, version	execution/package without Clang: version
 verify_release: development package, invalid_option	execution/package without Clang: an unknown option
