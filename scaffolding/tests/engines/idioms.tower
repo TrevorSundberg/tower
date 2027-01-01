@@ -1,0 +1,101 @@
+import tower;
+import library.integer_bits;
+import common;
+
+// Shapes that optimizers know and write in another way: limits, turned words, counted bits, and
+// loops that fill, copy or search.
+
+fn whole(T: type, name: u8*): void {
+    var values: T[18]; edges(T, &values[0]);
+    var limits: Sum = default; var turned: Sum = default; var counted: Sum = default;
+    var width = convert(u64, sizeof(T)) * 8;
+    var most = maxof(T); var least = minof(T); var signed = least != 0;
+    foreach (var &first in &values) {
+        var a = *first;
+        foreach (var &second in &values) {
+            var b = *second;
+            limits.any(a < b ? a : b); limits.any(a > b ? a : b); limits.any(a < b ? b - a : a - b);
+            // Sums and differences that stop at the ends of the type.
+            var sum = a + b; var less = a - b;
+            if signed {
+                limits.any(b < 0 ? sum > a ? least : sum : sum < a ? most : sum);
+                limits.any(b < 0 ? less < a ? most : less : less > a ? least : less);
+            } else { limits.any(sum < a ? most : sum); limits.any(a < b ? 0 : less); }
+            limits.any((a & b) + ((a ^ b) >> 1));
+            // The high half of a product is not zero.
+            if sizeof(T) < 8 { limits.any(signed ? bits(u64, convert(i64, a) * convert(i64, b)) : convert(u64, a) * convert(u64, b)); }
+        }
+        limits.any(a < 0 ? -a : a); limits.any(a < 0 ? convert(T, 0) : a); limits.any(a > 100 ? 100 : a < 3 ? 3 : a);
+        // LLVM 19 to 23 turns x * 2 >> 1 into x + (x >> 1) where it knows that the product fits.
+        var quarter = a >> 2; limits.any(quarter * 2 >> 1); limits.any(quarter * 4 >> 2); limits.any(quarter * 3 >> 1);
+        for (var by: u64 = 1; by < width; by += width < 64 ? 3 : 9) {
+            var count = from_bits(T, by);
+            // A turned word has no sign.
+            var mask = (from_bits(T, 1) << count) - 1;
+            turned.any(a << count | (a >> from_bits(T, width - by) & mask));
+        }
+        counted.any(leading_zeros(a)); counted.any(trailing_zeros(a)); counted.any(population_count(a));
+        counted.any((a & a - 1) == 0); counted.any(a & -a); counted.any(a | a - 1);
+    }
+    show_kind(name, "limits", limits.value); show_kind(name, "turned", turned.value); show_kind(name, "counted", counted.value);
+}
+whole(i8, "i8"); whole(u8, "u8"); whole(i16, "i16"); whole(u16, "u16"); whole(i32, "i32"); whole(u32, "u32"); whole(i64, "i64"); whole(u64, "u64");
+
+fn swapped(value: u32): u32 { return value << 24 | (value & 0xFF00) << 8 | (value >> 8 & 0xFF00) | value >> 24; }
+fn swapped_long(value: u64): u64 {
+    var result: u64 = 0;
+    for (var i: u64 = 0 .. 8) { result |= (value >> i * 8 & 255) << 56 - i * 8; }
+    return result;
+}
+fn mirrored(value: u32): u32 {
+    var result = (value >> 1 & 0x55555555) | (value & 0x55555555) << 1;
+    result = (result >> 2 & 0x33333333) | (result & 0x33333333) << 2;
+    result = (result >> 4 & 0x0F0F0F0F) | (result & 0x0F0F0F0F) << 4;
+    return swapped(result);
+}
+fn mirrored_slowly(value: u32): u32 { var result: u32 = 0; for (var i: u32 = 0 .. 32) { result = result << 1 | (value >> i & 1); } return result; }
+fn zeros_above(value: u64): u32 { var count: u32 = 64; while value != 0 { value >>= 1; count--; } return count; }
+fn zeros_below(value: u64): u32 { var count: u32 = 0; if value == 0 { return 64; } while (value & 1) == 0 { value >>= 1; count++; } return count; }
+fn ones(value: u64): u32 { var count: u32 = 0; while value != 0 { value &= value - 1; count++; } return count; }
+fn product(a: u64, b: u64, high: u64*): u64 {
+    var a0 = a & 0xFFFFFFFF; var a1 = a >> 32; var b0 = b & 0xFFFFFFFF; var b1 = b >> 32;
+    var low = a0 * b0; var middle = a1 * b0 + (low >> 32); var other = a0 * b1 + (middle & 0xFFFFFFFF);
+    *high = a1 * b1 + (middle >> 32) + (other >> 32);
+    return a * b;
+}
+fn root(value: u64): u64 { var low: u64 = 0; var high: u64 = 4294967296; while low + 1 < high { var middle = (low + high) / 2; if middle * middle <= value { low = middle; } else { high = middle; } } return low; }
+
+var words: Sum = default; var slowly: Sum = default; var products: Sum = default;
+var values: u64[18]; edges(u64, &values[0]);
+foreach (var &value in &values) {
+    var a = *value; var short = convert(u32, a & 0xFFFFFFFF);
+    words.any(swapped(short)); words.any(swapped_long(a)); words.any(mirrored(short)); words.any(mirrored_slowly(short));
+    words.any(convert(u32, bits(i32, short) < 0) + (short >> 31)); words.any(bits(i32, short) >> 31 | bits(i32, short)); words.any(short % 2 == 1 ? short * 3 + 1 : short / 2);
+    slowly.any(zeros_above(a)); slowly.any(zeros_below(a)); slowly.any(ones(a)); slowly.any(root(a));
+    foreach (var &other in &values) { var high: u64 = 0; products.add(product(a, *other, &high)); products.add(high); }
+    words.any(align_up_power_of_two(a, 16)); words.any(ceil_div_unsigned(a, 10)); words.any(greatest_common_divisor(a, 360)); words.any(low_bits_mask(convert(u32, a & 127))); words.any(unsigned_magnitude_i64(bits(i64, a)));
+}
+show("words", words.value); show("counted slowly", slowly.value); show("products", products.value);
+
+// Loops over bytes. Some of them do what copy and fill do, and some almost do.
+fn loops(count: usize, seed: u64): u64 {
+    var a: u8[70]; var b: u8[70]; var c: u32[20]; var sum: Sum = default;
+    for (var i: usize = 0 .. countof(a)) { a[i] = convert(u8, seed + i * 7 & 255); b[i] = 1; }
+    for (var i: usize = 0 .. countof(c)) { c[i] = 0xFFFFFFFF; }
+    for (var i: usize = 0 .. count) { b[i] = a[i]; }
+    for (var i: usize = 0 .. count) { a[i] = 0; }
+    for (var i: usize = 0 .. count / 4) { c[i] = 0; }
+    for (var i: usize = 0 .. count / 4) { c[i + 4] = c[i] + 0x01010101; }
+    for (var i = count; i != 0; i--) { b[i] = b[i - 1]; }
+    for (var i: usize = 0 .. count) { b[i + 1] ^= b[i]; }
+    var length: usize = 0; while length < countof(b) && b[length] != 0 { length++; }
+    var equal: usize = 0; while equal < countof(b) && a[equal] == b[equal] { equal++; }
+    var total: u32 = 0; var most: u8 = 0; var place: usize = 0;
+    for (var i: usize = 0 .. countof(b)) { total += b[i]; if b[i] > most { most = b[i]; place = i; } }
+    foreach (var byte in &a) { sum.add(byte); } foreach (var byte in &b) { sum.add(byte); } foreach (var word in &c) { sum.add(word); }
+    sum.any(length); sum.any(equal); sum.any(total); sum.any(most); sum.any(place);
+    return sum.value;
+}
+var filled: Sum = default;
+for (var count: usize = 0; count <= 60; count += 5) { filled.add(loops(count, hidden(count * 11))); }
+show("loops", filled.value);

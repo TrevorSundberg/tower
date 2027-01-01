@@ -99,7 +99,7 @@ fn arm64_has_name(known: u8*, name: ByteSpan): bool {
     while *end != b'}' { end += 1; }
     // At most all of these letters, in their order. Two can only be a and l.
     for (var count: usize = 0; count <= 2 && count <= name.length; count++) {
-        var fits = count == 0 || (count == 1 && isa_has("ablhw", name.data[0])) || (name.data[0] == b'a' && name.data[1] == b'l');
+        var fits = count == 0 || (count == 1 && isa_has("ablhw2", name.data[0])) || (name.data[0] == b'a' && name.data[1] == b'l');
         if fits && arm64_has_name(end + 1, span_slice(name, count, name.length)) { return true; }
     }
     return false;
@@ -230,7 +230,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     c.arm = argc > 1 && backend_equal(argv[1], "arm64");
     c.read = c.arm ? arm64_instruction : x64_instruction;
     // Everything that the table has. For macOS LLVM writes vectors differently.
-    c.llvm = c.arm ? LLVMCreateDisasmCPUFeatures("aarch64-unknown-linux-gnu", "", "+neon,+crc,+lse,+rcpc,+jsconv,+fullfp16,+bti,+ccpp,+pauth,+el3,+ras,+sb,+lor", null, 0, null, null)
+    c.llvm = c.arm ? LLVMCreateDisasmCPUFeatures("aarch64-unknown-linux-gnu", "", "+neon,+crc,+lse,+rcpc,+jsconv,+fullfp16,+bti,+ccpp,+pauth,+el3,+ras,+sb,+lor,+rdm,+aes,+sha2,+dotprod,+fp16fml,+i8mm,+bf16", null, 0, null, null)
         : LLVMCreateDisasm("x86_64-pc-windows-msvc", null, 0, null, null);
     if c.llvm == null || LLVMSetDisasmOptions(c.llvm, c.arm ? 2 : 6) == 0 { puts("LLVM has no disassembler for this processor"); return 1; }
     if !(c.arm ? arm64_table(&c.table) : x64_table(&c.table)) { puts("This row has a fault:"); puts(c.table.wrong.data); return 1; }

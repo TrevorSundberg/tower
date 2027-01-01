@@ -3,7 +3,8 @@ import library.platform;
 import native_opcodes.worker_byte;
 import .benchmarks.intgine.record_input;
 
-struct Calculation { input: i64; result: i64; }
+// The result stands first, so no address is calculated between the join and the calculation that reads it.
+struct Calculation { result: i64; input: i64; }
 
 fn reduced(x: i64): i64 {
     var low = (x * 37 + 19) & 0xffffffff;
@@ -36,7 +37,7 @@ fn run(): void {
     var bytes: u8[4];
     if !read_input_record(&bytes[0],4) { trap("Missing input",1); }
     var value = convert(i64,bytes[1]) * 16777216 + convert(i64,bytes[2]);
-    var job: Calculation = {bytes[0] == 0 ? 2147483648+value : 2147483648-value,0};
+    var job: Calculation = {0,bytes[0] == 0 ? 2147483648+value : 2147483648-value};
     var worker = work_thread_start(bits(void*,&job),calculate);
     if worker == null { trap("No worker",1); }
     var other = (convert(u64,bytes[3])+11) * 241;

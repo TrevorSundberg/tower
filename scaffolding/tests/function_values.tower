@@ -19,7 +19,29 @@ fn small(value: i8): i8 { return value - 1; }
 fn answer(): i32 { return 42; }
 fn invoke_generic(T: type, callback: function(T)): T { return callback(); }
 fn identity(T: type, value: T): T { return value; }
-enum FunctionFailure: i32 { None, Local, Argument, Table, Field, NullFallback, Identity, Stage, Order, Recursion, Void, Float, Narrow, Aggregate, Relocation }
+
+// A variable and a function may have the same name. A call means the variable if it can be called, and else the function, no matter
+// which declaration the compiler checks first.
+fn hundred(value: i32): i32 { return value * 100; }
+var chosen = increment;
+fn chosen(value: i32): i32 { return value * 100; }
+var chosen_result = chosen(41);
+fn size(): i32 { return 3; }
+var count = size();
+var size = count * 4;
+fn left(): i32 { return 5; }
+fn right(): i32 { return 7; }
+var left = right();
+var right = left();
+fn itself(value: i32): function(i32, i32) { return value == 1 ? increment : double; }
+var itself = itself(1);
+fn names(hundred: function(i32, i32)): bool {
+    var double = increment;
+    return chosen_result == 42 && chosen(41) == 42 && count == 3 && size == 12 && size() == 3
+        && left == 7 && right == 5 && left() == 5 && itself(41) == 42 && hundred(41) == 42 && double(41) == 42;
+}
+
+enum FunctionFailure: i32 { None, Local, Argument, Table, Field, NullFallback, Identity, Stage, Order, Recursion, Void, Float, Narrow, Aggregate, Relocation, Names }
 
 fn check(): FunctionFailure {
     var selected = choose(true);
@@ -64,6 +86,7 @@ fn check(): FunctionFailure {
     var holder_pointer = identity(&holder);
     var exact: function(i32) = answer;
     if (*holder_pointer)() != exact() { return FunctionFailure.Identity; }
+    if !names(increment) { return FunctionFailure.Names; }
     return FunctionFailure.None;
 }
 print(convert(i32, check()));

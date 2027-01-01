@@ -43,12 +43,13 @@ fn area_compiler(check: Check*): void {
         step(check, {name: "compiler/lib/kernel32.lib", makes: "compiler/lib/kernel32.lib",
             run: "{check} do copy {build}/compiler/share/tower/targets/kernel32.lib {build}/compiler/lib/kernel32.lib", ..default});
     }
-    step(check, {name: "core/objects with many relocations",
-        run: "{first} --test {scaffolding}/backend/coff_object_test.tower --foundation {scaffolding}/foundation.tower",
-        reads: "{scaffolding}/backend {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower",
-        shows: "2 tests passed", ..default});
+    module_tests(check, "core/objects with many relocations", "backend/coff_object_test.tower", "2 tests passed");
     set(check, "compiler-parts", "core/driver core/compiler core/interpreter core/memory core/threads");
     program(check, "compiler/tower", "{compiler-parts}");
+    // So that it has the language in its memory at once: host/language_image.tower. area_driver.tower compares the
+    // results with the ones without that file.
+    step(check, {name: "compiler/language.image", makes: "compiler/share/tower/language.image", silent: true,
+        run: "{tower} --save-language-image {build}/compiler/share/tower/language.image", ..default});
     native_tests(check, "core/names of POSIX functions", "tests/posix_names.tower", 1, "");
     native_test_rows(check, {name: "core/names that a program looks up", ..default}, "tests/link_exports_test.tower", "--no-optimize", 1, "core/threads core/frontend core/evaluation");
     folder_checks(check);
@@ -113,9 +114,10 @@ fn system_values(check: Check*): void {
 fn system_libraries(check: Check*): void {
     set(check, "allocator", "compiler_runtime_allocate tower_allocate compiler_runtime_reallocate tower_reallocate");
     set(check, "allocator", "{allocator} compiler_runtime_deallocate tower_deallocate");
-    bound_unit(check, "core/allocate", "compiler/units/allocate_{os}.tower", "{allocator} --state block-heap --exports bound");
+    bound_unit(check, "core/allocate", "compiler/units/allocate_{os}.tower",
+        "{allocator} --state block-heap --keep compiler_heap --keep compiler_heap_use --exports bound");
     // With nothing but the C library's allocator, for programs with a checker that watches it: checked_part in build.tower.
-    bound_unit(check, "core/allocate-plain", "compiler/units/allocate.tower", "{allocator} --exports bound");
+    bound_unit(check, "core/allocate-plain", "compiler/units/allocate.tower", "{allocator} --keep compiler_heap --keep compiler_heap_use --exports bound");
     bound_unit(check, "core/trap", "host/memory_trap.tower", "compiler_runtime_trap tower_trap --exports bound");
     unit(check, "core/output", "host/memory_output_{os-family}.tower");
     unit(check, "core/output-values", "host/platform_output.tower");
@@ -153,10 +155,10 @@ fn test_libraries(check: Check*): void {
     native_test_runtime(check);
 
     unit(check, "core/clock", "host/clock_{os}.tower");
-    // Functions of POSIX that test programs print and measure with. Linux has them all, and macOS
-    // passes the values of printf in another way than those of other functions.
+    // Functions of POSIX that test programs print and measure with. Linux has them all. macOS passes the
+    // values of printf in another way than those of other functions, and its clocks have other numbers.
     var linux = check.system == CheckSystem.Linux;
-    if !linux { unit(check, "core/posix", check.system == CheckSystem.Windows ? "tests/posix_windows.tower" : "tests/plain_printf.tower"); }
+    if !linux { unit(check, "core/posix", "tests/posix_{os}.tower"); }
     set(check, "posix", linux ? "" : "core/posix");
     // An allocator that counts and can refuse. It serves one thread, so a program with it
     // needs core/work-serial too, which has the functions of core/threads without threads.
@@ -185,9 +187,10 @@ fn compiler_libraries(check: Check*): void {
     unit(check, "core/semantics", "compiler/units/semantics.tower");
     unit(check, "core/frontend-units", "compiler/frontend_units.tower");
     unit(check, "core/interpreter", "compiler/units/interpreter.tower");
+    unit(check, "core/bytecode", "compiler/units/bytecode.tower");
     set(check, "frontend", "core/parser-format core/parser-integration core/syntax-baseline core/graph-components");
     set(check, "frontend", "{frontend} core/semantics core/frontend-units core/entity-store core/entity-lifecycle core/legacy");
-    set(check, "frontend", "{frontend} core/utf8 core/bytes");
+    set(check, "frontend", "{frontend} core/utf8 core/bytes core/bytecode");
     archive(check, "core/frontend", "core/parser core/template-build core/legacy-storage {frontend}");
 
     registry_unit(check, "backend-native", "compiler/units/backend_{os}_registry.tower");
@@ -208,12 +211,13 @@ fn compiler_libraries(check: Check*): void {
     unit(check, "core/driver", "compiler/units/driver_{os-cpu}.tower");
 }
 
-// LLVM's lists of targets as a module. It has to lie beside the one that imports it.
+// LLVM's lists of targets as a module. It has to lie beside the one that imports it. They are the
+// same for every system, because each of them also makes the compilers for the others.
 fn llvm_targets(check: Check*): void {
     unit(check, "core/foreign", "compiler/units/foreign.tower");
     program(check, "core/foreign", "core/foreign core/runtime");
     step(check, {name: "core/registry targets", makes: "core/registry/tower_backend_native_targets.tower",
-        run: "{build}/core/foreign{exe} --llvm-targets {llvm}/include/llvm/Config {build}/core/registry/tower_backend_native_targets.tower",
+        run: "{build}/core/foreign{exe} --llvm-targets {scaffolding}/targets/llvm {build}/core/registry/tower_backend_native_targets.tower",
         ..default});
 }
 fn registry_unit(check: Check*, name: u8*, source: u8*): void {

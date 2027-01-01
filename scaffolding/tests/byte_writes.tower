@@ -1,0 +1,6 @@
+import tower;
+
+// Writes the bytes of a number, the lowest first. `check/area_driver.tower` looks at the code.
+export fn write_u32(to: u8*, value: u32): void {
+    for (var i: u32 = 0; i < 4; i++) { to[i] = convert(u8, value >> (i * 8) & 255); }
+}

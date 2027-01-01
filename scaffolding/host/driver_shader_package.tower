@@ -265,6 +265,7 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     if options.depfile[0] != 0 {
         if !driver_stage_output(&deps, options.depfile) { return 1; }
         var inputs = &request.provider_inputs;
+        driver_request_also_read(request, inputs);
         driver_watch_provider_imports(request, request.modules);
         if !inputs.ok || !frontend_modules_depfile_inputs(request.modules, options.output, deps.path, false, inputs.values.data, inputs.values.length) {
             driver_error("Cannot write shader depfile: ", options.depfile); return 1;

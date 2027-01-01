@@ -314,6 +314,7 @@ fn moved_compiler(check: Check*): void {
     var libraries: u8*[3] = {"targets/ucrtbase.lib", "targets/kernel32.lib", "targets/kernelbase.lib"}; var names = system_names();
     foreach (var name in &libraries) { moved_file(&line, &makes, "share/tower/", name); }
     foreach (var name in &names.files) { moved_file(&line, &makes, "share/tower/", name); }
+    moved_file(&line, &makes, "share/tower/", "language.image");
     step(check, {name: "packages/moved compiler", run: line_text(&line), makes: line_text(&makes), ..default});
     // On Windows it finds LLVM's library through PATH.
     var windows = check.system == CheckSystem.Windows;
@@ -322,7 +323,7 @@ fn moved_compiler(check: Check*): void {
         with: windows ? "PATH={build}/without-clang" : "PATH=/dev/null", reads: windows ? "'{moved}' {build}/without-clang" : "'{moved}'",
         makes: "packages/moved{exe}", depfile: "{build}/packages/moved.d", ..default});
     step(check, {name: "packages/moved compiler uses its own files", silent: true,
-        run: "{check} do lines {build}/packages/moved.d '+*/packages/moved*compiler/share/tower/foundation.tower*'", ..default});
+        run: "{check} do lines {build}/packages/moved.d '+*/packages/moved*compiler/share/tower/foundation.tower*' '+*/packages/moved*compiler/share/tower/language.image*'", ..default});
     // The files of the C library may be newer than those of this computer.
     step(check, {name: "packages/moved compiler's program runs", prints: "42\ntrue", reads: linux ? "{linux-libc}/{own-processor}" : null, run: linux
         ? "{linux-libc}/{own-processor}/{own-loader} --library-path {linux-libc}/{own-processor}/lib {build}/packages/moved{exe}" : "{build}/packages/moved{exe}", ..default});

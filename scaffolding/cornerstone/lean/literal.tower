@@ -5,6 +5,8 @@ import terms;
 import kernel;
 import spine;
 import bignum;
+import nat_functions;
+import substitute;
 import ..compiler.utf8;
 
 fn named_decl(k: Kernel*, parent: u32, label: u8*): u32 {
@@ -18,16 +20,22 @@ fn named_decl(k: Kernel*, parent: u32, label: u8*): u32 {
     decline(k,"missing literal dependency"); return 0;
 }
 
-fn expand_string(k: Kernel*, e: Expr): u32 {
+// What a text is made of. nil and link make lists of Char.
+struct TextFunctions { char: u32; list: u32; of_nat: u32; nil: u32; link: u32; of_list: u32; }
+fn text_functions(k: Kernel*): TextFunctions {
     var ch = named_decl(k,k.anonymous,"Char");
     var list = named_decl(k,k.anonymous,"List");
-    var to_char = node(k,Form.Const,named_decl(k,ch,"ofNat"),0,0);
-    var of_list = node(k,Form.Const,named_decl(k,k.string,"ofList"),0,0);
     var ty = node(k,Form.Const,ch,0,0);
     var u = cons(k,k.zero,0);
-    var nil = node(k,Form.Const,named_decl(k,list,"nil"),u,0);
-    var link = node(k,Form.Const,named_decl(k,list,"cons"),u,0);
-    var result = apply_term(k,nil,ty);
+    return {char: ty, list: node(k,Form.Const,list,u,0),
+        of_nat: node(k,Form.Const,named_decl(k,ch,"ofNat"),0,0),
+        nil: apply_term(k,node(k,Form.Const,named_decl(k,list,"nil"),u,0),ty),
+        link: apply_term(k,node(k,Form.Const,named_decl(k,list,"cons"),u,0),ty),
+        of_list: node(k,Form.Const,named_decl(k,k.string,"ofList"),0,0)};
+}
+fn expand_string(k: Kernel*, e: Expr): u32 {
+    var f = text_functions(k);
+    var result = f.nil;
     var end = convert(usize,e.c);
     while end > 0 && k.result.status == 0 {
         // Earlier characters have added text, which may have moved this one.
@@ -38,29 +46,50 @@ fn expand_string(k: Kernel*, e: Expr): u32 {
         if tower_utf8_decode(&text[start],end-start,&scalar) != end-start {
             reject(k,"invalid scalar"); return 0;
         }
-        var elem = apply_term(k,to_char,natural(k,convert(u64,scalar)));
-        result = apply_term(k,apply_term(k,apply_term(k,link,ty),elem),result);
+        var elem = apply_term(k,f.of_nat,natural(k,convert(u64,scalar)));
+        result = apply_term(k,apply_term(k,f.link,elem),result);
         end = start;
     }
-    return apply_term(k,of_list,result);
+    return apply_term(k,f.of_list,result);
 }
 
 fn literal_type(k: Kernel*, name: u32): u32 {
     if name == 0 { reject(k,"literal type missing"); return 0; }
     var d = lookup(k,name);
-    if d == null || !check_decl(k,d) || d.kind != Kind.Inductive || d.nparams != 0 || d.nindices != 0
-        || d.params != 0 || d.ty != sort_term(k,node(k,Form.Succ,k.zero,0,0)) {
-        reject(k,"invalid literal type"); return 0;
+    if d == null || !check_decl(k,d) || !plain_type(k,d) { reject(k,"invalid literal type"); return 0; }
+    if name == k.nat && !plain_nat(k,d) { reject(k,"invalid Nat constructors"); return 0; }
+    if name == k.string && !k.text_checked {
+        if !plain_string(k) { reject(k,"invalid String functions"); return 0; }
+        k.text_checked = true;
     }
-    var ty = node(k,Form.Const,name,0,0);
-    if name == k.nat {
-        var z = lookup(k,k.nat_zero); var s = lookup(k,k.nat_succ);
-        if z == null || s == null || z.parent != name || s.parent != name || z.ty != ty
-            || z.ordinal != 0 || s.ordinal != 1 || s.ty != node(k,Form.Pi,ty,ty,0)
-            || chain(k,d.ctors,2) != 0 { reject(k,"invalid Nat constructors"); return 0; }
-    }
-    return ty;
+    return node(k,Form.Const,name,0,0);
 }
+// An inductive type of the lowest level without parameters.
+fn plain_type(k: Kernel*, d: Decl*): bool {
+    return d.kind == Kind.Inductive && d.nparams == 0 && d.nindices == 0 && d.params == 0 && d.ty == sort_term(k,node(k,Form.Succ,k.zero,0,0));
+}
+// Whether the constructors are zero and succ, in this order.
+fn plain_nat(k: Kernel*, d: Decl*): bool {
+    if k.nat_zero == 0 || k.nat_succ == 0 { return false; }
+    var z = lookup(k,k.nat_zero); var s = lookup(k,k.nat_succ);
+    var ty = node(k,Form.Const,d.name,0,0);
+    return z.parent == d.name && s.parent == d.name && z.ordinal == 0 && s.ordinal == 1
+        && z.ty == ty && s.ty == node(k,Form.Pi,ty,ty,0) && chain(k,d.ctors,2) == 0;
+}
+// A String literal stands for the term that expand_string makes. Its functions need the types
+// that they have in Lean. Otherwise a file could say that String is empty, and still have a text.
+fn plain_string(k: Kernel*): bool {
+    var f = text_functions(k);
+    var number = local_term(k,node(k,Form.Const,k.nat,0,0));
+    var ch = local_term(k,f.char);
+    var list = apply_term(k,f.list,f.char);
+    var rest = local_term(k,list);
+    return has_type(k,apply_term(k,f.of_nat,number),f.char)
+        && has_type(k,f.nil,list)
+        && has_type(k,apply_term(k,apply_term(k,f.link,ch),rest),list)
+        && has_type(k,apply_term(k,f.of_list,rest),node(k,Form.Const,k.string,0,0));
+}
+fn has_type(k: Kernel*, id: u32, ty: u32): bool { return k.result.status == 0 && convertible(k,infer(k,id),ty); }
 
 // Keep literals as decimal strings. Only evaluate an operation in a word
 // when its inputs and result are representable. In particular 2^64 as
@@ -116,7 +145,7 @@ fn natural_value(k: Kernel*, id: u32, temp: Natural*): Natural* {
     return temp;
 }
 
-fn wide_nat(k: Kernel*, x: u32, y: u32, name: u32): u32 {
+fn wide_nat(k: Kernel*, x: u32, y: u32, f: NatFunction): u32 {
     var old = k.big.length;
     var z = new_nat(k);
     if z == null { return 0; }
@@ -125,41 +154,40 @@ fn wide_nat(k: Kernel*, x: u32, y: u32, name: u32): u32 {
     defer natural_dispose(&bb);
     var a = natural_value(k,x,&aa); var b = natural_value(k,y,&bb);
     if a == null || b == null { drop_nats(k,old); return 0; }
-    var prefix = k.nat;
     var limit: u64 = 16777216;
     var bits_a = convert(u64,natural_bits(a));
     if bits_a == 0 { bits_a = 1; }
     var n = natural_bits(b) > 64 ? maxof(u64) : natural_low(b);
     var zero = natural_bits(b) == 0;
-    if has_label(k,name,prefix,"beq") || has_label(k,name,prefix,"ble") {
+    if f == NatFunction.Beq || f == NatFunction.Ble {
         var cmp = natural_compare(a,b);
         drop_nats(k,old);
-        return boolean_value(k,cmp == 0 || (cmp < 0 && has_label(k,name,prefix,"ble")));
+        return boolean_value(k,cmp == 0 || (cmp < 0 && f == NatFunction.Ble));
     }
     var ok = true;
-    if has_label(k,name,prefix,"add") { ok = natural_add(z,a,b); }
-    else if has_label(k,name,prefix,"sub") { ok = natural_subtract(z,a,b); }
-    else if has_label(k,name,prefix,"mul") { ok = natural_multiply(z,a,b); }
-    else if has_label(k,name,prefix,"div") { ok = zero || natural_divide(z,null,a,b); }
-    else if has_label(k,name,prefix,"mod") {
+    if f == NatFunction.Add { ok = natural_add(z,a,b); }
+    else if f == NatFunction.Sub { ok = natural_subtract(z,a,b); }
+    else if f == NatFunction.Mul { ok = natural_multiply(z,a,b); }
+    else if f == NatFunction.Div { ok = zero || natural_divide(z,null,a,b); }
+    else if f == NatFunction.Mod {
         if zero { drop_nats(k,old); return x; }
         ok = natural_divide(null,z,a,b);
     }
-    else if has_label(k,name,prefix,"gcd") { ok = natural_gcd(z,a,b); }
-    else if has_label(k,name,prefix,"land") { ok = natural_bitwise(z,a,b,NaturalBitwise.And); }
-    else if has_label(k,name,prefix,"lor") { ok = natural_bitwise(z,a,b,NaturalBitwise.Or); }
-    else if has_label(k,name,prefix,"xor") { ok = natural_bitwise(z,a,b,NaturalBitwise.Xor); }
-    else if has_label(k,name,prefix,"shiftRight") { ok = n >= bits_a || natural_shift_right(z,a,convert(usize,n)); }
-    else if has_label(k,name,prefix,"shiftLeft") {
+    else if f == NatFunction.Gcd { ok = natural_gcd(z,a,b); }
+    else if f == NatFunction.Land { ok = natural_bitwise(z,a,b,NaturalBitwise.And); }
+    else if f == NatFunction.Lor { ok = natural_bitwise(z,a,b,NaturalBitwise.Or); }
+    else if f == NatFunction.Xor { ok = natural_bitwise(z,a,b,NaturalBitwise.Xor); }
+    else if f == NatFunction.ShiftRight { ok = n >= bits_a || natural_shift_right(z,a,convert(usize,n)); }
+    else if f == NatFunction.ShiftLeft {
         if natural_bits(a) != 0 {
             if n > limit-bits_a { decline(k,"shift result limit"); return 0; }
             ok = natural_shift_left(z,a,convert(usize,n));
         }
     }
-    else if has_label(k,name,prefix,"pow") {
+    else {
         if n > limit/bits_a { decline(k,"power result limit"); return 0; }
         ok = natural_power(z,a,n);
-    } else { drop_nats(k,old); return 0; }
+    }
     if !ok { return no_storage(k); }
     if natural_bits(z) <= 64 {
         var small = natural_low(z);
@@ -179,37 +207,33 @@ fn expand_nat(k: Kernel*, id: u32): u32 {
     return apply_term(k,node(k,Form.Const,k.nat_succ,0,0),natural(k,n-1));
 }
 
+// The value of a function of Nat for two literals, or 0. Then the function has to be unfolded.
 fn binary_nat(k: Kernel*, id: u32, name: u32): u32 {
-    var op = at(k,name);
-    if k.nat == 0 || op.tag != Form.Str || op.a != k.nat { return 0; }
-    var add = has_label(k,name,k.nat,"add"); var sub = has_label(k,name,k.nat,"sub");
-    var mul = has_label(k,name,k.nat,"mul"); var div = has_label(k,name,k.nat,"div");
-    var modulo = has_label(k,name,k.nat,"mod"); var pow = has_label(k,name,k.nat,"pow");
-    var left = has_label(k,name,k.nat,"shiftLeft"); var right = has_label(k,name,k.nat,"shiftRight");
-    var eq = has_label(k,name,k.nat,"beq"); var le = has_label(k,name,k.nat,"ble");
-    var land = has_label(k,name,k.nat,"land"); var lor = has_label(k,name,k.nat,"lor");
-    var xor_op = has_label(k,name,k.nat,"xor"); var gcd = has_label(k,name,k.nat,"gcd");
-    if !add && !sub && !mul && !div && !modulo && !pow && !left && !right && !eq && !le && !land && !lor && !xor_op && !gcd { return 0; }
+    var f = confirmed_function(k,name);
+    if f == NatFunction.Unknown { return 0; }
     var a: u64 = 0; var b: u64 = 0;
     var x = head_normal(k,argument(k,id,1),true);
-    if !read_nat(k,x,&a) && at(k,x).tag != Form.Wide { return 0; }
+    var open = !read_nat(k,x,&a) && at(k,x).tag != Form.Wide;
+    if open && k.given[0].value == 0 { return 0; }
     var y = head_normal(k,argument(k,id,0),true);
-    if !read_nat(k,y,&b) || at(k,x).tag == Form.Wide { return wide_nat(k,x,y,name); }
-    if eq || le { return boolean_value(k,eq ? a == b : a <= b); }
-    if add && maxof(u64)-a >= b { return natural(k,a+b); }
-    if sub { return natural(k,a < b ? 0 : a-b); }
-    if mul && (b == 0 || a <= maxof(u64)/b) { return natural(k,a*b); }
-    if div { return natural(k,b == 0 ? 0 : a/b); }
-    if modulo { return natural(k,b == 0 ? a : a%b); }
-    if left && a == 0 { return natural(k,0); }
-    if left && b < 64 && a <= (maxof(u64) >> b) { return natural(k,a << b); }
-    if right { return natural(k,b >= 64 ? 0 : a >> b); }
-    if land { return natural(k,a & b); }
-    if lor { return natural(k,a | b); }
-    if xor_op { return natural(k,a ^ b); }
-    if gcd {
+    if open { return given_value(k,f,x,y); }
+    if !read_nat(k,y,&b) || at(k,x).tag == Form.Wide { return wide_nat(k,x,y,f); }
+    if f == NatFunction.Beq { return boolean_value(k,a == b); }
+    if f == NatFunction.Ble { return boolean_value(k,a <= b); }
+    if f == NatFunction.Add && maxof(u64)-a >= b { return natural(k,a+b); }
+    if f == NatFunction.Sub { return natural(k,a < b ? 0 : a-b); }
+    if f == NatFunction.Mul && (b == 0 || a <= maxof(u64)/b) { return natural(k,a*b); }
+    if f == NatFunction.Div { return natural(k,b == 0 ? 0 : a/b); }
+    if f == NatFunction.Mod { return natural(k,b == 0 ? a : a%b); }
+    if f == NatFunction.ShiftLeft && a == 0 { return natural(k,0); }
+    if f == NatFunction.ShiftLeft && b < 64 && a <= (maxof(u64) >> b) { return natural(k,a << b); }
+    if f == NatFunction.ShiftRight { return natural(k,b >= 64 ? 0 : a >> b); }
+    if f == NatFunction.Land { return natural(k,a & b); }
+    if f == NatFunction.Lor { return natural(k,a | b); }
+    if f == NatFunction.Xor { return natural(k,a ^ b); }
+    if f == NatFunction.Gcd {
         while b != 0 { var rem = a%b; a = b; b = rem; }
         return natural(k,a);
     }
-    return wide_nat(k,x,y,name);
+    return wide_nat(k,x,y,f);
 }

@@ -15,6 +15,7 @@ import frontend_compilation;
 import inspection_policy;
 import source_comments;
 import .library.vector;
+import node_data;
 
 extern fn format_dependent_summary(result: FormatResult*, entity: void*, match_kind: void*): void;
 

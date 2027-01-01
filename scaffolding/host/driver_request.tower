@@ -69,6 +69,12 @@ struct DriverRequest {
     shader_accessor: void*; // Borrowed from the checked program for shader-object lowering.
     own_system: bool; // the program is for this computer, and nobody has named other files of a system for it
     closes: bool; // gives back all memory at the end, see driver_entry_compile
+    language_image: ByteBuffer; // the file that the world came from, or empty: host/language_image.tower
+}
+
+// What a depfile names beside the modules and the provider's own files.
+fn driver_request_also_read(request: DriverRequest*, inputs: DriverArguments*): void {
+    if request.language_image.length != 0 { driver_argument(inputs, "", request.language_image.data); }
 }
 
 fn driver_request_path(out: ByteBuffer*, override: u8*, root: u8*, name: u8*): bool {
@@ -293,6 +299,7 @@ export fn driver_request_bind(request: DriverRequest*, slot: void**): void {
 }
 
 export fn driver_request_prepare(request: DriverRequest*): bool {
+    if request.world != null { return true; } // host/language_image.tower has done it.
     request.world = request.options.jobs == 0 ? compiler_world_create() : compiler_world_create_workers(request.options.jobs);
     if request.world is null { return false; }
     request.modules = frontend_modules_create();
@@ -344,6 +351,7 @@ export fn driver_request_close(request: DriverRequest*): void {
     bytes_dispose(&request.root_path);
     bytes_dispose(&request.bedrock_path);
     bytes_dispose(&request.foundation_path);
+    bytes_dispose(&request.language_image);
     bytes_dispose(&request.error);
     *request = default;
 }

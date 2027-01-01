@@ -20,11 +20,13 @@ import .library.work_vector;
 import .library.work_vector_types;
 import .library.work_budget_types;
 
+import .library.integer_bits;
 import .library.float_bits;
 import .library.float_text;
 import .library.decimal_text;
 import .library.hex_text;
 import .library.temporal_region;
+import node_data;
 
 extern fn compiler_node_world(node: void*): void*;
 extern fn sem_syntax_label(located: SyntaxCaptureEntity*, property: SyntaxProperty): u8*;
@@ -36,6 +38,7 @@ extern fn semantic_enum(type: FoundationType*): bool;
 
 var InterpreterFinishValuePhase: usize = 4;
 var InterpreterFinishAddressPhase: usize = 5;
+var InterpreterRestPhase: usize = 6;    // see ix_rest
 
 fn ix_ok(m: IMExecution*): bool {
     var ok = !m.state.failed;
@@ -1764,6 +1767,12 @@ fn ix_binary_scalar(m: IMExecution*, op: u32, x: u64, y: u64, mask: u64, signed:
     if op == OXor {
         return x ^ y;
     }
+    if op == OShiftLeft || op == OShiftRight {
+        // The mask has as many ones as the type has bits.
+        var count = y & convert(u64, population_count_u64(mask) - 1);
+        if op == OShiftLeft { return x << count; }
+        return signed ? bits(u64, im_sign_mask(x, mask) >> count) : x >> count;
+    }
     var result = false;
     if op == OEq {
         result = x == y;
@@ -2527,6 +2536,7 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
         }
         var task: IMTask;
         im_task_pop(m.state, &task);
+        if task.phase == InterpreterRestPhase && !ix_rest(m, &task) { break; }
         if m.state.opcodes != null {
             m.state.opcodes.control = task.control;
             if task.phase == 0 { im_record_flow_site(m.state,task.node); }
@@ -2742,6 +2752,16 @@ export fn ix_step(m: IMExecution*, budget: usize): void {
     m.state.done = done;
 }
 
+// What is behind a label waits as one task, with the place of the next statement. Otherwise a jump
+// would cost as much as there are statements behind its label. Takes out that statement.
+fn ix_rest(m: IMExecution*, task: IMTask*): bool {
+    var items = &im_cached_node(m.state, im_cached_node(m.state, task.node).body).items;
+    var next = task.offset;
+    if next + 1 != items.length && !ix_schedule(m, task.node, false, InterpreterRestPhase, next + 1) { return false; }
+    *task = {node: items.data[next], ..default};
+    return true;
+}
+
 fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
     if m.state.trace != null && (n.kind == KDeclare || n.kind == KAssign || n.kind == KFree
         || n.kind == KCopy || n.kind == KFill || n.kind == KReturn || n.kind == KBreak
@@ -2879,6 +2899,11 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
         var body = im_cached_node(m.state, destination.body);
         var i = body.items.length;
         var begin = destination.index + 1;
+        // A recorded history has a task for every statement.
+        if m.state.opcodes == null && m.state.replay == null && m.state.graph == null {
+            if begin != i { ix_schedule(m, n.binding, false, InterpreterRestPhase, begin); }
+            return;
+        }
         loop {
             if i == begin {
                 break;

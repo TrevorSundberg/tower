@@ -1,6 +1,7 @@
-// The containers that Tower's optimizer works with.
+// What Tower's optimizer works with: containers, and the numbers for a division without a division.
 // One program for all of them, so that the shared library compiles once.
 import ..library.bit_set_test;
+import ..library.division_numbers_test;
 import ..library.flow_graph_test;
 import ..library.hash_index_test;
 import ..library.ordered_copies_test;

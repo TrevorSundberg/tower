@@ -22,8 +22,6 @@ import .library.work_budget_types;
 
 extern fn sem_resource_message(error: WorkBudgetError): u8*;
 
-enum IdePackageError: u32 { CacheMismatch = 9 }
-var IdePackageHeaderBytes: usize = 56;
 var IdePackageNarrowPointerBytes: u32 = 4;
 var IdePackageWidePointerBytes: u32 = 8;
 
@@ -81,9 +79,8 @@ fn ide_package_reset(): void {
     ide_static_error("");
 }
 
-// Check the exact Foundation bytes stored in the envelope once. Encoding and
-// verification use that graph; an external package loader reconstructs the same
-// text independently. The returned session owns fresh guest storage and nodes.
+// Checks the text that goes into the package, and prepares it to run. The returned session owns
+// fresh guest storage and nodes.
 fn ide_prepare_package_text(source: u8*, length: usize, width: u32, profile: u32): ExecutionSession* {
     var state = ide_state();
     var canonical = ide_execution_text(source, length, width, true);
@@ -95,12 +92,12 @@ fn ide_prepare_package_text(source: u8*, length: usize, width: u32, profile: u32
     var result = canonical.machine.storage_error;
     if canonical.machine.failed || !ide_execution_fast(canonical) {
         result = canonical.machine.storage_error;
-        ide_static_error(result == WorkBudgetError.None ? "Cannot prepare .towerbc execution cache" : sem_resource_message(result));
+        ide_static_error(result == WorkBudgetError.None ? "Cannot prepare the program of a package" : sem_resource_message(result));
         if canonical.error.length != 0 { ide_error(canonical.error.data); }
         ide_execution_close(canonical);
         return null;
     }
-    result = bytecode_encode(canonical.fast, source, length, convert(usize, width), profile, &state.bytecode);
+    result = bytecode_encode(source, length, convert(usize, width), profile, canonical.machine.budget, &state.bytecode);
     if result != WorkBudgetError.None {
         ide_static_error(sem_resource_message(result));
         ide_execution_close(canonical);
@@ -192,7 +189,7 @@ export fn tw_exec_load_bytecode(data: u8*, size: usize): u32 {
         ide_error(bytecode_error(invalid));
         return 0;
     }
-    var source = data + IdePackageHeaderBytes;
+    var source = bytecode_source(data);
     var length = bytecode_source_size(data);
     for(var i: usize = 0; i < length; i++) {
         rejected = source[i] == 0;
@@ -214,11 +211,9 @@ export fn tw_exec_load_bytecode(data: u8*, size: usize): u32 {
         ide_execution_close(session);
         return 0;
     }
-    var ready = ide_execution_fast(session);
-    ready &&= bytecode_matches(session.fast, data);
-    if !ready {
+    if !ide_execution_fast(session) {
         if session.machine.storage_error != WorkBudgetError.None { ide_static_error(sem_resource_message(session.machine.storage_error)); }
-        else { ide_error(bytecode_error(convert(u32, IdePackageError.CacheMismatch))); }
+        else { ide_error(session.error.data ?? "Cannot prepare the program of a package"); }
         ide_execution_close(session);
         return 0;
     }

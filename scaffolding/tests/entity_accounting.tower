@@ -56,7 +56,7 @@ fn accounting_node(sample: AccountingSample*, node: Entity*): void {
         + (node.layout == null ? 0 : accounting_buffer(node.layout.instances));
     if node.components != &node.inline_components[0] {
         sample.buffers += accounting_buffer(node.components);
-        sample.indexes += node.component_capacity * sizeof(EntityComponent*);
+        sample.indexes += convert(usize, node.component_capacity) * sizeof(EntityComponent*);
     }
     for(var i: usize = 0; i < node.component_count; i++) {
         var component = node.components[i];
@@ -65,7 +65,7 @@ fn accounting_node(sample: AccountingSample*, node: Entity*): void {
         }
     }
     sample.nodes += sizeof(Entity);
-    if node.children != &node.inline_children[0] { sample.children += node.child_capacity * sizeof(EntityChild); }
+    if node.children != &node.inline_children[0] { sample.children += convert(usize, node.child_capacity) * sizeof(EntityChild); }
     for(var i: usize = 0; i < node.child_count; i++) {
         if node.children[i].name != null {
             sample.children += strlen(node.children[i].name) + 1;
@@ -360,8 +360,7 @@ fn accounting_denials(): void {
     entity_release(reused);
     for(var i: usize = 0; i < count; i++) { entity_release(nodes[i]); }
     accounting_check(work_budget_release(&budget, &grant), "Release descriptor cap");
-    accounting_check(entity_reserve_components(store.budget, &child.components, &child.component_capacity,
-        child.component_count) == WorkBudgetError.None, "Warm component pointer index");
+    accounting_check(entity_components_reserve(child, child.component_count) == WorkBudgetError.None, "Warm component pointer index");
     accounting_stop(&budget, &grant);
     accounting_check(entity_component_add_result(child, kind, &error) == null && error == WorkBudgetError.Capacity
         && child.component_count == 0 && kind.layout.instances == null && kind.instance_count == 0, "Instance index rollback");

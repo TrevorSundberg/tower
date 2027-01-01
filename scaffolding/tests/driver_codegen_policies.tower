@@ -376,16 +376,22 @@ fn driver_policies_bit_counts(compiler: u8*): void {
     driver_policies_text("driver bits.ll", "@tower.fn.", false);
 }
 
-// Run a program built natively (exe) or in the graph interpreter with the
-// given array-bounds mode. Returns the exit status of the run.
-fn driver_policies_bounds_run(compiler: u8*, source: u8*, interpret: bool, mode: u8*): i32 {
+enum BoundsRun: u32 { Native, Graph, Bytecode, Count }
+// Run a program built natively (exe) or in an interpreter with the given
+// array-bounds mode. Returns the exit status of the run.
+fn driver_policies_bounds_run(compiler: u8*, source: u8*, way: BoundsRun, mode: u8*): i32 {
     var args: DriverArguments = default;
     driver_arguments_init(&args);
     defer driver_arguments_dispose(&args);
     driver_argument(&args, "", compiler); driver_argument(&args, "", source);
     driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
     driver_argument(&args, "", "--array-bounds"); driver_argument(&args, "", mode);
-    if interpret { driver_argument(&args, "", "--interpret"); return driver_test_capture(&args); }
+    if way == BoundsRun.Graph { driver_argument(&args, "", "--interpret"); return driver_test_capture(&args); }
+    if way == BoundsRun.Bytecode {
+        var options: u8*[4] = { "--interpret-fast", "--backend", "tower", "--no-optimize" };
+        foreach (var option in &options) { driver_argument(&args, "", option); }
+        return driver_test_capture(&args);
+    }
     driver_argument(&args, "", "-o"); driver_argument(&args, "", "driver bounds.exe");
     driver_check(driver_test_capture(&args) == 0, "bounds program build");
     var run: DriverArguments = default;
@@ -397,7 +403,7 @@ fn driver_policies_bounds_run(compiler: u8*, source: u8*, interpret: bool, mode:
 
 // A write one past an array field lands in the next field unless the index is
 // checked. An index from a run-time value and the address just past the last
-// element, which stays legal, in both the compiled program and the interpreter.
+// element, which stays legal, in the compiled program and in both interpreters.
 fn driver_policies_array_bounds(compiler: u8*): void {
     var outside: u8*[7] = { "import tower;", "struct Holder { small: u8[4]; after: u8[4]; }", "var h: Holder = default;",
         "fn seed(x: u32): u32 { return x; }", "var index = convert(usize, seed(5));",
@@ -407,13 +413,13 @@ fn driver_policies_array_bounds(compiler: u8*): void {
         "var end = &a[4]; var n = bits(usize, end) - bits(usize, &a[0]); print(convert(i32, n));",
         "for (var i: usize = 0; i < 4; i++) { print(convert(i32, a[i])); }" };
     driver_policies_fixture("driver bounds inside.tower", &inside[0], countof(inside));
-    for (var mode: usize = 0 .. 2) {
-        var interpret = mode == 1;
-        driver_check(driver_policies_bounds_run(compiler, "driver bounds outside.tower", interpret, "unchecked") == 0, "unchecked index");
+    for (var i: u32 = 0 .. convert(u32, BoundsRun.Count)) {
+        var way = convert(BoundsRun, i);
+        driver_check(driver_policies_bounds_run(compiler, "driver bounds outside.tower", way, "unchecked") == 0, "unchecked index");
         driver_test_read("driver stdout.txt", "1\n7\n", true);
-        driver_check(driver_policies_bounds_run(compiler, "driver bounds outside.tower", interpret, "checked") != 0, "checked index traps");
+        driver_check(driver_policies_bounds_run(compiler, "driver bounds outside.tower", way, "checked") != 0, "checked index traps");
         driver_test_read("driver stderr.txt", "Array index is out of bounds", false);
-        driver_check(driver_policies_bounds_run(compiler, "driver bounds inside.tower", interpret, "checked") == 0, "checked in-bounds program");
+        driver_check(driver_policies_bounds_run(compiler, "driver bounds inside.tower", way, "checked") == 0, "checked in-bounds program");
         driver_test_read("driver stdout.txt", "4\n1\n2\n3\n4\n", true);
     }
     var plain: u8*[2] = { "import tower;", "export fn f(): i32 { return 1; }" };

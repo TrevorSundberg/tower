@@ -1,0 +1,109 @@
+import tower;
+import execution_transcript;
+import .compiler.component_kinds;
+import .compiler.execution_session;
+import .compiler.foundation_types;
+import .compiler.interpreter_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// Runs a program once more, from the bytecode that is written from its rows, and compares it with
+// what the graph interpreter has done: the output, the message and its place, the result and the memory.
+extern fn bytecode_engine_create(m: IMState*, workers: usize): void*;
+extern fn bytecode_engine_step(m: IMState*, run: void*, budget: usize): void;
+extern fn bytecode_engine_dispose(run: void*): void;
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn compiler_node_get(node: void*, kind: u32): void*;
+extern fn semantic_size(type: FoundationType*): usize;
+extern fn interpreter_init(machine: IMState*): void;
+extern fn interpreter_storage_dispose(machine: IMState*): void;
+extern fn im_stack_top(): usize;
+extern fn memcmp(left: u8*, right: u8*, size: usize): i32;
+extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
+
+fn bytecode_differs(what: u8*, graph: ExecutionSession*, other: ExecutionSession*): void {
+    puts("Bytecode from rows differs from the graph interpreter:"); puts(what);
+    puts("-- graph"); bytecode_state(graph);
+    puts("-- bytecode"); bytecode_state(other);
+    exit(1);
+}
+fn bytecode_state(session: ExecutionSession*): void {
+    var m = &session.machine;
+    puts(session.output.data ?? "no output"); puts(session.error.data ?? "no message");
+    transcript_number(m.error_offset); transcript_number(m.entry_result); transcript_number(m.steps); transcript_number(m.memory.length);
+    puts(m.done ? "ended" : "still running");
+}
+fn bytecode_same(x: u8*, a: usize, y: u8*, b: usize): bool { return a == b && (a == 0 || memcmp(x, y, a) == 0); }
+
+// Where the memory of a run from bytecode is another one, or null. Variables of functions may lie in
+// registers, so only the heap and the variables of the module count.
+fn bytecode_memory_difference(graph: ExecutionSession*, other: ExecutionSession*): u8* {
+    var a = &graph.machine; var b = &other.machine;
+    var width = convert(usize, graph.program.pointer_bytes);
+    var heap = a.memory.length > InterpreterStackBytes ? a.memory.length - InterpreterStackBytes : 0;
+    if a.memory.length != b.memory.length { return "Size of the memory"; }
+    if !bytecode_values_same(a, b, InterpreterStackBytes, heap, width) { return "Heap"; }
+    foreach (var local in &sem_get(graph.program.root).locals) {
+        var n = sem_get(local);
+        // The steps of an expression count as variables, too, but rows have them as values.
+        if !n.global || compiler_node_get(local, CompilerParserMatch) == null && compiler_node_get(local, CompilerStagedStorage) == null { continue; }
+        if !bytecode_values_same(a, b, InterpreterRootBase + n.byte_offset, semantic_size(&n.type), width) { puts(n.name.data ?? "without a name"); return "A variable of the module"; }
+    }
+    return null;
+}
+// The same bytes, or addresses of equal texts. A text gets its address when it is used for the first
+// time, and rows can use one later than the graph interpreter.
+fn bytecode_values_same(a: IMState*, b: IMState*, start: usize, size: usize, width: usize): bool {
+    var x = a.memory.data; var y = b.memory.data;
+    if size == 0 || memcmp(x + start, y + start, size) == 0 { return true; }
+    for (var i = start; i < start + size; i++) {
+        if x[i] == y[i] { continue; }
+        i -= i % width;
+        if i < start || i + width > start + size { return false; }
+        var one = bytecode_text_behind(a, i, width); var two = bytecode_text_behind(b, i, width);
+        if one == null || two == null || strcmp(one, two) != 0 { return false; }
+        i += width - 1;
+    }
+    return true;
+}
+fn bytecode_text_behind(m: IMState*, place: usize, width: usize): u8* {
+    var address: usize = 0;
+    copy(bits(u8*, &address), m.memory.data + place, width < sizeof(usize) ? width : sizeof(usize));
+    return address >= im_stack_top() && address < im_stack_top() + m.literals ? m.memory.data + address : null;
+}
+
+fn execution_bytecode(graph: ExecutionSession*, fuel: usize): void {
+    var session: ExecutionSession = default;
+    var m = &session.machine; var g = &graph.machine;
+    session.program.root = graph.program.root;
+    session.program.pointer_bytes = graph.program.pointer_bytes;
+    m.stack = InterpreterRootBase; m.heap = InterpreterStackBytes;
+    m.checked_indexing = g.checked_indexing; m.budget = g.budget;
+    interpreter_init(m);
+    var run = bytecode_engine_create(m, 1);
+    if run == null { bytecode_differs("It can't be written", graph, &session); }
+    // The machine has to stand still without steps, and may stop after every instruction.
+    bytecode_engine_step(m, run, 0);
+    if m.steps != 0 { bytecode_differs("It runs without being asked", graph, &session); }
+    var turn: usize = 0;
+    while !m.done && m.steps < convert(u64, fuel) { bytecode_engine_step(m, run, turn < 1000 ? 1 : 1000); turn++; }
+    if g.done != m.done { bytecode_differs("Only one of them ends", graph, &session); }
+    if g.done {
+        if !bytecode_same(graph.output.data, graph.output.length, session.output.data, session.output.length) || g.output_truncated != m.output_truncated { bytecode_differs("Output", graph, &session); }
+        if g.failed != m.failed || !bytecode_same(graph.error.data, graph.error.length, session.error.data, session.error.length) { bytecode_differs("Message", graph, &session); }
+        if g.error_offset != m.error_offset { bytecode_differs("Place of the message", graph, &session); }
+        if !g.failed && g.entry_result != m.entry_result { bytecode_differs("Result", graph, &session); }
+        var difference = bytecode_memory_difference(graph, &session);
+        if difference != null { bytecode_differs(difference, graph, &session); }
+    } else {
+        var common = graph.output.length < session.output.length ? graph.output.length : session.output.length;
+        if m.failed || common != 0 && memcmp(graph.output.data, session.output.data, common) != 0 { bytecode_differs("The beginning of an endless program", graph, &session); }
+    }
+    bytecode_engine_dispose(run);
+    session.output.dispose(); session.error.dispose();
+    interpreter_storage_dispose(m);
+}

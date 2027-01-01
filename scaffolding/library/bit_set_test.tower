@@ -10,12 +10,12 @@ var MostNumbers: u32 = 200;
 struct PlainSet { has: bool[MostNumbers]; }
 fn agrees(set: BitSet*, plain: PlainSet*): bool {
     var count: u32 = 0;
-    var next = set.limit;
+    var next = set.limit; var missing = set.limit;
     for (var at = set.limit; at-- != 0; ) {
-        if plain.has[at] { count++; next = at; }
-        if set.has(at) != plain.has[at] || set.next(at) != next { return false; }
+        if plain.has[at] { count++; next = at; } else { missing = at; }
+        if set.has(at) != plain.has[at] || set.next(at) != next || set.next_missing(at) != missing { return false; }
     }
-    return set.count() == count && set.next(set.limit) == set.limit && set.next(maxof(u32)) == set.limit;
+    return set.count() == count && set.next(set.limit) == set.limit && set.next(maxof(u32)) == set.limit && set.next_missing(set.limit) == set.limit;
 }
 test() {
     var limits: u32[9] = {0, 1, 2, 63, 64, 65, 127, 128, MostNumbers};

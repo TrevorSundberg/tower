@@ -18,18 +18,48 @@ fn check_counts(g: WorkGraph*): void {
         assert(work_query_open(g, query) == (open != 0), "A query is open while a demanded task of it hasn't succeeded");
         if query < WorkCountedQueries { assert(g.ready_tasks[query] == ready && g.open_tasks[query] == open, "Both counts"); }
     }
+    assert(g.executing.length != 0 || g.claims_count == 0 && !g.claims_unknown, "Without a running task there are no claims");
 }
 
-// The first ready task of a query in the order in which they became ready.
-fn first_ready(g: WorkGraph*, query: u32): usize {
-    for (var at = g.head .. g.ready.length) {
+// The first ready task of a query in the order in which they became ready. One that wants to change what
+// a running task uses has to wait, and those after it go first.
+fn first_ready(g: WorkGraph*, query: u32, happened: Happened*): usize {
+    for (var at = 0 .. g.ready.length) {
         var id = g.ready.data[at];
-        if id != 0 && work_task(g, id).query == query && work_task(g, id).state == WorkState.Ready { return id; }
+        if id == 0 || work_task(g, id).query != query || work_task(g, id).state != WorkState.Ready { continue; }
+        if !stands_in_the_way(g, id, happened) { return id; }
+        happened.waited++;
     }
     return 0;
 }
 
-struct Happened { taken: u32; failed: u32; suspended: u32; failed_ready: u32; failed_later: u32; }
+// A look at each claim of each running task, in place of what the graph keeps about them.
+fn stands_in_the_way(g: WorkGraph*, id: usize, happened: Happened*): bool {
+    foreach (var &other in &g.tasks) {
+        if other.state != WorkState.Running { continue; }
+        for (var mine = work_task(g, id).access; mine != 0; mine = g.accesses.data[mine - 1].next) {
+            for (var its = other.access; its != 0; its = g.accesses.data[its - 1].next) {
+                var a = g.accesses.data[mine - 1];
+                var b = g.accesses.data[its - 1];
+                if a.domain != b.domain { continue; }
+                if a.mode == WorkAccessMode.Structure || b.mode == WorkAccessMode.Structure { happened.structure++; return true; }
+                var changes = a.mode == WorkAccessMode.Write || b.mode == WorkAccessMode.Write;
+                if changes && a.component == b.component && a.first < b.end && b.first < a.end { return true; }
+            }
+        }
+    }
+    return false;
+}
+
+struct Happened {
+    taken: u32; failed: u32; suspended: u32; failed_ready: u32; failed_later: u32;
+    waited: u32; structure: u32; many: u32; named: u32; ordered: u32;
+}
+
+fn random_claim(random: u32*): usize {
+    *random = *random * 1664525 + 1013904223;
+    return convert(usize, *random >> 8);
+}
 
 // New tasks, dependencies, demands, failures, suspended and repeated work in any order.
 fn random_work(seed: u32, happened: Happened*): void {
@@ -47,13 +77,28 @@ fn random_work(seed: u32, happened: Happened*): void {
         if kind < 3 {
             var id = work_request(&g, null, CountedInTest[choice % countof(CountedInTest)], convert(u64, step));
             if other != 0 && choice % 3 != 0 { assert(work_depend(&g, id, other)); }
+            // Some runs use few components, others more than the graph keeps apart, and there most claims are for reading.
+            var wide = seed % 3 == 0;
+            for (var claim: usize = 0; claim < choice % (wide ? 12 : 4); claim++) {
+                var what = random_claim(&random);
+                var component = convert(u64, what % (wide ? WorkClaimedComponents * 2 : 2));
+                var mode = what / 64 % (wide ? 8 : 2) != 0 ? WorkAccessMode.Read : WorkAccessMode.Write;
+                if what / 128 % 32 == 9 { mode = WorkAccessMode.Structure; }
+                assert(work_access(&g, id, 7 + convert(u64, what / 8192 % 2), component, what / 16384 % 5, 1 + what / 262144 % 3, mode));
+            }
             assert(id != 0 && work_seal(&g, id));
         } else if kind == 3 {
             assert(other == 0 || work_demand(&g, other));
+            if choice % 3 == 0 && g.running == 0 { assert(work_order_ready(&g)); happened.ordered++; }
+            else if choice % 3 == 1 && other != 0 && count < countof(held) {
+                var free = work_task(&g, other).state == WorkState.Ready && !stands_in_the_way(&g, other, happened);
+                assert(work_take_task(&g, &held[count], other) == free, "A task is taken by its name when nothing stands in its way");
+                if free { assert(held[count++].task == other, "The task with this name"); happened.named++; }
+            }
         } else if kind < 6 {
             var query = CountedInTest[choice % countof(CountedInTest)];
             if count < countof(held) {
-                var wanted = first_ready(&g, query);
+                var wanted = first_ready(&g, query, happened);
                 assert(work_take_query(&g, &held[count], query) == (wanted != 0), "A filtered take finds what is ready");
                 if wanted != 0 { assert(held[count++].task == wanted, "The oldest ready task of the query"); happened.taken++; }
             }
@@ -77,6 +122,7 @@ fn random_work(seed: u32, happened: Happened*): void {
             assert(work_fail(&g, other));
         }
         check_counts(&g);
+        if g.claims_unknown && g.claims_count == WorkClaimedComponents { happened.many++; }
     }
     work_cancel(&g);
     check_counts(&g);

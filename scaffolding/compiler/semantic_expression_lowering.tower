@@ -5,6 +5,7 @@ import foundation_tags;
 import foundation_types;
 import semantic_context;
 import semantic_control;
+import semantic_defer;
 import semantic_definitions;
 import semantic_expressions;
 import semantic_support;
@@ -59,7 +60,7 @@ fn sem_lift_snapshot(c: SemanticContext*, block: void*, n: void*): void* {
     }
     // Preserve a conversion or bit reinterpretation around a literal. Its
     // source has no runtime dependency, and keeping the wrapper lets a
-    // constant shift count remain visible to sem_lift_shift below.
+    // constant shift count remain visible to sem_shift_count below.
     if (value.kind == KConvert || value.kind == KBits) && value.value != null {
         var source = sem_get(value.value);
         if source != null && source.constant && semantic_integer(&value.type) && semantic_integer(&source.type) {
@@ -186,158 +187,40 @@ fn sem_shift_bits(c: SemanticContext*, block: void*, value: void*, type: Foundat
     return sem_lift_snapshot(c, block, bits_node);
 }
 
-// Bias the signed range into unsigned order before division. Removing the
-// scaled bias gives floor(x / 2^k) even at the minimum signed endpoint.
-fn sem_constant_signed_right(c: SemanticContext*, block: void*, left: void*, width: u64, count: u64): void* {
-    if count == 0 { return left; }
-    var signed_type = &sem_get(left).type;
-    var raw_type = sem_type_copy(c, signed_type);
-    if !sem_ok(c) { return default; }
-    raw_type.scalar = semantic_unsigned_scalar(signed_type.scalar);
-    var sign_bit = convert(u64, 1) << (width - 1);
-    var divisor = convert(u64, 1) << count;
-    var bias = sem_surface_constant(c, block, signed_type, sign_bit);
-    if bias == null { return default; }
-    var biased = sem_lift_binary(c, block, OXor, left, bias, signed_type);
-    var raw = sem_shift_bits(c, block, biased, raw_type);
-    if !sem_ok(c) { return default; }
-    var scale = sem_surface_constant(c, block, raw_type, divisor);
-    if scale == null { return default; }
-    var quotient = sem_lift_binary(c, block, ODiv, raw, scale, raw_type);
-    var positive = sem_shift_bits(c, block, quotient, signed_type);
-    if !sem_ok(c) { return default; }
-    var scaled_bias = sem_surface_constant(c, block, signed_type, sign_bit / divisor);
-    if scaled_bias == null { return default; }
-    return sem_lift_binary(c, block, OSub, positive, scaled_bias, signed_type);
-}
-
-// Counts are masked by width minus one. Signed right shift extends the sign.
+// Foundation has a shift, and it takes a count of the same type as the number.
 fn sem_lift_shift(c: SemanticContext*, block: void*, left: void*, right: void*, operation: u32): void* {
     if !sem_ok(c) { return default; }
-    var input = sem_get(left);
-    var backwards = operation != SurfaceShiftLeft;
-    var count_type = sem_get(right);
-    var width = semantic_size(&input.type) *8;
-    var mask = convert(u64, width) -1;
-    // A fixed shift does not need the counted loop used for a dynamic count.
-    // Keep the count's language-level modulo-width behavior, then express the
-    // operation through the checked integer arithmetic already understood by
-    // every backend. This is especially important for temporal guests, where
-    // each lowered loop iteration would otherwise become retained history.
-    var fixed_count = count_type.kind == KOperand && count_type.constant;
-    var fixed_bits = count_type.bits;
-    // A literal widened to the left operand's unsigned type is represented by
-    // a checked KConvert wrapper. Its source is still an immutable constant,
-    // so retain the same single-operation lowering instead of treating the
-    // conversion as a dynamic count.
-    if !fixed_count && (count_type.kind == KConvert || count_type.kind == KBits) && count_type.value != null {
-        var source = sem_get(count_type.value);
-        fixed_count = source != null && source.constant;
-        if fixed_count { fixed_bits = source.bits; }
-    }
-    if fixed_count {
-        var count = fixed_bits & mask;
-        if count == 0 { return left; }
-        var distance = convert(u64, 1) << count;
-        if backwards && semantic_signed(&input.type) && operation == SurfaceShiftRight {
-            return sem_constant_signed_right(c, block, left, convert(u64, width), count);
-        }
-        if semantic_signed(&input.type) && operation != SurfaceShiftRight {
-            var raw_type = sem_type_copy(c, &input.type);
-            if !sem_ok(c) { return default; }
-            raw_type.scalar = semantic_unsigned_scalar(input.type.scalar);
-            var raw = sem_shift_bits(c, block, left, raw_type);
-            var divisor = sem_surface_constant(c, block, raw_type, distance);
-            if divisor == null { return default; }
-            var shifted = sem_lift_binary(c, block, operation == SurfaceShiftUnsigned ? ODiv : OMul,
-                raw, divisor, raw_type);
-            return sem_shift_bits(c, block, shifted, &input.type);
-        }
-        var factor = sem_surface_constant(c, block, &input.type, distance);
-        if factor == null { return default; }
-        return sem_lift_binary(c, block, backwards ? ODiv : OMul, left, factor, &input.type);
-    }
-    if operation == SurfaceShiftUnsigned && semantic_signed(&input.type) {
-        var type = sem_type_copy(c, &input.type);
+    var type = &sem_get(left).type;
+    if operation == SurfaceShiftUnsigned && semantic_signed(type) {
+        var raw_type = sem_type_copy(c, type);
         if !sem_ok(c) { return default; }
-        type.scalar = semantic_unsigned_scalar(input.type.scalar);
-        var converted = sem_shift_bits(c, block, left, type);
-        var shifted = sem_lift_shift(c, block, converted, right, SurfaceShiftRight);
-        return sem_shift_bits(c, block, shifted, &input.type);
+        raw_type.scalar = semantic_unsigned_scalar(type.scalar);
+        var raw = sem_shift_bits(c, block, left, raw_type);
+        return sem_shift_bits(c, block, sem_lift_shift(c, block, raw, right, SurfaceShiftRight), type);
     }
-    var count_mask = sem_surface_constant(c, block, &count_type.type, mask);
-    if count_mask == null { return default; }
-    var count = sem_lift_binary(c, block, OAnd, right, count_mask, &count_type.type);
+    var count = sem_shift_count(c, block, right, type);
     if !sem_ok(c) { return default; }
-    var remaining = sem_control_local(c, block, count);
+    if sem_get(count).constant && sem_get(count).bits == 0 { return left; }
+    return sem_lift_binary(c, block, operation == SurfaceShiftLeft ? OShiftLeft : OShiftRight, left, count, type);
+}
+
+// Only the low bits of a count matter. So a count of another type loses the others first, because
+// a number that does not fit would trap on the way to this type.
+fn sem_shift_count(c: SemanticContext*, block: void*, count: void*, type: FoundationType*): void* {
+    var value = sem_get(count);
+    var last = convert(u64, semantic_size(type)) * 8 - 1;
+    // A conversion can stand around a literal, see sem_lift_snapshot.
+    var literal = (value.kind == KConvert || value.kind == KBits) && value.value != null ? sem_get(value.value) : value;
+    if literal.kind == KOperand && literal.constant { return sem_surface_constant(c, block, type, literal.bits & last); }
+    if semantic_type_equal(&value.type, type) { return count; }
+    var mask = sem_surface_constant(c, block, &value.type, last);
     if !sem_ok(c) { return default; }
-    var result = sem_control_local(c, block, left);
+    var low = sem_lift_binary(c, block, OAnd, count, mask, &value.type);
+    var converted = sem_control_node(c, block, KConvert);
     if !sem_ok(c) { return default; }
-    var loop_node = sem_control_node(c, block, KLoop);
-    if loop_node == null { return default; }
-    var loop_value = sem_get(loop_node);
-    if !sem_ok(c) { return default; }
-    var body = sem_control_node(c, loop_node, KBlock);
-    if body == null { return default; }
-    loop_value.body = body;
-    sem_lift_append(c, block, loop_node);
-    if !sem_ok(c) { return default; }
-    var zero = sem_surface_constant(c, body, &count_type.type, 0);
-    if zero == null { return default; }
-    var current_count = sem_control_read(c, body, remaining);
-    if !sem_ok(c) { return default; }
-    var boolean = sem_type_new(c, SBool, 0, null);
-    if !sem_ok(c) { return default; }
-    var finished = sem_lift_binary(c, body, OEq, current_count, zero, boolean);
-    if !sem_ok(c) { return default; }
-    var stop = sem_control_node(c, body, KBlock);
-    if stop == null { return default; }
-    if !sem_ok(c) { return default; }
-    sem_lift_append(c, stop, sem_control_node(c, stop, KBreak));
-    sem_control_branch(c, body, finished, stop);
-    if !sem_ok(c) { return default; }
-    var current = sem_control_read(c, body, result);
-    if !sem_ok(c) { return default; }
-    var two = sem_surface_constant(c, body, &input.type, 2);
-    if two == null { return default; }
-    var op = OMul;
-    if backwards {
-        op = ODiv;
-    }
-    var next = sem_lift_binary(c, body, op, current, two, &input.type);
-    if !sem_ok(c) { return default; }
-    if backwards {
-        if semantic_signed(&input.type) {
-            // Truncating division differs from arithmetic shift for negative odd values.
-            var one = sem_surface_constant(c, body, &input.type, 1);
-            if one == null { return default; }
-            var low = sem_lift_binary(c, body, OAnd, current, one, &input.type);
-            if !sem_ok(c) { return default; }
-            var negative = sem_lift_binary(c, body, OLt, current,
-            sem_surface_constant(c, body, &input.type, 0), boolean);
-            var adjusted = sem_control_local(c, body, next);
-            if !sem_ok(c) { return default; }
-            var correction = sem_control_node(c, body, KBlock);
-            if correction == null { return default; }
-            var rounded = sem_lift_binary(c, correction, OSub, next, low, &input.type);
-            if !sem_ok(c) { return default; }
-            sem_lift_store(c, correction, sem_control_read(c, correction, adjusted), rounded);
-            if !sem_ok(c) { return default; }
-            sem_control_branch(c, body, negative, correction);
-            if !sem_ok(c) { return default; }
-            next = sem_control_read(c, body, adjusted);
-            if !sem_ok(c) { return default; }
-        }
-    }
-    sem_lift_store(c, body, sem_control_read(c, body, result), next);
-    if !sem_ok(c) { return default; }
-    var one_count = sem_surface_constant(c, body, &count_type.type, 1);
-    if one_count == null { return default; }
-    var next_count = sem_lift_binary(c, body, OSub, current_count, one_count, &count_type.type);
-    if !sem_ok(c) { return default; }
-    sem_lift_store(c, body, sem_control_read(c, body, remaining), next_count);
-    if !sem_ok(c) { return default; }
-    return sem_control_read(c, block, result);
+    sem_get(converted).value = low;
+    sem_set_type(&sem_get(converted).type, type);
+    return sem_lift_snapshot(c, block, converted);
 }
 
 fn sem_lift_nonnull(c: SemanticContext*, block: void*, value: void*): void* {
@@ -470,6 +353,64 @@ fn sem_lift_condition(c: SemanticContext*, block: void*, source: void*): void* {
     var result = sem_lift_value(c, block, source);
     if sem_ok(c) && result != source { sem_lift_span(result, source); }
     return result;
+}
+
+// `if a && b { yes } else { no }` jumps to `no` as soon as `a` decides it, instead of keeping a
+// flag that is tested again. Then `no` stands there twice, so it has to be short, and so has `yes`
+// for `a || b`. Otherwise this part of the condition becomes a flag.
+//
+// `n` is the `if`. The caller puts it at the end of `block`, behind what the condition computes.
+// `open` is the way that is not written yet, and so looks empty. There is none at first.
+fn sem_lift_branch(c: SemanticContext*, block: void*, n: void*, condition: void*, yes: void*, no: void*, open: void*): void {
+    if !sem_ok(c) { return; }
+    var value = sem_get(condition);
+    var all = value.kind == SurfaceAnd;
+    var twice = all ? no : yes;
+    if !sem_compound_condition(value) || !sem_lift_short(twice) || twice != null && twice == open {
+        condition = sem_lift_condition(c, block, condition);
+        if !sem_ok(c) { return; }
+        var statement = sem_get(n);
+        statement.value = condition; statement.body = yes; statement.otherwise = no;
+        return;
+    }
+    var short = sem_defer_clone(c, n, twice, sem_table(c), sem_list(c));
+    var rest = sem_control_node(c, n, KBlock);
+    var last = sem_control_node(c, rest, KIf);
+    if !sem_ok(c) { return; }
+    sem_lift_span(last, value.right);
+    sem_lift_branch(c, block, n, value.left, all ? rest : short, all ? short : rest, rest);
+    sem_lift_branch(c, rest, last, value.right, yes, no, open);
+    sem_lift_append(c, rest, last);
+}
+// So many blocks deeper can the ways of an `if` get.
+fn sem_lift_levels(condition: void*): u32 {
+    var value = sem_get(condition);
+    return sem_compound_condition(value) ? 1 + sem_lift_levels(value.left) + sem_lift_levels(value.right) : 0;
+}
+// How many blocks stand in each other here, this one included.
+fn sem_lift_height(n: void*): u32 {
+    if n == null { return 0; }
+    var value = sem_get(n);
+    var height: u32 = 0;
+    if value.kind == KBlock {
+        foreach (var item in &value.items) {
+            var inner = sem_lift_height(item);
+            if inner > height { height = inner; }
+        }
+        return height + 1;
+    }
+    if value.kind != KIf && value.kind != KLoop { return 0; }
+    height = sem_lift_height(value.body);
+    var other = sem_lift_height(value.otherwise);
+    return other > height ? other : height;
+}
+// Nothing, or one statement that leaves and has nothing to compute.
+fn sem_lift_short(way: void*): bool {
+    if way == null || sem_get(way).items.length == 0 { return true; }
+    var n = sem_get(sem_get(way).items.data[0]);
+    if sem_get(way).items.length != 1 { return false; }
+    if n.kind == KReturn && n.value != null { return sem_get(n.value).kind == KOperand && sem_get(n.value).constant; }
+    return n.kind == KReturn || n.kind == KBreak || n.kind == KContinue;
 }
 
 fn sem_lift_logical(c: SemanticContext*, block: void*, left: void*, right: void*, operation: u32, target: void*): void* {
@@ -906,6 +847,8 @@ fn sem_lift_self_reference(c: SemanticContext*, initial: void*, declaration: voi
 
 fn sem_lift_block(c: SemanticContext*, block: void*): void {
     if !sem_ok(c) { return; }
+    c.lift_depth++;
+    defer c.lift_depth--;
     var value = sem_get(block);
     var source = sem_list(c);
     if !sem_ok(c) { return; }
@@ -949,15 +892,27 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
             if !sem_ok(c) { return; }
         }
         if statement.kind == KIf {
-            statement.value = sem_lift_condition(c, block, statement.value);
+            var yes = statement.body;
+            var no = statement.otherwise;
+            // Near the limit for blocks in blocks, a condition with several parts becomes a flag.
+            // That needs no more blocks around the ways than the program has itself.
+            var levels = sem_lift_levels(statement.value);
+            if levels != 0 {
+                var height = sem_lift_height(yes);
+                var other = sem_lift_height(no);
+                if c.lift_depth + levels + (other > height ? other : height) + 8 > ControlBlockNestingLimit { levels = 0; }
+            }
+            if levels == 0 { statement.value = sem_lift_condition(c, block, statement.value); }
+            else { sem_lift_branch(c, block, n, statement.value, yes, no, null); }
             if !sem_ok(c) { return; }
-            sem_lift_block(c, statement.body);
+            c.lift_depth += levels;
+            sem_lift_block(c, yes);
             if !sem_ok(c) { return; }
-            var otherwise = statement.otherwise != null;
-            if otherwise {
-                sem_lift_block(c, statement.otherwise);
+            if no != null {
+                sem_lift_block(c, no);
                 if !sem_ok(c) { return; }
             }
+            c.lift_depth -= levels;
         }
         var declaration = statement.kind == KDeclare;
         var known = declaration ? sem_known_binding(c, n) : null;

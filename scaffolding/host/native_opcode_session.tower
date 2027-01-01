@@ -3868,6 +3868,21 @@ fn native_isolated_arithmetic(s: NativeOpcodeSession*, c: NativeCandidate*, guar
     return true;
 }
 
+// The compiler chooses the order of the calculations behind a join. An
+// address or a comparison that doesn't read the joined value can come
+// first. Return the first reader of the value if only arithmetic stands
+// in front of it, and zero otherwise.
+fn native_join_use(result: usize): usize {
+    var steps = tower_native_entries_v1();
+    var count = convert(usize,tower_native_entry_count_v1());
+    for (var site = result+1; site < count; ++site) {
+        var step = &steps[site];
+        if step.tag != convert(u32,NativeOpcode.Scalar)+1 { return 0; }
+        foreach (var &input in &step.inputs) { if convert(usize,*input) == result { return site; } }
+    }
+    return 0;
+}
+
 // A third input can skip the loop entirely. The other edges of the
 // bypass and the latch must both enter the same loop before the test.
 // Match the compiled predecessors without relying on block adjacency.
@@ -3915,7 +3930,7 @@ fn native_worker_exit_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: u
         steps[phi.detail].callback == null ||
         (steps[phi.detail].width != 2 && (steps[phi.detail].width != 3 || latch <= s.cold_rows ||
             native_worker_latch(phi.detail,fork.detail) != tail.detail)) ||
-        steps[phi.detail+1].tag != convert(u32,NativeOpcode.Scalar)+1 || steps[phi.detail+1].inputs[0] != phi.detail ||
+        native_join_use(phi.detail) == 0 ||
         compiled_phi_input(phi.detail,fork.detail) == 0 || compiled_phi_input(phi.detail,tail.detail) == 0 { return false; }
     // A nested test may control the latch. Its parent chain must end
     // at the early exit without leaving the recorded worker.
@@ -4262,7 +4277,7 @@ fn native_worker_incoming(fork: usize, from: usize, to: usize): usize {
     var head = &steps[split-1];
     var end = convert(usize,head.width);
     if head.tag != convert(u32,NativeOpcode.Conditional)+1 || head.callback == null || end <= split+2 || end >= size ||
-        steps[end].tag != convert(u32,NativeOpcode.Scalar)+1 || convert(usize,steps[end].inputs[0]) != end-1 { return 0; }
+        native_join_use(end-1) == 0 { return 0; }
     var join = &steps[end-1];
     var arms = bits(NativeConditionalTargets*,head.callback);
     if join.tag != convert(u32,NativeOpcode.IncomingPhi)+1 || join.callback == null || join.width != 3 ||
@@ -5513,8 +5528,7 @@ fn native_result_block(from: usize, to: usize, reverse: bool): usize {
          (!reverse || from<=to || steps[to].tag!=convert(u32,NativeOpcode.Phi)+1 || steps[to].width!=2 || steps[to].callback==null)) {return 0;}
     var common=native_jump_target(split-1);
     if common>split+2 && common+1<limit && steps[common].tag==convert(u32,NativeOpcode.Phi)+1 &&
-        steps[common].callback!=null && steps[common+1].tag==convert(u32,NativeOpcode.Scalar)+1 &&
-        steps[common+1].inputs[0]==common && steps[common-1].tag==convert(u32,NativeOpcode.Conditional)+1 &&
+        steps[common].callback!=null && native_join_use(common)!=0 && steps[common-1].tag==convert(u32,NativeOpcode.Conditional)+1 &&
         steps[common-1].callback!=null && compiled_phi_input(common,split-1)!=0 &&
         compiled_phi_input(common,common-1)!=0 {
         var arms=bits(NativeConditionalTargets*,steps[common-1].callback);

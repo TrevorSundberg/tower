@@ -22,6 +22,7 @@ import { towerCompletion } from './completion.mjs';
 import { paint, highlighting, towerDecorations } from './tower-highlights.mjs';
 import { prepareCompilerIsolation } from './compiler-isolation.mjs';
 import { createCompilerWorker } from './compiler-worker-group.mjs';
+import {fetchPackage, usedParts} from './fetch-bytes.mjs';
 import {patience} from './patience.mjs';
 
 import {paintTrace, executionMarks, traceMarks} from './source-trace.mjs';
@@ -178,9 +179,13 @@ const compilerProjectId = 'tower:compiler';
 let compilerOnDemand = false, compilerRequest;
 const replacedStdinExamples = new Set(['example:fare','example:byte_inspector']);
 let editorExtensions, projects = [], project, storage, activePath = '', saveSequence = 0;
-const exampleSources = new Map(), noRestoreSources = new Map();
+// Which examples of the catalogs somebody has looked at.
+const catalogs = ['examples.json', 'archived-examples.json'];
+const usedExample = id => { if (id.startsWith('example:')) for (const file of catalogs) usedParts(file, [id]); };
+const exampleSources = new class extends Map { get(id) { usedExample(id); return super.get(id); } };
+const noRestoreSources = new Map();
 function restoreSources() { return project.compilerProject ? compilerSources : exampleSources.get(project.id) ?? noRestoreSources; }
-const fileStates = new Map(), bundledExamples = new Map(), compilerSources = new Map();
+const fileStates = new Map(), compilerSources = new Map();
 let retainedCompilerObjects;
 let compilerBuildWorker, compilerBuildTimer, compilerBuildId = 0, compilerBuildSnapshot = '', compilerGeneration = 0;
 const backendIds = ['interpreter', 'fast', 'llvm'];
@@ -742,8 +747,8 @@ function execute(freshProgram = true) {
       if (data.bytecode) {
         runner.hasBytecode = true;
         showCode('fast-disassembly',data.disassembly);
-        outputPanes.get('fast-disassembly').setDownload(data.bytecode,{label:'.towerbc v1',filename:downloadName('fast','towerbc')});
-        $('fast-size').title = `${data.cache.codeBytes} bytes of packed code; ${data.cache.cacheCapacityBytes} bytes of cache storage. Package also includes canonical foundation for validation and reconstruction.`;
+        outputPanes.get('fast-disassembly').setDownload(data.bytecode,{label:'.towerbc v2',filename:downloadName('fast','towerbc')});
+        $('fast-size').title = `${data.cache.codeBytes} bytes of packed code; ${data.cache.cacheCapacityBytes} bytes of cache storage. The download holds the Foundation text, from which they are made again.`;
       }
       if(data.fastLLVM) showLLVM('fast',data.fastLLVM.before,data.fastLLVM.after);
       if (data.llvm) {
@@ -1238,6 +1243,7 @@ function selectFile(path, fresh = false) {
   if (!fresh && editor) { persist(); fileStates.set(activePath, savedFileState()); }
   activePath = project.active = path;
   editingModule = path.startsWith('.tower/') ? path.slice(7, -6) : '';
+  if (editingModule) usedParts('builtin-sources.json', [editingModule]);
   foundation = project.builtins.foundation; bedrock = project.builtins.bedrock;
   const text = editingModule ? project.builtins[editingModule] : project.files.find(f => f.path === path).text;
   $('file-language').textContent = /\.wgsl$/i.test(path) ? 'WGSL' : path.endsWith('.shader.json') ? 'JSON' : 'Tower';
@@ -1287,6 +1293,7 @@ function selectProject(id) {
   $('compiler-open').hidden = true;
   if (id === compilerProjectId && compilerOnDemand) return openBundledCompiler();
   const next = projects.find(p => p.id === id); if (!next || next === project) return;
+  usedExample(id);
   if (project) persist();
   ++documentLoadId; ++generation;
   if (engine.pending) engine.stop();
@@ -1546,18 +1553,15 @@ $('editor-error').onclick = () => goToDiagnostic(editor);
 
 
 async function loadExampleProjects() {
-  const [builtins, activeExamples, archivedExamples] = await Promise.all(['builtin-sources.json', 'examples.json', 'archived-examples.json'].map(async path => {
-    const response = await fetch('./' + path);
+  const [builtins, activeExamples, archivedExamples] = await Promise.all(['builtin-sources.json', ...catalogs].map(async path => {
+    const response = await fetchPackage(path);
     if (!response.ok) throw new Error('Unable to load ' + path);
     return response.json();
   }));
   const exampleProjects = activeExamples.concat(archivedExamples);
   bundledBuiltins = builtins;
   bundledBedrock = builtins.bedrock; bundledFoundation = builtins.foundation;
-  for (const {id, files} of exampleProjects) {
-    exampleSources.set(id, new Map(files.map(({path, text}) => [path, text])));
-    if (files.length === 1) bundledExamples.set(files[0].path, files[0].text);
-  }
+  for (const {id, files} of exampleProjects) exampleSources.set(id, new Map(files.map(({path, text}) => [path, text])));
   try { storage = await projectStore(); const saved = (await storage.list()).map(validateProject);
     const retired = await Promise.all(saved.map(isRetiredExample));
     projects = saved.filter((_, i) => !retired[i]);
@@ -1580,6 +1584,7 @@ async function loadExampleProjects() {
   for (const example of installedExamples(projects, exampleProjects)) {
     const {id, name, files, stdin = '', runtime, temporalInput} = example;
     const saved = projects.find(p => p.id === id);
+    if (saved) usedExample(id);
     if (id === 'example:script_import' && saved && projectSources(saved)[0]?.path === 'browser_host.tower') {
       const replacement = Object.assign(newProject(name,builtins,files),{id,stdin,runtime,temporalInput});
       const upgraded = await storage.upgradeScriptProject(replacement);
@@ -1667,7 +1672,9 @@ async function start() {
       const savedBedrock = await selectFoundation(bundledBedrock, localStorage.getItem('tower-playground-bedrock-v1'), localStorage.getItem('tower-playground-bedrock-base-v1'), {moduleName:'bedrock'});
       const savedFoundation = await selectFoundation(bundledFoundation, localStorage.getItem('tower-playground-foundation-v1'), localStorage.getItem('tower-playground-foundation-base-v1'), {bedrock:savedBedrock});
       if (text !== null || savedBedrock !== bundledBedrock || savedFoundation !== bundledFoundation) {
-        const legacy = newProject('Recovered workspace', {bedrock:savedBedrock, foundation:savedFoundation}, [{path:old?.filename || [...bundledExamples].find(([,source]) => source === text)?.[0] || 'scratch.tower', text:text ?? bundledExamples.get('foreach.tower')}]);
+        const [example] = [...exampleSources].find(([, files]) => files.size === 1 && [...files.values()][0] === text) ?? ['example:foreach'];
+        const [[path, original]] = exampleSources.get(example);
+        const legacy = newProject('Recovered workspace', {bedrock:savedBedrock, foundation:savedFoundation}, [{path:old?.filename || (text === original ? path : 'scratch.tower'), text:text ?? original}]);
         if (['bedrock','foundation'].includes(old?.module)) legacy.active = '.tower/' + old.module + '.tower';
         legacy.baseline = builtins;
         upgradeDynamicImports(legacy);

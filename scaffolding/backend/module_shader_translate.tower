@@ -529,7 +529,17 @@ fn sm_binary_op(op: u32): SmOp {
     if op == OLe { return SmOp.Le; }
     if op == OGt { return SmOp.Gt; }
     if op == OGe { return SmOp.Ge; }
+    if op == OShiftLeft { return SmOp.ShiftLeft; }
+    if op == OShiftRight { return SmOp.ShiftRight; }
     return SmOp.None;
+}
+
+// A shader's shift takes a u32 count below 32. Tower counts modulo the width.
+fn sm_shift_count(m: SmModule*, count: SmExpr*): SmExpr* {
+    if count == null { return null; }
+    if count.kind == SmExprKind.Literal { return sm_literal(m, m.u32_type, count.bits & 31); }
+    if count.type != m.u32_type { count = sm_convert(m, SmExprKind.Convert, count, m.u32_type); }
+    return sm_binary(m, SmOp.And, count, sm_literal(m, m.u32_type, 31), m.u32_type);
 }
 
 fn sm_expr(t: SmTranslation*, entity: void*): SmExpr* {
@@ -563,6 +573,7 @@ fn sm_expr(t: SmTranslation*, entity: void*): SmExpr* {
         var left = sm_expr(t, n.left);
         var right = sm_expr(t, n.right);
         var type = sm_node_type(t, entity);
+        if op == SmOp.ShiftLeft || op == SmOp.ShiftRight { right = sm_shift_count(m, right); }
         return sm_binary(m, op, left, right, type);
     }
     if n.kind == KConvert || n.kind == KBits {

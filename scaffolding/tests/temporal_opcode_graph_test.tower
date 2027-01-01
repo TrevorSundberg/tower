@@ -83,7 +83,7 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
     var reference: ExecutionSession = default;
     defer execution_session_close(&reference);
     execution_compile(&reference, src.data, width, req.modules);
-    if fast && width == 4 { execution_check(execution_session_fast(&session), "bind after Fast cache preparation"); }
+    if fast && width == 4 { execution_check(execution_session_recorder(&session), "bind after Fast cache preparation"); }
     var checked: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &checked), "bind checked top-level entry");
     execution_check(opcode_test_enable(&session, checked, fast), "enable checked entry");
@@ -193,7 +193,7 @@ fn opcode_test_heap(req: DriverRequest*, width: u32, fast: bool): void {
         opcode_oracle_bind(&clean, &reference);
         var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
-        if fast { execution_check(execution_session_fast(&clean), "ordinary Fast heap oracle"); }
+        if fast { execution_check(execution_session_recorder(&clean), "ordinary Fast heap oracle"); }
         execution_run(&clean, 7, 70000);
         check_clean_input(&clean, &input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&clean.output, &run.output)
@@ -272,7 +272,7 @@ fn opcode_test_filter(req: DriverRequest*, width: u32, path: u8*, renamed: bool,
         opcode_oracle_bind(&clean, &reference);
         var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
-        if fast { execution_check(execution_session_fast(&clean), "ordinary Fast oracle"); }
+        if fast { execution_check(execution_session_recorder(&clean), "ordinary Fast oracle"); }
         execution_run(&clean, 31, 70000);
         check_clean_input(&clean, &input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&clean.output, &run.output)
@@ -539,7 +539,7 @@ fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
         var fresh: ReadExtentOracle = default;
         fresh.input.image = {data: text, size: strlen(text)};
         clean.foreign_call = read_extent_platform; clean.output_context = bits(void*, &fresh);
-        if fast { execution_check(execution_session_fast(&clean), "ordinary Fast oracle"); }
+        if fast { execution_check(execution_session_recorder(&clean), "ordinary Fast oracle"); }
         execution_run(&clean, 19, 70000);
         check_clean_input(&clean, &fresh.input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_text(&run.output, output[i])
@@ -597,7 +597,7 @@ fn opcode_test_read_extent(req: DriverRequest*, width: u32, fast: bool): void {
         var fresh: ReadExtentOracle = default;
         fresh.input.image = revised[i];
         clean.foreign_call = read_extent_platform; clean.output_context = bits(void*,&fresh);
-        if fast { execution_check(execution_session_fast(&clean),"ordinary binary Fast oracle"); }
+        if fast { execution_check(execution_session_recorder(&clean),"ordinary binary Fast oracle"); }
         execution_run(&clean,19,70000);
         check_clean_input(&clean, &fresh.input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&run.output,&clean.output)
@@ -677,7 +677,7 @@ fn opcode_test_write_extent(req: DriverRequest*, width: u32, fast: bool): void {
         opcode_oracle_bind(&clean, &reference);
         var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
-        if fast { execution_check(execution_session_fast(&clean), "ordinary Fast oracle"); }
+        if fast { execution_check(execution_session_recorder(&clean), "ordinary Fast oracle"); }
         execution_run(&clean, 19, 70000);
         check_clean_input(&clean, &input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_text(&run.output, outputs[i])
@@ -784,7 +784,7 @@ fn opcode_test_copy_source(req: DriverRequest*, width: u32, fast: bool): void {
         opcode_oracle_bind(&clean, &reference);
         var input = init(GraphCleanInput){image: init(SourceSnapshot){data: text, size: strlen(text)}, cursor: 0};
         clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
-        if fast { execution_check(execution_session_fast(&clean), "ordinary Fast copy oracle"); }
+        if fast { execution_check(execution_session_recorder(&clean), "ordinary Fast copy oracle"); }
         execution_run(&clean, 17, 70000);
         check_clean_input(&clean, &input);
         execution_check(clean.machine.done && !clean.machine.failed && execution_equal(&run.output, &clean.output)
@@ -3731,7 +3731,7 @@ fn opcode_check_path_revision(session: ExecutionSession*, image: u8*): void {
     if run.stop == 0 { opcode_store_oracle(session, image); return; }
     var clean: ExecutionSession = default; defer opcode_oracle_close(&clean);
     opcode_oracle_bind(&clean, session);
-    if session.fast_opcodes { execution_check(execution_session_fast(&clean), "ordinary Fast trap oracle"); }
+    if session.fast_opcodes { execution_check(execution_session_recorder(&clean), "ordinary Fast trap oracle"); }
     var input = init(GraphCleanInput){image: init(SourceSnapshot){data: image, size: strlen(image)}, cursor: 0};
     clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
     execution_run(&clean, 13, 70000);
@@ -3920,7 +3920,7 @@ fn opcode_test_region_paths(req: DriverRequest*, width: u32, fast: bool): void {
 fn opcode_thread_oracle(session: ExecutionSession*, image: u8*, steps: usize): void {
     var clean: ExecutionSession = default; defer opcode_oracle_close(&clean);
     opcode_oracle_bind(&clean, session);
-    if session.fast_opcodes { execution_check(execution_session_fast(&clean), "ordinary Fast thread oracle"); }
+    if session.fast_opcodes { execution_check(execution_session_recorder(&clean), "ordinary Fast thread oracle"); }
     var input = init(GraphCleanInput){image: init(SourceSnapshot){data: image, size: strlen(image)}, cursor: 0};
     clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
     execution_run(&clean, 13, steps);

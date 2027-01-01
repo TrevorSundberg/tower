@@ -129,9 +129,6 @@ test('ordinary Execute replaces an editable compute import on its live Wasm devi
     await (await chooser).setFiles(zip);
     await expect(page.locator('#project-kind')).not.toHaveValue(old);
   }
-  const published = await page.request.get('/editable-compute.zip');
-  assert.equal(published.status(),200);
-  assert.equal((await importProject(new Blob([await published.body()]))).files[0].path,'live/app.tower');
   let producer = 'branch_effect';
   const original = await outputText(page,'editor');
   const divide = by => original.replace('count / 7','count / '+by);

@@ -29,8 +29,9 @@ import .library.vector;
 // For arm64 an entry has the constant bits and the widths of its fields. An entry with the same
 // name has to fit every word that Tower's disassembler reads, and it has to find the name of each
 // entry in some word. LLVM judges the operands. Tower has no vectors of unknown length (SVE, SME).
-// The list has a wrong bit in ret, dsb, cas, fsqrt, ror and in cbz for 64 bits, and mov with a
-// pattern of 32 bits or less for a register of 64 is missing.
+// The list has a wrong bit in ret, dsb, cas, fsqrt, ror, in cbz for 64 bits and in some
+// instructions for vectors, such as bsl, fabd and sqxtun. LLVM reads all of them as Tower does. mov
+// with a pattern of 32 bits or less for a register of 64 is missing.
 
 struct Entry {
     extension: ByteSpan;

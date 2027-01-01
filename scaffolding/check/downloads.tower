@@ -35,7 +35,9 @@ import steps;
 //     {qemu}              runs programs for Linux, x64 and arm64: on Linux qemu-x86_64,
 //                         qemu-aarch64 and qemu-i386, elsewhere qemu-system-x86_64{exe} and its
 //                         like, and share
-//     {linux-kernels}     vmlinuz-virt-x86_64 and vmlinuz-virt-aarch64 for it. Not on Linux
+//     {qemu-machine}      QEMU for a whole machine: qemu-system-x86_64{exe}, qemu-system-aarch64{exe}
+//                         and share. The same as {qemu} on all systems but Linux
+//     {linux-kernels}     vmlinuz-virt-x86_64 and vmlinuz-virt-aarch64 for it
 //     {busybox}           the commands of a small Linux in one program that needs no C library
 //     {linux-libc}        Debian's C library for programs that run there: x64 and arm64, with lib
 //     {old-linux-libc}    the same of Debian 10, for programs that older systems shall run too
@@ -185,6 +187,11 @@ fn first_line(list: ByteSpan, system: ByteSpan, out: ByteSpan*): bool {
 // LLVM 19.1.1 from conda-forge, which has every part for every system. LLVM's own archives
 // cannot run our compiler: the one for Windows was built without WebAssembly and lacks 79
 // functions that we call, and there is none for Intel Macs.
+//
+// Only LLVM-C.dll is another one, 19.1.7 of the D project, because it is also in the download of
+// Tower. The one of conda-forge needs three files of Microsoft that we may not pass on. This one
+// needs nothing but Windows. docs/ci/check.md says where it comes from. Clang and the other
+// programs still need those files.
 fn llvm(check: Check*): void {
     llvm_for(check, "llvm", own_system(check));
     set(check, "clang", "{llvm}/bin/clang{exe}");
@@ -205,8 +212,8 @@ fn llvm_for(check: Check*, name: u8*, wanted: u8*): void {
     var macos_runtimes = joined("lib/clang/19/lib/darwin/libclang_rt.osx.a ", renamed("asan lsan tsan ubsan",
         "lib/clang/19/lib/darwin/libclang_rt.", "_osx_dynamic.dylib", "lib/clang/19/lib/darwin/libclang_rt.", "_osx_dynamic.dylib"));
     var windows: Archive[10] = {
-        {"{conda}/win-64/llvmdev-19.1.1-h3089188_0.conda",
-            "9bc52f4586dccbd20a36057c023915ef9c44ba15f5a94e0b85587ff9652e8744", "Library/bin/LLVM-C.dll=bin/LLVM-C.dll Library/lib/LLVM-C.lib=lib/LLVM-C.lib Library/include/llvm/Config/=include/llvm/Config/"},
+        {"https://github.com/TrevorSundberg/tower/releases/download/llvm_windows_19_1_7/tower-llvm-19.1.7-windows-x64.tar.gz",
+            "eb284c053651959fcbf6696a264e1d0d030e5e83cac4bac3f23258392c6e0d13", "bin/LLVM-C.dll lib/LLVM-C.lib"},
         {"{conda}/win-64/clang-19-19.1.1-default_hec7ea82_0.conda",
             "985e0d05c42958edbe3a28ca0405fbd46dde1add262d9bcef5a2da0723c8a666", "Library/bin/clang-19.exe=bin/clang.exe Library/lib/clang/19/include/=lib/clang/19/include/"},
         {"{conda}/win-64/lld-19.1.1-hd91d51b_0.conda",
@@ -226,11 +233,9 @@ fn llvm_for(check: Check*, name: u8*, wanted: u8*): void {
         {"{conda}/win-64/vc14_runtime-14.44.35208-h1871962_44.conda",
             "3bdabb4d5edeb46f6a73eb33d988588cc5a77f1e15df4d09dd7718075b8fd541", renamed("msvcp140 vcruntime140 vcruntime140_1", "Library/bin/", ".dll", "bin/", ".dll")}
     };
-    var linux_x64: Archive[14] = {
+    var linux_x64: Archive[13] = {
         {"{conda}/linux-64/libllvm19-19.1.1-ha7bfdaf_0.conda",
             "11168659796f5cfe02a0db918ee1596e9dcda8a32564b82f429a56af98fff4c9", "lib/libLLVM.so.19.1 lib/libLLVM-19.so=lib/libLLVM.so"},
-        {"{conda}/linux-64/llvmdev-19.1.1-h48f18f5_0.conda",
-            "2c106048ce781157b4b75814eb59aab53b2270f1823822e0d6b85bae63af01f9", "include/llvm/Config/"},
         {"{conda}/linux-64/clang-19-19.1.1-default_hb5137d0_0.conda",
             "ce2d4de7fb24518ef91aff5f0527a106e72816c6a28c862c2b31449b4da895e1", "bin/clang-19=bin/clang lib/clang/19/include/"},
         {"{conda}/linux-64/libclang-cpp19.1-19.1.1-default_hb5137d0_0.conda",
@@ -256,11 +261,9 @@ fn llvm_for(check: Check*, name: u8*, wanted: u8*): void {
         {"{conda}/linux-64/liblzma-5.6.3-hb9d3cd8_1.conda",
             "e6e425252f3839e2756e4af1ea2074dffd3396c161bf460629f9dfd6a65f15c6", "lib/liblzma.so.5.6.3=lib/liblzma.so.5"}
     };
-    var linux_arm64: Archive[14] = {
+    var linux_arm64: Archive[13] = {
         {"{conda}/linux-aarch64/libllvm19-19.1.1-h2edbd07_0.conda",
             "0e10dffaecf4dae1d2d7709ce2e6de46b01ed449a4f50c8f7cc3d7c02baa9c28", "lib/libLLVM.so.19.1 lib/libLLVM-19.so=lib/libLLVM.so"},
-        {"{conda}/linux-aarch64/llvmdev-19.1.1-h2fea25b_0.conda",
-            "28c80d3d5b3ed8ea05ad5ba4223507d82f469f527dddc66658503a21123b92e3", "include/llvm/Config/"},
         {"{conda}/linux-aarch64/clang-19-19.1.1-default_he324ac1_0.conda",
             "68bff42211a9e8eb93f322bb94abeec2903e2bad7888249bbfd548418ce5b6b6", "bin/clang-19=bin/clang lib/clang/19/include/"},
         {"{conda}/linux-aarch64/libclang-cpp19.1-19.1.1-default_he324ac1_0.conda",
@@ -286,11 +289,9 @@ fn llvm_for(check: Check*, name: u8*, wanted: u8*): void {
         {"{conda}/linux-aarch64/liblzma-5.6.3-h86ecc28_1.conda",
             "d1cce0b7d62d1e54e2164d3e0667ee808efc6c3870256e5b47a150cd0bf46824", "lib/liblzma.so.5.6.3=lib/liblzma.so.5"}
     };
-    var macos_x64: Archive[13] = {
+    var macos_x64: Archive[12] = {
         {"{conda}/osx-64/libllvm19-19.1.1-h308e1d1_0.conda",
             "e68473ba44c532fa1003138936fa2e886665b0303d03b5c920fa9aad82582e1f", "lib/libLLVM.19.1.dylib lib/libLLVM-19.dylib=lib/libLLVM.dylib"},
-        {"{conda}/osx-64/llvmdev-19.1.1-he1be028_0.conda",
-            "40419ec87cdcfc4f5e318baf49a641dde6e0d1b249f5dfb528d9a75df8047041", "include/llvm/Config/"},
         {"{conda}/osx-64/clang-19-19.1.1-default_hb173f14_0.conda",
             "34b73cf355c2aa4ab497c6c12e9941d9ce63d8f459042d8435a9b62c290babee", "bin/clang-19=bin/clang lib/clang/19/include/"},
         {"{conda}/osx-64/libclang-cpp19.1-19.1.1-default_hb173f14_0.conda",
@@ -314,11 +315,9 @@ fn llvm_for(check: Check*, name: u8*, wanted: u8*): void {
         {"{conda}/osx-64/liblzma-5.6.3-hd471939_1.conda",
             "c70639ff3cb034a8e31cb081c907879b6a639bb12b0e090069a68eb69125b10e", "lib/liblzma.5.dylib"}
     };
-    var macos_arm64: Archive[13] = {
+    var macos_arm64: Archive[12] = {
         {"{conda}/osx-arm64/libllvm19-19.1.1-hbfa8675_0.conda",
             "89e09411c36d4ee721bb7ed16b80ffe10c472f0601fa5e2d77cd0766a565967f", "lib/libLLVM.19.1.dylib lib/libLLVM-19.dylib=lib/libLLVM.dylib"},
-        {"{conda}/osx-arm64/llvmdev-19.1.1-h828100a_0.conda",
-            "b2015b11437cc6edbd39da7d93c226756f4ffea7fde5c9a92b34d37d4e92d197", "include/llvm/Config/"},
         {"{conda}/osx-arm64/clang-19-19.1.1-default_h146c034_0.conda",
             "363defeee68806f6b02fd4882f2383e0fb2ef85e0a3b8129e8a8635bfc4cb4b0", "bin/clang-19=bin/clang lib/clang/19/include/"},
         {"{conda}/osx-arm64/libclang-cpp19.1-19.1.1-default_h146c034_0.conda",
@@ -343,11 +342,11 @@ fn llvm_for(check: Check*, name: u8*, wanted: u8*): void {
             "d863b8257406918ffdc50ae65502f2b2d6cede29404d09a094f59509d6a0aaf1", "lib/liblzma.5.dylib"}
     };
     var systems: SystemLlvm[5] = {
-        {"windows-x64", &windows[0], countof(windows), 5},
-        {"linux-x64", &linux_x64[0], countof(linux_x64), 7},
-        {"linux-arm64", &linux_arm64[0], countof(linux_arm64), 7},
-        {"macos-x64", &macos_x64[0], countof(macos_x64), 7},
-        {"macos-arm64", &macos_arm64[0], countof(macos_arm64), 7}
+        {"windows-x64", &windows[0], countof(windows), countof(windows)},
+        {"linux-x64", &linux_x64[0], countof(linux_x64), 6},
+        {"linux-arm64", &linux_arm64[0], countof(linux_arm64), 6},
+        {"macos-x64", &macos_x64[0], countof(macos_x64), 6},
+        {"macos-arm64", &macos_arm64[0], countof(macos_arm64), 6}
     };
     foreach (var &system in &systems) { if span_equal(system.name, wanted) { llvm_of(check, name, system); } }
 }
@@ -700,21 +699,12 @@ fn llvm_wasm(check: Check*): void {
 }
 
 // The emulator for programs that the check builds for Linux. machines.tower starts it. Outside
-// of Linux it is a whole machine and needs a kernel, which Alpine builds small. QEMU's own page
-// for Windows leads to these installers. Its page for macOS only names package managers, whose
-// programs need forty other packages. Google builds QEMU for macOS too, for Fuchsia, and its
-// version 7.0.0 needs nothing but macOS. Later ones look for a zlib that they don't bring along.
+// of Linux it is a whole machine and needs a kernel, which Alpine builds small. On Linux only the
+// steps that count instructions need that. QEMU's own page for Windows leads to these installers.
+// Its page for macOS only names package managers, whose programs need forty other packages. Google
+// builds QEMU for macOS and Linux, for Fuchsia, and its version 7.0.0 needs nothing but the system.
+// Later ones look for a zlib that they don't bring along.
 fn qemu(check: Check*): void {
-    if check.system == CheckSystem.Linux {
-        // These need no library. Before version 10 they refuse PR_SET_CHILD_SUBREAPER, which host/process_linux.tower needs.
-        set(check, "qemu-package", "https://snapshot.debian.org/archive/debian/20261219T223927Z/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1+b1");
-        var programs = "usr/bin/qemu-x86_64=qemu-x86_64 usr/bin/qemu-aarch64=qemu-aarch64 usr/bin/qemu-i386=qemu-i386";
-        var x64: Archive = {"{qemu-package}_amd64.deb", "cefc7dcd60f40603cce1bc5b94e8b931eea34f0e07b7e61fec450ed62e2641ba", programs};
-        var arm64: Archive = {"{qemu-package}_arm64.deb", "17f2acc611daa751f17f264297f5263a05b452da0495a09672d8d1c3e27f32ad", programs};
-        download(check, "qemu", check.arm64 ? &arm64 : &x64, 1);
-        version(check, "qemu", "{qemu}/qemu-x86_64 --version", "qemu-x86_64 version 10.0");
-        return;
-    }
     if check.system == CheckSystem.Windows {
         var windows: Archive = {"https://qemu.weilnetz.de/w64/2026/qemu-w64-setup-20261218.exe",
             "43314f79211c787b33cbee2647fd7dadeb95d805643c34613279663177a1e64a",
@@ -725,11 +715,28 @@ fn qemu(check: Check*): void {
         set(check, "qemu-package", "https://chrome-infra-packages.appspot.com/dl/fuchsia/third_party/qemu");
         var files = joined("bin/qemu-system-x86_64=qemu-system-x86_64 bin/qemu-system-aarch64=qemu-system-aarch64 ",
             renamed("bios-256k.bin kvmvapic.bin linuxboot_dma.bin", "share/qemu/", "", "share/", ""));
-        var x64: Archive = {"{qemu-package}/mac-amd64/+/pvL5gAcUzRfClmrZJN0DrSIjzj6zs_ISRTy6YszYJXIC", "a6f2f9800714cd17c2966ad924dd03ad2223ce3eb3b3f212453cba62ccd82572", files};
-        var arm64: Archive = {"{qemu-package}/mac-arm64/+/sCdQ2iAbibq6F6UriOtlTtLT7AJPOvBrmOblimr42oMC", "b02750da201b89baba17a52b88eb654ed2d3ec024f3af06b98e6e58a6af8da83", files};
-        download(check, "qemu", check.arm64 ? &arm64 : &x64, 1);
+        var builds: Archive[4] = {
+            {"{qemu-package}/mac-amd64/+/pvL5gAcUzRfClmrZJN0DrSIjzj6zs_ISRTy6YszYJXIC", "a6f2f9800714cd17c2966ad924dd03ad2223ce3eb3b3f212453cba62ccd82572", files},
+            {"{qemu-package}/mac-arm64/+/sCdQ2iAbibq6F6UriOtlTtLT7AJPOvBrmOblimr42oMC", "b02750da201b89baba17a52b88eb654ed2d3ec024f3af06b98e6e58a6af8da83", files},
+            {"{qemu-package}/linux-amd64/+/G_CLhq1l0xz6rsx2BAVumeHfnCEm2zA-6CzeK3OZp6AC", "1bf08b86ad65d31cfaaecc7604056e99e1df9c2126db303ee82cde2b7399a7a0", files},
+            {"{qemu-package}/linux-arm64/+/d90wh1X8wytv_mxIwjKWfTFClVEE-_46J2FtodU8YTQC", "77dd308755fcc32b6ffe6c48c232967d3142955104fbfe3a27616da1d53c6134", files}
+        };
+        var linux = check.system == CheckSystem.Linux;
+        download(check, linux ? "qemu-machine" : "qemu", &builds[(linux ? 2 : 0) + (check.arm64 ? 1 : 0)], 1);
     }
-    version(check, "qemu", "{qemu}/qemu-system-x86_64{exe} --version", "QEMU emulator version");
+    if check.system == CheckSystem.Linux {
+        version(check, "qemu-machine", "{qemu-machine}/qemu-system-x86_64 --version", "QEMU emulator version");
+        // These need no library. Before version 10 they refuse PR_SET_CHILD_SUBREAPER, which host/process_linux.tower needs.
+        set(check, "qemu-package", "https://snapshot.debian.org/archive/debian/20261219T223927Z/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1+b1");
+        var programs = "usr/bin/qemu-x86_64=qemu-x86_64 usr/bin/qemu-aarch64=qemu-aarch64 usr/bin/qemu-i386=qemu-i386";
+        var x64: Archive = {"{qemu-package}_amd64.deb", "cefc7dcd60f40603cce1bc5b94e8b931eea34f0e07b7e61fec450ed62e2641ba", programs};
+        var arm64: Archive = {"{qemu-package}_arm64.deb", "17f2acc611daa751f17f264297f5263a05b452da0495a09672d8d1c3e27f32ad", programs};
+        download(check, "qemu", check.arm64 ? &arm64 : &x64, 1);
+        version(check, "qemu", "{qemu}/qemu-x86_64 --version", "qemu-x86_64 version 10.0");
+    } else {
+        set(check, "qemu-machine", "{qemu}");
+        version(check, "qemu", "{qemu}/qemu-system-x86_64{exe} --version", "QEMU emulator version");
+    }
     // The one for arm64 is packed in a way that QEMU can't open before its version 8.
     set(check, "alpine", "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases");
     var kernels: Archive[2] = {

@@ -297,8 +297,7 @@ machine and its owned tree; unknown handles are harmless to destroy.
 
 `tw_exec_prepare_package(handle, profile)` is an optional ABI 3 extension. It
 formats the input program as canonical Foundation, reconstructs and checks that
-program, prepares its execution cache, and validates the encoded `.towerbc`
-envelope/cache against the checked graph. Success returns a new, independently
+program, prepares it to run, and packs the text as `.towerbc`. Success returns a new, independently
 owned execution handle, ready to run from the beginning; it does not consume or
 advance the input handle. The caller destroys both handles when finished. Failure
 returns zero and sets `tw_last_error`, including when no machine slot is available.
@@ -306,8 +305,7 @@ returns zero and sets `tw_last_error`, including when no machine slot is availab
 copy them before the next packaging call replaces that borrowed buffer.
 The existing `tw_exec_bytecode_options(handle, profile)` returns only the byte
 count and discards the reconstructed session. `tw_exec_load_bytecode(data, size)`
-continues to validate external packages by reconstructing their Foundation and
-checking their cache independently. Hosts supporting older compiler generations
+checks the header and the program of a package, whoever made it. Hosts supporting older compiler generations
 can fall back to those two calls when the new export is absent.
 
 `types` reads the same program-owned type entities used for semantic checking.
@@ -343,7 +341,7 @@ worker termination rather than a cooperative interrupt or language exception.
 Each message may carry `timings`: `load`, `tower`, `instructions`, `llvmLoad`,
 `llvm`, `parse`, `before`, `after`, `emit`, `execute`, in milliseconds. Fast execution
 also reports `optimize`, `reconstruct` and `package`; package timing includes
-canonical reconstruction, cache preparation, encoding and verification. LLVM's native
+canonical reconstruction, preparing the run and packing the text. LLVM's native
 clock measures source checking, lowering/unoptimized IR, optimization/optimized IR,
 and emission/linking separately. Host timing includes calls and result copying.
 Instruction timing is shared-node formatting, not a compact bytecode compilation.

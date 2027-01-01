@@ -38,7 +38,7 @@ fn checked_fast_result_same(a: FMState*, b: FMState*): bool {
         if op != FMConstant && op != FMMove && op != FMLocalAddress && op != FMLoad
             && op != FMStore && op != FMConvert && op != FMDirectCall && op != FMReturn && op != FMLocalLoad
             && op != FMSignExtend && !(op >= FMIntegerBinaryBase
-                && op < FMIntegerBinaryBase + (convert(usize, OGe) + 1) * FMIntegerTypeCount) { return false; }
+                && op < FMIntegerBinaryBase + (convert(usize, OShiftRight) + 1) * FMIntegerTypeCount) { return false; }
     }
     for (var i: usize = 0 .. a.functions.length) {
         var x = &a.functions.data[i]; var y = &b.functions.data[i];

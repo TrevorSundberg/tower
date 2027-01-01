@@ -1,0 +1,476 @@
+import tower;
+import .library.float_bits;
+import .library.integer_bits;
+import .library.work_budget_types;
+import operation_body;
+import operation_target;
+import operation_types;
+import scalar_arithmetic;
+
+// Rules as data. Each one says how an operation can be written as a cheaper one:
+//
+//     s.rule(x % c, x & (c - 1)).only(RuleUnsigned).given(power(c));
+//
+// Both sides are written with Tower's own operators. x, y and z stand for any value, p for a bool,
+// and c, d and e for numbers. Terms with nothing but numbers in them are computed when the rule is
+// applied, by the same arithmetic as everything else.
+//
+// The right side is one operation, or a value of the left side, or a number. So a rule adds no row,
+// whoever else uses the values in between, and nobody has to count uses.
+//
+// A rule is written once. Where two operands may change places, the match tries both ways, and
+// x < y is also found where somebody wrote y > x. The tests try every rule with all small numbers.
+enum TermKind: u8 {
+    None,
+    Value,       // x
+    Truth,       // p, a value that is a bool
+    Number,      // c
+    Exact,       // the number `exact`
+    Places,      // the width of the type minus 1, which is the largest count to shift by
+    Smallest,
+    Largest,     // of the type
+    Zeros,       // how many bits below the lowest one of `a` are 0
+    Code
+}
+struct TermNode {
+    kind: TermKind;
+    known: bool;     // There are only numbers in it.
+    code: OpCode;
+    a: u16; b: u16; c: u16;
+    exact: i8;
+    slot: u8;        // Where a match notes what stands here.
+    like: u8;        // The slot of a value that has the same type, or one of the next two.
+    both: bool;      // Its operands may change places.
+}
+var TermRow: u8 = 255;     // It has the type of the row.
+var TermBool: u8 = 254;
+struct Term { set: RuleTable*; node: u16; }
+
+// Slots: four values, three numbers, and up to four operations inside of a left side.
+var RuleInner: u32 = 7;
+var RuleSlots: u32 = 11;
+
+// Which operands a rule is for.
+var RuleUnsigned: u8 = 1;
+var RuleSigned: u8 = 2;
+var RuleBools: u8 = 4;
+var RuleAddresses: u8 = 8;  // Everything else that isn't a number.
+var RuleFloats: u8 = 16;
+var RuleIntegers: u8 = 3;
+var RuleWhole: u8 = 15;     // Everything but floats. This is what a rule is for if it says nothing.
+var RuleAll: u8 = 31;
+var RuleClasses: u32 = 5;
+
+struct RuleRow { from: u16; to: u16; condition: u16; code: OpCode; takes: u8; }
+
+var RuleNodes: u32 = 2400;
+var RuleRows: u32 = 320;
+var RuleRoots: u32 = 32;    // Operations that a rule can begin with.
+var RuleKinds: u32 = 32;    // Operations inside of a left side, and two more.
+var KindOther: u32 = 0;
+var KindNumber: u32 = 1;
+
+enum RuleOrder: u8 { Fixed, Swaps, SwapsFloats, Compares }
+
+// Nobody changes the table after rules_finish, so all workers share one.
+struct RuleTable {
+    x: Term; y: Term; z: Term; p: Term;
+    c: Term; d: Term; e: Term;
+    zero: Term; one: Term; ones: Term; places: Term; smallest: Term; largest: Term;
+    nodes: TermNode[RuleNodes]; node_count: u32;
+    rows: RuleRow[RuleRows]; row_count: u32;
+    orders: RuleOrder[OpCodeCount];
+    // A search needs three of these words. Each has one bit for every rule with this operation.
+    roots: u8[OpCodeCount]; root_count: u32;
+    kinds: u8[OpCodeCount]; kind_count: u32;
+    first: u16[RuleRoots + 1];        // The rules of an operation stand together, in the order of the text.
+    left: u64[RuleRoots * RuleKinds];
+    right: u64[RuleRoots * RuleKinds];
+    fits: u64[RuleRoots * RuleClasses];
+}
+
+fn RuleTable_node(s: RuleTable*, node: TermNode): Term {
+    if s.node_count == RuleNodes { trap("The table has no room for this rule", 0); }
+    s.nodes[s.node_count] = node;
+    s.node_count++;
+    return {set: s, node: convert(u16, s.node_count - 1)};
+}
+fn RuleTable_name(s: RuleTable*, kind: TermKind, slot: u8): Term { return s.node({kind: kind, known: kind == TermKind.Number, slot: slot, like: slot, ..default}); }
+fn RuleTable_known(s: RuleTable*, kind: TermKind, exact: i8): Term { return s.node({kind: kind, known: true, exact: exact, like: TermRow, ..default}); }
+fn rules_begin(s: RuleTable*): void {
+    fill(s, 0, sizeof(RuleTable));
+    s.node_count = 1;      // Node 0 is no term.
+    s.x = s.name(TermKind.Value, 0); s.y = s.name(TermKind.Value, 1); s.z = s.name(TermKind.Value, 2); s.p = s.name(TermKind.Truth, 3);
+    s.c = s.name(TermKind.Number, 4); s.d = s.name(TermKind.Number, 5); s.e = s.name(TermKind.Number, 6);
+    s.zero = s.known(TermKind.Exact, 0); s.one = s.known(TermKind.Exact, 1); s.ones = s.known(TermKind.Exact, -1);
+    s.places = s.known(TermKind.Places, 0); s.smallest = s.known(TermKind.Smallest, 0); s.largest = s.known(TermKind.Largest, 0);
+    for (var i: u32 = 0 .. OpCodeCount) {
+        var code = convert(OpCode, i);
+        var rules = operation_facts(code).rules;
+        s.orders[i] = (rules & OpSwapsFloats) != 0 ? RuleOrder.SwapsFloats : (rules & OpSwaps) != 0 ? RuleOrder.Swaps : rule_turned(code) != code ? RuleOrder.Compares : RuleOrder.Fixed;
+    }
+}
+
+fn term_compares(code: OpCode): bool { return convert(u32, code) >= convert(u32, OpCode.Eq) && convert(u32, code) <= convert(u32, OpCode.Ge); }
+fn term_code(code: OpCode, a: Term, b: Term): Term {
+    var s = a.set;
+    var left = &s.nodes[a.node];
+    var right = &s.nodes[b.node];
+    var order = s.orders[convert(u32, code)];
+    return s.node({kind: TermKind.Code, known: left.known && right.known, code: code, a: a.node, b: b.node,
+        like: term_compares(code) ? TermBool : left.like != TermRow ? left.like : right.like,
+        // A number always stands on the right.
+        both: (order == RuleOrder.Swaps || order == RuleOrder.SwapsFloats) && !left.known && !right.known, ..default});
+}
+fn Term_add(a: Term, b: Term): Term { return term_code(OpCode.Add, a, b); }
+fn Term_add_scalar(a: Term, b: i8): Term { return a + a.set.known(TermKind.Exact, b); }
+fn Term_subtract(a: Term, b: Term): Term { return term_code(OpCode.Sub, a, b); }
+fn Term_subtract_scalar(a: Term, b: i8): Term { return a - a.set.known(TermKind.Exact, b); }
+fn Term_negate(a: Term): Term { return term_code(OpCode.Sub, a.set.zero, a); }
+fn Term_multiply(a: Term, b: Term): Term { return term_code(OpCode.Mul, a, b); }
+fn Term_divide(a: Term, b: Term): Term { return term_code(OpCode.Div, a, b); }
+fn Term_remainder(a: Term, b: Term): Term { return term_code(OpCode.Rem, a, b); }
+fn Term_bit_and(a: Term, b: Term): Term { return term_code(OpCode.And, a, b); }
+fn Term_bit_or(a: Term, b: Term): Term { return term_code(OpCode.Or, a, b); }
+fn Term_bit_xor(a: Term, b: Term): Term { return term_code(OpCode.Xor, a, b); }
+fn Term_bit_not(a: Term): Term { return term_code(OpCode.Xor, a, a.set.ones); }
+fn Term_shift_left(a: Term, b: Term): Term { return term_code(OpCode.ShiftLeft, a, b); }
+fn Term_shift_right(a: Term, b: Term): Term { return term_code(OpCode.ShiftRight, a, b); }
+fn Term_equals(a: Term, b: Term): Term { return term_code(OpCode.Eq, a, b); }
+fn Term_differs(a: Term, b: Term): Term { return term_code(OpCode.Ne, a, b); }
+fn Term_below(a: Term, b: Term): Term { return term_code(OpCode.Lt, a, b); }
+fn Term_at_most(a: Term, b: Term): Term { return term_code(OpCode.Le, a, b); }
+fn Term_above(a: Term, b: Term): Term { return term_code(OpCode.Gt, a, b); }
+fn Term_at_least(a: Term, b: Term): Term { return term_code(OpCode.Ge, a, b); }
+fn Term_min(a: Term, b: Term): Term { return term_code(OpCode.Min, a, b); }
+fn Term_max(a: Term, b: Term): Term { return term_code(OpCode.Max, a, b); }
+// p ? a : b
+fn Term_choose(p: Term, a: Term, b: Term): Term {
+    var chosen = term_code(OpCode.Select, a, b);
+    var node = &p.set.nodes[chosen.node];
+    node.known = false;
+    node.a = p.node; node.b = a.node; node.c = b.node;
+    return chosen;
+}
+// A bool as the number 0 or 1.
+fn Term_counted(p: Term): Term { return p.set.node({kind: TermKind.Code, code: OpCode.Convert, a: p.node, like: TermRow, ..default}); }
+fn Term_zeros(c: Term): Term { return c.set.node({kind: TermKind.Zeros, known: true, a: c.node, like: c.set.nodes[c.node].like, ..default}); }
+
+// Conditions that occur often.
+fn power(c: Term): Term { return c.differs(c.set.zero) & (c & (c - 1)).equals(c.set.zero); }
+// All bits of the one are bits of the other.
+fn inside(a: Term, b: Term): Term { return (a | b).equals(b); }
+
+fn RuleTable_rule(s: RuleTable*, from: Term, to: Term): RuleRow* {
+    if s.row_count == RuleRows { trap("The table has no room for this rule", 0); }
+    var slot = RuleInner;
+    rule_slots(s, from.node, &slot, true);
+    var right = &s.nodes[to.node];
+    if right.kind == TermKind.Code && !right.known && !rule_has(s, from.node, to.node) {
+        rule_right(s, from.node, right.a); rule_right(s, from.node, right.b); rule_right(s, from.node, right.c);
+    } else { rule_right(s, from.node, to.node); }
+    s.rows[s.row_count] = {from: from.node, to: to.node, code: s.nodes[from.node].code, takes: RuleWhole, ..default};
+    s.row_count++;
+    return &s.rows[s.row_count - 1];
+}
+fn RuleRow_only(row: RuleRow*, takes: u8): RuleRow* { row.takes = takes; return row; }
+fn RuleRow_given(row: RuleRow*, condition: Term): RuleRow* { row.condition = condition.node; return row; }
+// Each operation inside of the left side gets a slot, in the order of the match.
+fn rule_slots(s: RuleTable*, number: u16, slot: u32*, root: bool): void {
+    var node = &s.nodes[number];
+    if node.known || node.kind != TermKind.Code { return; }
+    if !root {
+        if *slot == RuleSlots { trap("A left side has at most four operations inside", 0); }
+        if node.slot != 0 && convert(u32, node.slot) != *slot { trap("Another rule has this term in another place", 0); }
+        node.slot = convert(u8, *slot);
+        *slot += 1;
+    }
+    rule_slots(s, node.a, slot, false);
+    if node.b != 0 { rule_slots(s, node.b, slot, false); }
+    if node.c != 0 { rule_slots(s, node.c, slot, false); }
+}
+fn rule_has(s: RuleTable*, number: u16, wanted: u16): bool {
+    var node = &s.nodes[number];
+    return number == wanted || node.kind == TermKind.Code && (rule_has(s, node.a, wanted) || node.b != 0 && rule_has(s, node.b, wanted) || node.c != 0 && rule_has(s, node.c, wanted));
+}
+// A rule adds one operation at most, and its numbers can always be computed.
+fn rule_right(s: RuleTable*, from: u16, number: u16): void {
+    if number == 0 { return; }
+    var node = &s.nodes[number];
+    if !node.known || node.kind == TermKind.Number {
+        if !rule_has(s, from, number) { trap("The right side has a value that the left side doesn't have", 0); }
+        return;
+    }
+    if node.code == OpCode.Div || node.code == OpCode.Rem { trap("Only a condition can divide", 0); }
+    rule_right(s, from, node.a); rule_right(s, from, node.b);
+}
+
+// Sorts the rules by their operation, and notes for each kind of operand which of them can fit.
+fn rules_finish(s: RuleTable*): void {
+    s.root_count = 1; s.kind_count = 2;
+    for (var i: u32 = 0 .. s.row_count) {
+        var root = &s.nodes[s.rows[i].from];
+        if s.roots[convert(u32, root.code)] == 0 { s.roots[convert(u32, root.code)] = convert(u8, s.root_count); s.root_count++; }
+        rule_number_kind(s, root.a); rule_number_kind(s, root.b);
+    }
+    if s.root_count > RuleRoots || s.kind_count > RuleKinds { trap("The table has no room for another operation", 0); }
+    for (var i: u32 = 1 .. s.row_count) {
+        var row = s.rows[i];
+        var at = i;
+        while at != 0 && s.roots[convert(u32, s.rows[at - 1].code)] > s.roots[convert(u32, row.code)] { s.rows[at] = s.rows[at - 1]; at--; }
+        s.rows[at] = row;
+    }
+    var at: u32 = 0;
+    for (var root: u32 = 0 .. s.root_count) {
+        s.first[root] = convert(u16, at);
+        while at < s.row_count && convert(u32, s.roots[convert(u32, s.rows[at].code)]) == root { rule_note(s, root, at); at++; }
+    }
+    s.first[s.root_count] = convert(u16, at);
+}
+// Numbers the operations that occur as operands of a root.
+fn rule_number_kind(s: RuleTable*, number: u16): void {
+    var node = &s.nodes[number];
+    if node.known || node.kind != TermKind.Code { return; }
+    var code = node.code;
+    for (var turn = 0 .. 2) {
+        if s.kinds[convert(u32, code)] == 0 { s.kinds[convert(u32, code)] = convert(u8, s.kind_count); s.kind_count++; }
+        code = rule_turned(code);
+    }
+}
+fn rule_note(s: RuleTable*, root: u32, at: u32): void {
+    var row = &s.rows[at];
+    var node = &s.nodes[row.from];
+    var number = at - convert(u32, s.first[root]);
+    if number >= 64 { trap("An operation has at most 64 rules", 0); }
+    var bit = convert(u64, 1) << convert(u64, number);
+    for (var kind: u32 = 0 .. s.kind_count) {
+        var a = rule_takes(s, node.a, kind);
+        var b = node.b == 0 || rule_takes(s, node.b, kind);
+        if a || node.both && b { s.left[root * RuleKinds + kind] |= bit; }
+        if b || node.both && a { s.right[root * RuleKinds + kind] |= bit; }
+    }
+    for (var class: u32 = 0 .. RuleClasses) { if ((convert(u32, row.takes) >> class) & 1) != 0 { s.fits[root * RuleClasses + class] |= bit; } }
+}
+fn rule_takes(s: RuleTable*, number: u16, kind: u32): bool {
+    var node = &s.nodes[number];
+    if node.known { return kind == KindNumber; }
+    if node.kind != TermKind.Code { return true; }
+    return kind == convert(u32, s.kinds[convert(u32, node.code)]) || kind == convert(u32, s.kinds[convert(u32, rule_turned(node.code))]);
+}
+// a < b is b > a.
+fn rule_turned(code: OpCode): OpCode {
+    match code {
+        OpCode.Lt => { return OpCode.Gt; }
+        OpCode.Gt => { return OpCode.Lt; }
+        OpCode.Le => { return OpCode.Ge; }
+        OpCode.Ge => { return OpCode.Le; }
+        _ => { return code; }
+    }
+}
+
+// The numbers of a type. A bool is one with a single bit.
+struct RuleNumbers { mask: u64; places: u64; signed: bool; }
+fn rule_numbers(class: OpClass, pointer_bytes: u32): RuleNumbers {
+    if class == OpClass.Bool { return {mask: 1, ..default}; }
+    var bytes = operation_bytes(class, pointer_bytes);
+    return {mask: scalar_mask(bytes), places: convert(u64, bytes * 8 - 1), signed: operation_signed(class)};
+}
+// A term that is a number by itself. Else false.
+fn rule_fixed(node: TermNode*, numbers: RuleNumbers*, result: u64*): bool {
+    match node.kind {
+        TermKind.Exact => { *result = bits(u64, convert(i64, node.exact)) & numbers.mask; }
+        TermKind.Places => { *result = numbers.places; }
+        TermKind.Smallest => { *result = numbers.signed ? (numbers.mask >> 1) + 1 : 0; }
+        TermKind.Largest => { *result = numbers.signed ? numbers.mask >> 1 : numbers.mask; }
+        _ => { return false; }
+    }
+    return true;
+}
+
+// What one worker needs to apply rules. Set the first three, and call rules_apply in
+// operation_rules_typed.tower.
+struct RuleRun {
+    table: RuleTable*;
+    writer: BodyWriter*;
+    target: OpTarget*;
+    counts: u32*;             // How often each rule was applied, or null.
+    compared: u64;            // For measurements: how many rules were compared with a row.
+    values: u32[RuleSlots];
+    numbers: u64[RuleSlots];
+    bound: u32;               // The slots that are filled.
+    turns: u32; seen: u32;    // Which operators are read the other way round, and how many were looked at.
+    floats: bool;
+}
+fn rule_type_of(run: RuleRun*, value: u32): u16 {
+    return (value & OpConstantBit) != 0 ? run.writer.constants.data[value & ~OpConstantBit].type : run.writer.ops.data[value].type;
+}
+fn rule_class_of(run: RuleRun*, value: u32): OpClass { return operation_class(run.writer.types.data, rule_type_of(run, value)); }
+fn rule_float(class: OpClass): bool { return class == OpClass.F32 || class == OpClass.F64; }
+
+// A term with nothing but numbers. False where the program would trap.
+fn rule_known(run: RuleRun*, number: u16, type: u16, result: u64*): bool {
+    var node = &run.table.nodes[number];
+    if node.kind == TermKind.Number { *result = run.numbers[node.slot]; return true; }
+    // The operands of a comparison have a type of their own.
+    if node.kind == TermKind.Code && term_compares(node.code) { type = rule_like(run, node.b, rule_like(run, node.a, type)); }
+    var numbers = rule_numbers(operation_class(run.writer.types.data, type), run.target.pointer_bytes);
+    if rule_fixed(node, &numbers, result) { return true; }
+    var a: u64 = 0; var b: u64 = 0;
+    if !rule_known(run, node.a, type, &a) { return false; }
+    if node.kind == TermKind.Zeros { *result = convert(u64, trailing_zeros_u64(a)); return true; }
+    return rule_known(run, node.b, type, &b) && scalar_integer(node.code, numbers.mask, numbers.signed, a, b, result) == ScalarFault.None;
+}
+fn rule_like(run: RuleRun*, number: u16, type: u16): u16 {
+    var like = run.table.nodes[number].like;
+    if like == TermRow { return type; }
+    return like == TermBool ? convert(u16, OpClass.Bool) : rule_type_of(run, run.values[like]);
+}
+
+// Whether the value fits a part of a left side. Notes what stands for each name.
+fn rule_value(run: RuleRun*, number: u16, value: u32): bool {
+    var node = &run.table.nodes[number];
+    var bit = convert(u32, 1) << convert(u32, node.slot);
+    if node.kind == TermKind.Value || node.kind == TermKind.Truth {
+        if (run.bound & bit) != 0 { return run.values[node.slot] == value; }
+        if node.kind == TermKind.Truth && rule_type_of(run, value) != convert(u16, OpClass.Bool) { return false; }
+        run.bound |= bit;
+        run.values[node.slot] = value;
+        return true;
+    }
+    if !node.known {
+        if (value & OpConstantBit) != 0 { return false; }
+        var op = &run.writer.ops.data[value];
+        var turned = op.code != node.code;
+        if turned && rule_turned(node.code) != op.code { return false; }
+        if !run.floats && term_compares(op.code) && rule_float(rule_class_of(run, op.a)) { return false; }
+        run.values[node.slot] = value;
+        return rule_operands(run, node, op, turned);
+    }
+    if (value & OpConstantBit) == 0 { return false; }
+    var constant = &run.writer.constants.data[value & ~OpConstantBit];
+    if constant.kind != OpConstantKind.Number { return false; }
+    if node.kind == TermKind.Number && (run.bound & bit) == 0 {
+        run.bound |= bit;
+        run.values[node.slot] = value;
+        run.numbers[node.slot] = constant.bits;
+        return true;
+    }
+    var wanted: u64 = 0;
+    return rule_known(run, number, constant.type, &wanted) && wanted == constant.bits;
+}
+fn rule_operands(run: RuleRun*, node: TermNode*, op: Op*, turned: bool): bool {
+    if node.both {
+        turned = ((run.turns >> run.seen) & 1) != 0;
+        run.seen++;
+    }
+    return rule_value(run, node.a, turned ? op.b : op.a) && (node.b == 0 || rule_value(run, node.b, turned ? op.a : op.b)) && (node.c == 0 || rule_value(run, node.c, op.c));
+}
+fn rule_fits(run: RuleRun*, row: RuleRow*, op: Op*): bool {
+    run.compared++;
+    run.floats = (row.takes & RuleFloats) != 0;
+    run.turns = 0;
+    loop {
+        run.bound = 0; run.seen = 0;
+        var holds: u64 = 1;
+        if rule_operands(run, &run.table.nodes[row.from], op, false)
+            && (row.condition == 0 || rule_known(run, row.condition, convert(u16, OpClass.Bool), &holds) && holds != 0) { return true; }
+        // Another way to read it: the last operator that still stands as it was written is turned around.
+        var at = run.seen;
+        while at != 0 && ((run.turns >> (at - 1)) & 1) != 0 { at--; }
+        if at == 0 { return false; }
+        var bit = convert(u32, 1) << (at - 1);
+        run.turns = (run.turns & (bit - 1)) | bit;
+    }
+}
+
+fn rule_kind(run: RuleRun*, value: u32): u32 {
+    if (value & OpConstantBit) != 0 { return KindNumber; }
+    return convert(u32, run.table.kinds[convert(u32, run.writer.ops.data[value].code)]);
+}
+// The place of a class among the flags above.
+fn rule_class_place(class: OpClass): u32 {
+    if class == OpClass.Bool { return 2; }
+    if rule_float(class) { return 4; }
+    if operation_takes(class) != OpTakesInteger { return 3; }
+    return operation_signed(class) ? 1 : 0;
+}
+// The first rule that fits, or null.
+fn rule_find(run: RuleRun*, op: Op*, root: u32, class: OpClass): RuleRow* {
+    var s = run.table;
+    var set = s.left[root * RuleKinds + rule_kind(run, op.a)] & s.right[root * RuleKinds + rule_kind(run, op.b)] & s.fits[root * RuleClasses + rule_class_place(class)];
+    while set != 0 {
+        var row = &s.rows[convert(u32, s.first[root]) + trailing_zeros_u64(set)];
+        if rule_fits(run, row, op) { return row; }
+        set &= set - 1;
+    }
+    return null;
+}
+
+// Where two operands may change places, the smaller number stands first. Constants have the highest
+// bit, so they end up on the right. Two values are compared with < or <=.
+fn rules_order(table: RuleTable*, op: Op*, floats: bool): void {
+    var order = table.orders[convert(u32, op.code)];
+    if order == RuleOrder.Fixed || order == RuleOrder.Swaps && floats { return; }
+    if order == RuleOrder.Compares {
+        var left = (op.a & OpConstantBit) != 0;
+        var right = (op.b & OpConstantBit) != 0;
+        if left == right ? left || op.code == OpCode.Lt || op.code == OpCode.Le : right { return; }
+        op.code = rule_turned(op.code);
+    } else if op.a <= op.b { return; }
+    var second = op.a;
+    op.a = op.b;
+    op.b = second;
+}
+// A number as a value, or 0 if the output can't have it as a constant.
+fn rule_constant(run: RuleRun*, type: u16, number: u64): u32 {
+    var class = operation_class(run.writer.types.data, type);
+    if !run.target.odd_floats && rule_float(class) {
+        var layout = float_layout(operation_bytes(class, 0) * 8);
+        if (number & (layout.sign - 1)) >= layout.infinity { return 0; }
+    }
+    return body_constant(run.writer, {bits: number, type: type, kind: OpConstantKind.Number, ..default});
+}
+// The result of an operation on two numbers, or 0 if the program ends there.
+fn rule_computed(run: RuleRun*, op: Op*, class: OpClass): u32 {
+    var x = &run.writer.constants.data[op.a & ~OpConstantBit];
+    var y = &run.writer.constants.data[op.b & ~OpConstantBit];
+    if x.kind != OpConstantKind.Number || y.kind != OpConstantKind.Number || !scalar_has(op.code) { return 0; }
+    var result: u64 = 0;
+    if scalar_binary(op.code, class, run.target.pointer_bytes, x.bits, y.bits, &result) != ScalarFault.None && run.target.traps { return 0; }
+    return rule_constant(run, op.type, result);
+}
+// Applies one rule. Returns false if none fits. Else *value stands for the operation, or is 0 if the
+// operation has become another one.
+fn rules_step(run: RuleRun*, op: Op*, value: u32*): bool {
+    *value = 0;
+    if run.table.roots[convert(u32, op.code)] == 0 { return false; }
+    var choice = op.code == OpCode.Select;
+    var class = rule_class_of(run, choice ? op.b : op.a);
+    if (op.a & op.b & OpConstantBit) != 0 && !choice {
+        *value = rule_computed(run, op, class);
+        if *value != 0 { return true; }
+    }
+    // A comparison that is turned around has the rules of its new operator.
+    rules_order(run.table, op, rule_float(class));
+    var row = rule_find(run, op, convert(u32, run.table.roots[convert(u32, op.code)]), class);
+    if row == null { return false; }
+    if run.counts != null { run.counts[(bits(usize, row) - bits(usize, &run.table.rows[0])) / sizeof(RuleRow)]++; }
+    var to = &run.table.nodes[row.to];
+    if to.known { *value = rule_operand(run, row.to, 0, op.type); }
+    else if to.kind != TermKind.Code || to.slot != 0 { *value = run.values[to.slot]; }
+    else {
+        *op = {code: to.code, type: op.type, a: rule_operand(run, to.a, to.b, op.type), b: to.b == 0 ? 0 : rule_operand(run, to.b, to.a, op.type),
+            c: to.c == 0 ? 0 : rule_operand(run, to.c, to.b, op.type)};
+    }
+    return true;
+}
+// An operand of the right side. A number without a type of its own gets that of the operand beside it.
+fn rule_operand(run: RuleRun*, number: u16, beside: u16, type: u16): u32 {
+    var node = &run.table.nodes[number];
+    if !node.known { return run.values[node.slot]; }
+    if beside != 0 { type = rule_like(run, beside, type); }
+    type = rule_like(run, number, type);
+    var result: u64 = 0;
+    rule_known(run, number, type, &result);
+    return body_constant(run.writer, {bits: result, type: type, kind: OpConstantKind.Number, ..default});
+}

@@ -24,10 +24,16 @@ bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe --fou
 | `check --strict` | then once more, where each step sees only the files that its row names |
 | `check --no-cards` | as on a computer without a graphics card, see [Graphics, sound and windows](#graphics-sound-and-windows) |
 | `check --tree ID` | a tree that Git has, whatever the files are |
+| `check --stop` | ends the check that runs in this clone, see [Ending a check](#ending-a-check) |
+| `check --renew` | writes the list of the code that the compiler makes, see [When the compiler writes other code](#when-the-compiler-writes-other-code) |
 | `check --copy site=FOLDER` | then replaces a folder with one that the steps have made, if all of them passed. It has to be missing, empty or ignored by Git |
 | `check --land` | brings the commits of this clone into `main`, see [How a commit gets into main](platform-checks.md#how-a-commit-gets-into-main) |
 
 It works on a copy of the files, so you can go on editing. A second check of the same clone waits for the first. At least every two minutes a line says how far it is, for example `383 of 4021 done, 118 of about 431 minutes of processor time`. What is left counts as much as it took the last time. Exit status 0 means that everything passed, 1 that a test failed, 2 that the check itself could not run, and 3 that it was told to stop.
+
+## Ending a check
+
+`sh .githooks/check --stop` lets everything that runs in this clone come to its end, because that still counts the next time. Nothing new starts, and the command waits for the last step. With `--tree ID` it means: this is what I want to check next. Then a step that reads a file with other contents there ends at once, because it has to run again anyway. Ctrl+C ends all steps at once, and what had begun is lost.
 
 ## A step
 
@@ -60,9 +66,11 @@ So a step that reads a file without saying so is wrong: it would pass although t
 
 A program that looks through a folder ("every test below `tests/`") needs that folder in `reads`, or nobody notices a new file. `check --strict` finds this too, with a file `no_row_names_this_test` in each folder that the row does not name as a whole. A row with a `depfile` can give `{repo}` or `{scaffolding}` to its program without depending on all of it, because the depfile names what was read. The same goes for a folder that a step makes, if the row writes it with a `/` at its end: `{build}/site/`. The browser tests do that. Their server writes down which files of the site the pages asked for, so a change of one example does not repeat the tests that never open it.
 
+The site packs the library, the examples and the digests of all its files into a few files, and every page loads them. So the pages also tell which modules, examples and digests they have used, and the list names these, with the names of all modules, because a new one can hide another. If somebody loads such a file and doesn't tell, all of it counts. The output of each step has a line for that: "Parts of builtin-sources.json that this check depends on: 31", or "This check depends on all of …" with the reason. With `--strict` the server makes such a file from the parts that the list names, and every other module has a text that does not compile.
+
 An import of a module looks beside its own file before it looks in the library. So a new file can hide the one that a step used until now. The table lets the new compiler name these places too (`--depfile-missing`), and a file that appears there makes the step run again. The checked-in compiler can't do that before its next version.
 
-For a Tower test, `module_tests` in [build.tower](../../scaffolding/check/build.tower) names all of that by itself, and `with_used` in [used_files.tower](../../scaffolding/check/used_files.tower) finds what a module or a script uses. If a row without a `depfile` starts a compiler or Node and forgets a file that another one imports, `check/tables of every system` names both.
+For a Tower test, `module_tests` and `native_tests` in [build.tower](../../scaffolding/check/build.tower) get all of that from the compiler, and `with_used` in [used_files.tower](../../scaffolding/check/used_files.tower) finds what a module or a script uses. If a row without a `depfile` starts a compiler or Node and forgets a file that another one imports, `check/tables of every system` names both.
 
 A test in Node that gives Tower modules to a compiler would need all of `scaffolding/` that way, and any change there would repeat it. `test_with_files`, beside `with_used`, names only what it uses. The test gets the list in `TOWER_TEST_SOURCES` and gives its compiler nothing else, so it fails if a module is missing there.
 
@@ -109,22 +117,31 @@ step(check, {name: "a.lib", run: "{llvm}/bin/lld-link{exe} /lib /out:a.lib a/one
 
 ## When the compiler writes other code
 
-The compiler of this tree compiles itself: `generations/the compiler compiles itself`. All of its modules have to be what the checked-in compiler has made of them. The rows `generations/MODULE for TARGET` compare seven of them for the other systems and for WebAssembly, with LLVM's text. If you change the generated code by accident, such a step fails and names what differs.
+[generated_code.tsv](../../scaffolding/check/generated_code.tsv) lists, for each small program in [tests/engines](../../scaffolding/tests/engines) and for every target, how many bytes the compiler writes without and with optimizing, and their digest. So a change that you did not expect cannot go unnoticed: `engines/the code is the one in the list` fails, and names the targets and the bytes. If you want the change, one command makes the list anew:
 
-A change that you want goes into `changed_code` in [area_generations.tower](../../scaffolding/check/area_generations.tower), in the same commit, for each module and target that it reaches. The module "compiler" stands for the whole compiler, on the system that runs the check:
-
-```tower
-if (unit == "compiler" || unit == "semantics") && target == "linux-x64" { return "copies of 9 to 16 bytes are two loads and two stores"; }
+```sh
+sh .githooks/check --renew
 ```
 
-All others must still be the same. For those that you name, the check asks two other things:
+Put the list into the same commit. Then everybody sees which targets your change reaches. When two such commits meet, take either list and make it anew.
 
-- The code really is different.
-- The compiler that the new one has made of itself writes the same code as the new one.
+The compiler of this tree also compiles itself. If its modules differ from what the checked-in compiler has made of them, a compiler linked from these new modules compiles the three biggest ones once more: `generations/the compiler compiles itself: core/parser` and two others. That result must not depend on who has compiled the compiler. So there is nothing to allow here: a difference is always a fault.
 
-A new place of an error is only a new number in the same code. For such a module the comparison of LLVM's text without these numbers is enough. What LLVM makes of its text is compared for the other modules.
+## The same on every engine
 
-New checked-in compilers have the change in them. Then the first of the two fails and tells you to take the line out.
+Tower runs a program in several ways: the interpreter that can stop after every step, the fast one, bytecode, machine code and WebAssembly. They have to do the same. [engines.tower](../../scaffolding/tests/engines.tower) runs each program in `tests/engines` in all these ways, with pointers of 4 and of 8 bytes, and with and without optimizing. It compares what the program prints, its exit status, and the text and the place of a trap. Machine code runs on this computer, and for Linux x64 and arm64 in an emulator ([engines_linux.tower](../../scaffolding/tests/engines_linux.tower)). WebAssembly runs in Node. The judge is a second evaluator, [foundation_meaning.tower](../../scaffolding/compiler/foundation_meaning.tower), which shares no code with the interpreters.
+
+So LLVM is not the judge, and it has faults of its own. Releases 19.1.1 to 23.1.8 turn `x * 2 >> 1` into `x + (x >> 1)` where the product is marked as one that cannot overflow (`visitLShr` and `visitAShr` in `InstCombineShifts.cpp`). Tower sets that mark only for the sizes of array elements, and LLVM itself turns such a product into a shift before it marks it. `idioms.tower` has the expression for every type.
+
+A new program needs two files and no row: `NAME.tower`, and `NAME.expected` with what it has to print. [engine_runs.tower](../../scaffolding/tests/engine_runs.tower) explains what else can stand there. Most programs do the same with every size of pointers. Their `.expected` file begins with a line that says so, and that saves half of the work. Print digests of many results, not every result: compiling takes longer than running, so one program with a thousand cases costs as much as one with a single case.
+
+### Counted instructions
+
+The programs whose names begin with `speed_` are there to count how many instructions they take. A count is the same on every computer, busy or not, so a loss of 2% shows, which no clock can promise. The counts stand in `generated_code.tsv` too, and a change of the compiler that changes them needs the new list in its commit, whether they rise or fall. Otherwise a later loss hides behind an earlier gain.
+
+The counts for bytecode and WebAssembly are exact. Those for Linux x64 and arm64 come from the clock of an emulator that gives each instruction one nanosecond. A little of what the system does in between is in them. So the list keeps its number as long as the new one is less than 1% away.
+
+A count does not see what one instruction costs: caches, alignment, and instructions that take long. Compare times for that, on a computer that does nothing else.
 
 ## Downloads
 
@@ -142,7 +159,14 @@ When the network goes away, a download tries again for three minutes. npm gives 
 
 Node and esbuild look for a package in every folder above a script, so also in your home folder. The row `site/imported packages` therefore fails if a script imports a package that `playground/package-lock.json` does not have.
 
-We made one of them ourselves. `{llvm-wasm}` is LLVM as libraries for WebAssembly, which the compiler in web pages contains:
+`LLVM-C.dll`, LLVM's library for Windows, is also in the download of Tower. The one of conda-forge needs three files of Microsoft that we may not pass on, so the check takes another one that needs nothing but Windows, and tests what people get. Only that file and its import library are in an archive of ours:
+
+- File: [tower-llvm-19.1.7-windows-x64.tar.gz](https://github.com/TrevorSundberg/tower/releases/download/llvm_windows_19_1_7/tower-llvm-19.1.7-windows-x64.tar.gz), 34,962,699 bytes, SHA-256 `eb284c053651959fcbf6696a264e1d0d030e5e83cac4bac3f23258392c6e0d13`. Its `SOURCE.txt` says all of this too, and how to make it again.
+- Source: [llvm-19.1.7-windows-x64.7z](https://github.com/ldc-developers/llvm-project/releases/download/ldc-v19.1.7/llvm-19.1.7-windows-x64.7z) of the D project, SHA-256 `4f2489f3f724e3b3ccb1439a6bab0b8f92622e360ce8199dbf3dcefb205d6719`. It has LLVM for every target, as GitHub built it with [this recipe](https://github.com/ldc-developers/llvm-project/blob/ldc-v19.1.7/.github/workflows/ldc-release.yml).
+- `bin/LLVM-C.dll` has the SHA-256 `088db2e54e4b80adbaadf0aeaabb5d6c0dc033f810535062d74839222b839cf1`.
+- The D project changed two things in the library, for the debugger and the profiles of D. Tower uses neither.
+
+We made `{llvm-wasm}` ourselves. That is LLVM as libraries for WebAssembly, which the compiler in web pages contains:
 
 - File: [tower-llvm-wasm-1e57ee22.tar.xz](https://github.com/TrevorSundberg/tower/releases/download/llvm_wasm_1e57ee22/tower-llvm-wasm-1e57ee22.tar.xz), 15,989,780 bytes, SHA-256 `88bbe159e524e2360c69c14d2adefa114ec00cd32d36f83f5d43b6e6a36d36ac`.
 - Source: LLVM 20.0.0git, commit `1e57ee22ca274b663eeb279fd86e7010a8441c99`, which `third_party/llvm-project` names. It is `aae5a38e4e5121e340541794404eb62f26e66bf0` of 6 November 2024 with one change, "Get LLVM building in WASI-SDK".
@@ -161,7 +185,7 @@ No test goes or gets smaller for that. Compile once and use the result in severa
 
 There are no time limits. A step hangs if it uses far more processor time than its row allows (`limit`, scaled to the speed of the computer), or if it neither computes nor writes anything for five minutes. Programs in the small Linux machine get 20 seconds in place of 600, times what the machine has measured for its own speed when it started.
 
-The check runs as many steps at once as there are threads and free memory. `TOWER_BUILD_JOBS=4` lets it keep only four threads busy.
+The check runs as many steps at once as there are threads and free memory. `TOWER_BUILD_JOBS=4` lets it keep only four threads busy. The step on which the longest chain waits comes first. While it lacks only memory, nothing larger than a 30th of the computer's memory starts, until it fits.
 
 Other programs can take the memory while a step runs. Then it may say that it can't allocate, or end without a word. If a step fails and the computer had less than a 32nd of its memory left meanwhile, the check prints `SHORT OF MEMORY` with what the step wrote, and runs it once more when its memory is free. That try counts. The last line says how many steps ran twice. Without such a shortage no step runs twice.
 

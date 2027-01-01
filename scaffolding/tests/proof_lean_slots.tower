@@ -392,7 +392,7 @@ fn lean_reject_expressions(program: SemanticProgram*, budget: WorkBudget*): bool
             rhs.type.denied_arithmetic = 0;
             value.left = left;
             if at != value.start || denied != "Stronghold cannot use this arithmetic operation with the declared type." { return false; }
-            value.op = OGe + 1;
+            value.op = OShiftRight + 1;
             var unknown = stronghold_check(program, budget, &at);
             value.op = OAdd;
             arithmetic = at == value.start && unknown == "Stronghold does not recognize this binary operator.";

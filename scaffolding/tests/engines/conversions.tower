@@ -1,0 +1,42 @@
+import tower;
+import common;
+
+// Integers of every type as every other type. A value for which the other type has no room would
+// end the program, see traps. So those only give it their bits, if both have the same size.
+fn between(From: type, To: type, sum: Sum*): void {
+    var values: From[18]; edges(From, &values[0]);
+    foreach (var &value in &values) {
+        var a = *value;
+        var fits = a < 0 ? minof(To) != 0 && convert(i64, a) >= convert(i64, minof(To)) : convert(u64, a) <= convert(u64, maxof(To));
+        if fits { var other = convert(To, a); sum.any(other); sum.any(other + 1); sum.any(convert(From, other) == a); }
+        comptime if sizeof(From) == sizeof(To) { sum.any(bits(To, a)); }
+    }
+}
+fn from(From: type, name: u8*): void {
+    var sum: Sum = default;
+    between(From, i8, &sum); between(From, u8, &sum); between(From, i16, &sum); between(From, u16, &sum);
+    between(From, i32, &sum); between(From, u32, &sum); between(From, i64, &sum); between(From, u64, &sum);
+    show_kind(name, "to others", sum.value);
+}
+from(i8, "i8"); from(u8, "u8"); from(i16, "i16"); from(u16, "u16"); from(i32, "i32"); from(u32, "u32"); from(i64, "i64"); from(u64, "u64");
+
+// The low part of a number, and the same with its sign.
+var low: Sum = default; var truth: Sum = default;
+var values: u64[18]; edges(u64, &values[0]);
+foreach (var &value in &values) {
+    var a = *value;
+    low.any(convert(u8, a & 255)); low.any(convert(u16, a & 65535)); low.any(convert(u32, a & 0xFFFFFFFF));
+    low.any(convert(i64, bits(i8, convert(u8, a & 255)))); low.any(convert(i64, bits(i16, convert(u16, a & 65535)))); low.any(convert(i64, bits(i32, convert(u32, a & 0xFFFFFFFF))));
+    low.any(convert(i32, bits(i8, convert(u8, a >> 56)))); low.any(convert(u32, a >> 32)); low.any(convert(u8, a >> 60) + 250);
+    truth.any(convert(bool, a)); truth.any(convert(bool, convert(u8, a & 255))); truth.any(convert(u64, a > 100) * 3); truth.any(convert(i8, a == 7) - 1);
+}
+show("parts", low.value); show("bool", truth.value);
+
+enum Color: u16 { Red = 1, Green = 500, Blue = 65535 }
+var color = hidden(0) == 0 ? Color.Blue : Color.Red;
+print(convert(u32, color)); print(convert(u16, Color.Green) + convert(u16, color)); print(color == Color.Blue);
+
+// Pointers as numbers.
+var places: u32[4] = {5, 6, 7, 8};
+var number = bits(usize, &places[1]);
+print(*bits(u32*, number + sizeof(u32))); print(bits(usize, &places[3]) - number == 2 * sizeof(u32)); print(number % 4); print(bits(usize, bits(u8*, convert(usize, hidden(0)))));

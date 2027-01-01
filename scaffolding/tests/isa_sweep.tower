@@ -32,12 +32,12 @@ fn sweep_x64_operands(T: type, context: T*, read: function(void, T*, Trial*), tr
 // Every opcode with each prefix, and with values for all fields of VEX. LLVM 19 crashes at some
 // pairs of prefixes, so there are none here.
 fn sweep_x64_opcodes(T: type, context: T*, read: function(void, T*, Trial*), high: bool): void {
-    var prefixes: u32[11] = {0, 0x66, 0xf3, 0xf2, 0x67, 0x26, 0x2e, 0x36, 0x3e, 0x64, 0x65};
+    var prefixes: u32[11] = {0, 0x66, 0xf3, 0xf2, 0x67, 0x26, 46, 0x36, 62, 0x64, 0x65};
     var sizes: u32[3] = {0, 0x48, 0x45};
     foreach (var prefix in &prefixes) { foreach (var size in &sizes) {
         for (var map: u32 = 0 .. 4) { for (var opcode: u32 = 0 .. 256) {
             // Prefixes, and the opcodes that lead to other maps.
-            if map == 0 && ((opcode & 0xf0) == 0x40 || (opcode & 0xfe) == 0x64 || (opcode & 0xfe) == 0x66 || (opcode & 0xe7) == 0x26
+            if map == 0 && ((opcode & 0xf0) == 0x40 || (opcode & 254) == 0x64 || (opcode & 254) == 0x66 || (opcode & 231) == 0x26
                 || opcode == 0xf0 || opcode == 0xf2 || opcode == 0xf3 || opcode == 0xc4 || opcode == 0xc5 || opcode == 0x62 || opcode == 0xd5 || opcode == 0x0f) { continue; }
             if map == 1 && (opcode == 0x38 || opcode == 0x3a) { continue; }
             var trial: Trial = default;
@@ -86,14 +86,12 @@ fn sweep_arm64_forms(T: type, context: T*, read: function(void, T*, Trial*), tab
         }
     }
 }
-// Words of all kinds. The table has no instructions for vectors yet.
+// Words of all kinds.
 fn sweep_arm64_words(T: type, context: T*, read: function(void, T*, Trial*)): void {
     var random: u32 = 2;
     for (var i = 0 .. 4000000) {
-        var word = test_xorshift32(&random);
-        if ((word & 0x0e000000) == 0x0e000000 && (word & 0x5e000000) != 0x1e000000) || (word & 0xbe000000) == 0x0c000000 { continue; }
         var trial: Trial = default;
-        put_word(&trial, word);
+        put_word(&trial, test_xorshift32(&random));
         read(context, &trial);
     }
 }

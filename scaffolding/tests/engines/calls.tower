@@ -1,0 +1,108 @@
+import tower;
+import common;
+
+// How values get into functions and out of them: in registers and on the stack, numbers of every
+// type, and structs of every size. What is beside a small value in its register must not count.
+
+fn few(a: u32): u64 { return convert(u64, a) * 3; }
+fn many(a: u8, b: i64, c: f32, d: i16, e: u8*, f: f64, g: bool, h: u64, i: f32, j: i8, k: f64, l: u32, m: i32, n: f32): u64 {
+    var sum: Sum = default;
+    sum.any(a); sum.any(b); sum.any(c); sum.any(d); sum.any(*e); sum.any(f); sum.any(g);
+    sum.any(h); sum.any(i); sum.any(j); sum.any(k); sum.any(l); sum.any(m); sum.any(n);
+    return sum.value;
+}
+fn whole(a: i64, b: i64, c: i64, d: i64, e: i64, f: i64, g: i64, h: i64, i: i64, j: i64, k: i64): i64 { return a - b * 2 + c * 3 - d * 5 + e * 7 - f * 11 + g * 13 - h * 17 + i * 19 - j * 23 + k * 29; }
+fn broken(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64, g: f64, h: f64, i: f64, j: f64): f64 { return a - b * 2.0 + c * 3.0 - d * 5.0 + e * 7.0 - f * 11.0 + g * 13.0 - h * 17.0 + i * 19.0 - j * 23.0; }
+
+// Results smaller than a register.
+fn truth(value: u64): bool { return (value & 4) != 0; }
+fn tiny(value: u64): i8 { return from_bits(i8, value); }
+fn short(value: u64): u16 { return from_bits(u16, value); }
+fn takes_small(a: i8, b: u8, c: i16, d: u16, e: bool): i64 { return convert(i64, a) * 1000 + convert(i64, b) * 100 + convert(i64, c) * 10 + convert(i64, d) + (e ? 1 : 0); }
+fn small(seed: u64): u64 {
+    var sum: Sum = default;
+    for (var i: u64 = 0 .. 20) {
+        var value = seed + i * 0x0F0F0F0F0F0F0F3B;
+        sum.any(convert(u32, truth(value)) * 3); sum.any(convert(i64, tiny(value))); sum.any(convert(u64, short(value)) + 1);
+        sum.any(takes_small(tiny(value), from_bits(u8, value), from_bits(i16, value), short(value), truth(value)));
+        if truth(value) != (i % 2 == 0) { sum.add(i); }
+        sum.any(tiny(value) < 0 ? 5 : 6);
+    }
+    return sum.value;
+}
+
+struct Two { a: u32; b: i8; }
+struct Floats { a: f32; b: f32; c: f32; }
+struct Pair { a: u64; b: f64; }
+struct Big { a: u64; b: u64; c: u64; d: f32; }
+fn Two_next(value: Two, by: u32): Two { return {a: value.a + by, b: value.b}; }
+fn Floats_turned(value: Floats): Floats { return {a: value.c, b: value.a, c: value.b}; }
+fn mixed_structs(one: Two, a: u32, two: Floats, three: Pair, b: f64, four: Big, five: Two): Big {
+    return {a: convert(u64, one.a) + a + four.c, b: three.a + five.a, c: four.a * 2 + four.b, d: two.a * 4.0 + two.c + convert(f32, three.b + b) + four.d};
+}
+fn structs(seed: u64): u64 {
+    var sum: Sum = default;
+    var two: Two = {a: convert(u32, seed & 1023), b: -7}; var floats: Floats = {a: 1.5, b: 2.5, c: 3.5}; var pair: Pair = {a: seed, b: 0.125};
+    var big: Big = {a: 1, b: seed, c: 3, d: 0.5};
+    for (var i: u32 = 0 .. 6) {
+        two = two.next(i); floats = floats.turned();
+        big = mixed_structs(two, i, floats, pair, 2.0, big, two.next(100));
+        pair = {a: pair.a + big.b, b: pair.b * 2.0};
+        sum.any(two.a); sum.any(two.b); sum.any(floats.a); sum.any(floats.b); sum.add(big.a); sum.add(big.b); sum.add(big.c); sum.any(big.d); sum.any(pair.b);
+    }
+    return sum.value;
+}
+
+// Arguments are evaluated from left to right, and each one before the call.
+var order: u64 = 0;
+fn step(value: u64): u64 { order = order * 10 + value; return value * 2; }
+fn three(a: u64, b: u64, c: u64): u64 { return a * 100 + b * 10 + c; }
+fn evaluated(seed: u64): u64 {
+    order = seed & 3;
+    var result = three(step(1), three(step(2), step(3), step(4)), step(5)) + step(6) * step(7);
+    var places: u64[3] = default; var at: usize = 0;
+    // What stands on the left is read before the call on the right changes it.
+    result += order + step(4); result ^= order * step(5) + order;
+    places[at++] = step(8) + at; places[at++] = convert(u64, at) * step(9); places[2] += step(1);
+    return order * 7 + result + places[0] * 3 + places[1] * 5 + places[2];
+}
+
+// Calls through a pointer.
+fn plus(a: i64, b: i64): i64 { return a + b; }
+fn less(a: i64, b: i64): i64 { return a - b; }
+fn product(a: i64, b: i64): i64 { return a * b; }
+fn chosen(which: u64): function(i64, i64, i64) { return which % 3 == 0 ? plus : which % 3 == 1 ? less : product; }
+fn twice(what: function(i64, i64, i64), a: i64): i64 { return what(what(a, 3), what(2, a)); }
+fn pointers(seed: u64): u64 {
+    var all: function(i64, i64, i64)[4] = {less, product, plus, null}; var sum: Sum = default;
+    for (var i: u64 = 0 .. 12) {
+        var next = all[i % 4];
+        if next == null { next = chosen(i); }
+        sum.any(twice(next, convert(i64, seed & 255) - 60)); sum.any(next == chosen(i)); sum.any(all[(i + 1) % 4] == null);
+    }
+    return sum.value;
+}
+
+// Each call keeps its own locals.
+fn deep(depth: u32, seed: u64): u64 {
+    var own: u32[5]; for (var i: usize = 0 .. 5) { own[i] = depth * convert(u32, i + 1) + convert(u32, seed & 31); }
+    if depth == 0 { return own[4]; }
+    var below = deep(depth - 1, seed ^ own[2]);
+    return below * 3 + own[0] + own[depth % 5];
+}
+
+fn run(name: u8*, what: function(u64, u64)): void {
+    var sum: Sum = default;
+    for (var seed: u64 = 0 .. 4) { sum.add(what(hidden(seed * 0x0123456789ABCDEF))); }
+    show(name, sum.value);
+}
+fn numbers(seed: u64): u64 {
+    var byte = convert(u8, seed & 255); var signed = bits(i64, seed); var half = convert(f64, seed & 255) * 0.5;
+    var sum: Sum = default;
+    sum.add(few(convert(u32, seed & 0xFFFF)));
+    sum.add(many(byte, signed, 1.5, -300, &byte, half, seed % 2 == 1, seed, -0.25, -1, half + 1.0, 4000000000, -5, 9.0));
+    sum.any(whole(signed, 2, signed, 4, 5, signed, 7, 8, signed, 10, 11)); sum.any(broken(half, 2.0, 3.0, half, 5.0, 6.0, 7.0, half, 9.0, 10.0));
+    return sum.value;
+}
+fn recursion(seed: u64): u64 { return deep(60, seed); }
+run("numbers", numbers); run("small", small); run("structs", structs); run("order", evaluated); run("pointers", pointers); run("recursion", recursion);

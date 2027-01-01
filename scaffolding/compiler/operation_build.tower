@@ -16,6 +16,7 @@ extern fn sem_get(node: void*): FoundationNode*;
 extern fn semantic_aggregate(type: FoundationType*): bool;
 extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn semantic_size(type: FoundationType*): usize;
+extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
 extern fn semantic_width(type: FoundationType*): u32;
 extern fn compiler_node_get(node: void*, kind: u32): void*;
 
@@ -39,6 +40,7 @@ struct OpBuilder {
     values: work_vector(u32);            // The arguments of calls that are not complete.
     labels: work_vector(u32);            // The row of a label, by the number of its statement.
     jumps: work_vector(OpJump);
+    signatures: work_vector(FoundationType);   // Those of functions and syntax that this function names.
     classes: OpClass[FoundationScalarLimit];
 }
 struct OpVariable {
@@ -64,6 +66,7 @@ struct OpJump { row: u32; label: usize; }
 fn operation_builder_dispose(b: OpBuilder*): void {
     body_writer_dispose(&b.writer);
     b.variables.dispose(); b.unread.dispose(); b.blocks.dispose(); b.values.dispose(); b.labels.dispose(); b.jumps.dispose();
+    b.signatures.dispose();
 }
 
 // `function` has a body, or is the root of the program for its own code. Whether `body` has the
@@ -73,7 +76,7 @@ fn operation_build(b: OpBuilder*, function: void*, body: Body*): bool {
     if b.classes[SBool] == OpClass.None { build_prepare(b); }
     b.problem = null; b.place = n.start;
     b.start = n.start; b.origin = 0; b.root = n.kind == KProgram; b.labeled = false;
-    b.unread.length = 0; b.blocks.length = 0; b.values.length = 0; b.labels.length = 0; b.jumps.length = 0;
+    b.unread.length = 0; b.blocks.length = 0; b.values.length = 0; b.labels.length = 0; b.jumps.length = 0; b.signatures.length = 0;
     var code = b.root ? n : sem_get(n.body);
     body_begin(&b.writer, code.items.length);
     b.writer.frame_bytes = convert(u64, n.frame_size);
@@ -373,7 +376,7 @@ fn build_value(b: OpBuilder*, entity: void*): u32 {
         // An enum and its number, or two pointers, have the same bits. Functions can differ in how
         // they are called, and a float that is converted to its own type can lose bits of a NaN.
         var class = build_class(b, from);
-        if class == build_class(b, &n.type) && (class != OpClass.Function || from.record == n.type.record)
+        if class == build_class(b, &n.type) && (class != OpClass.Function || semantic_type_equal(from, &n.type))
             && (n.kind == KBits || operation_takes(class) != OpTakesFloat) { return value; }
         return build_add(b, n.kind == KBits ? OpCode.Bits : OpCode.Convert, build_type(b, &n.type), value, 0, 0);
     }
@@ -480,11 +483,21 @@ fn build_prepare(b: OpBuilder*): void {
     b.classes[SStruct] = OpClass.Struct; b.classes[SArray] = OpClass.Array;
 }
 fn build_class(b: OpBuilder*, type: FoundationType*): OpClass { return type.pointers != 0 ? OpClass.Pointer : b.classes[type.scalar]; }
+// The entity of a type. Workers of the checker can make several for the same signature, and which ones
+// they make depends on chance. Here the first one that this function names stands for all of them.
+fn build_record(b: OpBuilder*, type: FoundationType*): void* {
+    if type.record == null || type.scalar != SFunction && type.scalar != SSyntax { return type.record; }
+    var plain = *type;
+    plain.pointers = 0;
+    foreach (var &known in &b.signatures) { if semantic_type_equal(known, &plain) { return known.record; } }
+    build_push(b, &b.signatures, plain);
+    return type.record;
+}
 fn build_type(b: OpBuilder*, type: FoundationType*): u16 {
     var scalar = b.classes[type.scalar];
     if type.pointers == 0 && type.record == null { return convert(u16, scalar); }
     var entry: OpType = {class: type.pointers == 0 ? scalar : OpClass.Pointer, scalar: scalar, pointers: convert(u8, type.pointers), ..default};
-    entry.symbol = body_symbol(&b.writer, bits(Entity*, type.record));
+    entry.symbol = body_symbol(&b.writer, bits(Entity*, build_record(b, type)));
     // For a pointer, the size of what it leads to.
     var target = *type;
     if target.pointers != 0 { target.pointers--; }

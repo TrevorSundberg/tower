@@ -120,22 +120,28 @@ export async function resolveComputeDeclaration(project, backend) {
   if (!project.files.some(f => f.path === source && f.path.endsWith('.tower'))) throw Error('Missing selector module ' + source);
   const compilerSha256 = backend.compilerSha256;
   if (!/^[a-f0-9]{64}$/.test(compilerSha256)) throw Error('Missing selected compiler identity');
-  const sourceSha256 = await shaderSourceDigest(project);
-  const key = await textDigest(JSON.stringify(['indexed-compute-symbol-v1', shaderTarget, compilerSha256,
-    sourceSha256, source, symbol, indexedStorage.group, indexedStorage.binding]));
+  // `reads` are the files that the compile of this declaration has read.
+  async function identify(reads) {
+    const sourceSha256 = await shaderSourceDigest(project, reads);
+    const key = await textDigest(JSON.stringify(['indexed-compute-symbol-v2', shaderTarget, compilerSha256,
+      sourceSha256, source, symbol, indexedStorage.group, indexedStorage.binding]));
+    return {key, reads, compilerSha256, sourceSha256, target:shaderTarget};
+  }
   // ZIP metadata cannot attest its own payload. Accept the installation's
   // pinned receipt or the pair retained locally after a completed execution.
-  if (payload?.key === key && typeof payload.wgsl === 'string') {
+  const known = Array.isArray(payload?.reads) && typeof payload.wgsl === 'string' && await identify(payload.reads);
+  if (known && payload.key === known.key) {
+    const {key} = known;
     let digest = project.checkedShader?.key === key && project.checkedShader.sha256;
     if (!digest && !project.compiler?.llvm) {
       const registry = await shaderReceipts();
       if (registry?.compilerSha256 === compilerSha256) digest = registry.modules[key];
     }
     if (digest && payload.sha256 === digest && await textDigest(payload.wgsl) === digest)
-      return {key, compilerSha256, sourceSha256, target:shaderTarget, sha256:digest, wgsl:payload.wgsl};
+      return {...known, sha256:digest, wgsl:payload.wgsl};
   }
   const [compiled] = compileShaderAssets(backend, project, [{stages:[{source, symbol, stage, indexedStorage}]}]);
-  return {key, compilerSha256, sourceSha256, target:shaderTarget, sha256:await textDigest(compiled.wgsl), wgsl:compiled.wgsl};
+  return {...await identify(compiled.reads), sha256:await textDigest(compiled.wgsl), wgsl:compiled.wgsl};
 }
 
 export function compileShaderAssets(backend, project, requests = shaderRequests(project.files, project.shaderPackage)) {
@@ -144,9 +150,10 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
   const generated = [];
   try {
     for (const {path, stages} of requests) {
-      const parts = [], varyings = [];
+      const parts = [], varyings = [], reads = new Set(['.tower/bedrock.tower', '.tower/foundation.tower', '.tower/tower.tower']);
       for (const spec of stages) {
         const input = byPath.get(spec.source);
+        reads.add(input.path);
         const {deviceEntry} = spec;
         backend.configureModules({entry:input.path});
         const computeDeclaration = spec.indexedStorage && spec.symbol;
@@ -162,12 +169,12 @@ export function compileShaderAssets(backend, project, requests = shaderRequests(
           throw Object.assign(Error(sourceLocation(file, prefix.length, [...prefix.at(-1)].length + 1) +
             ' (' + identity + '): ' + result.error), {errorFile:file, errorOffset:offset});
         }
+        for (const path of backend.dependencies()) reads.add(path);
         parts.push(result.wgsl);
         if (result.varying !== undefined) varyings.push([deviceEntry,result.varying]);
       }
       const symbol = stages[0].symbol;
-      const reads = symbol && [...new Set([stages[0].source, ...backend.dependencies()])].filter(p => byPath.has(p)).sort();
-      generated.push({path, ...(symbol && {symbol, stage:stages[0].stage, reads}), wgsl:parts.join('\n'), ...(varyings.length && {varyings})});
+      generated.push({path, reads:[...reads].sort(), ...(symbol && {symbol, stage:stages[0].stage}), wgsl:parts.join('\n'), ...(varyings.length && {varyings})});
     }
   } finally { backend.configureModules({entry}); }
   return generated;

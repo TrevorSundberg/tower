@@ -1,0 +1,58 @@
+import tower;
+import block_heap_types;
+import .library.xxhash;
+
+// share/tower/language.image: the memory of the compiler after it has read the language that every program starts
+// from. host/language_image.tower loads it, and host/language_image_make.tower makes it.
+//
+// Behind this head come the units of the heap that are in use, in a row, with each pointer as the distance from the
+// first of them. Then the HeapSpan of each span, the places of the names of files, and the places of the pointers:
+// for each one the number of words since the one before, in one byte, and 255 for 254 words and more to come.
+// All numbers are little endian, as on every system that the compiler runs on.
+struct LanguageImageHead {
+    mark: u64;             // LanguageImageMark
+    form: u32;             // LanguageImageForm
+    address_bytes: u32;
+    program: u64;          // the compiler that reads the language in the same way: language_program_number
+    sum: u64;              // XXH64 of everything behind this number
+    units: u32;
+    spans: u32;
+    names: u32;
+    pointers: u32;         // bytes of that list
+    world: u64;            // where the two owners of everything are
+    environment: u64;
+    texts: u64[5];         // and the texts of the files: language_file
+    lengths: u64[5];
+}
+var LanguageImageMark: u64 = 7452978487557058388; // "TowerLng"
+var LanguageImageForm: u32 = 1;                   // another one for every change of what is written here
+var LanguageUnit: usize = 4096;                   // as in host/block_heap.tower
+var LanguageStep: u32 = 255;
+var LanguageFiles: usize = 5;
+
+fn language_file(index: usize): u8* {
+    var names: u8*[5] = {"bedrock.tower", "foundation.tower", "foundation_syntax.tower", "types.tower", "tower.tower"};
+    return names[index];
+}
+// The names of these files begin with this folder in the image. The real one takes its place.
+fn language_folder(): u8* { return "/(language)"; }
+
+// Where the lists behind the units begin, and where the last one ends.
+struct LanguageImageParts {
+    spans: usize;
+    names: usize;
+    pointers: usize;
+    size: usize;
+}
+fn language_image_parts(head: LanguageImageHead*): LanguageImageParts {
+    var parts: LanguageImageParts;
+    parts.spans = convert(usize, head.units) * LanguageUnit;
+    parts.names = parts.spans + convert(usize, head.spans) * sizeof(HeapSpan);
+    parts.pointers = parts.names + convert(usize, head.names) * sizeof(u64);
+    parts.size = parts.pointers + head.pointers;
+    return parts;
+}
+fn language_image_sum(head: LanguageImageHead*, body: u8*, size: usize): u64 {
+    var from = bits(u8*, &head.units);
+    return xxhash64(xxhash64(0, from, sizeof(LanguageImageHead) - (bits(usize, from) - bits(usize, head))), body, size);
+}

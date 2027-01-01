@@ -144,7 +144,9 @@ fn x64_head(table: IsaTable*, code: X64Code*): bool {
         else if byte == 0x67 { code.address32 = true; }
         else if byte == 0xf0 { code.lock = true; }
         else if byte == 0xf2 || byte == 0xf3 { code.repeat = byte; }
-        else if byte == 0x26 || byte == 0x2e || byte == 0x36 || byte == 0x3e || byte == 0x64 || byte == 0x65 { code.segment = byte; }
+        // 0x26, 46, 0x36 and 62 are es, cs, ss and ds. The checked-in compiler for Linux takes an e in
+        // a hexadecimal number for an exponent.
+        else if (byte & 231) == 0x26 || byte == 0x64 || byte == 0x65 { code.segment = byte; }
         else { break; }
         byte = x64_byte(code);
     }
@@ -255,7 +257,8 @@ fn x64_pointer(size: u32, segment: u8, out: vector(u8)*): void {
         backend_text(out, " ptr ");
     }
     if segment == 0 { return; }
-    backend_text(out, segment == 0x26 ? "es:" : segment == 0x2e ? "cs:" : segment == 0x36 ? "ss:" : segment == 0x3e ? "ds:" : segment == 0x64 ? "fs:" : "gs:");
+    isa_word(out, "es cs ss ds fs gs", segment < 0x40 ? segment >> 3 & 3 : segment - 0x60);
+    backend_text(out, ":");
 }
 // `vectors` is the size of an index that is a vector.
 // Upstream: llvm@23.1.8 llvm/lib/Target/X86/MCTargetDesc/X86IntelInstPrinter.cpp X86IntelInstPrinter::printMemReference adapted

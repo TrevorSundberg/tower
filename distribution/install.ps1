@@ -9,7 +9,8 @@
     $repo = 'TrevorSundberg/tower'
     $releases = "https://github.com/$repo/releases"
     $root = Join-Path $env:LOCALAPPDATA 'Tower'
-    $tmp = Join-Path $root ('.install-' + [guid]::NewGuid())
+    # A short name, because Expand-Archive can't write paths of more than 259 characters.
+    $tmp = Join-Path $root ('.install-' + [IO.Path]::GetRandomFileName())
     $null = New-Item -ItemType Directory -Path $tmp -Force
     try {
         $commit = ''

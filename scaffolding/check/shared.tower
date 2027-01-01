@@ -20,8 +20,9 @@ import store;
 // does not run in another where its command, its environment and the contents of everything
 // that it reads are the same.
 //
-//     ~/.cache/tower/check/common/results/KEY/READ       how it passed, what it read and made
-//                                            /READ.d     its depfile
+//     ~/.cache/tower/check/common/results/KEY/READ       how it passed and what it read
+//                                            /READ.made  the same for a step that made files, and which
+//                                            /READ.made.d    its depfile
 //                                /store/DIGEST           what steps made. See store.tower
 //                                /running/KEY            locked while the step runs somewhere
 //
@@ -147,7 +148,7 @@ fn share_result(shared: Shared*, files: Files*, results: Results*, makes: vector
     if directory_create(folder) != 0 { return; }
     var name: u8[64];
     var path: TextBuilder = default; defer path.dispose();
-    path.text(folder).text("/").text(digest_name(&result.read, &name[0]));
+    path.text(folder).text("/").text(digest_name(&result.read, &name[0])).text(count == 0 ? "" : ".made");
     var line: TextBuilder = default; defer line.dispose();
     line.text("t ").value(result.time).text(" ").value(result.processor).text(" ").value(result.memory).text("\n");
     foreach (var &digest in &made) { line.text("m "); write_digest(&line, digest); line.text("\n"); }
@@ -231,13 +232,14 @@ fn claim_step(shared: Shared*, key: Digest*, lock: void**): bool {
     return make_parent(path) != 0 || file_lock(path, false, lock) != convert(u32, FileError.Denied);
 }
 
-struct UsedResult { path: u8*; time: i64; }
+struct UsedResult { path: u8*; time: i64; made: bool; }
 fn UsedResult_compare(left: UsedResult, right: UsedResult): i32 { return left.time > right.time ? -1 : left.time < right.time ? 1 : 0; }
 
 // Now and then, keeps the results that were used last and what their steps made, up to this
 // many bytes. It takes no room as long as a clone has it in {build}. Only the results know what was
-// used last, and thousands of them have to be read for that. So it happens when there is too much,
-// then a quarter more goes, and else once a day for the results that are too old.
+// used last. Most of them made nothing, and to open those as well took four minutes. So their names
+// tell which ones have to be read. It happens when there is too much, then a quarter more goes, and
+// else once a day for the results that are too old.
 fn clean_shared(shared: Shared*, limit: u64): void {
     if shared.folder == null { return; }
     var lock: void* = null;
@@ -264,15 +266,15 @@ fn clean_shared(shared: Shared*, limit: u64): void {
     for (var i: usize = 0 .. list.count) {
         var name = file_list_name(&list, i);
         if list.entries[i].directory || path_ends_with(name, ".d") { continue; }
-        if !path_join(&path, folder, name) || !vector_push(&used, {path: check_copy({data: path.data, length: path.length}), time: list.entries[i].modified}) { no_memory(); }
+        if !path_join(&path, folder, name) || !vector_push(&used, {path: check_copy({data: path.data, length: path.length}), time: list.entries[i].modified, made: path_ends_with(name, ".made")}) { no_memory(); }
     }
     var scratch = alloc(UsedResult, used.length + 1); defer free(scratch);
     if scratch == null { no_memory(); }
     stable_sort(used.data, scratch, used.length);
     var text: ByteBuffer = default; defer bytes_dispose(&text);
     foreach (var &item in &used) {
-        var good = now - item.time < 14 * 24 * 60 * minute && file_read_all(item.path, 1 << 30, &text) == 0;
-        var lines = span_lines({data: text.data, length: good ? text.length : 0});
+        var good = now - item.time < 14 * 24 * 60 * minute && (!item.made || file_read_all(item.path, 1 << 30, &text) == 0);
+        var lines = span_lines({data: text.data, length: good && item.made ? text.length : 0});
         foreach (var &line in &lines) {
             if !span_starts_with(*line, "m ") { continue; }
             var reader: LineReader = {text: *line, at: 2, good: true};

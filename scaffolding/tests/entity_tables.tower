@@ -575,9 +575,9 @@ fn unchanged_tables(): void {
             }
             entity_stage_discard(stage);
         } else { check(entity_stage_publish(stage)); }
-        check(stable.stage == null && stable.storage == null && stable.table == table
+        check(stable.stage == null && stable.table == table
             && stable.pending_table == null && empty.table == null && empty.pending_table == null
-            && empty.stage == null && empty.storage == null && *payload == 29
+            && empty.stage == null && *payload == 29
             && entity_component_published(stable, a) == component);
         view = entity_view_open(root);
         query = entity_view_tables(view, &terms[0], 1);
@@ -888,7 +888,7 @@ fn reserve_pooled_indexes(): void {
             var node = nodes[i];
             check(entity_component_add(node, kind) != null);
             if !spill { continue; }
-            check(node.pooled_components && node.table == table && node.component_capacity > k);
+            check(node.pooled_components && node.table == table && convert(usize, node.component_capacity) > k);
             var page = entity_owned_page(bits(u8*, node.components));
             var prior = pages;
             while prior != null && prior != page { prior = prior.owned_next; }

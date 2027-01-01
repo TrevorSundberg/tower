@@ -30,6 +30,22 @@ fn always_returns(): i32 {
     }
 }
 
+// A function may change its parameters. The caller's loop still passes the same values in every round.
+fn changed_copies(values: i32*, at: i32, more: i32): i32 {
+    var first = values[at];
+    at += 100;
+    more += at;
+    values = values + 1;
+    return first + more + values[0];
+}
+fn same_arguments(values: i32[4]*, scale: i32): i32 {
+    var second = &(*values)[1];
+    var more = scale * 3;
+    var sum = 0;
+    for (var i = 0; i < 2; i++) { sum += changed_copies(second, i, more); }
+    return sum;
+}
+
 fn control_tests(): i32 {
     match next() {
         0 => {
@@ -157,6 +173,11 @@ fn control_tests(): i32 {
     good = calls == 6;
     if !good {
         return 21;
+    }
+    var values: i32[4] = {1, 2, 3, 4};
+    good = same_arguments(&values, 10) == 272;
+    if !good {
+        return 23;
     }
     // Quoted generated-looking names remain ordinary user bindings.
     var `control value 0` = 42;

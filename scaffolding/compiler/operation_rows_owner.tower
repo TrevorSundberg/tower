@@ -1,0 +1,28 @@
+import tower;
+import component_kinds;
+import operation_body;
+import world;
+import .library.entities;
+import .library.entity_types;
+import .library.work_budget_types;
+
+// The side of operation_rows.tower that knows the compiler's world.
+
+export fn operation_rows_set(function: Entity*, rows: Body*): WorkBudgetError {
+    if function.store.views != 0 { return WorkBudgetError.Busy; }
+    var error: WorkBudgetError;
+    var held = bits(Body*, compiler_world_component_result(compiler_node_world(function), function, CompilerRows, &error));
+    if held == null || held == rows { return error; }
+    body_dispose(held);
+    *held = *rows;
+    *rows = default;
+    return WorkBudgetError.None;
+}
+
+export fn operation_rows_drop(function: Entity*): WorkBudgetError {
+    if compiler_node_get(function, CompilerRows) == null { return WorkBudgetError.None; }
+    return entity_component_remove_result(function, compiler_node_type(function, CompilerRows));
+}
+
+// The world calls it when the entity or the component goes.
+export fn operation_rows_dispose(rows: Body*): void { body_dispose(rows); }

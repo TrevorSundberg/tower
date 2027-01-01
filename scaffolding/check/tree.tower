@@ -17,6 +17,7 @@ import library.vector;
 import digests;
 import {first_compiler, llvm} from downloads;
 import engine;
+import {fetch_tool} from fetch;
 import first_run;
 import {read_machines} from machines;
 import order;
@@ -58,7 +59,14 @@ struct Place {
     names: vector(u8*);
     copy: u8*;                  // a folder in {build}, and where it goes when everything passed
     copy_to: u8*;
+    renew: bool;
+    stop: bool;
+    stopped: bool;              // somebody has ended it, see stop_check
 }
+
+// A list in Git that the check makes, and the step that makes it. See area_engines.tower.
+var RenewedStep: u8* = "engines/generated_code.tsv";
+var RenewedList: u8* = "/scaffolding/check/generated_code.tsv";
 
 struct GitRun { process: ChildProcess; output: u8*; errors: u8*; }
 
@@ -450,23 +458,20 @@ fn open_engine(opened: Opened*, state: u8*, tree: u8*): bool {
     opened.engine.shared.look = mark.look;
     return true;
 }
-// Makes one of the two programs of the files under test in a folder of its own, unless it is there:
-// the check program, or the one with the rows. LLVM comes first, because the compiler needs it. The
-// program that runs now downloads it. `self` is its path, or null for the one of these files.
-fn make_program(state: u8*, tree: u8*, name: u8*, folder: u8*, self: u8*): i32 {
+// Makes the two programs of the files under test, unless they are there: the check program, and the
+// one with the rows. Both at once, because nothing else can begin before. LLVM comes first, because
+// the compiler needs it. The program that runs now downloads it. `self` is its path. It is null in
+// the check program of these files, which makes only the other one.
+fn make_programs(state: u8*, tree: u8*, self: u8*): i32 {
     var opened: Opened = default;
     var check = &opened.check;
     if !common_values(check, state) { return 2; }
-    set(check, "build", folder);
-    set(check, "program", name);
+    set(check, "build", self != null ? "{state}/program" : "{state}/table");
     if self != null { set(check, "self", self); }
     llvm(check);
     first_compiler(check);
-    var line: TextBuilder = default; defer line.dispose();
-    line.text("{first} {scaffolding}/check/{program}.tower -o {build}/{program}{exe} --foundation {scaffolding}/foundation.tower");
-    line.text(" --providers {scaffolding}/host/{tool-targets}.tower --cc {clang} --depfile {build}/{program}.d");
-    if check.system == CheckSystem.Windows { line.text(" --link {first-folder}/lib/kernel32.lib"); }
-    step(check, {name: "{program} program", run: check_copy(line.span()), makes: "{program}{exe}", depfile: "{build}/{program}.d", ..default});
+    if self != null { own_program(check, "check", "{state}/program"); }
+    own_program(check, "table", "{state}/table");
     if !open_engine(&opened, state, tree) { return 2; }
     // The program that somebody has started may not be of these files. It answers for itself.
     if self != null { opened.engine.shared.engine = file_digest(&opened.files, file_number(&opened.files, self)); }
@@ -475,14 +480,27 @@ fn make_program(state: u8*, tree: u8*, name: u8*, folder: u8*, self: u8*): i32 {
     if !results_close(&opened.results) { say_line("Cannot write into ", state, ""); return 2; }
     return status;
 }
+fn own_program(check: Check*, name: u8*, folder: u8*): void {
+    set(check, "program", name);
+    set(check, "place", folder);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{first} {scaffolding}/check/{program}.tower -o {place}/{program}{exe} --foundation {scaffolding}/foundation.tower");
+    line.text(" --providers {scaffolding}/host/{tool-targets}.tower --cc {clang} --depfile {place}/{program}.d");
+    if check.system == CheckSystem.Windows { line.text(" --link {first-folder}/lib/kernel32.lib"); }
+    step(check, {name: "{program} program", run: check_copy(line.span()), makes: "{place}/{program}{exe}", depfile: "{place}/{program}.d", ..default});
+}
 // Fills the table with the rows of the files under test, which a program of their own prints. It is
 // optimized: that takes as long again, but then the tables of all systems need a tenth of the time.
 // The result is 0, or the exit status of a check that ends here.
 fn own_table(check: Check*, state: u8*, tree: u8*): i32 {
-    var status = make_program(state, tree, "table", "{state}/table", null);
-    if status != 0 { return status; }
     this_system(check);
     var program = plain_text(state, check.system == CheckSystem.Windows ? "/table/table.exe" : "/table/table"); defer free(program);
+    var status: i32 = 0;
+    // An older program has started this one and has not made it.
+    if !span_equal(getenv_or("TOWER_CHECK_TABLE", ""), program) {
+        status = make_programs(state, tree, null);
+        if status != 0 { return status; }
+    }
     var output = plain_text(state, "/git/rows"); defer free(output);
     var words: u8*[4] = {program, state, check.no_cards ? "--no-cards" : null, null};
     var options: ProcessOptions = default;
@@ -535,7 +553,7 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     // .githooks/check gives it this name, and tower --run the other one.
     var self = plain_text(own.data, "/check.exe");
     if !file_exists(self) { self = plain_text(own.data, place.system == CheckSystem.Windows ? "/program.exe" : "/program"); }
-    var status = make_program(place.state, tree.data, "check", "{state}/program", self);
+    var status = make_programs(place.state, tree.data, self);
     if status != 0 { return status == 1 ? TreeVerdict.Failed : TreeVerdict.Stopped; }
 
     // The rest is up to the check program of these files.
@@ -551,24 +569,60 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     foreach (var name in &place.names) { add_text(&words, name); }
     add_text(&words, null);
     var inner: ChildProcess = default;
-    var options: ProcessOptions = {tree: true, ..default};
+    var environment: Environment = default; defer environment.dispose();
+    var table = place_path(place, place.system == CheckSystem.Windows ? "/table/table.exe" : "/table/table"); defer free(table);
+    if !environment.inherit() || !environment.change(plain_text("TOWER_CHECK_TABLE=", table)) { no_memory(); }
+    var options: ProcessOptions = {tree: true, environment: environment.list(), ..default};
     if !process_open(&inner, words.data, &options) { say_line("Cannot start ", program, ""); return TreeVerdict.Stopped; }
-    var asked = clock_now();
+    var asked = clock_now(); var main_moved = false;
     while moved != null && !process_ended(&inner) {
         thread_sleep_until(clock_now() + Second / 10);
         if clock_now() - asked < 3 * Second { continue; }
         asked = clock_now();
-        if moved(context) { write_file(stop, "stop"); moved = null; }
+        if moved(context) { write_file(stop, "moved"); moved = null; main_moved = true; }
     }
     if !process_wait(&inner) { say_line("Cannot wait for ", program, ""); return TreeVerdict.Stopped; }
     if whole_check(place) && (inner.status == 0 || inner.status == 1) { write_file(whole, ""); }
     match inner.status {
         0 => { return place.copy == null || copy_made(place) ? TreeVerdict.Passed : TreeVerdict.Stopped; }
-        3 => { return TreeVerdict.Moved; }
+        3 => { place.stopped = !main_moved; return main_moved ? TreeVerdict.Moved : TreeVerdict.Stopped; }
         1 => { return TreeVerdict.Failed; }
         2 => { return TreeVerdict.Stopped; }
         _ => { say_ended("The check program failed: ", program, inner.status); return TreeVerdict.Stopped; }
     }
+}
+
+// --stop: the check that runs for this clone starts nothing new, and this waits for what it has begun. With --tree, what
+// needs a file that is different there ends at once. look_at_stop in engine.tower does both.
+fn stop_check(place: Place*, clone: u8*, next: ByteBuffer*): i32 {
+    if !find_state(place) { return 2; }
+    var lock_path = place_path(place, "/lock"); var stop = place_path(place, "/stop"); defer { free(lock_path); free(stop); }
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if !bytes_append(&text, "stop\n", strlen("stop\n")) { no_memory(); }
+    if next.length != 0 && !list_changed(place, clone, next.data, &text) { return 2; }
+    for (var asked = false;; asked = true) {
+        var error = file_lock(lock_path, false, &place.lock);
+        if error == 0 { file_unlock(place.lock); say_line(asked ? "It has ended" : "No check of this clone is running", "", ""); return 0; }
+        if error != convert(u32, FileError.Denied) { say_line("Cannot lock ", lock_path, ""); return 2; }
+        if !asked {
+            if file_write_atomic(stop, text.data, text.length) != 0 { say_line("Cannot write ", stop, ""); return 2; }
+            say_line("The check of this clone starts nothing new. Waiting for what it has begun.", "", "");
+        } else if !file_exists(stop) { say_line("It has ended, and another one runs", "", ""); return 0; }
+        thread_sleep_until(clock_now() + Second / 4);
+    }
+}
+// The files that differ between the tree under test and the next one, each in a line.
+fn list_changed(place: Place*, clone: u8*, next: u8*, text: ByteBuffer*): bool {
+    var mark: FilesMark = default; var list: ByteBuffer = default; defer { bytes_dispose(&mark.text); bytes_dispose(&list); }
+    read_mark(place, &mark);
+    if mark.tree.length == 0 { return true; }       // it only begins
+    var now = check_copy(mark.tree); defer free(now);
+    var words: u8*[9] = {"git", "diff-tree", "-r", "-z", "--no-renames", "--name-only", now, next, null};
+    var run: GitRun = default;
+    if !git_start(place, &run, &words[0], clone, null, "/git/stop.txt") || !git_finish(place, &run, &words[0], &list) { return false; }
+    for (var i: usize = 0 .. list.length) { if list.data[i] == 0 { list.data[i] = b'\n'; } }
+    if !bytes_append(text, list.data, list.length) { no_memory(); }
+    return true;
 }
 
 // The complete check of a tree that is in a repository. Prints its own report.
@@ -710,8 +764,49 @@ fn copy_made(place: Place*): bool {
     return error == 0;
 }
 
+// --program WORDS: the compiler beside this program works with these words. .githooks/check has the program of its clone made
+// like that, which can be much newer than this one from the published archive. So the words and the files that they name are
+// its own. It may not start Git, because a hook has another index.
+fn start_compiler(words: vector(u8*)*): i32 {
+    var check: Check = default; var own: ByteBuffer = default; var all: vector(u8*) = default; var environment: Environment = default;
+    defer { bytes_dispose(&own); vector_dispose(&all); environment.dispose(); }
+    if !executable_directory(&own) || !common_values(&check, own.data) { say_line("This program can't find its own folder", "", ""); return 2; }
+    set(&check, "given-first", own.data);
+    llvm(&check);
+    first_compiler(&check);
+    // The compiler needs LLVM, and every check on this computer uses the same download.
+    foreach (var &download in &check.steps) {
+        if !directory_exists(value_of(&check, "llvm")) { say_line("Downloading LLVM into ", value_of(&check, "llvm"), ""); }
+        var behind: vector(u8*) = default; defer vector_dispose(&behind);
+        for (var i: usize = 2 .. download.words.length) { add_text(&behind, download.words.data[i]); }
+        if fetch_tool(&behind) != 0 { return 2; }
+    }
+    filled_words(&check, null, "{first}", "", &all);
+    for (var i: usize = 1 .. words.length) { add_text(&all, words.data[i]); }
+    filled_words(&check, null, check.system == CheckSystem.Windows ? "--cc {clang} --link {first-folder}/lib/kernel32.lib" : "--cc {clang}", "", &all);
+    add_text(&all, null);
+    if !environment.inherit() || !environment.change(plain_text("PATH=", step_path(&check)))
+        || (check.system != CheckSystem.Windows && !environment.change(value_of(&check, "first-needs"))) { no_memory(); }
+    var options: ProcessOptions = {environment: environment.list(), tree: true, ..default};
+    var compiler: ChildProcess = default;
+    if !process_open(&compiler, all.data, &options) || !process_wait(&compiler) { say_line("Cannot start ", all.data[0], ""); return 2; }
+    return compiler.status;
+}
+
+// Puts the list into the clone.
+fn list_renewed(place: Place*, clone: u8*): bool {
+    var new: ByteBuffer = default; var old: ByteBuffer = default; defer { bytes_dispose(&new); bytes_dispose(&old); }
+    var made = plain_text(place_path(place, "/build/"), RenewedStep); var path = plain_text(clone, RenewedList);
+    var error = file_read_all(made, 1 << 30, &new);
+    if error == 0 && file_read_all(path, 1 << 30, &old) == 0 && bytes_compare(new.data, new.length, old.data, old.length) == 0 { say_line("This list is up to date: ", path, ""); return true; }
+    if error == 0 { error = file_write_atomic(path, new.data, new.length); }
+    say_line(error == 0 ? "Made anew: " : "Cannot make anew: ", path, error == 0 ? "" : plain_text(": ", file_error_text(error)));
+    return error == 0;
+}
+
 // The files of the clone that this program was started in. words: what follows its name.
 fn check_files(words: vector(u8*)*): i32 {
+    if words.length > 1 && words.data[0] == "--program" { return start_compiler(words); }
     var place: Place = default;
     var tree: ByteBuffer = default;
     for (var i: usize = 0 .. words.length) {
@@ -721,6 +816,8 @@ fn check_files(words: vector(u8*)*): i32 {
         else if word == "--no-cards" { place.no_cards = true; }
         else if word == "--list" { place.list = true; }
         else if word == "--times" { place.times = true; }
+        else if word == "--renew" { place.renew = true; add_text(&place.names, RenewedStep); }
+        else if word == "--stop" { place.stop = true; }
         else if word == "--tree" && i + 1 < words.length {
             i++;
             if !bytes_append(&tree, words.data[i], strlen(words.data[i]) + 1) { no_memory(); }
@@ -729,7 +826,7 @@ fn check_files(words: vector(u8*)*): i32 {
             i++;
             place.copy = words.data[i];
         } else if word[0] == b'-' {
-            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--no-cards] [--list] [--times] [--tree ID] [--copy MADE=FOLDER] [NAME...]");
+            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--no-cards] [--list] [--times] [--renew] [--stop] [--tree ID] [--copy MADE=FOLDER] [NAME...]");
             return 2;
         } else { add_text(&place.names, word); }
     }
@@ -739,10 +836,10 @@ fn check_files(words: vector(u8*)*): i32 {
     place.repository = find_repository(null, &clone);
     if place.repository == null { say_line("Start this in a clone of the repository", "", ""); return 2; }
     if place.copy != null && !nobody_works_in(place.copy_to) { say_line("--copy replaces a whole folder. So this one has to be missing, empty or ignored by Git: ", place.copy_to, ""); return 2; }
+    if place.stop { return stop_check(&place, clone.data, &tree); }
     match run_check(&place, clone.data, &tree, null, null) {
-        TreeVerdict.Passed => { return 0; }
+        TreeVerdict.Passed => { return !place.renew || list_renewed(&place, clone.data) ? 0 : 2; }
         TreeVerdict.Failed => { return 1; }
-        TreeVerdict.Moved => { return 3; }
-        _ => { return 2; }
+        _ => { return place.stopped ? 3 : 2; }
     }
 }

@@ -8,8 +8,10 @@ import .library.text_builder;
 import .cornerstone.lean;
 import .cornerstone.lean.kernel;
 import .cornerstone.lean.literal;
+import .cornerstone.lean.nat_functions;
 import .cornerstone.lean.terms;
 import .tools.lean_replay;
+import lean_functions;
 
 // lean_reader EXPORT
 //
@@ -166,7 +168,8 @@ fn check_nesting(shape: u8*, last: u8*, compare: bool, levels: u64, status: i32,
 
 // Numbers of more than 64 bits have a table of their own. Here the lane takes them from the
 // input and keeps its answer. The definition of the operation is not in question.
-fn check_wide_number(operation: u8*, left: u8*, right: u8*, answer: u8*): bool {
+fn check_wide_number(f: NatFunction, left: u8*, right: u8*, answer: u8*): bool {
+    var operation = nat_label(convert(usize,f));
     var input: TextBuilder = default; defer input.dispose();
     input.text("{\"meta\":{\"format\":{\"version\":\"3.1.0\"}}}\n{\"il\":1,\"succ\":0}\n{\"ie\":0,\"sort\":1}\n");
     input.text("{\"in\":1,\"str\":{\"pre\":0,\"str\":\"Nat\"}}\n{\"in\":2,\"str\":{\"pre\":1,\"str\":\"").text(operation).text("\"}}\n");
@@ -179,30 +182,30 @@ fn check_wide_number(operation: u8*, left: u8*, right: u8*, answer: u8*): bool {
         puts(k.result.reason); return false;
     }
     var first = k.expressions.data[1];
-    var found = wide_nat(&lane,first,k.expressions.data[2],k.names.data[2]);
+    var found = wide_nat(&lane,first,k.expressions.data[2],f);
     if found != 0 && convertible(&lane,found,k.expressions.data[3])
         && (strcmp(left,answer) == 0 || !convertible(&lane,found,first)) { return true; }
     puts(operation); puts(lane.result.reason);
     return false;
 }
 fn check_wide_numbers(): bool {
-    return check_wide_number("add","18446744073709551615","1","18446744073709551616")
-        && check_wide_number("add","18446744073709551616","18446744073709551616","36893488147419103232")
-        && check_wide_number("sub","18446744073709551616","1","18446744073709551615")
-        && check_wide_number("sub","5","18446744073709551616","0")
-        && check_wide_number("mul","4294967296","4294967296","18446744073709551616")
-        && check_wide_number("div","340282366920938463463374607431768211456","18446744073709551616","18446744073709551616")
-        && check_wide_number("div","18446744073709551616","0","0")
-        && check_wide_number("mod","340282366920938463463374607431768211457","18446744073709551616","1")
-        && check_wide_number("mod","18446744073709551616","0","18446744073709551616")
-        && check_wide_number("gcd","340282366920938463463374607431768211456","55340232221128654848","18446744073709551616")
-        && check_wide_number("land","36893488147419103231","18446744073709551616","18446744073709551616")
-        && check_wide_number("lor","18446744073709551616","1","18446744073709551617")
-        && check_wide_number("xor","18446744073709551617","18446744073709551616","1")
-        && check_wide_number("shiftLeft","1","64","18446744073709551616")
-        && check_wide_number("shiftRight","18446744073709551616","64","1")
-        && check_wide_number("shiftRight","18446744073709551616","18446744073709551616","0")
-        && check_wide_number("pow","2","128","340282366920938463463374607431768211456");
+    return check_wide_number(NatFunction.Add,"18446744073709551615","1","18446744073709551616")
+        && check_wide_number(NatFunction.Add,"18446744073709551616","18446744073709551616","36893488147419103232")
+        && check_wide_number(NatFunction.Sub,"18446744073709551616","1","18446744073709551615")
+        && check_wide_number(NatFunction.Sub,"5","18446744073709551616","0")
+        && check_wide_number(NatFunction.Mul,"4294967296","4294967296","18446744073709551616")
+        && check_wide_number(NatFunction.Div,"340282366920938463463374607431768211456","18446744073709551616","18446744073709551616")
+        && check_wide_number(NatFunction.Div,"18446744073709551616","0","0")
+        && check_wide_number(NatFunction.Mod,"340282366920938463463374607431768211457","18446744073709551616","1")
+        && check_wide_number(NatFunction.Mod,"18446744073709551616","0","18446744073709551616")
+        && check_wide_number(NatFunction.Gcd,"340282366920938463463374607431768211456","55340232221128654848","18446744073709551616")
+        && check_wide_number(NatFunction.Land,"36893488147419103231","18446744073709551616","18446744073709551616")
+        && check_wide_number(NatFunction.Lor,"18446744073709551616","1","18446744073709551617")
+        && check_wide_number(NatFunction.Xor,"18446744073709551617","18446744073709551616","1")
+        && check_wide_number(NatFunction.ShiftLeft,"1","64","18446744073709551616")
+        && check_wide_number(NatFunction.ShiftRight,"18446744073709551616","64","1")
+        && check_wide_number(NatFunction.ShiftRight,"18446744073709551616","18446744073709551616","0")
+        && check_wide_number(NatFunction.Pow,"2","128","340282366920938463463374607431768211456");
 }
 
 fn lean_reader(): bool {
@@ -214,6 +217,7 @@ fn lean_reader(): bool {
         || !check_nesting("lam","\"bvar\":99999",false,100000,2,"nesting limit")
         || !check_nesting("forallE","\"sort\":1",true,60000,1,"declaration type mismatch")
         || !check_wide_numbers()
+        || !lean_functions()
         || !check_dependency(51,48,0,"checked")
         || !check_dependency(51,50,1,"cyclic declaration")
         || !check_dependency(48,49,1,"declaration type mismatch")

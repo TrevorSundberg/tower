@@ -7,18 +7,14 @@ import steps;
 // The comments that name the sources of code from other projects. docs/ported-code.md explains
 // them. The program looks at every file, so that nobody has to list new folders with ports.
 fn area_upstream(check: Check*): void {
-    var modules: u8*[5] = {"source_text", "projects", "comments", "lock", "notices"};
-    foreach (var &module in &modules) {
-        set(check, "module", *module);
-        module_tests(check, "upstream/{module}", "upstream/{module}_test.tower", "passed for");
-    }
+    modules_tests(check, "upstream/tests of its modules", "upstream", "source_text projects comments lock notices", "");
     tool(check, "upstream/upstream", "tools/upstream.tower");
     step(check, {name: "upstream/sources of this repository", run: "{build}/upstream/upstream{exe} check {repo}", reads: "{repo}",
         shows: "files name a source.", ..default});
     wrong_comments(check);
     // Every library that the download of some system has.
     notices_for(check, "upstream/notices.txt",
-        "LLVM-C.dll zlib.dll zstd.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll libLLVM.so.19.1 libstdc++.so.6 libgcc_s.so.1 libz.so.1 libzstd.so.1 libxml2.so.2 libiconv.so.2 liblzma.so.5 libc++.1.dylib");
+        "LLVM-C.dll libLLVM.so.19.1 libstdc++.so.6 libgcc_s.so.1 libz.so.1 libzstd.so.1 libxml2.so.2 libiconv.so.2 liblzma.so.5 libc++.1.dylib");
     notices_named(check, "upstream/notices.txt", "{scaffolding}");
     step(check, {name: "upstream/notices for an unknown library", run: "{build}/upstream/upstream{exe} notices {repo} libnew.so.1", status: 1, reads: NoticesRead,
         prints: "Whose library is libnew.so.1? Read its license, and add it to `shipped` in upstream/projects.tower.", ..default});

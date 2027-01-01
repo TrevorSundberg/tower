@@ -8,7 +8,6 @@ import elf_types;
 import wasm_bytes;
 import .library.vector;
 
-enum PeDirectory: u64 { Export = 0, Import = 1, Resource = 2, Exception = 3, Relocation = 5, Iat = 12 }
 var PeDirectoryCount: u64 = 16;
 var PeDosMagic: u64 = 23117;
 var PeExecutableLarge: u64 = 34;

@@ -161,7 +161,7 @@ fn validated_sweep_pose(transforms: CrudeTransformStore*, entities: CrudeEntityS
     // column for the current table and kind, always at this owner's row.
     var local: CrudeTransform;
     if column.kind == transforms.rows.kind.entity && column.table != null && column.table == node.table {
-        local = bits(SwitchableValue(CrudeTransform)*, entity_component_data(column.data[node.table_row])).value;
+        local = bits(SwitchableValue(CrudeTransform)*, entity_component_data(column.data[convert(usize, node.table_row)])).value;
     } else { local = lookup.view_component(column, node, transforms.rows.kind).value; }
     if entities.parents[id.index] < 0 { return local; }
     var parent = crude_entity_store_parent(entities, id);
@@ -188,7 +188,7 @@ fn refresh_static_circles(rows: EntityQuery, first: usize, group: SweepWorldGrou
         if node.stage != null || node.table != ids.table { break; }
         var row = bits(SwitchableValue(StaticCircleShape)*, entity_component_data(cell));
         if !row.enabled { break; }
-        var at = node.table_row;
+        var at = convert(usize, node.table_row);
         var id = *bits(CrudeEntityHandle*, entity_component_data(ids.data[at]));
         if !crude_entity_store_is_valid(entities, id) || !entities.enabled[id.index] || id.index > 32767 ||
             id.index >= slots.length || slots.data[id.index] != node || entities.parents[id.index] >= 0 { break; }
@@ -524,7 +524,7 @@ fn gather_point_run(rows: EntityQuery, first: usize, output: SweepPointInput*,
         var cell = rows.data[i];
         var node = entity_component_owner(cell);
         if node.stage != null || node.table != ids.table { break; }
-        var at = node.table_row;
+        var at = convert(usize, node.table_row);
         var id = *bits(CrudeEntityHandle*, entity_component_data(ids.data[at]));
         if !crude_entity_store_is_valid(entities, id) || !entities.enabled[id.index] ||
             id.index >= slots.length || slots.data[id.index] != node || entities.parents[id.index] >= 0 { break; }

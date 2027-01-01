@@ -24,7 +24,9 @@ struct ExecutionFixtureAccess {
 struct ExecutionSession {
     machine: IMState;
     program: SemanticProgram;
-    fast: void*;
+    // What runs the program. The graph interpreter does if both are null.
+    bytecode: void*;   // Written from rows. The fastest, and nobody can record it.
+    fast: void*;       // Runs that are recorded and repaired.
     error: work_vector(u8);
     output: work_vector(u8);
     started: bool;
@@ -69,6 +71,12 @@ extern fn interpreter_storage_dispose(machine: IMState*): void;
 
 extern fn interpreter_step(machine: IMState*, budget: usize): void;
 
+extern fn bytecode_engine_create(machine: IMState*, workers: usize): void*;
+
+extern fn bytecode_engine_dispose(run: void*): void;
+
+extern fn bytecode_engine_step(machine: IMState*, run: void*, budget: usize): void;
+
 extern fn fast_interpreter_create(machine: IMState*): void*;
 
 extern fn fast_interpreter_dispose(fast: void*): void;
@@ -81,6 +89,9 @@ extern fn bytes_assign_text(out: ByteBuffer*, text: u8*, length: usize): bool;
 
 fn execution_session_close(execution: ExecutionSession*): void {
     execution_graph_temporal_close(execution.graph_temporal);
+    if execution.bytecode != null {
+        bytecode_engine_dispose(execution.bytecode);
+    }
     if execution.fast != null {
         fast_interpreter_dispose(execution.fast);
     }
@@ -225,14 +236,25 @@ fn execution_session_start(execution: ExecutionSession*): bool {
     return !execution.machine.failed;
 }
 
+// Before the first instruction: from now on bytecode runs the program.
 fn execution_session_fast(execution: ExecutionSession*): bool {
-    if execution.graph_temporal != null || execution.machine.steps != 0 || !execution_session_start(execution) {
-        return false;
+    if execution.fast != null || execution.machine.temporal != null || !execution_session_unstarted(execution) { return false; }
+    if execution.bytecode == null {
+        execution.bytecode = bytecode_engine_create(&execution.machine, 1);
     }
+    return execution.bytecode != null;
+}
+
+// The same with the interpreter that can record what it does.
+fn execution_session_recorder(execution: ExecutionSession*): bool {
+    if execution.bytecode != null || !execution_session_unstarted(execution) { return false; }
     if execution.fast == null {
         execution.fast = fast_interpreter_create(&execution.machine);
     }
     return execution.fast != null;
+}
+fn execution_session_unstarted(execution: ExecutionSession*): bool {
+    return execution.graph_temporal == null && execution.machine.steps == 0 && execution_session_start(execution);
 }
 
 // Bind once before the first instruction. Only the root frame has a stable
@@ -240,6 +262,7 @@ fn execution_session_fast(execution: ExecutionSession*): bool {
 fn execution_session_trace_region(execution: ExecutionSession*, region: TemporalRegion*): bool {
     if region == null || region.size == 0 || region.events == null || region.length != 0
         || execution.machine.temporal != null || execution.machine.selective != null || execution.machine.steps != 0
+        || execution.bytecode != null
         || !execution_session_start(execution) { return false; }
     var end = convert(u64, execution.machine.stack);
     if region.base < convert(u64, InterpreterRootBase) || region.base > end
@@ -253,7 +276,10 @@ fn execution_session_step(execution: ExecutionSession*, budget: usize): void {
     if !execution_session_start(execution) {
         return;
     }
-    if execution.fast != null {
+    if execution.bytecode != null {
+        bytecode_engine_step(&execution.machine, execution.bytecode, budget);
+    }
+    else if execution.fast != null {
         fast_interpreter_step(&execution.machine, execution.fast, budget);
     }
     else {

@@ -50,6 +50,19 @@ fn BitSet_next(set: BitSet*, from: u32): u32 {
     }
     return convert(u32, at) * 64 + trailing_zeros_u64(word);
 }
+// The first number from this one on that is not in the set, or the limit if there is none.
+fn BitSet_next_missing(set: BitSet*, from: u32): u32 {
+    if from >= set.limit { return set.limit; }
+    var at = convert(usize, from >> 6);
+    var word = ~set.words.data[at] & (maxof(u64) << convert(u64, from & 63));
+    while word == 0 {
+        at++;
+        if at == set.words.length { return set.limit; }
+        word = ~set.words.data[at];
+    }
+    var found = convert(u32, at) * 64 + trailing_zeros_u64(word);
+    return found < set.limit ? found : set.limit;
+}
 fn BitSet_count(set: BitSet*): u32 {
     var count: u32 = 0;
     foreach (var word in &set.words) { count += population_count_u64(word); }

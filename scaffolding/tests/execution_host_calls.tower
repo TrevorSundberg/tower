@@ -1,0 +1,147 @@
+import tower;
+import execution_support;
+import frontend_units;
+import .compiler.execution_session;
+import .compiler.foundation_types;
+import .compiler.interpreter_types;
+import .library.vector;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_vector_types;
+
+extern fn bytecode_engine_create_functions(m: IMState*, functions: void**, count: usize): void*;
+extern fn bytecode_engine_call(m: IMState*, run: void*, function: void*, arguments: u64*): void;
+extern fn bytecode_engine_outside(run: void*, number: usize): void*;
+
+// Functions that a host calls one by one, in its own memory. This is how a module runs that was
+// edited while its program runs. Here the test is the host, and has the variables of the module
+// (tests/host_module.tower).
+enum HostFunction: u32 { First, Add, Name, Inner, Outer, Divide, Deep, Wide, Mix, Count }
+var HostStackBytes: usize = 4096;
+struct HostModule {
+    memory: IMHostMemory;
+    budget: WorkBudget;
+    run: void*;              // What bytecode_engine_create_functions has made.
+    functions: void*[HostFunction.Count];
+    variables: u64[16];
+    stack: u64[HostStackBytes / sizeof(u64)];
+    running: IMState*;       // The call that waits for the host.
+    texts: usize;            // How often the engine asked where a text is.
+    message: u8[80];         // Why the last call failed.
+}
+struct HostPair { first: i32; second: i64; }
+
+fn host_module(context: void*): HostModule* { return bits(HostModule*, context); }
+fn host_address(pointer: void*): u64 { return convert(u64, bits(usize, pointer)); }
+fn host_variable(context: void*, offset: usize): u64 { return host_address(&host_module(context).variables[0]) + offset; }
+// The program's own text. The module uses an equal one, and gets this address for it.
+fn host_words(): u8* { return "a text"; }
+fn host_text(context: void*, node: void*): u64 {
+    host_module(context).texts++;
+    execution_check(sem_get(node).name.length == strlen(host_words()), "the text of the module");
+    return host_address(host_words());
+}
+fn host_allocate(context: void*, count: usize): u64 { return host_address(alloc(u8, count)); }
+fn host_release(context: void*, address: u64): void { free(bits(u8*, convert(usize, address))); }
+fn host_reallocate(context: void*, address: u64, count: usize): u64 { return host_address(realloc(u8, bits(u8*, convert(usize, address)), count)); }
+
+// What `again` does: the host calls the module in turn. A negative number is for the one that fails.
+fn host_again(session: ExecutionSession*, node: void*, arguments: u64*, count: usize, result: u64*): bool {
+    var host = host_module(session.machine.host.context);
+    var value = bits(i32, convert(u32, arguments[0]));
+    execution_check(count == 1, "again has one argument");
+    if value < 0 {
+        execution_check(host_call(host, HostFunction.Divide, 0, 0) == 0 && strcmp(&host.message[0], "Division by zero") == 0, "a call inside of another one fails alone");
+        *result = 7;
+    } else { *result = host_call(host, HostFunction.Inner, arguments[0], 0) * 2; }
+    return true;
+}
+fn host_call(host: HostModule*, function: HostFunction, first: u64, second: u64): u64 {
+    var arguments: u64[2] = {first, second};
+    return host_call_words(host, function, &arguments[0]);
+}
+fn host_call_words(host: HostModule*, function: HostFunction, arguments: u64*): u64 {
+    var session: ExecutionSession = default;
+    var m = &session.machine;
+    m.host = &host.memory; m.budget = &host.budget;
+    m.stack = host.running == null ? bits(usize, &host.stack[0]) : host.running.stack;
+    m.stack_limit = bits(usize, &host.stack[0]) + HostStackBytes;
+    session.foreign_call = host_again;
+    var below = host.running;
+    host.running = m;
+    bytecode_engine_call(m, host.run, host.functions[convert(u32, function)], arguments);
+    host.running = below;
+    execution_check(m.done, "a call ends");
+    host.message[0] = 0;
+    if m.failed {
+        execution_check(session.error.length < sizeof(decltype(host.message)), "length of a message");
+        copy(&host.message[0], session.error.data, session.error.length);
+        host.message[session.error.length] = 0;
+    }
+    var result = m.entry_result;
+    execution_session_close(&session);
+    return result;
+}
+fn host_signed(value: u64): i32 { return bits(i32, convert(u32, value)); }
+
+fn execution_host_calls(modules: void*, root: u8*): void {
+    var source: vector(u8) = default; defer vector_dispose(&source);
+    units_read(root, "/tests/host_module.tower", &source);
+    var program: ExecutionSession = default;
+    defer execution_session_close(&program);
+    execution_compile(&program, source.data, convert(u32, sizeof(usize)), modules);
+    var host: HostModule;
+    fill(&host, 0, sizeof(HostModule));
+    execution_check(work_budget_init(&host.budget, 1, 1048576, 1), "budget of a module");
+    var names: u8*[HostFunction.Count] = {"first", "add", "name", "inner", "outer", "divide", "deep", "wide", "mix"};
+    foreach (var function in &program.program.functions) {
+        for (var i: usize = 0 .. countof(names)) { if strcmp(sem_get(function).name.data ?? "", names[i]) == 0 { host.functions[i] = function; } }
+    }
+    host.memory = {frame_limit: 50, context: bits(void*, &host), global: host_variable, literal: host_text,
+        allocate: host_allocate, release: host_release, reallocate: host_reallocate, ..default};
+    var counter = bits(i32*, convert(usize, host_variable(bits(void*, &host), 0)));
+    *counter = 5;
+    var preparation: ExecutionSession = default;
+    preparation.program.pointer_bytes = convert(u32, sizeof(usize));
+    preparation.machine.host = &host.memory; preparation.machine.budget = &host.budget;
+    host.run = bytecode_engine_create_functions(&preparation.machine, &host.functions[0], countof(names));
+    if host.run == null { puts(preparation.error.data ?? "no message"); }
+    execution_check(host.run != null, "the functions are prepared");
+    execution_session_close(&preparation);
+    var outside = bytecode_engine_outside(host.run, 0);
+    execution_check(outside != null && strcmp(sem_get(outside).name.data, "again") == 0 && bytecode_engine_outside(host.run, 1) == null,
+        "a host sees what the module calls outside");
+
+    var pair: HostPair = {first: -3, second: 40};
+    execution_check(host_signed(host_call(&host, HostFunction.First, host_address(&pair), 0)) == -3, "read the memory of the host");
+    execution_check(host_call(&host, HostFunction.Add, host_address(&pair), 2) == 252 && host_call(&host, HostFunction.Add, host_address(&pair), 2) == 308
+        && pair.second == 44 && *counter == 7, "write the memory of the host and the variables of the module");
+    var text = host_call(&host, HostFunction.Name, 0, 0);
+    execution_check(text == host_address(host_words()) && text == host_call(&host, HostFunction.Name, 0, 0) && host.texts == 1, "a text stays where it is");
+    execution_check(host_call(&host, HostFunction.Inner, 41, 0) == 42 && host_call(&host, HostFunction.Outer, 4, 0) == 4082, "the host calls back into the module");
+    execution_check(host_signed(host_call(&host, HostFunction.Outer, 4294967294, 0)) == -1993, "a call goes on after one inside of it has failed");
+    var a: u8[3] = {1, 2, 255}; var b: i16[3] = {-5, 6, 7}; var c: u32[3] = {1, 2, 2147483649}; var d: i64[3] = {-1, 5, 9};
+    var arrays: u64[5] = {host_address(&a[0]), host_address(&b[0]), host_address(&c[0]), host_address(&d[0]), 3};
+    execution_check(bits(i64, host_call_words(&host, HostFunction.Mix, &arrays[0])) == 2 - 6 + 2 - 3 + 3 + 5 + 4 + 15 + 0 + 6 + 2 + 27
+        && a[2] == 0 && b[0] == -6 && c[2] == 2 && d[0] == -3, "elements of every size");
+
+    execution_check(host_call(&host, HostFunction.First, 0, 0) == 0 && strcmp(&host.message[0], "Null pointer access") == 0, "no address is 0");
+    execution_check(host_call(&host, HostFunction.Divide, 0, 0) == 0 && strcmp(&host.message[0], "Division by zero") == 0, "a call fails");
+    execution_check(host_call(&host, HostFunction.Divide, 7, 0) == 14 && host.message[0] == 0, "the next one works");
+    execution_check(host_call(&host, HostFunction.Deep, 40, 0) == 40, "calls inside of calls");
+    host_call(&host, HostFunction.Deep, 60, 0);
+    execution_check(strcmp(&host.message[0], "Tower call stack limit exceeded") == 0, "the host says how many");
+    execution_check(host_call(&host, HostFunction.Wide, 1, 0) == 1, "variables in the memory of the host");
+    host_call(&host, HostFunction.Wide, 2, 0);
+    execution_check(strcmp(&host.message[0], "Tower call stack limit exceeded") == 0, "no variable lies behind the stack of the host");
+    execution_check(host_call(&host, HostFunction.Deep, 40, 0) == 40, "nothing is left of a call that failed");
+
+    // Everything is there after the first calls. None of these needs more memory.
+    var before: WorkBudgetSnapshot = default; var after: WorkBudgetSnapshot = default;
+    execution_check(work_budget_snapshot(&host.budget, &before), "memory of a module");
+    for (var i: u64 = 0; i < 1000; i++) { execution_check(host_call(&host, HostFunction.Inner, i, 0) == i + 1, "one of many calls"); }
+    execution_check(work_budget_snapshot(&host.budget, &after) && after.used_bytes == before.used_bytes && after.peak_bytes == before.peak_bytes, "a call needs no memory of its own");
+    bytecode_engine_dispose(host.run);
+    execution_check(work_budget_dispose(&host.budget), "a module gives everything back");
+    puts("Functions that a host calls in its own memory: 17 ways, 1000 times without new memory.");
+}

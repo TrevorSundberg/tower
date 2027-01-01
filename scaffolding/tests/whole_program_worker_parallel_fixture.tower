@@ -3,7 +3,8 @@ import library.platform;
 import native_opcodes.worker_byte;
 import .benchmarks.intgine.record_input;
 
-struct Calculation { seed: i64; limit: i64; result: i64; }
+// The result stands first, so no address is calculated between the join and the calculation that reads it.
+struct Calculation { result: i64; seed: i64; limit: i64; }
 
 fn accumulate(value: i64, limit: i64): i64 {
     if limit == 0 { return value; }
@@ -36,8 +37,8 @@ fn run(): void {
     var bytes: u8[4];
     if !read_input_record(&bytes[0],4) { trap("Missing input",1); }
     var value = convert(i64,bytes[1]) * 16777216 + convert(i64,bytes[2]);
-    var job: Calculation = {value,bytes[0] == 1 ? 65 : 67,0};
-    var other: Calculation = {value+convert(i64,bytes[3]),67,0};
+    var job: Calculation = {0,value,bytes[0] == 1 ? 65 : 67};
+    var other: Calculation = {0,value+convert(i64,bytes[3]),67};
     var worker = work_thread_start(bits(void*,&job),calculate);
     if worker == null { trap("No worker",1); }
     var peer = work_thread_start(bits(void*,&other),calculate);

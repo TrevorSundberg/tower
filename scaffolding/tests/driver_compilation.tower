@@ -71,9 +71,9 @@ fn driver_test_compilation(compiler: u8*): void {
     var bytes: ByteBuffer;
     fill(&bytes, 0, sizeof(ByteBuffer));
     driver_check(driver_read_file("driver program.towerbc", &bytes), "read package for tampering");
-    driver_check(bytes.length > 56, "package has source/cache sections");
+    driver_check(bytes.length > 40, "package has a program");
     bytes.data[bytes.length -1] ^= 1;
-    driver_check(driver_write_file("driver corrupted.towerbc", bytes.data, bytes.length), "write corrupted cache");
+    driver_check(driver_write_file("driver corrupted.towerbc", bytes.data, bytes.length), "write corrupted package");
     var args: DriverArguments;
     driver_arguments_init(&args);
     driver_argument(&args, "", compiler);

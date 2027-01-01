@@ -77,5 +77,5 @@ fn view_component(T: type, column: ViewColumn*, owner: Entity*, kind: ComponentK
         if encoded == 0 { return sim_component(owner,kind); }
         *column = {table, type, table.columns+(convert(usize,encoded)-1)*table.capacity};
     }
-    return bits(T*,entity_component_data(column.data[owner.table_row]));
+    return bits(T*,entity_component_data(column.data[convert(usize, owner.table_row)]));
 }

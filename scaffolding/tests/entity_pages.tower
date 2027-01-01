@@ -38,14 +38,16 @@ fn check_capacity(budget: WorkBudget*, staged: bool, size: usize, rows: usize, t
     check(pool.owned == null);
 }
 
-// What a page and its block need beside the slots: both headers, and room to align the first slot.
-fn page_headers(): usize {
-    return compiler_buffer_allocation_size(sizeof(EntityComponentPage) + sizeof(EntityComponent) + alignof(u64) - 1);
+// What a page and its block need beside the slots: both headers, and room to align the first slot. Rows that
+// take whole cache lines begin at one.
+fn page_headers(slot: usize): usize {
+    var alignment = (slot - sizeof(EntityDetails)) % EntityCacheLine == 0 ? EntityCacheLine : alignof(u64);
+    return compiler_buffer_allocation_size(sizeof(EntityComponentPage) + sizeof(EntityComponent) + alignment - 1);
 }
 // A block of more than 16 KB ends with a whole 4 KB, so these are the rows that such a page has.
 fn filled_rows(rows: usize, slot: usize): usize {
-    var bytes = page_headers() + rows * slot;
-    return bytes > EntityComponentPageBytes ? (bytes - bytes % 4096 - page_headers()) / slot : rows;
+    var bytes = page_headers(slot) + rows * slot;
+    return bytes > EntityComponentPageBytes ? (bytes - bytes % 4096 - page_headers(slot)) / slot : rows;
 }
 
 fn page_growth(budget: WorkBudget*): void {
@@ -57,9 +59,9 @@ fn page_growth(budget: WorkBudget*): void {
     check(first < normal);
     check_capacity(null, false, sizeof(u64), (normal + 1) * 8 - 1, first);
     // The next larger page has 20 KB. One row less than that needs, and it stays at 16 KB.
-    var larger = (20480 - page_headers() + slot - 1) / slot;
+    var larger = (20480 - page_headers(slot) + slot - 1) / slot;
     check_capacity(null, false, sizeof(u64), larger * 8 - 1, first);
-    check_capacity(null, false, sizeof(u64), larger * 8, (20480 - page_headers()) / slot);
+    check_capacity(null, false, sizeof(u64), larger * 8, (20480 - page_headers(slot)) / slot);
     check_capacity(null, false, sizeof(u64), ~convert(usize, 0), filled_rows(normal * 4, slot));
     // Admission counts only the slots.
     check_capacity(budget, false, sizeof(u64), normal * 64, normal);
@@ -235,7 +237,7 @@ fn stages():void {
     check(entity_stage_publish(second));
     check(entity_query_count(type)==80 && entity_component_details(b[79]).page.pool==&store.storage);
     check(entity_stage_publish(first));
-    check(entity_query_count(type)==161 && entity_component_details(a[79]).page.pool==&store.storage && existing.storage==null);
+    check(entity_query_count(type)==161 && entity_component_details(a[79]).page.pool==&store.storage && existing.stage==null);
     for(var i:usize=0;i<80;i++) {
         check(entity_query_at(type,i)==b[i]);
         check(entity_query_at(type,i+80)==a[i]);
@@ -253,7 +255,7 @@ fn stages():void {
         check(entity_component_add(entity_stage_create(discarded,root),type)!=null);
     }
     entity_stage_discard(discarded);
-    check(existing.storage==null && existing.stage==null);
+    check(existing.stage==null);
     check(entity_component_get(existing,other)==null && entity_query_count(type)==161);
     entity_view_close(view);
     entity_release(other);

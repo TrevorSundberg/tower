@@ -28,7 +28,9 @@ result types, including through the existing straight-return type aliases.
 Use comparisons or descriptive names for output; printing a function directly is
 rejected. Foundation retains its existing separate value/function namespaces: a
 noncallable variable does not hide a named function in call position. A callable
-binding takes precedence.
+binding takes precedence. A call in the initializer of a module variable waits for
+the type of a variable with the function's name. If that variable needs the
+initializer's own variable, the call means the function.
 
 The callee is evaluated once, before arguments, which run left to right. Changing
 the callback in an argument does not change the already selected callee. Tower
@@ -50,8 +52,8 @@ private deterministic reference table, with entity handles kept outside guest
 memory and the execution cache. These representations are not interchangeable
 numeric addresses. Module functions live for the loaded program's lifetime.
 Portable storage/interchange is canonical Foundation. Function values introduced
-`.towerbc` semantics/cache version 5; see the [current package contract](../playground/README.md)
-for later versions. Loading reconstructs and verifies Foundation before execution.
+semantics version 5 of [packages](../playground/README.md). Loading one checks its
+Foundation before execution.
 
 At runtime, explicit equal-width `bits` casts support low-level representation
 round trips through integers or raw pointers. They do not make an incompatible

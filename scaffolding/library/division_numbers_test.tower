@@ -1,0 +1,174 @@
+import tower;
+import library.testing;
+import division_numbers;
+import float_bits;
+import integer_bits;
+import random;
+
+// The quotient of x as the numbers say, with the whole product.
+fn divided(n: DivisionNumbers, x: u64): u64 {
+    var product = float_product(x, n.factor);
+    var more = convert(u64, n.plus) * n.factor;
+    var low = product.low + more;
+    var high = product.high + convert(u64, low < more);
+    if n.shift >= 64 { return high >> (n.shift - 64); }
+    if n.shift == 0 { assert(high == 0); return low; }
+    assert(high >> n.shift == 0);
+    return (high << (64 - n.shift)) | (low >> n.shift);
+}
+
+// The same numbers, found by trying: with the first shift with which every x comes out right.
+fn tried_numbers(divisor: u32, largest: u32, plus: u32): DivisionNumbers {
+    var shift: u32 = 0;
+    loop {
+        var factor = ((convert(u32, 1) << shift) + (plus == 0 ? divisor - 1 : 0)) / divisor;
+        var x: u32 = 0;
+        while x <= largest && ((x + plus) * factor) >> shift == x / divisor { x++; }
+        if x > largest { return {factor: convert(u64, factor), shift: shift, plus: plus}; }
+        shift++;
+    }
+    return default;
+}
+
+// The smallest numbers that are right for everything with 8 bits.
+test() {
+    for (var largest: u32 = 1 .. 256) {
+        for (var divisor: u32 = 1 .. largest + 1) {
+            var plain = tried_numbers(divisor, largest, 0);
+            // A power of two always has the first factor.
+            var plus = (divisor & (divisor - 1)) == 0 ? plain : tried_numbers(divisor, largest, 1);
+            var widths: u32[4] = {8, 15, 16, 128};
+            foreach (var &width in &widths) {
+                var limit = *width > 32 ? maxof(u64) : convert(u64, 1) << *width;
+                var wanted: DivisionNumbers = default;
+                if convert(u64, largest + 1) * plus.factor < limit { wanted = plus; }
+                if convert(u64, largest) * plain.factor < limit { wanted = plain; }
+                var found: DivisionNumbers;
+                assert(division_numbers(convert(u64, divisor), convert(u64, largest), *width, &found) == (wanted.factor != 0));
+                assert(found.factor == wanted.factor && found.shift == wanted.shift && found.plus == wanted.plus);
+            }
+        }
+        // Every quotient is 0.
+        var none: DivisionNumbers;
+        assert(division_numbers(convert(u64, largest) + 1, convert(u64, largest), 8, &none) && none.factor == 0);
+    }
+}
+
+// Quotients change only at the multiples of the divisor.
+fn check_around(divisor: u64, largest: u64, x: u64, n: DivisionNumbers): void {
+    var multiple = x - x % divisor;
+    assert(divided(n, multiple) == multiple / divisor);
+    if multiple != 0 { assert(divided(n, multiple - 1) == (multiple - 1) / divisor); }
+    assert(divided(n, x) == x / divisor && divided(n, largest) == largest / divisor);
+}
+fn check_signed(divisor: i64, x: i64, n: DivisionNumbers): void {
+    assert((x * bits(i64, n.factor) >> n.shift) - (x >> 63) == x / divisor);
+}
+
+// Twice the bits are enough for every divisor of numbers with 16 bits.
+test() {
+    for (var divisor: u64 = 1 .. 65537) {
+        var n: DivisionNumbers;
+        assert(division_numbers(divisor, 65535, 32, &n));
+        for (var multiple: u64 = 0; multiple <= 65535; multiple += divisor) { check_around(divisor, 65535, multiple, n); }
+        if divisor > 32767 || (divisor & (divisor - 1)) == 0 { continue; }
+        assert(division_numbers(divisor, 32767, 31, &n) && n.plus == 0);
+        for (var multiple: u64 = 0; multiple <= 32768; multiple += divisor) {
+            check_signed(bits(i64, divisor), bits(i64, multiple), n);
+            check_signed(bits(i64, divisor), 1 - bits(i64, multiple), n);
+            check_signed(bits(i64, divisor), 0 - bits(i64, multiple), n);
+        }
+        check_signed(bits(i64, divisor), 32767, n);
+        check_signed(bits(i64, divisor), -32768, n);
+    }
+}
+
+// A number with any count of bits. Half of them have few ones or few zeros.
+fn some_number(random: Random*, width: u32): u64 {
+    var number = (convert(u64, Random_next(random)) << 32) | convert(u64, Random_next(random));
+    number >>= 64 - (1 + Random_below(random, width));
+    var few = number & (number >> 1); few &= few >> 2; few &= few >> 4;
+    var kind = Random_below(random, 4);
+    return kind == 0 ? few : kind == 1 ? low_bits_mask(64 - leading_zeros_u64(number)) ^ few : number;
+}
+
+// Twice the bits are enough for numbers with 32 and 64 bits.
+test() {
+    var random: Random; Random_seed(&random, 7, 1);
+    var kinds: u32 = 0;
+    for (var i: u32 = 0 .. 100000) {
+        var width: u32 = i % 2 == 0 ? 32 : 64;
+        var all = maxof(u64) >> (64 - width);
+        var largest = i % 3 == 0 ? some_number(&random, width) : i % 3 == 1 ? all >> 1 : all;
+        var divisor = some_number(&random, width);
+        if divisor == 0 { divisor = 1; }
+        var half = largest <= all >> 1;
+        var n: DivisionNumbers;
+        assert(division_numbers(divisor, largest, width * 2 - convert(u32, half), &n));
+        assert(!half || n.plus == 0);
+        kinds |= convert(u32, 1) << (n.plus + (width == 64 ? 2 : 0));
+        for (var j: u32 = 0 .. 8) {
+            var x = some_number(&random, width);
+            check_around(divisor, largest, x > largest ? x % (largest + 1) : x, n);
+        }
+    }
+    assert(kinds == 15, "both factors for both widths");
+}
+
+// A product may have `width` bits, and not one number more.
+test() {
+    var n: DivisionNumbers;
+    assert(division_numbers(19, 5100273663, 64, &n) && n.factor == 3616814565 && n.shift == 36 && n.plus == 1);
+    // Here (x + 1) * factor is the first number with 65 bits.
+    assert(!division_numbers(19, 5100273664, 64, &n) && n.factor == 0);
+    var fitting: u32 = 0;
+    for (var divisor: u64 = 3 .. 1000) {
+        for (var shift: u32 = 30 .. 40) {
+            var largest = maxof(u64) / ((convert(u64, 1) << shift) / divisor);
+            if !division_numbers(divisor, largest, 64, &n) { continue; }
+            assert(float_product(largest + convert(u64, n.plus), n.factor).high == 0);
+            fitting++;
+        }
+    }
+    assert(fitting > 500);
+}
+
+// From Hacker's Delight, where the shift is at least 32 or 64.
+struct KnownFactor { divisor: u64; factor: u64; shift: u32; }
+fn check_known(known: KnownFactor*, count: usize, largest: u64, width: u32): void {
+    for (var i: usize = 0 .. count) {
+        var n: DivisionNumbers;
+        assert(division_numbers(known[i].divisor, largest, width, &n) && n.plus == 0);
+        while n.shift < width / 2 { n.factor += n.factor; n.shift++; }
+        assert(n.factor == known[i].factor && n.shift == known[i].shift);
+    }
+}
+// The numbers of the books.
+test() {
+    var signed: KnownFactor[11] = {{3, 0x55555556, 32}, {5, 0x66666667, 33}, {6, 0x2AAAAAAB, 32}, {7, 0x92492493, 34}, {9, 0x38E38E39, 33},
+        {10, 0x66666667, 34}, {11, 0x2E8BA2E9, 33}, {12, 0x2AAAAAAB, 33}, {25, 0x51EB851F, 35}, {125, 0x10624DD3, 35}, {625, 0x68DB8BAD, 40}};
+    check_known(&signed[0], countof(signed), 2147483647, 64);
+    var unsigned: KnownFactor[11] = {{3, 0xAAAAAAAB, 33}, {5, 0xCCCCCCCD, 34}, {6, 0xAAAAAAAB, 34}, {9, 0x38E38E39, 33}, {10, 0xCCCCCCCD, 35},
+        {11, 0xBA2E8BA3, 35}, {12, 0xAAAAAAAB, 35}, {25, 0x51EB851F, 35}, {125, 0x10624DD3, 35}, {625, 0xD1B71759, 41}, {641, 0x663D81, 32}};
+    check_known(&unsigned[0], countof(unsigned), 4294967295, 64);
+    var wide: KnownFactor[3] = {{3, 0xAAAAAAAAAAAAAAAB, 65}, {5, 0xCCCCCCCCCCCCCCCD, 66}, {10, 0xCCCCCCCCCCCCCCCD, 67}};
+    check_known(&wide[0], countof(wide), maxof(u64), 128);
+    // The book has 0x124924925 with 35 here, which is one bit more than x has.
+    var n: DivisionNumbers;
+    assert(division_numbers(7, 4294967295, 64, &n) && n.factor == 0x49249249 && n.shift == 33 && n.plus == 1);
+}
+
+// The upper half of a product is enough.
+test() {
+    for (var divisor: u64 = 2 .. 2000) {
+        var n: DivisionNumbers;
+        assert(division_numbers(divisor, maxof(u64), 128, &n));
+        var factor = n.shift < 64 ? n.factor << (64 - n.shift) : n.factor;
+        var shift = n.shift < 64 ? 0 : n.shift - 64;
+        var some: u64[6] = {0, divisor - 1, divisor, maxof(u64) - divisor, maxof(u64) - 1, maxof(u64)};
+        foreach (var &x in &some) {
+            var more = *x + convert(u64, n.plus != 0 && *x != maxof(u64));
+            assert(float_product(more, factor).high >> shift == *x / divisor);
+        }
+    }
+}

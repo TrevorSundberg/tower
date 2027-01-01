@@ -43,6 +43,8 @@ fn pool_tests(check: Check*): void {
     unit(check, "workers/memory-region", "host/memory_region_{os}.tower");
     native_tests(check, "workers/memory of the compiler", "host/block_heap_test.tower", 10, "workers/memory-region workers/threads");
     native_tests(check, "workers/memory of the compiler without room for a heap", "host/memory_blocks_test.tower", 1, "");
+    // The whole memory of a compiler as a file: area_driver.tower has the rows with the real one.
+    native_tests(check, "workers/memory of the compiler in a file", "host/language_image_heap_test.tower", 2, "workers/memory-region workers/threads core/bytes");
 }
 // A program with the runtime of an ordinary one, whose variables change.
 fn worker_main_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
@@ -132,7 +134,7 @@ fn compiled_tests(check: Check*): void {
     set(check, "counted", "core/allocate-counted core/work-serial");
     step(check, {name: "workers/expected processors", makes: "workers/affinity.expected",
         run: "{check} do write {build}/workers/affinity.expected '412\n544\n0\n'", ..default});
-    var rows: CompiledTests[32] = {
+    var rows: CompiledTests[33] = {
         {"work_order", 1, "", null},
         {"work_pool_fixture", 3, "workers/threads", null},
         {"work_ready", 5, "", null},
@@ -151,8 +153,9 @@ fn compiled_tests(check: Check*): void {
         {"target_once", 1, "workers/targets-once core/backend-once {registry-entry} workers/threads", "{scaffolding}/tests/target_once.expected"},
         {"entity_page_reuse", 6, "", null},
         {"entity_page_property", 3, "", "{scaffolding}/tests/entity_page_property_x86_64.expected"},
-        {"entity_attach_leases", 2, "", null},
-        {"entity_component_layout", 4, "", null},
+        {"entity_attach_leases", 4, "", null},
+        {"entity_component_layout", 5, "", null},
+        {"entity_near", 1, "", null},
         {"entity_component_budget_fixture", 2, "workers/threads", "{scaffolding}/tests/entity_result_success.expected"},
         {"entity_create_result_fixture", 1, "workers/entities workers/host-memory", "{scaffolding}/tests/entity_result_success.expected"},
         {"entity_stage_concurrent_fixture", 2, "workers/threads", null},
@@ -178,6 +181,10 @@ fn compiler_programs(check: Check*): void {
     // core/template-build-checks has functions that only tests call. It replaces the ordinary one in core/frontend.
     set(check, "test-compiler", "core/template-build-checks core/query-checks core/frontend core/backend-checks core/evaluation");
     set(check, "test-compiler", "{test-compiler} core/memory core/clock workers/threads");
+    // The two programs below make no shaders and link no files. With a checker they say so, and the
+    // module that is replaced needs no calls of one.
+    set(check, "unused", "never:core/shader-emission never:core/link-wasm never:core/link-hosted-elf never:core/link-macho never:core/link-native");
+    set(check, "unused", "{unused} never:core/template-build");
     test_unit(check, "workers/backend", "tests/backend_main.tower");
     program(check, "workers/backend", "workers/backend {test-compiler}");
     module_unit(check, {name: "workers/compiler-main", source: "tests/lr_work_main.tower", names: "lr_work_test_main main", plain: true, ..default});

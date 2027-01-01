@@ -36,6 +36,9 @@ struct EmulatorOptions {
     guest: u8*;         // emulator_guest.tower, built for that system
     folder: u8*;        // for its own files. It must exist, and be another one for each emulator
     plain: bool;        // never use the processor's help for virtual machines
+    counts: bool;       // the machine's clock counts instructions, one for each nanosecond. So
+                        // the time that a program used is the number of its instructions. They
+                        // come in thousands, and a little of what the system does is in them
 }
 
 // One program. Lists end with null, and may be null.
@@ -165,6 +168,7 @@ fn emulator_boot(emulator: Emulator*): bool {
     }
     // QEMU takes all of this memory at once: what it translates, in megabytes, and the machine's.
     words[count++] = "-accel"; words[count++] = "tcg,tb-size=128";
+    if options.counts { words[count++] = "-icount"; words[count++] = "shift=0"; }
     words[count++] = "-m"; words[count++] = "512";
     // One processor: two of them wait for each other, and on a busy computer that takes minutes.
     words[count++] = "-cpu"; words[count++] = "max";
@@ -210,7 +214,7 @@ fn emulator_halt(emulator: Emulator*): void {
 // False if there is no such system. Starts nothing yet. The texts in options must stay
 // until emulator_close.
 fn emulator_open(emulator: Emulator*, options: EmulatorOptions*): bool {
-    *emulator = {options: *options, helped: !options.plain, listener: -1, stream: -1, ..default};
+    *emulator = {options: *options, helped: !options.plain && !options.counts, listener: -1, stream: -1, ..default};
     return span_equal(options.system, "linux-x64") || span_equal(options.system, "linux-arm64");
 }
 // Begins one program and returns at once. Boots the machine if that has not happened yet.

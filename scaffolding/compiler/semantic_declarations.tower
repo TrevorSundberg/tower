@@ -38,6 +38,7 @@ import .library.work_graph;
 import .library.work_pool;
 import .library.stack;
 import compiler_kernel;
+import node_data;
 
 extern fn compiler_node_world(node: void*): void*;
 extern fn entity_stage_open_result(anchor: void*, error: WorkBudgetError*): void*;
@@ -606,7 +607,21 @@ fn sem_declaration_conversions_waiting(c: SemanticContext*, result: SemanticDecl
     return 0;
 }
 
+// Where a variable and a function have the same name, only the variable's type tells which of them a call means.
+// The call waits for it. Without that, the answer would depend on how many declarations stand before these two.
+fn sem_declaration_callee_waiting(c: SemanticContext*, result: SemanticDeclaration*, name: void*): usize {
+    var binding = sem_value_binding(c, name);
+    var query = sem_declaration_query(c, binding);
+    if query == 0 || query == result.query { return 0; }
+    var state = work_task(&c.queries, query).state;
+    if state == WorkState.Succeeded || state == WorkState.Failed || sem_has(&result.not_callees, binding)
+        || sem_resolve(c, c.functions, name, sem_identifier(c, name)) == null || !sem_ok(c) { return 0; }
+    result.callee = binding;
+    return query;
+}
+
 fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, layout: void**): usize {
+    result.callee = null;
     var conversion = sem_declaration_conversions_waiting(c, result);
     if conversion != 0 { return conversion; }
     var subject = result.subject;
@@ -740,6 +755,8 @@ fn sem_declaration_waiting(c: SemanticContext*, result: SemanticDeclaration*, la
             sem_declaration_location(c, node, &waiting, layout, 0);
         }
         if !type && sem_value_call_syntax(node) {
+            waiting = sem_declaration_callee_waiting(c, result, sem_member(node, "name"));
+            if waiting != 0 { return waiting; }
             sem_declaration_location(c, node, &waiting, layout, 0);
             var name_node = sem_member(node, "name");
             var name = sem_identifier(c, name_node);
@@ -1603,6 +1620,8 @@ fn sem_declaration_dispose(c: SemanticContext*): void {
         for(var i: usize = 0; i < entity_query_count(c.declaration_state); ++i) {
             var result = bits(SemanticDeclaration*, entity_component_data(entity_query_at(c.declaration_state, i)));
             vector_dispose(usize, &result.dependencies);
+            result.callee = null;
+            result.not_callees.dispose();
             result.query_reads.dispose();
             result.type_observations.dispose();
             sem_scratch_dispose(&result.scratch);
@@ -2501,6 +2520,15 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
             if !sem_work_query(c, node, sem_query_observe_checked(c, &result.ticket, &result.query_reads)) {
                 selected_error.dispose(); return SemanticPumpResult.Failed;
             }
+            if success && result.waiting != 0 && result.callee != null {
+                // The choice of the callee decides what a worker may write to.
+                if result.worker_check { result.admission = SemanticDeclarationAdmission.Pending; }
+                if work_waits(&c.queries, result.waiting, result.query) {
+                    if !sem_push_checked(c, &result.not_callees, result.callee) { return SemanticPumpResult.Failed; }
+                    result.waiting = 0;
+                    readmit = true;
+                }
+            }
             if success && result.layout != null {
                 result.waiting = sem_layout_discover(c, result.layout);
                 success = result.waiting != 0;
@@ -2521,6 +2549,7 @@ export fn sem_declarations_pump(c: SemanticContext*): SemanticPumpResult {
                 if !sem_ok(c) { return SemanticPumpResult.Failed; }
                 if !sem_work_query(c, node, work_suspend_access(&c.queries, &result.ticket, result.waiting,
                     SemanticWorkDomain.Compiler, SemanticAccess.Declaration, result.waiting, 1, WorkAccessMode.Read)) { return SemanticPumpResult.Failed; }
+                if result.callee != null { result.waiting = 0; }
             } else if success && readmit {
                 if result.storage_pending && semantic_aggregate(&sem_get(node).type) {
                     var layout = work_find(&c.queries, sem_get(node).type.record, SemanticQuery.Layout, 0);

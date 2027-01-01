@@ -1,0 +1,111 @@
+import tower;
+import common;
+
+// More values at once than any processor has registers: numbers, floats, and both, in loops and
+// across calls. Each has to keep its own value, wherever it waits. All floats here are whole
+// numbers below 2^53, so their sums are exact.
+
+fn mix(a: u64, b: u64): u64 { return (a ^ b) * 1099511628211 + (a >> 7); }
+fn next(value: f64): f64 { return value >= 65536.0 ? value - 65535.0 : value * 2.0 + 1.0; }
+
+fn numbers(seed: u64): u64 {
+    var a0 = seed; var a1 = mix(a0, 1); var a2 = mix(a1, 2); var a3 = mix(a2, 3);
+    var a4 = mix(a3, 4); var a5 = mix(a4, 5); var a6 = mix(a5, 6); var a7 = mix(a6, 7);
+    var a8 = mix(a7, 8); var a9 = mix(a8, 9); var a10 = mix(a9, 10); var a11 = mix(a10, 11);
+    var a12 = mix(a11, 12); var a13 = mix(a12, 13); var a14 = mix(a13, 14); var a15 = mix(a14, 15);
+    var a16 = mix(a15, 16); var a17 = mix(a16, 17); var a18 = mix(a17, 18); var a19 = mix(a18, 19);
+    var a20 = mix(a19, 20); var a21 = mix(a20, 21); var a22 = mix(a21, 22); var a23 = mix(a22, 23);
+    var a24 = mix(a23, 24); var a25 = mix(a24, 25); var a26 = mix(a25, 26); var a27 = mix(a26, 27);
+    var a28 = mix(a27, 28); var a29 = mix(a28, 29); var a30 = mix(a29, 30); var a31 = mix(a30, 31);
+    var a32 = mix(a31, 32); var a33 = mix(a32, 33); var a34 = mix(a33, 34); var a35 = mix(a34, 35);
+    var a36 = mix(a35, 36); var a37 = mix(a36, 37); var a38 = mix(a37, 38); var a39 = mix(a38, 39);
+    for (var i: u64 = 0 .. 5) {
+        a0 += a3 ^ i; a1 += a10 ^ i; a2 += a17 ^ i; a3 += a24 ^ i;
+        a4 += a31 ^ i; a5 += a38 ^ i; a6 += a5 ^ i; a7 += a12 ^ i;
+        a8 += a19 ^ i; a9 += a26 ^ i; a10 += a33 ^ i; a11 += a0 ^ i;
+        a12 += a7 ^ i; a13 += a14 ^ i; a14 += a21 ^ i; a15 += a28 ^ i;
+        a16 += a35 ^ i; a17 += a2 ^ i; a18 += a9 ^ i; a19 += a16 ^ i;
+        a20 += a23 ^ i; a21 += a30 ^ i; a22 += a37 ^ i; a23 += a4 ^ i;
+        a24 += a11 ^ i; a25 += a18 ^ i; a26 += a25 ^ i; a27 += a32 ^ i;
+        a28 += a39 ^ i; a29 += a6 ^ i; a30 += a13 ^ i; a31 += a20 ^ i;
+        a32 += a27 ^ i; a33 += a34 ^ i; a34 += a1 ^ i; a35 += a8 ^ i;
+        a36 += a15 ^ i; a37 += a22 ^ i; a38 += a29 ^ i; a39 += a36 ^ i;
+        a5 = mix(a5, a39); a38 = mix(a0, a38);
+    }
+    return a0 * 1 + a1 * 3 + a2 * 5 + a3 * 7 + a4 * 9 + a5 * 11 + a6 * 13 + a7 * 15 + a8 * 17 + a9 * 19 + a10 * 21 + a11 * 23 + a12 * 25 + a13 * 27 + a14 * 29 + a15 * 31 + a16 * 33 + a17 * 35 + a18 * 37 + a19 * 39 + a20 * 41 + a21 * 43 + a22 * 45 + a23 * 47 + a24 * 49 + a25 * 51 + a26 * 53 + a27 * 55 + a28 * 57 + a29 * 59 + a30 * 61 + a31 * 63 + a32 * 65 + a33 * 67 + a34 * 69 + a35 * 71 + a36 * 73 + a37 * 75 + a38 * 77 + a39 * 79;
+}
+fn floats(seed: u64): u64 {
+    var a0 = convert(f64, seed & 1023); var a1 = next(a0 + 1.0); var a2 = next(a1 + 2.0); var a3 = next(a2 + 3.0);
+    var a4 = next(a3 + 4.0); var a5 = next(a4 + 5.0); var a6 = next(a5 + 6.0); var a7 = next(a6 + 7.0);
+    var a8 = next(a7 + 8.0); var a9 = next(a8 + 9.0); var a10 = next(a9 + 10.0); var a11 = next(a10 + 11.0);
+    var a12 = next(a11 + 12.0); var a13 = next(a12 + 13.0); var a14 = next(a13 + 14.0); var a15 = next(a14 + 15.0);
+    var a16 = next(a15 + 16.0); var a17 = next(a16 + 17.0); var a18 = next(a17 + 18.0); var a19 = next(a18 + 19.0);
+    var a20 = next(a19 + 20.0); var a21 = next(a20 + 21.0); var a22 = next(a21 + 22.0); var a23 = next(a22 + 23.0);
+    var a24 = next(a23 + 24.0); var a25 = next(a24 + 25.0); var a26 = next(a25 + 26.0); var a27 = next(a26 + 27.0);
+    var a28 = next(a27 + 28.0); var a29 = next(a28 + 29.0); var a30 = next(a29 + 30.0); var a31 = next(a30 + 31.0);
+    var a32 = next(a31 + 32.0); var a33 = next(a32 + 33.0); var a34 = next(a33 + 34.0); var a35 = next(a34 + 35.0);
+    var a36 = next(a35 + 36.0); var a37 = next(a36 + 37.0); var a38 = next(a37 + 38.0); var a39 = next(a38 + 39.0);
+    for (var i: u32 = 0 .. 5) {
+        a0 = a0 + a3 - 0.0; a1 = a1 + a10 - 1.0; a2 = a2 + a17 - 2.0; a3 = a3 + a24 - 3.0;
+        a4 = a4 + a31 - 4.0; a5 = a5 + a38 - 5.0; a6 = a6 + a5 - 6.0; a7 = a7 + a12 - 7.0;
+        a8 = a8 + a19 - 8.0; a9 = a9 + a26 - 9.0; a10 = a10 + a33 - 10.0; a11 = a11 + a0 - 11.0;
+        a12 = a12 + a7 - 12.0; a13 = a13 + a14 - 13.0; a14 = a14 + a21 - 14.0; a15 = a15 + a28 - 15.0;
+        a16 = a16 + a35 - 16.0; a17 = a17 + a2 - 17.0; a18 = a18 + a9 - 18.0; a19 = a19 + a16 - 19.0;
+        a20 = a20 + a23 - 20.0; a21 = a21 + a30 - 21.0; a22 = a22 + a37 - 22.0; a23 = a23 + a4 - 23.0;
+        a24 = a24 + a11 - 24.0; a25 = a25 + a18 - 25.0; a26 = a26 + a25 - 26.0; a27 = a27 + a32 - 27.0;
+        a28 = a28 + a39 - 28.0; a29 = a29 + a6 - 29.0; a30 = a30 + a13 - 30.0; a31 = a31 + a20 - 31.0;
+        a32 = a32 + a27 - 32.0; a33 = a33 + a34 - 33.0; a34 = a34 + a1 - 34.0; a35 = a35 + a8 - 35.0;
+        a36 = a36 + a15 - 36.0; a37 = a37 + a22 - 37.0; a38 = a38 + a29 - 38.0; a39 = a39 + a36 - 39.0;
+        if a0 > 1000000.0 { a0 = 0.0; } if a1 > 1000000.0 { a1 = 1.0; } if a2 > 1000000.0 { a2 = 2.0; } if a3 > 1000000.0 { a3 = 3.0; }
+        if a8 > 1000000.0 { a8 = 8.0; } if a9 > 1000000.0 { a9 = 9.0; } if a10 > 1000000.0 { a10 = 10.0; } if a11 > 1000000.0 { a11 = 11.0; }
+        if a16 > 1000000.0 { a16 = 16.0; } if a17 > 1000000.0 { a17 = 17.0; } if a18 > 1000000.0 { a18 = 18.0; } if a19 > 1000000.0 { a19 = 19.0; }
+        if a24 > 1000000.0 { a24 = 24.0; } if a25 > 1000000.0 { a25 = 25.0; } if a26 > 1000000.0 { a26 = 26.0; } if a27 > 1000000.0 { a27 = 27.0; }
+        if a32 > 1000000.0 { a32 = 32.0; } if a33 > 1000000.0 { a33 = 33.0; } if a34 > 1000000.0 { a34 = 34.0; } if a35 > 1000000.0 { a35 = 35.0; }
+    }
+    var sum: Sum = default;
+    sum.any(a0); sum.any(a1); sum.any(a2); sum.any(a3);
+    sum.any(a4); sum.any(a5); sum.any(a6); sum.any(a7);
+    sum.any(a8); sum.any(a9); sum.any(a10); sum.any(a11);
+    sum.any(a12); sum.any(a13); sum.any(a14); sum.any(a15);
+    sum.any(a16); sum.any(a17); sum.any(a18); sum.any(a19);
+    sum.any(a20); sum.any(a21); sum.any(a22); sum.any(a23);
+    sum.any(a24); sum.any(a25); sum.any(a26); sum.any(a27);
+    sum.any(a28); sum.any(a29); sum.any(a30); sum.any(a31);
+    sum.any(a32); sum.any(a33); sum.any(a34); sum.any(a35);
+    sum.any(a36); sum.any(a37); sum.any(a38); sum.any(a39);
+    return sum.value;
+}
+// Numbers and floats at once, and a call in the middle of an expression that holds most of them.
+fn both(seed: u64): u64 {
+    var a0: i32 = convert(i32, seed + 0 & 4095); var b0 = convert(f32, a0 % 5); var a1: i32 = convert(i32, seed + 1 & 4095); var b1 = convert(f32, a1 % 6); var a2: i32 = convert(i32, seed + 4 & 4095); var b2 = convert(f32, a2 % 7);
+    var a3: i32 = convert(i32, seed + 9 & 4095); var b3 = convert(f32, a3 % 8); var a4: i32 = convert(i32, seed + 16 & 4095); var b4 = convert(f32, a4 % 9); var a5: i32 = convert(i32, seed + 25 & 4095); var b5 = convert(f32, a5 % 10);
+    var a6: i32 = convert(i32, seed + 36 & 4095); var b6 = convert(f32, a6 % 11); var a7: i32 = convert(i32, seed + 49 & 4095); var b7 = convert(f32, a7 % 12); var a8: i32 = convert(i32, seed + 64 & 4095); var b8 = convert(f32, a8 % 13);
+    var a9: i32 = convert(i32, seed + 81 & 4095); var b9 = convert(f32, a9 % 14); var a10: i32 = convert(i32, seed + 100 & 4095); var b10 = convert(f32, a10 % 15); var a11: i32 = convert(i32, seed + 121 & 4095); var b11 = convert(f32, a11 % 16);
+    var a12: i32 = convert(i32, seed + 144 & 4095); var b12 = convert(f32, a12 % 17); var a13: i32 = convert(i32, seed + 169 & 4095); var b13 = convert(f32, a13 % 18); var a14: i32 = convert(i32, seed + 196 & 4095); var b14 = convert(f32, a14 % 19);
+    var a15: i32 = convert(i32, seed + 225 & 4095); var b15 = convert(f32, a15 % 20); var a16: i32 = convert(i32, seed + 256 & 4095); var b16 = convert(f32, a16 % 21); var a17: i32 = convert(i32, seed + 289 & 4095); var b17 = convert(f32, a17 % 22);
+    var sum: Sum = default;
+    for (var i: i32 = 0 .. 6) {
+        var total = (a0 ^ i) + (a1 ^ i) + (a2 ^ i) + (a3 ^ i) + (a4 ^ i) + (a5 ^ i) + (a6 ^ i) + (a7 ^ i) + (a8 ^ i) + (a9 ^ i) + (a10 ^ i) + (a11 ^ i) + (a12 ^ i) + (a13 ^ i) + (a14 ^ i) + (a15 ^ i) + (a16 ^ i) + (a17 ^ i) + convert(i32, mix(seed, convert(u64, i)) & 255);
+        var part = b0 * 0.0 + b1 * 1.0 + b2 * 2.0 + b3 * 3.0 + b4 * 4.0 + b5 * 5.0 + b6 * 6.0 + b7 * 7.0 + b8 * 8.0 + b9 * 9.0 + b10 * 10.0 + b11 * 11.0 + b12 * 12.0 + b13 * 13.0 + b14 * 14.0 + b15 * 15.0 + b16 * 16.0 + b17 * 17.0 + convert(f32, total & 63);
+        a0 = a5 + total % 2; b0 = b11 - 0.0; a1 = a6 + total % 3; b1 = b12 - 1.0; a2 = a7 + total % 4; b2 = b13 - 2.0;
+        a3 = a8 + total % 5; b3 = b14 - 3.0; a4 = a9 + total % 6; b4 = b15 - 4.0; a5 = a10 + total % 7; b5 = b16 - 5.0;
+        a6 = a11 + total % 8; b6 = b17 - 6.0; a7 = a12 + total % 9; b7 = b0 - 7.0; a8 = a13 + total % 10; b8 = b1 - 8.0;
+        a9 = a14 + total % 11; b9 = b2 - 9.0; a10 = a15 + total % 12; b10 = b3 - 10.0; a11 = a16 + total % 13; b11 = b4 - 11.0;
+        a12 = a17 + total % 14; b12 = b5 - 12.0; a13 = a0 + total % 15; b13 = b6 - 13.0; a14 = a1 + total % 16; b14 = b7 - 14.0;
+        a15 = a2 + total % 17; b15 = b8 - 15.0; a16 = a3 + total % 18; b16 = b9 - 16.0; a17 = a4 + total % 19; b17 = b10 - 17.0;
+        sum.any(total); sum.any(part);
+    }
+    sum.any(a0); sum.any(a1); sum.any(a2); sum.any(a3); sum.any(a4); sum.any(a5); sum.any(a6); sum.any(a7); sum.any(a8); sum.any(a9); sum.any(a10); sum.any(a11); sum.any(a12); sum.any(a13); sum.any(a14); sum.any(a15); sum.any(a16); sum.any(a17);
+    sum.any(b0); sum.any(b1); sum.any(b2); sum.any(b3); sum.any(b4); sum.any(b5); sum.any(b6); sum.any(b7); sum.any(b8); sum.any(b9); sum.any(b10); sum.any(b11); sum.any(b12); sum.any(b13); sum.any(b14); sum.any(b15); sum.any(b16); sum.any(b17);
+    return sum.value;
+}
+// A tree of 64 values, each of which waits for its neighbour.
+fn tree(seed: u64): u64 {
+    return (((((((seed >> 12) ^ (seed >> 0)) - ((seed >> 1) - (seed >> 2))) * (((seed >> 3) * (seed >> 4)) * ((seed >> 5) + (seed >> 6)))) + ((((seed >> 7) ^ (seed >> 8)) + ((seed >> 9) - (seed >> 10))) + (((seed >> 11) * (seed >> 12)) ^ ((seed >> 0) + (seed >> 1))))) * (((((seed >> 2) ^ (seed >> 3)) - ((seed >> 4) - (seed >> 5))) ^ (((seed >> 6) * (seed >> 7)) * ((seed >> 8) + (seed >> 9)))) ^ ((((seed >> 10) ^ (seed >> 11)) + ((seed >> 12) - (seed >> 0))) - (((seed >> 1) * (seed >> 2)) ^ ((seed >> 3) + (seed >> 4)))))) * ((((((seed >> 5) ^ (seed >> 6)) - ((seed >> 7) - (seed >> 8))) * (((seed >> 9) * (seed >> 10)) * ((seed >> 11) + (seed >> 12)))) - ((((seed >> 0) ^ (seed >> 1)) + ((seed >> 2) - (seed >> 3))) + (((seed >> 4) * (seed >> 5)) ^ ((seed >> 6) + (seed >> 7))))) + (((((seed >> 8) ^ (seed >> 9)) - ((seed >> 10) - (seed >> 11))) ^ (((seed >> 12) * (seed >> 0)) * ((seed >> 1) + (seed >> 2)))) * ((((seed >> 3) ^ (seed >> 4)) + ((seed >> 5) - (seed >> 6))) - (((seed >> 7) * (seed >> 8)) ^ ((seed >> 9) + (seed >> 10)))))));
+}
+fn run(name: u8*, what: function(u64, u64)): void {
+    var sum: Sum = default;
+    for (var seed: u64 = 0 .. 6) { sum.add(what(hidden(seed * 0x0123456789ABCDEF))); }
+    show(name, sum.value);
+}
+run("numbers", numbers); run("floats", floats); run("both", both); run("tree", tree);

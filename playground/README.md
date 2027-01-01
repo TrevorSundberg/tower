@@ -101,20 +101,17 @@ Their separate output panes compare observable results with Wasm automatically.
 Any runner can be disabled independently. Steps count each runner's own work and
 are not comparable instruction counts. Execution stays in cancellable workers.
 
-**Bytecode disassembly** reconstructs compilable foundation from a validated
-`.towerbc` download. Version 1 contains canonical foundation, packed instructions
-and constants, with container/semantics/cache versions, explicit pointer layout,
-optimization profile and checksum. It preserves foundation as the semantic
-authority: loading rebuilds/checks the graph and verifies that the cache matches
-before execution. This adds preparation time and source bytes; it is not a
-standalone unverified instruction ABI or a zero-copy loader. The current profile
-does not optimize guest semantics, so reconstruction matches canonical foundation.
-Future optimizing profiles must package the transformed foundation graph.
+**Bytecode disassembly** shows the Foundation text in the `.towerbc` download. A
+package is this text behind a header of 40 bytes: the version of the form (2), the
+version of what programs mean (9), the size of a pointer, the optimization profile,
+the length of the text and a checksum.
+[The source](../scaffolding/compiler/bytecode_package.tower) lists the places.
+Whoever loads a package checks the text like every other source, and writes the
+bytecode from there. So a package can't smuggle in instructions, and it stays valid
+when the bytecode changes. Packages of version 1 also held instructions and have to
+be made again.
 The existing **Open** button imports project ZIPs; `.towerbc` loading is available
-through the native CLI and `loadTower().loadBytecode(bytes)` host API.
-Current source uses container version 1, semantics version 9 and execution-cache
-version 6. The constructor capability operation changes both semantics and cache
-instructions; packages from earlier versions must be regenerated. A deployed
+through the native CLI and `loadTower().loadBytecode(bytes)` host API. A deployed
 runtime uses the versions in its published build, independently of this source.
 Configure that host API with the bundled Bedrock/Foundation when encoding or
 loading packages; editor grammar overrides apply to input source. The playground
@@ -419,8 +416,9 @@ declare the device modules consumed by the application. In this catalog recipe
 the WebIDL graphics provider targets WGSL for both shader stages. The shared
 GPU interface receives the compiled modules, vertex streams and device entry
 points. Full builds package the checked WGSL with the project. Execute can
-reuse a stage when the installed compiler receipt, target, namespace, library,
-read sources and WGSL digest match. A fragment edit recompiles that stage.
+reuse a stage when the installed compiler receipt, the target, the names of all
+files and modules, the text of those that its compile has read, and the WGSL
+digest match. A fragment edit recompiles that stage.
 Save includes the edited sources and the last successfully presented modules.
 Open checks each module against the installation or invokes the compiler again.
 
@@ -634,8 +632,8 @@ are file offsets. Its download footer shares the native disassembly-column layou
 The compilation path is expanded Tower nodes enriched with typed foundation
 components -> interpreter or LLVM -> linked executable WASM. Across isolated WASM
 modules, the program is shared as canonical foundation text and resolved with the
-same foundation grammar, node schema and verifier. The `.towerbc` envelope pairs
-this text with a verified, versioned execution cache; it introduces no separate
+same foundation grammar, node schema and verifier. A `.towerbc` package is this
+text behind a header; it introduces no separate
 semantic IR. LLVM lowers ordinary locals to entry allocas, runs
 SROA/mem2reg plus O2, verifies the LLVM IR, emits an object and links it with Tower.
 Address-taken locals remain ordinary allocas; typed raw pointers lower to LLVM ptr.
@@ -1284,6 +1282,19 @@ on the narrow page, with the tag `@desktop-only` or `@mobile-only`. The complete
 repeats the one with `@every-card` on every graphics card. It draws and computes once with
 each kind of shader. What the page does around that is the same with every card.
 
+The complete check repeats these tests only after a change of something that their
+pages have used. Some files of the site hold many parts, such as the whole library in
+`builtin-sources.json` and the catalog in `examples.json`. The page says which of them
+it uses (`usedParts` in [fetch-bytes.mjs](src/fetch-bytes.mjs)), and
+[serve.mjs](scripts/serve.mjs) writes that down. A test that loads such a file itself
+names the parts in a header, such as `{'tower-parts':'example:pong'}`. Otherwise it
+depends on all of them, and its output says so.
+
+The table gives a long group of tests several steps: one for the narrow page, such as
+`website/editor-mobile`, and one for the tests with the tag `@part-2`, `@part-3` and so
+on. The first step has all others, so no test can be forgotten (`mobile` and `parts` in
+[area_browser.tower](../scaffolding/check/area_browser.tower)).
+
 [gpu-browser.mjs](tests/browser/gpu-browser.mjs) holds the browser's launch flags,
 the choice of the WebGPU adapter and the comparison of pictures for every spec.
 The run takes a hardware adapter if the browser offers one, else Chromium's
@@ -1315,11 +1326,12 @@ freeze, set `TOWER_TEST_COMPILER_PROJECT` to the directory containing that
 freeze's independently generated `project.json`. The comparison covers
 source changes that produce identical object bytes.
 
-`npm run test:deployment` runs
-[deployment.spec.mjs](tests/browser/deployment.spec.mjs) alone. It compares every
-file that the server sends with `dist/deployment-manifest.json`, opens what an
+`npm run test:deployment` runs two files alone.
+[deployment-files.spec.mjs](tests/browser/deployment-files.spec.mjs) compares every
+file that the server sends with `dist/deployment-manifest.json` and the picker with the
+catalog. [deployment.spec.mjs](tests/browser/deployment.spec.mjs) opens what an
 older version saved, and downloads a program in every form. With `TOWER_TEST_URL`
-it does the same with a published site. Build release bundles with
+they do the same with a published site. Build release bundles with
 `TOWER_REQUIRE_BACKENDS=1 npm run build` to reject missing LLVM/cross backends.
 Bundling clears generated `dist/` contents so stale optional backends cannot
 silently survive a rebuild. A present cross compiler requires all target packs.
@@ -1513,8 +1525,7 @@ after parsing. Highlighting schedules on the next animation frame and coalesces
 edits behind a running parse without throwing away the warm worker. Automatic
 execution follows the valid parse immediately and coalesces pending compilation;
 diagnostic visibility uses its separate delay policy. Package preparation retains
-the freshly reconstructed Foundation session after validating the envelope and
-matching its execution cache, so the fast runner does not parse its own package
+the freshly reconstructed Foundation session, so the fast runner does not parse its own package
 again. Imported packages still take the full untrusted reconstruction/check path.
 The Details timings list each backend's stages in pipeline order (backends run in
 parallel). A `(cached)` load reports the **current run's** measured reuse time,

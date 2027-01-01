@@ -1,0 +1,134 @@
+import tower;
+import common;
+
+// Reads and writes of every width, pointers that meet, and values of every size that are copied.
+
+// Written by one width and read by another.
+fn widths(seed: u64): u64 {
+    var words: u64[3] = default;
+    var bytes = bits(u8*, &words[0]); var shorts = bits(u16*, &words[0]); var longs = bits(u32*, &words[0]);
+    words[0] = seed * 0x9E3779B97F4A7C15; words[1] = ~seed;
+    bytes[3] = 0xFE; shorts[5] = 0x8001; longs[4] = 0xFFFFFFFF; bytes[21] = 1;
+    bits(i8*, bytes)[9] = -3; bits(i16*, shorts)[1] = -2; bits(i32*, longs)[3] = -1;
+    var sum: Sum = default;
+    foreach (var word in &words) { sum.add(word); }
+    sum.any(bits(i8*, bytes)[9]); sum.any(bytes[9]); sum.any(bits(i16*, shorts)[5]); sum.any(shorts[5]); sum.any(longs[4]); sum.any(bits(i32*, longs)[4]);
+    // Read as less than it is written, and the other way round.
+    sum.add(convert(u64, bytes[0]) + bytes[8] * 3); sum.any(convert(i64, bits(i16*, shorts)[1])); sum.any(convert(i64, bits(i8*, bytes)[3]));
+    return sum.value;
+}
+
+// A field that is written over ones takes all of its own bytes, and leaves those beside it.
+struct Fields { a: u8; b: u8*; c: u16; d: u8*; e: u32; f: u8*; g: i64; h: f32; i: u8*; }
+fn beside(seed: u64): u64 {
+    var fields: Fields; var byte = convert(u8, seed & 127); var sum: Sum = default;
+    for (var turn: u32 = 0 .. 4) {
+        fill(&fields, 255, sizeof(Fields));
+        if turn != 1 { fields.b = &byte; fields.e = turn; }
+        if turn != 2 { fields.f = &byte; fields.c = 7; fields.h = 1.5; }
+        if turn != 3 { fields.i = null; fields.g = bits(i64, seed); fields.a = 1; }
+        var places: u8*[4] = {fields.b, fields.d, fields.f, fields.i};
+        foreach (var place in &places) { sum.any(place == &byte); sum.any(place == null); sum.any(bits(usize, place) == maxof(usize)); if place == &byte { sum.add(*place); } }
+        sum.any(fields.a); sum.any(fields.c); sum.any(fields.e); sum.any(fields.g); sum.any(*bits(u32*, &fields.h));
+    }
+    return sum.value;
+}
+
+// The two pointers may be the same. Then the second write counts.
+fn two_writes(a: u32*, b: u32*): u32 { *a = 1; *b = 2; return *a; }
+fn read_between(a: u32*, b: u32*): u32 { var before = *a; *b = before + 5; return *a * 10 + before; }
+fn partly(a: u64*, b: u8*): u64 { *a = 0x1111111111111111; *b = 0xFF; return *a; }
+fn meet(seed: u64): u64 {
+    var two: u32[2] = {convert(u32, seed & 15), 9};
+    var wide: u64[2] = {5, 6};
+    var sum: Sum = default;
+    sum.any(two_writes(&two[0], &two[1])); sum.any(two_writes(&two[0], &two[0]));
+    sum.any(read_between(&two[0], &two[1])); sum.any(read_between(&two[1], &two[1])); sum.any(two[0]);
+    sum.add(partly(&wide[0], bits(u8*, &wide[0]) + 2)); sum.add(partly(&wide[0], bits(u8*, &wide[1]))); sum.add(wide[1]);
+    return sum.value;
+}
+
+// Loops over two parts of one array, which overlap in some calls. Nobody may do several steps at once then.
+fn move_up(p: i32*, q: i32*, count: usize): void { for (var i: usize = 0 .. count) { q[i] = p[i] + 1; } }
+fn overlapping(seed: u64): u64 {
+    var numbers: i32[40]; var sum: Sum = default;
+    for (var distance: usize = 0 .. 9) {
+        for (var i: usize = 0 .. countof(numbers)) { numbers[i] = convert(i32, seed % 1000) + convert(i32, i) * 7; }
+        move_up(&numbers[8], &numbers[8] + distance, 20); foreach (var number in &numbers) { sum.any(number); }
+        move_up(&numbers[8], &numbers[8] - distance, 20); foreach (var number in &numbers) { sum.any(number); }
+    }
+    return sum.value;
+}
+
+// copy works as if the bytes were all read first.
+fn copies(seed: u64): u64 {
+    var bytes: u8[96]; var sum: Sum = default;
+    for (var count: usize = 0 .. 41) {
+        for (var i: usize = 0 .. countof(bytes)) { bytes[i] = convert(u8, seed + i * 13 & 255); }
+        copy(&bytes[1], &bytes[0], count); copy(&bytes[40], &bytes[43], count); copy(&bytes[20], &bytes[20], count);
+        fill(&bytes[90], 200, count % 6);
+        foreach (var byte in &bytes) { sum.add(byte); }
+    }
+    // Sizes that the compiler knows.
+    copy(&bytes[0], &bytes[50], 3); copy(&bytes[5], &bytes[6], 8); copy(&bytes[30], &bytes[21], 17); copy(&bytes[60], &bytes[58], 33); fill(&bytes[10], 0, 7);
+    foreach (var byte in &bytes) { sum.add(byte); }
+    return sum.value;
+}
+
+struct One { a: u8; }
+struct Three { a: u8[3]; }
+struct Six { a: u16; b: u8; c: i16; }
+struct Twelve { a: u32; b: f32; c: i8; }
+struct Sixteen { a: f64; b: u64; }
+struct Forty { a: Three; b: u64; c: Twelve; d: bool; e: i64; }
+fn changed(T: type, value: T, by: u8): T { var byte = bits(u8*, &value); *byte += by; return value; }
+// The bytes between the fields have no value, so only fields count.
+fn Three_sum(value: Three*, sum: Sum*): void { foreach (var byte in &value.a) { sum.add(byte); } }
+fn Twelve_sum(value: Twelve*, sum: Sum*): void { sum.any(value.a); sum.any(value.b); sum.any(value.c); }
+fn structs(seed: u64): u64 {
+    var small = convert(u8, seed & 127); var sum: Sum = default;
+    var one: One[3] = {{a: small}, {a: 2}, {a: 3}};
+    one[1] = changed(one[0], 5); one[0] = one[2]; one[2] = one[2];
+    foreach (var &part in &one) { sum.add(part.a); }
+    var three: Three[2] = {{a: {small, 2, 3}}, {a: {4, 5, 6}}};
+    var kept = three[0]; three[0] = three[1]; three[1] = changed(kept, 1); three[0].sum(&sum); three[1].sum(&sum);
+    var six: Six = {a: 60000, b: small, c: -5}; var other = changed(six, 200);
+    sum.any(other.a); sum.any(other.b); sum.any(other.c); sum.any(six.a);
+    var twelve: Twelve[2] = default; twelve[1] = {a: 77, b: 1.5, c: -1}; twelve[0] = changed(twelve[1], small); twelve[0].sum(&sum); twelve[1].sum(&sum);
+    var sixteen: Sixteen = {a: 2.25, b: seed}; var same = &sixteen; *same = changed(*same, 1); sum.any(sixteen.a); sum.any(sixteen.b);
+    var forty: Forty = {a: three[0], b: seed, c: twelve[0], d: true, e: -9}; var all: Forty[2] = {forty, changed(forty, 9)};
+    all[0] = all[1]; all[1].c.b = 8.5; all[1].a.a[2] = 99;
+    foreach (var &part in &all) { part.a.sum(&sum); sum.add(part.b); part.c.sum(&sum); sum.any(part.d); sum.any(part.e); }
+    return sum.value;
+}
+
+// Variables of the module, which a function changes behind the back of its caller.
+var counter: u32 = 5;
+var table: i16[6] = {1, -2, 3, -4, 5, -6};
+fn touch(): void { counter += 3; table[counter % 6] = convert(i16, counter); }
+fn globals(seed: u64): u64 {
+    var sum: Sum = default;
+    counter = convert(u32, seed & 7);
+    for (var i: usize = 0 .. 12) { var before = counter; touch(); sum.any(before * counter); sum.any(table[i % 6]); if before == 8 { table = {9, 8, 7, 6, 5, 4}; } }
+    return sum.value;
+}
+
+fn allocated(seed: u64): u64 {
+    var sum: Sum = default; var blocks: u32*[5] = default;
+    for (var i: usize = 0 .. 5) { blocks[i] = alloc(u32, i * 20 + 1); for (var j: usize = 0 .. i * 20 + 1) { blocks[i][j] = convert(u32, seed & 255) + convert(u32, i * j); } }
+    free(blocks[3]); blocks[3] = null;
+    blocks[1] = realloc(u32, blocks[1], 300); for (var j: usize = 21 .. 300) { blocks[1][j] = convert(u32, j); }
+    blocks[4] = realloc(u32, blocks[4], 9); blocks[3] = alloc(u32, 2); blocks[3][1] = 4;
+    sum.any(blocks[0][0]); for (var j: usize = 0 .. 300) { sum.any(blocks[1][j]); } for (var j: usize = 0 .. 41) { sum.any(blocks[2][j]); }
+    sum.any(blocks[3][1]); for (var j: usize = 0 .. 9) { sum.any(blocks[4][j]); }
+    foreach (var block in &blocks) { free(block); }
+    return sum.value;
+}
+
+fn run(name: u8*, what: function(u64, u64)): void {
+    var sum: Sum = default;
+    for (var seed: u64 = 0 .. 3) { sum.add(what(hidden(seed * 0x0123456789ABCDEF))); }
+    show(name, sum.value);
+}
+run("widths", widths); run("beside", beside); run("pointers that meet", meet); run("overlapping", overlapping); run("copies", copies);
+run("structs", structs); run("globals", globals); run("allocated", allocated);

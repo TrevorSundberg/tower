@@ -386,8 +386,8 @@ fn generic_more(check: Check*): void {
     var limits = "23 41 100 108 109";
     var numbers = span_split(limits, " ");
     foreach (var &number in &numbers) { limited_run(check, "generic_multiple_signals", "limit", *number, "hex:0102 hex:0002 hex:0102 hex:0002"); }
-    // At a decision, an operation and an effect. The two systems have other numbers of operations.
-    limited_run(check, "generic_loop_count", "decision_limit", wasm ? "151" : "145", "5abcdef 3abcdef 5abcdef 3abcdef");
+    // At a decision, an operation and an effect. The first two stop at the next one behind that many steps.
+    limited_run(check, "generic_loop_count", "decision_limit", "140", "5abcdef 3abcdef 5abcdef 3abcdef");
     limited_run(check, "generic_loop_count", "operation_limit", wasm ? "145" : "165", "5abcdef 3abcdef 5abcdef 3abcdef");
     limited_run(check, "generic_loop_count", "limit", "175", "5abcdef 3abcdef 5abcdef 3abcdef");
     // Just before a quotient by zero, and with it.

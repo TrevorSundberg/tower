@@ -8,20 +8,22 @@ import steps;
 // many more. After a change `check compare/instructions` asks LLVM's disassembler and asmjit's
 // list of instructions whether they are still right. What these say is in tests/isa, too.
 fn area_instructions(check: Check*): void {
-    // The Linux bootstrap reads the e in hexadecimal instruction masks as an exponent.
-    var first = value_of(check, "first");
-    if check.system == CheckSystem.Linux { set(check, "first", "{tower}"); }
     fast_tool(check, "instructions/examples", "tests/isa_examples.tower");
     tool(check, "compare/instructions/sources", "tools/isa_sources.tower");
     test_unit(check, "compare/instructions/llvm", "tests/isa_compare.tower");
-    set(check, "first", first);
     program(check, "compare/instructions/llvm", "compare/instructions/llvm core/memory llvm");
     instructions_of(check, "x64", "isa_x86.json");
     asked_llvm(check, "all addresses", "addresses");
     asked_llvm(check, "the first compiler for Windows", "program {repo}/bootstrap/windows-x64/tower.exe");
     asked_llvm(check, "Debian's C library", "program {linux-libc}/x64/lib/libc.so.6");
     sweep_by_llvm(check, "all opcodes", "opcodes");
+    numeric_code(check, "x86_64-unknown-linux-gnu", "--cpu x86-64-v3");
     instructions_of(check, "arm64", "isa_aarch64.json");
+    asked_llvm(check, "Debian's C library", "program {linux-libc}/arm64/lib/libc.so.6");
+    set(check, "code-triple", "aarch64-apple-darwin");
+    code_object(check, "semantics", "compiler/units/semantics", "", 1400);
+    asked_llvm(check, "the largest module of the compiler for macOS", "program {objects}/semantics.o");
+    numeric_code(check, "aarch64-unknown-linux-gnu", "--cpu neoverse-n1");
     sweep_by_llvm(check, "many words of each form", "forms");
     sweep_by_llvm(check, "words of all kinds", "words");
 }
@@ -37,6 +39,20 @@ fn asked_llvm(check: Check*, what: u8*, words: u8*): void {
     set(check, "what", what);
     step(check, {name: "compare/instructions/{processor}: {what}", run: joined("{build}/compare/instructions/llvm{exe} {processor} ", words),
         shows: ", 0 are different", ..default});
+}
+// Loops over numbers, for a processor with vectors that the other programs don't use.
+fn numeric_code(check: Check*, triple: u8*, cpu: u8*): void {
+    set(check, "code-triple", triple);
+    code_object(check, "columns", "benchmarks/intgine/fixed_point/columns", cpu, 300);
+    code_object(check, "vectors", "benchmarks/intgine/fixed_point/vector_abi", cpu, 300);
+    code_object(check, "indices", "benchmarks/intgine/mesh_indices/rebase", cpu, 300);
+    asked_llvm(check, "loops with vectors", "program {objects}/columns.o {objects}/vectors.o {objects}/indices.o");
+}
+fn code_object(check: Check*, name: u8*, source: u8*, cpu: u8*, memory: u32): void {
+    set(check, "objects", "{build}/compare/instructions/{processor}");
+    set(check, "code-name", name); set(check, "code-source", source);
+    step(check, {name: "compare/instructions/{processor}/{code-name}.o", makes: "compare/instructions/{processor}/{code-name}.o", depfile: "{objects}/{code-name}.o.d", memory: memory,
+        run: joined("{tower} {scaffolding}/{code-source}.tower --emit object --library --jobs 1 --target {code-triple} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {objects}/{code-name}.o --depfile {objects}/{code-name}.o.d ", cpu), ..default});
 }
 // Here LLVM knows more than our table. What it knows is in a file.
 fn sweep_by_llvm(check: Check*, what: u8*, word: u8*): void {

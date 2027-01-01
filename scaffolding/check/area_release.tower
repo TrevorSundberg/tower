@@ -177,7 +177,7 @@ fn all_functions_found(check: Check*, name: u8*): void {
 // LLVM's library and what it needs that the system does not have.
 fn llvm_libraries(check: Check*): u8* {
     match target_system(check) {
-        CheckSystem.Windows => { return "{llvm-library} zlib.dll zstd.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll"; }
+        CheckSystem.Windows => { return "{llvm-library}"; }
         CheckSystem.Linux => { return "{llvm-library} libstdc++.so.6 libgcc_s.so.1 libz.so.1 libzstd.so.1 libxml2.so.2 libiconv.so.2 liblzma.so.5"; }
         _ => { return "{llvm-library} libc++.1.dylib libz.1.dylib libzstd.1.dylib libxml2.2.dylib libiconv.2.dylib liblzma.5.dylib"; }
     }
@@ -197,6 +197,10 @@ fn release_folder(check: Check*, system: ReleaseSystem): void {
     line.text(" lib/version.txt= {repo}/distribution/VERSION lib/built-from.txt= {build}/{to}/built-from.txt LICENSE= {repo}/LICENSE");
     line.text(" toolchain.json= {build}/{to}/toolchain.json");
     language_folder(check, &line, "share/tower= {build}/compiler/share/tower", "");
+    // The image of the language only fits the compiler that is in this folder.
+    step(check, {name: "{to}/language.image", makes: "{to}/language.image", silent: true,
+        run: "{tower} --save-language-image {build}/{to}/language.image --for-compiler {build}/{to}/tower{other-exe}", ..default});
+    line.text(" share/tower/language.image= {build}/{to}/language.image");
     // Keep the extra files in the distributed kits only.
     if !system.often {
         line.text(" share/tower= {build}/compiler/tool-providers");
@@ -211,12 +215,12 @@ fn release_folder(check: Check*, system: ReleaseSystem): void {
     step(check, {name: "{to}/built-from.txt", makes: "{to}/built-from.txt",
         run: "{check} do save {build}/{to}/built-from.txt {build}/core/digests{exe} 'LLVM {other-llvm-from}=' {build}/{to}/tower{other-exe}", ..default});
     step(check, {name: "{to}/folder has every library", run: "{build}/core/needed-libraries{exe} {llvm}/bin/llvm-readobj{exe} {build}/{unpacked}",
-        shows: windows ? "Nothing is missing in 7 files" : target_system(check) == CheckSystem.Linux ? "Nothing is missing in 9 files" : "Nothing is missing in 8 files", ..default});
+        shows: windows ? "Nothing is missing in 2 files" : target_system(check) == CheckSystem.Linux ? "Nothing is missing in 9 files" : "Nothing is missing in 8 files", ..default});
 }
 // Take the shared sources without the build computer's runtime. A computer without
 // reload support has nothing to exclude and the packer checks every exclusion.
 fn language_folder(check: Check*, line: TextBuilder*, folder: u8*, below: u8*): void {
-    line.text(" ").text(folder);
+    line.text(" ").text(folder).text(" -").text(below).text("language.image");
     if value_of(check, "host-dynamic") != null { line.text(" -").text(below).text("{host-dynamic}*"); }
 }
 // Without LLVM or the runtime for dynamic imports. The first compiler only builds the next one.
@@ -258,8 +262,8 @@ fn folder_runs(check: Check*, place: RunPlace): void {
     // And without LLVM's code.
     step(check, {name: "{to}/folder runs a program with its own bytecode", run: "{there} {scaffolding}/tests/driver_inputs/statement.tower --interpret-fast --backend tower --no-optimize",
         machine: place.machine, with: place.environment, reads: line_text(&reads), prints: "42", ..default});
-    step(check, {name: "{to}/folder compiles a module", run: "{there} {build}/{unpacked}/share/tower/library/bytes.tower --library --emit object --jobs 1 -o {build}/{to}/bytes.o",
-        machine: place.machine, with: place.environment, reads: line_text(&reads), makes: "{to}/bytes.o", ..default});
+    step(check, {name: "{to}/folder compiles a module", run: "{there} {build}/{unpacked}/share/tower/library/bytes.tower --library --emit object --jobs 1 --timings -o {build}/{to}/bytes.o",
+        machine: place.machine, with: place.environment, reads: line_text(&reads), makes: "{to}/bytes.o", shows: "The language comes from", ..default});
     // For its own system it makes the same code as the compiler here did.
     step(check, {name: "{to}/folder makes the same code", silent: true, run: "{check} do same {build}/{to}/bytes.o {build}/{to}/core/bytes.o", ..default});
 }

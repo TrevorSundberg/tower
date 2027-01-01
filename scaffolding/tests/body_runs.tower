@@ -9,6 +9,10 @@ import .compiler.interpreter_context_types;
 extern fn ix_init(execution: IMExecution*): void;
 extern fn work_thread_available(): bool;
 
+// The rows of a checked program, too, are the same for every number of workers. This keeps their digests as a comment
+// behind the program's text and returns how long that is. Programs without rows of instructions have an empty function for it.
+extern fn check_rows_of_workers(root: void*, width: usize, source: u8*, text: vector(u8)*, length: usize): usize;
+
 fn body_runs_trial(source: u8*, budget: usize, width: u32, bedrock: u8*, foundation: u8*, root: u8*, canonical: vector(u8)*): void {
     body_runs_trial_output(source, budget, width, bedrock, foundation, root, canonical, "0\n");
 }
@@ -54,11 +58,13 @@ fn body_runs_trial_output(source: u8*, budget: usize, width: u32, bedrock: u8*, 
             units_check(vector_push(canonical, byte), "Body continuation baseline");
         }
     } else {
-        units_check(canonical.length == formatted.text.length, "Body continuation canonical length");
-        for(var i: usize = 0; i < canonical.length; i++) {
+        units_check(canonical.length >= formatted.text.length, "Body continuation canonical length");
+        for(var i: usize = 0; i < formatted.text.length; i++) {
             units_check(canonical.data[i] == formatted.text.data[i], "Body continuation canonical bytes");
         }
     }
+    var comment = check_rows_of_workers(program.root, convert(usize, width), source, canonical, formatted.text.length);
+    units_check(canonical.length == formatted.text.length + comment, "Body continuation canonical length");
     format_dispose(&formatted);
 }
 

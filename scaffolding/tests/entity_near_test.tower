@@ -1,0 +1,38 @@
+import library.testing;
+import entity_near;
+import .host.memory;
+import .host.work_portable;
+import .library.entities;
+import .library.entity_types;
+import mt19937;
+
+test() {
+    for (var seed: u32 = 1 .. 9) {
+        var all: NearEntities;
+        all = default;
+        test_random_init(&all.random, seed);
+        all.store = entity_store_create();
+        var other = entity_store_create();
+        all.foreign = entity_create(other);
+        assert(entity_register(all.foreign, 8, 8, 0), "A kind of another store");
+        all.foreign.layout.near_place = 1;
+        for (var i: u8 = 0 .. 6) {
+            // A signature has the columns of the first sixteen ids at hand, and searches for those of later ones.
+            // The last kind has the same bit there as the first one.
+            var id = i == 4 ? convert(usize, 20) : i == 5 ? all.kinds[0].id + 64 : 0;
+            while all.store.next_id < id { entity_release(entity_create(all.store)); }
+            all.kinds[i] = entity_create(all.store);
+            assert(entity_register(all.kinds[i], convert(usize, 8) << i, 8, 1), "A kind of component");
+            if i < 2 { all.kinds[i].layout.near_place = i + 1; }
+        }
+        all.root = entity_create(all.store);
+        for (var i = 0 .. 300) { near_step(&all); }
+        assert(all.found > 1000 && all.missing > 1000, "Both answers came often");
+        for (var i = 0 .. all.count) { entity_release(all.owners[i]); }
+        entity_release(all.root);
+        foreach (var kind in &all.kinds) { entity_release(kind); }
+        assert(entity_store_dispose(all.store), "Nothing is left");
+        entity_release(all.foreign);
+        assert(entity_store_dispose(other), "Nothing is left of the other store");
+    }
+}

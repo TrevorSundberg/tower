@@ -1,5 +1,6 @@
 import tower;
 import .library.testing;
+import block_heap_sound;
 import mt19937;
 import .host.block_heap;
 import .host.memory;
@@ -8,66 +9,6 @@ import .library.work_pool;
 
 // What the tests of host/block_heap.tower share, and eight threads that exchange their blocks.
 
-fn heap_first(): u32 { return page_after(first_unit()); }
-
-// Every unit belongs to one span, no two free spans lie side by side, and the lists name exactly the free
-// ones. Only whole pages in free spans are without memory. A group keeps at most one span without a block
-// for each size. Returns the number of blocks that somebody has.
-fn heap_sound(region: usize): usize {
-    var heap = heap_of(region);
-    var idle: u32 = 0;
-    var spans: u32 = 0;
-    var blocks: usize = 0;
-    var pages: u32 = 0;
-    var after_free = false;
-    var empty: bool[32 * 113] = default;
-    var first = heap_first();
-    while first < heap.end {
-        var mark = *mark_of(region, first);
-        var length = mark >> 2;
-        if (mark & 3) == MarkSmall {
-            var span = span_of(region, first);
-            assert(length == 0 && span.end <= convert(u32, span.length) << UnitBits && span.fresh <= span.end, "A span with small blocks begins here");
-            length = span.length;
-            for (var i: u32 = 0 .. length) { assert(*mark_of(region, first + i) == (i << 2 | MarkSmall), "Each of its units knows the first one"); }
-            var there = span.used + (span.end - span.fresh) / span.size;
-            for (var at = span.free; at != 0 && there <= span.end / span.size; at = *bits(u32*, region + (convert(usize, at) << 4))) { there++; }
-            assert(there == span.end / span.size, "Somebody has a block, or it is in the list of its span");
-            blocks += span.used;
-            if span.used == 0 {
-                var at = &empty[convert(usize, span.group) * 113 + span.kind];
-                assert(!*at, "Only one empty span of a size stays");
-                *at = true;
-            }
-        } else {
-            assert(length != 0 && first + length <= heap.end && *mark_of(region, first + length - 1) == mark, "The last unit says what the first one says");
-            if (mark & 3) == MarkLarge { blocks++; }
-        }
-        var is_free = (mark & 3) == MarkFree;
-        assert(!is_free || !after_free, "Free spans side by side are one");
-        if is_free {
-            idle += length;
-            spans++;
-            for (var page = page_after(first) / PageUnits; page < (first + length) / PageUnits; page++) { if *empty_of(region, page) { pages++; } }
-        }
-        after_free = is_free;
-        first += length;
-    }
-    assert(first == heap.end && heap.end <= heap.ready && heap.idle == idle, "All units are counted");
-    for (var page = heap_first() / PageUnits .. heap.ready / PageUnits) { if *empty_of(region, page) { pages--; } }
-    assert(pages == 0 && heap.empty * PageUnits <= idle, "No page that somebody uses is without memory");
-    for (var i: u32 = 0 .. LongSpan) {
-        var before: u32 = 0;
-        for (var at = heap.free[i]; at != 0; at = span_of(region, at).next) {
-            var length = free_length(region, at);
-            assert(length != 0 && (i == 0 ? length >= LongSpan : length == i) && span_of(region, at).previous == before, "A free span in its list");
-            before = at;
-            spans--;
-        }
-    }
-    assert(spans == 0, "The lists have all free spans");
-    return blocks;
-}
 fn random_size(random: TestRandom*): usize {
     var kind = test_random(random) % 64;
     var most: usize = kind < 40 ? 128 : kind < 56 ? 2048 : kind < 62 ? 40000 : 3000000;

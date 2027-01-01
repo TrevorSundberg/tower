@@ -112,10 +112,10 @@ fn check_units(): void {
     put_text("case/outside.tower", "import tower;\n");
 
     var sources: ProjectSources = {root: "case/source", ..default}; defer project_sources_close(&sources);
-    // The module itself comes last. Both separators are the same, and other files don't matter.
-    var files: u8*[3] = {"case/source/leaf # $.tower", "case/source/picture.png", "case\\source\\deep\\one.tower"};
+    // The module itself is the last source. Both separators are the same, and other files don't matter.
+    var files: u8*[4] = {"case/source/leaf # $.tower", "case/source/picture.png", "case\\source\\deep\\one.tower", "case/share/tower/language.image"};
     // The missing lookup in the second rule must not become the unit's source.
-    write_list("case/build/tower-first-unit.o", &files[0], 3, "ignored.o: case/source/missing.tower\n");
+    write_list("case/build/tower-first-unit.o", &files[0], 4, "ignored.o: case/source/missing.tower\n");
     var unit = project_unit(&sources, "case/build/tower-first-unit.o");
     assert(unit != null && unit.entry.data == "units/first_unit.tower" && unit.object.data == "first-unit.o", "the names of a unit");
     var text: TextBuilder = default; defer text.dispose();
@@ -146,7 +146,7 @@ fn check_units(): void {
     files[1] = "case/source/library/unknown.tower";
     assert(refused(&files[0], 3), "a library module that the compiler doesn't have");
     files[1] = "case/source/leaf # $.tower";
-    assert(!refused(&files[0], 3) && refused(&files[0], 0), "nothing in the list");
+    assert(!refused(&files[0], 3) && refused(&files[0], 0) && refused(&files[3], 1), "no source in the list");
     assert(project_unit(&sources, "case/build/unknown.o") == null, "no list");
     assert(project_add(&sources, "units/beside.tower", "var marker: i32 = 42;\r\n", 23)
         && !project_add(&sources, "units/beside.tower", "changed", 7) && has_file(&sources, "units/beside.tower", "var marker: i32 = 42;\n"), "two texts for one path");

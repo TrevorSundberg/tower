@@ -12,6 +12,7 @@ import semantic_support;
 import semantic_syntax_values;
 import semantic_types;
 import .library.vector;
+import node_data;
 
 extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
 

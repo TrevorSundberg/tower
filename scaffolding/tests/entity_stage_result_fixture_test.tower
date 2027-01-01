@@ -176,7 +176,7 @@ fn stage_result_lease(): void {
         && entity_stage_lease_result(stage, type) == WorkBudgetError.Invalid);
     var view = entity_view_open(root);
     assert(view != null && entity_stage_lease_result(stage, node) == WorkBudgetError.Busy
-        && stage.leases.length == 0 && node.stage == null && node.storage == null);
+        && stage.leases.length == 0 && node.stage == null);
     entity_view_close(view);
     var retained = node.references;
     node.references = 0;
@@ -186,20 +186,20 @@ fn stage_result_lease(): void {
     node.references = retained;
     stage.leases.length = ~convert(usize, 0) / sizeof(EntityStageLease);
     assert(entity_stage_lease_result(stage, node) == WorkBudgetError.Invalid
-        && stage.leases.data == null && node.stage == null && node.storage == null);
+        && stage.leases.data == null && node.stage == null);
     stage.leases.length = 0;
     assert(entity_stage_lease_result(stage, node) == WorkBudgetError.None
         && entity_stage_lease_result(stage, node) == WorkBudgetError.None
         && entity_stage_lease(stage, node) && stage.leases.length == 1
         && stage.leases.data[0].node == node && stage.leases.data[0].components == node.component_count
-        && node.stage == bits(void*, stage) && node.storage == &stage.storage
+        && node.stage == bits(void*, stage)
         && entity_stage_lease_result(other, node) == WorkBudgetError.Busy
         && other.leases.length == 0 && store.resource_error == WorkBudgetError.Stale);
     entity_stage_discard(stage);
-    assert(node.stage == null && node.storage == null
+    assert(node.stage == null
         && entity_stage_lease_result(other, node) == WorkBudgetError.None
         && entity_stage_publish_result(other) == WorkBudgetError.None
-        && node.stage == null && node.storage == null);
+        && node.stage == null);
     entity_release(node); entity_release(type); entity_release(root); entity_release(outsider);
     assert(entity_store_dispose(store) && entity_store_dispose(foreign));
 }
@@ -295,7 +295,7 @@ fn stage_result_publication(): void {
     assert(target.references == 1);
     entity_view_close(view);
     assert(entity_stage_publish_result(stage) == WorkBudgetError.None
-        && child.id == identity && child.stage == null && child.storage == null
+        && child.id == identity && child.stage == null
         && child.components[0] == component && payload.value == 3456
         && target.references == 1 && root.child_count == 1 && type.instance_count == 1);
     stage = entity_stage_open_result(root, &error);
@@ -371,7 +371,7 @@ fn stage_index_growth(): void {
     stage_growth_publish(stage_growth_child(other, kind, rare), &budget, rounds * sizeof(EntityComponent*) * 7 / 4);
     assert(kind.instance_count == rounds + 1 && kind.layout.instance_capacity == rounds + 1, "The kind got the exact size");
     stage_growth_publish(stage_growth_child(root, rare, null), &budget, rounds * sizeof(EntityChild) * 7 / 4);
-    assert(root.child_count == rounds + 1 && root.child_capacity == rounds + 1, "The parent got the exact size");
+    assert(root.child_count == rounds + 1 && convert(usize, root.child_capacity) == rounds + 1, "The parent got the exact size");
     entity_release(rare); entity_release(kind); entity_release(other); entity_release(root);
     assert(entity_store_dispose(store) && budget.used_bytes == 0 && budget.live == 0 && work_budget_dispose(&budget),
         "The store returns every byte");

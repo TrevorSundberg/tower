@@ -1,4 +1,5 @@
 import tower;
+import execution_bytecode;
 import execution_transcript;
 import .compiler.execution_fixtures;
 import .library.bytes_interface;
@@ -72,7 +73,7 @@ fn execution_close_checked(session: ExecutionSession*): void {
     execution_session_close(session);
     execution_check(entity_references(root) == 1, "close releases request root exactly once");
     entity_release(root);
-    execution_check(session.machine.memory.data == null && session.fast == null && session.program.root == null
+    execution_check(session.machine.memory.data == null && session.bytecode == null && session.fast == null && session.program.root == null
     && session.error.data == null && session.output.data == null, "close clears owned storage");
     execution_session_close(session);
 }
@@ -120,7 +121,7 @@ fn execution_run(session: ExecutionSession*, budget: usize, limit: usize): void 
     execution_drive(session, budget, limit);
     // Programs with stdin or files replay in their own adapters. The
     // endless programs compare prefixes at their own stopping points.
-    if session.fast == null && session.machine.done && session.started
+    if session.bytecode == null && session.fast == null && session.machine.done && session.started
         && session.fixtures == null && session.foreign_call == null && session.write_output == null
         && session.machine.temporal == null && session.graph_temporal == null
         && session.machine.storage_error == WorkBudgetError.None {
@@ -143,6 +144,7 @@ fn execution_transcript(graph: ExecutionSession*): ExecutionTranscript {
 fn execution_meaning(graph: ExecutionSession*, fuel: usize): void {
     var receipt = execution_transcript(graph);
     check_foundation_transcript(graph.program.root, convert(usize, graph.program.pointer_bytes), fuel, &receipt);
+    execution_bytecode(graph, fuel);
 }
 
 fn execution_same(graph: ExecutionSession*, fast: ExecutionSession*): void {
@@ -157,8 +159,19 @@ fn execution_same(graph: ExecutionSession*, fast: ExecutionSession*): void {
     execution_check(execution_equal(&graph.error, &fast.error), "exact diagnostic agrees");
     execution_check(graph.machine.error_offset == fast.machine.error_offset, "diagnostic source offset agrees");
     execution_check(graph.machine.output_truncated == fast.machine.output_truncated, "output limit agrees");
+    if fast.bytecode != null {
+        var difference = bytecode_memory_difference(graph, fast);
+        execution_check(difference == null, difference ?? "");
+        return;
+    }
     execution_check(graph.machine.memory.length == fast.machine.memory.length, "memory size agrees");
-    execution_check(memcmp(graph.machine.memory.data, fast.machine.memory.data, graph.machine.memory.length) == 0, "target memory bytes agree");
+    var left = graph.machine.memory.data; var right = fast.machine.memory.data;
+    if memcmp(left, right, graph.machine.memory.length) == 0 { return; }
+    var place: usize = 0;
+    while left[place] == right[place] { place++; }
+    puts("The first address that differs, and its byte in each of them:");
+    transcript_number(place); transcript_number(left[place]); transcript_number(right[place]);
+    execution_check(false, "target memory bytes agree");
 }
 
 export fn im_pointer_bytes(machine: IMState*): usize {

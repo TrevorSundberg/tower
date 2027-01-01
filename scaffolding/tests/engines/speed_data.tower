@@ -1,0 +1,63 @@
+import tower;
+import library.stable_sort;
+import library.vector;
+import common;
+
+// Tables, growing arrays, sorting, trees and lists. The input says how often. ../engines.tower
+// counts the instructions.
+
+struct Entry { key: u64; value: u64; }
+struct Table { entries: Entry*; mask: usize; count: usize; }
+fn Table_find(table: Table*, key: u64): Entry* {
+    var at = convert(usize, key * 0x9E3779B97F4A7C15 >> 40) & table.mask;
+    while table.entries[at].key != 0 && table.entries[at].key != key { at = at + 1 & table.mask; }
+    return &table.entries[at];
+}
+fn Table_add(table: Table*, key: u64, value: u64): void {
+    if (table.count + 1) * 2 > table.mask { table.grow(); }
+    var entry = table.find(key);
+    if entry.key == 0 { entry.key = key; table.count++; }
+    entry.value += value;
+}
+fn Table_grow(table: Table*): void {
+    var old = table.entries; var size = table.entries == null ? 0 : table.mask + 1;
+    table.mask = size == 0 ? 15 : size * 2 - 1; table.entries = alloc(Entry, table.mask + 1);
+    fill(table.entries, 0, (table.mask + 1) * sizeof(Entry)); // fill counts bytes
+    for (var i: usize = 0 .. size) { if old[i].key != 0 { *table.find(old[i].key) = old[i]; } }
+    free(old);
+}
+
+struct Leaf { key: u32; count: u32; left: Leaf*; right: Leaf*; }
+fn insert(root: Leaf**, leaves: Leaf*, used: usize*, key: u32): void {
+    var place = root;
+    while *place != null { var leaf = *place; if leaf.key == key { leaf.count++; return; } place = key < leaf.key ? &leaf.left : &leaf.right; }
+    leaves[*used] = {key: key, count: 1, left: null, right: null};
+    *place = &leaves[(*used)++];
+}
+fn in_order(leaf: Leaf*, sum: Sum*): u32 {
+    if leaf == null { return 0; }
+    var depth = in_order(leaf.left, sum); sum.any(leaf.key); sum.any(leaf.count);
+    var other = in_order(leaf.right, sum);
+    return 1 + (depth > other ? depth : other);
+}
+
+fn work(seed: u64, sum: Sum*): void {
+    var table: Table = default; var numbers: vector(u32) = default; var value = seed;
+    defer { free(table.entries); vector_dispose(&numbers); }
+    for (var i: u32 = 0 .. 300) {
+        value = value * 6364136223846793005 + 1442695040888963407;
+        table.add((value >> 50) + 1, i); vector_push(&numbers, convert(u32, value >> 40));
+    }
+    for (var key: u64 = 1 .. 400) { sum.add(table.find(key).value); }
+    sum.any(table.count);
+    var leaves: Leaf[300]; var used: usize = 0; var root: Leaf* = null;
+    foreach (var number in &numbers) { insert(&root, &leaves[0], &used, number >> 14); }
+    sum.any(in_order(root, sum)); sum.any(used);
+    var scratch: u32[300]; stable_sort(numbers.data, &scratch[0], numbers.length);
+    var bytes: u64 = 0;
+    for (var i: usize = 1 .. numbers.length) { bytes += (numbers.data[i] - numbers.data[i - 1]) * i; }
+    sum.add(bytes);
+}
+var rounds = number() + 1; var result: Sum = default;
+for (var round: u64 = 0 .. rounds) { work(hidden(round), &result); }
+show("data", result.value);

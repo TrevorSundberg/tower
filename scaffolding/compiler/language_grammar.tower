@@ -14,6 +14,7 @@ import semantic_context;
 import semantic_modules;
 import semantic_support;
 import .library.vector;
+import node_data;
 
 extern fn syntax_inspection_match(session: void*, node: void*): void*;
 

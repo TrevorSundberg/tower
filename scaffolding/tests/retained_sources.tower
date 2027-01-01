@@ -163,7 +163,7 @@ fn retained_world_expect_width(session: ExecutionSession*, world: void*, modules
     execution_compile(session, source, width, modules);
     execution_check(compiler_node_world(session.program.root) == world && !session.started
         && session.machine.steps == 0 && session.output.length == 0 && session.error.length == 0
-        && session.fast == null && session.machine.memory.data == null, "Retained owner replaces previous request and execution cache");
+        && session.bytecode == null && session.fast == null && session.machine.memory.data == null, "Retained owner replaces previous request and execution cache");
     retained_world_drained(world, budget);
     if fast { execution_check(execution_session_fast(session), "Retained source Fast admission"); }
     execution_run(session, 7, 100000);
@@ -340,7 +340,7 @@ fn retained_world_diamond(session: ExecutionSession*, world: void*, modules: voi
     execution_check(!execution_session_compile(session, source, strlen(source), 8, modules)
         && session.program.resource.error == WorkBudgetError.None && execution_text(&session.error, "Unknown type 'MissingLeaf'")
         && session.machine.done && session.machine.failed && session.machine.steps == 0 && !session.started
-        && session.output.length == 0 && session.fast == null && !execution_session_start(session) && !execution_session_fast(session),
+        && session.output.length == 0 && session.bytecode == null && !execution_session_start(session) && !execution_session_fast(session),
         "Failing shared leaf retires the previous Fast request before any initializer runs");
     retained_world_drained(world, budget);
     execution_check(frontend_modules_source(modules, name, repaired, strlen(repaired)), "Repair only the shared leaf");

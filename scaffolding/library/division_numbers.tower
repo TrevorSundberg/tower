@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+import tower;
+import float_bits;
+
+// How to divide by a known number without a division. For every x from 0 to `largest`
+//
+//     x / divisor == (x * factor + plus * factor) >> shift
+//
+// if the product keeps all its bits. With 2^shift = n * divisor + rest, there are two such factors:
+//
+// - n + 1, or n if there is no rest. Each quotient then comes out too large by a little, and has to
+//   stay below the next whole number. The largest x that leaves the rest divisor - 1 comes closest.
+// - n, where x has to be one more, which is `plus`. Each quotient comes out too small, and may not
+//   fall below the whole number. The largest x without a rest comes closest.
+//
+// The first one can need one bit more than x has, such as for x / 7. Then the second one doesn't. So
+// a product with twice the bits of `largest` is always enough.
+//
+// A signed x takes the numbers of its magnitude. For a whole type, `largest` is its largest number:
+// -128 is right if all others are. `plus` stays 0 with twice the bits less the one for the sign. For
+// a negative x, x * factor >> shift is one less than the quotient, unless the divisor is a power of
+// two. So subtract x >> 63.
+//
+// To get the upper half of a product alone, multiply by factor << (64 - shift) if the shift is smaller
+// than 64. There x + 1 can be 2^64. In this case x gives the same quotient.
+struct DivisionNumbers { factor: u64; shift: u32; plus: u32; }
+
+// The numbers with the smallest factor, if possible without `plus`, whose product has at most `width`
+// bits. 128 is for a processor that gives both halves. false if there are none.
+// Upstream: llvm@23.1.8 llvm/lib/Support/DivisionByConstantInfo.cpp UnsignedDivisionByConstantInfo::get, SignedDivisionByConstantInfo::get adapted
+//   Differs: for any `largest` and any width. It has the second factor instead of one with one bit more or of a shift before the product
+fn division_numbers(divisor: u64, largest: u64, width: u32, numbers: DivisionNumbers*): bool {
+    *numbers = default;
+    if largest < divisor { return true; }
+    var whole = largest - largest % divisor;
+    var last = largest - (largest - divisor + 1) % divisor;
+    var factor = 1 / divisor;
+    var rest = 1 % divisor;
+    for (var shift: u32 = 0 .. 128) {
+        var missing = rest == 0 ? 0 : divisor - rest;
+        if division_below(last, missing, 0, shift) {
+            if rest != 0 { factor += 1; }
+            if division_below(largest, factor, 0, width) { *numbers = {factor: factor, shift: shift, plus: 0}; }
+            break;
+        }
+        if numbers.factor == 0 && division_below(whole, rest, rest - 1, shift) && division_below(largest, factor, factor, width) {
+            *numbers = {factor: factor, shift: shift, plus: 1};
+        }
+        // The next ones are larger, and have to stay below 2^64.
+        if factor >> 63 != 0 { break; }
+        factor += factor;
+        if rest >= missing { factor += 1; rest -= missing; } else { rest += rest; }
+    }
+    return numbers.factor != 0;
+}
+
+// Whether x * y + z is smaller than 2^power.
+fn division_below(x: u64, y: u64, z: u64, power: u32): bool {
+    var product = float_product(x, y);
+    var low = product.low + z;
+    var high = product.high + convert(u64, low < z);
+    if power >= 128 { return true; }
+    return power < 64 ? high == 0 && low >> power == 0 : high >> (power - 64) == 0;
+}

@@ -24,10 +24,21 @@ test() {
     var plain: PlainMarks;
     plain.random.seed(1, 1);
     fill(&plain.usable[0], 1, sizeof(plain.usable));
-    for (var round: u32 = 0 .. 2000) {
+    for (var round: u32 = 0 .. 3000) {
         var at = next_number(&plain, PlainBytes / 8) * 8;
         var size = next_number(&plain, PlainBytes - at + 1);
-        if (round & 1) == 0 {
+        if round % 3 == 2 {
+            // Like the variables of a function: whole 32 bytes, and for each 8 of them a mark of its own.
+            at &= ~convert(usize, 31);
+            size = (size + 31) & ~convert(usize, 31);
+            var marks: u8[PlainBytes / 8];
+            for (var i: usize = 0 .. size / 8) {
+                var usable = next_number(&plain, 10);
+                marks[i] = usable == 8 ? MarkUsable : usable < 8 && usable != 0 ? convert(u8, usable) : MarkStack;
+                for (var byte: usize = 0 .. 8) { plain.usable[at + i * 8 + byte] = marks[i] == MarkUsable || marks[i] < 8 && byte < usable; }
+            }
+            mark_each(start + at, &marks[0], size / 8);
+        } else if round % 3 == 0 {
             var whole = size & ~convert(usize, 7);
             mark(start + at, whole, MarkHeap);
             fill(&plain.usable[at], 0, whole);
@@ -42,6 +53,19 @@ test() {
         var known = plain_first_wrong(&plain, at, size);
         assert(wrong == (known == PlainBytes ? 0 : start + known), "the first byte that is not usable");
     }
+}
+
+// A variable of more than 64 KiB where no address has a mark yet. Nobody uses the memory itself.
+test() {
+    var size: usize = 100000;
+    var marks: u8[size / 8 + 12];
+    fill(&marks[0], MarkUsable, countof(marks));
+    fill(&marks[0], MarkStack, 4);
+    fill(&marks[4 + size / 8], MarkStack, 8);
+    var start = 9029 * RowBytes + ChunkBytes - 4096;
+    mark_each(start, &marks[0], countof(marks));
+    assert(first_wrong(start + 31, 1) != 0 && first_wrong(start + 32, size) == 0, "all of its bytes, and none before");
+    for (var i: u64 = 0 .. 64) { assert(first_wrong(start + 32 + convert(u64, size) + i, 1) != 0, "and none behind"); }
 }
 
 // Every block has exactly its bytes, whatever its size is, and nothing is usable around it.

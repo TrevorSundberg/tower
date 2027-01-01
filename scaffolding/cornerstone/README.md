@@ -137,12 +137,15 @@ with a process for each worker.
   for its earliest member. All threads read the terms of the export,
   which nobody changes any more. Each has its own new terms, caches and
   result, and every thread must succeed.
-* [Arithmetic on literals](lean/literal.tower) trusts 14 names, such as
-  `Nat.add` and `Nat.lor`. The checker computes them by itself and does
-  not compare that with their definitions in the file. So it accepts
-  [this file](../tests/lean_wrong_add.ndjson), which defines `Nat.add`
-  as always zero and proves `False` without an axiom.
-  Exports made from Lean's own library define them as expected.
+* [Arithmetic on literals](lean/literal.tower) computes 14 functions,
+  such as `Nat.add` and `Nat.lor`, by itself. Before it does so, it
+  [compares them](lean/nat_functions.tower) with their definitions in
+  the file: equations have to hold for all numbers, and the values
+  follow from them. A function that does something else is unfolded like
+  any other. So [this file](../tests/lean_wrong_add.ndjson), which
+  defines `Nat.add` as always zero, can't prove `False` with it. A text
+  in quotes is a value only if the functions that it stands for, such as
+  `String.ofList` and `Char.ofNat`, have the types that they have in Lean.
 * The input's axioms remain assumptions. A declaration marked unsafe
   or partial is excluded from the trusted environment. A checked
   declaration cannot refer to it. This test measures kernel agreement

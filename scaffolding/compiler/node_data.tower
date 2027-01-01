@@ -1,0 +1,9 @@
+import tower;
+import component_kinds;
+import parser_types;
+import .library.entity_types;
+
+// What the parser noted about a node, or null. Each entity has it at hand, so this takes one load and no call.
+fn sem_match(node: void*): ParserMatchData* {
+    return node == null ? null : bits(ParserMatchData*, bits(Entity*, node).near[NearMatch]);
+}

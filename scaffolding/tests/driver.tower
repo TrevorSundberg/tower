@@ -659,6 +659,8 @@ fn driver_test_closing(compiler: u8*, closes: bool): void {
     var out: ByteBuffer = default; defer bytes_dispose(&out);
     driver_check(driver_read_file("driver stderr.txt", &out) && strstr(out.data, "\"total\":") != null, "its timings");
     driver_check((strstr(out.data, "\"close\":") != null) == closes, closes ? "gives back everything" : "leaves it to the system");
+    driver_check(strstr(out.data, "\"parse\":") != null && strstr(out.data, "\"after\":") == null && strstr(out.data, "\"emit\":") == null,
+        "the text from before the optimizer needs neither that nor an object");
 }
 
 // An import looks beside its own file before it looks in the library. --depfile-missing names that

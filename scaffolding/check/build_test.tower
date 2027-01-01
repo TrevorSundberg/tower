@@ -65,7 +65,7 @@ test() {
         assert(has_word(run, "/b/a/main.o") && has_word(run, "/b/a/all.a") && has_word(run, "/other/library") && !has_word(run, "/b/a/one.o"));
         assert(span_equal(run.makes.data[0], system == CheckSystem.Windows ? "/b/a/run.exe" : "/b/a/run"));
         if system == CheckSystem.Windows {
-            assert(has_word(run, "/b/core/link.exe") && has_word(run, "/b/core/start.o") && has_word(run, "/w/System32/ucrtbase.dll"));
+            assert(has_word(run, "/b/core/link.exe") && has_word(run, "/b/core/start.o") && has_word(run, "/b/compiler/share/tower/targets/ucrtbase.lib"));
             assert(has_word(run, "/export:start") && has_word(run, "/llvm/lib/LLVM-C.lib"));
         }
         if system == CheckSystem.Linux { assert(has_word(run, "-Wl,--export-dynamic-symbol=start") && has_word(run, "/llvm/lib/libLLVM.so")); }
@@ -89,6 +89,29 @@ test() {
     var modules: vector(BuildPart) = default; defer vector_dispose(&modules);
     listed_modules(&check, "a/run", "a/names a/one", &modules);
     assert(modules.length == 2 && span_equal(modules.data[0].source, "/s/one.tower") && span_equal(modules.data[1].name, "a/two"));
+}
+
+// With a checker. What stands behind never: gets another form, also as a part of a library.
+test() {
+    var check = check_for(CheckSystem.Windows);
+    unit(&check, "a/one", "one.tower");
+    unit(&check, "a/two", "two.tower");
+    unit(&check, "a/main", "main.tower");
+    archive(&check, "a/both", "a/one a/two");
+    unit(&check, "core/runtime", "runtime.tower");
+    set(&check, "system", "windows");
+    set(&check, "unused", "never:a/two");
+    checked_program(&check, "memory", "a/run", "a/main a/both {unused} find:start");
+    assert(check.faults.length == 0);
+    assert(has_word(planned(&check, "memory/a/main.o"), "memory") && has_word(planned(&check, "memory/a/one.o"), "memory"));
+    assert(has_word(planned(&check, "memory/a/two.o"), "never") && has_word(planned(&check, "memory/a/two.o"), "/b/text/a/two.ll"));
+    var run = planned(&check, "memory/a/run (program)");
+    assert(has_word(run, "/b/memory/a/main.o") && has_word(run, "/b/memory/a/both.a") && has_word(run, "/export:start"));
+    assert(has_word(planned(&check, "memory/a/both.a"), "memory/a/two.o"));
+    checked_program(&check, "races", "a/run", "a/main a/both");
+    assert(check.faults.length == 0 && has_word(planned(&check, "races/a/two.o"), "races"));
+    checked_program(&check, "races", "a/wrong", "a/main never:a/tow");
+    assert(span_contains({data: check.faults.data, length: check.faults.length}, "no module or library above it has the name a/tow"));
 }
 
 // A module that defines functions of the runtime passes through the binder and Clang.
@@ -187,6 +210,14 @@ test() {
         assert(suite.row.threads <= 1);
         assert(same_text(suite.row.shows, "12 tests passed for /b/a/made.tower\nmore"));
         assert(span_equal(suite.environment.data[0], "KEY=value") && span_equal(suite.reads.data[0], "/b/a/data"));
+        module_tests(&check, "a/module", "tests/some_test.tower", "3 tests passed");
+        var module = planned(&check, "a/module");
+        assert(has_word(module, "/tower") && has_word(module, "/s/tests/some_test.tower") && has_word(module, "--no-optimize"));
+        assert(has_word(module, "/b/core/native-test.o") && has_word(module, "/b/tested/a/module.list") && has_word(module, "/b/core/memory.a"));
+        assert(same_text(module.row.shows, "3 tests passed") && module.reads.length == 0);
+        modules_tests(&check, "a/some modules", "tests", "one two", "files");
+        assert(has_word(planned(&check, "a/some-modules.tower"), "import host.files; import tests.one_test; import tests.two_test; "));
+        assert(has_word(planned(&check, "a/some modules"), "/b/modules/a/some-modules.tower") && has_word(planned(&check, "a/some modules"), "_ci_test.tower"));
         native_tests(&check, "a/all", "tests/some_test.tower", 0, "");
         assert(same_text(planned(&check, "a/all with 4 threads").row.shows, " passed for /s/tests/some_test.tower"));
         // Tests that know where the sources are can open any of them.

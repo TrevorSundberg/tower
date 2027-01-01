@@ -50,7 +50,7 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
         raw:end === raw ? undefined : text.length <= maxRawBytes ? text.slice() : captureLargeRaw?.(text)};
     } finally { e.free(p); }
   }
-  return {
+  const host = {
     module,
     memoryCapacityBytes: () => e.memory.buffer.byteLength,
     configureModules: modules.configure,
@@ -249,6 +249,11 @@ export async function loadLLVM(bytes, log = () => {}, bootstrap, foundation, bed
       } finally { if (trace) e.frontend_object_trace_close(trace); e.free(pointer); }
     },
   };
+  for (const [name, method] of Object.entries(host)) {
+    if (typeof method !== 'function') continue;
+    host[name] = (...args) => { try { return method.apply(host, args); } finally { modules.report(); } };
+  }
+  return host;
 }
 
 // This host formats output and reports explicit Tower traps. It does not execute

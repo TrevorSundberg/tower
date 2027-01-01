@@ -69,9 +69,10 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
     if unit == BootstrapUnit.Entities || unit == BootstrapUnit.ParserNodes {
         if bootstrap_symbol_in("tower_trap", symbol, length) { return true; }
     }
-    // Windows probes the host file reader, parallel LR builders and semantic
-    // runner/float parser stacks. This does not establish a bundled runtime.
-    if windows && (unit == BootstrapUnit.Host || unit == BootstrapUnit.ParserNodes || unit == BootstrapUnit.TemplateBuild || unit == BootstrapUnit.Semantics)
+    // Windows probes the host file reader, parallel LR builders, semantic
+    // runner/float parser and publication stacks. This does not establish a bundled runtime.
+    if windows && (unit == BootstrapUnit.Host || unit == BootstrapUnit.ParserNodes || unit == BootstrapUnit.TemplateBuild
+            || unit == BootstrapUnit.Semantics || unit == BootstrapUnit.Interpreter)
         && bootstrap_symbol_in("chkstk", symbol, length) { return true; }
     if unit == BootstrapUnit.ParserNodes || unit == BootstrapUnit.Semantics {
         if bootstrap_symbol_in("work_signal_open work_signal_ticket work_thread_available work_thread_open compiler_node_get compiler_node_world compiler_world_worker_limit", symbol, length) { return true; }
@@ -99,8 +100,6 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
     }
     if unit == BootstrapUnit.Host {
         var directory_calls = macos_x64 ? "access closedir" : "access closedir opendir readdir";
-        // The words after --link are read with it, until host/driver_link_flags.tower works on spans.
-        if bootstrap_symbol_in("strstr", symbol, length) { return true; }
         return bootstrap_symbol_in("malloc realloc free tower_allocate abort bytes_reserve bytes_push bytes_append bytes_dispose tower_utf8_validate", symbol, length)
             || bootstrap_symbol_in("fopen fread fwrite ferror feof fclose strcmp", symbol, length)
             || (!windows && bootstrap_symbol_in(directory_calls, symbol, length));
@@ -219,7 +218,7 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
         if bootstrap_symbol_in("compiler_world_component_result entity_attach_result entity_component_add_result entity_create_related_result entity_create_result frontend_module_root_world_size_result", symbol, length) { return true; }
         // Generic publication and executable preparation consume the entities
         // unit's per-call stage outcomes, including typed lease admission.
-        if bootstrap_symbol_in("entity_stage_open_result entity_stage_create_result entity_stage_publish_result entity_stage_hold_result entity_stage_lease_result entity_stage_lease_at entity_view_open_result", symbol, length) { return true; }
+        if bootstrap_symbol_in("entity_stage_open_result entity_stage_create_result entity_stage_publish_result entity_stage_hold_result entity_stage_lease_result entity_stage_lease_below_result entity_stage_lease_at entity_view_open_result", symbol, length) { return true; }
         if bootstrap_symbol_in("generic_begin_result generic_register_result generic_instantiate_result generic_instantiate_deferred_result", symbol, length) { return true; }
         if bootstrap_symbol_in("compiler_buffer_alignment compiler_buffer_allocate compiler_buffer_allocation_size compiler_buffer_free semantic_known_publish_kernel work_arena_allocate_result work_arena_append work_arena_dispose work_arena_init", symbol, length) { return true; }
         if bootstrap_symbol_in("frontend_module_resource_error syntax_session_resource_error", symbol, length) { return true; }

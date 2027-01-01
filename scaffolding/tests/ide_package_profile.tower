@@ -10,7 +10,6 @@ extern fn compiler_node_world(node: void*): void*;
 extern fn compiler_world_store(world: void*): void*;
 
 var PackageProfileExecutionKind: u32 = 1;
-var PackageProfileHeaderOffset: usize = 24;
 var PackageProfileStepBudget: u32 = 10000;
 var PackageProfileStepChunks: usize = 1000;
 
@@ -20,7 +19,7 @@ export fn ide_package_source_copy(packet: u8*, size: usize): u8* {
     var error = bytecode_validate(packet, size);
     if error != 0 { ide_error(bytecode_error(error)); return null; }
     var out = &ide_state().execution;
-    if !bytes_assign_text(out, packet + IdePackageHeaderBytes, bytecode_source_size(packet)) { return null; }
+    if !bytes_assign_text(out, bytecode_source(packet), bytecode_source_size(packet)) { return null; }
     return ide_result(out);
 }
 
@@ -39,12 +38,12 @@ export fn ide_package_census(): u8* {
         var pool = pools[i];
         // This retained observer counts available partial pages, not full owners.
         for(var bucket: usize = 0; bucket < sizeof(decltype(pool.available)) / sizeof(EntityComponentPage*); bucket++) {
-            var page = pool.available[bucket];
-            while page != null {
-                pages++;
-                capacity += page.allocation.capacity;
-                live += page.live;
-                page = page.next;
+            for (var first = pool.available[bucket]; first != null; first = first.next_kind) {
+                for (var page = first; page != null; page = page.next) {
+                    pages++;
+                    capacity += page.allocation.capacity;
+                    live += page.live;
+                }
             }
         }
     }
@@ -96,7 +95,7 @@ export fn ide_package_source_check(source: u8*, length: usize, width: u32, profi
     defer free(packet);
     copy(packet, tw_exec_bytecode_data(), size);
     if bytecode_validate(packet, size) != 0 || bytecode_pointer_bytes(packet) != convert(usize, width)
-        || convert(u32, packet[PackageProfileHeaderOffset]) != profile || bytecode_source_size(packet) != length { return 3; }
+        || bytecode_profile(packet) != profile || bytecode_source_size(packet) != length { return 3; }
     if !package_profile_run(prepared, wanted, wanted_length) { return 4; }
     tw_exec_destroy(prepared); prepared = 0;
     tw_exec_bytecode_release();

@@ -1172,12 +1172,15 @@ fn sem_named_type_value(c: SemanticContext*, node: void*): bool {
 
 // Preserve Foundation's existing distinct value/function namespaces: a scalar
 // variable named like a function does not hide that function in call position.
-// An already typed callable binding does take precedence for indirect calls.
+// A callable binding does take precedence for indirect calls. Until its declaration
+// is complete, its type belongs to that job: see sem_declaration_callee_waiting.
 fn sem_call_uses_value(c: SemanticContext*, name: void*): bool {
     var binding = sem_value_binding(c, name);
     if binding != null {
         var type = &sem_get(binding).type;
-        if type.scalar == SFunction && type.pointers == 0 { return true; }
+        var producer = sem_declaration_query(c, binding);
+        if (producer == 0 || work_task(&c.queries, producer).state == WorkState.Succeeded)
+            && type.scalar == SFunction && type.pointers == 0 { return true; }
         return sem_resolve(c, c.functions, name, sem_identifier(c, name)) == null;
     }
     return sem_member(name, "base") != null && sem_namespace(c, name) == null;

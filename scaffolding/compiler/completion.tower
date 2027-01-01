@@ -21,6 +21,7 @@ import semantic_types;
 import semantic_values;
 import .library.vector;
 import .library.work_budget_types;
+import node_data;
 
 // Editor queries over the compiler's shared syntax entities. Recovery text is
 // scratch input to the ordinary parser, never a second AST or program format.

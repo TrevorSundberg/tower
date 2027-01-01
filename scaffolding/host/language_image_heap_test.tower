@@ -1,0 +1,139 @@
+import tower;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.testing;
+import .library.vector;
+import .tests.block_heap_sound;
+import block_heap;
+import language_image_file;
+import language_image_heap;
+
+// host/language_image_heap.tower with a small language that the tests make themselves. tests/driver_language_image.tower
+// has the real one.
+
+struct SmallLanguage {
+    number: u64;
+    texts: vector(u8)[5];
+    names: vector(u8)[2];
+    middle: u8*;   // in a large block
+    end: u8*;      // behind it
+    gone: u8*;     // in memory that came back
+    small: u8;     // nobody writes the three bytes behind it
+    count: u32;
+    unwritten: u64;
+    wrong: u64;    // what a fault puts here
+}
+enum SmallFault: u8 { None, Address, Name, Part, Block, Text }
+var LargeBytes: usize = 40960;
+
+fn small_bytes(heap: usize, bytes: usize): u8* { return bits(u8*, block_heap_allocate(heap, bytes)); }
+fn small_text(heap: usize, text: u8*, more: usize): vector(u8) {
+    var length = text_length(text);
+    var data = small_bytes(heap, length + 1 + more);
+    copy(data, text, length + 1);
+    return {data: data, length: length, capacity: length + 1 + more};
+}
+fn small_heap(image: LanguageImage*, filling: u32, fault: SmallFault): usize {
+    var heap = block_heap_open(maxof(usize), filling);
+    var language = bits(SmallLanguage*, small_bytes(heap, sizeof(SmallLanguage)));
+    language.number = 1234567890123;
+    for (var i: usize = 0 .. LanguageFiles) { language.texts[i] = small_text(heap, image.texts[i].data, i * 1000); }
+    language.names[0] = small_text(heap, "/(language)/types.tower", 0);
+    language.names[1] = small_text(heap, "/(language)/tower.tower", 100);
+    var large = small_bytes(heap, LargeBytes);
+    fill(large, 7, LargeBytes);
+    language.middle = large + 5000;
+    language.end = large + LargeBytes;
+    var gone: u8*[9];
+    foreach (var &block in &gone) { *block = small_bytes(heap, 8192); fill(*block, 3, 8192); }
+    language.gone = gone[4] + 100;
+    foreach (var block in &gone) { block_heap_free(heap, block); }
+    // The texts share their spans with blocks that came back.
+    var same: u8*[20];
+    foreach (var &block in &same) { *block = small_bytes(heap, 24); }
+    foreach (var block in &same) { block_heap_free(heap, block); }
+    language.small = 9;
+    language.count = 77;
+    language.wrong = 0;
+    if fault == SmallFault.Address { language.wrong = bits(u64, language) >> 4; }
+    if fault == SmallFault.Name { language.wrong = bits(u64, language.names[0].data); }
+    if fault == SmallFault.Part { copy(large + 100, "see /(language)/types.tower", 27); }
+    if fault == SmallFault.Block && image.first != 0 { small_bytes(heap, 100000); }
+    if fault == SmallFault.Text { language.texts[4].data[0] = b'?'; }
+    if image.first == 0 { image.world = language; image.environment = large; }
+    return heap;
+}
+fn small_image(image: LanguageImage*, texts: ByteBuffer*, fault: SmallFault): bool {
+    var spellings: u8*[5] = {"the seed", "raw", "its grammar", "types and their rules", "the language"};
+    for (var i: usize = 0 .. LanguageFiles) { texts[i] = {data: spellings[i], length: text_length(spellings[i]), capacity: 0}; }
+    *image = {texts: texts, ..default};
+    image.first = small_heap(image, FirstFilling, fault);
+    image.second = small_heap(image, SecondFilling, fault);
+    return language_image_write(image);
+}
+fn small_close(image: LanguageImage*): void {
+    assert(heap_sound(image.first) == heap_sound(image.second), "Nothing has happened to the heaps");
+    block_heap_close(image.first); block_heap_close(image.second);
+    language_image_dispose(image);
+}
+
+// The same blocks in another heap, as the loader gets them.
+test() {
+    var image: LanguageImage; var texts: ByteBuffer[5];
+    assert(small_image(&image, &texts[0], SmallFault.None), image.problem.data ?? "");
+    language_image_finish(&image, 99);
+    var head = bits(LanguageImageHead*, image.file.data);
+    var size = language_image_parts(head).size;
+    assert(head.mark == LanguageImageMark && head.program == 99 && head.names == 2 && image.file.length == size + sizeof(LanguageImageHead), "The head");
+
+    var heap = block_heap_open(maxof(usize), 0);
+    var before = small_bytes(heap, 30);
+    var block = small_bytes(heap, size);
+    copy(block, image.file.data + sizeof(LanguageImageHead), size);
+    assert(language_image_sum(head, block, size) == head.sum, "The sum");
+    var names: u64[2];
+    language_image_place(heap, block, head, &names[0]);
+    assert(heap_sound(heap) == 1 + 9 && heap_sound(image.first) == 9, "Each block of the language, and none that came back");
+
+    var language = bits(SmallLanguage*, block + head.world);
+    assert(language.number == 1234567890123 && language.small == 9 && language.count == 77, "Numbers stay");
+    assert(language.unwritten == 0 && (&language.small)[1] == 0 && (&language.small)[3] == 0, "What nobody wrote is 0");
+    for (var i: usize = 0 .. LanguageFiles) {
+        var text = &language.texts[i];
+        assert(text.length == texts[i].length && bytes_equal(text.data, texts[i].data, text.length + 1), "The texts");
+        assert(text.data == block + head.texts[i] && convert(u64, text.length) == head.lengths[i], "And where they are");
+    }
+    for (var i: usize = 0 .. 2) { assert(bits(u8*, &language.names[i]) == block + names[i], "The names of files"); }
+    var large = block + head.environment;
+    assert(language.middle == large + 5000 && *language.middle == 7 && language.end == large + LargeBytes, "Pointers into a block and behind it");
+    assert(language.gone == null, "There is nothing where the block was");
+
+    // Blocks that came back are there for everybody, and those of the language can come back too.
+    var more: u8*[60];
+    for (var i: usize = 0 .. 60) { more[i] = small_bytes(heap, 24); fill(more[i], i, 24); }
+    assert(heap_sound(heap) == 10 + 60 && bytes_equal(language.texts[0].data, texts[0].data, texts[0].length), "New blocks lie elsewhere");
+    for (var i: usize = 0 .. 60) { assert(more[i][0] == i && more[i][23] == i, "And have their own place"); block_heap_free(heap, more[i]); }
+    foreach (var &text in &language.texts) { block_heap_free(heap, text.data); }
+    foreach (var &name in &language.names) { block_heap_free(heap, name.data); }
+    block_heap_free(heap, large); block_heap_free(heap, language); block_heap_free(heap, before);
+    assert(heap_sound(heap) == 0, "Every block has come back");
+    block_heap_close(heap);
+    small_close(&image);
+}
+
+struct WrongLanguage { fault: SmallFault; problem: u8*; }
+test() {
+    var cases: WrongLanguage[5] = {
+        {fault: SmallFault.Address, problem: "the word at byte 216 of a block of 224 bytes is another one each time the compiler reads the language"},
+        {fault: SmallFault.Name, problem: "the word at byte 216 of a block of 224 bytes points to the name of a file, but is no vector"},
+        {fault: SmallFault.Part, problem: "somebody else keeps the name of a file"},
+        {fault: SmallFault.Block, problem: "the two readings have different blocks"},
+        {fault: SmallFault.Text, problem: "it does not have the text of tower.tower"}};
+    foreach (var &wrong in &cases) {
+        var image: LanguageImage; var texts: ByteBuffer[5];
+        assert(!small_image(&image, &texts[0], wrong.fault), wrong.problem);
+        assert(span_equal(image.problem.data, wrong.problem), image.problem.data);
+        block_heap_close(image.first); block_heap_close(image.second);
+        language_image_dispose(&image);
+    }
+}

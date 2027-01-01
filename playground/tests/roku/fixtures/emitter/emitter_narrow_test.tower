@@ -1,8 +1,23 @@
+import roku_simulator_test;
 import emitter;
+
+// Straight from the checked program, because a shift comes back from LLVM as a loop.
+fn check_shifts(): void {
+    var source = roku_input("tests/c_output/shifts.tower");
+    defer free(source);
+    var handle = roku_compile(source, RokuPointerBytes);
+    defer roku_release(handle);
+    var emitted = roku_emit(handle, false);
+    defer free(emitted);
+    var wanted = expected_output("zero.expected");
+    defer free(wanted.data);
+    check_simulator(emitted, null, wanted, "shifts");
+}
 
 test() {
     check_reference("tests/narrow_scalar.tower", false);
     check_reference("tests/narrow_scalar.tower", true);
     check_reference("tests/narrow_output.tower", false);
     check_reference("tests/narrow_output.tower", true);
+    check_shifts();
 }

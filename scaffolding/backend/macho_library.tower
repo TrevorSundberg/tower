@@ -1,0 +1,85 @@
+import tower;
+import macho_types;
+import elf_types;
+import wasm_bytes;
+import .library.vector;
+
+// What a program needs from a library for macOS that somebody has linked already: its name, its
+// versions and the names that others can use. macho_tbd.tower reads the same from a text.
+enum MachoIdentityAt: u64 { Name = 8, Current = 16, Compatibility = 20, Bytes = 24 }
+
+fn macho_library_read(dylib: MachoDylib*, file: WasmBytes, bytes: WasmBytes, cpu: MachoCpu, error: MachoDiagnostic*): bool {
+    if !elf_span(bytes, 0, MachoHeaderBytes) { return macho_fail(error, MachoError.Input, file, 0); }
+    if !macho_runs_on(elf_uint(bytes, convert(u64, MachoHeaderAt.Cpu), MachoWord), elf_uint(bytes, convert(u64, MachoHeaderAt.Subtype), MachoWord), cpu) {
+        return macho_fail(error, MachoError.Unsupported, file, convert(u64, MachoHeaderAt.Cpu));
+    }
+    var at = MachoHeaderBytes; var end = at + elf_uint(bytes, convert(u64, MachoHeaderAt.CommandBytes), MachoWord);
+    if !elf_span(bytes, at, end - at) { return macho_fail(error, MachoError.Input, file, at); }
+    var symbols: MachoSymbolTable = default;
+    for (var left = elf_uint(bytes, convert(u64, MachoHeaderAt.Commands), MachoWord); left != 0; left--) {
+        var size = end - at < MachoAddress ? 0 : elf_uint(bytes, at + MachoWord, MachoWord);
+        if size < MachoAddress || size > end - at { return macho_fail(error, MachoError.Input, file, at); }
+        var kind = convert(MachoCommand, convert(u32, elf_uint(bytes, at, MachoWord)));
+        if kind == MachoCommand.DylibId {
+            var command: WasmBytes = {data: bytes.data + convert(usize, at), length: convert(usize, size)};
+            if size < convert(u64, MachoIdentityAt.Bytes) || !elf_text(command, elf_uint(command, convert(u64, MachoIdentityAt.Name), MachoWord), &dylib.name) {
+                return macho_fail(error, MachoError.Input, file, at);
+            }
+            dylib.current = elf_uint(command, convert(u64, MachoIdentityAt.Current), MachoWord);
+            dylib.compatibility = elf_uint(command, convert(u64, MachoIdentityAt.Compatibility), MachoWord);
+        } else if kind == MachoCommand.Symbols && !macho_symbol_table(bytes, at, size, &symbols) { return macho_fail(error, MachoError.Input, file, at); }
+        at += size;
+    }
+    if dylib.name.length == 0 { return macho_fail(error, MachoError.Input, file, MachoHeaderBytes); }
+    for (var i: u64 = 0 .. symbols.count) {
+        var entry = symbols.at + i * MachoSymbolBytes;
+        var kind = bytes.data[convert(usize, entry + convert(u64, MachoSymbolAt.Type))];
+        if (kind & MachoExternal) == 0 || (kind & MachoTypeMask) == MachoUndefined { continue; }
+        var symbol: MachoSymbol = {kind: MachoExternal, imported: true, got: MachoNoIndex, thunk: MachoNoIndex, ..default};
+        if !elf_text(symbols.names, elf_uint(bytes, entry, MachoWord), &symbol.name) { return macho_fail(error, MachoError.Input, file, entry); }
+        if !vector_push(&dylib.symbols, symbol) { return false; }
+    }
+    return true;
+}
+
+// Where a file has its symbols, and their names.
+struct MachoSymbolTable { at: u64; count: u64; names: WasmBytes; }
+fn macho_symbol_table(bytes: WasmBytes, command: u64, size: u64, table: MachoSymbolTable*): bool {
+    var command_bytes: u64 = 24; var count_at: u64 = 12; var names_at: u64 = 16; var names_size_at: u64 = 20;
+    if size != command_bytes { return false; }
+    table.at = elf_uint(bytes, command + MachoAddress, MachoWord); table.count = elf_uint(bytes, command + count_at, MachoWord);
+    var start = elf_uint(bytes, command + names_at, MachoWord); var length = elf_uint(bytes, command + names_size_at, MachoWord);
+    if !elf_span(bytes, table.at, table.count * MachoSymbolBytes) || !elf_span(bytes, start, length) { return false; }
+    table.names = {data: bytes.data + convert(usize, start), length: convert(usize, length)};
+    return true;
+}
+
+// Whether code with these numbers runs on our kind of processor. Some Macs have faster kinds, with numbers of their own.
+fn macho_runs_on(processor: u64, kind: u64, cpu: MachoCpu): bool {
+    var kind_mask: u64 = 16777215; var x64_kind: u64 = 3;
+    return processor == convert(u64, cpu) && (kind & kind_mask) == (cpu == MachoCpu.X64 ? x64_kind : 0);
+}
+
+// A universal file has the same thing for several processors, each in a part of its own. Its numbers
+// have their highest byte first.
+var MachoUniversal: u64 = 3405691582;
+enum MachoPartAt: u64 { Cpu = 0, Subtype = 4, Start = 8, Size = 12, Bytes = 20 }
+// Leaves only the part for this processor. All other files stay as they are.
+fn macho_part(bytes: WasmBytes*, file: WasmBytes, cpu: MachoCpu, error: MachoDiagnostic*): bool {
+    if !elf_span(*bytes, 0, MachoAddress) || macho_word(*bytes, 0) != MachoUniversal { return true; }
+    for (var i: u64 = 0 .. macho_word(*bytes, MachoWord)) {
+        var at = MachoAddress + i * convert(u64, MachoPartAt.Bytes);
+        if !elf_span(*bytes, at, convert(u64, MachoPartAt.Bytes)) { return macho_fail(error, MachoError.Input, file, at); }
+        if !macho_runs_on(macho_word(*bytes, at), macho_word(*bytes, at + convert(u64, MachoPartAt.Subtype)), cpu) { continue; }
+        var start = macho_word(*bytes, at + convert(u64, MachoPartAt.Start)); var size = macho_word(*bytes, at + convert(u64, MachoPartAt.Size));
+        if !elf_span(*bytes, start, size) { return macho_fail(error, MachoError.Input, file, at); }
+        *bytes = {data: bytes.data + convert(usize, start), length: convert(usize, size)};
+        return true;
+    }
+    return macho_fail(error, MachoError.Unsupported, file, 0);
+}
+fn macho_word(bytes: WasmBytes, at: u64): u64 {
+    var value: u64 = 0;
+    for (var i: u64 = 0 .. MachoWord) { value = value << MachoByteBits | bytes.data[convert(usize, at + i)]; }
+    return value;
+}

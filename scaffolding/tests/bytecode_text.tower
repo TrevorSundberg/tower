@@ -1,0 +1,59 @@
+import tower;
+import .compiler.bytecode_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.decimal_text;
+
+extern fn puts(text: u8*): i32;
+extern fn strlen(text: u8*): usize;
+
+// The bytecode of a function as text, for tests that fail.
+fn code_text(line: ByteBuffer*, text: u8*): void { bytes_append(line, text, strlen(text)); }
+fn code_number_text(line: ByteBuffer*, text: u8*, value: u64): void {
+    var digits: u8[24];
+    code_text(line, text);
+    bytes_append(line, &digits[0], decimal_unsigned(&digits[0], value));
+}
+fn code_name(code: ByteCode): u8* {
+    // In the order of the enum.
+    var names: u8*[convert(usize, ByteCode.Count)] = {
+        "None", "Move", "Number", "Constant", "Frame", "Variable", "Text", "Type", "Near", "Far", "Select", "Add32", "Add64", "Sub32", "Sub64",
+        "Mul32", "Mul64", "And", "Or", "Xor", "ShiftLeft32", "ShiftLeft64", "ShiftRight32", "ShiftRight64", "SignedShiftRight32",
+        "SignedShiftRight64", "Div", "Rem", "SignedDiv", "SignedRem", "AddNumber32", "AddNumber64", "MulNumber32", "MulNumber64", "AndNumber",
+        "OrNumber", "XorNumber", "ShiftLeftNumber32", "ShiftLeftNumber64", "ShiftRightNumber", "SignedShiftRightNumber32",
+        "SignedShiftRightNumber64", "Low", "Signed8", "Signed16", "Signed32", "Equal", "NotEqual", "Less", "LessEqual", "SignedLess32",
+        "SignedLessEqual32", "SignedLess64", "SignedLessEqual64", "EqualNumber", "NotEqualNumber", "LessNumber", "GreaterNumber",
+        "SignedLessNumber32", "SignedGreaterNumber32", "SignedLessNumber64", "SignedGreaterNumber64", "JumpEqual", "JumpNotEqual", "JumpLess",
+        "JumpLessEqual", "JumpSignedLess32", "JumpSignedLessEqual32", "JumpSignedLess64", "JumpSignedLessEqual64", "JumpEqualNumber",
+        "JumpNotEqualNumber", "JumpLessNumber", "JumpGreaterNumber", "JumpSignedLessNumber32", "JumpSignedGreaterNumber32", "JumpSignedLessNumber64",
+        "JumpSignedGreaterNumber64", "Jump", "JumpIf", "JumpUnless", "Float", "Convert", "Fits", "Load8", "Load16", "Load32", "Load64", "LoadFrame8",
+        "LoadFrame16", "LoadFrame32", "LoadFrame64", "LoadVariable8", "LoadVariable16", "LoadVariable32", "LoadVariable64", "LoadElement8",
+        "LoadElement16", "LoadElement32", "LoadElement64", "Store8", "Store16", "Store32", "Store64", "StoreFrame8", "StoreFrame16", "StoreFrame32",
+        "StoreFrame64", "StoreVariable8", "StoreVariable16", "StoreVariable32", "StoreVariable64", "StoreElement8", "StoreElement16",
+        "StoreElement32", "StoreElement64", "Element", "Inside", "Copy", "Fill", "Allocate", "Reallocate", "Free", "Call", "CallHost", "CallValue",
+        "Return", "ReturnNothing", "Print", "Trap", "MakeType"};
+    return names[convert(u32, code)];
+}
+fn code_print(body: ByteBody*): void {
+    var source: u32 = 0;
+    for (var i: u32 = 0; i < body.op_count; i++) {
+        var line: ByteBuffer = default; defer bytes_dispose(&line);
+        var op = body.ops[i];
+        code_number_text(&line, "  ", i); code_text(&line, ": "); code_text(&line, code_name(op.code));
+        code_number_text(&line, " ", op.a); code_number_text(&line, ", ", op.b); code_number_text(&line, ", ", op.c);
+        if op.c != 0 { code_number_text(&line, "  (", bytecode_wide(op)); code_text(&line, ")"); }
+        while source < body.source_count && body.sources[source].op == i { code_number_text(&line, "  place ", body.sources[source].place); source++; }
+        bytes_append(&line, "", 1);
+        puts(line.data);
+        // The second half of an instruction has only numbers.
+        if bytecode_long(op.code) {
+            i++;
+            line.length = 0;
+            op = body.ops[i];
+            code_number_text(&line, "  ", i); code_number_text(&line, ":   ", op.a); code_number_text(&line, ", ", op.b); code_number_text(&line, ", ", op.c);
+            code_number_text(&line, "  (", bytecode_wide(op)); code_text(&line, ")");
+            bytes_append(&line, "", 1);
+            puts(line.data);
+        }
+    }
+}

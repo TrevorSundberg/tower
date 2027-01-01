@@ -57,6 +57,11 @@ var OLt: u32 = 10;
 var OLe: u32 = 11;
 var OGt: u32 = 12;
 var OGe: u32 = 13;
+// Only the low bits of a shift's count matter: it counts modulo the width. A
+// shift to the right keeps the sign of a signed number.
+var OShiftLeft: u32 = 14;
+var OShiftRight: u32 = 15;
+fn foundation_compares(op: u32): bool { return op >= OEq && op <= OGe; }
 var SI32: u32 = 0;
 var SU32: u32 = 1;
 var SBool: u32 = 2;

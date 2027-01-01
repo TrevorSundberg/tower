@@ -19,7 +19,8 @@ struct ProcessUsage {
     processor: u64;       // nanoseconds on all threads together
     memory: u64;          // bytes, the most that was in use at once. Linux and macOS
                           // look at it only when process_usage is called
-    written: u64;         // bytes handed to the system for files, pipes and the like
+    written: u64;         // bytes handed to the system for files, pipes and the like.
+                          // macOS knows it only of programs that still run
 }
 
 // Zero is what process_start does.

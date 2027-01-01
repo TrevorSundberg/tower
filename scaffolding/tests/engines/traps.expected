@@ -1,0 +1,109 @@
+0
+999
+< 1
+1
+! 8:5 Division by zero
+< 2
+2
+! 24:17 Division by zero
+< 3
+3
+! 25:17 Division by zero
+< 4
+4
+! 26:17 Division by zero
+< 5
+5
+! 27:17 Division by zero
+< 6
+6
+! 28:17 Signed division overflow
+< 7
+7
+! 29:17 Signed division overflow
+< 8
+8
+! 30:17 Signed division overflow
+< 9
+9
+! 31:17 Signed division overflow
+< 10
+10
+! 32:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 11
+11
+! 33:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 12
+12
+! 34:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 13
+13
+! 35:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 14
+14
+9223372036854775807
+! 36:58 Numeric conversion out of range; use bits for bit reinterpretation
+< 15
+15
+! 37:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 16
+16
+! 38:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 17
+17
+! 39:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 18
+18
+! 40:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 19
+19
+! 41:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 20
+20
+! 42:18 Numeric conversion out of range; use bits for bit reinterpretation
+< 21
+21
+3
+2
+1
+0
+! 13:48 Division by zero
+< 22
+22
+2
+! bedrock.tower:1:1 More than two
+< 23
+23
+! 45:18 Division by zero
+< 24
+24
+-2147483648
+! 46:60 Numeric conversion out of range; use bits for bit reinterpretation
+< 25
+25
+2147483647
+! 47:57 Numeric conversion out of range; use bits for bit reinterpretation
+< 26
+26
+! 48:18 Numeric conversion out of range; use bits for bit reinterpretation
+<4 27
+27
+4294967295
+! 49:59 Numeric conversion out of range; use bits for bit reinterpretation
+<8 27
+27
+4294967295
+4294967296
+999
+< 28
+28
+! common.tower:52:36 Division by zero
+< 29
+29
+! 52:18 Division by zero
+< 30
+30
+! 53:18 Division by zero
+< 31
+31
+! 54:18 Numeric conversion out of range; use bits for bit reinterpretation

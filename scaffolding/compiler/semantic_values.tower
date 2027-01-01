@@ -1890,7 +1890,7 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
             var op: u8* = sem_tokens(c, sem_member(n, "op"));
             if !sem_ok(c) { return default; }
             var found: bool = false;
-            for(var i: u32 = 0; i <= 13; i++) {
+            for(var i: u32 = 0; i <= OShiftRight; i++) {
                 if sem_equal(op, semantic_operator(i)) {
                     value.op = i;
                     found = true;
@@ -1905,7 +1905,7 @@ fn sem_expression_impl(c: SemanticContext*, n: void*, expected_type: FoundationT
             if expected_type != null {
                 input = expected_type;
             }
-            var comparison: bool = value.op >= OEq;
+            var comparison = foundation_compares(value.op);
             var left: void* = sem_member(n, "left");
             var right: void* = sem_member(n, "right");
             if comparison || expected_type == null {

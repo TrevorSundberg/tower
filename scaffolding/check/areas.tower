@@ -12,6 +12,7 @@ import area_devices;
 import area_landing;
 import area_memory;
 import area_language;
+import area_engines;
 import area_execution;
 import area_wasm;
 import area_intgine;
@@ -43,8 +44,8 @@ import steps;
 
 // Every area of the project adds its rows here.
 fn areas(check: Check*): void {
-    area_check(check);
     area_compiler(check);
+    area_check(check);      // its tests link with core/memory
     area_generations(check);
     area_targets(check);
     area_linkers(check);
@@ -58,6 +59,7 @@ fn areas(check: Check*): void {
     area_landing(check);
     area_language(check);
     area_execution(check);
+    area_engines(check);
     area_c_helpers(check);
     area_wasm(check);
     area_intgine(check);

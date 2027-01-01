@@ -7,9 +7,7 @@ const expected = ['42\n', {output:'42\n', retained:true, uploads:0, bytes:0}, 'I
 
 async function exerciseModules() {
   const {createCompilerWorker} = await import('./compiler-worker-group.mjs');
-  const names = await (await fetch('./builtins.json')).json();
-  const builtins = Object.fromEntries(await Promise.all(names.map(async name =>
-    [name, await (await fetch('./' + name + '.tower')).text()])));
+  const builtins = await (await fetch('./builtin-sources.json', {headers:{'tower-parts':'foundation bedrock tower'}})).json();
   const {foundation, bedrock, tower} = builtins;
   const main = {path:'main.tower', text:'import tower; print(42);'};
   const invalid = {path:'extra.tower', text:'\0'};

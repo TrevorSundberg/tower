@@ -1,4 +1,5 @@
 import tower;
+import macho_library;
 import macho_types;
 import elf_types;
 import wasm_bytes;
@@ -14,18 +15,14 @@ fn macho_object_read(object: MachoObject*, cpu: MachoCpu, error: MachoDiagnostic
         || elf_uint(bytes, convert(u64, MachoHeaderAt.Type), MachoWord) != MachoObjectKind {
         return macho_fail(error, MachoError.Input, object.name, 0);
     }
-    if elf_uint(bytes, convert(u64, MachoHeaderAt.Cpu), MachoWord) != convert(u64, cpu) {
+    if !macho_runs_on(elf_uint(bytes, convert(u64, MachoHeaderAt.Cpu), MachoWord), elf_uint(bytes, convert(u64, MachoHeaderAt.Subtype), MachoWord), cpu) {
         return macho_fail(error, MachoError.Unsupported, object.name, convert(u64, MachoHeaderAt.Cpu));
-    }
-    var subtype_mask: u64 = 16777215; var x64_subtype: u64 = 3;
-    if (elf_uint(bytes, convert(u64, MachoHeaderAt.Subtype), MachoWord) & subtype_mask) != (cpu == MachoCpu.X64 ? x64_subtype : 0) {
-        return macho_fail(error, MachoError.Unsupported, object.name, convert(u64, MachoHeaderAt.Subtype));
     }
     var command_count = elf_uint(bytes, convert(u64, MachoHeaderAt.Commands), MachoWord);
     var command_size = elf_uint(bytes, convert(u64, MachoHeaderAt.CommandBytes), MachoWord);
     var at = MachoHeaderBytes; var end = at + command_size;
     if !elf_span(bytes, at, command_size) { return macho_fail(error, MachoError.Input, object.name, at); }
-    var sym_at: u64 = 0; var sym_count: u64 = 0; var strings: WasmBytes = default; var have_symbols = false;
+    var symbols: MachoSymbolTable = default; var have_symbols = false;
     for (var command: u64 = 0; command < command_count; command++) {
         if at > end || end - at < MachoAddress { return macho_fail(error, MachoError.Input, object.name, at); }
         var kind = convert(MachoCommand, convert(u32, elf_uint(bytes, at, MachoWord)));
@@ -75,12 +72,8 @@ fn macho_object_read(object: MachoObject*, cpu: MachoCpu, error: MachoDiagnostic
                 if !vector_push(&object.sections, section) { return false; }
             }
         } else { if kind == MachoCommand.Symbols {
-            var symbol_command_bytes: u64 = 24; var string_at: u64 = 16; var string_size_at: u64 = 20; var symbol_count_at: u64 = 12;
-            if size != symbol_command_bytes || have_symbols { return macho_fail(error, MachoError.Input, object.name, at); }
-            have_symbols = true; sym_at = elf_uint(bytes, at + MachoAddress, MachoWord); sym_count = elf_uint(bytes, at + symbol_count_at, MachoWord);
-            var start = elf_uint(bytes, at + string_at, MachoWord); var length = elf_uint(bytes, at + string_size_at, MachoWord);
-            if !elf_span(bytes, sym_at, sym_count * MachoSymbolBytes) || !elf_span(bytes, start, length) { return macho_fail(error, MachoError.Input, object.name, at); }
-            strings = init(WasmBytes) { data: bytes.data + convert(usize, start), length: convert(usize, length) };
+            if have_symbols || !macho_symbol_table(bytes, at, size, &symbols) { return macho_fail(error, MachoError.Input, object.name, at); }
+            have_symbols = true;
         } else { if kind == MachoCommand.DataInCode {
             var record_command: u64 = 16; var size_at: u64 = 12; var maximum_kind: u16 = 5;
             if size != record_command { return macho_fail(error, MachoError.Input, object.name, at); }
@@ -126,13 +119,13 @@ fn macho_object_read(object: MachoObject*, cpu: MachoCpu, error: MachoDiagnostic
         range.section = owner;
         range.offset -= object.sections.data[owner].address;
     }
-    for (var index: u64 = 0; index < sym_count; index++) {
-        var offset = sym_at + index * MachoSymbolBytes;
+    for (var index: u64 = 0; index < symbols.count; index++) {
+        var offset = symbols.at + index * MachoSymbolBytes;
         var symbol: MachoSymbol = { kind: convert(u8, elf_uint(bytes, offset + convert(u64, MachoSymbolAt.Type), 1)),
             section: convert(u8, elf_uint(bytes, offset + convert(u64, MachoSymbolAt.Section), 1)),
             description: convert(u16, elf_uint(bytes, offset + convert(u64, MachoSymbolAt.Description), MachoHalf)),
             value: elf_uint(bytes, offset + convert(u64, MachoSymbolAt.Value), MachoAddress), got: MachoNoIndex, thunk: MachoNoIndex, ..default };
-        if !elf_text(strings, elf_uint(bytes, offset, MachoWord), &symbol.name) { return macho_fail(error, MachoError.Input, object.name, offset); }
+        if !elf_text(symbols.names, elf_uint(bytes, offset, MachoWord), &symbol.name) { return macho_fail(error, MachoError.Input, object.name, offset); }
         var kind = symbol.kind & MachoTypeMask;
         if (symbol.kind & MachoDebug) == 0 {
             if kind != MachoUndefined && kind != MachoAbsolute && kind != MachoDefined { return macho_fail(error, MachoError.Unsupported, symbol.name, offset); }

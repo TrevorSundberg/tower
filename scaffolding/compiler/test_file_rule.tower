@@ -64,6 +64,7 @@ fn test_file_replace_suffix(path: u8*, from: u8*, to: u8*, result: vector(u8)*):
 struct ModuleInput {
     name: vector(u8);
     text: vector(u8);
+    read: bool;     // a compile has asked for it
 }
 
 // A selected companion grants the owner and either its same-stem oracle or

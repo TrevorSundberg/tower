@@ -14,6 +14,7 @@ enum PeStorage: u8 { External = 2, Static = 3, File = 103, Weak = 105 }
 enum PeComdat: u8 { None = 0, Unique = 1, Any = 2, SameSize = 3, Exact = 4, Associate = 5, Largest = 6, Newest = 7 }
 enum PeRelocation: u16 { Absolute = 0, Address64 = 1, Address32 = 2, Rva32 = 3, Relative32 = 4, Relative32_1 = 5, Relative32_2 = 6, Relative32_3 = 7, Relative32_4 = 8, Relative32_5 = 9, Section = 10, SectionRelative = 11 }
 var PeMachineX64: u64 = 34404;
+var PeMachineArm64: u64 = 43620;
 var PeObjectHeaderBytes: u64 = 20;
 var PeSectionBytes: u64 = 40;
 var PeSymbolBytes: u64 = 18;
@@ -69,6 +70,8 @@ enum PeSectionAt: u64 { VirtualSize = 8, Address = 12, Size = 16, Data = 20, Rel
 enum PeSymbolAt: u64 { Value = 8, Section = 12, Type = 14, Storage = 16, Aux = 17 }
 enum PeAuxAt: u64 { Association = 12, Selection = 14 }
 enum PeOptionalAt: u64 { Magic = 0, CodeSize = 4, DataSize = 8, Entry = 16, Code = 20, ImageBase = 24, SectionAlign = 32, FileAlign = 36, OsVersion = 40, SubsystemVersion = 48, ImageSize = 56, Headers = 60, Subsystem = 68, DllFlags = 70, StackReserve = 72, StackCommit = 80, HeapReserve = 88, HeapCommit = 96, DirectoryCount = 108, Directories = 112 }
+enum PeDirectory: u64 { Export = 0, Import = 1, Resource = 2, Exception = 3, Relocation = 5, LoadConfiguration = 10, Iat = 12 }
+enum PeConfigurationAt: u64 { Size = 0, Hybrid = 200 } // Hybrid: CHPEMetadataPointer
 enum PeExportAt: u64 { Name = 12, Base = 16, Functions = 20, Names = 24, AddressTable = 28, NameTable = 32, OrdinalTable = 36 }
 
 struct PeSection {

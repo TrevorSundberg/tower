@@ -58,6 +58,7 @@ fn pause(): bool { workgroup_barrier(); return true; }
 [compute(4, 1, 1)] fn other_address(invocation: ComputeInvocation): void { words[0] = workgroup_uniform_load(&marks[invocation.local_index]); }
 [compute(4, 1, 1)] fn raised(): void { var go = false; raise(&go, atomic_add(&words[0], 1)); if go { workgroup_barrier(); } }
 [compute(4, 1, 1)] fn lone_call(invocation: ComputeInvocation): void { if invocation.local_index == 0 && pause() { words[0] = 1; } }
+[compute(4, 1, 1)] fn lone_value(invocation: ComputeInvocation): void { var both = invocation.local_index == 0 && pause(); words[0] = both ? 1 : 0; }
 
 [compute(1, 1, 1)]
 fn jumps(): void {

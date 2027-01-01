@@ -18,16 +18,16 @@ test() {
     defer free(packet.data);
     var data = packet.data;
     var size = packet.length;
-    assert(size > 56, "Fixture contains a header and payload");
+    assert(size > 40, "Fixture contains a header and payload");
     check_header_rejections(data, size, refuses);
-    data[size - 1] ^= 1;
+    data[size - 1] = b'}';
     assert(refuses(data, size, "checksum"), "Corrupt payload checksum");
     replace_checksum(data, size);
-    assert(refuses(data, size, "cache disagrees"), "Valid checksum cannot authorize a different instruction cache");
+    assert(refuses(data, size, "Missing '{' before '}'"), "A valid checksum does not make a wrong program right");
     var nodes = package_live_nodes();
     var allocations = package_live_allocations();
     for (var repeat: usize = 0; repeat < 20; ++repeat) {
-        assert(refuses(data, size, "cache disagrees"), "Repeated cache rejection");
+        assert(refuses(data, size, "Missing '{' before '}'"), "Repeated rejection of the program");
     }
     assert(package_live_nodes() == nodes, "Rejected packages must release their nodes");
     assert(package_live_allocations() == allocations, "Rejected packages must release their allocations");

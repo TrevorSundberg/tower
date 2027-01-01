@@ -234,6 +234,7 @@ struct SemanticContext {
     // begins. What lifting adds to the block belongs to that statement.
     lifted_block: void*;
     lifted_at: usize;
+    lift_depth: u32;   // How many blocks stand around the statements that are being lifted.
     deferred: void*;
     deferring: usize;
     defer_bindings: SemanticTable*;

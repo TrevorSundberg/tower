@@ -1,6 +1,7 @@
 import tower;
 import foundation_tags;
 import foundation_types;
+import node_data;
 import semantic_program_types;
 import interpreter_context_types;
 import parser_types;
@@ -19,7 +20,6 @@ extern fn entity_member_index(entity: void*, name: u8*): usize;
 extern fn entity_parent(entity: void*): void*;
 extern fn entity_child_name(entity: void*, index: usize): u8*;
 extern fn entity_id(entity: void*): usize;
-extern fn sem_match(node: void*): ParserMatchData*;
 extern fn semantic_size(type: FoundationType*): usize;
 extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn semantic_integer(type: FoundationType*): bool;

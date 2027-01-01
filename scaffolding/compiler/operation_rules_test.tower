@@ -1,0 +1,528 @@
+import tower;
+import .library.float_bits;
+import .library.random;
+import .library.testing;
+import .library.text_builder;
+import .library.work_budget_types;
+import operation_body;
+import operation_rule_list;
+import operation_rules;
+import operation_rules_typed;
+import operation_target;
+import operation_types;
+import scalar_arithmetic;
+
+// The rules are tried in two ways. First each one alone, as two formulas with all small numbers. Then
+// as the optimizer uses them, on rows with numbers of every type.
+var table: RuleTable;
+fn the_rules(): RuleTable* {
+    if table.row_count == 0 { rules_build(&table); }
+    return &table;
+}
+
+// A rule as text, for messages.
+var message: TextBuilder;
+struct TermNames { of: u8*[RuleInner]; }
+fn term_names(): TermNames { return {of: {"x", "y", "z", "p", "c", "d", "e"}}; }
+fn term_text(s: RuleTable*, number: u16): void {
+    var node = &s.nodes[number];
+    var names = term_names();
+    match node.kind {
+        TermKind.Value | TermKind.Truth | TermKind.Number => { message.text(names.of[node.slot]); }
+        TermKind.Exact => { message.value(convert(i32, node.exact)); }
+        TermKind.Places => { message.text("places"); }
+        TermKind.Smallest => { message.text("smallest"); }
+        TermKind.Largest => { message.text("largest"); }
+        TermKind.Zeros => { message.text("zeros of "); term_text(s, node.a); }
+        _ => {
+            message.text("(");
+            var text = operation_facts(node.code).text;
+            for (var at: usize = 0; text[at] != 0; at++) {
+                var operand = text[at] == *"%" ? text[at + 1] : 0;
+                if operand == *"a" { term_text(s, node.a); at++; }
+                else if operand == *"b" { term_text(s, node.b); at++; }
+                else if operand == *"c" { term_text(s, node.c); at++; }
+                else if operand == *"t" { message.text("number"); at++; }
+                else { message.byte(text[at]); }
+            }
+            message.text(")");
+        }
+    }
+}
+fn rule_says(s: RuleTable*, row: RuleRow*, what: u8*): u8* {
+    message.clear();
+    message.text(what).text(": ");
+    term_text(s, row.from);
+    message.text(" is ");
+    term_text(s, row.to);
+    if row.condition != 0 { message.text(" if "); term_text(s, row.condition); }
+    return message.c_text();
+}
+// What is wrong with the rules. All of it, so that one run shows everything.
+var complaints: TextBuilder;
+fn rule_fails(s: RuleTable*, row: RuleRow*, what: u8*): void { complaints.text(rule_says(s, row, what)).text("\n"); }
+fn rules_are_right(): void { assert(complaints.buffer.length == 0, complaints.c_text()); }
+
+// Both sides of a rule as formulas. This is another definition than the one that the optimizer uses.
+struct Sides {
+    s: RuleTable*;
+    names: u64[RuleInner];
+    mask: u64; signed: bool; floats: bool;
+    traps: bool;     // Else a division always has a result, as on a graphics card.
+    fault: bool;
+}
+fn side_is_bool(s: RuleTable*, number: u16): bool {
+    var node = &s.nodes[number];
+    if node.kind != TermKind.Code { return node.kind == TermKind.Truth; }
+    if term_compares(node.code) { return true; }
+    return node.code != OpCode.Convert && (side_is_bool(s, node.b) || side_is_bool(s, node.code == OpCode.Select ? node.c : node.a));
+}
+fn side(t: Sides*, number: u16, truth: bool): u64 {
+    var node = &t.s.nodes[number];
+    var mask = truth ? 1 : t.mask;
+    var signed = t.signed && !truth;
+    match node.kind {
+        TermKind.Value | TermKind.Number => { return t.names[node.slot] & mask; }
+        TermKind.Truth => { return t.names[node.slot] & 1; }
+        TermKind.Exact => { return bits(u64, convert(i64, node.exact)) & mask; }
+        TermKind.Places => { var width: u64 = 0; while width < 64 && (mask >> width) != 0 { width++; } return width - 1; }
+        TermKind.Smallest => { return signed ? mask / 2 + 1 : 0; }
+        TermKind.Largest => { return signed ? mask / 2 : mask; }
+        TermKind.Zeros => { var of = side(t, node.a, truth); var count: u64 = 0; while count < 64 && ((of >> count) & 1) == 0 { count++; } return count; }
+        _ => {}
+    }
+    if node.code == OpCode.Convert { return side(t, node.a, true); }
+    if node.code == OpCode.Select { return side(t, node.a, true) != 0 ? side(t, node.b, truth) : side(t, node.c, truth); }
+    var inner = truth;
+    if term_compares(node.code) { inner = side_is_bool(t.s, node.a) || side_is_bool(t.s, node.b); }
+    var a = side(t, node.a, inner);
+    var b = side(t, node.b, inner);
+    var result: u64 = 0;
+    if t.floats && !inner { scalar_binary(node.code, OpClass.F32, 8, a, b, &result); return result; }
+    return whole_number(t, node.code, inner ? 1 : t.mask, t.signed && !inner, a, b);
+}
+fn whole_number(t: Sides*, code: OpCode, mask: u64, signed: bool, a: u64, b: u64): u64 {
+    var result: u64 = 0;
+    if scalar_integer(code, mask, signed, a, b, &result) != ScalarFault.None && t.traps { t.fault = true; }
+    return result;
+}
+// Whether the condition holds for these numbers. If it can't be computed, it doesn't, on every target.
+fn side_fits(t: Sides*, row: RuleRow*): bool {
+    if row.condition == 0 { return true; }
+    var traps = t.traps;
+    t.traps = true; t.fault = false;
+    var holds = side(t, row.condition, true) != 0 && !t.fault;
+    t.traps = traps; t.fault = false;
+    return holds;
+}
+// Returns false if the program has ended before it came to this operation.
+fn sides_agree(t: Sides*, row: RuleRow*): bool {
+    var root = &t.s.nodes[row.from];
+    var truth = side_is_bool(t.s, row.from);
+    t.fault = false;
+    side(t, root.a, false);
+    if root.b != 0 { side(t, root.b, false); }
+    if t.fault { t.fault = false; return true; }
+    var left = side(t, row.from, truth);
+    var left_ends = t.fault;
+    t.fault = false;
+    var right = side(t, row.to, truth);
+    var right_ends = t.fault;
+    return left_ends == right_ends && (left_ends || left == right);
+}
+
+// How much an operation costs, so that every rule goes downhill and no two of them undo each other.
+fn code_weight(code: OpCode): u64 {
+    match code {
+        OpCode.Eq | OpCode.Ne | OpCode.Add | OpCode.And | OpCode.Or => { return 4; }
+        OpCode.Xor | OpCode.ShiftLeft | OpCode.ShiftRight | OpCode.Lt | OpCode.Gt | OpCode.Select | OpCode.Min | OpCode.Max | OpCode.Convert => { return 6; }
+        OpCode.Sub => { return 8; }
+        // More than < with another number, and less than == false of it.
+        OpCode.Le | OpCode.Ge => { return 9; }
+        OpCode.Mul => { return 16; }
+        OpCode.Div => { return 80; }
+        OpCode.Rem => { return 82; }
+        _ => { trap("The test has no weight for this operation", 0); return 0; }
+    }
+}
+// A number other than 0 costs 2. Of two equal sums the one with the smaller numbers is less.
+fn side_cost(t: Sides*, number: u16, truth: bool): u64 {
+    var node = &t.s.nodes[number];
+    var unit: u64 = 4294967296;
+    if node.known { var value = side(t, number, truth); return value == 0 ? 0 : 2 * unit + value; }
+    if node.kind != TermKind.Code { return 0; }
+    var inner = node.code == OpCode.Convert || truth;
+    if term_compares(node.code) { inner = side_is_bool(t.s, node.a) || side_is_bool(t.s, node.b); }
+    var cost = code_weight(node.code) * unit + side_cost(t, node.a, node.code == OpCode.Select || inner);
+    if node.b != 0 { cost += side_cost(t, node.b, inner); }
+    if node.c != 0 { cost += side_cost(t, node.c, inner); }
+    return cost;
+}
+fn term_counts(s: RuleTable*, number: u16, slot: u32): u32 {
+    var node = &s.nodes[number];
+    if node.kind != TermKind.Code && node.kind != TermKind.Zeros { return node.kind != TermKind.None && convert(u32, node.slot) == slot && node.like == node.slot ? 1 : 0; }
+    return term_counts(s, node.a, slot) + (node.b == 0 ? 0 : term_counts(s, node.b, slot)) + (node.c == 0 ? 0 : term_counts(s, node.c, slot));
+}
+// Only Mul, Div and Rem take longer than one step of a processor.
+fn code_steps(code: OpCode): u32 { return code == OpCode.Div || code == OpCode.Rem ? 20 : code == OpCode.Mul ? 3 : 1; }
+// Whether all operations of the left side exist for bools.
+fn term_for_bools(s: RuleTable*, number: u16): bool {
+    var node = &s.nodes[number];
+    if node.known || node.kind != TermKind.Code { return true; }
+    if node.code != OpCode.Select && (operation_facts(node.code).a.takes & OpTakesBool) == 0 { return false; }
+    return term_for_bools(s, node.a) && (node.b == 0 || term_for_bools(s, node.b)) && (node.c == 0 || term_for_bools(s, node.c));
+}
+
+// Whether the term means something else for signed numbers, or where nothing traps.
+fn term_knows(s: RuleTable*, number: u16, sign: bool): bool {
+    var node = &s.nodes[number];
+    if number == 0 { return false; }
+    if node.kind == TermKind.Smallest || node.kind == TermKind.Largest { return sign; }
+    if node.kind != TermKind.Code { return node.kind == TermKind.Zeros && term_knows(s, node.a, sign); }
+    match node.code {
+        OpCode.Div | OpCode.Rem => { return true; }
+        OpCode.Lt | OpCode.Le | OpCode.Gt | OpCode.Ge | OpCode.ShiftRight | OpCode.Min | OpCode.Max => { if sign { return true; } }
+        _ => {}
+    }
+    return term_knows(s, node.a, sign) || term_knows(s, node.b, sign) || term_knows(s, node.c, sign);
+}
+fn rule_knows(s: RuleTable*, row: RuleRow*, sign: bool): bool { return term_knows(s, row.from, sign) || term_knows(s, row.to, sign) || term_knows(s, row.condition, sign); }
+
+// Tries a rule with all numbers that its names can have. Returns how often its condition held.
+fn try_all(t: Sides*, row: RuleRow*): u64 {
+    var s = t.s;
+    var names = term_names();
+    var floats: u32[9] = {0, 2147483648, 1065353216, 3212836864, 1073741824, 2139095040, 4286578688, 2143289344, 1}; // 0, -0, 1, -1, 2, both infinities, NaN, the smallest one
+    var used: u32 = 0;
+    for (var slot: u32 = 0 .. RuleInner) { if term_counts(s, row.from, slot) != 0 { used |= convert(u32, 1) << slot; } }
+    var digits: u64[RuleInner] = default;
+    var fits = false;
+    var count: u64 = 0;
+    loop {
+        for (var slot: u32 = 0 .. RuleInner) { t.names[slot] = t.floats && slot < 3 ? convert(u64, floats[convert(usize, digits[slot])]) : digits[slot]; }
+        // The values change faster than the numbers, which alone decide whether the rule fits.
+        if digits[0] == 0 && digits[1] == 0 && digits[2] == 0 && digits[3] == 0 {
+            fits = side_fits(t, row);
+            if fits {
+                var truth = side_is_bool(s, row.from);
+                if side_cost(t, row.from, truth) <= side_cost(t, row.to, truth) { rule_fails(s, row, "not cheaper"); return 1; }
+            }
+        }
+        if fits { count++; }
+        if fits && !sides_agree(t, row) {
+            rule_fails(s, row, t.floats ? "wrong for floats" : t.signed ? "wrong for signed numbers" : "wrong");
+            complaints.text("    for");
+            for (var slot: u32 = 0 .. RuleInner) { if ((used >> slot) & 1) != 0 { complaints.text(" ").text(names.of[slot]).text(" = ").value(t.names[slot]); } }
+            complaints.text(t.traps ? "\n" : ", where nothing traps\n");
+            return count;
+        }
+        var slot: u32 = 0;
+        while slot < RuleInner {
+            if ((used >> slot) & 1) != 0 {
+                var last = slot == 3 ? 1 : t.floats && slot < 3 ? convert(u64, countof(floats) - 1) : t.mask;
+                if digits[slot] < last { digits[slot]++; break; }
+                digits[slot] = 0;
+            }
+            slot++;
+        }
+        if slot == RuleInner { return count; }
+    }
+}
+
+test() {
+    var s = the_rules();
+    for (var i: u32 = 0 .. s.row_count) {
+        var row = &s.rows[i];
+        var names: u32 = 0;
+        for (var slot: u32 = 0 .. RuleInner) {
+            var times = term_counts(s, row.from, slot);
+            if times != 0 { names++; }
+            if slot < 4 && term_counts(s, row.to, slot) > times { rule_fails(s, row, "needs a value more often than before"); }
+        }
+        var to = &s.nodes[row.to];
+        if to.kind == TermKind.Code && !to.known && to.slot == 0 && code_steps(to.code) > code_steps(row.code) { rule_fails(s, row, "slower"); }
+        // Bytes, or numbers of 4 or 2 bits if there are many names.
+        var count: u64 = 0;
+        for (var traps = 0 .. rule_knows(s, row, false) ? 2 : 1) {
+            var t: Sides = {s: s, mask: names <= 2 ? 255 : names <= 4 ? 15 : 3, traps: traps == 0, ..default};
+            if (row.takes & RuleUnsigned) != 0 { count += try_all(&t, row); }
+            if (row.takes & RuleSigned) != 0 && ((row.takes & RuleUnsigned) == 0 || rule_knows(s, row, true)) { t.signed = true; count += try_all(&t, row); t.signed = false; }
+            if (row.takes & RuleBools) != 0 && term_for_bools(s, row.from) { t.mask = 1; count += try_all(&t, row); }
+            if (row.takes & RuleFloats) != 0 { t.mask = 4294967295; t.floats = true; count += try_all(&t, row); }
+        }
+        if count == 0 { rule_fails(s, row, "its condition never holds"); }
+    }
+    rules_are_right();
+}
+
+// Rows with their values in several runs of the same function.
+var RunCount: u32 = 8;
+var RowLimit: u32 = 400;
+struct Runs {
+    writer: BodyWriter;
+    rules: RuleRun;
+    random: Random;
+    target: OpTarget;
+    class: OpClass;
+    values: u64[RunCount * RowLimit];
+    ended: bool[RunCount];
+    counts: u32[RuleRows];
+    typed: u32[OpCodeCount];   // How often a rule that needs types was applied.
+}
+fn Runs_prepare(r: Runs*, seed: u64): void {
+    r.random.seed(seed, 1);
+    r.target = {pointer_bytes: 8, traps: true, leaves_blocks: true, joins_addresses: true, odd_floats: true, ..default};
+    r.rules = {table: the_rules(), target: &r.target, counts: &r.counts[0], ..default};
+}
+fn Runs_mask(r: Runs*): u64 { return r.class == OpClass.Bool ? 1 : scalar_mask(operation_bytes(r.class, 8)); }
+// Powers of two, 0, infinity and NaN, with both signs.
+fn Runs_float(r: Runs*, class: OpClass): u64 {
+    var layout = float_layout(operation_bytes(class, 8) * 8);
+    var exponent = r.random.below(3) == 0 ? convert(u32, layout.bias) : r.random.below(convert(u32, layout.bias) * 2 + 2);
+    return (convert(u64, exponent) << layout.fraction) | (r.random.below(2) == 0 ? layout.sign : 0) | convert(u64, r.random.below(4) == 0);
+}
+// Numbers at which something changes are more likely.
+fn Runs_number(r: Runs*): u64 {
+    if rule_float(r.class) && r.random.below(2) == 0 { return r.float(r.class); }
+    var mask = r.mask();
+    var number: u64 = convert(u64, r.random.below(4));
+    var kind = r.random.below(8);
+    if kind < 2 { number = convert(u64, 1) << convert(u64, r.random.below(64)); }
+    if kind == 2 { number = mask >> convert(u64, r.random.below(64)); }
+    if kind == 3 { number = 0 - number; }
+    if kind == 4 { number = mask / 2 + number; }
+    if kind == 5 { number = convert(u64, r.random.below(70)); }
+    if kind == 6 { number = (convert(u64, r.random.next()) << 32) | convert(u64, r.random.next()); }
+    if kind == 7 { number = 0 - (convert(u64, 1) << convert(u64, r.random.below(64))); }
+    return number & mask;
+}
+fn Runs_value(r: Runs*, value: u32, run: u32): u64 {
+    return (value & OpConstantBit) != 0 ? r.writer.constants.data[value & ~OpConstantBit].bits : r.values[run * RowLimit + value];
+}
+fn Runs_compute(r: Runs*, op: Op*, run: u32, ends: bool*): u64 {
+    var a = r.value(op.a, run);
+    var class = rule_class_of(&r.rules, op.a);
+    var result: u64 = 0;
+    var fault = ScalarFault.None;
+    if op.code == OpCode.Select { return a != 0 ? r.value(op.b, run) : r.value(op.c, run); }
+    if op.code == OpCode.Bits { return a; }
+    if op.code == OpCode.Convert { fault = scalar_convert(class, operation_class(r.writer.types.data, op.type), 8, a, &result); }
+    else {
+        var b = r.value(op.b, run);
+        if op.code == OpCode.Index || op.code == OpCode.Back {
+            var steps: u64 = 0;
+            scalar_convert(rule_class_of(&r.rules, op.b), OpClass.I64, 8, b, &steps);
+            if op.c != 0 && steps >= convert(u64, op.c) { *ends = r.target.traps; steps = convert(u64, op.c) - 1; }
+            steps *= r.writer.types.data[op.type - OpTypeFirst].bytes;
+            return op.code == OpCode.Index ? a + steps : a - steps;
+        }
+        fault = class == OpClass.Bool ? scalar_integer(op.code, 1, false, a, b, &result) : scalar_binary(op.code, class, 8, a, b, &result);
+    }
+    *ends = fault != ScalarFault.None && r.target.traps;
+    return result;
+}
+// How many runs would end there.
+fn Runs_ends(r: Runs*, op: Op*): u32 {
+    var count: u32 = 0;
+    for (var run: u32 = 0 .. RunCount) { var ends = false; r.compute(op, run, &ends); if ends && !r.ended[run] { count++; } }
+    return count;
+}
+// Three values of the type and four bools, with other numbers in each run.
+fn Runs_begin(r: Runs*, class: OpClass): void {
+    r.class = class;
+    body_begin(&r.writer, 64);
+    r.rules.writer = &r.writer;
+    for (var i: u32 = 0 .. 7) {
+        var row = body_add(&r.writer, {code: OpCode.Param, type: convert(u16, i < 3 ? class : OpClass.Bool), a: i, ..default}, 0);
+        for (var run: u32 = 0 .. RunCount) { r.values[run * RowLimit + row] = i < 3 ? r.number() : convert(u64, r.random.below(2)); }
+    }
+    for (var run: u32 = 0 .. RunCount) { r.ended[run] = false; }
+}
+fn Runs_row(r: Runs*, op: Op): u32 {
+    var row = body_add(&r.writer, op, 0);
+    for (var run: u32 = 0 .. RunCount) { var ends = false; r.values[run * RowLimit + row] = r.compute(&op, run, &ends); if ends { r.ended[run] = true; } }
+    return row;
+}
+fn Runs_constant(r: Runs*, type: u16, number: u64): u32 { return body_constant(&r.writer, {bits: number, type: type, kind: OpConstantKind.Number, ..default}); }
+// Applies rules to an operation, and compares it in all runs with what it was. Returns its value.
+fn Runs_apply(r: Runs*, op: Op, what: u8*): u32 {
+    var changed = op;
+    var found_at: u32 = 0;
+    if typed_step(&r.rules, &changed, &found_at) { r.typed[convert(u32, op.code)]++; }
+    changed = op;
+    var value = rules_apply(&r.rules, &changed);
+    assert(r.writer.error == WorkBudgetError.None, "no memory");
+    for (var run: u32 = 0 .. RunCount) {
+        if r.ended[run] { continue; }
+        var before = false; var after = false;
+        var wanted = r.compute(&op, run, &before);
+        var found = value != 0 ? r.value(value, run) : r.compute(&changed, run, &after);
+        assert(before == after && (before || wanted == found), r.complaint(&op, &changed, value, run, what));
+    }
+    return value != 0 ? value : r.row(changed);
+}
+// What the operation was and what has become of it, with the numbers of one run.
+fn Runs_complaint(r: Runs*, op: Op*, changed: Op*, value: u32, run: u32, what: u8*): u8* {
+    complaints.text(what).text(r.target.traps ? ": " : ", where nothing traps: ");
+    r.say(op, run);
+    complaints.text(" has become ");
+    if value == 0 { r.say(changed, run); } else { r.say_value(value, run); }
+    return complaints.c_text();
+}
+fn Runs_say(r: Runs*, op: Op*, run: u32): void {
+    var ends = false;
+    complaints.text(operation_facts(op.code).name).text(" of class ").value(convert(u32, operation_class(r.writer.types.data, op.type))).text(" (");
+    r.say_value(op.a, run);
+    if op.code != OpCode.Convert && op.code != OpCode.Bits { complaints.text(", "); r.say_value(op.b, run); }
+    if op.code == OpCode.Select { complaints.text(", "); r.say_value(op.c, run); }
+    complaints.text(") = ").value(r.compute(op, run, &ends)).text(ends ? " with a trap" : "");
+}
+fn Runs_say_value(r: Runs*, value: u32, run: u32): void {
+    var name = (value & OpConstantBit) != 0 ? "number" : operation_facts(r.writer.ops.data[value].code).name;
+    complaints.text(name).text(" of class ").value(convert(u32, rule_class_of(&r.rules, value))).text(" = ").value(r.value(value, run));
+}
+
+// A left side as rows. Returns its operation without writing it.
+fn Runs_term(r: Runs*, t: Sides*, number: u16, truth: bool): Op {
+    var node = &t.s.nodes[number];
+    var compares = term_compares(node.code);
+    var inner = compares ? side_is_bool(t.s, node.a) || side_is_bool(t.s, node.b) : truth || node.code == OpCode.Convert;
+    var op: Op = {code: node.code, type: convert(u16, compares || truth ? OpClass.Bool : r.class), ..default};
+    op.a = r.term_value(t, node.a, inner || node.code == OpCode.Select);
+    if node.b != 0 { op.b = r.term_value(t, node.b, inner); }
+    if node.c != 0 { op.c = r.term_value(t, node.c, inner); }
+    // As the optimizer writes it.
+    rules_order(t.s, &op, rule_float(rule_class_of(&r.rules, op.a)));
+    return op;
+}
+fn Runs_term_value(r: Runs*, t: Sides*, number: u16, truth: bool): u32 {
+    var node = &t.s.nodes[number];
+    if node.known { return r.constant(convert(u16, truth ? OpClass.Bool : r.class), side(t, number, truth)); }
+    if node.kind == TermKind.Truth { return 4; }
+    if node.kind == TermKind.Value { return convert(u32, node.slot) + (truth && r.class != OpClass.Bool ? 5 : 1); }
+    return r.row(r.term(t, number, truth));
+}
+
+// The classes that a test goes through: bools, all integers, floats and addresses.
+fn run_class(i: u32): OpClass {
+    var classes: OpClass[13] = {OpClass.Bool, OpClass.I8, OpClass.U8, OpClass.I16, OpClass.U16, OpClass.I32, OpClass.U32, OpClass.I64, OpClass.U64, OpClass.USize, OpClass.F32, OpClass.F64, OpClass.Pointer};
+    return classes[i % 13];
+}
+var runs: Runs;
+test() {
+    var s = the_rules();
+    var r = &runs; defer body_writer_dispose(&r.writer);
+    r.prepare(7);
+    for (var i: u32 = 0 .. s.row_count) {
+        var row = &s.rows[i];
+        var what = rule_says(s, row, "as rows");
+        for (var round: u32 = 0 .. 520) {
+            var class = run_class(round);
+            if ((convert(u32, row.takes) >> rule_class_place(class)) & 1) == 0 || class == OpClass.Bool && !term_for_bools(s, row.from) { continue; }
+            // An address can be compared and chosen, and floats only occur in comparisons.
+            var simple = s.nodes[row.from].code == OpCode.Select && s.nodes[row.to].kind != TermKind.Code || s.nodes[row.to].known;
+            if class == OpClass.Pointer && !simple { continue; }
+            r.begin(class);
+            var t: Sides = {s: s, mask: r.mask(), signed: operation_signed(class), traps: true, ..default};
+            var fits = false;
+            for (var turn = 0; turn < 300 && !fits; turn++) {
+                for (var slot = 4; slot < 7; slot++) { t.names[slot] = r.number(); }
+                fits = side_fits(&t, row);
+            }
+            if fits { r.apply(r.term(&t, row.from, side_is_bool(s, row.from)), what); }
+        }
+    }
+    for (var i: u32 = 0 .. s.row_count) { if r.counts[i] == 0 { rule_fails(s, &s.rows[i], "never used, because another rule comes first"); } }
+    rules_are_right();
+}
+
+// Any operations one after the other. So a rule also meets what other rules have left behind.
+test() {
+    var r = &runs; defer body_writer_dispose(&r.writer);
+    r.prepare(11);
+    for (var round: u32 = 0 .. 3000) {
+        r.target.traps = round % 20 < 10;
+        r.begin(run_class(round % 10));
+        var type = convert(u16, r.class);
+        var truth = convert(u16, OpClass.Bool);
+        while r.writer.ops.length < 120 {
+            var code = convert(OpCode, convert(u32, OpCode.Add) + r.random.below(18));
+            if code == OpCode.Convert { code = r.random.below(2) == 0 ? OpCode.Min : OpCode.Max; }
+            var choice = code == OpCode.Select;
+            // Half of the operations on bools, so that conditions are joined.
+            var bools = type == truth || (choice || (operation_facts(code).a.takes & OpTakesBool) != 0) && r.random.below(3) == 0;
+            if !choice && bools && (operation_facts(code).a.takes & OpTakesBool) == 0 { continue; }
+            var wanted = bools ? truth : type;
+            var op: Op = {code: code, type: term_compares(code) ? truth : wanted, ..default};
+            op.a = r.pick(choice ? truth : wanted);
+            op.b = r.pick(wanted);
+            if choice { op.c = r.pick(wanted); }
+            // Where a run has ended nothing is compared any more, so that is seldom.
+            if r.ends(&op) == 0 || r.random.below(8) == 0 { r.apply(op, operation_facts(code).name); }
+        }
+    }
+}
+// A value of the type: a number, or one of the last rows more often than others.
+fn Runs_pick(r: Runs*, type: u16): u32 {
+    var rows = convert(u32, r.writer.ops.length);
+    for (var turn = 0; turn < 40 && r.random.below(4) != 0; turn++) {
+        var back = 1 + r.random.below(r.random.below(2) == 0 ? 6 : rows - 1);
+        if back < rows && r.writer.ops.data[rows - back].type == type { return rows - back; }
+    }
+    r.class = operation_class(r.writer.types.data, type);
+    return r.constant(type, r.class == OpClass.Bool ? convert(u64, r.random.below(2)) : r.number());
+}
+
+// Conversions between all types, comparisons of what was converted, addresses, and floats.
+test() {
+    var r = &runs; defer body_writer_dispose(&r.writer);
+    r.prepare(13);
+    for (var round: u32 = 0 .. 3000) {
+        r.target.traps = round % 24 < 12;
+        r.begin(run_class(round % 12));
+        var addresses = body_type(&r.writer, {class: OpClass.Pointer, scalar: OpClass.U32, pointers: 1, bytes: 4, alignment: 4, ..default});
+        var place = r.row({code: OpCode.Bits, type: addresses, a: r.constant(convert(u16, OpClass.USize), 4096), ..default});
+        while r.writer.ops.length < 100 {
+            var kind = r.random.below(6);
+            var from = 1 + r.random.below(convert(u32, r.writer.ops.length) - 1);
+            var type = r.writer.ops.data[from].type;
+            var class = operation_class(r.writer.types.data, type);
+            r.class = class;
+            var to = run_class(r.random.below(12));
+            var op: Op = {code: OpCode.Convert, type: convert(u16, to), a: from, ..default};
+            if kind < 3 {
+                if type == addresses { continue; }
+                if kind == 2 {
+                    // Two numbers of one type are converted and then compared.
+                    op.a = r.apply(op, "convert");
+                    op.type = convert(u16, to);
+                    var second: Op = {code: OpCode.Convert, type: op.type, a: r.pick(type), ..default};
+                    op.b = r.random.below(2) == 0 ? r.apply(second, "convert") : r.pick(op.type);
+                    op.code = convert(OpCode, convert(u32, OpCode.Eq) + r.random.below(to == OpClass.Bool ? 2 : 6));
+                    op.type = convert(u16, OpClass.Bool);
+                }
+            } else if kind == 3 {
+                if r.random.below(4) == 0 { to = OpClass.Pointer; op.type = addresses; }
+                if to == OpClass.Bool || operation_bytes(to, 8) != operation_bytes(class, 8) { continue; }
+                op.code = OpCode.Bits;
+            } else if kind == 4 {
+                if !rule_float(class) { continue; }
+                op = {code: convert(OpCode, convert(u32, OpCode.Add) + r.random.below(4)), type: type, a: from, b: r.pick(type), ..default};
+                if r.random.below(4) == 0 { op.a = op.b; op.b = from; }
+            } else {
+                r.class = to;
+                if to == OpClass.Bool || rule_float(to) { continue; }
+                var steps = r.random.below(4) == 0 ? r.number() : convert(u64, r.random.below(6));
+                if r.random.below(3) == 0 { steps = (0 - steps) & r.mask(); }
+                op = {code: r.random.below(3) == 0 ? OpCode.Back : OpCode.Index, type: addresses, a: type == addresses ? from : place, b: r.constant(convert(u16, to), steps), ..default};
+                if op.code == OpCode.Index && r.random.below(3) == 0 { op.c = 1 + r.random.below(8); }
+            }
+            if r.ends(&op) == 0 || r.random.below(8) == 0 {
+                from = r.apply(op, operation_facts(op.code).name);
+                if op.type == addresses && (from & OpConstantBit) == 0 { place = from; }
+            }
+        }
+    }
+    var codes: OpCode[10] = {OpCode.Convert, OpCode.Bits, OpCode.Index, OpCode.Back, OpCode.Eq, OpCode.Lt, OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.Div};
+    foreach (var code in &codes) { assert(r.typed[convert(u32, code)] != 0, operation_facts(code).name); }
+}

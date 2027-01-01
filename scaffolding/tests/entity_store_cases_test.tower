@@ -140,7 +140,7 @@ fn entity_repeated_add(store: EntityStore*, low: Entity*, mid: Entity*, high: En
         var a = entity_component_get(owner, low);
         var b = entity_component_get(owner, high);
         var c = entity_component_add(owner, mid);
-        assert(c != null && owner.table == to && owner.table_row == i && to.length == i + 1);
+        assert(c != null && owner.table == to && convert(usize, owner.table_row) == i && to.length == i + 1);
         // Sixteen owners reach the upper limit on the fifth move.
         // One more owner must keep ordinary growth until the ninth move.
         if i == 4 {
@@ -162,6 +162,18 @@ fn entity_repeated_add(store: EntityStore*, low: Entity*, mid: Entity*, high: En
     assert(store.last_addition.destination == null && entity_component_get(rows[0], mid) == null);
     assert(entity_component_add(rows[0], mid) != null);
     entity_release(rows[0]);
+}
+
+// A parent whose children have all left still gives back its list of them.
+fn entity_left_alone(store: EntityStore*): void {
+    var parent = entity_create(store);
+    for (var i = 0 .. 20) {
+        var child = entity_create(store);
+        assert(entity_attach(child, parent, null));
+        entity_release(child);
+    }
+    while entity_child_count(parent) != 0 { entity_release(entity_take_last_child(parent)); }
+    entity_release(parent);
 }
 
 // A failed batch must not expose a prefix or finalize uninitialized data.
@@ -213,7 +225,7 @@ fn entity_batch_rows(budgeted: bool): usize {
     var query = entity_view_tables(view, &order[0], 3);
     assert(query != null && query.length == countof(rows) && query.count == 1);
     for (var i: usize = 0; i < countof(rows); ++i) {
-        assert(rows[i].id == first + i && rows[i].table == table && rows[i].table_row == i);
+        assert(rows[i].id == first + i && rows[i].table == table && convert(usize, rows[i].table_row) == i);
         for (var j: usize = 0; j < countof(order); ++j) {
             var component = entity_table_query_component(query, i, j);
             assert(component == entity_query_at(order[j], i) && entity_component_details(component).owner == rows[i]);
@@ -234,6 +246,7 @@ fn entity_batch_rows(budgeted: bool): usize {
     entity_repeated_add(store, kinds[2], kinds[3], kinds[4], 16);
     entity_repeated_add(store, kinds[2], kinds[3], kinds[4], 17);
     entity_dense_pages(store, &kinds[0], budgeted);
+    entity_left_alone(store);
     for (var i: usize = 0; i < countof(kinds); ++i) { entity_release(kinds[i]); }
     assert(entity_store_dispose(store) && work_budget_dispose(&budget));
     return finalized;

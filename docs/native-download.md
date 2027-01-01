@@ -22,10 +22,10 @@ The names of the files stay as they are, because the installers of every version
 | --- | --- |
 | `tower`, `tower.exe` | The native compiler |
 | `tower.cmd` | Only on Windows, one line that starts `tower.exe`, for whoever still has the old installer |
-| `LLVM-C.dll` and its small DLLs beside `tower.exe`, elsewhere `lib/` | LLVM's library |
+| `LLVM-C.dll`, elsewhere `lib/` | LLVM's library, and on Linux and macOS the libraries that it needs |
 | `lib/version.txt` | The publisher adds one line, `Tower TAG (REVISION)`. `--version` prints it and the installers compare it |
 | `lib/built-from.txt` | The SHA-256 of the compiler in it, and the address and SHA-256 of LLVM |
-| `share/tower/` | The language, the library, and `targets/` with the objects of the runtimes |
+| `share/tower/` | The language, the library, and `targets/` with the objects of the runtimes. Also [`language.image`](modules.md#the-image-of-the-language), which only fits the compiler in the same archive |
 | `share/tower/host/` | The [headless tool catalogs](platform-modules.md#tools-without-a-window) and their provider modules |
 | `share/tower/test/` | `native-test.o` and `memory.a` for [native tests with an installed provider](platform-modules.md#run-a-test-against-the-installed-file-provider) |
 | `LICENSE` | Tower's license |
@@ -35,13 +35,15 @@ For [dynamic imports](modules.md#dynamic-imports), the native compiler on Linux 
 and Apple silicon also has its own reload runtime in `share/tower/`. From the repository's `distribution/` folder, create a `live/`
 directory and run `tower example/dynamic.tower -o live/program`. Edit the copy of `answer.tower` beside the
 program and run it. The program uses a copy of the installed compiler's LLVM libraries. Intel Macs do not support reload.
-The small bootstrap archives leave out the runtime on every system.
+The small bootstrap archives leave out the runtime and the image of the language on every system.
 
 An installer also installs older versions, so it takes both forms.
 
 One computer builds all five. The compiler of the tree compiles itself for each system, and Tower's own linkers link
 it. The archives have sorted entries, and no times, owners or commits. So the same inputs give the same bytes on
-every computer, and a Mac can prove that by building the archive once more.
+every computer, and a Mac can prove that by building the archive once more. Windows has LLVM 19.1.7 for that and the
+others 19.1.1. With both, the compiler's own modules for Linux on Arm are the same byte for byte, and so are 22 test
+programs for eleven targets.
 
 A commit check builds the compiler for its own computer and for Linux on arm64, and runs both. The others, and all
 archives, are steps whose names begin with `release/`. They run only when somebody asks, with
@@ -141,5 +143,6 @@ The first compilers for these systems come from `bootstrap/first.txt`, as on eve
 that are published as pre-releases, `first-REVISION`. A normal one would become the newest release, and the installers
 would take it.
 
-Exists: the workflow. It has run on Windows for Arm with the compiler of the repository. The other systems wait for the
-first pre-release.
+Exists: the workflow. It has run on all four. On Linux for Arm the download passes everything, and the check everything
+except programs that are recorded for Temporal, which the compiler makes only for x64 and WebAssembly so far. On both
+Macs and on Windows for Arm, one fault each stopped most of the steps. The [journal](journal/2027-01-01.md) has them.

@@ -815,6 +815,12 @@ fn backend_expression_value(b: Backend*, entity: void*): void* {
         }
         return LLVMBuildXor(b.builder, a, right, "");
     }
+    if n.op == OShiftLeft || n.op == OShiftRight {
+        // LLVM leaves a count as large as the width open. Tower counts modulo the width.
+        var count = LLVMBuildAnd(b.builder, right, LLVMConstInt(LLVMTypeOf(right), convert(u64, semantic_width(from)) - 1, 0), unnamed);
+        if n.op == OShiftLeft { return LLVMBuildShl(b.builder, a, count, unnamed); }
+        return semantic_signed(from) ? LLVMBuildAShr(b.builder, a, count, unnamed) : LLVMBuildLShr(b.builder, a, count, unnamed);
+    }
     var division = n.op == ODiv;
     var remainder = n.op == ORem;
     `match` = division;

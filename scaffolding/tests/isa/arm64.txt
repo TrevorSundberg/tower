@@ -14,14 +14,23 @@ dc_civac comes before sys
 12831041	mov	w1, #-0x1883
 52831041	mov	w1, #0x1882
 2a0303e1	mov	w1, w3
-12a00000	movn	w0, #0x0, lsl #16
-52a00008	movz	w8, #0x0, lsl #16
+0ea21c41	mov	v1.8b, v2.8b
+0e043c92	mov	w18, v4.s[0]
+4e083c01	mov	x1, v0.d[0]
+4e031c41	mov	v1.b[1], w2
+4e081ca0	mov	v0.d[0], x5
+6e031441	mov	v1.b[1], v2.b[2]
+5e030441	mov	b1, v2.b[1]
+12a00004	movn	w4, #0x0, lsl #16
+52a00000	movz	w0, #0x0, lsl #16
 72831041	movk	w1, #0x1882
 10031041	adr	x1, #25096
 90031041	adrp	x1, #102793216
 11031041	add	w1, w2, #0xc4
 0b031041	add	w1, w2, w3, lsl #4
 0b231041	add	w1, w2, w3, uxtb #4
+0e238441	add	v1.8b, v2.8b, v3.8b
+5ef787dd	add	d29, d30, d23
 3103105f	cmn	w2, #0xc4
 2b03105f	cmn	w2, w3, lsl #4
 2b23105f	cmn	w2, w3, uxtb #4
@@ -32,10 +41,14 @@ dc_civac comes before sys
 6b03105f	cmp	w2, w3, lsl #4
 6b23105f	cmp	w2, w3, uxtb #4
 4b0313e1	neg	w1, w3, lsl #4
+2e20b841	neg	v1.8b, v2.8b
+7ee0baff	neg	d31, d23
 6b0313e1	negs	w1, w3, lsl #4
 51031041	sub	w1, w2, #0xc4
 4b031041	sub	w1, w2, w3, lsl #4
 4b231041	sub	w1, w2, w3, uxtb #4
+2e238441	sub	v1.8b, v2.8b, v3.8b
+7eef8777	sub	d23, d27, d15
 71031041	subs	w1, w2, #0xc4
 6b031041	subs	w1, w2, w3, lsl #4
 6b231041	subs	w1, w2, w3, uxtb #4
@@ -47,13 +60,23 @@ dc_civac comes before sys
 7a030041	sbcs	w1, w2, w3
 12031041	and	w1, w2, #0xe0000003
 0a031041	and	w1, w2, w3, lsl #4
+0e231c41	and	v1.8b, v2.8b, v3.8b
 0a231041	bic	w1, w2, w3, lsl #4
+0e631c41	bic	v1.8b, v2.8b, v3.8b
+2f031441	bic	v1.2s, #0x62
+2f039441	bic	v1.4h, #0x62
 32031041	orr	w1, w2, #0xe0000003
 2a031041	orr	w1, w2, w3, lsl #4
+0ea31c41	orr	v1.8b, v2.8b, v3.8b
+0f031441	orr	v1.2s, #0x62
+0f039441	orr	v1.4h, #0x62
 2a2313e1	mvn	w1, w3, lsl #4
+2e205841	mvn	v1.8b, v2.8b
 2a231041	orn	w1, w2, w3, lsl #4
+0ee31c41	orn	v1.8b, v2.8b, v3.8b
 52031041	eor	w1, w2, #0xe0000003
 4a031041	eor	w1, w2, w3, lsl #4
+2e231c41	eor	v1.8b, v2.8b, v3.8b
 4a231041	eon	w1, w2, w3, lsl #4
 7203105f	tst	w2, #0xe0000003
 6a03105f	tst	w2, w3, lsl #4
@@ -73,24 +96,29 @@ dc_civac comes before sys
 53037c41	lsr	w1, w2, #3
 d343fc41	lsr	x1, x2, #3
 1ac32441	lsr	w1, w2, w3
-53010007	lsl	w7, w0, #31
+530102c0	lsl	w0, w22, #31
 1ac32041	lsl	w1, w2, w3
 13821041	ror	w1, w2, #0x4
 1ac32c41	ror	w1, w2, w3
 13831041	extr	w1, w2, w3, #0x4
-13080044	sbfiz	w4, w2, #24, #1
+93721b88	sbfiz	x8, x28, #14, #7
 13031041	sbfx	w1, w2, #3, #2
-d3739206	ubfiz	x6, x16, #13, #37
+531d48da	ubfiz	w26, w6, #3, #19
 53031041	ubfx	w1, w2, #3, #2
-b3561ea4	bfi	x4, x21, #42, #8
+b3642d66	bfi	x6, x11, #28, #12
 33031041	bfxil	w1, w2, #3, #2
 5ac00041	rbit	w1, w2
+2e605841	rbit	v1.8b, v2.8b
 5ac00441	rev16	w1, w2
+0e201841	rev16	v1.8b, v2.8b
 5ac00841	rev	w1, w2
 dac00c41	rev	x1, x2
 dac00841	rev32	x1, x2
+2e200841	rev32	v1.8b, v2.8b
 5ac01041	clz	w1, w2
+2e204841	clz	v1.8b, v2.8b
 5ac01441	cls	w1, w2
+0e204841	cls	v1.8b, v2.8b
 3a431041	ccmn	w2, w3, #0x1, ne
 3a431841	ccmn	w2, #0x3, #0x1, ne
 7a431041	ccmp	w2, w3, #0x1, ne
@@ -105,6 +133,8 @@ dac00841	rev32	x1, x2
 5a821441	cneg	w1, w2, eq
 5a831441	csneg	w1, w2, w3, ne
 1b037c41	mul	w1, w2, w3
+0e239c41	mul	v1.8b, v2.8b, v3.8b
+4f9f8802	mul	v2.4s, v0.4s, v31.s[2]
 1b031041	madd	w1, w2, w3, w4
 1b03fc41	mneg	w1, w2, w3
 1b039041	msub	w1, w2, w3, w4
@@ -173,12 +203,12 @@ d503241f	bti
 d503245f	bti	c
 d503249f	bti	j
 d50324df	bti	jc
-d5032e7f	hint	#0x73
+d5032fdf	hint	#0x7e
 d5033f5f	clrex
 d503305f	clrex	#0x0
 d503309f	ssbb
 d503349f	pssbb
-d5033d9f	dsb	ld
+d5033f9f	dsb	sy
 d50330bf	dmb	#0
 d5033fdf	isb
 d50330df	isb	#0
@@ -281,10 +311,10 @@ f8831041	prfum	pldl1strm, [x2, #0x31]
 08e37c41	casab	w3, w1, [x2]
 08a3fc41	caslb	w3, w1, [x2]
 08e3fc41	casalb	w3, w1, [x2]
-08327c5c	casp	w18, w19, w28, w29, [x2]
-48747c60	caspa	x20, x21, x0, x1, [x3]
-4838fe14	caspl	x24, x25, x20, x21, [x16]
-4872fee8	caspal	x18, x19, x8, x9, [x23]
+483c7c34	casp	x28, x29, x20, x21, [x1]
+087e7d46	caspa	w30, wzr, w6, w7, [x10]
+0820fc04	caspl	w0, w1, w4, w5, [x0]
+486efe56	caspal	x14, x15, x22, x23, [x18]
 3823005f	staddb	w3, [x2]
 38230041	ldaddb	w3, w1, [x2]
 3823105f	stclrb	w3, [x2]
@@ -312,9 +342,20 @@ f8831041	prfum	pldl1strm, [x2, #0x31]
 1ee70041	fmov	h1, w2
 9ee60041	fmov	x1, h2
 9ee70041	fmov	h1, x2
+0f03f441	fmov	v1.2s, #0.56250000
+6f03f441	fmov	v1.2d, #0.56250000
+0f03fc41	fmov	v1.4h, #0.56250000
+9eae0041	fmov	x1, v2.d[1]
+9eaf0041	fmov	v1.d[1], x2
 1e20c041	fabs	s1, s2
+0ea0f841	fabs	v1.2s, v2.2s
+0ef8f841	fabs	v1.4h, v2.4h
 1e214041	fneg	s1, s2
+2ea0f841	fneg	v1.2s, v2.2s
+2ef8f841	fneg	v1.4h, v2.4h
 1e21c041	fsqrt	s1, s2
+2ea1f841	fsqrt	v1.2s, v2.2s
+2ef9f841	fsqrt	v1.4h, v2.4h
 1e624041	fcvt	s1, d2
 1ee24041	fcvt	s1, h2
 1e22c041	fcvt	d1, s2
@@ -322,20 +363,54 @@ f8831041	prfum	pldl1strm, [x2, #0x31]
 1e23c041	fcvt	h1, s2
 1e63c041	fcvt	h1, d2
 1e244041	frintn	s1, s2
+0e218841	frintn	v1.2s, v2.2s
+0e798841	frintn	v1.4h, v2.4h
 1e24c041	frintp	s1, s2
+0ea18841	frintp	v1.2s, v2.2s
+0ef98841	frintp	v1.4h, v2.4h
 1e254041	frintm	s1, s2
+0e219841	frintm	v1.2s, v2.2s
+0e799841	frintm	v1.4h, v2.4h
 1e25c041	frintz	s1, s2
+0ea19841	frintz	v1.2s, v2.2s
+0ef99841	frintz	v1.4h, v2.4h
 1e264041	frinta	s1, s2
+2e218841	frinta	v1.2s, v2.2s
+2e798841	frinta	v1.4h, v2.4h
 1e274041	frintx	s1, s2
+2e219841	frintx	v1.2s, v2.2s
+2e799841	frintx	v1.4h, v2.4h
 1e27c041	frinti	s1, s2
+2ea19841	frinti	v1.2s, v2.2s
+2ef99841	frinti	v1.4h, v2.4h
 1e230841	fmul	s1, s2, s3
+2e23dc41	fmul	v1.2s, v2.2s, v3.2s
+2e431c41	fmul	v1.4h, v2.4h, v3.4h
+0f839041	fmul	v1.2s, v2.2s, v3.s[0]
+0f039041	fmul	v1.4h, v2.4h, v3.h[0]
+5f839041	fmul	s1, s2, v3.s[0]
+5f039041	fmul	h1, h2, v3.h[0]
 1e231841	fdiv	s1, s2, s3
+2e23fc41	fdiv	v1.2s, v2.2s, v3.2s
+2e433c41	fdiv	v1.4h, v2.4h, v3.4h
 1e232841	fadd	s1, s2, s3
+0e23d441	fadd	v1.2s, v2.2s, v3.2s
+0e431441	fadd	v1.4h, v2.4h, v3.4h
 1e233841	fsub	s1, s2, s3
+0ea3d441	fsub	v1.2s, v2.2s, v3.2s
+0ec31441	fsub	v1.4h, v2.4h, v3.4h
 1e234841	fmax	s1, s2, s3
+0e23f441	fmax	v1.2s, v2.2s, v3.2s
+0e433441	fmax	v1.4h, v2.4h, v3.4h
 1e235841	fmin	s1, s2, s3
+0ea3f441	fmin	v1.2s, v2.2s, v3.2s
+0ec33441	fmin	v1.4h, v2.4h, v3.4h
 1e236841	fmaxnm	s1, s2, s3
+0e23c441	fmaxnm	v1.2s, v2.2s, v3.2s
+0e430441	fmaxnm	v1.4h, v2.4h, v3.4h
 1e237841	fminnm	s1, s2, s3
+0ea3c441	fminnm	v1.2s, v2.2s, v3.2s
+0ec30441	fminnm	v1.4h, v2.4h, v3.4h
 1e238841	fnmul	s1, s2, s3
 1f031041	fmadd	s1, s2, s3, s4
 1f039041	fmsub	s1, s2, s3, s4
@@ -349,21 +424,511 @@ f8831041	prfum	pldl1strm, [x2, #0x31]
 1e231441	fccmp	s2, s3, #0x1, ne
 1e231451	fccmpe	s2, s3, #0x1, ne
 1e200041	fcvtns	w1, s2
+0e21a841	fcvtns	v1.2s, v2.2s
+0e79a841	fcvtns	v1.4h, v2.4h
+5e21a841	fcvtns	s1, s2
+5e79a841	fcvtns	h1, h2
 1e210041	fcvtnu	w1, s2
+2e21a841	fcvtnu	v1.2s, v2.2s
+2e79a841	fcvtnu	v1.4h, v2.4h
+7e21a841	fcvtnu	s1, s2
+7e79a841	fcvtnu	h1, h2
 1e240041	fcvtas	w1, s2
+0e21c841	fcvtas	v1.2s, v2.2s
+0e79c841	fcvtas	v1.4h, v2.4h
+5e21c841	fcvtas	s1, s2
+5e79c841	fcvtas	h1, h2
 1e250041	fcvtau	w1, s2
+2e21c841	fcvtau	v1.2s, v2.2s
+2e79c841	fcvtau	v1.4h, v2.4h
+7e21c841	fcvtau	s1, s2
+7e79c841	fcvtau	h1, h2
 1e280041	fcvtps	w1, s2
+0ea1a841	fcvtps	v1.2s, v2.2s
+0ef9a841	fcvtps	v1.4h, v2.4h
+5ea1a841	fcvtps	s1, s2
+5ef9a841	fcvtps	h1, h2
 1e290041	fcvtpu	w1, s2
+2ea1a841	fcvtpu	v1.2s, v2.2s
+2ef9a841	fcvtpu	v1.4h, v2.4h
+7ea1a841	fcvtpu	s1, s2
+7ef9a841	fcvtpu	h1, h2
 1e300041	fcvtms	w1, s2
+0e21b841	fcvtms	v1.2s, v2.2s
+0e79b841	fcvtms	v1.4h, v2.4h
+5e21b841	fcvtms	s1, s2
+5e79b841	fcvtms	h1, h2
 1e310041	fcvtmu	w1, s2
+2e21b841	fcvtmu	v1.2s, v2.2s
+2e79b841	fcvtmu	v1.4h, v2.4h
+7e21b841	fcvtmu	s1, s2
+7e79b841	fcvtmu	h1, h2
 1e380041	fcvtzs	w1, s2
-9ed8fffd	fcvtzs	x29, h31, #0x1
+9ed8ff7c	fcvtzs	x28, h27, #0x1
+0ea1b841	fcvtzs	v1.2s, v2.2s
+0ef9b841	fcvtzs	v1.4h, v2.4h
+4f7fff7f	fcvtzs	v31.2d, v27.2d, #0x1
+5f5ffff3	fcvtzs	d19, d31, #0x21
+5ea1b841	fcvtzs	s1, s2
+5ef9b841	fcvtzs	h1, h2
 1e390041	fcvtzu	w1, s2
-9ed9ff7f	fcvtzu	xzr, h27, #0x1
+9ed9ffef	fcvtzu	x15, h31, #0x1
+2ea1b841	fcvtzu	v1.2s, v2.2s
+2ef9b841	fcvtzu	v1.4h, v2.4h
+6f7ffff5	fcvtzu	v21.2d, v31.2d, #0x1
+7f7fffff	fcvtzu	d31, d31, #0x1
+7ea1b841	fcvtzu	s1, s2
+7ef9b841	fcvtzu	h1, h2
 1e7e0041	fjcvtzs	w1, d2
 1e220041	scvtf	s1, w2
 9ec2f7ff	scvtf	h31, xzr, #0x3
+0e21d841	scvtf	v1.2s, v2.2s
+0e79d841	scvtf	v1.4h, v2.4h
+4f7fe7f9	scvtf	v25.2d, v31.2d, #0x1
+5f7fe7bd	scvtf	d29, d29, #0x1
+5e21d841	scvtf	s1, s2
+5e79d841	scvtf	h1, h2
 1e230041	ucvtf	s1, w2
-9ec37fff	ucvtf	h31, xzr, #0x21
-all forms: 319299 instructions, hash 4880394569940797115
-all kinds: 1135783 instructions, hash 4774250175232410347
+9ec37f7f	ucvtf	h31, x27, #0x21
+2e21d841	ucvtf	v1.2s, v2.2s
+2e79d841	ucvtf	v1.4h, v2.4h
+6f7fe6ff	ucvtf	v31.2d, v23.2d, #0x1
+7f37e73d	ucvtf	s29, s25, #0x9
+7e21d841	ucvtf	s1, s2
+7e79d841	ucvtf	h1, h2
+0e230441	shadd	v1.8b, v2.8b, v3.8b
+0e230c41	sqadd	v1.8b, v2.8b, v3.8b
+5e230c41	sqadd	b1, b2, b3
+0e231441	srhadd	v1.8b, v2.8b, v3.8b
+0e232441	shsub	v1.8b, v2.8b, v3.8b
+0e232c41	sqsub	v1.8b, v2.8b, v3.8b
+5e232c41	sqsub	b1, b2, b3
+0e233441	cmgt	v1.8b, v2.8b, v3.8b
+0e208841	cmgt	v1.8b, v2.8b, #0
+5efc37a7	cmgt	d7, d29, d28
+5ee08bff	cmgt	d31, d31, #0
+0e233c41	cmge	v1.8b, v2.8b, v3.8b
+2e208841	cmge	v1.8b, v2.8b, #0
+5eed3ff3	cmge	d19, d31, d13
+7ee08bfd	cmge	d29, d31, #0
+0e234441	sshl	v1.8b, v2.8b, v3.8b
+5eef47ff	sshl	d31, d31, d15
+0e234c41	sqshl	v1.8b, v2.8b, v3.8b
+4f5f77ff	sqshl	v31.2d, v31.2d, #0x1f
+5f7f77ff	sqshl	d31, d31, #0x3f
+5e234c41	sqshl	b1, b2, b3
+0e235441	srshl	v1.8b, v2.8b, v3.8b
+5eef573f	srshl	d31, d25, d15
+0e235c41	sqrshl	v1.8b, v2.8b, v3.8b
+5e235c41	sqrshl	b1, b2, b3
+0e236441	smax	v1.8b, v2.8b, v3.8b
+0e236c41	smin	v1.8b, v2.8b, v3.8b
+0e237441	sabd	v1.8b, v2.8b, v3.8b
+0e237c41	saba	v1.8b, v2.8b, v3.8b
+0e238c41	cmtst	v1.8b, v2.8b, v3.8b
+5eff8fef	cmtst	d15, d31, d31
+0e239441	mla	v1.8b, v2.8b, v3.8b
+6f6e01b7	mla	v23.8h, v13.8h, v14.h[2]
+0e23a441	smaxp	v1.8b, v2.8b, v3.8b
+0e23ac41	sminp	v1.8b, v2.8b, v3.8b
+4e7bb7ff	sqdmulh	v31.8h, v31.8h, v27.8h
+4f83c94f	sqdmulh	v15.4s, v10.4s, v3.s[2]
+5f40c00a	sqdmulh	h10, h0, v0.h[0]
+5ebbb77f	sqdmulh	s31, s27, s27
+0e23bc41	addp	v1.8b, v2.8b, v3.8b
+5ef1b841	addp	d1, v2.2d
+2e230441	uhadd	v1.8b, v2.8b, v3.8b
+2e230c41	uqadd	v1.8b, v2.8b, v3.8b
+7e230c41	uqadd	b1, b2, b3
+2e231441	urhadd	v1.8b, v2.8b, v3.8b
+2e232441	uhsub	v1.8b, v2.8b, v3.8b
+2e232c41	uqsub	v1.8b, v2.8b, v3.8b
+7e232c41	uqsub	b1, b2, b3
+2e233441	cmhi	v1.8b, v2.8b, v3.8b
+7eff36fe	cmhi	d30, d23, d31
+2e233c41	cmhs	v1.8b, v2.8b, v3.8b
+7efe3fff	cmhs	d31, d31, d30
+2e234441	ushl	v1.8b, v2.8b, v3.8b
+7eff47f7	ushl	d23, d31, d31
+2e234c41	uqshl	v1.8b, v2.8b, v3.8b
+6f7f77bf	uqshl	v31.2d, v29.2d, #0x3f
+7f7f77ff	uqshl	d31, d31, #0x3f
+7e234c41	uqshl	b1, b2, b3
+2e235441	urshl	v1.8b, v2.8b, v3.8b
+7eef57fd	urshl	d29, d31, d15
+2e235c41	uqrshl	v1.8b, v2.8b, v3.8b
+7e235c41	uqrshl	b1, b2, b3
+2e236441	umax	v1.8b, v2.8b, v3.8b
+2e236c41	umin	v1.8b, v2.8b, v3.8b
+2e237441	uabd	v1.8b, v2.8b, v3.8b
+2e237c41	uaba	v1.8b, v2.8b, v3.8b
+2e238c41	cmeq	v1.8b, v2.8b, v3.8b
+0e209841	cmeq	v1.8b, v2.8b, #0
+7ef38f46	cmeq	d6, d26, d19
+5ee099fd	cmeq	d29, d15, #0
+2e239441	mls	v1.8b, v2.8b, v3.8b
+2fbc42c6	mls	v6.2s, v22.2s, v28.s[1]
+2e239c41	pmul	v1.8b, v2.8b, v3.8b
+2e23a441	umaxp	v1.8b, v2.8b, v3.8b
+2e23ac41	uminp	v1.8b, v2.8b, v3.8b
+2e60b400	sqrdmulh	v0.4h, v0.4h, v0.4h
+0f5dd25c	sqrdmulh	v28.4h, v18.4h, v13.h[1]
+5f7fdbfe	sqrdmulh	h30, h31, v15.h[7]
+7eb9b4fb	sqrdmulh	s27, s7, s25
+2e631c41	bsl	v1.8b, v2.8b, v3.8b
+2ea31c41	bit	v1.8b, v2.8b, v3.8b
+2ee31c41	bif	v1.8b, v2.8b, v3.8b
+0e23cc41	fmla	v1.2s, v2.2s, v3.2s
+0e430c41	fmla	v1.4h, v2.4h, v3.4h
+0f831041	fmla	v1.2s, v2.2s, v3.s[0]
+0f031041	fmla	v1.4h, v2.4h, v3.h[0]
+5f831041	fmla	s1, s2, v3.s[0]
+5f031041	fmla	h1, h2, v3.h[0]
+0e23dc41	fmulx	v1.2s, v2.2s, v3.2s
+0e431c41	fmulx	v1.4h, v2.4h, v3.4h
+2f839041	fmulx	v1.2s, v2.2s, v3.s[0]
+2f039041	fmulx	v1.4h, v2.4h, v3.h[0]
+7f839041	fmulx	s1, s2, v3.s[0]
+7f039041	fmulx	h1, h2, v3.h[0]
+5e23dc41	fmulx	s1, s2, s3
+5e431c41	fmulx	h1, h2, h3
+0e23e441	fcmeq	v1.2s, v2.2s, v3.2s
+0e432441	fcmeq	v1.4h, v2.4h, v3.4h
+0ea0d841	fcmeq	v1.2s, v2.2s, #0.0
+0ef8d841	fcmeq	v1.4h, v2.4h, #0.0
+5e23e441	fcmeq	s1, s2, s3
+5e432441	fcmeq	h1, h2, h3
+5ea0d841	fcmeq	s1, s2, #0.0
+5ef8d841	fcmeq	h1, h2, #0.0
+0e23fc41	frecps	v1.2s, v2.2s, v3.2s
+0e433c41	frecps	v1.4h, v2.4h, v3.4h
+5e23fc41	frecps	s1, s2, s3
+5e433c41	frecps	h1, h2, h3
+0ea3cc41	fmls	v1.2s, v2.2s, v3.2s
+0ec30c41	fmls	v1.4h, v2.4h, v3.4h
+0f835041	fmls	v1.2s, v2.2s, v3.s[0]
+0f035041	fmls	v1.4h, v2.4h, v3.h[0]
+5f835041	fmls	s1, s2, v3.s[0]
+5f035041	fmls	h1, h2, v3.h[0]
+0ea3fc41	frsqrts	v1.2s, v2.2s, v3.2s
+0ec33c41	frsqrts	v1.4h, v2.4h, v3.4h
+5ea3fc41	frsqrts	s1, s2, s3
+5ec33c41	frsqrts	h1, h2, h3
+2e23c441	fmaxnmp	v1.2s, v2.2s, v3.2s
+2e430441	fmaxnmp	v1.4h, v2.4h, v3.4h
+7e30c841	fmaxnmp	s1, v2.2s
+5e30c841	fmaxnmp	h1, v2.2h
+2e23d441	faddp	v1.2s, v2.2s, v3.2s
+2e431441	faddp	v1.4h, v2.4h, v3.4h
+7e30d841	faddp	s1, v2.2s
+5e30d841	faddp	h1, v2.2h
+2e23e441	fcmge	v1.2s, v2.2s, v3.2s
+2e432441	fcmge	v1.4h, v2.4h, v3.4h
+2ea0c841	fcmge	v1.2s, v2.2s, #0.0
+2ef8c841	fcmge	v1.4h, v2.4h, #0.0
+7e23e441	fcmge	s1, s2, s3
+7e432441	fcmge	h1, h2, h3
+7ea0c841	fcmge	s1, s2, #0.0
+7ef8c841	fcmge	h1, h2, #0.0
+2e23ec41	facge	v1.2s, v2.2s, v3.2s
+2e432c41	facge	v1.4h, v2.4h, v3.4h
+7e23ec41	facge	s1, s2, s3
+7e432c41	facge	h1, h2, h3
+2e23f441	fmaxp	v1.2s, v2.2s, v3.2s
+2e433441	fmaxp	v1.4h, v2.4h, v3.4h
+7e30f841	fmaxp	s1, v2.2s
+5e30f841	fmaxp	h1, v2.2h
+2ea3c441	fminnmp	v1.2s, v2.2s, v3.2s
+2ec30441	fminnmp	v1.4h, v2.4h, v3.4h
+7eb0c841	fminnmp	s1, v2.2s
+5eb0c841	fminnmp	h1, v2.2h
+2ea3d441	fabd	v1.2s, v2.2s, v3.2s
+2ec31441	fabd	v1.4h, v2.4h, v3.4h
+7ea3d441	fabd	s1, s2, s3
+7ec31441	fabd	h1, h2, h3
+2ea3e441	fcmgt	v1.2s, v2.2s, v3.2s
+2ec32441	fcmgt	v1.4h, v2.4h, v3.4h
+0ea0c841	fcmgt	v1.2s, v2.2s, #0.0
+0ef8c841	fcmgt	v1.4h, v2.4h, #0.0
+7ea3e441	fcmgt	s1, s2, s3
+7ec32441	fcmgt	h1, h2, h3
+5ea0c841	fcmgt	s1, s2, #0.0
+5ef8c841	fcmgt	h1, h2, #0.0
+2ea3ec41	facgt	v1.2s, v2.2s, v3.2s
+2ec32c41	facgt	v1.4h, v2.4h, v3.4h
+7ea3ec41	facgt	s1, s2, s3
+7ec32c41	facgt	h1, h2, h3
+2ea3f441	fminp	v1.2s, v2.2s, v3.2s
+2ec33441	fminp	v1.4h, v2.4h, v3.4h
+7eb0f841	fminp	s1, v2.2s
+5eb0f841	fminp	h1, v2.2h
+6e5f87bf	sqrdmlah	v31.8h, v29.8h, v31.8h
+6f6edbff	sqrdmlah	v31.8h, v31.8h, v14.h[6]
+7f42d0cc	sqrdmlah	h12, h6, v2.h[0]
+7e5f877f	sqrdmlah	h31, h27, h31
+6e558c74	sqrdmlsh	v20.8h, v3.8h, v21.8h
+2f42f346	sqrdmlsh	v6.4h, v26.4h, v2.h[0]
+7f63fa13	sqrdmlsh	h19, h16, v3.h[6]
+7e9b8e25	sqrdmlsh	s5, s17, s27
+0e839441	sdot	v1.2s, v2.8b, v3.8b
+0f83e041	sdot	v1.2s, v2.8b, v3.4b[0]
+2e839441	udot	v1.2s, v2.8b, v3.8b
+2f83e041	udot	v1.2s, v2.8b, v3.4b[0]
+0e839c41	usdot	v1.2s, v2.8b, v3.8b
+0f83f041	usdot	v1.2s, v2.8b, v3.4b[0]
+4e83a441	smmla	v1.4s, v2.16b, v3.16b
+6e83a441	ummla	v1.4s, v2.16b, v3.16b
+4e83ac41	usmmla	v1.4s, v2.16b, v3.16b
+0e23ec41	fmlal	v1.2s, v2.2h, v3.2h
+0f830041	fmlal	v1.2s, v2.2h, v3.h[0]
+0ea3ec41	fmlsl	v1.2s, v2.2h, v3.2h
+0f834041	fmlsl	v1.2s, v2.2h, v3.h[0]
+2e23cc41	fmlal2	v1.2s, v2.2h, v3.2h
+2f838041	fmlal2	v1.2s, v2.2h, v3.h[0]
+2ea3cc41	fmlsl2	v1.2s, v2.2h, v3.2h
+2f83c041	fmlsl2	v1.2s, v2.2h, v3.h[0]
+0e230041	saddl	v1.8h, v2.8b, v3.8b
+0e231041	saddw	v1.8h, v2.8h, v3.8b
+0e232041	ssubl	v1.8h, v2.8b, v3.8b
+0e233041	ssubw	v1.8h, v2.8h, v3.8b
+0e234041	addhn	v1.8b, v2.8h, v3.8h
+0e235041	sabal	v1.8h, v2.8b, v3.8b
+0e236041	subhn	v1.8b, v2.8h, v3.8h
+0e237041	sabdl	v1.8h, v2.8b, v3.8b
+0e238041	smlal	v1.8h, v2.8b, v3.8b
+0faf21eb	smlal	v11.2d, v15.2s, v15.s[1]
+0ea1930d	sqdmlal	v13.2d, v24.2s, v1.2s
+4f9f3bef	sqdmlal2	v15.2d, v31.4s, v31.s[2]
+0e23a041	smlsl	v1.8h, v2.8b, v3.8b
+4fb56a7d	smlsl2	v29.2d, v19.4s, v21.s[3]
+4e6ab023	sqdmlsl2	v3.4s, v1.8h, v10.8h
+0f7c7937	sqdmlsl	v23.4s, v9.4h, v12.h[7]
+0e23c041	smull	v1.8h, v2.8b, v3.8b
+4f87aa2c	smull2	v12.2d, v17.4s, v7.s[2]
+4e7dd3f3	sqdmull2	v19.4s, v31.8h, v29.8h
+0f61b8d1	sqdmull	v17.4s, v6.4h, v1.h[6]
+0e23e041	pmull	v1.8h, v2.8b, v3.8b
+0ee3e041	pmull	v1.1q, v2.1d, v3.1d
+2e230041	uaddl	v1.8h, v2.8b, v3.8b
+2e231041	uaddw	v1.8h, v2.8h, v3.8b
+2e232041	usubl	v1.8h, v2.8b, v3.8b
+2e233041	usubw	v1.8h, v2.8h, v3.8b
+2e234041	raddhn	v1.8b, v2.8h, v3.8h
+2e235041	uabal	v1.8h, v2.8b, v3.8b
+2e236041	rsubhn	v1.8b, v2.8h, v3.8h
+2e237041	uabdl	v1.8h, v2.8b, v3.8b
+2e238041	umlal	v1.8h, v2.8b, v3.8b
+2f6f20fd	umlal	v29.4s, v7.4h, v15.h[2]
+2e23a041	umlsl	v1.8h, v2.8b, v3.8b
+6f7f6bff	umlsl2	v31.4s, v31.8h, v15.h[7]
+2e23c041	umull	v1.8h, v2.8b, v3.8b
+6fababff	umull2	v31.2d, v31.4s, v11.s[3]
+0e200841	rev64	v1.8b, v2.8b
+0e202841	saddlp	v1.4h, v2.8b
+0e203841	suqadd	v1.8b, v2.8b
+5e203841	suqadd	b1, b2
+0e205841	cnt	v1.8b, v2.8b
+0e206841	sadalp	v1.4h, v2.8b
+0e207841	sqabs	v1.8b, v2.8b
+5e207841	sqabs	b1, b2
+0e20a841	cmlt	v1.8b, v2.8b, #0
+5ee0abff	cmlt	d31, d31, #0
+0e20b841	abs	v1.8b, v2.8b
+5ee0b8ff	abs	d31, d7
+0e212841	xtn	v1.8b, v2.8h
+0e214841	sqxtn	v1.8b, v2.8h
+2e202841	uaddlp	v1.4h, v2.8b
+2e203841	usqadd	v1.8b, v2.8b
+7e203841	usqadd	b1, b2
+2e206841	uadalp	v1.4h, v2.8b
+2e207841	sqneg	v1.8b, v2.8b
+7e207841	sqneg	b1, b2
+2e209841	cmle	v1.8b, v2.8b, #0
+7ee09bff	cmle	d31, d31, #0
+2e212841	sqxtun	v1.8b, v2.8h
+2e213841	shll	v1.8h, v2.8b, #8
+2e214841	uqxtn	v1.8b, v2.8h
+0e216841	fcvtn	v1.4h, v2.4s
+0e616841	fcvtn	v1.2s, v2.2d
+2e616841	fcvtxn	v1.2s, v2.2d
+0e217841	fcvtl	v1.4s, v2.4h
+0e617841	fcvtl	v1.2d, v2.2s
+0ea1c841	urecpe	v1.2s, v2.2s
+2ea1c841	ursqrte	v1.2s, v2.2s
+0ea16841	bfcvtn	v1.4h, v2.4s
+0ea1d841	frecpe	v1.2s, v2.2s
+0ef9d841	frecpe	v1.4h, v2.4h
+5ea1d841	frecpe	s1, s2
+5ef9d841	frecpe	h1, h2
+2ea1d841	frsqrte	v1.2s, v2.2s
+2ef9d841	frsqrte	v1.4h, v2.4h
+7ea1d841	frsqrte	s1, s2
+7ef9d841	frsqrte	h1, h2
+0ea0e841	fcmlt	v1.2s, v2.2s, #0.0
+0ef8e841	fcmlt	v1.4h, v2.4h, #0.0
+5ea0e841	fcmlt	s1, s2, #0.0
+5ef8e841	fcmlt	h1, h2, #0.0
+2ea0d841	fcmle	v1.2s, v2.2s, #0.0
+2ef8d841	fcmle	v1.4h, v2.4h, #0.0
+7ea0d841	fcmle	s1, s2, #0.0
+7ef8d841	fcmle	h1, h2, #0.0
+0e303841	saddlv	h1, v2.8b
+0e30a841	smaxv	b1, v2.8b
+0e31a841	sminv	b1, v2.8b
+0e31b841	addv	b1, v2.8b
+2e303841	uaddlv	h1, v2.8b
+2e30a841	umaxv	b1, v2.8b
+2e31a841	uminv	b1, v2.8b
+6e30c841	fmaxnmv	s1, v2.4s
+0e30c841	fmaxnmv	h1, v2.4h
+6e30f841	fmaxv	s1, v2.4s
+0e30f841	fmaxv	h1, v2.4h
+6eb0c841	fminnmv	s1, v2.4s
+0eb0c841	fminnmv	h1, v2.4h
+6eb0f841	fminv	s1, v2.4s
+0eb0f841	fminv	h1, v2.4h
+0e031841	uzp1	v1.8b, v2.8b, v3.8b
+0e032841	trn1	v1.8b, v2.8b, v3.8b
+0e033841	zip1	v1.8b, v2.8b, v3.8b
+0e035841	uzp2	v1.8b, v2.8b, v3.8b
+0e036841	trn2	v1.8b, v2.8b, v3.8b
+0e037841	zip2	v1.8b, v2.8b, v3.8b
+2e031041	ext	v1.8b, v2.8b, v3.8b, #0x2
+0e030041	tbl	v1.8b, { v2.16b }, v3.8b
+0e031041	tbx	v1.8b, { v2.16b }, v3.8b
+4f7f07fe	sshr	v30.2d, v31.2d, #0x1
+5f7f07ff	sshr	d31, d31, #0x1
+4f7d179f	ssra	v31.2d, v28.2d, #0x3
+5f5014fc	ssra	d28, d7, #0x30
+4f6f27ef	srshr	v15.2d, v31.2d, #0x11
+5f7f267f	srshr	d31, d19, #0x1
+4f7b37fb	srsra	v27.2d, v31.2d, #0x5
+5f7d37bf	srsra	d31, d29, #0x3
+4f7d54ff	shl	v31.2d, v7.2d, #0x3d
+5f7757ff	shl	d31, d31, #0x37
+6f7b07ff	ushr	v31.2d, v31.2d, #0x5
+7f7f07f7	ushr	d23, d31, #0x1
+6f6317ab	usra	v11.2d, v29.2d, #0x1d
+7f71167f	usra	d31, d19, #0xf
+6f2a27e0	urshr	v0.4s, v31.4s, #0x16
+7f7b27bb	urshr	d27, d29, #0x5
+6f3b37f6	ursra	v22.4s, v31.4s, #0x5
+7f7737df	ursra	d31, d30, #0x9
+6f7f47fb	sri	v27.2d, v31.2d, #0x1
+7f7f45ff	sri	d31, d15, #0x1
+6f7f57de	sli	v30.2d, v30.2d, #0x3f
+7f7f57ff	sli	d31, d31, #0x3f
+6f7f67ff	sqshlu	v31.2d, v31.2d, #0x3f
+7f7f67b9	sqshlu	d25, d29, #0x3f
+4f3d86ab	shrn2	v11.4s, v21.2d, #0x3
+0f168ea5	rshrn	v5.4h, v21.4s, #0xa
+0f0f95e0	sqshrn	v0.8b, v15.8h, #0x1
+5f1d9727	sqshrn	h7, s25, #0x3
+4f1e9feb	sqrshrn2	v11.8h, v31.4s, #0x2
+5f319ef3	sqrshrn	s19, d23, #0xf
+6f3b87ef	sqshrun2	v15.4s, v31.2d, #0x5
+7f3384a7	sqshrun	s7, d5, #0xd
+2f108c20	sqrshrun	v0.4h, v1.4s, #0x10
+7f358d8d	sqrshrun	s13, d12, #0xb
+6f3d97f7	uqshrn2	v23.4s, v31.2d, #0x3
+7f119684	uqshrn	h4, s20, #0xf
+6f269e90	uqrshrn2	v16.4s, v20.2d, #0x1a
+7f3f9f6f	uqrshrn	s15, d27, #0x1
+4f34a716	sshll2	v22.2d, v24.4s, #0x14
+2f0aa713	ushll	v19.8h, v24.8b, #0x2
+5f5f3bfd	sqdmlal	s29, h31, v15.h[5]
+5eb7925f	sqdmlal	d31, s18, s23
+5f577aab	sqdmlsl	s11, h21, v7.h[5]
+5ebfb2fe	sqdmlsl	d30, s23, s31
+5f5abaae	sqdmull	s14, h21, v10.h[5]
+5e74d16c	sqdmull	s12, h11, h20
+0f03f041	sudot	v1.2s, v2.8b, v3.4b[0]
+5e214841	sqxtn	b1, h2
+7e212841	sqxtun	b1, h2
+7e214841	uqxtn	b1, h2
+7e616841	fcvtxn	s1, d2
+5ea1f841	frecpx	s1, s2
+5ef9f841	frecpx	h1, h2
+4e284841	aese	v1.16b, v2.16b
+4e285841	aesd	v1.16b, v2.16b
+4e286841	aesmc	v1.16b, v2.16b
+4e287841	aesimc	v1.16b, v2.16b
+5e030041	sha1c	q1, s2, v3.4s
+5e031041	sha1p	q1, s2, v3.4s
+5e032041	sha1m	q1, s2, v3.4s
+5e033041	sha1su0	v1.4s, v2.4s, v3.4s
+5e034041	sha256h	q1, q2, v3.4s
+5e035041	sha256h2	q1, q2, v3.4s
+5e036041	sha256su1	v1.4s, v2.4s, v3.4s
+5e280841	sha1h	s1, s2
+5e281841	sha1su1	v1.4s, v2.4s
+5e282841	sha256su0	v1.4s, v2.4s
+0c007041	st1	{ v1.8b }, [x2]
+0c837041	st1	{ v1.8b }, [x2], x3
+0c00a041	st1	{ v1.8b, v2.8b }, [x2]
+0c83a041	st1	{ v1.8b, v2.8b }, [x2], x3
+0c006041	st1	{ v1.8b, v2.8b, v3.8b }, [x2]
+0c836041	st1	{ v1.8b, v2.8b, v3.8b }, [x2], x3
+0c002041	st1	{ v1.8b, v2.8b, v3.8b, v4.8b }, [x2]
+0c832041	st1	{ v1.8b, v2.8b, v3.8b, v4.8b }, [x2], x3
+0d001041	st1	{ v1.b }[4], [x2]
+0d831041	st1	{ v1.b }[4], [x2], x3
+0c008041	st2	{ v1.8b, v2.8b }, [x2]
+0c838041	st2	{ v1.8b, v2.8b }, [x2], x3
+0d201041	st2	{ v1.b, v2.b }[4], [x2]
+0da31041	st2	{ v1.b, v2.b }[4], [x2], x3
+0c004041	st3	{ v1.8b, v2.8b, v3.8b }, [x2]
+0c834041	st3	{ v1.8b, v2.8b, v3.8b }, [x2], x3
+0d003041	st3	{ v1.b, v2.b, v3.b }[4], [x2]
+0d833041	st3	{ v1.b, v2.b, v3.b }[4], [x2], x3
+0c000041	st4	{ v1.8b, v2.8b, v3.8b, v4.8b }, [x2]
+0c830041	st4	{ v1.8b, v2.8b, v3.8b, v4.8b }, [x2], x3
+0d203041	st4	{ v1.b, v2.b, v3.b, v4.b }[4], [x2]
+0da33041	st4	{ v1.b, v2.b, v3.b, v4.b }[4], [x2], x3
+0c407041	ld1	{ v1.8b }, [x2]
+0cc37041	ld1	{ v1.8b }, [x2], x3
+0c40a041	ld1	{ v1.8b, v2.8b }, [x2]
+0cc3a041	ld1	{ v1.8b, v2.8b }, [x2], x3
+0c406041	ld1	{ v1.8b, v2.8b, v3.8b }, [x2]
+0cc36041	ld1	{ v1.8b, v2.8b, v3.8b }, [x2], x3
+0c402041	ld1	{ v1.8b, v2.8b, v3.8b, v4.8b }, [x2]
+0cc32041	ld1	{ v1.8b, v2.8b, v3.8b, v4.8b }, [x2], x3
+0d401041	ld1	{ v1.b }[4], [x2]
+0dc31041	ld1	{ v1.b }[4], [x2], x3
+0c408041	ld2	{ v1.8b, v2.8b }, [x2]
+0cc38041	ld2	{ v1.8b, v2.8b }, [x2], x3
+0d601041	ld2	{ v1.b, v2.b }[4], [x2]
+0de31041	ld2	{ v1.b, v2.b }[4], [x2], x3
+0c404041	ld3	{ v1.8b, v2.8b, v3.8b }, [x2]
+0cc34041	ld3	{ v1.8b, v2.8b, v3.8b }, [x2], x3
+0d403041	ld3	{ v1.b, v2.b, v3.b }[4], [x2]
+0dc33041	ld3	{ v1.b, v2.b, v3.b }[4], [x2], x3
+0c400041	ld4	{ v1.8b, v2.8b, v3.8b, v4.8b }, [x2]
+0cc30041	ld4	{ v1.8b, v2.8b, v3.8b, v4.8b }, [x2], x3
+0d603041	ld4	{ v1.b, v2.b, v3.b, v4.b }[4], [x2]
+0de33041	ld4	{ v1.b, v2.b, v3.b, v4.b }[4], [x2], x3
+0d40c041	ld1r	{ v1.8b }, [x2]
+0dc3c041	ld1r	{ v1.8b }, [x2], x3
+0d60c041	ld2r	{ v1.8b, v2.8b }, [x2]
+0de3c041	ld2r	{ v1.8b, v2.8b }, [x2], x3
+0d40e041	ld3r	{ v1.8b, v2.8b, v3.8b }, [x2]
+0dc3e041	ld3r	{ v1.8b, v2.8b, v3.8b }, [x2], x3
+0d60e041	ld4r	{ v1.8b, v2.8b, v3.8b, v4.8b }, [x2]
+0de3e041	ld4r	{ v1.8b, v2.8b, v3.8b, v4.8b }, [x2], x3
+0e030441	dup	v1.8b, v2.b[1]
+0e030c41	dup	v1.8b, w2
+4e080c80	dup	v0.2d, x4
+0e032c41	smov	w1, v2.b[1]
+4e032c41	smov	x1, v2.b[1]
+0e033c41	umov	w1, v2.b[1]
+0f030441	movi	v1.2s, #0x62
+0f038441	movi	v1.4h, #0x62
+0f03d441	movi	v1.2s, #0x62, msl #16
+0f03e441	movi	v1.8b, #0x62
+2f03e441	movi	d1, #0xffff000000ff00
+6f03e441	movi	v1.2d, #0xffff000000ff00
+2f030441	mvni	v1.2s, #0x62
+2f038441	mvni	v1.4h, #0x62
+2f03d441	mvni	v1.2s, #0x62, msl #16
+all forms: 791042 instructions, hash 2020547889780343350
+all kinds: 1193461 instructions, hash 290780048524359521

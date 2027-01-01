@@ -3,11 +3,21 @@ import execution_fixture_input;
 import execution_support;
 import frontend_units;
 import struct_value_checks;
+import .compiler.execution_session;
+import .compiler.interpreter_types;
 import .compiler.syntax_version_types;
 import .host.driver_request;
 import .host.driver_types;
 import .host.syntax_baseline_api;
+import .library.bytes_interface;
 import .library.vector;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn check_random_rows(root: void*, width: usize, m: IMState*, output: work_vector(u8)*, error: work_vector(u8)*): void;
+extern fn strlen(text: u8*): usize;
+extern fn puts(text: u8*): i32;
+extern fn exit(status: i32): void;
 
 // Selected native tests run with the resource directory as their working directory.
 fn execution_source_case(run: function(void, void*, u8*)): void {
@@ -30,4 +40,20 @@ fn execution_reject_file(modules: void*, root: u8*, filename: u8*, diagnostic: u
     defer vector_dispose(&source);
     units_read(root, filename, &source);
     struct_value_reject(modules, source.data, diagnostic);
+}
+
+// Programs of random rows. tests/random_rows.tower only has the functions, types and variables for them.
+fn execution_random_rows(modules: void*, root: u8*): void {
+    var source: vector(u8) = default; defer vector_dispose(&source);
+    units_read(root, "/tests/random_rows.tower", &source);
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        var session: ExecutionSession = default;
+        defer execution_session_close(&session);
+        if !execution_session_compile(&session, source.data, strlen(source.data), width, modules) { puts(session.error.data ?? "no message"); exit(1); }
+        var machine: ExecutionSession = default;
+        machine.program.root = session.program.root;
+        machine.program.pointer_bytes = session.program.pointer_bytes;
+        check_random_rows(session.program.root, convert(usize, width), &machine.machine, &machine.output, &machine.error);
+        machine.output.dispose(); machine.error.dispose();
+    }
 }

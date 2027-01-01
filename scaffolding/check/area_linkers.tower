@@ -220,6 +220,16 @@ fn mac_lookups(check: Check*): void {
     step(check, {name: "linkers/macOS {processor}, names looked up, means what LLD's means",
         run: "{build}/check/macho-facts{exe} {llvm}/bin/llvm-nm{exe} {llvm}/bin/llvm-objdump{exe} {llvm}/bin/llvm-readobj{exe} {build}/linkers/lookup-{processor} {build}/linkers/lookup-{processor}-lld",
         shows: "(undefined) external __Unwind_Backtrace (from libSystem)\n(undefined) external _tower_in_no_library (dynamically looked up)\nBoth programs mean the same", ..default});
+    // The same with a library that another linker has made.
+    step(check, {name: "linkers/macOS {processor}, a library", makes: "linkers/libanswer-{processor}.dylib",
+        run: "{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -dylib -install_name @rpath/libanswer.dylib -compatibility_version 3.1 -current_version 3.2.1 {build}/linkers/{macho}-library.o {scaffolding}/targets/libSystem.tbd -o {build}/linkers/libanswer-{processor}.dylib", ..default});
+    step(check, {name: "linkers/macOS {processor}, linked with a library", makes: "linkers/with-library-{processor}",
+        run: "{tower} --link-executable {build}/linkers/{macho}-program.o --link {build}/linkers/libanswer-{processor}.dylib --link {build}/targets/{triple}-runtime.o --target {triple} -o {build}/linkers/with-library-{processor}", ..default});
+    step(check, {name: "linkers/macOS {processor}, linked with a library, by LLD", makes: "linkers/with-library-{processor}-lld",
+        run: "{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -e _main {build}/linkers/{macho}-program.o {build}/linkers/libanswer-{processor}.dylib {build}/targets/{triple}-runtime.o {scaffolding}/targets/libSystem.tbd -o {build}/linkers/with-library-{processor}-lld", ..default});
+    step(check, {name: "linkers/macOS {processor}, linked with a library, means what LLD's means",
+        run: "{build}/check/macho-facts{exe} {llvm}/bin/llvm-nm{exe} {llvm}/bin/llvm-objdump{exe} {llvm}/bin/llvm-readobj{exe} {build}/linkers/with-library-{processor} {build}/linkers/with-library-{processor}-lld",
+        shows: "@rpath/libanswer.dylib (compatibility version 3.1.0, current version 3.2.1)\n(undefined) external _macho_answer (from libanswer)\nBoth programs mean the same", ..default});
     // What starts compiled test blocks on a Mac. Only a Mac can run it.
     target_unit(check, "compiler/units/runtime_macos_tests", "linkers/{triple}-tests", true);
 }

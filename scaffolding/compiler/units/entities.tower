@@ -4,5 +4,6 @@ import library.compiler_work;
 import compiler.parse_tree;
 import compiler.generics;
 import compiler.host_entities;
+import compiler.operation_rows_owner;
 import library.entity_stage;
 import library.work_arena;

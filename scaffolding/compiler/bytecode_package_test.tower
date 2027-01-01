@@ -8,20 +8,14 @@ fn header_refuses(data: u8*, size: usize, reason: u8*): bool {
     return code != 0 && backend_contains(bytecode_error(code), reason);
 }
 
-// The structural validator accepts an empty Foundation section and empty execution
-// cache. The browser registration separately rebuilds and verifies real cached code.
+// The encoder needs the compiler's allocator, which no interpreted test has. tests/execution_packages.tower compares its bytes.
 fn check_package_header(width: usize): void {
-    var header: u8[56] = default;
+    var header: u8[40] = default;
     var size = sizeof(decltype(header));
-    copy(&header[0], "TOWERBC", 7);
-    bc_write(&header[0], 8, 1, 4);
-    bc_write(&header[0], 12, 9, 4);
-    bc_write(&header[0], 16, 6, 4);
-    bc_write(&header[0], 20, convert(u64, width), 4);
-    bc_write(&header[0], 40, convert(u64, size), 4);
-    replace_checksum(&header[0], size);
+    write_empty_package(&header[0], size, width);
     assert(bytecode_validate(&header[0], size) == 0, "Accept the empty envelope");
     assert(bytecode_pointer_bytes(&header[0]) == width, "Read the selected target layout");
+    assert(bytecode_profile(&header[0]) == 1 && bytecode_source_size(&header[0]) == 0, "Read the profile and the size");
     check_header_rejections(&header[0], size, header_refuses);
 }
 

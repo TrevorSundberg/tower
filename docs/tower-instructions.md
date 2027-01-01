@@ -117,7 +117,7 @@ All numbers count from the start of the function. So its rows stay the same when
 | origins | 4 | For each row, the number of its entry in `sources` |
 | list | 4 | A value for which a row has no field: arguments, first values of a loop, results, the constants of a `case`. An empty list has the place 0 |
 | constants | 16 | A number, a text, a function, a module variable, a type, the size of a type. Equal constants have the same number. A type as a value also says which arithmetic it refuses, because programs can compare types |
-| types | 24 | A pointer, struct, array, enum or signature, with its size and alignment. Simple types have fixed numbers below 32 and need no entry |
+| types | 24 | A pointer, struct, array, enum or signature, with its size and alignment. Simple types have fixed numbers below 32 and need no entry. Equal signatures have one entry, also where the checker has made several entities for them |
 | accesses | 8 | Alignment, memory order, kind of memory and which accesses never touch each other. Entry 0 is the ordinary access |
 | sources | 16 | Start and end in the source, the call that the row was inlined from, and the function that the place belongs to |
 | names, text | 8, 1 | The names of values from the source |
@@ -145,7 +145,7 @@ The rows of a function belong to its entity. A component, `CompilerRows`, holds 
 
 A reader opens a view of the world before his workers start, and closes it when they have joined. Until then nobody can exchange or free rows. A `Body` has the same address for as long as its entity lives. So a list that has the functions in their order, such as `OpProgram.functions`, keeps that address and never looks for the component. A list can also keep its rows to itself. The tests do that, because they make the rows of one program several times and compare them.
 
-**The first reader is the bytecode of level 0.** With `--backend tower --no-optimize`, the driver makes the rows of the whole program and opens the view. `bytecode_program` then writes the bytecode of the same functions in the same order, and nothing runs in between. The rows stay. They take 24 bytes for an operation, the checked program beside them takes 590, and a build of level 2 in the background starts from them.
+**The first reader is the bytecode of level 0.** For `--interpret-fast` and for packages, `bytecode_program` makes the rows of the whole program, writes the bytecode of the same functions in the same order, and frees the rows, because nobody else reads them. A module that was edited while its program runs goes the same way, one list of functions for each version. `--backend tower --no-optimize` means that the program doesn't go through LLVM before. Once the optimizer makes a build of level 2 in the background, the rows go to their entities and stay, and it starts from them. They take 24 bytes for an operation, and the checked program beside them takes 590.
 
 **After an edit**, every compile makes a new checked program today. Its functions are new entities, and the old ones take their rows with them. So rows are never out of date, and nobody has to ask. Once the checker keeps functions that didn't change, the rule is this: rows depend on their own checked function and on everything that their column `symbols` names. Those are the functions that they call or have taken in, types and variables. If one of them gets another entity, size or signature, the coordinator drops the rows. One look at that column of every function finds them all.
 
@@ -248,6 +248,7 @@ Operations that come later, each group with its tests in one commit: bit counts 
 - **`index`** is `a + b * size`. The size belongs to the type of the row. `b` is widened by its own sign. Pointer plus number is an `index`, too.
 - **`load`, `store`:** `c` is the entry in `accesses`. The ordinary access promises no alignment, because Tower promises none for a pointer.
 - **`call`:** the constant in `a` is a function of this program, one from outside, or a slot of `import dynamic`, whose function can be exchanged while the program runs. It names the function's entity and not its number, so a new function elsewhere changes no rows. If `a` is a value, the row traps for null, after its arguments have been computed.
+- **A text** is a constant of the row that uses it. So the engine gives it its address when that row runs, and the graph interpreter when it comes to the text. For `f("a", g())`, where `g` uses a text as well, the two lie the other way round. Their addresses may differ [between engines](temporal-opcode.md), and everything else is the same.
 - **Types and syntax as values:** a running program can hand on and compare a `type`, a `syntax` value and a node of the checked program. They are numbers of 8 bytes, a `type` is one of 4 bytes.
 - **`switch`:** a `case` can have several constants. The last one has none and stands for everything else. No case runs into the next one.
 - **Numbers are computed in one place.** The graph interpreter, the fast interpreter and the optimizer use the same function for an operation on constants. The test model `foundation_meaning.tower` has its own, so that a mistake can't hide in both.
@@ -287,9 +288,11 @@ One walk over a function, in the order of the program. No worker has to wait for
 - A `convert` or `bits` that changes neither the class nor the bits of a value, such as from an enum to its number, gets no row. A float that is converted to its own type keeps its row, because that gives every NaN the same bits.
 - Making a type while the program runs works only in `comptime`. Its `make_type` row traps with today's message, "Type construction requires compile-stage capability", after its operands have been computed. Reading syntax while the program runs is an error of the builder, with its place in the source.
 
-These are the rows of level 0. Bytecode without optimization is written directly from them. Today it goes through LLVM.
+These are the rows of level 0. Bytecode without optimization is written directly from them if `--backend tower --no-optimize` asks for it. Without that, the program still goes through LLVM first.
 
 **How this is tested.** `operation_meaning.tower` runs rows, as slowly and simply as `foundation_meaning.tower` runs the checked program. Each program of the execution suites goes through both, with the same input and the same memory at the start. The result, the output, the message of a trap and its place, the heap and the module variables have to be equal, for 4 and 8 byte pointers. The rows are written with 1, 2, 4 and 8 threads and have to be the same bytes, and the checker of rows looks at every function. A program that only stops because its steps run out can't be compared. Neither can one that reads memory which it never wrote.
+
+The suites run every program once more from its bytecode. `tests/execution_random_rows.tower` also runs 1,204 whole programs of random rows, first in the model and then from their bytecode. They have what no source can say yet: results of `if`, `switch`, blocks and loops, values for labels, and loops with several entries.
 
 ## Labels become blocks
 
@@ -325,30 +328,31 @@ Decided on 1 January 2027:
 
 Two things make today's programs larger than they need to be. They come first, because every output gains, also those that still use LLVM.
 
-**Shifts.** Foundation has no shift today. A shift by a constant becomes a multiplication or a division, and one by a variable becomes a loop. LLVM's path and both shader paths then look for these patterns and turn them back.
+**Shifts.** The checker wrote a shift by a constant as a multiplication or a division, and one by a variable as a loop. LLVM's path and both shader paths then looked for these patterns and turned them back.
 
-1. Every reader understands `a << b` and `a >> b` in Foundation, but the checker doesn't write them yet. No output changes.
-2. The checker writes them. Every output changes, and the results have to stay the same.
-3. The old loops, patterns and their searchers go.
+1. Every reader understands `a << b` and `a >> b` in Foundation. This is done.
+2. The checker writes them. This is done.
+3. The old loops, patterns and their searchers go. What comes back from LLVM still has its shifts as loops until then.
 
 Both numbers have the same integer type. The count is taken modulo the width. `>>` keeps the sign of a signed number.
 
-**Conditions.** `if a && b` computes a flag today and tests it afterwards. Of the 17,687 conditions with `&&` or `||` in the repository, 15,291 can jump directly if at most an empty block, a `break`, a `continue` or a short `return` is written twice. The others wait for named blocks.
+**Conditions.** `if a && b` computed a flag and tested it afterwards. Now it jumps as soon as one part decides, if at most an empty block, a `break`, a `continue` or a short `return` has to be written twice. That is so for 15,291 of the 17,687 conditions with `&&` or `||` in the repository. The others wait for named blocks.
 
 ## Who builds what
 
 | Part | File | Who | State |
 |---|---|---|---|
-| Readers understand shifts | the checker, interpreters and writers | wasm | being written |
+| Shifts stay shifts | the checker, interpreters and writers | wasm | done but for what comes back from LLVM |
+| Conditions jump directly | `compiler/semantic_expression_lowering.tower` | wasm | done but for those that need named blocks |
 | The operations and their test | `compiler/operation_types.tower` | wasm | done |
 | Columns of a function, how they are written and packed | `compiler/operation_body.tower`, and in `library` `bit_set`, `hash_index` and `ordered_copies` | workers | done |
 | Order of blocks, what every way goes through, loops | `library/flow_graph.tower` | workers | done |
-| The component that holds the rows, [Who owns the rows](#who-owns-the-rows) | `compiler/operation_rows.tower` | workers | the code comes after the next batch |
+| The component that holds the rows, [Who owns the rows](#who-owns-the-rows) | `compiler/operation_rows.tower`, and `operation_rows_owner.tower` for the side that knows the world | workers | done |
 | How often and how long a value is used | `compiler/operation_uses.tower` | temporal | done |
 | Checker of rows, and random functions for the tests | `compiler/operation_check.tower`, `tests/operation_random.tower` | proofs | done |
 | Checked program to rows | `compiler/operation_build.tower`, and `operation_program.tower` for a whole program and many threads | wasm | done for everything that programs can say today. The new forms follow with the grammar |
 | A model that runs rows for the tests | `compiler/operation_meaning.tower` | wasm | done |
-| Bytecode of level 0 from rows | | temporal | being written |
+| Bytecode of level 0 from rows | `compiler/bytecode_types.tower` has the instructions, `bytecode_write.tower` writes one function, `bytecode_program.tower` a whole program with many threads, `bytecode_run.tower` runs it | temporal | done. It gives the same results as the graph interpreter in all execution suites, and the same as the model for random rows. `--interpret-fast`, packages and edited modules run with it |
 | The optimizer, [the design](optimizer.md) | its table of modules names them | optimizer, later several | designed and tried |
 | Rows that a graphics card can run, [Rows for graphics cards](shader-rows.md) | `backend/device_fit.tower` | threads | being written |
 | SPIR-V from rows | `backend/spirv_writer.tower` | threads | after that. Its table of instructions and its validator are done |

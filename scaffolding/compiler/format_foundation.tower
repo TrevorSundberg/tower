@@ -562,7 +562,7 @@ fn format_expression_body(f: FormatEngine*, entity: void*): void {
     if format_is_Binary(n) {
         var left = format_foundation(f, n.left);
         var right = format_foundation(f, n.right);
-        if n.op >= OEq && right.kind == KOperand && right.constant && right.type.record == null {
+        if foundation_compares(n.op) && right.kind == KOperand && right.constant && right.type.record == null {
             format_integer_argument(f, n.left, SI32);
         } else {
             format_expression(f, n.left);

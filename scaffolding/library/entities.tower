@@ -1,14 +1,17 @@
 import tower;
 import entity_types;
+import entity_stage_types;
 import integer_bits;
 import work_buffer;
 import work_buffer_types;
 import work_budget_types;
+import work_vector;
 
 var EntityComponentPageBytes: usize = 16384;
 var EntityComponentPageRows: usize = 64;
 var EntityOwnedPageRows: usize = 32;
 var EntityOwnedPageBytes: usize = 4096;
+var EntityCacheLine: usize = 64;
 var EntityPageStep: usize = 4096; // A block for a page with more than 16 KB has whole steps.
 var EntityChildIndexMinimum: usize = 4;
 var EntityComponentIndexMinimum: usize = 4;
@@ -170,8 +173,6 @@ fn entity_begin_reclaim(entity: Entity*, previous: Entity*): void {
     entity.store.reclaiming++;
     entity_table_remove_row(entity);
     entity.deferred = previous;
-    entity.reclaim_index = 0;
-    entity.reclaiming_components = false;
 }
 
 // Each retired owner holds its own traversal cursor. Finish an unreferenced
@@ -182,20 +183,22 @@ fn entity_reclaim(root: Entity*): void {
     entity_begin_reclaim(entity,null);
     while entity != null {
         var owned: Entity*;
-        if !entity.reclaiming_components && entity.reclaim_index < entity.child_count {
-            var edge = entity.children[entity.reclaim_index++];
+        var next = convert(usize, entity.table_row);
+        entity.table_row++;
+        if entity.child_count != 0 {
+            var edge = entity.children[next];
             owned = edge.entity;
             owned.parent = null;
             entity_owned_free(edge.name);
-        } else {
-            if !entity.reclaiming_components {
-                entity.reclaiming_components = true;
-                entity.reclaim_index = 0;
+            if next + 1 == entity.child_count {
+                entity.child_count = 0;
+                entity.table_row = 0;
             }
-            if entity.reclaim_index == entity.component_count {
+        } else {
+            if next == entity.component_count {
                 var previous = entity.deferred;
                 var store = entity.store;
-                entity_children_free(entity);
+                entity_children_free(entity); // of earlier children, too
                 entity_components_free(entity);
                 if entity.layout != null { entity_buffer_free(entity.layout.instances); }
                 entity_owned_free(entity.layout);
@@ -205,7 +208,8 @@ fn entity_reclaim(root: Entity*): void {
                 entity = previous;
                 continue;
             }
-            owned = entity_component_dispose(entity.components[entity.reclaim_index++]);
+            owned = entity_component_dispose(entity.components[next]);
+            entity_near_clear(entity, owned);
         }
         if entity_release_ready(owned) {
             entity_begin_reclaim(owned,entity);
@@ -325,7 +329,7 @@ fn entity_range_query(store: EntityStore*, type: Entity*, first: usize, count: u
 export fn entity_register(type: Entity*, size: usize, alignment: usize, lifecycle: usize): bool {
     if type == null { return false; }
     return entity_register_stage_result(type, size, alignment, lifecycle,
-        type.registered ? type.stage_page_rows : convert(u8, 0)) == WorkBudgetError.None;
+        type.registered ? type.layout.stage_page_rows : convert(u8, 0)) == WorkBudgetError.None;
 }
 
 // Coordinator-only registration, before dispatch. Repeating the same contract
@@ -349,12 +353,12 @@ fn entity_register_layout_result(type: Entity*, size: usize, alignment: usize,
         || convert(usize, stage_rows) > EntityComponentPageRows || (ordered && flag_offset >= size) { return WorkBudgetError.Invalid; }
     if type.stage != null { return WorkBudgetError.Busy; }
     var mask = alignment -1;
-    if (alignment & mask) != 0 { return WorkBudgetError.Invalid; }
+    if (alignment & mask) != 0 || alignment > convert(usize, maxof(u32)) { return WorkBudgetError.Invalid; }
     if type.registered {
         var same = type.layout.data_size == size;
-        same &&= type.layout.data_alignment == alignment;
+        same &&= convert(usize, type.layout.data_alignment) == alignment;
         same &&= type.layout.lifecycle == lifecycle;
-        same &&= type.stage_page_rows == stage_rows;
+        same &&= type.layout.stage_page_rows == stage_rows;
         same &&= type.enabled_prefix == ordered;
         if ordered && same { same = bits(EntityEnabledLayout*, type.layout).flag_offset == flag_offset; }
         return same ? WorkBudgetError.None : WorkBudgetError.Busy;
@@ -372,9 +376,8 @@ fn entity_register_layout_result(type: Entity*, size: usize, alignment: usize,
         layout = &prefix.layout;
     } else { layout = entity_owned_allocate_result(EntityLayout, &type.store.buffers, type.store.budget, 1, &error); }
     if layout == null { return error; }
-    *layout = { data_size: size, data_alignment: alignment, lifecycle: lifecycle, instances: null, instance_capacity: 0 };
+    *layout = { data_size: size, lifecycle: lifecycle, data_alignment: convert(u32, alignment), stage_page_rows: stage_rows, ..default };
     type.layout = layout;
-    type.stage_page_rows = stage_rows;
     type.enabled_prefix = ordered;
     type.registered = true;
     return WorkBudgetError.None;
@@ -386,13 +389,28 @@ fn entity_register_layout_result(type: Entity*, size: usize, alignment: usize,
 export fn entity_component_published(owner: Entity*, type: Entity*): EntityComponent* {
     if type == null || type.store != owner.store || type.stage != null { return null; }
     var table = owner.table;
-    if table == null { return null; }
+    if table == null || (table.kinds & entity_kind_bit(type.id)) == 0 { return null; }
     var column = entity_table_column(table, type.id);
     if column == table.arity { return null; }
-    return table.columns[column * table.capacity + owner.table_row];
+    return table.columns[column * table.capacity + convert(usize, owner.table_row)];
+}
+
+// Whoever may add a component to the entity sets its place. As long as a stage has a lease on the
+// entity, only the owner of the stage may ask it for a component that is not published yet.
+fn entity_near_set(owner: Entity*, component: EntityComponent*): void {
+    var place = entity_component_details(component).type.layout.near_place;
+    if place != 0 { owner.near[place - 1] = entity_component_data(component); }
+}
+fn entity_near_clear(owner: Entity*, type: Entity*): void {
+    if type.layout.near_place != 0 { owner.near[type.layout.near_place - 1] = null; }
 }
 
 export fn entity_component_get(owner: Entity*, type: Entity*): EntityComponent* {
+    if type != null && type.layout != null && type.layout.near_place != 0 {
+        if type.store != owner.store { return null; }
+        var near = owner.near[type.layout.near_place - 1];
+        return near == null ? null : bits(EntityComponent*, near) - 1;
+    }
     var published = entity_component_published(owner, type);
     if published != null || (owner.stage == null && owner.table != null) { return published; }
     // A stage can see its own additions before publication. Reclamation removes
@@ -459,11 +477,11 @@ fn entity_children_free(node: Entity*): void {
 // Preserve heap old+new admission and exact caller-selected growth. The inline
 // edge is already charged with its stable descriptor, never a buffer header.
 fn entity_children_resize_result(node: Entity*, count: usize): WorkBudgetError {
-    if count < node.child_count { return WorkBudgetError.Invalid; }
-    if count <= node.child_capacity { return WorkBudgetError.None; }
+    if count < node.child_count || count > convert(usize, maxof(u32)) { return WorkBudgetError.Invalid; }
+    if count <= convert(usize, node.child_capacity) { return WorkBudgetError.None; }
     var inline_count = sizeof(decltype(node.inline_children)) / sizeof(EntityChild);
     if node.children == null && count <= inline_count {
-        node.children = &node.inline_children[0]; node.child_capacity = inline_count;
+        node.children = &node.inline_children[0]; node.child_capacity = convert(u32, inline_count);
         return WorkBudgetError.None;
     }
     var local = node.children == &node.inline_children[0];
@@ -472,7 +490,7 @@ fn entity_children_resize_result(node: Entity*, count: usize): WorkBudgetError {
         count, local ? 0 : node.child_count, &error);
     if memory == null { return error; }
     if local { copy(memory, node.children, node.child_count * sizeof(EntityChild)); }
-    node.children = memory; node.child_capacity = count;
+    node.children = memory; node.child_capacity = convert(u32, count);
     return WorkBudgetError.None;
 }
 
@@ -494,6 +512,13 @@ fn entity_reserve_components(budget: WorkBudget*, data: EntityComponent***, capa
     *data = memory;
     *capacity = next;
     return WorkBudgetError.None;
+}
+
+fn entity_components_reserve(owner: Entity*, count: usize): WorkBudgetError {
+    var room = convert(usize, owner.component_capacity);
+    var error = entity_reserve_components(owner.store.budget, &owner.components, &room, count);
+    owner.component_capacity = convert(u32, room);
+    return error;
 }
 
 // Reserve the coordinator's dense type index without adding any instances.
@@ -544,23 +569,46 @@ fn entity_component_pool_bucket(pool: EntityComponentPool*, id: usize, stride: u
     return entity_table_hash(id ^ units) & mask;
 }
 
+// Where the pages with a free slot for this kind and size begin. A bucket lists only the first
+// page of each kind and size, so thousands of half empty pages of one kind are never in the way
+// of another.
+fn entity_component_pool_pages(pool: EntityComponentPool*, id: usize, stride: usize, components: bool): EntityComponentPage** {
+    var link = &pool.available[entity_component_pool_bucket(pool, id, stride)];
+    while *link != null {
+        var page = *link;
+        if page.type_id == id && page.stride == stride && (page.components != null) == components { break; }
+        link = &page.next_kind;
+    }
+    return link;
+}
+
 fn entity_component_page_detach(page: EntityComponentPage*): void {
     if page.pool == null { return; }
-    if page.previous != null { page.previous.next = page.next; }
-    else { page.pool.available[entity_component_pool_bucket(page.pool, page.type_id, page.stride)] = page.next; }
     if page.next != null { page.next.previous = page.previous; }
+    if page.previous != null { page.previous.next = page.next; }
+    else {
+        var link = entity_component_pool_pages(page.pool, page.type_id, page.stride, page.components != null);
+        *link = page.next ?? page.next_kind;
+        if page.next != null { page.next.next_kind = page.next_kind; }
+    }
     page.pool = null;
     page.previous = null;
     page.next = null;
+    page.next_kind = null;
 }
 
 fn entity_component_page_attach(page: EntityComponentPage*, pool: EntityComponentPool*): void {
     page.pool = pool;
     page.previous = null;
-    var head = &pool.available[entity_component_pool_bucket(pool, page.type_id, page.stride)];
-    page.next = *head;
-    if *head != null { (*head).previous = page; }
-    *head = page;
+    var link = entity_component_pool_pages(pool, page.type_id, page.stride, page.components != null);
+    page.next = *link;
+    page.next_kind = null;
+    if page.next != null {
+        page.next_kind = page.next.next_kind;
+        page.next.next_kind = null;
+        page.next.previous = page;
+    }
+    *link = page;
 }
 
 fn entity_component_page_own(page: EntityComponentPage*, pool: EntityComponentPool*): void {
@@ -601,19 +649,15 @@ fn entity_nearby_page(first: EntityComponentPage*, owner: Entity*, rows: usize,
     capacity: usize): EntityComponentPage* {
     if first == null || owner == null || owner.stage != null || first.stride >= 64
         || rows / 4 < capacity { return first; }
-    var page = first;
     var active: usize = 0;
-    while page != null {
-        if page.type_id == first.type_id && page.stride == first.stride && page.components != null {
-            if page.free_slot != 0 || page.used == 0 { return page; }
-            var last = page.components[page.used - 1].owner;
-            if last == null { return page; }
-            var distance = owner.id >= last.id ? owner.id - last.id : last.id - owner.id;
-            if distance <= page.capacity { return page; }
-            active++;
-            if active >= 4 || active * capacity > rows / 4 { return first; }
-        }
-        page = page.next;
+    for (var page = first; page != null; page = page.next) {
+        if page.free_slot != 0 || page.used == 0 { return page; }
+        var last = page.components[page.used - 1].owner;
+        if last == null { return page; }
+        var distance = owner.id >= last.id ? owner.id - last.id : last.id - owner.id;
+        if distance <= page.capacity { return page; }
+        active++;
+        if active >= 4 || active * capacity > rows / 4 { return first; }
     }
     return null;
 }
@@ -637,6 +681,9 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
     var bytes = size + prefix_size;
     if bytes > maximum - mask { return null; }
     var stride = align_up_power_of_two(bytes, alignment);
+    // A page whose rows take whole cache lines begins at one.
+    var line = stride % EntityCacheLine == 0 && alignment < EntityCacheLine ? EntityCacheLine : alignment;
+    mask = line - 1;
     var metadata = output == null ? 0 : sizeof(EntityDetails);
     if stride > maximum - metadata { return null; }
     var slot = stride + metadata;
@@ -671,9 +718,7 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
     var info: EntityDetails* = null;
     var data: u8* = null;
     if capacity >= 2 {
-        var page = pool.available[entity_component_pool_bucket(pool, id, stride)];
-        while page != null && (page.type_id != id || page.stride != stride
-            || (page.components == null) != (output == null)) { page = page.next; }
+        var page = *entity_component_pool_pages(pool, id, stride, output != null);
         var fallback = page;
         if budget == null && owner != null {
             page = entity_nearby_page(page, owner, rows, capacity);
@@ -701,7 +746,7 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
                 page.stride = stride;
                 if output != null { page.components = bits(EntityDetails*, allocation.data + sizeof(EntityComponentPage)); }
                 var start = bits(usize, allocation.data + sizeof(EntityComponentPage) + capacity * metadata) + prefix_size;
-                page.data = bits(u8*, align_up_power_of_two(start, alignment));
+                page.data = bits(u8*, align_up_power_of_two(start, line));
                 entity_component_page_own(page, pool);
                 entity_component_page_attach(page, pool);
             }
@@ -793,7 +838,7 @@ fn entity_component_tail(page: EntityComponentPage*, owner: Entity*, kind: Entit
 }
 
 // The most recently allocated page is a candidate only when it is
-// still first in its bucket. A registered kind has an immutable layout.
+// still the first of its kind. A registered kind has an immutable layout.
 // Fall back for distant owners so page selection retains its locality.
 fn entity_recent_component(pool: EntityComponentPool*, owner: Entity*, kind: Entity*): EntityComponent* {
     var page = pool.owned;
@@ -807,9 +852,7 @@ fn entity_recent_component(pool: EntityComponentPool*, owner: Entity*, kind: Ent
 }
 
 fn entity_component_allocate(owner: Entity*, type: Entity*, prepared: usize, error: WorkBudgetError*): EntityComponent* {
-    var pool = owner.storage;
-    if owner.stage != null && pool == null { *error = WorkBudgetError.Invalid; return null; }
-    if pool == null { pool = &owner.store.storage; }
+    var pool = owner.stage == null ? &owner.store.storage : bits(EntityComponentPool*, owner.stage);
     if owner.stage == null && owner.store.budget == null {
         var recent = entity_recent_component(pool, owner, type);
         if recent != null { *error = WorkBudgetError.None; return recent; }
@@ -821,10 +864,10 @@ fn entity_component_allocate(owner: Entity*, type: Entity*, prepared: usize, err
     if owner.stage == null && owner.store.budget == null && type.instance_count + prepared > rows {
         rows = type.instance_count + prepared;
     }
-    if owner.stage != null && type.stage_page_rows != 0 { rows = convert(usize, type.stage_page_rows); }
+    if owner.stage != null && type.layout.stage_page_rows != 0 { rows = convert(usize, type.layout.stage_page_rows); }
     var component: EntityComponent* = null;
     entity_storage_reserve(pool, owner.store.budget, type.id, type.layout.data_size,
-        type.layout.data_alignment, rows, EntityComponentPageBytes, &component, owner, error);
+        convert(usize, type.layout.data_alignment), rows, EntityComponentPageBytes, &component, owner, error);
     if component != null { entity_component_details(component).owner = owner; entity_component_details(component).type = type; }
     return component;
 }
@@ -883,7 +926,7 @@ fn entity_reserve_pooled_rows(store: EntityStore*, kind: Entity*, size: usize, a
         stride = entity_owned_stride(size);
     } else {
         id = kind.id;
-        alignment = kind.layout.data_alignment;
+        alignment = convert(usize, kind.layout.data_alignment);
         // Large and highly aligned payloads keep individual allocations.
         if size > EntityComponentPageBytes || alignment > EntityComponentPageBytes { return WorkBudgetError.None; }
         if alignment < sizeof(EntityComponent) { alignment = sizeof(EntityComponent); }
@@ -893,9 +936,7 @@ fn entity_reserve_pooled_rows(store: EntityStore*, kind: Entity*, size: usize, a
     }
     var bytes = stride + (kind == null ? 0 : sizeof(EntityDetails));
     if available > ~convert(usize, 0) / bytes { return WorkBudgetError.Invalid; }
-    var bucket = entity_component_pool_bucket(pool, id, stride);
-    for (var page = pool.available[bucket]; page != null; page = page.next) {
-        if page.type_id != id || page.stride != stride { continue; }
+    for (var page = *entity_component_pool_pages(pool, id, stride, kind != null); page != null; page = page.next) {
         var slots = page.capacity - page.live;
         if slots >= available { return WorkBudgetError.None; }
         available -= slots;
@@ -985,6 +1026,19 @@ fn entity_storage_release(page: EntityComponentPage*, index: usize): void {
     }
 }
 
+// From here on the entity belongs to the stage, until that one is published or discarded.
+fn entity_stage_enter_result(stage: EntityStage*, node: Entity*): WorkBudgetError {
+    var error = work_vector_reserve_result(&stage.leases, stage.anchor.store.budget, stage.leases.length + 1);
+    if error != WorkBudgetError.None { return error; }
+    var lease = &stage.leases.data[stage.leases.length];
+    lease.node = node;
+    lease.components = node.component_count;
+    lease.pooled_index = node.pooled_components ? node.components : null;
+    stage.leases.length++;
+    node.stage = bits(void*, stage);
+    return WorkBudgetError.None;
+}
+
 export fn entity_component_add(owner: Entity*, type: Entity*): EntityComponent* {
     var error: WorkBudgetError;
     return entity_component_add_result(owner, type, &error);
@@ -1014,8 +1068,15 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
         }
     }
     if pinned {
-        *error = WorkBudgetError.Busy;
-        return null;
+        // The caller may own everything below an entity that its stage has leased.
+        var above = owner.parent;
+        while above != null && above.stage == null { above = above.parent; }
+        var stage = above == null ? null : bits(EntityStage*, above.stage);
+        if stage == null || !stage.below || owner.registered { *error = WorkBudgetError.Busy; return null; }
+        *error = entity_stage_enter_result(stage, owner);
+        if *error != WorkBudgetError.None { return null; }
+        *error = WorkBudgetError.Invalid;
+        staged = true;
     }
     if owner.store != type.store {
         return null;
@@ -1026,7 +1087,7 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
     }
     if owner.components == null {
         owner.components = &owner.inline_components[0];
-        owner.component_capacity = sizeof(decltype(owner.inline_components)) / sizeof(EntityComponent*);
+        owner.component_capacity = convert(u32, sizeof(decltype(owner.inline_components)) / sizeof(EntityComponent*));
     }
     // Prepare a replacement before changing the published owner. The first
     // spill of an unbudgeted coordinator-owned index shares raw buffer pages.
@@ -1039,12 +1100,13 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
         else { entity_buffer_free(pending); }
     }
     *error = WorkBudgetError.None;
-    if owner.component_count >= owner.component_capacity {
+    var room = convert(usize, owner.component_capacity);
+    if owner.component_count >= room {
+        if room > convert(usize, maxof(u32)) / 2 { *error = WorkBudgetError.Invalid; return null; }
         if owner.components == &owner.inline_components[0] || owner.pooled_components {
-            if owner.component_count != owner.component_capacity { *error = WorkBudgetError.Invalid; return null; }
+            if owner.component_count != room { *error = WorkBudgetError.Invalid; return null; }
             if owner.pooled_components {
-                if owner.component_capacity > ~convert(usize, 0) / 2 { *error = WorkBudgetError.Invalid; return null; }
-                capacity = owner.component_capacity * 2;
+                capacity = room * 2;
                 // Keep small coordinator indexes on shared pages. A leased
                 // worker must leave the original page for its coordinator.
                 if !staged && owner.store.buffers.retain_empty && capacity <= EntityPooledIndexMaximum {
@@ -1066,7 +1128,7 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
                 copy(pending, owner.components, owner.component_count * sizeof(EntityComponent*));
             }
         } else {
-            *error = entity_reserve_components(owner.store.budget, &owner.components, &owner.component_capacity, owner.component_count);
+            *error = entity_components_reserve(owner, owner.component_count);
         }
     }
     if *error == WorkBudgetError.None && !staged && type.instance_count >= type.layout.instance_capacity {
@@ -1089,7 +1151,7 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
         if owner.pooled_components && !staged { entity_owned_free(owner.components); }
         owner.pooled_components = pooled;
         owner.components = pending;
-        owner.component_capacity = capacity;
+        owner.component_capacity = convert(u32, capacity);
         pending = null;
     }
     entity_component_details(component).type_index = type.instance_count;
@@ -1097,6 +1159,7 @@ export fn entity_component_add_result(owner: Entity*, type: Entity*, error: Work
     if type.enabled_prefix { *(bits(bool*, entity_component_data(component) + bits(EntityEnabledLayout*, type.layout).flag_offset)) = false; }
     owner.components[owner.component_count] = component;
     owner.component_count++;
+    entity_near_set(owner, component);
     if !staged {
         type.layout.instances[type.instance_count] = component;
         type.instance_count++;
@@ -1194,6 +1257,7 @@ export fn entity_component_remove_result(owner: Entity*, type: Entity*): WorkBud
             var count = owner.component_count -i;
             var bytes = count *sizeof(EntityComponent*);
             copy(&owner.components[i], &owner.components[following], bytes);
+            entity_near_clear(owner, type);
             entity_table_publish(owner);
             entity_release(entity_component_dispose(component));
             return WorkBudgetError.None;
@@ -1323,11 +1387,12 @@ export fn entity_attach_result(child: Entity*, parent: Entity*, name: u8*): Work
                 if replaced.stage != null { return WorkBudgetError.Busy; }
             }
         }
-        if parent.child_count == parent.child_capacity {
+        var room = convert(usize, parent.child_capacity);
+        if parent.child_count == room {
             var limit = maximum / sizeof(EntityChild);
-            if parent.child_capacity > limit / 2 { return WorkBudgetError.Invalid; }
-            var capacity = parent.child_capacity *2;
-            if parent.child_capacity == 0 {
+            if room > limit / 2 { return WorkBudgetError.Invalid; }
+            var capacity = room * 2;
+            if room == 0 {
                 capacity = sizeof(decltype(parent.inline_children)) / sizeof(EntityChild);
             } else { if capacity < EntityChildIndexMinimum {
                 capacity = EntityChildIndexMinimum;
@@ -1493,6 +1558,8 @@ fn entity_table_column(table: EntityTable*, id: usize): usize {
     if low < table.arity && table.types[low] == id { return low; }
     return table.arity;
 }
+
+fn entity_kind_bit(id: usize): u64 { return convert(u64, 1) << convert(u64, id & 63); }
 
 fn entity_table_hash(id: usize): usize {
     id ^= id >> 16;
@@ -1705,13 +1772,15 @@ fn entity_table_prepare_rows_result(owner: Entity*, added: Entity*, removed: Ent
         // cannot exceed that ID, so a byte holds its one-based index.
         for (var i: usize = 0; i < count; ++i) {
             var id = table.types[i];
-            if id >= countof(table.early) { break; }
-            table.early[id] = convert(u8, i + 1);
+            table.kinds |= entity_kind_bit(id);
+            if id < countof(table.early) { table.early[id] = convert(u8, i + 1); }
         }
         table.next = store.tables[bucket];
         store.tables[bucket] = table;
     }
-    if table.pending > maximum - rows || table.length > maximum - table.pending - rows {
+    // A row's number has 32 bits.
+    var most = convert(usize, maxof(u32));
+    if rows > most || table.pending > most - rows || table.length > most - table.pending - rows {
         entity_table_prune(table);
         return WorkBudgetError.Invalid;
     }
@@ -1742,11 +1811,11 @@ fn entity_table_remove_row(owner: Entity*): void {
     var table = owner.table;
     if table == null { return; }
     table.length--;
-    var row = owner.table_row;
+    var row = convert(usize, owner.table_row);
     if row != table.length {
         var moved = table.rows[table.length];
         table.rows[row] = moved;
-        moved.table_row = row;
+        moved.table_row = owner.table_row;
         for(var i: usize = 0; i < table.arity; i++) {
             var column = table.columns + i * table.capacity;
             column[row] = column[table.length];
@@ -1763,7 +1832,7 @@ fn entity_table_append_known(owner: Entity*, added: EntityComponent*, table: Ent
     var source = owner.table;
     var destination = table.columns + table.length;
     if source != null {
-        var cells = source.columns + owner.table_row;
+        var cells = source.columns + convert(usize, owner.table_row);
         for (var i: usize = 0; i < source.arity; ++i) {
             var target = i < column ? i : i + 1;
             destination[target * table.capacity] = cells[i * source.capacity];
@@ -1772,7 +1841,7 @@ fn entity_table_append_known(owner: Entity*, added: EntityComponent*, table: Ent
     destination[column * table.capacity] = added;
     entity_table_remove_row(owner);
     owner.table = table;
-    owner.table_row = table.length;
+    owner.table_row = convert(u32, table.length);
     table.rows[table.length++] = owner;
 }
 
@@ -1786,7 +1855,7 @@ fn entity_table_publish(owner: Entity*): void {
     if table == null { return; }
     table.pending--;
     owner.table = table;
-    owner.table_row = table.length;
+    owner.table_row = convert(u32, table.length);
     table.rows[table.length] = owner;
     for(var i: usize = 0; i < owner.component_count; i++) {
         var component = owner.components[i];

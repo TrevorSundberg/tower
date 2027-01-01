@@ -6,6 +6,7 @@ import parser_types;
 import syntax_types;
 import foundation_types;
 import grammar_types;
+import operation_body;
 import .library.work_pool;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -79,6 +80,15 @@ export fn compiler_world_worker_limit(world: CompilerWorld*): usize {
     return world.worker_limit;
 }
 
+// Another width for a world that nobody uses at the moment: one that comes from host/language_image.tower, or goes
+// there. Its threads end.
+export fn compiler_world_set_workers(world: CompilerWorld*, limit: usize): bool {
+    if limit == 0 || limit > WorkPoolMaximumCapacity || world.grammar.workers_busy { return false; }
+    work_pool_close(&world.grammar.workers);
+    world.worker_limit = limit;
+    return true;
+}
+
 // Legacy boundary for selected-buffer fixtures: descriptors were already
 // allocated standalone. Production bounded owners use create_result instead.
 // Nested kernels reserve extra lanes; their caller already owns one lane.
@@ -130,6 +140,9 @@ export fn compiler_node_type(node: Entity*, kind: u32): Entity* {
 }
 
 export fn compiler_node_get(node: Entity*, kind: u32): void* {
+    if node == null { return null; }
+    if kind == CompilerFoundation { return bits(void*, node.near[NearFoundation]); }
+    if kind == CompilerParserMatch { return bits(void*, node.near[NearMatch]); }
     var world = compiler_node_world(node);
     if world == null { return null; }
     return compiler_world_get(world, node, kind);
@@ -219,6 +232,11 @@ export fn compiler_world_type_result(world: CompilerWorld*, kind: u32, error: Wo
         alignment = alignof(FoundationStorage);
         lifecycle = compiler_staged_storage_lifecycle();
     }
+    if kind == CompilerRows {
+        size = sizeof(Body);
+        alignment = alignof(Body);
+        lifecycle = compiler_rows_lifecycle();
+    }
     type = entity_create_result(world.store, error);
     if type == null {
         return null;
@@ -229,6 +247,8 @@ export fn compiler_world_type_result(world: CompilerWorld*, kind: u32, error: Wo
         entity_release(type);
         return null;
     }
+    if kind == CompilerParserMatch { type.layout.near_place = NearMatch + 1; }
+    if kind == CompilerFoundation { type.layout.near_place = NearFoundation + 1; }
     world.types[kind] = type;
     world.registered++;
     return type;
@@ -298,6 +318,9 @@ export fn compiler_world_component_result(world: CompilerWorld*, owner: Entity*,
     }
     if kind == CompilerStagedStorage {
         *bits(FoundationStorage*, data) = default;
+    }
+    if kind == CompilerRows {
+        *bits(Body*, data) = default;
     }
     return data;
 }

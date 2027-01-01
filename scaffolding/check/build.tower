@@ -15,6 +15,7 @@ import used_files;
 //     program(check, "regex/suite", "regex/suite regex/engine core/memory");     // {build}/regex/suite{exe}
 //     native_tests(check, "regex/engine", "tests/regex_test.tower", 12, "core/utf8");
 //     module_tests(check, "regex/words", "library/words_test.tower", "3 tests passed");
+//     modules_tests(check, "regex/parts", "library", "words lines", "");         // words_test.tower and lines_test.tower
 //     tool(check, "regex/words", "tools/words.tower");               // {build}/regex/words{exe}
 //
 // A list of parts holds:
@@ -209,7 +210,7 @@ fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*)
         foreach (var name in &linked.finds) { line.text(" /export:").text(name); }
         linked_files(linked, &line);
         if linked.llvm { line.text(" {llvm}/lib/LLVM-C.lib"); }
-        foreach (var dll in &WindowsLibraries) { line.text(" {windows}/System32/").text(dll); }
+        foreach (var library in &WindowsLibraries) { line.text(" {build}/compiler/share/tower/targets/").text(library); }
     } else {
         line.text("{first} --jobs 1 --link-executable");
         linked_files(linked, &line);
@@ -251,8 +252,9 @@ fn link_with_clang(check: Check*, linked: LinkedParts*, line: TextBuilder*): voi
 }
 
 // On Windows, Tower's own linker and start code make the programs, because a computer without
-// Visual C++ and the Windows SDK has no others. Functions of the system come from its DLLs.
-var WindowsLibraries: u8*[3] = {"ucrtbase.dll", "kernel32.dll", "kernelbase.dll"};
+// Visual C++ and the Windows SDK has no others. The compiler's own lists say which functions Windows
+// has. Its DLLs say that too, but every update changes them. So a program has the same bytes everywhere.
+var WindowsLibraries: u8*[3] = {"ucrtbase.lib", "kernel32.lib", "kernelbase.lib"};
 fn windows_linker(check: Check*): void {
     if has_part(check, "core/start") { return; }
     var target = value_of(check, "triple");
@@ -275,12 +277,29 @@ fn posix_llvm(check: Check*, line: TextBuilder*, before: u8*): void {
         run: "{check} do write {build}/core/libLLVM.tbd '--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\ninstall-name: {llvm}/lib/libLLVM.dylib\n...\n'", ..default});
 }
 
-// Runs the test blocks of a module that needs nothing from the system, in the checked-in compiler.
-// `file` is its path below {scaffolding}, `shows` what this has to print.
+// Runs the test blocks of a module that needs nothing from the system. `file` is its path below
+// {scaffolding}, `shows` what this has to print. The interpreter could run them without a linker,
+// but takes about ten times as long.
 fn module_tests(check: Check*, name: u8*, file: u8*, shows: u8*): void {
-    set(check, "test-file", file);
-    step(check, {name: name, run: "{first} --test {scaffolding}/{test-file} --foundation {scaffolding}/foundation.tower --bedrock {scaffolding}/bedrock.tower",
-        reads: with_used(check, name, "scaffolding/{test-file} scaffolding/bedrock.tower"), shows: shows, ..default});
+    native_test_step(check, {name: name, shows: shows, ..default}, file, "--no-optimize", null);
+}
+// The same for several modules of one folder, as one program: what they share is compiled once.
+// `system` names modules of host/ for the functions that some of them only declare.
+// The program's text lies apart from everything else. A compiler first looks beside it for what it imports, such as
+// upstream/lock_test.tower, and on Linux the folder {build}/upstream has a program with the name upstream.
+fn modules_tests(check: Check*, name: u8*, folder: u8*, modules: u8*, system: u8*): void {
+    set_file_name(check, "suite", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{check} do write {build}/modules/{suite}.tower '");
+    add_imports(&line, "host", system, "");
+    add_imports(&line, folder, modules, "_test");
+    step(check, {name: "{suite}.tower", run: line_text(line.text("'")), makes: "modules/{suite}.tower", ..default});
+    native_test_step(check, {name: name, shows: " tests passed for", ..default}, "{build}/modules/{suite}.tower",
+        "--no-optimize --test-suffix _ci_test.tower --foundation {scaffolding}/foundation.tower", null);
+}
+fn add_imports(out: TextBuilder*, folder: u8*, modules: u8*, ending: u8*): void {
+    var names = span_split(modules, " ");
+    foreach (var &name in &names) { if name.length != 0 { out.text("import ").text(folder).text(".").text(*name).text(ending).text("; "); } }
 }
 
 // A program without a window and without the C library, as {build}/NAME{exe}. The statements
@@ -349,6 +368,14 @@ fn native_tests(check: Check*, name: u8*, file: u8*, count: u32, parts: u8*): vo
 fn native_test_rows(check: Check*, row: Step, file: u8*, options: u8*, count: u32, parts: u8*): void {
     set(check, "tests", row.name);
     row.name = "{tests} with 4 threads";
+    var shows: TextBuilder = default; defer shows.dispose();
+    if count != 0 { shows.value(convert(u64, count)); }
+    shows.text(count == 0 ? "" : (count == 1 ? " test" : " tests")).text(" passed for {tests-file}");
+    if row.shows != null { shows.text("\n").text(row.shows); }
+    row.shows = line_text(&shows);
+    native_test_step(check, row, file, options, parts);
+}
+fn native_test_step(check: Check*, row: Step, file: u8*, options: u8*, parts: u8*): void {
     set_file_name(check, "tests-list", row.name);
     set(check, "tests-file", file);
     if file[0] != b'{' { set(check, "tests-file", "{scaffolding}/{tests-file}"); }
@@ -360,11 +387,6 @@ fn native_test_rows(check: Check*, row: Step, file: u8*, options: u8*, count: u3
     line.text(" -o {build}/tested/{tests-list}.list --depfile {build}/tested/{tests-list}.d --test-native-runtime {build}/core/native-test.o");
     linked_options(check, &linked, &line);
     row.run = line_text(&line);
-    var shows: TextBuilder = default; defer shows.dispose();
-    if count != 0 { shows.value(convert(u64, count)); }
-    shows.text(count == 0 ? "" : (count == 1 ? " test" : " tests")).text(" passed for {tests-file}");
-    if row.shows != null { shows.text("\n").text(row.shows); }
-    row.shows = line_text(&shows);
     if row.reads == null && (has_sources(row.with) || has_sources(row.folder)) { row.reads = "{scaffolding}"; }
     row.makes = "tested/{tests-list}.list";
     row.depfile = "{build}/tested/{tests-list}.d";
@@ -382,18 +404,19 @@ fn has_sources(text: u8*): bool {
     return false;
 }
 
-// Copies files and folders of {scaffolding} to the same paths below {build}/FOLDER.
+// Copies files and folders of {scaffolding} to the same paths below {build}/FOLDER. The step runs in {build} and only
+// says FOLDER, because with its whole path it would wait for everything else that gets into that folder.
 fn copied_files(check: Check*, folder: u8*, files: vector(u8*)*): void {
     set(check, "copies", folder);
     var line: TextBuilder = default; var reads: TextBuilder = default; var makes: TextBuilder = default;
     defer { line.dispose(); reads.dispose(); makes.dispose(); }
-    line.text("{check} do copy-files {scaffolding} {build}/{copies}");
+    line.text("{check} do copy-files {scaffolding} {copies}");
     foreach (var name in files) {
         line.text(" ").text(name);
         reads.text(" {scaffolding}/").text(name);
         makes.text(" {copies}/").text(name);
     }
-    step(check, {name: "{copies}", run: line_text(&line), reads: line_text(&reads), makes: line_text(&makes), ..default});
+    step(check, {name: "{copies}", run: line_text(&line), folder: "{build}", reads: line_text(&reads), makes: line_text(&makes), ..default});
 }
 
 // The program with the calls of a checker in all of its modules, as {build}/FOLDER/NAME{exe}.
@@ -405,6 +428,9 @@ fn copied_files(check: Check*, folder: u8*, files: vector(u8*)*): void {
 //     compare/thread     the same with LLVM's ThreadSanitizer
 // The two of LLVM do not run on Windows without Visual C++.
 // The parts are the same as for the program without a checker. None may define memcpy.
+// Before a module that has to be there but never runs, never: saves the time to prepare it. Each of
+// its functions ends the program with an error. All programs of a folder share their modules, so
+// they all have to say the same.
 fn checked_program(check: Check*, folder: u8*, name: u8*, parts: u8*): void {
     instrumenter(check);
     var others = "compare/";
@@ -416,9 +442,24 @@ fn checked_program(check: Check*, folder: u8*, name: u8*, parts: u8*): void {
     var ours = span_equal(kind, "races") ? "tools/race-checker" : span_equal(kind, "memory") ? "tools/memory-checker" : null;
     var linked: LinkedParts = {sanitizer: ours == null ? kind : null, ..default};
     defer linked_parts_close(&linked);
-    link_parts(check, step_name, checked_parts(check, step_name, parts), &linked);
+    link_parts(check, step_name, checked_parts(check, step_name, without_never(check, step_name, parts)), &linked);
     if ours != null { link_parts(check, step_name, ours, &linked); }
     program_step(check, step_name, "{checked}/{program}{exe}", &linked);
+}
+// The list without the words that start with never:. What these name is in the value "never".
+fn without_never(check: Check*, step: u8*, parts: u8*): u8* {
+    var others: TextBuilder = default; var never: TextBuilder = default;
+    defer { others.dispose(); never.dispose(); }
+    var words: vector(u8*) = default; defer vector_dispose(&words);
+    list_words(check, step, parts, &words);
+    foreach (var word in &words) {
+        var prefix = "never:";
+        if !text_starts_with(word, prefix) { others.text(" ").text(word); continue; }
+        word += text_length(prefix);
+        if part_of(check, step, word) != null { never.text(" ").text(word); }
+    }
+    set(check, "never", line_text(never.text(" ")));
+    return check_copy(others.span());
 }
 // The same list with the checked form of every module and library. Adds those that are new.
 fn checked_parts(check: Check*, step: u8*, parts: u8*): u8* {
@@ -442,7 +483,8 @@ fn checked_part(check: Check*, step: u8*, found: BuildPart): u8* {
     part.name = name;
     add_part(check, part);
     set(check, "unit", name);
-    step(check, {name: "{unit}.o", run: "{build}/tools/instrument-llvm{exe} {kind} {build}/text/{plain}.ll {build}/{unit}.o",
+    set(check, "form", span_contains(value_of(check, "never"), filled(check, step, " {plain} ")) ? "never" : "{kind}");
+    step(check, {name: "{unit}.o", run: "{build}/tools/instrument-llvm{exe} {form} {build}/text/{plain}.ll {build}/{unit}.o",
         makes: "{unit}.o", ..default});
     return name;
 }

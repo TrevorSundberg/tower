@@ -24,7 +24,9 @@ The first start compiles it with the checked-in compiler, and so does the first 
 | `sh .githooks/check --land` | Every commit of the clone. It puts them on top of `main`, checks and pushes them, and starts again if somebody was faster. |
 
 A result counts until something that its test reads changes. A push right after a commit therefore takes
-seconds, and after a change on `main` only the tests that it affects run again.
+seconds, and after a change on `main` only the tests that it affects run again. When something has failed before `main`
+moves, the check runs the rest with the files that it has. They can't land any more, and so you see everything that is
+wrong at once.
 
 A commit that only passes together with the next one can't land. `git reset --soft COMMIT^` and `git commit` make one
 commit of it and of all that come after it. That also saves time when several of them change the compiler, because then

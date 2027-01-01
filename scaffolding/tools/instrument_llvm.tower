@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
 import tower;
 import .library.byte_span;
-import .library.decimal_text;
+import .library.hex_text;
+import .library.text_builder;
 
 // Adds the calls of a checker to a module of LLVM text and makes an object of it:
 //
@@ -9,6 +10,7 @@ import .library.decimal_text;
 //     instrument_llvm address INPUT.ll OUTPUT.o     memory errors, for LLVM's AddressSanitizer
 //     instrument_llvm races   INPUT.ll OUTPUT.o     data races, for our scaffolding/race_checker
 //     instrument_llvm thread  INPUT.ll OUTPUT.o     data races, for LLVM's ThreadSanitizer
+//     instrument_llvm never   INPUT.ll OUTPUT.o     no function of the module may run
 //
 // An output that ends in .ll gets text, which the old CMake lanes give to Clang.
 //
@@ -17,6 +19,10 @@ import .library.decimal_text;
 extern fn LLVMContextCreate(): void*;
 extern fn LLVMContextDispose(context: void*): void;
 extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
+extern fn LLVMCreateMemoryBufferWithMemoryRangeCopy(data: u8*, length: usize, name: u8*): void*;
+extern fn LLVMGetBufferStart(buffer: void*): u8*;
+extern fn LLVMGetBufferSize(buffer: void*): usize;
+extern fn LLVMDisposeMemoryBuffer(buffer: void*): void;
 extern fn LLVMParseIRInContext(context: void*, buffer: void*, module: void**, error: u8**): i32;
 extern fn LLVMDisposeModule(module: void*): void;
 extern fn LLVMDisposeMessage(message: u8*): void;
@@ -53,6 +59,7 @@ extern fn LLVMSetInitializer(global: void*, value: void*): void;
 extern fn LLVMSetGlobalConstant(global: void*, constant: i32): void;
 extern fn LLVMSetLinkage(global: void*, linkage: u32): void;
 extern fn LLVMGetFirstBasicBlock(function: void*): void*;
+extern fn LLVMInsertBasicBlockInContext(context: void*, before: void*, name: u8*): void*;
 extern fn LLVMGetNextBasicBlock(block: void*): void*;
 extern fn LLVMGetFirstInstruction(block: void*): void*;
 extern fn LLVMGetNextInstruction(instruction: void*): void*;
@@ -66,9 +73,12 @@ extern fn LLVMPointerTypeInContext(context: void*, space: u32): void*;
 extern fn LLVMFunctionType(result: void*, parameters: void**, count: u32, variadic: i32): void*;
 extern fn LLVMAddFunction(module: void*, name: u8*, type: void*): void*;
 extern fn LLVMConstInt(type: void*, value: u64, signed: i32): void*;
+extern fn LLVMConstIntGetZExtValue(constant: void*): u64;
 extern fn LLVMCreateBuilderInContext(context: void*): void*;
 extern fn LLVMDisposeBuilder(builder: void*): void;
 extern fn LLVMPositionBuilderBefore(builder: void*, instruction: void*): void;
+extern fn LLVMPositionBuilderAtEnd(builder: void*, block: void*): void;
+extern fn LLVMBuildUnreachable(builder: void*): void*;
 extern fn LLVMBuildCall2(builder: void*, type: void*, function: void*, arguments: void**, count: u32, name: u8*): void*;
 extern fn LLVMBuildPtrToInt(builder: void*, value: void*, type: void*, name: u8*): void*;
 extern fn LLVMBuildIntToPtr(builder: void*, value: void*, type: void*, name: u8*): void*;
@@ -84,8 +94,6 @@ extern fn LLVMDeleteGlobal(global: void*): void;
 extern fn LLVMSetComdat(value: void*, comdat: void*): void;
 extern fn LLVMInt32TypeInContext(context: void*): void*;
 extern fn LLVMConstStructInContext(context: void*, values: void**, count: u32, packed: i32): void*;
-extern fn LLVMGetBasicBlockTerminator(block: void*): void*;
-extern fn LLVMDeleteFunction(function: void*): void;
 extern fn LLVMInstructionEraseFromParent(instruction: void*): void;
 extern fn LLVMGetTargetFromTriple(triple: u8*, target: void**, error: u8**): i32;
 extern fn LLVMCreateTargetMachine(target: void*, triple: u8*, cpu: u8*, features: u8*, level: u32, relocation: u32, model: u32): void*;
@@ -106,6 +114,7 @@ var FunctionAttributes: u32 = ~convert(u32, 0);
 var ReturnVerificationStatus: u32 = 2;
 var PrivateLinkage: u32 = 9;
 var ReturnOpcode: u32 = 1;
+var AddOpcode: u32 = 8;
 var VariableOpcode: u32 = 26;   // alloca
 var LoadOpcode: u32 = 27;
 var StoreOpcode: u32 = 28;
@@ -126,12 +135,15 @@ struct Instrumentation {
     threads: bool;      // looks for data races
     races: bool;        // for our own race checker
     memory: bool;       // for our own memory checker
+    never: bool;        // close_functions instead of all this
 }
 
 fn instrumentation_of(kind: u8*, out: Instrumentation*): bool {
     var name = text_span(kind);
     if span_equal(name, "memory") {
-        *out = {attribute: "sanitize_address", passes: "asan", memory: true, ..default};
+        // A variable whose address nobody takes goes into a register first. LLVM's pass never
+        // looks at those, so nothing is lost.
+        *out = {attribute: "sanitize_address", before: "function(mem2reg)", passes: "asan", memory: true, ..default};
     } else if span_equal(name, "address") {
         *out = {attribute: "sanitize_address", passes: "asan", keeps_frames: true, ..default};
     } else if span_equal(name, "thread") {
@@ -140,7 +152,8 @@ fn instrumentation_of(kind: u8*, out: Instrumentation*): bool {
         // Loads and stores of plain locals disappear first. Nothing is inlined yet, so a
         // report still names the function that a reader finds in the source.
         *out = {attribute: "sanitize_thread", before: "function(sroa,early-cse,simplifycfg)", passes: "function(tsan)", threads: true, races: true, ..default};
-    } else { return false; }
+    } else if span_equal(name, "never") { *out = {never: true, ..default}; }
+    else { return false; }
     return true;
 }
 
@@ -263,9 +276,8 @@ fn hand_over_threads(context: void*, module: void*): void {
         }
     }
 }
-// All arguments are addresses.
 fn call_with(builder: void*, module: void*, name: u8*, result: void*, arguments: void**, count: u32): void* {
-    var types: void*[2];
+    var types: void*[4];
     for (var i: u32 = 0; i < count; i++) { types[i] = LLVMTypeOf(arguments[i]); }
     var type = LLVMFunctionType(result, &types[0], count, 0);
     return LLVMBuildCall2(builder, type, LLVMGetNamedFunction(module, name) ?? LLVMAddFunction(module, name, type), arguments, count, "");
@@ -274,10 +286,7 @@ fn call_with(builder: void*, module: void*, name: u8*, result: void*, arguments:
 // thread. An access without a known alignment is like any other.
 struct HandedCall { from: u8*; to: u8*; }
 fn handed_name(call: void*): u8* {
-    if LLVMGetInstructionOpcode(call) != CallOpcode { return null; }
-    var length: usize = 0;
-    var name: ByteSpan = {data: LLVMGetValueName2(LLVMGetCalledValue(call), &length), ..default};
-    name.length = length;
+    var name = called_name(call);
     if !span_starts_with(name, "__tsan_") { return null; }
     var handed: HandedCall[20] = {
         {"__tsan_read1", "race_read1"}, {"__tsan_read2", "race_read2"}, {"__tsan_read4", "race_read4"},
@@ -291,6 +300,13 @@ fn handed_name(call: void*): u8* {
         {"__tsan_func_entry", "race_enter"}, {"__tsan_func_exit", "race_leave"}};
     foreach (var &one in &handed) { if span_equal(name, one.from) { return one.to; } }
     return null;
+}
+// The name of the function that this instruction calls, or nothing if it does something else.
+fn called_name(instruction: void*): ByteSpan {
+    if LLVMGetInstructionOpcode(instruction) != CallOpcode { return default; }
+    var length: usize = 0;
+    var name = LLVMGetValueName2(LLVMGetCalledValue(instruction), &length);
+    return {data: name, length: length};
 }
 fn function_name(context: void*, module: void*, function: void*): void* {
     var prefix = "tower.fn.";   // Tower puts it before the name of a function that is not exported
@@ -317,9 +333,10 @@ fn choose_memory_calls(): void {
     LLVMParseCommandLineOptions(convert(i32, countof(options)), &options[0], null);
 }
 // Every function calls checker_enter when it starts and checker_leave when it ends, so a
-// report can name the functions that the program is in. LLVM's pass has written a function
-// that hands over the global variables of the module. The checker calls that one when it sees
-// the module for the first time, because not every system would call it.
+// report can name the functions that the program is in. The first one finds out which thread
+// runs, and the function hands that on to the others that need it. LLVM's pass has written a
+// function that hands over the global variables of the module. The checker calls that one when
+// it sees the module for the first time, because not every system would call it.
 fn call_for_functions(context: void*, module: void*): void {
     var globals = LLVMGetNamedFunction(module, "asan.module_ctor");
     LLVMDeleteGlobal(LLVMGetNamedGlobal(module, "llvm.global_ctors"));
@@ -330,25 +347,39 @@ fn call_for_functions(context: void*, module: void*): void {
     LLVMSetComdat(globals, null);
     var state: void*[2] = {LLVMConstInt(LLVMInt32TypeInContext(context), 0, 0), globals};
     var part = private_global(module, LLVMConstStructInContext(context, &state[0], 2, 0), "checker.module", 0);
-    var types: void*[2] = {LLVMTypeOf(part), LLVMTypeOf(part)};
-    var enter_type = LLVMFunctionType(LLVMVoidTypeInContext(context), &types[0], 2, 0);
-    var leave_type = LLVMFunctionType(LLVMVoidTypeInContext(context), null, 0, 0);
-    var enter = LLVMAddFunction(module, "checker_enter", enter_type);
-    var leave = LLVMAddFunction(module, "checker_leave", leave_type);
     var builder = LLVMCreateBuilderInContext(context);
     defer LLVMDisposeBuilder(builder);
     for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
         if LLVMIsDeclaration(function) != 0 || function == globals { continue; }
         var arguments: void*[2] = {function_name(context, module, function), part};
         LLVMPositionBuilderBefore(builder, LLVMGetFirstInstruction(LLVMGetFirstBasicBlock(function)));
-        LLVMBuildCall2(builder, enter_type, enter, &arguments[0], 2, "");
+        var thread = call_with(builder, module, "checker_enter", LLVMTypeOf(part), &arguments[0], 2);
         for (var block = LLVMGetFirstBasicBlock(function); block != null; block = LLVMGetNextBasicBlock(block)) {
-            var end = LLVMGetBasicBlockTerminator(block);
-            if LLVMGetInstructionOpcode(end) != ReturnOpcode { continue; }
-            LLVMPositionBuilderBefore(builder, end);
-            LLVMBuildCall2(builder, leave_type, leave, null, 0, "");
+            for (var at = LLVMGetFirstInstruction(block); at != null; ) {
+                var instruction = at;
+                at = LLVMGetNextInstruction(at);
+                LLVMPositionBuilderBefore(builder, instruction);
+                if LLVMGetInstructionOpcode(instruction) == ReturnOpcode { call_with(builder, module, "checker_leave", LLVMVoidTypeInContext(context), &thread, 1); }
+                else { hand_over_frame(context, module, builder, instruction, thread); }
+            }
+            join_marks(context, module, builder, block);
         }
     }
+}
+// The pass has a function for each size of the place for a function's variables. Ours are one for
+// all: __asan_stack_malloc_always_2(size) turns into checker_locals_open(thread, 2), and
+// __asan_stack_free_2(place, size) into checker_locals_close(thread, 2, place).
+fn hand_over_frame(context: void*, module: void*, builder: void*, call: void*, thread: void*): void {
+    var name = called_name(call);
+    var opens = text_span("__asan_stack_malloc_always_"); var closes = text_span("__asan_stack_free_");
+    var open = span_starts_with(name, opens);
+    if !open && !span_starts_with(name, closes) { return; }
+    var kind: u64 = 0;
+    for (var i = (open ? opens : closes).length; i < name.length; i++) { kind = kind * 10 + convert(u64, name.data[i] - b'0'); }
+    var arguments: void*[3] = {thread, LLVMConstInt(LLVMInt32TypeInContext(context), kind, 0), LLVMGetOperand(call, 0)};
+    var ours = call_with(builder, module, open ? "checker_locals_open" : "checker_locals_close", LLVMTypeOf(call), &arguments[0], open ? 2 : 3);
+    LLVMReplaceAllUsesWith(call, ours);
+    LLVMInstructionEraseFromParent(call);
 }
 
 // PREFIX and NAME with a zero byte behind them, in `out`, which has room for NameLimit bytes.
@@ -424,25 +455,41 @@ fn refuses_races(module: void*): bool {
             "The race checker calls this function itself, so leave out the module that defines it:");
 }
 
-// The pass calls a function for each size of a function's variables. Our checker has one for all.
-fn join_functions(module: void*, prefix: u8*, name: u8*): void {
-    for (var kind: u32 = 0; kind <= 10; kind++) {
-        var digits: DecimalText;
-        var text: u8[NameLimit];
-        call_name(prefix, {data: &digits[0], length: decimal_unsigned(&digits[0], kind)}, &text[0]);
-        var function = LLVMGetNamedFunction(module, &text[0]);
-        if function == null { continue; }
-        var joined = LLVMGetNamedFunction(module, name);
-        if joined == null { LLVMSetValueName2(function, name, text_length(name)); continue; }
-        LLVMReplaceAllUsesWith(function, joined);
-        LLVMDeleteFunction(function);
+// The pass says with one call for each variable of a function, and for each gap between them, which
+// bytes the function may use: __asan_set_shadow_f1(where the marks are + 0, 4), and so on. Ours is
+// one for all of them and gets the marks as a text: checker_locals_mark(where they are, text, length).
+fn join_marks(context: void*, module: void*, builder: void*, block: void*): void {
+    var at = LLVMGetFirstInstruction(block);
+    while at != null && !sets_marks(at) { at = LLVMGetNextInstruction(at); }
+    if at == null { return; }
+    var place = LLVMGetOperand(LLVMGetOperand(at, 0), 0);
+    var marks: TextBuilder = default;
+    defer marks.dispose();
+    loop {
+        var call = at;
+        at = LLVMGetNextInstruction(at);
+        if LLVMGetInstructionOpcode(call) == AddOpcode { continue; }   // where the next ones are
+        if !sets_marks(call) { LLVMPositionBuilderBefore(builder, call); break; }
+        var name = called_name(call);
+        var mark = hex_value(name.data[name.length - 2]) * 16 + hex_value(name.data[name.length - 1]);
+        var from = convert(usize, LLVMConstIntGetZExtValue(LLVMGetOperand(LLVMGetOperand(call, 0), 1)));
+        // All bytes of a variable are usable, unless the pass says something else.
+        marks.repeat(0, from - marks.span().length).repeat(convert(u8, mark), convert(usize, LLVMConstIntGetZExtValue(LLVMGetOperand(call, 1))));
+        LLVMInstructionEraseFromParent(call);
     }
+    var all = marks.span();
+    var text = private_global(module, LLVMConstStringInContext(context, all.data, convert(u32, all.length), 1), "checker.marks", 1);
+    var arguments: void*[3] = {place, text, LLVMConstInt(LLVMInt64TypeInContext(context), convert(u64, all.length), 0)};
+    call_with(builder, module, "checker_locals_mark", LLVMVoidTypeInContext(context), &arguments[0], 3);
+}
+// A function that returns calls the one with _00. The checker has that one too.
+fn sets_marks(instruction: void*): bool {
+    var name = called_name(instruction);
+    return span_starts_with(name, "__asan_set_shadow_") && !span_ends_with(name, "_00");
 }
 
 // Our memory checker starts the program, ends it, and has a heap of its own.
 fn rename_for_memory(module: void*): void {
-    join_functions(module, "__asan_stack_malloc_always_", "checker_locals_open");
-    join_functions(module, "__asan_stack_free_", "checker_locals_close");
     var prefix = "memory_call_";
     rename_calls(module, prefix, "exit malloc calloc realloc free HeapAlloc HeapReAlloc HeapFree");
     rename_calls(module, prefix, "memcpy memmove memset memcmp strlen strcmp strncmp puts fread fwrite");
@@ -587,7 +634,50 @@ fn calls_object(user: void*, function: void*, name: u8*): bool {
     return false;
 }
 
+// A program can need a module only because some function names it. Then nobody has to prepare the
+// code. Each function says that it must not run and ends the program, so code that no checker has
+// seen can't run unnoticed.
+//
+// LLVM would spend most of the time on reading the bodies, so it doesn't get them. In its text
+// "define" and "}" begin a line only around a body.
+fn drop_bodies(buffer: void**): bool {
+    var text: ByteSpan = {data: LLVMGetBufferStart(*buffer), length: LLVMGetBufferSize(*buffer)};
+    var short: TextBuilder = default;
+    defer short.dispose();
+    var from: usize = 0; var define: usize = 0; var body: usize = 0; var end: usize = 0;
+    while span_find(text, "\ndefine ", from, &define) && span_find(text, "\n", define + 1, &body) && span_find(text, "\n}", body, &end) {
+        short.text(span_slice(text, from, body)).text("\nunreachable");
+        from = end;
+    }
+    short.text(span_slice(text, from, text.length));
+    LLVMDisposeMemoryBuffer(*buffer);
+    var left = short.span();
+    *buffer = short.ok() ? LLVMCreateMemoryBufferWithMemoryRangeCopy(left.data, left.length, "") : null;
+    if *buffer == null { puts("Cannot allocate the text without bodies"); return false; }
+    return true;
+}
+var NeverStatus: u64 = 86;
+fn close_functions(context: void*, module: void*): void {
+    var builder = LLVMCreateBuilderInContext(context);
+    defer LLVMDisposeBuilder(builder);
+    var says = "The row of this program has never: in front of a module, but this function of it runs:";
+    var text = private_global(module, LLVMConstStringInContext(context, says, convert(u32, text_length(says)), 0), "checker.never", 1);
+    var number = LLVMInt32TypeInContext(context);
+    var status = LLVMConstInt(number, NeverStatus, 0);
+    for (var function = LLVMGetFirstFunction(module); function != null; function = LLVMGetNextFunction(function)) {
+        var first = LLVMGetFirstBasicBlock(function);
+        if first == null { continue; }
+        LLVMPositionBuilderAtEnd(builder, LLVMInsertBasicBlockInContext(context, first, ""));
+        var name = function_name(context, module, function);
+        call_with(builder, module, "puts", number, &text, 1);
+        call_with(builder, module, "puts", number, &name, 1);
+        call_with(builder, module, "exit", LLVMVoidTypeInContext(context), &status, 1);
+        LLVMBuildUnreachable(builder);
+    }
+}
+
 fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
+    if kind.never { close_functions(context, module); return true; }
     if LLVMGetNamedFunction(module, "__asan_init") != null || LLVMGetNamedFunction(module, "__tsan_init") != null
         || LLVMGetNamedFunction(module, "__tsan_func_entry") != null {
         puts("Input already contains the calls of a checker; use the text that Tower wrote");
@@ -656,6 +746,7 @@ fn instrument_file(kind: Instrumentation*, input: u8*, output: u8*): bool {
     var module: void* = null;
     var message: u8* = null;
     if LLVMCreateMemoryBufferWithContentsOfFile(input, &buffer, &message) != 0 { return show(message); }
+    if kind.never && !drop_bodies(&buffer) { return false; }
     // LLVMParseIRInContext consumes this buffer on either success or failure.
     if LLVMParseIRInContext(context, buffer, &module, &message) != 0 { return show(message); }
     defer LLVMDisposeModule(module);
@@ -669,7 +760,7 @@ fn instrument_file(kind: Instrumentation*, input: u8*, output: u8*): bool {
 export fn main(argc: i32, argv: u8**): i32 {
     var kind: Instrumentation = default;
     if argc != 4 || !instrumentation_of(argv[1], &kind) {
-        puts("usage: instrument_llvm memory|address|races|thread INPUT.ll OUTPUT.o|OUTPUT.ll");
+        puts("usage: instrument_llvm memory|address|races|thread|never INPUT.ll OUTPUT.o|OUTPUT.ll");
         return 2;
     }
     if span_equal(argv[2], argv[3]) {

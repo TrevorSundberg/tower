@@ -34,7 +34,7 @@ struct Parity {
     report: TextBuilder;
 }
 
-// The options of "do parity FOLDER".
+// The options of "do parity FILES".
 struct ParityOptions {
     all: bool;                  // --all: name every forgotten test, not only the first of each part
 }

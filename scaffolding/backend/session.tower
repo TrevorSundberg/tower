@@ -486,7 +486,11 @@ fn backend_session_compile_as(s: BackendSession*, root: void*, functions: void**
     var library = library_flag != 0;
     s.backend.live_indexed_compute = (flags & BackendLiveIndexedCompute) != 0 && !s.object_only
         && backend_equal(s.target.data, "wasm32-unknown-unknown");
-    var ok = backend_lower(s.backend, root, functions, count, width, library);
+    // A page compiles only the compiler's own units as libraries. They get the processor's floats, as from
+    // the native compiler. The engine for bytecode computes with them, and no unit has the functions for
+    // the deterministic floats, which everybody's programs in the page use.
+    var ok = !library || emit != null || backend_set_numeric_semantics(s.backend, NumericSemantics.Native);
+    ok &&= backend_lower(s.backend, root, functions, count, width, library);
     if ok && s.backend.execution_profile == BackendExecutionProfile.Ordinary && s.previous_raw != null && s.backend.raw != null && backend_equal(s.backend.raw, s.previous_raw) {
         return "{\"status\":\"reuse-object\"}";
     }

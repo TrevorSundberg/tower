@@ -100,7 +100,7 @@ fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome, grow_ind
             for(var j: usize = 0; j < countof(tags); j++) {
                 assert(entity_component_add(job.owner, tags[j]) != null);
             }
-            assert(job.owner.pooled_components && job.owner.component_capacity == countof(tags));
+            assert(job.owner.pooled_components && convert(usize, job.owner.component_capacity) == countof(tags));
             var slot_page = entity_owned_page(bits(u8*, job.owner.components));
             if i == 0 { page = slot_page; }
             assert(page != null && slot_page == page);
@@ -170,7 +170,7 @@ fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome, grow_ind
         }
         if !success { entity_stage_discard(job.stage); }
         job.stage = null;
-        assert(job.owner.stage == null && job.owner.storage == null);
+        assert(job.owner.stage == null);
         if grow_index {
             assert(job.owner.pooled_components == (i >= admitted));
             for(var j: usize = 0; j < countof(tags); j++) {
@@ -179,7 +179,7 @@ fn stage_trial(state: StageState*, lanes: usize, outcome: StageOutcome, grow_ind
         }
         // Discard releases the lease; it does not roll back writes to existing
         // payloads. Membership and pointer identity are stable in every outcome.
-        assert(job.stable.stage == null && job.stable.storage == null
+        assert(job.stable.stage == null
             && job.stable.table == job.table && job.stable.pending_table == null
             && entity_component_data(entity_component_published(job.stable, plain)) == bits(u8*, job.payload)
             && *job.payload == (i < admitted ? 18 : 17),

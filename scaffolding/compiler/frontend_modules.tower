@@ -89,6 +89,10 @@ struct ModuleAlias {
 struct ModuleGrammar {
     rules: vector(SyntaxRuleView);
     tokens: vector(void*);
+    // The modules that gave all of this, in order, and how many imports of the owner led to them.
+    // While a file only imports, each further import can only add modules at the end.
+    modules: vector(FrontendModule*);
+    imports: usize;
 }
 
 // One contiguous interval in the joined address space, backed by an immutable
@@ -104,6 +108,8 @@ struct ModuleEnvironment {
     target_simd128: bool;
     anchor: void*;
     inputs: vector(ModuleInput);
+    // The names of the inputs that the compiles have asked for, until this environment ends.
+    reads: vector(u8*);
     shared_inputs: ModuleEnvironment*;
     aliases: vector(ModuleAlias);
     entry: vector(u8);
@@ -120,6 +126,9 @@ struct ModuleEnvironment {
     diagnostic: SyntaxSource*;
     diagnostic_offset: usize;
     cache: vector(FrontendModule*);
+    // How many imports read a module, and how many found it in the cache.
+    imports_read: usize;
+    imports_known: usize;
     // One idle parser-table cache. Active sessions belong to module leases.
     compilation_session: void*;
     session_generation: usize;
@@ -388,6 +397,26 @@ export fn frontend_modules_fallback(environment: ModuleEnvironment*, directory: 
     module_directory(directory, &environment.fallback);
 }
 
+// Forgets what belongs to one request. What it has read stays for the next one, also in a file:
+// host/language_image_make.tower.
+export fn frontend_modules_rest(environment: ModuleEnvironment*): void {
+    frontend_modules_used_clear(environment);
+    frontend_modules_sources_clear(environment);
+    frontend_modules_read_with(environment, null, null);
+    environment.imports_read = 0; environment.imports_known = 0;
+    var texts: vector(u8)*[4] = {&environment.entry, &environment.library, &environment.fallback, &environment.case_path};
+    foreach (var text in &texts) { text.dispose(); }
+}
+export fn frontend_modules_imports(environment: ModuleEnvironment*, read: usize*, known: usize*): void {
+    *read = environment.imports_read; *known = environment.imports_known;
+}
+// The file of that name is in the library folder now. `folder` is the length of the one that its name begins with.
+export fn frontend_modules_move_name(environment: ModuleEnvironment*, name: vector(u8)*, folder: usize): void {
+    var path: vector(u8) = default; defer path.dispose();
+    module_require(node_text_set(&path, environment.library.data) && bytes_append(&path, name.data + folder, name.length - folder)
+        && path.push(0) && module_path(path.data, name));
+}
+
 // The length of "/", "//" or "C:/" at the start of an absolute path, and 0 for a relative one.
 fn module_path_root(path: u8*): usize {
     if path[0] == b'/' { return path[1] == b'/' ? 2 : 1; }
@@ -536,8 +565,17 @@ fn module_store_source(environment: ModuleEnvironment*, name: u8*, text: u8*, le
     return ok;
 }
 
+// Whoever looks for an input depends on its text. Inputs of another environment have several readers
+// at the same time, so nobody marks them.
 fn module_registered_input(environment: ModuleEnvironment*, path: u8*): ModuleInput* {
-    foreach (var &input in &environment.inputs) { if module_equal(path, input.name.data) { return input; } }
+    foreach (var &input in &environment.inputs) {
+        if !module_equal(path, input.name.data) { continue; }
+        if !input.read {
+            input.read = true;
+            module_keep_name(&environment.reads, path);
+        }
+        return input;
+    }
     if environment.shared_inputs != null {
         foreach (var &input in &environment.shared_inputs.inputs) { if module_equal(path, input.name.data) { return input; } }
     }
@@ -757,6 +795,7 @@ fn module_complete_result(module: FrontendModule*): bool {
         graph.environment.used.data[graph.environment.used.length++] = dependency;
     }
     graph.order.data[graph.order.length++] = module;
+    module_grammar_dispose(&module.grammar); // only its own imports needed that
     if graph.environment.observe_source != null {
         graph.environment.observe_source(graph.environment.observe_context, module.source.name.data, module.source.text.data, module.source.text.length);
     }
@@ -907,12 +946,21 @@ export fn frontend_module_resource_error(module: FrontendModule*): WorkBudgetErr
     return module == null ? WorkBudgetError.None : module.graph.resource_error;
 }
 
+fn module_grammar_dispose(grammar: ModuleGrammar*): void {
+    module_grammar_clear(grammar);
+    grammar.rules.dispose();
+    grammar.tokens.dispose();
+    grammar.modules.dispose();
+}
+
 fn module_grammar_clear(grammar: ModuleGrammar*): void {
     foreach(var & rule in &grammar.rules) {
         free((*rule).alternatives);
     }
     grammar.rules.length = 0;
     grammar.tokens.length = 0;
+    grammar.modules.length = 0;
+    grammar.imports = 0;
 }
 
 fn module_grammar_add(grammar: ModuleGrammar*, entity: void*): void {
@@ -974,35 +1022,29 @@ fn module_grammar_add(grammar: ModuleGrammar*, entity: void*): void {
     }
 }
 
-fn module_grammar_visit(module: FrontendModule*, grammar: ModuleGrammar*, seen: vector(FrontendModule*)*): void {
-    var i: usize = 0;
-    for(; i != seen.length; i++) {
-        if seen.data[i] == module {
-            return;
-        }
-    }
-    module_require(seen.push(module));
-    i = 0;
-    for(; i != module.dependencies.length; i++) {
-        module_grammar_visit(module.dependencies.data[i], grammar, seen);
-    }
-    i = 0;
-    for(; i != module.declarations.length; i++) {
-        module_grammar_add(grammar, module.declarations.data[i]);
-    }
+fn module_grammar_visit(module: FrontendModule*, grammar: ModuleGrammar*): void {
+    foreach (var seen in &grammar.modules) { if seen == module { return; } }
+    module_require(grammar.modules.push(module));
+    foreach (var dependency in &module.dependencies) { module_grammar_visit(dependency, grammar); }
+    foreach (var declaration in &module.declarations) { module_grammar_add(grammar, declaration); }
 }
 
+// All imports of a file stand before its own declarations. So while it has none, what its earlier
+// imports gave stays as it is, and only modules that none of them has seen are added.
 export fn frontend_module_grammar(module: FrontendModule*): ModuleGrammar* {
-    module_grammar_clear(&module.grammar);
-    var seed = bits(SyntaxNode*, compiler_node_get(frontend_world_bedrock(module.graph.world), CompilerSyntax));
-    foreach(var & item in &seed.items) {
-        module_grammar_add(&module.grammar, *item);
+    var grammar = &module.grammar;
+    if grammar.modules.length == 0 || grammar.imports > module.dependencies.length || module.declarations.length != 0 {
+        module_grammar_clear(grammar);
+        var seed = bits(SyntaxNode*, compiler_node_get(frontend_world_bedrock(module.graph.world), CompilerSyntax));
+        foreach(var & item in &seed.items) {
+            module_grammar_add(grammar, *item);
+        }
+        module_grammar_visit(module, grammar);
+    } else {
+        for (var i = grammar.imports .. module.dependencies.length) { module_grammar_visit(module.dependencies.data[i], grammar); }
     }
-    var seen: vector(FrontendModule*);
-    vector_init(&seen);
-    module_grammar_visit(module, &module.grammar, &seen);
-    seen.dispose();
-    return &module.grammar;
+    grammar.imports = module.dependencies.length;
+    return grammar;
 }
 
 fn module_candidate(base: u8*, name: u8*, literal: bool, result: vector(u8)*, root: u8*): bool {
@@ -1093,25 +1135,39 @@ export fn frontend_modules_missing_name(environment: ModuleEnvironment*, index: 
     return index < environment.missing.length ? environment.missing.data[index] : null;
 }
 
+// Most imports of a large program name a module that it has already.
+fn module_read_unknown(environment: ModuleEnvironment*, path: u8*, text: vector(u8)*, known: ModuleGraph*): u32 {
+    if known != null {
+        foreach (var entity in &known.entities) {
+            if module_equal(path, frontend_module_instance(module_node(known, entity))) { return ModuleReady; }
+        }
+    }
+    return module_read(environment, path, text);
+}
+
 // Include probes from a separate compilation, such as a provider catalog.
 // Copy each name so the two module environments can close independently.
 export fn frontend_modules_watch_missing(environment: ModuleEnvironment*, path: u8*): void {
-    if !environment.name_missing { return; }
-    foreach (var known in &environment.missing) { if module_equal(known, path) { return; } }
+    if environment.name_missing { module_keep_name(&environment.missing, path); }
+}
+fn module_keep_name(names: vector(u8*)*, path: u8*): void {
+    foreach (var known in names) { if module_equal(known, path) { return; } }
     var size = syntax_text_length(path) + 1;
     var name = alloc(u8, size);
     module_require(name != null);
     copy(name, path, size);
-    module_require(environment.missing.push(name));
+    module_require(names.push(name));
 }
 
-fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name: u8*, literal: bool, path: vector(u8)*, text: vector(u8)*): u32 {
+// `known`: a graph whose modules need no second look at their files, so their text stays empty, or null.
+fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name: u8*, literal: bool, path: vector(u8)*, text: vector(u8)*,
+    known: ModuleGraph*): u32 {
     var selected: bool = false;
     if !literal {
         selected = module_alias(environment, name, path);
     }
     if selected {
-        return module_read(environment, path.data, text);
+        return module_read_unknown(environment, path.data, text, known);
     }
     var base: vector(u8);
     vector_init(&base);
@@ -1135,7 +1191,7 @@ fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name
         && module_candidate(base.data, name, literal, path, root);
     var status = ModuleMissing;
     if ok {
-        status = module_read(environment, path.data, text);
+        status = module_read_unknown(environment, path.data, text, known);
     }
     // Explicit relative paths stay relative to their importing file. A missing
     // ../ dependency must not silently select an unrelated library file.
@@ -1183,7 +1239,7 @@ fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name
         base.length--;
         ok = module_candidate(base.data, name, literal, path, root);
         if ok {
-            status = module_read(environment, path.data, text);
+            status = module_read_unknown(environment, path.data, text, known);
         }
     }
     var missing = status == ModuleMissing;
@@ -1218,7 +1274,7 @@ fn module_load(parent: FrontendModule*, name: u8*, literal: bool, property: u8*)
     var text: vector(u8) = default;
     defer path.dispose();
     defer text.dispose();
-    var status = module_resolve(parent.graph.environment, parent, name, literal, &path, &text);
+    var status = module_resolve(parent.graph.environment, parent, name, literal, &path, &text, property == null ? parent.graph : null);
     var instance: vector(u8) = default;
     defer instance.dispose();
     if status == ModuleReady && property != null {
@@ -1254,9 +1310,11 @@ fn module_load_input(parent: FrontendModule*, name: u8*, path: u8*, text: vector
         } else {
             var cached = module_cached(parent.graph.environment, instance ?? path, text.data);
             if cached != null {
+                parent.graph.environment.imports_known++;
                 result = module_clone(parent.graph, cached);
             }
             else {
+                parent.graph.environment.imports_read++;
                 if parent.graph.depth >= ModuleMaximumDepth {
                     module_fail(parent, "Import depth exceeds 128: ", path);
                 }
@@ -2147,9 +2205,7 @@ fn module_graph_destroy(graph: ModuleGraph*): void {
             n++;
         }
         current.imports.dispose();
-        module_grammar_clear(&current.grammar);
-        current.grammar.rules.dispose();
-        current.grammar.tokens.dispose();
+        module_grammar_dispose(&current.grammar);
         current.declarations.dispose();
         foreach (var revision in &current.root_grammars) { frontend_revision_release(revision); }
         current.root_grammars.dispose();
@@ -2308,6 +2364,8 @@ export fn frontend_modules_destroy(environment: ModuleEnvironment*): void {
     environment.case_path.dispose();
     environment.used.dispose();
     environment.missing.dispose();
+    foreach (var name in &environment.reads) { free(name); }
+    environment.reads.dispose();
     environment.script_roots.dispose();
     environment.script_files.dispose();
     frontend_modules_sources_clear(environment);
@@ -2346,7 +2404,7 @@ fn module_cache_valid(environment: ModuleEnvironment*, module: FrontendModule*):
             text.length = 0;
             var declaration = bits(SyntaxNode*, compiler_node_get(current.imports.data[i], CompilerSyntax));
             var dependency = current.dependencies.data[i];
-            if module_resolve(environment, current, declaration.name.data, declaration.literal, &path, &text) != ModuleReady
+            if module_resolve(environment, current, declaration.name.data, declaration.literal, &path, &text, null) != ModuleReady
                 || !module_equal(path.data, dependency.source.name.data)
                 || !module_equal(text.data, dependency.source.text.data) {
                 if environment.read_rewind != null { environment.read_rewind(environment.disk_context, mark); }
@@ -2543,6 +2601,16 @@ export fn frontend_modules_used_count(environment: ModuleEnvironment*): usize {
 
 export fn frontend_modules_used_name(environment: ModuleEnvironment*, index: usize): u8* {
     return environment.used.data[index];
+}
+
+// A host that supplies a whole library learns here which of its files count for a result. The list
+// covers every compile in this environment, also one that has failed.
+export fn frontend_modules_read_count(environment: ModuleEnvironment*): usize {
+    return environment.reads.length;
+}
+
+export fn frontend_modules_read_name(environment: ModuleEnvironment*, index: usize): u8* {
+    return environment.reads.data[index];
 }
 
 // The optimized library-object request has one root, registered imports and

@@ -1,20 +1,12 @@
-// The finished site as people find it on the web: every file arrives as it was built, work that an
-// older version saved is still there, and what can be downloaded is what the page shows.
-// "npx playwright test deployment" checks playground/dist, or the folder that TOWER_SITE names. With
-// TOWER_TEST_URL=https://tower-lang.org it checks that the published site is that build.
+// The finished site as people find it on the web: work that an older version saved is still there,
+// and what can be downloaded is what the page shows. deployment-files.spec.mjs checks the files.
+// "npx playwright test deployment" runs both, for playground/dist or the folder that TOWER_SITE names.
+// With TOWER_TEST_URL=https://tower-lang.org it checks that the published site is that build.
 import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import path from 'node:path';
-import {fileURLToPath, pathToFileURL} from 'node:url';
-import {gunzipSync} from 'node:zlib';
-import {exportProject, importProject} from '../../src/project-archive.mjs';
-import {liveComputeProject, newProject} from '../../src/projects.mjs';
-import {requireTowerShaderSources, shaderRequests} from '../../src/shader-assets.mjs';
-import {shaderReceiptsPath, shaderTarget, verifyShaderPackage} from '../../src/shader-package.mjs';
-import {stageArtifactProfile, stageFoundation} from '../../src/stage-artifacts.mjs';
+import {exportProject} from '../../src/project-archive.mjs';
+import {newProject} from '../../src/projects.mjs';
 import {targets} from '../../src/targets.mjs';
-import {loadTower} from '../../src/tower-host.mjs';
 import {expect, test} from './failure-diagnostics.mjs';
 import {outputText} from './output-text.mjs';
 import {downloadedProject, expectWorkspaceViewport, openExample, revealDiagnostics, savedProject, selectDocument} from './project-helpers.mjs';
@@ -22,18 +14,9 @@ import {downloadedProject, expectWorkspaceViewport, openExample, revealDiagnosti
 // Every test starts like a first visit, or with what an old version saved.
 test.use({storageState:{cookies:[], origins:[]}});
 
-const site = pathToFileURL(path.resolve(process.env.TOWER_SITE ?? fileURLToPath(new URL('../../dist', import.meta.url))) + path.sep);
-const siteFile = name => readFile(new URL(name, site));
-const siteJson = async name => JSON.parse(await siteFile(name));
-const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 const nativeTargets = Object.entries(targets).filter(([key]) => key !== 'wasm');
 const magic = {windows:'4d5a', linux:'7f454c46', mac:'cffaedfe'};
-const bytecodeContainerVersion = 1, bytecodeSemanticsVersion = 9, bytecodeExecutionCacheVersion = 6;
-
-async function siteBuiltins() {
-  const names = await siteJson('builtins.json');
-  return Object.fromEntries(await Promise.all(names.map(async name => [name, new TextDecoder().decode(await siteFile(name + '.tower'))])));
-}
+const bytecodeContainerVersion = 2, bytecodeSemanticsVersion = 9;
 const backendsMatch = page => expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
 // What a link offers that the page itself made.
 const linkedText = async link => {
@@ -62,65 +45,9 @@ async function openWorkspace(page, example) {
   await backendsMatch(page);
 }
 
-test('every file arrives as it was built', {tag:'@desktop-only'}, async ({baseURL}) => {
-  const manifest = await siteJson('deployment-manifest.json');
-  // .nojekyll tells GitHub how to publish the folder. It does not serve such files.
-  const assets = ['deployment-manifest.json', ...Object.keys(manifest.assets).filter(name => name !== '.nojekyll')];
-  for (const name of assets) {
-    const response = await fetch(new URL(name, baseURL));
-    assert.equal(response.status, 200, name);
-    const remote = digest(Buffer.from(await response.arrayBuffer())), local = digest(await siteFile(name));
-    if (name !== 'deployment-manifest.json') assert.equal(local, manifest.assets[name], name + ' local manifest');
-    assert.equal(remote, local, name + ' must match the local build');
-    if (name.endsWith('.wasm')) assert.match(response.headers.get('content-type'), /application\/wasm/);
-  }
-  console.log(`All ${assets.length} files of the site match the local build.`);
-});
-
-test('every shader comes from the compiler of the site', {tag:'@desktop-only'}, async () => {
-  const manifest = await siteJson('deployment-manifest.json'), catalog = await siteJson('examples.json');
-  const builtins = await siteBuiltins();
-  assert.deepEqual(await siteJson('builtin-sources.json'), builtins);
-  const registry = await siteJson(shaderReceiptsPath);
-  assert.deepEqual(registry.target, shaderTarget);
-  assert.equal(registry.compilerAssetSha256, manifest.assets['tower-llvm.wasm.gz']);
-  assert.equal(registry.compilerSha256, digest(gunzipSync(await siteFile('tower-llvm.wasm.gz'))));
-  const graphics = catalog.filter(project => project.runtime === 'graphics');
-  assert.notEqual(graphics.length, 0);
-  for (const project of graphics) {
-    requireTowerShaderSources(project.files);
-    const requests = shaderRequests(project.files, project.shaderPackage);
-    if (project.shaderPackage?.profile === stageArtifactProfile) {
-      const tower = await loadTower(await siteFile('tower.wasm'), undefined, builtins.foundation, undefined, builtins.bedrock,
-        {tower:builtins.tower, builtins});
-      try {
-        assert.equal(digest(stageFoundation(tower, project.files, project.files[0].path).source), project.shaderPackage.foundationSha256);
-      } finally { tower.close(); }
-    } else if (liveComputeProject(project.shaderPackage)) {
-      assert.deepEqual(project.shaderPackage, {profile:'webidl-live-indexed-compute-v1'});
-      assert.equal(requests.length, 0);
-      const editable = await importProject(new Blob([await siteFile('editable-compute.zip')]));
-      assert.deepEqual(editable.files, project.files);
-      assert.deepEqual(editable.shaderPackage, project.shaderPackage);
-      assert.deepEqual(editable.builtins, builtins);
-    } else {
-      assert.ok(requests.length, project.id + ' missing stage manifest');
-      const modules = await verifyShaderPackage({...project, builtins}, requests, registry);
-      assert.equal(modules?.length, requests.length, project.id + ' missing verified shader output');
-    }
-  }
-  const indexed = await importProject(new Blob([await siteFile('indexed-words.zip')]));
-  requireTowerShaderSources(indexed.files);
-  const requests = shaderRequests(indexed.files);
-  assert.equal(requests.length, 1);
-  assert.deepEqual(requests[0].stages[0].workgroupSize, [1, 1, 1]);
-  assert.deepEqual(requests[0].stages[0].indexedStorage, {group:3, binding:23});
-  assert.equal((await verifyShaderPackage(indexed, requests, registry))?.length, 1);
-});
-
-test('what an old version saved still opens, and every form of a program downloads', {tag:'@desktop-only'}, async ({page}) => {
-  const {foundation, bedrock} = await siteBuiltins(), errors = pageErrors(page);
-  const bundled = [...(await siteJson('examples.json')).map(project => project.id), 'tower:compiler'].sort();
+test('what an old version saved still opens, and every form of a program downloads', {tag:'@desktop-only'}, async ({page, request}) => {
+  const [foundation, bedrock] = await Promise.all(['foundation', 'bedrock'].map(async name => (await request.get(`/${name}.tower`)).text()));
+  const errors = pageErrors(page);
   const legacy = await readFile(new URL('../fixtures/foundation_legacy.tower', import.meta.url), 'utf8');
   const program = 'import foundation; import types;\n// deployment C comment\nfn answer(): i32 { return state.value; }\nvar state: Later;\nstate.value = add(20, 22);\nvar result: i32 = answer();\nprint(result);\nstruct Later { value: i32; }\nfn add(a: i32, b: i32): i32 { var sum: i32 = a + b; return sum; }';
   await page.addInitScript(({foundation, legacy, program}) => {
@@ -144,8 +71,6 @@ test('what an old version saved still opens, and every form of a program downloa
   await page.goto('/playground/');
   await backendsMatch(page);
   for (const id of ['execution-output', 'fast-output', 'llvm-output']) await expect(page.locator('#' + id)).toHaveText('42\n');
-  const options = page.locator('#project-kind option:is([value^="example:"], [value="tower:compiler"])');
-  await expect.poll(() => options.evaluateAll(options => options.map(option => option.value).sort())).toEqual(bundled);
   await expect.poll(() => outputText(page, 'core-instructions')).toContain('fn answer');
 
   // C and BrightScript, with and without the optimizer and the comments.
@@ -190,8 +115,7 @@ test('what an old version saved still opens, and every form of a program downloa
   const bytecode = await clicked(page, page.locator('#fast-download')), bytes = await readFile(await bytecode.path());
   assert.match(bytecode.suggestedFilename(), /\.towerbc$/);
   assert.equal(bytes.subarray(0, 7).toString(), 'TOWERBC');
-  assert.deepEqual([8, 12, 16, 24].map(at => bytes.readUInt32LE(at)),
-    [bytecodeContainerVersion, bytecodeSemanticsVersion, bytecodeExecutionCacheVersion, 1]);
+  assert.deepEqual([8, 12, 20].map(at => bytes.readUInt32LE(at)), [bytecodeContainerVersion, bytecodeSemanticsVersion, 1]);
   await expect.poll(() => outputText(page, 'llvm-before')).toContain('define');
   await expect.poll(() => outputText(page, 'llvm-after')).toContain('define');
 
@@ -316,7 +240,7 @@ test('the browser itself tells on which system it runs', {tag:'@desktop-only'}, 
   await context.close();
 });
 
-test('an example and a project from an archive are still there after a reload', {tag:'@mobile-only'}, async ({page}) => {
+test('an example and a project from an archive are still there after a reload', {tag:'@mobile-only'}, async ({page, request}) => {
   const errors = pageErrors(page);
   await openWorkspace(page, 'templates');
   await selectDocument(page, 'execution.tower');
@@ -325,7 +249,8 @@ test('an example and a project from an archive are still there after a reload', 
   await expect(page.locator('#filename')).toHaveText('execution.tower');
   await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
   await backendsMatch(page);
-  const project = newProject('Deployment project', await siteBuiltins(), [
+  const builtins = await (await request.get('/builtin-sources.json', {headers:{'tower-parts':'bedrock foundation'}})).json();
+  const project = newProject('Deployment project', builtins, [
     {path:'main.tower', text:'import foundation; import lib.answer as left; import other.answer as right; import lib.answer as again; var total: i32 = left.answer() + right.answer(); print(total);'},
     {path:'lib/answer.tower', text:'import foundation; fn answer(): i32 { return 20; }'},
     {path:'other/answer.tower', text:'import foundation; fn answer(): i32 { return 22; }'},
@@ -350,7 +275,7 @@ test('an example and a project from an archive are still there after a reload', 
   assert.deepEqual(errors, []);
 });
 
-test('programs for every system, completion, and the compiler as a project', {tag:'@desktop-only'}, async ({page}) => {
+test('programs for every system, and what the editor suggests', {tag:'@desktop-only'}, async ({page}) => {
   const errors = pageErrors(page);
   await openWorkspace(page, 'memory');
   // A second run uses the compilers that the first one loaded. Loading or compiling them again takes
@@ -439,19 +364,5 @@ test('programs for every system, completion, and the compiler as a project', {ta
   await page.waitForTimeout(200);
   await page.keyboard.press('.');
   await expect(page.locator('.cm-completionLabel')).toHaveText(['instant']);
-
-  // The compiler's own sources open, and building them can be stopped.
-  await page.locator('#project-kind').selectOption('tower:compiler');
-  await expect(page.locator('#compiler-controls')).toBeVisible();
-  await expect(page.locator('#status')).toContainText('Complete');
-  await expect(editor).toContainText('import tower resolves the project file tower.tower');
-  await expect(page.locator('button[data-path="tower.tower"]')).toBeVisible();
-  await expect(page.locator('button[data-path=".tower/tower.tower"]')).toHaveCount(0);
-  assert.ok(await page.locator('#file-tree').evaluate(tree => tree.clientHeight > 40));
-  await page.locator('#rebuild-compiler').click();
-  await expect(page.locator('#cancel-compiler-build')).toBeEnabled();
-  await page.locator('#cancel-compiler-build').click();
-  await expect(page.locator('#compiler-build-status')).toHaveText('Compiler build cancelled');
-  await expect(page.locator('#active-compiler')).toHaveText('Original compiler');
   assert.deepEqual(errors, []);
 });

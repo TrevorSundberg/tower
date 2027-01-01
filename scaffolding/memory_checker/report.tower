@@ -109,9 +109,9 @@ fn put_distance(address: u64, start: u64, size: u64): void {
 fn put_variable(address: u64): void {
     var frame = locals_near(address);
     var caller = caller_of_stack(address);
-    if caller != null { frame = {place: stack_frame(address), name: caller_function(caller, address) ?? "a function"}; }
+    if caller != null { frame = {place: stack_frame(address), name: caller_function(caller, address) ?? "a function", over: false}; }
     if frame.name != null {
-        put(*mark_at(address) == MarkOver ? ", after the return of " : ", beside the variables of ");
+        put(frame.over ? ", after the return of " : ", beside the variables of ");
         put(frame.name);
         if frame.place != 0 { put_locals(*bits(u8**, frame.place + 8)); }
         return;

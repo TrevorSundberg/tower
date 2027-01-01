@@ -6,36 +6,19 @@ import library.child_process;
 import library.file_system;
 import {file_error_text} from library.file_tree;
 import library.program;
-import library.sha256;
 import library.text_builder;
-import library.text_map;
 import library.vector;
 import bootstrap_symbols;
-import bootstrap_labels;
 
-// Compares what two compilers make of the same module. check/area_generations.tower uses it.
+// Compares the modules of the compiler with those that this compiler makes of itself.
+// check/area_generations.tower uses it.
 //
-//     listing LLVM LIST [FOLDER] -- COMPILER...
-//                                         compiles, then writes a line for each function in the
-//                                         LLVM text, without FOLDER in its names, to LIST and
-//                                         deletes that text
-//     same UNIT TARGET OLD NEW [LIST LIST]        fails if the objects or the lists differ
-//     differs UNIT TARGET OLD NEW [LIST LIST]     fails if they do not
-//     places UNIT TARGET OLD NEW LIST LIST        fails if the objects are the same or the lists differ
-//     modules same TARGET OLD NEW...      the same for all modules of a compiler. It fails if
-//     modules differs TARGET OLD NEW...   one of them differs, or if none does
-//     modules itself TARGET OLD NEW...    like same, where the compiler of NEW was compiled by
-//                                         itself, and the one of OLD by an older one
+//     modules LIST OLD NEW...             writes to LIST which pairs of objects differ
+//     itself LIST OLD NEW DEPFILE -- COMPILER...
+//                                         starts the compiler, which makes NEW and DEPFILE, and fails
+//                                         if NEW is not OLD. With an empty LIST it copies OLD instead
 //     names UNIT TARGET -- NM...          fails if the object needs a function from elsewhere
 //                                         that bootstrap_symbols.tower does not allow
-//
-// The LLVM text of one module has up to 60 MB. Its list has a digest and a name for each
-// function and each line outside of functions, in the same order, but not for comments. That is
-// enough to say which functions differ. Places of errors are left out, because only the objects
-// show them: a new place is a new number in the same code.
-
-var Table: u8* = "scaffolding/check/area_generations.tower";
-var MostNames: usize = 8;
 
 fn no_memory(): void { trap("There is no memory for the comparison", 0); }
 fn say(text: u8*): i32 { program_print(text); return 1; }
@@ -64,84 +47,6 @@ fn run_command(words: vector(u8*)*, output: u8*): i32 {
     return process.status;
 }
 
-// "define internal i32 @name(i32 %0) {" gives "name", a line that is no function its beginning.
-fn name_of(line: ByteSpan): ByteSpan {
-    var from: usize; var to: usize;
-    var function = span_starts_with(line, "define ") || span_starts_with(line, "declare ");
-    if !function || !span_find(line, "@", 0, &from) { return span_slice(line, 0, 60); }
-    // A generic function has the name "swap(u8)", with the quotation marks.
-    var quoted = line.data[++from] == b'"';
-    if quoted { from++; }
-    return span_find(line, quoted ? "\"" : "(", from, &to) ? span_slice(line, from, to) : span_slice(line, 0, 60);
-}
-fn list_functions(text: ByteSpan, list: TextBuilder*): void {
-    var state: Sha256 = default; var name: ByteSpan = default;
-    var inside = false;
-    var lines = span_lines(text);
-    foreach (var &line in &lines) {
-        if !inside {
-            if line.length == 0 || line.data[0] == b';' { continue; }
-            sha256_init(&state);
-            inside = span_starts_with(line, "define ");
-            name = name_of(line);
-        }
-        var from: usize; var to: usize; var rest = *line;
-        if bootstrap_trap_place(rest, &from, &to) {
-            if !sha256_update(&state, rest.data, from) { trap("The text is too long", 0); }
-            rest = span_slice(rest, to, rest.length);
-        }
-        if !sha256_update(&state, rest.data, rest.length) || !sha256_update(&state, "\n", 1) { trap("The text is too long", 0); }
-        if inside && !span_equal(line, "}") { continue; }
-        inside = false;
-        var digest = sha256_finish(&state); var hex: u8[65];
-        sha256_hex(&digest, &hex[0]);
-        list.text({data: &hex[0], length: 16}).text(" ").text(name).text("\n");
-    }
-}
-fn listing(words: vector(u8*)*): i32 {
-    var status = run_command(words, null);
-    if status != 0 { return status; }
-    var text: ByteBuffer = default; var list: TextBuilder = default;
-    defer { bytes_dispose(&text); list.dispose(); }
-    var error = file_read_all(words.data[1], maxof(usize) - 1, &text);
-    if error != 0 { return say_about(file_error_text(error), words.data[1]); }
-    var old: ByteBuffer = default; defer bytes_dispose(&old);
-    var view: ByteSpan = {data: text.data, length: text.length};
-    if words.data[3] != "--" && !bootstrap_relative_labels(view, words.data[3], &old) { no_memory(); }
-    if old.length != 0 { view = {data: old.data, length: old.length}; }
-    list_functions(view, &list);
-    if !list.ok() { no_memory(); }
-    if list.buffer.length == 0 { return say_about("There is nothing in", words.data[1]); }
-    error = file_write_atomic(words.data[2], list.buffer.data, list.buffer.length);
-    if error != 0 { return say_about(file_error_text(error), words.data[2]); }
-    file_remove(words.data[1]);
-    return 0;
-}
-
-// What differs between two lists.
-struct Differences { changed: usize; gone: usize; added: usize; all: usize; names: TextBuilder; named: usize; }
-fn name_difference(result: Differences*, name: ByteSpan): void {
-    if result.named++ < MostNames { result.names.text(result.named == 1 ? "" : ", ").text(name); }
-}
-fn compare_lists(old: ByteSpan, new: ByteSpan, result: Differences*): void {
-    var places: TextMap = default; var digests: vector(ByteSpan) = default; var seen: vector(bool) = default;
-    defer { places.dispose(); vector_dispose(&digests); vector_dispose(&seen); }
-    var lines = span_lines(old);
-    foreach (var &line in &lines) {
-        if !places.put(line.data + 17, line.length - 17, convert(u32, digests.length))
-            || !vector_push(&digests, span_slice(line, 0, 16)) || !vector_push(&seen, false) { no_memory(); }
-    }
-    lines = span_lines(new);
-    foreach (var &line in &lines) {
-        var place: u32; var name = span_slice(line, 17, line.length);
-        result.all++;
-        if !places.get(name.data, name.length, &place) { result.added++; name_difference(result, name); continue; }
-        seen.data[place] = true;
-        if !span_equal(digests.data[place], span_slice(line, 0, 16)) { result.changed++; name_difference(result, name); }
-    }
-    foreach (var known in &seen) { if !known { result.gone++; } }
-}
-
 struct Pair { old: ByteBuffer; new: ByteBuffer; }
 fn Pair_dispose(pair: Pair*): void { bytes_dispose(&pair.old); bytes_dispose(&pair.new); }
 fn Pair_same(pair: Pair*): bool {
@@ -157,68 +62,49 @@ fn read_pair(pair: Pair*, words: vector(u8*)*, first: usize): bool {
     return true;
 }
 
-fn compare(words: vector(u8*)*): i32 {
-    var objects: Pair = default; var lists: Pair = default; var line: TextBuilder = default;
-    defer { objects.dispose(); lists.dispose(); line.dispose(); }
-    var listed = words.length == 7; var mode = words.data[0];
-    if !read_pair(&objects, words, 3) || listed && !read_pair(&lists, words, 5) { return 1; }
-    var unit = words.data[1]; var target = words.data[2];
-    var same = objects.same() && (!listed || lists.same());
-    if same {
-        line.format("{} for {}: both compilers write the same {} bytes").text(unit).text(target).value(convert(u64, objects.new.length));
-        if mode != "same" { line.format(". Take the line about them out of changed_code in {}").text(Table); }
-        say(line.c_text() ?? "");
-        return mode == "same" ? 0 : 1;
-    }
-    if mode == "places" && lists.same() {
-        line.format("{} for {}: only the places of errors are new").text(unit).text(target);
-        say(line.c_text() ?? "");
-        return 0;
-    }
-    line.format("{} for {}: the two compilers write different code.").text(unit).text(target);
-    if !objects.same() {
-        line.format(" The objects have {} and {} bytes.").value(convert(u64, objects.old.length)).value(convert(u64, objects.new.length));
-    }
-    if listed && lists.same() { line.text(" Their LLVM text is the same but for the places of errors."); }
-    if listed && !lists.same() {
-        var found: Differences = default; defer found.names.dispose();
-        compare_lists({data: lists.old.data, length: lists.old.length}, {data: lists.new.data, length: lists.new.length}, &found);
-        if found.named == 0 && found.gone == 0 { line.text(" Their LLVM text has the same parts in another order."); }
-        else {
-            line.format(" In their LLVM text, {} of {} parts differ, {} are new and {} are gone: {}").value(convert(u64, found.changed))
-                .value(convert(u64, found.all)).value(convert(u64, found.added)).value(convert(u64, found.gone)).text(found.names.span());
-            line.text(found.named > MostNames ? ", ..." : "");
-        }
-    }
-    if mode != "differs" {
-        line.format("\nIf you wanted to change the generated code, say in changed_code in {} for this unit and target why. docs/ci/check.md explains it.").text(Table);
-    }
-    say(line.c_text() ?? "");
-    return mode == "differs" ? 0 : 1;
+fn write_text(path: u8*, text: ByteSpan): bool {
+    var error = file_write_atomic(path, text.data ?? "", text.length);
+    if error != 0 { say_about(file_error_text(error), path); }
+    return error == 0;
 }
 
-fn compare_modules(words: vector(u8*)*, wanted: bool): i32 {
+fn modules(words: vector(u8*)*): i32 {
     var differ: TextBuilder = default; var line: TextBuilder = default; defer { differ.dispose(); line.dispose(); }
-    var bytes: u64 = 0; var count: u64 = 0; var all = convert(u64, (words.length - 3) / 2);
-    for (var i: usize = 3; i < words.length; i += 2) {
+    var count: u64 = 0;
+    for (var i: usize = 2; i < words.length; i += 2) {
         var pair: Pair = default; defer pair.dispose();
         if !read_pair(&pair, words, i) { return 1; }
-        bytes += convert(u64, pair.new.length);
         if pair.same() { continue; }
         count++;
-        differ.format("\n    {}: {} bytes instead of {}").text(words.data[i + 1])
-            .value(convert(u64, pair.new.length)).value(convert(u64, pair.old.length));
+        differ.format("{}: {} bytes instead of {}\n").text(words.data[i + 1]).value(convert(u64, pair.new.length)).value(convert(u64, pair.old.length));
     }
-    if count == 0 {
-        line.format("{} modules for {}: both compilers write the same {} bytes").value(all).text(words.data[2]).value(bytes);
-        if !wanted { line.format(". Take the line about them out of changed_code in {}").text(Table); }
-    } else {
-        line.format("{} of {} modules for {}: the two compilers write different code.").value(count).value(all).text(words.data[2]).text(differ.span());
-        if words.data[1] == "same" { line.format("\nIf you wanted to change the generated code, say in changed_code in {} for \"compiler\" and this target why. docs/ci/check.md explains it.").text(Table); }
-        if words.data[1] == "itself" { line.text("\nBoth are the new compiler. An older one has compiled the first, and that one the second. What they write must not depend on that, so this is always a fault."); }
+    line.format("{} of {} modules are not what the checked-in compiler makes of them\n").value(count).value(convert(u64, words.length / 2 - 1)).text(differ.span());
+    if line.c_text() == null { no_memory(); }
+    program_print(line.c_text() ?? "");
+    return write_text(words.data[1], differ.span()) ? 0 : 1;
+}
+
+fn itself(words: vector(u8*)*): i32 {
+    var list: ByteBuffer = default; var pair: Pair = default; var line: TextBuilder = default;
+    defer { bytes_dispose(&list); pair.dispose(); line.dispose(); }
+    var error = file_read_all(words.data[1], maxof(usize) - 1, &list);
+    if error != 0 { return say_about(file_error_text(error), words.data[1]); }
+    if list.length == 0 {
+        error = file_read_all(words.data[2], maxof(usize) - 1, &pair.old);
+        if error != 0 { return say_about(file_error_text(error), words.data[2]); }
+        if !write_text(words.data[3], {data: pair.old.data, length: pair.old.length})
+            || !write_text(words.data[4], line.text(words.data[3]).text(": ").text(words.data[1]).text("\n").span()) { return 1; }
+        program_print("The compiler writes the same when it has compiled itself: it is the same program then");
+        return 0;
     }
-    say(line.c_text() ?? "");
-    return (count == 0) == wanted ? 0 : 1;
+    var status = run_command(words, null);
+    if status != 0 { return status; }
+    if !read_pair(&pair, words, 2) { return 1; }
+    if pair.same() { program_print("The compiler writes the same when it has compiled itself"); return 0; }
+    line.format("{}: {} bytes instead of {}, or others.\n").text(words.data[2]).value(convert(u64, pair.new.length)).value(convert(u64, pair.old.length));
+    line.text("Two compilers have made this of the same source. Both are the compiler of this tree, but the checked-in compiler has compiled the first one, and that one the second. ");
+    line.text("What they write must not depend on that, so this is always a fault. Either the second was compiled wrongly, or the compiler uses something that it has never set.");
+    return say(line.c_text() ?? "");
 }
 
 fn names(words: vector(u8*)*): i32 {
@@ -256,11 +142,10 @@ fn compiler_generations(): i32 {
     arguments(&words);
     var count = words.length;
     var name: u8* = count == 0 ? "" : words.data[0];
-    if name == "listing" && count > 4 { return listing(&words); }
-    if (name == "same" || name == "differs") && count == 5 || (name == "same" || name == "differs" || name == "places") && count == 7 { return compare(&words); }
-    if name == "modules" && count > 4 && count % 2 == 1 { return compare_modules(&words, words.data[1] != "differs"); }
+    if name == "modules" && count > 3 && count % 2 == 0 { return modules(&words); }
+    if name == "itself" && count > 6 { return itself(&words); }
     if name == "names" && count > 4 { return names(&words); }
-    say("Usage: listing LLVM LIST -- COMPILER..., same UNIT TARGET OLD NEW [LIST LIST], differs UNIT TARGET OLD NEW [LIST LIST], places UNIT TARGET OLD NEW LIST LIST, modules same|differs|itself TARGET OLD NEW..., or names UNIT TARGET -- NM...");
+    say("Usage: modules LIST OLD NEW..., itself LIST OLD NEW DEPFILE -- COMPILER..., or names UNIT TARGET -- NM...");
     return 2;
 }
 program_exit(compiler_generations());

@@ -38,12 +38,12 @@ fn child_index_storage(): void {
         && nodes[1].parent == null && nodes[1].references == 1);
     assert(work_budget_release(&budget, &block)
         && entity_attach_result(nodes[1], root, null) == WorkBudgetError.None
-        && root.children != &root.inline_children[0] && root.child_capacity == EntityChildIndexMinimum);
-    for(var i: usize = 2; i < root.child_capacity; i++) {
+        && root.children != &root.inline_children[0] && convert(usize, root.child_capacity) == EntityChildIndexMinimum);
+    for(var i: usize = 2; i < convert(usize, root.child_capacity); i++) {
         assert(entity_attach_result(nodes[i], root, null) == WorkBudgetError.None);
     }
     var previous = root.children; before = budget.used_bytes;
-    charge = compiler_buffer_allocation_size(sizeof(EntityBufferAllocation) + root.child_capacity * 2 * sizeof(EntityChild));
+    charge = compiler_buffer_allocation_size(sizeof(EntityBufferAllocation) + convert(usize, root.child_capacity) * 2 * sizeof(EntityChild));
     assert(work_budget_reserve(&budget, 0, 0, budget.bytes - budget.used_bytes - charge + 1, &block));
     var last = nodes[sizeof(decltype(nodes)) / sizeof(Entity*) - 1];
     assert(entity_attach_result(last, root, null) == WorkBudgetError.Capacity
@@ -104,7 +104,7 @@ fn component_stage_policy(): void {
     for(var i: usize = 0; i < count; i++) {
         owners[i] = entity_stage_create(stage, root);
         assert(owners[i] != null
-            && entity_reserve_components(store.budget, &owners[i].components, &owners[i].component_capacity, 0) == WorkBudgetError.None);
+            && entity_components_reserve(owners[i], 0) == WorkBudgetError.None);
     }
     var view = entity_view_open(root);
     assert(view != null
@@ -114,7 +114,7 @@ fn component_stage_policy(): void {
     var first: EntityComponent* = null;
     for(var i: usize = 0; i + 1 < count; i++) {
         var component = entity_component_add(owners[i], kind);
-        assert(component != null && entity_component_details(component).page.capacity == convert(usize, kind.stage_page_rows));
+        assert(component != null && entity_component_details(component).page.capacity == convert(usize, kind.layout.stage_page_rows));
         if first == null { first = component; }
         assert(entity_component_details(component).page == entity_component_details(first).page);
         *bits(u64*, entity_component_data(component)) = convert(u64, i);
@@ -162,13 +162,13 @@ fn component_inline_index(): void {
     assert(node != null);
     var first = entity_component_add(node, kinds[0]);
     assert(first != null && node.components == &node.inline_components[0]
-        && node.component_capacity == sizeof(decltype(node.inline_components)) / sizeof(EntityComponent*));
+        && convert(usize, node.component_capacity) == countof(node.inline_components));
     *bits(u64*, entity_component_data(first)) = 7654;
     var address = entity_component_data(first);
     var index = node.components;
     for(var i: usize = 1; i < count; i++) {
-        if node.component_count == node.component_capacity {
-            var capacity = node.component_capacity;
+        if node.component_count == convert(usize, node.component_capacity) {
+            var capacity = convert(usize, node.component_capacity);
             var block: WorkReservation = default;
             var available: usize = 0;
             if node.components != &node.inline_components[0] {
@@ -185,7 +185,7 @@ fn component_inline_index(): void {
             var error = WorkBudgetError.None;
             assert(entity_component_add_result(node, kinds[i], &error) == null
                 && error == WorkBudgetError.Capacity && node.components == index
-                && node.component_capacity == capacity && node.component_count == i
+                && convert(usize, node.component_capacity) == capacity && node.component_count == i
                 && budget.used_bytes == charged && budget.live == receipts
                 && node.components[0] == first && entity_component_data(first) == address && *bits(u64*, address) == 7654);
             assert(work_budget_release(&budget, &block));
@@ -348,7 +348,7 @@ fn component_allocation_layout(): void {
     assert(work_budget_release(&budget, &block));
     var large = entity_component_add_result(owner, large_type, &error);
     assert(large != null && error == WorkBudgetError.None && entity_component_details(large).page == null
-        && bits(usize, entity_component_data(large)) % large_type.layout.data_alignment == 0
+        && bits(usize, entity_component_data(large)) % convert(usize, large_type.layout.data_alignment) == 0
         && entity_component_from_data(entity_component_data(large)) == large);
     fill(entity_component_data(large), 91, large_type.layout.data_size);
     var allocation = bits(EntityComponentAllocation*, entity_component_details(large));
@@ -401,3 +401,22 @@ test() { child_index_storage(); }
 test() { component_inline_index(); }
 test() { component_stage_policy(); }
 test() { component_allocation_layout(); }
+
+// What readers ask for most stands in the first eight words of an entity. They are one cache line, also in
+// the larger pages that a store gets when it has grown.
+test() {
+    var store = entity_store_create();
+    assert(store != null);
+    var nodes: Entity*[600];
+    foreach (var &node in &nodes) {
+        *node = entity_create(store);
+        assert(*node != null);
+    }
+    var stride = bits(usize, nodes[1]) - bits(usize, nodes[0]);
+    assert(sizeof(Entity*) != 8 || stride == 3 * EntityCacheLine, "An entity with its page's address has three cache lines");
+    foreach (var node in &nodes) {
+        assert(stride % EntityCacheLine != 0 || bits(usize, node) % EntityCacheLine == 0, "Every entity begins at a cache line");
+        entity_release(node);
+    }
+    assert(entity_store_dispose(store));
+}

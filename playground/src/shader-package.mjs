@@ -1,4 +1,4 @@
-import {fetchBytes, sha256} from './fetch-bytes.mjs';
+import {fetchBytes, fetchPackage, sha256, usedParts} from './fetch-bytes.mjs';
 
 // This describes the one application/provider combination used by the playground.
 export const shaderTarget = Object.freeze({
@@ -9,30 +9,31 @@ export const shaderReceiptsPath = 'shader-receipts.json';
 const encoder = new TextEncoder();
 export const textDigest = text => sha256(encoder.encode(text));
 
-// Hash the complete ordered compiler namespace, including the library root.
-// This also invalidates a hit when an added file shadows an imported module.
+// Hash what a compile of shaders has read, and the ordered names of all other files, because a new
+// file can hide an imported module.
 export function shaderSourceDigest({files, builtins, library = '.tower'}, reads) {
-  if (reads) return textDigest(JSON.stringify([library, reads, files.map(({path,text}) =>
-    reads.includes(path) ? [path,text] : [path]), Object.entries(builtins)]));
-  return textDigest(JSON.stringify([library, files.map(({path,text}) => [path,text]), Object.entries(builtins)]));
+  const modules = Object.entries(builtins).map(([name, text]) => ({path:`.tower/${name}.tower`, name, text}));
+  usedParts('builtin-sources.json', modules.filter(({path}) => reads.includes(path)).map(({name}) => name));
+  return textDigest(JSON.stringify([library, reads, [...files, ...modules].map(({path, text}) => reads.includes(path) ? [path, text] : [path])]));
 }
 
 export function moduleKey(compilerSha256, sourceSha256, path, stages) {
   return textDigest(JSON.stringify([shaderTarget, compilerSha256, sourceSha256, path, stages]));
 }
 
-export async function packageShaderModule(project, compilerSha256, request, output, wholeDigest) {
+export async function packageShaderModule(project, compilerSha256, request, output) {
   const {path, stages} = request, {wgsl, reads} = output;
-  const sourceSha256 = reads ? await shaderSourceDigest(project, reads) : wholeDigest;
+  const sourceSha256 = await shaderSourceDigest(project, reads);
   const key = await moduleKey(compilerSha256, sourceSha256, path, stages);
-  return {path, stages, ...(reads && {reads, compilerSha256, sourceSha256}), key, sha256:await textDigest(wgsl), wgsl};
+  return {path, stages, reads, compilerSha256, sourceSha256, key, sha256:await textDigest(wgsl), wgsl};
 }
 
 let release;
 async function loadShaderReceipts() {
-  const response = await fetch('./deployment-manifest.json');
+  const response = await fetchPackage('deployment-manifest.json');
   if (!response.ok) return;
   const {assets} = await response.json();
+  usedParts('deployment-manifest.json', [shaderReceiptsPath, 'tower-llvm.wasm.gz']);
   const pin = assets[shaderReceiptsPath];
   if (!/^[a-f0-9]{64}$/.test(pin)) return;
   const registry = JSON.parse(new TextDecoder().decode(await fetchBytes('./' + shaderReceiptsPath, pin)));
@@ -59,24 +60,21 @@ export async function verifyShaderPackage(project, requests, registry, partial =
   if (!candidate || !Array.isArray(candidate.modules) || candidate.modules.length !== requests.length ||
       JSON.stringify(candidate.target) !== JSON.stringify(shaderTarget) ||
       candidate.compilerSha256 !== registry.compilerSha256) return;
-  const whole = candidate.imports ? undefined : await shaderSourceDigest(project);
-  if (!candidate.imports && candidate.sourceSha256 !== whole) return;
   const modules = [];
   for (const [i, request] of requests.entries()) {
-    const module = await verifyModule(project, request, candidate.modules[i], registry, whole);
+    const module = await verifyModule(project, request, candidate.modules[i], registry);
     if (!module && !partial) return;
     modules.push(module);
   }
   return modules;
 }
 
-async function verifyModule(project, {path, stages}, asset, registry, whole) {
+async function verifyModule(project, {path, stages}, asset, registry) {
   if (asset?.path !== path || typeof asset.wgsl !== 'string' ||
       JSON.stringify(asset.stages) !== JSON.stringify(stages)) return;
-  const symbol = stages[0].symbol;
-  if (symbol && (!Array.isArray(asset.reads) || !asset.reads.includes(stages[0].source))) return;
-  const sourceSha256 = symbol ? await shaderSourceDigest(project, asset.reads) : whole;
-  const compilerSha256 = registry.compilerSha256;
+  if (!Array.isArray(asset.reads) || !stages.every(({source}) => asset.reads.includes(source))) return;
+  const symbol = stages[0].symbol, compilerSha256 = registry.compilerSha256;
+  const sourceSha256 = await shaderSourceDigest(project, asset.reads);
   const key = await moduleKey(compilerSha256, sourceSha256, path, stages);
   if (asset.key !== key || asset.sha256 !== registry.modules[key] ||
       await textDigest(asset.wgsl) !== asset.sha256) return;

@@ -2,15 +2,8 @@ import tower;
 import library.platform;
 import {driver_parse,driver_dispose} from ..host.driver_options;
 import {DriverOptions} from ..host.driver_types;
-import library.byte_span;
 
 extern fn strlen(text: u8*): usize;
-
-// The parser looks for parts of a target's name with strstr. The recorder only knows strlen and strcmp.
-export fn strstr(text: u8*, part: u8*): u8* {
-    var at: usize;
-    return span_find(text, part, 0, &at) ? text + at : null;
-}
 
 fn emit(stream: u32, value: u8*): void {
     platform_write(stream,value,strlen(value)+1);

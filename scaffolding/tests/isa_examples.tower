@@ -176,11 +176,20 @@ fn arm64_line(line: vector(u8)*, word: u32, text: u8*): void {
     hex_unsigned(&digits[0], word, 8);
     backend_text_append(line, &digits[0], 8); backend_text(line, text);
 }
-// Bits that an operand has and that can mean nothing: a pattern that repeats can be turned by more
-// than its width.
-fn arm64_unused(form: IsaForm*): u32 {
-    foreach (var &operand in &form.operands) { if operand.kind == b'#' && isa_has("lo", operand.detail) { return 0x003f0000; } }
-    return 0;
+// Bits that an operand has and that can mean nothing. A pattern that repeats can be turned by more
+// than its width. Where the lowest bit that is set says the size of an element, the bits above it
+// are its number, if the instruction has one, and a second number has more bits than it needs.
+fn arm64_unused(form: IsaForm*, word: u32): u32 {
+    var unused: u32 = 0; var numbered = false; var copied = false;
+    var size: u32 = 1 << 16;
+    while size != 1 << 20 && (word & size) == 0 { size <<= 1; }
+    foreach (var &operand in &form.operands) {
+        if operand.kind == b'#' && isa_has("lo", operand.detail) { return 0x003f0000; }
+        if operand.kind == b'e' { numbered = true; }
+        if operand.kind == b'o' { copied = true; }
+        if operand.kind == b'x' { unused |= (size >> 16) - 1 << 11; }
+    }
+    return copied && !numbered ? 0x001f0000 & ~(size * 2 - 1) : unused;
 }
 // A random word. Some forms need many zeros or many ones, so two of four words have them.
 fn arm64_chance(tries: usize, random: u32*): u32 {
@@ -216,7 +225,7 @@ fn arm64_print_form(table: IsaTable*, form: IsaForm*, random: u32*): bool {
         }
         found++;
         for (var bit: u32 = 1; bit != 0; bit <<= 1) {
-            if ((form.mask | arm64_unused(form)) & bit) != 0 { continue; }
+            if ((form.mask | arm64_unused(form, word)) & bit) != 0 { continue; }
             other.length = 0;
             if arm64_read(table, word ^ bit, &other) != null && backend_equal(text.data, other.data) {
                 line.length = 0;

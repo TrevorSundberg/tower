@@ -1,0 +1,66 @@
+# the size of pointers does not matter
+i8 + 15f25a361ac68036
+i8 - bdc7194a43f5a96b
+i8 * 941e6e59496396d6
+i8 / 2261c8f0d42a2b2d
+i8 % 7d6d9a6c47dbcb57
+i8 & | ^ b60d74c54a5dedf6
+i8 - and ~ alone c516750a1638680f
+u8 + 15f25a361ac68036
+u8 - bdc7194a43f5a96b
+u8 * 941e6e59496396d6
+u8 / f77e8be128d3f39a
+u8 % 81ddb5f914f3adf2
+u8 & | ^ b60d74c54a5dedf6
+u8 - and ~ alone c516750a1638680f
+i16 + 121af93a09afedde
+i16 - 8b4a1d7aa2a21766
+i16 * b7c7cee00b6d2781
+i16 / 03d549a52b9bf22a
+i16 % dab30bc266d91f1a
+i16 & | ^ 60104b42b019d936
+i16 - and ~ alone ab1983496df24b36
+u16 + 121af93a09afedde
+u16 - 8b4a1d7aa2a21766
+u16 * b7c7cee00b6d2781
+u16 / 3cbde037ca0bc1f0
+u16 % 03c786d497c0b92f
+u16 & | ^ 60104b42b019d936
+u16 - and ~ alone ab1983496df24b36
+i32 + 29061f6d2450dbef
+i32 - d9f10988ca5c81dd
+i32 * 3db6e0fd9f1c69e4
+i32 / 971074e98f57461d
+i32 % 20f44a7fe5503a41
+i32 & | ^ ed1247b6b260ca03
+i32 - and ~ alone 642f0dbb9ebac109
+u32 + 29061f6d2450dbef
+u32 - d9f10988ca5c81dd
+u32 * 3db6e0fd9f1c69e4
+u32 / fee30c6157b4ec72
+u32 % 83ef2b5cab263c03
+u32 & | ^ ed1247b6b260ca03
+u32 - and ~ alone 642f0dbb9ebac109
+i64 + 580d692dfe0a66f0
+i64 - d42913fd3a659908
+i64 * 961626f522f95dae
+i64 / ae102451dfc8c987
+i64 % 53ced9405580f72f
+i64 & | ^ 3ecf853d39a74a27
+i64 - and ~ alone 8d928ba5f03a6f6f
+u64 + 580d692dfe0a66f0
+u64 - d42913fd3a659908
+u64 * 961626f522f95dae
+u64 / 3f0c158893bdf7f6
+u64 % b8b7e647d82e62cf
+u64 & | ^ 3ecf853d39a74a27
+u64 - and ~ alone 8d928ba5f03a6f6f
+-2
+-1
+-2
+4
+true
+-128
+18446744073709551615
+-9223372036854775808
+65535

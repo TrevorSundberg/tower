@@ -1,5 +1,6 @@
 import tower;
 import execution_transcript;
+import execution_random_rows;
 import execution_rows;
 // Compile the semantic fixtures with the independent oracle on native
 // and WASI so they stay outside the interpreter suite's semantic budget.
@@ -8,7 +9,9 @@ import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.foundation_meaning;
 import .compiler.foundation_memory;
+import .compiler.interpreter_types;
 import .library.bytes_types;
+import .library.work_vector_types;
 import .library.bytes_interface;
 
 extern fn strlen(value: u8*): usize;
@@ -126,6 +129,11 @@ fn meaning_difference(m: Meaning*, graph: ExecutionTranscript*): u8* {
 }
 
 export fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void {
+    check_foundation_meaning(root, width, fuel, graph);
+    check_row_transcript(root, width, fuel, graph, meaning_fixture_call);
+}
+// Without the rows, whose evaluator takes long for a program with many steps.
+export fn check_foundation_meaning(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void {
     var m: Meaning = default;
     defer meaning_close(&m);
     m.foreign = meaning_fixture_call;
@@ -144,7 +152,10 @@ export fn check_foundation_transcript(root: void*, width: usize, fuel: usize, gr
         puts(graph.error ?? "No graph error");
         exit(1);
     }
-    check_row_transcript(root, width, fuel, graph, meaning_fixture_call);
+}
+
+export fn check_random_rows(root: void*, width: usize, m: IMState*, output: work_vector(u8)*, error: work_vector(u8)*): void {
+    random_rows_tests(root, width, m, output, error, meaning_fixture_call);
 }
 
 // Each rejected access gets a private diagnostic record. The shared guest

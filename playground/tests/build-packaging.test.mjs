@@ -301,3 +301,66 @@ test('deployment bundles remove stale backends, require complete packs and check
     await rm(fixture, {recursive:true, force:true});
   }
 });
+
+test('a check of the site depends on the files that its pages asked for and the parts that they used', async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'tower-serve-')), saved = {...process.env};
+  const files = {
+    'site/app.js':'app', 'site/other.js':'other', 'site/builtins.json':'["library/used","library/other"]',
+    'site/library/used.tower':'used', 'site/library/other.tower':'other',
+    'site/builtin-sources.json':'{"library/used":"used","library/other":"other"}',
+    'site/examples.json':'[{"id":"example:used"},{"id":"example:other"}]', 'site/deployment-manifest.json':'{"assets":{}}',
+    'examples/examples/example-used.json':'{"id":"example:used"}', 'examples/examples/example-other.json':'{"id":"example:other"}',
+  };
+  let servers = 0;
+  // What one server writes down. `pages` stands for the pages of a check, and for those who listen to them.
+  async function listed(pages) {
+    const {default:start} = await import('../scripts/serve.mjs?' + servers++), stop = await start(), url = process.env.TOWER_TEST_URL + '/';
+    try {
+      await pages({
+        load:async (name, parts) => (await fetch(url + name, {headers:parts === undefined ? {} : {'tower-parts':parts}})).text(),
+        say:(...message) => fetch(url + 'tower-tests/used-parts', {method:'POST', body:JSON.stringify(message)}),
+      });
+    } finally { await stop(); }
+    const rule = await readFile(process.env.TOWER_DEPFILE, 'utf8');
+    await rm(process.env.TOWER_DEPFILE);
+    return rule.trim().split(' \\\n  ').slice(1).map(file => path.relative(folder, file).replaceAll('\\', '/'));
+  }
+  try {
+    for (const [name, text] of Object.entries(files)) {
+      await mkdir(path.dirname(path.join(folder, name)), {recursive:true});
+      await writeFile(path.join(folder, name), text);
+    }
+    Object.assign(process.env, {TOWER_SITE:path.join(folder, 'site'), TOWER_SITE_PARTS:path.join(folder, 'examples'), TOWER_DEPFILE:path.join(folder, 'list.d')});
+    // A page says that it loads the library, and later what it has used. A test names an example with its request.
+    const used = ['examples/examples/example-used.json', 'site/app.js', 'site/builtins.json', 'site/library/used.tower', 'site/missing.js'];
+    assert.deepEqual(await listed(async ({load, say}) => {
+      await load('app.js');
+      await load('missing.js');
+      await say('builtin-sources.json');
+      await load('builtin-sources.json');
+      await say('builtin-sources.json', 'library/used');
+      await load('examples.json', 'example:used');
+    }), used);
+    // Somebody beside it loads the same file and doesn't say what he uses.
+    assert.deepEqual(await listed(async ({load, say}) => {
+      await say('builtin-sources.json');
+      await load('builtin-sources.json');
+      await say('builtin-sources.json', 'library/used');
+      await load('builtin-sources.json');
+    }), ['site/builtin-sources.json']);
+    await assert.rejects(listed(({say}) => say('unknown.json', 'part')), /did not understand/);
+    // `check --strict` gives the server only the files of the list.
+    for (const name of Object.keys(files)) if (!used.includes(name)) await rm(path.join(folder, name));
+    await listed(async ({load}) => {
+      assert.deepEqual(JSON.parse(await load('builtin-sources.json', '')), {'library/used':'used', 'library/other':'Nobody said that the check reads this module.'});
+      assert.equal(await load('examples.json', ''), '[{"id":"example:used"}]');
+      const {assets} = JSON.parse(await load('deployment-manifest.json', ''));
+      assert.deepEqual(Object.keys(assets).sort(), ['app.js', 'builtins.json', 'library/used.tower']);
+      assert.equal(assets['app.js'], createHash('sha256').update('app').digest('hex'));
+    });
+  } finally {
+    for (const name of ['TOWER_SITE', 'TOWER_SITE_PARTS', 'TOWER_DEPFILE', 'TOWER_TEST_URL'])
+      if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name];
+    await rm(folder, {recursive:true, force:true});
+  }
+});

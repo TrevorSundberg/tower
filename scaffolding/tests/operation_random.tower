@@ -16,13 +16,21 @@ import .library.work_vector_types;
 //     var r: RandomRows = default; defer random_rows_dispose(&r);
 //     r.random.seed(seed, 0);
 //     random_rows(&r, 100, 8, &body);      // about 100 rows for pointers of 8 bytes
+//
+// With a `program`, they can run. See there.
 struct RandomRows {
+    program: RandomProgram*; function: RandomFunction*;   // Null for functions that nobody runs.
+    takes: RandomKinds;
     writer: BodyWriter;
     random: Random;
     pointer_bytes: u32;
     entities: Entity[6];          // Only their addresses count.
     record: u32;                  // The number of the type of a struct.
     values: vector(u32);          // The rows whose values can be used now.
+    used: vector(bool);           // Of each row, whether another one has its value. Only for functions that can run.
+    areas: vector(RandomArea);    // Memory that these rows lead to, if they can run.
+    lasting_areas: vector(RandomArea);
+    starting: bool;               // Nothing has jumped yet.
     variables: vector(u32);       // Variables whose address only loads and stores may use.
     lasting: vector(u32);         // Which of both can be used behind a label, too.
     lasting_variables: vector(u32);
@@ -31,7 +39,6 @@ struct RandomRows {
     label_rows: vector(u32);      // The labels that stand there already.
     jumps: vector(BodyJump);
     returns: RandomKinds;
-    stuck: bool;                  // No row can end this function correctly. Then a new one begins.
     facts: OpFacts[OpCodeCount];
     plain: vector(OpCode);        // Those of which the table says all that a row needs,
     stops: vector(OpCode);        // and those of them that never go on.
@@ -41,22 +48,49 @@ struct RandomKinds { count: u32; types: u16[3]; }
 // Something that has begun and has not ended.
 struct RandomStretch {
     first: u32; code: OpCode;
-    values: usize; variables: usize;       // How many there were before.
+    values: usize; variables: usize; areas: usize;   // How many there were before.
     takes: RandomKinds; gives: RandomKinds;
     given: bool;                           // A row hands the results over.
     divided: bool;                         // Its else or its last case is there.
+    reached: bool;                         // Something goes on behind it.
+    waits: bool;                           // The next row that never goes on has to go there.
 }
+
+// What functions need that somebody wants to run. All of them belong to one program, whose checked
+// form has these entities. Then every pointer leads to a value of its type that somebody has
+// written, and the program comes to an end: each round of a loop, each label and each call takes 1
+// from `fuel`, and when nothing is left, the functions return. Only what may trap by the rules
+// does so, and not too often.
+struct RandomProgram {
+    fuel: Entity*;                       // A variable of the module with 4 bytes.
+    text: Entity*;                       // A text for traps.
+    arrays: Entity*[OpClassCount];       // For each simple class an array of the module with RandomElements elements.
+    signatures: vector(RandomSignature);
+    functions: vector(RandomFunction);
+}
+struct RandomSignature { symbol: Entity*; takes: RandomKinds; gives: RandomKinds; }
+struct RandomFunction {
+    symbol: Entity*; takes: RandomKinds; gives: RandomKinds;
+    outside: bool;
+    // The program's own code: how much memory the variables of the module take. It gives the program its fuel.
+    module_bytes: u64;
+}
+var RandomElements: u32 = 8;
+// Values of one class, one after the other.
+struct RandomArea { address: u32; class: OpClass; count: u32; }
+// The types of simple classes stand from 1 on, and the pointers to them from OpTypeFirst on.
+var RandomClasses: u32 = convert(u32, OpClass.F64);
 
 fn random_rows_dispose(r: RandomRows*): void {
     body_writer_dispose(&r.writer);
-    r.values.dispose(); r.variables.dispose(); r.lasting.dispose(); r.lasting_variables.dispose();
+    r.areas.dispose(); r.lasting_areas.dispose();
+    r.values.dispose(); r.used.dispose(); r.variables.dispose(); r.lasting.dispose(); r.lasting_variables.dispose();
     r.open.dispose(); r.labels.dispose(); r.label_rows.dispose(); r.jumps.dispose(); r.plain.dispose(); r.stops.dispose();
 }
 fn random_rows(r: RandomRows*, rows: u32, pointer_bytes: u32, body: Body*): void {
     if r.plain.length == 0 { random_codes(r); }
     r.pointer_bytes = pointer_bytes;
     random_function(r, rows);
-    while r.stuck { random_function(r, rows); }
     if body_finish(&r.writer, body) != WorkBudgetError.None { trap("The writer refuses a random function", 0); }
 }
 
@@ -66,25 +100,27 @@ fn random_codes(r: RandomRows*): void {
         var facts = operation_facts(code);
         r.facts[i] = facts;
         if code == OpCode.None || code == OpCode.Param || code == OpCode.Result || code == OpCode.Local || code == OpCode.Call || (facts.effects & OpRegion) != 0 { continue; }
+        if r.program != null && (i > convert(u32, OpCode.Bits) && code != OpCode.Print) { continue; }
         if (facts.effects & OpLeaves) == 0 { r.plain.push(code); }
         else if code != OpCode.Leave && code != OpCode.Next && code != OpCode.Jump && code != OpCode.Return { r.stops.push(code); }
     }
 }
 fn random_function(r: RandomRows*, rows: u32): void {
     var writer = &r.writer;
-    r.stuck = false;
     r.values.length = 0; r.variables.length = 0; r.lasting.length = 0; r.lasting_variables.length = 0;
+    r.used.length = 0;
     r.open.length = 0; r.labels.length = 0; r.label_rows.length = 0; r.jumps.length = 0;
+    r.areas.length = 0; r.lasting_areas.length = 0;
     body_begin(writer, rows);
     random_types(r);
-    random_kinds(r, &r.returns);
+    if r.program == null { random_kinds(r, &r.returns); }
     for (var i = r.random.below(4); i != 0; i--) { var kinds: RandomKinds; random_kinds(r, &kinds); r.labels.push(kinds); }
-    var parameters: RandomKinds; random_kinds(r, &parameters);
-    random_parameters(r, OpCode.Param, &parameters);
+    if r.program == null { random_kinds(r, &r.takes); }
+    random_parameters(r, OpCode.Param, &r.takes);
     random_take(&r.lasting, &r.values);
-    while writer.ops.length < rows && !r.stuck { random_statement(r); }
-    while r.open.length != 0 && !r.stuck { random_end(r); }
-    if r.stuck { return; }
+    if r.program != null { random_start(r); }
+    while writer.ops.length < rows { random_statement(r); }
+    while r.open.length != 0 { random_end(r); }
     if !writer.left { random_leave(r); }
     while r.label_rows.length != r.labels.length { random_label(r); random_leave(r); }
     foreach (var &jump in &r.jumps) { body_target(writer, jump.row, r.label_rows.data[jump.label]); }
@@ -95,6 +131,7 @@ fn random_take(to: vector(u32)*, from: vector(u32)*): void { foreach (var value 
 fn random_types(r: RandomRows*): void {
     var writer = &r.writer;
     var word = r.pointer_bytes;
+    if r.program != null { random_run_types(r); return; }
     var symbol = body_symbol(writer, &r.entities[0]);
     r.record = convert(u32, body_type(writer, {class: OpClass.Struct, scalar: OpClass.Struct, symbol: symbol, bytes: 16, alignment: 8, ..default}));
     body_type(writer, {class: OpClass.Pointer, scalar: OpClass.Struct, pointers: 1, symbol: symbol, bytes: 16, alignment: 8, ..default});
@@ -108,6 +145,7 @@ fn random_types(r: RandomRows*): void {
 fn random_class(r: RandomRows*, type: u32): OpClass { return operation_class(r.writer.types.data, type); }
 // The type of a value of one of these kinds.
 fn random_type(r: RandomRows*, takes: u8): u16 {
+    if r.program != null { return random_run_type(r, takes); }
     loop {
         var type = r.random.below(OpTypeFirst + convert(u32, r.writer.types.length));
         if (type < OpClassCount || type >= OpTypeFirst) && (operation_takes(random_class(r, type)) & takes) != 0 { return convert(u16, type); }
@@ -130,7 +168,7 @@ fn random_add(r: RandomRows*, op: Op): u32 {
     if op.type != 0 {
         var values = op.code == OpCode.Local && op.b == 0 ? &r.variables : &r.values;
         values.push(row);
-        if op.code == OpCode.Local && r.open.length == 0 { values = op.b == 0 ? &r.lasting_variables : &r.lasting; values.push(row); }
+        if op.code == OpCode.Local && r.open.length == 0 && (r.program == null || r.starting) { values = op.b == 0 ? &r.lasting_variables : &r.lasting; values.push(row); }
         if r.random.below(4) == 0 { body_name(&r.writer, row, r.random.below(2) == 0 ? "total" : "left"); }
     }
     return row;
@@ -149,6 +187,8 @@ fn random_value(r: RandomRows*, class: OpClass): u32 {
     }
     return random_constant(r, class);
 }
+// The same for a type. Functions that can run distinguish between pointers.
+fn random_typed(r: RandomRows*, type: u16): u32 { return r.program == null ? random_value(r, random_class(r, convert(u32, type))) : random_run_value(r, type); }
 fn random_constant(r: RandomRows*, class: OpClass): u32 {
     var constant: OpConstant = {type: convert(u16, class), kind: OpConstantKind.Number, ..default};
     var bytes = operation_bytes(class, r.pointer_bytes);
@@ -173,15 +213,19 @@ fn random_constant(r: RandomRows*, class: OpClass): u32 {
 }
 fn random_list(r: RandomRows*, kinds: RandomKinds*): u32 {
     var values: u32[3];
-    for (var i: u32 = 0 .. kinds.count) { values[i] = random_value(r, random_class(r, kinds.types[i])); }
+    for (var i: u32 = 0 .. kinds.count) { values[i] = random_typed(r, kinds.types[i]); }
     return body_list(&r.writer, &values[0], kinds.count);
 }
 
 fn random_statement(r: RandomRows*): void {
     if r.writer.left {
-        if r.open.length != 0 { random_end(r); } else if r.label_rows.length < r.labels.length { random_label(r); } else { r.stuck = true; }
+        if r.open.length != 0 { random_end(r); return; }
+        // Nobody jumps to a label that comes only now. What stands behind it is checked and written all the same.
+        if r.label_rows.length == r.labels.length { r.labels.push({count: 0, ..default}); }
+        random_label(r);
         return;
     }
+    if r.program != null { random_run_statement(r); return; }
     var kind = r.random.below(20);
     if kind < 2 && r.open.length < 12 { random_begin(r); }
     else if kind == 2 && r.open.length != 0 { if r.random.below(3) == 0 { random_leave(r); } else { random_end(r); } }
@@ -263,9 +307,11 @@ fn random_begin(r: RandomRows*): void {
     if next.code == OpCode.If { op.a = random_value(r, OpClass.Bool); }
     if next.code == OpCode.Switch { op.a = random_value(r, random_class(r, convert(u32, random_type(r, OpTakesBool | OpTakesInteger)))); }
     next.first = random_add(r, op);
-    next.values = r.values.length; next.variables = r.variables.length;
+    next.values = r.values.length; next.variables = r.variables.length; next.areas = r.areas.length;
+    next.waits = next.gives.count != 0 || (next.code == OpCode.Loop || next.code == OpCode.Block) && r.random.below(8) != 0;
     r.open.push(next);
     random_parameters(r, OpCode.Param, &next.takes);
+    if next.code == OpCode.Loop && r.program != null { random_take_fuel(r); }
     if next.code == OpCode.Switch { random_case(r); }
 }
 // The next part of a switch: up to three numbers, or none for the last one.
@@ -274,13 +320,21 @@ fn random_case(r: RandomRows*): void {
     var class = random_class(r, convert(u32, random_value_type(r, r.writer.ops.data[first].a)));
     var values: u32[3]; var count: u32 = 0;
     for (var tries = r.random.below(4); tries != 0; tries--) {
-        var value = body_constant(&r.writer, {bits: convert(u64, r.random.below(class == OpClass.Bool ? 2 : 100)), type: convert(u16, class), kind: OpConstantKind.Number, ..default});
+        var number = convert(u64, r.random.below(class == OpClass.Bool ? 2 : r.program == null ? 100 : 4));
+        var value = r.program != null && r.random.below(8) == 0 ? random_constant(r, class) : body_constant(&r.writer, {bits: number, type: convert(u16, class), kind: OpConstantKind.Number, ..default});
+        if r.writer.constants.data[value & ~OpConstantBit].kind != OpConstantKind.Number { continue; }
         var known = random_has_case(r, first, value);
         for (var i: u32 = 0 .. count) { known ||= values[i] == value; }
         if !known { values[count++] = value; }
     }
     random_add(r, {code: OpCode.Case, a: body_list(&r.writer, &values[0], count), b: count, ..default});
-    r.open.data[r.open.length - 1].divided = count == 0;
+    random_last_part(r, count == 0);
+}
+// The innermost part begins, and maybe it is the last one. If nothing goes on behind all of them yet, mostly this one does.
+fn random_last_part(r: RandomRows*, last: bool): void {
+    var open = &r.open.data[r.open.length - 1];
+    open.divided = last;
+    if last && !open.reached && r.random.below(8) != 0 { open.waits = true; }
 }
 // Whether the switch that is open since `first` has a case for this value.
 fn random_has_case(r: RandomRows*, first: u32, value: u32): bool {
@@ -298,36 +352,44 @@ fn random_has_case(r: RandomRows*, first: u32, value: u32): bool {
 // Ends the innermost part, and the whole stretch if no other part follows.
 fn random_end(r: RandomRows*): void {
     var open = &r.open.data[r.open.length - 1];
+    if !r.writer.left && open.code != OpCode.Loop { open.reached = true; }
+    if !r.writer.left && open.code == OpCode.Loop && r.program != null && r.random.below(4) != 0 { random_rounds(r, open); }
     if !r.writer.left && (open.gives.count != 0 || open.code == OpCode.Loop) { random_leave(r); }
     r.values.length = open.values; r.variables.length = open.variables;
+    if r.program != null { r.areas.length = open.areas; }
     if open.code == OpCode.If && !open.divided && (open.gives.count != 0 || r.random.below(2) == 0) {
-        open.divided = true;
         random_add(r, {code: OpCode.Else, ..default});
+        random_last_part(r, true);
         return;
     }
     if open.code == OpCode.Switch && !open.divided { random_case(r); return; }
     var last = *open;
     r.open.length--;
-    if last.gives.count != 0 && !last.given { r.stuck = true; return; }
     random_add(r, {code: OpCode.End, type: last.gives.count == 1 ? last.gives.types[0] : 0, b: last.gives.count, ..default});
     if last.gives.count > 1 { random_parameters(r, OpCode.Result, &last.gives); }
 }
-// A row that never goes on. If the innermost stretch still waits for its results, it gets them.
+// A row that never goes on. If a part waits for that, it goes there. So every part gets its results, and little
+// of a function can never run.
 fn random_leave(r: RandomRows*): void {
+    r.starting = false;
     var depth = convert(u32, r.open.length);
     if depth != 0 {
-        var last = &r.open.data[depth - 1];
-        var at = last.gives.count != 0 && !last.given ? depth - 1 : r.random.below(depth + 1);
+        var at = r.random.below(depth + 1); var waits = false;
+        for (var i = depth; i != 0 && !waits; i--) { if r.open.data[i - 1].waits { at = i - 1; waits = true; } }
         if at != depth {
             var open = &r.open.data[at];
-            var again = open.code == OpCode.Loop && (open.given || open.gives.count == 0) && r.random.below(2) == 0;
+            var again = !waits && open.code == OpCode.Loop && r.random.below(2) == 0;
             var kinds = again ? &open.takes : &open.gives;
-            if !again { open.given = true; }
+            if !again { open.given = true; open.reached = true; open.waits = false; }
             random_add(r, {code: again ? OpCode.Next : OpCode.Leave, a: random_list(r, kinds), b: kinds.count, c: open.first, ..default});
             return;
         }
     }
     var kind = r.random.below(3);
+    if r.program != null && kind == 0 {
+        if r.random.below(16) == 0 { random_trap(r); return; }
+        kind = 2;
+    }
     if kind == 0 { random_row(r, r.stops.data[r.random.below(convert(u32, r.stops.length))]); }
     else if kind == 1 && r.labels.length != 0 {
         var label = r.random.below(convert(u32, r.labels.length));
@@ -340,6 +402,415 @@ fn random_label(r: RandomRows*): void {
     if !r.writer.left && kinds.count != 0 { random_leave(r); }
     r.values.length = 0; r.variables.length = 0;
     random_take(&r.values, &r.lasting); random_take(&r.variables, &r.lasting_variables);
+    r.areas.length = 0;
+    foreach (var &area in &r.lasting_areas) { r.areas.push(*area); }
     r.label_rows.push(random_add(r, {code: OpCode.Label, a: kinds.count, ..default}));
     random_parameters(r, OpCode.Param, kinds);
+    if r.program != null { random_take_fuel(r); }
+}
+
+// ---- Functions that can run
+
+fn random_rows_of(r: RandomRows*, function: RandomFunction*, rows: u32, pointer_bytes: u32, body: Body*): void {
+    r.function = function; r.takes = function.takes; r.returns = function.gives;
+    random_rows(r, rows, pointer_bytes, body);
+}
+// Pointers to all simple classes in their order, then the signatures, then a struct.
+fn random_run_types(r: RandomRows*): void {
+    var writer = &r.writer;
+    for (var class: u32 = 1; class <= RandomClasses; class++) {
+        var bytes = operation_bytes(convert(OpClass, class), r.pointer_bytes);
+        body_type(writer, {class: OpClass.Pointer, scalar: convert(OpClass, class), pointers: 1, bytes: convert(u64, bytes), alignment: bytes, ..default});
+    }
+    foreach (var &signature in &r.program.signatures) {
+        body_type(writer, {class: OpClass.Function, scalar: OpClass.Function, symbol: body_symbol(writer, signature.symbol), bytes: convert(u64, r.pointer_bytes), alignment: r.pointer_bytes, ..default});
+    }
+    r.record = convert(u32, body_type(writer, {class: OpClass.Struct, scalar: OpClass.Struct, symbol: body_symbol(writer, &r.entities[0]), bytes: 16, alignment: 8, ..default}));
+}
+fn random_pointer(class: OpClass): u16 { return convert(u16, OpTypeFirst - 1 + convert(u32, class)); }
+fn random_simple(r: RandomRows*): OpClass { return convert(OpClass, 1 + r.random.below(RandomClasses)); }
+// Mostly a simple one.
+fn random_run_type(r: RandomRows*, takes: u8): u16 {
+    var all = OpTypeFirst + RandomClasses + convert(u32, r.program.signatures.length);
+    loop {
+        var type = r.random.below(4) == 0 ? OpTypeFirst + r.random.below(all - OpTypeFirst) : convert(u32, random_simple(r));
+        if (operation_takes(random_class(r, type)) & takes) != 0 { return convert(u16, type); }
+    }
+}
+fn random_number(r: RandomRows*, class: OpClass, number: u64): u32 { return body_constant(&r.writer, {bits: number, type: convert(u16, class), kind: OpConstantKind.Number, ..default}); }
+fn random_run_value(r: RandomRows*, type: u16): u32 {
+    var class = random_class(r, convert(u32, type));
+    // Mostly one that the program has computed. The search begins anywhere.
+    var known = convert(u32, r.values.length);
+    var tries = known == 0 || r.random.below(8) == 0 ? 0 : known < 64 ? known : 64;
+    var start = tries == 0 ? 0 : r.random.below(known);
+    for (var i: u32 = 0 .. tries) {
+        var value = r.values.data[(start + i) % known];
+        if random_value_type(r, value) != type { continue; }
+        // Who reads rows treats a value with one user in a way of its own, so many of them have only one.
+        while r.used.length <= convert(usize, value) { r.used.push(false); }
+        if r.used.data[value] && r.random.below(4) != 0 { continue; }
+        r.used.data[value] = true;
+        return value;
+    }
+    var writer = &r.writer;
+    if class == OpClass.Pointer {
+        var element = r.writer.types.data[convert(u32, type) - OpTypeFirst].scalar;
+        var place = r.random.below(RandomElements) * operation_bytes(element, r.pointer_bytes);
+        return body_constant(writer, {bits: convert(u64, place), symbol: body_symbol(writer, r.program.arrays[convert(u32, element)]), type: type, kind: OpConstantKind.Variable});
+    }
+    if class == OpClass.Function {
+        var signature = &r.program.signatures.data[convert(u32, type) - OpTypeFirst - RandomClasses];
+        var count = convert(u32, r.program.functions.length);
+        var first = r.random.below(count);
+        // A call of no function ends the program, so that is rare.
+        for (var i: u32 = 0; i < count && r.random.below(500) != 0; i++) {
+            var function = &r.program.functions.data[(first + i) % count];
+            if random_same_kinds(&function.takes, &signature.takes) && random_same_kinds(&function.gives, &signature.gives) { return random_function_value(r, function); }
+        }
+        return random_number(r, class, 0);
+    }
+    if class == OpClass.F32 || class == OpClass.F64 {
+        // Small numbers with and without a fraction, and only sometimes any bits.
+        if r.random.below(6) == 0 { return random_constant(r, class); }
+        var number = convert(f64, r.random.below(17)) * 0.5 - 2.0;
+        return random_number(r, class, class == OpClass.F64 ? bits(u64, number) : bits(u32, convert(f32, number)));
+    }
+    return random_constant(r, class);
+}
+fn random_same_kinds(a: RandomKinds*, b: RandomKinds*): bool {
+    if a.count != b.count { return false; }
+    for (var i: u32 = 0 .. a.count) { if a.types[i] != b.types[i] { return false; } }
+    return true;
+}
+fn random_function_value(r: RandomRows*, function: RandomFunction*): u32 {
+    return body_constant(&r.writer, {symbol: body_symbol(&r.writer, function.symbol), type: convert(u16, OpClass.Function), kind: function.outside ? OpConstantKind.Host : OpConstantKind.Function, ..default});
+}
+
+// Before anything can jump: what can be used behind every label.
+fn random_start(r: RandomRows*): void {
+    r.starting = true;
+    if r.function.module_bytes != 0 {
+        var writer = &r.writer;
+        writer.frame_bytes = r.function.module_bytes;
+        for (var class: u32 = 1; class <= RandomClasses; class++) {
+            random_fill(r, random_array(r, convert(OpClass, class)), convert(OpClass, class), RandomElements * operation_bytes(convert(OpClass, class), r.pointer_bytes));
+        }
+        random_give_fuel(r);
+    }
+    // What a function gets is seen at the end of the program: most of it goes into the arrays.
+    for (var i: u32 = 0 .. r.takes.count) {
+        var class = convert(u32, r.takes.types[i]);
+        if class > RandomClasses || r.random.below(3) == 0 { continue; }
+        var element = convert(u64, r.random.below(RandomElements) * operation_bytes(convert(OpClass, class), r.pointer_bytes));
+        var place = body_constant(&r.writer, {bits: element, symbol: body_symbol(&r.writer, r.program.arrays[class]), type: random_pointer(convert(OpClass, class)), kind: OpConstantKind.Variable});
+        random_add(r, {code: OpCode.Store, a: place, b: r.lasting.data[i], ..default});
+    }
+    for (var i = r.random.below(3); i != 0; i--) { random_variables(r); }
+    for (var i = r.random.below(3); i != 0; i--) { random_area(r, true); }
+    foreach (var &area in &r.areas) { r.lasting_areas.push(*area); }
+    r.starting = false;
+    random_take_fuel(r);
+    // The program's own code calls every function before anything can leave. Each of them gets enough to run,
+    // also if another one goes around until nothing is left.
+    if r.function.module_bytes != 0 { foreach (var &function in &r.program.functions) { random_give_fuel(r); random_plain_call(r, function); } }
+    if r.function.module_bytes != 0 { random_give_fuel(r); }
+}
+// Mostly a call gets only a quarter of what is left. So what stands behind it still runs, and a loop goes around.
+fn random_call_of(r: RandomRows*, function: RandomFunction*): void {
+    var rest = random_share_fuel(r);
+    random_plain_call(r, function);
+    if rest != 0 { random_add(r, {code: OpCode.Store, a: random_fuel(r), b: rest, ..default}); }
+}
+fn random_plain_call(r: RandomRows*, function: RandomFunction*): void {
+    random_add(r, {code: OpCode.Call, type: function.gives.count == 1 ? function.gives.types[0] : 0, a: random_function_value(r, function), b: random_list(r, &function.takes), c: function.takes.count});
+    if function.gives.count > 1 { random_parameters(r, OpCode.Result, &function.gives); }
+}
+fn random_fuel(r: RandomRows*): u32 {
+    return body_constant(&r.writer, {symbol: body_symbol(&r.writer, r.program.fuel), type: random_pointer(OpClass.U32), kind: OpConstantKind.Variable, ..default});
+}
+// So many calls, labels and rounds of loops can begin from here on.
+fn random_give_fuel(r: RandomRows*): void {
+    random_add(r, {code: OpCode.Store, a: random_fuel(r), b: random_number(r, OpClass.U32, convert(u64, 4 + r.random.below(60))), ..default});
+}
+// What stays for the caller, or 0 if the call gets everything.
+fn random_share_fuel(r: RandomRows*): u32 {
+    if r.random.below(8) == 0 { return 0; }
+    var type = convert(u16, OpClass.U32); var fuel = random_fuel(r);
+    var left = random_add(r, {code: OpCode.Load, type: type, a: fuel, ..default});
+    var part = random_add(r, {code: OpCode.ShiftRight, type: type, a: left, b: random_number(r, OpClass.U32, 2), ..default});
+    var rest = random_add(r, {code: OpCode.Sub, type: type, a: left, b: part, ..default});
+    random_add(r, {code: OpCode.Store, a: fuel, b: part, ..default});
+    return rest;
+}
+// Returns when nothing is left.
+fn random_take_fuel(r: RandomRows*): void {
+    var fuel = random_fuel(r);
+    var left = random_add(r, {code: OpCode.Load, type: convert(u16, OpClass.U32), a: fuel, ..default});
+    var empty = random_add(r, {code: OpCode.Eq, type: convert(u16, OpClass.Bool), a: left, b: random_number(r, OpClass.U32, 0), ..default});
+    random_add(r, {code: OpCode.If, a: empty, ..default});
+    random_add(r, {code: OpCode.Return, a: random_list(r, &r.returns), b: r.returns.count, ..default});
+    random_add(r, {code: OpCode.End, ..default});
+    left = random_add(r, {code: OpCode.Sub, type: convert(u16, OpClass.U32), a: left, b: random_number(r, OpClass.U32, 1), ..default});
+    random_add(r, {code: OpCode.Store, a: fuel, b: left, ..default});
+}
+fn random_trap(r: RandomRows*): void {
+    var writer = &r.writer;
+    var text = body_constant(writer, {symbol: body_symbol(writer, r.program.text), type: random_pointer(OpClass.U8), kind: OpConstantKind.Text, ..default});
+    random_add(r, {code: OpCode.Trap, a: text, b: random_number(r, OpClass.USize, convert(u64, r.random.below(1000))), ..default});
+}
+
+fn random_run_statement(r: RandomRows*): void {
+    var kind = r.random.below(31);
+    if kind < 3 && r.open.length < 8 { random_begin(r); }
+    else if (kind == 3 || kind > 27) && r.open.length != 0 { random_end(r); }
+    else if kind < 5 { random_maybe_leave(r); }
+    else if kind == 5 && r.open.length == 0 && r.label_rows.length < r.labels.length && r.random.below(4) == 0 { random_leave(r); }
+    else if kind == 6 { random_variables(r); }
+    else if kind == 7 { random_area(r, false); }
+    else if kind == 8 { random_fields(r); }
+    else if kind < 11 { random_element(r); }
+    else if kind < 14 { random_access(r); }
+    else if kind == 14 { random_move(r); }
+    else if kind == 15 { random_heap(r); }
+    else if kind == 16 || kind > 25 { random_run_call(r); }
+    else { random_run_row(r, r.plain.data[r.random.below(convert(u32, r.plain.length))]); }
+}
+// The innermost loop begins again until the fuel can be divided by 4. So its rows run more than once, and what
+// stands behind the loop runs as well.
+fn random_rounds(r: RandomRows*, open: RandomStretch*): void {
+    var left = random_add(r, {code: OpCode.Load, type: convert(u16, OpClass.U32), a: random_fuel(r), ..default});
+    left = random_add(r, {code: OpCode.And, type: convert(u16, OpClass.U32), a: left, b: random_number(r, OpClass.U32, 3), ..default});
+    random_add(r, {code: OpCode.If, a: random_add(r, {code: OpCode.Ne, type: convert(u16, OpClass.Bool), a: left, b: random_number(r, OpClass.U32, 0), ..default}), ..default});
+    random_add(r, {code: OpCode.Next, a: random_list(r, &open.takes), b: open.takes.count, c: open.first, ..default});
+    random_add(r, {code: OpCode.End, ..default});
+}
+// A way out of something, or into its next round, behind a condition.
+fn random_maybe_leave(r: RandomRows*): void {
+    random_add(r, {code: OpCode.If, a: random_run_value(r, convert(u16, OpClass.Bool)), ..default});
+    // Nothing behind it can use what stands inside.
+    var before = r.values.length;
+    random_leave(r);
+    r.values.length = before;
+    random_add(r, {code: OpCode.End, ..default});
+}
+fn random_run_row(r: RandomRows*, code: OpCode): void {
+    var facts = &r.facts[convert(u32, code)];
+    var fields: OpField[3] = {facts.a, facts.b, facts.c};
+    var values: u32[3] = default;
+    var type: u16 = 0;
+    for (var i: usize = 0 .. 3) {
+        if fields[i].takes == 0 { continue; }
+        if (facts.rules & OpAlike) == 0 || i == 0 || code == OpCode.Select && i == 1 { type = random_run_type(r, fields[i].takes); }
+        if code == OpCode.Print { while random_class(r, convert(u32, type)) == OpClass.Function { type = random_run_type(r, OpTakesAny); } }
+        values[i] = random_run_value(r, type);
+    }
+    var class = random_class(r, convert(u32, type));
+    var op: Op = {code: code, type: facts.gives == OpGives.Bool ? convert(u16, OpClass.Bool) : type, a: values[0], b: values[1], c: values[2]};
+    if facts.gives == OpGives.Nothing { op.type = 0; }
+    if facts.gives == OpGives.LikeA { op.type = random_value_type(r, op.a); }
+    var number = (operation_takes(class) & OpTakesInteger) != 0;
+    var careful = r.random.below(8) != 0;
+    if (code == OpCode.Div || code == OpCode.Rem) && number && careful {
+        // A divisor from 1 to 7.
+        var low_bits = random_add(r, {code: OpCode.And, type: type, a: op.b, b: random_number(r, class, 7), ..default});
+        op.b = random_add(r, {code: OpCode.Or, type: type, a: low_bits, b: random_number(r, class, 1), ..default});
+    } else if code == OpCode.Convert {
+        op.type = random_run_type(r, OpTakesBool | OpTakesNumber);
+        var result = random_class(r, convert(u32, op.type));
+        // Most floats fit into no whole number.
+        if (operation_takes(class) & OpTakesFloat) != 0 && (operation_takes(result) & OpTakesInteger) != 0 && careful { op.type = type; }
+        if number && careful { op.a = random_add(r, {code: OpCode.And, type: type, a: op.a, b: random_number(r, class, 63), ..default}); }
+    } else if code == OpCode.Bits {
+        // No pointer, function or bool comes from other bits.
+        if class == OpClass.Bool { op.type = convert(u16, r.random.below(2) == 0 ? OpClass.U8 : OpClass.Bool); }
+        else {
+            var bytes = operation_bytes(class, r.pointer_bytes);
+            loop {
+                op.type = convert(u16, random_simple(r));
+                if convert(u32, op.type) != convert(u32, OpClass.Bool) && operation_bytes(random_class(r, convert(u32, op.type)), r.pointer_bytes) == bytes { break; }
+            }
+        }
+    }
+    random_add(r, op);
+}
+
+// A variable of the function. Only loads and stores use its address.
+fn random_place(r: RandomRows*, type: u16, leaves: u32): u32 {
+    var entry = &r.writer.types.data[convert(u32, type) - OpTypeFirst];
+    var align = convert(u64, entry.alignment);
+    var place = (r.writer.frame_bytes + align - 1) / align * align;
+    r.writer.frame_bytes = place + entry.bytes;
+    return random_add(r, {code: OpCode.Local, type: type, a: convert(u32, place), b: leaves, ..default});
+}
+// The type of an address of such a value, and the other way around.
+fn random_address_of(r: RandomRows*, type: u16): u16 {
+    if convert(u32, type) <= RandomClasses { return random_pointer(random_class(r, convert(u32, type))); }
+    var entry = r.writer.types.data[convert(u32, type) - OpTypeFirst];
+    entry.class = OpClass.Pointer; entry.pointers++;
+    entry.bytes = convert(u64, r.pointer_bytes); entry.alignment = r.pointer_bytes;
+    return body_type(&r.writer, entry);
+}
+fn random_target(r: RandomRows*, type: u16): u16 {
+    var entry = r.writer.types.data[convert(u32, type) - OpTypeFirst];
+    if entry.scalar == OpClass.Function {
+        for (var i: u32 = OpTypeFirst + RandomClasses .. OpTypeFirst + convert(u32, r.writer.types.length)) {
+            var other = &r.writer.types.data[i - OpTypeFirst];
+            if other.class == OpClass.Function && other.symbol == entry.symbol { return convert(u16, i); }
+        }
+    }
+    return entry.pointers == 2 ? random_pointer(entry.scalar) : convert(u16, entry.scalar);
+}
+// Up to three variables, and behind them their first values.
+fn random_variables(r: RandomRows*): void {
+    var rows: u32[3]; var count = 1 + r.random.below(3);
+    var first = r.variables.length;
+    for (var i: u32 = 0 .. count) { rows[i] = random_place(r, random_address_of(r, random_run_type(r, OpTakesAny)), 0); }
+    for (var i: u32 = 0 .. count) { random_add(r, {code: OpCode.Store, a: rows[i], b: random_run_value(r, random_target(r, random_value_type(r, rows[i]))), ..default}); }
+}
+// Memory for 1, 2, 4 or 8 values of one class, filled with one byte.
+fn random_area(r: RandomRows*, starting: bool): void {
+    var class = random_simple(r);
+    var count = convert(u32, 1) << r.random.below(4);
+    var bytes = count * operation_bytes(class, r.pointer_bytes);
+    var address: u32;
+    if !starting && r.random.below(3) == 0 { address = random_add(r, {code: OpCode.Allocate, type: random_pointer(class), a: random_count(r, count), ..default}); }
+    else if count == 1 { address = random_place(r, random_pointer(class), 1); }
+    else {
+        var array = body_type(&r.writer, {class: OpClass.Pointer, scalar: OpClass.Array, pointers: 1, symbol: body_symbol(&r.writer, &r.entities[1]), bytes: convert(u64, bytes), alignment: operation_bytes(class, r.pointer_bytes), ..default});
+        address = random_place(r, array, 1);
+    }
+    random_fill(r, address, class, bytes);
+    r.areas.push({address: address, class: class, count: count});
+}
+fn random_fill(r: RandomRows*, address: u32, class: OpClass, bytes: u32): void {
+    var byte = r.random.below(class == OpClass.Bool || r.random.below(2) == 0 ? 2 : 256);
+    random_add(r, {code: OpCode.Fill, a: address, b: random_number(r, r.random.below(2) == 0 ? OpClass.U8 : OpClass.I32, convert(u64, byte)), c: random_count(r, bytes), ..default});
+}
+// A number of elements or bytes, of any class that can have it.
+fn random_count(r: RandomRows*, count: u32): u32 {
+    if count > 255 { return random_count_of(r, count); }
+    var classes: OpClass[6] = {OpClass.USize, OpClass.U8, OpClass.I32, OpClass.U32, OpClass.I64, OpClass.U64};
+    return random_number(r, classes[r.random.below(6)], convert(u64, count));
+}
+// The addresses of fields in a struct that is full of zeros. They can overlap.
+fn random_fields(r: RandomRows*): void {
+    var record = &r.writer.types.data[r.record - OpTypeFirst];
+    var symbol = record.symbol;
+    var type = body_type(&r.writer, {class: OpClass.Pointer, scalar: OpClass.Struct, pointers: 1, symbol: symbol, bytes: 16, alignment: 8, ..default});
+    var address = random_place(r, type, 1);
+    random_add(r, {code: OpCode.Fill, a: address, b: random_number(r, OpClass.U8, 0), c: random_count(r, 16), ..default});
+    for (var i: u32 = 0 .. 1 + r.random.below(3)) {
+        var class = random_simple(r);
+        if class == OpClass.Bool { continue; }
+        var bytes = operation_bytes(class, r.pointer_bytes);
+        random_add(r, {code: OpCode.Field, type: random_pointer(class), a: address, b: r.record << 16 | i, c: r.random.below(16 / bytes) * bytes});
+    }
+}
+fn random_array(r: RandomRows*, class: OpClass): u32 {
+    return body_constant(&r.writer, {symbol: body_symbol(&r.writer, r.program.arrays[convert(u32, class)]), type: random_pointer(class), kind: OpConstantKind.Variable, ..default});
+}
+// The address of a value in an area or in an array of the module.
+fn random_element(r: RandomRows*): void {
+    var area: RandomArea;
+    if r.areas.length != 0 && r.random.below(3) != 0 { area = r.areas.data[r.random.below(convert(u32, r.areas.length))]; }
+    else {
+        area.class = random_simple(r); area.count = RandomElements;
+        area.address = random_array(r, area.class);
+    }
+    var type = random_pointer(area.class);
+    var kind = r.random.below(8);
+    if kind == 0 {
+        // Some elements too far, and then back.
+        var far = r.random.below(300);
+        var end = random_add(r, {code: OpCode.Index, type: type, a: area.address, b: random_count_of(r, far + area.count - 1), ..default});
+        r.values.length--;
+        random_add(r, {code: OpCode.Back, type: type, a: end, b: random_count_of(r, far + r.random.below(area.count)), ..default});
+        return;
+    }
+    var index = random_count(r, r.random.below(area.count));
+    if kind > 4 {
+        // Any number, without those of its bits that would be too much.
+        var class = random_integer(r);
+        var number = random_run_value(r, convert(u16, class));
+        index = kind == 7 && r.random.below(16) == 0 ? number : random_add(r, {code: OpCode.And, type: convert(u16, class), a: number, b: random_number(r, class, convert(u64, area.count - 1)), ..default});
+    }
+    random_add(r, {code: OpCode.Index, type: type, a: area.address, b: index, c: kind == 7 || r.random.below(2) == 0 ? area.count : 0});
+}
+// The same for numbers that need more than 8 bits.
+fn random_count_of(r: RandomRows*, count: u32): u32 { return random_number(r, r.random.below(2) == 0 ? OpClass.U16 : OpClass.I64, convert(u64, count)); }
+fn random_integer(r: RandomRows*): OpClass {
+    loop {
+        var class = random_simple(r);
+        if (operation_takes(class) & OpTakesInteger) != 0 { return class; }
+    }
+}
+// A load or store, sometimes of less than what lies there.
+fn random_access(r: RandomRows*): void {
+    var address: u32;
+    if r.variables.length != 0 && r.random.below(2) == 0 { address = r.variables.data[r.random.below(convert(u32, r.variables.length))]; }
+    else { address = random_run_value(r, random_pointer(random_simple(r))); }
+    var type = random_target(r, random_value_type(r, address));
+    var class = random_class(r, convert(u32, type));
+    if r.random.below(6) == 0 && class != OpClass.Bool && class != OpClass.Pointer && class != OpClass.Function {
+        var other = random_simple(r);
+        if other != OpClass.Bool && operation_bytes(other, r.pointer_bytes) <= operation_bytes(class, r.pointer_bytes) { type = convert(u16, other); }
+    }
+    if r.random.below(2) == 0 { random_add(r, {code: OpCode.Load, type: type, a: address, ..default}); }
+    else { random_add(r, {code: OpCode.Store, a: address, b: random_run_value(r, type), ..default}); }
+}
+// Moves or overwrites several values of an area.
+fn random_move(r: RandomRows*): void {
+    if r.areas.length == 0 { return; }
+    var to = r.areas.data[r.random.below(convert(u32, r.areas.length))];
+    var size = operation_bytes(to.class, r.pointer_bytes);
+    var count = 1 + r.random.below(to.count);
+    if r.random.below(3) == 0 { random_fill(r, to.address, to.class, count * size); return; }
+    var from = r.areas.data[r.random.below(convert(u32, r.areas.length))];
+    if from.class != to.class || from.count < count { from = to; }
+    var target = to.address;
+    if count < to.count && r.random.below(2) == 0 { target = random_add(r, {code: OpCode.Index, type: random_pointer(to.class), a: to.address, b: random_count(r, to.count - count), ..default}); }
+    random_add(r, {code: OpCode.Copy, a: target, b: from.address, c: random_count(r, count * size), ..default});
+}
+// Takes memory, writes into it, maybe takes more or less, reads from it and gives it back.
+fn random_heap(r: RandomRows*): void {
+    var class = random_simple(r);
+    var type = random_pointer(class);
+    var bytes = operation_bytes(class, r.pointer_bytes);
+    var count = 1 + r.random.below(40);
+    var memory = random_add(r, {code: OpCode.Allocate, type: type, a: random_count(r, count), ..default});
+    random_fill(r, memory, class, count * bytes);
+    if r.random.below(2) == 0 {
+        // Only the part that both have is filled.
+        var other = 1 + r.random.below(60);
+        memory = random_add(r, {code: OpCode.Reallocate, type: type, a: memory, b: random_count(r, other), ..default});
+        r.values.length--;
+        if other < count { count = other; }
+    }
+    r.values.length--;
+    var place = random_add(r, {code: OpCode.Index, type: type, a: memory, b: random_count(r, r.random.below(count)), ..default});
+    r.values.length--;
+    if r.random.below(2) == 0 { random_add(r, {code: OpCode.Store, a: place, b: random_run_value(r, convert(u16, class)), ..default}); }
+    random_add(r, {code: OpCode.Load, type: convert(u16, class), a: place, ..default});
+    random_add(r, {code: OpCode.Free, a: memory, ..default});
+}
+fn random_run_call(r: RandomRows*): void {
+    if r.random.below(3) != 0 || r.program.signatures.length == 0 {
+        random_call_of(r, &r.program.functions.data[r.random.below(convert(u32, r.program.functions.length))]);
+        return;
+    }
+    var number = r.random.below(convert(u32, r.program.signatures.length));
+    var signature = &r.program.signatures.data[number];
+    var type = OpTypeFirst + RandomClasses + number;
+    var target = random_run_value(r, convert(u16, type));
+    // A function that is called in another way than it was made ends the program as well.
+    if r.random.below(100) == 0 {
+        var other = OpTypeFirst + RandomClasses + r.random.below(convert(u32, r.program.signatures.length));
+        target = random_add(r, {code: OpCode.Bits, type: convert(u16, type), a: random_run_value(r, convert(u16, other)), ..default});
+        r.values.length--;
+    }
+    var rest = random_share_fuel(r);
+    random_add(r, {code: OpCode.Call, type: signature.gives.count == 1 ? signature.gives.types[0] : 0, a: target, b: random_list(r, &signature.takes), c: signature.takes.count});
+    if signature.gives.count > 1 { random_parameters(r, OpCode.Result, &signature.gives); }
+    if rest != 0 { random_add(r, {code: OpCode.Store, a: random_fuel(r), b: rest, ..default}); }
 }

@@ -1,0 +1,136 @@
+import tower;
+import .library.byte_span;
+import .library.sha256;
+import .library.text_builder;
+import .library.vector;
+
+// What a program of tests/engines has to do, and how an engine's outcome is compared with that.
+//
+// PROGRAM.expected, beside PROGRAM.tower, has what the program prints. The line "! 5:9 Division
+// by zero" stands for its end by a trap at line 5, column 9, and "! common.tower:5:9 Division by
+// zero" for one in a file that the program imports. The line "< 3" starts another run, with the
+// rest of that line as its standard input. Some runs are not for all engines:
+//     <4 3        only where pointers have 4 bytes
+//     <8 3        only where they have 8
+//     <fast 3     not for the engines that stop after every step. It is there to count
+//                 instructions: those of this run less those of the first one
+//     <native 99  only for machine code, whose instructions this run counts. On Linux what the
+//                 system does is in the count, so the run has to be longer
+// So a program must not print lines that begin like these. If the first line of the file is
+// "# the size of pointers does not matter", half of the work is left out: with pointers of 8 bytes
+// the program only becomes machine code, and only for one system with each kind of processor.
+
+struct EngineRun {
+    input: ByteSpan;
+    wanted: ByteSpan;
+    width: u32;                 // the size of pointers for which it is, or 0
+    fast: bool;
+    native: bool;
+    offset: usize;              // where it ends by a trap with 4 byte pointers
+}
+struct EngineRuns {
+    name: u8*;                  // of the program, without folder and ending
+    all: vector(EngineRun);
+    one_size: bool;             // the size of pointers does not matter
+    wrong: usize;               // how many did something else
+}
+struct RunMark { text: u8*; width: u32; fast: bool; native: bool; }
+
+extern fn puts(text: u8*): i32;
+
+// The text has to stay. False without memory.
+fn EngineRuns_read(runs: EngineRuns*, all: ByteSpan): bool {
+    var one_size = "# the size of pointers does not matter\n"; var text = all;
+    if span_starts_with(text, one_size) { runs.one_size = true; text = span_slice(text, text_length(one_size), text.length); }
+    var marks: RunMark[5] = {{"< ", 0, false, false}, {"<4 ", 4, false, false}, {"<8 ", 8, false, false}, {"<fast ", 0, true, false}, {"<native ", 8, false, true}};
+    var start: usize = 0; var at: usize = 0; var first = true;
+    var run: EngineRun = default;
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        foreach (var &mark in &marks) {
+            if !span_starts_with(*line, mark.text) { continue; }
+            run.wanted = span_slice(text, start, at);
+            if !first && !vector_push(&runs.all, run) { return false; }
+            start = at + line.length + 1;
+            run = {input: span_slice(text, at + text_length(mark.text), start), width: mark.width, fast: mark.fast, native: mark.native, ..default};
+            // Without anything behind it, the run has no input at all.
+            if run.input.length == 1 { run.input.length = 0; }
+            break;
+        }
+        first = false;
+        at += line.length + 1;
+    }
+    run.wanted = span_slice(text, start, text.length);
+    return vector_push(&runs.all, run);
+}
+fn EngineRun_fits(run: EngineRun*, width: u32): bool { return run.width == 0 || run.width == width; }
+// Whether the instructions of this program are counted.
+fn EngineRuns_counts(runs: EngineRuns*): bool { foreach (var &run in &runs.all) { if run.fast { return true; } } return false; }
+
+// Compares what an engine did with what the program has to do, and says where they part.
+fn EngineRuns_judge(runs: EngineRuns*, run: EngineRun*, engine: u8*, level: u8*, got: ByteSpan, wanted: ByteSpan): void {
+    if span_equal(got, wanted) { return; }
+    runs.wrong++;
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(runs.name).text(", ").text(engine).text(level);
+    if run.input.length != 0 { line.text(", input ").text(span_slice(run.input, 0, run.input.length - 1)); }
+    var at: usize = 0; var start: usize = 0; var number: u64 = 1;
+    while at < got.length && at < wanted.length && got.data[at] == wanted.data[at] {
+        if got.data[at] == b'\n' { start = at + 1; number++; }
+        at++;
+    }
+    line.format(", line {}:\n  has to be: ").value(number).text(line_from(wanted, start)).text("\n  is:        ").text(line_from(got, start));
+    puts(line.c_text() ?? "Out of memory");
+}
+fn line_from(text: ByteSpan, from: usize): ByteSpan {
+    if from >= text.length { return "nothing more"; }
+    var end = from;
+    while end < text.length && text.data[end] != b'\n' { end++; }
+    return span_slice(text, from, end);
+}
+// The same outcome without the place of the trap, which compiled programs do not know, or with
+// its offset in the source, which WebAssembly tells its host.
+fn without_place(wanted: ByteSpan, offset: usize, offsets: bool): TextBuilder {
+    var out: TextBuilder = default;
+    var lines = span_lines(wanted);
+    foreach (var &line in &lines) {
+        if !span_starts_with(*line, "! ") { out.text(*line).text("\n"); continue; }
+        var at: usize = 0;
+        if !span_find(*line, " ", 2, &at) { at = 1; }
+        if offsets { out.format("! {} ").value(convert(u64, offset)); } else { out.text("! "); }
+        out.text(span_slice(*line, at + 1, line.length)).text("\n");
+    }
+    return out;
+}
+// Judges a compiled program by what it has printed, its error output and its exit status.
+fn EngineRuns_judge_program(runs: EngineRuns*, run: EngineRun*, engine: u8*, level: u8*, printed: ByteSpan, said: ByteSpan, status: i32): void {
+    var got: TextBuilder = default; var wanted = without_place(run.wanted, 0, false); defer { got.dispose(); wanted.dispose(); }
+    plain_lines(&got, printed);
+    if status != 0 || said.length != 0 {
+        got.text("! ");
+        plain_lines(&got, said);
+        if status != 1 { got.format("ends with status {}\n").value(convert(i64, status)); }
+    }
+    runs.judge(run, engine, level, got.span(), wanted.span());
+}
+// Windows ends lines with a return too.
+fn plain_lines(out: TextBuilder*, text: ByteSpan): void {
+    for (var i: usize = 0 .. text.length) { if text.data[i] != b'\r' { out.byte(text.data[i]); } }
+}
+fn engine_level(level: usize): u8* { return level == 0 ? " at level 0" : " at level 2"; }
+// How the list names some code: its bytes, and the first half of its SHA-256.
+fn code_text(code: ByteSpan): TextBuilder {
+    var state: Sha256 = default; sha256_init(&state);
+    var out: TextBuilder = default;
+    if !sha256_update(&state, code.data, code.length) { return out; }
+    var digest = sha256_finish(&state); var text: u8[65] = default; sha256_hex(&digest, &text[0]);
+    out.format("{} ").value(convert(u64, code.length)).text({data: &text[0], length: 16});
+    return out;
+}
+// The name of a file without its folder and this ending, or null if it ends otherwise.
+fn engine_name(path: u8*, ending: u8*): u8* {
+    var text: ByteSpan = path; var start = text.length;
+    if !span_ends_with(text, ending) { return null; }
+    while start != 0 && path[start - 1] != b'/' && path[start - 1] != b'\\' { start--; }
+    return text_copy(span_slice(text, start, text.length - text_length(ending)));
+}

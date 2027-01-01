@@ -17,10 +17,9 @@ test() {
     defer free(packet.data);
     assert(packet.length >= 24, "Missing package header");
     assert(test_bytes_equal(packet.data, "TOWERBC", 7), "Package magic");
-    assert(package_u32(packet.data, 8) == 1, "Container version");
+    assert(package_u32(packet.data, 8) == 2, "Container version");
     assert(package_u32(packet.data, 12) == 9, "Semantics version");
-    assert(package_u32(packet.data, 16) == 6, "Execution cache version");
-    assert(package_u32(packet.data, 20) == convert(u32, package_number("case", "width")), "Target pointer width");
+    assert(package_u32(packet.data, 16) == convert(u32, package_number("case", "width")), "Target pointer width");
     assert(same_field("case", "rebuilt", "packet"), "Foundation reconstruction reproduces the complete package");
     var loaded = finish_package("loaded");
     defer bytes_dispose(&loaded);

@@ -257,8 +257,8 @@ every call answers that it is unavailable.
 
 ## Checks
 
-`scaffolding/check/area_devices.tower` has them as steps. No Mac and no computer with Arm has
-run them yet.
+`scaffolding/check/area_devices.tower` has them as steps. They have passed on Windows and Linux for x64 and on Linux for
+Arm. No Mac has run them yet.
 
 | Check | Where it runs |
 | --- | --- |

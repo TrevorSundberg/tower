@@ -7,62 +7,56 @@ import shadow;
 
 // Variables whose address a function takes lie here and not on the stack, so whoever still
 // uses them after the function has returned is found. Each thread has a ring of frames for
-// every size, and always takes the one that has not been used for the longest time.
+// every size, and always takes the one that has not been used for the longest time. A frame has
+// the mark MarkOver everywhere, except where the function that has it now says something else.
 struct LocalRing { frames: u64; next: u64; used: u64; }
 struct Locals { rings: LocalRing[11]; }
-var SmallestFrame: u64 = 64;
-var LargestFrame: u64 = 65536;      // functions that need more keep them on the stack
+var SmallestFrame: u64 = 64;        // and the largest one 64 KiB. Who needs more keeps it on the stack
 var RingBytes: u64 = 1048576;
-
-struct FrameSize { bytes: u64; kind: usize; }
-fn frame_size(size: u64): FrameSize {
-    var out: FrameSize = {bytes: SmallestFrame, kind: 0};
-    while out.bytes < size { out.bytes *= 2; out.kind++; }
-    return out;
-}
+fn frame_bytes(kind: u32): u64 { return SmallestFrame << convert(u64, kind); }
 // The last 8 bytes of a frame are behind all variables: twice the address of the name of the
 // function that has used it last, and 1 more while it does.
 fn frame_end(frame: u64, bytes: u64): u64* { return bits(u64*, frame + bytes - 8); }
 
-// The place for this many bytes, or 0 if they have to stay on the stack.
+// A place for the variables of the function that the thread is in, or 0 if they have to stay on the stack.
 //
-// Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_fake_stack.cpp FakeStack::Allocate, OnMalloc, SetShadow adapted
+// Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_fake_stack.cpp FakeStack::Allocate, OnMalloc adapted
 //   Differs: a ring has 1 MiB for each size, and its frames say themselves whether they are in use
-fn locals_open(size: u64): u64 {
-    if size > LargestFrame { return 0; }
-    var frame = frame_size(size);
-    var caller = caller_now();
+fn locals_open(caller: Caller*, kind: u32): u64 {
     if caller.more == null { caller.more = checker_memory(sizeof(Locals)); }
-    var ring = &bits(Locals*, caller.more).rings[frame.kind];
+    var ring = &bits(Locals*, caller.more).rings[convert(usize, kind)];
     if ring.frames == 0 {
-        ring.frames = bits(u64, checker_memory(convert(usize, RingBytes)));
+        var memory = bits(u64, checker_memory(convert(usize, RingBytes + ChunkBytes)));
+        ring.frames = (memory + ChunkBytes - 1) & ~(ChunkBytes - 1);
         mark(ring.frames, RingBytes, MarkOver);
     }
-    if ring.used == RingBytes / frame.bytes { return 0; }
-    ring.used++;
+    if ring.used == RingBytes { return 0; }
+    var bytes = frame_bytes(kind);
+    ring.used += bytes;
     loop {
         var place = ring.frames + ring.next;
-        ring.next = (ring.next + frame.bytes) % RingBytes;
-        var end = frame_end(place, frame.bytes);
+        ring.next = (ring.next + bytes) % RingBytes;
+        var end = frame_end(place, bytes);
         if (*end & 1) != 0 { continue; }
         *end = bits(u64, caller.frames[caller.depth].name) * 2 + 1;
-        mark(place, size, MarkUsable);
-        mark(place + size, frame.bytes - size, MarkStackEnd);
         return place;
     }
 }
 // Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_fake_stack.cpp OnFree, SetShadow adapted
-fn locals_close(place: u64, size: u64): void {
-    var frame = frame_size(size);
-    *frame_end(place, frame.bytes) -= 1;
-    bits(Locals*, caller_now().more).rings[frame.kind].used--;
-    mark(place, frame.bytes, MarkOver);
+fn locals_close(caller: Caller*, kind: u32, frame: u64): void {
+    var bytes = frame_bytes(kind);
+    *frame_end(frame, bytes) -= 1;
+    bits(Locals*, caller.more).rings[convert(usize, kind)].used -= bytes;
+    // A frame starts at a multiple of its size, so its marks are whole words and in one table.
+    var marks = bits(u64*, mark_at(frame));
+    var over = convert(u64, MarkOver) * 72340172838076673;     // in each of the 8 bytes
+    for (var at: u64 = 0; at < bytes; at += 64) { *marks = over; marks++; }
 }
 
 // The frame that has this address, and the function that has used it last.
 //
 // Upstream: llvm@23.1.8 compiler-rt/lib/asan/asan_fake_stack.cpp FakeStack::AddrIsInFakeStack adapted
-struct LocalFrame { place: u64; name: u8*; }
+struct LocalFrame { place: u64; name: u8*; over: bool; }
 fn locals_near(address: u64): LocalFrame {
     for (var caller = callers.all; caller != null; caller = caller.next) {
         if caller.more == null { continue; }
@@ -70,7 +64,8 @@ fn locals_near(address: u64): LocalFrame {
         foreach (var &ring in &bits(Locals*, caller.more).rings) {
             if ring.frames != 0 && address - ring.frames < RingBytes {
                 var place = address - (address - ring.frames) % bytes;
-                return {place: place, name: bits(u8*, *frame_end(place, bytes) >>> 1)};
+                var end = *frame_end(place, bytes);
+                return {place: place, name: bits(u8*, end >>> 1), over: (end & 1) == 0};
             }
             bytes *= 2;
         }

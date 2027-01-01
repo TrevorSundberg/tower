@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+import tower;
+import operation_rules;
+import operation_types;
+
+// The rules, by the operation that they begin with. If two fit, the first one is taken.
+// operation_rules.tower says how to read them. The new operation is never slower than the old one,
+// because the values in between may be needed anyway: x * 3 + x stays a sum.
+//
+// Nothing here knows more than the operation itself. What follows from the range of a value, or
+// needs to look at a type, is not a rule.
+fn rules_build(s: RuleTable*): void {
+    rules_begin(s);
+    rules_sums(s);
+    rules_products(s);
+    rules_and(s);
+    rules_or(s);
+    rules_xor(s);
+    rules_shifts(s);
+    rules_equal(s, OpCode.Eq);
+    rules_equal(s, OpCode.Ne);
+    rules_less(s);
+    rules_choose(s);
+    rules_finish(s);
+}
+
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/arithmetic.isle * adapted
+//   Covers: iadd, isub and ineg
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/cprop.isle * adapted
+//   Covers: numbers that move to the right and are added there
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/InstructionSimplify.cpp simplifyAddInst, simplifySubInst idea
+fn rules_sums(s: RuleTable*): void {
+    var x = s.x; var y = s.y; var z = s.z; var c = s.c; var d = s.d; var zero = s.zero; var ones = s.ones;
+    s.rule(x + zero, x);
+    s.rule((x + c) + d, x + (c + d));
+    s.rule((x | c) + (-c), x & ~c);
+    s.rule((c - x) + d, (c + d) - x);
+    s.rule(~x + c, (c - 1) - x);
+    s.rule((x - y) + y, x);
+    s.rule(x + (-y), x - y);
+    s.rule((x ^ y) + (x & y), x | y);
+    s.rule((x | y) + (x & y), x + y);
+    s.rule((x & c) + (x & d), x & (c | d)).given((c & d).equals(zero));
+    s.rule((x - y) + (y - z), x - z);
+
+    s.rule(x - c, x + (-c));     // So that a number is added in one way only.
+    s.rule(x - x, zero);
+    s.rule((x + y) - y, x);
+    s.rule(x - (x - y), y);
+    s.rule(x - (x + y), -y);
+    s.rule((x - y) - x, -y);
+    s.rule(-(x - y), y - x);
+    s.rule(x - (-y), x + y);
+    s.rule((x + z) - (y + z), x - y);
+    s.rule((x - z) - (y - z), x - y);
+    s.rule((z - x) - (z - y), y - x);
+    s.rule(c - (x + d), (c - d) - x);
+    s.rule(c - (d - x), x + (c - d));
+    s.rule(c - ~x, x + (c + 1));
+    s.rule(ones - x, ~x);
+    s.rule(x - (x & c), x & ~c);
+    s.rule((x | y) - (x & y), x ^ y);
+    s.rule((x | y) - (x ^ y), x & y);
+}
+
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/arithmetic.isle * adapted
+//   Covers: imul, udiv, sdiv, urem and srem
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/InstCombine/InstCombineMulDivRem.cpp InstCombinerImpl::visitMul, InstCombinerImpl::visitUDiv, InstCombinerImpl::visitURem idea
+fn rules_products(s: RuleTable*): void {
+    var x = s.x; var y = s.y; var c = s.c; var d = s.d; var zero = s.zero; var one = s.one; var ones = s.ones;
+    s.rule(x * zero, zero);
+    s.rule(x * one, x);
+    s.rule(x * ones, -x);
+    s.rule((x * c) * d, x * (c * d));
+    s.rule((x << c) * d, x * (d << c));
+    s.rule(x * c, x << c.zeros()).given(power(c));
+    s.rule((-x) * c, x * (-c));
+    s.rule((-x) * (-y), x * y);
+    s.rule(x * (one << y), x << y);
+
+    // Traps stay. A graphics card goes on with x / 0 = x and x % 0 = 0, and smallest / -1 = smallest.
+    // So these numbers can't be merged with others.
+    s.rule(x / one, x);
+    s.rule(x / c, x >> c.zeros()).only(RuleUnsigned).given(power(c));
+    s.rule((x / c) / d, x / (c * d)).given(((c * d) / d).equals(c) & c.differs(zero) & c.differs(ones));
+    s.rule((x >> c) / d, x / (d << c)).only(RuleUnsigned).given(((d << c) >> c).equals(d) & d.differs(zero));
+    s.rule(x / (one << y), x >> y).only(RuleUnsigned);
+    s.rule(x % one, zero);
+    s.rule(x % c, x & (c - 1)).only(RuleUnsigned).given(power(c));
+    // The smallest number has no quotient by -1, and so no rest either.
+    s.rule((x % c) % d, x % d).given((c % d).equals(zero) & c.differs(zero) & d.differs(ones));
+}
+
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/bitops.isle * adapted
+//   Covers: band, bor, bxor and bnot
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/cprop.isle * adapted
+//   Covers: numbers in band, bor and bxor
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/icmp.isle * adapted
+//   Covers: band and bor of two comparisons of the same values
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/InstructionSimplify.cpp simplifyAndInst, simplifyOrInst, simplifyXorInst idea
+fn rules_and(s: RuleTable*): void {
+    var x = s.x; var y = s.y; var p = s.p; var c = s.c; var d = s.d; var zero = s.zero; var one = s.one; var ones = s.ones;
+    s.rule(x & x, x);
+    s.rule(x & zero, zero);
+    s.rule(x & ones, x);
+    s.rule((x & c) & d, x & (c & d));
+    s.rule((x | c) & d, d).given(inside(d, c));
+    s.rule((x | c) & d, x & d).given((c & d).equals(zero));
+    s.rule((x ^ c) & d, x & d).given((c & d).equals(zero));
+    // The mask keeps everything that the shift has left over.
+    var shifted = x >> c; s.rule(shifted & d, shifted).only(RuleUnsigned).given(inside(ones >> c, d));
+    shifted = x << c; s.rule(shifted & d, shifted).given(inside(ones << c, d));
+    s.rule(x & (x | y), x);
+    var both = x & y; s.rule(both & x, both);
+    s.rule((x ^ c) & x, x & ~c);
+    var other = x ^ y; s.rule((x | y) & other, other);
+    s.rule((~x | y) & x, x & y);
+    var counted = p.counted(); s.rule(counted & one, counted);
+    // Two conditions. This also holds for a NaN.
+    s.rule(p.equals(zero) & p, zero);
+    s.rule((p.equals(zero) | x) & p, p & x);
+    var less = x.below(y); s.rule(less & x.differs(y), less).only(RuleAll);
+    less = x.below(y); s.rule(less & x.at_most(y), less).only(RuleAll);
+    var equal = x.equals(y); s.rule(equal & x.at_most(y), equal).only(RuleAll);
+    s.rule(x.at_most(y) & x.differs(y), x.below(y)).only(RuleAll);
+    s.rule(x.at_most(y) & y.at_most(x), x.equals(y)).only(RuleAll);
+    s.rule(x.below(y) & y.below(x), zero).only(RuleAll);
+    s.rule(x.below(y) & y.at_most(x), zero).only(RuleAll);
+    s.rule(x.below(y) & x.equals(y), zero).only(RuleAll);
+    s.rule(x.equals(y) & x.differs(y), zero).only(RuleAll);
+}
+// See rules_and.
+fn rules_or(s: RuleTable*): void {
+    var x = s.x; var y = s.y; var p = s.p; var c = s.c; var d = s.d; var zero = s.zero; var one = s.one; var ones = s.ones;
+    s.rule(x | x, x);
+    s.rule(x | zero, x);
+    s.rule(x | ones, ones);
+    s.rule((x | c) | d, x | (c | d));
+    s.rule((x & c) | d, d).given(inside(c, d));
+    s.rule((x & c) | d, x | d).given((c | d).equals(ones));
+    s.rule((x ^ c) | d, x | d).given(inside(c, d));
+    s.rule(x | (x & y), x);
+    var either = x | y; s.rule(either | x, either);
+    s.rule((x & c) | (x & d), x & (c | d));
+    s.rule(x | (x ^ y), x | y);
+    s.rule((x & y) | (x ^ y), x | y);
+    s.rule((~x & y) | x, x | y);
+    s.rule(p.equals(zero) | p, one);
+    s.rule((p.equals(zero) & x) | p, p | x);
+    s.rule(x.below(y) | x.equals(y), x.at_most(y)).only(RuleAll);
+    var most = x.at_most(y); s.rule(x.below(y) | most, most).only(RuleAll);
+    most = x.at_most(y); s.rule(x.equals(y) | most, most).only(RuleAll);
+    var other = x.differs(y); s.rule(x.below(y) | other, other).only(RuleAll);
+    s.rule(x.equals(y) | x.differs(y), one).only(RuleAll);
+    s.rule(x.below(y) | y.below(x), x.differs(y));
+    s.rule(x.below(y) | y.at_most(x), one);
+    s.rule(x.at_most(y) | y.at_most(x), one);
+    s.rule(x.at_most(y) | x.differs(y), one);
+}
+// See rules_and.
+fn rules_xor(s: RuleTable*): void {
+    var x = s.x; var y = s.y; var c = s.c; var d = s.d; var zero = s.zero; var ones = s.ones;
+    s.rule(x ^ y, x.differs(y)).only(RuleBools);
+    s.rule(x ^ x, zero);
+    s.rule(x ^ zero, x);
+    s.rule((x ^ c) ^ d, x ^ (c ^ d));
+    s.rule((x ^ y) ^ y, x);
+    s.rule((x & y) ^ (x | y), x ^ y);
+    s.rule((x ^ y) ^ (x | y), x & y);
+    s.rule((x ^ y) ^ (x & y), x | y);
+    s.rule((x | c) ^ c, x & ~c);
+    s.rule((x & c) ^ (x & d), x & (c ^ d));
+    s.rule(~(x + c), ~c - x);
+    s.rule(~(c - x), x + ~c);
+}
+
+// A count is taken modulo the width, so each condition says what happens for which counts.
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/shifts.isle * adapted
+//   Covers: ishl, ushr and sshr. Rotations and widening are not rules
+// Upstream: go@1.27.5 src/cmd/compile/internal/ssa/_gen/generic.rules * idea
+//   Covers: shifts of shifts, and and, or, xor and add under a shift
+fn rules_shifts(s: RuleTable*): void {
+    var x = s.x; var y = s.y; var c = s.c; var d = s.d; var zero = s.zero; var ones = s.ones; var places = s.places;
+    s.rule(x << zero, x);
+    s.rule(zero << x, zero);
+    s.rule(x << c, x << (c & places)).given((c & places).differs(c));
+    s.rule((x << c) << d, x << (c + d)).given(inside(c | d, places) & (c + d).at_most(places));
+    s.rule((x << c) << d, zero).given(inside(c | d, places) & (c + d).above(places));
+    s.rule((x >> c) << c, x & (ones << c));
+    s.rule(x << (y & c), x << y).given(inside(places, c));
+    s.rule((x & c) << d, x << d).given((~c << d).equals(zero));
+    s.rule((x | c) << d, x << d).given((c << d).equals(zero));
+    s.rule((x ^ c) << d, x << d).given((c << d).equals(zero));
+    s.rule((x + c) << d, x << d).given((c << d).equals(zero));
+
+    s.rule(x >> zero, x);
+    s.rule(zero >> x, zero);
+    s.rule(ones >> x, ones).only(RuleSigned);
+    s.rule(x >> c, x >> (c & places)).given((c & places).differs(c));
+    s.rule((x >> c) >> d, x >> (c + d)).given(inside(c | d, places) & (c + d).at_most(places));
+    s.rule((x >> c) >> d, zero).only(RuleUnsigned).given(inside(c | d, places) & (c + d).above(places));
+    s.rule((x >> c) >> d, x >> places).only(RuleSigned).given(inside(c | d, places) & (c + d).above(places));
+    s.rule((x << c) >> c, x & (ones >> c)).only(RuleUnsigned);
+    s.rule(x >> (y & c), x >> y).given(inside(places, c));
+    s.rule((x & c) >> d, x >> d).given((~c >> d).equals(zero));
+    s.rule((x | c) >> d, x >> d).given((c >> d).equals(zero));
+    s.rule((x ^ c) >> d, x >> d).given((c >> d).equals(zero));
+}
+
+// The same rules for == and !=. `same` is the comparison, and `yes` its answer for two equal values.
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/icmp.isle * adapted
+//   Covers: eq and ne
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp InstCombinerImpl::foldICmpEquality, InstCombinerImpl::foldICmpBinOpEqualityWithConstant idea
+fn rules_equal(s: RuleTable*, same: OpCode): void {
+    var x = s.x; var y = s.y; var z = s.z; var p = s.p; var c = s.c; var d = s.d; var e = s.e;
+    var zero = s.zero; var one = s.one; var ones = s.ones; var smallest = s.smallest;
+    var eq = same == OpCode.Eq;
+    var other = eq ? OpCode.Ne : OpCode.Eq;
+    var yes = eq ? one : zero;
+    var no = eq ? zero : one;
+    s.rule(term_code(same, x, x), yes);
+    // A bool is compared with a number in one way only: p == false is how "not p" is written.
+    s.rule(term_code(same, p, yes), p);
+    if !eq { s.rule(p.differs(one), p.equals(zero)); }
+    if eq {
+        s.rule(p.equals(zero).equals(zero), p);
+        s.rule(x.equals(y).equals(zero), x.differs(y)).only(RuleAll);
+        s.rule(x.differs(y).equals(zero), x.equals(y)).only(RuleAll);
+        s.rule(x.below(y).equals(zero), x.at_least(y));
+        s.rule(x.at_most(y).equals(zero), x.above(y));
+    }
+    s.rule(term_code(same, p.counted(), zero), eq ? p.equals(zero) : p);
+    s.rule(term_code(same, p.counted(), one), eq ? p : p.equals(zero));
+    s.rule(term_code(same, x + c, d), term_code(same, x, d - c));
+    s.rule(term_code(same, x ^ c, d), term_code(same, x, c ^ d));
+    s.rule(term_code(same, c - x, d), term_code(same, x, c - d));
+    s.rule(term_code(same, x - y, zero), term_code(same, x, y));
+    s.rule(term_code(same, x ^ y, zero), term_code(same, x, y));
+    s.rule(term_code(same, x + y, x), term_code(same, y, zero));
+    s.rule(term_code(same, x - y, x), term_code(same, y, zero));
+    s.rule(term_code(same, x ^ y, x), term_code(same, y, zero));
+    s.rule(term_code(same, x + z, y + z), term_code(same, x, y));
+    s.rule(term_code(same, x - z, y - z), term_code(same, x, y));
+    s.rule(term_code(same, z - x, z - y), term_code(same, x, y));
+    s.rule(term_code(same, x ^ z, y ^ z), term_code(same, x, y));
+    // An odd factor has an inverse.
+    s.rule(term_code(same, x * c, y * c), term_code(same, x, y)).given((c & one).equals(one));
+    s.rule(term_code(same, x * c, zero), term_code(same, x, zero)).given((c & one).equals(one));
+    // Masks with one bit, with the sign bit, and with all bits from one on.
+    var masked = x & c; s.rule(term_code(same, masked, c), term_code(other, masked, zero)).given(power(c));
+    s.rule(term_code(same, x & smallest, zero), eq ? x.above(ones) : x.below(zero)).only(RuleSigned);
+    s.rule(term_code(same, x & c, zero), eq ? x.below(-c) : x.above(~c)).only(RuleUnsigned).given(power(-c));
+    s.rule(term_code(same, x >> c, zero), eq ? x.below(one << c) : x.above((one << c) - 1)).only(RuleUnsigned);
+    s.rule(term_code(same, x / c, zero), eq ? x.below(c) : x.above(c - 1)).only(RuleUnsigned).given(c.differs(zero));
+    // A choice between two numbers that is compared with a number.
+    s.rule(term_code(same, p.choose(c, d), c), eq ? p : p.equals(zero)).given(c.differs(d));
+    s.rule(term_code(same, p.choose(c, d), d), eq ? p.equals(zero) : p).given(c.differs(d));
+    s.rule(term_code(same, p.choose(c, d), e), no).given(c.differs(e) & d.differs(e));
+}
+
+// Numbers are compared with < and > only, since x <= c is x < c + 1. Two values are compared with
+// < and <=, so > and >= need rules only for numbers.
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/icmp.isle * adapted
+//   Covers: ult, ule, ugt, uge, slt, sle, sgt and sge
+// Upstream: llvm@23.1.8 llvm/lib/Analysis/InstructionSimplify.cpp simplifyICmpWithConstant idea
+fn rules_less(s: RuleTable*): void {
+    var x = s.x; var c = s.c; var d = s.d; var zero = s.zero; var one = s.one; var smallest = s.smallest; var largest = s.largest;
+    s.rule(x.below(x), zero);
+    s.rule(x.at_most(x), one);
+    s.rule(x.at_most(largest), one);
+    s.rule(x.at_most(c), x.below(c + 1)).given(c.differs(largest));
+    s.rule(x.at_least(smallest), one);
+    s.rule(x.at_least(c), x.above(c - 1)).given(c.differs(smallest));
+
+    s.rule(x.below(smallest), zero);
+    s.rule(x.below(smallest + 1), x.equals(smallest));
+    s.rule(x.below(largest), x.differs(largest));
+    s.rule(x.above(largest), zero);
+    s.rule(x.above(largest - 1), x.equals(largest));
+    s.rule(x.above(smallest), x.differs(smallest));
+    s.rule((x >> c).below(d), x.below(d << c)).given(((d << c) >> c).equals(d));
+    var most = ((d + 1) << c) - 1; s.rule((x >> c).above(d), x.above(most)).given((most >> c).equals(d));
+}
+
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/selects.isle * adapted
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/InstCombine/InstCombineSelect.cpp InstCombinerImpl::visitSelectInst idea
+fn rules_choose(s: RuleTable*): void {
+    var x = s.x; var y = s.y; var z = s.z; var p = s.p; var c = s.c; var d = s.d; var zero = s.zero; var one = s.one;
+    s.rule(p.choose(x, x), x).only(RuleAll);
+    s.rule(p.choose(one, zero), p).only(RuleBools);
+    s.rule(p.choose(zero, one), p.equals(zero)).only(RuleBools);
+    s.rule(p.choose(one, x), p | x).only(RuleBools);
+    s.rule(p.choose(x, zero), p & x).only(RuleBools);
+    s.rule(p.choose(p, x), p | x).only(RuleBools);
+    s.rule(p.choose(x, p), p & x).only(RuleBools);
+    s.rule(p.choose(one, zero), p.counted()).only(RuleIntegers);
+    s.rule(p.equals(zero).choose(x, y), p.choose(y, x)).only(RuleAll);
+    s.rule(p.choose(p.choose(x, y), z), p.choose(x, z)).only(RuleAll);
+    s.rule(p.choose(x, p.choose(y, z)), p.choose(x, z)).only(RuleAll);
+    s.rule(x.equals(y).choose(x, y), y);
+    s.rule(x.differs(y).choose(x, y), x);
+    // A test for 0 in front of an operation that has the same result for 0.
+    var shifted = y << x; s.rule(x.equals(zero).choose(y, shifted), shifted);
+    shifted = y >> x; s.rule(x.equals(zero).choose(y, shifted), shifted);
+    var sum = x + y; s.rule(x.equals(zero).choose(y, sum), sum);
+    var product = x * y; s.rule(x.equals(zero).choose(zero, product), product);
+
+    // For integers only, because of -0 and NaN.
+    s.rule(x.min(x), x); s.rule(x.max(x), x);
+    s.rule(x.min(s.smallest), s.smallest); s.rule(x.max(s.largest), s.largest);
+    s.rule(x.min(s.largest), x); s.rule(x.max(s.smallest), x);
+    s.rule(x.min(c).min(d), x.min(d)).given(d.below(c)); s.rule(x.max(c).max(d), x.max(d)).given(d.above(c));
+    var bounded = x.min(c); s.rule(bounded.min(d), bounded).given(c.at_most(d));
+    bounded = x.max(c); s.rule(bounded.max(d), bounded).given(c.at_least(d));
+    s.rule(x.min(x.max(y)), x); s.rule(x.max(x.min(y)), x);
+}

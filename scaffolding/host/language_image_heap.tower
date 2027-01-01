@@ -1,0 +1,229 @@
+import tower;
+import block_heap;
+import block_heap_types;
+import language_image_file;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.decimal_text;
+import .library.vector;
+
+// Writes what is in a heap into an image, and puts an image into another heap: host/language_image_file.tower.
+//
+// Nobody has to say what the words in the heap mean. The compiler fills two heaps in the same way, and they have the
+// same blocks in the same places. A word that is the same in both is a number. One whose difference is that of their
+// addresses is a pointer. Any other word ends this with an error, as the image would depend on something that it
+// cannot have. The heaps fill their new blocks with different bytes, so the bytes that nobody wrote show too. They
+// are 0 in the image, like everything that was given back.
+//
+// So every system writes the same image, whichever folder the language lies in. Only a pointer out of the heap looks
+// like a number here. It would be another one in the image of another program, and the check compares two of them.
+
+extern fn abort(): void;
+
+// What the bytes of a new block are in the first heap and in the second one.
+var FirstFilling: u32 = 165;
+var SecondFilling: u32 = 90;
+var HeapAddresses: usize = 68719476736; // as many as a heap has
+
+struct LanguageImage {
+    first: usize;             // the two heaps
+    second: usize;
+    texts: ByteBuffer*;       // of the files of the language
+    world: void*;             // in the first heap
+    environment: void*;
+
+    spans: vector(HeapSpan);  // of both
+    start: u32;               // the first unit that is in use
+    span_of: vector(u32);     // for each unit from there on the number of its span and one more, or 0
+    moved: vector(u32);       // and its number in the image
+    names: vector(u64);
+    pointers: ByteBuffer;
+    last: usize;              // the word of the last pointer
+    head: LanguageImageHead;
+    file: ByteBuffer;
+    problem: ByteBuffer;      // why there is no image
+}
+fn language_image_dispose(image: LanguageImage*): void {
+    vector_dispose(&image.spans); vector_dispose(&image.span_of); vector_dispose(&image.moved); vector_dispose(&image.names);
+    bytes_dispose(&image.pointers); bytes_dispose(&image.file); bytes_dispose(&image.problem);
+}
+fn language_problem(image: LanguageImage*, text: u8*, more: u8*): bool {
+    image.problem.length = 0;
+    language_text(&image.problem, text); language_text(&image.problem, more);
+    if !bytes_push(&image.problem, 0) { abort(); }
+    return false;
+}
+fn language_text(out: ByteBuffer*, text: u8*): void { if !bytes_append(out, text, text_length(text)) { abort(); } }
+fn language_number(out: ByteBuffer*, number: usize): void {
+    var digits: DecimalText;
+    if !bytes_append(out, &digits[0], decimal_unsigned(&digits[0], number)) { abort(); }
+}
+
+// Everything but the number of the compiler and the sum.
+fn language_image_write(image: LanguageImage*): bool {
+    block_heap_clear_rest(image.first);
+    block_heap_clear_rest(image.second);
+    if !language_spans(image) { return language_problem(image, "the two readings have different blocks", ""); }
+    var units: u32 = 0;
+    foreach (var &span in &image.spans) { units += span.length; }
+    var size = sizeof(LanguageImageHead) + convert(usize, units) * LanguageUnit;
+    if !bytes_reserve(&image.file, size + size / 8) { abort(); }
+    image.file.length = size;
+    fill(image.file.data, 0, size);
+    for (var unit: usize = 0; unit < image.span_of.length;) {
+        var span = image.span_of.data[unit];
+        if span == 0 { unit++; continue; }
+        if !language_span(image, &image.spans.data[span - 1], unit) { return false; }
+        unit += image.spans.data[span - 1].length;
+    }
+    // Each time that the folder's name is there has to be one of the names that the loader knows.
+    if language_folder_count(image) != image.names.length { return language_problem(image, "somebody else keeps the name of a file", ""); }
+    var head: LanguageImageHead = {mark: LanguageImageMark, form: LanguageImageForm, address_bytes: convert(u32, sizeof(usize)),
+        units: units, spans: convert(u32, image.spans.length), names: convert(u32, image.names.length),
+        pointers: convert(u32, image.pointers.length), texts: image.head.texts, ..default};
+    for (var i: usize = 0 .. LanguageFiles) {
+        if head.texts[i] == 0 { return language_problem(image, "it does not have the text of ", language_file(i)); }
+        head.lengths[i] = image.texts[i].length;
+    }
+    if !language_moved(image, bits(usize, image.world) - image.first, &head.world)
+        || !language_moved(image, bits(usize, image.environment) - image.first, &head.environment) { abort(); }
+    if !bytes_append(&image.file, bits(u8*, image.spans.data), image.spans.length * sizeof(HeapSpan))
+        || !bytes_append(&image.file, bits(u8*, image.names.data), image.names.length * sizeof(u64))
+        || !bytes_append(&image.file, image.pointers.data, image.pointers.length) { abort(); }
+    image.head = head;
+    return true;
+}
+// Adds what depends on the compiler that reads the image.
+fn language_image_finish(image: LanguageImage*, program: u64): void {
+    image.head.program = program;
+    image.head.sum = language_image_sum(&image.head, image.file.data + sizeof(LanguageImageHead), image.file.length - sizeof(LanguageImageHead));
+    copy(image.file.data, bits(u8*, &image.head), sizeof(LanguageImageHead));
+}
+
+// Finds the spans of both heaps and gives them their places. False if they are not the same.
+fn language_spans(image: LanguageImage*): bool {
+    var at: HeapSpan = default; var other: HeapSpan = default;
+    var units: u32 = 0;
+    while block_heap_next(image.first, &at) {
+        if !block_heap_next(image.second, &other) || !bytes_equal(bits(u8*, &at), bits(u8*, &other), sizeof(HeapSpan)) { return false; }
+        if image.spans.length == 0 { image.start = at.first; }
+        if !image.spans.push(at) { abort(); }
+        var from = convert(usize, at.first - image.start);
+        while image.moved.length < from { if !image.moved.push(0) || !image.span_of.push(0) { abort(); } }
+        for (var i: u32 = 0 .. at.length) {
+            if !image.moved.push(units + i) || !image.span_of.push(convert(u32, image.spans.length)) { abort(); }
+        }
+        units += at.length;
+    }
+    return !block_heap_next(image.second, &other);
+}
+
+// One span of both heaps. `unit` counts from image.start.
+fn language_span(image: LanguageImage*, span: HeapSpan*, unit: usize): bool {
+    var left = bits(u64*, block_heap_place(image.first, image.start + convert(u32, unit)));
+    var right = bits(u64*, block_heap_place(image.second, image.start + convert(u32, unit)));
+    var words = convert(usize, span.length) * LanguageUnit / sizeof(u64);
+    var place = convert(usize, image.moved.data[unit]) * LanguageUnit / sizeof(u64);
+    var body = bits(u64*, image.file.data + sizeof(LanguageImageHead));
+    for (var i: usize = 0 .. words) {
+        var a = left[i]; var b = right[i];
+        if a == b {
+            body[place + i] = a;
+            continue;
+        }
+        var target = convert(usize, a) - image.first;
+        if target == convert(usize, b) - image.second && target < HeapAddresses {
+            if !language_pointer(image, span, &left[i], i, place + i, target) { return false; }
+            continue;
+        }
+        var unwritten: u64 = 0;
+        for (var shift: u64 = 0; shift < 64; shift += 8) {
+            if (a >> shift & 255) == FirstFilling && (b >> shift & 255) == SecondFilling { unwritten |= convert(u64, 255) << shift; }
+        }
+        if ((a ^ b) & ~unwritten) != 0 { return language_wrong(image, span, i * sizeof(u64), "is another one each time the compiler reads the language"); }
+        body[place + i] = a & ~unwritten;
+    }
+    return true;
+}
+
+// Where something of the first heap is in the image. False for memory that somebody gave back.
+fn language_moved(image: LanguageImage*, target: usize, place: u64*): bool {
+    var unit = target / LanguageUnit - image.start;
+    if unit < image.span_of.length && image.span_of.data[unit] != 0 {
+        *place = convert(u64, image.moved.data[unit]) * LanguageUnit + target % LanguageUnit;
+        return true;
+    }
+    // The end of a block can be the start of a span that is not there.
+    if target % LanguageUnit == 0 && unit - 1 < image.span_of.length && image.span_of.data[unit - 1] != 0 {
+        *place = (convert(u64, image.moved.data[unit - 1]) + 1) * LanguageUnit;
+        return true;
+    }
+    return false;
+}
+// The start of the block that this address of the first heap belongs to, or 0.
+fn language_block(image: LanguageImage*, target: usize): usize {
+    var unit = target / LanguageUnit - image.start;
+    if unit >= image.span_of.length || image.span_of.data[unit] == 0 { return 0; }
+    var span = &image.spans.data[image.span_of.data[unit] - 1];
+    var start = convert(usize, span.first) * LanguageUnit;
+    return span.kind == 0 ? start : target - (target - start) % block_heap_kind_size(span.kind);
+}
+fn language_pointer(image: LanguageImage*, span: HeapSpan*, word: u64*, index: usize, place: usize, target: usize): bool {
+    var value: u64 = 0;
+    // An empty vector can still have the pointer of its old memory.
+    if !language_moved(image, target, &value) { return true; }
+    bits(u64*, image.file.data + sizeof(LanguageImageHead))[place] = value;
+    var step = place - image.last;
+    image.last = place;
+    for (; step >= LanguageStep; step -= LanguageStep - 1) { if !bytes_push(&image.pointers, convert(u8, LanguageStep)) { abort(); } }
+    if !bytes_push(&image.pointers, convert(u8, step)) { abort(); }
+
+    if language_block(image, target) != target || index + 2 >= convert(usize, span.length) * LanguageUnit / sizeof(u64) { return true; }
+    var text = bits(u8*, image.first + target);
+    if text_starts_with(text, language_folder()) {
+        // Only the three words of a vector may know it.
+        var length = text_length(text);
+        if word[1] != length || word[2] <= length { return language_wrong(image, span, index * sizeof(u64), "points to the name of a file, but is no vector"); }
+        if !image.names.push(convert(u64, place * sizeof(u64))) { abort(); }
+    }
+    for (var i: usize = 0 .. LanguageFiles) {
+        var file = &image.texts[i];
+        if image.head.texts[i] == 0 && word[1] == file.length && bytes_equal(text, file.data, file.length) { image.head.texts[i] = value; }
+    }
+    return true;
+}
+fn language_folder_count(image: LanguageImage*): usize {
+    var folder = language_folder(); var length = text_length(folder);
+    var count: usize = 0;
+    for (var i = sizeof(LanguageImageHead); i + length <= image.file.length; i++) {
+        if bytes_equal(image.file.data + i, folder, length) { count++; }
+    }
+    return count;
+}
+
+// `at` counts the bytes from the start of the span.
+fn language_wrong(image: LanguageImage*, span: HeapSpan*, at: usize, what: u8*): bool {
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    var size = span.kind == 0 ? convert(usize, span.length) * LanguageUnit : convert(usize, block_heap_kind_size(span.kind));
+    language_text(&out, "the word at byte "); language_number(&out, at % size);
+    language_text(&out, " of a block of "); language_number(&out, size); language_text(&out, " bytes ");
+    if !bytes_push(&out, 0) { abort(); }
+    return language_problem(image, out.data, what);
+}
+
+// Makes one large block of this heap, with everything behind the head in it, the blocks that it describes. Its
+// lists belong to nobody after that, so `names` gets theirs.
+fn language_image_place(region: usize, block: u8*, head: LanguageImageHead*, names: u64*): void {
+    var parts = language_image_parts(head);
+    var words = bits(u64*, block); var address = bits(u64, block);
+    var at: usize = 0;
+    for (var i = parts.pointers .. parts.size) {
+        var step = convert(usize, block[i]);
+        if step == LanguageStep { at += step - 1; continue; }
+        at += step;
+        words[at] += address;
+    }
+    copy(names, block + parts.names, parts.pointers - parts.names);
+    block_heap_divide(region, block, bits(HeapSpan*, block + parts.spans), convert(usize, head.spans));
+}

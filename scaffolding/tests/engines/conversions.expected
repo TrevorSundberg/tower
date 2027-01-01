@@ -1,0 +1,18 @@
+# the size of pointers does not matter
+i8 to others c39a873869879b3f
+u8 to others 2fb2e13ed2e9636b
+i16 to others 4eeac5eea6413efd
+u16 to others e5bb5c1e3d3e1a41
+i32 to others c021c469b1bcbda4
+u32 to others c209cc5c9061f7eb
+i64 to others b1d4ae3f56d11efc
+u64 to others f5da96cfe6eff7b7
+parts 401f921dbdc47bc0
+bool 46d140511baaddf8
+65535
+499
+true
+7
+true
+0
+0

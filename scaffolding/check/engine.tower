@@ -67,6 +67,7 @@ struct Work {
     quiet: u64;                 // nanoseconds without any work or output
     limit: u64;                 // nanoseconds of processor time after which it hangs
     trouble: u8*;               // why the engine stopped it
+    unwanted: bool;             // that was because it has to run again anyway, see look_at_stop
 }
 
 struct Engine {
@@ -78,7 +79,8 @@ struct Engine {
     state: u8*;                 // the folder of this check. Holds steps/ and output/
     fresh: bool;                // ignore what was kept
     threads: u32;               // to keep busy at most
-    stop: u8*;                  // when this file exists, nothing new starts
+    stop: u8*;                  // when this file exists, nothing new starts. See look_at_stop
+    heard: usize;               // how long that file was when it was last read
     path: u8*;                  // PATH of the steps
     environment: Environment;   // what every step gets
     base: Digest;               // what counts for every step: system, PATH, engine
@@ -267,7 +269,8 @@ fn shared_result(engine: Engine*, work: Work*): Result* {
     if directory_list(folder, false, &list) != 0 { return null; }
     for (var i: usize = 0 .. list.count) {
         var name: LineReader = {text: file_list_name(&list, i), good: true, ..default};
-        var wanted = name.digest(b' ');
+        var wanted = name.digest(b'.');
+        if path_ends_with(file_list_name(&list, i), ".d") { continue; }
         if !path_join(&path, folder, file_list_name(&list, i)) { no_memory(); }
         if !name.good || !read_shared(&engine.shared, engine.files, path.data, &found) { continue; }
         var read: Digest = default;
@@ -335,21 +338,25 @@ fn count_notes(engine: Engine*, notes: u8*): void {
 fn spare_memory(engine: Engine*): u64 { return engine.computer.memory / 32; }
 // How long a second try waits for memory before it starts with less.
 var MemoryPatience: u64 = 300000000000;
+enum Room: u32 { Enough, NoMemory, None }
 // Whether there are threads and memory for one more step. One step always runs, and only its
 // second try waits until other programs have given memory back.
-fn has_room(engine: Engine*, work: Work*): bool {
-    if work.job.system != null && !engine.machines.is_free(engine.check, &engine.computer, work.job.system) { return false; }
+fn room_for(engine: Engine*, work: Work*): Room {
+    if work.job.system != null && !engine.machines.is_free(engine.check, &engine.computer, work.job.system) { return Room.None; }
     var threads: u32 = work.threads;
     var memory = work.memory + spare_memory(engine);
-    if engine.running.length == 0 { return !work.again || memory <= engine.computer.free_memory || clock_now() - work.ended >= MemoryPatience; }
+    if engine.running.length == 0 {
+        return !work.again || memory <= engine.computer.free_memory || clock_now() - work.ended >= MemoryPatience ? Room.Enough : Room.NoMemory;
+    }
     var alone = work.plan.row.alone;
     foreach (var index in &engine.running) {
         var other = &engine.work.data[index];
         threads += other.threads;
         if other.memory > other.used.memory { memory += other.memory - other.used.memory; }
-        if alone != null && other.plan.row.alone != null && span_equal(alone, other.plan.row.alone) { return false; }
+        if alone != null && other.plan.row.alone != null && span_equal(alone, other.plan.row.alone) { return Room.None; }
     }
-    return threads <= engine.threads && memory <= engine.computer.free_memory;
+    if threads > engine.threads { return Room.None; }
+    return memory <= engine.computer.free_memory ? Room.Enough : Room.NoMemory;
 }
 // Whether a step should start before another one: the longest chain comes first. But a machine
 // that is there gets all its steps before it ends, because its start takes longer than most.
@@ -366,17 +373,27 @@ fn look_at_memory(engine: Engine*): void {
 fn note_memory(engine: Engine*, work: Work*): void {
     if engine.computer.free_memory < work.least { work.least = engine.computer.free_memory; }
 }
+// The place in the queue of the step that starts next, or its length if none has room. If the
+// first one only needs more memory, no large step may take what becomes free. Otherwise it would
+// run alone at the end, because some smaller one always fits sooner.
+fn next_step(engine: Engine*): usize {
+    var none = engine.queue.length; var first = none; var best = none; var small = none;
+    for (var i: usize = 0 .. none) {
+        var work = &engine.work.data[engine.queue.data[i]];
+        if work.elsewhere != 0 && clock_now() - work.asked < Second / 4 { continue; }
+        if first == none || sooner(engine, work, queued(engine, first)) { first = i; }
+        if room_for(engine, work) != Room.Enough { continue; }
+        if best == none || sooner(engine, work, queued(engine, best)) { best = i; }
+        if work.memory <= engine.computer.memory / 30 && (small == none || sooner(engine, work, queued(engine, small))) { small = i; }
+    }
+    return first != none && room_for(engine, queued(engine, first)) == Room.NoMemory ? small : best;
+}
+fn queued(engine: Engine*, place: usize): Work* { return &engine.work.data[engine.queue.data[place]]; }
 // Starts what fits. True if something started or failed at once.
 fn start_steps(engine: Engine*): bool {
     if engine.queue.length == 0 { return false; }
     look_at_memory(engine);
-    var best = engine.queue.length;
-    for (var i: usize = 0 .. engine.queue.length) {
-        var work = &engine.work.data[engine.queue.data[i]];
-        if work.elsewhere != 0 && clock_now() - work.asked < Second / 4 { continue; }
-        if best != engine.queue.length && !sooner(engine, work, &engine.work.data[engine.queue.data[best]]) { continue; }
-        if has_room(engine, work) { best = i; }
-    }
+    var best = next_step(engine);
     if best == engine.queue.length { return false; }
     var index = engine.queue.data[best];
     var work = &engine.work.data[index];
@@ -488,7 +505,7 @@ fn watch_steps(engine: Engine*): bool {
         }
         engine.running.data[i] = engine.running.data[engine.running.length - 1];
         engine.running.length--;
-        step_ended(engine, index);
+        if work.unwanted { release_step(work); run_later(engine, index); } else { step_ended(engine, index); }
         ended = true;
     }
     return ended;
@@ -508,9 +525,9 @@ fn watch_step(engine: Engine*, work: Work*): void {
     var limit = work.machine != null ? work.machine.limit(engine.pace, work.plan.row.limit) : work.limit;
     if used.processor > limit { work.trouble = "it hangs: it used more processor time than its limit allows"; }
     else if work.quiet > engine.silence { work.trouble = "it hangs: for minutes it neither computed nor wrote anything"; }
-    if work.trouble == null { return; }
-    if work.machine != null { work.machine.stop(); } else { process_stop(&work.process); }
+    if work.trouble != null { stop_step(work); }
 }
+fn stop_step(work: Work*): void { if work.machine != null { work.machine.stop(); } else { process_stop(&work.process); } }
 
 // Whether this step comes after the other one in every run, not only by chance in this one.
 fn comes_after(engine: Engine*, work: Work*, other: usize): bool {
@@ -677,6 +694,8 @@ fn rest_of_line(text: ByteSpan, at: usize, out: TextBuilder*): void {
 fn step_ended(engine: Engine*, index: usize): void {
     var work = &engine.work.data[index];
     work.ended = clock_now();
+    // Another step may have looked for these files while this one ran. What it saw counts no more.
+    foreach (var number in &work.paths.makes) { forget_files(engine.files, number); }
     var result: Result = {name: work.plan.row.name, key: work.key, list: NoList, time: work.ended - work.began,
         processor: work.used.processor, memory: work.used.memory, notes: "", ..default};
     var problem = judge_step(engine, work, &result);
@@ -747,13 +766,18 @@ fn step_failed(engine: Engine*, index: usize, problem: u8*): void {
 fn try_again(engine: Engine*, index: usize): void {
     var work = &engine.work.data[index];
     work.again = true;
+    if work.used.memory > work.memory { work.memory = work.used.memory; }
+    engine.twice++;
+    run_later(engine, index);
+}
+// As if it had not begun.
+fn run_later(engine: Engine*, index: usize): void {
+    var work = &engine.work.data[index];
     work.ended = clock_now();
     work.elsewhere = 0;
-    work.trouble = null;
+    work.trouble = null; work.unwanted = false;
     work.job = {system: work.job.system, ..default};
-    if work.used.memory > work.memory { work.memory = work.used.memory; }
     engine.ran--;       // it is still one step
-    engine.twice++;
     work.phase = Phase.Queued;
     if !vector_push(&engine.queue, index) { no_memory(); }
 }
@@ -888,7 +912,19 @@ fn chain_time(engine: Engine*, index: usize): u64 {
     work.chain = work.time + longest;
     return work.chain;
 }
+// What the known steps of an area took together. The area of "website/pages" is "website".
+struct AreaTime { name: ByteSpan; time: u64; steps: u64; }
+fn area_time(areas: vector(AreaTime)*, name: u8*): AreaTime* {
+    var area: ByteSpan = {data: name, length: 0};
+    while name[area.length] != 0 && name[area.length] != b'/' { area.length++; }
+    foreach (var &known in areas) { if span_equal(known.name, area) { return known; } }
+    var added = vector_extend(areas);
+    if added == null { no_memory(); }
+    added.name = area;
+    return added;
+}
 fn prepare_work(engine: Engine*): void {
+    var areas: vector(AreaTime) = default; defer vector_dispose(&areas);
     for (var i: usize = 0 .. engine.check.steps.length) {
         var work = vector_extend(&engine.work);
         if work == null { no_memory(); }
@@ -897,7 +933,6 @@ fn prepare_work(engine: Engine*): void {
         work.paths = &engine.order.paths.data[i];
         work.threads = plan.row.threads == 0 ? 1 : plan.row.threads;
         work.memory = convert(u64, plan.row.memory == 0 ? 400 : plan.row.memory) * Megabyte;
-        work.time = 5 * Second;
         if emulated(engine.check, plan.row.machine) {
             work.job.system = plan.row.machine;
             if work.memory < 1024 * Megabyte { work.memory = 1024 * Megabyte; }
@@ -908,6 +943,16 @@ fn prepare_work(engine: Engine*): void {
         work.time = earlier.time + 1;
         work.processor = earlier.processor;
         if earlier.memory != 0 { work.memory = earlier.memory + earlier.memory / 10; }
+        var area = area_time(&areas, plan.row.name);
+        area.time += work.time;
+        area.steps++;
+    }
+    // A new step probably takes as long as the others of its area. If it took a few seconds for
+    // everybody, a long one would start last, and the whole run would wait for it.
+    foreach (var &work in &engine.work) {
+        if work.time != 0 { continue; }
+        var area = area_time(&areas, work.plan.row.name);
+        work.time = area.steps == 0 ? 5 * Second : area.time / area.steps;
     }
 }
 
@@ -959,13 +1004,86 @@ fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
     return run_queue(engine);
 }
 // Runs what is in the queue, and all that gets into it meanwhile.
+// The file says why nothing new shall start. "moved": main has moved, so these files can't land. When a step has failed
+// they can't anyway, and then the rest runs as well, so that everything that is wrong is known.
+//
+// Anything else is the wish of a person. The lines after the first one name files in {repo} that are different in what he
+// wants to check next. A running step that needs one of them has to run again there, so it ends now. The others go on to
+// their end, and what they found out counts.
+fn look_at_stop(engine: Engine*): void {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if !file_exists(engine.stop) { engine.stopped = false; return; }
+    if file_read_all(engine.stop, 1 << 26, &text) != 0 { return; }
+    engine.stopped = true;
+    if span_starts_with({data: text.data, length: text.length}, "moved") { engine.stopped = engine.failures.length == 0; return; }
+    if text.length != engine.heard { end_unwanted(engine, {data: text.data, length: text.length}); }
+    engine.heard = text.length;
+}
+fn end_unwanted(engine: Engine*, text: ByteSpan): void {
+    var changed = alloc(bool, engine.files.items.length + 1); var seen = alloc(bool, engine.work.length + 1);
+    var open: vector(usize) = default; var path: TextBuilder = default; var root = filled(engine.check, null, "{repo}/");
+    defer { free(changed); free(seen); vector_dispose(&open); path.dispose(); free(root); }
+    if changed == null || seen == null { no_memory(); }
+    fill(changed, 0, engine.files.items.length + 1); fill(seen, 0, engine.work.length + 1);
+    var everything = false; var first = true;
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        if first || line.length == 0 { first = false; continue; }
+        if judges_everything(engine, *line) { everything = true; }
+        path.clear(); path.text(root).text(*line);
+        // The file and each folder that it is in, {repo} too.
+        var whole = path.span(); var number: u32 = 0;
+        for (var end = whole.length; end + 1 >= strlen(root); end--) {
+            if (end == whole.length || whole.data[end] == b'/') && engine.files.names.get(whole.data, end, &number) { changed[number] = true; }
+        }
+    }
+    for (var i: usize = 0 .. engine.work.length) {
+        if engine.work.data[i].phase != Phase.Unwanted && (everything || reads_one(engine, &engine.work.data[i], changed)) && !vector_push(&open, i) { no_memory(); }
+    }
+    while open.length != 0 {
+        open.length--;
+        var index = open.data[open.length];
+        if seen[index] { continue; }
+        seen[index] = true;
+        foreach (var user in &engine.work.data[index].users) { if !vector_push(&open, user) { no_memory(); } }
+    }
+    var ended: TextBuilder = default; defer ended.dispose();
+    foreach (var index in &engine.running) {
+        var work = &engine.work.data[index];
+        if !seen[index] || work.trouble != null { continue; }
+        work.unwanted = true;
+        work.trouble = "the next files are different";
+        stop_step(work);
+        ended.text(ended.buffer.length == 0 ? "Ending what has to run again with the next files: " : ", ").text(work.plan.row.name);
+    }
+    if ended.buffer.length != 0 { say(engine, ended.span()); }
+}
+// Whether the step read one of these files or folders the last time.
+fn reads_one(engine: Engine*, work: Work*, files: bool*): bool {
+    foreach (var number in &work.paths.reads) { if files[number] { return true; } }
+    var earlier = newest_result(engine.results, work.plan.row.name);
+    if earlier == null || earlier.list == NoList { return false; }
+    foreach (var number in &engine.results.lists.data[earlier.list].numbers) { if files[number] { return true; } }
+    return false;
+}
+// When one of these files changes, every step runs again.
+fn judges_everything(engine: Engine*, name: ByteSpan): bool {
+    if !span_starts_with(name, "scaffolding/") || !span_ends_with(name, ".tower") { return false; }
+    var module = span_slice(name, strlen("scaffolding/"), name.length - strlen(".tower"));
+    var lists: u8*[2] = {judges(), judges_on(engine.check.system)};
+    foreach (var list in &lists) {
+        var words = span_split(list, " ");
+        foreach (var &word in &words) { if span_equal(*word, module) { return true; } }
+    }
+    return false;
+}
 fn run_queue(engine: Engine*): i32 {
     var changed = clock_now(); var asked: u64 = 0;
     loop {
         // Whether to stop: before another step begins, and now and then.
         if engine.stop != null && (changed > asked || clock_now() - asked >= Second / 4) {
             asked = clock_now();
-            if file_exists(engine.stop) { engine.stopped = true; }
+            look_at_stop(engine);
         }
         var ran = engine.ran;
         while !engine.stopped && start_steps(engine) {}

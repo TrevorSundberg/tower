@@ -1,0 +1,274 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.file_system;
+import library.file_tree;
+import library.program;
+import library.text_builder;
+import library.vector;
+import .check.depfile;
+import .host.language_image_file;
+
+// driver_language_image COMPILER IMAGE EXAMPLES [without-heap], in an empty folder. IMAGE is the language as that
+// compiler keeps it in its memory, beside the files of the language: host/language_image.tower.
+//
+// The compiler has to do the same with that file and without it. It may use the file only if everything in it is
+// right, and if not, --timings says why.
+
+var compiler: u8*;
+var language: ByteBuffer;      // the folder of the image
+var examples: ByteBuffer;
+var image: ByteBuffer;         // its name
+var largest: usize = 67108864;
+
+fn must(ok: bool, wanted: u8*, about: u8*): void {
+    if ok { return; }
+    program_print(wanted); program_print(about); program_exit(1);
+}
+fn read(path: u8*): ByteBuffer {
+    var text: ByteBuffer = default;
+    must(file_read_all(path, largest, &text) == FileError.None, "There is no such file:", path);
+    return text;
+}
+fn write(path: u8*, text: ByteSpan): void { must(file_write_atomic(path, text.data, text.length) == FileError.None, "Cannot write a file:", path); }
+fn span(text: ByteBuffer): ByteSpan { return {data: text.data, length: text.length}; }
+
+// What one run of the compiler did.
+struct Result {
+    status: i32;
+    said: TextBuilder;            // without what --timings adds
+    image: ByteBuffer;            // two lines of that: where the language comes from
+    imports: ByteBuffer;          // and how many modules the compiler has read
+    output: ByteBuffer;
+    files: vector(ByteSpan);      // in the depfile, without the image
+    named: bool;                  // whether the image was there
+}
+fn add_file(files: void*, name: ByteSpan): void {
+    var copied: ByteBuffer = default;
+    must(bytes_append(&copied, name.data, name.length) && bits(vector(ByteSpan)*, files).push(span(copied)), "Out of memory", "");
+}
+// `words` are the source and the options of the program, with spaces between them, and @ is the folder of the examples.
+fn compile(words: u8*, from: u8*, jobs: u8*): Result {
+    var arguments: vector(u8*) = default; defer arguments.dispose();
+    arguments.push(compiler);
+    var parts = span_split(words, " ");
+    foreach (var &part in &parts) {
+        var word: TextBuilder = default;
+        if part.length != 0 && part.data[0] == b'@' { word.text(span(examples)).text(span_slice(*part, 1, part.length)); } else { word.text(*part); }
+        arguments.push(word.c_text());
+    }
+    var more: u8*[9] = {"--jobs", jobs, "--timings", "--language-image", from, "-o", "output", "--depfile", "depfile"};
+    // A program that runs at once has no output, and the formatter no depfile.
+    var count: usize = span_contains(words, "--interpret") || span_contains(words, "--test") ? 5 : span_contains(words, "--emit source") ? 7 : 9;
+    for (var i: usize = 0 .. count) { arguments.push(more[i]); }
+    must(arguments.push(null), "Out of memory", "");
+    file_remove("output"); file_remove("depfile");
+    var process: ChildProcess = default;
+    must(process_start(&process, arguments.data, "said") && process_wait(&process), "Cannot run", compiler);
+
+    var result: Result = {status: process.status, ..default};
+    var said = read("said");
+    var lines = span_lines(span(said));
+    foreach (var &line in &lines) {
+        if span_starts_with(*line, "Tower timings (ms): {") { continue; }
+        if span_starts_with(*line, "The language ") { bytes_append(&result.image, line.data, line.length); continue; }
+        if span_starts_with(*line, "Imported modules: ") { bytes_append(&result.imports, line.data, line.length); continue; }
+        result.said.text(*line).text("\n");
+    }
+    if file_exists("output") { result.output = read("output"); }
+    if file_exists("depfile") {
+        var depfile = read("depfile"); var all: vector(ByteSpan) = default;
+        must(read_depfile(span(depfile), &all, add_file), "A depfile that nobody can read:", depfile.data);
+        foreach (var &name in &all) { if span_ends_with(*name, ".image") { result.named = true; } else { result.files.push(*name); } }
+    }
+    bytes_push(&result.image, 0); bytes_push(&result.imports, 0);
+    return result;
+}
+
+// Both runs have the same result, and only the second one comes from the image.
+fn same(words: u8*, first: Result*, second: Result*): void {
+    must(first.status == second.status, "Another status:", words);
+    must(span_equal(first.said.span(), second.said.span()), "Another text:", words);
+    must(span_equal(span(first.output), span(second.output)), "Another output:", words);
+    must(first.files.length == second.files.length, "Other files in the depfile:", words);
+    for (var i: usize = 0 .. first.files.length) { must(span_equal(first.files.data[i], second.files.data[i]), "Other files in the depfile:", words); }
+}
+// --timings says the whole path.
+fn expect(result: Result*, words: u8*, start: u8*, end: TextBuilder*): void {
+    if span_starts_with(result.image.data, start) && span_ends_with(result.image.data, end.span()) { return; }
+    program_print("--timings has to say:"); program_print(start); program_print(end.c_text()); program_print(result.image.data);
+    must(false, "for", words);
+}
+fn comes_from(result: Result*, words: u8*, path: u8*): void {
+    var end: TextBuilder = default; defer end.dispose();
+    expect(result, words, "The language comes from ", end.text(path));
+}
+fn refuses(result: Result*, words: u8*, path: u8*, why: u8*): void {
+    var end: TextBuilder = default; defer end.dispose();
+    expect(result, words, "The language does not come from ", end.text(path).text(": ").text(why));
+    must(!result.named, "The depfile names an image that was not used:", path);
+}
+
+// Programs with the language as it is, with more statements in a module and in the program itself, and with less of it.
+// Some are wrong, and the message of the trap has the name of a file of the language.
+var twice = "import tower;\nparse Statement |= 'twice' $body:Statement => replace { { $body $body } };\n";
+var uses = "import tower;\nimport twice;\nparse Statement |= 'thrice' $body:Statement => replace { { $body twice $body } };\nvar n = 0;\nthrice n += 7;\nprint(n);\n";
+var trapping = "import tower;\nvar n = 3;\nif n > 2 { trap(\"too large\", 0); }\n";
+var programs: u8*[29] = {"print.tower --emit object", "print.tower --emit foundation", "print.tower --emit llvm-optimized", "print.tower --interpret",
+    "print.tower --emit object --bedrock language/bedrock.tower --foundation language/foundation.tower",
+    "trap.tower --interpret --bedrock language/bedrock.tower --foundation language/foundation.tower", "trap.tower --interpret-fast",
+    "trap.tower --interpret --foundation language/foundation.tower", "uses.tower --emit object --foundation language/foundation.tower",
+    "seed.tower --library --emit object", "bare.tower --library --emit foundation", "empty.tower --emit foundation",
+    "uses.tower --emit foundation", "uses.tower --interpret", "uses.tower --emit source",
+    "wrong_letter.tower --emit object", "wrong_type.tower --emit object", "wrong_import.tower --emit object --depfile-missing",
+    "@/increment.tower --emit object", "@/templates.tower --emit foundation", "@/match.tower --emit bytecode", "@/collections.tower --emit c",
+    "@/structs.tower --target wasm32-unknown-unknown --emit object", "@/replacements.tower --emit source", "@/foreach.tower --emit foundation",
+    "@/inference.tower --interpret-fast", "--test @/increment_test.tower",
+    "shader.tower --target webgpu-wgsl --entry twice", "--list-test-files @/increment_test.tower"};
+fn write_sources(): void {
+    write("print.tower", "import tower;\nprint(42);\n");
+    write("trap.tower", trapping);
+    write("seed.tower", "import foundation;\nexport fn answer(): i32 { return 42; }\n");
+    write("bare.tower", "export fn answer(): i32 { return 42; }\n");
+    write("empty.tower", "");
+    write("twice.tower", twice);
+    write("uses.tower", uses);
+    write("shader.tower", "import tower;\nimport library.graphics.shader;\n[compute_shader(4, 1, 1).storage(0, 0).storage_mut(0, 1)]\nfn twice(input: ComputeInput, from: u32*, to: u32*): void { to[input.global.x] = from[input.global.x] * 2; }\n");
+    write("wrong_letter.tower", "import tower;\nprint(42);\nvar x = (1 + ;\n");
+    write("wrong_type.tower", "import tower;\nvar x: i32 = \"text\";\n");
+    write("wrong_import.tower", "import tower;\nimport wrong_type;\nimport nowhere;\nprint(x);\n");
+}
+fn compare(words: u8*): void {
+    var first = compile(words, "nowhere", "1");
+    refuses(&first, words, "nowhere", "there is no such file");
+    var second = compile(words, image.data, "8");
+    comes_from(&second, words, image.data);
+    must(second.named == (second.files.length != 0), "The depfile does not name the image:", words);
+    // Everything of the language is there already. If not, the result would be the same, but late.
+    if words == programs[0] {
+        must(!span_equal(first.imports.data, second.imports.data), "It reads no module without the image:", first.imports.data);
+        must(span_equal(second.imports.data, "Imported modules: 0 read, 1 known before"), "It reads modules that are in the image:", second.imports.data);
+    }
+    same(words, &first, &second);
+}
+
+// A file with a fault is never used, and the result is the right one.
+fn refused(text: ByteSpan, why: u8*, right: Result*): void {
+    write("own.image", text);
+    var words = "seed.tower --library --emit object";
+    var result = compile(words, "own.image", "1");
+    refuses(&result, words, "own.image", why);
+    same(words, right, &result);
+}
+fn refused_change(text: ByteSpan, at: usize, why: u8*, right: Result*): void {
+    text.data[at] ^= 1;
+    refused(text, why, right);
+    text.data[at] ^= 1;
+}
+fn check_faults(): void {
+    var right = compile("seed.tower --library --emit object", "nowhere", "1");
+    var whole = read(image.data);
+    var head = bits(LanguageImageHead*, whole.data); var body = sizeof(LanguageImageHead);
+    var parts = language_image_parts(head);
+    must(whole.length == body + parts.size && head.names != 0, "No whole image:", image.data);
+    var damaged = "it is damaged";
+    refused_change(span(whole), body + parts.spans / 2, damaged, &right);
+    var pointer: usize = 0; var step = parts.pointers;
+    while whole.data[body + step] == LanguageStep { pointer += LanguageStep - 1; step++; }
+    pointer += whole.data[body + step];
+    must(*bits(u64*, whole.data + body + pointer * 8) < convert(u64, parts.spans), "There is no pointer", "");
+    refused_change(span(whole), body + pointer * 8, damaged, &right);
+    refused_change(span(whole), body + parts.spans, damaged, &right);
+    refused_change(span(whole), body + parts.names, damaged, &right);
+    refused_change(span(whole), body + parts.size - 1, damaged, &right);
+    refused_change(span(whole), bits(usize, &head.units) - bits(usize, head), damaged, &right);
+    refused_change(span(whole), bits(usize, &head.sum) - bits(usize, head), damaged, &right);
+    refused({data: whole.data, length: whole.length - 1}, damaged, &right);
+    refused({data: whole.data, length: body}, damaged, &right);
+    refused({data: whole.data, length: body - 1}, "it is damaged, or something else", &right);
+    refused("import tower;\n", "it is damaged, or something else", &right);
+    refused_change(span(whole), bits(usize, &head.form) - bits(usize, head), "another version of the compiler has made it", &right);
+    refused_change(span(whole), bits(usize, &head.program) - bits(usize, head), "another compiler has made it", &right);
+}
+
+// The language in another folder. With another letter in one of its files it is another language: the compiler finds
+// that letter, and would not if it took anything from the image.
+fn in_folder(folder: ByteSpan, name: u8*): u8* {
+    var path: TextBuilder = default;
+    path.text(folder).text("/").text(name);
+    return path.c_text();
+}
+fn copy_language(): void {
+    must(directory_make("language") == FileError.None, "Cannot make a folder", "");
+    for (var i: usize = 0 .. LanguageFiles) { write(in_folder("language", language_file(i)), span(read(in_folder(span(language), language_file(i))))); }
+}
+fn check_letters(): void {
+    var words = "print.tower --emit object --bedrock language/bedrock.tower --foundation language/foundation.tower";
+    for (var i: usize = 0 .. LanguageFiles) {
+        var path = in_folder("language", language_file(i)); var text = read(path);
+        // The first letter that is not in a comment.
+        var at: usize = 0;
+        while text.data[at] == b'/' || text.data[at] == b'\n' { while text.data[at] != b'\n' { at++; } at++; }
+        var letter = text.data[at];
+        text.data[at] = letter == b'x' ? b'y' : b'x';
+        write(path, span(text));
+        var result = compile(words, image.data, "1");
+        var why: TextBuilder = default;
+        refuses(&result, words, image.data, why.text(language_file(i)).text(" has another text").c_text());
+        // For the first two it does not say where.
+        var said = i < 2 ? "may contain only token, skip and parse declarations" : language_file(i);
+        must(result.status == 1 && span_contains(result.said.span(), said), "The compiler does not find the wrong letter in", path);
+        text.data[at] = letter;
+        write(path, span(text));
+    }
+}
+
+// The same compiler makes the same file again, and no other one of its inputs.
+fn run(words: u8**, status: i32, says: u8*): void {
+    var process: ChildProcess = default;
+    must(process_start(&process, words, "said") && process_wait(&process), "Cannot run", compiler);
+    must(process.status == status && span_contains(span(read("said")), says), says, read("said").data);
+}
+fn check_making(): void {
+    var again: u8*[4] = {compiler, "--save-language-image", "again.image", null};
+    run(&again[0], 0, "");
+    must(span_equal(span(read("again.image")), span(read(image.data))), "The compiler makes another image the second time", "");
+    var over: u8*[4] = {compiler, "--save-language-image", in_folder(span(language), "tower.tower"), null};
+    run(&over[0], 1, "Choose an output path different from");
+    var source: u8*[5] = {compiler, "print.tower", "--save-language-image", "again.image", null};
+    run(&source[0], 1, "--save-language-image FILE takes only");
+    // The language in another folder is the same one.
+    var beside: u8*[6] = {compiler, "--save-language-image", "again.image", "--foundation", "language/foundation.tower", null};
+    write("again.image", "");
+    run(&beside[0], 0, "");
+    must(span_equal(span(read("again.image")), span(read(image.data))), "The compiler makes another image of another folder", "");
+    var alone: u8*[5] = {compiler, "print.tower", "--for-compiler", compiler, null};
+    run(&alone[0], 1, "--for-compiler names a compiler");
+}
+
+var given: ByteBuffer[4] = default;
+for (var i: usize = 0 .. 3) { must(program_argument(i, &given[i]), "Usage: driver_language_image COMPILER IMAGE EXAMPLES [without-heap]", ""); }
+compiler = given[0].data;
+image = given[1];
+examples = given[2];
+var end = image.length;
+while image.data[end - 1] != b'/' { end--; }
+must(bytes_append(&language, image.data, end - 1) && bytes_push(&language, 0), "Out of memory", "");
+language.length--;
+write_sources();
+if program_argument(3, &given[3]) {
+    var result = compile("print.tower --emit object", image.data, "1");
+    refuses(&result, compiler, image.data, "this system has no room for the compiler's own heap");
+    must(result.status == 0, "It does not compile without a heap:", result.said.c_text());
+    program_print("The compiler reads the language where it has no heap.");
+    program_exit(0);
+}
+copy_language();
+foreach (var words in &programs) { compare(words); }
+check_faults();
+check_letters();
+check_making();
+program_print("The result is the same with the image of the language and without it.");
+program_exit(0);

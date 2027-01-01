@@ -27,16 +27,18 @@ try {
     const checked = tower.execute(handle,0);
     if (checked.status === 'error') throw new Error(checked.error);
     const formatted = tower.foundation(handle,true);
+    const reads = new Set([entry,...tower.dependencies()]);
     // Edits use the same normalized input and ABI as this packaged image.
     tower.configureModules({entry:'input.tower',files:[],library,builtins});
     const canonical = tower.compile(formatted.source,{pointerBytes});
+    for (const path of tower.dependencies()) if (path !== 'input.tower') reads.add(path);
     try {
       const result = tower.execute(canonical,0);
       if (result.status === 'error') throw new Error(result.error);
       formatted.scriptImage = tower.mappedScriptImage(canonical);
     } finally { tower.destroyExecution(canonical); }
-    const key = await scriptImageKey({...project,pointerBytes,comments:true});
-    const bundle = {key,formatted,runtimeHash:await sha256(runtime),
+    const key = await scriptImageKey({...project,pointerBytes,comments:true},reads);
+    const bundle = {key,reads:[...reads],formatted,runtimeHash:await sha256(runtime),
       graphHash:await sha256(await readFile(towerWasm)),
       recorderHash:await sha256(await readFile(recorderWasm))};
     let llvmBytes;

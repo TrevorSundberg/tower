@@ -39,7 +39,11 @@ fn area_site(check: Check*): void {
     // the compilers: what they refuse, what they remove, and what the site has at the end.
     step(check, {name: "site/packaging", run: "{node} --test-reporter=tap {repo}/playground/tests/build-packaging.test.mjs",
         reads: "{repo}/playground/scripts {repo}/playground/src {repo}/playground/licenses {repo}/playground/index.html {repo}/playground/landing.html {repo}/playground/landing.css {repo}/playground/style.css {repo}/playground/CNAME {repo}/playground/package.json {repo}/distribution/install.sh {repo}/distribution/install.ps1 {scaffolding}/examples {scaffolding}/library {scaffolding}/stronghold {scaffolding}/backend/foreign_grammar.tower {scaffolding}/builtin_modules.txt {scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower {state}/node_modules",
-        with: "TOWER_PLAYGROUND_ASSET_PACKAGER={build}/site-parts/packager{exe}", shows: "# pass 1\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0", ..default});
+        with: "TOWER_PLAYGROUND_ASSET_PACKAGER={build}/site-parts/packager{exe}", shows: "# pass 2\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0", ..default});
+    // The examples one by one. So a test of the site depends on those that it opens.
+    tool(check, "site-parts/split-json-list", "tools/split_json_list.tower");
+    step(check, {name: "site/examples", makes: "site-parts/examples",
+        run: "{build}/site-parts/split-json-list{exe} {build}/site-parts/examples {build}/site/examples.json {build}/site/archived-examples.json", ..default});
     // How a program becomes a web page, as WebAssembly. The installed compiler can use it.
     step(check, {name: "site/browser host", run: "{tower} {repo}/distribution/browser.tower -o {build}/targets/browser.wasm --target wasm32-unknown-unknown --jobs 1 --no-tower-imports --foundation {scaffolding}/foundation.tower --embed-text bridge={scaffolding}/library/js/bridge.mjs --embed-text awaits={scaffolding}/library/js/await.mjs --depfile {build}/site-parts/browser.d",
         makes: "targets/browser.wasm", depfile: "{build}/site-parts/browser.d", ..default});

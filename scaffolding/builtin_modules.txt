@@ -19,6 +19,7 @@ library/base64.tower
 library/base85.tower
 library/big_endian.tower
 library/bit_reader.tower
+library/bit_set.tower
 library/bit_writer.tower
 library/block_texture.tower
 library/bounds.tower
@@ -72,7 +73,9 @@ library/float_errors.tower
 library/float_math.tower
 library/float_rounding.tower
 library/float_text.tower
+library/flow_graph.tower
 library/fmod.tower
+library/hash_index.tower
 library/huffman.tower
 library/inferred_arrays.tower
 library/inflate.tower
@@ -216,6 +219,7 @@ library/graphics/workgroup_tile.tower
 library/graphics/webgpu/raw_device.tower
 library/gzip.tower
 library/gzip_decode.tower
+library/ordered_copies.tower
 library/packed_module.tower
 library/platform.tower
 library/platform_input.tower

@@ -1,0 +1,142 @@
+import tower;
+import driver_paths;
+import driver_platform;
+import driver_request;
+import driver_support;
+import language_image_file;
+import language_image_heap;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+import .library.xxhash;
+
+// Every program starts from the same language: Bedrock, Foundation, and Tower's grammar on top of them. Its tables,
+// trees and texts are ready in share/tower/language.image, and the compiler takes them from there. Without that file
+// it reads the language first, as it always did, which takes four fifths of the time of a small program.
+//
+// The image is the memory of another process, so nothing of it may be used that is not exactly right. It names the
+// compiler that made it by a number of its program, it has the texts of the language's files in it, and the compiler
+// compares all of them. A sum over the whole file finds every damage before anything of it is used. It does not
+// protect from somebody who writes a wrong image on purpose, but he could as well replace the compiler beside it.
+// Whatever does not fit, the result is the same as without an image, and --timings says what it was.
+
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn ferror(file: void*): i32;
+extern fn fclose(file: void*): i32;
+extern fn compiler_heap(): usize;
+extern fn work_thread_capacity(): usize;
+extern fn compiler_world_set_workers(world: void*, limit: usize): bool;
+extern fn frontend_modules_move_name(environment: void*, name: vector(u8)*, folder: usize): void;
+
+// The number of a compiler's program. Another compiler may read the language in another way, and nobody can see that
+// in the image. `scratch` has room for some bytes of the file.
+fn language_program_number(path: u8*, scratch: u8*, size: usize, number: u64*): bool {
+    var file = fopen(path, "rb");
+    if file == null { return false; }
+    defer fclose(file);
+    var state: Xxhash64;
+    state.start(0);
+    loop {
+        var count = fread(scratch, 1, size, file);
+        if count == 0 { break; }
+        state.update(scratch, count);
+    }
+    *number = state.finish();
+    return ferror(file) == 0;
+}
+
+// Gives the request a world that knows the language, or leaves it without one.
+fn language_image_open(request: DriverRequest*): void {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var file: u8* = "";
+    var problem: u8* = "there is no memory for its name";
+    if driver_request_path(&path, request.options.language_image, request.root, "language.image") && driver_request_absolute(&path, false) {
+        // As in the names of the other files that a depfile has.
+        for (var i: usize = 0 .. path.length) { if driver_platform_separator(path.data[i]) { path.data[i] = b'/'; } }
+        problem = language_image_load(request, path.data, &file);
+    }
+    if request.options.timings {
+        var line: ByteBuffer = default; defer bytes_dispose(&line);
+        var texts: u8*[5] = {problem == null ? "The language comes from " : "The language does not come from ", path.data ?? "",
+            problem == null ? "" : ": ", file, problem ?? ""};
+        var ok = true;
+        foreach (var text in &texts) { ok &&= driver_text(&line, text); }
+        if ok && host_text_terminate(&line) { driver_error(line.data, ""); }
+    }
+    if problem == null { request.language_image = path; path = default; }
+}
+
+// What is wrong with the image, or null when the request has its world now. `file` is the file of the language that
+// it is about.
+fn language_image_load(request: DriverRequest*, path: u8*, file: u8**): u8* {
+    var image = fopen(path, "rb");
+    if image == null { return "there is no such file"; }
+    defer fclose(image);
+    var head: LanguageImageHead;
+    var size = fread(bits(u8*, &head), 1, sizeof(LanguageImageHead), image);
+    if size != sizeof(LanguageImageHead) || head.mark != LanguageImageMark { return "it is damaged, or something else"; }
+    if head.form != LanguageImageForm || convert(usize, head.address_bytes) != sizeof(usize) { return "another version of the compiler has made it"; }
+    var region = compiler_heap();
+    if region == 0 { return "this system has no room for the compiler's own heap"; }
+    // A wrong number here must not ask for more memory than any image needs.
+    if head.units == 0 || head.units > 65536 || head.spans > head.units || head.names > head.units || head.pointers / 512 > head.units {
+        return "it is damaged";
+    }
+    size = language_image_parts(&head).size;
+    var block = alloc(u8, size);
+    var names = alloc(u64, convert(usize, head.names) + 1);
+    defer free(names);
+    var problem = block == null || names == null ? "there is no memory for it"
+        : language_image_check(request, image, &head, block, size, file);
+    if problem != null { free(block); return problem; }
+
+    language_image_place(region, block, &head, names);
+    request.world = bits(void*, block + head.world);
+    request.modules = bits(void*, block + head.environment);
+    driver_request_configure(request);
+    for (var i: u32 = 0 .. head.names) {
+        frontend_modules_move_name(request.modules, bits(vector(u8)*, block + names[i]), text_length(language_folder()));
+    }
+    var limit = request.options.jobs;
+    if !compiler_world_set_workers(request.world, limit == 0 ? work_thread_capacity() : limit) { abort(); }
+    return null;
+}
+
+// Reads the rest of the file into the block. Everything in it is right if this finds no problem.
+fn language_image_check(request: DriverRequest*, image: void*, head: LanguageImageHead*, block: u8*, size: usize, file: u8**): u8* {
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    var number: u64 = 0;
+    if !driver_platform_executable(&path) || !language_program_number(path.data, block, size, &number) {
+        return "the compiler cannot read its own program";
+    }
+    if number != head.program { return "another compiler has made it"; }
+    var more: u8;
+    if fread(block, 1, size, image) != size || fread(&more, 1, 1, image) != 0 || language_image_sum(head, block, size) != head.sum {
+        return "it is damaged";
+    }
+    // All files of the language have to lie beside each other, as the names in the image do.
+    var folder = driver_basename(request.foundation_path.data);
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    for (var i: usize = 0 .. LanguageFiles) {
+        *file = language_file(i);
+        path.length = 0;
+        if !bytes_append(&path, request.foundation_path.data, folder) || !driver_text(&path, *file) || !host_text_terminate(&path) {
+            return ": there is no memory for its name";
+        }
+        var whole: ByteSpan = {data: block + head.texts[i], length: convert(usize, head.lengths[i])};
+        // The request has the first two already.
+        if i == DriverBedrockText || i == DriverFoundationText {
+            if !language_same(&request.text[i], whole) { return " has another text"; }
+            if driver_same(path.data, i == DriverBedrockText ? request.bedrock_path.data : request.foundation_path.data) { continue; }
+            // With another Foundation but no other Bedrock, the language still imports the one beside it.
+            if i == DriverFoundationText || request.options.bedrock[0] != 0 { return " has another name or folder"; }
+        }
+        if !driver_read_file(path.data, &text) { return " is not there"; }
+        if !language_same(&text, whole) { return " has another text"; }
+    }
+    *file = "";
+    return null;
+}
+fn language_same(text: ByteBuffer*, whole: ByteSpan): bool { return span_equal({data: text.data, length: text.length}, whole); }

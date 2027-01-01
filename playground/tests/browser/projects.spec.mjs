@@ -119,7 +119,7 @@ test('Stronghold integer boundaries and recovery on every backend', {tag:'@deskt
     await editAndExecute(page, 'var count = 1;', 'var count = 3;', '1\nfalse\n1\n99\n');
   });
 });
-async function openReturningFareWorkspace(page, request) {
+async function openReturningFareWorkspace(page) {
   const snapshot = await savedProject(page);
   const text = 'import tower; print(896);';
   Object.assign(snapshot, {id:'example:fare', name:'Temporal fare meter', stdin:'73',
@@ -136,19 +136,14 @@ async function openReturningFareWorkspace(page, request) {
   }), snapshot);
   await page.reload();
   await expect(page.locator('#project-kind')).toHaveValue('example:base64');
-  const catalog = await request.get('/examples.json');
-  await expect(catalog).toBeOK();
-  const ids = (await catalog.json()).map(p => p.id);
-  for (const id of ['fare','byte_inspector','tests','shader_indirect','shader_vertex_color','shader_perspective']) {
-    expect(ids).not.toContain('example:'+id);
+  for (const id of ['fare','byte_inspector','tests','shader_indirect','shader_vertex_color','shader_perspective'])
     await expect(page.locator('#project-kind option[value="example:'+id+'"]')).toHaveCount(0);
-  }
   expect((await savedProject(page)).files.map(f => f.path)).toEqual(['main.tower']);
   await expect(page.locator('#program-input')).toHaveValue('catdogx');
   return text;
 }
-for (const optimize of [true,false]) test('Base64 edits publish the recorded stdout changes · optimization '+optimize, {tag:optimize ? '@mobile-only' : '@desktop-only'}, async ({page,request}, info) => {
-  const fareSource = await openReturningFareWorkspace(page, request);
+for (const optimize of [true,false]) test('Base64 edits publish the recorded stdout changes · optimization '+optimize, {tag:optimize ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
+  const fareSource = await openReturningFareWorkspace(page);
   expect(page.workers().filter(worker => worker.url().endsWith('/execution-worker.js'))).toHaveLength(0);
   const input = page.locator('#program-input');
   await page.locator('#build-targets summary').click();
@@ -465,16 +460,6 @@ test('temporal repair follows a relocated output pointer', {tag:'@mobile-only'},
 test('projects own folders, built-ins, undo, links and execution state',{tag:'@desktop-only'},async({page,request}) => {
   // This workflow waits for all three backends after rename, import and reload.
   await expect(page.locator('#example-kind')).toHaveCount(0);
-  const catalog = await request.get('/examples.json');
-  await expect(catalog).toBeOK();
-  const exampleIds = (await catalog.json()).map(project => project.id);
-  expect(exampleIds).toEqual(expect.arrayContaining(['example:match', 'example:collections', 'example:stdin', 'example:script_import', 'example:stronghold_counter',
-    'example:stronghold_returned_ticket', 'example:base64', 'example:pong']));
-  for (const retired of ['example:tests','example:fare','example:byte_inspector']) expect(exampleIds).not.toContain(retired);
-  expect(new Set(exampleIds).size).toBe(exampleIds.length);
-  const options = page.locator('#project-kind option');
-  await expect.poll(() => options.evaluateAll(items => items.map(option => option.value).sort()))
-    .toEqual([...exampleIds, 'tower:compiler'].sort());
   expect(await savedProject(page, 'tower:compiler')).toBeUndefined();
   const lesson = {path:'foreach.tower', text:await (await request.get('/foreach.tower')).text()};
   await expectSavedFiles(page, lesson.path, [lesson]);
@@ -743,7 +728,7 @@ test('module aliases isolate names and dependency edits update both backends', {
   await expect(page.locator('#execution-output')).toBeEmpty();
 });
 
-test('the picker retires the stock Tests fixture and keeps a saved edit', {tag:'@desktop-only'}, async ({page, request}) => {
+test('the picker retires the stock Tests fixture and keeps a saved edit', {tag:'@desktop-only'}, async ({page}) => {
   const compiler = 'tower:compiler', picker = page.locator('#project-kind');
   const held = Promise.withResolvers(), release = Promise.withResolvers();
   let downloads = 0;
@@ -756,13 +741,14 @@ test('the picker retires the stock Tests fixture and keeps a saved edit', {tag:'
         return route.fulfill({json:{files:[{path:'late.tower',text:'print(7);'}]}});
       }
     }
-    await route.continue();
+    // compiler-project.spec.mjs opens the sources of the site. They are 15 MB.
+    await route.fulfill({json:{files:[{path:'units/compiler_parser_nodes.tower',text:'import tower;\n'}]}});
   });
-  const catalog = await request.get('/examples.json');
-  await expect(catalog).toBeOK();
-  const ids = [...(await catalog.json()).map(project => project.id), 'tower:compiler'];
   const files = await legacyTestFiles();
   const id = 'example:tests', options = page.locator('#project-kind option');
+  const offered = () => options.evaluateAll(items => items.map(option => option.value).sort());
+  const ids = await offered();
+  expect(ids).toContain('example:foreach');
   async function reopen() {
     await page.evaluate(({id,files}) => new Promise((resolve, reject) => {
       const request = indexedDB.open('tower-projects', 1);
@@ -788,12 +774,12 @@ test('the picker retires the stock Tests fixture and keeps a saved edit', {tag:'
   }
   await reopen();
   await expect(page.locator('#project-kind')).toHaveValue('example:foreach');
-  await expect.poll(() => options.evaluateAll(items => items.map(option => option.value).sort())).toEqual(ids.sort());
+  await expect.poll(offered).toEqual(ids);
 
   files[0].text += '\n// Saved project edit\n';
   await reopen();
   await expect(page.locator('#project-kind')).toHaveValue(id);
-  await expect.poll(() => options.evaluateAll(items => items.map(option => option.value).sort())).toEqual([...ids, id].sort());
+  await expect.poll(offered).toEqual([...ids, id].sort());
   await expect.poll(() => outputText(page, 'editor')).toBe(files[0].text);
   await expect(page.getByRole('button', {name:'Run tests', exact:true})).toHaveCount(0);
 

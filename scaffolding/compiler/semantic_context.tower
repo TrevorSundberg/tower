@@ -7,8 +7,10 @@ import .library.work_graph;
 import .library.work_pool;
 import .library.work_budget_types;
 import .library.stack;
+import .library.entity_types;
 import foundation_types;
 import component_kinds;
+import node_data;
 import parser_types;
 import semantic_modules;
 import semantic_support;
@@ -327,7 +329,7 @@ export fn semantic_component_attach(node: void*, type: void*, kind: u32): Founda
 }
 
 export fn sem_get(node: void*): FoundationNode* {
-    return bits(FoundationNode*, compiler_node_get(node, CompilerFoundation));
+    return node == null ? null : bits(FoundationNode*, bits(Entity*, node).near[NearFoundation]);
 }
 
 export fn sem_attach(node: void*, kind: u32): FoundationNode* {
@@ -380,20 +382,19 @@ fn sem_kind_stage_result(parent: void*, size: usize, alignment: usize, stage_row
     return null;
 }
 
-extern fn sem_match(node: void*): ParserMatchData*;
-
 export fn sem_child(node: void*, index: usize): void* {
     if node == null {
         return null;
     }
-    return entity_child_at(node, index);
+    var owner = bits(Entity*, node);
+    return index < owner.child_count ? bits(void*, owner.children[index].entity) : null;
 }
 
 export fn sem_child_count(node: void*): usize {
     if node == null {
         return 0;
     }
-    return entity_child_count(node);
+    return bits(Entity*, node).child_count;
 }
 
 export fn sem_parent(node: void*): void* {

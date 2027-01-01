@@ -315,7 +315,8 @@ test() {
 // filtered take returns the oldest ready one. work_graph_random_test.tower does more of this.
 test() {
     var happened: Happened = default;
-    random_work(4 * 7919, &happened);
+    random_work(31 * 7919, &happened);
     assert(happened.taken > 10 && happened.failed != 0 && happened.suspended != 0, "Tickets of every kind");
     assert(happened.failed_ready != 0 && happened.failed_later != 0, "Failures from outside");
+    assert(happened.waited != 0, "Claims that wait for others");
 }

@@ -1,0 +1,39 @@
+import tower;
+import common;
+
+// Integers compared as a value and as a branch. Some conditions look like the comparison of two
+// numbers and are not, because their difference can wrap.
+fn comparisons(T: type, name: u8*): void {
+    var values: T[18]; edges(T, &values[0]);
+    var as_value: Sum = default; var as_branch: Sum = default; var wrapped: Sum = default; var constant: Sum = default;
+    foreach (var &a in &values) {
+        var x = *a;
+        foreach (var &b in &values) {
+            var y = *b;
+            as_value.any(x == y); as_value.any(x != y); as_value.any(x < y); as_value.any(x <= y); as_value.any(x > y); as_value.any(!(x >= y));
+            var way: u64 = 0;
+            if x == y { way |= 1; }
+            if x != y { way |= 2; }
+            if x < y { way |= 4; } else { way |= 8; }
+            if x <= y { way |= 16; }
+            if x > y && x != y { way |= 32; }
+            if !(x >= y) || y == 0 { way |= 64; }
+            as_branch.add(way);
+            way = 0;
+            if x - y > 0 { way |= 1; }
+            if x - y < 0 { way |= 2; }
+            if x - y == 0 { way |= 4; }
+            if x + y >= x { way |= 8; }
+            if (x ^ y) < 0 { way |= 16; }
+            if (x & y) == 0 { way |= 32; }
+            if (x > y ? x - y : y - x) > y { way |= 64; }
+            wrapped.add(way);
+        }
+        constant.any(x == 0); constant.any(x < 0); constant.any(x > 0); constant.any(x < 7); constant.any(x >= 100); constant.any(convert(bool, x));
+        constant.any(x < 10 && x > 1);
+    }
+    show_kind(name, "compared", as_value.value); show_kind(name, "branches", as_branch.value);
+    show_kind(name, "differences", wrapped.value); show_kind(name, "with constants", constant.value);
+}
+comparisons(i8, "i8"); comparisons(u8, "u8"); comparisons(i16, "i16"); comparisons(u16, "u16");
+comparisons(i32, "i32"); comparisons(u32, "u32"); comparisons(i64, "i64"); comparisons(u64, "u64");

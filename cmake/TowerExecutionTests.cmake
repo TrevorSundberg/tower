@@ -236,6 +236,7 @@ function(tower_execution_tests)
     target_sources(tower-staged-capture-test PRIVATE ${capture_objects})
     set(capture_libraries ${libraries})
     list(REMOVE_ITEM capture_libraries tower-compiler-interpreter)
+    list(APPEND capture_libraries tower-compiler-bytecode)
     target_link_libraries(tower-staged-capture-test PRIVATE ${capture_libraries})
     add_test(NAME tower-staged-capture-identity COMMAND tower-staged-capture-test
       "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")

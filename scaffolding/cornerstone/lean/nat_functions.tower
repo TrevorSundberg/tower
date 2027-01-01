@@ -1,0 +1,215 @@
+import tower;
+import terms;
+import kernel;
+import lazy;
+import literal;
+import spine;
+import substitute;
+
+// Unfolding Nat.div takes as many steps as its result is large. So the checker computes this
+// and 13 other functions of Nat by itself. But a file can define anything under these names.
+// When a lane walks past such a definition, it checks equations from which the value for any
+// two numbers follows by induction. Free variables stand for the numbers in them. A function
+// whose equations do not hold is unfolded like any other, so a wrong definition proves nothing.
+//
+// Upstream: lean4lean@2026-11-21 Lean4Lean/Primitive.lean * idea
+//   Covers: checking equations of these functions, and of their loops
+//   Differs: it expects how Lean's library decides whether x ≤ y. Here every case assumes what
+//     Nat.ble or Nat.mod says about its numbers, however the definition uses that
+
+// No definition of Lean's library needs more than a hundredth of this many steps.
+var NatCheckSteps: usize = 10000000;
+
+fn confirmed_function(k: Kernel*, name: u32): NatFunction {
+    if at(k,name).a != k.nat { return NatFunction.Unknown; }
+    for (var i: usize = 1 .. countof(k.confirmed)) { if k.confirmed[i] == name { return convert(NatFunction,i); } }
+    return NatFunction.Unknown;
+}
+fn confirmed(k: Kernel*, f: NatFunction): bool { return k.confirmed[convert(usize,f)] != 0; }
+
+// False if this is one of the functions and does something else, as far as the checker can see.
+fn confirm_function(k: Kernel*, d: Decl*): bool {
+    if k.result.status != 0 || at(k,d.name).a != k.nat { return true; }
+    var i: usize = 1;
+    while i < countof(k.confirmed) && !has_label(k,d.name,k.nat,nat_label(i)) { i++; }
+    if i == countof(k.confirmed) { return true; }
+    var f = convert(NatFunction,i);
+    var before = k.result;
+    k.budget = NatCheckSteps;
+    if usual_type(k,f,d) && obeys(k,f,constant(k,d.name)) { k.confirmed[i] = d.name; }
+    // A definition that is too large for this is not wrong.
+    if k.result.status == 2 { k.result = before; k.confirmed[i] = 0; }
+    return confirmed(k,f);
+}
+// Whether it takes two numbers and gives a number or a Bool.
+fn usual_type(k: Kernel*, f: NatFunction, d: Decl*): bool {
+    var nat = constant(k,k.nat);
+    var result = f == NatFunction.Beq || f == NatFunction.Ble ? constant(k,k.boolean) : nat;
+    if d.params != 0 || d.ty != node(k,Form.Pi,nat,node(k,Form.Pi,nat,result,0),0) { return false; }
+    var numbers = lookup(k,k.nat);
+    return check_decl(k,numbers) && plain_type(k,numbers) && plain_nat(k,numbers);
+}
+
+fn constant(k: Kernel*, name: u32): u32 { return node(k,Form.Const,name,0,0); }
+fn any_nat(k: Kernel*): u32 { return local_term(k,constant(k,k.nat)); }
+fn next_nat(k: Kernel*, x: u32): u32 { return apply_term(k,constant(k,k.nat_succ),x); }
+// One less, or 0.
+fn last_nat(k: Kernel*, x: u32): u32 {
+    var nat = constant(k,k.nat);
+    var rec = node(k,Form.Const,lookup(k,k.nat).recursor,cons(k,node(k,Form.Succ,k.zero,0,0),0),0);
+    var first = node(k,Form.Lam,nat,node(k,Form.Lam,nat,node(k,Form.Bound,1,0,0),0),0);
+    return call(k,apply_term(k,apply_term(k,rec,node(k,Form.Lam,nat,nat,0)),constant(k,k.nat_zero)),first,x);
+}
+// 0 if one of them is missing.
+fn call(k: Kernel*, f: u32, x: u32, y: u32): u32 { return f == 0 || x == 0 || y == 0 ? 0 : apply_term(k,apply_term(k,f,x),y); }
+fn call_of(k: Kernel*, f: NatFunction, x: u32, y: u32): u32 { return confirmed(k,f) ? call(k,constant(k,k.confirmed[convert(usize,f)]),x,y) : 0; }
+fn same(k: Kernel*, a: u32, b: u32): bool { return a != 0 && b != 0 && convertible(k,a,b) && k.result.status == 0; }
+fn gives(k: Kernel*, f: u32, x: u32, y: u32, value: u32): bool { return same(k,call(k,f,x,y),value); }
+
+fn obeys(k: Kernel*, f: NatFunction, c: u32): bool {
+    var zero = constant(k,k.nat_zero); var two = natural(k,2);
+    var x = any_nat(k); var y = any_nat(k);
+    var sx = next_nat(k,x); var sy = next_nat(k,y);
+    match f {
+        NatFunction.Add => { return gives(k,c,x,zero,x) && gives(k,c,x,sy,next_nat(k,call(k,c,x,y))); }
+        NatFunction.Sub => { return gives(k,c,x,zero,x) && gives(k,c,x,sy,last_nat(k,call(k,c,x,y))); }
+        NatFunction.Mul => { return gives(k,c,x,zero,zero) && gives(k,c,x,sy,call_of(k,NatFunction.Add,call(k,c,x,y),x)); }
+        NatFunction.Pow => { return gives(k,c,x,zero,next_nat(k,zero)) && gives(k,c,x,sy,call_of(k,NatFunction.Mul,call(k,c,x,y),x)); }
+        NatFunction.Beq | NatFunction.Ble => {
+            var yes = boolean_value(k,true); var no = boolean_value(k,false);
+            return gives(k,c,zero,zero,yes) && gives(k,c,zero,sy,f == NatFunction.Ble ? yes : no) && gives(k,c,sx,zero,no) && gives(k,c,sx,sy,call(k,c,x,y));
+        }
+        NatFunction.ShiftLeft => { return gives(k,c,x,zero,x) && gives(k,c,x,sy,call(k,c,call_of(k,NatFunction.Mul,two,x),y)); }
+        NatFunction.ShiftRight => { return gives(k,c,x,zero,x) && gives(k,c,x,sy,call_of(k,NatFunction.Div,call(k,c,x,y),two)); }
+        NatFunction.Div => { return divides(k,c); }
+        NatFunction.Mod => { return finds_rest(k,c); }
+        NatFunction.Gcd => { return finds_divisor(k,c); }
+        _ => { return combines_bits(k,f,c); }
+    }
+}
+
+// The other six call a loop that counts down some fuel, and they give it more than it can use.
+// Their equations are about one turn with any fuel. What a turn does depends on the numbers,
+// so an equation can assume a value of a function that has been confirmed: `Nat.ble y x` is
+// true, for example. Whatever follows from it holds for all numbers for which it is true.
+//
+// The last arguments of a loop are the fuel, its state and a proof that the fuel is enough.
+struct Loop { base: u32; fuel: u32; state: u32; }
+
+fn find_loop(k: Kernel*, id: u32, loop_: Loop*): bool {
+    for (var i = 0; id != 0 && i < 200; i++) {
+        var head = at(k,app_head(k,id));
+        if head.tag == Form.Const && has_label(k,head.a,at(k,head.a).a,"go") && arity(k,id) >= 3 {
+            *loop_ = {base: skip_args(k,id,3), fuel: argument(k,id,2), state: argument(k,id,1)};
+            return true;
+        }
+        var after = head_step(k,id);
+        if after == id { return false; }
+        id = after;
+    }
+    return false;
+}
+// The loop with this fuel and state. The proof can be any, because all are the same.
+fn turn(k: Kernel*, loop_: Loop*, fuel: u32, state: u32): u32 {
+    var f = typed_call(k,typed_call(k,loop_.base,fuel),state);
+    if f == 0 { return 0; }
+    var ty = at(k,head_normal(k,infer(k,f),true));
+    return ty.tag == Form.Pi && is_prop(k,ty.a) ? apply_term(k,f,local_term(k,ty.a)) : 0;
+}
+fn typed_call(k: Kernel*, f: u32, x: u32): u32 {
+    if f == 0 || x == 0 { return 0; }
+    var ty = at(k,head_normal(k,infer(k,f),true));
+    return ty.tag == Form.Pi && convertible(k,infer(k,x),ty.a) ? apply_term(k,f,x) : 0;
+}
+
+// From here on f x y is `value`, which is 0 or 1. False if nobody has confirmed f.
+fn assume(k: Kernel*, place: usize, f: NatFunction, x: u32, y: u32, value: u64): bool {
+    if !confirmed(k,f) { return false; }
+    var result = f == NatFunction.Mod ? natural(k,value) : boolean_value(k,value != 0);
+    k.given[place] = {function: f, x: x, y: y, value: result};
+    return true;
+}
+fn assume_nothing(k: Kernel*): void { k.given[0] = default; k.given[1] = default; }
+fn given_value(k: Kernel*, f: NatFunction, x: u32, y: u32): u32 {
+    foreach (var &given in &k.given) {
+        if given.value != 0 && given.function == f && convertible(k,given.x,x) && convertible(k,given.y,y) { return given.value; }
+    }
+    return 0;
+}
+
+// x / 0 is 0. For a larger y it is one more than (x - y) / y, or 0 if y does not fit into x.
+fn divides(k: Kernel*, c: u32): bool {
+    var zero = constant(k,k.nat_zero);
+    var x = any_nat(k); var sy = next_nat(k,any_nat(k));
+    var loop_: Loop;
+    return gives(k,c,x,zero,zero) && find_loop(k,call(k,c,x,sy),&loop_)
+        && same(k,loop_.fuel,next_nat(k,x)) && same(k,loop_.state,x) && subtracts(k,&loop_,sy,true);
+}
+// The rest of x is that of x - y, or x if y does not fit into it. The rest for y = 0 is x.
+fn finds_rest(k: Kernel*, c: u32): bool {
+    defer assume_nothing(k);
+    var zero = constant(k,k.nat_zero);
+    var x = any_nat(k); var sx = next_nat(k,x); var sy = next_nat(k,any_nat(k));
+    if !gives(k,c,zero,x,zero) || !gives(k,c,sx,zero,sx) { return false; }
+    sx = next_nat(k,any_nat(k));
+    if !assume(k,0,NatFunction.Ble,sy,sx,0) || !gives(k,c,sx,sy,sx) { return false; }
+    sx = next_nat(k,any_nat(k));
+    assume(k,0,NatFunction.Ble,sy,sx,1);
+    var loop_: Loop;
+    return find_loop(k,call(k,c,sx,sy),&loop_) && same(k,loop_.fuel,next_nat(k,sx)) && same(k,loop_.state,sx) && subtracts(k,&loop_,sy,false);
+}
+// One turn for an x into which y fits, and one for a smaller x.
+fn subtracts(k: Kernel*, loop_: Loop*, y: u32, counts: bool): bool {
+    defer assume_nothing(k);
+    var x = any_nat(k); var fuel = any_nat(k);
+    if !assume(k,0,NatFunction.Ble,y,x,1) { return false; }
+    var rest = turn(k,loop_,fuel,call_of(k,NatFunction.Sub,x,y));
+    if rest == 0 || !same(k,turn(k,loop_,next_nat(k,fuel),x),counts ? next_nat(k,rest) : rest) { return false; }
+    x = any_nat(k);
+    assume(k,0,NatFunction.Ble,y,x,0);
+    return same(k,turn(k,loop_,next_nat(k,fuel),x),counts ? constant(k,k.nat_zero) : x);
+}
+
+// The last four have both numbers in the state, and the fuel is one more than the first of
+// them. `state` becomes the function that makes the state. Lean compares the fuel with itself
+// before the loop, so that nothing else computes it later.
+fn begins_loop(k: Kernel*, c: u32, loop_: Loop*, state: u32*): bool {
+    defer assume_nothing(k);
+    var x = any_nat(k); var y = any_nat(k); var sx = next_nat(k,x);
+    if !assume(k,0,NatFunction.Beq,sx,sx,1) || !find_loop(k,call(k,c,x,y),loop_) || !same(k,loop_.fuel,sx) { return false; }
+    *state = telescope(k,Form.Lam,cons(k,y,cons(k,x,0)),loop_.state);
+    return true;
+}
+// gcd 0 y is y, and gcd x y is gcd (y % x) x.
+fn finds_divisor(k: Kernel*, c: u32): bool {
+    var loop_: Loop; var state: u32;
+    if !begins_loop(k,c,&loop_,&state) { return false; }
+    var sx = next_nat(k,any_nat(k)); var y = any_nat(k);
+    var fuel = any_nat(k); var more = next_nat(k,fuel);
+    return same(k,turn(k,&loop_,more,call(k,state,constant(k,k.nat_zero),y)),y)
+        && same(k,turn(k,&loop_,more,call(k,state,sx,y)),turn(k,&loop_,fuel,call(k,state,call_of(k,NatFunction.Mod,y,sx),sx)));
+}
+// Twice the value for x / 2 and y / 2, and one more if the last bits say so. Next to a 0, `and`
+// is 0, and the others are the other number.
+fn combines_bits(k: Kernel*, f: NatFunction, c: u32): bool {
+    var loop_: Loop; var state: u32;
+    if !begins_loop(k,c,&loop_,&state) { return false; }
+    var zero = constant(k,k.nat_zero);
+    var sx = next_nat(k,any_nat(k)); var y = any_nat(k); var more = next_nat(k,any_nat(k));
+    var land = f == NatFunction.Land;
+    if !same(k,turn(k,&loop_,more,call(k,state,zero,y)),land ? zero : y) || !same(k,turn(k,&loop_,more,call(k,state,sx,zero)),land ? zero : sx) { return false; }
+    for (var pair: u64 = 0 .. 4) {
+        var a = pair & 1; var b = pair >> 1;
+        if !combines_two(k,&loop_,state,a,b,land ? a & b : f == NatFunction.Lor ? a | b : a ^ b) { return false; }
+    }
+    return true;
+}
+// For all numbers with the last bits a and b.
+fn combines_two(k: Kernel*, loop_: Loop*, state: u32, a: u64, b: u64, bit: u64): bool {
+    defer assume_nothing(k);
+    var sx = next_nat(k,any_nat(k)); var sy = next_nat(k,any_nat(k)); var fuel = any_nat(k); var two = natural(k,2);
+    if !assume(k,0,NatFunction.Mod,sx,two,a) || !assume(k,1,NatFunction.Mod,sy,two,b) { return false; }
+    var half = turn(k,loop_,fuel,call(k,state,call_of(k,NatFunction.Div,sx,two),call_of(k,NatFunction.Div,sy,two)));
+    var twice = call_of(k,NatFunction.Add,half,half);
+    return twice != 0 && same(k,turn(k,loop_,next_nat(k,fuel),call(k,state,sx,sy)),bit != 0 ? next_nat(k,twice) : twice);
+}

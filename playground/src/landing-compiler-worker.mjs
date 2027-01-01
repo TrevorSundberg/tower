@@ -6,15 +6,15 @@
 // times as long as the compile itself. The syntax listing further down the
 // page compiles and runs here as well.
 import {loadTower, runToEnd} from './tower-host.mjs';
-import {sha256} from './fetch-bytes.mjs';
+import {fetchPackage, sha256} from './fetch-bytes.mjs';
 
 const ListingPath = 'increment.tower';
 // Interpreter steps per slice, and the slices the listing may take before it stops.
 const StepSlice = 1 << 20, StepSlices = 64;
 let compiler;
 
-async function fetchOk(url) {
-  const response = await fetch(url);
+async function fetchOk(url, load = fetch) {
+  const response = await load(url);
   if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
   return response;
 }
@@ -22,7 +22,7 @@ async function fetchOk(url) {
 async function open({engineHash, entry, files}) {
   const [bytes, builtins] = await Promise.all([
     fetchOk('./tower.wasm').then(response => response.arrayBuffer()),
-    fetchOk('./builtin-sources.json').then(response => response.json()),
+    fetchOk('builtin-sources.json', fetchPackage).then(response => response.json()),
   ]);
   // The runner executes this compiler's Foundation and execution ranges.
   if (await sha256(bytes) !== engineHash) throw new Error('tower.wasm changed after the page opened. Reload to edit.');

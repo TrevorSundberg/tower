@@ -1,0 +1,16 @@
+import tower;
+import common;
+
+// What print writes for values of every type. layout.tower prints addresses.
+var zero = hidden(0); var none = convert(f64, zero);
+print(true); print(zero != 0);
+print(convert(i8, -128)); print(convert(i8, 127)); print(convert(u8, 255)); print(convert(i16, -32768)); print(convert(u16, 65535));
+print(-2147483648); print(convert(u32, zero + 4294967295)); print(convert(i64, zero) - 9223372036854775807); print(~zero); print(zero);
+print(convert(i32, zero) - 1); print(convert(i32, zero) + 10); print(convert(u32, zero) + 1000000000);
+
+print(none); print(-none); print(none + 1.0); print(none - 1.5); print(none + 0.1); print(none + 100.0); print(none + 1e15); print(none + 1e16); print(none + 1e17);
+print(none + 123456789.125); print(none + 1e-5); print(none + 1e-4); print(none + 1.7976931348623157e308); print(none + 2.2250738585072014e-308); print(none + 5e-324);
+print((none + 1.0) / none); print((none - 1.0) / none); print(none / none * 0.0); print((none + 2.0) / 3.0); print(none + 0.3); print(none + 9007199254740993.0);
+var single = convert(f32, zero);
+print(single); print(-single); print(single + 1.0); print(single + 0.1); print(single + 16777216.0); print(single + 3.4028235e38); print(single + 1e-45); print((single + 1.0) / single);
+print((single + 1.0) / 3.0); print(single + 123456.789); print(single + 1e10); print(single - 0.00001);

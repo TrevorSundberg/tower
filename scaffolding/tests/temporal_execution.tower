@@ -53,7 +53,7 @@ fn clean_execution(f: EntryFixture*, input: u8, unrelated: u8, bytes: EntryBytes
     run.machine.heap = InterpreterStackBytes;
     defer { run.program.root = null; execution_session_close(&run); }
     execution_check(execution_session_start(&run), "clean graph starts");
-    if f.fast { execution_check(execution_session_fast(&run), "clean fast starts"); }
+    if f.fast { execution_check(execution_session_recorder(&run), "clean fast starts"); }
     var guest = run.machine.memory.data + f.region;
     guest[0] = input;
     guest[7] = unrelated;

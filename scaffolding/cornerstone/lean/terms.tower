@@ -20,6 +20,14 @@ struct Decl {
     nfields: u32; ordinal: u32; rhs: u32; recursive: bool; reflexive: bool; singleton: bool;
     group: u32; members: u32; nested: u32; rules: u32; motives: u32; target: u32;
 }
+// The functions of Nat that the checker can compute by itself, see nat_functions.tower.
+enum NatFunction: u32 { Unknown, Add, Sub, Mul, Pow, Beq, Ble, Div, Mod, ShiftLeft, ShiftRight, Gcd, Land, Lor, Xor }
+fn nat_label(f: usize): u8* {
+    var labels: u8*[15] = {"", "add", "sub", "mul", "pow", "beq", "ble", "div", "mod", "shiftLeft", "shiftRight", "gcd", "land", "lor", "xor"};
+    return labels[f];
+}
+// The value of a function for free variables, which an equation assumes.
+struct Given { function: NatFunction; x: u32; y: u32; value: u32; }
 struct Kernel {
     result: LeanResult;
     names: vector(u32); levels: vector(u32); expressions: vector(u32);
@@ -28,6 +36,9 @@ struct Kernel {
     zero: u32; anonymous: u32;
     nat: u32; nat_zero: u32; nat_succ: u32; boolean: u32; string: u32;
     quot: u32; mk: u32; eq: u32;
+    confirmed: u32[15];     // the names of those functions whose definitions have been checked
+    given: Given[2];
+    text_checked: bool;     // the functions that a String literal stands for have their types
     depth: u32; budget: usize; params: u32; locals: u32; checking: u32;
     types: Cache; heads: Cache; reductions: Cache; equal: Cache; changes: Cache;
     maxdepth: u32;

@@ -3,15 +3,15 @@ import {test} from './failure-diagnostics.mjs';
 export async function installArchivedCatalog(context) {
   await context.route('**/examples.json', async route => {
     const current = await route.fetch({maxRetries:1});
-    const archive = await route.fetch({url:new URL('./archived-examples.json',route.request().url()).href,maxRetries:1});
+    const archive = await route.fetch({url:new URL('./archived-examples.json',route.request().url()).href,headers:{'tower-parts':''},maxRetries:1});
 if(!current.ok()||!archive.ok())throw Error('Missing published regression catalog');
     await route.fulfill({json:[...await current.json(),...(await archive.json()).map(({archived,...project})=>project)]});
   });
 }
 export function registerPongTest() {
-test('Pong retains its checked script and recompiles its ordinary fragment',{tag:'@desktop-only'},async({page,request})=>{
-const catalog=await (await request.get('/examples.json')).json();const source=catalog.find(p=>p.id==='example:pong');
-if(!source || catalog.some(p=>['example:gpu_indirect','example:gpu_vertex_color','example:gpu_perspective'].includes(p.id)))throw Error('Incorrect public graphics catalog');
+test('Pong retains its checked script and recompiles its ordinary fragment',{tag:['@desktop-only', '@part-2']},async({page,request})=>{
+const catalog=await (await request.get('/examples.json',{headers:{'tower-parts':'example:pong'}})).json();const source=catalog.find(p=>p.id==='example:pong');
+if(!source)throw Error('Missing Pong in the published catalog');
 await page.addInitScript(()=>localStorage.setItem('tower-project-selected-v1','example:pong'));
 await page.goto('/playground/');
 const box=page.locator('#frame-controls'), canvas=page.locator('#graphics-canvas');

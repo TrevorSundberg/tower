@@ -21,6 +21,7 @@ import syntax_reflection;
 import syntax_types;
 import .library.vector;
 import .library.work_budget_types;
+import node_data;
 
 extern fn interpreter_checked_begin(invocation: IMInvocation*, root: void*, site: usize, capture_kind: void*): u64;
 extern fn interpreter_invocation_step(invocation: IMInvocation*, budget: usize): void;

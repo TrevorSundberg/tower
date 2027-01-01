@@ -1221,6 +1221,9 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
         opcode = out.wgsl != null ? " & " : " = OpBitwiseAnd %u32 ";
     }
     if n.op == OXor { opcode = out.wgsl != null ? " ^ " : " = OpBitwiseXor %u32 "; }
+    if n.op == OShiftLeft { opcode = out.wgsl != null ? " << " : " = OpShiftLeftLogical %u32 "; }
+    // The upper half of an i16 is not kept, so only a u32 can move down.
+    if n.op == OShiftRight && shader_scalar(n, SU32) { opcode = out.wgsl != null ? " >> " : " = OpShiftRightLogical %u32 "; }
     if out.parameter_record != null && shader_scalar(n, SF32) {
         opcode = null;
         if n.op == OSub { opcode = out.wgsl != null ? " - " : " = OpFSub %f32 "; }
@@ -1234,6 +1237,13 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
     if left == 0 { return 0; }
     var right = compute_expression(out, n.right);
     if right == 0 { return 0; }
+    if n.op == OShiftLeft || n.op == OShiftRight {
+        // Tower counts modulo the width, and a device takes only smaller counts.
+        var last = shader_integer_literal(out, shader_scalar(n, SU32) ? 31 : 15);
+        if last == 0 { return 0; }
+        right = shader_binary(out, out.next++, right, out.wgsl != null ? " & " : " = OpBitwiseAnd %u32 ", last);
+        if right == 0 { return 0; }
+    }
     if fragment_divisor {
         var divisor = fragment_range(out, right);
         if divisor.low == 0 { out.error = "fragment divisor must be provably nonzero"; return 0; }

@@ -85,14 +85,18 @@ locals before the first label and uses assignments on CFG edges for SSA merges.
 terminates execution. These operations format back to compilable foundation and
 are shared by both interpreters and LLVM lowering.
 
-The fast interpreter's standard producer lowers the program through LLVM,
-applies the documented scalar pass profile, reconstructs this same foundation
-graph, then builds a compact private register cache. Optimization is enabled by
+The fast interpreter runs bytecode, which is written from
+[Tower's instructions](tower-instructions.md) when a program starts. Before that
+the program goes through LLVM, which applies the documented scalar pass profile,
+and comes back as this same foundation graph. Optimization is enabled by
 default. Debug mode disables passes but follows the same lowering/reconstruction
-path. The original graph interpreter and graph view remain available. See
-[the backend API](../scaffolding/backend/README.md) for the pass profile, supported
-return translation and `.towerbc` envelope versions. Foundation text remains the
-authoritative stored program; the envelope's cache is verified derived data.
+path. With `--backend tower --no-optimize` the program stays as it was checked,
+and LLVM has no part in it. The original graph interpreter and graph view remain
+available. Runs that are recorded still use an older interpreter
+with a register cache of its own. See
+[the backend API](../scaffolding/backend/README.md) for the pass profile and supported
+return translation. A `.towerbc` package is the Foundation text of a program behind
+[a header](../scaffolding/compiler/bytecode_package.tower), and holds no instructions.
 
 Module functions, types and top-level variables bind across the file. Initializers
 and other effects run in source order; forward lookup does not initialize storage.
@@ -363,6 +367,11 @@ produce bool. Calls supply their declared result type; address-taking and loads
 preserve the pointed-to type. Strings infer u8*, null defaults to void*, and
 sizeof/alignof results infer target-sized usize. Explicit annotations and the
 existing literal range checks still apply. Aggregate copies remain unsupported.
+
+`a << count` and `a >> count` shift an integer. Both operands have one type, as
+in `a + b`, and only the low bits of the count matter: 33 shifts an `i32` by 1.
+`>>` brings in copies of the sign for a signed type and zeros for an unsigned
+one. The bits that `<<` moves out are lost, without a trap.
 
 Module names bind before initializer type dependencies are resolved. Forward
 references are supported; initializer cycles without a known type are diagnosed

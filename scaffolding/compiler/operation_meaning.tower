@@ -38,8 +38,8 @@ fn operation_meaning(r: OpModel*, width: usize, fuel: usize): void {
 
 fn model_call(r: OpModel*, function: OpFunction*, arguments: vector(u64)*, at: usize): void {
     var m = r.m;
-    var body = &function.body;
-    if body.ops == null { model_broken(m, "This function has no rows", at); return; }
+    var body = function.body;
+    if body == null { model_broken(m, "This function has no rows", at); return; }
     if arguments.length != body.parameter_count { model_broken(m, "The call has another number of values than the function", at); return; }
     var size = meaning_align(convert(usize, body.frame_bytes));
     if m.depth >= 128 || size > meaning_stack_top() - m.stack {
@@ -85,8 +85,13 @@ fn model_row(r: OpModel*, body: Body*, values: u64*, row: u32, start: usize): u3
     var next = row + 1;
 
     if op.code == OpCode.Local { values[row] = convert(u64, m.frame) + op.a; }
-    else if convert(u32, op.code) >= convert(u32, OpCode.Add) && convert(u32, op.code) <= convert(u32, OpCode.ShiftRight) {
+    else if convert(u32, op.code) >= convert(u32, OpCode.Add) && convert(u32, op.code) <= convert(u32, OpCode.Ge) {
         values[row] = meaning_binary_values(m, convert(u32, op.code) - convert(u32, OpCode.Add), &first, a, b, at);
+    } else if op.code == OpCode.ShiftLeft || op.code == OpCode.ShiftRight {
+        var bytes = operation_bytes(class, convert(u32, m.width));
+        b %= convert(u64, bytes) * 8;
+        values[row] = op.code == OpCode.ShiftLeft ? a << b : operation_signed(class) ? bits(u64, bits(i64, meaning_extend_sign(a, &type)) >> bits(i64, b)) : a >> b;
+        values[row] &= low_bits_mask(bytes * 8);
     } else if op.code == OpCode.Select { values[row] = a != 0 ? b : c; }
     else if op.code == OpCode.Convert { values[row] = meaning_conversion(m, a, &first, &type, at); }
     else if op.code == OpCode.Bits { values[row] = a; }
@@ -173,6 +178,8 @@ fn model_run_call(r: OpModel*, body: Body*, values: u64*, row: u32, target: u64,
         r.results.length = 0;
         var result = m.foreign == null ? 0 : m.foreign(m, callee, arguments.data, arguments.length, at);
         if m.foreign == null { model_broken(m, "No foreign meaning", at); }
+        // A host always gives 64 bits. The type says how many of them count.
+        result &= low_bits_mask(operation_bytes(operation_class(body.types, op.type), convert(u32, m.width)) * 8);
         if !r.results.push(result) { meaning_resource(m); }
     } else { model_call(r, function, &arguments, at); }
     if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return; }

@@ -1,0 +1,55 @@
+import tower;
+
+// Shifts of every integer type by counts of other types. Foundation takes a count of the same type
+// only, so the compiler has to change it, and only the low bits of it matter. Each count is also
+// asked for with more bits in front: as a larger number, and as a negative one if the type has a
+// sign. Next to them stand doubling and halving. Prints how many results are wrong.
+var compared: u32 = 0;
+var wrong: u32 = 0;
+fn same(equal: bool): void {
+    compared++;
+    if !equal { wrong++; }
+}
+// No generic function, because its Foundation text has calls that make the types, and reading
+// those takes seconds.
+parse Statement |= 'shifts' $name:Identifier $T:Identifier $Unsigned:Identifier $Count:Identifier ';' => replace {
+    fn $name(value: $T): void {
+        var width = convert($Count, sizeof($T) * 8);
+        var doubled = value;
+        var halved = value;
+        var logical = bits($Unsigned, value);
+        for (var count: $Count = 0 .. width) {
+            var same_shift: $Count[3] = {count, count + width, count - width};
+            foreach (var other in &same_shift) {
+                same((value << other) == doubled);
+                same((value >> other) == halved);
+                same((value >>> other) == bits($T, logical));
+            }
+            var changed = value;
+            changed <<= count; same(changed == doubled);
+            changed = value; changed >>= count; same(changed == halved);
+            doubled += doubled;
+            halved = (halved - (halved & 1)) / 2;
+            logical /= 2;
+        }
+    }
+};
+shifts i8_i32 i8 u8 i32; shifts i8_u64 i8 u8 u64; shifts u8_i8 u8 u8 i8; shifts u8_usize u8 u8 usize;
+shifts i16_u8 i16 u16 u8; shifts i16_i32 i16 u16 i32; shifts u16_i8 u16 u16 i8; shifts u16_u64 u16 u16 u64;
+shifts i32_u8 i32 u32 u8; shifts i32_usize i32 u32 usize; shifts u32_i8 u32 u32 i8; shifts u32_u64 u32 u32 u64;
+shifts i64_i8 i64 u64 i8; shifts i64_i32 i64 u64 i32; shifts u64_u8 u64 u64 u8; shifts u64_usize u64 u64 usize;
+i8_i32(-99); i8_u64(-99); u8_i8(157); u8_usize(157);
+i16_u8(-25187); i16_i32(-25187); u16_i8(40349); u16_u64(40349);
+i32_u8(-1644199523); i32_usize(-1644199523); u32_i8(2650767773); u32_u64(2650767773);
+i64_i8(-7061783039480046179); i64_i32(-7061783039480046179); u64_u8(11384961034229505437); u64_usize(11384961034229505437);
+
+// Counts that stand in the source.
+var small: i32 = -17;
+same((small << 3) == -136); same((small << 35) == -136); same((small << 0) == small); same((small << 32) == small);
+same((small >> 1) == -9); same((small >> 33) == -9); same((small >>> 28) == 15); same((small >> 31) == -1);
+var wide: u64 = 1;
+same((wide << 63) == 9223372036854775808); same((wide << 63 >> 63) == 1); same((wide << 64) == 1);
+
+// Eleven comparisons for each bit of the sixteen numbers, and these eleven.
+if compared != 2 * 240 * 11 + 11 { wrong++; }
+print(wrong);

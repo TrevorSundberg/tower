@@ -702,8 +702,13 @@ fn shader_value(s: ShaderLowering*, entity: void*): u32 {
         if from == ShaderScalar.Bool && !(code == ShaderCode.Eq || code == ShaderCode.Ne || code == ShaderCode.And || code == ShaderCode.Or || code == ShaderCode.Xor) {
             shader_fail(s, n, "This operator does not take bool in a shader"); return 0;
         }
-        if from == ShaderScalar.F32 && (code == ShaderCode.Rem || code == ShaderCode.And || code == ShaderCode.Or || code == ShaderCode.Xor) {
+        if from == ShaderScalar.F32 && (code == ShaderCode.Rem || code == ShaderCode.And || code == ShaderCode.Or || code == ShaderCode.Xor
+            || code == ShaderCode.Shl || code == ShaderCode.Shr) {
             shader_fail(s, n, "This operator does not take f32 in a shader"); return 0;
+        }
+        if n.op == OShiftLeft || n.op == OShiftRight {
+            // Tower counts modulo the width, a device may do anything with a larger count.
+            right = shader_binary_op(s, ShaderCode.And, shader_cast(s, right, ShaderScalar.U32), shader_u32(s, convert(u32, t.width) * 8 - 1));
         }
         var value = shader_binary_op(s, code, left, right);
         if value == 0 && s.at == 0 { s.at = n.start; }

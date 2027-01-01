@@ -2276,8 +2276,7 @@ fn native_scalar_result(s:NativeOpcodeSession*, c:NativeCandidate*,run:Continuat
             next.detail!=end || next.dormant || opcode_dormant(next,&c.repair,landing) ||
             opcode_position(h,next.control)<at || opcode_position(h,next.control)>=pos ||
             (crossing && ((next.control!=row.control && next.control!=run.guard &&
-                !native_return_parent(s,c,run.guard,id,next.control,end)) || next.count==0 ||
-             opcode_edge_operand(h,convert(usize,next.first)).producer!=id ||
+                !native_return_parent(s,c,run.guard,id,next.control,end)) ||
              !native_isolated_arithmetic(s,c,run.guard,at,last))) ||
             !native_entry_exit_boundary(s,c,at,last) {return false;}
         if regular {
@@ -2678,11 +2677,8 @@ fn native_worker_phi(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continua
         c.refused_from+1 >= convert(usize,tower_native_entry_count_v1()) { return false; }
     var steps = tower_native_entries_v1();
     var phi = &steps[c.refused_from];
-    var use = &steps[c.refused_from+1];
     if phi.tag != convert(u32,NativeOpcode.Phi)+1 || (phi.width != 2 && phi.width != 3) || phi.callback == null ||
-        steps[c.refused_to].tag != convert(u32,NativeOpcode.Scalar)+1 ||
-        use.tag != convert(u32,NativeOpcode.Scalar)+1 || convert(usize,use.inputs[0]) != c.refused_from ||
-        use.inputs[1] != 0 || use.inputs[2] != 0 { return false; }
+        steps[c.refused_to].tag != convert(u32,NativeOpcode.Scalar)+1 || native_join_use(c.refused_from) == 0 { return false; }
     if phi.width == 3 && native_worker_latch(c.refused_from,fork.detail) == 0 { return false; }
     var pos = at+1;
     while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != lane { ++pos; }
@@ -2703,10 +2699,8 @@ fn native_worker_phi(s: NativeOpcodeSession*, c: NativeCandidate*, run: Continua
     var landing = opcode_at(h,pos);
     var next = &h.rows.data[landing-1];
     if next.kind != TemporalOpcode.BackendScalar || next.detail != c.refused_from+1 || next.control != guard ||
-        next.count != 1 || next.dormant || opcode_dormant(next,&c.repair,landing) ||
+        next.dormant || opcode_dormant(next,&c.repair,landing) ||
         !native_entry_exit_boundary(s,c,at,pos) || !native_isolated_arithmetic(s,c,run.guard,at,pos) { return false; }
-    var edge = opcode_edge_operand(h,convert(usize,next.first));
-    if edge.lane != TemporalWholeWord || edge.producer != first { return false; }
     run.retained_cleanup = true;
     run.local_join = true;
     run.scalar_join = true;

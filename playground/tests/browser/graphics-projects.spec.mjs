@@ -288,7 +288,7 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   }
 });
 
-test('edited Tower draws appear on the shared canvas', {tag:'@desktop-only'}, async ({page}) => {
+test('edited Tower draws appear on the shared canvas', {tag:['@desktop-only', '@part-3']}, async ({page}) => {
   await openManualExample(page, 'gpu_indirect');
   const canvas = page.locator('#graphics-canvas');
   const execute = page.locator('#execute');
@@ -339,7 +339,7 @@ test('edited Tower draws appear on the shared canvas', {tag:'@desktop-only'}, as
 // SHA-256 of the CPU fixture's complete swapped 64 × 32 RGBA8 frame.
 const swappedBoundDigest = '7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233';
 
-test('bound vertex colors executes imported stages on the editor canvas', {tag:'@desktop-only'}, async ({page}, info) => {
+test('bound vertex colors executes imported stages on the editor canvas', {tag:['@desktop-only', '@part-2']}, async ({page}, info) => {
   await page.addInitScript(() => {
     localStorage.setItem('tower-project-selected-v1', 'example:gpu_vertex_color');
     localStorage.setItem('tower-auto-execute-v1', 'false');
@@ -480,7 +480,7 @@ async function comparePerspectiveFrame(canvas, info, name, referenceFrame, edite
   return shot;
 }
 
-test('perspective edit reproduces the reference frames on the editor canvas', {tag:'@desktop-only'}, async ({page}, info) => {
+test('perspective edit reproduces the reference frames on the editor canvas', {tag:['@desktop-only', '@part-2']}, async ({page}, info) => {
   const referenceFrame = await loadPerspectiveReference();
   const requests = [];
   const otherPages = [];
@@ -767,7 +767,7 @@ test('switching directly between fare and perspective drains the previous projec
   }
 });
 
-test('reload migrates stock shaders and keeps an edited archive available for export', {tag:'@desktop-only'}, async ({page}, info) => {
+test('reload migrates stock shaders and keeps an edited archive available for export', {tag:['@desktop-only', '@part-3']}, async ({page}, info) => {
   const receipts = {};
   const prior = new URL('../../../scaffolding/examples/', import.meta.url);
   const oldFiles = new Map(await Promise.all([
@@ -877,7 +877,7 @@ test('reload migrates stock shaders and keeps an edited archive available for ex
   await info.attach('shader-execution.json', {body:JSON.stringify(receipts), contentType:'application/json'});
 });
 
-test('an ordinary saved graphics program executes in Graph, Fast and Wasm', {tag:'@desktop-only'}, async ({page}) => {
+test('an ordinary saved graphics program executes in Graph, Fast and Wasm', {tag:['@desktop-only', '@part-3']}, async ({page}) => {
   await page.addInitScript(() => {
     window.comparedPixels = {};
     window.Worker = class extends Worker {
@@ -932,7 +932,7 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', {tag
   await expect(page.locator('#guest-run')).toContainText('0 vertices');
 });
 
-test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output', {tag:'@desktop-only'}, async ({page}, info) => {
+test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output', {tag:['@desktop-only', '@part-3']}, async ({page}, info) => {
   const receipts = {};
   await openManualExample(page, 'gpu_perspective');
   const reference = await readFile(new URL('../fixtures/perspective/perspective.rgba',import.meta.url));
@@ -1049,7 +1049,7 @@ async function boundResults(page, info, label, output, colors) {
   return state;
 }
 
-test('Guarded word transform executes its checked import and reopens its saved packet', {tag:'@desktop-only'}, async ({page}, info) => {
+test('Guarded word transform executes its checked import and reopens its saved packet', {tag:['@desktop-only', '@part-3']}, async ({page}, info) => {
   await openManualFrameEditor(page, 'gpu_compute');
   await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#auto-execute')).not.toBeChecked();
@@ -1061,7 +1061,7 @@ test('Guarded word transform executes its checked import and reopens its saved p
   const {files, shaderPackage} = project;
   expect(files.every(f => f.path.endsWith('.tower'))).toBe(true);
   expect(shaderPackage.imports).toEqual([{source:'webgpu/selected.tower',symbol:'selected_mix',stage:'compute'}]);
-  const installed = (await (await page.request.get('/examples.json')).json()).find(p => p.id === project.id);
+  const installed = (await (await page.request.get('/examples.json', {headers:{'tower-parts':project.id}})).json()).find(p => p.id === project.id);
   expect(files).toEqual(installed.files);
   expect(shaderPackage).toEqual(installed.shaderPackage);
   const [stock] = shaderPackage.modules;
@@ -1139,7 +1139,7 @@ async function openManualFrameEditor(page, project) {
   await expect(page.locator('#project-kind')).toHaveValue('example:' + project);
 }
 
-test('a retired compute readback error leaves the current Bound results intact', {tag:'@desktop-only'}, async ({page}, info) => {
+test('a retired compute readback error leaves the current Bound results intact', {tag:['@desktop-only', '@part-3']}, async ({page}, info) => {
   await openManualFrameEditor(page, 'gpu_compute');
   const fixture = new URL('../../../scaffolding/examples/shader_compute/', import.meta.url);
   let zip = process.env.TOWER_TEST_COMPUTE_ZIP;
@@ -1200,7 +1200,7 @@ test('a retired compute readback error leaves the current Bound results intact',
   expect(await results('after')).toEqual(before);
 });
 
-test('a retired Bound frame cannot replace the edited draw in the same project', {tag:'@desktop-only'}, async ({page, browser}, info) => {
+test('a retired Bound frame cannot replace the edited draw in the same project', {tag:['@desktop-only', '@part-2']}, async ({page, browser}, info) => {
   async function openBound(tab) {
     await openManualFrameEditor(tab, 'gpu_vertex_color');
     await expectSelected(tab, 'gpu_vertex_color');
@@ -1372,7 +1372,7 @@ for (const {dedicated, variants} of [
   });
 }
 
-test('cancelling a two-frame Execute drains its worker and discards the last bitmap', {tag:'@desktop-only'}, async ({page},info) => {
+test('cancelling a two-frame Execute drains its worker and discards the last bitmap', {tag:['@desktop-only', '@part-2']}, async ({page},info) => {
   const source = await openFrameFixture(page);
   await changeSource(page,await outputText(page,'editor'),source);
   await observePendingDraw(page);

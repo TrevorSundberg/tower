@@ -48,7 +48,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         && nodes[1].parent == null && nodes[1].references == 1);
     // Partial store/heap-index payload metric, not descriptor pages or total heap.
     var retained = store.allocation.capacity
-        + (root.children == &root.inline_children[0] ? 0 : root.child_capacity * sizeof(EntityChild));
+        + (root.children == &root.inline_children[0] ? 0 : convert(usize, root.child_capacity) * sizeof(EntityChild));
     for(var i: usize = 0; i < count; i++) { entity_release(nodes[i]); }
     entity_release(root);
     check(store.entity_count == 0 && entity_store_dispose(store));

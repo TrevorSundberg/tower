@@ -53,8 +53,10 @@ ld64 option. Unsupported semantic commands, relocations, TLS/TLV, authenticated
 ARM pointers, exception personalities/LSDA and unsupported Objective-C metadata
 produce diagnostics. Optional bounded linker optimization hints may be omitted
 because the original instruction sequence remains valid. No unsupported semantic
-metadata is silently discarded. The linker emits executables, not dylibs or
-universal/fat binaries.
+metadata is silently discarded. The linker writes programs and, with `-dylib`,
+libraries, each for one processor. It reads libraries of others too. From a
+universal file, which has the same thing for several processors, it takes the
+part for the target. That works for objects, archives and libraries.
 
 ## Hosted Linux ELF profile
 
@@ -143,7 +145,8 @@ This command can link the complete Tower compiler against the LLVM DSO.
 For `x86_64-pc-windows-msvc` the same command links COFF objects and libraries.
 The objects have to define `mainCRTStartup`. DLLs are inputs like shared objects on Linux:
 the linker reads the names that a DLL exports and imports the ones that the program uses. It looks
-into libraries first, wherever they stand, and then into DLLs.
+into libraries first, wherever they stand, and then into DLLs. On Windows for Arm it also takes
+Windows' own DLLs, which have their functions for Arm and for x64 in one file.
 The functions of Windows are always added last, so no import library or SDK is needed. The compiler has
 their names beside its runtimes in `share/tower/targets`, for this command and for the programs that it
 compiles: all of `kernel32.dll` and of the C library `ucrtbase.dll`, and three of `kernelbase.dll` for
@@ -160,7 +163,10 @@ resources of its own (`.rsrc`) replaces the manifest. `/manifest:no` leaves it o
 `NAME.exe.manifest` beside a program counts only for one without a manifest inside.
 
 For `x86_64-apple-macos11` and `arm64-apple-macos11` it links Mach-O objects that define `_main`.
-The program loads libSystem and the libraries whose `.tbd` files are among the inputs. No SDK is read.
+The program loads libSystem and the libraries among the inputs. Of each of them the linker needs the
+`.dylib` itself, or only its `.tbd` file, a text with its name and its functions. No SDK is read.
+A library whose name begins with `@rpath/` is found with `DYLD_LIBRARY_PATH`, because there is no
+`-rpath` for macOS yet.
 The compiler has all public names of libSystem, C's library included, in `share/tower/targets/libSystem.tbd`.
 A name that none of these files has is looked up in all loaded libraries when the program starts. So
 the `.tbd` file of another library needs only an `install-name`.

@@ -13,7 +13,7 @@ fn rejects_field(data: u8*, size: usize, offset: usize, value: u32, diagnostic: 
 }
 
 fn replace_checksum(data: u8*, length: usize): void {
-    var checksum_offset: usize = 48;
+    var checksum_offset: usize = 32;
     var hash: u64 = 14695981039346656037;
     for (var i: usize = 0; i < length; ++i) {
         if i < checksum_offset || i >= checksum_offset + sizeof(u64) {
@@ -26,21 +26,29 @@ fn replace_checksum(data: u8*, length: usize): void {
     }
 }
 
+// A package with an empty text, written here by hand. It has 40 bytes.
+fn write_empty_package(data: u8*, size: usize, width: usize): void {
+    fill(data, 0, size);
+    copy(data, "TOWERBC", 7);
+    data[8] = 2;
+    data[12] = 9;
+    data[16] = convert(u8, width);
+    data[20] = 1;
+    replace_checksum(data, size);
+}
+
 fn check_header_rejections(data: u8*, size: usize, refuses: function(bool, u8*, usize, u8*)): void {
     assert(refuses(data, 0, "length"), "Empty package");
     assert(refuses(data, 7, "length"), "Magic alone");
-    assert(refuses(data, 55, "length"), "Incomplete header");
+    assert(refuses(data, 39, "length"), "Incomplete header");
     assert(refuses(data, size - 1, "length"), "Incomplete payload");
     assert(rejects_field(data, size, 0, 0, "magic", refuses), "Invalid magic");
-    assert(rejects_field(data, size, 8, 2, "container version", refuses), "Invalid container version");
+    assert(rejects_field(data, size, 8, 1, "container version", refuses), "The container version before this one");
+    assert(rejects_field(data, size, 8, 3, "container version", refuses), "A later container version");
     assert(rejects_field(data, size, 12, 1, "semantics version", refuses), "Invalid semantics version");
-    assert(rejects_field(data, size, 16, 1, "cache version", refuses), "Invalid cache version");
-    assert(rejects_field(data, size, 20, 16, "target layout", refuses), "Invalid target layout");
-    assert(rejects_field(data, size, 24, 3, "profile", refuses), "Invalid optimization profile");
+    assert(rejects_field(data, size, 16, 16, "target layout", refuses), "Invalid target layout");
+    assert(rejects_field(data, size, 20, 3, "profile", refuses), "Invalid optimization profile");
     var oversized: u32 = 4294967295;
-    assert(rejects_field(data, size, 28, oversized, "bounds", refuses), "Invalid Foundation size");
-    assert(rejects_field(data, size, 32, oversized, "bounds", refuses), "Invalid instruction count");
-    assert(rejects_field(data, size, 36, oversized, "bounds", refuses), "Invalid constant count");
-    assert(rejects_field(data, size, 40, 1, "bounds", refuses), "Invalid total size");
-    assert(rejects_field(data, size, 44, 1, "flags", refuses), "Invalid flags");
+    assert(rejects_field(data, size, 24, oversized, "bounds", refuses), "Invalid Foundation size");
+    assert(rejects_field(data, size, 28, 1, "flags", refuses), "Invalid flags");
 }

@@ -11,4 +11,5 @@ import host.driver_stat_macos_arm64;
 import host.script_package_install;
 import host.script_files_macos;
 import host.dynamic_triple_macos_arm64;
+import host.memory_region_macos;
 import host.driver_entry;

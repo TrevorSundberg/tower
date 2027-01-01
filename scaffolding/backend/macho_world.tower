@@ -1,5 +1,6 @@
 import tower;
 import macho_types;
+import macho_library;
 import macho_object;
 import macho_tbd;
 import elf_types;
@@ -47,10 +48,12 @@ fn macho_link_object(link: MachoLink*, name: WasmBytes, bytes: WasmBytes): bool 
     foreach (var & symbol in &object.symbols) { symbol.object = link.objects.length - 1; }
     return true;
 }
-fn macho_link_input(link: MachoLink*, name: WasmBytes, bytes: WasmBytes): bool {
-    if link.started || link.store == null || link.store.views != 0 || !elf_span(bytes, 0, convert(u64, bytes.length)) {
+fn macho_link_input(link: MachoLink*, name: WasmBytes, file: WasmBytes): bool {
+    if link.started || link.store == null || link.store.views != 0 || !elf_span(file, 0, convert(u64, file.length)) {
         return macho_fail(&link.error, MachoError.Input, name, 0);
     }
+    var bytes = file;
+    if !macho_part(&bytes, name, link.cpu, &link.error) { return false; }
     var magic = wasm_text_bytes("!<arch>\n");
     if bytes.length >= magic.length && wasm_bytes_equal(init(WasmBytes) { data: bytes.data, length: magic.length }, magic) {
         var node = entity_create(link.store); if node == null { return false; }
@@ -65,11 +68,13 @@ fn macho_link_input(link: MachoLink*, name: WasmBytes, bytes: WasmBytes): bool {
         if archive.selected.length != 0 { fill(archive.selected.data, 0, archive.selected.length * sizeof(bool)); }
         return true;
     }
-    if elf_span(bytes, 0, MachoWord) && elf_uint(bytes, 0, MachoWord) == MachoMagic { return macho_link_object(link, name, bytes); }
+    var binary = elf_span(bytes, 0, MachoWord) && elf_uint(bytes, 0, MachoWord) == MachoMagic;
+    var type_at = convert(u64, MachoHeaderAt.Type);
+    if binary && !(elf_span(bytes, type_at, MachoWord) && elf_uint(bytes, type_at, MachoWord) == MachoLibraryKind) { return macho_link_object(link, name, bytes); }
     var node = entity_create(link.store); if node == null { return false; }
     var component = entity_component_add(node, link.dylib_type); if component == null { entity_release(node); return false; }
     var dylib = bits(MachoDylib*, entity_component_data(component)); *dylib = default;
     var entry: MachoDylibEntry = { node: node, dylib: dylib };
     if !vector_push(&link.dylibs, entry) { entity_release(node); return false; }
-    return macho_tbd_read(dylib, bytes, link.cpu, &link.error);
+    return binary ? macho_library_read(dylib, name, bytes, link.cpu, &link.error) : macho_tbd_read(dylib, bytes, link.cpu, &link.error);
 }

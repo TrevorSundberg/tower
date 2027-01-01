@@ -5,8 +5,7 @@ import steps;
 // Every test of the old check needs a step in this one. parity.tower explains the lists.
 // {table} is the program with the rows of all areas.
 fn area_parity(check: Check*): void {
-    step(check, {name: "parity/lists of old tests", run: "{table} do parity {scaffolding}/check/parity",
-        reads: "{scaffolding}/check/parity", shows: "tests of the old check have a step", ..default});
+    step(check, {name: "parity/lists of old tests", run: "{table} do parity {repo}", shows: "tests of the old check have a step", ..default});
     first_compiler_limits(check);
     old_numbers(check);
 }
@@ -30,8 +29,8 @@ fn first_compiler_limits(check: Check*): void {
     set(check, "library-target", "x86_64-pc-linux-gnu");
     linux_library(check, "tests/first_compiler_refused", {name: "parity/limits finds what the first compiler for Linux refuses",
         fails: true, shows: "and this one has 3: names, changed, message.", ..default});
-    var libraries: u8*[5] = {"compiler/units/semantics", "compiler/units/driver_linux_x64", "tests/execution_main",
-        "tests/driver_test_entry", "tests/lr_work_main"};
+    var libraries: u8*[6] = {"compiler/units/semantics", "compiler/units/driver_linux_x64", "tests/execution_main",
+        "tests/execution_meaning", "tests/driver_test_entry", "tests/lr_work_main"};
     foreach (var name in &libraries) {
         linux_library(check, name, {name: "parity/the first compiler for Linux takes {library}", shows: "takes this library", memory: 900, ..default});
     }

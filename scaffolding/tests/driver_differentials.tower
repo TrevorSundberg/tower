@@ -242,8 +242,8 @@ fn driver_program_native(context: DriverDifferentials*, program: DriverProgram*)
 }
 
 fn driver_package_profile(bytes: ByteBuffer*, optimize: bool): void {
-    var profile_offset: usize = 24; var word_bytes: usize = 4;
-    var header_bytes: usize = 56; var optimized_profile: u8 = 1; var debug_profile: u8 = 2;
+    var profile_offset: usize = 20; var word_bytes: usize = 4;
+    var header_bytes: usize = 40; var optimized_profile: u8 = 1; var debug_profile: u8 = 2;
     driver_check(bytes.length >= header_bytes, "complete package header");
     driver_check(bytes.data[profile_offset] == (optimize ? optimized_profile : debug_profile), "package optimization profile");
     for(var i: usize = 1; i < word_bytes; i++) {

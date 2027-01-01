@@ -20,7 +20,7 @@ struct GraphCleanInput { image: SourceSnapshot; cursor: usize; }
 
 // The measurement of the fresh graph run ends before model replay.
 fn check_clean_input(session: ExecutionSession*, input: GraphCleanInput*): void {
-    if session.fast != null { return; }
+    if session.bytecode != null || session.fast != null { return; }
     var receipt = execution_transcript(session);
     receipt.input = input.image.data;
     receipt.input_length = input.image.size;

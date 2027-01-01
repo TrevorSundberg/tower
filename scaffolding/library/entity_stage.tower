@@ -64,16 +64,14 @@ export fn entity_stage_lease_result(stage: EntityStage*, node: Entity*): WorkBud
     if node.stage == bits(void*, stage) { return WorkBudgetError.None; }
     if node.stage != null { return WorkBudgetError.Busy; }
     if stage.leases.length >= ~convert(usize, 0) / sizeof(EntityStageLease) { return WorkBudgetError.Invalid; }
-    var error = work_vector_reserve_result(&stage.leases, stage.anchor.store.budget, stage.leases.length + 1);
-    if error != WorkBudgetError.None { return error; }
-    var lease = &stage.leases.data[stage.leases.length];
-    lease.node = node;
-    lease.components = node.component_count;
-    lease.pooled_index = node.pooled_components ? node.components : null;
-    stage.leases.length++;
-    node.stage = bits(void*, stage);
-    node.storage = &stage.storage;
-    return WorkBudgetError.None;
+    return entity_stage_enter_result(stage, node);
+}
+
+// The same for the entity and everything below it, where no other stage may have a lease.
+export fn entity_stage_lease_below_result(stage: EntityStage*, node: Entity*): WorkBudgetError {
+    var error = entity_stage_lease_result(stage, node);
+    if error == WorkBudgetError.None { stage.below = true; }
+    return error;
 }
 
 // Only the owning worker calls create/component_add on its staged nodes.
@@ -117,7 +115,6 @@ export fn entity_stage_create_result(stage: EntityStage*, parent: Entity*, error
     node.references = 1;
     node.parent = parent; // Borrowed for provenance, not yet parent containment.
     node.stage = bits(void*, stage);
-    node.storage = &stage.storage;
     stage.nodes.data[stage.nodes.length].node = node;
     stage.nodes.data[stage.nodes.length].name = null;
     stage.nodes.length++;
@@ -205,8 +202,8 @@ fn entity_stage_prepare_result(stage: EntityStage*): WorkBudgetError {
             break;
         }
         // Where a budget has no room for twice as many entries, the exact number may still fit.
-        if children > node.child_capacity {
-            result = entity_children_resize_result(node, entity_index_capacity(node.child_capacity, children, sizeof(EntityChild)));
+        if children > convert(usize, node.child_capacity) {
+            result = entity_children_resize_result(node, entity_index_capacity(convert(usize, node.child_capacity), children, sizeof(EntityChild)));
             if result == WorkBudgetError.Capacity { result = entity_children_resize_result(node, children); }
             if result != WorkBudgetError.None { break; }
         }
@@ -289,7 +286,6 @@ fn entity_stage_finish_lease(lease: EntityStageLease*): void {
         entity_owned_free(lease.pooled_index);
     }
     node.stage = null;
-    node.storage = null;
 }
 
 export fn entity_stage_publish_result(stage: EntityStage*): WorkBudgetError {
@@ -303,7 +299,6 @@ export fn entity_stage_publish_result(stage: EntityStage*): WorkBudgetError {
         store.next_id++;
         store.entity_count++;
         node.stage = null;
-        node.storage = null;
         entity_stage_components(node, 0);
         entity_table_publish(node);
         // Transfer the stage's one reference into its parent's ownership.
@@ -365,6 +360,7 @@ export fn entity_stage_discard_result(stage: EntityStage*): WorkBudgetError {
             if entity_component_details(component).type.layout.lifecycle != 0 {
                 tower_entity_finalize(entity_component_details(component).type.layout.lifecycle, component, entity_component_data(component));
             }
+            entity_near_clear(node, entity_component_details(component).type);
             entity_component_free(component);
         }
         entity_components_free(node);
@@ -381,6 +377,7 @@ export fn entity_stage_discard_result(stage: EntityStage*): WorkBudgetError {
             if entity_component_details(component).type.layout.lifecycle != 0 {
                 tower_entity_finalize(entity_component_details(component).type.layout.lifecycle, component, entity_component_data(component));
             }
+            entity_near_clear(node, entity_component_details(component).type);
             entity_component_free(component);
         }
         node.component_count = lease.components;

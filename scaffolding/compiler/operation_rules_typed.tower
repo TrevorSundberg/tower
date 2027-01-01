@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0 WITH LLVM-exception
+import tower;
+import .library.float_bits;
+import .library.work_budget_types;
+import operation_body;
+import operation_rules;
+import operation_target;
+import operation_types;
+import scalar_arithmetic;
+
+// Rules that a term can't say, because they depend on the types of the values: conversions,
+// addresses, and floats. Each function works like rules_step.
+
+// Applies rules until none fits. Returns the value that stands for the operation. If it is 0, the
+// operation has to be written, and may have become another one.
+fn rules_apply(run: RuleRun*, op: Op*): u32 {
+    // Every rule makes the operation smaller, so this ends by itself. The limit is for the time it takes.
+    for (var turn = 0 .. 16) {
+        var value: u32 = 0;
+        if !rules_step(run, op, &value) && !typed_step(run, op, &value) || run.writer.error != WorkBudgetError.None { return 0; }
+        if value != 0 { return value; }
+    }
+    rules_order(run.table, op, rule_float(rule_class_of(run, op.a)));
+    return 0;
+}
+fn typed_step(run: RuleRun*, op: Op*, value: u32*): bool {
+    match op.code {
+        OpCode.Convert => { return typed_convert(run, op, value); }
+        OpCode.Bits => { return typed_bits(run, op, value); }
+        OpCode.Index | OpCode.Back => { return typed_address(run, op, value); }
+        OpCode.Eq | OpCode.Ne | OpCode.Lt | OpCode.Le | OpCode.Gt | OpCode.Ge => { return typed_compare(run, op); }
+        OpCode.Add | OpCode.Sub | OpCode.Mul | OpCode.Div => { return rule_float(rule_class_of(run, op.a)) && typed_float(run, op, value); }
+        OpCode.Select => {
+            var chosen: u64 = 0;
+            if !typed_number(run, op.a, &chosen) { return false; }
+            *value = chosen != 0 ? op.b : op.c;
+            return true;
+        }
+        _ => { return false; }
+    }
+}
+
+// The number that a constant is.
+fn typed_number(run: RuleRun*, value: u32, number: u64*): bool {
+    if (value & OpConstantBit) == 0 { return false; }
+    var constant = &run.writer.constants.data[value & ~OpConstantBit];
+    *number = constant.bits;
+    return constant.kind == OpConstantKind.Number;
+}
+// The row that made a value if it has this code, else null.
+fn typed_row(run: RuleRun*, value: u32, code: OpCode): Op* {
+    if (value & OpConstantBit) != 0 { return null; }
+    var op = &run.writer.ops.data[value];
+    return op.code == code ? op : null;
+}
+// Whether every number of the one type is also one of the other.
+fn class_holds(to: OpClass, from: OpClass, pointer_bytes: u32): bool {
+    if from == OpClass.Bool || to == from { return true; }
+    if to == OpClass.Bool || rule_float(from) && !rule_float(to) { return false; }
+    var less = operation_bytes(from, pointer_bytes) * 8;
+    var more = operation_bytes(to, pointer_bytes) * 8;
+    if rule_float(from) { return more >= less; }
+    if rule_float(to) { return less <= (more == Float64Width ? Float64Fraction : Float32Fraction) + 1; }
+    return operation_signed(from) == operation_signed(to) ? more >= less : !operation_signed(from) && more > less;
+}
+
+// Upstream: wasmtime@52.0.1 cranelift/codegen/src/opts/extends.isle * adapted
+//   Covers: uextend, sextend and ireduce of each other
+// Upstream: llvm@23.1.8 llvm/lib/IR/Instructions.cpp CastInst::isEliminableCastPair idea
+fn typed_convert(run: RuleRun*, op: Op*, value: u32*): bool {
+    var bytes = run.target.pointer_bytes;
+    var to = operation_class(run.writer.types.data, op.type);
+    var from = rule_class_of(run, op.a);
+    var number: u64 = 0;
+    if typed_number(run, op.a, &number) {
+        if scalar_convert(from, to, bytes, number, &number) != ScalarFault.None && run.target.traps { return false; }
+        *value = rule_constant(run, op.type, number);
+        return *value != 0;
+    }
+    // A conversion of a float to its own type gives every NaN the same bits.
+    if rule_type_of(run, op.a) == op.type && (!rule_float(to) || typed_is_clean(run, op.a)) { *value = op.a; return true; }
+    if to == OpClass.Bool {
+        *op = {code: OpCode.Ne, type: op.type, a: op.a, b: rule_constant(run, rule_type_of(run, op.a), 0), c: 0};
+        return true;
+    }
+    var inner = typed_row(run, op.a, OpCode.Convert);
+    if inner == null { return false; }
+    // The first conversion has kept the number. If it was to a smaller type, the program would have
+    // ended otherwise. The second one is then left alone if it would have to test again.
+    var first = rule_class_of(run, inner.a);
+    if !class_holds(from, first, bytes) && (!run.target.traps || rule_float(first) || rule_float(from) || !class_holds(to, first, bytes)) { return false; }
+    // Where nothing traps, a float becomes the nearest number, but an integer keeps its low bits.
+    if !run.target.traps && rule_float(from) && !rule_float(to) && !rule_float(first) && !class_holds(to, first, bytes) { return false; }
+    op.a = inner.a;
+    return true;
+}
+fn typed_bits(run: RuleRun*, op: Op*, value: u32*): bool {
+    if rule_type_of(run, op.a) == op.type { *value = op.a; return true; }
+    var number: u64 = 0;
+    if typed_number(run, op.a, &number) {
+        // Null is the only address that is a number.
+        if number != 0 && (operation_takes(operation_class(run.writer.types.data, op.type)) & (OpTakesBool | OpTakesNumber)) == 0 { return false; }
+        *value = rule_constant(run, op.type, number);
+        return *value != 0;
+    }
+    var inner = typed_row(run, op.a, OpCode.Bits);
+    if inner == null { return false; }
+    op.a = inner.a;
+    return true;
+}
+
+// Steps of several elements become one, counted from the same base.
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/InstCombine/InstructionCombining.cpp InstCombinerImpl::visitGetElementPtrInst idea
+fn typed_address(run: RuleRun*, op: Op*, value: u32*): bool {
+    var steps: u64 = 0;
+    if !typed_number(run, op.b, &steps) { return false; }
+    steps = typed_wide(run, op.b, steps);
+    if op.code == OpCode.Back {
+        *op = {code: OpCode.Index, type: op.type, a: op.a, b: typed_steps(run, 0 - steps), c: 0};
+        return true;
+    }
+    if op.c != 0 {
+        if steps >= convert(u64, op.c) { return false; }
+        op.c = 0;
+        return true;
+    }
+    if steps == 0 && rule_type_of(run, op.a) == op.type { *value = op.a; return true; }
+    var inner = typed_row(run, op.a, OpCode.Index);
+    var first: u64 = 0;
+    if inner == null || inner.type != op.type || inner.c != 0 || !typed_number(run, inner.b, &first) { return false; }
+    op.b = typed_steps(run, steps + typed_wide(run, inner.b, first));
+    op.a = inner.a;
+    return true;
+}
+// An index is widened by its own sign.
+fn typed_wide(run: RuleRun*, value: u32, number: u64): u64 {
+    var class = rule_class_of(run, value);
+    if !operation_signed(class) { return number; }
+    var sign = (scalar_mask(operation_bytes(class, run.target.pointer_bytes)) >> 1) + 1;
+    return (number ^ sign) - sign;
+}
+fn typed_steps(run: RuleRun*, steps: u64): u32 { return rule_constant(run, convert(u16, OpClass.USize), steps & scalar_mask(run.target.pointer_bytes)); }
+
+// Numbers that were widened are compared as they were before.
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/InstCombine/InstCombineCompares.cpp InstCombinerImpl::foldICmpWithZextOrSext idea
+fn typed_compare(run: RuleRun*, op: Op*): bool {
+    var left = typed_row(run, op.a, OpCode.Convert);
+    if left == null { return false; }
+    var bytes = run.target.pointer_bytes;
+    var wide = rule_class_of(run, op.a);
+    var class = rule_class_of(run, left.a);
+    if class == OpClass.Bool || rule_float(class) || rule_float(wide) || !run.target.traps && !class_holds(wide, class, bytes) { return false; }
+    var right = typed_row(run, op.b, OpCode.Convert);
+    if right != null && rule_class_of(run, right.a) == class { op.a = left.a; op.b = right.a; return true; }
+    var number: u64 = 0;
+    if !typed_number(run, op.b, &number) || scalar_convert(wide, class, bytes, number, &number) != ScalarFault.None { return false; }
+    op.b = rule_constant(run, rule_type_of(run, left.a), number);
+    op.a = left.a;
+    return true;
+}
+
+// Arithmetic gives every NaN the same bits, so x * 1 is x only if x has them already.
+fn typed_is_clean(run: RuleRun*, value: u32): bool {
+    if (value & OpConstantBit) != 0 { return false; }
+    match run.writer.ops.data[value].code {
+        OpCode.Add | OpCode.Sub | OpCode.Mul | OpCode.Div | OpCode.Min | OpCode.Max | OpCode.Convert => { return true; }
+        _ => { return false; }
+    }
+}
+// Upstream: llvm@23.1.8 llvm/lib/Transforms/InstCombine/InstCombineMulDivRem.cpp InstCombinerImpl::visitFDiv idea
+fn typed_float(run: RuleRun*, op: Op*, value: u32*): bool {
+    var number: u64 = 0;
+    var other = op.a;
+    if !typed_number(run, op.b, &number) {
+        if op.code != OpCode.Add && op.code != OpCode.Mul || !typed_number(run, op.a, &number) { return false; }
+        other = op.b;
+    }
+    var layout = float_layout(operation_bytes(rule_class_of(run, op.a), 0) * 8);
+    var one = convert(u64, layout.bias) << layout.fraction;
+    // The number that changes nothing. x + 0 would turn -0 into 0.
+    var nothing = op.code == OpCode.Add ? layout.sign : op.code == OpCode.Sub ? 0 : one;
+    if number == nothing && typed_is_clean(run, other) { *value = other; return true; }
+    // 1 divided by a power of two is exact, unless it is too small or too large.
+    var power = number & layout.infinity;
+    if op.code != OpCode.Div || (number & ~(layout.sign | layout.infinity)) != 0 || power == 0 || power >= 2 * one { return false; }
+    op.code = OpCode.Mul;
+    op.b = rule_constant(run, rule_type_of(run, op.b), (number & layout.sign) | (2 * one - power));
+    return true;
+}

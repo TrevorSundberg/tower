@@ -133,7 +133,7 @@ export fn main(argc: i32, argv: u8**): i32 {
                 if tree && j != 0 { parent = job.nodes[(j - 1) / 2]; }
                 node_profile_check(node.store == store && node.id == identity + i * job.count + j
                     && node.parent == parent && node.references == 1 && node.stage == null
-                    && node.storage == null && node.component_count == 0 && node.table == null);
+                    && node.component_count == 0 && node.table == null);
                 if !tree { node_profile_check(root.children[i * job.count + j].entity == node); }
                 else {
                     if j == 0 { node_profile_check(root.children[i].entity == node); }

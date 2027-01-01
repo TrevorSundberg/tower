@@ -7,7 +7,7 @@ import stack_range;
 import system;
 
 // The threads of a checked program, and the functions that each of them is in. Every checked
-// function calls caller_enter when it starts and caller_leave when it ends.
+// function calls caller_enter when it starts, and caller_leave with its thread when it ends.
 //
 // A checker finds the current thread by the stack that it runs on. That needs no storage of
 // the system for each thread, which Tower cannot name yet, and it is as quick.
@@ -97,14 +97,15 @@ export fn stack_leave(thread: void*): void {
 }
 
 // `place` is the lower end of what the function has on the stack.
-fn caller_enter(name: u8*, place: u64): void {
+fn caller_enter(name: u8*, place: u64): Caller* {
     var caller = caller_now();
     var depth = ++caller.depth;
     if depth == FramesPerCaller { checker_refuse("a thread is in too many functions at once"); }
     caller.frames[depth] = {name: name, path: PathNone};
     caller.places[depth] = place;
+    return caller;
 }
-fn caller_leave(): void { caller_now().depth--; }
+fn caller_leave(caller: Caller*): void { caller.depth--; }
 
 // The path to the instruction at `where` in the function that the thread is in.
 fn caller_path(caller: Caller*, where: u64): u32 {

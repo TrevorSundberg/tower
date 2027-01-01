@@ -265,6 +265,36 @@ compile the source that imports `selected_provider` separately with
 `--library --emit object` and pass its object to `--link` alongside the
 other units.
 
+## The image of the language
+
+Every program starts from the same five files: `bedrock.tower`, `foundation.tower`, `foundation_syntax.tower`,
+`types.tower` and `tower.tower`. Reading them is most of the time of a small program. So `share/tower` also has
+`language.image`, which is the memory of a compiler that has read them. The compiler loads it when it starts and
+goes on from there, also with your own grammar on top of `import tower`. What it makes has the same bytes as without
+that file.
+
+It uses the image only if all of this is true:
+
+- The same compiler made it. The image has a number of its program, the XXH64 of the file.
+- The five files lie in one folder and have the texts that are in the image.
+- The sum in the image is right. So a damaged file is found before the compiler uses anything of it. The sum doesn't
+  protect from somebody who writes a wrong image on purpose, but he could as well replace the compiler beside it.
+
+If not, it reads the files as it did before there was an image, with the same result. `--timings` says in its first
+line whether the language came from the image, and if not, why. Later it says how many modules the compiler has read
+after that. A depfile names the image if it was used.
+`--language-image FILE` takes another one. Requests with `--unit` read the files.
+
+`tower --save-language-image FILE` makes an image of the language in `share/tower`, for example after you have
+changed one of the five files. With `--foundation FILE` it takes the language beside that file. All systems get the
+same image, and only the number of the compiler differs. `--for-compiler PROGRAM` writes the number of another
+compiler of the same sources.
+
+Nobody has to describe the compiler's memory for this. The compiler reads the language into two heaps and compares
+them, as [`host/language_image_heap.tower`](../scaffolding/host/language_image_heap.tower) explains. A word that isn't
+the same both times and isn't a pointer, such as a number that comes from an address, ends this with a message that
+names the size of its block and the place in it.
+
 ## Values from the command line
 
 `tower --define NAME=value` replaces the initializer of a module variable

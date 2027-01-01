@@ -1,0 +1,225 @@
+import tower;
+import common;
+
+// One function with more than 32 KB of code. Jumps over all of it, and back, are too far for the
+// short forms that processors have.
+fn large(seed: u64, rounds: u64): u64 {
+    var a = seed; var b = seed * 3 + 1; var c = ~seed; var d: u64 = 4; var e = seed >> 9; var f: u64 = 6; var g: u64 = 7; var h: u64 = 8;
+    for (var i: u64 = 0 .. rounds) {
+        if i == 3 { continue; }
+        if (d & 65536) != 0 { f = f * 5 + h; } if (b & 2048) != 0 { c = c * 5 + d; } if (h & 131072) != 0 { b = b * 5 + g; }
+        h = (h ^ f) * 131 + i; f = (f ^ h) * 193 + i; d += h / 13 - b % 28;
+        if (f & 128) != 0 { g = g * 5 + b; } if (c & 32) != 0 { e = e * 5 + d; } if (d & 32) != 0 { e = e * 5 + a; }
+        f += d / 5 - g % 68; if (b & 2048) != 0 { f = f * 5 + e; } a = (a ^ e) * 66 + i;
+        if (d & 524288) != 0 { h = h * 5 + g; } if (b & 32768) != 0 { h = h * 5 + e; } c = h > d ? h - d : e + 106;
+        h += b / 3 - a % 129; if g % 7 == 3 { e += f; } else { d ^= g; } d = e > g ? e - g : a + 50;
+        if f % 7 == 3 { c += b; } else { h ^= f; } f = (f ^ g) * 63 + i; if (c & 65536) != 0 { g = g * 5 + d; }
+        a = a << 6 | a >> 58; d = c > f ? c - f : e + 132; if (b & 65536) != 0 { a = a * 5 + c; }
+        c = d > b ? d - b : a + 66; a = (a ^ d) * 35 + i; h = d > b ? d - b : e + 7;
+        if (a & 1024) != 0 { d = d * 5 + g; } if g % 3 == 0 { d += h; } else { a ^= g; } e = h > d ? h - d : g + 121;
+        d = e > f ? e - f : a + 32; f = f << 4 | f >> 60; if (f & 32768) != 0 { c = c * 5 + a; }
+        f = f << 29 | f >> 35; if (f & 2048) != 0 { e = e * 5 + d; } b = b << 9 | b >> 55;
+        g = (g ^ e) * 165 + i; d = d << 19 | d >> 45; b = (b ^ h) * 49 + i;
+        if f % 13 == 6 { h += c; } else { a ^= f; } if (a & 256) != 0 { e = e * 5 + h; } if (b & 16384) != 0 { g = g * 5 + f; }
+        if b % 10 == 0 { h += e; } else { a ^= b; } c = g > a ? g - a : h + 113; b = a > g ? a - g : h + 16;
+        e = e << 16 | e >> 48; f = a > c ? a - c : g + 29; d = (d ^ f) * 137 + i;
+        a = c > h ? c - h : e + 145; b = b << 27 | b >> 37; a += b / 7 - d % 123;
+        a += h / 7 - b % 190; if c % 7 == 0 { a += h; } else { d ^= c; } a = e > h ? e - h : g + 176;
+        g = b > e ? b - e : a + 104; c += f / 7 - b % 195; f += d / 7 - c % 87;
+        g = (g ^ h) * 194 + i; h = h << 20 | h >> 44; if (c & 131072) != 0 { d = d * 5 + a; }
+        if (f & 262144) != 0 { b = b * 5 + c; } if e % 5 == 2 { b += d; } else { h ^= e; } g = g << 54 | g >> 10;
+        d = (d ^ c) * 41 + i; if (d & 524288) != 0 { c = c * 5 + h; } if (f & 16384) != 0 { d = d * 5 + a; }
+        if (d & 256) != 0 { h = h * 5 + c; } if (h & 512) != 0 { d = d * 5 + a; } g += b / 7 - h % 110;
+        if (f & 524288) != 0 { e = e * 5 + h; } c = (c ^ h) * 71 + i; f += d / 5 - h % 169;
+        if b % 3 == 2 { d += g; } else { f ^= b; } d = f > h ? f - h : b + 56; e += b / 7 - h % 165;
+        if (g & 4) != 0 { c = c * 5 + f; } if f % 3 == 1 { e += a; } else { d ^= f; } b = (b ^ d) * 157 + i;
+        if (c & 4096) != 0 { g = g * 5 + e; } if h % 10 == 2 { g += f; } else { a ^= h; } a = (a ^ f) * 101 + i;
+        if f % 3 == 1 { d += b; } else { g ^= f; } if h % 3 == 1 { d += f; } else { a ^= h; } c = (c ^ d) * 62 + i;
+        d = (d ^ e) * 83 + i; if g % 13 == 12 { h += d; } else { f ^= g; } b = b << 35 | b >> 29;
+        a = h > e ? h - e : c + 149; f = f << 18 | f >> 46; if (f & 256) != 0 { c = c * 5 + g; }
+        c = c << 27 | c >> 37; d = g > e ? g - e : a + 119; c = c << 45 | c >> 19;
+        h = c > g ? c - g : d + 55; if e % 7 == 2 { b += c; } else { g ^= e; } a += d / 5 - h % 130;
+        b += c / 13 - d % 191; c += f / 10 - d % 34; c = (c ^ e) * 137 + i;
+        h = h << 36 | h >> 28; if (a & 64) != 0 { g = g * 5 + h; } g = (g ^ d) * 171 + i;
+        b = b << 48 | b >> 16; if (c & 4096) != 0 { b = b * 5 + a; } f = (f ^ d) * 161 + i;
+        if a % 10 == 2 { b += e; } else { c ^= a; } f = b > d ? b - d : g + 164; g = g << 60 | g >> 4;
+        if (e & 128) != 0 { h = h * 5 + g; } b += h / 7 - f % 17; g = d > e ? d - e : b + 124;
+        c = c << 9 | c >> 55; if (f & 32) != 0 { e = e * 5 + a; } c += f / 13 - a % 166;
+        h = h << 36 | h >> 28; c = e > a ? e - a : d + 59; h += d / 13 - b % 192;
+        b = b << 49 | b >> 15; h = (h ^ c) * 93 + i; a = e > h ? e - h : d + 90;
+        d = d << 33 | d >> 31; c = g > f ? g - f : d + 109; h += g / 5 - f % 74;
+        d = b > c ? b - c : f + 133; a = a << 53 | a >> 11; if b % 7 == 0 { h += d; } else { g ^= b; }
+        if e % 13 == 4 { g += c; } else { a ^= e; } b = (b ^ a) * 84 + i; b = f > c ? f - c : e + 181;
+        b = g > c ? g - c : e + 59; h += d / 5 - g % 162; if e % 5 == 1 { f += c; } else { d ^= e; }
+        e = a > f ? a - f : g + 92; if (g & 262144) != 0 { f = f * 5 + h; } d = (d ^ h) * 21 + i;
+        c = g > f ? g - f : d + 93; if (d & 524288) != 0 { e = e * 5 + f; } if (h & 8) != 0 { c = c * 5 + g; }
+        if (g & 8192) != 0 { c = c * 5 + b; } f = h > d ? h - d : g + 192; if (f & 128) != 0 { g = g * 5 + d; }
+        b = b << 25 | b >> 39; d = h > b ? h - b : f + 167; a = a << 19 | a >> 45;
+        c += e / 5 - d % 23; if (f & 1024) != 0 { b = b * 5 + d; } if f % 3 == 2 { h += c; } else { g ^= f; }
+        e = d > a ? d - a : b + 176; b += c / 10 - h % 83; c += e / 3 - f % 170;
+        if (a & 8192) != 0 { b = b * 5 + g; } g = (g ^ a) * 195 + i; if (f & 131072) != 0 { g = g * 5 + d; }
+        e = (e ^ a) * 64 + i; e += d / 10 - c % 194; g = (g ^ h) * 191 + i;
+        a += e / 5 - g % 148; if a % 3 == 1 { h += f; } else { g ^= a; } d = (d ^ g) * 41 + i;
+        if d % 13 == 4 { g += h; } else { e ^= d; } d = (d ^ e) * 161 + i; if e % 13 == 3 { d += h; } else { b ^= e; }
+        d = a > g ? a - g : h + 129; if (b & 131072) != 0 { c = c * 5 + a; } if d % 3 == 2 { h += c; } else { b ^= d; }
+        if (e & 8) != 0 { c = c * 5 + g; } h = c > a ? c - a : g + 7; a = a << 12 | a >> 52;
+        d += a / 7 - e % 146; if (f & 4) != 0 { b = b * 5 + d; } d = d << 49 | d >> 15;
+        d = e > h ? e - h : f + 129; if (d & 16384) != 0 { h = h * 5 + a; } d = g > c ? g - c : a + 167;
+        if (a & 2048) != 0 { g = g * 5 + h; } if (f & 1) != 0 { b = b * 5 + h; } if d % 7 == 3 { h += b; } else { e ^= d; }
+        b = (b ^ f) * 129 + i; a = h > g ? h - g : d + 131; if (e & 64) != 0 { a = a * 5 + b; }
+        e = (e ^ c) * 17 + i; if (e & 8) != 0 { h = h * 5 + g; } a = (a ^ c) * 129 + i;
+        if (b & 1) != 0 { h = h * 5 + e; } f = h > a ? h - a : c + 172; if a % 3 == 0 { e += d; } else { b ^= a; }
+        g = (g ^ b) * 153 + i; c = g > e ? g - e : b + 187; g = a > f ? a - f : b + 176;
+        b = (b ^ a) * 190 + i; c = (c ^ h) * 105 + i; a += d / 7 - g % 113;
+        if (b & 32768) != 0 { f = f * 5 + c; } if f % 7 == 6 { b += a; } else { e ^= f; } if c % 13 == 1 { f += e; } else { b ^= c; }
+        if b % 10 == 7 { f += c; } else { a ^= b; } b += a / 3 - e % 43; if f % 3 == 2 { a += e; } else { c ^= f; }
+        d = b > a ? b - a : h + 76; g = b > f ? b - f : h + 17; f = f << 17 | f >> 47;
+        if c % 13 == 1 { e += g; } else { d ^= c; } if e % 7 == 2 { d += b; } else { h ^= e; } g = (g ^ c) * 76 + i;
+        if (h & 16384) != 0 { c = c * 5 + f; } if (d & 64) != 0 { e = e * 5 + h; } if c % 3 == 0 { e += g; } else { d ^= c; }
+        if a % 13 == 8 { g += f; } else { h ^= a; } d = f > g ? f - g : h + 47; g = (g ^ d) * 18 + i;
+        if (b & 131072) != 0 { f = f * 5 + h; } b += e / 3 - c % 136; g = (g ^ a) * 39 + i;
+        a += e / 7 - b % 134; if f % 5 == 2 { b += a; } else { d ^= f; } f = f << 43 | f >> 21;
+        g = g << 50 | g >> 14; c += a / 13 - b % 107; a += h / 7 - d % 197;
+        e = e << 28 | e >> 36; if c % 5 == 0 { a += h; } else { e ^= c; } a += e / 7 - h % 153;
+        if (g & 262144) != 0 { e = e * 5 + c; } g += a / 3 - c % 146; a = (a ^ h) * 9 + i;
+        b = (b ^ c) * 29 + i; if (b & 512) != 0 { g = g * 5 + a; } e = f > b ? f - b : g + 188;
+        f += a / 7 - d % 60; f += b / 3 - h % 140; b = b << 26 | b >> 38;
+        h += a / 5 - e % 116; b = e > d ? e - d : h + 74; a = (a ^ f) * 36 + i;
+        b = b << 23 | b >> 41; b += d / 7 - e % 169; if (d & 8192) != 0 { f = f * 5 + c; }
+        b += g / 10 - f % 44; if (e & 1) != 0 { d = d * 5 + g; } g = g << 13 | g >> 51;
+        d = d << 58 | d >> 6; d = b > c ? b - c : f + 140; e += d / 7 - f % 50;
+        b += e / 13 - g % 6; f = (f ^ c) * 16 + i; a = a << 28 | a >> 36;
+        h = a > e ? a - e : c + 145; if b % 10 == 2 { a += f; } else { g ^= b; } if (e & 131072) != 0 { c = c * 5 + h; }
+        f = f << 18 | f >> 46; if b % 10 == 1 { a += f; } else { c ^= b; } h += b / 7 - a % 122;
+        c = (c ^ d) * 107 + i; b = e > c ? e - c : f + 87; e = c > g ? c - g : h + 168;
+        g = g << 7 | g >> 57; f = f << 26 | f >> 38; if a % 3 == 2 { f += g; } else { c ^= a; }
+        g = h > d ? h - d : b + 125; g = h > c ? h - c : a + 12; e = (e ^ b) * 50 + i;
+        if (d & 8192) != 0 { e = e * 5 + f; } a = (a ^ h) * 58 + i; if g % 13 == 0 { a += h; } else { f ^= g; }
+        if b % 7 == 4 { e += d; } else { g ^= b; } f = e > g ? e - g : b + 148; if g % 7 == 4 { c += f; } else { d ^= g; }
+        c = f > g ? f - g : e + 25; c = (c ^ b) * 36 + i; if c % 5 == 1 { d += g; } else { b ^= c; }
+        b = b << 50 | b >> 14; a = a << 37 | a >> 27; if (h & 2048) != 0 { c = c * 5 + e; }
+        g = (g ^ c) * 5 + i; if a % 13 == 8 { d += e; } else { f ^= a; } if (f & 2) != 0 { e = e * 5 + c; }
+        f = (f ^ e) * 29 + i; if (b & 32) != 0 { e = e * 5 + d; } a = (a ^ g) * 119 + i;
+        if (e & 512) != 0 { h = h * 5 + a; } f = (f ^ d) * 117 + i; if (b & 32) != 0 { h = h * 5 + c; }
+        if (d & 4) != 0 { b = b * 5 + g; } a += c / 7 - h % 66; b = d > a ? d - a : g + 195;
+        c += e / 13 - d % 195; g += a / 5 - d % 8; if f % 7 == 6 { d += a; } else { g ^= f; }
+        d = (d ^ e) * 159 + i; g = c > d ? c - d : h + 104; d = g > f ? g - f : e + 8;
+        g = (g ^ f) * 44 + i; b = (b ^ h) * 57 + i; h += d / 7 - a % 124;
+        h = h << 20 | h >> 44; h = h << 27 | h >> 37; if (g & 8) != 0 { d = d * 5 + f; }
+        if a % 7 == 1 { h += f; } else { g ^= a; } c = f > h ? f - h : b + 9; d = d << 14 | d >> 50;
+        h = h << 7 | h >> 57; h = (h ^ b) * 123 + i; c = (c ^ a) * 16 + i;
+        if a % 64 == 5 { break; }
+        if b % 3 == 0 { h += c; } else { g ^= b; } f = h > c ? h - c : d + 157; if (c & 256) != 0 { h = h * 5 + b; }
+        c = (c ^ g) * 69 + i; e = (e ^ g) * 136 + i; h = f > d ? f - d : g + 83;
+        if (f & 8) != 0 { b = b * 5 + e; } b += h / 5 - f % 196; f = a > h ? a - h : e + 102;
+        d = d << 19 | d >> 45; h = (h ^ g) * 123 + i; if a % 10 == 5 { e += d; } else { b ^= a; }
+        if b % 5 == 1 { f += g; } else { h ^= b; } h = (h ^ g) * 169 + i; g = g << 38 | g >> 26;
+        h = c > d ? c - d : a + 149; e = g > b ? g - b : d + 169; a += h / 5 - c % 155;
+        if b % 13 == 2 { a += d; } else { c ^= b; } a = (a ^ d) * 55 + i; h = h << 37 | h >> 27;
+        c = (c ^ g) * 25 + i; if b % 10 == 4 { g += d; } else { a ^= b; } g += h / 13 - b % 134;
+        f = (f ^ e) * 26 + i; if (h & 256) != 0 { a = a * 5 + f; } if g % 7 == 2 { d += f; } else { b ^= g; }
+        g = (g ^ d) * 121 + i; h = h << 11 | h >> 53; e = a > c ? a - c : d + 182;
+        f = f << 28 | f >> 36; b = g > f ? g - f : d + 55; h = g > f ? g - f : a + 168;
+        e = d > h ? d - h : g + 87; d = g > e ? g - e : c + 81; d += c / 7 - g % 179;
+        f = (f ^ e) * 113 + i; if e % 10 == 8 { b += c; } else { f ^= e; } g = g << 53 | g >> 11;
+        if e % 5 == 0 { a += c; } else { h ^= e; } f = (f ^ c) * 174 + i; if (b & 32) != 0 { g = g * 5 + f; }
+        h += d / 5 - g % 77; e = e << 6 | e >> 58; e = (e ^ h) * 195 + i;
+        d = (d ^ g) * 64 + i; h = h << 36 | h >> 28; if (f & 2048) != 0 { g = g * 5 + b; }
+        h = (h ^ f) * 168 + i; if (b & 64) != 0 { a = a * 5 + d; } if b % 10 == 7 { h += f; } else { a ^= b; }
+        if a % 13 == 4 { b += f; } else { d ^= a; } a = a << 39 | a >> 25; if (g & 1) != 0 { f = f * 5 + e; }
+        b = (b ^ d) * 78 + i; c = d > h ? d - h : b + 184; a = a << 42 | a >> 22;
+        a = (a ^ g) * 151 + i; a = e > g ? e - g : c + 118; a = (a ^ b) * 155 + i;
+        g = f > c ? f - c : a + 16; a = c > g ? c - g : d + 108; b += f / 3 - h % 46;
+        if (g & 2048) != 0 { e = e * 5 + a; } g = f > h ? f - h : c + 191; if (f & 131072) != 0 { c = c * 5 + h; }
+        d += e / 10 - a % 138; c = e > h ? e - h : g + 189; b = d > a ? d - a : e + 44;
+        if (g & 256) != 0 { c = c * 5 + a; } e = e << 43 | e >> 21; b = f > d ? f - d : e + 75;
+        if h % 7 == 1 { c += f; } else { g ^= h; } g = b > f ? b - f : d + 147; d += a / 5 - c % 26;
+        g = e > a ? e - a : f + 173; if (h & 64) != 0 { d = d * 5 + c; } c = c << 16 | c >> 48;
+        c = d > a ? d - a : e + 171; if (f & 4096) != 0 { e = e * 5 + g; } if d % 7 == 0 { b += h; } else { f ^= d; }
+        if (f & 512) != 0 { b = b * 5 + g; } if (f & 1) != 0 { c = c * 5 + b; } c = (c ^ h) * 185 + i;
+        h = (h ^ a) * 31 + i; f = e > a ? e - a : g + 9; if g % 3 == 0 { e += a; } else { d ^= g; }
+        if c % 7 == 3 { g += f; } else { e ^= c; } if (a & 1) != 0 { f = f * 5 + e; } c = a > h ? a - h : e + 61;
+        f += b / 5 - g % 54; if d % 13 == 10 { e += h; } else { f ^= d; } d += h / 7 - b % 168;
+        if e % 13 == 5 { d += a; } else { f ^= e; } if (g & 32768) != 0 { b = b * 5 + f; } g += d / 3 - h % 31;
+        h = h << 57 | h >> 7; h = (h ^ g) * 52 + i; h = h << 56 | h >> 8;
+        d = d << 14 | d >> 50; if a % 13 == 8 { h += f; } else { e ^= a; } d += e / 5 - h % 59;
+        b = b << 51 | b >> 13; c = c << 41 | c >> 23; if b % 5 == 0 { d += c; } else { f ^= b; }
+        a = (a ^ g) * 38 + i; e = b > d ? b - d : f + 91; if b % 10 == 8 { g += a; } else { d ^= b; }
+        d = d << 29 | d >> 35; if (d & 65536) != 0 { f = f * 5 + c; } f = a > e ? a - e : d + 39;
+        f += c / 13 - e % 29; if (e & 256) != 0 { g = g * 5 + d; } d = c > h ? c - h : a + 108;
+        if (d & 8) != 0 { g = g * 5 + h; } f += c / 10 - e % 143; c = (c ^ d) * 75 + i;
+        g += e / 5 - h % 48; c = (c ^ h) * 139 + i; d = d << 35 | d >> 29;
+        if d % 10 == 8 { g += h; } else { f ^= d; } if b % 13 == 0 { f += g; } else { d ^= b; } a = a << 7 | a >> 57;
+        e = (e ^ c) * 186 + i; e = e << 19 | e >> 45; h += f / 10 - a % 141;
+        if (a & 32) != 0 { g = g * 5 + h; } a += f / 7 - c % 31; if (d & 16) != 0 { c = c * 5 + a; }
+        if (f & 256) != 0 { b = b * 5 + h; } e += g / 7 - h % 133; if d % 5 == 1 { h += g; } else { a ^= d; }
+        e = e << 47 | e >> 17; if (d & 64) != 0 { e = e * 5 + f; } if c % 10 == 3 { b += g; } else { d ^= c; }
+        if (c & 16) != 0 { h = h * 5 + a; } h = (h ^ e) * 142 + i; g = b > h ? b - h : f + 179;
+        e = (e ^ b) * 139 + i; f = a > g ? a - g : h + 156; b = h > f ? h - f : e + 88;
+        g = g << 25 | g >> 39; if g % 7 == 0 { h += c; } else { e ^= g; } if (g & 64) != 0 { d = d * 5 + b; }
+        if f % 7 == 4 { c += h; } else { a ^= f; } a = a << 4 | a >> 60; if (g & 262144) != 0 { f = f * 5 + b; }
+        c = c << 16 | c >> 48; g += h / 5 - c % 36; g = f > e ? f - e : d + 194;
+        if b % 8 == 3 { continue; }
+        d += f / 7 - h % 80; b = h > a ? h - a : e + 78; if (h & 128) != 0 { b = b * 5 + e; }
+        b = b << 53 | b >> 11; g = h > f ? h - f : d + 143; if (a & 524288) != 0 { c = c * 5 + e; }
+        if f % 3 == 2 { a += b; } else { g ^= f; } if g % 10 == 9 { h += c; } else { a ^= g; } g += a / 7 - b % 31;
+        if a % 13 == 8 { g += h; } else { e ^= a; } c += b / 7 - e % 148; a += h / 13 - b % 77;
+        f = f << 48 | f >> 16; if (b & 16384) != 0 { e = e * 5 + d; } h = b > g ? b - g : e + 53;
+        g += c / 5 - d % 6; if (e & 2048) != 0 { g = g * 5 + f; } a += b / 3 - h % 146;
+        f = (f ^ b) * 38 + i; a = a << 38 | a >> 26; g = g << 18 | g >> 46;
+        if b % 13 == 7 { e += c; } else { d ^= b; } c = e > b ? e - b : d + 197; b = b << 34 | b >> 30;
+        d += f / 5 - c % 106; h += c / 7 - g % 48; h += b / 5 - d % 9;
+        d += c / 5 - b % 127; g += d / 5 - b % 57; if (b & 512) != 0 { c = c * 5 + e; }
+        if (e & 64) != 0 { c = c * 5 + d; } a += b / 13 - d % 10; if f % 13 == 7 { a += e; } else { g ^= f; }
+        c = g > a ? g - a : d + 67; g = b > e ? b - e : h + 141; e = e << 23 | e >> 41;
+        h = h << 58 | h >> 6; if a % 7 == 5 { g += d; } else { f ^= a; } f = (f ^ h) * 119 + i;
+        c = c << 38 | c >> 26; b = a > c ? a - c : d + 165; h = h << 54 | h >> 10;
+        if (e & 32) != 0 { g = g * 5 + b; } g = e > d ? e - d : c + 21; b += a / 5 - c % 159;
+        if (g & 65536) != 0 { c = c * 5 + e; } a = f > h ? f - h : e + 117; e = e << 26 | e >> 38;
+        if (g & 512) != 0 { h = h * 5 + c; } e = e << 23 | e >> 41; if (a & 1) != 0 { f = f * 5 + e; }
+        if (e & 32768) != 0 { a = a * 5 + g; } h = h << 47 | h >> 17; if (d & 256) != 0 { e = e * 5 + b; }
+        a = a << 33 | a >> 31; a += f / 5 - c % 93; d = (d ^ g) * 187 + i;
+        if f % 5 == 2 { e += h; } else { d ^= f; } e = (e ^ b) * 112 + i; if (h & 16) != 0 { a = a * 5 + b; }
+        if g % 10 == 7 { a += b; } else { e ^= g; } e = e << 23 | e >> 41; f = g > a ? g - a : c + 115;
+        if (d & 128) != 0 { g = g * 5 + a; } f = (f ^ b) * 149 + i; b = (b ^ f) * 112 + i;
+        h += d / 13 - a % 145; if e % 10 == 9 { c += g; } else { d ^= e; } if (d & 16384) != 0 { g = g * 5 + a; }
+        d = c > a ? c - a : e + 7; d = e > g ? e - g : c + 191; f += e / 7 - b % 14;
+        b = f > g ? f - g : h + 54; c = c << 49 | c >> 15; if (e & 8) != 0 { f = f * 5 + a; }
+        e = (e ^ f) * 105 + i; g += f / 3 - b % 157; e += b / 10 - f % 40;
+        if h % 13 == 5 { e += f; } else { d ^= h; } if h % 10 == 4 { a += g; } else { c ^= h; } e = b > c ? b - c : a + 187;
+        d = c > b ? c - b : h + 101; d = (d ^ a) * 151 + i; e = g > c ? g - c : a + 196;
+        g += a / 7 - d % 179; if h % 3 == 1 { e += g; } else { b ^= h; } if (c & 256) != 0 { f = f * 5 + g; }
+        if f % 3 == 2 { d += c; } else { g ^= f; } c += a / 3 - b % 30; g = (g ^ b) * 23 + i;
+        if (c & 131072) != 0 { g = g * 5 + e; } a = (a ^ b) * 85 + i; d = d << 35 | d >> 29;
+        c += b / 3 - a % 170; if (b & 512) != 0 { c = c * 5 + a; } d = d << 57 | d >> 7;
+        h += g / 5 - f % 12; h += f / 13 - a % 54; if (d & 262144) != 0 { a = a * 5 + e; }
+        a = (a ^ c) * 50 + i; a = (a ^ g) * 43 + i; if (b & 64) != 0 { d = d * 5 + g; }
+        if d % 5 == 0 { b += e; } else { a ^= d; } if (h & 32768) != 0 { c = c * 5 + f; } f += h / 5 - e % 91;
+        g += c / 7 - e % 27; e = (e ^ c) * 166 + i; h = e > a ? e - a : b + 158;
+        if (a & 4) != 0 { h = h * 5 + g; } if g % 13 == 7 { c += a; } else { d ^= g; } f += b / 3 - c % 27;
+        d = f > h ? f - h : e + 158; if (d & 32) != 0 { f = f * 5 + c; } g += h / 5 - d % 156;
+        h = (h ^ d) * 34 + i; f = (f ^ d) * 112 + i; if (g & 16) != 0 { b = b * 5 + a; }
+        d = (d ^ c) * 160 + i; if f % 10 == 2 { d += c; } else { g ^= f; } d = d << 26 | d >> 38;
+        h += b / 7 - a % 86; c = d > e ? d - e : b + 51; h = (h ^ g) * 56 + i;
+        if (g & 2048) != 0 { e = e * 5 + a; } a = (a ^ g) * 178 + i; g = e > f ? e - f : c + 163;
+        if (e & 32768) != 0 { c = c * 5 + f; } if (c & 1) != 0 { g = g * 5 + f; } c += h / 7 - f % 173;
+        f = f << 25 | f >> 39; f = f << 51 | f >> 13; b += c / 13 - f % 144;
+        d = d << 43 | d >> 21; if (f & 1024) != 0 { e = e * 5 + a; } if e % 5 == 3 { f += b; } else { h ^= e; }
+        c = (c ^ h) * 170 + i; a = g > e ? g - e : f + 52; e = (e ^ f) * 154 + i;
+        d += c / 5 - h % 54; e = e << 24 | e >> 40; e += b / 10 - d % 193;
+        h += a / 3 - c % 13; g = d > e ? d - e : c + 65; if f % 13 == 12 { c += a; } else { b ^= f; }
+        if (d & 32768) != 0 { c = c * 5 + e; } d = d << 20 | d >> 44; b += d / 7 - e % 72;
+        a = f > e ? f - e : b + 66; f += e / 3 - c % 95; d = b > c ? b - c : a + 162;
+        a = g > e ? g - e : f + 164; b = (b ^ f) * 154 + i; c = (c ^ e) * 117 + i;
+        d = b > c ? b - c : a + 61; a += c / 10 - b % 32; d = (d ^ a) * 102 + i;
+        d = d << 35 | d >> 29; a = a << 17 | a >> 47; g = (g ^ b) * 3 + i;
+        a = a << 12 | a >> 52; d += h / 3 - f % 102; c += g / 5 - d % 33;
+        e = d > b ? d - b : c + 131; g = g << 55 | g >> 9; g = (g ^ a) * 89 + i;
+        if (g & 262144) != 0 { f = f * 5 + c; } if (d & 8192) != 0 { h = h * 5 + f; } if g % 10 == 5 { f += a; } else { d ^= g; }
+        c = c << 23 | c >> 41; if (g & 4096) != 0 { c = c * 5 + b; } if (a & 524288) != 0 { f = f * 5 + d; }
+        f = c > d ? c - d : b + 108; g += d / 13 - c % 11; e = e << 45 | e >> 19;
+        g = d > f ? d - f : h + 175; a = a << 44 | a >> 20; if (b & 4) != 0 { d = d * 5 + f; }
+    }
+    return a ^ b * 3 ^ c * 5 ^ d * 7 ^ e * 9 ^ f * 11 ^ g * 13 ^ h * 15;
+}
+for (var i: u64 = 0 .. 12) { show("large", large(hidden(i * 0x0123456789ABCDEF), i)); }

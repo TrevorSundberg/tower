@@ -1,8 +1,19 @@
 import library.testing;
+import library.module_properties;
 import left;
 import right;
+import plain;
+import plain(Setting) as configured;
+
+var Setting: module_property(i32) = { value: 1 };
 
 test() {
     assert(left_answer() == 7 && right_answer() == 15, "Each importer supplies its own compile-time property");
     assert(same_instance(), "Both lexical paths use the same configured function");
+}
+
+// The program has the module already. An import with a property still needs its text, for a second one.
+test() {
+    assert(configured.plain_answer() == 5 && plain_answer() == 5, "Both have the function");
+    assert(&configured.plain_answer != &plain_answer, "They are two modules");
 }

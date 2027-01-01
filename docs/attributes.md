@@ -51,9 +51,8 @@ for example `init(u8[2], { 0: 3, 1: 7 })`. Every field must be supplied exactly 
 array indexes must be in order. This is the Foundation metadata reconstruction
 form, separate from Tower's ordinary `init(Type){ field: value }` expression.
 The formatter preserves nominal bindings and function references. Metadata remains
-in Foundation text in `.towerbc`; it does not enter the private execution stream.
-Attributes introduced semantics version 6 without changing cache encoding 5.
-See the [current package contract](../playground/README.md) for later versions.
+in Foundation text in `.towerbc`; it does not enter the bytecode that runs.
+Attributes introduced semantics version 6 of [packages](../playground/README.md).
 
 Compiler consumers use the same `FoundationNode` metadata entities. Lookup by the
 bound attribute type is available through `foundation_attribute_get`. Entity

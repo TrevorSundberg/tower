@@ -124,13 +124,14 @@ fn driver_backend_valid(options: DriverOptions*): bool {
 }
 
 // Checked fixed-array indexing applies where an index is executed: LLVM,
-// object and executable output of one source, and the graph interpreter.
+// object and executable output of one source, and both interpreters. LLVM
+// gives back addresses in the place of indices, so no program may come from there.
 fn driver_array_bounds_valid(options: DriverOptions*): bool {
     if !options.checked_indexing { return true; }
     var compiled = driver_same(options.emit, "exe") || driver_same(options.emit, "object")
         || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
-    if options.interpret && options.fast {
-        driver_error("--array-bounds checked runs in the graph interpreter; use --interpret instead of --interpret-fast", "");
+    if options.interpret && options.fast && options.backend == DriverBackend.Llvm {
+        driver_error("--array-bounds checked needs the program as it was written. Use --interpret, or --interpret-fast --backend tower --no-optimize.", "");
         return false;
     }
     if !compiled || options.test_mode != DriverTestMode.None || options.unit_count != 0 || options.link_executable
@@ -334,6 +335,14 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         driver_message(1, help, "", false);
         return 2;
     }
+    if options.save_language_image[0] != 0 {
+        if options.source[0] != 0 || options.output_explicit || options.bedrock[0] != 0 {
+            driver_error("--save-language-image FILE takes only --foundation and --for-compiler beside it", "");
+            return 1;
+        }
+        return 0;
+    }
+    if options.for_compiler[0] != 0 { driver_error("--for-compiler names a compiler for --save-language-image", ""); return 1; }
     // Keep the path opaque while parsing. Validate its contents when preparing the command.
     if options.output_explicit && options.output[0] == 0 {
         driver_error("Missing argument for ", "-o");

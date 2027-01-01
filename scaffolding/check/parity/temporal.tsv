@@ -270,7 +270,7 @@ native_generic/run.sh: x64, callee-resume	generic/native/generic_callee, unoptim
 native_generic/run.sh: x64, heap_arm	generic/native/generic_heap_arm
 native_generic/run.sh: x64, relocated_globals	generic/native/relocated_globals
 native_generic/run.sh: x64, loop_count	generic/native/generic_loop_count
-native_generic/run.sh: x64, loop_count-limit-145	generic/native/generic_loop_count, decision_limit 145
+native_generic/run.sh: x64, loop_count-limit-145	generic/native/generic_loop_count, decision_limit 140
 native_generic/run.sh: x64, loop_count-limit-165	generic/native/generic_loop_count, operation_limit 165
 native_generic/run.sh: x64, loop_count-limit-175	generic/native/generic_loop_count, limit 175
 native_generic/run.sh: x64, group_phi	generic/native/group_phi
@@ -465,7 +465,7 @@ native_generic/run.sh: wasm32, callee	generic/wasm32/generic_callee
 native_generic/run.sh: wasm32, heap_arm	generic/wasm32/generic_heap_arm
 native_generic/run.sh: wasm32, relocated_globals	generic/wasm32/relocated_globals
 native_generic/run.sh: wasm32, loop_count	generic/wasm32/generic_loop_count
-native_generic/run.sh: wasm32, loop_count-limit-151	generic/wasm32/generic_loop_count, decision_limit 151
+native_generic/run.sh: wasm32, loop_count-limit-151	generic/wasm32/generic_loop_count, decision_limit 140
 native_generic/run.sh: wasm32, loop_count-limit-145	generic/wasm32/generic_loop_count, operation_limit 145
 native_generic/run.sh: wasm32, loop_count-limit-175	generic/wasm32/generic_loop_count, limit 175
 native_generic/run.sh: wasm32, group_phi	generic/wasm32/group_phi
@@ -607,63 +607,63 @@ native_generic/run.sh: wasm32, framed_cleanup	generic/wasm32/framed_cleanup
 native_generic/run.sh: wasm32, fill_suffix	generic/wasm32/fill_suffix
 native_generic/run.sh: wasm32, live_heap intervals	generic/wasm32/live_heap, intervals
 native_generic/run.sh: wasm32, borrowed_span intervals	generic/wasm32/borrowed_span, intervals
-verify_release --compare: utf8-x86_64-pc-linux-gnu, both compilers write the same object and IR	generations/utf8 for linux-x64
-verify_release --compare: utf8-x86_64-pc-linux-gnu, only allowed foreign names	generations/utf8 for linux-x64: functions from elsewhere
-verify_release --compare: utf8-wasm32-unknown-unknown, both compilers write the same object and IR	generations/utf8 for wasm32
+verify_release --compare: utf8-x86_64-pc-linux-gnu, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: utf8-x86_64-pc-linux-gnu, only allowed foreign names	generations/utf8 for linux-arm64: functions from elsewhere
+verify_release --compare: utf8-wasm32-unknown-unknown, both compilers write the same object and IR	engines/the code is the one in the list
 verify_release --compare: utf8-wasm32-unknown-unknown, only allowed foreign names	generations/utf8 for wasm32: functions from elsewhere
-verify_release --compare: utf8-x86_64-pc-windows-msvc, both compilers write the same object and IR	generations/utf8 for windows-x64
-verify_release --compare: utf8-x86_64-pc-windows-msvc, only allowed foreign names	generations/utf8 for windows-x64: functions from elsewhere
-verify_release --compare: utf8-aarch64-apple-darwin, both compilers write the same object and IR	generations/utf8 for macos-arm64
-verify_release --compare: utf8-aarch64-apple-darwin, only allowed foreign names	generations/utf8 for macos-arm64: functions from elsewhere
-verify_release --compare: bytes-x86_64-pc-linux-gnu, both compilers write the same object and IR	generations/bytes for linux-x64
-verify_release --compare: bytes-x86_64-pc-linux-gnu, only allowed foreign names	generations/bytes for linux-x64: functions from elsewhere
-verify_release --compare: bytes-wasm32-unknown-unknown, both compilers write the same object and IR	generations/bytes for wasm32
+verify_release --compare: utf8-x86_64-pc-windows-msvc, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: utf8-x86_64-pc-windows-msvc, only allowed foreign names	generations/utf8: functions from elsewhere
+verify_release --compare: utf8-aarch64-apple-darwin, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: utf8-aarch64-apple-darwin, only allowed foreign names	generations/utf8 for linux-arm64: functions from elsewhere
+verify_release --compare: bytes-x86_64-pc-linux-gnu, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: bytes-x86_64-pc-linux-gnu, only allowed foreign names	generations/bytes for linux-arm64: functions from elsewhere
+verify_release --compare: bytes-wasm32-unknown-unknown, both compilers write the same object and IR	engines/the code is the one in the list
 verify_release --compare: bytes-wasm32-unknown-unknown, only allowed foreign names	generations/bytes for wasm32: functions from elsewhere
-verify_release --compare: bytes-x86_64-pc-windows-msvc, both compilers write the same object and IR	generations/bytes for windows-x64
-verify_release --compare: bytes-x86_64-pc-windows-msvc, only allowed foreign names	generations/bytes for windows-x64: functions from elsewhere
-verify_release --compare: bytes-aarch64-apple-darwin, both compilers write the same object and IR	generations/bytes for macos-arm64
-verify_release --compare: bytes-aarch64-apple-darwin, only allowed foreign names	generations/bytes for macos-arm64: functions from elsewhere
-verify_release --compare: entities-x86_64-pc-linux-gnu, both compilers write the same object and IR	generations/entities for linux-x64
-verify_release --compare: entities-x86_64-pc-linux-gnu, only allowed foreign names	generations/entities for linux-x64: functions from elsewhere
-verify_release --compare: entities-wasm32-unknown-unknown, both compilers write the same object and IR	generations/entities for wasm32
+verify_release --compare: bytes-x86_64-pc-windows-msvc, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: bytes-x86_64-pc-windows-msvc, only allowed foreign names	generations/bytes: functions from elsewhere
+verify_release --compare: bytes-aarch64-apple-darwin, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: bytes-aarch64-apple-darwin, only allowed foreign names	generations/bytes for linux-arm64: functions from elsewhere
+verify_release --compare: entities-x86_64-pc-linux-gnu, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: entities-x86_64-pc-linux-gnu, only allowed foreign names	generations/entities for linux-arm64: functions from elsewhere
+verify_release --compare: entities-wasm32-unknown-unknown, both compilers write the same object and IR	engines/the code is the one in the list
 verify_release --compare: entities-wasm32-unknown-unknown, only allowed foreign names	generations/entities for wasm32: functions from elsewhere
-verify_release --compare: entities-x86_64-pc-windows-msvc, both compilers write the same object and IR	generations/entities for windows-x64
-verify_release --compare: entities-x86_64-pc-windows-msvc, only allowed foreign names	generations/entities for windows-x64: functions from elsewhere
-verify_release --compare: entities-aarch64-apple-darwin, both compilers write the same object and IR	generations/entities for macos-arm64
-verify_release --compare: entities-aarch64-apple-darwin, only allowed foreign names	generations/entities for macos-arm64: functions from elsewhere
-verify_release --compare: parser-nodes-x86_64-pc-linux-gnu, both compilers write the same object and IR	generations/parser-nodes for linux-x64
-verify_release --compare: parser-nodes-x86_64-pc-linux-gnu, only allowed foreign names	generations/parser-nodes for linux-x64: functions from elsewhere
-verify_release --compare: parser-nodes-wasm32-unknown-unknown, both compilers write the same object and IR	generations/parser-nodes for wasm32
+verify_release --compare: entities-x86_64-pc-windows-msvc, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: entities-x86_64-pc-windows-msvc, only allowed foreign names	generations/entities: functions from elsewhere
+verify_release --compare: entities-aarch64-apple-darwin, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: entities-aarch64-apple-darwin, only allowed foreign names	generations/entities for linux-arm64: functions from elsewhere
+verify_release --compare: parser-nodes-x86_64-pc-linux-gnu, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: parser-nodes-x86_64-pc-linux-gnu, only allowed foreign names	generations/parser-nodes for linux-arm64: functions from elsewhere
+verify_release --compare: parser-nodes-wasm32-unknown-unknown, both compilers write the same object and IR	engines/the code is the one in the list
 verify_release --compare: parser-nodes-wasm32-unknown-unknown, only allowed foreign names	generations/parser-nodes for wasm32: functions from elsewhere
-verify_release --compare: parser-nodes-x86_64-pc-windows-msvc, both compilers write the same object and IR	generations/parser-nodes for windows-x64
-verify_release --compare: parser-nodes-x86_64-pc-windows-msvc, only allowed foreign names	generations/parser-nodes for windows-x64: functions from elsewhere
-verify_release --compare: parser-nodes-aarch64-apple-darwin, both compilers write the same object and IR	generations/parser-nodes for macos-arm64
-verify_release --compare: parser-nodes-aarch64-apple-darwin, only allowed foreign names	generations/parser-nodes for macos-arm64: functions from elsewhere
-verify_release --compare: host-x86_64-pc-linux-gnu, both compilers write the same object and IR	generations/host for linux-x64
-verify_release --compare: host-x86_64-pc-linux-gnu, only allowed foreign names	generations/host for linux-x64: functions from elsewhere
-verify_release --compare: host-wasm32-unknown-unknown, both compilers write the same object and IR	generations/host for wasm32
-verify_release --compare: host-wasm32-unknown-unknown, only allowed foreign names	generations/host for wasm32: functions from elsewhere
-verify_release --compare: host-x86_64-pc-windows-msvc, both compilers write the same object and IR	generations/host for windows-x64
-verify_release --compare: host-x86_64-pc-windows-msvc, only allowed foreign names	generations/host for windows-x64: functions from elsewhere
-verify_release --compare: host-aarch64-apple-darwin, both compilers write the same object and IR	generations/host for macos-arm64
-verify_release --compare: host-aarch64-apple-darwin, only allowed foreign names	generations/host for macos-arm64: functions from elsewhere
-verify_release --compare: host-x86_64-apple-macos11, both compilers write the same object and IR	generations/host for macos-x64
-verify_release --compare: host-x86_64-apple-macos11, only allowed foreign names	generations/host for macos-x64: functions from elsewhere
-verify_release --compare: interpreter-x86_64-pc-linux-gnu, both compilers write the same object and IR	generations/interpreter for linux-x64
-verify_release --compare: interpreter-x86_64-pc-linux-gnu, only allowed foreign names	generations/interpreter for linux-x64: functions from elsewhere
-verify_release --compare: interpreter-wasm32-unknown-unknown, both compilers write the same object and IR	generations/interpreter for wasm32
-verify_release --compare: interpreter-wasm32-unknown-unknown, only allowed foreign names	generations/interpreter for wasm32: functions from elsewhere
-verify_release --compare: interpreter-x86_64-pc-windows-msvc, both compilers write the same object and IR	generations/interpreter for windows-x64
-verify_release --compare: interpreter-x86_64-pc-windows-msvc, only allowed foreign names	generations/interpreter for windows-x64: functions from elsewhere
-verify_release --compare: interpreter-aarch64-apple-darwin, both compilers write the same object and IR	generations/interpreter for macos-arm64
-verify_release --compare: interpreter-aarch64-apple-darwin, only allowed foreign names	generations/interpreter for macos-arm64: functions from elsewhere
-verify_release --compare: semantics-x86_64-pc-linux-gnu, both compilers write the same object and IR	generations/semantics for linux-x64
-verify_release --compare: semantics-x86_64-pc-linux-gnu, only allowed foreign names	generations/semantics for linux-x64: functions from elsewhere
-verify_release --compare: semantics-wasm32-unknown-unknown, both compilers write the same object and IR	generations/semantics for wasm32
-verify_release --compare: semantics-wasm32-unknown-unknown, only allowed foreign names	generations/semantics for wasm32: functions from elsewhere
-verify_release --compare: semantics-x86_64-pc-windows-msvc, both compilers write the same object and IR	generations/semantics for windows-x64
-verify_release --compare: semantics-x86_64-pc-windows-msvc, only allowed foreign names	generations/semantics for windows-x64: functions from elsewhere
-verify_release --compare: semantics-aarch64-apple-darwin, both compilers write the same object and IR	generations/semantics for macos-arm64
-verify_release --compare: semantics-aarch64-apple-darwin, only allowed foreign names	generations/semantics for macos-arm64: functions from elsewhere
+verify_release --compare: parser-nodes-x86_64-pc-windows-msvc, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: parser-nodes-x86_64-pc-windows-msvc, only allowed foreign names	generations/parser-nodes: functions from elsewhere
+verify_release --compare: parser-nodes-aarch64-apple-darwin, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: parser-nodes-aarch64-apple-darwin, only allowed foreign names	generations/parser-nodes for linux-arm64: functions from elsewhere
+verify_release --compare: host-x86_64-pc-linux-gnu, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: host-x86_64-pc-linux-gnu, only allowed foreign names	generations/host for linux-arm64: functions from elsewhere
+verify_release --compare: host-wasm32-unknown-unknown, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: host-wasm32-unknown-unknown, only allowed foreign names	generations/host: functions from elsewhere
+verify_release --compare: host-x86_64-pc-windows-msvc, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: host-x86_64-pc-windows-msvc, only allowed foreign names	generations/host: functions from elsewhere
+verify_release --compare: host-aarch64-apple-darwin, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: host-aarch64-apple-darwin, only allowed foreign names	generations/host for linux-arm64: functions from elsewhere
+verify_release --compare: host-x86_64-apple-macos11, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: host-x86_64-apple-macos11, only allowed foreign names	generations/host: functions from elsewhere
+verify_release --compare: interpreter-x86_64-pc-linux-gnu, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: interpreter-x86_64-pc-linux-gnu, only allowed foreign names	generations/interpreter for linux-arm64: functions from elsewhere
+verify_release --compare: interpreter-wasm32-unknown-unknown, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: interpreter-wasm32-unknown-unknown, only allowed foreign names	generations/interpreter: functions from elsewhere
+verify_release --compare: interpreter-x86_64-pc-windows-msvc, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: interpreter-x86_64-pc-windows-msvc, only allowed foreign names	generations/interpreter: functions from elsewhere
+verify_release --compare: interpreter-aarch64-apple-darwin, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: interpreter-aarch64-apple-darwin, only allowed foreign names	generations/interpreter for linux-arm64: functions from elsewhere
+verify_release --compare: semantics-x86_64-pc-linux-gnu, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: semantics-x86_64-pc-linux-gnu, only allowed foreign names	generations/semantics for linux-arm64: functions from elsewhere
+verify_release --compare: semantics-wasm32-unknown-unknown, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: semantics-wasm32-unknown-unknown, only allowed foreign names	generations/semantics: functions from elsewhere
+verify_release --compare: semantics-x86_64-pc-windows-msvc, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: semantics-x86_64-pc-windows-msvc, only allowed foreign names	generations/semantics: functions from elsewhere
+verify_release --compare: semantics-aarch64-apple-darwin, both compilers write the same object and IR	engines/the code is the one in the list
+verify_release --compare: semantics-aarch64-apple-darwin, only allowed foreign names	generations/semantics for linux-arm64: functions from elsewhere
 verify_release --compare: a changed foundation file changes the language	generations/a changed foundation file changes the language
 verify_release --compare: a missing foundation file is an error	generations/a missing foundation file is an error

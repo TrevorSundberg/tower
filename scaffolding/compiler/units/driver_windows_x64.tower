@@ -10,4 +10,5 @@ import host.driver_paths_windows;
 import host.script_package_install;
 import host.script_files_windows;
 import host.dynamic_triple_windows_x64;
+import host.memory_region_windows;
 import host.driver_entry;

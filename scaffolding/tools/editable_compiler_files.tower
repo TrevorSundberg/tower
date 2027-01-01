@@ -135,8 +135,9 @@ fn path_folder(path: u8*): ByteSpan {
     return {data: path, length: end == 0 ? 0 : end - 1};
 }
 
-// Adds the source that an object was compiled from, and everything that it imports. OBJECT.d
-// lists the module itself last in the first rule. Any second rule watches missing imports.
+// Adds the source that an object was compiled from, and everything that it imports. The module itself
+// is the last source in the first rule of OBJECT.d. What isn't a source may follow, such as the
+// compiler's image of the language. Any second rule watches missing imports.
 // In the project, the unit is a small file in units/ that imports the module. A module outside of the source tree
 // was made during the build. Then its text goes into units/, and so do files beside it that it
 // imports.
@@ -144,14 +145,17 @@ fn project_unit(sources: ProjectSources*, object: u8*): ProjectUnit* {
     var path: ByteBuffer = default; var input: ByteBuffer = default; var words: vector(ByteBuffer) = default;
     defer { bytes_dispose(&path); bytes_dispose(&input); tool_words_close(&words); }
     if !path_append(&path, object) || !path_append(&path, ".d") || !project_read(path.data, ProjectFileLimit, &input) { return null; }
-    if !tool_depfile_parse(input.data, input.length, &words, true) || words.length == 0 {
+    var module: u8* = null;
+    if tool_depfile_parse(input.data, input.length, &words, true) {
+        foreach (var &word in &words) {
+            for (var at: usize = 0 .. word.length) { if word.data[at] == b'\\' { word.data[at] = b'/'; } }
+            if span_ends_with(word.data, ".tower") { module = word.data; }
+        }
+    }
+    if module == null {
         project_fault("Not a list of the files that a unit was compiled from:", path.data);
         return null;
     }
-    foreach (var &word in &words) {
-        for (var at: usize = 0 .. word.length) { if word.data[at] == b'\\' { word.data[at] = b'/'; } }
-    }
-    var module = words.data[words.length - 1].data;
     var made = path_below(module, sources.root) == null;
     foreach (var &word in &words) {
         if span_ends_with(word.data, ".tower") && !(made && word.data == module)

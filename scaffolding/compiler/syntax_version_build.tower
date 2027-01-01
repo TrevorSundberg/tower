@@ -197,7 +197,7 @@ fn syntax_version_build_reusing(world: void*, source: FrontendRevision*, bedrock
     if !syntax_version_lexicon_result(value, &diagnostic.resource_error) { return null; }
     var templates = reuse != null ? syntax_world_template_structures(world, bedrock) : null;
     if !syntax_version_replacements(value, diagnostic, templates, witness) { return null; }
-    diagnostic.fallback = "";
+    diagnostic.fallback = null;
     published = true;
     return value;
 }
@@ -215,6 +215,7 @@ export fn syntax_version_bedrock(module: FrontendRevision*, kind: void*, diagnos
         node_text_set(&diagnostic.text, syntax_pending_message(pending, &diagnostic.offset));
         return false;
     }
-    diagnostic.fallback = syntax_revision_bedrock_error(module, kind);
-    return diagnostic.fallback[0] == 0;
+    var problem = syntax_revision_bedrock_error(module, kind);
+    diagnostic.fallback = problem[0] == 0 ? null : problem;
+    return problem[0] == 0;
 }

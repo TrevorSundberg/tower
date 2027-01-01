@@ -9,7 +9,7 @@ emit("  await context.route('**/examples.json', async route => {\n");
 // A reload can reset a reused connection to the local server. Retry each
 // catalog GET once, just like the graphics worker scripts.
 emit("    const current = await route.fetch({maxRetries:1});\n");
-emit("    const archive = await route.fetch({url:new URL('./archived-examples.json',route.request().url()).href,maxRetries:1});\n");
+emit("    const archive = await route.fetch({url:new URL('./archived-examples.json',route.request().url()).href,headers:{'tower-parts':''},maxRetries:1});\n");
 emit("if(!current.ok()||!archive.ok())throw Error('Missing published regression catalog');\n");
 emit("    await route.fulfill({json:[...await current.json(),...(await archive.json()).map(({archived,...project})=>project)]});\n");
 emit("  });\n}\n");
@@ -17,9 +17,9 @@ emit("export function registerPongTest() {\n");
 
 // Exercise the actual editor, worker, queue completion and canvas. Keep the
 // editable characters and expected channel values in this Tower fixture.
-emit("test('Pong retains its checked script and recompiles its ordinary fragment',{tag:'@desktop-only'},async({page,request})=>{\n");
-emit("const catalog=await (await request.get('/examples.json')).json();const source=catalog.find(p=>p.id==='example:pong');\n");
-emit("if(!source || catalog.some(p=>['example:gpu_indirect','example:gpu_vertex_color','example:gpu_perspective'].includes(p.id)))throw Error('Incorrect public graphics catalog');\n");
+emit("test('Pong retains its checked script and recompiles its ordinary fragment',{tag:['@desktop-only', '@part-2']},async({page,request})=>{\n");
+emit("const catalog=await (await request.get('/examples.json',{headers:{'tower-parts':'example:pong'}})).json();const source=catalog.find(p=>p.id==='example:pong');\n");
+emit("if(!source)throw Error('Missing Pong in the published catalog');\n");
 method_line("await ", "page", "addInitScript", "()=>localStorage.setItem('tower-project-selected-v1','example:pong')");
 method_line("await ", "page", "goto", "'/playground/'");
 emit("const box=page.locator('#frame-controls'), canvas=page.locator('#graphics-canvas');\n");

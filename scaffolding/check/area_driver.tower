@@ -1,6 +1,7 @@
 import tower;
 import library.text_builder;
 import library.vector;
+import host.language_image_file;
 import tools.builtin_module_sources;
 import build;
 import steps;
@@ -12,6 +13,7 @@ import used_files;
 fn area_driver(check: Check*): void {
     set(check, "inputs", "{scaffolding}/tests/driver_inputs");
     own_system(check);
+    language_image(check);
     exported_main(check);
     system_functions(check);
     names_of_files(check);
@@ -32,6 +34,44 @@ fn own_system(check: Check*): void {
         run: "{tower} {inputs}/statement.tower --emit llvm -o {build}/driver/statement.ll --depfile {build}/driver/statement.d", ..default});
     step(check, {name: "driver/own system without --target", silent: true,
         run: "{check} do lines {build}/driver/statement.ll '1target triple = \"{triple}\"$'", ..default});
+}
+
+// The compiler takes the language out of a file that another run has made: host/language_image.tower. So does every
+// other step that compiles something. These compare it with the way without that file.
+fn language_image(check: Check*): void {
+    set(check, "image", "{build}/compiler/share/tower/language.image");
+    var name = "driver/the same with the image of the language and without it";
+    tool(check, "driver/language-image", "tests/driver_language_image.tower");
+    var examples: u8*[9] = {"increment", "templates", "match", "collections", "structs", "replacements", "foreach", "inference", "increment_test"};
+    var files: TextBuilder = default; defer files.dispose();
+    foreach (var example in &examples) { files.text("scaffolding/examples/").text(example).text(".tower "); }
+    step(check, {name: name, run: "{build}/driver/language-image{exe} {tower} {image} {scaffolding}/examples",
+        reads: with_used(check, name, line_text(&files)), shows: "The result is the same with the image of the language and without it.", ..default});
+
+    // Two more compilers of the same sources, in a folder with the language.
+    var language: vector(u8*) = default; defer language.dispose();
+    for (var i: usize = 0 .. LanguageFiles) { if !language.push(language_file(i)) { no_memory(); } }
+    copied_files(check, "driver/compilers/share/tower", &language);
+    // In the first one, the machine code of what writes nearly everything in the image is not optimized. It makes the
+    // same file. So nothing in that is an address in the program, and no hole between two fields has some value.
+    var units: u8*[2][6] = {{"parser", "compiler/units/parser"}, {"template-build", "compiler/units/template_build"}, {"entities", "compiler/units/entities"},
+        {"integration", "compiler/parser_integration"}, {"baseline", "host/syntax_baseline"}, {"units", "compiler/frontend_units"}};
+    var parts: TextBuilder = default; defer parts.dispose();
+    foreach (var &unit in &units) {
+        set(check, "slow-unit", (*unit)[0]); set(check, "slow-source", (*unit)[1]);
+        test_unit(check, filled(check, null, "driver/slow/{slow-unit}"), filled(check, null, "{slow-source}.tower"));
+        parts.text("driver/slow/").text((*unit)[0]).text(" ");
+    }
+    program(check, "driver/compilers/slow", parts.text("{compiler-parts}").c_text());
+    step(check, {name: "driver/image of the language from another program", makes: "driver/compilers/slow.image", reads: "{build}/driver/compilers/share/tower", silent: true,
+        run: "{build}/driver/compilers/slow{exe} --save-language-image {build}/driver/compilers/slow.image --for-compiler {tower}", ..default});
+    step(check, {name: "driver/the image of the language is the same from another program", silent: true,
+        run: "{check} do same {build}/driver/compilers/slow.image {image}", ..default});
+    // The second one has no heap of its own, like the one of a system that has not enough addresses for it.
+    program(check, "driver/compilers/without-heap", "core/driver core/compiler core/interpreter core/allocate-plain core/memory core/threads");
+    step(check, {name: "driver/a compiler without a heap reads the language", shows: "The compiler reads the language where it has no heap.",
+        run: "{build}/driver/language-image{exe} {build}/driver/compilers/without-heap{exe} {image} {scaffolding}/examples without-heap",
+        reads: "{build}/driver/compilers/share/tower", ..default});
 }
 
 // An executable starts at its statements outside of functions. Windows would never call an
@@ -100,8 +140,7 @@ fn driver_program(check: Check*): void {
     var inputs: vector(u8*) = default; defer vector_dispose(&inputs);
     var modules = builtin_module_sources();
     foreach (var name in &modules.paths) { if !vector_push(&inputs, name) { no_memory(); } }
-    list_words(check, "driver/inputs", "tests/control_rewrites tests/backend_execution_roots.tower", &inputs);
-    list_words(check, "driver/inputs", "tests/backend_void_returns.tower tests/llvm-scalar-idioms.json tests/work_view_invalid_dispose.tower", &inputs);
+    list_words(check, "driver/inputs", "tests/control_rewrites tests/llvm-scalar-idioms.json tests/work_view_invalid_dispose.tower", &inputs);
     list_words(check, "driver/inputs", "tests/syntax_invalid examples/foreach.tower", &inputs);
     copied_files(check, "driver/inputs", &inputs);
 
@@ -131,9 +170,10 @@ fn driver_program(check: Check*): void {
             makes: "driver/console", shows: "Grüße Ω\ngröße.tower:3:25: Division by zero", ..default});
     }
     driver_mode(check, "formatting", "--formatting {tower} {build}/driver/inputs");
-    driver_mode(check, "programs against the interpreter", "--native-differential {tower} {build}/driver/inputs");
-    driver_mode(check, "packages for wasm32 against the interpreter", "--package-differential {tower} {build}/driver/inputs wasm32-unknown-unknown");
-    driver_mode(check, "packages for wasm64 against the interpreter", "--package-differential {tower} {build}/driver/inputs wasm64-unknown-unknown");
+    // Programs that have to do the same on every engine are in area_engines.tower. This is what only the
+    // command line does: a package has its level and names its modules in the depfile, comes out the same
+    // twice, gives its Foundation back, and knows the place of a trap in a module.
+    driver_mode(check, "packages from the command line", "--package-differential {tower} {build}/driver/inputs modules");
 }
 fn driver_mode(check: Check*, name: u8*, words: u8*): void {
     set(check, "mode", name);
@@ -194,6 +234,8 @@ fn code_shapes(check: Check*): void {
     code_shape(check, "dynamic_shift_words", "", "'+lshr i64' '- phi ' '-br label' '-br i1' '-sdiv '");
     // One arithmetic shift, not a biased unsigned division.
     code_shape(check, "signed_shift_constants", "--target wasm32-unknown-unknown", "'+ashr i32 %*, 1$' -udiv -lshr '-xor i'");
+    // A loop that writes the bytes of a number becomes one store.
+    code_shape(check, "byte_writes", "--target x86_64-pc-linux-gnu", "'+store i32 %*, ptr %*, align 1$' '-store i8 '");
     // Without simd128, 9 to 16 bytes are two words at folded offsets.
     code_shape(check, "small_copies", "--target wasm32-unknown-unknown --address-semantics object",
         "'+getelementptr inbounds i8, ptr %*, i32 8$' -llvm.memmove -llvm.memcpy");

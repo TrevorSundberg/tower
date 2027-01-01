@@ -1,0 +1,104 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_rows;
+import .compiler.operation_types;
+import .library.entity_types;
+import .library.testing;
+import .library.work_budget;
+import .library.work_budget_types;
+
+// The rows of a function as a component of its entity, counted by the bytes that are in use.
+
+extern fn compiler_world_create_result(limit: usize, budget: WorkBudget*, output: void**): WorkBudgetError;
+extern fn compiler_world_store(world: void*): EntityStore*;
+extern fn compiler_world_dispose(world: void*): bool;
+extern fn entity_create(store: EntityStore*): Entity*;
+extern fn entity_release(entity: Entity*): usize;
+extern fn entity_view_open(anchor: Entity*): EntityView*;
+extern fn entity_view_close(view: EntityView*): void;
+
+struct Owned { budget: WorkBudget; world: void*; }
+fn Owned_open(t: Owned*): void {
+    assert(work_budget_init(&t.budget, 1, 16777216, 1) && compiler_world_create_result(1, &t.budget, &t.world) == WorkBudgetError.None, "a world");
+}
+fn Owned_function(t: Owned*): Entity* { return entity_create(compiler_world_store(t.world)); }
+fn Owned_used(t: Owned*): usize {
+    var now: WorkBudgetSnapshot = default;
+    assert(work_budget_snapshot(&t.budget, &now), "what is in use");
+    return now.used_bytes;
+}
+// Nothing may be left when the world has gone.
+fn Owned_close(t: Owned*): void { assert(compiler_world_dispose(t.world) && work_budget_dispose(&t.budget), "everything was given back"); }
+
+// A function that returns the last of `count` sums.
+fn Owned_rows(t: Owned*, count: u32): Body {
+    var writer: BodyWriter = {budget: &t.budget, ..default}; defer body_writer_dispose(&writer);
+    body_begin(&writer, count + 2);
+    var type = convert(u16, OpClass.U32);
+    var value = body_add(&writer, {code: OpCode.Param, type: type, ..default}, 0);
+    for (var i: u32 = 0 .. count) { value = body_add(&writer, {code: OpCode.Add, type: type, a: value, b: value, ..default}, 0); }
+    body_add(&writer, {code: OpCode.Return, a: body_list(&writer, &value, 1), b: 1, ..default}, 0);
+    var body: Body = default;
+    assert(body_finish(&writer, &body) == WorkBudgetError.None && body.op_count == count + 3, "some rows");
+    return body;
+}
+
+test() {
+    var t: Owned = default; t.open();
+    var function = t.function(); var other = t.function();
+    assert(operation_rows(function) == null && operation_rows_drop(function) == WorkBudgetError.None, "a function without rows");
+    var rows = t.rows(40); var digest = rows.digest[0]; var block = rows.ops;
+    assert(operation_rows_set(function, &rows) == WorkBudgetError.None && rows.ops == null, "the world takes them");
+    var held = operation_rows(function);
+    assert(held != null && held.digest[0] == digest && held.ops == block && operation_rows(other) == null, "the same rows, without a copy");
+    assert(operation_rows_set(function, held) == WorkBudgetError.None && held.ops == block, "they stay when somebody gives them again");
+
+    // Better rows take the place of the older ones, which are gone.
+    var before = t.used();
+    var better = t.rows(10); var size = t.used() - before;
+    digest = better.digest[0];
+    assert(operation_rows_set(function, &better) == WorkBudgetError.None && operation_rows(function) == held && held.digest[0] == digest, "at the same address");
+    assert(size != 0 && t.used() < before, "the older rows are gone");
+
+    // They go with their function, or when somebody takes them away.
+    var small = t.rows(10);
+    assert(operation_rows_set(other, &small) == WorkBudgetError.None, "another function");
+    before = t.used();
+    assert(operation_rows_drop(other) == WorkBudgetError.None && operation_rows(other) == null && before - t.used() >= size, "taken away");
+    before = t.used();
+    entity_release(function);
+    assert(before - t.used() >= size, "gone with the function");
+    entity_release(other);
+    t.close();
+}
+
+// Nobody exchanges rows that somebody reads.
+test() {
+    var t: Owned = default; t.open();
+    var function = t.function(); var other = t.function();
+    var rows = t.rows(5); var better = t.rows(3); var first = t.rows(2);
+    assert(operation_rows_set(function, &rows) == WorkBudgetError.None, "a function with rows");
+    var held = operation_rows(function); var block = held.ops;
+    var view = entity_view_open(function);
+    assert(operation_rows_set(function, &better) == WorkBudgetError.Busy && held.ops == block && better.ops != null, "an exchange waits");
+    assert(operation_rows_set(other, &first) == WorkBudgetError.Busy && operation_rows(other) == null && first.ops != null, "the first rows of a function wait, too");
+    assert(operation_rows_drop(function) == WorkBudgetError.Busy && operation_rows(function) == held, "nobody takes them away");
+    entity_view_close(view);
+    assert(operation_rows_set(function, &better) == WorkBudgetError.None && operation_rows_set(other, &first) == WorkBudgetError.None, "now it goes");
+    entity_release(function); entity_release(other);
+    t.close();
+}
+
+// Without memory for the component the rows stay with the one who made them.
+test() {
+    var t: Owned = default; t.open();
+    var function = t.function();
+    var rows = t.rows(5);
+    var rest: WorkReservation = default;
+    assert(work_budget_reserve_result(&t.budget, 0, 0, t.budget.bytes - t.used(), &rest) == WorkBudgetError.None, "everything is in use");
+    assert(operation_rows_set(function, &rows) == WorkBudgetError.Capacity && rows.ops != null && operation_rows(function) == null, "no room");
+    assert(work_budget_release_result(&t.budget, &rest) == WorkBudgetError.None, "room again");
+    assert(operation_rows_set(function, &rows) == WorkBudgetError.None && operation_rows(function) != null, "now it goes");
+    entity_release(function);
+    t.close();
+}

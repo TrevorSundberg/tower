@@ -8,7 +8,8 @@ In the playground, enable **C source** under **Targets**. It is off by default.
 The pane follows **LLVM optimized**, then **Bytecode disassembly**, and has its own
 download link. **Optimize with LLVM (O2)** applies to native/Wasm targets, C and
 the fast interpreter. Without optimization, C comes directly from Foundation;
-the fast interpreter still uses its existing debug LLVM reconstruction profile.
+the fast interpreter still uses its existing debug LLVM reconstruction profile,
+except with `--backend tower` on the command line.
 With optimization, C and fast execution share the scalar LLVM optimization and
 verified LLVM-to-Foundation reconstruction path. The graph runner remains the
 unoptimized semantic reference. This is an O0/O2 choice, not arbitrary pass editing.

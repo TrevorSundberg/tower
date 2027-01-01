@@ -58,13 +58,11 @@ fn area_check(check: Check*): void {
     step(check, {name: "check/tables of every system", run: "{table} do systems {state} {repo} {scaffolding}/check/parity", reads: "{repo}",
         shows: "windows-x64: \nlinux-x64: \nlinux-arm64: \nmacos-x64: \nmacos-arm64: \nThe tables of all 5 systems are in order", ..default});
     step(check, {name: "check/what this system leaves out", run: "{table} do left-out", shows: "Said what this system leaves out", ..default});
-    step(check, {name: "check/without graphics cards", run: "{table} do no-cards", shows: "--no-cards changes the \n steps that use a graphics card, and no other one", ..default});
+    step(check, {name: "check/without graphics cards", run: "{table} do no-cards {repo}", shows: "--no-cards changes the \n steps that use a graphics card, and no other one", ..default});
     step(check, {name: "check/folders with odd names", run: "{table} do odd-folders {repo}", shows: "Every row keeps the names of folders whole", ..default});
-    var modules = span_split("steps rows build digests order depfile used_files systems parity forgotten tested_lists lines times first_run packages", " ");
-    foreach (var &module in &modules) {
-        set(check, "module", check_copy(*module));
-        module_tests(check, "check/{module}", "check/{module}_test.tower", "passed for");
-    }
+    // These tests open no files and don't look at a clock, but some of the modules do.
+    modules_tests(check, "check/tests of its modules", "check",
+        "steps rows build digests order depfile used_files systems parity forgotten tested_lists lines times first_run packages", "{host-files} clock_{os}");
     step(check, {name: "check/again until it passes", run: "{check} do again 0 0 0 -- {build}/check/engine{exe} child third tries.txt",
         prints: "Exit status 4. The next try begins in 0 seconds.\nExit status 4. The next try begins in 0 seconds.\n", ..default});
     step(check, {name: "check/again but not for ever", run: "{check} do again 0 -- {build}/check/engine{exe} child exit 5", status: 5,

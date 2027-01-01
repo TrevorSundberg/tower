@@ -1,0 +1,26 @@
+import tower;
+import common;
+
+// Shifts of every type of integer. Of the count, only the low bits matter: a shift of an i32 by 33
+// is one by 1, and a negative count is one, too.
+fn shifts(T: type, name: u8*): void {
+    var values: T[18]; edges(T, &values[0]);
+    var left: Sum = default; var right: Sum = default; var turned: Sum = default; var constant: Sum = default;
+    var width = convert(u64, sizeof(T)) * 8;
+    var counts: u64[13] = {0, 1, 2, width / 2 - 1, width / 2, width - 2, width - 1, width, width + 1, width * 2 - 1, width * 2, width * 2 + 1, 0 - 1};
+    foreach (var &value in &values) {
+        var a = *value;
+        foreach (var count in &counts) {
+            var by = from_bits(T, hidden(count));
+            left.any(a << by); right.any(a >> by);
+            turned.any(a << by | a >> from_bits(T, width) - by);
+        }
+        constant.any(a << 1); constant.any(a << 3); constant.any(a << 7); constant.any(a >> 1); constant.any(a >> 3); constant.any(a >> 7);
+        constant.any(a >> -1); constant.any(a << 3 >> 3); constant.any(a >> 2 << 2); constant.any((a >> 2 & 3) << 1);
+        left.any(1 << a);
+    }
+    show_kind(name, "<<", left.value); show_kind(name, ">>", right.value); show_kind(name, "turned", turned.value);
+    show_kind(name, "by constants", constant.value);
+}
+shifts(i8, "i8"); shifts(u8, "u8"); shifts(i16, "i16"); shifts(u16, "u16");
+shifts(i32, "i32"); shifts(u32, "u32"); shifts(i64, "i64"); shifts(u64, "u64");

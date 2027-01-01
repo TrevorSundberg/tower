@@ -22,7 +22,9 @@ fn choose(x: i64, n: i64): i64 {
 fn calculate(argument: void*): void* {
     var job = bits(Calculation*,argument);
     var result = choose(job.input,4294967296);
-    job.result = (result * 17) ^ (result >> 7);
+    // This calculation stands behind the join too, in front of the ones that read the result.
+    var other = job.input * 5 + 1;
+    job.result = other ^ (result * 17) ^ (result >> 7);
     return null;
 }
 

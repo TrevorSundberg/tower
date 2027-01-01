@@ -7,7 +7,7 @@ import {backendTestPaths, builtins, files, loadTower, loadTowerBytes, generatedS
 import {loadTower as createTower} from '../src/tower-host.mjs';
 import {platformImports} from '../src/platform.mjs';
 import {copyText, guestString} from './guest_text.mjs';
-import {runSelectedTest} from './selected_test.mjs';
+import {selectedTestSteps} from './selected_test.mjs';
 import {originalDiagnostic} from '../src/foundation-source.mjs';
 
 const read = path => readFile(new URL('../../' + path, import.meta.url));
@@ -15,7 +15,7 @@ const grammar = (await read('scaffolding/foundation.tower')).toString();
 const towerBytes = await readFile(process.env.TOWER_TEST_WASM || new URL('../../build/browser-wasi/tower.wasm', import.meta.url));
 const llvmBytes = process.env.TOWER_TEST_LLVM_WASM ? undefined : await read('build/browser-wasi-llvm/tower-llvm.wasm');
 const fixtures = 'playground/tests/fixtures/llvm_execution/';
-// Select the two assertion files as entries. Neither has a same-stem owner.
+// The file with the assertions is the entry. It has no same-stem owner.
 const assertionOptions = {suffix:'_browser_test.tower'};
 const idioms = JSON.parse(await read('scaffolding/tests/llvm-scalar-idioms.json'));
 
@@ -41,20 +41,16 @@ function fixture(name, file, golden, generate = false) {
   return {name, file:file ?? fixtures + 'inputs/' + stem + '.tower', golden:golden ?? stem, generate};
 }
 
+// The compiler for this computer runs larger programs in the same forms, and faster: see
+// scaffolding/tests/program_agreement.tower.
 const cases = [
   fixture('type objects', 'scaffolding/tests/type_object_values.tower', 'zero'),
-  fixture('computed type arguments', 'scaffolding/tests/computed_type_arguments.tower', 'zero'),
-  fixture('function values', 'scaffolding/tests/function_values.tower', 'zero'),
   fixture('integer negation', 'scaffolding/tests/integer_negation.tower', 'zero'),
   fixture('floating values', 'scaffolding/tests/floating_point.tower', 'zero'),
-  fixture('narrow integers', 'scaffolding/tests/narrow_integers.tower', 'zero'),
   fixture('narrow floating conversions', 'scaffolding/tests/narrow_floats.tower', 'zero'),
   fixture('narrow output', 'scaffolding/tests/narrow_output.tower'),
   fixture('floating output', 'scaffolding/tests/floating_output.tower'),
-  fixture('named field initialization', 'scaffolding/tests/named_initialization.tower', 'zero'),
   fixture('unwritten module variables', 'scaffolding/tests/unwritten_module_variables.tower', 'zero'),
-  fixture('resumable control bodies', 'scaffolding/tests/body_continuation.tower', 'zero'),
-  fixture('struct values', 'scaffolding/tests/struct_values.tower', 'zero'),
   fixture('known bindings', 'scaffolding/tests/known_bindings.tower', 'zero'),
   ...idioms.map(([name, source, expected]) => ({name, source, expected, scalar:true})),
   fixture('more than 256 functions', 'scaffolding/tests/stress/llvm_functions.tower', undefined, true),
@@ -139,9 +135,9 @@ function* pipeline(row, source, sample, phase, save) {
         phase(label + ' Fast result', run);
         phase(label + ' package bytes');
         const {buffer, byteOffset, byteLength} = prepared.bytecode;
-        yield ['package profile', {profile:new DataView(buffer, byteOffset, byteLength).getUint32(24, true)}];
+        yield ['package profile', {profile:new DataView(buffer, byteOffset, byteLength).getUint32(20, true)}];
       } finally { tower.destroyExecution(prepared.handle); }
-      // Release the prepared guest before independently reconstructing the cache.
+      // Release the prepared guest before the package is loaded and checked by itself.
       phase(label + ' package load');
       const restored = tower.loadBytecode(prepared.bytecode);
       try {
@@ -163,10 +159,12 @@ function* pipeline(row, source, sample, phase, save) {
   } finally { tower.destroyExecution(handle); }
 }
 
-let sample, assertionHost;
+// What pipeline_test.tower shall do next.
+const parts = {wait:0, pipeline:1, result:2, end:3};
+let sample, assertionHost, assertions, part = parts.wait;
 async function openAssertions() {
   const inputs = files.filter(({path}) => backendTestPaths.has(path));
-  for (const path of ['observations.tower', 'pipeline_test.tower', 'wasm_result_test.tower'])
+  for (const path of ['observations.tower', 'pipeline_test.tower'])
     inputs.push({path, text:(await read(fixtures + path)).toString()});
   assertionOptions.files = inputs;
 
@@ -183,6 +181,8 @@ async function openAssertions() {
   }
   return createTower(towerBytes, undefined, grammar, undefined, builtins.bedrock, {
     builtins, tower:builtins.tower, project:{files:inputs}, threads:{capacity:1}, imports:{
+      llvm_part: () => part,
+      llvm_checked() { part = parts.wait; },
       llvm_next(context, stage) {
         const next = sample.steps.next();
         assert.equal(next.done, false, 'Missing host observation');
@@ -216,7 +216,23 @@ async function openAssertions() {
     },
   });
 }
-after(() => assertionHost?.close());
+// Lets the assertions go on until they have checked this part. A failed one ends their program.
+async function check(next) {
+  assertionHost ??= await openAssertions();
+  assertions ??= selectedTestSteps(assertionHost, 'pipeline_test.tower', Infinity, assertionOptions, 20_000);
+  part = next;
+  try {
+    for (let slice = 0; part === next; ++slice) {
+      assert.ok(slice < 1500, sample.row.name + ' exceeded the execution budget of its assertions');
+      assert.ok(!assertions.next().done, 'The assertions ended before the last program');
+    }
+  } catch (error) { assertions = undefined; throw error; }
+}
+after(() => {
+  part = parts.end;
+  for (const _ of assertions ?? []) { /* Run to the end. */ }
+  assertionHost?.close();
+});
 
 for (const row of cases) test(`LLVM matches interpreter: ${row.name}`, async () => {
   const phase = (label, details = {}) => {
@@ -233,18 +249,17 @@ for (const row of cases) test(`LLVM matches interpreter: ${row.name}`, async () 
   const source = row.generate ? await generatedSource(tower, new URL('../../' + row.file, import.meta.url))
     : row.source ?? (await read(row.file)).toString();
   save('source.tower', source);
-  assertionHost ??= await openAssertions();
   sample = {row, expected:row.expected ?? await read(fixtures + 'expected/' + row.golden + '.expected')};
   sample.steps = pipeline(row, source, sample, phase, save);
   try {
-    runSelectedTest(assertionHost, 'pipeline_test.tower', 300, assertionOptions);
+    await check(parts.pipeline);
     phase('LLVM Wasm execute');
     const actual = await executeWasm(sample.compiled);
     if (sample.graph.status === 'error')
       phase(`LLVM Wasm diagnostic: reference ${sample.graph.errorOffset}, returned ${actual.errorOffset}`);
     sample.current = originalDiagnostic(actual, sample.formatted.spans, sample.formatted.sourceMap);
     phase('LLVM Wasm result', {result:sample.current});
-    runSelectedTest(assertionHost, 'wasm_result_test.tower', 300, assertionOptions);
+    await check(parts.result);
     if (row.scalar) {
       // Keep the default linked execution above. Observe an independent call
       // through the real platform implementation with a separate byte sink.
@@ -253,7 +268,7 @@ for (const row of cases) test(`LLVM matches interpreter: ${row.name}`, async () 
         const probe = await executeWasm(sample.compiled, undefined, {imports:traceWrites(() => {})});
         sample.current = {...originalDiagnostic(probe, sample.formatted.spans, sample.formatted.sourceMap), writes};
         phase('LLVM Wasm platform calls', {result:sample.current});
-        runSelectedTest(assertionHost, 'wasm_result_test.tower', 300, assertionOptions);
+        await check(parts.result);
       } finally { writes = undefined; }
     }
     assert.ok(sample.steps.next().done, 'Unconsumed host operation');
@@ -368,17 +383,17 @@ test('LLVM bytecode preserves host signatures, nominal pointer types and public 
   const rejected=llvm.compile(wrongPointer,{emit:'foundation'});
   assert.equal(rejected.status,'error');
   assert.match(rejected.error,/Expected Pair\*, got Other\*/);
-  for(const width of [4,8])for(const optimize of [false,true]){
-    let called=0;
-    const host=await loadTower(towerBytes,undefined,grammar,undefined,undefined,{imports:{
-      host_check(context,a,b,count,flag,p){
-        assert.equal(context.pointerBytes,width);
-        assert.equal(a,-9);assert.equal(b,-5000000000n);
-        assert.equal(count,width===8?4n:4);assert.equal(flag,1);
-        assert.equal(new DataView(context.memory().buffer,context.memory().byteOffset+Number(p)).getInt32(0,true),-7);
-        called++;return -42;
-      }
-    }});
+  let called=0,width;
+  const host=await loadTower(towerBytes,undefined,grammar,undefined,undefined,{imports:{
+    host_check(context,a,b,count,flag,p){
+      assert.equal(context.pointerBytes,width);
+      assert.equal(a,-9);assert.equal(b,-5000000000n);
+      assert.equal(count,width===8?4n:4);assert.equal(flag,1);
+      assert.equal(new DataView(context.memory().buffer,context.memory().byteOffset+Number(p)).getInt32(0,true),-7);
+      called++;return -42;
+    }
+  }});
+  try {for(width of [4,8])for(const optimize of [false,true]){
     const result=llvm.compile(source,{emit:'foundation',optimize,target:width===8?'wasm64-unknown-unknown':'wasm32-unknown-unknown'});
     assert.equal(result.status,'compiled',result.error);
     assert.match(result.foundation,/^extern fn host_check\(\w+: i32, \w+: i64, \w+: usize, \w+: bool, \w+: Pair\*\): i32;$/m);
@@ -391,11 +406,9 @@ test('LLVM bytecode preserves host signatures, nominal pointer types and public 
         assert.equal(state.status,'done',state.error);assert.equal(output,'-42\n');assert.equal(called,before+1);
       } finally { host.destroyExecution(handle); }
     }
-    try {
-      checkCall(host.compile(result.foundation,{pointerBytes:width}));
-      const prepared=host.prepareFoundationPackage(result.foundation,{pointerBytes:width,optimizationProfile:result.optimizationProfile});
-      host.destroyExecution(prepared.handle);
-      checkCall(host.loadBytecode(prepared.bytecode));
-    } finally { host.close(); }
-  }
+    checkCall(host.compile(result.foundation,{pointerBytes:width}));
+    const prepared=host.prepareFoundationPackage(result.foundation,{pointerBytes:width,optimizationProfile:result.optimizationProfile});
+    host.destroyExecution(prepared.handle);
+    checkCall(host.loadBytecode(prepared.bytecode));
+  }} finally { host.close(); }
 });

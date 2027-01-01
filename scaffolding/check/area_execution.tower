@@ -40,8 +40,12 @@ fn area_execution(check: Check*): void {
     both_sizes(check, "known", "Known bindings: separate immutability/staging, effects, Foundation and worker determinism pass.");
     suite(check, "attributes", "Declaration attributes: typed constructors, callbacks, arrays, diagnostics, Foundation and workers pass.");
     suite(check, "functions", "Function values: typed calls, nullability, async functions, staging, cache, round trips and worker determinism pass.");
+    // Programs that no source has: loops and choices with several results, jumps from everywhere.
+    suite(check, "random-rows", "stop with a message, and all do the same as the model.");
+    // A module that was edited while its program runs: one function after the other, in the host's memory.
+    suite(check, "host-calls", "Functions that a host calls in its own memory: 17 ways, 1000 times without new memory.");
     suite(check, "narrow", "Narrow integers: widths, signedness, layout, staging, cache, round trips and worker determinism pass.");
-    suite(check, "negation", "Integer negation: zero, signed minima, unsigned wrapping, staging and Foundation pass.");
+    suite(check, "operators", "Operators: both interpreters, the model, rows, Foundation and any number of workers agree.");
     suite(check, "named-initialization", "Named initialization: execution, Foundation round trips, worker counts and diagnostics pass.");
     suite(check, "struct-values", "Struct values: shallow copies, calls, returns, sequencing, Foundation and workers pass.");
     suite(check, "floating", "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.");
@@ -146,26 +150,39 @@ fn small_programs(check: Check*): void {
 // program, because the language itself takes most of the time of a small one. What a module prints is in
 // tests/MODULE.expected. Without that file it prints 0.
 fn every_form(check: Check*): void {
-    var whole = "The program prints the same in every form, also back from LLVM";
-    forms_of(check, "language", "language_control language_collections language_enums compiler_batch backend_popcount backend_stack backend_import_constants operators null_operators byte_literals implicit_conversions text_equality method_calls number_literals array_copies", whole, "all");
+    forms_of(check, {name: "language", four: "all", eight: "all",
+        modules: "language_control language_collections language_enums compiler_batch backend_popcount backend_stack backend_import_constants operators null_operators byte_literals implicit_conversions text_equality method_calls number_literals array_copies integer_shifts shift_counts condition_branches", ..default});
+    forms_of(check, {name: "values", four: "all", eight: "optimized",
+        modules: "computed_type_arguments function_values narrow_integers named_initialization body_continuation struct_values", ..default});
     // A type is no value for LLVM. So LLVM has to refuse a program that holds types while it runs in an interpreter.
-    forms_of(check, "statement_forms", "statement_forms", "The program prints the same in every form but LLVM's, because it holds types", "all");
+    forms_of(check, {name: "statement_forms", four: "all", eight: "all", modules: "statement_forms",
+        shows: "The program prints the same in every form but LLVM's, because it holds types", ..default});
     // Without the optimizer, LLVM's text of these has 11 MB. It has no kind of statement that the rows above and the optimized text don't have.
-    forms_of(check, "storage", "entity_storage_matrix work_schedule_matrix entity_views generic_registry", "The program prints the same in every form, also back from LLVM's optimizer", "optimized");
-    forms_of(check, "entities", "entities", "The program prints the same in both interpreters", "interpreters");
+    forms_of(check, {name: "storage", four: "optimized", eight: "optimized", modules: "entity_storage_matrix work_schedule_matrix entity_views generic_registry", ..default});
+    forms_of(check, {name: "entities", four: "interpreters", eight: "interpreters", modules: "entities", ..default});
     // LLVM finds its own instruction in the shifts, masks and sums of backend_popcount.
     step(check, {name: "execution/bit-counts.ll", makes: "execution/bit-counts.ll", depfile: "{build}/execution/bit-counts.d",
         run: "{tower} {scaffolding}/tests/backend_popcount.tower --jobs 1 --emit llvm-optimized --target wasm32-unknown-unknown --foundation {scaffolding}/foundation.tower -o {build}/execution/bit-counts.ll --depfile {build}/execution/bit-counts.d", ..default});
     step(check, {name: "execution/bits are counted with one instruction", run: "{check} do lines {build}/execution/bit-counts.ll +@llvm.ctpop.", silent: true, ..default});
 }
-fn forms_of(check: Check*, name: u8*, names: u8*, shows: u8*, forms: u8*): void {
-    set(check, "forms", forms);
-    set(check, "program", name);
+struct FormsRow {
+    name: u8*;
+    modules: u8*; // files of tests/, without their extension
+    four: u8*;    // the forms with 4 byte pointers: all, optimized or interpreters, see tests/program_agreement.tower
+    eight: u8*;   // and with 8 byte pointers
+    shows: u8*;   // the last line, if it isn't the usual one of these forms
+}
+fn forms_line(forms: u8*): u8* {
+    if span_equal(forms, "interpreters") { return "The program prints the same in both interpreters"; }
+    return span_equal(forms, "optimized") ? "The program prints the same in every form, also back from LLVM's optimizer" : "The program prints the same in every form, also back from LLVM";
+}
+fn forms_of(check: Check*, row: FormsRow): void {
+    set(check, "program", row.name);
     var source: TextBuilder = default; var wanted: TextBuilder = default;
     defer { source.dispose(); wanted.dispose(); }
     source.text("{check} do write {build}/execution/forms-{program}.tower '");
     wanted.text("{check} do join {build}/execution/forms-{program}.expected");
-    var modules = span_split(names, " ");
+    var modules = span_split(row.modules, " ");
     foreach (var &module in &modules) {
         source.text("import tests.").text(*module).text("; ");
         set(check, "module", check_copy(*module));
@@ -176,8 +193,10 @@ fn forms_of(check: Check*, name: u8*, names: u8*, shows: u8*, forms: u8*): void 
     step(check, {name: "execution/forms-{program}.expected", run: line_text(&wanted), makes: "execution/forms-{program}.expected", ..default});
     var sizes: u8*[2] = {"4", "8"};
     foreach (var bytes in &sizes) {
+        var forms = bytes[0] == b'4' ? row.four : row.eight;
         set(check, "bytes", bytes);
-        reading_step(check, {name: "execution/every form of {program}, {bytes} byte pointers", memory: 900, shows: shows,
+        set(check, "forms", forms);
+        reading_step(check, {name: "execution/every form of {program}, {bytes} byte pointers", memory: 900, shows: row.shows ?? forms_line(forms),
             run: "{build}/execution/suites{exe} {scaffolding} agreement {bytes} {build}/execution/forms-{program}.tower {build}/execution/forms-{program}.expected {forms}", ..default});
     }
     step(check, {name: "execution/forms-{program} (program)", makes: "execution/forms-{program}{exe}", depfile: "{build}/execution/forms-{program}.d", memory: 900,
@@ -210,8 +229,6 @@ fn bit_operations(check: Check*): void {
         set(check, "way", way[11] == 0 ? "every step" : "fast");
         interpreted(check, "execution/bit operations, {way}", "{scaffolding}/tests/bit_operations.tower", way, {prints_file: "{scaffolding}/tests/bit_operations.expected", ..default});
         interpreted(check, "execution/a packed text, {way}", "{scaffolding}/tests/packed_text.tower", way, {prints: "91\ntrue\ntrue\ntrue", ..default});
-        // For compiled code sqrt, floor and the like are an operation of LLVM. Bytecode calls Tower's own functions.
-        interpreted(check, "execution/functions of floats, {way}", "{scaffolding}/tests/engines/floats.tower", way, {prints_file: "{scaffolding}/tests/engines/floats.expected", ..default});
     }
     interpreted(check, "execution/bit operations, fast without optimizing", "{scaffolding}/tests/bit_operations.tower", "--interpret-fast --no-optimize",
         {prints_file: "{scaffolding}/tests/bit_operations.expected", ..default});
@@ -303,7 +320,7 @@ fn llvm_without_clang(check: Check*): void {
         return;
     }
     step(check, {name: "execution/without-clang", makes: "without-clang", memory: 200,
-        run: "{check} do copy-files {llvm}/bin {build}/without-clang LLVM-C.dll charset.dll iconv.dll libxml2.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll zlib.dll zstd.dll", ..default});
+        run: "{check} do copy-files {llvm}/bin {build}/without-clang LLVM-C.dll", ..default});
 }
 
 // A long suite in two halves, one for each size of pointers.

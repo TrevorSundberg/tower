@@ -1,4 +1,5 @@
 import { configureTower } from './bootstrap.mjs';
+import { usedParts } from './fetch-bytes.mjs';
 import { decodeBytes } from './host-bytes.mjs';
 import { sourceFileOffset } from './offsets.mjs';
 // Transport for Tower's module environment. Resolution and dependency discovery
@@ -9,7 +10,9 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
   const allocate = exports.tw_alloc || exports.malloc, free = exports.tw_free || exports.free;
   const environment = exports.frontend_modules_create();
   let state = {entry:'input.tower', files:[], library:'.tower', ...context, builtins:initial};
-  let applied = false, accepted, uploads = 0, uploadedBytes = 0;
+  let applied = false, accepted, uploads = 0, uploadedBytes = 0, reported = 0;
+  const library = names => usedParts('builtin-sources.json', names);
+  library(['bedrock', 'foundation', 'tower']);
   function text(value, action) {
     const bytes = new TextEncoder().encode(value), pointer = allocate(bytes.length + 1);
     if (!pointer) throw new Error('Unable to allocate module input');
@@ -62,12 +65,23 @@ export function moduleInputs(exports, initial = {}, context = {}, aliases = {}) 
     const memory = new Uint8Array(exports.memory.buffer);
     return decodeBytes(new TextDecoder(), memory.subarray(pointer, memory.indexOf(0, pointer)));
   }
+  // Says which modules of the library its compiles have read.
+  function report() {
+    // A compiler that somebody saved earlier can't tell.
+    if (!exports.frontend_modules_read_count) { library(Object.keys(state.builtins)); return; }
+    const names = [];
+    for (const count = exports.frontend_modules_read_count(environment); reported < count; reported++) {
+      const path = string(exports.frontend_modules_read_name(environment, reported));
+      if (path.startsWith('.tower/')) names.push(path.slice('.tower/'.length, -'.tower'.length));
+    }
+    library(names);
+  }
   function scriptRoots() {
     const count = exports.frontend_modules_script_count?.(environment) ?? 0;
     return Array.from({length:count}, (_, i) => string(exports.frontend_modules_script_name(environment,i)));
   }
   return {
-    environment, configure, scriptRoots, get entry() { return state.entry; }, inputReceipt: () => ({uploads, bytes:uploadedBytes}),
+    environment, configure, report, scriptRoots, get entry() { return state.entry; }, inputReceipt: () => ({uploads, bytes:uploadedBytes}),
     withProject(project, action) {
       const previous = state;
       try {

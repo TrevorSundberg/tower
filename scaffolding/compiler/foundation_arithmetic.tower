@@ -81,6 +81,13 @@ fn meaning_binary_values(m: Meaning*, op: u32, type: FoundationType*, a: u64, b:
     if op == OAnd { return x & y; }
     if op == OOr { return x | y; }
     if op == OXor { return x ^ y; }
+    if op == OShiftLeft || op == OShiftRight {
+        // One bit at a time, as the definition says it.
+        for (var count = y % (convert(u64, semantic_size(type)) * 8); count != 0; count--) {
+            x = op == OShiftLeft ? (x + x) & mask : semantic_signed(type) ? x / 2 | x & (mask / 2 + 1) : x / 2;
+        }
+        return x;
+    }
     if op == ODiv || op == ORem {
         if y == 0 { meaning_fail(m, MeaningOutcome.Trap, "Division by zero", at); return 0; }
         if semantic_signed(type) {

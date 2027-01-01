@@ -358,8 +358,8 @@ var pair: vec(i32, 2) = {2, 5};
 pair.yx = pair;
 if pair.x != 5 || pair.y != 2 { trap("Integer pair swap", 0); }
 var reversed: decltype(signs.zyx) = signs.zyx;
-var pick = lanes3_swizzle2;
-if reversed.x != 1 || reversed.y != 0 || reversed.z != -1 || pick(forward, 2, 0) != forward.zx {
+var swizzle = lanes3_swizzle2;
+if reversed.x != 1 || reversed.y != 0 || reversed.z != -1 || swizzle(forward, 2, 0) != forward.zx {
     trap("Swizzle result type or float callback", 0);
 }
 var position = 0;

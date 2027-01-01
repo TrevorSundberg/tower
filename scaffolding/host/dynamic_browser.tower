@@ -147,7 +147,7 @@ export fn tower_dynamic_built(runtime: void*, build: void*, ok: bool, targets: u
             }
             if resolved {
                 dynamic_publish(rt, slots.data, values.data, slots.length);
-                dynamic_build_report(rt, root.key.data, root.step, 0, code_ms);
+                dynamic_build_report(rt, root.key.data, g, root.step, 0, code_ms);
                 used = DynamicBuilt.Published;
             }
         }

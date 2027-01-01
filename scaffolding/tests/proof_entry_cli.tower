@@ -279,7 +279,7 @@ fn read_receipt_edits(source: ByteBuffer*, log: ByteBuffer*): bool {
 
     // Keep the named result tied to the observed caller and the same
     // chain of local operands for every replacement word.
-    var from: u8*[33] = {
+    var from: u8*[36] = {
         "import Proof\n",
         "import Proof\n",
         "import Proof\n",
@@ -312,8 +312,9 @@ fn read_receipt_edits(source: ByteBuffer*, log: ByteBuffer*): bool {
         "  .bind j (.load g) :: sequence j explicit js",
         "-- Consume one step per copy, including compiler-inserted temporaries.",
         "-- Success checks the actual rows and slots, independently of the value supplied",
-        "def AllRuns (p : Code) (w : Nat) (explicit : Bool) : Prop :="};
-    var to: u8*[33] = {
+        "def AllRuns (p : Code) (w : Nat) (explicit : Bool) : Prop :=",
+        " prints xs = [y] ∧ Literal.Safe xs ∧\n", "\ntheorem checkedRead :\n", "\ntheorem checkedRead :\n"};
+    var to: u8*[36] = {
         "import Proof\nimport Seeds\n",
         "import Proof\n  import Seeds\n",
         "import Proof\nimport\tSeeds\n",
@@ -346,7 +347,9 @@ fn read_receipt_edits(source: ByteBuffer*, log: ByteBuffer*): bool {
         "  .bind j (.load 0) :: sequence j explicit js",
         "  | extra {m i c y js e out} : Route a m i c y js e out\n\n-- Consume one step per copy, including compiler-inserted temporaries.",
         "  ∨ True\n\n-- Success checks the actual rows and slots, independently of the value supplied",
-        "  ∨ True\n\ndef AllRuns (p : Code) (w : Nat) (explicit : Bool) : Prop :="};
+        "  ∨ True\n\ndef AllRuns (p : Code) (w : Nat) (explicit : Bool) : Prop :=",
+        " prints xs = [y] ∧\n", "\n#print axioms Returned.verified\n\ntheorem checkedRead :\n",
+        "\ntheorem checkedRead : True := trivial\n\ntheorem checkedRead :\n"};
     for (var i: usize = 0 .. countof(from)) {
         first.length = 0;
         if !edited_program(&first, source.data, from[i], to[i]) || accepts_read_report(&first, log) { return false; }
@@ -732,6 +735,82 @@ fn save_projection(folder: u8*, example: StoreExample): bool {
         && checked_store_records(source.data, example, example != StoreExample.Sequence);
 }
 
+// The reader has to compare every rule that carries the meaning of the proof. These edits change one
+// in each block, and each of them would still be a file that Lean can read.
+fn save_rule_edits(source: ByteBuffer*, report: ByteBuffer*): bool {
+    var rules: u8*[68] = {
+        "  | [] => !explicit\n", "  | [] => true\n",
+        "  | .store i src => decide (i = j) && plainWord d src\n", "  | .store _ src => plainWord d src\n",
+        ":: (rs ++ .output (.local j) :: Terminal.ending explicit)\n", ":: (rs ++ .output (.local g) :: Terminal.ending explicit)\n",
+        "    if src = j ∧ Immediate.Named.Terminal.tailIs explicit rs = true then", "    if Immediate.Named.Terminal.tailIs explicit rs = true then",
+        "      | some xs => if writes i 0 xs then some (j,xs) else none\n", "      | some xs => some (j,xs)\n",
+        "(Nat × List Row) :=\n  match f.rows with\n  | .bind i _ :: .bind g _ :: rs => if f.result == 2 then inspect i g explicit rs else none\n",
+        "(Nat × List Row) :=\n  match f.rows with\n  | .bind i _ :: .bind g _ :: rs => inspect i g explicit rs\n",
+        "  | some b => [.plain (.read b v)]\n", "  | some _ => []\n",
+        "  .plain (.read q.slot (addr s.region)) :: (reads v r ++ [.plain (.write s v)])\n", "  reads v r ++ [.plain (.write s v)]\n",
+        "      Store.Direct env a m j q d s y → word env src = true →\n", "      word env src = true →\n",
+        ": x < 4294967296 → Events r t x tail →\n", ": Events r t x tail →\n",
+        "changed := name.flags.changed || !name.flags.ended", "changed := name.flags.changed",
+        "  | d :: ds, ns => visitTable ds (ns.map (visit d))\n", "  | _ :: ds, ns => visitTable ds ns\n",
+        "  name.flags.ended = false ∧\n", "",
+        "l.localId = i ∧ l.ptr = p ∧ l.target = t ∧ l.token = n\n", "l.localId = i\n",
+        "  ⟨l.g,key l,result l Root.zero x,Combine.token l x,", "  ⟨l.g,key l,result l Root.zero 0,Combine.token l x,",
+        "{(seedName l x).flags with read := true}", "{(seedName l x).flags with read := false}",
+        "  history l Root.zero x h ++ reading l x j off\n", "  history l Root.zero x h\n",
+        "  ⟨Terminal.jump explicit,last,reading l y j off ++ (marks ++ reported (cell l y j off) y)⟩\n",
+        "  ⟨Terminal.jump explicit,last,reading l y j off ++ reported (cell l y j off) y⟩\n",
+        "decide (d.2.length ≤ 19996) && layout p w (d.1 :: d.2)\n", "layout p w (d.1 :: d.2)\n",
+        "decide (xs.length ≤ 19996) && Many.layout p w [j]\n", "Many.layout p w [j]\n",
+        " prints xs = [y] ∧ Literal.Safe xs ∧\n", " prints xs = [y] ∧\n",
+        "    ∀ y, y < 4294967296 → Proven (Root.replace p.code (caller p.code) .direct y) w y\n", "    True\n",
+        "def check (f : Frame) (w b : Nat) : Bool :=", "def check (p : Code) (w : Nat) (explicit : Bool) : Bool :=",
+        "  {p with root := {p.root with rows := entryRows f y mode}}\n", "  p\n",
+        // The ones that take copies between the writes.
+        "  | some d => !d.2.isEmpty\n", "  | some _ => true\n",
+        "  | .store i src :: rs => .store i src :: stores rs\n", "  | .store _ _ :: rs => stores rs\n",
+        "      match parse i j explicit rest with\n", "      match parse i g explicit rest with\n",
+        "(Nat × List Row × Nat) :=\n  match f.rows with\n  | .bind i _ :: .bind g _ :: rs => if f.result == 2 then inspect i g explicit rs else none\n",
+        "(Nat × List Row × Nat) :=\n  match f.rows with\n  | .bind i _ :: .bind g _ :: rs => inspect i g explicit rs\n",
+        "      (ok : plainWord 0 src = true) (rhs : Store.Rhs e a m src v r)\n", "      (rhs : Store.Rhs e a m src v r)\n",
+        "  prints trace = [y] ∧ LastUse trace ∧ LifetimeOrder trace ∧ trace.any sharedUse = true ∧\n", "  prints trace = [y] ∧\n",
+        "    b.word c.slot = c.value.bits ∧ InRange c\n", "    InRange c\n",
+        "  ⟨b.live,Returned.Words.put b t v⟩\n", "  b\n",
+        "  ∃ e, check u.code w e = true ∧ SoundProgram u.code w e ∧\n", "  ∃ e, check u.code w e = true ∧\n",
+        "\ndef handles (p : Code) (w : Nat) : Bool := Mixed.handles p w\n", "\ndef handles (p : Code) (w : Nat) : Bool := true\n"};
+    for (var i: usize = 0; i < countof(rules); i += 2) {
+        if !save_edit_refused(source, report, rules[i], rules[i + 1]) { return false; }
+    }
+    // A second definition of a name could stand in for the first one.
+    var last = "\nnamespace Returned.Static.Loans.Series\nset_option maxRecDepth 35000\n";
+    var twice: u8*[19] = {"\ndef check (n : Nat) : Bool := true\n",
+        "\ndef View (p : Program) (w : Nat) (out : List Nat) : Prop :=\n  True\n",
+        "\ndef saving (n : Nat) : Bool := true\n", "\ndef handles (n : Nat) : Bool := true\n",
+        "\ndef Saved (n : Nat) : Prop := True\n", "\ndef Observed (n : Nat) : Prop := True\n",
+        "\ndef Traced (n : Nat) : Prop := True\n", "\ntheorem checkedSave : True := trivial\n",
+        "\n#print axioms Returned.verified\n", "\nnamespace Cuts\n", "\nend Cuts\n",
+        "\ndef PrefixFacts (n : Nat) : Prop := True\n", "\ndef EverySplit (n : Nat) : Prop := True\n",
+        "\ndef reported (n : Nat) : List Mark := []\n", "\ndef whole (n : Nat) : List Mark := []\n",
+        "\ndef entryRows (n : Nat) : List Row := []\n", "\ndef replace (p : Code) : Code := p\n",
+        "\ndef visit (owner : Nat) (name : Name) : Name :=\n  name\n", "\nimport Seeds\n"};
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    foreach (var second in &twice) {
+        text.length = 0;
+        if !proof_text(&text, second) || !proof_text(&text, last) || !host_text_terminate(&text)
+            || !save_edit_refused(source, report, last, text.data) { return false; }
+    }
+    return true;
+}
+fn save_edit_refused(source: ByteBuffer*, report: ByteBuffer*, from: u8*, to: u8*): bool {
+    var edited: ByteBuffer = default; defer bytes_dispose(&edited);
+    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
+    var fits = edited_program(&edited, source.data, from, to) && host_text_terminate(&edited);
+    if fits && !audit_save(&edited, report, &roots) && roots.length == 0 { return true; }
+    puts(fits ? "The reader has to refuse this edit:" : "The text of this edit has to stand in the rules once:");
+    puts(from);
+    puts(to);
+    return false;
+}
+
 // Repeating Wide would silently omit the fourth view.
 fn save_receipt_edits(source: ByteBuffer*, report: ByteBuffer*): bool {
     var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
@@ -784,6 +863,7 @@ fn save_receipt_edits(source: ByteBuffer*, report: ByteBuffer*): bool {
         if !edited_program(&edited, source.data, from[i], to[i]) || !host_text_terminate(&edited)
             || audit_save(&edited, report, &unused) || unused.length != 0 { return false; }
     }
+    if !save_rule_edits(source, report) { return false; }
     edited.length = 0;
     return proof_text(&edited, "'Returned.verified' does not depend on any axioms\n")
         && !audit_save(source, &edited, &unused) && unused.length == 0;

@@ -36,13 +36,16 @@ fn every_example(check: Check*): void {
     test_unit(check, "examples/sources", "{build}/examples/sources.tower");
     program(check, "examples/sources", "examples/sources core/files-read core/frontend core/interpreter core/memory core/threads core/clock");
     // A tool fills in the first four, the next three import a module that a build makes first,
-    // and the last two are examples of a mistake.
+    // the next two are examples of a mistake, and the others have words of their own that only
+    // the parser or the checker of proofs knows.
     var line: TextBuilder = default; defer line.dispose();
     line.text("{build}/examples/sources{exe} {scaffolding} {examples} {lane} {lanes}");
     line.text(" shader_package/browser.tower shader_package/linux.tower shader_package/perspective_browser.tower shader_package/perspective_linux.tower");
     line.text(" compiled_object/package_anywhere.tower shader_package/history/vulkan_check.tower shader_package/static/app.tower");
     line.text(" 'shader_fragment/fragment_missing_return.tower=can finish without returning a value'");
     line.text(" 'shader_compute/indexed/static/cases/incompatible.tower=Expected BrowserWgslCode, got VulkanSpirvCode'");
+    var parsed: u8*[7] = {"foreach", "replacements", "tokens", "proofs/hol", "proofs/swap", "proofs/temporal", "proofs/triangle"};
+    foreach (var name in &parsed) { line.text(" '").text(name).text(".tower=No execution semantics for '"); }
     // Each of them starts with the same language, so a few long rows are faster than many short ones.
     var lanes: u32 = 4;
     set_number(check, "lanes", convert(u64, lanes));
@@ -51,6 +54,16 @@ fn every_example(check: Check*): void {
         reading_step(check, {name: "examples/every module, {lane} of {lanes}", shows: " modules without a mistake, 0 with one", memory: 700,
             run: line_text(&line), ..default});
     }
+    // One outside of functions, and one in the tests of a module that another one imports.
+    step(check, {name: "examples/outside.tower", makes: "examples/mistakes/outside.tower",
+        run: "{check} do write {build}/examples/mistakes/outside.tower 'import tower;\nprint(unknown_name);\n'", ..default});
+    step(check, {name: "examples/imports.tower", makes: "examples/mistakes/imports.tower",
+        run: "{check} do write {build}/examples/mistakes/imports.tower 'import tower;\nimport tested;\nprint(two());\n'", ..default});
+    step(check, {name: "examples/tested.tower", makes: "examples/mistakes/tested.tower",
+        run: "{check} do write {build}/examples/mistakes/tested.tower 'import tower;\nexport fn two(): i32 {{ return 2; }\ntest() {{ print(unknown_name); }\n'", ..default});
+    reading_step(check, {name: "examples/mistakes are found", status: 1,
+        shows: "In this example: outside.tower\noutside.tower:2:7: Unknown local\nIn this example: tested.tower\ntested.tower:3:16: Unknown local\n1 modules without a mistake, 2 with one",
+        run: "{build}/examples/sources{exe} {scaffolding} {build}/examples/mistakes 0 1", ..default});
 }
 
 // Compiles and runs one, and then runs it in the interpreter too.

@@ -42,7 +42,7 @@ fn is_test_file(name: ByteSpan): bool { return span_ends_with(name, ".test.mjs")
 // The compilers and Node follow the imports of the files in their command. A step has to name every
 // file that is used this way, or its result would stay valid when one changes. A compiler does that
 // in its depfile. A test in Node writes there only what else it has read, such as files of the site.
-// with_used and module_tests find them all. "check --strict" does not see this for a module that
+// with_used finds them all. "check --strict" does not see this for a module that
 // the compiler has in its own folder: it takes that one.
 fn unnamed_files(check: Check*): void {
     var tower = value_of(check, "tower");

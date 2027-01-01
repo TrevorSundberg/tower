@@ -12,7 +12,7 @@ export async function initialScriptImage(inputs) {
     if (!response.ok) throw new Error('Cannot load packaged script image (HTTP ' + response.status + ')');
     packaged = await response.json();
   }
-  return await scriptImageKey(inputs) === packaged.key ? packaged : undefined;
+  return await scriptImageKey(inputs,new Set(packaged.reads)) === packaged.key ? packaged : undefined;
 }
 export async function scriptImage(source, pointerBytes) {
   if (compiled?.source === source && compiled.pointerBytes === pointerBytes) return compiled.image;

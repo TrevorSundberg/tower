@@ -1,0 +1,148 @@
+import tower;
+import block_heap;
+import driver_paths;
+import driver_support;
+import driver_types;
+import language_image;
+import language_image_file;
+import language_image_heap;
+import .compiler.module_read_status;
+import .compiler.semantic_program_types;
+import .compiler.syntax_version_types;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.vector;
+
+// Makes the file of host/language_image.tower: --save-language-image. The compiler reads the language twice, each
+// time into a heap of its own, and host/language_image_heap.tower puts both together. It is the language in its own
+// folder, or the one beside the file of --foundation.
+
+extern fn abort(): void;
+extern fn compiler_heap(): usize;
+extern fn compiler_heap_use(region: usize): void;
+extern fn compiler_world_create_workers(workers: usize): void*;
+extern fn compiler_world_store(world: void*): void*;
+extern fn compiler_world_set_workers(world: void*, limit: usize): bool;
+extern fn entity_create(store: void*): void*;
+extern fn entity_release(node: void*): usize;
+extern fn frontend_modules_create(): void*;
+extern fn frontend_modules_bind_world(environment: void*, world: void*): bool;
+extern fn frontend_modules_configure(modules: void*, source: u8*, library: u8*): void;
+extern fn frontend_modules_allow_large(modules: void*): void;
+extern fn frontend_modules_read_with(environment: void*, context: void*, reader: function(u32, void*, u8*, vector(u8)*)): void;
+extern fn frontend_modules_rest(environment: void*): void;
+extern fn frontend_compile_sources(program: SemanticProgram*, sources: FrontendSource*, count: usize, environment: void*): void;
+extern fn semantic_initialize(program: SemanticProgram*, owner: void*, width: u32): void;
+extern fn semantic_program_dispose(program: SemanticProgram*): void;
+extern fn syntax_baseline_install(world: void*, environment: void*, source: u8*, foundation: bool, diagnostic: SyntaxVersionDiagnostic*): bool;
+extern fn syntax_version_diagnostic_text(diagnostic: SyntaxVersionDiagnostic*): u8*;
+
+// Gives the compiler a file of the language. The context has the texts.
+fn language_reader(context: void*, path: u8*, text: vector(u8)*): u32 {
+    var folder = text_length(language_folder());
+    if !text_starts_with(path, language_folder()) || path[folder] != b'/' { return ModuleMissing; }
+    for (var i: usize = 0 .. LanguageFiles) {
+        if !driver_same(path + folder + 1, language_file(i)) { continue; }
+        var file = bits(ByteBuffer*, context) + i;
+        if !text.reserve(file.length + 1) { abort(); }
+        copy(text.data, file.data, file.length + 1);
+        text.length = file.length;
+        return ModuleReady;
+    }
+    return ModuleMissing;
+}
+
+// Fills a new heap with the language, or returns 0.
+fn language_read(image: LanguageImage*, filling: u32): usize {
+    var heap = block_heap_open(maxof(usize), filling);
+    if heap == 0 { language_problem(image, "this system has no room for another heap", ""); return 0; }
+    var own = compiler_heap();
+    compiler_heap_use(heap);
+    var problem = language_read_here(image);
+    compiler_heap_use(own);
+    if problem == null { return heap; }
+    language_problem(image, problem, "");
+    block_heap_close(heap);
+    return 0;
+}
+// Returns what went wrong, or null. All blocks that it gets have to stay with this heap.
+fn language_read_here(image: LanguageImage*): u8* {
+    var world = compiler_world_create_workers(1);
+    var environment = frontend_modules_create();
+    if world == null || environment == null || !frontend_modules_bind_world(environment, world) {
+        return "there is no memory for it";
+    }
+    frontend_modules_configure(environment, language_folder(), language_folder());
+    frontend_modules_allow_large(environment);
+    frontend_modules_read_with(environment, bits(void*, image.texts), language_reader);
+    var diagnostic: SyntaxVersionDiagnostic = default;
+    if !syntax_baseline_install(world, environment, image.texts[0].data, false, &diagnostic)
+        || !syntax_baseline_install(world, environment, image.texts[1].data, true, &diagnostic) {
+        return syntax_version_diagnostic_text(&diagnostic);
+    }
+    // The tables of Tower's own grammar stay when the program that imports it is gone.
+    var text = "import tower;\n";
+    var source: FrontendSource = {data: text, length: text_length(text)};
+    var owner = entity_create(compiler_world_store(world));
+    if owner == null { abort(); }
+    var program: SemanticProgram = default;
+    semantic_initialize(&program, owner, 8);
+    frontend_compile_sources(&program, &source, 1, environment);
+    if program.error.length != 0 {
+        if !program.error.push(0) { abort(); }
+        return program.error.data;
+    }
+    semantic_program_dispose(&program);
+    entity_release(owner);
+    frontend_modules_rest(environment);
+    if !compiler_world_set_workers(world, 1) { abort(); }
+    // The places are the same in both heaps.
+    if image.first == 0 { image.world = world; image.environment = environment; }
+    return null;
+}
+
+// Reads it twice, out of the files in this folder.
+fn language_image_read(image: LanguageImage*, folder: u8*): bool {
+    if compiler_heap() == 0 { return language_problem(image, "this system has no room for the compiler's own heap", ""); }
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    for (var i: usize = 0 .. LanguageFiles) {
+        path.length = 0;
+        if !driver_text(&path, folder) || !driver_text(&path, "/") || !driver_text(&path, language_file(i)) || !host_text_terminate(&path) { abort(); }
+        if !driver_read_file(path.data, &image.texts[i]) { return language_problem(image, "the compiler cannot read ", path.data); }
+    }
+    image.first = language_read(image, FirstFilling);
+    if image.first == 0 { return false; }
+    image.second = language_read(image, SecondFilling);
+    return image.second != 0;
+}
+
+fn language_image_save(options: DriverOptions*, compiler: u8*, resources: u8*): bool {
+    var texts: ByteBuffer[5] = default;
+    var image: LanguageImage = {texts: &texts[0], ..default};
+    defer {
+        if image.first != 0 { block_heap_close(image.first); }
+        if image.second != 0 { block_heap_close(image.second); }
+        language_image_dispose(&image);
+        foreach (var &text in &texts) { bytes_dispose(text); }
+    }
+    var folder: ByteBuffer = default; defer bytes_dispose(&folder);
+    if options.foundation[0] != 0 {
+        if !bytes_append(&folder, options.foundation, driver_basename(options.foundation)) || !driver_text(&folder, ".") || !host_text_terminate(&folder) { abort(); }
+        resources = folder.data;
+    }
+    if !language_image_read(&image, resources) || !language_image_write(&image) {
+        driver_error("Cannot make an image of the language: ", image.problem.data);
+        return false;
+    }
+    var scratch: u8[16384];
+    var program: u64 = 0;
+    if options.for_compiler[0] != 0 { compiler = options.for_compiler; }
+    if !language_program_number(compiler, &scratch[0], sizeof(decltype(scratch)), &program) { driver_error("Cannot read file: ", compiler); return false; }
+    language_image_finish(&image, program);
+    var problem = "Cannot write the image of the language: ";
+    var output: DriverOutput = default; defer driver_close_output(&output);
+    if !driver_begin_output(&output, options.save_language_image, problem) { return false; }
+    if !driver_write_file(output.path, image.file.data, image.file.length) { driver_error(problem, output.path); return false; }
+    return driver_finish_output(&output, problem);
+}

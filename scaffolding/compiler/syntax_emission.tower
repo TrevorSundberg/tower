@@ -24,6 +24,7 @@ extern fn entity_create_related(node: void*): void*;
 
 extern fn entity_attach_result(child: void*, parent: void*, name: u8*): WorkBudgetError;
 extern fn entity_attach(child: void*, parent: void*, name: u8*): bool;
+extern fn entity_id(node: void*): usize;
 
 var SyntaxEmissionInitialBuckets: usize = 17;
 
@@ -213,13 +214,8 @@ export fn syntax_emission_find_helper(value: SyntaxEmission*, text: u8*): Syntax
     return &value.helpers.data[entry.provenance];
 }
 
-fn emission_capture_bucket(source: void*, size: usize): usize {
-    // Pointer identity is only a private lookup key, never output ordering.
-    var address = bits(usize, source);
-    address = address / 8;
-    var bucket = address % size;
-    return bucket;
-}
+// By the number of the entity and not by its address, so that the table is the same wherever the entity lies.
+fn emission_capture_bucket(source: void*, size: usize): usize { return entity_id(source) % size; }
 
 export fn syntax_emission_capture_name(value: SyntaxEmission*, source: void*): u8* {
     var size = value.capture_buckets.length;

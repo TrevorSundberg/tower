@@ -15,6 +15,7 @@ import .stronghold.profile;
 import .compiler.execution_session;
 import .compiler.execution_package;
 import driver_request;
+import language_image;
 import driver_providers;
 import driver_timing;
 import driver_link;
@@ -232,9 +233,9 @@ fn driver_compile_package(state: DriverCompilation*): bool {
         return false;
     }
     state.width = state.execution.program.pointer_bytes;
-    state.profile = convert(u32, data[24]);
+    state.profile = bytecode_profile(data);
     state.length = bytecode_source_size(data);
-    if !bytes_assign_text(&state.generated, data + 56, state.length) {
+    if !bytes_assign_text(&state.generated, bytecode_source(data), state.length) {
         return false;
     }
     state.text = state.generated.data;
@@ -317,32 +318,27 @@ fn driver_compile_interpret(state: DriverCompilation*): i32 {
         return 1;
     }
     driver_timing_mark(state.timing, options.timings, "compile");
-    if options.fast || state.packaged {
-        if !driver_execution_fast(&state.execution) {
-            driver_error("Unable to allocate interpreter cache", "");
-            return 1;
-        }
-        driver_timing_mark(state.timing, options.timings, "prepare");
-    }
     var execution = &state.execution;
-    if !driver_execution_start(execution) {
-        driver_compile_execution_report(state);
-        return 1;
-    }
     if options.checked_indexing {
-        if execution.fast != null {
-            driver_error("--array-bounds checked runs in the graph interpreter, but a package runs in the fast interpreter", "");
+        if state.packaged {
+            driver_error("--array-bounds checked needs the source, not a package", "");
             return 1;
         }
         execution.machine.checked_indexing = true;
     }
+    if options.fast || state.packaged {
+        if !driver_execution_fast(execution) {
+            driver_compile_execution_report(state);
+            return 1;
+        }
+        driver_timing_mark(state.timing, options.timings, "prepare");
+    }
+    if !driver_execution_start(execution) {
+        driver_compile_execution_report(state);
+        return 1;
+    }
     while !execution.machine.done {
-        if execution.fast != null {
-            fast_interpreter_step(&execution.machine, execution.fast, 10000);
-        }
-        else {
-            interpreter_step(&execution.machine, 10000);
-        }
+        execution_session_step(execution, 10000);
         if !driver_execution_flush(execution) && execution.write_output != null { break; }
     }
     driver_timing_mark(state.timing, options.timings, "execute");
@@ -605,12 +601,15 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         }
     }
     var lowered = driver_clock();
-    if !backend_optimize(state.backend, options.optimize) {
+    // LLVM's text from before its optimizer needs neither that nor an object. Its optimized text needs no object.
+    var raw = driver_same(options.emit, "llvm") && options.raw[0] == 0 && options.optimized[0] == 0;
+    var text = driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
+    if !raw && !backend_optimize(state.backend, options.optimize) {
         driver_backend_failed(state);
         return 1;
     }
     var optimized = driver_clock();
-    if !backend_emit(state.backend) {
+    if !text && !backend_emit(state.backend) {
         driver_backend_failed(state);
         return 1;
     }
@@ -649,8 +648,8 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     if options.timings {
         driver_timing_value(state.timing, "parse", parsed -started);
         driver_timing_value(state.timing, "before", lowered -parsed);
-        driver_timing_value(state.timing, "after", optimized -lowered);
-        driver_timing_value(state.timing, "emit", emitted -optimized);
+        if !raw { driver_timing_value(state.timing, "after", optimized -lowered); }
+        if !text { driver_timing_value(state.timing, "emit", emitted -optimized); }
     }
     if !driver_compile_ir(state) {
         return 1;
@@ -658,9 +657,9 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     if driver_same(options.emit, "object") {
         return driver_write_result(output, backend_bytes(state.backend), backend_size(state.backend)) ? 0 : 1;
     }
-    if driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized") {
-        var text = driver_same(options.emit, "llvm") ? backend_raw(state.backend): backend_optimized(state.backend);
-        return driver_write_result(output, text, strlen(text)) ? 0 : 1;
+    if text {
+        var written = driver_same(options.emit, "llvm") ? backend_raw(state.backend): backend_optimized(state.backend);
+        return driver_write_result(output, written, strlen(written)) ? 0 : 1;
     }
     if !driver_same(options.emit, "exe") {
         driver_error("Unknown output kind: ", options.emit);
@@ -856,6 +855,9 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
 
 export fn driver_compile(options: DriverOptions*, resources: u8*, timing: DriverTiming*, request: DriverRequest*): i32 {
     if options.unit_count != 0 { return driver_units_compile(request, timing); }
+    var formatting = driver_same(options.emit, "source");
+    var baseline = formatting ? driver_format_grammar(options.source) : SyntaxFoundationBaseline;
+    if baseline == SyntaxFoundationBaseline { language_image_open(request); }
     if !driver_request_prepare(request) {
         driver_error("", driver_request_error(request));
         return 1;
@@ -870,9 +872,7 @@ export fn driver_compile(options: DriverOptions*, resources: u8*, timing: Driver
         state.affected = &affected;
         driver_affected_observe(&affected, request.modules);
     }
-    var formatting = driver_same(options.emit, "source");
     defer { if state.affected != null { driver_affected_observe(null, request.modules); } }
-    var baseline = formatting ? driver_format_grammar(options.source) : SyntaxFoundationBaseline;
     if !driver_install_grammar(request, false, baseline) {
         if state.affected != null && !driver_affected_invalidate(&affected) { driver_error("Cannot invalidate ", affected.receipt.data); }
         return 1;

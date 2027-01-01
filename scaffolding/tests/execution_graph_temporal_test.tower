@@ -95,7 +95,7 @@ fn opcode_oracle_close(clean: ExecutionSession*): void {
 fn opcode_store_reference(reference: ExecutionSession*, session: ExecutionSession*, image: u8*): usize {
     var clean: ExecutionSession = default; defer opcode_oracle_close(&clean);
     opcode_oracle_bind(&clean, reference);
-    if session.fast_opcodes { execution_check(execution_session_fast(&clean), "ordinary Fast memory oracle"); }
+    if session.fast_opcodes { execution_check(execution_session_recorder(&clean), "ordinary Fast memory oracle"); }
     var input = init(GraphCleanInput){image: init(SourceSnapshot){data: image, size: strlen(image)}, cursor: 0};
     clean.foreign_call = graph_clean_platform; clean.output_context = bits(void*, &input);
     execution_run(&clean, 13, 70000);

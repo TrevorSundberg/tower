@@ -1,6 +1,6 @@
 import { loadTower } from './tower-host.mjs';
 import { loadLLVM, executeWasm } from './llvm-host.mjs';
-import { fetchBytes } from './fetch-bytes.mjs';
+import { fetchBytes, fetchPackage } from './fetch-bytes.mjs';
 
 // Worker-local compiler state survives completed programs. Each compile still
 // creates a new execution handle; canceling active work terminates its worker.
@@ -34,7 +34,7 @@ async function bundledTowerBytes() {
 }
 export function getCanonicalSources() {
   canonicalSources ??= (async () => {
-    const response = await fetch('./builtin-sources.json');
+    const response = await fetchPackage('builtin-sources.json');
     if (!response.ok) throw new Error('Builtin module sources are unavailable');
     return response.json();
   })();

@@ -10,6 +10,7 @@ import .compiler.foundation_types;
 import .compiler.semantic_program_types;
 import .compiler.interpreter_types;
 import .compiler.execution_package;
+import .compiler.bytecode_package_cases.envelope;
 import .compiler.execution_session;
 import execution_support;
 import .library.work_budget_types;
@@ -47,10 +48,22 @@ fn execution_package_resource_tests(modules: void*, width: u32): void {
     execution_close_checked(&session);
 }
 
+// A package is its text behind 40 bytes. Whoever reads one without this compiler relies on them.
+fn execution_package_header_tests(width: u32): void {
+    var header: u8[40];
+    write_empty_package(&header[0], sizeof(decltype(header)), convert(usize, width));
+    var encoded: work_vector(u8) = default;
+    defer work_vector_dispose(&encoded);
+    execution_check(bytecode_encode(null, 0, convert(usize, width), 1, null, &encoded) == WorkBudgetError.None
+        && encoded.length == sizeof(decltype(header)), "an empty text encodes");
+    for (var i: usize = 0 .. encoded.length) { execution_check(encoded.data[i] == header[i], "the encoder writes the documented form"); }
+}
+
 fn execution_package_tests(modules: void*): void {
     puts("Canonical .towerbc reconstruction");
     for(var width: u32 = 4; width <= 8; width += 4) {
         if !execution_covers(width) { continue; }
+        execution_package_header_tests(width);
         execution_package_resource_tests(modules, width);
         var original: ExecutionSession;
         var decoded: ExecutionSession;
@@ -66,35 +79,34 @@ fn execution_package_tests(modules: void*): void {
         var encoded = execution_package_encode(&original.program, modules, 0, &bytes, &error) == WorkBudgetError.None;
         if !encoded { execution_error("Package: ", error.data ?? "no diagnostic"); }
         execution_check(encoded, "package encodes");
-        execution_check(bytes.length >= 56, "complete envelope");
+        execution_check(bytes.length >= 40, "complete envelope");
         execution_check(execution_package_load(&decoded, bytes.data, bytes.length, modules), "package reconstructs checked graph");
         execution_check(decoded.program.pointer_bytes == width, "target width retained");
+        execution_check(execution_session_fast(&decoded), "the program of a package starts");
         execution_check(execution_package_encode(&decoded.program, modules, 0, &repeated, &error) == WorkBudgetError.None, "reconstructed package re-encodes");
         execution_check(execution_equal(&bytes, &repeated), "byte-identical canonical re-encoding");
         execution_run(&original, 7, 10000);
         execution_run(&decoded, 7, 10000);
         execution_same(&original, &decoded);
         bytes.data[bytes.length -1] ^= 1;
-        execution_check(!execution_package_load(&decoded, bytes.data, bytes.length, modules), "corrupt cache rejected");
+        execution_check(!execution_package_load(&decoded, bytes.data, bytes.length, modules), "a changed byte is noticed");
         execution_check(execution_text(&decoded.error, ".towerbc checksum mismatch"), "exact checksum diagnostic");
-        execution_check(decoded.fast == null && decoded.program.root == null, "invalid package never publishes executable state");
-        execution_check(!execution_package_load(&decoded, bytes.data, 55, modules), "truncated header rejected");
-        execution_compile(&original, "import tower; print(42);", width, modules);
-        execution_check(execution_session_fast(&original), "cache verification fixture starts");
-        var mismatch: work_vector(u8) = default;
+        execution_check(decoded.bytecode == null && decoded.program.root == null, "invalid package never publishes executable state");
+        execution_check(!execution_package_load(&decoded, bytes.data, 39, modules), "truncated header rejected");
+        var budget = original.machine.budget;
+        var wrong: work_vector(u8) = default;
         var embedded: work_vector(u8) = default;
-        // The public envelope encoder supplies a valid checksum. Only checking
-        // its reconstructed Foundation against the derived cache can reject this.
-        var mismatch_source = "import tower; print(43);";
-        var mismatch_result = bytecode_encode(original.fast, mismatch_source, strlen(mismatch_source), convert(usize, width), 0, &mismatch);
-        execution_check(mismatch_result == WorkBudgetError.None && bytecode_validate(mismatch.data, mismatch.length) == 0, "mismatched cache has valid envelope/checksum");
-        execution_check(!execution_package_load(&decoded, mismatch.data, mismatch.length, modules)
-            && execution_text(&decoded.error, bytecode_error(9)), "Foundation/cache mismatch rejected");
+        // The checksum is right, and only whoever checks the program can refuse it.
+        var wrong_source = "import tower; print(missing);";
+        var wrong_result = bytecode_encode(wrong_source, strlen(wrong_source), convert(usize, width), 0, budget, &wrong);
+        execution_check(wrong_result == WorkBudgetError.None && bytecode_validate(wrong.data, wrong.length) == 0, "a wrong program has a valid envelope and checksum");
+        execution_check(!execution_package_load(&decoded, wrong.data, wrong.length, modules)
+            && strstr(decoded.error.data, "missing") != null, "a wrong program is refused, and the reason names it");
         execution_session_step(&decoded, 1000);
-        execution_check(decoded.machine.steps == 0 && decoded.output.length == 0, "unverified cache cannot execute");
-        work_vector_dispose(&mismatch);
+        execution_check(!execution_session_fast(&decoded) && decoded.machine.steps == 0 && decoded.output.length == 0, "a wrong program cannot run");
+        work_vector_dispose(&wrong);
         var nul: u8[3]; nul[0] = 120; nul[1] = 0; nul[2] = 121;
-        var embedded_result = bytecode_encode(original.fast, &nul[0], sizeof(decltype(nul)), convert(usize, width), 0, &embedded);
+        var embedded_result = bytecode_encode(&nul[0], sizeof(decltype(nul)), convert(usize, width), 0, budget, &embedded);
         execution_check(embedded_result == WorkBudgetError.None && bytecode_validate(embedded.data, embedded.length) == 0, "embedded NUL has valid envelope/checksum");
         execution_check(!execution_package_load(&decoded, embedded.data, embedded.length, modules)
             && execution_text(&decoded.error, "NUL in .towerbc Foundation source"), "bounded source NUL rejected before parsing");

@@ -9,7 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {gunzipSync} from 'node:zlib';
 import {webcrypto} from 'node:crypto';
 import {compileShaderAssets, projectShaderCompiler, resolveComputeDeclaration, requireTowerShaderSources, shaderRequests} from '../src/shader-assets.mjs';
-import {shaderSourceDigest, packageShaderModule, shaderTarget, shaderReceiptsPath} from '../src/shader-package.mjs';
+import {packageShaderModule, shaderTarget, shaderReceiptsPath} from '../src/shader-package.mjs';
 import {liveComputeProject} from '../src/projects.mjs';
 import {exportProject, importProject} from '../src/project-archive.mjs';
 import {sha256} from '../src/fetch-bytes.mjs';
@@ -53,15 +53,14 @@ export async function packageShaders(content, towerWasm, llvmWasm, folder) {
     const project = {files:example.files, builtins, entry:example.files[0].path, library:'.tower', compiler};
     const backend = await projectShaderCompiler(project);
     const outputs = compileShaderAssets(backend, project, requests);
-    const sourceSha256 = example.shaderPackage?.imports ? undefined : await shaderSourceDigest(project);
     const modules = [];
     for (const [i, output] of outputs.entries()) {
-      const asset = await packageShaderModule(project, compilerSha256, requests[i], output, sourceSha256);
+      const asset = await packageShaderModule(project, compilerSha256, requests[i], output);
       registry.modules[asset.key] = asset.sha256;
       if (output.varyings) (registry.varyings ??= {})[asset.key] = output.varyings;
       modules.push(asset);
     }
-    example.shaderPackage = {...example.shaderPackage, target:shaderTarget, compilerSha256, sourceSha256, modules};
+    example.shaderPackage = {...example.shaderPackage, target:shaderTarget, compilerSha256, modules};
   }
   const archive = await exportProject(indexed).arrayBuffer();
   await writeFile(join(folder, 'indexed-words.zip'), new Uint8Array(archive));

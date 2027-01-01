@@ -323,7 +323,7 @@ fn write_part(m: Maker*, i: u32, parts: u32): void {
 fn run(t: Trials*, body: Body, seed: u32): u64 {
     var m = &t.meaning;
     var program: OpProgram = default; defer program.functions.dispose();
-    assert(program.functions.push_result(null, init(OpFunction) {entity: bits(void*, &t.node), body: body}) == WorkBudgetError.None, "memory");
+    assert(program.functions.push_result(null, init(OpFunction) {entity: bits(void*, &t.node), body: &body}) == WorkBudgetError.None, "memory");
     var model: OpModel = {m: m, program: &program, ..default}; defer model.results.dispose();
     var arguments: vector(u64) = default; defer arguments.dispose();
     arguments.push(convert(u64, seed));

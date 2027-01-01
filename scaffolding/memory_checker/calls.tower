@@ -41,14 +41,15 @@ export fn memory_call_exit(status: i32): void {
     system_exit(status);
 }
 
-// Every function calls the first one when it starts and the second one when it ends. A module
-// hands over its global variables when one of its functions starts for the first time.
+// Every function calls the first one when it starts and the second one when it ends, with the
+// thread that it got. A module hands over its global variables when one of its functions starts
+// for the first time.
 struct CheckedModule { known: u32; start: function(void); }
-export fn checker_enter(name: u8*, module: CheckedModule*): void {
+export fn checker_enter(name: u8*, module: CheckedModule*): Caller* {
     if module.known == 0 && tower_atomic_exchange_acq_rel_u32(&module.known, 1) == 0 { module.start(); }
-    caller_enter(name, bits(u64, return_place()));
+    return caller_enter(name, bits(u64, return_place()));
 }
-export fn checker_leave(): void { caller_leave(); }
+export fn checker_leave(caller: Caller*): void { caller_leave(caller); }
 export fn __asan_init(): void {}
 export fn __asan_register_globals(first: Global*, count: usize): void { globals_add(first, count); }
 export fn checker_stack_renew(low: u64, size: u64): void { mark(low, size, MarkUsable); }
@@ -60,6 +61,11 @@ export fn started_left(): void {}
 fn check(address: u64, size: u64, write: bool, where: u64): void {
     var marks = mark_at(address);
     if (marks == null || *marks == MarkUsable) && (address & 7) + size <= 8 { return; }
+    check_all(address, size, write, where);
+}
+// Four values fit into registers on every system, so the program's call ends with a jump to here.
+[optimize(OptimizeNoInline)]
+fn check_all(address: u64, size: u64, write: bool, where: u64): void {
     var wrong = first_wrong(address, size);
     if wrong != 0 { report_access(address, size, write, where, wrong); }
 }
@@ -96,21 +102,12 @@ export fn __asan_memset(target: void*, value: i32, size: usize): void* {
     return target;
 }
 
-// The variables of a function. The address is that of the marks if these began at 0.
-export fn checker_locals_open(size: u64): u64 { return locals_open(size); }
-export fn checker_locals_close(place: u64, size: u64): void { locals_close(place, size); }
-fn mark_locals(marks: u64, count: usize, value: u8): void { mark(marks << 3, count * 8, value); }
-export fn __asan_set_shadow_00(marks: u64, count: usize): void { mark_locals(marks, count, 0); }
-export fn __asan_set_shadow_01(marks: u64, count: usize): void { mark_locals(marks, count, 1); }
-export fn __asan_set_shadow_02(marks: u64, count: usize): void { mark_locals(marks, count, 2); }
-export fn __asan_set_shadow_03(marks: u64, count: usize): void { mark_locals(marks, count, 3); }
-export fn __asan_set_shadow_04(marks: u64, count: usize): void { mark_locals(marks, count, 4); }
-export fn __asan_set_shadow_05(marks: u64, count: usize): void { mark_locals(marks, count, 5); }
-export fn __asan_set_shadow_06(marks: u64, count: usize): void { mark_locals(marks, count, 6); }
-export fn __asan_set_shadow_07(marks: u64, count: usize): void { mark_locals(marks, count, 7); }
-export fn __asan_set_shadow_f1(marks: u64, count: usize): void { mark_locals(marks, count, 0xf1); }
-export fn __asan_set_shadow_f2(marks: u64, count: usize): void { mark_locals(marks, count, 0xf2); }
-export fn __asan_set_shadow_f3(marks: u64, count: usize): void { mark_locals(marks, count, 0xf3); }
+// The variables of a function: their place, if they don't stay on the stack, and the marks for it.
+// `place` here is the address divided by 8, because LLVM's pass thinks that the marks are there.
+export fn checker_locals_open(caller: Caller*, kind: u32): u64 { return locals_open(caller, kind); }
+export fn checker_locals_close(caller: Caller*, kind: u32, frame: u64): void { locals_close(caller, kind, frame); }
+export fn checker_locals_mark(place: u64, marks: u8*, count: usize): void { mark_each(place << 3, marks, count); }
+export fn __asan_set_shadow_00(place: u64, count: usize): void { mark(place << 3, count * 8, MarkUsable); }
 // The next call does not return, so the functions on the stack never clear their marks.
 export fn __asan_handle_no_return(): void {
     var here = bits(u64, stack_position()) & ~convert(u64, 7);

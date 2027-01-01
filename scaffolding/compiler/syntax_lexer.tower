@@ -143,7 +143,7 @@ fn lexicon_accepts(runtime: LRRuntime*, state: usize, id: u32, choice: LexiconCh
 fn lexicon_set_choice(choice: LexiconChoice*, entry: LexiconToken*, count: usize): void {
     choice.length = count;
     choice.id = entry.id;
-    choice.style = entry.style;
+    choice.style = entry.style ?? "";
     choice.skipped = entry.skipped;
 }
 

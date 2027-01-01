@@ -29,6 +29,7 @@ import foundation_tags;
 import interpreter_context_types;
 import .library.vector;
 import .library.work_graph;
+import node_data;
 
 extern fn entity_stage_lease_result(stage: void*, node: void*): WorkBudgetError;
 extern fn entity_component_owner(component: void*): void*;

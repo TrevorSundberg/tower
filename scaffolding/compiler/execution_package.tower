@@ -22,18 +22,16 @@ extern fn bytecode_validate(data: u8*, size: usize): u32;
 
 extern fn bytecode_error(code: u32): u8*;
 
+extern fn bytecode_source(data: u8*): u8*;
+
 extern fn bytecode_source_size(data: u8*): usize;
 
 extern fn bytecode_pointer_bytes(data: u8*): usize;
 
-extern fn bytecode_encode(fast: void*, source: u8*, size: usize, width: usize, profile: u32, output: work_vector(u8)*): WorkBudgetError;
+extern fn bytecode_encode(source: u8*, size: usize, width: usize, profile: u32, budget: WorkBudget*, output: work_vector(u8)*): WorkBudgetError;
 
-extern fn bytecode_matches(fast: void*, data: u8*): bool;
-
-
-// The caller installs the canonical bundled grammar before reconstruction.
-// Envelope validation precedes every section read; the cache is verified against
-// a newly checked Foundation graph before it can execute.
+// Checks the program of a package like every other source. The caller has installed the bundled
+// grammar before, and chooses afterwards what runs the program.
 fn execution_package_load(execution: ExecutionSession*, data: u8*, size: usize, modules: void*): bool {
     execution_session_close(execution);
     execution.machine.budget = compiler_world_work_budget(frontend_modules_world(modules) ?? compiler_host_world());
@@ -43,26 +41,18 @@ fn execution_package_load(execution: ExecutionSession*, data: u8*, size: usize, 
         return false;
     }
     var length = bytecode_source_size(data);
-    var source = data + 56;
+    var source = bytecode_source(data);
     for (var i: usize = 0 .. length) {
         if source[i] == 0 {
             execution_session_fail(execution, "NUL in .towerbc Foundation source", 0);
             return false;
         }
     }
-    var ok = execution_session_compile(execution, source, length, convert(u32, bytecode_pointer_bytes(data)), modules);
-    if !ok {
-        return false;
-    }
-    if !execution_session_fast(execution) || !bytecode_matches(execution.fast, data) {
-        execution_session_fail(execution, bytecode_error(9), 0);
-        return false;
-    }
-    return true;
+    return execution_session_compile(execution, source, length, convert(u32, bytecode_pointer_bytes(data)), modules);
 }
 
-// Serialize the canonical reconstruction, never the original parse provenance
-// or a host-address-dependent cache. The temporary session owns all resources.
+// Packs the canonical text of a program. The text is checked first, like the one of a package that
+// is loaded.
 fn execution_package_encode(program: SemanticProgram*, modules: void*, profile: u32, output: work_vector(u8)*, error: work_vector(u8)*): WorkBudgetError {
     if program == null || program.root == null || output == null || error == null || output == error {
         return WorkBudgetError.Invalid;
@@ -91,9 +81,9 @@ fn execution_package_encode(program: SemanticProgram*, modules: void*, profile: 
         var source: FrontendSource = { data: formatted.text.data, length: formatted.text.length };
         execution_session_compile_sources_world(&canonical, world, &source, 1, program.pointer_bytes, modules);
     }
-    if !canonical.machine.failed && execution_session_fast(&canonical) {
-        var result = bytecode_encode(canonical.fast, formatted.text.data, formatted.text.length,
-            convert(usize, program.pointer_bytes), profile, output);
+    if !canonical.machine.failed {
+        var result = bytecode_encode(formatted.text.data, formatted.text.length,
+            convert(usize, program.pointer_bytes), profile, budget, output);
         if result == WorkBudgetError.None { return result; }
         canonical.machine.storage_error = result;
         execution_session_fail(&canonical, "Cannot encode .towerbc package", 0);

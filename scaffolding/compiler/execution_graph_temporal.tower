@@ -82,7 +82,7 @@ fn execution_session_graph_enable(execution: ExecutionSession*, revision: u32): 
 fn execution_session_bind_input(execution: ExecutionSession*, request: TemporalOpcodeRequest, fast: bool): bool {
     var machine = &execution.machine;
     if request.program != &execution.program || request.entry == null || request.entry != execution.program.root
-        || execution.graph_temporal != null || (execution.fast != null && !fast) || execution.program.test_mode
+        || execution.graph_temporal != null || execution.bytecode != null || (execution.fast != null && !fast) || execution.program.test_mode
         || machine.trace != null || machine.temporal != null || machine.selective != null
         || machine.steps != 0 || !execution_session_start(execution) { return false; }
     execution.graph_temporal = graph_open(machine, &execution.error, request);

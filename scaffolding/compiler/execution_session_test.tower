@@ -73,7 +73,7 @@ fn execution_conditional_declarations(modules: void*, width: u32, ordinary: u8*,
     execution_run(&session, 7, 10000);
     execution_check(session.machine.done && !session.machine.failed && execution_text(&session.output, selected),
         "run the selected test at the explicit target width");
-    execution_check(execution_package_load(&session, bytes.data, bytes.length, modules), "reconstruct the selected program");
+    execution_check(execution_package_load(&session, bytes.data, bytes.length, modules) && execution_session_fast(&session), "reconstruct the selected program");
     execution_run(&session, 7, 10000);
     execution_check(session.machine.done && !session.machine.failed && execution_text(&session.output, selected),
         "reconstructed Foundation retains the same test and binding");
@@ -99,7 +99,7 @@ fn execution_inactive_names(modules: void*): void {
         && host_text_terminate(&source), "append a dormant generated-name collision");
     execution_compile(&session, source.data, 8, modules);
     execution_check(execution_package_encode(&session.program, modules, 0, &changed, &error) == WorkBudgetError.None
-        && execution_equal(&original, &changed), "inactive spelling cannot change canonical Foundation or its verified cache");
+        && execution_equal(&original, &changed), "inactive spelling cannot change the package");
 }
 
 fn execution_test_discovery_reset(modules: void*): void {
@@ -198,7 +198,7 @@ fn execution_test_declarations(modules: void*): void {
         "two tests see the owner's private declaration and initialized global in order");
     puts("Selected test output");
     puts(session.output.data);
-    execution_check(execution_package_load(&session, bytes.data, bytes.length, modules), "reconstruct test program");
+    execution_check(execution_package_load(&session, bytes.data, bytes.length, modules) && execution_session_fast(&session), "reconstruct test program");
     execution_run(&session, 7, 10000);
     execution_check(session.machine.done && !session.machine.failed && execution_text(&session.output, "41\n42\n"),
         "reconstructed test call targets and order");

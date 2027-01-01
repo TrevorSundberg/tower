@@ -44,6 +44,7 @@ fn function_tests(modules: void*, root: u8*): void {
     units_read(root, "/foundation.tower", &foundation);
     function_program(modules, root, "/tests/function_values.tower", bedrock.data, foundation.data);
     function_program(modules, root, "/tests/async_functions.tower", bedrock.data, foundation.data);
+    function_program(modules, root, "/tests/loops_with_entries.tower", bedrock.data, foundation.data);
     narrow_trap(modules, "import tower;var callback:function(i32)=null;print(callback());", "Cannot call a null function");
     struct_value_reject(modules, "import tower;fn f(x:i32):i32{return x;}var p:function(i32,u32)=f;", "Expected function");
     struct_value_reject(modules, "import tower;fn f(x:i32):i32{return x;}var p=f;print(p());", "Wrong argument count");

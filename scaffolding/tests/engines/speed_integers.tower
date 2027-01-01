@@ -1,0 +1,49 @@
+import tower;
+import library.integer_bits;
+import library.sha256;
+import common;
+
+// Whole numbers: a digest, primes, products of matrices, fixed point and divisions. The input says
+// how often. ../engines.tower counts the instructions.
+
+fn fixed_product(a: i64, b: i64): i64 {
+    var high = (a >> 32) * (b >> 32) << 32; var low = (a & 0xFFFFFFFF) * (b >> 32) + (b & 0xFFFFFFFF) * (a >> 32);
+    return high + low + bits(i64, bits(u64, a & 0xFFFFFFFF) * bits(u64, b & 0xFFFFFFFF) >> 32);
+}
+fn multiply(out: i32*, a: i32*, b: i32*, size: usize): void {
+    for (var row: usize = 0 .. size) {
+        for (var column: usize = 0 .. size) {
+            var total: i32 = 0;
+            for (var i: usize = 0 .. size) { total += a[row * size + i] * b[i * size + column]; }
+            out[row * size + column] = total;
+        }
+    }
+}
+fn primes(limit: usize): u32 {
+    var composite: bool[1000] = default; var count: u32 = 0;
+    for (var i: usize = 2 .. limit) {
+        if composite[i] { continue; }
+        count++;
+        for (var multiple = i * i; multiple < limit; multiple += i) { composite[multiple] = true; }
+    }
+    return count;
+}
+fn work(seed: u64, sum: Sum*): void {
+    var bytes: u8[300]; var value = seed;
+    foreach (var &byte in &bytes) { value = value * 6364136223846793005 + 1442695040888963407; *byte = convert(u8, value >> 56); }
+    var state: Sha256 = default; sha256_init(&state); sha256_update(&state, &bytes[0], countof(bytes));
+    var digest = sha256_finish(&state); foreach (var byte in &digest.bytes) { sum.any(byte); }
+    sum.any(primes(900 + convert(usize, seed % 100)));
+    var a: i32[64]; var b: i32[64]; var c: i32[64];
+    for (var i: usize = 0 .. 64) { a[i] = convert(i32, bytes[i]) - 128; b[i] = convert(i32, bytes[i + 64]) - 100; }
+    multiply(&c[0], &a[0], &b[0], 8); multiply(&a[0], &c[0], &b[0], 8); foreach (var number in &a) { sum.any(number); }
+    var x: i64 = 4294967296 + convert(i64, seed); var y: i64 = -6442450944;
+    for (var i: u32 = 0 .. 200) { x = fixed_product(x, y) ^ 0x1234567; y = (y >> 1) + x % 1000003; }
+    sum.any(x); sum.any(y);
+    var total: u64 = 0;
+    for (var i: u64 = 1 .. 300) { total += (seed + i * 1000003) / 10 + (seed + i * 1000003) % i + population_count(i * seed) + greatest_common_divisor(i, 360); }
+    sum.add(total);
+}
+var rounds = number() + 1; var result: Sum = default;
+for (var round: u64 = 0 .. rounds) { work(hidden(round), &result); }
+show("integers", result.value);

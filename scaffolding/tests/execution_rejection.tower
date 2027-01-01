@@ -10,15 +10,16 @@ import .host.driver_api;
 import .library.bytes_types;
 import .library.bytes_interface;
 import .library.vector;
+import .library.work_budget;
 
 // Exercise failures before any executable graph exists, then reuse the same
 // owner. A rejected request must be safe to step, select an engine and close.
 fn execution_rejection_tests(modules: void*): void {
     var session: ExecutionSession = default;
     defer execution_session_close(&session);
-    var invalid: u8[56] = default;
+    var invalid: u8[40] = default;
     for(var trial: usize = 0; trial < 2; trial++) {
-        execution_check(!execution_package_load(&session, &invalid[0], trial == 0 ? 55 : 56, modules),
+        execution_check(!execution_package_load(&session, &invalid[0], trial == 0 ? 39 : 40, modules),
             "invalid envelope fails before reconstruction");
         execution_session_step(&session, 1);
         execution_check(!execution_session_start(&session) && !execution_session_fast(&session),
@@ -52,38 +53,36 @@ fn execution_rejection_tests(modules: void*): void {
     puts("Early execution rejection, terminal state and owner reuse passed.");
 }
 
-fn execution_encoder_rejection_tests(modules: void*): void {
-    var session: ExecutionSession = default;
-    defer execution_session_close(&session);
+fn execution_encoder_rejection_tests(): void {
     var source = "import tower; print(42);";
-    execution_compile(&session, source, 8, modules);
-    execution_check(execution_session_fast(&session), "encoder input cache starts");
+    var budget: WorkBudget = default;
+    execution_check(work_budget_init(&budget, 1, 65536, 1), "encoder budget");
     var package: work_vector(u8) = default;
-    defer work_vector_dispose(&package);
-    var result = bytecode_encode(session.fast, source, strlen(source), 8, 0, &package);
+    var result = bytecode_encode(source, strlen(source), 8, 0, &budget, &package);
     execution_check(result == WorkBudgetError.None && bytecode_validate(package.data, package.length) == 0, "valid envelope remains encodable");
     var saved = package;
-    result = bytecode_encode(session.fast, source, strlen(source), 8, 3, &package);
+    result = bytecode_encode(source, strlen(source), 8, 3, &budget, &package);
     execution_check(result == WorkBudgetError.Invalid && package.data == saved.data && package.length == saved.length,
         "invalid profile preserves complete previous package owner");
     for(var width: usize = 0; width < 10; width++) {
         if width == 4 || width == 8 { continue; }
-        result = bytecode_encode(session.fast, source, strlen(source), width, 0, &package);
+        result = bytecode_encode(source, strlen(source), width, 0, &budget, &package);
         execution_check(result == WorkBudgetError.Invalid && package.data == saved.data, "encoder rejects unsupported target width");
     }
-    result = bytecode_encode(session.fast, source, ~convert(usize, 0), 8, 0, &package);
+    result = bytecode_encode(source, ~convert(usize, 0), 8, 0, &budget, &package);
     execution_check(result == WorkBudgetError.Invalid && package.data == saved.data, "oversized source rejects before arithmetic or reads");
     var data = package.data;
     var size = package.length;
-    execution_check(data[8] == 1 && data[12] == 9 && data[16] == 6,
-        "constructor packages carry current container, semantics and cache versions");
+    execution_check(data[8] == 2 && data[12] == 9, "packages carry the current container and semantics versions");
+    data[8] = 1;
+    execution_check(bytecode_validate(data, size) == 3, "the container before this one is rejected");
+    data[8] = 2;
     data[12] = 8;
-    execution_check(bytecode_validate(data, size) == 4, "previous semantics rejected before cache access");
+    execution_check(bytecode_validate(data, size) == 4, "previous semantics rejected");
     data[12] = 9;
-    data[16] = 5;
-    execution_check(bytecode_validate(data, size) == 5, "previous cache encoding rejected before execution");
-    data[16] = 6;
     execution_check(bytecode_validate(data, size) == 0, "restored package retains original checksum");
+    work_vector_dispose(&package);
+    execution_check(work_budget_dispose(&budget), "encoder budget drains");
     puts("Encoder profile, target and bounded-size rejection passed.");
 }
 

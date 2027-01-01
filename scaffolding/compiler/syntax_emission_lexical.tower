@@ -123,7 +123,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
         if lr_name_equal(entry.text.data, "Number") {
             out.number = row.id;
         }
-        row.style = node_text_get(&source.style);
+        row.style = source.style.data;
         row.skipped = source.kind == SyntaxKind.Skip;
         row.contextual = source.contextual;
         // Only the synthetic terminal declared by library.syntax_selectors.

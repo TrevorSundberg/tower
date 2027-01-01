@@ -30,6 +30,7 @@ import semantic_flow;
 import component_kinds;
 import parser_types;
 import .library.vector;
+import node_data;
 
 extern fn type_object_abi_safe(type: FoundationType*): bool;
 extern fn node_match_set_label_result(value: ParserMatchData*, label: u8*): WorkBudgetError;
@@ -481,11 +482,12 @@ fn sem_if_begin_value(c: SemanticContext*, n: void*, condition: void*, block: vo
         sem_type_new(c, SBool, 0, null), materialize ? SemanticExpressionMode.Value : SemanticExpressionMode.Operand);
     if !sem_ok(c) { return false; }
     // A user rule can accept a full value in this operand slot. Snapshot it
-    // once at the lexical cursor; leave immediates visible to flow analysis.
+    // once at the lexical cursor; leave immediates visible to flow analysis,
+    // and && and || to the lowering, which branches on each part.
     // A top-level branch has no block cursor: ordinary module lowering owns
     // its expression prefix. The new entity must not extend a parser block's
     // ordered syntax children while the cursor is still traversing them.
-    if materialize && block != null && !sem_get(condition).constant {
+    if materialize && block != null && !sem_get(condition).constant && !sem_compound_condition(sem_get(condition)) {
         var captured = sem_control_local_at(c, block, condition, n);
         if captured == null { return false; }
         condition = sem_control_read(c, n, captured);

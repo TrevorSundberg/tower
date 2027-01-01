@@ -1,3 +1,4 @@
+# the size of pointers does not matter
 f64 + c90e5b621d0b0e77
 f64 - cbef7442a13618b2
 f64 * d5ad6fe4cb665ec5

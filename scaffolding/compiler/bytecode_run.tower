@@ -1,0 +1,807 @@
+import tower;
+import bytecode_program;
+import bytecode_run_types;
+import bytecode_types;
+import compiler_kernel;
+import foundation_tags;
+import foundation_types;
+import interpreter_types;
+import operation_program;
+import operation_types;
+import type_object_index_api;
+import .library.float_bits;
+import .library.work_budget_types;
+import .library.work_pool;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_mask(type: FoundationType*): u64;
+extern fn semantic_size(type: FoundationType*): usize;
+// The host of the program.
+extern fn im_root(m: IMState*): void*;
+extern fn im_pointer_bytes(m: IMState*): usize;
+extern fn im_has_foreign(m: IMState*): bool;
+extern fn im_foreign(m: IMState*, node: void*, arguments: u64*, count: usize): u64;
+extern fn im_missing_foreign(m: IMState*, node: void*, offset: usize): void;
+extern fn im_fail(m: IMState*, text: u8*, offset: usize): void;
+// What all interpreters share.
+extern fn im_base(m: IMState*): usize;
+extern fn im_frame_pop(m: IMState*): void;
+extern fn im_stack_limit(m: IMState*): usize;
+extern fn im_mapped_bytes(m: IMState*, address: usize, count: usize): u8*;
+extern fn im_load_size(m: IMState*, address: u64, size: usize, offset: usize): u64;
+extern fn im_write_size(m: IMState*, address: u64, value: u64, size: usize, offset: usize): void;
+extern fn im_copy_values(m: IMState*, to: u64, from: u64, size: u64, copying: bool, offset: usize): void;
+extern fn im_read_uncached(m: IMState*, node: void*, n: FoundationNode*, offset: usize): u64;
+extern fn im_convert_value(m: IMState*, value: u64, from: FoundationType*, to: FoundationType*, offset: usize): u64;
+extern fn im_function_matches(function: void*, type: FoundationType*): bool;
+extern fn im_print_value(m: IMState*, value: u64, type: FoundationType*): void;
+extern fn im_raise(m: IMState*, message: u64, offset: u64): void;
+extern fn im_guest_fault(m: IMState*, text: u8*, offset: usize): void;
+extern fn interpreter_allocate(m: IMState*, size: usize): u64;
+extern fn interpreter_reallocate(m: IMState*, address: u64, size: usize): u64;
+extern fn interpreter_deallocate(m: IMState*, address: u64): void;
+// Threads of the program.
+extern fn im_sync_op(function: FoundationNode*): IMSyncOp;
+extern fn im_sync_call(m: IMState*, node: void*, op: IMSyncOp, arguments: u64*, producers: usize*, count: usize,
+    entry: void*, function: usize, offset: usize, problem: u8**, status: u8*): u64;
+extern fn im_fiber_at(k: IMFibers*, id: usize): IMFiber*;
+extern fn im_fibers_target(k: IMFibers*, budget: WorkBudget*): usize;
+extern fn im_fibers_finish(k: IMFibers*, budget: WorkBudget*): bool;
+
+// Runs bytecode.
+//
+// byte_fast does what programs do most of the time, and keeps all that it needs in variables of its
+// own. In front of every instruction that it can't finish it stops: a trap, memory that lies
+// somewhere else, a call when the room for calls is full, everything that has to do with the world
+// outside. byte_slow then does this one instruction with all its checks and messages. So there is
+// one place for each message, and the fast way needs no state for the slow one.
+//
+// The messages, limits and addresses are those of interpreter.tower.
+
+var ByteFirstRegisters: usize = 256;
+var ByteFirstFrames: usize = 16;
+
+// ---- Beginning and end
+
+// The threads of the pool write rows first and then bytecode.
+fn byte_kernel(payload: void*): void {
+    var kernel = bits(CompilerKernel*, payload);
+    if kernel.kind == CompilerKernelKind.Lower { operation_rows_kernel(bits(OpLane*, kernel.payload)); }
+    else { bytecode_kernel(bits(ByteLane*, kernel.payload)); }
+}
+
+// Prepares the program of this machine, which stands in front of its first statement. Null if that
+// fails, and the machine says why.
+export fn bytecode_engine_create(m: IMState*, workers: usize): ByteRun* { return bytecode_engine_create_from(m, workers, null, 0); }
+// The same from rows that somebody has written already. They are not needed any more behind this
+// call. What `crowd` is stands at ByteWriter.
+export fn bytecode_engine_create_from(m: IMState*, workers: usize, rows: OpProgram*, crowd: u32): ByteRun* {
+    if m.failed { return null; }
+    var run = alloc(ByteRun, 1);
+    if run == null { im_fail(m, "Cannot allocate an interpreter", 0); return null; }
+    *run = default;
+    run.program.crowd = crowd;
+    if !byte_prepare(m, run, workers, rows, null, 0) || !byte_begin(m, run) {
+        bytecode_engine_dispose(run);
+        return null;
+    }
+    return run;
+}
+// Prepares functions that a host calls one by one, and everything that they use. Nothing runs yet.
+// The machine says how, and if this fails, why.
+export fn bytecode_engine_create_functions(m: IMState*, functions: void**, count: usize): ByteRun* {
+    var run = alloc(ByteRun, 1);
+    if run == null { im_fail(m, "Cannot allocate an interpreter", 0); return null; }
+    *run = default;
+    if !byte_prepare(m, run, 1, null, functions, count) {
+        bytecode_engine_dispose(run);
+        return null;
+    }
+    return run;
+}
+export fn bytecode_engine_dispose(run: ByteRun*): void {
+    bytecode_program_dispose(&run.program);
+    run.entries.dispose(); run.texts.dispose(); run.matched.dispose();
+    byte_thread_dispose(&run.thread);
+    foreach (var &thread in &run.waiting) { byte_thread_dispose(thread); }
+    run.waiting.dispose();
+    free(run);
+}
+fn byte_thread_dispose(thread: ByteThread*): void { thread.frames.dispose(); thread.registers.dispose(); }
+
+// From the rows that are given, or from those of the functions, or from those of the machine's program.
+fn byte_prepare(m: IMState*, run: ByteRun*, workers: usize, given: OpProgram*, functions: void**, count: usize): bool {
+    var width = convert(u32, im_pointer_bytes(m));
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, workers, byte_kernel) { im_fail(m, "Cannot start the threads that write bytecode", 0); return false; }
+    defer work_pool_close(&pool);
+    var rows: OpProgram = {budget: m.budget, kind: CompilerKernelKind.Lower, pointer_bytes: width, checks_indices: m.checked_indexing, ..default};
+    defer operation_program_dispose(&rows);
+    var written = given != null || (functions == null ? operation_program(&rows, &pool, im_root(m)) : operation_functions(&rows, &pool, functions, count));
+    if !written { return byte_refused(m, rows.problem, rows.place, rows.error); }
+    run.program.budget = m.budget;
+    run.program.host = m.host;
+    run.program.kind = CompilerKernelKind.CompileUnit;
+    if !bytecode_program(&run.program, &pool, given ?? &rows) { return byte_refused(m, run.program.problem, run.program.place, run.program.error); }
+    return byte_link(m, run, width);
+}
+// Whether there was enough memory.
+fn byte_stored(m: IMState*, error: WorkBudgetError): bool {
+    if error != WorkBudgetError.None && m.storage_error == WorkBudgetError.None { m.storage_error = error; }
+    return error == WorkBudgetError.None;
+}
+fn byte_refused(m: IMState*, problem: u8*, place: usize, error: WorkBudgetError): bool {
+    if problem == null { byte_stored(m, error); problem = "Cannot allocate bytecode"; }
+    im_fail(m, problem, place);
+    return false;
+}
+fn byte_room(T: type, m: IMState*, column: work_vector(T)*, count: usize): bool {
+    if !byte_stored(m, column.reserve_result(m.budget, count)) { im_fail(m, "Cannot allocate bytecode", 0); return false; }
+    if count != 0 { fill(column.data, 0, count * sizeof(T)); }
+    column.length = count;
+    return true;
+}
+
+fn byte_link(m: IMState*, run: ByteRun*, width: u32): bool {
+    var functions = &run.program.functions;
+    var count: usize = 1; var texts: usize = 0; var signatures: usize = 0;
+    for (var i: usize = 1 .. functions.length) {
+        var number = sem_get(functions.data[i].entity).index + 1;
+        if number >= count { count = number + 1; }
+    }
+    foreach (var &function in functions) { texts += function.body.text_count; signatures += function.body.signature_count; }
+    if !byte_room(m, &run.entries, count) || !byte_room(m, &run.texts, texts) || !byte_room(m, &run.matched, signatures) { return false; }
+    texts = 0; signatures = 0;
+    for (var i: usize = 0 .. functions.length) {
+        var function = &functions.data[i];
+        if function.entity == null { continue; }
+        var n = sem_get(function.entity);
+        var body = &function.body;
+        run.entries.data[i == 0 ? 0 : n.index + 1] = {
+            ops: body.ops, constants: body.constants,
+            texts: run.texts.data + texts, matched: run.matched.data + signatures,
+            // No call finds enough room for one from outside, so the slow way takes it.
+            room: body.ops == null ? maxof(usize) / 2 : convert(usize, body.registers) * sizeof(u64),
+            frame_bytes: body.frame_bytes > 4294967295 ? 4294967296 : convert(u64, im_align(convert(usize, body.frame_bytes))),
+            function: function, sync: im_sync_op(n)
+        };
+        texts += body.text_count; signatures += body.signature_count;
+    }
+    for (var i: u32 = 0 .. OpClassCount) { run.types[i] = byte_type(convert(OpClass, i), width); }
+    run.pointer_mask = width == 4 ? 4294967295 : maxof(u64);
+    run.frame_limit = m.host != null && m.host.frame_limit != 0 ? m.host.frame_limit : InterpreterCallDepth - 1;
+    return true;
+}
+fn byte_type(class: OpClass, width: u32): FoundationType {
+    var scalars: u32[OpClassCount] = {SVoid, SBool, SI8, SU8, SI16, SU16, SI32, SU32, SI64, SU64, SUSize, SF32, SF64, SU8, SFunction, SType, SSyntax, SChecked, SStruct, SArray};
+    return {scalar: scalars[convert(u32, class)], pointers: class == OpClass.Pointer ? 1 : 0, pointer_bytes: width, ..default};
+}
+
+// Takes the first call over from the machine, and gives back what only the other engine needs.
+fn byte_begin(m: IMState*, run: ByteRun*): bool {
+    var entry = run.entries.data;
+    if !byte_enter_thread(m, run, entry, convert(u64, im_base(m)), 0) { return false; }
+    // If the program is a function, its arguments lie in memory already.
+    var n = sem_get(im_root(m));
+    for (var i: u32 = 0 .. entry.function.body.parameter_count) {
+        var parameter = sem_get(n.parameters.data[i]);
+        run.thread.window[i] = im_load_size(m, run.thread.base + parameter.byte_offset, semantic_size(&parameter.type), 0);
+    }
+    if m.failed { return false; }
+    im_frame_pop(m);
+    var frame = &m.frames.data[0];
+    frame.tasks.dispose(); frame.values.dispose(); frame.addresses.dispose();
+    m.frames.dispose(); m.node_cache.dispose();
+    return true;
+}
+fn byte_enter_thread(m: IMState*, run: ByteRun*, entry: ByteEntry*, base: u64, place: usize): bool {
+    var thread = &run.thread;
+    var needed = entry.room / sizeof(u64) > ByteFirstRegisters ? entry.room / sizeof(u64) : ByteFirstRegisters;
+    if !byte_stored(m, thread.registers.reserve_result(m.budget, needed)) { im_fail(m, "Cannot allocate Fast interpreter registers", place); return false; }
+    thread.registers.length = thread.registers.capacity;
+    thread.here = entry.ops; thread.window = thread.registers.data; thread.entry = entry; thread.base = base; thread.depth = 0;
+    return true;
+}
+
+// The functions from outside that the program can reach, one after the other, and null behind the last one.
+export fn bytecode_engine_outside(run: ByteRun*, number: usize): void* {
+    foreach (var &function in &run.program.functions) {
+        if function.entity == null || !sem_get(function.entity).external { continue; }
+        if number == 0 { return function.entity; }
+        number--;
+    }
+    return null;
+}
+
+// Runs about this many instructions, or up to the end.
+export fn bytecode_engine_step(m: IMState*, run: ByteRun*, budget: usize): void {
+    var given = convert(u64, budget) > convert(u64, maxof(i64)) ? maxof(i64) : convert(i64, budget);
+    run.left = given;
+    while run.left > 0 && !m.done && !m.failed {
+        byte_fast(m, run);
+        if run.left > 0 { byte_slow(m, run); }
+    }
+    m.steps += convert(u64, given - run.left);
+}
+
+// Calls one of the functions that bytecode_engine_create_functions has prepared. It uses the stack
+// from m.stack on, and the machine says afterwards what came out. A machine is for one call. If the
+// function calls the host, that may call this again with another machine, before it returns.
+export fn bytecode_engine_call(m: IMState*, run: ByteRun*, function: void*, arguments: u64*): void {
+    var thread = &run.thread;
+    var entry = &run.entries.data[sem_get(function).index + 1];
+    var left = run.left; var floor = run.floor;
+    var stack = convert(u64, m.stack);
+    var limit = convert(u64, im_stack_limit(m));
+    var window = thread.entry == null ? 0 : byte_window(thread) + thread.entry.room / sizeof(u64);
+    if thread.depth >= run.frame_limit || stack > limit || entry.frame_bytes > limit - stack { im_fail(m, "Tower call stack limit exceeded", 0); return; }
+    if !byte_enter(m, thread, entry, window, stack, 0) { return; }
+    run.floor = thread.depth;
+    for (var i: u32 = 0 .. entry.function.body.parameter_count) { thread.window[i] = arguments[i]; }
+    while !m.done && !m.failed { bytecode_engine_step(m, run, maxof(usize)); }
+    thread.depth = run.floor;
+    byte_leave(thread);
+    run.left = left; run.floor = floor;
+}
+
+// ---- The fast way
+
+fn signed_32(value: u64): i32 { return bits(i32, convert(u32, value & 4294967295)); }
+fn signed_64(value: u64): i64 { return bits(i64, value); }
+fn signed_16(number: u16): i64 { return convert(i64, bits(i16, number)); }
+fn low_32(value: u64): u64 { return value & 4294967295; }
+fn low(value: i64, width: u32): u64 { return bits(u64, value) & (maxof(u64) >> convert(u64, 64 - width)); }
+
+fn byte_fast(m: IMState*, run: ByteRun*): void {
+    var thread = &run.thread;
+    var here = thread.here;
+    var r = thread.window;
+    var entry = thread.entry;
+    var base = thread.base;
+    var left = run.left;
+    var entries = run.entries.data;
+    var mask = run.pointer_mask;
+    // Addresses count from here. A program in the memory of its host has those of the host.
+    var hosted = m.host != null;
+    var memory = hosted ? null : m.memory.data;
+    // An address minus 1 has to be smaller than this. So eight bytes are safe there, and in the
+    // memory of a host every address is, except for 0.
+    var limit = hosted ? mask : m.memory.length < 8 ? 0 : convert(u64, m.memory.length - 8);
+    var variables = memory + InterpreterRootBase;
+    // The stack of another thread of the program lies somewhere else, and can move with each call.
+    var sparse = !hosted && im_worker_address(base);
+    var frame = sparse ? im_mapped_bytes(m, convert(usize, base), convert(usize, entry.frame_bytes)) : memory + base;
+    if frame == null { im_fail(m, "Cannot allocate worker stack memory", 0); m.done = true; return; }
+    // Where the next call is stored, and between which places that is possible without a check.
+    var calls = thread.frames.data + thread.depth;
+    var calls_end = sparse ? 0 : bits(usize, thread.frames.data + (thread.frames.capacity < run.frame_limit ? thread.frames.capacity : run.frame_limit));
+    var calls_first = sparse ? maxof(usize) : bits(usize, thread.frames.data + run.floor);
+    var registers_end = bits(usize, thread.registers.data + thread.registers.capacity);
+    var stack_end = convert(u64, im_stack_limit(m));
+    loop {
+        var code = here.code;
+        if code == ByteCode.Float {
+            var result: u64;
+            if !byte_float(r[here.b], r[here.c], here[1].b, here[1].a, &result) { break; }
+            r[here.a] = result;
+            here += 2; continue;
+        }
+        if code == ByteCode.Convert {
+            var result: u64;
+            if !byte_convert(r[here.b], convert(OpClass, here[1].a), convert(OpClass, here[1].b), &result) { break; }
+            r[here.a] = result;
+            here += 2; continue;
+        }
+        if code == ByteCode.Move { r[here.a] = r[here.b]; here += 1; continue; }
+        if code == ByteCode.Number { r[here.a] = bytecode_wide(*here); here += 1; continue; }
+        if code == ByteCode.Constant { r[here.a] = entry.constants[bytecode_wide(*here)]; here += 1; continue; }
+        if code == ByteCode.Frame { r[here.a] = base + bytecode_wide(*here); here += 1; continue; }
+        if code == ByteCode.Variable { r[here.a] = convert(u64, InterpreterRootBase) + bytecode_wide(*here); here += 1; continue; }
+        if code == ByteCode.Text { var address = entry.texts[bytecode_wide(*here)]; if address == 0 { break; } r[here.a] = address; here += 1; continue; }
+        if code == ByteCode.Select { r[here.a] = r[here.b] != 0 ? r[here.c] : r[here[1].a]; here += 2; continue; }
+
+        if code == ByteCode.Add32 { r[here.a] = low_32(r[here.b] + r[here.c]); here += 1; continue; }
+        if code == ByteCode.Add64 { r[here.a] = r[here.b] + r[here.c]; here += 1; continue; }
+        if code == ByteCode.Sub32 { r[here.a] = low_32(r[here.b] - r[here.c]); here += 1; continue; }
+        if code == ByteCode.Sub64 { r[here.a] = r[here.b] - r[here.c]; here += 1; continue; }
+        if code == ByteCode.Mul32 { r[here.a] = low_32(r[here.b] * r[here.c]); here += 1; continue; }
+        if code == ByteCode.Mul64 { r[here.a] = r[here.b] * r[here.c]; here += 1; continue; }
+        if code == ByteCode.And { r[here.a] = r[here.b] & r[here.c]; here += 1; continue; }
+        if code == ByteCode.Or { r[here.a] = r[here.b] | r[here.c]; here += 1; continue; }
+        if code == ByteCode.Xor { r[here.a] = r[here.b] ^ r[here.c]; here += 1; continue; }
+        if code == ByteCode.ShiftLeft32 { r[here.a] = low_32(r[here.b] << (r[here.c] & 31)); here += 1; continue; }
+        if code == ByteCode.ShiftLeft64 { r[here.a] = r[here.b] << (r[here.c] & 63); here += 1; continue; }
+        if code == ByteCode.ShiftRight32 { r[here.a] = r[here.b] >> (r[here.c] & 31); here += 1; continue; }
+        if code == ByteCode.ShiftRight64 { r[here.a] = r[here.b] >> (r[here.c] & 63); here += 1; continue; }
+        if code == ByteCode.SignedShiftRight32 { r[here.a] = low_32(bits(u64, convert(i64, signed_32(r[here.b])) >> signed_64(r[here.c] & 31))); here += 1; continue; }
+        if code == ByteCode.SignedShiftRight64 { r[here.a] = bits(u64, signed_64(r[here.b]) >> signed_64(r[here.c] & 63)); here += 1; continue; }
+        if code == ByteCode.Div { var by = r[here.c]; if by == 0 { break; } r[here.a] = r[here.b] / by; here += 1; continue; }
+        if code == ByteCode.Rem { var by = r[here.c]; if by == 0 { break; } r[here.a] = r[here.b] % by; here += 1; continue; }
+        // -1 is the only divisor that can overflow.
+        if code == ByteCode.SignedDiv {
+            var width = convert(u32, here[1].a); var up = convert(i64, 64 - width);
+            var by = signed_64(r[here.c]) << up >> up;
+            if by == 0 || by == -1 { break; }
+            r[here.a] = low((signed_64(r[here.b]) << up >> up) / by, width);
+            here += 2; continue;
+        }
+        if code == ByteCode.SignedRem {
+            var width = convert(u32, here[1].a); var up = convert(i64, 64 - width);
+            var by = signed_64(r[here.c]) << up >> up;
+            if by == 0 || by == -1 { break; }
+            r[here.a] = low((signed_64(r[here.b]) << up >> up) % by, width);
+            here += 2; continue;
+        }
+
+        if code == ByteCode.AddNumber32 { r[here.a] = low_32(r[here.b] + bits(u64, signed_16(here.c))); here += 1; continue; }
+        if code == ByteCode.AddNumber64 { r[here.a] = r[here.b] + bits(u64, signed_16(here.c)); here += 1; continue; }
+        if code == ByteCode.MulNumber32 { r[here.a] = low_32(r[here.b] * bits(u64, signed_16(here.c))); here += 1; continue; }
+        if code == ByteCode.MulNumber64 { r[here.a] = r[here.b] * bits(u64, signed_16(here.c)); here += 1; continue; }
+        if code == ByteCode.AndNumber { r[here.a] = r[here.b] & here.c; here += 1; continue; }
+        if code == ByteCode.OrNumber { r[here.a] = r[here.b] | here.c; here += 1; continue; }
+        if code == ByteCode.XorNumber { r[here.a] = r[here.b] ^ here.c; here += 1; continue; }
+        if code == ByteCode.ShiftLeftNumber32 { r[here.a] = low_32(r[here.b] << convert(u64, here.c & 31)); here += 1; continue; }
+        if code == ByteCode.ShiftLeftNumber64 { r[here.a] = r[here.b] << convert(u64, here.c & 63); here += 1; continue; }
+        if code == ByteCode.ShiftRightNumber { r[here.a] = r[here.b] >> convert(u64, here.c & 63); here += 1; continue; }
+        if code == ByteCode.SignedShiftRightNumber32 { r[here.a] = low_32(bits(u64, convert(i64, signed_32(r[here.b])) >> convert(i64, here.c & 31))); here += 1; continue; }
+        if code == ByteCode.SignedShiftRightNumber64 { r[here.a] = bits(u64, signed_64(r[here.b]) >> convert(i64, here.c & 63)); here += 1; continue; }
+        if code == ByteCode.Low { r[here.a] = low(signed_64(r[here.b]), convert(u32, here.c)); here += 1; continue; }
+        if code == ByteCode.Signed8 { r[here.a] = low(signed_64(r[here.b]) << 56 >> 56, convert(u32, here.c)); here += 1; continue; }
+        if code == ByteCode.Signed16 { r[here.a] = low(signed_64(r[here.b]) << 48 >> 48, convert(u32, here.c)); here += 1; continue; }
+        if code == ByteCode.Signed32 { r[here.a] = low(signed_64(r[here.b]) << 32 >> 32, convert(u32, here.c)); here += 1; continue; }
+
+        if code == ByteCode.Equal { r[here.a] = convert(u64, r[here.b] == r[here.c]); here += 1; continue; }
+        if code == ByteCode.NotEqual { r[here.a] = convert(u64, r[here.b] != r[here.c]); here += 1; continue; }
+        if code == ByteCode.Less { r[here.a] = convert(u64, r[here.b] < r[here.c]); here += 1; continue; }
+        if code == ByteCode.LessEqual { r[here.a] = convert(u64, r[here.b] <= r[here.c]); here += 1; continue; }
+        if code == ByteCode.SignedLess32 { r[here.a] = convert(u64, signed_32(r[here.b]) < signed_32(r[here.c])); here += 1; continue; }
+        if code == ByteCode.SignedLessEqual32 { r[here.a] = convert(u64, signed_32(r[here.b]) <= signed_32(r[here.c])); here += 1; continue; }
+        if code == ByteCode.SignedLess64 { r[here.a] = convert(u64, signed_64(r[here.b]) < signed_64(r[here.c])); here += 1; continue; }
+        if code == ByteCode.SignedLessEqual64 { r[here.a] = convert(u64, signed_64(r[here.b]) <= signed_64(r[here.c])); here += 1; continue; }
+        if code == ByteCode.EqualNumber { r[here.a] = convert(u64, r[here.b] == here.c); here += 1; continue; }
+        if code == ByteCode.NotEqualNumber { r[here.a] = convert(u64, r[here.b] != here.c); here += 1; continue; }
+        if code == ByteCode.LessNumber { r[here.a] = convert(u64, r[here.b] < here.c); here += 1; continue; }
+        if code == ByteCode.GreaterNumber { r[here.a] = convert(u64, r[here.b] > here.c); here += 1; continue; }
+        if code == ByteCode.SignedLessNumber32 { r[here.a] = convert(u64, signed_32(r[here.b]) < bits(i16, here.c)); here += 1; continue; }
+        if code == ByteCode.SignedGreaterNumber32 { r[here.a] = convert(u64, signed_32(r[here.b]) > bits(i16, here.c)); here += 1; continue; }
+        if code == ByteCode.SignedLessNumber64 { r[here.a] = convert(u64, signed_64(r[here.b]) < bits(i16, here.c)); here += 1; continue; }
+        if code == ByteCode.SignedGreaterNumber64 { r[here.a] = convert(u64, signed_64(r[here.b]) > bits(i16, here.c)); here += 1; continue; }
+
+        if code == ByteCode.JumpEqual { if byte_jump(r[here.a] == r[here.b], &here, &left) { break; } continue; }
+        if code == ByteCode.JumpNotEqual { if byte_jump(r[here.a] != r[here.b], &here, &left) { break; } continue; }
+        if code == ByteCode.JumpLess { if byte_jump(r[here.a] < r[here.b], &here, &left) { break; } continue; }
+        if code == ByteCode.JumpLessEqual { if byte_jump(r[here.a] <= r[here.b], &here, &left) { break; } continue; }
+        if code == ByteCode.JumpSignedLess32 { if byte_jump(signed_32(r[here.a]) < signed_32(r[here.b]), &here, &left) { break; } continue; }
+        if code == ByteCode.JumpSignedLessEqual32 { if byte_jump(signed_32(r[here.a]) <= signed_32(r[here.b]), &here, &left) { break; } continue; }
+        if code == ByteCode.JumpSignedLess64 { if byte_jump(signed_64(r[here.a]) < signed_64(r[here.b]), &here, &left) { break; } continue; }
+        if code == ByteCode.JumpSignedLessEqual64 { if byte_jump(signed_64(r[here.a]) <= signed_64(r[here.b]), &here, &left) { break; } continue; }
+        if code == ByteCode.JumpEqualNumber { if byte_jump(r[here.a] == here.b, &here, &left) { break; } continue; }
+        if code == ByteCode.JumpNotEqualNumber { if byte_jump(r[here.a] != here.b, &here, &left) { break; } continue; }
+        if code == ByteCode.JumpLessNumber { if byte_jump(r[here.a] < here.b, &here, &left) { break; } continue; }
+        if code == ByteCode.JumpGreaterNumber { if byte_jump(r[here.a] > here.b, &here, &left) { break; } continue; }
+        if code == ByteCode.JumpSignedLessNumber32 { if byte_jump(signed_32(r[here.a]) < bits(i16, here.b), &here, &left) { break; } continue; }
+        if code == ByteCode.JumpSignedGreaterNumber32 { if byte_jump(signed_32(r[here.a]) > bits(i16, here.b), &here, &left) { break; } continue; }
+        if code == ByteCode.JumpSignedLessNumber64 { if byte_jump(signed_64(r[here.a]) < bits(i16, here.b), &here, &left) { break; } continue; }
+        if code == ByteCode.JumpSignedGreaterNumber64 { if byte_jump(signed_64(r[here.a]) > bits(i16, here.b), &here, &left) { break; } continue; }
+        if code == ByteCode.Jump { if byte_jump_far(true, &here, &left) { break; } continue; }
+        if code == ByteCode.JumpIf { if byte_jump_far(r[here.a] != 0, &here, &left) { break; } continue; }
+        if code == ByteCode.JumpUnless { if byte_jump_far(r[here.a] == 0, &here, &left) { break; } continue; }
+
+        if code == ByteCode.Fits { if r[here.a] >> convert(u64, here.b) != 0 { break; } here += 1; continue; }
+        if code == ByteCode.Inside { if r[here.a] >= bytecode_wide(*here) { break; } here += 1; continue; }
+        if code == ByteCode.Element { r[here.a] = (r[here.b] + r[here.c] * bits(u64, convert(i64, bits(i32, bytecode_wide(here[1]))))) & mask; here += 2; continue; }
+
+        if code == ByteCode.Load8 { var at = r[here.b] + here.c; if at - 1 >= limit { break; } r[here.a] = memory[at]; here += 1; continue; }
+        if code == ByteCode.Load16 { var at = r[here.b] + here.c; if at - 1 >= limit { break; } r[here.a] = *bits(u16*, memory + at); here += 1; continue; }
+        if code == ByteCode.Load32 { var at = r[here.b] + here.c; if at - 1 >= limit { break; } r[here.a] = *bits(u32*, memory + at); here += 1; continue; }
+        if code == ByteCode.Load64 { var at = r[here.b] + here.c; if at - 1 >= limit { break; } r[here.a] = *bits(u64*, memory + at); here += 1; continue; }
+        if code == ByteCode.LoadElement8 { var at = r[here.b] + r[here.c]; if at - 1 >= limit { break; } r[here.a] = memory[at]; here += 1; continue; }
+        if code == ByteCode.LoadElement16 { var at = r[here.b] + r[here.c] * 2; if at - 1 >= limit { break; } r[here.a] = *bits(u16*, memory + at); here += 1; continue; }
+        if code == ByteCode.LoadElement32 { var at = r[here.b] + r[here.c] * 4; if at - 1 >= limit { break; } r[here.a] = *bits(u32*, memory + at); here += 1; continue; }
+        if code == ByteCode.LoadElement64 { var at = r[here.b] + r[here.c] * 8; if at - 1 >= limit { break; } r[here.a] = *bits(u64*, memory + at); here += 1; continue; }
+        if code == ByteCode.LoadFrame8 { r[here.a] = frame[bytecode_wide(*here)]; here += 1; continue; }
+        if code == ByteCode.LoadFrame16 { r[here.a] = *bits(u16*, frame + bytecode_wide(*here)); here += 1; continue; }
+        if code == ByteCode.LoadFrame32 { r[here.a] = *bits(u32*, frame + bytecode_wide(*here)); here += 1; continue; }
+        if code == ByteCode.LoadFrame64 { r[here.a] = *bits(u64*, frame + bytecode_wide(*here)); here += 1; continue; }
+        if code == ByteCode.LoadVariable8 { r[here.a] = variables[bytecode_wide(*here)]; here += 1; continue; }
+        if code == ByteCode.LoadVariable16 { r[here.a] = *bits(u16*, variables + bytecode_wide(*here)); here += 1; continue; }
+        if code == ByteCode.LoadVariable32 { r[here.a] = *bits(u32*, variables + bytecode_wide(*here)); here += 1; continue; }
+        if code == ByteCode.LoadVariable64 { r[here.a] = *bits(u64*, variables + bytecode_wide(*here)); here += 1; continue; }
+
+        if code == ByteCode.Store8 { var at = r[here.b] + here.c; if at - 1 >= limit { break; } memory[at] = convert(u8, r[here.a] & 255); here += 1; continue; }
+        if code == ByteCode.Store16 { var at = r[here.b] + here.c; if at - 1 >= limit { break; } *bits(u16*, memory + at) = convert(u16, r[here.a] & 65535); here += 1; continue; }
+        if code == ByteCode.Store32 { var at = r[here.b] + here.c; if at - 1 >= limit { break; } *bits(u32*, memory + at) = convert(u32, low_32(r[here.a])); here += 1; continue; }
+        if code == ByteCode.Store64 { var at = r[here.b] + here.c; if at - 1 >= limit { break; } *bits(u64*, memory + at) = r[here.a]; here += 1; continue; }
+        if code == ByteCode.StoreElement8 { var at = r[here.b] + r[here.c]; if at - 1 >= limit { break; } memory[at] = convert(u8, r[here.a] & 255); here += 1; continue; }
+        if code == ByteCode.StoreElement16 { var at = r[here.b] + r[here.c] * 2; if at - 1 >= limit { break; } *bits(u16*, memory + at) = convert(u16, r[here.a] & 65535); here += 1; continue; }
+        if code == ByteCode.StoreElement32 { var at = r[here.b] + r[here.c] * 4; if at - 1 >= limit { break; } *bits(u32*, memory + at) = convert(u32, low_32(r[here.a])); here += 1; continue; }
+        if code == ByteCode.StoreElement64 { var at = r[here.b] + r[here.c] * 8; if at - 1 >= limit { break; } *bits(u64*, memory + at) = r[here.a]; here += 1; continue; }
+        if code == ByteCode.StoreFrame8 { frame[bytecode_wide(*here)] = convert(u8, r[here.a] & 255); here += 1; continue; }
+        if code == ByteCode.StoreFrame16 { *bits(u16*, frame + bytecode_wide(*here)) = convert(u16, r[here.a] & 65535); here += 1; continue; }
+        if code == ByteCode.StoreFrame32 { *bits(u32*, frame + bytecode_wide(*here)) = convert(u32, low_32(r[here.a])); here += 1; continue; }
+        if code == ByteCode.StoreFrame64 { *bits(u64*, frame + bytecode_wide(*here)) = r[here.a]; here += 1; continue; }
+        if code == ByteCode.StoreVariable8 { variables[bytecode_wide(*here)] = convert(u8, r[here.a] & 255); here += 1; continue; }
+        if code == ByteCode.StoreVariable16 { *bits(u16*, variables + bytecode_wide(*here)) = convert(u16, r[here.a] & 65535); here += 1; continue; }
+        if code == ByteCode.StoreVariable32 { *bits(u32*, variables + bytecode_wide(*here)) = convert(u32, low_32(r[here.a])); here += 1; continue; }
+        if code == ByteCode.StoreVariable64 { *bits(u64*, variables + bytecode_wide(*here)) = r[here.a]; here += 1; continue; }
+
+        if code == ByteCode.Call {
+            var callee = &entries[bytecode_wide(here[1])];
+            var window = r + bytecode_wide(*here);
+            var stack = base + entry.frame_bytes;
+            if bits(usize, calls) >= calls_end || callee.room > registers_end - bits(usize, window) || stack + callee.frame_bytes > stack_end { break; }
+            *calls = {here: here + 2, window: r, entry: entry, base: base, result: convert(u32, here.a)};
+            calls += 1;
+            here = callee.ops; r = window; entry = callee; base = stack;
+            frame = memory + base;
+            left--;
+            if left <= 0 { break; }
+            continue;
+        }
+        if code == ByteCode.Return {
+            if bits(usize, calls) <= calls_first { break; }
+            var value = r[here.a];
+            calls -= 1;
+            here = calls.here; r = calls.window; entry = calls.entry; base = calls.base;
+            frame = memory + base;
+            r[calls.result] = value;
+            continue;
+        }
+        if code == ByteCode.ReturnNothing {
+            if bits(usize, calls) <= calls_first { break; }
+            calls -= 1;
+            here = calls.here; r = calls.window; entry = calls.entry; base = calls.base;
+            frame = memory + base;
+            continue;
+        }
+        break;
+    }
+    thread.here = here; thread.window = r; thread.entry = entry; thread.base = base;
+    thread.depth = (bits(usize, calls) - bits(usize, thread.frames.data)) / sizeof(ByteFrame);
+    run.left = left;
+}
+
+// Goes to another instruction or to the next one. Every way back costs as much as what it repeats.
+// Whether the program has to stop there.
+fn byte_go(distance: i64, here: ByteOp**, left: i64*): bool {
+    *here += distance;
+    if distance > 0 { return false; }
+    *left += distance - 1;
+    return *left <= 0;
+}
+fn byte_jump(wanted: bool, here: ByteOp**, left: i64*): bool {
+    if !wanted { *here += 1; return false; }
+    return byte_go(signed_16((*here).c), here, left);
+}
+fn byte_jump_far(wanted: bool, here: ByteOp**, left: i64*): bool {
+    if !wanted { *here += 1; return false; }
+    return byte_go(convert(i64, bits(i32, bytecode_wide(**here))), here, left);
+}
+
+// The processor computes floats exactly as the language asks for, apart from the bits of a NaN.
+// False if the result is one.
+fn byte_float(a: u64, b: u64, operation: u16, width: u16, result: u64*): bool {
+    if operation >= convert(u16, OEq) {
+        *result = convert(u64, width == 64 ? byte_order(bits(f64, a), bits(f64, b), operation)
+            : byte_order(bits(f32, convert(u32, low_32(a))), bits(f32, convert(u32, low_32(b))), operation));
+        return true;
+    }
+    if width == 64 {
+        var number = byte_number(bits(f64, a), bits(f64, b), operation);
+        *result = bits(u64, number);
+        return number == number;
+    }
+    var number = byte_number(bits(f32, convert(u32, low_32(a))), bits(f32, convert(u32, low_32(b))), operation);
+    *result = bits(u32, number);
+    return number == number;
+}
+fn byte_order(T: type, x: T, y: T, operation: u16): bool {
+    if operation == convert(u16, OEq) { return x == y; }
+    if operation == convert(u16, ONe) { return x != y; }
+    if operation == convert(u16, OLt) { return x < y; }
+    if operation == convert(u16, OLe) { return x <= y; }
+    return operation == convert(u16, OGt) ? x > y : x >= y;
+}
+fn byte_number(T: type, x: T, y: T, operation: u16): T {
+    if operation == convert(u16, OAdd) { return x + y; }
+    if operation == convert(u16, OSub) { return x - y; }
+    return operation == convert(u16, OMul) ? x * y : x / y;
+}
+// The conversions between floats and whole numbers that nearly always fit, and those between numbers
+// with a sign. False for all others.
+fn byte_convert(value: u64, from: OpClass, to: OpClass, result: u64*): bool {
+    if operation_signed(from) && operation_signed(to) {
+        var given = convert(i64, 64 - operation_bytes(from, 0) * 8); var wanted = operation_bytes(to, 0) * 8;
+        var number = signed_64(value) << given >> given;
+        *result = low(number, wanted);
+        return number << convert(i64, 64 - wanted) >> convert(i64, 64 - wanted) == number;
+    }
+    if to == OpClass.F64 {
+        if from == OpClass.I32 { *result = bits(u64, convert(f64, signed_32(value))); return true; }
+        if from == OpClass.U8 || from == OpClass.U16 || from == OpClass.U32 { *result = bits(u64, convert(f64, value)); return true; }
+        if from == OpClass.I64 { *result = bits(u64, convert(f64, signed_64(value))); return true; }
+        if from == OpClass.F32 {
+            var number = convert(f64, bits(f32, convert(u32, low_32(value))));
+            *result = bits(u64, number);
+            return number == number;
+        }
+        return false;
+    }
+    if to == OpClass.F32 {
+        if from == OpClass.I32 { *result = bits(u32, convert(f32, signed_32(value))); return true; }
+        if from == OpClass.F64 {
+            var number = convert(f32, bits(f64, value));
+            *result = bits(u32, number);
+            return number == number;
+        }
+        return false;
+    }
+    if from != OpClass.F64 && from != OpClass.F32 { return false; }
+    var number = from == OpClass.F64 ? bits(f64, value) : convert(f64, bits(f32, convert(u32, low_32(value))));
+    // A NaN is in no range.
+    if to == OpClass.I32 && number > -2147483649.0 && number < 2147483648.0 { *result = low(convert(i64, number), 32); return true; }
+    if to == OpClass.I64 && number > -9.0e18 && number < 9.0e18 { *result = bits(u64, convert(i64, number)); return true; }
+    if to == OpClass.U8 && number > -1.0 && number < 256.0 { *result = convert(u64, number); return true; }
+    return false;
+}
+
+// ---- The slow way
+
+// Does one instruction completely.
+fn byte_slow(m: IMState*, run: ByteRun*): void {
+    var thread = &run.thread;
+    var here = thread.here;
+    var entry = thread.entry;
+    var op = *here;
+    var more = here + 1;
+    var r = thread.window;
+    thread.here = here + (bytecode_long(op.code) ? 2 : 1);
+    run.left--;
+    run.keeps_place = false;
+    m.stack = convert(usize, thread.base + entry.frame_bytes);
+    match op.code {
+        ByteCode.Near => { r[op.a] = r[bytecode_wide(op)]; }
+        ByteCode.Far => { r[bytecode_wide(op)] = r[op.a]; }
+        ByteCode.Text => { r[op.a] = byte_text(m, entry, bytecode_wide(op)); }
+        ByteCode.Type => { r[op.a] = byte_type_value(m, run, &entry.function.body.types[bytecode_wide(op)]); }
+        ByteCode.Div | ByteCode.Rem => { im_fail(m, "Division by zero", 0); }
+        ByteCode.SignedDiv | ByteCode.SignedRem => { r[op.a] = byte_divide(m, r[op.b], r[op.c], op.code == ByteCode.SignedDiv, convert(u32, more.a)); }
+        ByteCode.Float => { r[op.a] = tower_float_binary(r[op.b], r[op.c], convert(u32, more.b), convert(u32, more.a)); }
+        ByteCode.Convert => {
+            var to = &run.types[more.b];
+            r[op.a] = im_convert_value(m, r[op.b], &run.types[more.a], to, 0) & semantic_mask(to);
+        }
+        ByteCode.Fits => { im_fail(m, "Numeric conversion out of range; use bits for bit reinterpretation", 0); }
+        ByteCode.Inside => { im_fail(m, "Array index is out of bounds", 0); }
+        ByteCode.Copy | ByteCode.Fill => { im_copy_values(m, r[op.a], r[op.b], r[op.c], op.code == ByteCode.Copy, 0); }
+        ByteCode.Allocate | ByteCode.Reallocate => {
+            var size = entry.constants[bytecode_wide(*more)];
+            r[op.a] = byte_allocate(m, r[op.b], size, run.pointer_mask, op.code == ByteCode.Reallocate, r[op.c]);
+        }
+        ByteCode.Free => { interpreter_deallocate(m, r[op.a]); }
+        ByteCode.Call | ByteCode.CallHost => { byte_call(m, run, bytecode_wide(*more), &op, here); }
+        ByteCode.CallValue => {
+            var number = r[more.a];
+            if byte_callable(m, run, number, bytecode_wide(*more)) { byte_call(m, run, convert(u32, number), &op, here); }
+        }
+        ByteCode.Return => { byte_return(m, run, r[op.a], true); }
+        ByteCode.ReturnNothing => { byte_return(m, run, 0, false); }
+        ByteCode.Print => { im_print_value(m, r[op.a], &run.types[op.b]); }
+        ByteCode.Trap => { run.keeps_place = true; im_raise(m, r[op.a], r[op.b]); }
+        ByteCode.MakeType => { im_fail(m, "Type construction requires compile-stage capability", 0); }
+        _ => { byte_access(m, run, &op); }
+    }
+    if m.failed {
+        run.failed_at = byte_place(entry, here);
+        if !run.keeps_place { m.error_offset = run.failed_at; }
+        m.done = true;
+    } else if m.fibers != null && m.fibers.pending { byte_settle(m, run); }
+}
+
+// Where a run has failed. A trap says itself which place it means, and a package doesn't have the
+// source with that place, only the trap.
+export fn bytecode_engine_place(run: ByteRun*, place: usize): usize { return run.keeps_place ? run.failed_at : place; }
+
+// Where the source has this instruction.
+fn byte_place(entry: ByteEntry*, here: ByteOp*): usize {
+    var body = &entry.function.body;
+    var op = (bits(usize, here) - bits(usize, body.ops)) / sizeof(ByteOp);
+    var first: u32 = 0; var end = body.source_count;
+    while first < end {
+        var middle = first + (end - first) / 2;
+        if convert(usize, body.sources[middle].op) <= op { first = middle + 1; } else { end = middle; }
+    }
+    return bytecode_place(entry.function.entity, first == 0 ? 0 : body.sources[first - 1].place);
+}
+
+fn byte_text(m: IMState*, entry: ByteEntry*, number: u32): u64 {
+    var text = &entry.function.body.texts[number];
+    var address = im_read_uncached(m, text.entity, sem_get(text.entity), 0);
+    if address != 0 { address += text.offset; entry.texts[number] = address; }
+    return address;
+}
+fn byte_type_value(m: IMState*, run: ByteRun*, value: ByteType*): u64 {
+    var type = run.types[convert(u32, value.scalar)];
+    type.pointers = convert(u32, value.pointers); type.record = value.record; type.denied_arithmetic = value.denied;
+    var reference = type_object_index_intern(&m.type_values, m.budget, &type);
+    if reference == 0 { byte_stored(m, m.type_values.error); im_fail(m, "Cannot allocate interpreter type storage", 0); }
+    return reference;
+}
+// A division by 0 or -1.
+fn byte_divide(m: IMState*, value: u64, by: u64, quotient: bool, width: u32): u64 {
+    var mask = maxof(u64) >> convert(u64, 64 - width);
+    if by == 0 { im_fail(m, "Division by zero", 0); return 0; }
+    if value == (mask >> 1) + 1 { im_fail(m, "Signed division overflow", 0); return 0; }
+    return quotient ? (0 - value) & mask : 0;
+}
+fn byte_allocate(m: IMState*, count: u64, size: u64, mask: u64, again: bool, old: u64): u64 {
+    var most = mask < convert(u64, maxof(usize)) ? mask : convert(u64, maxof(usize));
+    if count > most / size { return 0; }
+    var bytes = convert(usize, count * size);
+    return again ? interpreter_reallocate(m, old, bytes) : interpreter_allocate(m, bytes);
+}
+
+// A load or store that the fast way refuses.
+fn byte_access(m: IMState*, run: ByteRun*, op: ByteOp*): void {
+    var thread = &run.thread;
+    var r = thread.window;
+    var load = convert(u32, op.code) < convert(u32, ByteCode.Store8);
+    var which = convert(u32, op.code) - convert(u32, load ? ByteCode.Load8 : ByteCode.Store8);
+    if which >= 16 { im_fail(m, "This bytecode has an unknown instruction", 0); return; }
+    var size = convert(usize, 1) << convert(usize, which & 3);
+    var address = which < 4 ? r[op.b] + op.c : which < 8 ? thread.base + bytecode_wide(*op)
+        : which < 12 ? convert(u64, InterpreterRootBase) + bytecode_wide(*op) : r[op.b] + r[op.c] * convert(u64, size);
+    address &= run.pointer_mask;
+    if load { r[op.a] = im_load_size(m, address, size, 0); }
+    else { im_write_size(m, address, r[op.a], size, 0); }
+}
+
+// Whether a value can be called with this signature.
+fn byte_callable(m: IMState*, run: ByteRun*, number: u64, signature: u32): bool {
+    var entry = run.thread.entry;
+    if number == 0 { im_fail(m, "Cannot call a null function", 0); return false; }
+    if number >= convert(u64, run.entries.length) || run.entries.data[convert(usize, number)].function == null { im_fail(m, "Invalid function reference", 0); return false; }
+    var last = &entry.matched[signature];
+    if *last == number { return true; }
+    var type = run.types[convert(u32, OpClass.Function)];
+    type.record = entry.function.body.signatures[signature];
+    if !im_function_matches(run.entries.data[convert(usize, number)].function.entity, &type) { im_fail(m, "Function reference signature mismatch", 0); return false; }
+    *last = convert(u32, number);
+    return true;
+}
+
+fn byte_call(m: IMState*, run: ByteRun*, number: u32, op: ByteOp*, here: ByteOp*): void {
+    var thread = &run.thread;
+    var callee = &run.entries.data[number];
+    if callee.ops == null { byte_call_host(m, run, callee, op, here); return; }
+    var stack = thread.base + thread.entry.frame_bytes;
+    var limit = convert(u64, im_stack_limit(m));
+    if thread.depth >= run.frame_limit || stack > limit || callee.frame_bytes > limit - stack { im_fail(m, "Tower call stack limit exceeded", 0); return; }
+    byte_enter(m, thread, callee, byte_window(thread) + bytecode_wide(*op), stack, convert(u32, op.a));
+}
+// The number of the running call's first register.
+fn byte_window(thread: ByteThread*): usize { return (bits(usize, thread.window) - bits(usize, thread.registers.data)) / sizeof(u64); }
+// Begins a call. The one that runs now waits below it.
+fn byte_enter(m: IMState*, thread: ByteThread*, callee: ByteEntry*, window: usize, stack: u64, result: u32): bool {
+    if thread.depth == thread.frames.capacity {
+        var wanted = thread.depth == 0 ? ByteFirstFrames : thread.depth + 1;
+        thread.frames.length = thread.depth;
+        if !byte_stored(m, thread.frames.reserve_result(m.budget, wanted)) { im_fail(m, "Cannot allocate Fast interpreter call frames", 0); return false; }
+    }
+    if !byte_widen(m, thread, window + callee.room / sizeof(u64)) { im_fail(m, "Cannot allocate Fast interpreter registers", 0); return false; }
+    thread.frames.data[thread.depth] = {here: thread.here, window: thread.window, entry: thread.entry, base: thread.base, result: result};
+    thread.depth++;
+    thread.here = callee.ops; thread.window = thread.registers.data + window; thread.entry = callee; thread.base = stack;
+    return true;
+}
+fn byte_leave(thread: ByteThread*): u32 {
+    thread.depth--;
+    var frame = &thread.frames.data[thread.depth];
+    thread.here = frame.here; thread.window = frame.window; thread.entry = frame.entry; thread.base = frame.base;
+    return frame.result;
+}
+// Room for so many registers. All windows move along.
+fn byte_widen(m: IMState*, thread: ByteThread*, count: usize): bool {
+    if count <= thread.registers.capacity { return true; }
+    var old = bits(usize, thread.registers.data);
+    if !byte_stored(m, thread.registers.reserve_result(m.budget, count)) { return false; }
+    thread.registers.length = thread.registers.capacity;
+    var moved = bits(usize, thread.registers.data) - old;   // Wraps around.
+    thread.window = bits(u64*, bits(usize, thread.window) + moved);
+    for (var i: usize = 0 .. thread.depth) { var frame = &thread.frames.data[i]; frame.window = bits(u64*, bits(usize, frame.window) + moved); }
+    return true;
+}
+
+// The program's end, or that of one of its threads, or a return that the fast way can't do.
+fn byte_return(m: IMState*, run: ByteRun*, value: u64, gives: bool): void {
+    var thread = &run.thread;
+    m.stack = convert(usize, thread.base);
+    if thread.depth > run.floor {
+        var result = byte_leave(thread);
+        if gives { thread.window[result] = value; }
+    } else if m.fibers != null && m.fibers.loaded > 1 {
+        if !im_fibers_finish(m.fibers, m.budget) { im_fail(m, "Cannot schedule a guest thread", 0); }
+    } else {
+        m.entry_result = value;
+        m.done = true;
+        if m.fibers != null { m.fibers.main_done = true; }
+    }
+}
+
+fn byte_call_host(m: IMState*, run: ByteRun*, callee: ByteEntry*, op: ByteOp*, here: ByteOp*): void {
+    var node = callee.function.entity;
+    var n = sem_get(node);
+    var arguments = run.thread.window + bytecode_wide(*op);
+    var value: u64;
+    if callee.sync != IMSyncOp.None && m.host == null { value = byte_sync(m, run, callee, n, arguments, byte_place(run.thread.entry, here)); }
+    else if !im_has_foreign(m) { im_missing_foreign(m, node, 0); return; }
+    else {
+        value = im_foreign(m, node, arguments, n.parameters.length);
+        if m.failed { run.keeps_place = true; }
+    }
+    if n.type.scalar != SVoid || n.type.pointers != 0 { run.thread.window[op.a] = value & semantic_mask(&n.type); }
+}
+
+// ---- Threads of the program
+
+fn byte_sync(m: IMState*, run: ByteRun*, callee: ByteEntry*, n: FoundationNode*, arguments: u64*, place: usize): u64 {
+    var problem: u8* = null;
+    var started: void* = null;
+    var number: usize = 0;
+    if callee.sync == IMSyncOp.ThreadStart {
+        if arguments[1] == 0 { problem = "Cannot call a null function"; }
+        else if arguments[1] >= convert(u64, run.entries.length) || run.entries.data[convert(usize, arguments[1])].function == null { problem = "Invalid function reference"; }
+        else {
+            number = convert(usize, arguments[1]);
+            var entry = &run.entries.data[number];
+            started = entry.function.entity;
+            if entry.ops == null || entry.function.body.parameter_count != 1 || !im_function_matches(started, &sem_get(n.parameters.data[1]).type) { problem = "Function reference signature mismatch"; }
+        }
+    }
+    var status: u8 = 0;
+    var value = im_sync_call(m, callee.function.entity, callee.sync, arguments, null, n.parameters.length, started, number, place, &problem, &status);
+    if status == IMSyncFailed { im_fail(m, "Cannot allocate guest thread state", place); }
+    if status == IMSyncFault { im_guest_fault(m, problem, place); }
+    return value;
+}
+
+// Goes on with the thread that the scheduler chooses. Without one, every thread waits.
+fn byte_settle(m: IMState*, run: ByteRun*): void {
+    var k = m.fibers;
+    k.pending = false;
+    if k.main_done { return; }
+    var next = im_fibers_target(k, m.budget);
+    if next == k.loaded { return; }
+    m.done = true;   // Unless a thread goes on.
+    if !byte_exchange(m, run, k.loaded) { im_fail(m, "Cannot retain a guest thread", k.offset); return; }
+    im_fiber_at(k, k.loaded).stack = m.stack;
+    k.loaded = 0;
+    if next == 0 {
+        im_fail(m, k.ready.length != 0 ? "Cannot schedule a guest thread" : "Every guest thread is waiting: the program deadlocks", k.offset);
+        return;
+    }
+    if !byte_exchange(m, run, next) { im_fail(m, "Cannot retain a guest thread", k.offset); return; }
+    var fiber = im_fiber_at(k, next);
+    m.stack = fiber.stack; m.stack_limit = fiber.limit;
+    k.loaded = next;
+    if !fiber.started {
+        fiber.started = true;
+        var entry = &run.entries.data[fiber.function];
+        if entry.frame_bytes > convert(u64, fiber.limit - fiber.floor) { im_fail(m, "Tower call stack limit exceeded", fiber.offset); return; }
+        if !byte_enter_thread(m, run, entry, convert(u64, fiber.floor), fiber.offset) { return; }
+        run.thread.window[0] = fiber.argument;
+    }
+    m.done = false;
+}
+// Exchanges the running thread with the one that is kept under this number.
+fn byte_exchange(m: IMState*, run: ByteRun*, number: usize): bool {
+    while run.waiting.length <= number {
+        if !byte_stored(m, run.waiting.push_result(m.budget, default)) { return false; }
+    }
+    var kept = run.waiting.data[number];
+    run.waiting.data[number] = run.thread;
+    run.thread = kept;
+    return true;
+}

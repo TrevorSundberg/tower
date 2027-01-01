@@ -71,6 +71,9 @@ fn lean_checker(check: Check*): void {
     step(check, {name: "proofs/an export without the theorem", with: "IN={export}", status: 1,
         run: "{build}/proofs/check-lean{exe} --require-theorems Loan.checked Loan.assumed",
         shows: "Loan.assumed\nLean logic rejected at line 19 after 5 declarations (missing required theorem)", ..default});
+    // It defines Nat.add as always 0. A checker that adds by itself lets it prove False.
+    step(check, {name: "proofs/an export with a wrong Nat.add", with: "IN={scaffolding}/tests/lean_wrong_add.ndjson", status: 1,
+        run: "{build}/proofs/check-lean{exe}", shows: "Lean logic rejected at line 89 after 9 declarations (declaration type mismatch)", ..default});
     step(check, {name: "proofs/numbers of any size",
         run: "{tower} --test {scaffolding}/library/naturals_test.tower --jobs 1 --test-details --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower",
         reads: "{scaffolding}/library", shows: "6 tests passed for {scaffolding}/library/naturals_test.tower", ..default});

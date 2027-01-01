@@ -1,0 +1,32 @@
+import tower;
+import common;
+
+// Sizes and places in memory. They depend on the size of a pointer, so this program has two
+// outputs.
+struct Small { a: u8; b: i64; c: void*; }
+struct Mixed { a: u8; b: u16; c: Small; d: bool; e: f32; f: u8[3]; }
+struct Aligned { a: u8; b: u32 align(16); c: u8; }
+print(sizeof(usize)); print(sizeof(void*)); print(sizeof(Small)); print(alignof(Small)); print(sizeof(Mixed)); print(alignof(Mixed)); print(sizeof(Aligned)); print(alignof(Aligned));
+print(sizeof(Small[3])); print(sizeof(function(void)));
+
+fn offset(start: void*, place: void*): usize { return bits(usize, place) - bits(usize, start); }
+var mixed: Mixed[2] = default;
+print(offset(&mixed[0], &mixed[0].b)); print(offset(&mixed[0], &mixed[0].c)); print(offset(&mixed[0], &mixed[0].c.b)); print(offset(&mixed[0], &mixed[0].c.c));
+print(offset(&mixed[0], &mixed[0].d)); print(offset(&mixed[0], &mixed[0].e)); print(offset(&mixed[0], &mixed[0].f[2])); print(offset(&mixed[0], &mixed[1]));
+var aligned: Aligned = default; print(offset(&aligned, &aligned.b)); print(bits(usize, &aligned) % 16); print(bits(usize, &mixed[1].c) % alignof(Small));
+
+mixed[1].c.b = -3; mixed[1].c.c = &mixed[0]; var place = &mixed[1].c.b;
+print(*place); print(mixed[1].c.c == &mixed[0]); print(mixed[0].c.b);
+
+// Every operation on numbers of this size.
+fn sizes(a: usize, b: usize, sum: Sum*): void {
+    sum.any(a + b); sum.any(a - b); sum.any(a * b); sum.any(a & b); sum.any(a | b); sum.any(a ^ b);
+    if b != 0 { sum.any(a / b); sum.any(a % b); }
+    sum.any(a == b); sum.any(a < b); sum.any(a <= b); sum.any(a > b); sum.any(a >= b);
+}
+var counted: Sum = default; var counts: usize[18]; edges(usize, &counts[0]);
+foreach (var &count in &counts) { foreach (var &other in &counts) { sizes(*count, *other, &counted); } }
+show("usize", counted.value);
+
+var nowhere: u8* = null; print(nowhere); print(bits(u8*, convert(usize, hidden(4096)))); print(bits(usize, nowhere) - 1); print(maxof(usize));
+print(convert(usize, hidden(4294967295)) + 1); print(convert(u64, convert(usize, hidden(4294967295))) * 2);

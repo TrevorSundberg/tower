@@ -126,10 +126,10 @@ fn frontend_revision_create(rules: SyntaxRuleView*, count: usize, tokens: void**
     }
     *revision = default;
     revision.references = 1;
-    revision.any_view = { name: "", name_length: 0, alternatives: null, count: 0, grammar: revision };
     // One names buffer and one retained-alternative buffer for the revision.
     // Rule views borrow these stable allocations; nothing grows after linking.
-    var names: usize = 0;
+    // The names begin with the empty one of any_view.
+    var names: usize = 1;
     var alternatives: usize = 0;
     var ok: bool = true;
     var i: usize = 0;
@@ -155,6 +155,10 @@ fn frontend_revision_create(rules: SyntaxRuleView*, count: usize, tokens: void**
     ok &&= revision.rules.reserve(count);
     ok &&= revision.names.reserve(names);
     ok &&= revision.alternatives.reserve(alternatives);
+    if ok {
+        revision.names.push(0);
+        revision.any_view = {name: revision.names.data, name_length: 0, alternatives: null, count: 0, grammar: revision};
+    }
     i = 0;
     loop {
         if !ok {

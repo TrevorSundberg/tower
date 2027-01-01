@@ -12,8 +12,6 @@ import package_paths_posix;
 import .compiler.module_read_status;
 import .compiler.semantic_program_types;
 import .compiler.execution_session;
-import .compiler.execution_history;
-import .compiler.fast_interpreter_types;
 import .compiler.interpreter_types;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
@@ -51,6 +49,9 @@ extern fn tower_atomic_store_release_u32(address: u32*, value: u32): void;
 extern fn tower_atomic_compare_exchange_acq_rel_u32(address: u32*, prior: u32, desired: u32): u32;
 extern fn tower_atomic_relax(): void;
 extern fn semantic_size(type: FoundationType*): usize;
+extern fn bytecode_engine_create_functions(m: IMState*, functions: void**, count: usize): void*;
+extern fn bytecode_engine_call(m: IMState*, run: void*, function: void*, arguments: u64*): void;
+extern fn bytecode_engine_outside(run: void*, number: usize): void*;
 extern fn file_watch_sleep(milliseconds: i32): void;
 extern fn semantic_aggregate(type: FoundationType*): bool;
 
@@ -63,12 +64,12 @@ var DynamicFirstLookMilliseconds: i32 = 20;
 var DynamicReportLookMilliseconds: i32 = 160;
 var DynamicLastLookMilliseconds: i32 = 5120;
 var DynamicNanosecondsPerMillisecond: u64 = 1000000;
-// Each nested Fast call on a thread gets its own frame stack. Calls nest as
-// deep as it holds, up to 65,536 calls as native code roughly does, not only
-// the interpreter's 127.
+// Calls in Fast nest as deep as this stack holds, up to 65,536 calls as native
+// code roughly does, not only the interpreter's 127. Fast and native code can
+// call each other so many times before one of them returns.
 var DynamicFastStackBytes: usize = 1048576;
 var DynamicFastFrameLimit: usize = 65536;
-var DynamicFastDepthLimit: u32 = 8;
+var DynamicFastDepthLimit: u32 = 128;
 var DynamicFastBudgetBytes: usize = 268435456;
 // The C ABI calls a foreign function with up to this many integer-class arguments.
 var DynamicForeignArguments: usize = 6;
@@ -80,22 +81,24 @@ enum DynamicTier: u8 { All, Fast, Native }
 // indirect call takes on every target, including WebAssembly.
 struct DynamicSymbol { name: u8*; address: void*; }
 
-// One version's Fast programs. It owns a private budget for their storage and
+// The functions of one version, ready to run in Fast. It owns a private budget for their storage and
 // for the sessions that run them. Its generation stays alive while any row
 // names it: a root parks a generation it moves past until then.
 struct DynamicFast {
     generation: DynamicGeneration*;
     budget: WorkBudget;
+    host: IMHostMemory;
+    run: void*; // What bytecode_engine_create_functions has made
     entries: ByteBuffer; // DynamicFastEntry records
     globals: ByteBuffer; // DynamicFastGlobal records
     literals: ByteBuffer; // DynamicFastLiteral records; never freed
     live: usize; // Table rows that still name this version.
 }
-struct DynamicFastEntry { ordinal: usize; function: void*; prepared: FMState*; thunk: void*; slot: void**; }
+struct DynamicFastEntry { ordinal: usize; function: void*; thunk: void*; slot: void**; }
 struct DynamicFastGlobal { offset: usize; size: usize; address: u64; }
 struct DynamicFastLiteral { node: void*; address: u64; }
-// The Fast program each thunk runs, by manifest function ordinal.
-struct DynamicFastRow { fast: DynamicFast*; function: void*; prepared: FMState*; }
+// The function that each thunk runs, by manifest function ordinal.
+struct DynamicFastRow { fast: DynamicFast*; function: void*; }
 
 // One dynamic module: its compiler session and the generation that runs.
 // Stable storage: a compile reads the root's load in place. native is true
@@ -158,7 +161,8 @@ struct DynamicRuntime {
     started: u32; // Set when the worker installed its first compile, or failed.
     publications: u32; // Updated before every slot store; see dynamic_publish.
     rows: ByteBuffer; // DynamicFastRow per manifest function, under lock
-    stacks: ByteBuffer; // One u8* frame stack per nesting depth, under lock
+    stack: u8*; // The memory of the variables of Fast calls, made for the first one. Under lock
+    running: IMState*; // The Fast call that waits for the native code it has called. Under lock
     parked: vector(void*); // DynamicGeneration* a Fast row still runs, under lock
 }
 
@@ -430,15 +434,22 @@ fn dynamic_plan_for(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneratio
     return false;
 }
 
+// How long the compile took. Most of it goes to the grammar files, and only an edit of those reads
+// them again.
+fn dynamic_compile_text(detail: ByteBuffer*, g: DynamicGeneration*, milliseconds: u64): bool {
+    return driver_text(detail, "compile ") && host_json_unsigned(detail, milliseconds) && driver_text(detail, " ms")
+        && (!g.read_language || driver_text(detail, " with the grammar files"));
+}
+
 // Report native code that now runs: the edit's first code, the native code
 // that follows Fast, or optimized code.
-fn dynamic_build_report(rt: DynamicRuntime*, key: u8*, step: DynamicStep, compile_ms: u64, code_ms: u64): void {
+fn dynamic_build_report(rt: DynamicRuntime*, key: u8*, g: DynamicGeneration*, step: DynamicStep, compile_ms: u64, code_ms: u64): void {
     if step == DynamicStep.Reload {
         dynamic_count(&rt.status.native);
         dynamic_count(&rt.status.reloads);
         var detail: ByteBuffer = default;
         defer bytes_dispose(&detail);
-        if driver_text(&detail, " (native code; compile ") && host_json_unsigned(&detail, compile_ms) && driver_text(&detail, " ms, code ")
+        if driver_text(&detail, " (native code; ") && dynamic_compile_text(&detail, g, compile_ms) && driver_text(&detail, ", code ")
             && host_json_unsigned(&detail, code_ms) && driver_text(&detail, " ms)") && host_text_terminate(&detail) {
             dynamic_report(rt, false, key, "reloaded", compile_ms + code_ms, detail.data);
         }
@@ -542,10 +553,7 @@ fn dynamic_fast_foreign(session: ExecutionSession*, node: void*, arguments: u64*
 }
 
 fn dynamic_fast_retire(rt: DynamicRuntime*, fast: DynamicFast*): void {
-    var entries = bits(DynamicFastEntry*, fast.entries.data);
-    for (var i: usize = 0; i < fast.entries.length / sizeof(DynamicFastEntry); i++) {
-        fast_interpreter_dispose(bits(void*, entries[i].prepared));
-    }
+    if fast.run != null { bytecode_engine_dispose(fast.run); }
     bytes_dispose(&fast.entries);
     bytes_dispose(&fast.globals);
     // Literal copies stay: the program may hold their addresses.
@@ -561,7 +569,7 @@ fn dynamic_fast_retire(rt: DynamicRuntime*, fast: DynamicFast*): void {
     free(fast);
 }
 
-// Fast programs for the generation's entries, or null when this version cannot
+// The generation's entries for Fast, or null when this version cannot
 // run in Fast. Runs on the worker under the runtime lock.
 fn dynamic_fast_prepare(rt: DynamicRuntime*, g: DynamicGeneration*): DynamicFast* {
     var plan = &g.plan;
@@ -586,6 +594,8 @@ fn dynamic_fast_prepare(rt: DynamicRuntime*, g: DynamicGeneration*): DynamicFast
     }
     var name: ByteBuffer = default;
     defer bytes_dispose(&name);
+    var functions: vector(void*) = default;
+    defer vector_dispose(&functions);
     for (var i: usize = 0; ok && i < plan.backend.function_count; i++) {
         // The host's thunk for this function, if its signature has one.
         var slot_name = dynamic_texts(&plan.slots)[i];
@@ -593,21 +603,28 @@ fn dynamic_fast_prepare(rt: DynamicRuntime*, g: DynamicGeneration*): DynamicFast
         ok = driver_text(&name, "tower.dynamic.fast.") && driver_text(&name, slot_name + strlen("tower.dynamic.slot.")) && host_text_terminate(&name);
         var thunk = ok ? dynamic_lookup(rt, name.data) : null;
         if thunk == null { continue; }
-        var function = plan.backend.functions[i].entity;
-        var failure: FMPreparationError = default;
-        var prepared = fast_interpreter_prepare(function, convert(usize, sem_get(function).type.pointer_bytes), &fast.budget, &failure);
-        if prepared == null { ok = false; break; }
-        var entry: DynamicFastEntry = { ordinal: bits(usize*, plan.ordinals.data)[i], function: function, prepared: prepared,
+        var entry: DynamicFastEntry = { ordinal: bits(usize*, plan.ordinals.data)[i], function: plan.backend.functions[i].entity,
             thunk: thunk, slot: bits(void**, dynamic_lookup(rt, slot_name)) };
-        ok = entry.slot != null && bytes_append(&fast.entries, bits(u8*, &entry), sizeof(DynamicFastEntry));
-        if !ok { fast_interpreter_dispose(bits(void*, prepared)); break; }
-        // Every foreign function it can reach must have a C ABI Fast can make.
-        foreach (var &reached in &prepared.functions) {
-            if sem_get(reached.node).external && !dynamic_foreign_supported(reached.node) { ok = false; }
-        }
+        ok = entry.slot != null && bytes_append(&fast.entries, bits(u8*, &entry), sizeof(DynamicFastEntry)) && vector_push(&functions, entry.function);
     }
-    if !ok || fast.entries.length == 0 { dynamic_fast_retire(rt, fast); return null; }
-    return fast;
+    if ok && functions.length != 0 {
+        fast.host = { frame_limit: DynamicFastFrameLimit, context: bits(void*, fast),
+            global: dynamic_fast_global, literal: dynamic_fast_literal, allocate: dynamic_fast_allocate,
+            release: dynamic_fast_release, reallocate: dynamic_fast_reallocate, ..default };
+        var session: ExecutionSession = default;
+        session.program.pointer_bytes = program.pointer_bytes;
+        session.machine.host = &fast.host;
+        session.machine.budget = &fast.budget;
+        fast.run = bytecode_engine_create_functions(&session.machine, functions.data, functions.length);
+        execution_session_close(&session);
+    }
+    if fast.run == null { dynamic_fast_retire(rt, fast); return null; }
+    // Every foreign function they can reach must have a C ABI Fast can make.
+    for (var i: usize = 0; ; i++) {
+        var reached = bytecode_engine_outside(fast.run, i);
+        if reached == null { return fast; }
+        if !dynamic_foreign_supported(reached) { dynamic_fast_retire(rt, fast); return null; }
+    }
 }
 
 // Point the slots at the version's Fast thunks. Retire versions no row names.
@@ -620,7 +637,7 @@ fn dynamic_fast_install(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGener
     for (var i: usize = 0; i < count; i++) {
         var row = &rows[entries[i].ordinal];
         var old = row.fast;
-        *row = { fast: fast, function: entries[i].function, prepared: entries[i].prepared };
+        *row = { fast: fast, function: entries[i].function };
         fast.live++;
         if old != null {
             old.live--;
@@ -633,18 +650,6 @@ fn dynamic_fast_install(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGener
     return true;
 }
 
-// The frame stack for a Fast call at this nesting depth, made on first use.
-fn dynamic_fast_stack(rt: DynamicRuntime*, depth: u32): u8* {
-    var index = convert(usize, depth - 1);
-    while rt.stacks.length / sizeof(u8*) <= index {
-        var empty: u8* = null;
-        if !bytes_append(&rt.stacks, bits(u8*, &empty), sizeof(u8*)) { return null; }
-    }
-    var stacks = bits(u8**, rt.stacks.data);
-    if stacks[index] == null { stacks[index] = alloc(u8, DynamicFastStackBytes); }
-    return stacks[index];
-}
-
 // Every Fast thunk lands here: run function `index`'s current Fast program on
 // the program's memory with arguments as raw words, and return its result word.
 export fn tower_dynamic_fast_call(runtime: void*, index: u32, arguments: u64*, result: u64*): void {
@@ -653,33 +658,24 @@ export fn tower_dynamic_fast_call(runtime: void*, index: u32, arguments: u64*, r
     dynamic_lock(rt);
     defer dynamic_unlock(rt);
     var row = bits(DynamicFastRow*, rt.rows.data)[convert(usize, index)];
-    var stack = rt.depth <= DynamicFastDepthLimit ? dynamic_fast_stack(rt, rt.depth) : null;
-    if row.prepared == null || stack == null {
+    if rt.stack == null { rt.stack = alloc(u8, DynamicFastStackBytes); }
+    if row.fast == null || rt.stack == null || rt.depth > DynamicFastDepthLimit {
         driver_error("Dynamic import: Fast call unavailable", "");
         return;
     }
-    var function = sem_get(row.function);
-    var base = bits(usize, stack);
-    var host: IMHostMemory = { stack_end: base + DynamicFastStackBytes, frame_limit: DynamicFastFrameLimit, context: bits(void*, row.fast),
-        global: dynamic_fast_global, literal: dynamic_fast_literal, allocate: dynamic_fast_allocate,
-        release: dynamic_fast_release, reallocate: dynamic_fast_reallocate };
     var run: ExecutionSession = default;
-    // The version owns the function; this call borrows it.
-    defer { run.program.root = null; execution_session_close(&run); }
-    run.program.root = row.function;
-    run.program.pointer_bytes = function.type.pointer_bytes;
-    run.machine.stack = base;
-    run.machine.host = &host;
+    defer execution_session_close(&run);
+    // Its variables lie behind those of the Fast call that waits for this one.
+    var below = rt.running;
+    run.machine.stack = below == null ? bits(usize, rt.stack) : below.stack;
+    run.machine.stack_limit = bits(usize, rt.stack) + DynamicFastStackBytes;
+    run.machine.host = &row.fast.host;
     run.machine.budget = &row.fast.budget;
     run.foreign_call = dynamic_fast_foreign;
     run.write_output = dynamic_fast_output;
-    if execution_session_start(&run) {
-        for (var i: usize = 0; i < function.parameters.length; i++) {
-            var parameter = sem_get(function.parameters.data[i]);
-            interpreter_write(&run.machine, convert(u64, base + parameter.byte_offset), arguments[i], &parameter.type, parameter.start);
-        }
-        fast_interpreter_invoke(&run.machine, row.prepared, ~convert(usize, 0));
-    }
+    rt.running = &run.machine;
+    bytecode_engine_call(&run.machine, row.fast.run, row.function, arguments);
+    rt.running = below;
     driver_execution_flush(&run);
     if run.machine.failed || !run.machine.done {
         driver_error("Dynamic import failed in Fast: ", run.error.length != 0 ? run.error.data : "unknown failure");
@@ -757,7 +753,7 @@ fn dynamic_refresh(rt: DynamicRuntime*, root: DynamicRoot*, first: bool): void {
             dynamic_count(&rt.status.reloads);
             var detail: ByteBuffer = default;
             defer bytes_dispose(&detail);
-            if driver_text(&detail, " (Fast interpreter; compile ") && host_json_unsigned(&detail, compile_ms) && driver_text(&detail, " ms)")
+            if driver_text(&detail, " (Fast interpreter; ") && dynamic_compile_text(&detail, g, compile_ms) && driver_text(&detail, ")")
                 && host_text_terminate(&detail) {
                 dynamic_report(rt, false, root.key.data, "reloaded", compile_ms + dynamic_milliseconds(fast_started), detail.data);
             }

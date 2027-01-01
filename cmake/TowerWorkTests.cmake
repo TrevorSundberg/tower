@@ -214,7 +214,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
       --link "${host_work_dispatch_OBJECT}" --link "-Wl,--export-dynamic-symbol=work_thread_entry")
     tower_native_test_selections(work-order work_order "15 tests" "1 test"
       ${work_guest_args} --link "${work_allocator}")
-    tower_work_native_selections(entity-component-layout entity_component_layout "9 tests" "4 tests" ${work_guest_args})
+    tower_work_native_selections(entity-component-layout entity_component_layout "10 tests" "5 tests" ${work_guest_args})
     # The component-budget owner also selects the five work-budget declarations.
     tower_work_native_selections(entity-component-budget entity_component_budget_fixture "7 tests" "2 tests"
       ${entity_success} ${work_guest_args} ${work_transport} --link "-Wl,--export-dynamic-symbol=work_thread_entry")
@@ -245,7 +245,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_work_native_selections(work-buffer-shared work_buffer_shared_fixture "8 tests" "3 tests" ${work_guest_args} ${work_transport})
     tower_work_native_selections(work-schedule-budget work_schedule_budget_fixture "20 tests" "6 tests" ${work_guest_args} ${work_transport})
     # The attachment owner also discovers the five work-budget tests.
-    tower_work_native_selections(entity-attach-leases entity_attach_leases "7 tests" "2 tests" ${work_guest_args})
+    tower_work_native_selections(entity-attach-leases entity_attach_leases "9 tests" "4 tests" ${work_guest_args})
     set(affinity_oracle "${CMAKE_CURRENT_BINARY_DIR}/work_linux_affinity_faults.stdout")
     file(GENERATE OUTPUT "${affinity_oracle}" CONTENT "412\n544\n0\n")
     add_custom_target(tower-affinity-test-support DEPENDS tower-work-native-test-support)

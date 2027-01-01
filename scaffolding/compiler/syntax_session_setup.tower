@@ -140,10 +140,15 @@ export fn syntax_session_open_result(world: void*, environment: void*, source: u
     return value;
 }
 
+// Which step had no memory left is nothing that a user can act on.
+fn syntax_resource_text(error: WorkBudgetError): u8* {
+    return error == WorkBudgetError.Capacity || error == WorkBudgetError.Memory ? "Not enough memory to read the program" : "Unable to acquire syntax resources";
+}
+
 export fn syntax_get_error(opaque: void*): u8* {
     var value = bits(SyntaxSession*, opaque);
     if value.error.length == 0 && value.error_fallback != null && value.error_fallback[0] != 0 { return value.error_fallback; }
-    if value.resource_error != WorkBudgetError.None && value.error.length == 0 { return "Unable to acquire syntax resources"; }
+    if value.resource_error != WorkBudgetError.None && value.error.length == 0 { return syntax_resource_text(value.resource_error); }
     return value.error.data ?? "";
 }
 
@@ -175,7 +180,7 @@ export fn syntax_baseline_install(world: void*, environment: void*, source: u8*,
     syntax_read_import(bits(void*, session));
     if session.error.length != 0 || session.resource_error != WorkBudgetError.None {
         diagnostic.resource_error = session.resource_error;
-        if session.resource_error != WorkBudgetError.None { diagnostic.fallback = session.error_fallback ?? "Unable to acquire syntax resources"; }
+        if session.resource_error != WorkBudgetError.None { diagnostic.fallback = session.error_fallback ?? syntax_resource_text(session.resource_error); }
         // Transfer the diagnostic owner before destroying its session.
         syntax_version_diagnostic_dispose(diagnostic);
         diagnostic.text = {data: session.error.data, length: session.error.length, capacity: session.error.capacity};

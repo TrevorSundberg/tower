@@ -1,0 +1,483 @@
+import tower;
+import engine_runs;
+import execution_transcript;
+import .backend.codegen_types;
+import .backend.linker_wasi;
+import .compiler.component_kinds;
+import .compiler.execution_package;
+import .compiler.execution_profiles;
+import .compiler.execution_session;
+import .compiler.format_types;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.frontend_revision_types;
+import .compiler.interpreter_types;
+import .compiler.semantic_program_types;
+import .host.driver_api;
+import .host.driver_codegen_policy;
+import .host.driver_execution;
+import .host.driver_link;
+import .host.driver_paths;
+import .host.driver_platform;
+import .host.driver_request;
+import .host.driver_support;
+import .host.driver_types;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.child_process;
+import .library.file_system;
+import .library.text_builder;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import .tools.wasm_count;
+
+// Runs a program on every engine that Tower has, where it must do the same, and lists the code
+// that the compiler makes of it for every target. The judge is the evaluator in
+// compiler/foundation_meaning.tower, which shares no code with the others.
+//
+//     engines SOURCES RUNTIMES NAME.tower NAME.tsv
+//
+// SOURCES has the language and its library, and RUNTIMES is the folder of a compiler with targets/.
+// engine_runs.tower explains NAME.expected beside the program, which says what it has to do. NAME.tsv
+// gets the list of the code, for engines_list.tower. Beside it the program writes
+//     NAME-LEVEL.wasm          modules, and what they have to do, for engines.mjs. Modules of
+//     NAME.runs                programs whose instructions are counted count them
+//     NAME-linux-CPU-LEVEL.o   for engines_linux.tower
+
+// A target for which the compiler writes code, the size of its pointers, and whether it is also in
+// the list of a program to which that size does not matter.
+struct EngineTarget { name: u8*; triple: u8*; width: u32; always: bool; }
+// A line of the list: how much code at level 0 and at level 2, and its digest.
+struct EngineCode { target: u8*; levels: u8*[2]; }
+
+struct Engines {
+    name: u8*;                  // of the program, without folder and ending
+    source: u8*;
+    sources: u8*;
+    runtimes: u8*;
+    list: u8*;                  // NAME.tsv
+    own: u8*;                   // the triple of this computer
+    known: ByteBuffer;          // the .expected file
+    runs: EngineRuns;
+    options: DriverOptions;
+    request: DriverRequest;
+    code: vector(EngineCode);
+    uses: u64[16];              // see note_uses
+    engines: usize;             // how many ran the program
+    steps: u64;                 // of the run before the one that is counted
+}
+
+extern fn exit(status: i32): void;
+extern fn puts(text: u8*): i32;
+extern fn compiler_world_store(world: void*): void*;
+extern fn compiler_world_work_budget(world: void*): WorkBudget*;
+extern fn entity_create(store: void*): void*;
+extern fn frontend_modules_source_location(modules: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
+extern fn frontend_modules_set_target_simd128(modules: void*, value: bool): void;
+extern fn dynamic_native_target(): u8*;
+extern fn check_foundation_meaning(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void;
+extern fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): void;
+
+// More steps than any program of this folder takes, so that one without end does not hang.
+var EngineSteps: usize = 400000000;
+
+fn stop(problem: u8*, detail: u8*): void { driver_error(problem, detail); exit(1); }
+fn need(ok: bool, problem: u8*, detail: u8*): void { if !ok { stop(problem, detail); } }
+fn line_of(line: TextBuilder*): u8* { return line.c_text() ?? "Out of memory"; }
+
+// NAME.tsv with another ending, which the caller disposes.
+fn engine_file(e: Engines*, ending: u8*): TextBuilder {
+    var path: TextBuilder = default;
+    path.text(span_slice(e.list, 0, text_length(e.list) - text_length(".tsv"))).text(ending);
+    return path;
+}
+
+fn span_of_bytes(bytes: ByteBuffer*): ByteSpan { return { data: bytes.data, length: bytes.length }; }
+
+// ---- the interpreters ----
+
+var engine_input: ByteSpan;     // what the running program reads
+var engine_cursor: usize;
+
+fn platform_call(session: ExecutionSession*, node: void*, args: u64*, count: usize, result: u64*): bool {
+    var function = sem_get(node);
+    var read = function.name.data == "platform_read";
+    if count != 3 || (!read && function.name.data != "platform_write") { return false; }
+    *result = ~convert(u64, 0);
+    if read ? args[0] != 0 : args[0] != 1 { return true; }
+    var length = convert(usize, args[2]);
+    var data = interpreter_bytes(&session.machine, args[1], length, function.start);
+    if data == null { return true; }
+    if read {
+        var left = engine_input.length - engine_cursor;
+        if length > left { length = left; }
+        if length != 0 { copy(data, engine_input.data + engine_cursor, length); }
+        engine_cursor += length;
+    } else { execution_session_append(session, data, length); }
+    *result = convert(u64, length);
+    return true;
+}
+
+// The checked program stays, and everything that a run has made goes.
+fn rewind(session: ExecutionSession*): void {
+    if session.bytecode != null { bytecode_engine_dispose(session.bytecode); session.bytecode = null; }
+    var budget = session.machine.budget;
+    interpreter_storage_dispose(&session.machine);
+    session.machine = { budget: budget, stack: InterpreterRootBase, heap: InterpreterStackBytes, ..default };
+    session.output.length = 0; session.error.length = 0; session.started = false;
+    session.foreign_call = platform_call;
+    engine_cursor = 0;
+}
+// One run from the start. The outcome is in the form of an .expected file.
+fn interpreted(e: Engines*, session: ExecutionSession*, run: EngineRun*, fast: bool, modules: void*): TextBuilder {
+    rewind(session);
+    engine_input = run.input;
+    need(fast ? execution_session_fast(session) : execution_session_start(session), "An interpreter does not start: ", session.error.data ?? e.name);
+    for (var steps: usize = 0; !session.machine.done && steps < EngineSteps; steps += 1000000) { execution_session_step(session, 1000000); }
+    var out: TextBuilder = default;
+    out.text({ data: session.output.data, length: session.output.length });
+    if !session.machine.done { out.text("no end\n"); return out; }
+    need(!session.machine.output_truncated, "This program prints too much: ", e.name);
+    if session.machine.failed {
+        var local: usize = 0; var line: usize = 0; var column: usize = 0;
+        var path = frontend_modules_source_location(modules, session.machine.error_offset, &local, &line, &column) ?? e.source;
+        var said: u8* = session.error.data ?? "";
+        var file = path + driver_basename(path); var own = e.source + driver_basename(e.source);
+        out.text("! ");
+        if !span_equal(file, own) { out.text(file).text(":"); }
+        out.format("{}:{} ").value(convert(u64, line)).value(convert(u64, column)).text(said).text("\n");
+    }
+    return out;
+}
+fn interpret(e: Engines*, session: ExecutionSession*, run: EngineRun*, fast: bool, modules: void*, engine: u8*, level: u8*): void {
+    var got = interpreted(e, session, run, fast, modules); defer got.dispose();
+    e.runs.judge(run, engine, level, got.span(), run.wanted);
+}
+
+// A package has a text of its own, and a trap in it names its place there. Everything else has to be
+// as in the program that it was made from, and both interpreters have to name the same place.
+fn interpret_package(e: Engines*, session: ExecutionSession*, run: EngineRun*, modules: void*, slow: u8*, fast: u8*, level: u8*): void {
+    var wanted = without_place(run.wanted, 0, false); var every: TextBuilder = default; defer { wanted.dispose(); every.dispose(); }
+    if slow != null && !run.fast {
+        every = interpreted(e, session, run, false, modules);
+        var plain = without_place(every.span(), 0, false); defer plain.dispose();
+        e.runs.judge(run, slow, level, plain.span(), wanted.span());
+    }
+    var got = interpreted(e, session, run, true, modules); defer got.dispose();
+    if every.buffer.length != 0 { e.runs.judge(run, fast, level, got.span(), every.span()); return; }
+    var plain = without_place(got.span(), 0, false); defer plain.dispose();
+    e.runs.judge(run, fast, level, plain.span(), wanted.span());
+}
+
+// The independent evaluator has to come to the same end as the interpreter, with the same memory.
+// In the first run so does the program as rows of instructions, see execution_rows.tower.
+fn meaning(e: Engines*, session: ExecutionSession*, run: EngineRun*): void {
+    var receipt: ExecutionTranscript = {
+        input: run.input.data, input_length: run.input.length, cursor: engine_cursor,
+        done: session.machine.done, failed: session.machine.failed, result: session.machine.entry_result,
+        truncated: session.machine.output_truncated, output: session.output.data, output_length: session.output.length,
+        error: session.error.data, error_length: session.error.length, offset: session.machine.error_offset,
+        memory: session.machine.memory.data, memory_length: session.machine.memory.length, ..default
+    };
+    var width = convert(usize, session.program.pointer_bytes);
+    if run == e.runs.all.data { check_foundation_transcript(session.program.root, width, EngineSteps, &receipt); }
+    else { check_foundation_meaning(session.program.root, width, EngineSteps, &receipt); }
+}
+
+// ---- code ----
+
+// How many instructions a run took, less those of the first run.
+fn add_count(e: Engines*, run: EngineRun*, target: u8*, level: usize, steps: u64): void {
+    if !run.fast { if run == e.runs.all.data { e.steps = steps; } return; }
+    var line: TextBuilder = default; code_for(e, target).levels[level / 2] = line_of(line.value(steps - e.steps));
+}
+fn add_code(e: Engines*, target: u8*, level: usize, code: ByteSpan): void { var text = code_text(code); code_for(e, target).levels[level / 2] = line_of(&text); }
+fn code_for(e: Engines*, target: u8*): EngineCode* {
+    foreach (var &code in &e.code) { if span_equal(code.target, target) { return code; } }
+    var code = vector_extend(&e.code); need(code != null, "Out of memory", "");
+    code.target = target;
+    return code;
+}
+
+fn lowered(e: Engines*, session: ExecutionSession*, target: EngineTarget*, level: usize): void* {
+    var backend = backend_open_codegen_cpu(target.triple, level == 0 ? BackendCodegen.None : BackendCodegen.Default, e.options.cpu);
+    need(backend != null, "Out of memory", "");
+    var program = &session.program;
+    var ok = backend_error(backend)[0] == 0 && driver_codegen_policy(backend, &e.options) && backend_retain_ir(backend, false)
+        && backend_lower(backend, program.root, program.functions.data, program.functions.length, target.width, false)
+        && backend_optimize(backend, level != 0) && backend_emit(backend);
+    need(ok, backend_error(backend), target.name);
+    return backend;
+}
+fn code_of(backend: void*): ByteSpan { return { data: backend_bytes(backend), length: backend_size(backend) }; }
+
+// The program for this computer, or the module for Node, linked as the driver links it.
+fn linked(e: Engines*, backend: void*, target: EngineTarget*, session: ExecutionSession*, output: u8*): void {
+    var wasm = target.width == 4;
+    var windows = strstr(target.triple, "windows") != null;
+    var link = driver_link_open(target.triple, "", "", "", output, e.runtimes, wasm, windows, null, false);
+    need(link != null, "Out of memory", "");
+    link.wasm_link = backend_link_tower_wasm;
+    link.native_link = backend_link_tower_native;
+    var program = &session.program;
+    for (var i: usize = 1 .. program.functions.length) {
+        if sem_get(program.functions.data[i]).external { driver_link_import(link, backend_function_name(backend, i)); }
+    }
+    need(driver_link_run(link, backend_bytes(backend), backend_size(backend)) == 0, "Cannot link ", output);
+}
+extern fn strstr(text: u8*, part: u8*): u8*;
+
+// A file that this program or one that it ran has written. The check is told about the others.
+fn read_own(path: u8*, file: ByteBuffer*): void { need(file_read_all(path, maxof(usize) - 1, file) == 0, "Cannot read ", path); }
+
+// Replaces a module with one that counts its instructions.
+fn counted(path: u8*): void {
+    var module: ByteBuffer = default; var out: ByteBuffer = default; defer { bytes_dispose(&module); bytes_dispose(&out); }
+    read_own(path, &module);
+    var problem = wasm_count({data: module.data, length: module.length}, &out);
+    need(problem == null, problem ?? "", path);
+    need(driver_write_file(path, out.data, out.length), "Cannot write ", path);
+}
+
+// A compiled program for this computer, one process for each run.
+fn run_native(e: Engines*, program: u8*, level: u8*): void {
+    var input = engine_file(e, "-input.txt"); var output = engine_file(e, "-output.txt"); var errors = engine_file(e, "-errors.txt");
+    defer { input.dispose(); output.dispose(); errors.dispose(); }
+    foreach (var &run in &e.runs.all) {
+        if !run.fits(8) { continue; }
+        need(driver_write_file(line_of(&input), run.input.data ?? "", run.input.length), "Cannot write ", line_of(&input));
+        var process: ChildProcess = default;
+        var arguments: u8*[2] = {program, null};
+        var options: ProcessOptions = {input: line_of(&input), output: line_of(&output), errors: line_of(&errors), tree: true, ..default};
+        need(process_open(&process, &arguments[0], &options) && process_wait(&process), "Cannot run ", program);
+        var printed: ByteBuffer = default; var said: ByteBuffer = default; defer { bytes_dispose(&printed); bytes_dispose(&said); }
+        read_own(line_of(&output), &printed); read_own(line_of(&errors), &said);
+        e.runs.judge_program(run, "program for this computer", level, span_of_bytes(&printed), span_of_bytes(&said), process.status);
+    }
+}
+
+// ---- one program ----
+
+// Everything for one size of pointers. The program is compiled once. All interpreters run that,
+// and all backends start from it.
+fn run_width(e: Engines*, width: u32): void {
+    var targets: EngineTarget[8] = {
+        {"linux-x64", "x86_64-unknown-linux-gnu", 8, true}, {"linux-arm64", "aarch64-unknown-linux-gnu", 8, true},
+        {"windows-x64", "x86_64-pc-windows-msvc", 8, false}, {"windows-arm64", "aarch64-pc-windows-msvc", 8, false},
+        {"macos-x64", "x86_64-apple-macos11", 8, false}, {"macos-arm64", "arm64-apple-macos11", 8, false},
+        {"wasm32", "wasm32-unknown-unknown", 4, true}, {"wasm64", "wasm64-unknown-unknown", 8, false}
+    };
+    need(driver_request_open(&e.request, &e.options, e.sources) && driver_request_prepare(&e.request)
+        && driver_install_grammar(&e.request, false, SyntaxFoundationBaseline), driver_request_error(&e.request), "");
+    defer driver_request_close(&e.request);
+    // As in the driver, a program may ask whether its target has vectors of 16 bytes.
+    var modules = driver_request_modules(&e.request);
+    var probe = backend_open_codegen_cpu(width == 4 ? "wasm32-unknown-unknown" : e.own, BackendCodegen.None, e.options.cpu);
+    frontend_modules_set_target_simd128(modules, backend_simd128_target(probe, e.options.target_features));
+    backend_close(probe);
+    var session: ExecutionSession = default; defer execution_session_close(&session);
+    var source = &e.request.text[DriverSourceText];
+    if !execution_session_compile(&session, source.data, source.length, width, modules) {
+        driver_report(session.error.data ?? "Out of memory", session.machine.error_offset, source.data, source.length, e.source, modules);
+        exit(1);
+    }
+    var size = width == 4 ? "4 byte pointers" : "8 byte pointers"; var only_code = e.runs.one_size && width == 8;
+    note_uses(e, session.program.root);
+    foreach (var &run in &e.runs.all) {
+        if only_code || run.native || !run.fits(width) { continue; }
+        if !run.fast {
+            interpret(e, &session, run, false, modules, "every step, ", size);
+            run.offset = session.machine.error_offset;
+            meaning(e, &session, run);
+        }
+        interpret(e, &session, run, true, modules, "fast, ", size);
+    }
+    if !only_code { e.engines += 3; }
+    rewind(&session);
+    if width == 4 { write_runs(e); }
+    foreach (var &target in &targets) {
+        var own = span_equal(target.triple, e.own); var listed = target.always || !e.runs.one_size;
+        if target.width != width || (!own && !listed) { continue; }
+        for (var level: usize = 0; level <= 2; level += 2) {
+            var backend = lowered(e, &session, target, level);
+            if listed { add_code(e, target.name, level, code_of(backend)); }
+            if own || width == 4 {
+                var file = engine_file(e, width == 4 ? (level == 0 ? "-0.wasm" : "-2.wasm") : (level == 0 ? "-0.exe" : "-2.exe")); defer file.dispose();
+                linked(e, backend, target, &session, line_of(&file));
+                if own { run_native(e, line_of(&file), engine_level(level)); } else if e.runs.counts() { counted(line_of(&file)); }
+                e.engines++;
+            }
+            if strstr(target.triple, "linux") != null {
+                var file = engine_file(e, "-"); defer file.dispose();
+                file.format("{}-{}.o").text(target.name).value(level);
+                need(driver_write_file(line_of(&file), backend_bytes(backend), backend_size(backend)), "Cannot write ", line_of(&file));
+            }
+            backend_close(backend);
+        }
+    }
+    if only_code { return; }
+    packages(e, &session, width, size);
+    // All of these only read the program. So the first target gets the same code as before.
+    foreach (var &target in &targets) {
+        if target.width != width { continue; }
+        var backend = lowered(e, &session, target, 0); defer backend_close(backend);
+        var code = code_text(code_of(backend)); defer code.dispose();
+        need(span_equal(code.span(), code_for(e, target.name).levels[0]), "A backend has changed the program that it compiled: ", e.name);
+        break;
+    }
+}
+
+// What the modules for both levels have to do in Node. A line "= NAME.wasm" names the module. For
+// a trap, the host is told its offset in the sources.
+fn write_runs(e: Engines*): void {
+    var out: TextBuilder = default; var file = engine_file(e, ".runs"); defer { out.dispose(); file.dispose(); }
+    for (var level: usize = 0; level <= 2; level += 2) {
+        out.format("= {}-{}.wasm\n").text(e.name).value(level);
+        foreach (var &run in &e.runs.all) {
+            if !run.fits(4) { continue; }
+            var wanted = without_place(run.wanted, run.offset, true); defer wanted.dispose();
+            if run.fast { out.text("<fast ").text(run.input); } else if run.input.length != 0 { out.text("< ").text(run.input); }
+            out.text(wanted.span());
+        }
+    }
+    need(driver_write_file(line_of(&file), out.buffer.data, out.buffer.length), "Cannot write ", line_of(&file));
+}
+
+// What LLVM has made of a program, as a program again.
+struct Normalized { backend: void*; root: void*; program: SemanticProgram; }
+
+// Bytecode is a program as Foundation text, packed and loaded as the driver does it. The engine writes
+// its instructions when it starts. That program is what LLVM has made of ours, and with --backend tower it is
+// ours. C and BrightScript are written from LLVM's, too. Its text of level 0 is ten times as long as
+// the others. So only one size of pointers has it, it is compiled once and not packed, and the
+// interpreter that can stop after every step leaves it out. To pack a program takes one more
+// compilation. Where the size of pointers does not matter, only our own program is packed.
+fn packages(e: Engines*, session: ExecutionSession*, width: u32, size: u8*): void {
+    var made: Normalized[2] = default; var own = countof(made); var first: usize = width == 4 ? 0 : 1;
+    for (var i = first .. own) { normalize(e, session, width, i * 2, &made[i]); }
+    need(driver_install_grammar(&e.request, true, SyntaxFoundationBaseline), driver_request_error(&e.request), "");
+    var modules = driver_request_modules(&e.request);
+    for (var i = first .. own + 1) {
+        var loaded: ExecutionSession = default; var package: work_vector(u8) = default; var problem: work_vector(u8) = default; var text: ByteBuffer = default; var again: ByteBuffer = default;
+        defer { execution_session_close(&loaded); work_vector_dispose(&package); work_vector_dispose(&problem); bytes_dispose(&text); bytes_dispose(&again); }
+        var level = i == own ? 0 : i * 2; var packed = i == own || (level != 0 && !e.runs.one_size);
+        var fast = named(i == own ? "bytecode without LLVM, " : "bytecode, ", size); var slow = named(i == own ? "every step of its Foundation, " : "every step of LLVM's code, ", size);
+        if packed {
+            need(execution_package_encode(i == own ? &session.program : &made[i].program, modules, convert(u32, i == own ? ExecutionProfile.Canonical : ExecutionProfile.Optimized), &package, &problem) == WorkBudgetError.None, "Cannot make bytecode: ", problem.data ?? e.name);
+            add_code(e, fast, level, { data: package.data, length: package.length });
+            need(execution_package_load(&loaded, package.data, package.length, modules), "Cannot load bytecode: ", loaded.error.data ?? e.name);
+            need(bytes_assign_text(&text, bytecode_source(package.data), bytecode_source_size(package.data)), "Out of memory", "");
+        } else {
+            foundation_text(e, made[i].root, &text);
+            add_code(e, named("Foundation, ", size), level, span_of_bytes(&text));
+            need(execution_session_compile(&loaded, text.data, text.length, width, modules), "Cannot compile LLVM's code: ", loaded.error.data ?? e.name);
+        }
+        foundation_text(e, loaded.program.root, &again);
+        need(span_equal(span_of_bytes(&text), span_of_bytes(&again)), "The Foundation of a loaded program is written in another way: ", e.name);
+        foreach (var &run in &e.runs.all) {
+            if run.native || !run.fits(width) { continue; }
+            interpret_package(e, &loaded, run, modules, i == own || level != 0 ? slow : null, fast, engine_level(level));
+            add_count(e, run, named("instructions of ", fast), level, loaded.machine.steps);
+        }
+        e.engines += i == own || level != 0 ? 2 : 1;
+        rewind(&loaded);
+        note_uses(e, loaded.program.root);
+        if i == own { continue; }
+        semantic_strip_comments(loaded.program.root);
+        source_text(e, &loaded, width, level, width == 4 ? "C, 4 byte pointers" : "C, 8 byte pointers", c_emit);
+        if width == 4 { source_text(e, &loaded, width, level, "BrightScript", roku_emit); }
+    }
+    for (var i = first .. own) {
+        semantic_program_dispose(&made[i].program);
+        entity_release(made[i].root);
+        backend_close(made[i].backend);
+    }
+}
+// A name that stays until the program ends.
+fn named(what: u8*, size: u8*): u8* { var line: TextBuilder = default; return line_of(line.text(what).text(size)); }
+fn normalize(e: Engines*, session: ExecutionSession*, width: u32, level: usize, out: Normalized*): void {
+    var program = &session.program;
+    out.backend = backend_open_codegen_cpu(width == 4 ? "wasm32-unknown-unknown" : "wasm64-unknown-unknown", BackendCodegen.Default, "generic");
+    need(out.backend != null, "Out of memory", "");
+    backend_keep_bodies(out.backend);
+    need(backend_lower(out.backend, program.root, program.functions.data, program.functions.length, width, false)
+        && backend_optimize_interpreter(out.backend, level != 0), backend_error(out.backend), "");
+    out.root = entity_create(compiler_world_store(e.request.world));
+    semantic_initialize(&out.program, out.root, width);
+    need(backend_import_foundation(out.backend, out.root), backend_error(out.backend), e.name);
+}
+fn foundation_text(e: Engines*, root: void*, text: ByteBuffer*): void {
+    var formatted: FormatResult = default;
+    format_entity(&formatted, root, compiler_node_type(root, CompilerSyntax), null, compiler_node_type(root, CompilerParserMatch));
+    need(!formatted.failed && bytes_assign_text(text, formatted.text.data, formatted.text.length), "Cannot write a program as Foundation: ", e.name);
+    format_dispose(&formatted);
+}
+// These backends cannot write every program. The list says so, and why.
+fn source_text(e: Engines*, session: ExecutionSession*, width: u32, level: usize, name: u8*, emit: function(void, ByteBuffer*, ByteBuffer*, void*, u32, bool)): void {
+    var text: ByteBuffer = default; var problem: ByteBuffer = default;
+    defer { bytes_dispose(&text); bytes_dispose(&problem); }
+    emit(&text, &problem, session.program.root, width, false);
+    if problem.length == 0 { add_code(e, name, level, span_of_bytes(&text)); return; }
+    var why = span_of_bytes(&problem); var end: usize = why.length;
+    span_find(why, ";", 0, &end);
+    code_for(e, name).levels[level / 2] = text_copy(span_slice(why, 0, end)) ?? "Out of memory";
+}
+
+// ---- what the programs use ----
+
+// Notes which kinds of nodes a program has, in uses[0], and which operations on two values of
+// each basic type, in the others. engines_list.tower wants all of them in some program.
+fn note_uses(e: Engines*, node: void*): void {
+    var n = sem_get(node);
+    e.uses[0] |= bit(n.kind);
+    if n.kind == KBinary {
+        var type = &sem_get(n.left).type;
+        var at = convert(usize, type.scalar) + 1;
+        if type.pointers == 0 && at < countof(e.uses) { e.uses[at] |= bit(n.op); }
+    }
+    // These name the loop or the label to which they go, and a label its own block.
+    if n.kind == KBreak || n.kind == KContinue || n.kind == KJump || n.kind == KLabel { return; }
+    var parts: void*[7] = {n.left, n.right, n.third, n.value, n.target, n.body, n.otherwise};
+    foreach (var part in &parts) { if part != null { note_uses(e, part); } }
+    foreach (var item in &n.items) { if item != null { note_uses(e, item); } }
+    foreach (var parameter in &n.parameters) { note_uses(e, parameter); }
+}
+fn bit(number: u32): u64 { var one: u64 = 1; return one << convert(u64, number); }
+// ---- the list ----
+
+fn run_program(sources: u8*, runtimes: u8*, source: u8*, list: u8*): i32 {
+    var name = engine_name(source, ".tower"); need(name != null, "Not a Tower program: ", source);
+    var listed: u8* = engine_name(list, ".tsv") ?? "";
+    need(span_equal(listed, name), "The list needs the name of the program: ", list);
+    var e: Engines = { name: name, source: source, sources: sources, runtimes: runtimes, list: list, own: dynamic_native_target(), runs: {name: name, ..default}, ..default };
+    var words: u8*[2] = {"engines", source};
+    need(driver_parse(&e.options, 2, &words[0], e.own), "Cannot set the options of the driver", "");
+    var file: TextBuilder = default; defer file.dispose();
+    file.text(span_slice(source, 0, text_length(source) - text_length(".tower"))).text(".expected");
+    need(driver_read_file(line_of(&file), &e.known), "Cannot read ", line_of(&file));
+    need(e.runs.read(span_of_bytes(&e.known)), "Out of memory", "");
+    run_width(&e, 4);
+    run_width(&e, 8);
+    if e.runs.wrong != 0 { return 1; }
+    var code_list: TextBuilder = default; defer code_list.dispose();
+    code_list.text("# uses"); foreach (var used in &e.uses) { code_list.format(" {}").value(used); } code_list.text("\n");
+    foreach (var &code in &e.code) {
+        var plain: u8* = code.levels[0] ?? "none"; var optimized: u8* = code.levels[1] ?? "none";
+        code_list.text(e.name).text("\t").text(code.target).text("\t").text(plain).text("\t").text(optimized).text("\n");
+    }
+    need(driver_write_file(list, code_list.buffer.data, code_list.buffer.length), "Cannot write ", list);
+    var line: TextBuilder = default; defer line.dispose();
+    line.format("{}: {} runs on {} engines are the same").text(e.name).value(convert(u64, e.runs.all.length)).value(convert(u64, e.engines));
+    puts(line_of(&line));
+    return 0;
+}
+extern fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target: u8*): bool;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc == 5 { return run_program(argv[1], argv[2], argv[3], argv[4]); }
+    driver_error("Usage: engines SOURCES RUNTIMES NAME.tower NAME.tsv", "");
+    return 2;
+}

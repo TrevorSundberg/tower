@@ -30,8 +30,9 @@ so browser successor builds reconstruct it without a native embedding wrapper.
 ## Interpreter program optimization
 
 Fast source execution and `.towerbc` generation use the standard path:
-foundation graph → LLVM → upstream scalar passes → foundation graph → private
-execution cache. `backend_optimize_interpreter` uses explicit 32/64-bit VM
+foundation graph → LLVM → upstream scalar passes → foundation graph. What runs
+is [bytecode](../../docs/tower-instructions.md), written from that graph.
+`backend_optimize_interpreter` uses explicit 32/64-bit VM
 layout and `function(sroa,mem2reg),default<O2>,function(lower-switch)`, with
 verification and loop/SLP vectorization disabled. LLVM 19/20's `default<O2>`
 parser resets vectorization options, so this profile also marks its private
@@ -64,15 +65,14 @@ and legacy null-budget worlds are not covered by that ledger. The focused native
 `tower-storage-tests RESOURCE_ROOT backend-import` selector sweeps real allocation
 boundaries, root replacement, pins, capacity, first errors and complete teardown.
 
-Original graph execution stays available as the reference/debug path. The
-internal foundation/cache encoder also remains necessary for portable package
-loading and differential checks. Loading `.towerbc` needs no LLVM or executable
-memory. Foundation text is authoritative; the loader rebuilds and verifies the
-private cache before execution. Container revision 1 uses semantic revision 9
-and execution-cache revision 6; optimization profile 0 denotes an internal reference cache, 1 the
-scalar LLVM profile, and 2 LLVM lowering/reconstruction without passes. Unknown
-versions/profiles are rejected. Older semantic/cache revisions must be regenerated
-from their Foundation source. Type-bearing programs retain the canonical type
+Original graph execution stays available as the reference/debug path. A `.towerbc`
+package holds the Foundation text of a program behind
+[a header](../compiler/bytecode_package.tower). Loading one needs no LLVM or
+executable memory: the text is checked like every other source. Optimization
+profile 0 says that the program is packed as it was checked, 1 that it went through
+the scalar LLVM profile, and 2 through LLVM's lowering and back without passes.
+Packages of another version or profile are rejected and have to be made again
+from their source. Type-bearing programs retain the canonical type
 construction operation and use reference profile 0. A reached constructor in
 ordinary execution reports the explicit compile-stage capability diagnostic
 after its operands; an untaken operation does not fail merely by existing.

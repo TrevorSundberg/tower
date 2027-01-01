@@ -74,6 +74,18 @@ fn far_on_stack(over: usize): void {
     fill(&array[0], 5, countof(array));
     write_byte(&array[0], countof(array) - 1 + over * 101);
 }
+// Variables of more than 64 KiB have their place on the stack itself.
+fn behind_large(over: usize): void {
+    var array: u8[100000];
+    fill(&array[0], 5, countof(array));
+    write_byte(&array[0], countof(array) - 1 + over);
+}
+// An optimizer that splits variables leaves this write out, because nobody can read it, and with it the mistake.
+fn behind_value(over: usize): void {
+    var value: u32 = 1;
+    if over != 0 { *(&value + 1) = 2; }
+    print(value);
+}
 fn between_locals(over: usize): void {
     var first: u8[ArraySize]; var second: u8[ArraySize];
     fill(&first[0], 5, countof(first)); fill(&second[0], 5, countof(second));
@@ -240,8 +252,9 @@ export fn main(argc: i32, argv: u8**): i32 {
         {"global/copy-from-behind", in_global, copy_from_behind},
         {"heap/fill-behind", in_heap, fill_behind}, {"stack/fill-behind", on_stack, fill_behind}, {"global/fill-behind", in_global, fill_behind}
     };
-    var others: Program[23] = {
-        {"heap/far-behind", far_behind}, {"stack/far-behind", far_on_stack}, {"stack/between-locals", between_locals}, {"global/behind-text", behind_text},
+    var others: Program[25] = {
+        {"heap/far-behind", far_behind}, {"stack/far-behind", far_on_stack}, {"stack/behind-large", behind_large}, {"stack/behind-value", behind_value},
+        {"stack/between-locals", between_locals}, {"global/behind-text", behind_text},
         {"heap/read-after-free", read_after_free}, {"heap/write-after-free", write_after_free}, {"heap/read-after-moving", read_after_moving},
         {"heap/read-after-thread", read_after_thread}, {"stack/read-after-return", read_after_return},
         {"heap/free-twice", free_twice}, {"heap/free-middle", free_middle}, {"stack/free", free_local}, {"global/free", free_global},

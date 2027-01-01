@@ -46,9 +46,12 @@ struct EntityComponentPool {
 }
 struct EntityComponentPage {
     allocation: WorkBuffer;
+    // Pages of one kind and size with a free slot. The first of them, which has no `previous`,
+    // links to the first page of the next kind in the bucket.
     pool: EntityComponentPool*;
     previous: EntityComponentPage*;
     next: EntityComponentPage*;
+    next_kind: EntityComponentPage*;
     owner: EntityComponentPool*;
     owned_previous: EntityComponentPage*;
     owned_next: EntityComponentPage*;
@@ -70,13 +73,19 @@ struct EntityChild {
     name: u8*;
 }
 
-// The first three fields are immutable registration data. Only registered
+// The first five fields are immutable registration data. Only registered
 // kinds need an instance buffer. The coordinator can replace that buffer
 // after readers join. The layout block itself stays at a stable address.
 struct EntityLayout {
     data_size: usize;
-    data_alignment: usize;
     lifecycle: usize;
+    data_alignment: u32;
+    // Zero selects the default; otherwise limit newly allocated private-stage
+    // pages only. Published pages keep their capacity and may be reused by the
+    // coordinator without relocation.
+    stage_page_rows: u8;
+    // One more than the kind's place in the entities' `near`, or zero.
+    near_place: u8;
     instances: EntityComponent**;
     instance_capacity: usize;
 }
@@ -84,46 +93,45 @@ struct EntityLayout {
 // Payloads stay in their original slots. The type index orders their pointers.
 struct EntityEnabledLayout { layout: EntityLayout; flag_offset: usize; enabled: usize; }
 
+// There are millions of these. A page gives each one a whole number of cache lines, and what
+// readers ask for most stands in the first line.
 struct Entity {
-    store: EntityStore*;
-    id: usize;
-    references: usize;
-    parent: Entity*;
+    // The payloads of the kinds that have a place of their own in each entity, or null. A
+    // reader gets one with a single load.
+    near: u8*[2];
     children: EntityChild*;
     child_count: usize;
-    child_capacity: usize;
-    components: EntityComponent**;
-    component_count: usize;
-    component_capacity: usize;
-    instance_count: usize;
-    registered: bool;
-    queued: bool;
-    // Immutable after kind registration. Zero selects the default; otherwise
-    // limit newly allocated private-stage pages only. Published pages keep
-    // their capacity and may be reused by the coordinator without relocation.
-    stage_page_rows: u8;
-    enabled_prefix: bool;
-    reclaiming_components: bool;
-    // The first promoted index can belong to the coordinator's raw page pool.
-    pooled_components: bool;
-    layout: EntityLayout*;
-    // While queued, links the view's deferred owners. After dequeue and the
-    // last release, links the suspended owner during depth-first reclamation.
-    deferred: Entity*;
+    parent: Entity*;
+    store: EntityStore*;
     // A private new entity, or an existing entity exclusively leased to one
     // stage. Component indexes publish after pinned readers join. A lease owns
     // the owner's component list; unrelated readers may only use pinned indexes.
     stage: void*;
-    storage: EntityComponentPool*;
+    references: usize;
+
+    components: EntityComponent**;
+    component_count: usize;
     table: EntityTable*;
-    table_row: usize;
+    // Its row in the table. During reclamation: the next child or component to give back.
+    table_row: u32;
+    registered: bool;
+    queued: bool;
+    enabled_prefix: bool;
+    // The first promoted index can belong to the coordinator's raw page pool.
+    pooled_components: bool;
+    id: usize;
+    layout: EntityLayout*;
+    instance_count: usize;
+    // While queued, links the view's deferred owners. After dequeue and the
+    // last release, links the suspended owner during depth-first reclamation.
+    deferred: Entity*;
+
     pending_table: EntityTable*;
-    // Two words formerly used for the kind index now hold component
-    // references. This keeps the size of the owner descriptor unchanged.
+    child_capacity: u32;
+    component_capacity: u32;
     inline_components: EntityComponent*[3];
     // Stable first ordered/named child edge; larger indexes remain replaceable.
     inline_children: EntityChild[1];
-    reclaim_index: usize;
 }
 
 // The coordinator opens/closes views and owns refcounts. Workers borrow the
@@ -185,6 +193,8 @@ struct EntityTable {
     store: EntityStore*;
     next: EntityTable*;
     hash: usize;
+    // A bit for each type, by its id. Most questions are for a kind that isn't there, and end here.
+    kinds: u64;
     types: usize*;
     arity: usize;
     rows: Entity**;

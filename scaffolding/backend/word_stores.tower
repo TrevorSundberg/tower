@@ -10,7 +10,7 @@ extern fn LLVMIsAConstantInt(inst: void*): void*;
 extern fn LLVMGetPointerAddressSpace(type: void*): u32;
 extern fn LLVMInstructionEraseFromParent(inst: void*): void;
 
-enum ByteOp: u32 { Left = 20, Right = 21, Load = 27, Store = 28, Address = 29, Narrow = 30, Phi = 44, Call = 45, Select = 46, Freeze = 68 }
+enum ByteOp: u32 { Left = 20, Right = 21, And = 23, Load = 27, Store = 28, Address = 29, Narrow = 30, Call = 45 }
 
 fn byte_op(value: void*, op: ByteOp): bool {
     return value != null && LLVMIsAInstruction(value) != null && LLVMGetInstructionOpcode(value) == convert(u32,op);
@@ -21,26 +21,17 @@ fn byte_write(inst: void*, byte: void*): bool {
         && LLVMHasMetadata(inst) == 0 && LLVMTypeOf(LLVMGetOperand(inst,0)) == byte;
 }
 
-// Look for the low byte of a counted logical shift by a multiple of eight.
-// fold_counted_shift has already selected the entry word and zero trips.
+// Look for the low byte of a logical shift by eight times a number, as a loop over the bytes has it.
 // This is a profitability filter. The merge independently checks every store.
-fn counted_byte_write(inst: void*, byte: void*): bool {
+fn shifted_byte_write(inst: void*, byte: void*): bool {
     if !byte_write(inst,byte) { return false; }
     var v = LLVMGetOperand(inst,0);
     if !byte_op(v,ByteOp.Narrow) { return false; }
-    var word = LLVMGetOperand(v,0);
-    if !byte_op(word,ByteOp.Phi) || LLVMCountIncoming(word) != 2 { return false; }
-    for (var i: u32 = 0; i < 2; ++i) {
-        var step = LLVMGetIncomingValue(word,i);
-        var initial = LLVMGetIncomingValue(word,1-i);
-        if !byte_op(step,ByteOp.Right) || LLVMGetOperand(step,0) != word || !byte_op(initial,ByteOp.Select) { continue; }
-        var shift = LLVMGetOperand(initial,1);
-        if !byte_op(shift,ByteOp.Right) { continue; }
-        var distance = LLVMGetOperand(shift,1);
-        if byte_op(distance,ByteOp.Freeze) { distance = LLVMGetOperand(distance,0); }
-        if byte_op(distance,ByteOp.Left) && LLVMGetOperand(distance,1) == LLVMConstInt(LLVMTypeOf(distance),3,0) { return true; }
-    }
-    return false;
+    var shift = LLVMGetOperand(v,0);
+    if !byte_op(shift,ByteOp.Right) { return false; }
+    var distance = LLVMGetOperand(shift,1);
+    if byte_op(distance,ByteOp.And) { distance = LLVMGetOperand(distance,0); } // Only its low bits matter.
+    return byte_op(distance,ByteOp.Left) && LLVMGetOperand(distance,1) == LLVMConstInt(LLVMTypeOf(distance),3,0);
 }
 
 fn byte_base(p: void*, byte: void*): void* {
@@ -104,7 +95,7 @@ fn word_store_pass(c: void*, m: void*, detect: bool): bool {
             while i != null {
                 if LLVMGetInstructionOpcode(i) == convert(u32,ByteOp.Store) {
                     if detect {
-                        if counted_byte_write(i,byte) { return true; }
+                        if shifted_byte_write(i,byte) { return true; }
                     } else {
                         var next = merge_bytes(f,builder,byte,i);
                         if next != null { i = next; changed = true; continue; }

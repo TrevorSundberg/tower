@@ -6,6 +6,8 @@ import foundation_types;
 import source_emitter_api;
 import .library.vector;
 import .library.decimal_text;
+import .library.hash_index;
+import .library.work_budget_types;
 
 // C89-style output over the shared Foundation entities. The vectors below are
 // disposable name/storage indexes, not a second semantic representation.
@@ -13,7 +15,11 @@ struct CEmitter {
     text: vector(u8)*;
     error: vector(u8)*;
     nodes: vector(void*);
-    owners: vector(void*);
+    index: HashIndex;           // finds a node in them
+    owners: vector(void*);      // the function of each
+    first: vector(usize);       // of each function, its first node and, of that, the next one.
+    next: vector(usize);        // These numbers start at 1, and 0 is the end. See ce_group
+    used: vector(bool);         // of each label, whether a jump that is active goes there
     active: vector(bool);
     returning: vector(bool);
     changed: bool;
@@ -26,7 +32,11 @@ struct CEmitter {
 
 fn ce_dispose(c: CEmitter*): void {
     c.nodes.dispose();
+    c.index.dispose();
     c.owners.dispose();
+    c.first.dispose();
+    c.next.dispose();
+    c.used.dispose();
     c.active.dispose();
     c.returning.dispose();
     if c.error.length != 0 { c.text.length = 0; }
@@ -58,18 +68,16 @@ fn ce_indent(c: CEmitter*): void {
     }
 }
 
+// The number of a node, or how many have one.
 fn ce_id(c: CEmitter*, node: void*): usize {
-    var i: usize = 0;
+    var search = c.index.find(ce_hash(node));
     loop {
-        if i == c.nodes.length {
-            return i;
-        }
-        if c.nodes.data[i] == node {
-            return i;
-        }
-        i++;
+        var item = c.index.next(&search);
+        if item == 0 { return c.nodes.length; }
+        if c.nodes.data[item - 1] == node { return item - 1; }
     }
 }
+fn ce_hash(node: void*): u32 { return hash_word(convert(u64, bits(usize, node))); }
 
 fn ce_name(c: CEmitter*, node: void*, prefix: u8*): void {
     ce_text(c, prefix);
@@ -375,7 +383,11 @@ fn ce_collect(c: CEmitter*, entity: void*, owner: void*): void {
         owner = entity;
     }
     sem_require(c.nodes.push(entity));
+    sem_require(c.index.add(null, c.index.find(ce_hash(entity)), convert(u32, c.nodes.length)) == WorkBudgetError.None);
     sem_require(c.owners.push(owner));
+    sem_require(c.first.push(0));
+    sem_require(c.next.push(0));
+    sem_require(c.used.push(false));
     sem_require(c.active.push(false));
     sem_require(c.returning.push(true));
     // Labels point back to their block. Types contain recursive nominal edges.
@@ -746,7 +758,31 @@ fn ce_expression(c: CEmitter*, entity: void*): void {
             ce_text(c, ")");
             return;
         }
-        if n.op >= OEq {
+        if n.op == OShiftLeft || n.op == OShiftRight {
+            var last = convert(u64, semantic_width(&from.type)) - 1;
+            ce_text(c, "((uint64_t)");
+            ce_temp(c, n.left);
+            ce_text(c, n.op == OShiftLeft ? " << (" : " >> (");
+            ce_temp(c, n.right);
+            ce_text(c, " & ");
+            ce_number(c, last);
+            ce_text(c, "))");
+            if n.op == OShiftRight && semantic_signed(&from.type) {
+                // C leaves the shift of a negative number to the right to the compiler. So the ones
+                // that come in from the left are added here.
+                ce_text(c, " | (((uint64_t)0 - ((uint64_t)");
+                ce_temp(c, n.left);
+                ce_text(c, " >> ");
+                ce_number(c, last);
+                ce_text(c, ")) << (~(uint64_t)");
+                ce_temp(c, n.right);
+                ce_text(c, " & ");
+                ce_number(c, last);
+                ce_text(c, "))");
+            }
+            return;
+        }
+        if foundation_compares(n.op) {
             ce_text(c, "(");
             ce_signed_value(c, n.left);
             ce_text(c, " ");
@@ -1108,63 +1144,46 @@ fn ce_signature(c: CEmitter*, entity: void*): void {
     ce_text(c, ")");
 }
 
+// The nodes of each function become a list. So writing a function does not look at all others.
+fn ce_group(c: CEmitter*): void {
+    for (var i = c.nodes.length; i != 0; i--) {
+        var first = &c.first.data[ce_id(c, c.owners.data[i - 1])];
+        c.next.data[i - 1] = *first;
+        *first = i;
+    }
+}
+
 fn ce_body(c: CEmitter*, entity: void*, program: bool): void {
     c.owner = entity;
     c.depth = 1;
-    var i: usize = 0;
-    loop {
-        if i == c.nodes.length {
-            break;
-        }
-        if c.owners.data[i] == entity {
-            var item = c.nodes.data[i];
-            var n = sem_get(item);
-            var local = n.kind == KDeclare;
-            if n.global {
-                local = false;
-            }
-            if local {
-                ce_declaration(c, item, true);
-            }
-            if ce_value_kind(n) {
-                ce_declaration(c, item, false);
-            }
-        }
-        i++;
+    var first = c.first.data[ce_id(c, entity)];
+    for (var i = first; i != 0; i = c.next.data[i - 1]) {
+        var item = c.nodes.data[i - 1];
+        var n = sem_get(item);
+        if n.kind == KDeclare && !n.global { ce_declaration(c, item, true); }
+        if ce_value_kind(n) { ce_declaration(c, item, false); }
     }
-    i = 0;
-    loop {
-        if i == c.nodes.length {
-            break;
+    for (var i = first; i != 0; i = c.next.data[i - 1]) {
+        var item = c.nodes.data[i - 1];
+        var n = sem_get(item);
+        if n.kind == KString {
+            ce_indent(c);
+            ce_text(c, "(void)");
+            ce_name(c, item, "tc_string_");
+            ce_text(c, ";\n");
         }
-        if c.owners.data[i] == entity {
-            var item = c.nodes.data[i];
-            var n = sem_get(item);
-            var variable = n.kind == KDeclare;
-            if n.kind == KParameter {
-                variable = true;
-            }
-            var temp = ce_value_kind(n);
-            if n.kind == KString {
-                ce_indent(c);
-                ce_text(c, "(void)");
-                ce_name(c, item, "tc_string_");
-                ce_text(c, ";\n");
-            }
-            if variable {
-                ce_indent(c);
-                ce_text(c, "(void)&");
-                ce_name(c, item, "v");
-                ce_text(c, ";\n");
-            }
-            if temp {
-                ce_indent(c);
-                ce_text(c, "(void)&");
-                ce_temp(c, item);
-                ce_text(c, ";\n");
-            }
+        if n.kind == KDeclare || n.kind == KParameter {
+            ce_indent(c);
+            ce_text(c, "(void)&");
+            ce_name(c, item, "v");
+            ce_text(c, ";\n");
         }
-        i++;
+        if ce_value_kind(n) {
+            ce_indent(c);
+            ce_text(c, "(void)&");
+            ce_temp(c, item);
+            ce_text(c, ";\n");
+        }
     }
     if program {
         ce_text(c, "    tc_environment();\n");
@@ -1189,6 +1208,7 @@ export fn c_emit(text: vector(u8)*, error: vector(u8)*, root: void*, pointer_byt
     defer ce_dispose(&c);
     ce_collect(&c, root, root);
     if error.length != 0 { return; }
+    ce_group(&c);
     ce_reachable(&c, root);
     ce_text(&c, "/* Tower generated C. Compile: cc -std=c89 -pedantic -Wall -Wextra -O2 program.c */\n");
     ce_text(&c, "#define TC_POINTER_BYTES ");

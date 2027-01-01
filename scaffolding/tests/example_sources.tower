@@ -1,5 +1,6 @@
 import tower;
 import .compiler.execution_session;
+import .compiler.module_read_status;
 import .compiler.syntax_version_types;
 import .host.driver_api;
 import .host.driver_request;
@@ -12,6 +13,8 @@ import .library.bytes_types;
 import .library.file_tree;
 import .library.libc;
 import .library.text_builder;
+import .library.text_map;
+import .library.vector;
 
 // Looks for mistakes in every module of a folder, like the compiler does before it makes any
 // code. It runs none of them. Many examples need a page, a system or a graphics processor
@@ -19,7 +22,7 @@ import .library.text_builder;
 //
 //     example-sources SCAFFOLDING FOLDER LANE LANES [MODULE ...] [MODULE=MISTAKE ...]
 //
-// This takes every LANES-th module, starting with number LANE. It leaves out each MODULE that
+// This takes 32 modules in a row, then leaves as many to each other lane. It leaves out each MODULE that
 // needs something that a build makes first: a tool fills it in, or it imports a module from a
 // tool. A module that is an example of a MISTAKE has to have it.
 
@@ -28,25 +31,71 @@ extern fn strncmp(a: u8*, b: u8*, length: usize): i32;
 extern fn exit(status: i32): void;
 extern fn frontend_modules_builtin(modules: void*, name: u8*, path: u8*): void;
 extern fn frontend_modules_configure(modules: void*, entry: u8*, library: u8*): void;
+extern fn frontend_modules_read_with(modules: void*, context: void*, reader: function(u32, void*, u8*, vector(u8)*)): void;
+extern fn frontend_module_read_disk(path: u8*, text: vector(u8)*): u32;
 
 fn must(good: bool, what: u8*): void { if !good { driver_error("Cannot use ", what); exit(1); } }
 
-struct ExampleSources { request: DriverRequest*; folder: u8*; good: usize; bad: usize; }
+// Most examples import the same modules, and Windows takes long to open a file. So each is read once.
+struct ExampleFile {
+    status: u32;
+    text: vector(u8);
+    program: usize; // the last one that has read it
+    good: u8*;      // the provider of a program without a mistake that imports it
+}
+struct ExampleSources {
+    request: DriverRequest*;
+    folder: u8*;
+    numbers: TextMap;           // path to its index in files
+    files: vector(ExampleFile);
+    program: usize;             // the number of the one that is compiled now
+    good: usize;
+    bad: usize;
+}
+fn example_file(sources: ExampleSources*, path: u8*): ExampleFile* {
+    var number: u32 = 0;
+    if !sources.numbers.get(path, strlen(path), &number) {
+        var file: ExampleFile = default;
+        file.status = frontend_module_read_disk(path, &file.text);
+        number = convert(u32, sources.files.length);
+        must(vector_push(&sources.files, file) && sources.numbers.put(text_copy(path), strlen(path), number), "the memory for a file");
+    }
+    return &sources.files.data[number];
+}
+fn example_read(context: void*, path: u8*, text: vector(u8)*): u32 {
+    var sources = bits(ExampleSources*, context);
+    var file = example_file(sources, path);
+    file.program = sources.program;
+    must(vector_reserve(text, file.text.length + 1), "the memory for a file");
+    copy(text.data, file.text.data, file.text.length);
+    text.data[file.text.length] = 0;
+    text.length = file.text.length;
+    return file.status;
+}
 
 fn example_source(sources: ExampleSources*, name: u8*, mistake: u8*): void {
-    var path: ByteBuffer = default; var text: ByteBuffer = default; var provider: TextBuilder = default;
-    defer { bytes_dispose(&path); bytes_dispose(&text); provider.dispose(); }
+    var path: ByteBuffer = default; var provider: TextBuilder = default;
+    defer { bytes_dispose(&path); provider.dispose(); }
     var modules = sources.request.modules;
-    must(path_join(&path, sources.folder, name) && driver_read_file(path.data, &text) && host_text_terminate(&text), name);
+    must(path_join(&path, sources.folder, name), name);
+    var file = *example_file(sources, path.data);
+    must(file.status == ModuleReady, name);
+    var source: ByteSpan = {data: file.text.data, length: file.text.length};
     // What the compiler finds in a catalogue, see library/graphics/providers.
-    var source: ByteSpan = {data: text.data, length: text.length};
-    provider.text(sources.request.root).text("/library/graphics/providers/");
-    provider.text(span_contains(source, "import library.graphics.vulkan.") ? "vulkan.tower"
-        : span_contains(source, "import library.graphics.metal.") ? "metal.tower" : "webgpu_browser.tower");
+    var chosen = span_contains(source, "import library.graphics.vulkan.") ? "vulkan"
+        : span_contains(source, "import library.graphics.metal.") ? "metal" : "webgpu_browser";
+    var tests = span_contains(source, "\ntest(");
+    // An earlier program imports it. The compiler looks at all of an import, except at the tests in it.
+    if !tests && mistake == null && file.good != null && strcmp(file.good, chosen) == 0 { sources.good++; return; }
+    provider.text(sources.request.root).text("/library/graphics/providers/").text(chosen).text(".tower");
     frontend_modules_builtin(modules, "selected_provider", provider.c_text());
     frontend_modules_configure(modules, path.data, sources.request.root);
     var session: ExecutionSession = default; defer execution_session_close(&session);
-    var good = execution_session_compile_tests(&session, text.data, text.length, 8, modules);
+    sources.program++;
+    var good = execution_session_compile(&session, source.data, source.length, 8, modules);
+    if good { foreach (var &used in &sources.files) { if used.program == sources.program { used.good = chosen; } } }
+    // This leaves out all statements outside of functions.
+    good &&= !tests || execution_session_compile_tests(&session, source.data, source.length, 8, modules);
     if mistake == null ? good : !good && session.error.length != 0 && span_contains({data: session.error.data, length: session.error.length}, mistake) {
         sources.good++;
         return;
@@ -54,7 +103,7 @@ fn example_source(sources: ExampleSources*, name: u8*, mistake: u8*): void {
     sources.bad++;
     if good { driver_error("This example must have a mistake, but has none: ", name); return; }
     driver_error("In this example: ", name);
-    driver_report(session.error.data ?? "No memory", session.machine.error_offset, text.data, text.length, path.data, modules);
+    driver_report(session.error.data ?? "No memory", session.machine.error_offset, source.data, source.length, path.data, modules);
 }
 // What follows the name of this module in the arguments, or null if none of them names it.
 fn example_argument(name: u8*, argc: i32, argv: u8**): u8* {
@@ -81,6 +130,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         && syntax_host_install(compiler_host_world(), request.text[DriverFoundationText].data, true, &problem), "The language");
 
     var sources: ExampleSources = {request: &request, folder: argv[2], ..default};
+    frontend_modules_read_with(request.modules, bits(void*, &sources), example_read);
     var number: i32 = 0;
     var named: i32 = 0;
     for (var i: usize = 0 .. files.count) {
@@ -88,7 +138,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         if files.entries[i].directory || !span_ends_with(name, ".tower") { continue; }
         var given = example_argument(name, argc, argv);
         if given != null { named++; if *given == 0 { continue; } }
-        if number++ % lanes == lane { example_source(&sources, name, given == null ? null : given + 1); }
+        if number++ / 32 % lanes == lane { example_source(&sources, name, given == null ? null : given + 1); }
     }
     must(named == argc - 5, "the names in the command, because one of these modules is gone");
     var line: TextBuilder = default; defer line.dispose();

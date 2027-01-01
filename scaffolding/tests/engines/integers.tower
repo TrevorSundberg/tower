@@ -1,0 +1,32 @@
+import tower;
+import common;
+
+// Every operation on every type of integer, on values from all parts of its range. A line is the
+// sum of all results of one operation. See also comparisons, shifts and constants.
+fn integers(T: type, name: u8*): void {
+    var values: T[18]; edges(T, &values[0]);
+    var plus: Sum = default; var minus: Sum = default; var times: Sum = default; var divided: Sum = default; var left: Sum = default;
+    var bitwise: Sum = default; var turned: Sum = default;
+    var zero = from_bits(T, hidden(0));
+    var signed = zero - 1 < zero;
+    foreach (var &a in &values) {
+        turned.any(-*a); turned.any(~*a);
+        foreach (var &b in &values) {
+            plus.any(*a + *b); minus.any(*a - *b); times.any(*a * *b);
+            bitwise.any(*a & *b); bitwise.any(*a | *b); bitwise.any(*a ^ *b);
+            // These two have no result.
+            if *b == 0 || (signed && *b == zero - 1 && *a == values[16]) { continue; }
+            divided.any(*a / *b); left.any(*a % *b);
+        }
+    }
+    show_kind(name, "+", plus.value); show_kind(name, "-", minus.value); show_kind(name, "*", times.value);
+    show_kind(name, "/", divided.value); show_kind(name, "%", left.value);
+    show_kind(name, "& | ^", bitwise.value); show_kind(name, "- and ~ alone", turned.value);
+}
+integers(i8, "i8"); integers(u8, "u8"); integers(i16, "i16"); integers(u16, "u16");
+integers(i32, "i32"); integers(u32, "u32"); integers(i64, "i64"); integers(u64, "u64");
+
+var three: i32 = convert(i32, hidden(3));
+var largest: u64 = 18446744073709551615; var smallest: i64 = -9223372036854775808;
+print(-7 / three); print(-7 % three); print(7 / -three); print(convert(u8, 250) + 10); print(three == 3);
+print(convert(i8, -128)); print(largest); print(smallest); print(convert(u16, 65535));

@@ -108,6 +108,30 @@ fn module_generated_source_checks(): void {
     assert(module_test_parse(environment, "import embedded.note;", 0, false), "Clearing the overlay retires the generated source");
 }
 
+fn module_reads(environment: ModuleEnvironment*, count: usize, last: u8*): bool {
+    return frontend_modules_read_count(environment) == count && module_equal(frontend_modules_read_name(environment, count - 1), last);
+}
+
+// A host that offers a whole library learns which of its modules the compiles have asked for.
+fn module_reads_checks(): void {
+    var environment = frontend_modules_create();
+    defer frontend_modules_destroy(environment);
+    frontend_modules_configure(environment, "main.tower", "lib");
+    module_test_source(environment, "lib/used.tower", "import inner; parse Statement = 'used';");
+    module_test_source(environment, "lib/inner.tower", "parse Inner = 'inner';");
+    module_test_source(environment, "lib/unused.tower", "parse Statement = 'unused';");
+    module_test_source(environment, "lib/broken.tower", "parse Statement = ;");
+    assert(frontend_modules_read_count(environment) == 0, "Nobody has compiled yet");
+    assert(module_test_parse(environment, "import used; used", 3, true) && module_reads(environment, 2, "lib/inner.tower")
+        && module_equal(frontend_modules_read_name(environment, 0), "lib/used.tower"), "An import reads its module and what that one imports");
+    assert(module_test_parse(environment, "import used; used", 3, true) && module_reads(environment, 2, "lib/inner.tower"), "The list names a module once");
+    assert(module_test_parse(environment, "import broken; x", 0, false) && module_reads(environment, 3, "lib/broken.tower"), "A failed compile counts too");
+    module_test_source(environment, "used.tower", "parse Statement = 'near';");
+    assert(module_test_parse(environment, "import used; near", 2, true) && module_reads(environment, 4, "used.tower"), "A new file hides the module of the library");
+    module_test_source(environment, "lib/inner.tower", "parse Other = 'inner';");
+    assert(module_test_parse(environment, "import inner; parse Statement = Other; inner", 2, true) && module_reads(environment, 4, "used.tower"), "Another text has the same name");
+}
+
 // A program that a test compiles finds the generated modules that the outer compilation has read,
 // and takes over their grammar instead of reading it again.
 fn module_nested_generated_checks(): void {

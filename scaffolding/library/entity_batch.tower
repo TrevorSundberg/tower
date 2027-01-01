@@ -126,9 +126,9 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
         owner.store = store;
         owner.id = store.next_id + row;
         owner.references = 1;
-        owner.component_capacity = countof(owner.inline_components);
+        owner.component_capacity = convert(u32, countof(owner.inline_components));
         owner.components = &owner.inline_components[0];
-        if arity > owner.component_capacity {
+        if arity > countof(owner.inline_components) {
             var capacity = arity < EntityComponentIndexMinimum ? EntityComponentIndexMinimum : arity;
             if store.budget == null {
                 owner.components = entity_batch_owned(EntityComponent*, store, capacity, row, &indexes, &error);
@@ -137,7 +137,7 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
                 owner.components = entity_buffer_resize_result(EntityComponent*, store.budget, null, capacity, 0, &error);
             }
             if owner.components == null { return error; }
-            owner.component_capacity = capacity;
+            owner.component_capacity = convert(u32, capacity);
         }
         for (var i: usize = 0; i < arity; ++i) {
             var kind = kinds[i];
@@ -147,6 +147,7 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
                 *bits(bool*, entity_component_data(component) + bits(EntityEnabledLayout*, kind.layout).flag_offset) = false;
             }
             owner.components[owner.component_count++] = component;
+            entity_near_set(owner, component);
             var index = kind.instance_count + row;
             entity_component_details(component).type_index = index;
             columns[i].data[index] = component;
@@ -175,7 +176,7 @@ fn entity_create_batch_result(store: EntityStore*, kinds: Entity**, arity: usize
     }
     for (var row: usize = 0; row < count; ++row) {
         owners[row].table = table;
-        owners[row].table_row = table.length + row;
+        owners[row].table_row = convert(u32, table.length + row);
     }
     copy(table.rows + table.length, owners, count * sizeof(Entity*));
     table.length += count;

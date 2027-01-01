@@ -19,7 +19,7 @@ fn area_download(check: Check*): void {
     lib_files(check, "compiler", "{build}/site", "builtin-sources.json targets tower-cross.wasm.gz THIRD-PARTY-NOTICES.txt");
     lib_files(check, "driver", "{repo}/distribution", "host.mjs");
     lib_files(check, "scripts", "{repo}/playground/src",
-        "llvm-host.mjs host-bytes.mjs module-inputs.mjs bootstrap.mjs offsets.mjs targets.mjs foreign.mjs platform.mjs wasi-host.mjs");
+        "llvm-host.mjs host-bytes.mjs module-inputs.mjs fetch-bytes.mjs bootstrap.mjs offsets.mjs targets.mjs foreign.mjs platform.mjs wasi-host.mjs");
     step(check, {name: "download/Node", run: "{check} do link {node} {build}/{download}/lib/node{exe}", makes: "{download}/lib/node{exe}", ..default});
     step(check, {name: "download/version", run: "{check} do copy {repo}/distribution/VERSION {build}/{download}/lib/version.txt",
         makes: "{download}/lib/version.txt", ..default});
@@ -103,7 +103,8 @@ fn installer_check(check: Check*, what: u8*, shows: u8*): void {
 var PowerShellCommand: u8* = "{windows}/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File";
 
 // {build}/{download} is a real archive for this computer's system, and `folder` has the files that it
-// was made from. The installer that people use installs it, and it builds a program.
+// was made from. The installer that people use installs it, and it builds a program. The step has a
+// short name, because its folder is called like it and Windows' PowerShell can't unpack long paths.
 fn real_download(check: Check*, folder: u8*): void {
     set(check, "packed-from", folder);
     var linux = check.system == CheckSystem.Linux; var windows = check.system == CheckSystem.Windows;
@@ -113,7 +114,7 @@ fn real_download(check: Check*, folder: u8*): void {
     line.text(windows ? PowerShellCommand : linux ? "{busybox}/busybox sh" : "/bin/sh");
     reads.text("{repo}/distribution/example {repo}/distribution/").text(windows ? "install.ps1" : "install.sh");
     if linux { reads.text(" {linux-libc}/{processor}"); }
-    step(check, {name: "{download}, installed", run: line_text(&line), reads: line_text(&reads), with: linux ? "QEMU_LD_PREFIX={linux-libc}/{processor}" : null,
+    step(check, {name: "release/installed", run: line_text(&line), reads: line_text(&reads), with: linux ? "QEMU_LD_PREFIX={linux-libc}/{processor}" : null,
         shows: "Installed the real download, and built a program with it in a new terminal", memory: 900, ..default});
 }
 

@@ -84,6 +84,8 @@ fn child(name: u8*, word: u8*): i32 {
             if size_of("enough") != 0 { break; }
         }
         for (var i = 0 .. 100) { if !write_text("written", "0123456789") { return 13; } }
+        // macOS forgets with a program what it has written, so this one waits until the parent has seen it.
+        for (var i = 0; size_of("seen") == 0; i++) { if i == 2000 { return 14; } pause(10); }
         return sum == 0 ? 10 : 11;
     }
     return 12;
@@ -135,9 +137,10 @@ fn check_all(name: u8*): i32 {
     assert(process_open(&process, &words[0], &options), "start");
     var usage: ProcessUsage = default;
     var required_cpu: u64 = 100000000;
-    var enough = false;
+    var enough = false; var seen = false;
     while !process_ended(&process) {
         assert(process_usage(&process, &usage), "usage of a live process");
+        if !seen && usage.written >= 1000 { assert(write_text("seen", "x"), "let it end"); seen = true; }
         if !enough && usage.processor > required_cpu {
             assert(write_text("enough", "x"), "finish the CPU work");
             enough = true;
@@ -145,9 +148,10 @@ fn check_all(name: u8*): i32 {
         pause(5);
     }
     assert(enough && process.used.processor > required_cpu, "tree CPU time");
+    var line: TextBuilder = default; defer line.dispose();
+    assert(seen, line.format("tree bytes written: {} instead of 1000").value(process.used.written).c_text());
     assert(process.status == 11, "work finished");
     assert(process.used.memory > 60000000, "tree peak memory");
-    assert(process.used.written >= 1000, "tree bytes written");
     assert(process_usage(&process, &usage) && usage.processor == process.used.processor, "the same afterwards");
 
     // The end of a program ends what it left behind, but only in a tree.

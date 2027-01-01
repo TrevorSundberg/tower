@@ -1,0 +1,62 @@
+import foundation;
+
+// Foundation's shifts of every kind of integer next to doubling and halving. Only the low bits
+// of a count matter, so the same shift is also asked for with a count that is larger by the
+// width, and with one that has all higher bits, which is a negative number if the type has a
+// sign. Prints how many results are wrong.
+var compared: usize = 0;
+var wrong: u32 = 0;
+fn same(equal: bool): void {
+    compared = compared + 1;
+    if equal { return; }
+    wrong = wrong + 1;
+}
+fn shifts(T: type, value: T, width: T): void {
+    var doubled = value;
+    var halved = value;
+    var count: T = 0;
+    loop {
+        var done = count == width;
+        if done { return; }
+        var more = count + width;
+        var all = count - width;
+        var left = value << count;
+        var right = value >> count;
+        var equal = left == doubled; same(equal);
+        equal = right == halved; same(equal);
+        left = value << more; right = value >> more;
+        equal = left == doubled; same(equal);
+        equal = right == halved; same(equal);
+        left = value << all; right = value >> all;
+        equal = left == doubled; same(equal);
+        equal = right == halved; same(equal);
+        doubled = doubled + doubled;
+        // Half of an odd number goes down, also below zero.
+        var odd = halved & 1;
+        halved = halved - odd;
+        halved = halved / 2;
+        count = count + 1;
+    }
+}
+shifts(u8, 157, 8); shifts(u8, 98, 8);
+shifts(i8, -99, 8); shifts(i8, 98, 8);
+shifts(u16, 40349, 16); shifts(u16, 25186, 16);
+shifts(i16, -25187, 16); shifts(i16, 25186, 16);
+shifts(u32, 2650767773, 32); shifts(u32, 1644199522, 32);
+shifts(i32, -1644199523, 32); shifts(i32, 1644199522, 32);
+shifts(u64, 11384961034229505437, 64); shifts(u64, 7061783039480046178, 64);
+shifts(i64, -7061783039480046179, 64); shifts(i64, 7061783039480046178, 64);
+var size_bits = sizeof(usize) * 8;
+shifts(usize, 2650767773, size_bits);
+
+// The compiler knows these numbers, and may put in the results by itself.
+var known: i32 = -17;
+var shifted = known << 3; var equal = shifted == -136; same(equal);
+shifted = known >> 33; equal = shifted == -9; same(equal);
+shifted = 1 << 31; equal = shifted == -2147483648; same(equal);
+
+// Six comparisons for each bit of the 17 numbers above, and these three.
+var bits_of_all = size_bits + 480; var wanted = bits_of_all * 6; wanted = wanted + 3;
+equal = compared == wanted;
+if equal { } else { wrong = wrong + 1; }
+print(wrong);

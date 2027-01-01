@@ -138,6 +138,6 @@ export fn dynamic_platform_build(rt: DynamicRuntime*, root: DynamicRoot*, g: Dyn
         }
     }
     dynamic_publish(rt, slots.data, targets.data, slots.length);
-    dynamic_build_report(rt, key, step, compile_ms, dynamic_milliseconds(started));
+    dynamic_build_report(rt, key, g, step, compile_ms, dynamic_milliseconds(started));
     return DynamicBuild.Done;
 }

@@ -37,7 +37,7 @@ fn execution_resource_trial(modules: void*, width: u32, boundary: ExecutionResou
     if boundary == ExecutionResourceBoundary.Step {
         execution_check(execution_session_fast(&session), "resource fixture prepares a valid cache");
     }
-    var cache = session.fast;
+    var cache = session.bytecode;
     if diagnostic != null {
         var length = strlen(diagnostic);
         var trailing = " ignored trailing bytes";
@@ -60,7 +60,7 @@ fn execution_resource_trial(modules: void*, width: u32, boundary: ExecutionResou
     }
     execution_session_step(&session, 1);
     execution_check(session.machine.failed && session.machine.done && session.machine.steps == 0
-        && session.output.length == 0 && session.fast == cache
+        && session.output.length == 0 && session.bytecode == cache
         && session.machine.error_offset == offset && session.program.resource.offset == offset
         && session.program.resource.error == resource
         && execution_text(&session.error, diagnostic ?? sem_resource_message(resource)),
@@ -476,7 +476,7 @@ fn execution_temporal_tests(modules: void*): void {
             events: &events[0], capacity: sizeof(decltype(events)) / sizeof(TemporalMemoryEvent), length: 0 };
         var source = "import tower; var value: u32 = 41; var address = &value; *address += 1; print(value);";
         execution_compile(&session, source, 4, modules);
-        if engine != 0 { execution_check(execution_session_fast(&session), "temporal fast cache"); }
+        if engine != 0 { execution_check(execution_session_recorder(&session), "temporal fast cache"); }
         execution_check(execution_session_trace_region(&session, &region), "bind a live root range");
         execution_run(&session, 1, 10000);
         execution_check(!session.machine.failed && session.machine.done && execution_text(&session.output, "42\n"),
@@ -493,7 +493,7 @@ fn execution_temporal_tests(modules: void*): void {
         region.length = 0;
         region.capacity = 0;
         execution_check(execution_session_trace_region(&session, &region), "bind empty trace buffer");
-        if engine != 0 { execution_check(execution_session_fast(&session), "cache after trace binding"); }
+        if engine != 0 { execution_check(execution_session_recorder(&session), "cache after trace binding"); }
         execution_run(&session, 1, 10000);
         execution_check(session.machine.failed && execution_text(&session.error, "Temporal region event buffer exhausted")
             && session.machine.memory.data[InterpreterRootBase] == 0 && region.length == 0,
@@ -501,7 +501,7 @@ fn execution_temporal_tests(modules: void*): void {
         execution_compile(&session, "import tower; extern fn increment(p: i32*): i32; var value: i32 = 5; print(increment(&value));", 4, modules);
         region.capacity = sizeof(decltype(events)) / sizeof(TemporalMemoryEvent);
         execution_check(execution_session_trace_region(&session, &region), "bind foreign boundary fixture");
-        if engine != 0 { execution_check(execution_session_fast(&session), "cache foreign boundary fixture"); }
+        if engine != 0 { execution_check(execution_session_recorder(&session), "cache foreign boundary fixture"); }
         execution_run(&session, 1, 10000);
         execution_check(session.machine.failed && execution_text(&session.error, "Temporal region cannot observe a foreign call")
             && session.machine.memory.data[InterpreterRootBase] == 5, "foreign mutation declined before dispatch");

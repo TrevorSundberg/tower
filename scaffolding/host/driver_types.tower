@@ -94,6 +94,9 @@ struct DriverOptions {
     foundation: u8*;
     depfile: u8*;
     depfile_missing: bool; // It also names the files that imports looked for in vain.
+    language_image: u8*;       // --language-image, or empty: host/language_image.tower
+    save_language_image: u8*;  // the same for a file that the compiler makes, for the compiler of --for-compiler
+    for_compiler: u8*;
     links: u8**;
     link_count: usize;
     units: u8**;

@@ -1,5 +1,6 @@
 import tower;
 import utility_checks;
+import .backend.macho_library;
 import .backend.macho_types;
 import .backend.macho_world;
 import .backend.macho_link;
@@ -167,6 +168,75 @@ fn macho_check_lookup(inputs: vector(ByteBuffer)*, cpu: MachoCpu): void {
     absent.lookup = true; absent.entry = wasm_text_bytes("missing_entry");
     utility_check(!macho_link_run(&absent) && absent.error.kind == MachoError.Undefined, "Mach-O entry of no object");
 }
+// The archive of these inputs as a library of its own, and the program linked with that. Then the library
+// and the archive each in a universal file.
+fn macho_check_library(inputs: vector(ByteBuffer)*, reference: MachoLink*): void {
+    var cpu = reference.cpu; var name = wasm_text_bytes("libanswer.dylib");
+    var made: MachoLink = default; defer macho_link_close(&made);
+    utility_check(macho_link_open(&made, cpu), "Mach-O library world");
+    made.library = true; made.lookup = true; made.base = 0; made.install_name = wasm_text_bytes("@rpath/libanswer.dylib");
+    var functions: u8*[3] = {"_macho_answer", "_macho_frame", "_macho_trace"};
+    foreach (var function in &functions) { utility_check(vector_push(&made.exported, wasm_text_bytes(function)), "Mach-O exported name"); }
+    macho_check_some(&made, inputs, false);
+    utility_check(macho_link_run(&made), "Mach-O library links");
+    var library: WasmBytes = {data: made.output.data, length: made.output.length};
+
+    var thin: MachoLink = default; defer macho_link_close(&thin);
+    utility_check(macho_link_open(&thin, cpu) && macho_link_input(&thin, name, library), "Mach-O library is an input");
+    macho_check_some(&thin, inputs, true);
+    var dylib = thin.dylibs.data[0].dylib;
+    utility_check(macho_link_run(&thin) && wasm_bytes_equal(dylib.name, made.install_name) && dylib.symbols.length == countof(functions), "Mach-O library gives its name and its functions");
+    foreach (var function in &functions) {
+        var symbol = macho_lookup(&thin, wasm_text_bytes(function));
+        utility_check(symbol != null && symbol.imported && symbol.dylib == dylib.ordinal, "Mach-O function of the library");
+    }
+
+    var fat: MachoLink = default; defer macho_link_close(&fat); var both: ByteBuffer = default; defer bytes_dispose(&both);
+    macho_check_universal(library, cpu, 2, &both);
+    utility_check(macho_link_open(&fat, cpu) && macho_link_input(&fat, name, {data: both.data, length: both.length}), "Mach-O universal library is an input");
+    macho_check_some(&fat, inputs, true); macho_check_same(&fat, &thin);
+    var mixed: MachoLink = default; defer macho_link_close(&mixed); var packed: ByteBuffer = default; defer bytes_dispose(&packed);
+    utility_check(macho_link_open(&mixed, cpu), "Mach-O universal archive world");
+    foreach (var & buffer in inputs) {
+        var file: WasmBytes = {data: buffer.data, length: buffer.length};
+        if *buffer.data == *"!" { macho_check_universal(file, cpu, 2, &packed); file = {data: packed.data, length: packed.length}; }
+        utility_check(macho_link_input(&mixed, wasm_text_bytes("input"), file), "Mach-O universal archive is an input");
+    }
+    macho_check_same(&mixed, reference);
+
+    both.length = 0; macho_check_universal(library, cpu, 1, &both);
+    macho_check_refused({data: both.data, length: both.length}, cpu, MachoError.Unsupported);
+    macho_check_refused(library, cpu == MachoCpu.X64 ? MachoCpu.Arm64 : MachoCpu.X64, MachoError.Unsupported);
+    for (var length: usize = 1; length < library.length; length *= 2) { macho_check_refused({data: library.data, length: length}, cpu, MachoError.Input); }
+}
+// The objects of the program, or the archive with its library. Both need the lists of what the system has.
+fn macho_check_some(link: MachoLink*, inputs: vector(ByteBuffer)*, program: bool): void {
+    foreach (var & buffer in inputs) {
+        var first = *buffer.data;
+        if first != *"-" && (first == *"!") == program { continue; }
+        utility_check(macho_link_input(link, wasm_text_bytes("input"), {data: buffer.data, length: buffer.length}), "Mach-O input with a library");
+    }
+}
+fn macho_check_same(link: MachoLink*, other: MachoLink*): void {
+    utility_check(macho_link_run(link) && link.output.length == other.output.length && utility_equal(link.output.data, other.output.data, other.output.length), "Mach-O universal file gives the same program");
+}
+fn macho_check_refused(file: WasmBytes, cpu: MachoCpu, error: MachoError): void {
+    var link: MachoLink = default; defer macho_link_close(&link);
+    utility_check(macho_link_open(&link, cpu) && !macho_link_input(&link, wasm_text_bytes("wrong"), file) && link.error.kind == error, "Mach-O library that can't be used");
+}
+// Puts a part for the other processor in front of a file, with zeros that are no object. The file
+// counts only if there are two parts.
+fn macho_check_universal(file: WasmBytes, cpu: MachoCpu, parts: u64, out: ByteBuffer*): void {
+    var x64_kind: u64 = 3; var entry_bytes = convert(u64, MachoPartAt.Bytes); var head = MachoAddress + entry_bytes * 2;
+    for (var at: u64 = 0 .. head) { utility_check(bytes_push(out, 0), "Mach-O universal header"); }
+    utility_check(bytes_append(out, file.data, file.length), "Mach-O universal file");
+    macho_big(out.data, 0, MachoWord, MachoUniversal); macho_big(out.data, MachoWord, MachoWord, parts);
+    for (var i: u64 = 0 .. 2) {
+        var entry = out.data + convert(usize, MachoAddress + i * entry_bytes); var x64 = (cpu == MachoCpu.X64) == (i == 1);
+        macho_big(entry, convert(u64, MachoPartAt.Cpu), MachoWord, convert(u64, x64 ? MachoCpu.X64 : MachoCpu.Arm64)); macho_big(entry, convert(u64, MachoPartAt.Subtype), MachoWord, x64 ? x64_kind : 0);
+        macho_big(entry, convert(u64, MachoPartAt.Start), MachoWord, i * head); macho_big(entry, convert(u64, MachoPartAt.Size), MachoWord, i == 0 ? head : convert(u64, file.length));
+    }
+}
 fn macho_check_inputs(inputs: vector(ByteBuffer)*, reference: MachoLink*): void {
     var worker_limit: usize = 8;
     for (var workers: usize = 1; workers <= worker_limit; workers *= 2) {
@@ -175,7 +245,7 @@ fn macho_check_inputs(inputs: vector(ByteBuffer)*, reference: MachoLink*): void 
         utility_check(!macho_link_run(&link) && link.output.length == 0, "Mach-O single-use request clears stale output");
     }
     macho_check_overlap(inputs, reference); macho_check_signature(reference); macho_check_data_in_code(reference.cpu);
-    macho_check_lookup(inputs, reference.cpu);
+    macho_check_lookup(inputs, reference.cpu); macho_check_library(inputs, reference);
     var cancel: MachoLink = default; defer macho_link_close(&cancel); macho_check_load(&cancel, inputs, reference.cpu); cancel.workers = worker_limit;
     var cancellation: MachoCancelProbe = { link: &cancel, ..default }; cancel.cancel = macho_check_cancel; cancel.cancel_context = bits(void*, &cancellation);
     utility_check(!macho_link_run(&cancel) && cancel.error.kind == MachoError.Cancelled && cancel.output.length == 0 && cancellation.polls > 1 && cancel.store.views == 0, "Mach-O cancellation drains active jobs");

@@ -1,0 +1,41 @@
+import foundation;
+
+// Shifts of every integer type, for the C that the compiler writes. The counts stand in the
+// source, because any other shift comes back from the optimizer as a loop, and with many of
+// those GCC needs more memory than the small Linux machine has. Only the low bits of a count
+// matter. integer_shifts.tower tries every count. Prints how many results are wrong.
+var wrong: u32 = 0;
+fn shift(T: type, value: T, count: T, left: T, right: T): void {
+    var result = value << count;
+    var equal = result == left;
+    if equal { } else { wrong = wrong + 1; }
+    result = value >> count;
+    equal = result == right;
+    if equal { } else { wrong = wrong + 1; }
+}
+shift(i8, -99, 1, 58, -50); shift(i8, -99, 7, -128, -1);
+shift(i8, -99, 11, -24, -13); shift(i8, -99, -1, -128, -1);
+shift(u8, 157, 1, 58, 78); shift(u8, 157, 7, 128, 1);
+shift(u8, 157, 11, 232, 19); shift(u8, 157, 255, 128, 1);
+shift(i16, -25187, 1, 15162, -12594); shift(i16, -25187, 15, -32768, -1);
+shift(i16, -25187, 19, -4888, -3149); shift(i16, -25187, -1, -32768, -1);
+shift(u16, 40349, 1, 15162, 20174); shift(u16, 40349, 15, 32768, 1);
+shift(u16, 40349, 19, 60648, 5043); shift(u16, 40349, 65535, 32768, 1);
+shift(i32, -1644232547, 1, 1006502202, -822116274);
+shift(i32, -1644232547, 31, -2147483648, -1);
+shift(i32, -1644232547, 35, -268958488, -205529069);
+shift(i32, -1644232547, -1, -2147483648, -1);
+shift(u32, 2650734749, 1, 1006502202, 1325367374);
+shift(u32, 2650734749, 31, 2147483648, 1);
+shift(u32, 2650734749, 35, 4026008808, 331341843);
+shift(u32, 2650734749, 4294967295, 2147483648, 1);
+shift(i64, -7061925690676936547, 1, 4322892692355678522, -3530962845338468274);
+shift(i64, -7061925690676936547, 63, -9223372036854775808, -1);
+shift(i64, -7061925690676936547, 67, -1155173304286837528, -882740711334617069);
+shift(i64, -7061925690676936547, -1, -9223372036854775808, -1);
+shift(u64, 11384818383032615069, 1, 4322892692355678522, 5692409191516307534);
+shift(u64, 11384818383032615069, 63, 9223372036854775808, 1);
+shift(u64, 11384818383032615069, 67, 17291570769422714088, 1423102297879076883);
+shift(u64, 11384818383032615069, 18446744073709551615, 9223372036854775808, 1);
+shift(usize, 123456789, 3, 987654312, 15432098);
+print(wrong);

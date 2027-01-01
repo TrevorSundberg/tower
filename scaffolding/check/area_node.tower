@@ -141,10 +141,9 @@ fn compiler_tests(tests: NodeTests*): void {
     sources(tests, "tests: inference_bindings inference_bindings.expected tests/semantic_invalid/aggregate_inferred_copy");
     node_test(tests, {name: "inference", count: 7, images: "tower llvm", ..default});
     sources(tests, "playground/tests/fixtures/llvm_execution/ examples: execution functions increment tests/stress/llvm_functions");
-    sources(tests, "tests: type_object_values computed_type_arguments function_values integer_negation floating_point");
-    sources(tests, "narrow_integers narrow_floats narrow_output floating_output named_initialization");
-    sources(tests, "unwritten_module_variables body_continuation struct_values known_bindings llvm-scalar-idioms.json");
-    node_test(tests, {name: "llvm-execution", count: 54, images: "tower llvm", memory: 1000, ..default});
+    sources(tests, "tests: type_object_values integer_negation floating_point narrow_floats narrow_output floating_output");
+    sources(tests, "unwritten_module_variables known_bindings llvm-scalar-idioms.json");
+    node_test(tests, {name: "llvm-execution", count: 48, images: "tower llvm", memory: 1000, ..default});
     node_test(tests, {name: "module-scopes", count: 23, images: "tower llvm", memory: 550, ..default});
     sources(tests, "tests/operator_inputs/ tests/default_inputs/invalid/compound_reset tests/increment/literal_place");
     sources(tests, "tests/syntax_invalid/operator_arrow library: syntax_selectors vector_bits");
@@ -200,7 +199,7 @@ fn product_tests(tests: NodeTests*): void {
     published_compiler(tests);
     node_test(tests, {name: "dynamic-program", count: 4, images: "llvm dynamic", sources: "examples/dynamic_reload/", ..default});
     sources(tests, "playground/tests/roku/fixtures/ examples: collections functions match memory structs");
-    sources(tests, "tests: backend_popcount backend_semantics narrow_output narrow_scalar llvm-scalar-idioms.json");
+    sources(tests, "tests: backend_popcount backend_semantics narrow_output narrow_scalar tests/c_output/shifts llvm-scalar-idioms.json");
     node_test(tests, {name: "roku/emitter", count: 9, images: "tower llvm packages", makes: "node/roku-emitter",
         with: "TOWER_TEST_ROKU_DEVICE={build}/node/roku-emitter", memory: 900, ..default});
     node_test(tests, {name: "roku/integers", count: 4, images: "tower packages", makes: "node/roku-integers",
@@ -224,7 +223,7 @@ fn other_tests(check: Check*): void {
     step(check, {name: "node/native-compiled", run: "{tower} {scaffolding}/tests/linking.tower -o {build}/node/native-compiled.wasm --target wasm32-unknown-unknown --link {build}/wasm/foreign-fixture.a --foundation {scaffolding}/foundation.tower --depfile {build}/node/native-compiled.d",
         makes: "node/native-compiled.wasm", depfile: "{build}/node/native-compiled.d", ..default});
     step(check, {name: "node/programs.tower", makes: "node/programs.tower",
-        run: "{check} do join {build}/node/programs.tower {build}/execution/forms-language.tower {build}/execution/forms-statement_forms.tower {build}/execution/forms-storage.tower {build}/execution/forms-entities.tower", ..default});
+        run: "{check} do join {build}/node/programs.tower {build}/execution/forms-language.tower {build}/execution/forms-values.tower {build}/execution/forms-statement_forms.tower {build}/execution/forms-storage.tower {build}/execution/forms-entities.tower", ..default});
     step(check, {name: "node/programs.wasm", run: "{tower} {build}/node/programs.tower -o {build}/node/programs.wasm --target wasm32-unknown-unknown --jobs 1 --foundation {scaffolding}/foundation.tower --depfile {build}/node/programs.d",
         makes: "node/programs.wasm", depfile: "{build}/node/programs.d", memory: 900, ..default});
     // Looks at the imports of every Tower file that the project has.

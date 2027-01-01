@@ -1,7 +1,7 @@
 // Playwright retains its native trace for failures, including secondary contexts.
 // Capture the displayed execution state while the test page is still available.
 import {test as base, expect} from '@playwright/test';
-import {sharedContext} from './shared-context.mjs';
+import {hearUsedParts, passOn, sharedContext} from './shared-context.mjs';
 
 function displayedExecution() {
   const element = id => document.getElementById(id);
@@ -70,13 +70,16 @@ export const test = base.extend({
   }, {scope:'worker'}],
   // The page's own limits are for people. A late answer on a busy computer must not fail a test.
   browser:[async ({browser}, use) => {
-    const open = browser.newContext.bind(browser);
+    const open = browser.newContext.bind(browser), listed = !!process.env.TOWER_SITE_PARTS;
     browser.newContext = async options => {
       const context = await open(options);
       await context.addInitScript(() => { globalThis.towerPatience = 1000; });
+      if (listed) await hearUsedParts(context);
       return context;
     };
+    const channel = listed && passOn(process.env.TOWER_TEST_URL);
     await use(browser);
+    if (channel) { await globalThis.allHeard(); channel.close(); }
   }, {scope:'worker'}],
   page:async ({page, processorTime}, use, info) => {
     const started = performance.now(), before = await processorTime(), errors = [];

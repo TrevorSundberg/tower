@@ -25,6 +25,7 @@ import .library.work_budget_types;
 import semantic_expression_lowering;
 import .library.vector;
 import .library.byte_span;
+import node_data;
 
 extern fn entity_id(node: void*): usize;
 extern fn syntax_revision_rule(revision: FrontendRevision*, name: u8*, length: usize): SyntaxRuleView*;

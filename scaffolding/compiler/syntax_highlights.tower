@@ -10,9 +10,6 @@ extern fn abort(): void;
 
 fn syntax_highlight_style(value: SyntaxHighlights*, text: u8*): u8* {
     var length = syntax_text_length(text);
-    if length == 0 {
-        return "";
-    }
     foreach(var & style in &value.styles) {
         if bytes_compare(style.data, style.length, text, length) == 0 {
             return style.data;

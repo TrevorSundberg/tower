@@ -150,29 +150,39 @@ fn shader_fn_place(f: ShaderFunction*, n: FoundationNode*): usize {
     }
     m.error = "expected shader function-local address"; return 0;
 }
+fn shader_fn_operation(f: ShaderFunction*, op: u8*, type: ShaderType, left: usize, right: usize): usize {
+    var m = f.module; var b = &f.body; var id = m.next++;
+    if m.wgsl { return wgsl_binary(b,id,left,op,right) ? id : 0; }
+    return shader_fn_let(m,b,id) && shader_text(b,op) && bytes_push(b,32) && shader_fn_type(m,b,type)
+        && bytes_push(b,32) && compute_id(b,left) && bytes_push(b,32) && compute_id(b,right) && bytes_push(b,10) ? id : 0;
+}
+// Tower counts a shift modulo the width, and a device takes only smaller counts.
+fn shader_fn_count(f: ShaderFunction*, entity: void*): usize {
+    var n = sem_get(entity);
+    if n.constant { return shader_fn_const(f,ShaderValue.Word,n.bits & 31); }
+    var count = shader_fn_expr(f,entity); var last = shader_fn_const(f,ShaderValue.Word,31);
+    return count == 0 || last == 0 ? 0
+        : shader_fn_operation(f,f.module.wgsl ? " & " : "OpBitwiseAnd",{value: ShaderValue.Word, pointer: false},count,last);
+}
 fn shader_fn_binary(f: ShaderFunction*, n: FoundationNode*): usize {
     var m = f.module;
     var left = shader_fn_expr(f,n.left);
     if left == 0 { return 0; }
-    var right = shader_fn_expr(f,n.right);
+    var right = n.op == OShiftLeft || n.op == OShiftRight ? shader_fn_count(f,n.right) : shader_fn_expr(f,n.right);
     if right == 0 { return 0; }
     var t = shader_value_type(&sem_get(n.left).type);
     var float_op = t.value == ShaderValue.Float;
-    var words: u8*[OGe + 1] = {"OpIAdd","OpISub","OpIMul",null,null,"OpBitwiseAnd","OpBitwiseOr","OpBitwiseXor",
-        "OpIEqual","OpINotEqual","OpULessThan","OpULessThanEqual","OpUGreaterThan","OpUGreaterThanEqual"};
-    var floats: u8*[OGe + 1] = {"OpFAdd","OpFSub","OpFMul","OpFDiv",null,null,null,null,"OpFOrdEqual","OpFUnordNotEqual",
-        "OpFOrdLessThan","OpFOrdLessThanEqual","OpFOrdGreaterThan","OpFOrdGreaterThanEqual"};
-    var ops: u8*[OGe + 1] = {" + "," - "," * "," / "," % "," & "," | "," ^ "," == "," != "," < "," <= "," > "," >= "};
+    var words: u8*[OShiftRight + 1] = {"OpIAdd","OpISub","OpIMul",null,null,"OpBitwiseAnd","OpBitwiseOr","OpBitwiseXor",
+        "OpIEqual","OpINotEqual","OpULessThan","OpULessThanEqual","OpUGreaterThan","OpUGreaterThanEqual","OpShiftLeftLogical","OpShiftRightLogical"};
+    var floats: u8*[OShiftRight + 1] = {"OpFAdd","OpFSub","OpFMul","OpFDiv",null,null,null,null,"OpFOrdEqual","OpFUnordNotEqual",
+        "OpFOrdLessThan","OpFOrdLessThanEqual","OpFOrdGreaterThan","OpFOrdGreaterThanEqual",null,null};
+    var ops: u8*[OShiftRight + 1] = {" + "," - "," * "," / "," % "," & "," | "," ^ "," == "," != "," < "," <= "," > "," >= "," << "," >> "};
     if t.pointer || (!float_op && t.value != ShaderValue.Word) || convert(usize,n.op) >= sizeof(decltype(ops))/sizeof(u8*) {
         m.error = "unsupported shader helper binary operation"; return 0;
     }
     var op = float_op ? floats[n.op] : words[n.op];
     if op == null { m.error = "unsupported shader helper arithmetic"; return 0; }
-    var id = m.next++;
-    if m.wgsl { return wgsl_binary(&f.body,id,left,ops[n.op],right) ? id : 0; }
-    var b = &f.body;
-    return shader_fn_let(m,b,id) && shader_text(b,op) && bytes_push(b,32) && shader_fn_type(m,b,shader_value_type(&n.type))
-        && bytes_push(b,32) && compute_id(b,left) && bytes_push(b,32) && compute_id(b,right) && bytes_push(b,10) ? id : 0;
+    return shader_fn_operation(f,m.wgsl ? ops[n.op] : op,shader_value_type(&n.type),left,right);
 }
 
 // Vulkan logical addressing accepts whole function variables as pointer

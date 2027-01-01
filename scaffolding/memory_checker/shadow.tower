@@ -17,8 +17,7 @@ var MarkUsable: u8 = 0;
 var MarkBlock: u8 = 0xfb;       // the header of a block of the heap starts here
 var MarkHeap: u8 = 0xfa;        // between two blocks
 var MarkReturned: u8 = 0xfd;    // in a block that the program has given back
-var MarkStack: u8 = 0xf1;       // the lower end of a function's variables. Up to 0xf3 are beside them
-var MarkStackEnd: u8 = 0xf3;    // the upper end, and what is left of their place behind it
+var MarkStack: u8 = 0xf1;       // the lower end of a function's variables. 0xf2 is between them, and 0xf3 behind them
 var MarkOver: u8 = 0xf5;        // variables of a function that has returned
 var MarkGlobal: u8 = 0xf9;      // beside a global variable
 var MarkNothing: u8 = 254;      // near address 0. The checked-in compiler for Linux can't read 0xfe
@@ -50,6 +49,7 @@ fn mark_open(address: u64): u8* {
     return mark_at(address);
 }
 // Where the next marks start behind this address. Where 4 GiB have none, those are skipped at once.
+// So whoever needs marks here opens them before.
 fn chunk_end(address: u64, end: u64): u64 {
     var row = shadow.rows[convert(usize, (address >>> 32) & 0xffff)];
     var next = (address | ((row == null ? RowBytes : ChunkBytes) - 1)) + 1;
@@ -63,6 +63,18 @@ fn mark(address: u64, size: u64, value: u8): void {
         var marks = value == MarkUsable ? mark_at(address) : mark_open(address);
         var next = chunk_end(address, end);
         if marks != null { fill(marks, value, convert(usize, (next - address + 7) >>> 3)); }
+        address = next;
+    }
+}
+// The same with a mark of its own for each 8 bytes. There are at least 4, and the address is a multiple of 32.
+fn mark_each(address: u64, marks: u8*, count: usize): void {
+    var end = address + convert(u64, count) * 8;
+    while address < end {
+        var to = mark_open(address);
+        var next = chunk_end(address, end);
+        var many = convert(usize, (next - address) >>> 3);
+        for (var at: usize = 0; at < many; at += 4) { *bits(u32*, to + at) = *bits(u32*, marks + at); }
+        marks += many;
         address = next;
     }
 }

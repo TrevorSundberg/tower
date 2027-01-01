@@ -4,6 +4,7 @@ import foundation_tags;
 import foundation_types;
 import operation_body;
 import operation_build;
+import operation_rows;
 import operation_types;
 import .library.entity_types;
 import .library.work_budget_types;
@@ -26,18 +27,21 @@ struct OpProgram {
     functions: work_vector(OpFunction);
     // By the number that the checker gave a function: its place in `functions`. 0 for one that nothing refers to.
     places: work_vector(u32);
+    // The rows, until somebody puts them on the entities. Each wave of functions has a vector that
+    // never grows, because `functions` points into it.
+    bodies: work_vector(work_vector(Body));
     lanes: work_vector(OpLane);
     // Why there are no rows, and where. Without a text, `error` tells it.
     problem: u8*; place: usize;
     error: WorkBudgetError;
 }
-struct OpFunction { entity: void*; body: Body; }   // One from outside has no rows.
+struct OpFunction { entity: void*; body: Body*; }   // One from outside has no rows.
 
 // What one thread needs. Each takes the next function until none is left.
 struct OpLane {
     kernel: CompilerKernel;
     builder: OpBuilder;
-    functions: OpFunction*; count: usize;
+    functions: OpFunction*; bodies: Body*; count: usize;
     ticket: u32*;
     turn: usize; lanes: usize;   // For hosts without a shared counter.
     failed: usize;               // The function that has no rows because of a problem, plus 1.
@@ -46,20 +50,30 @@ struct OpLane {
 var OpFunctionsPerLane: usize = 16;
 
 fn operation_program_dispose(p: OpProgram*): void {
-    foreach (var &function in &p.functions) { body_dispose(&function.body); }
+    foreach (var &wave in &p.bodies) { foreach (var &body in wave) { body_dispose(body); } wave.dispose(); }
     foreach (var &lane in &p.lanes) { operation_builder_dispose(&lane.builder); }
-    p.functions.dispose(); p.places.dispose(); p.lanes.dispose();
+    p.functions.dispose(); p.places.dispose(); p.bodies.dispose(); p.lanes.dispose();
 }
 
 // The rows of a function of this program. Null for one that nothing refers to, or that is from outside.
 fn operation_program_body(p: OpProgram*, function: void*): Body* {
     var number = sem_get(function).index;
     var place = number < p.places.length ? p.places.data[number] : 0;
-    return place == 0 || p.functions.data[place].body.ops == null ? null : &p.functions.data[place].body;
+    return place == 0 ? null : p.functions.data[place].body;
 }
 
 fn operation_program(p: OpProgram*, pool: WorkPool*, root: void*): bool {
     program_push(p, &p.functions, init(OpFunction) {entity: root, ..default});
+    return program_complete(p, pool);
+}
+// The same for functions that somebody outside calls. There is no code of the program itself then,
+// and the first one of `functions` stands for nothing.
+fn operation_functions(p: OpProgram*, pool: WorkPool*, entities: void**, count: usize): bool {
+    program_push(p, &p.functions, default);
+    for (var i: usize = 0 .. count) { program_add(p, entities[i]); }
+    return program_complete(p, pool);
+}
+fn program_complete(p: OpProgram*, pool: WorkPool*): bool {
     // The rows of these functions name the next ones.
     var done: usize = 0;
     while done < p.functions.length && !program_failed(p) {
@@ -79,7 +93,12 @@ fn program_wave(p: OpProgram*, pool: WorkPool*, first: usize, count: usize): voi
     var wanted = (count + OpFunctionsPerLane - 1) / OpFunctionsPerLane;
     if wanted > pool.count { wanted = pool.count; }
     while p.lanes.length < wanted && !program_failed(p) { program_push(p, &p.lanes, default); }
+    var bodies: work_vector(Body) = default;
+    if !program_failed(p) { p.error = work_vector_reserve_result(&bodies, p.budget, count); }
     if program_failed(p) { return; }
+    for (var i: usize = 0 .. count) { program_push(p, &bodies, default); }
+    program_push(p, &p.bodies, bodies);
+    if program_failed(p) { bodies.dispose(); return; }
     var jobs: work_vector(OpLane*) = default; defer jobs.dispose();
     var ticket: u32 = 0;
     for (var i: usize = 0 .. wanted) {
@@ -88,7 +107,7 @@ fn program_wave(p: OpProgram*, pool: WorkPool*, first: usize, count: usize): voi
         lane.builder.pointer_bytes = p.pointer_bytes;
         lane.builder.checks_indices = p.checks_indices;
         lane.kernel = {kind: p.kind, payload: bits(void*, lane)};
-        lane.functions = p.functions.data + first; lane.count = count;
+        lane.functions = p.functions.data + first; lane.bodies = bodies.data; lane.count = count;
         lane.ticket = &ticket; lane.turn = i; lane.lanes = wanted; lane.failed = 0;
         program_push(p, &jobs, lane);
     }
@@ -108,23 +127,39 @@ fn operation_rows_kernel(lane: OpLane*): void {
         if place == convert(usize, ~convert(u32, 0)) { place = lane.turn; lane.turn += lane.lanes; }
         if place >= lane.count { return; }
         var function = &lane.functions[place];
+        if function.entity == null { continue; }
         var n = sem_get(function.entity);
         if n.kind == KFunction && n.body == null { continue; }
-        if !operation_build(&lane.builder, function.entity, &function.body) { lane.failed = place + 1; return; }
+        if !operation_build(&lane.builder, function.entity, &lane.bodies[place]) { lane.failed = place + 1; return; }
+        function.body = &lane.bodies[place];
     }
 }
 
+// Puts the rows onto the entities, where every pass finds them. From then on the world owns them, and
+// `functions` still points to them. After an error each function has its rows in one of the two places.
+fn operation_program_publish(p: OpProgram*): WorkBudgetError {
+    foreach (var &function in &p.functions) {
+        if function.body == null { continue; }
+        var result = operation_rows_set(function.entity, function.body);
+        if result != WorkBudgetError.None { return result; }
+        function.body = operation_rows(function.entity);
+    }
+    return WorkBudgetError.None;
+}
+
 // The functions that these rows name.
-fn program_find(p: OpProgram*, body: Body): void {
+fn program_find(p: OpProgram*, body: Body*): void {
+    if body == null { return; }
     for (var i: u32 = 0 .. body.constant_count) {
         var constant = body.constants[i];
         if constant.kind != OpConstantKind.Function && constant.kind != OpConstantKind.Host && constant.kind != OpConstantKind.Slot { continue; }
-        var entity = bits(void*, body.symbols[constant.symbol]);
-        var number = sem_get(entity).index;
-        while p.places.length <= number && !program_failed(p) { program_push(p, &p.places, 0); }
-        if program_failed(p) { return; }
-        if p.places.data[number] != 0 { continue; }
-        p.places.data[number] = convert(u32, p.functions.length);
-        program_push(p, &p.functions, init(OpFunction) {entity: entity, ..default});
+        program_add(p, bits(void*, body.symbols[constant.symbol]));
     }
+}
+fn program_add(p: OpProgram*, entity: void*): void {
+    var number = sem_get(entity).index;
+    while p.places.length <= number && !program_failed(p) { program_push(p, &p.places, 0); }
+    if program_failed(p) || p.places.data[number] != 0 { return; }
+    p.places.data[number] = convert(u32, p.functions.length);
+    program_push(p, &p.functions, init(OpFunction) {entity: entity, ..default});
 }

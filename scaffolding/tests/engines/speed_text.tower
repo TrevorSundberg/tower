@@ -1,0 +1,57 @@
+import tower;
+import library.crc32;
+import library.decimal_text;
+import library.hex_text;
+import common;
+
+// Work with text: numbers to digits and back, hex digits, a checksum, words and UTF-8. The input
+// says how often. ../engines.tower counts the instructions.
+
+fn read_number(text: u8*, at: usize*): u64 {
+    var value: u64 = 0; var i = *at;
+    while text[i] >= b'0' && text[i] <= b'9' { value = value * 10 + (text[i] - b'0'); i++; }
+    *at = i;
+    return value;
+}
+fn count_words(text: u8*, length: usize): u64 {
+    var count: u64 = 0; var inside = false;
+    for (var i: usize = 0 .. length) { var letter = text[i] > b' '; if letter && !inside { count++; } inside = letter; }
+    return count;
+}
+fn put_letter(out: u8*, code: u32): usize {
+    if code < 0x80 { out[0] = convert(u8, code); return 1; }
+    if code < 0x800 { out[0] = convert(u8, 0xC0 | code >> 6); out[1] = convert(u8, 0x80 | code & 63); return 2; }
+    out[0] = convert(u8, 0xE0 | code >> 12); out[1] = convert(u8, 0x80 | code >> 6 & 63); out[2] = convert(u8, 0x80 | code & 63);
+    return 3;
+}
+fn letters(text: u8*, length: usize): u64 {
+    var sum: u64 = 0;
+    for (var i: usize = 0; i < length;) {
+        var first = convert(u32, text[i]);
+        if first < 0x80 { sum += first; i++; }
+        else if first < 0xE0 { sum += (first & 31) << 6 | convert(u32, text[i + 1]) & 63; i += 2; }
+        else { sum += (first & 15) << 12 | (convert(u32, text[i + 1]) & 63) << 6 | convert(u32, text[i + 2]) & 63; i += 3; }
+    }
+    return sum;
+}
+fn first_difference(a: u8*, b: u8*, length: usize): usize { for (var i: usize = 0 .. length) { if a[i] != b[i] { return i; } } return length; }
+
+fn work(seed: u64, sum: Sum*): void {
+    var text: u8[1100]; var other: u8[2200]; var length: usize = 0; var value = seed;
+    while length < 1000 {
+        value = value * 6364136223846793005 + 1442695040888963407;
+        length += decimal_unsigned(&text[length], value >> value % 61);
+        text[length++] = (value & 0x3000) == 0 ? b'\n' : b' ';
+    }
+    var total: u64 = 0;
+    for (var at: usize = 0; at < length; at++) { total += read_number(&text[0], &at); }
+    sum.add(total); sum.add(count_words(&text[0], length)); sum.any(crc32_update(0, &text[0], length));
+    sum.any(crc32_update(0, &other[0], hex_bytes(&other[0], &text[0], length)));
+    length = 0;
+    for (var i: u32 = 0 .. 400) { value = value * 6364136223846793005 + 1442695040888963407; length += put_letter(&other[length], convert(u32, value >> 60 - (i & 7) & 0xFFF)); }
+    sum.add(letters(&other[0], length));
+    copy(&text[0], &other[0], 900); text[seed % 900] ^= 1; sum.any(first_difference(&text[0], &other[0], 900));
+}
+var rounds = number() + 1; var result: Sum = default;
+for (var round: u64 = 0 .. rounds) { work(hidden(round), &result); }
+show("text", result.value);

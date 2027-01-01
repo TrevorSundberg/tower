@@ -53,8 +53,9 @@ struct NamedUnit { name: u8*; source: u8*; }
 
 // What every reactor has, under the names that the website's editable compiler gives them.
 fn compiler_units(check: Check*): void {
-    var units: NamedUnit[17] = {
+    var units: NamedUnit[18] = {
         {"compiler-interpreter", "compiler/units/interpreter_browser.tower"},
+        {"compiler-bytecode", "compiler/units/bytecode.tower"},
         {"compiler-parser-nodes", "compiler/units/parser.tower"},
         {"syntax-live-cases", "tests/syntax_live.tower"},
         {"compiler-parser-format", "compiler/units/browser_presentation.tower"},
@@ -83,7 +84,7 @@ fn compiler_units(check: Check*): void {
     // Between the units that differ from module to module.
     set(check, "syntax", "syntax-live-cases compiler-parser-format compiler-parser-integration compiler-parser-fixtures");
     set(check, "syntax", "{syntax} compiler-syntax-host shared-graph-components");
-    set(check, "meaning", "compiler-semantics compiler-frontend-units compiler-query-checks compiler-entities");
+    set(check, "meaning", "compiler-bytecode compiler-semantics compiler-frontend-units compiler-query-checks compiler-entities");
     set(check, "meaning", "{meaning} shared-lifecycle compiler-legacy legacy-storage compiler-utf8 compiler-bytes");
     set(check, "wasi-units", "runtime-allocate runtime-trap compiler-host");
 }

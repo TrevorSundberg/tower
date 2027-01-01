@@ -145,14 +145,22 @@ fn execution_fast_storage_tests(request: DriverRequest*): void {
         execution_compile(&anchor, source, width, modules);
         fast_storage_labeled_body(&anchor.program);
         var root = anchor.program.root;
-        var baseline = fast_storage_snapshot(&budget);
-        var reference: ExecutionSession = default;
-        fast_storage_open(&reference, root, width);
-        execution_run(&reference, 1, FastStorageStepLimit);
-        execution_check(reference.machine.done && !reference.machine.failed
-            && execution_text(&reference.output, "7\n6\n8\n78\n65\ntrue\n9\n"),
-            "Ordinary graph independently checks the recursive Fast fixture output");
-        execution_session_close(&reference);
+        // The first program with rows gives its world a place for them, and that stays. So only the
+        // second run leaves everything as it was.
+        var baseline: WorkBudgetSnapshot = default;
+        for (var turn: usize = 0 .. 2) {
+            baseline = fast_storage_snapshot(&budget);
+            var reference: ExecutionSession = default;
+            fast_storage_open(&reference, root, width);
+            execution_run(&reference, 1, FastStorageStepLimit);
+            execution_check(reference.machine.done && !reference.machine.failed
+                && execution_text(&reference.output, "7\n6\n8\n78\n65\ntrue\n9\n"),
+                "Ordinary graph independently checks the recursive Fast fixture output");
+            execution_session_close(&reference);
+        }
+        var returned = fast_storage_snapshot(&budget);
+        execution_check(returned.used_bytes == baseline.used_bytes && returned.live == baseline.live,
+            "An ordinary run releases every private owner");
         var probe: ExecutionSession = default;
         fast_storage_open(&probe, root, width);
         var before = fast_storage_snapshot(&budget);
@@ -166,7 +174,7 @@ fn execution_fast_storage_tests(request: DriverRequest*): void {
             fast_storage_owner(&frame.addresses, &budget, &graph_bytes, &graph_owners);
         }
         var generation = budget.generation;
-        execution_check(execution_session_fast(&probe), "Fast positive cache admission");
+        execution_check(execution_session_recorder(&probe), "Fast positive cache admission");
         var admissions = budget.generation - generation;
         var f = bits(FMState*, probe.fast);
         var cache_bytes: usize = 0;
@@ -197,7 +205,7 @@ fn execution_fast_storage_tests(request: DriverRequest*): void {
 
         var cancelled: ExecutionSession = default;
         fast_storage_open(&cancelled, root, width);
-        execution_check(execution_session_fast(&cancelled), "Fast cancellation cache builds");
+        execution_check(execution_session_recorder(&cancelled), "Fast cancellation cache builds");
         fast_storage_until_call(&cancelled, "descend");
         execution_session_close(&cancelled);
         released = fast_storage_snapshot(&budget);
@@ -215,7 +223,7 @@ fn execution_fast_storage_tests(request: DriverRequest*): void {
             before = fast_storage_snapshot(&budget);
             generation = budget.generation;
             budget.generation = ~convert(u64, 0) - allowed;
-            execution_check(!execution_session_fast(&trial) && trial.fast == null
+            execution_check(!execution_session_recorder(&trial) && trial.fast == null
                 && trial.machine.failed && trial.machine.done && trial.machine.steps == 0
                 && trial.machine.storage_error == WorkBudgetError.Exhausted
                 && trial.machine.frames.data == saved_frames && trial.machine.task_count == saved_tasks,
@@ -226,7 +234,7 @@ fn execution_fast_storage_tests(request: DriverRequest*): void {
             execution_check(after.used_bytes == before.used_bytes && after.live == before.live,
                 "Partial Fast caches release all admitted owners");
             execution_session_step(&trial, FastStorageStepLimit);
-            execution_check(!execution_session_fast(&trial) && trial.machine.steps == 0 && trial.output.length == 0,
+            execution_check(!execution_session_recorder(&trial) && trial.machine.steps == 0 && trial.output.length == 0,
                 "Failed cache cannot execute or fall back after admission returns");
             execution_session_close(&trial);
         }
@@ -237,7 +245,7 @@ fn execution_fast_storage_tests(request: DriverRequest*): void {
         for(var which: usize = 0; which < sizeof(decltype(register_cases)) / sizeof(bool); which++) {
             var trial: ExecutionSession = default;
             fast_storage_open(&trial, root, width);
-            execution_check(execution_session_fast(&trial), "Fast runtime admission fixture");
+            execution_check(execution_session_recorder(&trial), "Fast runtime admission fixture");
             f = bits(FMState*, trial.fast);
             fast_storage_until_call(&trial, "descend");
             execution_check(execution_text(&trial.output, "7\n6\n"), "Argument effects precede Fast call admission");

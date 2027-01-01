@@ -200,7 +200,7 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, fast: bool, reti
         var clean: ExecutionSession = default;
         defer opcode_oracle_close(&clean);
         opcode_oracle_bind(&clean, &reference);
-        if fast { execution_check(execution_session_fast(&clean), "ordinary Fast heap interpreter"); }
+        if fast { execution_check(execution_session_recorder(&clean), "ordinary Fast heap interpreter"); }
         var obs: HeapObservation = default;
         obs.input.image.data = text; obs.input.image.size = strlen(text);
         clean.foreign_call = heap_platform;

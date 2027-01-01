@@ -1,0 +1,48 @@
+import tower;
+import bytecode_program;
+import bytecode_types;
+import foundation_types;
+import interpreter_types;
+import operation_types;
+import .library.work_vector_types;
+
+// What bytecode_run.tower keeps of a program that runs.
+
+// What a call needs to know about a function.
+struct ByteEntry {
+    ops: ByteOp*;          // Null for one from outside.
+    constants: u64*;
+    texts: u64*;           // The address of each text, or 0 as long as nobody has used it.
+    matched: u32*;         // For each signature the last function that had it.
+    room: usize;           // How many bytes its registers take.
+    frame_bytes: u64;
+    function: ByteFunction*;
+    sync: IMSyncOp;
+}
+// A call that waits for the one above it.
+struct ByteFrame { here: ByteOp*; window: u64*; entry: ByteEntry*; base: u64; result: u32; }
+// The calls of one thread of the program.
+struct ByteThread {
+    here: ByteOp*;         // The next instruction.
+    window: u64*;          // The first register of the running call.
+    entry: ByteEntry*;
+    base: u64;             // The address of its variables.
+    depth: usize;
+    frames: work_vector(ByteFrame);
+    registers: work_vector(u64);
+}
+struct ByteRun {
+    program: ByteProgram;
+    entries: work_vector(ByteEntry);       // By the number of a function. 0 is the program's own code.
+    texts: work_vector(u64);
+    matched: work_vector(u32);
+    types: FoundationType[OpClassCount];   // For prints and conversions.
+    pointer_mask: u64;
+    frame_limit: usize;
+    left: i64;                             // How many instructions may still run. A little more is fine.
+    keeps_place: bool;                     // Whoever failed has said where.
+    failed_at: usize;                      // Where the instruction stands that failed.
+    thread: ByteThread;                    // The one that runs.
+    floor: usize;                          // So many calls of it lie below the one that the host has made last.
+    waiting: work_vector(ByteThread);      // The others, by their number.
+}

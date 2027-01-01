@@ -19,6 +19,7 @@ import .library.work_graph;
 import .library.work_budget_types;
 import .library.work_arena_api;
 import .library.stack;
+import node_data;
 
 // Lexical mutation/escape facts do not require storage layout or initializer
 // values. The proof binds syntax to declaration identities, including shadows,

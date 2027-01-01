@@ -1,0 +1,46 @@
+import tower;
+
+// Loops that no `while` or `for` can say. Prints 0 if all of them compute the right numbers.
+
+// One with two entries.
+fn two_entries(turns: u32, later: bool): u32 {
+    var sum: u32 = 1; var i: u32 = 0;
+    if later { jump(second); }
+    jump(first);
+    label(first);
+    sum = sum * 3 + i;
+    jump(second);
+    label(second);
+    sum = sum * 5 + 1;
+    i++;
+    if i < turns { jump(first); }
+    return sum;
+}
+// Two loops with two entries each, one around the other. The inner one is also entered from outside.
+fn around(turns: u32, inside: bool): u32 {
+    var sum: u32 = 0; var i: u32 = 0; var k: u32 = 0;
+    if inside { k = 2; sum = 7; jump(inner_second); }
+    jump(outer);
+    label(outer);
+    i++; k = 0;
+    jump(inner_first);
+    label(inner_first);
+    sum += i * 10 + k;
+    jump(inner_second);
+    label(inner_second);
+    k++;
+    if k < 3 { jump(inner_first); }
+    sum = sum * 2;
+    if i < turns { jump(outer); }
+    return sum;
+}
+// The fast interpreter has the variables of a function with labels in registers, and the tests compare
+// the whole memory. So this overwrites what the other one left on the stack.
+fn clear_stack(): u8 { var bytes: u8[256] = default; return bytes[0]; }
+
+var right: u32[5] = {3701, 1451, 6, 258, 314};
+var results: u32[5] = {two_entries(3, false), two_entries(3, true), two_entries(1, true), around(2, false), around(2, true)};
+var failures: u32 = 0;
+for (var i: u32 = 0; i < 5; i++) { if results[i] != right[i] { failures++; } }
+clear_stack();
+print(failures);

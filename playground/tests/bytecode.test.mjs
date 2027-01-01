@@ -91,7 +91,7 @@ test('prepared and loaded package handles retain their own diagnostic source map
   check('source_map', {case:{source:source('runtime_error'), expected:await expected('runtime_error')}});
 });
 
-for (const width of [4, 8]) test('.towerbc v1 round trip, target layout and deterministic cache ' + width, async () => {
+for (const width of [4, 8]) test('.towerbc v2 round trip, target layout and the same bytes again ' + width, async () => {
   const direct = tower.compile(source('round_trip'), {pointerBytes:width});
   let loaded, round;
   try {
@@ -105,7 +105,7 @@ for (const width of [4, 8]) test('.towerbc v1 round trip, target layout and dete
   }
 });
 
-test('untrusted packages validate bounds, versions, checksums and actual code before executing', () => {
+test('untrusted packages validate bounds, versions, checksums and the program before executing', () => {
   const direct = tower.compile(source('valid'));
   let packet;
   try { packet = tower.bytecode(direct); }

@@ -21,4 +21,7 @@ fn area_operations(check: Check*): void {
     step(check, {name: "operations/changed functions", run: "{build}/memory/operations/damage{exe} 500", shows: "Every answer is right.", ..default});
     native_tests(check, "operations/scalar_arithmetic", "compiler/scalar_arithmetic_test.tower", 6, "{texts}");
     native_tests(check, "operations/operation_ranges", "compiler/operation_ranges_test.tower", 9, "{texts}");
+    // No module of its own stands beside this test. With the other suffix, the compiler looks for none.
+    native_test_rows(check, {name: "operations/rows of an entity", ..default}, "tests/operation_rows_test.tower", "--no-optimize --test-suffix _ci_test.tower", 3, "core/threads core/frontend core/evaluation");
+    native_tests(check, "operations/operation_rules", "compiler/operation_rules_test.tower", 4, "core/utf8");
 }

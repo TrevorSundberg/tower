@@ -24,13 +24,13 @@ fn floating_package(graph: ExecutionSession*, modules: void*): void {
     defer work_vector_dispose(&repeated);
     defer execution_session_close(&loaded);
     execution_check(execution_package_encode(&graph.program, modules, 0, &bytes, &error) == WorkBudgetError.None, "Floating package encodes");
-    execution_check(execution_package_load(&loaded, bytes.data, bytes.length, modules), "Floating package reconstructs and verifies cache");
+    execution_check(execution_package_load(&loaded, bytes.data, bytes.length, modules) && execution_session_fast(&loaded), "Floating package reconstructs");
     var replay_limit = convert(usize, graph.machine.steps) * 2 + 100000;
     execution_run(&loaded, 1000, replay_limit);
     execution_check(loaded.machine.done && execution_equal(&graph.output, &loaded.output) &&
         execution_equal(&graph.error, &loaded.error), "Floating package preserves execution");
     // Canonical reconstruction can renumber dead generated frame slots. The
-    // package identity is its Foundation and verified cache, not those bytes.
+    // package is its Foundation, not those bytes.
     execution_check(execution_package_encode(&loaded.program, modules, 0, &repeated, &error) == WorkBudgetError.None &&
         execution_equal(&bytes, &repeated), "Floating package re-encodes identically");
 }

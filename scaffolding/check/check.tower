@@ -21,9 +21,12 @@ import tree;
 //     check --no-cards ...  as on a computer without a graphics card
 //     check --tree ID ...   a tree that Git has, instead of the files
 //     check --times [NAME...]    how long they took when they last passed
+//     check --renew         puts the list of the code that the compiler makes into the clone
 //     check --copy site=FOLDER    a folder that the steps have made in {build}, if all passed
 //     check --land          brings the commits of this clone into main. landing.tower explains
 //                           that, and what Git's hooks start with --commit and --push
+//     check --program WORDS...    the compiler beside this program with these words. .githooks/check
+//                           compiles the check program of its clone like that
 //
 // docs/ci/check.md explains it. The rows are in the area_*.tower files, and in a program of their
 // own, see table.tower.

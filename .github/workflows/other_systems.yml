@@ -50,8 +50,9 @@ jobs:
           mkdir "$RUNNER_TEMP/archive" && cd "$RUNNER_TEMP/archive"
           curl -fsSL --retry 5 --remote-name-all "$RELEASE/SHA256SUMS" "$RELEASE/$FILE"
           grep " $FILE\$" SHA256SUMS > sum
-          shasum -a 256 -c sum || sha256sum -c sum
-          case $FILE in *.zip) unzip -q "$FILE" ;; *) tar -xzf "$FILE" ;; esac
+          sha256sum -c sum 2>/dev/null || shasum -a 256 -c sum
+          # Git's shell has no unzip on Windows for Arm. The tar of Windows reads both.
+          case $FILE in *.zip) "$SYSTEMROOT/System32/tar.exe" -xf "$FILE" ;; *) tar -xzf "$FILE" ;; esac
       - name: Use it
         shell: bash
         env:
@@ -68,8 +69,8 @@ jobs:
           [ -f "$tower/lib/version.txt" ] || echo "Tower $RELEASE" > "$tower/lib/version.txt"
           "$start" --version
           mkdir "$RUNNER_TEMP/uses" && cd "$RUNNER_TEMP/uses"
-          # A program for the command line needs a list of its system's modules. Only the repository has one, and
-          # those modules go with the library beside them.
+          # A program for the command line needs the list of its system's modules. These two use the library of the
+          # repository, so they take the list beside it and not the one of the download.
           modules=$GITHUB_WORKSPACE/scaffolding list=tool_targets
           case $FILE in *linux-arm64*|*macos-x64*) list=tool_targets_next ;; esac
           for what in download installer; do

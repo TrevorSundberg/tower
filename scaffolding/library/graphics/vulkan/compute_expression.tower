@@ -69,12 +69,23 @@ fn compute_expression(out: ComputeEmission*, entity: void*): usize {
     if n.op == OSub { opcode = " = OpISub %u32 "; }
     if n.op == OAnd && out.stage == WordShaderStage.Vertex { opcode = " = OpBitwiseAnd %u32 "; }
     if n.op == OXor { opcode = " = OpBitwiseXor %u32 "; }
+    // The upper half of an i16 is not kept, so only a u32 can move down.
+    if n.op == OShiftLeft { opcode = " = OpShiftLeftLogical %u32 "; }
+    if n.op == OShiftRight && out.stage != WordShaderStage.Vertex { opcode = " = OpShiftRightLogical %u32 "; }
     if opcode == null { out.error = semantic_operator(n.op); return 0; }
     var left = compute_expression(out, n.left);
     if left == 0 { return 0; }
     var right = compute_expression(out, n.right);
     if right == 0 { return 0; }
     var body = &out.body;
+    if n.op == OShiftLeft || n.op == OShiftRight {
+        // Tower counts modulo the width, and a device takes only smaller counts.
+        var last = out.next++; var count = out.next++;
+        if !compute_id(&out.constants, last) || !driver_text(&out.constants, out.stage == WordShaderStage.Vertex ? " = OpConstant %u32 15\n" : " = OpConstant %u32 31\n")
+            || !compute_id(body, count) || !driver_text(body, " = OpBitwiseAnd %u32 ") || !compute_id(body, right)
+            || !bytes_push(body, 32) || !compute_id(body, last) || !bytes_push(body, 10) { return 0; }
+        right = count;
+    }
     if compute_id(body, id) && driver_text(body, opcode) && compute_id(body, left)
         && bytes_push(body, 32) && compute_id(body, right) && bytes_push(body, 10) { return id; }
     return 0;

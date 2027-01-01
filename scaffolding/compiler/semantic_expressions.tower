@@ -17,6 +17,7 @@ import semantic_modules;
 import semantic_defines;
 import semantic_work_ids;
 import .library.work_budget_types;
+import node_data;
 
 // Transient surface classifications on the same entities. These are eliminated
 // before publishing a Foundation graph; they have no interpreter/cache encoding.
@@ -37,6 +38,7 @@ var SurfaceStorageFillStore: u32 = 113;
 var SurfaceInitializer: u32 = 114;
 var SurfaceInitializerStore: u32 = 115;
 var SurfaceScoped: u32 = 116;
+// Foundation's OShiftLeft and OShiftRight.
 var SurfaceShiftLeft: u32 = 14;
 var SurfaceShiftRight: u32 = 15;
 var SurfaceShiftUnsigned: u32 = 16;
@@ -423,6 +425,9 @@ fn sem_surface_nullable_impl(c: SemanticContext*, n: void*, expected_type: Found
     return n;
 }
 
+// a && b, a || b: as the condition of a statement they become branches and not a value.
+fn sem_compound_condition(value: FoundationNode*): bool { return value.kind == SurfaceAnd || value.kind == SurfaceOr; }
+
 // One operator classification is shared by binary and compound syntax.
 // Compound assignment strips '=' and uses this same operation/type contract.
 fn sem_surface_code(operation: u8*): u32 {
@@ -788,7 +793,7 @@ fn sem_surface_binary(c: SemanticContext*, n: void*, left: void*, right: void*, 
     var value = sem_node_result(c, n, KBinary);
     if value == null { return default; }
     value.op = op;
-    var comparison = op >= OEq;
+    var comparison = foundation_compares(op);
     var input = expected_type;
     // An operation whose operands are wider than the expected integer type
     // computes in their type; its result narrows at the value boundary.

@@ -1,0 +1,33 @@
+# the size of pointers does not matter
+i8 compared 12949baef35afb56
+i8 branches eaa4e338678dd050
+i8 differences 20fb19767278b0a4
+i8 with constants 9ae8f0b1fe0a2527
+u8 compared 182fb121615ec931
+u8 branches b7f0657e3c892ddd
+u8 differences 6d26fdd464121351
+u8 with constants c63b5dd8aabf302c
+i16 compared 5fc85d22c3aad746
+i16 branches afca3c3921f832a1
+i16 differences e768d432ad89fd99
+i16 with constants 0e92ef12439f2153
+u16 compared a3dfd2a3ed9aa55e
+u16 branches 0b88788c0b281fae
+u16 differences c01c8d3ee0037b2c
+u16 with constants 00042de85df9f69d
+i32 compared 5fc85d22c3aad746
+i32 branches afca3c3921f832a1
+i32 differences e768d432ad89fd99
+i32 with constants 0e92ef12439f2153
+u32 compared a3dfd2a3ed9aa55e
+u32 branches 0b88788c0b281fae
+u32 differences c01c8d3ee0037b2c
+u32 with constants 00042de85df9f69d
+i64 compared 5fc85d22c3aad746
+i64 branches afca3c3921f832a1
+i64 differences e768d432ad89fd99
+i64 with constants 0e92ef12439f2153
+u64 compared a3dfd2a3ed9aa55e
+u64 branches 0b88788c0b281fae
+u64 differences c01c8d3ee0037b2c
+u64 with constants 00042de85df9f69d

@@ -150,6 +150,7 @@ fn driver_test_inventory(request: DriverRequest*): i32 {
             driver_argument(&directories, "", path);
         }
     }
+    driver_request_also_read(request, &directories);
     if options.output[0] != 0 {
         for (var i: usize = 0; i < frontend_module_count(root); i++) {
             if !driver_test_output_safe(options, frontend_module_name(frontend_module_at(root, i))) { return 1; }

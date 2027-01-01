@@ -60,7 +60,7 @@ fn parser_retention_observe(world: void*, session: SyntaxSession*, out: ParserRe
     var pointer_size = sizeof(EntityComponent*);
     foreach(var & entry in &pages) {
         var page = entry.page;
-        var alignment = entry.type.layout.data_alignment;
+        var alignment = convert(usize, entry.type.layout.data_alignment);
         if alignment < pointer_size { alignment = pointer_size; }
         var mask = alignment - 1;
         var maximum = ~convert(usize, 0);

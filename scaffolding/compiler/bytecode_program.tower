@@ -1,0 +1,100 @@
+import tower;
+import bytecode_types;
+import bytecode_write;
+import compiler_kernel;
+import foundation_types;
+import interpreter_types;
+import operation_body;
+import operation_program;
+import .library.work_budget_types;
+import .library.work_pool;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// The bytecode of a whole program, written from its rows. It is the same with every number of threads.
+struct ByteProgram {
+    // Set before. All threads take their memory from this budget, so it needs a gate if there are several.
+    budget: WorkBudget*;
+    kind: CompilerKernelKind;   // Under which the pool runs bytecode_kernel.
+    host: IMHostMemory*;        // See ByteWriter, this one as well.
+    crowd: u32;
+    // In the order of the program of rows, so the first one is the program's own code.
+    functions: work_vector(ByteFunction);
+    lanes: work_vector(ByteLane);
+    // Why there is no bytecode, and where. Without a text, `error` tells it.
+    problem: u8*; place: usize;
+    error: WorkBudgetError;
+}
+struct ByteFunction { entity: void*; body: ByteBody; }   // One from outside has no instructions.
+
+// What one thread needs. Each takes the next function until none is left.
+struct ByteLane {
+    kernel: CompilerKernel;
+    writer: ByteWriter;
+    rows: OpFunction*; functions: ByteFunction*; count: usize;
+    ticket: u32*;
+    turn: usize; lanes: usize;   // For hosts without a shared counter.
+    failed: usize;               // The function that has no bytecode because of a problem, plus 1.
+}
+
+fn bytecode_program_dispose(p: ByteProgram*): void {
+    foreach (var &function in &p.functions) { bytecode_dispose(&function.body); }
+    foreach (var &lane in &p.lanes) { bytecode_writer_dispose(&lane.writer); }
+    p.functions.dispose(); p.lanes.dispose();
+}
+
+fn bytecode_program(p: ByteProgram*, pool: WorkPool*, rows: OpProgram*): bool {
+    var count = rows.functions.length;
+    p.error = p.functions.reserve_result(p.budget, count);
+    if p.error != WorkBudgetError.None { return false; }
+    for (var i: usize = 0 .. count) { p.functions.data[i] = {entity: rows.functions.data[i].entity, ..default}; }
+    p.functions.length = count;
+    var wanted = (count + OpFunctionsPerLane - 1) / OpFunctionsPerLane;
+    if wanted > pool.count { wanted = pool.count; }
+    p.error = p.lanes.reserve_result(p.budget, wanted);
+    var jobs: work_vector(ByteLane*) = default; defer jobs.dispose();
+    if p.error == WorkBudgetError.None { p.error = jobs.reserve_result(p.budget, wanted); }
+    if p.error != WorkBudgetError.None { return false; }
+    var ticket: u32 = 0;
+    for (var i: usize = 0 .. wanted) {
+        var lane = &p.lanes.data[i];
+        *lane = {
+            kernel: {kind: p.kind, payload: bits(void*, lane)},
+            rows: rows.functions.data, functions: p.functions.data, count: count,
+            ticket: &ticket, turn: i, lanes: wanted, ..default
+        };
+        lane.writer.budget = p.budget;
+        lane.writer.pointer_bytes = rows.pointer_bytes;
+        lane.writer.host = p.host;
+        lane.writer.crowd = p.crowd;
+        jobs.data[i] = lane;
+    }
+    p.lanes.length = wanted; jobs.length = wanted;
+    p.error = compiler_kernel_dispatch_result(pool, jobs.data, wanted);
+    // All functions before the first one that failed have been written, so this is always the same one.
+    var failed: ByteLane* = null;
+    foreach (var lane in &jobs) { if lane.failed != 0 && (failed == null || lane.failed < failed.failed) { failed = lane; } }
+    if failed != null && p.error == WorkBudgetError.None {
+        p.problem = failed.writer.problem;
+        if p.problem == null { p.error = failed.writer.error; }
+        else { p.place = bytecode_place(failed.rows[failed.failed - 1].entity, code_place(&failed.writer)); }
+    }
+    return p.problem == null && p.error == WorkBudgetError.None;
+}
+// A place in the source. Those of a function count from its start, and wrap around in front of it.
+fn bytecode_place(function: void*, place: u32): usize {
+    return convert(usize, (convert(u64, sem_get(function).start) + place) & 4294967295);
+}
+
+fn bytecode_kernel(lane: ByteLane*): void {
+    loop {
+        var place = convert(usize, work_signal_ticket(lane.ticket));
+        if place == convert(usize, ~convert(u32, 0)) { place = lane.turn; lane.turn += lane.lanes; }
+        if place >= lane.count { return; }
+        var rows = lane.rows[place].body;
+        if rows == null { continue; }
+        if !bytecode_write(&lane.writer, rows, &lane.functions[place].body) { lane.failed = place + 1; return; }
+    }
+}

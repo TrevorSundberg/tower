@@ -44,11 +44,10 @@ import .library.work_pool;
 
 var BodyQuery: u32 = SemanticQuery.Body;
 var BodyPrepareQuery: u32 = SemanticQuery.BodyPrepare;
-var BodyLeaseStatementWindow: usize = 16;
 
 extern fn compiler_node_world(node: void*): void*;
 extern fn entity_stage_open_result(anchor: void*, error: WorkBudgetError*): void*;
-extern fn entity_stage_lease_result(stage: void*, node: void*): WorkBudgetError;
+extern fn entity_stage_lease_below_result(stage: void*, node: void*): WorkBudgetError;
 extern fn entity_view_open_result(anchor: void*, error: WorkBudgetError*): void*;
 extern fn entity_stage_discard(stage: void*): void;
 
@@ -263,7 +262,7 @@ struct SemanticBodyWork {
     count: usize;
     surface: bool;
     has_defer: bool;
-    nodes: vector(void*);
+    trees: vector(void*); // what the job may write to, each with everything below
     calls: vector(void*);
     evaluations: vector(void*);
     evaluation_aliases: vector(SemanticEvaluationAlias);
@@ -572,16 +571,9 @@ fn sem_body_sources_from(c: SemanticContext*, result: SemanticBodyWork*, resume:
             }
         }
     }
-    // A selected block already belongs to the enclosing tree's node lease.
+    // A selected block already belongs to the enclosing tree.
     if !sem_ok(c) || !new_tree { return; }
-    if resume == null && !sem_push_checked(c, &result.nodes, result.subject) { return; }
-    if !sem_push_checked(c, &result.nodes, resume == null ? body : sem_run_actual(c, sem_unwrap(resume))) { return; }
-    for (var i: usize = (resume == null ? 1 : 0) .. result.nodes.length) {
-        var node = result.nodes.data[i];
-        for (var j = 0 .. sem_child_count(node)) {
-            if !sem_push_checked(c, &result.nodes, sem_child(node, j)) { return; }
-        }
-    }
+    sem_push_checked(c, &result.trees, resume == null ? result.subject : sem_run_actual(c, sem_unwrap(resume)));
 }
 
 // Admission inspects immutable syntax and published names. Its node/boundary
@@ -1047,24 +1039,20 @@ fn sem_body_prepare(c: SemanticContext*, result: SemanticBodyWork*): void {
 // can resume; already accepted statements or executed stages never replay.
 fn sem_body_run_frontier(c: SemanticContext*, result: SemanticBodyWork*, source: void*, new_tree: bool): void {
     var extra: SemanticBodyWork = {subject: result.subject, ..default};
-    defer { extra.boundaries.dispose(); extra.nodes.dispose(); }
+    defer { extra.boundaries.dispose(); extra.trees.dispose(); }
     sem_body_sources_from(c, &extra, source, new_tree);
     if !sem_ok(c) { return; }
     var bounds = &result.boundaries;
     var index = result.boundary;
     var suffix = bounds.length - index - 1;
     var size = extra.boundaries.length;
-    if size > maxof(usize) - (bounds.length - 1) || extra.nodes.length > maxof(usize) - result.nodes.length
-        || !bounds.reserve(bounds.length - 1 + size) || !result.nodes.reserve(result.nodes.length + extra.nodes.length) {
+    if size > maxof(usize) - (bounds.length - 1) || !bounds.reserve(bounds.length - 1 + size) {
         sem_scratch_error(c, source, WorkBudgetError.Memory); return;
     }
     if suffix != 0 { copy(bounds.data + index + size, bounds.data + index + 1, suffix * sizeof(SemanticBodyBoundary)); }
     if size != 0 { copy(bounds.data + index, extra.boundaries.data, size * sizeof(SemanticBodyBoundary)); }
     bounds.length = bounds.length - 1 + size;
-    if extra.nodes.length != 0 {
-        copy(result.nodes.data + result.nodes.length, extra.nodes.data, extra.nodes.length * sizeof(void*));
-        result.nodes.length += extra.nodes.length;
-    }
+    foreach (var tree in &extra.trees) { if !sem_push_checked(c, &result.trees, tree) { return; } }
 }
 
 // A for header owns its loop scope until all three parts have checked. The
@@ -1843,7 +1831,7 @@ fn sem_body_clear(result: SemanticBodyWork*): void {
     result.editor = default;
     result.evaluation_aliases.dispose();
     result.context = null;
-    result.nodes.dispose();
+    result.trees.dispose();
     result.boundaries.dispose();
     result.blocks.dispose();
     // Normal publication transferred these owners to c. Failure keeps them
@@ -2004,61 +1992,6 @@ fn sem_body_publish(c: SemanticContext*, result: SemanticBodyWork*): void {
     // handoff succeeds. A later denied registration cannot leave a ready prefix.
 }
 
-// A resumed root-block leaf interval only writes its declaration/assignment
-// syntax, the owning function's local list and the root block's item list.
-// Include the next leaf: a declaration binds before suspension; an assignment
-// suspends before checking its target. The
-// first dispatch still leases all syntax for label discovery. Nested controls,
-// deferred exits and unrecognized/long intervals keep that complete fallback.
-fn sem_body_leaf_end(result: SemanticBodyWork*): usize {
-    if !result.resumed || result.blocks.length != 0 || result.prepared_statement == null
-        || result.prepared_header != null || result.deferred_statement != null
-        || result.declaration_header != null || result.for_tail
-        || result.lexical.deferred != null || result.lexical.deferring != 0
-        || result.stop == null { return 0; }
-    var cursor = &result.cursor;
-    if cursor.next >= sem_child_count(cursor.subject) { return 0; }
-    var first = sem_child(cursor.subject, cursor.next);
-    if !sem_is(first, "Statement") || sem_unwrap(first) != result.prepared_statement { return 0; }
-    if sem_is(result.prepared_statement, "CoreAssign") && result.prepared_value == null { return 0; }
-    var inspected: usize = 0;
-    for(var index = cursor.next; index < sem_child_count(cursor.subject)
-        && inspected < BodyLeaseStatementWindow; index++) {
-        var source = sem_child(cursor.subject, index);
-        if !sem_is(source, "Statement") { return 0; }
-        var node = sem_unwrap(source);
-        if !sem_is(node, "CoreDeclare") && !sem_is(node, "CoreAssign") { return 0; }
-        if source == result.stop { return index + 1; }
-        inspected++;
-    }
-    return 0;
-}
-
-fn sem_body_lease(c: SemanticContext*, result: SemanticBodyWork*, pending: work_vector(void*)*): bool {
-    var end = sem_body_leaf_end(result);
-    if end == 0 {
-        foreach(var node in &result.nodes) {
-            if !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, node)) { return false; }
-        }
-        return true;
-    }
-    if !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, result.subject))
-        || !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, result.cursor.subject)) { return false; }
-    var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
-    pending.length = 0;
-    for(var index = result.cursor.next; index < end; index++) {
-        if !sem_work_resource(c, result.subject, pending.push_result(budget, sem_child(result.cursor.subject, index))) { return false; }
-    }
-    for (var index = 0 .. pending.length) {
-        var node = pending.data[index];
-        if !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, node)) { return false; }
-        for (var child = 0 .. sem_child_count(node)) {
-            if !sem_work_resource(c, result.subject, pending.push_result(budget, sem_child(node, child))) { return false; }
-        }
-    }
-    return true;
-}
-
 // Reserve the complete independent continuation frontier before dispatch.
 // Structural publication still needs a barrier, but worker-sized sub-batches
 // need not idle behind one slow body. Freeze the descriptor as well as the graph:
@@ -2066,7 +1999,6 @@ fn sem_body_lease(c: SemanticContext*, result: SemanticBodyWork*, pending: work_
 fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize): usize {
     if !sem_ok(c) { return 0; }
     var running: work_vector(SemanticBodyWork*) = default;
-    var lease_nodes: work_vector(void*) = default;
     var budget = compiler_world_work_budget(compiler_node_world(c.program.root));
     defer {
         var staged = false;
@@ -2079,7 +2011,6 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize): 
         if c.program.resource.error != WorkBudgetError.None { work_cancel(&c.queries); }
         for (var job_index = 0 .. running.length) { var result = running.data[job_index]; result.context = null; }
         running.dispose();
-        lease_nodes.dispose();
     }
     for(var i: usize = 0; i < count && running.length < BodyPreparationWindow; i++) {
         var result = batch[i];
@@ -2094,14 +2025,8 @@ fn sem_body_wave(c: SemanticContext*, batch: SemanticBodyWork**, count: usize): 
         var error: WorkBudgetError;
         result.stage = entity_stage_open_result(c.program.root, &error);
         if result.stage == null { sem_work_resource(c, result.subject, error); return 0; }
-        if !sem_body_lease(c, result, &lease_nodes) { return 0; }
-        // Generated controls outlive the original syntax interval.
-        for (var j = 0 .. result.blocks.length) {
-            var frame = &result.blocks.data[j];
-            if frame.loop_state.block != null
-                && !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, frame.loop_state.block)) { return 0; }
-            if frame.iteration_state.iteration != null
-                && !sem_work_resource(c, result.subject, entity_stage_lease_result(result.stage, frame.iteration_state.iteration)) { return 0; }
+        foreach (var tree in &result.trees) {
+            if !sem_work_resource(c, result.subject, entity_stage_lease_below_result(result.stage, tree)) { return 0; }
         }
     }
     var active = running.length;

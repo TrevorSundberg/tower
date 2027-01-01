@@ -148,6 +148,39 @@ fn pe_check_byte_service(inputs: vector(ByteBuffer)*, probe: WasmBytes, referenc
     utility_check(!backend_link_tower_pe(&backend, "aarch64-pc-windows-msvc") && backend.output.length == 0, "PE target profile legality");
 }
 
+// Windows for Arm has one file for both processors. Its header names Arm, and its load configuration
+// says that there is a part for x64.
+fn pe_check_arm_dll(made: PeLink*, exports: usize): void {
+    var file: ByteBuffer = default; defer bytes_dispose(&file);
+    utility_check(bytes_append(&file, made.output.data, made.output.length), "PE copy of the DLL");
+    var image: WasmBytes = { data: file.data, length: file.length };
+    var hybrid = convert(u64, PeConfigurationAt.Hybrid); var configured = hybrid + PeAddress; var section: PeOutputSection* = null;
+    for (var at: usize = 0; at < made.sections.length && section == null; at++) {
+        if at != convert(usize, made.export_index) && made.sections.data[at].file_size >= configured { section = &made.sections.data[at]; }
+    }
+    utility_check(section != null, "PE section with room for a load configuration");
+    var machine = PeDosBytes + PeSignatureBytes;
+    var directory = machine + PeObjectHeaderBytes + convert(u64, PeOptionalAt.Directories) + convert(u64, PeDirectory.LoadConfiguration) * PeDirectoryBytes;
+    elf_put(file.data, machine, PeHalf, PeMachineArm64);
+    utility_check(pe_check_read(image, 0) == PeError.Unsupported, "PE DLL for Arm alone");
+    elf_put(file.data, directory, PeWord, section.rva);
+    elf_put(file.data, section.output, PeWord, configured);
+    elf_put(file.data, section.output + hybrid, PeAddress, 0);
+    utility_check(pe_check_read(image, 0) == PeError.Unsupported, "PE DLL for Arm without a second part");
+    elf_put(file.data, section.output + hybrid, PeAddress, PeImageBase);
+    utility_check(pe_check_read(image, exports) == PeError.None, "PE DLL for Arm and x64");
+    elf_put(file.data, section.output, PeWord, hybrid);
+    utility_check(pe_check_read(image, 0) == PeError.Unsupported, "PE load configuration that ends before");
+    elf_put(file.data, machine, PeHalf, PeMachineArm64 + 1);
+    utility_check(pe_check_read(image, 0) == PeError.Unsupported, "PE DLL for another processor");
+}
+fn pe_check_read(image: WasmBytes, exports: usize): PeError {
+    var read: PeArchive = default; defer vector_dispose(&read.exports);
+    var error = pe_dll_read(&read, image);
+    utility_check(read.exports.length == exports, "PE number of exported names");
+    return error;
+}
+
 // A program takes functions from a DLL that this linker made, without an import library.
 fn pe_check_dll(inputs: vector(ByteBuffer)*, probe: WasmBytes): void {
     var names: u8*[2] = {"elf_answer", "pe_probe"};
@@ -188,6 +221,8 @@ fn pe_check_dll(inputs: vector(ByteBuffer)*, probe: WasmBytes): void {
     }
     utility_check(pe_link_input(&both, wasm_text_bytes("probe.lib"), probe) && pe_link_run(&both), "PE program links against a DLL and a library");
     foreach (var & dll in &both.dlls) { utility_check(!wasm_bytes_text(dll.name, "tower.dll"), "PE library goes before a DLL"); }
+
+    pe_check_arm_dll(&made, countof(names));
 
     // A DLL that ends too early is refused at every length.
     var exported = &made.sections.data[convert(usize, made.export_index)];

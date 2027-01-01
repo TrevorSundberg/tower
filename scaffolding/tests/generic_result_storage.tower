@@ -324,7 +324,7 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
     // unless the room is already paid for before the budget is exhausted.
     var owner = bits(Entity*, root);
     if precharge {
-        while owner.child_capacity - owner.child_count < 3 {
+        while convert(usize, owner.child_capacity) - owner.child_count < 3 {
             utility_check(sem_create_result(root, &error) != null, "Reserve space for evaluation kinds");
         }
     }
@@ -881,7 +881,7 @@ fn semantic_node_reuse(context: SemanticContext*, operation: NodeAdmissionOperat
     var components = parent.store.component_count;
     var result = bits(Entity*, semantic_node_call(context, operation, bits(void*, parent), initial));
     utility_check(result != null && result.parent == parent && result.references == 1
-        && parent.children == &parent.inline_children[0] && parent.child_count == parent.child_capacity
+        && parent.children == &parent.inline_children[0] && parent.child_count == convert(usize, parent.child_capacity)
         && parent.children[0].entity == result && result.components == &result.inline_components[0]
         && result.component_count == 1 && entity_component_details(result.components[0]).owner == result
         && entity_component_data(result.components[0]) == bits(u8*, sem_get(bits(void*, result)))
@@ -966,7 +966,7 @@ fn semantic_node_storage_trial(operation: NodeAdmissionOperation, allowed: usize
     calls = tower_test_buffer_allocations() - calls;
     if first != null && wanted == WorkBudgetError.None {
         utility_check(calls != 0 && owner.children != &owner.inline_children[0]
-            && owner.child_capacity >= owner.child_count && owner.child_count == previous_children + 1,
+            && convert(usize, owner.child_capacity) >= owner.child_count && owner.child_count == previous_children + 1,
             "The next healthy synthetic child grows the full inline index");
     }
     if program.resource.error != wanted || (result != null) != (wanted == WorkBudgetError.None) {

@@ -1,5 +1,5 @@
-Only LLVM knows: ldrab ldraa dcps1 dcps2 dcps3 pacga pacizb blrab pacib brab pacia braa pacdb blraa autia pacda
-    autib autdb
+Only LLVM knows: ldrab ldraa bfdot bfmlalt dcps1 dcps2 bfmlalb bfmmla dcps3 pacga pacizb blrab pacib brab pacia
+    braa pacdb blraa autia pacda autib autdb
 930 times like 02 8c 00 08
     LLVM	stlxrb	w0, w2, [x0]
     ours
@@ -39,9 +39,6 @@ Only LLVM knows: ldrab ldraa dcps1 dcps2 dcps3 pacga pacizb blrab pacib brab pac
 55 times like d9 eb a2 f8
     LLVM	rprfm	#0x31, x2, [x30]
     ours	prfm	#0x19, [x30, x2, sxtx]
-2 times like ae 00 af 9e
-    LLVM	fmov	v14.d[1], x5
-    ours
 10 times like ad 09 40 78
     LLVM
     ours	ldtrh	w13, [x13]
@@ -66,4 +63,4 @@ Only LLVM knows: ldrab ldraa dcps1 dcps2 dcps3 pacga pacizb blrab pacib brab pac
 2 times like 78 20 fa 1e
     LLVM	fcmpe	h3, #0.0
     ours
-1135571 have the same text, 2408445 are no instruction for both, 4110 have a name that only LLVM knows, 14329 are different
+1193249 have the same text, 2787661 are no instruction for both, 4763 have a name that only LLVM knows, 14327 are different

@@ -1,0 +1,188 @@
+import tower;
+import engine_runs;
+import .compiler.foundation_tags;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.program;
+import .library.sha256;
+import .library.text_builder;
+import .library.vector;
+import .tools.tool_failure;
+
+// The list of the code that the compiler makes of the programs in tests/engines, and of how many
+// instructions those of them take that are there to count. engines.tower, engines.mjs and
+// engines_linux.tower each make a part of it.
+//
+//     engines_list list LIST TRACKED FILE...      all parts as one. Counts that are as good as
+//                                those in TRACKED stay, see CountedWithin
+//     engines_list same LIST TRACKED              fails if LIST is not TRACKED
+//     engines_list object LIST PROGRAM TARGET LEVEL FILE    fails if FILE, which the driver has
+//                                made, is not what LIST says
+
+// The counts for Linux come from a machine whose clock counts. What the system does in between
+// is in them, a little more or less each time. So two of them are the same if they differ by less
+// than this part of them.
+var CountedWithin: u64 = 100;
+// A line of the list: PROGRAM, TARGET, and for each level BYTES DIGEST, a number of instructions,
+// or why there is no code.
+struct CodeLine { program: ByteSpan; target: ByteSpan; code: ByteSpan[2]; }
+struct CodeChange { target: ByteSpan; programs: usize; changed: usize[2]; before: u64[2]; after: u64[2]; }
+
+fn stop(problem: u8*, detail: u8*, why: u8*): void { tool_failed(problem, detail, why); program_exit(1); }
+fn need(ok: bool, problem: u8*, detail: u8*): void { if !ok { stop(problem, detail, ""); } }
+fn say(line: TextBuilder*): void { program_print(line.c_text() ?? "Out of memory"); }
+fn read_file(path: u8*, file: ByteBuffer*): ByteSpan {
+    var error = file_read_all(path, maxof(usize) - 1, file);
+    if error != 0 { stop("Cannot read", path, file_error_text(error)); }
+    return {data: file.data, length: file.length};
+}
+fn bit(number: u32): u64 { var one: u64 = 1; return one << convert(u64, number); }
+fn number_of(text: ByteSpan): u64 {
+    var value: u64 = 0;
+    for (var i: usize = 0; i < text.length && text.data[i] >= b'0' && text.data[i] <= b'9'; i++) { value = value * 10 + (text.data[i] - b'0'); }
+    return value;
+}
+fn CodeLine_counts(line: CodeLine*): bool { return span_starts_with(line.target, "instructions of "); }
+
+fn read_list(path: u8*, file: ByteBuffer*): vector(CodeLine) {
+    var all: vector(CodeLine) = default;
+    var lines = span_lines(read_file(path, file));
+    foreach (var &line in &lines) {
+        if line.length == 0 || span_starts_with(*line, "#") { continue; }
+        var parts: ByteSpan[4] = default; var count: usize = 0;
+        var cells = span_split(*line, "\t");
+        foreach (var &cell in &cells) { if count < 4 { parts[count] = *cell; } count++; }
+        need(count == 4, "This line needs a program, a target and two levels:", text_copy(*line) ?? "");
+        need(vector_push(&all, {program: parts[0], target: parts[1], code: {parts[2], parts[3]}}), "Out of memory", "");
+    }
+    return all;
+}
+fn find_line(lines: vector(CodeLine)*, line: CodeLine*): CodeLine* {
+    foreach (var &other in lines) { if span_equal(other.program, line.program) && span_equal(other.target, line.target) { return other; } }
+    return null;
+}
+
+// The parts come in the order of the names of the programs, and for each program in the same order.
+fn join_lists(words: vector(u8*)*): bool {
+    var out: TextBuilder = default; var old_file: ByteBuffer = default; var old = read_list(words.data[2], &old_file);
+    defer { out.dispose(); bytes_dispose(&old_file); vector_dispose(&old); }
+    out.text("# What the compiler makes of the programs in tests/engines, at level 0 and at level 2: bytes and the first half of their SHA-256, and how many instructions some of them take.\n");
+    out.text("# Made by `sh .githooks/check --renew`. docs/ci/check.md explains it.\n");
+    var uses: u64[16] = default;
+    for (var i: usize = 3 .. words.length) {
+        var file: ByteBuffer = default; var lines = read_list(words.data[i], &file); defer { bytes_dispose(&file); vector_dispose(&lines); }
+        note_uses({data: file.data, length: file.length}, &uses[0]);
+        foreach (var &line in &lines) {
+            var before = find_line(&old, line);
+            if before != null && line.counts() && span_contains(line.target, "linux") {
+                for (var level: usize = 0 .. 2) {
+                    var old_count = number_of(before.code[level]); var new_count = number_of(line.code[level]);
+                    var difference = old_count > new_count ? old_count - new_count : new_count - old_count;
+                    if difference * CountedWithin < old_count { line.code[level] = before.code[level]; }
+                }
+            }
+            out.text(line.program).text("\t").text(line.target).text("\t").text(line.code[0]).text("\t").text(line.code[1]).text("\n");
+        }
+    }
+    if out.c_text() == null { stop("Out of memory", "", ""); }
+    var error = file_write_atomic(words.data[1], out.buffer.data, text_length(out.buffer.data));
+    if error != 0 { stop("Cannot write", words.data[1], file_error_text(error)); }
+    return all_uses(&uses[0]);
+}
+// The line "# uses" has for the program which nodes and operations it uses. See engines.tower.
+fn note_uses(text: ByteSpan, uses: u64*): void {
+    if !span_starts_with(text, "# uses ") { return; }
+    var end: usize = text.length; span_find(text, "\n", 0, &end);
+    var words = span_split(span_slice(text, text_length("# uses "), end), " "); var at: usize = 0;
+    foreach (var &word in &words) { if at < 16 { uses[at++] |= number_of(*word); } }
+}
+// What the programs have to use together. Nodes above KFunctionReference are for the time of
+// compilation only.
+fn all_uses(uses: u64*): bool {
+    var fine = lacks("a node of the kind ", uses[0], bit(KFunctionReference + 1) - 1);
+    var integers: u32[9] = {SI8, SU8, SI16, SU16, SI32, SU32, SI64, SU64, SUSize};
+    var all = bit(OGe + 1) - 1;
+    foreach (var type in &integers) { fine = lacks("integers, operation ", uses[convert(usize, type) + 1], all) && fine; }
+    // Floating point numbers have no remainder and no bits.
+    all = all ^ bit(ORem) ^ bit(OAnd) ^ bit(OOr) ^ bit(OXor);
+    fine = lacks("f32, operation ", uses[convert(usize, SF32) + 1], all) && fine;
+    return lacks("f64, operation ", uses[convert(usize, SF64) + 1], all) && fine;
+}
+fn lacks(what: u8*, used: u64, all: u64): bool {
+    for (var i: u32 = 0 .. 64) {
+        if (all & ~used & bit(i)) == 0 { continue; }
+        var line: TextBuilder = default; defer line.dispose();
+        say(line.format("No program in tests/engines uses {}{} of compiler/foundation_tags.tower").text(what).value(convert(u64, i)));
+        return false;
+    }
+    return true;
+}
+
+fn same_object(words: vector(u8*)*): bool {
+    var file: ByteBuffer = default; var object: ByteBuffer = default; var lines = read_list(words.data[1], &file);
+    defer { bytes_dispose(&file); bytes_dispose(&object); vector_dispose(&lines); }
+    var level = convert(usize, words.data[4][0] - b'0');
+    var wanted: CodeLine = {program: words.data[2], target: words.data[3], ..default}; var line = find_line(&lines, &wanted);
+    need(line != null, "The list lacks this program and target:", words.data[2]);
+    var code = code_text(read_file(words.data[5], &object)); defer code.dispose();
+    var said: TextBuilder = default; defer said.dispose();
+    said.format("{}, {}{}: ").text(words.data[2]).text(words.data[3]).text(engine_level(level));
+    var same = span_equal(line.code[level / 2], code.span());
+    if same { said.text("the driver writes the code that the list names"); }
+    else { said.text("the driver writes ").text(code.span()).text(", and tests/engines.tower ").text(line.code[level / 2]); }
+    say(&said);
+    return same;
+}
+// Says for each target how many programs have other code, and how much more or less it is.
+fn same_lists(new_path: u8*, old_path: u8*): bool {
+    var new_file: ByteBuffer = default; var old_file: ByteBuffer = default;
+    var new = read_list(new_path, &new_file); var old = read_list(old_path, &old_file);
+    var changes: vector(CodeChange) = default; var alone: usize = 0; var different = false;
+    defer { bytes_dispose(&new_file); bytes_dispose(&old_file); vector_dispose(&new); vector_dispose(&old); vector_dispose(&changes); }
+    foreach (var &line in &old) { if find_line(&new, line) == null { alone++; } }
+    foreach (var &line in &new) {
+        var before = find_line(&old, line);
+        if before == null { alone++; continue; }
+        var change: CodeChange* = null;
+        foreach (var &known in &changes) { if span_equal(known.target, line.target) { change = known; } }
+        if change == null { change = vector_extend(&changes); need(change != null, "Out of memory", ""); change.target = line.target; }
+        change.programs++;
+        for (var i: usize = 0 .. 2) {
+            if span_equal(before.code[i], line.code[i]) { continue; }
+            change.changed[i]++; change.before[i] += number_of(before.code[i]); change.after[i] += number_of(line.code[i]);
+            different = true;
+        }
+    }
+    if !different && alone == 0 { program_print("The compiler writes the code that the list names"); return true; }
+    var out: TextBuilder = default; defer out.dispose();
+    out.text("The compiler writes other code than ").text(old_path).text(" says:");
+    foreach (var &change in &changes) {
+        for (var i: usize = 0 .. 2) {
+            if change.changed[i] == 0 { continue; }
+            out.format("\n    {}{}: {} of {} programs, {}{} instead of {}").text(change.target).text(engine_level(i * 2))
+                .value(convert(u64, change.changed[i])).value(convert(u64, change.programs)).value(change.after[i])
+                .text(span_starts_with(change.target, "instructions of ") ? "" : " bytes").value(change.before[i]);
+        }
+    }
+    if alone != 0 { out.format("\n    {} lines are only in one of the two lists").value(convert(u64, alone)); }
+    say(out.text("\nIf you want that, make the list anew and put it into the same commit:\n    sh .githooks/check --renew"));
+    return false;
+}
+
+fn run_list(): bool {
+    var words: vector(u8*) = default;
+    for (var i: usize = 0; ; i++) {
+        var word: ByteBuffer = default; // stays until the program ends
+        if !program_argument(i, &word) { break; }
+        need(vector_push(&words, word.data), "Out of memory", "");
+    }
+    if words.length > 3 && words.data[0] == "list" { return join_lists(&words); }
+    if words.length == 3 && words.data[0] == "same" { return same_lists(words.data[1], words.data[2]); }
+    if words.length == 6 && words.data[0] == "object" { return same_object(&words); }
+    program_print("usage: engines_list list LIST TRACKED FILE..., engines_list same LIST TRACKED, or engines_list object LIST PROGRAM TARGET LEVEL FILE");
+    return false;
+}
+program_exit(run_list() ? 0 : 1);

@@ -72,6 +72,10 @@ struct SemanticDeclaration {
     waiting: usize;
     layout: void*;
     dependencies: vector(usize);
+    // A call of a name that a variable and a function have waits for this variable. Variables that need
+    // this declaration themselves can't be what its calls mean.
+    callee: void*;
+    not_callees: vector(void*);
     query_reads: vector(usize);
     error: vector(u8);
     error_offset: usize;

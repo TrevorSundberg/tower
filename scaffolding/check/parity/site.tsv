@@ -83,6 +83,30 @@ inference.test.mjs: *	node/inference
 interpreter-invocation.test.mjs: *	node/interpreter-invocation
 language-service.test.mjs: *	node/language-service
 llvm-execution.test.mjs: *	node/llvm-execution
+llvm-execution.test.mjs: LLVM matches interpreter: computed type arguments	execution/every form of values, 4 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: computed type arguments	execution/every form of values, 8 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: computed type arguments	execution/values as machine code
+llvm-execution.test.mjs: LLVM matches interpreter: computed type arguments	node/compiled-programs
+llvm-execution.test.mjs: LLVM matches interpreter: function values	execution/every form of values, 4 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: function values	execution/every form of values, 8 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: function values	execution/values as machine code
+llvm-execution.test.mjs: LLVM matches interpreter: function values	node/compiled-programs
+llvm-execution.test.mjs: LLVM matches interpreter: narrow integers	execution/every form of values, 4 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: narrow integers	execution/every form of values, 8 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: narrow integers	execution/values as machine code
+llvm-execution.test.mjs: LLVM matches interpreter: narrow integers	node/compiled-programs
+llvm-execution.test.mjs: LLVM matches interpreter: named field initialization	execution/every form of values, 4 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: named field initialization	execution/every form of values, 8 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: named field initialization	execution/values as machine code
+llvm-execution.test.mjs: LLVM matches interpreter: named field initialization	node/compiled-programs
+llvm-execution.test.mjs: LLVM matches interpreter: resumable control bodies	execution/every form of values, 4 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: resumable control bodies	execution/every form of values, 8 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: resumable control bodies	execution/values as machine code
+llvm-execution.test.mjs: LLVM matches interpreter: resumable control bodies	node/compiled-programs
+llvm-execution.test.mjs: LLVM matches interpreter: struct values	execution/every form of values, 4 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: struct values	execution/every form of values, 8 byte pointers
+llvm-execution.test.mjs: LLVM matches interpreter: struct values	execution/values as machine code
+llvm-execution.test.mjs: LLVM matches interpreter: struct values	node/compiled-programs
 module-path-names.test.mjs: *	node/module-path-names
 module-resolution.test.mjs: *	node/module-resolution
 module-scopes.test.mjs: *	node/module-scopes

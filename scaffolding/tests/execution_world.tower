@@ -210,7 +210,7 @@ fn execution_world_tests(request: DriverRequest*): void {
     defer work_vector_dispose(&error);
     execution_check(execution_package_encode(&graph.program, first_modules, 1, &package, &error) == WorkBudgetError.None, "explicit world canonical package");
     var restored: ExecutionSession = default;
-    execution_check(execution_package_load(&restored, package.data, package.length, second_modules), "package reconstructs in another world");
+    execution_check(execution_package_load(&restored, package.data, package.length, second_modules) && execution_session_fast(&restored), "package reconstructs in another world");
     execution_check(compiler_node_world(restored.program.root) == second, "package reconstruction world");
     execution_run(&restored, 7, 1000000);
     execution_check(execution_text(&restored.output, "42\n") && !restored.machine.failed, "reconstructed world result");

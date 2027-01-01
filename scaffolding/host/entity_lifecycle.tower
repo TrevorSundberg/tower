@@ -7,6 +7,8 @@ import .tests.nodes;
 // Keep this object separate from allocation: utility-only clients need no graph.
 extern fn foundation_storage_dispose(data: void*): void;
 
+extern fn operation_rows_dispose(data: void*): void;
+
 extern fn foundation_node_dispose(data: void*): void;
 
 extern fn syntax_node_dispose(data: void*): void;
@@ -38,6 +40,10 @@ export fn tower_entity_finalize(kind: usize, component: void*, data: void*): voi
     }
     if kind == compiler_staged_storage_lifecycle() {
         foundation_storage_dispose(data);
+        return;
+    }
+    if kind == compiler_rows_lifecycle() {
+        operation_rows_dispose(data);
         return;
     }
     if kind == compiler_foundation_lifecycle() {

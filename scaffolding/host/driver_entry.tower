@@ -6,6 +6,7 @@ import driver_platform;
 import driver_paths;
 import driver_support;
 import driver_request;
+import language_image_make;
 import driver_compile;
 import driver_link;
 import driver_link_objects;
@@ -18,6 +19,7 @@ import .library.byte_span;
 extern fn dynamic_native_target(): u8*;
 
 extern fn driver_dispose(options: DriverOptions*): void;
+extern fn frontend_modules_imports(modules: void*, read: usize*, known: usize*): void;
 
 extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
 extern fn driver_platform_run_status(argv: u8**): i32;
@@ -128,6 +130,7 @@ fn driver_cli_output_safe(options: DriverOptions*, compiler: u8*, resources: u8*
     if !driver_cli_input_safe(options.source, output) || !driver_cli_input_safe(options.shell_file, output)
         || !driver_cli_input_safe(options.pre_js, output) || !driver_cli_input_safe(options.post_js, output)
         || !driver_cli_input_safe(options.bedrock, output) || !driver_cli_input_safe(options.foundation, output)
+        || !driver_cli_input_safe(options.for_compiler, output) || !driver_cli_input_safe(options.language_image, output)
         || !driver_cli_input_safe(options.test_runtime, output) || !driver_cli_input_safe(options.execution_profile, output) { return false; }
     for (var i = 0 .. options.link_count) {
         if !driver_cli_input_safe(options.links[i], output) { return false; }
@@ -171,6 +174,11 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
     located &&= driver_resource_root(&resources, executable.data);
     defer bytes_dispose(&resources);
     defer bytes_dispose(&executable);
+    if options.save_language_image[0] != 0 {
+        if !located { driver_error("Cannot locate compiler resources", ""); return 1; }
+        return driver_cli_output_safe(options, executable.data, resources.data, options.save_language_image, false, false)
+            && language_image_save(options, executable.data, resources.data) ? 0 : 1;
+    }
     var links: DriverArguments = {ok: true, ..default};
     var caller_links = options.links;
     var caller_link_count = options.link_count;
@@ -284,6 +292,7 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
             request.own_system = own_system;
             request.closes = closes;
             result = driver_compile(options, resources.data, timing, &request);
+            if options.timings && request.modules != null { driver_entry_imports(&request); }
         } else {
             driver_error("", driver_request_error(&request));
         }
@@ -300,6 +309,15 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
         return driver_platform_run_status(&args[0]);
     }
     return result;
+}
+
+// With an image of the language, a program that imports nothing else reads no module.
+fn driver_entry_imports(request: DriverRequest*): void {
+    var read: usize = 0; var known: usize = 0;
+    frontend_modules_imports(request.modules, &read, &known);
+    var line: ByteBuffer = default; defer bytes_dispose(&line);
+    if driver_text(&line, "Imported modules: ") && host_json_unsigned(&line, read) && driver_text(&line, " read, ")
+        && host_json_unsigned(&line, known) && driver_text(&line, " known before") && host_text_terminate(&line) { driver_error(line.data, ""); }
 }
 
 export fn main(argc: i32, argv: u8**): i32 {

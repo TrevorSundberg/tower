@@ -1,0 +1,31 @@
+import tower;
+import library.simd128;
+import common;
+
+// A few loops over vectors of 16 bytes. library/simd128_test.tower tries every operation. This
+// program is here for the code that they become.
+fn product(a: i16*, b: i16*, count: usize): i32 {
+    var total = i32x4_const_splat(0);
+    for (var i: usize = 0; i + 8 <= count; i += 8) { total = i32x4_add(total, i32x4_dot_i16x8(v128_load(a + i), v128_load(b + i))); }
+    return i32x4_extract_lane(total, 0) + i32x4_extract_lane(total, 1) + i32x4_extract_lane(total, 2) + i32x4_extract_lane(total, 3);
+}
+fn brighter(pixels: u8*, count: usize, by: u8): void {
+    var more = u8x16_splat(by); var limit = u8x16_const_splat(250);
+    for (var i: usize = 0; i < count; i += 16) {
+        var old = v128_load(pixels + i); var new = u8x16_min(u8x16_add_sat(old, more), limit);
+        v128_store(pixels + i, v128_bitselect(new, i8x16_shuffle(old, old, 3, 2, 1, 0, 7, 6, 5, 4, 11, 10, 9, 8, 15, 14, 13, 12), u8x16_lt(old, limit)));
+    }
+}
+fn blended(a: f32*, b: f32*, part: f32, count: usize): void {
+    var weight = f32x4_splat(part); var rest = f32x4_sub(f32x4_const_splat(1.0), weight);
+    for (var i: usize = 0; i < count; i += 4) { v128_store(a + i, f32x4_add(f32x4_mul(v128_load(a + i), rest), f32x4_mul(v128_load(b + i), weight))); }
+}
+var left: i16[64]; var right: i16[64]; var pixels: u8[64]; var x: f32[16]; var y: f32[16];
+for (var i: usize = 0 .. 64) {
+    var value = hidden(i * 2654435761);
+    left[i] = bits(i16, convert(u16, value & 0xFFFF)); right[i] = bits(i16, convert(u16, value >> 16 & 0xFFFF)); pixels[i] = convert(u8, value >> 8 & 255);
+}
+for (var i: usize = 0 .. 16) { x[i] = convert(f32, left[i]); y[i] = convert(f32, right[i]) * 0.5; }
+print(product(&left[0], &right[0], 64)); brighter(&pixels[0], 64, 37); blended(&x[0], &y[0], 0.25, 16);
+var sum: Sum = default; foreach (var pixel in &pixels) { sum.add(pixel); } show("pixels", sum.value);
+sum = default; foreach (var number in &x) { sum.any(number); } show("blended", sum.value);

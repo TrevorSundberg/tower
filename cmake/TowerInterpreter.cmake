@@ -15,6 +15,10 @@ function(tower_compiler_interpreter)
   tower_runtime_object(tower-compiler-interpreter "${input}" "${triple}")
   add_library(tower-compiler-interpreter INTERFACE)
   target_sources(tower-compiler-interpreter INTERFACE "${tower-compiler-interpreter_OBJECT}")
+  tower_runtime_object(tower-compiler-bytecode "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/bytecode.tower" "${triple}")
+  add_library(tower-compiler-bytecode INTERFACE)
+  target_sources(tower-compiler-bytecode INTERFACE "${tower-compiler-bytecode_OBJECT}")
+  target_link_libraries(tower-compiler-interpreter INTERFACE tower-compiler-bytecode)
 endfunction()
 
 # LLVM reactors evaluate ordinary Tower code through the same interpreter core,

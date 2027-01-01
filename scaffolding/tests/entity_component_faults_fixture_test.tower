@@ -97,7 +97,7 @@ fn component_fault_trial(failure: usize, staged: bool, large: bool, allocations:
             "Refused publication preserves both private payloads and their charges");
         entity_fault_census(store, &roots[0], root_count, stage);
         assert(entity_stage_publish_result(stage) == WorkBudgetError.None && entity_component_data(component) == component_address
-            && node.stage == null && node.storage == null,
+            && node.stage == null,
             "Retry publishes the same payload address and releases the stage");
         stage = null;
     }
@@ -160,7 +160,7 @@ fn component_inline_fault(failure: usize, allocations: usize*): bool {
     if !succeeded {
         assert(error == WorkBudgetError.Memory && node.component_count == count - 1
             && node.components == &node.inline_components[0] && node.components[0] == first
-            && node.component_capacity == sizeof(decltype(node.inline_components)) / sizeof(EntityComponent*)
+            && convert(usize, node.component_capacity) == countof(node.inline_components)
             && budget.used_bytes == bytes && budget.live == receipts
             && entity_component_data(first) == address && *bits(u64*, address) == 9876,
             "Refused promotion preserves the inline index, first payload and receipts");
@@ -208,7 +208,7 @@ fn component_layout_admission(capacity: bool): void {
     var layout = kind.layout;
     var metadata = entity_owned_page(bits(u8*, layout));
     assert(layout != null && metadata.owner == &store.buffers
-        && layout.data_size == sizeof(u64) && layout.data_alignment == alignof(u64) && layout.lifecycle == 0,
+        && layout.data_size == sizeof(u64) && convert(usize, layout.data_alignment) == alignof(u64) && layout.lifecycle == 0,
         "The store owns the registered layout with its requested size and alignment");
     var view = entity_view_open(kind);
     assert(view != null, "Open a view of the registered kind");

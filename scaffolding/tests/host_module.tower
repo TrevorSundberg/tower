@@ -1,0 +1,45 @@
+import tower;
+
+// The module that tests/execution_host_calls.tower calls. Nothing runs here by itself.
+struct Pair { first: i32; second: i64; }
+var counter: i32 = 5;
+var names: u8*[2];
+extern fn again(value: i32): i32;
+
+export fn first(pair: Pair*): i32 { return pair.first; }
+export fn add(pair: Pair*, amount: i64): i64 {
+    pair.second += amount;
+    counter += 1;
+    return pair.second * counter;
+}
+export fn name(): u8* { names[1] = "a text"; return names[1]; }
+// Somebody needs the address of `kept` in these, so it lies in memory.
+export fn inner(value: i32): i32 { var kept: i32[4]; var at = &kept[2]; *at = value; return kept[2] + 1; }
+export fn outer(value: i32): i32 {
+    var kept: i32[4];
+    var at = &kept[1];
+    *at = value;
+    var other = again(value * 10);
+    return kept[1] * 1000 + other;
+}
+export fn divide(value: i32): i32 { return 100 / value; }
+export fn deep(count: i32): i32 {
+    var kept: i32[4];
+    var at = &kept[3];
+    *at = count;
+    return count == 0 ? 0 : deep(count - 1) + 1 + kept[3] - count;
+}
+export fn wide(count: i32): i32 {
+    var kept: i32[400];
+    var at = &kept[count];
+    *at = count;
+    return count == 0 ? 0 : wide(count - 1) + kept[count];
+}
+export fn mix(a: u8*, b: i16*, c: u32*, d: i64*, count: usize): i64 {
+    var sum: i64 = 0;
+    for (var i: usize = 0 .. count) {
+        a[i] += 1; b[i] -= 1; c[i] *= 2; d[i] = d[i] * 3;
+        sum += convert(i64, a[i]) + b[i] + convert(i64, c[i]) + d[i];
+    }
+    return sum;
+}

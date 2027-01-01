@@ -17,8 +17,7 @@ for (const selection of ['bundled', 'standard']) test.describe(() => {
       const compiler = selection === 'standard'
         ? {revision:1, tower:await (await fetch('./tower.wasm')).arrayBuffer()}
         : undefined;
-      const builtins = Object.fromEntries(await Promise.all((await (await fetch('./builtins.json')).json())
-        .map(async name => [name, await (await fetch('./'+name+'.tower')).text()])));
+      const builtins = await (await fetch('./builtin-sources.json', {headers:{'tower-parts':''}})).json();
       const entry = {path:'main.tower',text:'import tower; import layers.host; print(total());'};
       const host = {path:'layers/host.tower',text:'import tower; import dynamic "./tasks/Order.FILE" as rules; fn total(): i32 { return rules.amount(); }'};
       const script = {path:'layers/tasks/Order.FILE',text:'import tower; import value; fn amount(): i32 { return number(); }'};

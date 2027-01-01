@@ -6,13 +6,17 @@ import work_vector_types;
 // containing another node model. Existing parent links and dense type indexes
 // remain unchanged until the coordinator publishes after all readers join.
 struct EntityStage {
+    // Stands first: `stage` of an entity is the address of this pool, too.
+    storage: EntityComponentPool;
+    // Each lease covers everything below its entity, too. An entity there gets a lease of its own with its first
+    // new component.
+    below: bool;
     anchor: Entity*;
     nodes: work_vector(EntityStageNode);
     references: work_vector(Entity*);
     held: usize;
     cancellations: work_vector(EntityStageCancellation);
     leases: work_vector(EntityStageLease);
-    storage: EntityComponentPool;
     buffers: EntityComponentPool;
 }
 

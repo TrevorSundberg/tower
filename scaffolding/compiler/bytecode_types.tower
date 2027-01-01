@@ -1,0 +1,123 @@
+import tower;
+import operation_types;
+import .library.entity_types;
+import .library.work_buffer;
+import .library.work_buffer_types;
+
+// Tower's bytecode. bytecode_write.tower makes it from rows (operation_types.tower), and
+// bytecode_run.tower runs it.
+//
+// Every call has a window of registers of 64 bits. A value lies there with zeros above its own
+// bits, also a negative one. The arguments of a call are the first registers of its window, and
+// they are the last ones in use of the caller's window, so nobody copies them.
+
+// One instruction has 8 bytes. a, b and c are registers or numbers of 16 bits. `wide` is the number
+// of 32 bits that lies in b and c, with the lower half in b.
+struct ByteOp { code: ByteCode; a: u16; b: u16; c: u16; }
+
+// Some instructions take up two places. `more` is the second one.
+enum ByteCode: u16 {
+    None,
+    // Values
+    Move,           // a = b
+    Number,         // a = wide
+    Constant,       // a = constants[wide]
+    Frame,          // a = the address of the place `wide` in this call's memory
+    Variable,       // a = the address of the module variable at the place `wide`
+    Text,           // a = the address of texts[wide]
+    Type,           // a = types[wide] as a value
+    Near,           // a = the register `wide`, which has no number of 16 bits
+    Far,            // the register `wide` = a
+    Select,         // a = b != 0 ? c : more.a
+
+    // Whole numbers of 32 or 64 bits. Smaller ones use those for 64 bits, and then Low.
+    Add32, Add64, Sub32, Sub64, Mul32, Mul64,                  // a = b + c
+    And, Or, Xor,
+    ShiftLeft32, ShiftLeft64, ShiftRight32, ShiftRight64, SignedShiftRight32, SignedShiftRight64,
+    Div, Rem,                                                  // without a sign
+    SignedDiv, SignedRem,                                      // more.a is the width
+    AddNumber32, AddNumber64, MulNumber32, MulNumber64,        // c is a signed number
+    AndNumber, OrNumber, XorNumber,                            // c is a number without a sign
+    ShiftLeftNumber32, ShiftLeftNumber64, ShiftRightNumber, SignedShiftRightNumber32, SignedShiftRightNumber64,
+    Low,                                                       // a = the lowest c bits of b
+    Signed8, Signed16, Signed32,                               // a = b with the sign of its 8, 16 or 32 bits, as a number of c bits
+
+    // Comparisons. The jumps stand in the same order.
+    Equal, NotEqual, Less, LessEqual, SignedLess32, SignedLessEqual32, SignedLess64, SignedLessEqual64, // a = b < c
+    EqualNumber, NotEqualNumber, LessNumber, GreaterNumber,                                 // c is a number without a sign
+    SignedLessNumber32, SignedGreaterNumber32, SignedLessNumber64, SignedGreaterNumber64,   // c is a signed number
+    // Go c places on if a < b. c is a signed number.
+    JumpEqual, JumpNotEqual, JumpLess, JumpLessEqual, JumpSignedLess32, JumpSignedLessEqual32, JumpSignedLess64, JumpSignedLessEqual64,
+    JumpEqualNumber, JumpNotEqualNumber, JumpLessNumber, JumpGreaterNumber,
+    JumpSignedLessNumber32, JumpSignedGreaterNumber32, JumpSignedLessNumber64, JumpSignedGreaterNumber64,
+    Jump, JumpIf, JumpUnless,                                  // `wide` places on, if a != 0, if a == 0
+
+    // Floats and conversions. Classes are those of operation_types.tower.
+    Float,          // a = b op c. more.a is the width, more.b the operation (OAdd to OGe)
+    Convert,        // a = b. more.a is the class of b, more.b that of a
+    Fits,           // Nothing, but a trap if a needs more than b bits
+
+    // Memory. The number behind the name counts bits.
+    Load8, Load16, Load32, Load64,                             // a = *(b + c), c is a number
+    LoadFrame8, LoadFrame16, LoadFrame32, LoadFrame64,         // a = *(this call's memory + wide)
+    LoadVariable8, LoadVariable16, LoadVariable32, LoadVariable64,
+    LoadElement8, LoadElement16, LoadElement32, LoadElement64, // a = *(b + c * its size)
+    Store8, Store16, Store32, Store64,                         // *(b + c) = a
+    StoreFrame8, StoreFrame16, StoreFrame32, StoreFrame64,
+    StoreVariable8, StoreVariable16, StoreVariable32, StoreVariable64,
+    StoreElement8, StoreElement16, StoreElement32, StoreElement64,
+    Element,        // a = b + c * more.wide, which is a signed number
+    Inside,         // Nothing, but a trap if a is not below `wide`
+    Copy, Fill,     // c bytes to a from b, or of b
+    Allocate,       // a = memory for b elements of constants[more.wide] bytes
+    Reallocate,     // a = c with room for b elements of constants[more.wide] bytes
+    Free,           // a
+
+    // Calls. `wide` is the first register of the window for the function that is called. Its
+    // number is the one that the checker gave it, plus 1, because 0 is the null function.
+    Call,           // a = the function more.wide
+    CallHost,       // a = the function more.wide from outside
+    CallValue,      // a = the function in more.a, if it has the signature signatures[more.wide]
+    Return,         // the value a
+    ReturnNothing,  // Several values lie in the first registers of the window.
+    Print,          // b is the class of a
+    Trap,           // with the text at a and the place b
+    MakeType,       // a trap, because only the compiler makes types
+    Count
+}
+
+// From this instruction on, a trap belongs to this place, until the next entry. Places count from
+// the start of the function.
+struct ByteSource { op: u32; place: u32; }
+
+// The bytecode of one function in one block of memory. Nobody changes it.
+struct ByteBody {
+    block: WorkBuffer;
+    constants: u64*;
+    ops: ByteOp*;
+    sources: ByteSource*;
+    texts: ByteText*;
+    types: ByteType*;
+    signatures: Entity**;
+    constant_count: u32; op_count: u32; source_count: u32; text_count: u32; type_count: u32; signature_count: u32;
+    registers: u32;       // How many its window has, without those of the functions that it calls.
+    parameter_count: u32;
+    frame_bytes: u64;
+}
+// A place in a text of the source, `offset` bytes behind its start. Like the others it has no gap, so the
+// block is the same each time. Without `zero` it would have one where an address has 4 bytes.
+struct ByteText { entity: Entity*; zero: usize; offset: u64; }
+// A type as a value: what it is, and which arithmetic it refuses.
+struct ByteType { record: Entity*; scalar: OpClass; pointers: u8; zero: u16; denied: u32; }
+
+fn bytecode_dispose(body: ByteBody*): void {
+    work_buffer_dispose(&body.block);
+    *body = default;
+}
+fn bytecode_wide(op: ByteOp): u32 { return convert(u32, op.b) | convert(u32, op.c) << 16; }
+// Whether the instruction takes up two places.
+fn bytecode_long(code: ByteCode): bool {
+    return code == ByteCode.Select || code == ByteCode.SignedDiv || code == ByteCode.SignedRem || code == ByteCode.Float || code == ByteCode.Convert
+        || code == ByteCode.Element || code == ByteCode.Allocate || code == ByteCode.Reallocate
+        || code == ByteCode.Call || code == ByteCode.CallHost || code == ByteCode.CallValue;
+}

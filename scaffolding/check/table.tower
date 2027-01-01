@@ -22,7 +22,7 @@ import values;
 //
 // A row can start it too, as {table}:
 //
-//     {table} do parity FOLDER [--all]
+//     {table} do parity FILES [--all]
 //
 // Does every test of the old check have a step in this table? parity.tower explains that.
 //
@@ -47,13 +47,20 @@ import values;
 //
 // What has no steps on this system? The areas say it with left_out of steps.tower.
 //
-//     {table} do no-cards
+//     {table} do no-cards FILES
 //
 // Does "check --no-cards" change every step that uses a graphics card, and no other one?
 
 // The whole table for this computer. `state` is the folder of this check.
 fn fill_table(check: Check*, state: u8*): bool {
     if !common_values(check, state) { return false; }
+    all_rows(check);
+    return true;
+}
+// The same for the files of another folder.
+fn fill_table_from(check: Check*, files: u8*): bool {
+    if !common_values(check, "") { return false; }
+    set(check, "repo", files); set(check, "scaffolding", "{repo}/scaffolding");
     all_rows(check);
     return true;
 }
@@ -69,8 +76,8 @@ fn compare_with_old_check(words: vector(u8*)*): i32 {
         if words.data[i] == "--all" { options.all = true; }
         else { return table_usage(); }
     }
-    if !fill_table(&check, "") { return 2; }
-    var fine = parity_check(&check, words.data[2], options, &report);
+    if !fill_table_from(&check, words.data[2]) { return 2; }
+    var fine = parity_check(&check, plain_text(words.data[2], "/scaffolding/check/parity"), options, &report);
     say_bytes(report.buffer.data, report.buffer.length);
     return fine ? 0 : 1;
 }
@@ -118,9 +125,9 @@ fn say_left_out(): i32 {
     return 0;
 }
 // A result of the steps that stay the same counts in both kinds of check.
-fn compare_without_cards(): i32 {
+fn compare_without_cards(files: u8*): i32 {
     var usual: Check = default; var without: Check = {no_cards: true, ..default};
-    if !fill_table(&usual, "") || !fill_table(&without, "") { return 2; }
+    if !fill_table_from(&usual, files) || !fill_table_from(&without, files) { return 2; }
     if usual.steps.length != without.steps.length { program_print("--no-cards changes which steps there are"); return 1; }
     var cards = filled(&usual, null, "{build}/devices/cards.txt"); var using: usize = 0;
     for (var i: usize = 0 .. usual.steps.length) {
@@ -140,7 +147,7 @@ fn compare_without_cards(): i32 {
     return 0;
 }
 fn table_usage(): i32 {
-    program_print("Usage: table STATE [--no-cards], table do parity FOLDER [--all], table do tested STATE INPUT..., table do tested-lists LISTS SOURCES INPUT..., table do systems STATE FILES FOLDER, table do odd-folders FILES, table do left-out, or table do no-cards");
+    program_print("Usage: table STATE [--no-cards], table do parity FILES [--all], table do tested STATE INPUT..., table do tested-lists LISTS SOURCES INPUT..., table do systems STATE FILES FOLDER, table do odd-folders FILES, table do left-out, or table do no-cards FILES");
     return 2;
 }
 fn table_main(): i32 {
@@ -155,7 +162,7 @@ fn table_main(): i32 {
     if words.length == 5 && words.data[0] == "do" && words.data[1] == "systems" { return look_at_every_system(&words); }
     if words.length == 3 && words.data[0] == "do" && words.data[1] == "odd-folders" { return try_odd_folders(words.data[2]); }
     if words.length == 2 && words.data[0] == "do" && words.data[1] == "left-out" { return say_left_out(); }
-    if words.length == 2 && words.data[0] == "do" && words.data[1] == "no-cards" { return compare_without_cards(); }
+    if words.length == 3 && words.data[0] == "do" && words.data[1] == "no-cards" { return compare_without_cards(words.data[2]); }
     var check: Check = default; var rows: Rows = default;
     check.no_cards = words.length == 2 && words.data[1] == "--no-cards";
     if words.length != 1 && !check.no_cards { return table_usage(); }

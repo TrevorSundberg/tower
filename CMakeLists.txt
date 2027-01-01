@@ -217,7 +217,7 @@ if(TOWER_BROWSER)
     # with the compiler front end, the interpreters, the guest runtime and libc.
     tower_runtime_object(dynamic-browser-session "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/compiler/units/dynamic_browser.tower" wasm32-unknown-unknown)
     set(dynamic_browser_inputs "${dynamic-browser-session_OBJECT}")
-    foreach(library IN ITEMS tower-compiler-parser-nodes tower-compiler-semantics tower-compiler-entities tower-compiler-utilities tower-compiler-interpreter)
+    foreach(library IN ITEMS tower-compiler-parser-nodes tower-compiler-semantics tower-compiler-entities tower-compiler-utilities tower-compiler-interpreter tower-compiler-bytecode)
       list(APPEND dynamic_browser_inputs "$<TARGET_PROPERTY:${library},INTERFACE_SOURCES>")
     endforeach()
     execute_process(COMMAND "${CMAKE_C_COMPILER}" --print-libgcc-file-name

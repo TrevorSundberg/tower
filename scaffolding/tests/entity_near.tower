@@ -1,0 +1,100 @@
+import library.testing;
+import .library.entities;
+import .library.entity_types;
+import .library.entity_batch;
+import .library.entity_stage;
+import .library.work_budget_types;
+import mt19937;
+
+// An entity has the data of two kinds of components at hand. After each random step they have to agree with
+// its list of components.
+struct NearEntities {
+    store: EntityStore*;
+    kinds: Entity*[6]; // the first two have a place in each entity
+    foreign: Entity*;  // a kind of another store, with the same place as the first one
+    root: Entity*;
+    owners: Entity*[24];
+    count: usize;
+    random: TestRandom;
+    found: usize;
+    missing: usize;
+}
+
+fn component_listed(owner: Entity*, kind: Entity*): EntityComponent* {
+    for (var i = 0 .. owner.component_count) {
+        if entity_component_details(owner.components[i]).type == kind { return owner.components[i]; }
+    }
+    return null;
+}
+// What ends a component may still ask the entity for those that end after it.
+export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
+    var owner = entity_component_details(component).owner;
+    var at: usize = 0;
+    while at < owner.component_count && owner.components[at] != component { at++; }
+    for (; at < owner.component_count; at++) {
+        var kind = entity_component_details(owner.components[at]).type;
+        assert(entity_component_get(owner, kind) == owner.components[at], "An entity keeps each component until that one ends");
+    }
+}
+fn near_agrees(all: NearEntities*, owner: Entity*): void {
+    foreach (var kind in &all.kinds) {
+        var listed = component_listed(owner, kind);
+        if listed == null { all.missing++; } else { all.found++; }
+        assert(entity_component_get(owner, kind) == listed, "The store finds what the list has");
+        if kind.layout.near_place == 0 { continue; }
+        var near = owner.near[kind.layout.near_place - 1];
+        assert(near == (listed == null ? null : entity_component_data(listed)), "The fixed place has the data of this component");
+    }
+    assert(entity_component_get(owner, all.foreign) == null, "No entity has a component of another store");
+}
+fn near_agree(all: NearEntities*): void {
+    for (var i = 0 .. all.count) { near_agrees(all, all.owners[i]); }
+    for (var i = 0 .. all.root.child_count) { near_agrees(all, all.root.children[i].entity); }
+}
+fn any(all: NearEntities*, count: usize): usize { return convert(usize, test_random(&all.random)) % count; }
+fn add_missing(all: NearEntities*, owner: Entity*): void {
+    var kind = all.kinds[any(all, countof(all.kinds))];
+    if component_listed(owner, kind) != null { return; }
+    var error: WorkBudgetError;
+    assert(entity_component_add_result(owner, kind, &error) != null, "Another component");
+    near_agrees(all, owner);
+}
+
+// New components for some of the entities and for new ones, which all others see only when the stage is published.
+fn staged_step(all: NearEntities*): void {
+    var stage = entity_stage_open(all.root);
+    assert(entity_stage_lease(stage, all.root), "The parent of new entities");
+    for (var i = 0 .. any(all, 4)) {
+        if all.count != 0 {
+            var owner = all.owners[any(all, all.count)];
+            assert(entity_stage_lease(stage, owner), "Nobody else changes this one");
+            add_missing(all, owner);
+            add_missing(all, owner);
+        }
+        var made = entity_stage_create(stage, all.root);
+        add_missing(all, made);
+        add_missing(all, made);
+    }
+    near_agree(all);
+    if test_random(&all.random) % 2 == 0 { assert(entity_stage_publish(stage), "Publish"); } else { entity_stage_discard(stage); }
+}
+fn near_step(all: NearEntities*): void {
+    var step = any(all, 8);
+    if step == 0 && all.count < countof(all.owners) { all.owners[all.count++] = entity_create(all.store); }
+    else if step == 1 && all.count != 0 {
+        var at = any(all, all.count);
+        entity_release(all.owners[at]);
+        all.owners[at] = all.owners[--all.count];
+    } else if step == 2 && all.count + 3 <= countof(all.owners) {
+        var first = any(all, 2);
+        assert(entity_create_batch_result(all.store, &all.kinds[first], 1 + any(all, 3), &all.owners[all.count], 3) == WorkBudgetError.None, "Three at once");
+        all.count += 3;
+    } else if step == 3 { staged_step(all); }
+    else if all.count != 0 {
+        var owner = all.owners[any(all, all.count)];
+        var kind = all.kinds[any(all, countof(all.kinds))];
+        if step < 6 || component_listed(owner, kind) == null { add_missing(all, owner); }
+        else { assert(entity_component_remove_result(owner, kind) == WorkBudgetError.None, "Remove a component"); }
+    }
+    near_agree(all);
+}

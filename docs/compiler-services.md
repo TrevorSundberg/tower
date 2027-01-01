@@ -635,10 +635,9 @@ checked append's failure result. Plain diagnostics need no trace scratch list.
 
 `execution_package_encode` and `bytecode_encode` return `WorkBudgetError` and take
 initialized `work_vector(u8)` output owners. The old output remains live while a
-complete replacement is admitted and survives every failed request. Encoding
-checks bounds, envelope/checksum, the Fast cache's frozen target, profile and
-encoded cache before publication. Canonical reconstruction remains the ordinary
-Foundation formatter/checker; loading verifies that graph against the cache.
+complete replacement is admitted and survives every failed request. Before a
+program is packed, its canonical text goes through the ordinary Foundation
+formatter and checker. Loading a package checks that text again.
 Package canonical formatting and IDE program formatting bind B1's checked
 `FormatResult` storage to the session/world ledger. A formatter denial retains
 its typed cause and leaves the caller's previous package intact, even when no

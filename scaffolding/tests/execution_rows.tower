@@ -1,24 +1,30 @@
 import tower;
+import bytecode_text;
 import execution_transcript;
 import .compiler.foundation_meaning;
 import .compiler.foundation_memory;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
+import .compiler.bytecode_program;
+import .compiler.bytecode_types;
 import .compiler.operation_blocks;
 import .compiler.operation_body;
 import .compiler.operation_build;
 import .compiler.operation_check;
 import .compiler.operation_meaning;
 import .compiler.operation_program;
+import .compiler.operation_rows;
 import .compiler.compiler_kernel;
 import .library.work_pool;
 import .compiler.operation_types;
 import .library.bytes_interface;
 import .library.bytes_types;
 import .library.decimal_text;
+import .library.hex_text;
 import .library.vector;
 import .library.work_budget;
 import .library.work_budget_types;
+import .library.xxhash;
 
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn puts(message: u8*): i32;
@@ -38,8 +44,21 @@ struct RowTrial {
 }
 fn rows_failed(t: RowTrial*, function: OpFunction*, text: u8*, row: u32): void {
     t.failed = true;
-    puts("The rows differ from the checked program:"); puts(text); rows_tell(row);
+    puts("The rows differ from the checked program:"); puts(text); transcript_number(row);
     if function != null { rows_print(function); }
+}
+// The bytecode of these rows, if somebody can write it.
+fn code_show(program: OpProgram*): void {
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, 1, code_execute) { return; }
+    defer work_pool_close(&pool);
+    var code: ByteProgram = default; defer bytecode_program_dispose(&code);
+    if !bytecode_program(&code, &pool, program) { puts(code.problem ?? "no memory"); transcript_number(code.place); return; }
+    foreach (var &function in &code.functions) {
+        if function.body.ops == null { continue; }
+        puts(sem_get(function.entity).name.data ?? "the program's own code");
+        code_print(&function.body);
+    }
 }
 
 fn rows_execute(payload: void*): void { operation_rows_kernel(bits(OpLane*, bits(CompilerKernel*, payload).payload)); }
@@ -49,7 +68,7 @@ fn rows_build(t: RowTrial*, program: OpProgram*, budget: WorkBudget*, workers: u
     defer work_pool_close(&pool);
     program.budget = budget; program.pointer_bytes = convert(u32, t.width);
     if !operation_program(program, &pool, root) {
-        rows_tell(program.place); rows_tell(convert(u32, program.error));
+        transcript_number(program.place); transcript_number(convert(u32, program.error));
         rows_failed(t, null, program.problem ?? "The writer refuses a row", 0);
     }
 }
@@ -58,20 +77,55 @@ fn rows_same(t: RowTrial*, a: OpProgram*, b: OpProgram*): void {
     if a.functions.length != b.functions.length { rows_failed(t, null, "Other functions with more threads", 0); return; }
     for (var i: usize = 0 .. a.functions.length) {
         var x = &a.functions.data[i]; var y = &b.functions.data[i];
-        if x.entity != y.entity || (x.body.ops == null) != (y.body.ops == null) { rows_failed(t, y, "Other functions with more threads", 0); return; }
-        if x.body.ops == null { continue; }
+        if x.entity != y.entity || (x.body == null) != (y.body == null) { rows_failed(t, y, "Other functions with more threads", 0); return; }
+        if x.body == null { continue; }
         // The symbols too, because it is the same program.
-        if !body_equal(&x.body, &y.body) || !rows_equal(bits(u8*, x.body.symbols), x.body.symbol_count * sizeof(usize), bits(u8*, y.body.symbols), y.body.symbol_count * sizeof(usize)) {
+        if !body_equal(x.body, y.body) || !rows_equal(bits(u8*, x.body.symbols), x.body.symbol_count * sizeof(usize), bits(u8*, y.body.symbols), y.body.symbol_count * sizeof(usize)) {
             rows_failed(t, y, "Other rows with more threads", 0);
         }
     }
 }
 
+// The bytecode of these rows, too, has to be the same with every number of threads.
+fn code_execute(payload: void*): void { bytecode_kernel(bits(ByteLane*, bits(CompilerKernel*, payload).payload)); }
+fn code_build(t: RowTrial*, program: ByteProgram*, budget: WorkBudget*, workers: usize): void {
+    var pool: WorkPool;
+    if !work_pool_open_kernel(&pool, workers, code_execute) { rows_failed(t, null, "no threads", 0); return; }
+    defer work_pool_close(&pool);
+    program.budget = budget;
+    if !bytecode_program(program, &pool, &t.program) {
+        transcript_number(program.place); transcript_number(convert(u32, program.error));
+        rows_failed(t, null, program.problem ?? "No memory for bytecode", 0);
+    }
+}
+fn code_compare(t: RowTrial*, budget: WorkBudget*): void {
+    var first: ByteProgram = default; defer bytecode_program_dispose(&first);
+    code_build(t, &first, budget, 1);
+    for (var workers: usize = 2; workers <= 8 && !t.failed; workers *= 2) {
+        var other: ByteProgram = default; defer bytecode_program_dispose(&other);
+        code_build(t, &other, budget, workers);
+        for (var i: usize = 0; i < first.functions.length && !t.failed; i++) {
+            var x = &first.functions.data[i].body; var y = &other.functions.data[i].body;
+            if x.op_count != y.op_count || x.registers != y.registers || x.frame_bytes != y.frame_bytes || x.parameter_count != y.parameter_count
+                || x.constant_count != y.constant_count || x.source_count != y.source_count || x.text_count != y.text_count
+                || !rows_equal(x.block.data, x.block.capacity, y.block.data, y.block.capacity) { rows_failed(t, &t.program.functions.data[i], "Other bytecode with more threads", 0); }
+        }
+    }
+}
+// Whether two types of a function are written in the same way, with different entities.
+fn rows_same_signature(body: Body*, a: OpType*, b: OpType*): bool {
+    if a.scalar != OpClass.Function || b.scalar != OpClass.Function || a.pointers != b.pointers || a.symbol == 0 || b.symbol == 0 { return false; }
+    return semantic_type_equal(&sem_get(body.symbols[a.symbol]).type, &sem_get(body.symbols[b.symbol]).type);
+}
+
 fn rows_look(t: RowTrial*, function: OpFunction*): void {
-    var body = &function.body;
-    if body.ops == null { return; }
+    var body = function.body;
+    if body == null { return; }
     var fault = operation_check(&t.checker, body, convert(u32, t.width));
     if fault.rule != null { puts(fault.what); rows_failed(t, function, fault.rule, fault.at); }
+    for (var i: u32 = 1 .. body.type_count) {
+        for (var j: u32 = 0 .. i) { if rows_same_signature(body, &body.types[i], &body.types[j]) { rows_failed(t, function, "Two types for the same signature", i); } }
+    }
     for (var i: u32 = 0 .. body.constant_count) {
         var constant = body.constants[i];
         if constant.kind == OpConstantKind.Text || constant.kind == OpConstantKind.Variable {
@@ -133,12 +187,58 @@ export fn check_row_transcript(root: void*, width: usize, fuel: usize, graph: Ex
         operation_program_dispose(&other);
     }
     if !p.failed { foreach (var &function in &p.program.functions) { rows_look(&p, function); } }
+    // The model reads the rows from the functions' entities, as every output does.
+    if !p.failed && operation_program_publish(&p.program) != WorkBudgetError.None { rows_failed(&p, null, "The world does not take the rows", 0); }
     if !p.failed { rows_compare(&p, "rows: ", root, fuel, graph, foreign); }
+    if !p.failed { code_compare(&p, &budget); }
     if !p.failed && rows_without_labels(&p, &budget) { rows_compare(&p, "rows without labels: ", root, fuel, graph, foreign); }
+    foreach (var &function in &p.program.functions) {
+        if operation_rows_drop(function.entity) != WorkBudgetError.None { rows_failed(&p, null, "The world keeps the rows", 0); }
+    }
     operation_program_dispose(&p.program); operation_checker_dispose(&p.checker);
     p.entries.dispose(); p.kinds.dispose(); p.types.dispose();
     if !work_budget_dispose(&budget) { rows_failed(&p, null, "Memory was not given back", 0); }
     if p.failed { exit(1); }
+}
+// A program has the same rows, whatever number of workers checked it. The first time this writes the digests of the
+// functions behind the `length` bytes of the program's text, as a comment, and later it compares them with those. They
+// hold the places in the source too, so they count only for the same source. Returns how many bytes the comment takes.
+export fn check_rows_of_workers(root: void*, width: usize, source: u8*, text: vector(u8)*, length: usize): usize {
+    var p: RowTrial = {width: width, ..default};
+    rows_build(&p, &p.program, null, 1, root);
+    var now: ByteBuffer = default; defer bytes_dispose(&now);
+    var beginning = "\n// Rows of ";
+    var kept = bytes_append(&now, beginning, strlen(beginning)) && rows_digest(&now, xxhash64(0, source, strlen(source)));
+    var digests = now.length;
+    foreach (var &function in &p.program.functions) {
+        rows_look(&p, function);
+        // One from outside has no rows.
+        for (var half: usize = 0 .. 2) { kept = rows_digest(&now, function.body == null ? 0 : function.body.digest[half]) && kept; }
+    }
+    if !bytes_push(&now, b'\n') || !kept { rows_failed(&p, null, "No memory for the digests", 0); }
+    if !p.failed && text.length == length {
+        for (var i: usize = 0 .. now.length) { text.push(now.data[i]); }
+    } else if !p.failed {
+        var before = text.data + length; var count = text.length - length;
+        if count < digests || memcmp(before, now.data, strlen(beginning)) != 0 { count = 0; }
+        else if memcmp(before, now.data, digests) == 0 {
+            if count != now.length { rows_failed(&p, null, "Other functions from a checker with more workers", 0); }
+            var size = HexDigitCapacity * 2;
+            for (var i: usize = 0; i < p.program.functions.length && !p.failed; i++) {
+                var at = digests + i * size;
+                if memcmp(before + at, now.data + at, size) != 0 { rows_failed(&p, &p.program.functions.data[i], "Other rows from a checker with more workers", 0); }
+            }
+        }
+        length = text.length - count;
+    }
+    operation_program_dispose(&p.program); operation_checker_dispose(&p.checker);
+    p.entries.dispose(); p.kinds.dispose(); p.types.dispose();
+    if p.failed { exit(1); }
+    return text.length - length;
+}
+fn rows_digest(text: ByteBuffer*, value: u64): bool {
+    var digits: HexDigits;
+    return bytes_append(text, &digits[0], hex_unsigned(&digits[0], value, HexDigitCapacity));
 }
 // Writes the functions that have labels again with blocks and loops. False if the program has none.
 fn rows_without_labels(t: RowTrial*, budget: WorkBudget*): bool {
@@ -146,20 +246,19 @@ fn rows_without_labels(t: RowTrial*, budget: WorkBudget*): bool {
     blocks.writer.budget = budget;
     var found = false;
     foreach (var &function in &t.program.functions) {
-        if !operation_has_labels(&function.body) { continue; }
+        if function.body == null || !operation_has_labels(function.body) { continue; }
         found = true;
         var body: Body = default;
-        if !operation_blocks(&blocks, &function.body, &body) { rows_failed(t, function, "The labels are still there", convert(u32, blocks.writer.error)); return false; }
-        body_dispose(&function.body);
-        function.body = body;
-        if operation_has_labels(&body) { rows_failed(t, function, "A label is left", 0); }
+        if !operation_blocks(&blocks, function.body, &body) { rows_failed(t, function, "The labels are still there", convert(u32, blocks.writer.error)); return false; }
+        if operation_rows_set(function.entity, &body) != WorkBudgetError.None { rows_failed(t, function, "The world does not take the better rows", 0); return false; }
+        if operation_has_labels(function.body) { rows_failed(t, function, "A label is left", 0); }
         rows_look(t, function);
     }
     return found && !t.failed;
 }
 fn rows_compare(p: RowTrial*, name: u8*, root: void*, fuel: usize, graph: ExecutionTranscript*, foreign: function(u64, Meaning*, FoundationNode*, u64*, usize, usize)): void {
     var row_count: usize = 0;
-    foreach (var &function in &p.program.functions) { row_count += function.body.op_count; }
+    foreach (var &function in &p.program.functions) { row_count += function.body?.op_count ?? 0; }
     var a: Meaning = {foreign: foreign, input: graph.input, input_length: graph.input_length, context: bits(void*, graph.files), ..default}; defer meaning_close(&a);
     var b = a; defer meaning_close(&b);
     var next = graph.files == null ? 0 : graph.files.next;
@@ -173,12 +272,13 @@ fn rows_compare(p: RowTrial*, name: u8*, root: void*, fuel: usize, graph: Execut
     if graph.files != null { graph.files.next = next; }
     var state = "compared";
     if a.outcome == MeaningOutcome.Running { state = "endless"; }
+    // The model of the checked program ends there. The bytecode is compared with the graph interpreter all the same.
     else if a.undefined != null { state = "undefined"; }
     else {
         var difference = rows_difference(p, &a, &b);
         if difference != null {
-            puts(a.error ?? "no message of the checked program"); rows_tell(a.offset); rows_tell(a.result); if a.output.length != 0 { bytes_append(&a.output, "", 1); puts(a.output.data); }
-            puts(b.error ?? "no message of the rows"); rows_tell(b.offset); rows_tell(b.result); if b.output.length != 0 { bytes_append(&b.output, "", 1); puts(b.output.data); }
+            puts(a.error ?? "no message of the checked program"); transcript_number(a.offset); transcript_number(a.result); if a.output.length != 0 { bytes_append(&a.output, "", 1); puts(a.output.data); }
+            puts(b.error ?? "no message of the rows"); transcript_number(b.offset); transcript_number(b.result); if b.output.length != 0 { bytes_append(&b.output, "", 1); puts(b.output.data); }
             foreach (var &function in &p.program.functions) { rows_print(function); }
             rows_failed(p, null, difference, 0);
         }
@@ -186,16 +286,11 @@ fn rows_compare(p: RowTrial*, name: u8*, root: void*, fuel: usize, graph: Execut
     var line: ByteBuffer = default; defer bytes_dispose(&line);
     rows_text(&line, name); rows_number(&line, p.program.functions.length); rows_text(&line, " functions, ");
     rows_number(&line, row_count); rows_text(&line, " rows, "); rows_text(&line, state);
+    if a.undefined != null { rows_text(&line, ": "); rows_text(&line, a.undefined); rows_text(&line, " at "); rows_number(&line, a.site); }
     bytes_append(&line, "", 1);
     puts(line.data);
 }
 
-// These tests also run as a WASI module, and that has no `print`.
-fn rows_tell(value: u64): void {
-    var digits: u8[24];
-    digits[decimal_unsigned(&digits[0], value)] = 0;
-    puts(&digits[0]);
-}
 fn rows_text(line: ByteBuffer*, text: u8*): void { bytes_append(line, text, strlen(text)); }
 fn rows_number(line: ByteBuffer*, value: u64): void {
     var digits: u8[24];
@@ -213,8 +308,8 @@ fn rows_value(line: ByteBuffer*, body: Body*, value: u32): void {
     }
 }
 fn rows_print(function: OpFunction*): void {
-    var body = &function.body;
-    if body.ops == null { return; }
+    var body = function.body;
+    if body == null { return; }
     puts(sem_get(function.entity).name.data ?? "the program's own code");
     var classes: u8*[OpClassCount] = {"", "bool", "i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "usize", "f32", "f64", "pointer", "function", "type", "syntax", "checked", "struct", "array"};
     for (var i: u32 = 1; i < body.op_count; i++) {

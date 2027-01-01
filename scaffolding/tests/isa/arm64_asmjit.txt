@@ -1,14 +1,38 @@
 0xb2007bf9 is not in the list:	mov	x25, #0x7fffffff7fffffff
-0x93de1fde is not in the list:	ror	x30, x30, #0x7
-0xb4590967 is not in the list:	cbz	x7, #0xb212c
+0x6e1457f9 is not in the list:	mov	v25.s[2], v31.s[2]
+0x34383803 is not in the list:	cbz	w3, #0x70700
 0xd65f03c0 is not in the list:	ret
 0xd65f0080 is not in the list:	ret	x4
-0xd503339f is not in the list:	dsb	osh
-0x88a97e9a is not in the list:	cas	w9, w26, [x20]
-0xc8e77f48 is not in the list:	casa	x7, x8, [x26]
-0x88a0fc69 is not in the list:	casl	w0, w9, [x3]
-0x88fffdbe is not in the list:	casal	wzr, w30, [x13]
-0x1e21c3e1 is not in the list:	fsqrt	s1, s31
+0xd5033e9f is not in the list:	dsb	st
+0x88a87e9a is not in the list:	cas	w8, w26, [x20]
+0x88e57ff9 is not in the list:	casa	w5, w25, [sp]
+0xc8a4fc04 is not in the list:	casl	x4, x4, [x0]
+0xc8fcfc56 is not in the list:	casal	x28, x22, [x2]
+0x1e61c1f4 is not in the list:	fsqrt	d20, d15
+0x4fbe9083 is not in the list:	fmul	v3.4s, v4.4s, v30.s[1]
+0x4ea09915 is not in the list:	cmeq	v21.4s, v8.4s, #0
+0x2e6b1e7e is not in the list:	bsl	v30.8b, v19.8b, v11.8b
+0x6eb11f7c is not in the list:	bit	v28.16b, v27.16b, v17.16b
+0x2ee61ee3 is not in the list:	bif	v3.8b, v23.8b, v6.8b
+0x4f9610c3 is not in the list:	fmla	v3.4s, v6.4s, v22.s[0]
+0x4f8951be is not in the list:	fmls	v30.4s, v13.4s, v9.s[0]
+0x7e6cecf4 is not in the list:	facge	d20, d7, d12
+0x2eadd689 is not in the list:	fabd	v9.2s, v20.2s, v13.2s
+0x7ee2ec79 is not in the list:	facgt	d25, d3, d2
+0x4fbf3375 is not in the list:	sqdmlal2	v21.2d, v27.4s, v31.s[1]
+0x4f4b78c2 is not in the list:	sqdmlsl2	v2.4s, v6.8h, v11.h[4]
+0xeb5d1da is not in the list:	sqdmull	v26.2d, v14.2s, v21.2s
+0x6e212832 is not in the list:	sqxtun2	v18.16b, v1.8h
+0x2e616af0 is not in the list:	fcvtxn	v16.2s, v23.2d
+0x6f0c8e03 is not in the list:	sqrshrun2	v3.16b, v16.8h, #0x4
+0x7f2b8eff is not in the list:	sqrshrun	s31, d23, #0x15
+0x6f3696fa is not in the list:	uqshrn2	v26.4s, v23.2d, #0xa
+0x7e212826 is not in the list:	sqxtun	b6, h1
+0x7e616adc is not in the list:	fcvtxn	s28, d22
+0x4db126d5 is not in the list:	st4	{ v21.b, v22.b, v23.b, v24.b }[9], [x22], x17
+0x4de06b18 is not in the list:	ld4	{ v24.h, v25.h, v26.h, v27.h }[5], [x24], x0
+0xe170d54 is not in the list:	dup	v20.8b, w10
+0x4e080f11 is not in the list:	dup	v17.2d, x24
 SVE is only in the list
 SVE_BF16 is only in the list
 SVE_F32MM is only in the list
@@ -53,26 +77,18 @@ THE is only in the list
 TME is only in the list
 TRF is only in the list
 WFXT is only in the list
-ASIMD has more in the list: abs add addhn addhn2 addp addv and bic bif bit bsl cls clz cmeq cmge cmgt cmhi cmhs cmle cmlt cmtst cnt dup|mov dup eor ext fabd fabs facge facgt fadd faddp fcmeq fcmge fcmgt fcmle fcmlt fcvtas fcvtau fcvtl fcvtl2 fcvtl fcvtl2 fcvtms fcvtmu fcvtn fcvtn2 fcvtn fcvtn2 fcvtns fcvtnu fcvtps fcvtpu fcvtx fcvtx2 fcvtx fcvtx2 fcvtzs fcvtzu fdiv fmax fmaxnm fmaxnmp fmaxnmv fmaxp fmaxv fmin fminnm fminnmp fminnmv fminp fminv fmla fmls fmov fmul fmulx fneg frecpe frecps frecpx frinta frinti frintm frintn frintp frintx frintz frsqrte frsqrts fsqrt fsub ins|mov ld1 ld1r ld2 ld2r ld3 ld3r ld4 ld4r mla mls mov movi mul mvni neg not|mvn orn orr pmul pmull pmull2 raddhn raddhn2 rbit rev16 rev32 rev64 rshrn rshrn2 rsubhn rsubhn2 saba sabal sabal2 sabd sabdl sabdl2 sadalp saddl saddl2 saddlp saddlv saddw saddw2 scvtf shadd shl shll shll2 shll shll2 shll shll2 shrn shrn2 shsub sli smax smaxp smaxv smin sminp sminv smlal smlal2 smlal smlal2 smlal smlal2 smlsl smlsl2 smlsl smlsl2 smlsl smlsl2 smov smull smull2 smull smull2 smull smull2 sqabs sqadd sqdmlal sqdmlal2 sqdmlal sqdmlal2 sqdmlal sqdmlal2 sqdmlsl sqdmlsl2 sqdmlsl sqdmlsl2 sqdmlsl sqdmlsl2 sqdmulh sqdmull sqdmull2 sqdmull sqdmull2 sqdmull sqdmull2 sqneg sqrdmulh sqrshl sqrshrn sqrshrn2 sqrshrn sqrshrn2 sqrshrn sqrshrn2 sqrshrun sqrshrun2 sqrshrun sqrshrun2 sqrshrun sqrshrun2 sqshl sqshlu sqshrn sqshrn2 sqshrun sqshrun2 sqshrun sqshrun2 sqshrun sqshrun2 sqsub sqxtn sqxtn2 sqxtun sqxtun2 srhadd sri srshl srshr srsra sshl sshll sshll2 sshr ssra ssubl ssubl2 ssubw ssubw2 st1 st2 st3 st4 sub subhn subhn2 suqadd sxtl sxtl2 tbl tbx trn1 trn2 uaba uabal uabal2 uabd uabdl uabdl2 uadalp uaddl uaddl2 uaddlp uaddlv uaddw uaddw2 ucvtf uhadd uhsub umax umaxp umaxv umin uminp uminv umlal umlal2 umlal umlal2 umlal umlal2 umlsl umlsl2 umlsl umlsl2 umlsl umlsl2 umov umov|mov umull umull2 umull umull2 umull umull2 uqadd uqrshl uqrshrn uqrshrn2 uqrshrn uqrshrn2 uqrshrn uqrshrn2 uqshl uqshrn uqshrn2 uqsub uqxtn uqxtn2 urecpe urhadd urshl urshr ursqrte ursra ushl ushll ushll2 ushr usqadd usra usubl usubl2 usubw usubw2 uxtl uxtl2 uzp1 uzp2 xtn xtn2 zip1 zip2
-AES is only in the list
-BF16 is only in the list
-DOTPROD is only in the list
+ASIMD has more in the list: bif bit bsl cmeq fabd facge facgt fcvtx fcvtx2 fcvtx fcvtx2 fsqrt ld4 sqdmlal sqdmlal2 sqdmlal sqdmlal2 sqdmlsl sqdmlsl2 sqdmlsl sqdmlsl2 sqdmull sqdmull2 sqrshrun sqrshrun2 sqrshrun sqrshrun2 sqrshrun sqrshrun2 sqxtun sqxtun2 st4 sxtl sxtl2 uqshrn uqshrn2 uxtl uxtl2
+BF16 has more in the list: bfcvt bfdot bfmlalb bfmlalt bfmmla
 FAMINMAX is only in the list
 FCMA is only in the list
-FHM is only in the list
-FP16 has more in the list: fabd fabs facge facgt fadd faddp fcmeq fcmge fcmgt fcmle fcmlt fcvtas fcvtau fcvtms fcvtmu fcvtns fcvtnu fcvtps fcvtpu fcvtzs fcvtzu fdiv fmax fmaxnm fmaxnmp fmaxnmv fmaxp fmaxv fmin fminnm fminnmp fminnmv fminp fminv fmla fmls fmov fmul fmulx fneg frecpe frecps frecpx frinta frinti frintm frintn frintp frintx frintz frsqrte frsqrts fsqrt fsub scvtf ucvtf
 FP8 is only in the list
 FP8DOT2 is only in the list
 FP8DOT4 is only in the list
 FP8FMA is only in the list
 FRINTTS is only in the list
-I8MM is only in the list
 LUT is only in the list
-RDM is only in the list
-SHA1 is only in the list
-SHA256 is only in the list
 SHA3 is only in the list
 SHA512 is only in the list
 SM3 is only in the list
 SM4 is only in the list
-890 of 3577 entries of the list are the same
+2160 of 3577 entries of the list are the same

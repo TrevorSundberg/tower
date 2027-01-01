@@ -1,34 +1,34 @@
-16 times like ff 24 03 d5
+15 times like ff 24 03 d5
     LLVM	hint	#39
     ours	hint	#0x27
-19 times like 17 1e 11 d5
-    LLVM	msr	TRCRSCTLR14, x23
-    ours	msr	S2_1_C1_C14_0, x23
-24 times like fc 0c 31 d5
-    LLVM	mrs	x28, TRCIDR4
-    ours	mrs	x28, S2_1_C0_C12_7
-2 times like 5f 79 08 d5
-    LLVM	at	s1e1a, xzr
-    ours	sys	#0x0, c7, c9, #0x2
-5 times like bf 83 08 d5
-    LLVM	tlbi	vale1is, xzr
-    ours	sys	#0x0, c8, c3, #0x5
-7 times like 73 6a 5b 78
+18 times like e6 01 11 d5
+    LLVM	msr	TRCIMSPEC1, x6
+    ours	msr	S2_1_C0_C1_7, x6
+22 times like 2b 3c 31 d5
+    LLVM	mrs	x11, TRCVMIDCVR6
+    ours	mrs	x11, S2_1_C3_C12_1
+1 times like 94 78 0c d5
+    LLVM	at	s12e1r, x20
+    ours	sys	#0x4, c7, c8, #0x4, x20
+1 times like b0 83 0c d5
+    LLVM	tlbi	vale2is, x16
+    ours	sys	#0x4, c8, c3, #0x5, x16
+20 times like de 3b 44 f8
     LLVM
-    ours	ldtrh	w19, [x19, #-0x4a]
-12 times like 5a cb 59 b8
+    ours	ldtr	x30, [x30, #0x43]
+5 times like 31 ba 41 38
     LLVM
-    ours	ldtr	w26, [x26, #-0x64]
-7 times like 4a e9 40 38
+    ours	ldtrb	w17, [x17, #0x1b]
+4 times like 73 ea 52 78
     LLVM
-    ours	ldtrb	w10, [x10, #0xe]
-7 times like 29 f9 d3 78
+    ours	ldtrh	w19, [x19, #-0xd2]
+10 times like 84 48 c5 78
     LLVM
-    ours	ldtrsh	w9, [x9, #-0xc1]
-9 times like ad 39 c5 38
+    ours	ldtrsh	w4, [x4, #0x54]
+5 times like 8c 89 d4 38
     LLVM
-    ours	ldtrsb	w13, [x13, #0x53]
-112 times like 3a 4a b8 f8
-    LLVM	rprfm	#0x2, x24, [x17]
-    ours	prfm	#0x1a, [x17, w24, uxtw]
-319079 have the same text, 45245 are no instruction for both, 220 are different
+    ours	ldtrsb	w12, [x12, #-0xb8]
+120 times like fb ea a5 f8
+    LLVM	rprfm	#0x33, x5, [x23]
+    ours	prfm	#0x1b, [x23, x5, sxtx]
+790821 have the same text, 152062 are no instruction for both, 221 are different

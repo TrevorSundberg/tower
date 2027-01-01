@@ -365,6 +365,27 @@ fn re_expression(r: RokuEmitter*, entity: void*): void {
             re_text(r, ")");
             return;
         }
+        if n.op == OShiftLeft || n.op == OShiftRight {
+            var signed = n.op == OShiftRight && semantic_signed(&from.type);
+            re_text(r, n.op == OShiftLeft ? "tr_mask(tr_shl(" : signed ? "tr_shrs(" : "tr_shr(");
+            re_temp(r, n.left);
+            re_text(r, ", ");
+            re_temp(r, n.right);
+            if signed {
+                re_text(r, ", ");
+                re_width(r, &from.type);
+            } else {
+                re_text(r, " and ");
+                re_number(r, convert(usize, semantic_width(&from.type)) - 1);
+            }
+            re_text(r, ")");
+            if n.op == OShiftLeft {
+                re_text(r, ", ");
+                re_width(r, &from.type);
+                re_text(r, ")");
+            }
+            return;
+        }
         // The emitter selects a helper from the shared operation definition.
         // There is no serialized instruction dispatch table or public opcode ABI.
         if n.op == OAdd {
@@ -391,7 +412,7 @@ fn re_expression(r: RokuEmitter*, entity: void*): void {
         if n.op == OXor {
             re_text(r, "tr_xor(");
         }
-        if n.op >= OEq {
+        if foundation_compares(n.op) {
             re_text(r, "tr_bool(tr_compare(");
         }
         re_temp(r, n.left);
@@ -402,7 +423,7 @@ fn re_expression(r: RokuEmitter*, entity: void*): void {
         re_text(r, ", ");
         re_signed(r, &from.type);
         re_text(r, ")");
-        if n.op >= OEq {
+        if foundation_compares(n.op) {
             if n.op == OEq {
                 re_text(r, " = 0)");
             }
@@ -685,48 +706,30 @@ fn re_storage(r: RokuEmitter*, entity: void*, owner: void*, globals: bool): bool
 fn re_body(r: RokuEmitter*, entity: void*, program: bool): void {
     r.labels = 0;
     r.conditions = 0;
-    var i: usize = 0;
+    var c = &r.common;
+    var first = c.first.data[ce_id(c, entity)];
     var size: usize = 0;
-    loop {
-        if i == r.common.nodes.length {
-            break;
-        }
-        var item = r.common.nodes.data[i];
-        var n = sem_get(item);
-        if re_storage(r, item, entity, false) {
-            var c_step82 = size + semantic_size(&n.type);
-            size = c_step82 + 7;
-            var c_step83 = size / 8;
-            size = c_step83 * 8;
-        }
-        i++;
+    for (var i = first; i != 0; i = c.next.data[i - 1]) {
+        var item = c.nodes.data[i - 1];
+        if re_storage(r, item, entity, false) { size = (size + semantic_size(&sem_get(item).type) + 7) / 8 * 8; }
     }
     re_text(r, "    t = []\n    v = []\n    frame = tr_alloc(s, ");
     re_number(r, size);
     re_text(r, ")\n");
-    i = 0;
     size = 0;
-    loop {
-        if i == r.common.nodes.length {
-            break;
-        }
-        var item = r.common.nodes.data[i];
-        var n = sem_get(item);
+    for (var i = first; i != 0; i = c.next.data[i - 1]) {
+        var item = c.nodes.data[i - 1];
         if re_storage(r, item, entity, false) {
             re_text(r, "    ");
             re_slot(r, item);
             re_text(r, " = frame + ");
             re_number(r, size);
             re_text(r, "&\n");
-            var c_step85 = size + semantic_size(&n.type);
-            size = c_step85 + 7;
-            var c_step86 = size / 8;
-            size = c_step86 * 8;
+            size = (size + semantic_size(&sem_get(item).type) + 7) / 8 * 8;
         }
-        i++;
     }
     var n = sem_get(entity);
-    i = 0;
+    var i: usize = 0;
     loop {
         if i == n.parameters.length {
             break;
@@ -771,6 +774,7 @@ export fn roku_emit(text: vector(u8)*, error: vector(u8)*, root: void*, pointer_
     }
     ce_collect(&r.common, root, root);
     if error.length != 0 { return; }
+    ce_group(&r.common);
     re_text(&r, "' Tower Roku profile 1: 32-bit byte addresses, exact integer arithmetic.\n' Generated platform source; canonical Foundation remains the program format.\n' Call TowerRun() from Main or a SceneGraph Task. Physical-device validation pending.\n\n");
     re_runtime(&r);
     re_text(&r, "function TowerRun(output = invalid as dynamic, memoryLimit = 67108864 as integer) as object\n    s = tr_state(output, memoryLimit)\n");

@@ -210,7 +210,7 @@ fn layout_node(sample: LayoutStorage*, node: Entity*): void {
     sample.bytes += sizeof(Entity);
     layout_owned(sample, node);
     if node.components != &node.inline_components[0] {
-        sample.bytes += node.component_capacity * sizeof(EntityComponent*);
+        sample.bytes += convert(usize, node.component_capacity) * sizeof(EntityComponent*);
         layout_buffer(sample, node.components);
     }
     if node.layout != null {

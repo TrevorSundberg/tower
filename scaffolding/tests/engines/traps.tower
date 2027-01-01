@@ -1,0 +1,55 @@
+import tower;
+import common;
+
+// The ends of a program by a trap. The standard input chooses one of them. What was printed
+// before it stays, and nothing of what comes after it happens.
+
+fn divided(a: i32, b: i32): i32 {
+    return a / b;
+}
+fn late(limit: u32): u32 {
+    var sum: u32 = 0;
+    defer print(1000);
+    for (var i: u32 = limit;; i--) { print(i); sum += 100 / i; }
+    return sum;
+}
+fn refuse(value: u32): void { if value > 2 { trap("More than two", 0); } print(value); }
+
+var which = number();
+var zero = hidden(0); var one = zero + 1; var seven = zero + 7;
+var smallest: i32 = -2147483648; var smallest_long: i64 = -9223372036854775808;
+var minus = -convert(i32, one);
+print(which);
+if which == 1 { print(divided(7, convert(i32, zero))); }
+if which == 2 { print(convert(u32, 7) % convert(u32, zero)); }
+if which == 3 { print(convert(i64, 7) / convert(i64, zero)); }
+if which == 4 { print(one % zero); }
+if which == 5 { print(convert(u8, one) / convert(u8, zero)); }
+if which == 6 { print(smallest / minus); }
+if which == 7 { print(smallest % minus); }
+if which == 8 { print(smallest_long / convert(i64, minus)); }
+if which == 9 { print(convert(i8, smallest >> 24) / convert(i8, minus)); }
+if which == 10 { print(convert(u8, one + 255)); }
+if which == 11 { print(convert(i8, one + 127)); }
+if which == 12 { print(convert(u32, minus)); }
+if which == 13 { print(convert(i32, smallest_long)); }
+if which == 14 { print(convert(i64, smallest_long - 1)); print(convert(u64, smallest_long)); }
+if which == 15 { print(convert(i64, one << 63)); }
+if which == 16 { print(convert(i32, convert(f64, one) * 2147483648.0)); }
+if which == 17 { print(convert(u32, convert(f32, minus))); }
+if which == 18 { print(convert(u64, convert(f64, one) * 18446744073709551616.0)); }
+if which == 19 { print(convert(i64, convert(f64, zero) / convert(f64, zero))); }
+if which == 20 { print(convert(u16, minus)); }
+if which == 21 { print(late(3)); }
+if which == 22 { refuse(2); refuse(3); }
+if which == 23 { print(convert(u32, seven) / convert(u32, zero)); }
+if which == 24 { print(convert(i32, smallest_long >> 32)); print(convert(i32, (smallest_long >> 32) - convert(i64, one))); }
+if which == 25 { print(convert(i32, one * 2147483647)); print(convert(i32, one * 2147483648)); }
+if which == 26 { print(convert(i32, convert(u32, one * 2147483648))); }
+if which == 27 { print(convert(usize, one * 4294967295)); print(convert(usize, one * 4294967296)); }
+if which == 28 { print(quotient(seven, zero)); }
+// Nobody asks for these results.
+if which == 29 { seven / zero; print(1); }
+if which == 30 { var unused = seven % zero; print(1); }
+if which == 31 { convert(u8, one + 255); print(1); }
+print(999);

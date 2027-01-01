@@ -326,15 +326,15 @@ test('factorial runs off-thread, supports independent targets and reuses idle wo
     const download=page.waitForEvent('download');await page.locator('#fast-download').click();
     const artifact=await download, bytes=await readFile(await artifact.path());
     expect(artifact.suggestedFilename()).toMatch(/\.towerbc$/);
-    expect(bytes.subarray(0,7).toString()).toBe('TOWERBC');expect(bytes.readUInt32LE(8)).toBe(1);
-    expect(bytes.readUInt32LE(12)).toBe(9);expect(bytes.readUInt32LE(16)).toBe(6);expect(bytes.readUInt32LE(24)).toBe(1);
+    expect(bytes.subarray(0,7).toString()).toBe('TOWERBC');expect(bytes.readUInt32LE(8)).toBe(2);
+    expect(bytes.readUInt32LE(12)).toBe(9);expect(bytes.readUInt32LE(20)).toBe(1);
     await page.locator('#build-targets summary').click();
     await expect(page.locator('#optimize')).toBeChecked();
     await page.locator('#optimize').uncheck();
     await expect(page.locator('#execution-status')).toContainText('backends match');
     const debugDownload=page.waitForEvent('download');await page.locator('#fast-download').click();
     const debugArtifact=await debugDownload, debugBytes=await readFile(await debugArtifact.path());
-    expect(debugBytes.readUInt32LE(24)).toBe(2);
+    expect(debugBytes.readUInt32LE(20)).toBe(2);
     await expect.poll(()=>outputText(page,'fast-disassembly')).toContain('fn factorial');
     await page.locator('#build-targets summary').click();
     // Separate input events arrive before the user finishes picking targets.

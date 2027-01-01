@@ -42,6 +42,7 @@ struct Reports {
     native_code: u32; optimized: u32; optimized_first: bool;
     compile_errors: u32; places: u32;
     restarts: u32; missing_function: u32; missing_storage: u32;
+    read_grammar: u32;       // edits that read the files of the language again
     right_restarts: u32;     // those with the text of trial.restart
 }
 struct Trial {
@@ -144,6 +145,7 @@ fn read_line(line: ByteSpan): void {
             said.optimized_first ||= said.reloaded == 0;
         }
         count_if(span_contains(line, "rules.tower: reloaded") && span_contains(line, "(Fast interpreter"), &said.reloaded_fast);
+        count_if(span_contains(line, "with the grammar files"), &said.read_grammar);
         count_if(!known, &said.unknown);
     }
     // Somebody else holds the file, such as a virus scanner. The edit has to arrive all the same.
@@ -309,12 +311,10 @@ fn check_edits(mode: ReloadMode): void {
     var said = &trial.said;
     var start = wait_start(1);
     require((said.polling != 0) == (mode == ReloadMode.Poll), "The runtime watches the files in another way than it should");
-    // An edit has to arrive sooner than the first compile took, or within a second.
-    var soon: u64 = start > 1000 ? start : 1000;
     var hangs = 60000 + 20 * start;
 
     save_with("+ 1;", "+ 2;");
-    var first = wait_number(2, soon, "The first edit did not arrive in time");
+    var first = wait_number(2, hangs, "The first edit did not arrive");
     if mode == ReloadMode.Fast { wait_report(&said.reloaded, 2, hangs, "The runtime does not say that the edit runs"); }
     else {
         wait_report(&said.optimized, 2, hangs, "The edit was never optimized");
@@ -327,7 +327,7 @@ fn check_edits(mode: ReloadMode): void {
     wait_report(&said.places, 2, hangs, "A syntax error came without its file, line and column");
     wait_report(&said.compile_errors, 2, hangs, "A syntax error was not called a compile error");
     save_with("+ 1;", "+ 3;");
-    var repaired = wait_number(3, soon, "The edit that repairs the syntax error did not arrive in time");
+    var repaired = wait_number(3, hangs, "The edit that repairs the syntax error did not arrive");
     held_edit("+ 1;", "+ 4;", 4, hangs);
     save_with("frame: i32", "frame: i64");
     wait_report(&said.restarts, 4, hangs, "Another type of a parameter did not ask for a restart");
@@ -338,7 +338,9 @@ fn check_edits(mode: ReloadMode): void {
     save_with("fn score(frame: i32): i32 {", "var added: i32 = 42;\nfn score(frame: i32): i32 {\n    added++;");
     wait_report(&said.missing_storage, 4, hangs, "The runtime does not say that the program has no place for the variable 'added'");
     save(&trial.original);
-    var restored = wait_number(1, soon, "The original did not come back in time");
+    var restored = wait_number(1, hangs, "The original did not come back");
+    // So an edit costs much less than the first compile, on a fast computer and on a slow one.
+    require(said.read_grammar == 0, "An edit read the files of the language again");
     require(mode != ReloadMode.Fast || (said.optimized == 0 && said.native_code == 0), "Native code ran where only the Fast interpreter should");
     require(mode != ReloadMode.Native || said.reloaded_fast == 0, "The Fast interpreter ran where only native code should");
     var line: TextBuilder = default; defer line.dispose();

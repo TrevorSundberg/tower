@@ -13,6 +13,96 @@ test() {
     assert(leased_attachment() == 0, "Leases preserve the original parent, children and references");
 }
 
+// The root has three trees: tree -> branch -> leaf, other -> twig, and lone.
+struct LeasedTrees {
+    store: EntityStore*;
+    kind: Entity*;
+    root: Entity*;
+    tree: Entity*;
+    branch: Entity*;
+    leaf: Entity*;
+    other: Entity*;
+    twig: Entity*;
+    lone: Entity*;
+}
+fn leased_child(all: LeasedTrees*, parent: Entity*): Entity* {
+    var made = entity_create(all.store);
+    assert(entity_attach(made, parent, null), "A node of the trees");
+    entity_release(made);
+    return made;
+}
+fn leased_trees_begin(all: LeasedTrees*): void {
+    *all = default;
+    all.store = entity_store_create();
+    all.kind = entity_create(all.store);
+    assert(entity_register(all.kind, 8, 8, 0), "A kind of component");
+    all.root = entity_create(all.store);
+    all.tree = leased_child(all, all.root);
+    all.branch = leased_child(all, all.tree);
+    all.leaf = leased_child(all, all.branch);
+    all.other = leased_child(all, all.root);
+    all.twig = leased_child(all, all.other);
+    all.lone = leased_child(all, all.root);
+}
+fn leased_trees_end(all: LeasedTrees*): void {
+    entity_release(all.root);
+    entity_release(all.kind);
+    assert(entity_store_dispose(all.store), "Nothing is left");
+}
+fn leased_add(all: LeasedTrees*, node: Entity*): WorkBudgetError {
+    var error: WorkBudgetError;
+    var component = entity_component_add_result(node, all.kind, &error);
+    assert((component != null) == (error == WorkBudgetError.None), "A component or an error");
+    if component != null { assert(entity_component_get(node, all.kind) == component, "Its owner finds it at once"); }
+    return error;
+}
+
+// A stage may own a whole tree. What the worker adds below belongs to the stage until the end.
+test() {
+    for (var stages: usize = 1 .. 3) { lease_of_a_tree(stages, true); lease_of_a_tree(stages, false); }
+}
+fn lease_of_a_tree(stages: usize, publish: bool): void {
+    var all: LeasedTrees;
+    leased_trees_begin(&all);
+    var first = entity_stage_open(all.root);
+    var second = stages == 2 ? entity_stage_open(all.root) : null;
+    assert(entity_stage_lease_below_result(first, all.tree) == WorkBudgetError.None, "Lease a tree");
+    if second != null { assert(entity_stage_lease_below_result(second, all.other) == WorkBudgetError.None, "Lease the other one"); }
+    assert(leased_add(&all, all.root) == WorkBudgetError.None && entity_query_count(all.kind) == 1, "Nobody has leased the root");
+    var view = entity_view_open(all.root);
+    assert(leased_add(&all, all.leaf) == WorkBudgetError.None && all.leaf.stage == bits(void*, first), "Below the tree's root");
+    assert(all.branch.stage == null && leased_add(&all, all.branch) == WorkBudgetError.None, "Between two of the stage");
+    assert(leased_add(&all, all.leaf) == WorkBudgetError.None && first.leases.length == 3, "Each entity is entered once");
+    assert(leased_add(&all, all.twig) == (stages == 2 ? WorkBudgetError.None : WorkBudgetError.Busy), "The other tree");
+    assert(all.twig.stage == bits(void*, second), "An entity enters the stage that owns its tree");
+    assert(leased_add(&all, all.lone) == WorkBudgetError.Busy && all.lone.stage == null, "Beside the trees");
+    assert(entity_query_count(all.kind) == 1, "Nobody else sees them yet");
+    entity_view_close(view);
+    if publish {
+        assert(entity_stage_publish(first) && (second == null || entity_stage_publish(second)), "Publish");
+    } else {
+        entity_stage_discard(first);
+        if second != null { entity_stage_discard(second); }
+    }
+    assert(all.leaf.stage == null && all.branch.stage == null && all.twig.stage == null && all.tree.stage == null, "All are free again");
+    assert(entity_query_count(all.kind) == (publish ? 2 + stages : 1), "Published, or gone");
+    assert((entity_component_get(all.leaf, all.kind) != null) == publish, "So is the component itself");
+    leased_trees_end(&all);
+}
+
+// An ordinary lease is for one entity.
+test() {
+    var all: LeasedTrees;
+    leased_trees_begin(&all);
+    var stage = entity_stage_open(all.root);
+    assert(entity_stage_lease(stage, all.tree), "Lease one entity");
+    var view = entity_view_open(all.root);
+    assert(leased_add(&all, all.branch) == WorkBudgetError.Busy && all.branch.stage == null, "Those below stay closed");
+    entity_view_close(view);
+    assert(entity_stage_publish(stage), "Publish");
+    leased_trees_end(&all);
+}
+
 fn check(ok: bool): i32 { return ok ? 0 : 1; }
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void {
     trap("Lease fixture owns no component lifecycles", 0);

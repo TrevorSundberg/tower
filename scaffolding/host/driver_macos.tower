@@ -16,8 +16,9 @@ export fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool {
     if driver_stat(output, bits(void*, &right[0])) != 0 { return driver_error_code() == no_entry; }
     return driver_macos_files_differ(&left[0], &right[0]);
 }
-extern fn chmod(path: u8*, mode: u16): i32;
-export fn driver_posix_chmod(path: u8*, mode: u32): i32 { return chmod(path, convert(u16, mode)); }
+// A mode has 16 bits here, and a register of 32 takes it, as in host/files_posix.tower.
+extern fn chmod(path: u8*, mode: u32): i32;
+export fn driver_posix_chmod(path: u8*, mode: u32): i32 { return chmod(path, mode); }
 
 extern fn _NSGetExecutablePath(output: u8*, capacity: u32*): i32;
 

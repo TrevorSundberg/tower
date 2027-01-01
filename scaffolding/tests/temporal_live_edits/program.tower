@@ -78,7 +78,7 @@ fn plain_program(code: GuestCode*, image: ProgramImage*): usize {
     run.machine.heap = InterpreterStackBytes;
     defer { run.program.root = null; execution_session_close(&run); }
     execution_check(execution_session_start(&run), "ordinary entry starts");
-    if code.engine == ProgramEngine.Fast { execution_check(execution_session_fast(&run), "ordinary Fast preparation"); }
+    if code.engine == ProgramEngine.Fast { execution_check(execution_session_recorder(&run), "ordinary Fast preparation"); }
     copy(run.machine.memory.data + code.region, image, sizeof(ProgramImage));
     execution_session_step(&run, ProgramFuel);
     execution_check(run.machine.done && !run.machine.failed && run.output.length == 0, "ordinary entry finishes without host effects");

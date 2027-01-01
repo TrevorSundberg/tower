@@ -12,6 +12,7 @@ import quotient;
 import bignum;
 import group;
 import lazy;
+import nat_functions;
 
 fn lookup(k: Kernel*, name: u32): Decl* {
     if convert(usize,name) >= k.byName.length || k.byName.data[name] == 0 {
@@ -96,7 +97,7 @@ fn deep_head(k: Kernel*, id: u32): u32 {
             var app = at(k,cur);
             if app.tag == Form.App {
                 var f = at(k,app.a);
-                if f.tag == Form.App && at(k,f.a).tag == Form.Const && has_label(k,at(k,f.a).a,k.nat,"add") {
+                if f.tag == Form.App && at(k,f.a).tag == Form.Const && confirmed_function(k,at(k,f.a).a) == NatFunction.Add {
                     if !pending.push(cur) { return capacity_error(k); }
                     cur = f.b; continue;
                 }
@@ -324,6 +325,7 @@ fn replay_lane(k: Kernel*, lane: usize, lanes: usize): void {
             (d.kind == Kind.Theorem || d.kind == Kind.Def || d.kind == Kind.Opaque || d.kind == Kind.Axiom) {
             d.state = 2; ++k.result.count;
         } else if !check_decl(k,d) { decline(k,"incomplete replay"); break; }
+        if d.kind == Kind.Def { confirm_function(k,d); }
         if k.nodes.length >= 2000000 || k.big.length > 4096 { rewind_terms(k); }
     }
     if k.progress != null && k.result.status != 0 { k.progress("a lane stopped before",k.result.count,k.result.line); }

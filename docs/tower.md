@@ -1796,8 +1796,9 @@ Raw pointers carry no array length.
 
 Run-time indexing is unchecked by default. `tower --array-bounds checked`
 applies the same rule to run-time fixed-array indexing, in LLVM, object and
-executable output and with `--interpret`: an index past the last element,
-or a negative one, traps with `Array index is out of bounds`, and an
+executable output, with `--interpret` and with
+`--interpret-fast --backend tower --no-optimize`: an index past the last
+element, or a negative one, traps with `Array index is out of bounds`, and an
 explicit address may still point just past the last element. Indexing
 through a raw pointer stays unchecked. Test and sanitizer builds can use it
 to find index errors that stay inside a larger object, such as a write past

@@ -1,0 +1,20 @@
+import tower;
+import common;
+
+// Operations with a number that the compiler knows. It has shorter ways for many of them, and
+// each has to end at the same result.
+fn constants(T: type, name: u8*): void {
+    var values: T[18]; edges(T, &values[0]);
+    var divided: Sum = default; var left: Sum = default; var times: Sum = default; var mixed: Sum = default;
+    foreach (var &value in &values) {
+        var a = *value;
+        divided.any(a / 1); divided.any(a / 2); divided.any(a / 3); divided.any(a / 7); divided.any(a / 8); divided.any(a / 10); divided.any(a / 100);
+        left.any(a % 1); left.any(a % 2); left.any(a % 3); left.any(a % 8); left.any(a % 10); left.any(a % 100);
+        times.any(a * 2); times.any(a * 3); times.any(a * 5); times.any(a * 7); times.any(a * 8); times.any(a * 10); times.any(a * 100);
+        mixed.any(a * 0); mixed.any(a + 1 - 1); mixed.any(a - a); mixed.any(a & 15); mixed.any(a | 64); mixed.any((a + 7) & ~7);
+        mixed.any(a / 10 * 10 + a % 10); mixed.any(a * 3 - a * 2); mixed.any((a & 15) << 4 | (a >> 4 & 15)); mixed.any((a & a - 1) == 0);
+    }
+    show_kind(name, "/", divided.value); show_kind(name, "%", left.value); show_kind(name, "*", times.value); show_kind(name, "mixed", mixed.value);
+}
+constants(i8, "i8"); constants(u8, "u8"); constants(i16, "i16"); constants(u16, "u16");
+constants(i32, "i32"); constants(u32, "u32"); constants(i64, "i64"); constants(u64, "u64");

@@ -1,0 +1,65 @@
+import tower;
+import common;
+
+// Small things, each with the number that has to come out. Nothing here needs a second look to see
+// what is right.
+
+fn sum(n: u32): u32 { var a: u32 = 0; for (var i: u32 = 0 .. n) { a += i; } return a; }
+fn factorial(n: i32): i32 { if n <= 1 { return 1; } return factorial(n - 1) * n; }
+print(sum(100)); print(factorial(8));
+
+// An assignment finds its place before it computes the value.
+var index: i32 = 0;
+fn change(): i32 { index = 1; return 42; }
+var two: i32[2] = {7, 8};
+two[index] = change(); print(two[0]); print(two[1]);
+two[1] += change(); print(two[1]);
+
+// Text ends with a zero byte, and its address is a value.
+var text = "Tower"; var same = text; var nothing = "";
+print(text[0]); print(text[4]); print(text[5]); print(same == text); print(nothing[0]); print(text + 2 == same + 2); print(bits(usize, text + 1) > bits(usize, text));
+
+// An index may be negative.
+var block = alloc(u8, 16);
+for (var i: u8 = 0 .. 16) { block[i] = i * 3; }
+var inside = block + 5; var back: i32 = -2;
+print(inside[back]); print(inside[1]); print(bits(usize, inside) - bits(usize, block)); print(*(inside - 5)); print(block + 16 == inside + 11);
+copy(block + 1, block, 3); print(block[3]); print(block[4]);
+block = realloc(u8, block, 200); print(block[15]);
+block = realloc(u8, block, 0); print(block == null);
+free(block);
+
+var big: i32 = 2147483647; big += 1; print(big); big -= 1; print(big);
+var wide: u64 = 18446744073709551615; wide++; print(wide); wide--; print(wide);
+var seven: i32 = -7; print(seven / 3); print(seven % 3); print(seven >> 1); print(convert(bool, seven)); print(~seven);
+
+// A place is found once, even if it is read and written.
+var calls: u32 = 0;
+fn place(): u32* { calls++; return &calls; }
+*place() += 10; print(calls); *place() = *place() * 2; print(calls);
+
+// Names that hide others.
+var hides = 1; { var hides = 2; var seen = hides; { var hides = seen + 5; print(hides); } print(hides); } print(hides);
+
+struct Node { value: i32; next: Node*; }
+fn Node_length(node: Node*): u32 { return node == null ? 0 : 1 + node.next.length(); }
+var last: Node = {value: 3, next: null}; var first: Node = {value: 1, next: &last}; last.value += first.value;
+print(first.length()); print(first.next.value);
+var none: Node = default; print(none.next == null); print(none.value);
+
+// What is exported or called through a variable is called like any other function.
+var effects: i32 = 0;
+fn direct(value: i32): i32 { effects++; return value + 1; }
+fn callback(value: i32): i32 { effects++; return value * 2; }
+export fn forwarded(value: void*): void* { effects += 100; return value; }
+var selected: function(i32, i32) = callback; var passed: function(void*, void*) = forwarded;
+print(direct(20) + selected(10)); print(passed(&last) == &last); print(passed(null) == null); print(effects);
+
+// A function that makes a type is there for the compiler only, and nothing of it runs.
+fn number_type(width: usize): type { return integer_type(width, 1); }
+fn unused_type(width: usize): type { return integer_type(width, 1); }
+var typed: number_type(32) = -5; print(typed); print(sizeof(number_type(16)));
+
+// Compile time gives the same as run time.
+fn square_sum(n: u32): u32 { var result: u32 = 0; for (var i: u32 = 1 .. n + 1) { result += i * i; } return result; }
+var known = comptime(square_sum(20)); print(known == square_sum(convert(u32, hidden(20)))); print(known);

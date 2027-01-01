@@ -209,7 +209,7 @@ Every part is a module of its own, and no compiler links it until the last one i
 | `operation_target` | 24 | What an output can do, and its limits | | done |
 | `scalar_arithmetic` | 130 | The one definition of arithmetic on numbers | `library/float_bits` | done, workers |
 | `operation_ranges` | 491 | Ranges, and what a condition says about them | `scalar_arithmetic` | done, workers |
-| `operation_rules`, `_rule_list`, `_rules_typed` | 476, 315, 187 | Terms, the table, the match. The rules. Those by type | `scalar_arithmetic` | written, being tested |
+| `operation_rules`, `_rule_list`, `_rules_typed` | 476, 316, 189 | Terms, the table, the match. The rules. Those by type | `scalar_arithmetic` | done |
 | `operation_values` | 270 | The door | rules, ranges | written |
 | `operation_memory` | 210 | States, and what can't touch each other | values | written |
 | `operation_look` | 600 | Walk 1 | | tried |

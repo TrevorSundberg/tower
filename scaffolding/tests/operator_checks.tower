@@ -1,0 +1,96 @@
+import tower;
+import frontend_units;
+import execution_support;
+import execution_core;
+import struct_value_checks;
+import .compiler.execution_session;
+import .library.vector;
+
+// `structure`: its Foundation text gives the same graph again. It doesn't for a number like -1, which is no operation
+// in the text, for a compound assignment, whose node has a type, and for the value of && and ||, which two nodes share.
+struct OperatorProgram { path: u8*; structure: bool; }
+
+fn operator_tests(modules: void*, root: u8*): void {
+    var bedrock: vector(u8) = default; var foundation: vector(u8) = default;
+    defer { vector_dispose(&bedrock); vector_dispose(&foundation); }
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    var programs: OperatorProgram[4] = {
+        {"/tests/integer_negation.tower", false}, {"/tests/integer_shifts.tower", true},
+        {"/tests/shift_counts.tower", false}, {"/tests/condition_branches.tower", false}
+    };
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        foreach (var &program in &programs) {
+            var source: vector(u8) = default; defer vector_dispose(&source);
+            units_read(root, program.path, &source);
+            operator_program(modules, program.path, source.data, width, "0\n", program.structure);
+        }
+        operator_program(modules, "-0 in Foundation", "import foundation;var byte:u8=-0;var word:u32=-0;var wide:u64=-0;var size:usize=-0;print(size);", width, "0\n", true);
+    }
+    operator_deep_conditions(modules, 100);
+    operator_workers(root, &bedrock, &foundation, &programs[0], countof(programs));
+    struct_value_reject(modules, "import tower;var x:i32=-2147483649;", "Integer literal out of range");
+    struct_value_reject(modules, "import tower;var x:i64=-(9223372036854775809);", "Integer literal out of range");
+    struct_value_reject(modules, "import tower;var x:u8=-256;", "Integer literal out of range");
+    struct_value_reject(modules, "import foundation;var x:u64=-1;", "Integer literal out of range");
+    struct_value_reject(modules, "import foundation;var a:bool=true;var b=a<<a;", "This operation requires integer operands");
+    struct_value_reject(modules, "import foundation;var a:f32=1.0;var b=a>>a;", "This operation requires integer operands");
+    struct_value_reject(modules, "import foundation;var a:u8*=null;var b=a<<a;", "This operation requires integer operands");
+    struct_value_reject(modules, "import foundation;enum E:u32{A=1}var a=E.A;var b=a>>a;", "Enum operations require equality or an explicit integer conversion");
+    struct_value_reject(modules, "import foundation;var a:u32=1;var count:i32=2;var b=a<<count;", "Expected u32, got i32; use an explicit conversion");
+    puts("Operators: both interpreters, the model, rows, Foundation and any number of workers agree.");
+}
+// One worker checks the same programs as four.
+fn operator_workers(root: u8*, bedrock: vector(u8)*, foundation: vector(u8)*, programs: OperatorProgram*, count: usize): void {
+    var serial: FormatResult[4] = default;
+    defer { foreach (var &text in &serial) { format_dispose(text); } }
+    execution_check(count <= countof(serial), "Places for the operator programs");
+    for (var workers: usize = 1; workers <= 4; workers += 3) {
+        var batch = frontend_units_create(count, workers, 8, 81, 23, bedrock.data, foundation.data, root);
+        execution_check(batch != null, "Operator programs as one batch");
+        defer frontend_units_close(batch);
+        for (var i: usize = 0 .. count) {
+            var source: vector(u8) = default; defer vector_dispose(&source);
+            units_read(root, programs[i].path, &source);
+            execution_check(units_source(batch, i + 1, root, programs[i].path, source.data, strlen(source.data)), programs[i].path);
+        }
+        while !frontend_units_step(batch, true) {}
+        execution_check(frontend_units_failed(batch) == 0, "Operator programs compile in one batch");
+        for (var i: usize = 0 .. count) {
+            var text: FormatResult = default;
+            format_entity(&text, frontend_units_program(batch, i + 1).root, null, null, null);
+            execution_check(!text.failed, "Operator programs as text");
+            if workers == 1 { serial[i] = text; continue; }
+            execution_check(text.text.length == serial[i].text.length && memcmp(text.text.data, serial[i].text.data, text.text.length) == 0, programs[i].path);
+            format_dispose(&text);
+        }
+    }
+}
+// The program compares its results itself and prints how many are wrong. Behind the graph interpreter
+// run the model of the checked program and that of its rows.
+fn operator_program(modules: void*, name: u8*, source: u8*, width: u32, output: u8*, structure: bool): void {
+    var graph: ExecutionSession = default; var fast: ExecutionSession = default;
+    defer { execution_session_close(&graph); execution_session_close(&fast); }
+    execution_compile(&graph, source, width, modules);
+    execution_compile(&fast, source, width, modules);
+    execution_check(execution_session_start(&graph) && execution_session_fast(&fast), "Operator engines start");
+    execution_run(&graph, 1000, 4000000);
+    execution_run(&fast, 1000, 4000000);
+    execution_same(&graph, &fast);
+    execution_check(graph.error.length == 0 && execution_text(&graph.output, output), name);
+    execution_roundtrip(&graph, modules, structure);
+}
+// A program can stand as deep as Foundation allows, and each of these conditions would add a block.
+fn operator_deep_conditions(modules: void*, depth: u32): void {
+    var source: vector(u8) = default; defer vector_dispose(&source);
+    operator_text(&source, "import tower; var yes = true; var no = false; var found = 0;");
+    for (var i: u32 = 0 .. depth) { operator_text(&source, "if yes && !no {"); }
+    operator_text(&source, "found++;");
+    for (var i: u32 = 0 .. depth) { operator_text(&source, "}"); }
+    operator_text(&source, "print(found);");
+    execution_check(vector_push(&source, 0), "Memory for a deep program");
+    operator_program(modules, "Conditions in many blocks", source.data, 8, "1\n", false);
+}
+fn operator_text(source: vector(u8)*, text: u8*): void {
+    for (var i: usize = 0; text[i] != 0; i++) { execution_check(vector_push(source, text[i]), "Memory for a deep program"); }
+}

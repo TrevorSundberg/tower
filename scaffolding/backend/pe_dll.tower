@@ -47,12 +47,25 @@ fn pe_dll_posix(dll: WasmBytes, name: WasmBytes): bool {
     return false;
 }
 
+// A DLL of Windows for Arm has its functions for Arm and for x64 in one file. The header only says
+// Arm. The load configuration then names a description of the second part. LLVM knows such a file by
+// the same sign (COFFObjectFile::getMachine). The linker reads the names of the part for Arm. The
+// functions of Windows' interface are in both.
+fn pe_dll_has_x64(reader: PeDllReader*, optional: u64, optional_bytes: u64): bool {
+    var entry = convert(u64, PeOptionalAt.Directories) + convert(u64, PeDirectory.LoadConfiguration) * PeDirectoryBytes;
+    var hybrid = convert(u64, PeConfigurationAt.Hybrid); var at: u64 = 0;
+    return optional_bytes >= entry + PeDirectoryBytes
+        && pe_dll_at(reader, elf_uint(reader.bytes, optional + entry, PeWord), hybrid + PeAddress, &at)
+        && elf_uint(reader.bytes, at, PeWord) >= hybrid + PeAddress && elf_uint(reader.bytes, at + hybrid, PeAddress) != 0;
+}
+
 fn pe_dll_read(library: PeArchive*, bytes: WasmBytes): PeError {
     if !elf_span(bytes, PeDosPointerAt, PeWord) { return PeError.Input; }
     var header = elf_uint(bytes, PeDosPointerAt, PeWord) + PeSignatureBytes;
     if !elf_span(bytes, header - PeSignatureBytes, PeSignatureBytes + PeObjectHeaderBytes)
         || elf_uint(bytes, header - PeSignatureBytes, PeSignatureBytes) != PeSignature { return PeError.Input; }
-    if elf_uint(bytes, header + convert(u64, PeObjectAt.Machine), PeHalf) != PeMachineX64 { return PeError.Unsupported; }
+    var machine = elf_uint(bytes, header + convert(u64, PeObjectAt.Machine), PeHalf);
+    if machine != PeMachineX64 && machine != PeMachineArm64 { return PeError.Unsupported; }
     var optional = header + PeObjectHeaderBytes;
     var optional_bytes = elf_uint(bytes, header + convert(u64, PeObjectAt.Optional), PeHalf);
     var directories = convert(u64, PeOptionalAt.Directories);
@@ -63,6 +76,7 @@ fn pe_dll_read(library: PeArchive*, bytes: WasmBytes): PeError {
     if optional_bytes < directories + PeDirectoryBytes || !elf_span(bytes, optional, optional_bytes)
         || !elf_span(bytes, reader.sections, reader.section_count * PeSectionBytes)
         || elf_uint(bytes, optional, PeHalf) != PeMagic64 { return PeError.Input; }
+    if machine != PeMachineX64 && !pe_dll_has_x64(&reader, optional, optional_bytes) { return PeError.Unsupported; }
     // The first directory is the one of the exports.
     var exports = elf_uint(bytes, optional + directories, PeWord);
     var exports_bytes = elf_uint(bytes, optional + directories + PeWord, PeWord);

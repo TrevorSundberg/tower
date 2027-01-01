@@ -1300,6 +1300,22 @@ fn enum_images(images: vector(ByteBuffer)*): void {
     enum_members(images, 0, "H", "B", "C", "H");
 }
 
+// How many instructions stand in front of a decision is up to the compiler
+// and the target. The command line names the fewest steps. Move the limit on
+// to the next instruction of the wanted kind.
+fn find_interruption(first: ByteBuffer*): void {
+    loop {
+        var owner = tw_native_open();
+        require(owner != null && tw_native_trap_results(owner), "Cannot open a session for the step limit");
+        defer tw_native_close(owner);
+        require(tw_native_record(owner, 1, first.data, first.length), tw_native_problem(owner) ?? "Cannot record up to the step limit");
+        var stop = owner.run.trap_row;
+        require(stop != 0 && (gen_row(&owner.run, stop).flags & GenStepLimit) != 0, "No such instruction behind the step limit");
+        if gen_row_kind(&owner.run, stop) == interrupted_kind { return; }
+        GenRowLimit++;
+    }
+}
+
 // Shortening the prefix gives the interrupted instruction room to run.
 // The preceding row can change value but must retain its identity.
 fn check_resume(s: GenSession*, stop: u32, prior: u32): void {
@@ -2286,6 +2302,7 @@ fn owner_restore(owner: GenGuest*, revision: u32, executed: u64, prior: u64): Re
 
 fn run_images(images: vector(ByteBuffer)*, cancel: u8*, verify: function(bool, u32, u8*, usize, ByteBuffer*),
     edits: LiteralEdit*, count: i32, generate: function(bool, usize, ByteBuffer*)): i32 {
+    if interrupted_kind != GenericKind.None { find_interruption(&images.data[0]); }
     var owner = tw_native_open();
     require(owner != null && tw_native_trap_results(owner), "Cannot open the edited session");
     defer {

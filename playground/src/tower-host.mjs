@@ -492,6 +492,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
       if (closed) throw new Error('Tower compiler is closed');
       try { transport?.check(); return method(...args); }
       catch (error) { if (transport?.failed()) close(); throw error; }
+      finally { modules.report(); }
     };
   }
   return host;

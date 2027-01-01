@@ -45,7 +45,7 @@ fn stage_fault_lease(failure: usize, allocations: usize*): bool {
     *allocations = tower_test_buffer_allocations() - before;
     var succeeded = result == WorkBudgetError.None;
     if !succeeded {
-        assert(result == WorkBudgetError.Memory && node.stage == null && node.storage == null
+        assert(result == WorkBudgetError.Memory && node.stage == null
             && stage.leases.data == null && stage.leases.length == 0 && stage.leases.capacity == 0
             && tower_test_buffer_count() == live,
             "Refused lease leaves the node unowned and the lease vector empty");
@@ -59,7 +59,7 @@ fn stage_fault_lease(failure: usize, allocations: usize*): bool {
         "Repeating the lease allocates nothing");
     tower_test_buffer_fail_after(~convert(usize, 0));
     entity_stage_discard(stage);
-    assert(node.stage == null && node.storage == null, "Discard releases the node lease");
+    assert(node.stage == null, "Discard releases the node lease");
     entity_release(node); entity_release(root);
     assert(entity_store_dispose(store) && tower_test_buffer_count() == baseline,
         "Lease teardown restores the entry buffer count");

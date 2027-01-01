@@ -11,7 +11,8 @@ import {llvmWasm, programsWasm} from './build_files.mjs';
 const groups = [
   `language_control language_collections language_enums compiler_batch backend_popcount backend_stack
    backend_import_constants operators null_operators byte_literals implicit_conversions text_equality method_calls
-   number_literals array_copies`,
+   number_literals array_copies integer_shifts shift_counts condition_branches`,
+  'computed_type_arguments function_values narrow_integers named_initialization body_continuation struct_values',
   'statement_forms', 'entity_storage_matrix work_schedule_matrix entity_views generic_registry', 'entities',
 ].map(text => text.split(/\s+/));
 

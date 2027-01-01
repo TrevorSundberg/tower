@@ -1,0 +1,76 @@
+import tower;
+
+// An `if` branches on each part of its condition. Each condition below stands in every kind of
+// statement, and first in a variable, where it is computed as a value. All have to evaluate the
+// same parts in the same order and go the same way. Prints how often one did not.
+var inputs: u32 = 0;
+var asked: u32 = 0;   // The parts that were evaluated, three bits for each.
+fn part(number: u32): bool { asked = asked << 3 | number + 1; return (inputs >> number & 1) != 0; }
+
+parse Statement |= 'ways' $name:Identifier $condition:TowerExpression ';' => replace {
+    fn $name(form: u32): u32 {
+        var way: u32 = 0;
+        if form == 0 { var flag = $condition; return flag ? 1 : 0; }
+        if form == 1 { if $condition { way = 1; } return way; }
+        if form == 2 { way = 1; if $condition { } else { way = 0; } return way; }
+        if form == 3 { if $condition { way = 1; } else { way = 0; } return way; }
+        if form == 4 { if $condition { return 1; } return 0; }
+        if form == 5 { if $condition { way = 1; } else { return 0; } return way; }
+        if form == 6 { loop { if $condition { break; } return 0; } return 1; }
+        if form == 7 { loop { if $condition { way = 1; } else { break; } way = 1; break; } return way; }
+        if form == 8 { for (var i = 0 .. 2) { if i == 1 { return 1; } if $condition { continue; } return 0; } }
+        if form == 9 { while $condition { way = 1; break; } return way; }
+        if form == 10 { for (; $condition;) { return 1; } return 0; }
+        if form == 11 { defer inputs = inputs; if $condition { return 1; } return 0; }
+        if form == 12 { return $condition ? 1 : 0; }
+        if form == 13 { if way != 0 { return 2; } else if $condition { return 1; } else { return 0; } }
+        return 2;
+    }
+};
+var Forms: u32 = 14;
+var compared: u32 = 0;
+var wrong: u32 = 0;
+fn compare(decide: function(u32, u32)): void {
+    for (inputs = 0; inputs < 16; inputs++) {
+        asked = 0;
+        var way = decide(0);
+        var parts = asked;
+        for (var form: u32 = 1 .. Forms) {
+            asked = 0;
+            if decide(form) != way || asked != parts { wrong++; }
+            compared++;
+        }
+    }
+}
+
+ways both part(0) && part(1);
+ways one_of part(0) || part(1);
+ways three part(0) && part(1) && part(2);
+ways one_of_three part(0) || part(1) || part(2);
+ways one_and (part(0) || part(1)) && part(2);
+ways and_one part(0) && (part(1) || part(2));
+ways both_or part(0) && part(1) || part(2);
+ways or_both part(0) || part(1) && part(2);
+ways pairs part(0) && part(1) || part(2) && part(3);
+ways halves (part(0) || part(1)) && (part(2) || part(3));
+ways right part(0) && (part(1) && (part(2) && part(3)));
+ways not_both !(part(0) && part(1)) || part(2);
+ways chosen part(0) && (part(1) ? part(2) : part(3));
+ways known true && part(0) || false && part(1);
+compare(both); compare(one_of); compare(three); compare(one_of_three); compare(one_and); compare(and_one); compare(both_or);
+compare(or_both); compare(pairs); compare(halves); compare(right); compare(not_both); compare(chosen); compare(known);
+if compared != 14 * 16 * (Forms - 1) { wrong++; }
+
+// A way can also return the member of an enum, or what the compiler has computed.
+enum Way: u8 { No, Yes }
+fn member(all: bool): Way {
+    if all { if part(0) && part(1) { return Way.Yes; } else { return Way.No; } }
+    if part(0) || part(1) { return Way.Yes; }
+    return Way.No;
+}
+fn computed(): u32 { if part(0) && part(1) { return 1; } else { return comptime(40 + 2); } }
+for (inputs = 0; inputs < 4; inputs++) {
+    if (member(true) == Way.Yes) != (inputs == 3) || (member(false) == Way.Yes) != (inputs != 0) { wrong++; }
+    if computed() != (inputs == 3 ? 1 : 42) { wrong++; }
+}
+print(wrong);

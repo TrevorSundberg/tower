@@ -55,7 +55,7 @@ fn add_once(list: vector(ByteSpan)*, text: ByteSpan): void {
 }
 
 fn Notices_libraries(notices: Notices*, files: vector(ByteSpan)*, downloads: ByteSpan): void {
-    notices.out.text("\n\nLibraries that come with Tower, as conda-forge built them\n");
+    notices.out.text("\n\nLibraries that come with Tower\n");
     foreach (var &file in files) {
         if find_shipped(*file) == null { notices.report.line().format("Whose library is {}? Read its license, and add it to `shipped` in upstream/projects.tower.").text(*file); }
     }

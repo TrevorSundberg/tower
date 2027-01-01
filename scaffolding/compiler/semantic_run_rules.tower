@@ -23,6 +23,7 @@ import syntax_version_types;
 import .library.work_budget_types;
 import .library.work_graph;
 import .library.vector;
+import node_data;
 
 extern fn compiler_node_world(node: void*): void*;
 extern fn syntax_expansion_trace_result(rule: u8*, start: usize, end: usize, invocation: void*, error: WorkBudgetError*): void*;

@@ -1,5 +1,8 @@
 import tower;
 import .library.bytes_types;
+import .library.decimal_text;
+
+extern fn puts(text: u8*): i32;
 
 // Only the requested name and host response cross the boundary. Addresses,
 // allocation order and the execution of the caller belong to each machine.
@@ -36,4 +39,11 @@ struct ExecutionTranscript {
     offset: usize;
     memory: u8*;
     memory_length: usize;
+}
+
+// These tests also run as a WASI module, and that has no `print`.
+fn transcript_number(value: u64): void {
+    var digits: u8[24];
+    digits[decimal_unsigned(&digits[0], value)] = 0;
+    puts(&digits[0]);
 }

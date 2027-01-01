@@ -116,7 +116,7 @@ fn build(edit_status: i32*): bool {
     var units_dir: ByteBuffer = default; defer bytes_dispose(&units_dir);
     if !tool_join(&units_dir, b.src, "compiler/units") || !copy_member(units_dir.data, ".", "backend_linux_registry.tower") { return false; }
     // Link order follows the hosted ELF target. Null sources were bound in prepare.
-    var units: Unit[27] = {
+    var units: Unit[28] = {
         {"compiler/units/driver_linux_x64.tower", "tower-driver.o", CompilerUnitRole.Driver, 0},
         {"backend/shader_emission.tower", "tower-shader-emission.o", CompilerUnitRole.Backend, 0},
         {"compiler/units/parser.tower", "tower-compiler-parser-nodes.o", CompilerUnitRole.Frontend, 0},
@@ -134,6 +134,7 @@ fn build(edit_status: i32*): bool {
         {"compiler/utf8.tower", "tower-compiler-utf8.o", CompilerUnitRole.Frontend, 0},
         {"library/bytes.tower", "tower-compiler-bytes.o", CompilerUnitRole.Frontend, 0},
         {"compiler/units/interpreter.tower", "tower-compiler-interpreter.o", CompilerUnitRole.Frontend, 0},
+        {"compiler/units/bytecode.tower", "tower-compiler-bytecode.o", CompilerUnitRole.Frontend, 0},
         {"./backend_linux_registry.tower", "tower-backend-native.o", CompilerUnitRole.Backend, 0},
         {null, "backend_registry_runtime.o", CompilerUnitRole.Backend, 0},
         {"backend/linker_tower_wasm.tower", "tower-backend-linker.o", CompilerUnitRole.Backend, 0},

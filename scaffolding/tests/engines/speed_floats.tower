@@ -1,0 +1,52 @@
+import tower;
+import library.float_math;
+import common;
+
+// Floats: products of matrices, bodies that attract each other, a picture, and long arrays. The
+// input says how often. ../engines.tower counts the instructions.
+
+struct Body { x: f64; y: f64; z: f64; vx: f64; vy: f64; vz: f64; mass: f64; }
+fn move(bodies: Body*, count: usize, time: f64): void {
+    for (var i: usize = 0 .. count) {
+        var a = &bodies[i];
+        for (var j = i + 1; j < count; j++) {
+            var b = &bodies[j]; var dx = a.x - b.x; var dy = a.y - b.y; var dz = a.z - b.z;
+            var square = dx * dx + dy * dy + dz * dz + 0.01; var pull = time / (square * f64_sqrt(square));
+            a.vx -= dx * b.mass * pull; a.vy -= dy * b.mass * pull; a.vz -= dz * b.mass * pull;
+            b.vx += dx * a.mass * pull; b.vy += dy * a.mass * pull; b.vz += dz * a.mass * pull;
+        }
+    }
+    for (var i: usize = 0 .. count) { var a = &bodies[i]; a.x += a.vx * time; a.y += a.vy * time; a.z += a.vz * time; }
+}
+fn multiply(out: f32*, a: f32*, b: f32*, size: usize): void {
+    for (var row: usize = 0 .. size) {
+        for (var column: usize = 0 .. size) { out[row * size + column] = 0.0; }
+        for (var i: usize = 0 .. size) { var factor = a[row * size + i]; for (var column: usize = 0 .. size) { out[row * size + column] += factor * b[i * size + column]; } }
+    }
+}
+fn escapes(x: f64, y: f64): u32 {
+    var a = 0.0; var b = 0.0;
+    for (var steps: u32 = 0 .. 50) { var next = a * a - b * b + x; b = 2.0 * a * b + y; a = next; if a * a + b * b > 4.0 { return steps; } }
+    return 50;
+}
+fn mixed(a: f32*, b: f32*, count: usize, part: f32): f32 {
+    for (var i: usize = 0 .. count) { a[i] = a[i] * part + b[i] * (1.0 - part); }
+    var most: f32 = a[0]; for (var i: usize = 1 .. count) { if a[i] > most { most = a[i]; } }
+    return most;
+}
+fn work(seed: u64, sum: Sum*): void {
+    var start = convert(f64, seed % 1000) * 0.001;
+    var bodies: Body[5];
+    for (var i: usize = 0 .. countof(bodies)) { var n = convert(f64, i); bodies[i] = {x: n * 1.5 + start, y: n * n * 0.25, z: 3.0 - n, vx: 0.1 * n, vy: 0.0, vz: -0.05, mass: 1.0 + n * 0.5}; }
+    for (var i: u32 = 0 .. 20) { move(&bodies[0], countof(bodies), 0.01); }
+    foreach (var &body in &bodies) { sum.any(body.x); sum.any(body.y); sum.any(body.z); }
+    var a: f32[144]; var b: f32[144]; var c: f32[144];
+    for (var i: usize = 0 .. 144) { a[i] = convert(f32, i % 7) - 2.5; b[i] = convert(f32, i % 11) * 0.125 + convert(f32, start); }
+    multiply(&c[0], &a[0], &b[0], 12); sum.any(mixed(&c[0], &a[0], 144, 0.75)); foreach (var number in &c) { sum.any(number); }
+    var total: u32 = 0;
+    for (var row: u32 = 0 .. 12) { for (var column: u32 = 0 .. 16) { total += escapes(convert(f64, column) * 0.18 - 2.0 + start * 0.1, convert(f64, row) * 0.2 - 1.1); } }
+    sum.any(total);
+}
+var rounds = number() + 1; var result: Sum = default;
+for (var round: u64 = 0 .. rounds) { work(hidden(round), &result); }
+show("floats", result.value);

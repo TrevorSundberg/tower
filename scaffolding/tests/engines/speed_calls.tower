@@ -1,0 +1,62 @@
+import tower;
+import common;
+
+// Calls: recursion, functions that variables name, structs as values, and a small machine that
+// reads its program from an array. The input says how often. ../engines.tower counts the instructions.
+
+fn fibonacci(n: u32): u32 { return n < 2 ? n : fibonacci(n - 1) + fibonacci(n - 2); }
+fn ways(row: i32, columns: u32, left: u32, right: u32, size: i32): u32 {
+    if row == size { return 1; }
+    var count: u32 = 0; var free_places = ~(columns | left | right) & (1 << convert(u32, size)) - 1;
+    while free_places != 0 { var place = free_places & -free_places; free_places ^= place; count += ways(row + 1, columns | place, (left | place) << 1, (right | place) >> 1, size); }
+    return count;
+}
+
+fn plus(a: u64, b: u64): u64 { return a + b; }
+fn minus(a: u64, b: u64): u64 { return a - b * 3; }
+fn turned(a: u64, b: u64): u64 { return a << 7 | a >> 57 ^ b; }
+fn folded(operations: function(u64, u64, u64)*, count: usize, seed: u64): u64 {
+    var value = seed; for (var i: usize = 0 .. 300) { value = operations[i % count](value, i); } return value;
+}
+
+struct Vector { x: i32; y: i32; z: i32; }
+fn Vector_plus(a: Vector, b: Vector): Vector { return {x: a.x + b.x, y: a.y + b.y, z: a.z + b.z}; }
+fn Vector_times(a: Vector, b: i32): Vector { return {x: a.x * b, y: a.y * b, z: a.z * b}; }
+fn Vector_cross(a: Vector, b: Vector): Vector { return {x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x}; }
+
+enum Order: u8 { Push, Add, Multiply, Copy, Swap, Less, Jump, Leave }
+struct Instruction { order: Order; value: i32; }
+fn execute(program: Instruction*, input: i32): i32 {
+    var stack: i32[16] = default; var top: usize = 1; var at: usize = 0;
+    stack[0] = input;
+    loop {
+        var now = program[at++];
+        match now.order {
+            Order.Push => { stack[top++] = now.value; }
+            Order.Add => { top--; stack[top - 1] += stack[top]; }
+            Order.Multiply => { top--; stack[top - 1] *= stack[top]; }
+            Order.Copy => { stack[top] = stack[top - 1 - convert(usize, now.value)]; top++; }
+            Order.Swap => { var moved = stack[top - 1]; stack[top - 1] = stack[top - 2]; stack[top - 2] = moved; }
+            Order.Less => { top--; stack[top - 1] = stack[top - 1] < stack[top] ? 1 : 0; }
+            Order.Jump => { top--; if stack[top] != 0 { at = convert(usize, now.value); } }
+            _ => { return stack[top - 1]; }
+        }
+    }
+}
+
+fn work(seed: u64, sum: Sum*): void {
+    sum.any(fibonacci(11 + convert(u32, seed & 1))); sum.any(ways(0, 0, 0, 0, 5));
+    var operations: function(u64, u64, u64)[3] = {plus, turned, minus}; sum.add(folded(&operations[0], countof(operations), seed));
+    var a: Vector = {x: 1, y: convert(i32, seed & 255), z: 3}; var b: Vector = {x: -2, y: 5, z: 7};
+    for (var i: i32 = 0 .. 100) { a = a.cross(b).plus(b.times(i)); b = b.plus(a.times(3)); }
+    sum.any(a.x); sum.any(a.y); sum.any(b.z);
+    // The sum of i * i + 3 for i from 0 to 99: the stack has the input, the sum and i.
+    var program: Instruction[18] = {
+        {Order.Push, 0}, {Order.Copy, 0}, {Order.Copy, 1}, {Order.Multiply, 0}, {Order.Push, 3}, {Order.Add, 0}, {Order.Copy, 2}, {Order.Add, 0}, {Order.Swap, 0},
+        {Order.Push, 1}, {Order.Add, 0}, {Order.Swap, 0}, {Order.Copy, 1}, {Order.Push, 100}, {Order.Less, 0}, {Order.Jump, 16}, {Order.Leave, 0}, {Order.Leave, 0}
+    };
+    sum.any(execute(&program[0], convert(i32, seed & 1023)));
+}
+var rounds = number() + 1; var result: Sum = default;
+for (var round: u64 = 0 .. rounds) { work(hidden(round), &result); }
+show("calls", result.value);

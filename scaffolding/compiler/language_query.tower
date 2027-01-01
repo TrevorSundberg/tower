@@ -22,6 +22,7 @@ import syntax_tags;
 import syntax_types;
 import .library.vector;
 import .library.work_budget_types;
+import node_data;
 
 // Language-service inspection shares completion's source/module ownership,
 // ordinary semantic checking, and the real syntax/Foundation ECS components.

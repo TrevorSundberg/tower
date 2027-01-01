@@ -185,6 +185,9 @@ fn driver_shader_publish(request: DriverRequest*, assembly: ByteBuffer*, output:
         var stage: DriverOutput = default; defer driver_close_output(&stage);
         if !driver_stage_output(&stage, deps) { return 1; }
         var problem = "Cannot write dependency file: ";
+        foreach (var input in &request.provider_inputs.values) { driver_argument(&tools, "", input); }
+        driver_request_also_read(request, &tools);
+        driver_watch_provider_imports(request, request.modules);
         if !tools.ok || !frontend_modules_depfile_inputs(request.modules, output, stage.path, false, tools.values.data, tools.values.length) {
             driver_error(problem, deps); return 1;
         }

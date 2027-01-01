@@ -69,7 +69,7 @@ try {
     const maps = host.foundation(handle).sourceMap;
     check(e.tw_exec_fast_opcode_enable(handle,revision),'Fast enable failed on verified package');
     const fixture = result.fixtures[name] = {profile:optimized.optimizationProfile,
-      pointerBytes:new DataView(prepared.bytecode.buffer,prepared.bytecode.byteOffset).getUint32(20,true),
+      pointerBytes:new DataView(prepared.bytecode.buffer,prepared.bytecode.byteOffset).getUint32(16,true),
       maps, source:await digest(encoder.encode(text)), fast:await digest(prepared.bytecode),
       wasm:await digest(oracle.wasm), revisions:[]};
     equal(fixture.pointerBytes,4,'Expected wasm32 package layout');

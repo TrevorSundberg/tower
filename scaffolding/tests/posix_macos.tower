@@ -1,0 +1,17 @@
+import tower;
+import plain_printf;
+
+// The POSIX functions with which test programs measure and print, for macOS. A program that calls them links
+// this module as a unit of its own.
+struct PosixStamp { seconds: i64; nanoseconds: i64; }
+extern fn clock_gettime_nsec_np(clock: i32): u64;
+
+// Test programs ask for a clock by the number that Linux has for it, and here these have others. All other
+// numbers are macOS's own.
+export fn clock_gettime(clock: i32, stamp: PosixStamp*): i32 {
+    // CLOCK_REALTIME, CLOCK_UPTIME_RAW, CLOCK_PROCESS_CPUTIME_ID and CLOCK_THREAD_CPUTIME_ID.
+    var clocks: i32[4] = {0, 8, 12, 16};
+    var now = clock_gettime_nsec_np(clock < 0 || clock > 3 ? clock : clocks[clock]);
+    *stamp = {seconds: convert(i64, now / 1000000000), nanoseconds: convert(i64, now % 1000000000)};
+    return now == 0 ? -1 : 0;
+}

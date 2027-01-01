@@ -60,9 +60,8 @@ Canonical Foundation spells floating constants with `bits(f32, ...)` or
 Reparsing reconstructs the floating operand with its exact bits. This also
 preserves NaN payloads, which decimal text cannot express. Optimized LLVM import
 reconstructs the same Foundation arithmetic/conversions from strict runtime calls.
-The narrow-integer extension used `.towerbc` container version 1 and semantics
-and execution-cache versions 4. Later versions are listed in the
-[current package contract](../playground/README.md); incompatible packages are
+The narrow-integer extension introduced semantics version 4 of
+[packages](../playground/README.md). Packages of another version are
 rejected before execution. Floating conversions also support i8/i16/u16.
 
 `print` uses Tower decimal conversion, with 9/17 significant digits sufficient

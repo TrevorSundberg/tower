@@ -261,7 +261,7 @@ async function receive(event) {
       if (command === 'disassemble') {
         ({tower} = await getCanonicalTower());
         handle = tower.loadBytecode(bytecode);
-        send({disassembly:tower.foundation(handle).source, pointerBytes:new DataView(bytecode.buffer,bytecode.byteOffset).getUint32(20,true)});
+        send({disassembly:tower.foundation(handle).source, pointerBytes:new DataView(bytecode.buffer,bytecode.byteOffset).getUint32(16,true)});
         return;
       }
       const frontend = await getTower(foundation, bedrock, {entry, files:drive, builtins, library});

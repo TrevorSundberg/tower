@@ -21,6 +21,7 @@ import .library.work_arena_api;
 import .library.work_arena_types;
 import .library.work_budget_types;
 import .library.work_buffer;
+import node_data;
 
 extern fn compiler_buffer_allocate(bytes: usize): void*;
 extern fn compiler_buffer_free(pointer: void*): void;

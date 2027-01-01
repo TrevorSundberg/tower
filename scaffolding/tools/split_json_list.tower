@@ -1,0 +1,83 @@
+import tower;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.json;
+import .library.json_types;
+import .library.json_writer;
+import .library.program;
+import .library.text_builder;
+import .library.vector;
+
+// Writes each entry of a list in JSON into a file of its own, so that somebody who needs few of them
+// can depend on these alone. FOLDER must not exist yet.
+//
+//     split_json_list FOLDER FILE...
+//
+// The entry with the id "example:match" in examples.json becomes FOLDER/examples/example-match.json.
+
+enum SplitExit: i32 { Success = 0, Failure = 1, Usage = 2 }
+var SplitLimit: usize = 1073741824;
+
+fn split_fault(problem: u8*, name: u8*): bool { program_print(problem); program_print(name); return false; }
+
+// The id as the name of a file. Windows allows no colon there.
+fn split_name(out: TextBuilder*, id: JsonText): bool {
+    for (var i: usize = 0 .. id.length) {
+        var c = id.data[i];
+        var plain = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <= b'9') || c == b'_' || c == b'-';
+        if !plain && c != b':' { return false; }
+        out.byte(plain ? c : b'-');
+    }
+    return id.length != 0;
+}
+
+fn split_list(folder: u8*, file: u8*): bool {
+    var name = file;
+    for (var at: usize = 0; file[at] != 0; at++) { if path_separator(file[at]) { name = file + at + 1; } }
+    var stem: usize = 0;
+    while name[stem] != 0 && name[stem] != b'.' { stem++; }
+    var source: ByteBuffer = default; var bytes: ByteBuffer = default; var path: TextBuilder = default;
+    var document: JsonDocument = default;
+    defer { json_dispose(&document); bytes_dispose(&source); bytes_dispose(&bytes); path.dispose(); }
+    path.text(folder).text("/").text({data: name, length: stem});
+    var error = file_read_all(file, SplitLimit, &source);
+    if error == 0 { error = directory_create(path.c_text()); }
+    if error != 0 { return split_fault(file_error_text(error), file); }
+    if !json_read(&document, source.data, source.length) { return split_fault(document.error.message, file); }
+    var list = json_root(&document);
+    if json_kind(list) != JsonKind.Array { return split_fault("This is not a list:", file); }
+    foreach (var &entry in &list) {
+        path.clear();
+        path.text(folder).text("/").text({data: name, length: stem}).text("/");
+        if !split_name(&path, json_text(json_member(*entry, "id"))) { return split_fault("An entry has no id that can name a file:", file); }
+        path.text(".json");
+        if file_exists(path.c_text()) { return split_fault("Two entries have the same id:", path.c_text()); }
+        bytes.length = 0;
+        var writer: JsonWriter = default;
+        json_writer_open(&writer, &bytes, JsonLayout.Compact);
+        json_put_value(&writer, *entry);
+        if !json_writer_close(&writer) { return split_fault(writer.error, file); }
+        error = file_write_atomic(path.c_text(), bytes.data, bytes.length);
+        if error != 0 { return split_fault(file_error_text(error), path.c_text()); }
+    }
+    return true;
+}
+
+fn split_lists(): SplitExit {
+    var folder: ByteBuffer = default; var file: ByteBuffer = default;
+    defer { bytes_dispose(&folder); bytes_dispose(&file); }
+    if !program_argument(0, &folder) || !program_argument(1, &file) {
+        program_print("Usage: split_json_list FOLDER FILE...");
+        return SplitExit.Usage;
+    }
+    var error = directory_create(folder.data);
+    if error != 0 { split_fault(file_error_text(error), folder.data); return SplitExit.Failure; }
+    for (var i: usize = 1; program_argument(i, &file); i++) {
+        if !split_list(folder.data, file.data) { return SplitExit.Failure; }
+    }
+    return SplitExit.Success;
+}
+
+program_exit(convert(i32, split_lists()));

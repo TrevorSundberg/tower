@@ -34,6 +34,7 @@ struct DynamicGeneration {
     inputs: ScriptInputs;
     program: ExecutionSession;
     plan: DynamicPlan; // Empty for the version that the program was built from.
+    read_language: bool; // No earlier version had read the same grammar files.
 }
 
 struct DynamicRejection { inputs: ScriptInputs; diagnostic: ByteBuffer; }
@@ -157,6 +158,7 @@ fn dynamic_compile(load: DynamicLoad*, g: DynamicGeneration*): bool {
         *frontend = { world: request.world, modules: request.modules, grammar: grammar_reads, references: 1 };
         grammar_reads = default;
         g.frontend = frontend;
+        g.read_language = true;
     }
     frontend_modules_observe_disk(request.modules, bits(void*, &g.inputs), script_observe);
     frontend_modules_cache_observer(request.modules, script_read_mark, script_read_rewind);

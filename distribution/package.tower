@@ -337,7 +337,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var lib = join(out, "tower/lib");
     defer free(lib);
     var hosts: u8*[_] = {"/bin/cp", "distribution/host.mjs", "playground/src/llvm-host.mjs", "playground/src/host-bytes.mjs",
-        "playground/src/module-inputs.mjs", "playground/src/bootstrap.mjs", "playground/src/offsets.mjs",
+        "playground/src/module-inputs.mjs", "playground/src/fetch-bytes.mjs", "playground/src/bootstrap.mjs", "playground/src/offsets.mjs",
         "playground/src/targets.mjs", "playground/src/foreign.mjs", "playground/src/platform.mjs", "playground/src/wasi-host.mjs", lib, null};
     command(&hosts[0]);
     copy_member("distribution/example", out);

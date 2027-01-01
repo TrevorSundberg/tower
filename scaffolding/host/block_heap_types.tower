@@ -1,0 +1,11 @@
+import tower;
+
+// Some units of a heap in a row that hold one large block or small ones of the same size: host/block_heap.tower.
+struct HeapSpan {
+    first: u32;    // its first unit. 0 is none
+    length: u32;   // in units
+    kind: u32;     // the number of the size of its small blocks, and 0 for one large block
+    used: u32;     // how many of them somebody has
+    free: u32;     // the one that came back last
+    fresh: u32;    // where the blocks begin that nobody ever had
+}

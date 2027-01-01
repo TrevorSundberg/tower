@@ -91,6 +91,8 @@ export fn semantic_operator(op: u32): u8* {
     if op == OGe {
         return ">=";
     }
+    if op == OShiftLeft { return "<<"; }
+    if op == OShiftRight { return ">>"; }
     return "";
 }
 

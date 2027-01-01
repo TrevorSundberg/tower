@@ -17,6 +17,7 @@ export fn frontend_modules_tests(): usize {
         return result;
     }
     module_generated_source_checks();
+    module_reads_checks();
     module_nested_generated_checks();
     result = module_session_tests();
     if result != 0 { return result; }

@@ -1,0 +1,82 @@
+import tower;
+import library.byte_span;
+import library.file_system;
+import library.file_tree;
+import library.text_builder;
+import build;
+import steps;
+
+// Programs that have to do the same on every engine: both interpreters, bytecode, this computer's
+// own code, Linux x64 and arm64, and WebAssembly, at both levels and for both sizes of pointers.
+// tests/engines.tower explains it. A new program is a file in tests/engines with what it prints
+// beside it. One whose name begins with speed_ is there to count its instructions.
+//
+// The same run lists the code that the compiler makes of it for every target. That list is
+// check/generated_code.tsv, so a commit shows which code it changes. docs/ci/check.md has more.
+fn area_engines(check: Check*): void {
+    set(check, "engine-hosts", check.system == CheckSystem.Windows
+        ? "{driver} import host.driver_native_windows; import host.process_windows; import host.files_windows;"
+        : "{driver} import host.process_{os}; import host.process_posix; import host.files_posix;");
+    step(check, {name: "engines/engines source", makes: "engines/engines.tower",
+        run: "{check} do write {build}/engines/engines.tower '{engine-hosts} import host.dynamic_triple_{os-cpu}; import tests.engines;'", ..default});
+    unit(check, "engines/engines", "{build}/engines/engines.tower");
+    program(check, "engines/engines", "engines/engines execution/meaning core/files-read core/compiler core/interpreter core/memory core/threads");
+    tool(check, "engines/engines_linux", "tests/engines_linux.tower");
+    tool(check, "engines/engines_list", "tests/engines_list.tower");
+
+    var folder = filled(check, null, "{scaffolding}/tests/engines"); defer free(folder);
+    var files: FileList = default; var lists: TextBuilder = default; var sources: TextBuilder = default; var programs: TextBuilder = default;
+    defer { file_list_dispose(&files); lists.dispose(); sources.dispose(); programs.dispose(); }
+    if directory_list(folder, false, &files) != 0 { check_fault(check, "engines", "cannot list", folder); }
+    for (var i: usize = 0 .. files.count) {
+        var file: ByteSpan = file_list_name(&files, i);
+        if !span_ends_with(file, ".expected") { continue; }
+        set(check, "engine-program", check_copy(span_slice(file, 0, file.length - text_length(".expected"))));
+        var name = value_of(check, "engine-program"); var counted = span_starts_with(name, "speed_");
+        engine_rows(check, counted);
+        lists.text(" {build}/engines/").text(name).text(".tsv");
+        if counted { lists.text(" {build}/engines/").text(name).text("-wasm32.tsv"); }
+        sources.text(" {scaffolding}/tests/engines/").text(name).text(".tower");
+        programs.text(" {scaffolding}/tests/engines/").text(name).text(".expected");
+        for (var level: usize = 0; level <= 2; level += 2) { programs.text(" {build}/engines/").text(name).text("-linux-{processor}-").value(level).text(".o"); }
+    }
+    set(check, "processor", "x64"); set(check, "cpu", "x86_64"); engines_on_linux(check, sources.span(), programs.span());
+    set(check, "processor", "arm64"); set(check, "cpu", "aarch64"); engines_on_linux(check, sources.span(), programs.span());
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/engines/engines_list{exe} list {build}/engines/generated_code.tsv {scaffolding}/check/generated_code.tsv").text(lists.span());
+    step(check, {name: "engines/generated_code.tsv", run: line_text(line.text(" {build}/engines/linux-x64.tsv {build}/engines/linux-arm64.tsv")), makes: "engines/generated_code.tsv", ..default});
+    step(check, {name: "engines/the code is the one in the list", shows: "The compiler writes the code that the list names",
+        run: "{build}/engines/engines_list{exe} same {build}/engines/generated_code.tsv {scaffolding}/check/generated_code.tsv", ..default});
+    // tests/engines.tower calls the parts of the compiler itself. The driver gets the same code from them.
+    driver_writes(check, "linux-x64", "x86_64-unknown-linux-gnu", "2", "");
+    driver_writes(check, "wasm32", "wasm32-unknown-unknown", "0", " --no-optimize");
+}
+fn driver_writes(check: Check*, target: u8*, triple: u8*, level: u8*, option: u8*): void {
+    set(check, "code-target", target); set(check, "code-triple", triple); set(check, "code-level", level);
+    set(check, "code-object", "{build}/engines/driver-{code-target}.o");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/engines/memory.tower --emit object --target {code-triple}").text(option);
+    line.text(" --foundation {scaffolding}/foundation.tower --bedrock {scaffolding}/bedrock.tower -o {code-object} --depfile {code-object}.d");
+    step(check, {name: "engines/object by the driver for {code-target}", makes: "engines/driver-{code-target}.o", depfile: "{code-object}.d",
+        run: line_text(&line), ..default});
+    step(check, {name: "engines/the driver writes the same for {code-target}", shows: "the driver writes the code that the list names",
+        run: "{build}/engines/engines_list{exe} object {build}/engines/generated_code.tsv memory {code-target} {code-level} {code-object}", ..default});
+}
+fn engine_rows(check: Check*, counted: bool): void {
+    set(check, "engine-file", "{build}/engines/{engine-program}");
+    reading_step(check, {name: "engines/{engine-program}", shows: "engines are the same",
+        run: "{build}/engines/engines{exe} {scaffolding} {build}/compiler/share/tower {scaffolding}/tests/engines/{engine-program}.tower {engine-file}.tsv",
+        reads: "{build}/compiler/share/tower/targets",
+        makes: "engines/{engine-program}.tsv engines/{engine-program}.runs engines/{engine-program}-0.wasm engines/{engine-program}-2.wasm engines/{engine-program}-linux-x64-0.o engines/{engine-program}-linux-x64-2.o engines/{engine-program}-linux-arm64-0.o engines/{engine-program}-linux-arm64-2.o", ..default});
+    step(check, {name: "engines/{engine-program} in Node", run: counted ? "{node} {scaffolding}/tests/engines.mjs {engine-file}.runs {engine-file}-wasm32.tsv" : "{node} {scaffolding}/tests/engines.mjs {engine-file}.runs",
+        prints_file: "{engine-file}.runs", makes: counted ? "engines/{engine-program}-wasm32.tsv" : null,
+        reads: "{scaffolding}/tests/engines.mjs {repo}/playground/src {engine-file}-0.wasm {engine-file}-2.wasm", ..default});
+}
+// The emulator's clock counts instructions. So it is a whole machine here, on Linux too.
+fn engines_on_linux(check: Check*, sources: ByteSpan, programs: ByteSpan): void {
+    var line: TextBuilder = default; var reads: TextBuilder = default; defer { line.dispose(); reads.dispose(); }
+    line.text("{build}/engines/engines_linux{exe} {build}/engines/linux-{processor}.tsv --runtime {build}/compiler/share/tower/targets/{cpu}-unknown-linux-gnu-runtime.o --qemu {qemu-machine}/qemu-system-{cpu}{exe} --firmware {qemu-machine}/share");
+    line.text(" --kernel {linux-kernels}/vmlinuz-virt-{cpu} --guest {build}/check/emulator-linux-{processor} --").text(sources);
+    step(check, {name: "engines/on Linux {processor}", run: line_text(&line), shows: "on linux-{processor} are the same", makes: "engines/linux-{processor}.tsv",
+        reads: line_text(reads.text("{qemu-machine}").text(programs)), memory: 800, ..default});
+}

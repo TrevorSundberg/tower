@@ -1,0 +1,19 @@
+import tower;
+import component_kinds;
+import operation_body;
+import .library.work_budget_types;
+
+// The rows of a function are a component of its entity. Who puts them there, who reads them and
+// when they go is in docs/tower-instructions.md, "Who owns the rows".
+
+extern fn compiler_node_get(node: void*, kind: u32): void*;
+
+// Null for a function that has none. The address stays the same for as long as the entity lives.
+fn operation_rows(function: void*): Body* { return bits(Body*, compiler_node_get(function, CompilerRows)); }
+
+// Gives a function its rows, or better ones. The world owns them from then on, and the older ones
+// are gone. Only for the coordinator. Busy: somebody reads the world. After an error nothing has changed.
+extern fn operation_rows_set(function: void*, rows: Body*): WorkBudgetError;
+
+// Takes the rows of a function away, because something that they depend on has changed.
+extern fn operation_rows_drop(function: void*): WorkBudgetError;

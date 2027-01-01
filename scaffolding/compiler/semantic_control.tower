@@ -16,6 +16,7 @@ import semantic_values;
 import semantic_flow;
 import .library.vector;
 import .library.work_budget_types;
+import node_data;
 
 // Control-flow outcomes are a private analysis bit set, not program opcodes.
 var FlowStop: u32 = 0;
@@ -442,7 +443,7 @@ fn sem_control_for_finish(c: SemanticContext*, n: void*, state: SemanticLoopCurs
     sem_push_checked(c, &value.items, loop_node);
     var known = sem_get(condition);
     var guard = condition;
-    if !known.constant {
+    if !known.constant && !sem_compound_condition(known) {
         guard = sem_control_read(c, block, sem_control_local(c, block, condition));
     }
     var otherwise = sem_control_branch(c, block, guard, body);

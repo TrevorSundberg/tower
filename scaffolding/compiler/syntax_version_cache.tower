@@ -85,7 +85,7 @@ fn syntax_version_cached_from(value: SyntaxVersionCache*, world: void*, definiti
     definitions.tokens.data, definitions.tokens.length, kind, donor == null);
     grammar_observe(world, GrammarPhase.Lookup, false, definitions.rules.length, definitions.tokens.length);
     if slot != lr_none() {
-        diagnostic.fallback = "";
+        diagnostic.fallback = null;
         return syntax_version_retain(value.versions.data[slot]);
     }
     var version = syntax_version_retain(donor);
@@ -94,7 +94,7 @@ fn syntax_version_cached_from(value: SyntaxVersionCache*, world: void*, definiti
         version = syntax_version_build_reusing(world, definitions, bedrock, diagnostic, structures ?? &value.structures, false);
         grammar_observe(world, GrammarPhase.Build, false, definitions.rules.length, definitions.tokens.length);
     } else {
-        diagnostic.fallback = "";
+        diagnostic.fallback = null;
     }
     if version is null {
         return null;

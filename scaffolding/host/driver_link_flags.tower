@@ -2,7 +2,6 @@ import tower;
 import .library.byte_span;
 
 extern fn strlen(text: u8*): usize;
-extern fn strstr(text: u8*, part: u8*): u8*;
 
 // What a word after --link or --link-executable is for Tower's own linkers.
 enum DriverLinkWord: u8 {
@@ -15,9 +14,9 @@ enum DriverLinkWord: u8 {
 // `value` becomes the option or the folder, as Tower's linkers take it.
 fn driver_link_word(target: u8*, word: u8*, value: u8**): DriverLinkWord {
     *value = word;
-    var linux = strstr(target, "linux") != null;
-    if strstr(target, "windows") != null && (text_starts_with(word, "/export:") || word == "/manifest:no") { return DriverLinkWord.Option; }
-    if !linux && strstr(target, "apple") == null { return DriverLinkWord.File; }
+    var linux = span_contains(target, "linux");
+    if span_contains(target, "windows") && (text_starts_with(word, "/export:") || word == "/manifest:no") { return DriverLinkWord.Option; }
+    if !linux && !span_contains(target, "apple") { return DriverLinkWord.File; }
     if word == "-ldl" || word == "-lm" || word == "-lpthread" { return DriverLinkWord.Nothing; }
     if text_starts_with(word, "-Wl,--export-dynamic") {
         *value = word + strlen("-Wl,");
@@ -37,5 +36,5 @@ fn driver_native_link_option(word: u8*): bool {
 
 // Other linkers have options of their own. No file has such a name.
 fn driver_link_option(target: u8*, word: u8*): bool {
-    return word[0] == b'-' || (strstr(target, "windows") != null && word[0] == b'/' && strstr(word, ":") != null);
+    return word[0] == b'-' || (span_contains(target, "windows") && word[0] == b'/' && span_contains(word, ":"));
 }

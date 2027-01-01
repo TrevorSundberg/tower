@@ -23,6 +23,7 @@ import syntax_template_types;
 import syntax_version_types;
 import .library.vector;
 import .library.work_budget_types;
+import node_data;
 
 extern fn entity_retain(node: void*): usize;
 extern fn syntax_compile_template(version: SyntaxVersion*, text: SyntaxTemplateText*, structures: ParserStructureCache*, product: SyntaxTemplateProduct*): u32;

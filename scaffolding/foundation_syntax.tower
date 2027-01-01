@@ -16,7 +16,7 @@ parse CoreTypeArguments = CoreTypeArgument | CoreTypeArguments ',' CoreTypeArgum
 parse CoreLocation = $name:Identifier | $base:CoreLocation '.' $field:Identifier;
 parse CoreOperand = CoreLocation | Number | '-' Number | FloatNumber | '-' FloatNumber | 'true' | 'false' | 'null' | String;
 parse CoreLocation |= $base:CoreLocation '[' $index:CoreOperand ']';
-parse CoreOperator = '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=';
+parse CoreOperator = '+' | '-' | '*' | '/' | '%' | '&' | '|' | '^' | '==' | '!=' | '<' | '<=' | '>' | '>=' | '<<' | '>>';
 parse CoreBinary = $left:CoreOperand $op:CoreOperator $right:CoreOperand;
 parse CoreAddress = '&' $name:CoreLocation;
 parse CoreLoad = '*' $name:CoreLocation | '*' $name:String;

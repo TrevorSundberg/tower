@@ -1,0 +1,77 @@
+import tower;
+import .cornerstone.lean;
+import .cornerstone.lean.kernel;
+import .cornerstone.lean.literal;
+import .cornerstone.lean.nat_functions;
+import .cornerstone.lean.terms;
+import .library.libc;
+import lean_functions_export;
+
+// The functions that the checker of Lean's proofs computes by itself. A file can define something
+// else under their names, and then the checker may not use its own arithmetic.
+
+// The export, as the checker has read it.
+struct Checked { input: Kernel; lane: Kernel; }
+fn check_export(e: Export*, c: Checked*): void {
+    var read = e.text.ok() && lean_read(&c.input,e.text.buffer.data,e.text.buffer.length,1024,null);
+    if !read || !open_lane(&c.lane,&c.input) { reject(&c.lane,c.input.result.reason); return; }
+    replay_lane(&c.lane,0,1);
+}
+fn close_export(e: Export*, c: Checked*): void { dispose_kernel(&c.lane); dispose_kernel(&c.input); e.text.dispose(); }
+
+// Whether the definition has the same values for numbers below `end` as the checker's own arithmetic.
+fn agrees(e: Export*, c: Checked*, f: usize, end: u64): bool {
+    var k = &c.lane;
+    // Unfolded, 4^4 is nested deeper than this test allows.
+    if f == convert(usize,NatFunction.Pow) && end > 4 { end = 4; }
+    var known = k.confirmed; k.confirmed = default;
+    defer { rewind_terms(k); k.confirmed = known; }
+    for (var pair: u64 = 0 .. end*end) {
+        rewind_terms(k);
+        var x = natural(k,pair/end); var y = natural(k,pair%end);
+        var found = call(k,constant(k,c.input.names.data[e.names_of[f]]),x,y);
+        if !convertible(k,found,wide_nat(k,x,y,convert(NatFunction,f))) { return false; }
+    }
+    return true;
+}
+
+// With the mistake number `mistake`, or without one for 0. A function with a mistake is not
+// confirmed, nor is another that would inherit it. The file is not refused for that, because
+// such a function is only unfolded.
+fn check_functions(mistake: u32, places: u32*): bool {
+    var e: Export = {mistake: mistake, ..default}; var c: Checked = default; defer close_export(&e,&c);
+    begin_export(&e);
+    write_functions(&e);
+    *places = e.places;
+    check_export(&e,&c);
+    if c.lane.result.status != 0 { puts(c.lane.result.reason); return false; }
+    var wrong = convert(usize,e.wrong);
+    for (var f: usize = 1; f < countof(c.lane.confirmed); f++) {
+        var used = c.lane.confirmed[f] != 0;
+        var right = mistake == 0 ? used && agrees(&e,&c,f,5) : f == wrong ? !used && !agrees(&e,&c,f,5) : !used || agrees(&e,&c,f,3);
+        if !right || c.lane.result.status != 0 {
+            puts(nat_label(f)); puts(c.lane.result.reason); return false;
+        }
+    }
+    return true;
+}
+// A text in quotes stands for a call of String.ofList. The functions in it need their types.
+// Otherwise a file could have a text of a type that has no values.
+fn check_text(mistake: u64, status: i32, reason: u8*): bool {
+    var e: Export = default; var c: Checked = default; defer close_export(&e,&c);
+    begin_export(&e);
+    write_text(&e,mistake);
+    check_export(&e,&c);
+    if c.lane.result.status == status && strcmp(c.lane.result.reason,reason) == 0 { return true; }
+    puts("text"); puts(c.lane.result.reason);
+    return false;
+}
+
+fn lean_functions(): bool {
+    var places: u32 = 0;
+    if !check_functions(0,&places) || places != 49 { return false; }
+    for (var mistake: u32 = 1; mistake <= places; mistake++) { if !check_functions(mistake,&places) { return false; } }
+    if !check_text(0,0,"checked") || !check_text(5,2,"missing literal dependency") { return false; }
+    for (var mistake: u64 = 1; mistake < 5; mistake++) { if !check_text(mistake,1,"invalid String functions") { return false; } }
+    return true;
+}

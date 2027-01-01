@@ -8,12 +8,47 @@
 const keeperPath = '/tower-tests/keeper.html';
 const isolation = {'Cross-Origin-Opener-Policy':'same-origin', 'Cross-Origin-Embedder-Policy':'require-corp'};
 
+const emptyPages = new WeakSet();
+async function openEmptyPage(context, origin, headers = {}) {
+  const page = await context.newPage();
+  emptyPages.add(page);
+  await page.route('**' + keeperPath, route => route.fulfill({contentType:'text/html', body:'<!doctype html>', headers}));
+  await page.goto(origin + keeperPath);
+  return page;
+}
 // The browser gives isolated pages, such as the editor, a process of their own. So each kind of page has its keeper.
 async function openKeeper(context, origin, isolated) {
-  const page = await context.newPage();
-  await page.route('**' + keeperPath, route => route.fulfill({contentType:'text/html', body:'<!doctype html>', headers:isolated ? isolation : {}}));
-  await page.goto(origin + keeperPath);
-  return {page, kept:new Set()};
+  return {page:await openEmptyPage(context, origin, isolated ? isolation : {}), kept:new Set()};
+}
+
+// The pages tell which parts of the packed files they use (usedParts in src/fetch-bytes.mjs), and the
+// server writes down that this check depends on them. A page of its own in every context passes that
+// on, because a page that uses something can close at any time.
+export async function hearUsedParts(context) {
+  const origin = process.env.TOWER_TEST_URL, page = await openEmptyPage(context, origin), close = context.close.bind(context);
+  await page.evaluate(passOn);
+  context.close = async options => {
+    // Without an answer the browser has hung, and then somebody closes the pages with a reason.
+    if (!options?.reason) await page.evaluate(() => globalThis.allHeard());
+    return close(options);
+  };
+}
+// Runs in that page, and in the test's own process for what it compiles itself.
+export function passOn(origin = '') {
+  const name = 'tower-used-parts', channel = new BroadcastChannel(name), pending = new Set(), waiting = [];
+  channel.onmessage = ({data}) => {
+    if (!data.length) { waiting.shift()(); return; }
+    const sent = fetch(origin + '/tower-tests/used-parts', {method:'POST', body:JSON.stringify(data)}).then(() => pending.delete(sent));
+    pending.add(sent);
+  };
+  // A message of its own comes after everything that was said before.
+  globalThis.allHeard = async () => {
+    const own = new BroadcastChannel(name);
+    await new Promise(resolve => { waiting.push(resolve); own.postMessage([]); });
+    own.close();
+    await Promise.all(pending);
+  };
+  return channel;
 }
 async function openContext(browser, origin) {
   const context = await browser.newContext(), loaded = new Set();
@@ -28,7 +63,7 @@ async function openContext(browser, origin) {
 }
 // The keepers take what the pages of a test have loaded before these pages close.
 async function keepModules({context, origin, loaded, keepers}) {
-  const empty = new Set([...keepers.values()].map(({page}) => page)), pages = context.pages().filter(page => !empty.has(page));
+  const pages = context.pages().filter(page => !emptyPages.has(page));
   const kinds = new Set(await Promise.all(pages.map(page => page.evaluate(() => crossOriginIsolated))));
   for (const isolated of loaded.size ? kinds : []) {
     if (!keepers.has(isolated)) keepers.set(isolated, await openKeeper(context, origin, isolated));

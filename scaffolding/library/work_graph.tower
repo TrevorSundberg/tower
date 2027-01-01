@@ -33,6 +33,23 @@ struct WorkAccess {
     next: usize;
 }
 
+// What all running tasks claim in one component, as one range for what they read and one for what they write.
+// A new claim outside of them needs no look at each of these tasks. An end of 0 stands for no claim.
+struct WorkClaims {
+    domain: u64;
+    component: u64;
+    read: WorkClaimRange;
+    write: WorkClaimRange;
+}
+
+struct WorkClaimRange {
+    first: usize;
+    end: usize;
+}
+
+// With claims in more components than these, or in the structure of a domain, each running task is asked.
+var WorkClaimedComponents: usize = 16;
+
 struct WorkTask {
     subject: void*;
     query: u32;
@@ -112,6 +129,12 @@ struct WorkGraph {
     // For each query: its tasks in the ready index, and those that were demanded and haven't succeeded.
     ready_tasks: usize[WorkCountedQueries];
     open_tasks: usize[WorkCountedQueries];
+    // No ready task of this query stands before this place of the ready index.
+    ready_from: usize[WorkCountedQueries];
+    // Claims that were running since nobody ran the last time, so some of them may have ended.
+    claims: WorkClaims[WorkClaimedComponents];
+    claims_count: usize;
+    claims_unknown: bool;
 }
 
 fn work_init(g: WorkGraph*, revision: u64, profile: u64): void {
@@ -166,12 +189,11 @@ fn work_reset(g: WorkGraph*, revision: u64, profile: u64): bool {
     g.edges.length = 0;
     g.task_index.length = 0;
     g.edge_index.length = 0;
-    g.ready.length = 0;
+    work_ready_restart(g, 0);
     g.scratch.length = 0;
     g.frames.length = 0;
     g.accesses.length = 0;
-    g.executing.length = 0;
-    g.head = 0;
+    work_claims_end(g);
     g.sweep = 0;
     fill(&g.open_tasks, 0, sizeof(decltype(g.open_tasks)));
     g.revision = revision;
@@ -430,6 +452,13 @@ fn work_depend(g: WorkGraph*, consumer: usize, dependency: usize): bool {
     return true;
 }
 
+// The ready index has so many entries now, and the first one stands at its beginning.
+fn work_ready_restart(g: WorkGraph*, length: usize): void {
+    g.ready.length = length;
+    g.head = 0;
+    g.ready_from = default;
+}
+
 fn work_enqueue(g: WorkGraph*, id: usize): bool {
     var task = work_task(g, id);
     var ready = task.state == WorkState.Waiting;
@@ -511,11 +540,51 @@ fn work_access_conflict(a: WorkAccess*, b: WorkAccess*): bool {
     return overlap;
 }
 
+// Nobody runs any more.
+fn work_claims_end(g: WorkGraph*): void {
+    g.executing.length = 0;
+    g.claims_count = 0;
+    g.claims_unknown = false;
+}
+
+fn work_claims_add(g: WorkGraph*, task: WorkTask*): void {
+    for (var at = task.access; at != 0 && !g.claims_unknown;) {
+        var access = &g.accesses.data[at - 1];
+        at = access.next;
+        var index: usize = 0;
+        while index < g.claims_count
+            && (g.claims[index].component != access.component || g.claims[index].domain != access.domain) { index++; }
+        if index == WorkClaimedComponents || access.mode == WorkAccessMode.Structure { g.claims_unknown = true; return; }
+        var claims = &g.claims[index];
+        if index == g.claims_count {
+            g.claims_count++;
+            *claims = { domain: access.domain, component: access.component, ..default };
+        }
+        var range = access.mode == WorkAccessMode.Read ? &claims.read : &claims.write;
+        if range.end == 0 || access.first < range.first { range.first = access.first; }
+        if access.end > range.end { range.end = access.end; }
+    }
+}
+
+// True when no running task can have a claim that stands in the way of this one.
+fn work_claim_apart(g: WorkGraph*, access: WorkAccess*): bool {
+    if g.claims_unknown || access.mode == WorkAccessMode.Structure { return false; }
+    for (var i = 0 .. g.claims_count) {
+        var claims = &g.claims[i];
+        if claims.component != access.component || claims.domain != access.domain { continue; }
+        if access.first < claims.write.end && claims.write.first < access.end { return false; }
+        return access.mode == WorkAccessMode.Read || access.first >= claims.read.end || claims.read.first >= access.end;
+    }
+    return true;
+}
+
 fn work_access_available(g: WorkGraph*, task: WorkTask*): bool {
     var a = task.access;
     while a != 0 {
         var ai = a -1;
         var access = &g.accesses.data[ai];
+        a = access.next;
+        if work_claim_apart(g, access) { continue; }
         foreach(var & executing_item in &g.executing) {
             var other = work_task(g, *executing_item);
             var b = other.access;
@@ -528,7 +597,6 @@ fn work_access_available(g: WorkGraph*, task: WorkTask*): bool {
                 b = held.next;
             }
         }
-        a = access.next;
     }
     return true;
 }
@@ -564,6 +632,30 @@ fn work_seal(g: WorkGraph*, id: usize): bool {
         return work_fail(g, id);
     }
     return work_enqueue(g, id);
+}
+
+// Whether a task needs another one that isn't finished, directly or through others.
+fn work_waits(g: WorkGraph*, id: usize, other: usize): bool {
+    if !work_ok(g) { return false; }
+    if work_task(g, id) == null || work_task(g, other) == null { g.error = WorkError.Invalid; return false; }
+    work_sweep(g);
+    g.scratch.length = 0;
+    work_task(g, id).visit = g.sweep;
+    if !work_index_push(g, &g.scratch, &g.storage.scratch, id) { return false; }
+    var current: usize = 0;
+    while work_index_pop(&g.scratch, &current) {
+        var at = work_task(g, current).dependencies;
+        while at != 0 {
+            var edge = &g.edges.data[at - 1];
+            at = edge.next_dependency;
+            var input = work_task(g, edge.dependency);
+            if input.state == WorkState.Succeeded || input.state == WorkState.Failed || input.visit == g.sweep { continue; }
+            if edge.dependency == other { return true; }
+            input.visit = g.sweep;
+            if !work_index_push(g, &g.scratch, &g.storage.scratch, edge.dependency) { return false; }
+        }
+    }
+    return false;
 }
 
 fn work_demand(g: WorkGraph*, id: usize): bool {
@@ -663,8 +755,7 @@ fn work_order_ready(g: WorkGraph*): bool {
         g.ready.data[count++] = id;
         work_task(g, id).ready_slot = count;
     }
-    g.head = 0;
-    g.ready.length = count;
+    work_ready_restart(g, count);
     if ordered { return true; }
     for(var parent = count / 2; parent != 0;) {
         work_ready_sift(g.ready.data, count, --parent);
@@ -693,7 +784,10 @@ fn work_take_ready(g: WorkGraph*, output: WorkTicket*, id: usize, at: usize): bo
         g.error = WorkError.Invalid;
         return false;
     }
-    if task.access != 0 && !work_index_push(g, &g.executing, &g.storage.executing, id) { return false; }
+    if task.access != 0 {
+        if !work_index_push(g, &g.executing, &g.storage.executing, id) { return false; }
+        work_claims_add(g, task);
+    }
     g.ready.data[at] = 0;
     task.ready_slot = 0;
     if task.query < WorkCountedQueries { g.ready_tasks[task.query]--; }
@@ -711,19 +805,24 @@ fn work_take_matching(g: WorkGraph*, output: WorkTicket*, filtered: bool, query:
     if !work_ok(g) || output == null { return false; }
     while g.head < g.ready.length && g.ready.data[g.head] == 0 { g.head++; }
     if g.head == g.ready.length {
-        g.ready.length = 0;
-        g.head = 0;
+        if g.head != 0 { work_ready_restart(g, 0); }
         return false;
     }
-    if filtered && query < WorkCountedQueries && g.ready_tasks[query] == 0 { return false; }
-    for (var at = g.head; at < g.ready.length; at++) {
+    var counted = filtered && query < WorkCountedQueries;
+    if counted && g.ready_tasks[query] == 0 { return false; }
+    var at = g.head;
+    if counted && g.ready_from[query] > at { at = g.ready_from[query]; }
+    var waits = false; // for access to what another one uses, so it stays
+    for (; at < g.ready.length; at++) {
         var id = g.ready.data[at];
         if id == 0 { continue; }
         var task = work_task(g, id);
         if filtered && task.query != query { continue; }
         if task.state == WorkState.Ready {
+            if counted && !waits { g.ready_from[query] = at; }
             if work_take_ready(g, output, id, at) { return true; }
             if !work_ok(g) { return false; }
+            waits = true;
         } else { g.ready.data[at] = 0; }
     }
     return false;
@@ -810,6 +909,7 @@ fn work_release(g: WorkGraph*, id: usize): void {
         if found {
             g.executing.length--;
             g.executing.data[i] = g.executing.data[g.executing.length];
+            if g.executing.length == 0 { work_claims_end(g); }
             break;
         }
     }
@@ -893,10 +993,9 @@ fn work_finish(g: WorkGraph*, ticket: WorkTicket*, success: bool): bool {
 fn work_cancel(g: WorkGraph*): void {
     g.cancelled = true;
     g.running = 0;
-    g.ready.length = 0;
-    g.head = 0;
+    work_ready_restart(g, 0);
     fill(&g.ready_tasks, 0, sizeof(decltype(g.ready_tasks)));
-    g.executing.length = 0;
+    work_claims_end(g);
     foreach(var & task in &g.tasks) {
         task.ready_slot = 0;
         if task.state != WorkState.Succeeded {
@@ -924,6 +1023,14 @@ fn work_frame(g: WorkGraph*, id: usize): bool {
     return true;
 }
 
+// Marks of earlier walks no longer count.
+fn work_sweep(g: WorkGraph*): void {
+    g.sweep++;
+    if g.sweep != 0 { return; }
+    foreach(var & task in &g.tasks) { (*task).visit = 0; }
+    g.sweep = 1;
+}
+
 // Iterative DFS reports the actual closed cycle, without a host-stack or fixed
 // nesting limit. Ready/running work is not a cycle. The returned handles borrow
 // subjects from this graph; the caller owns the output vector.
@@ -936,13 +1043,7 @@ fn work_cycle(g: WorkGraph*, root: usize, output: vector(usize)*): bool {
         g.error = WorkError.Invalid;
         return false;
     }
-    g.sweep++;
-    if g.sweep == 0 {
-        foreach(var & task in &g.tasks) {
-            (*task).visit = 0;
-        }
-        g.sweep = 1;
-    }
+    work_sweep(g);
     g.frames.length = 0;
     if !work_frame(g, root) {
         return false;
