@@ -248,7 +248,7 @@ Operations that come later, each group with its tests in one commit: bit counts 
 - **`index`** is `a + b * size`. The size belongs to the type of the row. `b` is widened by its own sign. Pointer plus number is an `index`, too.
 - **`load`, `store`:** `c` is the entry in `accesses`. The ordinary access promises no alignment, because Tower promises none for a pointer.
 - **`call`:** the constant in `a` is a function of this program, one from outside, or a slot of `import dynamic`, whose function can be exchanged while the program runs. It names the function's entity and not its number, so a new function elsewhere changes no rows. If `a` is a value, the row traps for null, after its arguments have been computed.
-- **Types and syntax as values:** a running program can hand on and compare a `type`, a `syntax` value and a node of the checked program. They are numbers of 8 bytes, a `type` has the size of a pointer.
+- **Types and syntax as values:** a running program can hand on and compare a `type`, a `syntax` value and a node of the checked program. They are numbers of 8 bytes, a `type` is one of 4 bytes.
 - **`switch`:** a `case` can have several constants. The last one has none and stands for everything else. No case runs into the next one.
 - **Numbers are computed in one place.** The graph interpreter, the fast interpreter and the optimizer use the same function for an operation on constants. The test model `foundation_meaning.tower` has its own, so that a mistake can't hide in both.
 

@@ -108,6 +108,7 @@ test() {
         if operation_signed(class) { assert(takes == OpTakesInteger && operation_bytes(class, 8) == operation_bytes(convert(OpClass, i + 1), 8)); }
     }
     assert(operation_bytes(OpClass.USize, 4) == 4 && operation_bytes(OpClass.USize, 8) == 8 && operation_bytes(OpClass.F64, 4) == 8);
+    assert(operation_bytes(OpClass.Type, 4) == 4 && operation_bytes(OpClass.Type, 8) == 4);
     assert(sizeof(Op) == 16 && sizeof(OpConstant) == 16 && sizeof(OpSource) == 16 && sizeof(OpAccess) == 8 && sizeof(OpType) == 24,
         "The rows have the same size with pointers of 4 and of 8 bytes");
 }

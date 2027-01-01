@@ -326,9 +326,9 @@ fn operation_signed(class: OpClass): bool {
 fn operation_bytes(class: OpClass, pointer_bytes: u32): u32 {
     if class == OpClass.Bool || class == OpClass.I8 || class == OpClass.U8 { return 1; }
     if class == OpClass.I16 || class == OpClass.U16 { return 2; }
-    if class == OpClass.I32 || class == OpClass.U32 || class == OpClass.F32 { return 4; }
+    if class == OpClass.I32 || class == OpClass.U32 || class == OpClass.F32 || class == OpClass.Type { return 4; }
     if class == OpClass.I64 || class == OpClass.U64 || class == OpClass.F64 || class == OpClass.Syntax || class == OpClass.Checked { return 8; }
-    if class == OpClass.USize || class == OpClass.Pointer || class == OpClass.Function || class == OpClass.Type { return pointer_bytes; }
+    if class == OpClass.USize || class == OpClass.Pointer || class == OpClass.Function { return pointer_bytes; }
     return 0;
 }
 // Whether a and b of a row may change places without changing the result.

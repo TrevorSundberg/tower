@@ -4,6 +4,7 @@ struct First { value: i32; }
 struct Second { value: i32; }
 var Alias: type = First;
 struct TypeInfo { element: type_type(); width: usize; }
+struct Numbered { element: type_type(); number: u32; }
 fn type_info(): TypeInfo { return { element: u16, width: sizeof(u16) }; }
 [type_info()]
 struct Tagged { value: u8; }
@@ -57,6 +58,10 @@ fn verify(): i32 {
     { var i32: type = u8; var shadow: i32; if sizeof(decltype(shadow)) != 1 { failures++; } }
     var info = comptime(type_info());
     if info.element != u16 || info.width != 2 { failures++; }
+    // A type takes 4 bytes, also where a pointer takes 8. The number behind it stays as it is.
+    var numbered: Numbered = { element: u8, number: 42 };
+    numbered.element = second;
+    if numbered.number != 42 || numbered.element != second { failures++; }
     { var i32: usize = 7; if i32 != 7 { failures++; } }
     return failures;
 }
