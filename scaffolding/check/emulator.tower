@@ -249,6 +249,21 @@ fn emulator_start_user(emulator: Emulator*): void {
     emulator.running = ok && process_open(&emulator.process, words.data, &opened);
     if !emulator.running { emulator.fault.format("Cannot start {}\n").text(emulator.options.user); }
 }
+// When a signal such as 6 or 11 ends a program, QEMU's user mode adds to what it has printed:
+// "qemu: uncaught target signal 6 (Aborted) - core dumped". It says so without a file too, and no
+// setting keeps it quiet. Linux itself says nothing, so this takes the line away again.
+fn emulator_forget_signal(path: u8*, signal: i32): void {
+    var text: ByteBuffer = default; var start: TextBuilder = default;
+    defer { bytes_dispose(&text); start.dispose(); }
+    start.text("qemu: uncaught target signal ").value(convert(u64, signal)).text(" (");
+    if path == null || !start.ok() || file_read_all(path, maxof(usize) - 1, &text) != 0 { return; }
+    var printed: ByteSpan = {data: text.data, length: text.length};
+    var end: ByteSpan = ") - core dumped\n";
+    if !span_ends_with(printed, end) { return; }
+    var at = printed.length - end.length;
+    while at != 0 && printed.data[at - 1] != b'(' && printed.data[at - 1] != b'\n' { at--; }    // the signal's name
+    if span_ends_with(span_slice(printed, 0, at), start.span()) { file_write_atomic(path, text.data, at - start.span().length); }
+}
 fn emulator_send(emulator: Emulator*): void {
     emulator.result = default;
     emulator.failed = false;
@@ -263,7 +278,12 @@ fn emulator_send(emulator: Emulator*): void {
 fn emulator_poll(emulator: Emulator*, result: EmulatorResult*): bool {
     if emulator.options.user != null {
         if emulator.running && !process_ended(&emulator.process) { return false; }
-        if emulator.running { emulator.result = {status: emulator.process.status, processor: emulator.process.used.processor, ..default}; }
+        if emulator.running {
+            emulator.result = {status: emulator.process.status, processor: emulator.process.used.processor, ..default};
+            if emulator.result.status > 128 {
+                emulator_forget_signal(emulator.job.errors == null ? emulator.job.output : emulator.job.errors, emulator.result.status - 128);
+            }
+        }
         else { emulator.result.fault = emulator.fault.c_text(); }
         emulator.running = false;
         *result = emulator.result;

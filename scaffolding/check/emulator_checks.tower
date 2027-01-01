@@ -94,7 +94,7 @@ fn output_and_status(): void {
     run("status 0"); expect("status 0", 0, "");
     run("status 7"); expect("status 7", 7, "");
     run("status 255"); expect("status 255", 255, "");
-    run("signal 6"); expect("ended by a signal", 134, "");
+    ended_by_a_signal();
     run("signal 9"); expect("killed", 137, "");
     run("crash 8"); expect("a write to an address that does not exist", 139, "");
     run("leave"); expect("a child that stays behind", 4, "gone\n");
@@ -105,6 +105,25 @@ fn output_and_status(): void {
     }
     run("work"); expect("processor time", 0, "");
     if trial.result.processor < 200000000 { fail("processor time", "too little was counted"); }
+}
+// QEMU's user mode has a line for this that no Linux has, and could write a file with the program's memory.
+fn ended_by_a_signal(): void {
+    var left: u8*[2] = {at("crashed"), null}; var list: FileList = default;
+    trial.job.folder = left[0]; trial.job.makes = &left[0];
+    run("signal 6"); expect("ended by a signal", 134, "");
+    if directory_list(left[0], false, &list) != 0 || list.count != 0 { fail("ended by a signal", "its folder is not empty"); }
+    file_list_dispose(&list);
+    // Only the line that QEMU has added goes.
+    var line = "qemu: uncaught target signal 6 (Aborted) - core dumped\n";
+    var words: u8*[5] = {probe, "last", line, "0", null};
+    run_words(&words[0]); expect("a program that says the same", 0, line);
+    words[3] = "6";
+    run_words(&words[0]); expect("a signal after that line", 134, line);
+    words[2] = "half a line";
+    run_words(&words[0]); expect("a signal after half a line", 134, "half a line");
+    trial.job.errors = at("errors.txt");
+    run_words(&words[0]); expect("a signal with separate outputs", 134, "");
+    if !span_equal({data: trial.complained.data, length: trial.complained.length}, "half a line") { fail("a signal with separate outputs", "other errors than expected"); }
 }
 fn input_and_files(): void {
     var strange: u8[9] = {b'a', 13, 10, 0, 255, 195, 164, 26, b'z'};

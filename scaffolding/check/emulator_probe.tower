@@ -51,6 +51,12 @@ fn probe(): void {
     if same(what, "print") { say(1, "one\n"); say(2, "two\n"); say(1, "three\n"); quit(0); }
     if same(what, "status") { quit(number(words[2])); }
     if same(what, "signal") { call(SysKill, call(SysProcess, 0, 0, 0), number(words[2]), 0); quit(97); }
+    // Says something first. Without a signal it ends as usual.
+    if same(what, "last") {
+        say(2, words[2]);
+        if number(words[3]) != 0 { call(SysKill, call(SysProcess, 0, 0, 0), number(words[3]), 0); }
+        quit(0);
+    }
     if same(what, "crash") { *bits(u8*, number(words[2])) = 1; quit(97); }
     if same(what, "input") { show(null, 0); quit(0); }
     if same(what, "arguments") { for (var i: usize = 2 .. word_count) { say(1, "["); say(1, words[i]); say(1, "]\n"); } quit(0); }
