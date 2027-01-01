@@ -235,11 +235,14 @@ struct UsedResult { path: u8*; time: i64; }
 fn UsedResult_compare(left: UsedResult, right: UsedResult): i32 { return left.time > right.time ? -1 : left.time < right.time ? 1 : 0; }
 
 // Now and then, keeps the results that were used last and what their steps made, up to this
-// many bytes. It takes no room as long as a clone has it in {build}.
+// many bytes. It takes no room as long as a clone has it in {build}. Only the results know what was
+// used last, and thousands of them have to be read for that. So it happens when there is too much,
+// then a quarter more goes, and else once a day for the results that are too old.
 fn clean_shared(shared: Shared*, limit: u64): void {
     if shared.folder == null { return; }
     var lock: void* = null;
     var mark = beside(shared.folder, "/cleaned"); defer free(mark);
+    var daily = beside(shared.folder, "/cleaned-all"); defer free(daily);
     var folder = beside(shared.folder, "/results"); defer free(folder);
     var status: FileStatus = default;
     var minute: i64 = 60000000000;
@@ -251,7 +254,12 @@ fn clean_shared(shared: Shared*, limit: u64): void {
     // First the store: a result that is written from now on names something that stays.
     var stock: Stock = default; var list: FileList = default; var used: vector(UsedResult) = default;
     defer { file_list_dispose(&list); vector_dispose(&used); }
-    if !open_stock(&stock, shared.folder) || directory_list(folder, true, &list) != 0 { return; }
+    if !open_stock(&stock, shared.folder) { return; }
+    var all: u64 = 0; foreach (var size in &stock.sizes) { all += size; }
+    if all > limit { limit -= limit / 4; }
+    else if file_status(daily, &status) == 0 && now - status.modified < 24 * 60 * minute { forget_stock(&stock); return; }
+    file_write_atomic(daily, "", 0);
+    if directory_list(folder, true, &list) != 0 { forget_stock(&stock); return; }
     var path: ByteBuffer = default; defer bytes_dispose(&path);
     for (var i: usize = 0 .. list.count) {
         var name = file_list_name(&list, i);

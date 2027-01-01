@@ -152,6 +152,9 @@ fn close_stock(stock: Stock*): void {
         if !path_join(&path, stock.folder, entry) { no_memory(); }
         tree_remove(path.data);
     }
+    forget_stock(stock);
+}
+fn forget_stock(stock: Stock*): void {
     file_list_dispose(&stock.list); stock.numbers.dispose();
     vector_dispose(&stock.sizes); vector_dispose(&stock.keep);
 }

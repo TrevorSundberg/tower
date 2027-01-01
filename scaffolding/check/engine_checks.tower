@@ -883,6 +883,13 @@ fn cut_files(common: u8*, what: Cut, half: bool): void {
     }
     assert(count != 0, "something was cut");
 }
+fn folder_bytes(folder: u8*): u64 {
+    var list: FileList = default; defer file_list_dispose(&list);
+    assert(directory_list(folder, true, &list) == 0, "what is kept");
+    var all: u64 = 0;
+    for (var i: usize = 0 .. list.count) { if !list.entries[i].directory { all += list.entries[i].size; } }
+    return all;
+}
 fn check_sharing(tester: Tester*, base: u8*): void {
     var clones: u8*[3] = {"/clones/one-1111", "/clones/two-2222", "/clones/three-3333"};
     var states: u8*[3];
@@ -959,6 +966,20 @@ fn check_sharing(tester: Tester*, base: u8*): void {
     clean_shared(&shared, 0);
     file_list_dispose(&list);
     assert(directory_list(folder, true, &list) == 0 && list.count != 0, "not again so soon");
+    // As long as there is room, only what nobody has used for two weeks goes, and that once a day,
+    // because it takes long to read all results. Otherwise a quarter more goes than has to.
+    var mark = plain_text(common, "/cleaned"); var daily = plain_text(common, "/cleaned-all"); var old = plain_text(common, "/results/old");
+    var hour: i64 = 3600000000000; var now = clock_unix_seconds() * 1000000000;
+    assert(put_file(old, "old") && file_set_modified(old, now - 15 * 24 * hour) == 0 && file_set_modified(mark, now - hour) == 0, "an hour later");
+    clean_shared(&shared, maxof(u64));
+    assert(file_exists(old), "it has read all results today");
+    assert(file_set_modified(mark, now - hour) == 0 && file_set_modified(daily, now - 25 * hour) == 0, "a day later");
+    clean_shared(&shared, maxof(u64));
+    var all = folder_bytes(folder);
+    assert(!file_exists(old) && all != 0, "the others stay");
+    assert(file_set_modified(mark, now - hour) == 0, "another hour later");
+    clean_shared(&shared, all - 1);
+    assert(folder_bytes(folder) <= all - all / 4, "a quarter more goes");
 
     // What another clone runs now is worth waiting for, unless its check is killed or paused.
     var process: ChildProcess = default; var second: ChildProcess = default;
