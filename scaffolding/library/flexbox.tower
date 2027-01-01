@@ -1811,6 +1811,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
     if line.autos != 0 { remaining = 0; }
     var row = flow.row;
     var cross_leading = flex_lead(!row, flow.cross_reverse);
+    var ordered = flow.align_column_slots && tree.order != null;
     // Even without wrapping, baseline alignment recomputes the line
     // after the first stretch. Use it for both sizing and placement.
     var final_cross = line.baseline && flow.wrap == FlexWrap.NoWrap ? natural_cross : line.cross;
@@ -1935,7 +1936,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         var loose = node.item.loose;
         // The ordered column already issued the exact requests. Preserve
         // each identity's leading edge and cache until its final slot.
-        var aligned_column = flow.align_column_slots && loose && node.item.auto_cross;
+        var aligned_column = ordered && loose && node.item.auto_cross;
         node.item.loose = aligned_column && node.item.next != key;
         // A repeated child can move the alignment walk past a sibling.
         // Keep its first stretch if the walk never reached that slot.
@@ -1949,7 +1950,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
             node.visited && node.first == 0 && flex_same_size(requested, node.last_request));
         // An automatic margin defers stretch while fitting a line. A
         // wrapped line can still offer a different outer box afterwards.
-        if fitted && flow.wrap != FlexWrap.NoWrap && !flow.align_column_slots && !skipped &&
+        if fitted && flow.wrap != FlexWrap.NoWrap && !ordered && !skipped &&
             flex_margin_stretch(node, row) {
             var main_size = flex_along(node.layout.raw, row);
             var outer = main_size + (row ? margins : flex_span(margin, true));
@@ -1968,6 +1969,11 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
             var caps = flow.inner;
             if row && requested.height != requested.height && !parent.last_definite {
                 caps.height = flow.measure_limit.height;
+            }
+            // With distinct children the alignment walk is this loop.
+            // Publish the leading edge before the stretch can measure.
+            if flow.align_column_slots && !ordered && node.item.align == FlexAlign.Stretch {
+                flex_column_edge(tree, flow, node, line_start, final_cross);
             }
             var reason = loose || capped_stretch ? FlexReason.LineStretch : FlexReason.Flex;
             flex_compute_request(tree, id, flow.inner, requested, parent.layout.direction, caps, reason);
@@ -1990,7 +1996,7 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
                 (row && node.first != 0 && node.item.main > node.item.hypothetical))) || column_fit ||
             node.item.bounded_column);
         if (size_only ? prior : node.layout.overflow) && !flex_fitted_ratio_overflow(tree, flow, node) &&
-            !(flow.align_column_slots && track && (aligned_column || flex_margin_stretch(node, false))) {
+            !(flow.align_column_slots && track && ((loose && node.item.auto_cross) || flex_margin_stretch(node, false))) {
             parent.layout.overflow = true;
         }
         var main_start = cursor.position;
@@ -3031,10 +3037,9 @@ fn flex_margin_stretch(child: FlexNode*, row: bool): bool {
         (flex_auto_margin(child, !row, true) || flex_auto_margin(child, !row, false));
 }
 
-// A shared child keeps one layout across occurrences. Publish its
-// leading edge before a stretch can call a descendant's measure function.
-// Each visited slot starts with the preceding visit's measured height.
-fn flex_align_column_slot(tree: FlexTree*, flow: FlexFlow*, id: usize, child: FlexNode*, start: f32, width: f32, distributed: f32): void {
+// During alignment the leading edge is visible but the opposite edge
+// still has its value from before mirroring.
+fn flex_column_edge(tree: FlexTree*, flow: FlexFlow*, child: FlexNode*, start: f32, width: f32): void {
     var margin = child.layout.margin;
     var edges = child.layout.direction == flow.direction ? margin :
         flex_sides(&child.style.margin, flow.inner.width, flow.cross_reverse, true);
@@ -3042,7 +3047,10 @@ fn flex_align_column_slot(tree: FlexTree*, flow: FlexFlow*, id: usize, child: Fl
     var origin = start + flex_offset_in(child, true, flow.cross, flow.cross_reverse);
     var edge = origin + leading;
     var align = child.item.align;
-    if align == FlexAlign.Center || align == FlexAlign.End {
+    if child.style.ratio > 0 && (flex_errata(tree, child) & FlexOverrideCross) == 0 &&
+        (flex_auto_margin(child, true, true) || flex_auto_margin(child, true, false)) {
+        edge += flex_line_offset(child, flow, width);
+    } else if align == FlexAlign.Center || align == FlexAlign.End {
         var size = child.item.fitted ? child.layout.raw.width : child.item.cross;
         var trailing = flex_side(edges, flex_lead(true, !flow.cross_reverse), false);
         // Intermediate rounding is visible to the next measurement.
@@ -3051,7 +3059,14 @@ fn flex_align_column_slot(tree: FlexTree*, flow: FlexFlow*, id: usize, child: Fl
     } else if align != FlexAlign.Start && align != FlexAlign.Stretch { return; }
     if flow.cross_reverse { child.layout.position.right = edge; }
     else { child.layout.position.left = edge; }
+}
+
+// A shared child keeps one layout across occurrences. Each visited
+// slot starts with the preceding visit's measured height.
+fn flex_align_column_slot(tree: FlexTree*, flow: FlexFlow*, id: usize, child: FlexNode*, start: f32, width: f32, distributed: f32): void {
+    flex_column_edge(tree, flow, child, start, width);
     if !(child.item.loose && child.item.auto_cross) && !flex_margin_stretch(child, false) { return; }
+    var margin = child.layout.margin;
 
     // The column's outer height uses the cross-axis margin budget.
     // Grid layout also deducts this logical budget from the offered width.
@@ -3783,7 +3798,7 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
     // with no baseline-aligned children of their own.
     var wrapped_baselines = !preview && flow.row && flow.wrap != FlexWrap.NoWrap && flow.has_baseline;
     if wrapped_baselines && node.style.content != FlexAlign.Stretch { measure_lines = true; }
-    flow.align_column_slots = tree.order != null && !flow.row && measure_lines && flow.defer_edges;
+    flow.align_column_slots = !flow.row && measure_lines && flow.defer_edges;
     var start = flow.first;
     while start != 0 {
         var line = flex_line(tree, &flow, start);

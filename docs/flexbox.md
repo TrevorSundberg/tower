@@ -3033,13 +3033,25 @@ in the owner suite. `open` has no credited equivalent.
   In case 546 that sibling is at 90 points, so the label and grid
   finish at 29 points. Each x64 mode checks 12,288 histories, 98,304
   layouts, 158,848 measurements and 1,421,824 node observations.
+- [x] Run `callback_columns --pair` with a grid followed by a distinct
+  peer and no shared child list. The third measurement in the
+  [centered case](../scaffolding/tests/flexbox/children_test.tower)
+  sees the grid at 38.5, its peer at 103 and no parent overflow.
+  After dirtying the label and growing the container from 48 to 64
+  points high, it sees the grid at zero, its peer at 90 and parent
+  overflow from the previous grid. Each x64 mode compares 3,072
+  histories, 24,576 layouts, 38,016 measurements and 348,672 node
+  observations before, during and after layout.
 - [x] Run `callback_columns --margins` with automatic start, end
   or both margins on the grid or its sibling. A 40-point grid with
   one automatic margin and a one-point end margin stretches to 41
   when its two slots straddle a line break. A skipped sibling with
   an automatic start margin retains zero width. Each x64 mode checks
   99,264 histories, 794,112 layouts, 957,856 measurements and
-  10,184,320 node observations.
+  10,184,320 node observations. A separate portable check clears
+  `FlexOverrideCross` on a repeated square peer. Its automatic
+  start margin takes the full 15 points before the grid measurement,
+  even when the peer requests centering.
 - [x] Check [grid overflow on resize](../scaffolding/tests/flexbox/grid_test.tower).
   An automatic row height, a tight height of 18, then the original
   automatic height make the parent and grid overflow flags change from
@@ -3928,7 +3940,7 @@ for mode in 0 1; do
     FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --wrong > "$out/$name-negative-$mode.log" || rc=$?
     test "$rc" = 1 || exit 1
     if [ "$name" = callback_columns ]; then
-      for variant in repeat lines margins; do
+      for variant in repeat lines margins pair; do
         FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "--$variant" || exit 1
         rc=0
         log="$out/$name-$variant-negative-$mode.log"
