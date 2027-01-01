@@ -8504,6 +8504,7 @@ fn gen_skip_stationary(s: GenSession*, id: u32, next: u32, start: u64): bool {
 // intervening rows, just like the first splice. Otherwise advance one
 // observation through its ordinary dependencies.
 fn gen_continue_reads(s: GenSession*): bool {
+    var stationary: u32 = 0;
     while s.splice_scan != 0 {
         var id = s.splice_scan;
         if s.queue.length != 0 && gen_before(s, s.queue.data[0], id) { break; }
@@ -8512,8 +8513,11 @@ fn gen_continue_reads(s: GenSession*): bool {
             s.splice_scan = gen_next_read(s, label);
             continue;
         }
-        var now = gen_cursor_before(s, label);
         var start = gen_read_start(s, id);
+        // A stationary jump already proved the cursor at its destination.
+        // Seeking the predecessor here would search the skipped interval.
+        var now = id == stationary ? start : gen_cursor_before(s, label);
+        stationary = 0;
         // An equal cursor at a failed descriptor needs no remapping
         // past the last success. A terminal fault still sees the count.
         if now == start && !gen_is_read(s, id) {
@@ -8545,7 +8549,18 @@ fn gen_continue_reads(s: GenSession*): bool {
                 gen_queue(s, id);
                 break;
             }
+            // A miss at or beyond the final read's end leaves no
+            // later read site to match. A step limit can create a
+            // terminal site before its read is indexed. A terminal at
+            // another kind of site cannot match. Check the tail normally.
+            if crossed == 0 && now == start && !s.memo_active && gen_read_end(s, id) == start
+                && (s.trap_row == 0 || gen_row_kind(s, s.trap_row) != GenericKind.Read) {
+                s.read_probes++;
+                var tail = gen_observation_before(s, GenNoValue);
+                if tail != 0 && gen_read_end(s, tail) <= old { crossed = tail; }
+            }
             if crossed != 0 && now == start && gen_skip_stationary(s, id, crossed, start) {
+                stationary = crossed;
                 s.splice_scan = crossed;
                 continue;
             }
@@ -9894,9 +9909,42 @@ fn gen_release_pages(s: GenSession*): bool {
     return s.problem == null;
 }
 
+// For a small edit, most allocation records name rows far from the edit.
+// Filter the retiring IDs in the reservation walk. A collision needs the
+// row itself. A miss excludes only this edit, so also require a full page
+// to rule out older holes. A released page holds a link in its count.
+struct GenRetiredFilter { words: u64[256]; }
+
+fn gen_retired_word(filter: GenRetiredFilter*, id: u32): u64* {
+    return &filter.words[(id >> 6) & 255];
+}
+
+fn gen_alloc_row_live(s: GenSession*, id: u32, filter: GenRetiredFilter*): bool {
+    if filter != null && id != 0 && convert(usize, id) <= s.rows.length
+        && (*gen_retired_word(filter, id) & (convert(u64, 1) << (id & 63))) == 0 {
+        var p = gen_page_index(convert(usize, id)-1, GenRowPageBits);
+        if p < s.rows.pages.length && s.rows.pages.data[p] != null
+            && convert(usize, s.rows.live.data[p]) == (gen_page_units(p, GenRowPageBits) << GenRowPageBits) { return true; }
+    }
+    return gen_live(s, id);
+}
+
 fn gen_reclaim(s: GenSession*): bool {
-    if (s.dropped_allocs || s.retired_listed != 0) && !gen_reclaim_allocs(s) { return false; }
-    if s.retired_listed == 0 { return s.problem == null && gen_release_pages(s); }
+    if s.retired_listed == 0 {
+        if s.dropped_allocs && !gen_reclaim_allocs(s) { return false; }
+        return s.problem == null && gen_release_pages(s);
+    }
+    // Only a complete, stamped list can prove a miss. Amortize clearing
+    // the filter over large tables and mark at most half its bits.
+    if s.retired_hi == 0 && s.retired_rows == s.retired_listed && s.rows.used == s.live+s.retired_listed
+        && s.allocs.length >= 4096 && s.retired_listed <= 8192 {
+        var filter: GenRetiredFilter = default;
+        return gen_reclaim_listed(s, &filter);
+    }
+    return gen_reclaim_listed(s, null);
+}
+
+fn gen_reclaim_listed(s: GenSession*, filter: GenRetiredFilter*): bool {
     // Reserve only the slots that the retired rows return.
     var accesses: usize = 0;
     for (var first = s.retired_run; first != 0; ) {
@@ -9906,11 +9954,13 @@ fn gen_reclaim(s: GenSession*): bool {
             var row = gen_row(s, id);
             if (row.flags & GenRetired) == 0 { return gen_fail(s, "Temporal reclamation found a surviving row"); }
             if gen_has_access(row) { accesses++; }
+            if filter != null { *gen_retired_word(filter, id) |= convert(u64, 1) << (id & 63); }
             if id == last { break; }
             id = row.next;
         }
         first = gen_run_next(s, last);
     }
+    if !gen_reclaim_records(s, filter) { return false; }
     var no_space = "Cannot reclaim temporal storage";
     if !vector_reserve(&s.free_access, s.free_access.length+accesses)
         || !vector_reserve(&s.free_rows, s.free_rows.length+s.retired_listed) { return gen_fail(s, no_space); }
@@ -9978,11 +10028,19 @@ fn gen_unlink_stack_allocs(s: GenSession*, first: usize): void {
 // A replaced heap request has an empty lifetime even if its row survived.
 // Its old users and release have settled by the time we reclaim the id.
 fn gen_dead_alloc(s: GenSession*, record: GenAlloc*): bool {
+    return gen_alloc_expired(s, record, null);
+}
+
+fn gen_alloc_expired(s: GenSession*, record: GenAlloc*, filter: GenRetiredFilter*): bool {
     return record.birth != 0 && ((record.kind == GenAllocKind.Heap && record.birth == record.death)
-        || !gen_live(s, record.birth));
+        || !gen_alloc_row_live(s, record.birth, filter));
 }
 
 fn gen_reclaim_allocs(s: GenSession*): bool {
+    return gen_reclaim_records(s, null);
+}
+
+fn gen_reclaim_records(s: GenSession*, filter: GenRetiredFilter*): bool {
     var began = gen_cost_now(s);
     defer { s.costs.reclaim_us += gen_cost_now(s)-began; }
     // An allocation born by a retired row never lives again; a release by a
@@ -9997,15 +10055,15 @@ fn gen_reclaim_allocs(s: GenSession*): bool {
         var record = gen_alloc(s, a);
         // An earlier replacement can reuse a retired access slot.
         // Forget its bound while the old reader is still identifiable.
-        if record.seen != 0 && record.seen != GenSeenUnknown && !gen_live(s, record.seen) {
+        if record.seen != 0 && record.seen != GenSeenUnknown && !gen_alloc_row_live(s, record.seen, filter) {
             record.seen = GenSeenUnknown;
         }
         if record.birth == 0 && record.death == 0 { continue; }
-        if gen_dead_alloc(s, record) {
+        if gen_alloc_expired(s, record, filter) {
             if !vector_push(&s.free_allocs, a) { return gen_fail(s, "Cannot reclaim a temporal allocation"); }
             if record.kind == GenAllocKind.Stack { stack = true; }
             if !gen_stacked(s, record.kind) { ordered = true; }
-        } else if record.death != 0 && !gen_live(s, record.death) {
+        } else if record.death != 0 && !gen_alloc_row_live(s, record.death, filter) {
             record.death = 0;
         }
     }
