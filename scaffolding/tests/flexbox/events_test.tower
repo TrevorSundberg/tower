@@ -2963,3 +2963,28 @@ test() {
     flex_layout(&tree, 1, 80, 40, FlexDirection.Ltr);
     assert(p.calls != 0 && p.direction == FlexDirection.Ltr && p.left == 0 && p.right > 0);
 }
+
+// A centered column in a scrolling row needs one cached measurement
+// of its label in each of the basis and layout passes.
+test() {
+    var run: EventRun = default;
+    event_scroll_row(&run, FlexAxis.Column).items = FlexAlign.Center;
+    var stats = event_layout(&run, 96, 37);
+    assert(stats.callbacks == 1 && stats.measures == 2 && stats.cached_measures == 2);
+    assert(run.log.count == 11);
+    expect_flex(&run.log, 7, 3, FlexEventKind.Visit);
+    assert(run.log.entries[7].visit == FlexVisit.Layout);
+}
+
+// The measured label's percentage maximum uses the occupied line
+// height. The row still places the column against its own height.
+test() {
+    var run: EventRun = default;
+    event_scroll_row(&run, FlexAxis.Column).items = FlexAlign.End;
+    flex_edit(&run.tree, 3).max_height = flex_percent(80);
+    var stats = event_layout(&run, 96, 37);
+    assert(bits(u32, run.nodes[1].layout.raw.height) == 0x41733333);
+    assert(run.nodes[2].layout.raw.height == run.nodes[1].layout.raw.height);
+    assert(stats.callbacks == 2 && stats.measures == 3 && stats.cached_measures == 1);
+    assert(event_layout(&run, 96, 37).cached_layouts == 1);
+}

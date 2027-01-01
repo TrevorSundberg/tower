@@ -4967,21 +4967,23 @@ test() {
     }
 }
 
-// Both labels force the row to be 110 points wide in a 90-point column.
-// Only the direct label gets the line height for a fourth basis query.
+// A direct label stretches to the line height. Inside a column, only
+// the percentage label needs another query to resolve its own height.
+struct FittedLabelCalls { count: usize; last_height: f32; }
+
 fn fitted_label_offer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
-    var calls = bits(usize*, context);
-    var index = *calls;
-    *calls += 1;
+    var calls = bits(FittedLabelCalls*, context);
+    var index = calls.count;
+    calls.count += 1;
     assert(x.mode == (index == 2 ? FlexMode.Exactly : FlexMode.AtMost));
     assert(x.value == (index == 1 ? 0 : (index == 2 ? 70 : 90)));
-    if index == 3 { assert(y.mode == FlexMode.Exactly && y.value == 30); }
+    if index == 3 { assert(y.mode == FlexMode.Exactly && y.value == calls.last_height); }
     else { assert(y.mode == FlexMode.Undefined); }
-    return { width: x.value, height: index == 0 ? 20 : 30 };
+    return { width: x.value, height: index == 3 ? y.value : (index == 0 ? 20 : 30) };
 }
 
 test() {
-    for (var nested = 0; nested < 2; nested++) {
+    for (var variant = 0; variant < 3; variant++) {
         var nodes: FlexNode[5];
         var tree = flex_tree(&nodes[0], 5);
         tree.errata = FlexLegacyMinimum;
@@ -4992,19 +4994,179 @@ test() {
         var item = flex_edit(&tree, flex_add(&tree, 2));
         item.min_width = flex_points(70);
         item.shrink = 1;
-        var calls: usize = 0;
-        var label: usize = nested == 0 ? 3 : flex_add(&tree, 3);
+        var calls: FittedLabelCalls = { count: 0, last_height: variant == 2 ? 15 : 30 };
+        var label: usize = variant == 0 ? 3 : flex_add(&tree, 3);
+        if variant == 2 { flex_edit(&tree, label).height = flex_percent(50); }
         flex_set_measure(&tree, label, bits(usize, &calls), fitted_label_offer);
         column_rectangle(&tree, 2, 40, 10);
         for (var pass = 0; pass < 2; pass++) {
-            calls = 0;
+            calls.count = 0;
             flex_layout(&tree, 1, FlexUndefined, FlexUndefined, pass == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
-            assert(calls == (nested == 0 ? 4 : 3));
+            assert(calls.count == (variant == 1 ? 3 : 4));
             assert(nodes[1].layout.raw.width == 110 && nodes[1].layout.raw.height == 30);
             assert(nodes[2].layout.raw.width == 70 && nodes[label - 1].layout.raw.width == 70);
+            assert(nodes[label - 1].layout.raw.height == calls.last_height);
             assert(nodes[label].layout.position.left == (pass == 0 ? 70 : 0));
         }
     }
+}
+
+// The direct percentage label drops its height limit at the allocated
+// width. The scroll row releases width while measuring its nested label.
+struct PercentFitLog { count: usize; nested: bool; }
+
+fn percent_fit_reply(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var log = bits(PercentFitLog*, context);
+    var i = log.count;
+    log.count++;
+    if i == 1 { assert(x.mode == FlexMode.AtMost && x.value == 0); }
+    else if i == 2 { assert(x.mode == FlexMode.Exactly && x.value == 70); }
+    else if log.nested { assert(x.mode == FlexMode.Undefined); }
+    else { assert(x.mode == FlexMode.AtMost && x.value == 90); }
+    if i == 0 && !log.nested { assert(y.mode == FlexMode.AtMost && y.value == 40); }
+    else if i == 3 { assert(y.mode == FlexMode.Exactly && y.value == 15); }
+    else { assert(y.mode == FlexMode.Undefined); }
+    var w = x.mode == FlexMode.Undefined ? 140 : x.value;
+    return { width: w, height: i == 3 ? y.value : (w < 90 ? 30 : (w < 140 ? 20 : 10)) };
+}
+
+test() {
+    for (var i = 0; i < 2; i++) {
+        var nodes: FlexNode[5];
+        var tree = flex_tree(&nodes[0], 5);
+        tree.errata = FlexLegacyMinimum;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.width = flex_points(90);
+        root.items = FlexAlign.Start;
+        var row = flex_edit(&tree, flex_add(&tree, 1));
+        row.axis = FlexAxis.Row;
+        if i == 0 { root.height = flex_points(40); }
+        else { row.overflow = FlexOverflow.Scroll; }
+        var panel = flex_edit(&tree, flex_add(&tree, 2));
+        panel.min_width = flex_points(70);
+        panel.shrink = 1;
+        var log: PercentFitLog = { count: 0, nested: i != 0 };
+        var label: usize = log.nested ? flex_add(&tree, 3) : 3;
+        flex_edit(&tree, label).height = flex_percent(50);
+        flex_set_measure(&tree, label, bits(usize, &log), percent_fit_reply);
+        column_rectangle(&tree, 2, 40, 10);
+        for (var pass = 0; pass < 2; pass++) {
+            log.count = 0;
+            flex_layout(&tree, 1, FlexUndefined, FlexUndefined, pass == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
+            assert(log.count == 4);
+            assert(nodes[1].layout.raw.width == 110 && nodes[1].layout.raw.height == 30);
+            assert(nodes[label - 1].layout.raw.width == 70 && nodes[label - 1].layout.raw.height == 15);
+        }
+    }
+}
+
+// A definite row height does not give the label unbounded width.
+// Its minimum still participates when the enclosing width is zero.
+struct FittedRowOffer { width: f32; calls: usize; }
+
+fn fitted_row_measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var offer = bits(FittedRowOffer*, context);
+    assert(x.mode == FlexMode.AtMost);
+    if offer.calls == 0 {
+        assert(x.value == offer.width && y.mode == FlexMode.Exactly && y.value == 24);
+    } else {
+        assert(x.value == 0 && y.mode == FlexMode.Undefined);
+    }
+    offer.calls++;
+    return { width: x.value, height: y.mode == FlexMode.Exactly ? y.value : 30 };
+}
+
+test() {
+    var widths: f32[3] = { 0, 90, 181 };
+    for (var i: usize = 0; i < countof(widths); i++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        tree.errata = FlexLegacyMinimum;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.width = flex_points(widths[i]);
+        root.items = FlexAlign.Start;
+        var row = flex_edit(&tree, flex_add(&tree, 1));
+        row.axis = FlexAxis.Row;
+        row.height = flex_points(24);
+        var item = flex_edit(&tree, flex_add(&tree, 2));
+        item.min_width = flex_points(70);
+        item.shrink = 1;
+        var offer: FittedRowOffer = { width: widths[i], calls: 0 };
+        flex_set_measure(&tree, 3, bits(usize, &offer), fitted_row_measure);
+        column_rectangle(&tree, 2, 40, 10);
+        for (var pass = 0; pass < 2; pass++) {
+            offer.calls = 0;
+            flex_layout(&tree, 1, FlexUndefined, FlexUndefined, pass == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
+            var width: f32 = widths[i] < 110 ? 110 : widths[i];
+            assert(offer.calls == 2 && nodes[1].layout.raw.width == width);
+            assert(nodes[2].layout.raw.width == width - 40 && nodes[2].layout.raw.height == 24);
+            assert(nodes[3].layout.position.left == (pass == 0 ? width - 40 : 0));
+            assert(!nodes[0].layout.overflow && !nodes[1].layout.overflow);
+        }
+    }
+}
+
+// The first height query can resolve 50% of 90. The column then asks
+// for the label's natural width and assigns 50% of 140 at placement.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 90, FlexUndefined).items = FlexAlign.Start;
+    t.tree.errata = FlexLegacyMinimum;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    label_box(&t, 2);
+    label_box(&t, 3).width = flex_percent(50);
+    flex_set_measure(&t.tree, 4, 0, label_wrap_at_140);
+    var directions: FlexDirection[2] = { FlexDirection.Ltr, FlexDirection.Rtl };
+    foreach (var dir in &directions) {
+        flex_layout(&t.tree, 1, FlexUndefined, FlexUndefined, dir);
+        assert(t.nodes[0].layout.overflow && t.nodes[1].layout.overflow);
+        assert(t.nodes[1].layout.raw.width == 140 && t.nodes[2].layout.raw.width == 140);
+        label_rect(&t, 4, dir == FlexDirection.Ltr ? 0 : 70, 0, 70, 30);
+    }
+    // An empty line can satisfy this percentage without overflowing.
+    flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(0));
+    label_run(&t);
+    assert(!t.nodes[0].layout.overflow && !t.nodes[1].layout.overflow);
+    assert(t.nodes[1].layout.raw.width == 0 && t.nodes[2].layout.raw.width == 0);
+    label_rect(&t, 4, 0, 0, 0, 30);
+}
+
+// A scrolling column frees the height while keeping the first text
+// measurement within the width available to its automatic row.
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, 90, FlexUndefined);
+    root.items = FlexAlign.Start;
+    root.overflow = FlexOverflow.Scroll;
+    t.tree.errata = FlexLegacyMinimum;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    label_box(&t, 2);
+    label_add(&t, 3);
+    t.response = { width: 90, height: 20 };
+    label_run(&t);
+    assert(t.first_width.mode == FlexMode.AtMost && t.first_width.value == 90);
+    assert(t.calls == 1 && t.last.mode == FlexMode.Undefined);
+    label_rect(&t, 4, 0, 0, 90, 20);
+}
+
+// The padding consumes the row's available width. The 50% label and
+// its automatic column each fit the final line at zero width.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 1, FlexUndefined).items = FlexAlign.Start;
+    t.tree.errata = FlexLegacyMinimum;
+    var row = label_box(&t, 1);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    flex_set(&row.padding, FlexEdge.All, flex_points(4));
+    label_box(&t, 2);
+    label_box(&t, 3).width = flex_percent(50);
+    flex_set_measure(&t.tree, 4, 0, label_wrap_at_140);
+    label_run(&t);
+    assert(t.nodes[1].layout.raw.width == 8 && t.nodes[1].layout.raw.height == 38);
+    assert(t.nodes[2].layout.raw.width == 0 && t.nodes[3].layout.raw.width == 0);
+    assert(t.nodes[2].layout.raw.height == 30 && t.nodes[3].layout.raw.height == 30);
+    assert(!t.nodes[0].layout.overflow && !t.nodes[1].layout.overflow);
 }
 
 // Conflicting bounds apply first to the line and then to the row.
@@ -5022,5 +5184,288 @@ test() {
         label_run(&t);
         label_rect(&t, 1, 0, 0, 120, i == 0 ? 20 : 40);
         label_rect(&t, 2, 0, 0, 120, i == 0 ? 40 : 20);
+    }
+}
+
+// A label fitted at the row's exact height needs one cached measurement.
+// The repeat walk that positions a content-sized row keeps that result.
+fn intrinsic_row_label_size(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    assert(x.mode == FlexMode.Undefined && y.mode == FlexMode.Exactly && y.value == 24);
+    return { width: 140, height: 24 };
+}
+
+test() {
+    for (var peer: u32 = 0; peer < 2; peer++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        tree.errata = FlexLegacyMinimum;
+        flex_edit(&tree, flex_add(&tree, 0)).items = FlexAlign.Start;
+        var row = flex_edit(&tree, flex_add(&tree, 1));
+        row.axis = FlexAxis.Row;
+        row.height = flex_points(24);
+        var id = flex_add(&tree, 2);
+        flex_set_measure(&tree, id, 0, intrinsic_row_label_size);
+        if peer != 0 {
+            var label = flex_edit(&tree, id);
+            label.min_width = flex_points(70);
+            label.shrink = 1;
+            column_rectangle(&tree, 2, 40, 10);
+        }
+        var listener: FlexListener = default;
+        var stream = flex_events(&listener, 1);
+        tree.events = &stream;
+        for (var pass = 0; pass < 2; pass++) {
+            flex_layout(&tree, 1, FlexUndefined, FlexUndefined, pass == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
+            assert(nodes[1].layout.raw.width == (peer == 0 ? 140 : 180));
+            assert(nodes[2].layout.raw.width == 140 && nodes[2].layout.raw.height == 24);
+            assert(stream.current.callbacks == 1 && stream.current.measures == 1);
+            assert(stream.current.cached_measures == 1 && stream.current.cached_layouts == 1);
+            assert(stream.current.layouts == 2 + peer);
+        }
+    }
+}
+
+// Both parent widths offer the row its eight-point maximum.
+// The cached row layout leaves its measured child untouched.
+test() {
+    for (var side = 0; side < 2; side++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        tree.errata = FlexLegacyMinimum;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.items = FlexAlign.Start;
+        root.width = flex_points(30);
+        var row = flex_edit(&tree, flex_add(&tree, 1));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.max_width = flex_points(8);
+        flex_set(&row.padding, FlexEdge.All, flex_points(4));
+        flex_set_measure(&tree, flex_add(&tree, 2), 0, label_wrap_at_140);
+        var listener: FlexListener = default;
+        var stream = flex_events(&listener, 1);
+        tree.events = &stream;
+        var dir = side == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, dir);
+        for (var id: usize = 1; id <= 3; id++) { flex_mark_layout_seen(&tree, id); }
+        flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(91));
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, dir);
+        assert(nodes[1].layout.raw.width == 8 && nodes[2].layout.raw.width == 0);
+        assert(!flex_has_new_layout(&tree, 3));
+        assert(stream.current.layouts == 1 && stream.current.cached_layouts == 1);
+        assert(stream.current.callbacks == 0 && stream.current.cached_measures == 1);
+    }
+}
+
+// A percentage cap narrower than the row's own padding still
+// constrains the column and the text inside it to zero width.
+test() {
+    for (var side = 0; side < 2; side++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        tree.errata = FlexLegacyMinimum;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.items = FlexAlign.Start;
+        root.width = flex_points(30);
+        var row = flex_edit(&tree, flex_add(&tree, 1));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.max_width = flex_percent(5);
+        flex_set(&row.padding, FlexEdge.All, flex_points(4));
+        flex_add(&tree, 2);
+        var label = flex_add(&tree, 3);
+        flex_edit(&tree, label).width = flex_percent(50);
+        flex_set_measure(&tree, label, 0, label_wrap_at_140);
+        var dir = side == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        for (var pass = 0; pass < 2; pass++) {
+            if pass != 0 { flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(91)); }
+            flex_layout(&tree, 1, FlexUndefined, FlexUndefined, dir);
+            assert(nodes[2].layout.raw.width == 0 && nodes[3].layout.raw.width == 0);
+            assert(nodes[1].layout.raw.width == 8 && nodes[1].layout.raw.height == 38);
+            assert(nodes[0].layout.overflow && nodes[1].layout.overflow);
+        }
+    }
+}
+
+
+// A wrapped row fits the capped column before it chooses its own width.
+// The percentage refers to the original offer, even after the row shrinks.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 100, FlexUndefined).items = FlexAlign.Start;
+    t.tree.errata = FlexLegacyMinimum;
+    var row = label_box(&t, 1);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    label_box(&t, 2).max_width = flex_percent(50);
+    t.kind = LabelKind.Words;
+    label_add(&t, 3);
+    label_run(&t);
+    assert(t.calls == 1 && t.first_width.mode == FlexMode.AtMost && t.first_width.value == 50);
+    label_rect(&t, 2, 0, 0, 50, 32);
+    label_rect(&t, 3, 0, 0, 50, 32);
+    label_rect(&t, 4, 0, 0, 50, 32);
+}
+
+
+// A scrolling row needs the label's height at its assigned half width.
+// Its initial unbounded measurement fits on one line.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 185, FlexUndefined).items = FlexAlign.Start;
+    t.tree.errata = FlexLegacyMinimum;
+    var row = label_box(&t, 1);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.overflow = FlexOverflow.Scroll;
+    label_box(&t, 2);
+    t.kind = LabelKind.Words;
+    label_add(&t, 3).width = flex_percent(50);
+    label_run(&t);
+    assert(t.calls == 2 && t.first_width.mode == FlexMode.Undefined && t.last.mode == FlexMode.Undefined);
+    label_rect(&t, 2, 0, 0, 68, 32);
+    label_rect(&t, 4, 0, 0, 34, 32);
+}
+
+
+// A clipped column still measures its label at the allocated width
+// before the wrapped row visits the next sibling.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 185, FlexUndefined).items = FlexAlign.Start;
+    t.tree.errata = FlexLegacyMinimum;
+    var row = label_box(&t, 1);
+    row.axis = FlexAxis.RowReverse;
+    row.wrap = FlexWrap.Wrap;
+    flex_set(&row.padding, FlexEdge.All, flex_points(4));
+    label_box(&t, 2).overflow = FlexOverflow.Hidden;
+    label_box(&t, 3).width = flex_percent(50);
+    flex_set_measure(&t.tree, 4, 0, label_wrap_at_140);
+    for (var i = 0; i < 2; i++) {
+        var peer = label_box(&t, 2);
+        peer.width = flex_points(i == 0 ? 17 : 20);
+        peer.height = flex_points(10);
+    }
+    var stream = flex_events(null, 0);
+    t.tree.events = &stream;
+    label_run(&t);
+    assert(stream.current.callbacks == 3 && stream.current.measures == 10);
+    assert(stream.current.cached_measures == 3 && stream.current.max_cache == 5);
+    flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(184));
+    label_run(&t);
+    assert(stream.current.callbacks == 2 && stream.current.measures == 6);
+}
+
+
+// Changing the available width keeps this wrapped row at 110 points.
+// The row still needs a fresh layout before it can reuse the child boxes.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 185, FlexUndefined).items = FlexAlign.Start;
+    t.tree.errata = FlexLegacyMinimum;
+    var row = label_box(&t, 1);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    flex_set(&row.padding, FlexEdge.All, flex_points(4));
+    label_box(&t, 2).width = flex_points(65);
+    label_box(&t, 3);
+    flex_set_measure(&t.tree, 4, 0, label_wrap_at_140);
+    for (var i = 0; i < 2; i++) {
+        var peer = label_box(&t, 2);
+        peer.width = flex_points(i == 0 ? 17 : 20);
+        peer.height = flex_points(10);
+    }
+    var stream = flex_events(null, 0);
+    t.tree.events = &stream;
+    label_run(&t);
+    label_rect(&t, 2, 0, 0, 110, 38);
+    assert(stream.current.cached_measures == 2);
+    flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(184));
+    label_run(&t);
+    label_rect(&t, 2, 0, 0, 110, 38);
+    assert(stream.current.layouts == 2 && stream.current.cached_layouts == 3);
+    assert(stream.current.cached_measures == 4 && stream.current.callbacks == 0);
+}
+
+// A wrapping row gets four points for eight points of padding.
+// Its explicit minimum keeps a signed inner width on the narrow pass.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined).items = FlexAlign.Start;
+    t.tree.scale = 0;
+    var row = label_box(&t, 1);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.min_width = flex_percent(1);
+    row.max_width = flex_points(24);
+    flex_set(&row.padding, FlexEdge.All, flex_points(4));
+    var leaf = label_box(&t, 2);
+    leaf.width = flex_points(0);
+    leaf.height = flex_points(13);
+    var widths: f32[3] = {4, 4, 16};
+    foreach (var width in &widths) {
+        flex_layout(&t.tree, 1, width, 72, FlexDirection.Ltr);
+        assert(t.nodes[1].layout.raw.width == 8 && t.nodes[2].layout.raw.width == 0);
+        assert(t.nodes[0].layout.overflow == (width == 4));
+        assert(t.nodes[1].layout.overflow == (width == 4));
+    }
+}
+
+// The padding consumes the wrapped row's entire width. Its initial
+// stretch has a definite height, so the column needs no label query
+// until the line fits its contents at zero width.
+test() {
+    for (var side = 0; side < 2; side++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        tree.errata = FlexLegacyMinimum;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.items = FlexAlign.Start;
+        root.width = flex_points(8);
+        var row = flex_edit(&tree, flex_add(&tree, 1));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.height = flex_points(75);
+        flex_set(&row.padding, FlexEdge.All, flex_points(4));
+        flex_add(&tree, 2);
+        var label = flex_add(&tree, 3);
+        flex_edit(&tree, label).width = flex_percent(50);
+        flex_set_measure(&tree, label, 0, label_wrap_at_140);
+        var listener: FlexListener = default;
+        var stream = flex_events(&listener, 1);
+        tree.events = &stream;
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, side == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
+        assert(nodes[2].layout.raw.width == 0 && nodes[3].layout.raw.width == 0);
+        assert(nodes[2].layout.raw.height == 30 && nodes[3].layout.raw.height == 30);
+        assert(stream.current.callbacks == 1);
+    }
+}
+
+// A 17-point inner row exactly fills the wrapping row after padding.
+// The assigned height lets its basis query skip a second leaf visit.
+test() {
+    for (var side = 0; side < 2; side++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        tree.errata = FlexLegacyMinimum;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.items = FlexAlign.Start;
+        root.width = flex_points(25);
+        var row = flex_edit(&tree, flex_add(&tree, 1));
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        flex_set(&row.padding, FlexEdge.All, flex_points(4));
+        flex_edit(&tree, flex_add(&tree, 2)).axis = FlexAxis.Row;
+        column_rectangle(&tree, 3, 17, 10);
+        var listener: FlexListener = default;
+        var stream = flex_events(&listener, 1);
+        tree.events = &stream;
+        var dir = side == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, dir);
+        assert(stream.current.layouts == 4 && stream.current.measures == 6);
+        assert(stream.current.cached_measures == 1);
+        flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(8));
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, dir);
+        assert(stream.current.layouts == 2 && stream.current.measures == 2);
+        assert(stream.current.cached_measures == 4 && stream.current.cached_layouts == 1);
     }
 }

@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: MIT
+// Exercise text fitting inside a row at five widths and eight parent
+// configurations. Lay out each tree in both directions before releasing it.
+import tower;
+import oracle;
+import visit_trace;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+
+fn wrapped_reply(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var width: f32 = x.mode == FlexMode.Undefined ? 140 : x.value;
+    var height: f32 = width < 90 ? 30 : (width < 140 ? 20 : 10);
+    if y.mode == FlexMode.Exactly || height > y.value { height = y.value; }
+    trace_measure(context, x, y);
+    return { width: width, height: height };
+}
+
+fn ref_reply(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    // The SysV AMD64 callback returns both floats in the low half of XMM0.
+    var result = wrapped_reply(bits(usize, YGNodeGetContext(node)),
+        { value: w, mode: convert(FlexMode, wm) }, { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, convert(u64, bits(u32, result.width)) | (convert(u64, bits(u32, result.height)) << 32));
+}
+
+fn add_peer(tree: FlexTree*, parent: usize, width: f32): void {
+    var item = flex_edit(tree, flex_add(tree, parent));
+    item.width = flex_points(width);
+    item.height = flex_points(10);
+}
+
+struct FitChecks {
+    layouts: usize;
+    nodes: usize;
+    calls: usize;
+    visits: usize;
+    failures: usize;
+    differences: usize;
+}
+
+fn probe(key: usize, wrong: bool, totals: FitChecks*): void {
+    var n = key % 72;
+    var condition = key / 72;
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7] = default;
+    var tree = flex_tree(&nodes[0], 6);
+    tree.errata = FlexLegacyMinimum;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.items = FlexAlign.Start;
+    var row = flex_edit(&tree, flex_add(&tree, 1));
+    row.axis = FlexAxis.Row;
+    // Start with a text leaf and a peer. Then put the text in a
+    // column with and without a minimum. Repeat eight styles per
+    // nesting level without the peer, shrink factor or minimum.
+    var solo = n >= 56;
+    var direct = n < 16 || (n >= 56 && n < 64);
+    var item = flex_edit(&tree, flex_add(&tree, 2));
+    if !solo { item.shrink = 1; }
+    if n < 36 { item.min_width = flex_points(70); }
+    var label: usize = direct ? 3 : flex_add(&tree, 3);
+    var local: Trace = default;
+    var native: Trace = default;
+    flex_set_measure(&tree, label, bits(usize, &local), wrapped_reply);
+    var text_style = flex_edit(&tree, label);
+    if !solo { add_peer(&tree, 2, 40); }
+    var simple: usize[8] = { 0, 1, 2, 3, 5, 7, 8, 14 };
+    var k = solo ? simple[(n - 56) % 8] : (n < 16 ? n : ((n - 16) % 20));
+    if k == 1 || k == 9 || k == 10 || k == 11 || k == 12 { text_style.height = flex_percent(50); }
+    if k == 2 || k == 19 { text_style.width = flex_percent(50); }
+    if k == 3 { row.height = flex_points(24); }
+    if k == 4 || k == 9 || k == 13 { row.height = flex_points(40); }
+    if k == 5 { root.height = flex_points(44); }
+    if k == 6 { text_style.height = flex_points(22); }
+    if k == 7 || k == 12 || k == 13 || k == 15 { row.overflow = FlexOverflow.Scroll; }
+    if k == 8 { root.overflow = FlexOverflow.Scroll; }
+    if k == 10 || k == 11 { root.height = flex_points(40); }
+    if k == 10 { row.height = flex_percent(50); }
+    if k == 14 || k == 15 { root.max_height = flex_points(24); }
+    if k == 16 { item.height = flex_percent(50); }
+    if k == 17 { item.height = flex_points(22); }
+    if k == 18 || k == 19 { item.overflow = FlexOverflow.Scroll; }
+    var widths: f32[5] = { 0, 35, 90, 110, 181 };
+    root.width = flex_points(widths[condition % 5]);
+    var state = condition / 5;
+    if state == 1 { root.max_height = flex_points(13); }
+    if state == 2 { root.max_height = flex_points(60); }
+    if state == 3 { row.axis = FlexAxis.RowReverse; }
+    if state == 4 { root.axis = FlexAxis.ColumnReverse; }
+    if state == 5 { root.items = FlexAlign.Stretch; }
+    if state == 6 { row.items = FlexAlign.Start; }
+    if state == 7 { tree.web_basis = true; }
+
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    YGNodeSetContext(refs[label], &native);
+    YGNodeSetMeasureFunc(refs[label], ref_reply);
+    var own: Observed = default;
+    var remote: Observed = default;
+    var hook: VisitHook = { log: &remote, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &own), capture) { trap("listener", 0); }
+    tree.events = &events;
+    for (var pass: usize = 0; pass < (wrong ? 1 : 2); pass++) {
+        var direction = pass == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        var check: Comparison = { name: "fitted", seed: key, pass: pass, verbose: totals.failures < 4, ..default };
+        var streams: VisitFailures = default;
+        own = default;
+        remote = { refs: &refs[0], nodes: tree.count, ..default };
+        local.count = 0;
+        native.count = 0;
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, direction);
+        YGNodeCalculateLayout(refs[1], FlexUndefined, FlexUndefined, convert(u32, direction));
+        if wrong {
+            if local.count == 0 || local.calls[0].width.mode == FlexMode.Undefined { trap("Missing width offer", 0); }
+            local.calls[0].width.value += 1;
+        }
+        compare_calls(&check, &local, &native);
+        inspect_events(&check, &own, &remote, &streams, false);
+        compare_nodes(&tree, &refs[0], &check, false);
+        totals.layouts++;
+        totals.nodes += tree.count;
+        totals.calls += local.count;
+        totals.visits += own.count;
+        if check.errors != 0 {
+            totals.failures++;
+            totals.differences += check.errors;
+        }
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var totals: FitChecks = default;
+    if wrong { probe(56, true, &totals); }
+    else {
+        for (var key: usize = 0; key < 72 * 5 * 8; key++) { probe(key, false, &totals); }
+    }
+    printf("TOTAL %s layouts=%zu nodes=%zu visits=%zu %s=%u failures=%u\n", "fitted",
+        totals.layouts, totals.nodes, totals.visits, "calls", convert(u32, totals.calls), convert(u32, totals.failures));
+    printf("TOTAL %s fields=%zu\n", "fitted", totals.differences, 0, 0, "", 0, 0);
+    return totals.failures == 0 ? 0 : 1;
+}

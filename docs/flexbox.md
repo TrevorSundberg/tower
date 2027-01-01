@@ -3188,6 +3188,36 @@ in the owner suite. `open` has no credited equivalent.
   contributes 90 and an absolute sibling follows. No 20-point gap
   separates these items in the intrinsic width. The generated case
   is `flex_basis_length_flexes_in_wrapping_row_within_max_width`.
+- [x] Compare [fitted text rows](../scaffolding/tests/flexbox/fitted_labels.tower)
+  with the C++ implementation. Run 72 shapes at widths 0, 35, 90, 110
+  and 181 with eight combinations of direction, height caps, alignment
+  and web flex basis. Each tree runs LTR then RTL. Per arithmetic mode,
+  all 5,760 layouts matched 25,600 node observations, 13,336 measurement
+  calls and 72,728 ordered visits. Changing the first width offer by one
+  point must produce one difference.
+- [x] Check [percentage and fixed-height queries](../scaffolding/library/flexbox/sizing_test.tower).
+  A column can first offer 90 and later assign 70 to a label at 50% of
+  its 140-point natural width. A wrapped row whose padding exhausts its
+  width keeps that column and its label at zero. A definite-height row
+  can fit the label at its assigned width without repeating the basis.
+- [x] Compare [scrolling panel measurements](../scaffolding/tests/flexbox/events_test.tower).
+  In a 37-point row, an 80% maximum uses the occupied height of 19.
+  The label and column each finish at 15.2, and a clean repeat reuses
+  the layout.
+- [x] Check 900 additional layouts with margins or padding on a row.
+  Preserve the fit at the width assigned by the line, including wrapped
+  columns with an empty content box. The 324 narrow cases match 3,080
+  visits and 322 callbacks per mode.
+- [x] Check wrapped rows with two siblings, including reversed and scrolling
+  rows, percentage caps, fixed bases and nested siblings. Both x64 modes
+  match all 864 layouts and 996 callbacks. The initial width can remain
+  the percentage owner after the row fits a narrower line.
+- [x] Check 441 layouts with width caps and repeated measurements.
+  When a minimum resolves, padding can leave negative inner space even
+  though the border box stays nonnegative. Check callback arguments,
+  cached visits and overflow as well as dimensions.
+- [ ] Check mixed per-node errata in percentage-height calculations and
+  combinations of hidden overflow, explicit bases and alignment.
 - [ ] Extend baseline readers to other nested lines. Check
   child-list changes and callbacks with overlapping ownership. Proving
   the absence of external readers and discovering
@@ -3365,22 +3395,22 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 326 library tests, the 279 checks in the
+Run the 341 library tests, the 281 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-93 lifecycle tests, 38 distribution tests, 94 event tests, 49 style tests
+93 lifecycle tests, 38 distribution tests, 96 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 689 declarations with one and
+compiler's semantic memory budget. CTest runs these 706 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 125 layout checks
-  and 271 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 151 style, configuration and event checks
+  and 286 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 153 style, configuration and event checks
   and 142 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
@@ -4042,7 +4072,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -4061,12 +4091,15 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in nested_layout absolute_margins absolute_offers absolute_grid; do
+  for name in nested_layout absolute_margins absolute_offers absolute_grid fitted_labels; do
     wrap=()
     check='^TOTAL mixed histories=4608 failures=1$'
     if [ "$name" = nested_layout ]; then
       wrap=(-Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE)
       check='^TOTAL nested .*failed=1 events stats=1 order=0$'
+    elif [ "$name" = fitted_labels ]; then
+      wrap=(-Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE)
+      check='^TOTAL fitted fields=1$'
     elif [ "$name" = absolute_offers ] || [ "$name" = absolute_grid ]; then
       check='^TOTAL .* fields=1 failures=1$'
     fi
