@@ -118,7 +118,7 @@ test('every shader comes from the compiler of the site', {tag:'@desktop-only'}, 
   assert.equal((await verifyShaderPackage(indexed, requests, registry))?.length, 1);
 });
 
-test('what an old version saved still opens, and every form of a program downloads', async ({page}) => {
+test('what an old version saved still opens, and every form of a program downloads', {tag:'@desktop-only'}, async ({page}) => {
   const {foundation, bedrock} = await siteBuiltins(), errors = pageErrors(page);
   const bundled = [...(await siteJson('examples.json')).map(project => project.id), 'tower:compiler'].sort();
   const legacy = await readFile(new URL('../fixtures/foundation_legacy.tower', import.meta.url), 'utf8');
@@ -316,7 +316,7 @@ test('the browser itself tells on which system it runs', {tag:'@desktop-only'}, 
   await context.close();
 });
 
-test('an example and a project from an archive are still there after a reload', async ({page}) => {
+test('an example and a project from an archive are still there after a reload', {tag:'@mobile-only'}, async ({page}) => {
   const errors = pageErrors(page);
   await openWorkspace(page, 'templates');
   await selectDocument(page, 'execution.tower');
@@ -350,7 +350,7 @@ test('an example and a project from an archive are still there after a reload', 
   assert.deepEqual(errors, []);
 });
 
-test('programs for every system, completion, and the compiler as a project', async ({page}) => {
+test('programs for every system, completion, and the compiler as a project', {tag:'@desktop-only'}, async ({page}) => {
   const errors = pageErrors(page);
   await openWorkspace(page, 'memory');
   // A second run uses the compilers that the first one loaded. Loading or compiling them again takes

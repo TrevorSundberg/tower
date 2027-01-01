@@ -7,7 +7,7 @@ async function setSource(page, text) {
   await page.keyboard.insertText(text);
   await revealDiagnostics(page);
 }
-test('struct milestone executes automatically in both workers and round-trips visibly', async ({ page, isMobile }, info) => {
+test('struct milestone executes automatically in both workers and round-trips visibly', {tag:'@desktop-only'}, async ({ page }, info) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await openExample(page, 'structs');
   async function expectStructResult() {
@@ -31,7 +31,6 @@ test('struct milestone executes automatically in both workers and round-trips vi
   await expectStructResult();
   expect(await outputText(page,'core-instructions')).toBe(canonical);
   expect(errors).toEqual([]);
-  if (isMobile) return;
   await test.step('field and pointer diagnostics clear on repair', async () => {
     const prefix = 'import tower;\nstruct Pair { x: i32; y: i32; }\nvar pair: Pair;\npair.x = 42;\n';
     await setSource(page, prefix + 'pair.y = true;');

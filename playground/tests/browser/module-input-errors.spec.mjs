@@ -45,6 +45,8 @@ async function exerciseModules() {
   } finally { worker.terminate(); }
 }
 
+test.use({ownContext:true});   // without the service worker that isolates the pages
+
 for (const isolated of [false, true]) {
   const reactor = isolated ? 'tower-threads.wasm' : 'tower.wasm';
   test(`warm Execute preserves the first module error and retries failed replacements (${reactor})`, async ({page}, info) => {

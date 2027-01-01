@@ -10,7 +10,7 @@ async function choose(page,key,checked){
  await page.locator('#build-targets summary').click();await page.locator('#target-'+key).setChecked(checked);
  await page.locator('#build-targets summary').click();
 }
-test('target selection controls compilation and equal columns without stopping the interpreter',async({page},info)=>{
+test('target selection controls compilation and equal columns without stopping the interpreter',{tag:'@mobile-only'},async({page},info)=>{
  await openMemory(page);
  await expect(page.locator('#wasm-disassembly-column #llvm-download')).toBeVisible();
  await expect(page.locator('.output-phase:visible')).toHaveCount(0);

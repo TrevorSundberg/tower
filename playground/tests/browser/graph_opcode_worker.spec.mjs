@@ -2,6 +2,9 @@ import {readFile} from 'node:fs/promises';
 import {test, expect} from './failure-diagnostics.mjs';
 import {builtins} from '../compiler-fixtures.mjs';
 
+// These pages have a worker and no editor, so nobody gives the worker threads.
+test.use({ownContext: true});
+
 const moduleText = path => readFile(new URL('../../../scaffolding/' + path, import.meta.url), 'utf8');
 const platform = {path:'.tower/library/platform.tower',text:await moduleText('library/platform.tower')};
 const source = await moduleText('tests/whole_program_bulk_expression_fixture.tower');

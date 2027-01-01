@@ -4,21 +4,27 @@ import {openExample} from './project-helpers.mjs';
 
 // Browser-only instrumentation: record compositor frames and layout through an
 // actual keystroke. The program under test is the bundled Tower structs example.
-for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the editor and output viewport stable`, async ({page}, info) => {
+test('a numeric edit and a recompile keep the editor and output viewport stable', async ({page}, info) => {
   if (info.project.name === 'desktop') await page.setViewportSize({width:1280,height:800});
-  const directory = info.outputPath('frames');
-  await mkdir(directory, {recursive:true});
   await openExample(page, 'structs', process.env.TOWER_UI_URL);
   await expect(page.locator('#execution-output')).toHaveText('42\n22\n7\n');
-  await expect(page.locator('#execute')).toBeEnabled();
-  await expect(page.locator('#execution-status')).toContainText('Finished');
-  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+  await expectFinished(page);
   const editor = page.getByRole('textbox', {name:'Tower source'});
   await editor.press('ControlOrMeta+Home');
   const line = page.locator('#editor .cm-line').filter({hasText:'first: 20, second: 22'});
   await line.click();
   await editor.press('End');
   for (let at = 0; at < ', second: 22'.length; at++) await editor.press('ArrowLeft');
+  for (const action of ['edit','recompile']) await test.step(action, () => expectStable(page, action, info.outputPath(action)));
+});
+
+async function expectFinished(page) {
+  await expect(page.locator('#execute')).toBeEnabled();
+  await expect(page.locator('#execution-status')).toContainText('Finished');
+  await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+}
+async function expectStable(page, action, directory) {
+  await mkdir(directory, {recursive:true});
   await page.locator('#core-instructions .cm-scroller').evaluate(element => {element.scrollTop = 100;});
   if (action === 'recompile') await page.locator('#execute').scrollIntoViewIfNeeded();
   await page.screenshot({path:`${directory}/before.png`});
@@ -62,9 +68,8 @@ for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the e
     try {
       if (action === 'edit') await page.keyboard.insertText('0');
       else await page.locator('#execute').click();
-      await expect(page.locator('#execution-output')).toHaveText(action === 'edit' ? '222\n22\n7\n' : '42\n22\n7\n');
-      await expect(page.locator('#execute')).toBeEnabled();
-      await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
+      await expect(page.locator('#execution-output')).toHaveText('222\n22\n7\n');
+      await expectFinished(page);
       await page.screenshot({path:`${directory}/after.png`});
     } finally {
       samples = await page.evaluate(() => {window.uiStability.active=false; return window.uiStability.samples;});
@@ -91,4 +96,4 @@ for (const action of ['edit','recompile']) test(`a numeric ${action} keeps the e
     'output scroll position survives the edit').toBeLessThanOrEqual(1);
   expect.soft(new Set(samples.map(sample=>sample.text['execution-status'])).size,
     'one pending status and one finished status').toBeLessThanOrEqual(2);
-});
+}

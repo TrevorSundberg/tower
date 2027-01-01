@@ -1267,6 +1267,15 @@ the release run). [failure-diagnostics.mjs](tests/browser/failure-diagnostics.mj
 then prints what the page shows, closes it, and the test fails with the message of
 what it waited for.
 
+The tests of one worker share a browser context, so the browser compiles the
+compiler once for all of them ([shared-context.mjs](tests/browser/shared-context.mjs)).
+Every test has a page of its own and starts with the storage that its options name.
+`test.use({ownContext: true})` gives it a new context, for a first visit or a page that
+is not isolated. The requests go through the service worker of the site, so a test that
+answers in place of the server uses `page.context().route`. Most tests run on the wide or
+on the narrow page, with the tag `@desktop-only` or `@mobile-only`. The complete check
+repeats the ones with `@every-card` on every graphics card.
+
 [gpu-browser.mjs](tests/browser/gpu-browser.mjs) holds the browser's launch flags,
 the choice of the WebGPU adapter and the comparison of pictures for every spec.
 The run takes a hardware adapter if the browser offers one, else Chromium's

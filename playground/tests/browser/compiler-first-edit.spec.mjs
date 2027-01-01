@@ -204,8 +204,11 @@ async function observeBuilds(page) {
       }
       postMessage(data, transfer) {
         if (this.isBuild && data.files && !data.type) {
-          // postMessage clones the request. The editor mutates its own file objects on later edits.
-          window.buildInputs = structuredClone({files:data.files,generator:data.compiler?.llvm});
+          // Only linkShaderEmitter needs the submitted files. Later edits change the editor's own ones.
+          if (window.captureBuildInputs) {
+            window.captureBuildInputs = false;
+            window.buildInputs = structuredClone(data.files);
+          }
           window.buildPhases = [];
           window.offeredReads = data.retained?.receipts.filter(row => row?.lookupVersion === 1).length ?? 0;
           if (window.temporalBuild) data = {...data,wholeProgramTemporal:true};
@@ -347,7 +350,8 @@ async function linkShaderEmitter(page, objects) {
   await page.evaluate(async ({objects, path, before, after}) => {
     const {getCompiler, compileUnits, linkCompiler, fetchBytes} = window.shaderHost;
     const recipe = await (await fetch('./compiler/project.json')).json();
-    const files = window.buildInputs.files.map(file => file.path === path ? {...file, text:file.text.replace(before, after)} : file);
+    const files = window.buildInputs.map(file => file.path === path ? {...file, text:file.text.replace(before, after)} : file);
+    delete window.buildInputs;
     const {compiler} = await getCompiler('./tower-llvm.wasm.gz');
     const {inputs} = await compileUnits({compiler, files, recipe:{units:recipe.units.filter(unit => objects.includes(unit.object))}});
     recipe.units.forEach(({object}, i) => { inputs[object] ??= window.verifiedCompilerBuild.retained.objects[i]; });
@@ -409,6 +413,7 @@ test('an edited compiler has the bytes of a complete build and keeps its objects
   expect(await page.evaluate(() => Promise.all(window.verifiedCompilerBuild.retained.objects.map(async bytes =>
     new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)).toHex())))).toEqual(rows.map(row => row.hash));
 
+  await page.evaluate(() => { window.captureBuildInputs = true; });
   const third = await build(3);
   expect(third.stats.timings).toEqual([]);
   expect(third.stats.workers).toBe(0);
@@ -429,6 +434,8 @@ test('an edited compiler has the bytes of a complete build and keeps its objects
   await startShaderEmitterBuild(page, entries, units.length);
 });
 
+test.describe(() => {
+test.use({ownContext: true});   // the page has a worker and no editor, so nobody gives the worker threads
 test('shipped producer requires its manifest and consumers verify the advertised generator', {tag:'@desktop-only'}, async ({page, request}, info) => {
   const manifest = await (await request.get('/deployment-manifest.json')).json();
   const published = await (await request.get('/compiler/project.json')).json();
@@ -506,4 +513,5 @@ test('shipped producer requires its manifest and consumers verify the advertised
     await page.context().unroute('**/deployment-manifest.json',routeManifest);
     await page.context().unroute('**/'+indexPath,routeIndex);
   }
+});
 });

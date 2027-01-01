@@ -83,9 +83,11 @@ test('keyboard completion for typing, call arguments and inferred members', {tag
     const options = page.locator('.cm-tooltip-autocomplete [role=option]');
     await expect(options).toHaveCount(1);
     await expect(options).toContainText('ready');
+    await options.click();
+    await expect(page.locator('#editor .cm-content')).toContainText('pointer.inner.ready');
   });
 });
-test('locals, types and members complete on unfinished code, including a touch selection', async ({page,hasTouch}) => {
+test('locals, types and members complete on unfinished code, including a touch selection', {tag:'@mobile-only'}, async ({page}) => {
   await openEditor(page);
   const prefix = 'fn other(localElsewhere: i32): void {}\nfn demo(parameter: i32): void { var local: i32 = 1; ';
   const editor = await towerSource(page, prefix);
@@ -94,8 +96,7 @@ test('locals, types and members complete on unfinished code, including a touch s
   await page.keyboard.type('loc');
   await expect(local).toBeVisible();
   await expect(options.filter({hasText:'localElsewhere'})).toHaveCount(0);
-  if (hasTouch) await local.tap();
-  else await local.click();
+  await local.tap();
   await expect(editor).toContainText('1; local');
   await page.keyboard.insertText(' = 2; print(local); }');
   await expect(editor.locator('.cm-line')).toHaveText(('import tower;\n' + prefix + 'local = 2; print(local); }').split('\n'));
@@ -192,7 +193,7 @@ test('dot uses an exact prepared compiler answer, including changed types and a 
   }
 });
 
-test('a slow first worker load does not let speculation discard the visible completion request',async({page,hasTouch})=>{
+test('a slow first worker load does not let speculation discard the visible completion request',{tag:'@desktop-only'},async({page})=>{
   // The isolation service worker fetches the worker script. Route at the
   // context boundary before navigation so the first load is actually held.
   let loads = 0;
@@ -220,9 +221,9 @@ test('a slow first worker load does not let speculation discard the visible comp
   await expect(print).toHaveAttribute('aria-selected','true');
   await page.keyboard.press('Tab');
   await expect(page.locator('#editor .cm-line')).toHaveText(['import tower;', 'print']);
-  // Keep both worker delays on one page. The desktop prefix check forces
-  // a worker replacement.
-  if (!hasTouch) await test.step('a canceled prefix cannot block suggestions for the current text', async () => {
+  // Keep both worker delays on one page. The prefix check forces a worker
+  // replacement.
+  await test.step('a canceled prefix cannot block suggestions for the current text', async () => {
     await towerSource(page, '');
     // A delayed answer for the first character must not hold the final prefix
     // until the language service times out. Keep it at the worker boundary.

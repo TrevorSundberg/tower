@@ -69,10 +69,13 @@ fn on_swiftshader(check: Check*, row: Step): void {
 }
 // The same check in two steps, "NAME on SwiftShader" and "NAME on every graphics card".
 fn on_every_device(check: Check*, row: Step): void {
-    var name = row.name;
-    row.name = line_of(name, " on SwiftShader", "");
-    on_swiftshader(check, row);
-    row.name = line_of(name, " on every graphics card", "");
+    var software = row;
+    software.name = line_of(row.name, " on SwiftShader", "");
+    on_swiftshader(check, software);
+    on_every_card(check, row);
+}
+fn on_every_card(check: Check*, row: Step): void {
+    row.name = line_of(row.name, " on every graphics card", "");
     row.reads = line_of(row.reads, " {chromium} {state}/node_modules {build}/devices/cards.txt", "");
     row.with = line_of("TOWER_BROWSER={browser} ", row.with ?? "", "");
     row.run = line_of("{build}/browser/cards{exe} {node} {pages}/gpu-browser.mjs -- ", row.run, "");
@@ -167,7 +170,7 @@ fn program_pages(check: Check*): void {
         run: "{check} do save {build}/pages/page.html {tower} {scaffolding}/tools/program_page.tower --interpret --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower", ..default});
     tool(check, "pages/request-files", "tests/pages/request_files.tower");
     step(check, {name: "pages/request content", run: "{build}/pages/request-files{exe} '{build}/pages/request content'", makes: "'pages/request content'", ..default});
-    var row = browser_tests("program-pages.spec.mjs");
+    var row = browser_tests("program-pages");
     row.name = "pages/programs";
     row.reads = line_of(row.reads, " {pages}/program-pages.spec.mjs {build}/pages", "");
     row.with = "TOWER_PAGES={build}/pages TOWER_REQUIRE_BACKENDS=1";
@@ -183,54 +186,75 @@ fn page_program(check: Check*, name: u8*, folder: u8*): void {
 
 // ---- Playwright's tests ----
 
-// The command for a file of tests in playground/tests/browser. Without the folder, "projects"
-// would also run "graphics-projects". A row adds what the file reads.
-fn browser_tests(file: u8*): Step {
-    return {run: line_of("{node} {state}/node_modules/@playwright/test/cli.js test --config {repo}/playground/playwright.config.mjs --output results",
-        " --workers=1 --reporter=list,{pages}/skip-reporter.mjs browser/", file),
-        reads: "{pages}/setup.mjs {pages}/skip-reporter.mjs {pages}/failure-diagnostics.mjs {repo}/playground/scripts/serve.mjs {repo}/playground/package.json", ..default};
+// The command for files of tests in playground/tests/browser, such as "hover completion". Without
+// --tsconfig, Playwright takes a tsconfig.json from any folder above, such as your home folder.
+// A row adds what the files read.
+fn browser_tests(files: u8*): Step {
+    var run: TextBuilder = default; defer run.dispose();
+    run.text("{node} {state}/node_modules/@playwright/test/cli.js test --config {repo}/playground/playwright.config.mjs --output results");
+    run.text(" --tsconfig {pages}/no-typescript.json --workers=1 --reporter=list,{pages}/skip-reporter.mjs");
+    // Without the folder, "projects" would also run "graphics-projects".
+    var names = span_split(files, " ");
+    foreach (var &name in &names) { run.text(" browser/").text(*name).text(".spec.mjs"); }
+    return {run: check_copy(run.span()),
+        reads: "{pages}/setup.mjs {pages}/skip-reporter.mjs {pages}/failure-diagnostics.mjs {pages}/shared-context.mjs {pages}/no-typescript.json {repo}/playground/scripts/serve.mjs {repo}/playground/package.json", ..default};
 }
 
-// What a file of tests needs beyond the usual, and beyond the files that it names itself.
+// A step of the website.
 struct PageTests {
     name: u8*;
-    uses: u8*;      // below the repository, by names that it puts together. A folder ends with "/"
+    files: u8*;     // as for browser_tests
+    uses: u8*;      // what they read beyond the files that they name themselves: paths below the repository. A folder ends with "/"
     memory: u32;    // 0 is 2000
     threads: u32;   // 0 is 2
     limit: u32;     // as in Step
-    draws: bool;    // needs a graphics card, so it runs on each
+    cards: bool;    // the tests with the tag @every-card run once more on every graphics card
     whole: bool;    // opens the site's files itself
 }
 
-// The tests of the website, one step for each file. The server writes down what the pages asked
-// for, so a step counts until one of these files changes, and not until any file of the site does.
+// The tests of the website. Every step starts a browser, which needs 10 s of processor time until it
+// has compiled the compiler and made it fast. So a step has many files, and its tests share that.
+//
+// The server writes down what the pages asked for, so a step counts until one of these files
+// changes, and not until any file of the site does.
 fn website(check: Check*): void {
-    var plain = span_split("base64-late-reply bedrock c-source checked_graph_editor compiler-threads completion contracts diagnostic-delay dynamic-reload error-bubble execution export foundation foundation-upgrade hover interaction isolation-navigation landing module-input-errors nested-source-trace playground projects recording-coexistence roku script-module-imports source-trace stdout-edits structs target-defaults templates test-project ui_stability whole-program-temporal", " ");
-    foreach (var &name in &plain) { website_tests(check, {name: check_copy(*name), ..default}); }
-    website_tests(check, {name: "compiler-first-edit", uses: "playground/src/compiler-runtime.mjs playground/src/llvm-host.mjs playground/src/fetch-bytes.mjs", memory: 5000, threads: 3, ..default});
-    website_tests(check, {name: "compiler-project", memory: 3800, ..default});
-    website_tests(check, {name: "deployment", whole: true, ..default});
-    website_tests(check, {name: "dynamic-temporal", uses: "scaffolding/tests/whole_program_dynamic_fixture.tower scaffolding/tests/whole_program_dynamic/", ..default});
-    website_tests(check, {name: "gpu-timestamps", draws: true, ..default});
-    website_tests(check, {name: "graph_opcode_worker", uses: "scaffolding/bedrock.tower scaffolding/foundation.tower scaffolding/tower.tower scaffolding/library/platform.tower scaffolding/tests/whole_program_bulk_expression_fixture.tower", ..default});
-    website_tests(check, {name: "graphics-projects", uses: "scaffolding/examples/playground_indirect/ scaffolding/examples/playground_vertex_color/ scaffolding/examples/temporal_receipt/", memory: 4000, limit: 3000, draws: true, ..default});
-    website_tests(check, {name: "graphics_refusal", draws: true, ..default});
-    website_tests(check, {name: "output-highlighting", uses: "playground/src/code-output.mjs", ..default});
-    website_tests(check, {name: "retained-execution", uses: "scaffolding/examples/byte_inspector/", ..default});
-    website_tests(check, {name: "script-compute", draws: true, ..default});
-    website_tests(check, {name: "temporal_receipt", uses: "scaffolding/examples/temporal_receipt/", memory: 2500, ..default});
+    website_tests(check, {name: "editor", files: "completion diagnostic-delay error-bubble hover interaction output-highlighting playground ui_stability",
+        uses: "playground/src/code-output.mjs", ..default});
+    website_tests(check, {name: "languages", files: "bedrock contracts foundation foundation-upgrade module-input-errors script-module-imports structs templates", ..default});
+    website_tests(check, {name: "outputs", files: "c-source export roku target-defaults", ..default});
+    website_tests(check, {name: "programs", files: "compiler-threads dynamic-reload execution isolation-navigation retained-execution test-project",
+        uses: "scaffolding/examples/byte_inspector/", ..default});
+    website_tests(check, {name: "projects", files: "projects recording-coexistence", ..default});
+    website_tests(check, {name: "temporal", files: "base64-late-reply checked_graph_editor dynamic-temporal graph_opcode_worker nested-source-trace source-trace stdout-edits whole-program-temporal", memory: 2400,
+        uses: "scaffolding/bedrock.tower scaffolding/foundation.tower scaffolding/tower.tower scaffolding/library/platform.tower scaffolding/tests/whole_program_bulk_expression_fixture.tower scaffolding/tests/whole_program_dynamic_fixture.tower scaffolding/tests/whole_program_dynamic/", ..default});
+    website_tests(check, {name: "landing", files: "landing", ..default});
+    website_tests(check, {name: "deployment", files: "deployment", whole: true, ..default});
+    website_tests(check, {name: "graphics", files: "gpu-timestamps graphics-projects graphics_refusal script-compute temporal_receipt", cards: true, memory: 4000, limit: 3000,
+        uses: "scaffolding/examples/playground_indirect/ scaffolding/examples/playground_vertex_color/ scaffolding/examples/temporal_receipt/", ..default});
+    website_tests(check, {name: "compiler-project", files: "compiler-project", memory: 3800, ..default});
+    website_tests(check, {name: "compiler-first-edit", files: "compiler-first-edit", memory: 5000, threads: 3,
+        uses: "playground/src/compiler-runtime.mjs playground/src/llvm-host.mjs playground/src/fetch-bytes.mjs", ..default});
 }
 fn website_tests(check: Check*, tests: PageTests): void {
     set(check, "page-tests", tests.name);
-    var row = browser_tests("{page-tests}.spec.mjs");
+    var files: TextBuilder = default; defer files.dispose();
+    files.text("playground/playwright.config.mjs playground/tests/browser/skip-reporter.mjs playground/tests/browser/no-typescript.json ").text(tests.uses == null ? "" : tests.uses);
+    var names = span_split(tests.files, " ");
+    foreach (var &name in &names) { files.text(" playground/tests/browser/").text(*name).text(".spec.mjs"); }
+    var row = browser_tests(tests.files);
     row.name = "website/{page-tests}";
     row.with = "TOWER_SITE={build}/site/ TOWER_DEPFILE={build}/website/{page-tests}-{drawn-on}.d TOWER_REQUIRE_BACKENDS=1 TOWER_REQUIRE_THREADS=1";
     row.depfile = "{build}/website/{page-tests}-{drawn-on}.d";
     row.reads = tests.whole ? "{build}/site" : null;
-    row = with_files(check, line_of("playground/playwright.config.mjs playground/tests/browser/skip-reporter.mjs playground/tests/browser/{page-tests}.spec.mjs ", tests.uses ?? "", ""), row);
+    row = with_files(check, line_text(&files), row);
     row.shows = " passed (";
     row.memory = tests.memory == 0 ? 2000 : tests.memory;
     row.threads = tests.threads == 0 ? 2 : tests.threads;
     row.limit = tests.limit;
-    if tests.draws { on_every_device(check, row); } else { on_swiftshader(check, row); }
+    if !tests.cards { on_swiftshader(check, row); return; }
+    var software = row;
+    software.name = line_of(row.name, " on SwiftShader", "");
+    on_swiftshader(check, software);
+    row.run = line_of(row.run, " --grep @every-card", "");
+    on_every_card(check, row);
 }

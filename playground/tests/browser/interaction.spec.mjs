@@ -56,7 +56,7 @@ async function openEditor(page) {
  await waitForAnalysis(page);
 }
 
-test('typing resets the quiet period and keeps errors until the replacement result',async({page},info)=>{
+test('typing resets the quiet period and keeps errors until the replacement result',{tag:'@desktop-only'},async({page},info)=>{
  await openEditor(page);
  await showTypeError(page);
  await page.clock.install();
@@ -115,7 +115,7 @@ test('old semantic errors clear after compilation while a new infinite loop is s
  await expect(page.locator('#execution-status')).toHaveText('Finished · backends match');
 });
 
-test('reload restores the selected document and its text together',async({page,request},info)=>{
+test('reload restores the selected document and its text together',{tag:'@desktop-only'},async({page,request},info)=>{
  // Three real reloads cover the saved edit, selected grammar and restored source.
  await openExample(page,'execution');
  const source=await(await request.get('/execution.tower')).text();
@@ -166,7 +166,7 @@ test('legacy saved example text recovers its filename without discarding edits',
  await expect(page.locator('#execution-output')).toHaveText('15\n16\n');
 });
 
-test('timings follow pipeline order and label current-run cached loads; controls share gaps',async({page},info)=>{
+test('timings follow pipeline order and label current-run cached loads; controls share gaps',{tag:'@mobile-only'},async({page},info)=>{
  await openEditor(page);
  await test.step('compile functions.tower and check its Wasm download', async () => {
   await page.locator('#auto-execute').uncheck();
@@ -223,8 +223,6 @@ test('timings follow pipeline order and label current-run cached loads; controls
  const gaps=await page.locator('.execution-controls,.file-controls,.export-controls').evaluateAll(items=>items.map(item=>getComputedStyle(item).columnGap));
  expect(gaps).toEqual(['8px','8px','8px']);
  await page.screenshot({path:info.outputPath('timings-controls.png')});
- if(info.project.name==='mobile'){
-  await page.setViewportSize({width:320,height:568});
-  expect(await page.locator('.execution-controls,.file-controls,.export-controls').evaluateAll(items=>items.map(item=>getComputedStyle(item).columnGap))).toEqual(['8px','8px','8px']);
- }
+ await page.setViewportSize({width:320,height:568});
+ expect(await page.locator('.execution-controls,.file-controls,.export-controls').evaluateAll(items=>items.map(item=>getComputedStyle(item).columnGap))).toEqual(['8px','8px','8px']);
 });

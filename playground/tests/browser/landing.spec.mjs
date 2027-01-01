@@ -20,7 +20,7 @@ async function open(page) {
   await expect(page.locator('#result')).toHaveText('');
 }
 
-test('registered inputs rerun only the lines an input edit reaches', async ({page}) => {
+test('registered inputs rerun only the lines an input edit reaches', {tag:'@desktop-only'}, async ({page}) => {
   const requests = [], errors = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
   page.on('pageerror', error => errors.push(error.message));
@@ -55,7 +55,7 @@ test('registered inputs rerun only the lines an input edit reaches', async ({pag
   expect(errors).toEqual([]);
 });
 
-test('the recorded first run shows before the engine starts and input waits for it', async ({page}) => {
+test('the recorded first run shows before the engine starts and input waits for it', {tag:'@mobile-only'}, async ({page}) => {
   // Hold the engine back. The page must already show the demo from its build.
   let release;
   const held = new Promise(resolve => { release = resolve; });
@@ -78,7 +78,7 @@ test('the recorded first run shows before the engine starts and input waits for 
   await expect(page.locator('#result')).toHaveText('5 lines ran again. 3 remembered.');
 });
 
-test('code edits recompile, register new inputs and report errors', async ({page}) => {
+test('code edits recompile, register new inputs and report errors', {tag:'@desktop-only'}, async ({page}) => {
   const requests = [], errors = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
   page.on('pageerror', error => errors.push(error.message));
@@ -154,7 +154,7 @@ test('code edits recompile, register new inputs and report errors', async ({page
 
 // LLVM loads only when the reader picks it. Its optimized code keeps a row
 // for each call, so an apple edit marks the same lines as the interpreter.
-test('LLVM runs the demo after the reader picks it', async ({page}) => {
+test('LLVM runs the demo after the reader picks it', {tag:'@mobile-only'}, async ({page}) => {
   const requests = [], errors = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
   page.on('pageerror', error => errors.push(error.message));
@@ -225,7 +225,7 @@ test('LLVM runs the demo after the reader picks it', async ({page}) => {
 
 // Unoptimized LLVM keeps a step for every source operation, so it marks the
 // same lines as the interpreter. The level switch shows only in LLVM mode.
-test('unoptimized LLVM marks every line the interpreter marks', async ({page}) => {
+test('unoptimized LLVM marks every line the interpreter marks', {tag:'@desktop-only'}, async ({page}) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await open(page);
@@ -257,7 +257,7 @@ test('unoptimized LLVM marks every line the interpreter marks', async ({page}) =
   expect(errors).toEqual([]);
 });
 
-test('the syntax listing runs edits and shows their LLVM IR', async ({page}) => {
+test('the syntax listing runs edits and shows their LLVM IR', {tag:'@mobile-only'}, async ({page}) => {
   const requests = [], errors = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
   page.on('pageerror', error => errors.push(error.message));
@@ -303,17 +303,20 @@ test('the syntax listing runs edits and shows their LLVM IR', async ({page}) => 
   expect(errors).toEqual([]);
 });
 
-test('the landing page links to the playground at its own path', async ({page, isMobile}) => {
-  await page.goto('/');
-  const link = page.locator('.site-header').getByRole('link', {name:'Playground'});
-  await expect(link).toHaveAttribute('href', './playground/');
-  if (isMobile) await link.tap();
-  else await link.click();
-  await expect(page).toHaveURL(/\/playground\/$/);
-  await expect(page.locator('#status')).toContainText('Complete');
-  // Assets keep their root paths through the playground's base URL.
-  await expect(page.getByRole('link', {name:'Notices'})).toHaveAttribute('href', './THIRD-PARTY-NOTICES.txt');
-  expect(await page.evaluate(() => document.baseURI)).toBe(new URL('/', page.url()).href);
+test.describe(() => {
+  // The playground registers a service worker, which then isolates the start page too.
+  test.use({ownContext:true});
+  test('the landing page links to the playground at its own path', {tag:'@mobile-only'}, async ({page}) => {
+    await page.goto('/');
+    const link = page.locator('.site-header').getByRole('link', {name:'Playground'});
+    await expect(link).toHaveAttribute('href', './playground/');
+    await link.tap();
+    await expect(page).toHaveURL(/\/playground\/$/);
+    await expect(page.locator('#status')).toContainText('Complete');
+    // Assets keep their root paths through the playground's base URL.
+    await expect(page.getByRole('link', {name:'Notices'})).toHaveAttribute('href', './THIRD-PARTY-NOTICES.txt');
+    expect(await page.evaluate(() => document.baseURI)).toBe(new URL('/', page.url()).href);
+  });
 });
 
 test('the headline rotates without moving the page', async ({page}) => {

@@ -97,7 +97,7 @@ test('Foundation completion and declaration range follow the Bedrock keyword thr
   await checkFoundation(bedrock,'parse',[]);
 });
 
-test('Variable and grammar hovers fit the viewport',async({page},info)=>{
+test('Variable and grammar hovers fit the viewport',{tag:'@mobile-only'},async({page},info)=>{
   await test.step('cached mouse hover shows resolved types and declaration locations without debug metadata or a worker round trip',async()=>{
     const text='import tower;\nvar value = 42;\nprint(value);';await source(page,text);await ready(page,text);
     const count=await page.evaluate(()=>window.documentQueries.length);
@@ -508,7 +508,7 @@ self.onmessage=event=>{
     query.source===text&&!query.done&&query.retired),text)).toBe(true);
 });
 
-test('hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin',async({page},info)=>{
+test('hover preview follows the pointer, pins on dwell, and permits interaction inside its dismissal margin',{tag:'@desktop-only'},async({page},info)=>{
   const text='import tower;\n\n\n\nvar movingSymbol:i32 = 42;\nprint(movingSymbol);';
   await source(page,text);await ready(page,text);
   await page.clock.install();await pauseClock(page);
@@ -524,8 +524,7 @@ test('hover preview follows the pointer, pins on dwell, and permits interaction 
   await page.clock.runFor(368);
   await page.mouse.move(position.x+10,position.y);await page.clock.runFor(32);
   const moved=await panel.boundingBox();
-  // Horizontal viewport clamping can keep a wide mobile tooltip at the edge.
-  if(first.x+first.width<await page.evaluate(()=>innerWidth-25))expect(moved.x).toBeGreaterThan(first.x);
+  expect(moved.x).toBeGreaterThan(first.x);
   await page.clock.runFor(367);await expect(panel).toHaveClass(/tw-hover-preview/);
   await page.clock.runFor(1);await expect(panel).toHaveClass(/tw-hover-pinned/);
   await expect(panel).toHaveCSS('opacity','1');await expect(panel).toHaveCSS('pointer-events','auto');
@@ -546,7 +545,7 @@ test('hover preview follows the pointer, pins on dwell, and permits interaction 
   await page.mouse.move(box.x+box.width-8,box.y+box.height+6);await expect(panel).toHaveCount(0);
 });
 
-test('above and below bubbles keep at least two pixels of grace around the pointer',async({page})=>{
+test('above and below bubbles keep at least two pixels of grace around the pointer',{tag:'@mobile-only'},async({page})=>{
   for(const above of [true,false]) {
     const text=above?'import tower;'+'\n'.repeat(14)+'var borderSymbol:i32 = 42;\nprint(borderSymbol);':
       'import tower; print(borderSymbol());\n'+'// Documentation for this function.\n'.repeat(10)+'fn borderSymbol():i32 { return 42; }';

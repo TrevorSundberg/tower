@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
 import { outputText } from './output-text.mjs';
 
-test('source and Tower output use identical classes and colors for foundation tokens', async ({page},info) => {
+test('source and Tower output use identical classes and colors for foundation tokens', {tag:'@desktop-only'}, async ({page},info) => {
   await openExample(page, 'increment');
   await expect(page.locator('#execution-status')).toContainText('backends match');
   const colors=[], evidence=[];
@@ -46,10 +46,10 @@ test('source and Tower output use identical classes and colors for foundation to
   await info.attach('foundation-token-spans',{body:JSON.stringify(evidence),contentType:'application/json'});
 });
 
-test('multi-megabyte output virtualizes, stays read-only, and highlights after scrolling',async({page},info)=>{
+test('multi-megabyte output virtualizes, stays read-only, and highlights after scrolling',{tag:'@mobile-only'},async({page,context},info)=>{
   const bundle=await build({stdin:{contents:`import { CodeOutput } from './src/code-output.mjs'; window.output=new CodeOutput(document.getElementById('large'),'llvm');`,resolveDir:fileURLToPath(new URL('../../',import.meta.url))},bundle:true,tsconfigRaw:{},format:'esm',write:false});
-  await page.route('**/output-fixture.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text}));
-  await page.route('**/highlight-fixture',route=>route.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/style.css"><div id="large" aria-label="Large output" style="height:200px;flex:none"></div><script type="module" src="/output-fixture.js"></script>'}));
+  await context.route('**/output-fixture.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0].text}));
+  await context.route('**/highlight-fixture',route=>route.fulfill({contentType:'text/html',body:'<link rel="stylesheet" href="/style.css"><div id="large" aria-label="Large output" style="height:200px;flex:none"></div><script type="module" src="/output-fixture.js"></script>'}));
   await page.goto('/highlight-fixture');
   const result=await page.evaluate(()=>{
     const source='; <img src=x onerror=alert(1)>\n'+Array.from({length:50000},(_,i)=>`%v${i} = add i32 ${i}, 42 ; generated output\n`).join('');

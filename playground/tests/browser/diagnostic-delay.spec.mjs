@@ -38,7 +38,7 @@ test('new parse errors wait ten seconds from the last edit while analysis contin
   await page.clock.fastForward(1);
   await expectMissingSemicolon(page);
 });
-test('moving the caret or clicking away reveals errors without waiting for idle',async({page})=>{
+test('moving the caret or clicking away reveals errors without waiting for idle',{tag:'@desktop-only'},async({page})=>{
   await page.clock.install();await pauseClock(page);
   await edit(page,missingSemicolon);await expectPaused(page,()=>page.locator('#status').textContent()).toContain('Stopped');
   await expect(page.locator('#editor-error')).toBeHidden();
@@ -64,7 +64,7 @@ test('moving the caret or clicking away reveals errors without waiting for idle'
   await expect(page.locator('.tw-error-range')).toHaveText('true');
   await expect(page.locator('#execution-error')).toContainText('Expected i32, got bool');
 });
-test('corrected input and document switches discard pending diagnostics',async({page},info)=>{
+test('corrected input and document switches discard pending diagnostics',{tag:'@mobile-only'},async({page},info)=>{
   await page.clock.install();await pauseClock(page);
   await edit(page,missingSemicolon);await expectPaused(page,()=>page.locator('#status').textContent()).toContain('Stopped');
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);

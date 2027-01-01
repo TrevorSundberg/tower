@@ -35,7 +35,8 @@ export async function expectBackendReceipts(page) {
     receipts['#'+backend+'-output'] = receipt;
     const seen = await pane.locator('mark.stdout-change').evaluateAll(marks => marks.map(mark => Number(mark.dataset.occurrence)));
     const writes = backend === 'fast' ? receipt.effects : receipt.outputChanges;
-    for (const occurrence of seen) expect(writes).toContainEqual(expect.objectContaining({stream:1,occurrence}));
+    const known = new Set(writes.filter(write => write.stream === 1).map(write => write.occurrence));
+    expect(seen.filter(occurrence => !known.has(occurrence))).toEqual([]);
   }
   return receipts;
 }

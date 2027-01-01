@@ -10,7 +10,9 @@
 import {fileURLToPath} from 'node:url';
 import path from 'node:path';
 
-const webgpu = ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--autoplay-policy=no-user-gesture-required'];
+const common = ['--enable-unsafe-webgpu', '--enable-webgpu-developer-features', '--autoplay-policy=no-user-gesture-required',
+  // The pages of a site share a process, and with it the WebAssembly that it has compiled. See shared-context.mjs.
+  '--process-per-site'];
 const linux = process.platform === 'linux';
 const card = {
   // Native Vulkan for WebGPU and for the canvas. The offscreen compositor needs no X display or window surface.
@@ -23,9 +25,9 @@ const flags = {
   hardware: card,
   'low-power': [...card, '--force_low_power_gpu', '--use-webgpu-power-preference=force-low-power'],
   'high-performance': [...card, '--force_high_performance_gpu', '--use-webgpu-power-preference=force-high-performance'],
-  // Chromium's own SwiftShader for WebGPU, WebGL and the compositor. Without
-  // --use-vulkan the compositor cannot hold a canvas picture of WebGPU, and the page loses its device.
-  software: ['--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader',
+  // Chromium's own SwiftShader for WebGPU and WebGL. The page itself is drawn without it, because that would take
+  // half of the time of a test. Without --use-vulkan a page on Linux loses its device.
+  software: ['--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader', '--disable-gpu-compositing',
     ...linux ? ['--enable-features=Vulkan', '--use-vulkan=swiftshader'] : []],
 };
 
@@ -39,7 +41,7 @@ export const softwareAdapter = () => kind() === 'software';
 export function browserOptions(adapter = kind(), channel = process.env.TOWER_BROWSER_CHANNEL) {
   if (!flags[adapter]) throw Error('TOWER_BROWSER_ADAPTER has no value ' + adapter);
   const executablePath = channel ? undefined : process.env.TOWER_BROWSER;
-  return {channel:channel || undefined, launchOptions:{timeout:0, args:[...webgpu, ...flags[adapter]], ...executablePath && {executablePath}}};
+  return {channel:channel || undefined, launchOptions:{timeout:0, args:[...common, ...flags[adapter]], ...executablePath && {executablePath}}};
 }
 
 async function adapterInfo(chromium, browserChannel, adapter, extraArgs = []) {

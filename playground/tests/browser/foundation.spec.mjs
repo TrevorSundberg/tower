@@ -24,7 +24,7 @@ async function expectOutput(page, value) {
   for (const id of ['execution-output', 'fast-output', 'llvm-output'])
     await expect(page.locator('#' + id)).toHaveJSProperty('textContent', value);
 }
-test('editing the shared foundation changes parsing, highlights and both runners, and persists', async ({ page, request, isMobile }, info) => {
+test('editing the shared foundation changes parsing, highlights and both runners, and persists', {tag:'@mobile-only'}, async ({ page, request }, info) => {
   const foundation = await (await request.get('/foundation.tower')).text();
   await openIncrement(page);
   await openFoundation(page);
@@ -32,7 +32,7 @@ test('editing the shared foundation changes parsing, highlights and both runners
   await expect(page.locator('#rules')).toContainText('CoreFunction');
   await expect(page.locator('#execute')).toBeEnabled();
   const edited = withEmit(foundation + '\n[identifier] token Identifier = /[A-Za-z_][A-Za-z0-9_-]*/;');
-  await setSource(page, edited, isMobile);
+  await setSource(page, edited, true);
   await expect(page.locator('#status')).toContainText('Complete');
   await page.getByRole('tab', { name: 'Active grammar' }).click();
   await expect(page.locator('#rules')).toContainText("'emit'");

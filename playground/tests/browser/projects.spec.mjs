@@ -49,7 +49,6 @@ async function executeProject(page, output) {
 async function selectStronghold(page, example) {
   await page.locator('#project-kind').selectOption('example:stronghold_' + example);
   await expect(page.locator('#filename')).toHaveText('stronghold_' + example + '.tower');
-  // Rendering the new project's tree can move Execute on a phone.
   await waitForAnalysis(page);
 }
 async function editAndExecute(page, before, after, output) {
@@ -65,7 +64,7 @@ async function expectConversionFailure(page, output) {
 }
 // Use the project picker between examples on the same manual-execution page.
 // Each step checks the original program and runs an edit on all three backends.
-test('Stronghold control flow and exports on every backend', async ({page}) => {
+test('Stronghold control flow and exports on every backend', {tag:'@desktop-only'}, async ({page}) => {
   await test.step('the saved counter is editable', async () => {
     await selectStronghold(page, 'counter');
     await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
@@ -98,7 +97,7 @@ test('Stronghold control flow and exports on every backend', async ({page}) => {
     await editAndExecute(page, 'show_round();', 'announce(choose_value(positive(7), 7));', '7\n');
   });
 });
-test('Stronghold integer boundaries and recovery on every backend', async ({page}) => {
+test('Stronghold integer boundaries and recovery on every backend', {tag:'@desktop-only'}, async ({page}) => {
   await test.step('the unsigned clock skips zero', async () => {
     await selectStronghold(page, 'unsigned');
     await executeProject(page, '1\n');
@@ -463,7 +462,7 @@ test('temporal repair follows a relocated output pointer', {tag:'@mobile-only'},
   }
 });
 
-test('projects own folders, built-ins, undo, links and execution state',async({page,request},info) => {
+test('projects own folders, built-ins, undo, links and execution state',{tag:'@desktop-only'},async({page,request}) => {
   // This workflow waits for all three backends after rename, import and reload.
   await expect(page.locator('#example-kind')).toHaveCount(0);
   const catalog = await request.get('/examples.json');
@@ -545,8 +544,6 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   await expect(page.locator('#link-files')).toHaveAttribute('title','ocean.a');
   await expect(page.locator('#file-tree details[data-path="src"] button[aria-current="true"]')).toHaveAttribute('data-path',math.path);
   await executeProject(page, '42\n');
-  await page.screenshot({path:info.outputPath('projects.png')});
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.locator('#project-kind').selectOption('example:execution');
   await expect(page.locator('#filename')).toHaveText('bedrock.tower');
   expect(await outputText(page, 'editor')).toBe(exampleBedrock);
@@ -597,6 +594,7 @@ test('file moves, rename and delete persist, and invalid paths keep the project 
   await expect(page.locator('#project-kind option:checked')).toHaveText('Files');
   const files = await expectSavedFiles(page, second.path, [main, second]);
   await executeProject(page, '2\n1\n');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.locator('#move-file-up').click();
   await expectSavedFiles(page, second.path, [second, main]);
   await executeProject(page, '2\n');

@@ -10,7 +10,7 @@ test.describe.configure({lock:'graphics-adapter'});
 
 const fixture = new URL('../../../scaffolding/tests/gpu_timestamps/timed_indirect.tower', import.meta.url);
 
-test('the indirect example reports ordered GPU timestamps around its passes', {tag:'@desktop-only'}, async ({page, context}, info) => {
+test('the indirect example reports ordered GPU timestamps around its passes', {tag:['@desktop-only', '@every-card']}, async ({page, context}, info) => {
   await installArchivedCatalog(context);
   await page.goto('/playground/');
   await expect(page.locator('#status')).toContainText('Complete');

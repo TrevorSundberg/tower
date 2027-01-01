@@ -104,10 +104,9 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
         expect(marks).toEqual(reply.stream.outputChanges.map(({outputStart,outputEnd,occurrence}) =>
           ({text:stdout.slice(outputStart,outputEnd),occurrence})));
         const sourceBytes = Buffer.from(source);
-        for (const {site} of [...reply.stream.outputChanges,...reply.stream.stdoutRemovals.flatMap(group => group.effects ?? [group])]) {
-          expect(site?.file).toBe('main.tower');
-          expect(sourceBytes.subarray(site.start,site.end).toString()).toMatch(/^platform_write\(1, &(byte|digit), 1\)$/);
-        }
+        const sites = [...reply.stream.outputChanges,...reply.stream.stdoutRemovals.flatMap(group => group.effects ?? [group])]
+          .map(({site}) => site?.file+': '+sourceBytes.subarray(site?.start,site?.end));
+        expect(sites.filter(site => !/^main\.tower: platform_write\(1, &(byte|digit), 1\)$/.test(site))).toEqual([]);
       }
     }
     await expect(page.locator('#execution-status')).toHaveText(/Finished.*backends match/);
@@ -172,11 +171,10 @@ test('regular Graph execution repairs stdin and preserves guest state', {tag:'@d
         `Previous stdout bytes [${r.start}, ${r.end})`,
         (r.effects ?? [r]).map(effect => effect.occurrence).filter(id => id !== undefined).join(' ')]));
     const write = Buffer.byteLength(source.slice(0, source.indexOf('platform_write(1,')));
-    for (const change of stream.outputChanges ?? []) {
-      expect(change.site).toMatchObject({file:'main.tower', start:write});
-      expect(trace.calls).toContainEqual(expect.objectContaining({id:change.id, name:'platform_write',
-        outputStart:change.outputStart, outputEnd:change.outputEnd}));
-    }
+    const written = stream.outputChanges ?? [], calls = new Map(trace.calls.map(call => [call.id, call]));
+    expect(written.map(change => change.site)).toMatchObject(written.map(() => ({file:'main.tower', start:write})));
+    expect(written.map(change => calls.get(change.id))).toMatchObject(written.map(({outputStart,outputEnd}) =>
+      ({name:'platform_write',outputStart,outputEnd})));
     await expect(output.locator('mark.stdout-change')).toHaveText(ranges.map(([a,b]) => stdout.slice(a,b)));
     if (removal) {
       expect(stream.stdoutRemoval).toMatchObject(removal);
@@ -461,9 +459,8 @@ test('blank project attributes short and clipped Base64 removals to the previous
       expect(receipt).toMatchObject({mode,executionMode});
       const now = layout(receipt.effects,output.length);
       checkWriteSites(receipt.outputChanges);
-      for (const change of receipt.outputChanges) {
-        expect(change.occurrence).toBe(now.writes[now.owner[change.outputStart]].occurrence);
-      }
+      expect(receipt.outputChanges.map(change => change.occurrence)).toEqual(
+        receipt.outputChanges.map(change => now.writes[now.owner[change.outputStart]].occurrence));
       if (previous) expect(receipt.previousRevision).toBe(previous);
       await page.getByLabel('Trace backend').selectOption(backend);
       // Read the worker trace and the visible editor in one turn. Only
@@ -536,7 +533,7 @@ test('blank project attributes short and clipped Base64 removals to the previous
         expect(retired.map(({start,end,occurrence,ordinal}) => [start,end,occurrence,ordinal])).toEqual(
           oldWrites.map(({start,end,occurrence,index}) => [start,end,occurrence,index]));
         checkWriteSites(retired);
-        for (const effect of retired) expect(live.has(effect.occurrence)).toBe(false);
+        expect(retired.filter(effect => live.has(effect.occurrence))).toEqual([]);
         const badge = badges.nth(i);
         await expect(badge).toHaveText(`${end-start} bytes removed${removals.length > 1 ? ` [${start}, ${end})` : ''} · "${preview}"${clipped ? '…' : ''}`);
         await expect(badge).toHaveAttribute('title',`Previous stdout bytes [${start}, ${end})`);
