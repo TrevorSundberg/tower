@@ -14,6 +14,10 @@ freebsd	lib/msun/src/k_cos.c	one	15.2.0	d36941e0ff27e8d1
 freebsd	lib/msun/src/k_sin.c	(c)	15.2.0	1993 by Sun Microsystems, Inc
 freebsd	lib/msun/src/k_sin.c	__kernel_sin	15.2.0	1f4206e4378e5dbb
 freebsd	lib/msun/src/k_sin.c	half	15.2.0	b4ad1ccdee1b22c3
+go	src/cmd/compile/internal/ssa/loopbce.go	findIndVar	1.27.5	edb6618fb751cae0
+go	src/cmd/compile/internal/ssa/prove.go	factsTable.checkpoint	1.27.5	ffd7aa443aab726d
+go	src/cmd/compile/internal/ssa/prove.go	factsTable.restore	1.27.5	5f22c40e76255965
+go	src/cmd/compile/internal/ssa/prove.go	prove	1.27.5	f87d32bb2374c55b
 llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	FakeStack::AddrIsInFakeStack	23.1.8	6d3b4cf2a7192bab
 llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	FakeStack::Allocate	23.1.8	b9b6b44a40c4b877
 llvm	compiler-rt/lib/asan/asan_fake_stack.cpp	OnFree	23.1.8	1798f7169ec36fcb
@@ -150,6 +154,8 @@ llvm	llvm/lib/Transforms/Instrumentation/AddressSanitizer.cpp	ModuleAddressSanit
 llvm	llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp	ThreadSanitizer::chooseInstructionsToInstrument	23.1.8	c21d3983d48b8946
 llvm	llvm/lib/Transforms/Instrumentation/ThreadSanitizer.cpp	ThreadSanitizer::initialize	23.1.8	43860b4c68fd8e3c
 llvm	llvm/lib/Transforms/Utils/ASanStackFrameLayout.cpp	ComputeASanStackFrameDescription	23.1.8	0d19f71c49dc7235
+llvm	mlir/lib/Interfaces/Utils/InferIntRangeCommon.cpp	mlir::intrange::inferRemS	23.1.8	19547dde8fb8628d
+llvm	mlir/lib/Interfaces/Utils/InferIntRangeCommon.cpp	mlir::intrange::inferRemU	23.1.8	36ccc21f9589e6aa
 pcg-c	include/pcg_variants.h	(c)	2019-07-18	2014-2019 Melissa O'Neill <oneill@pcg-random.org>, and the PCG Project contributors
 pcg-c	include/pcg_variants.h	PCG_DEFAULT_MULTIPLIER_64	2019-07-18	406742fe051c576e
 pcg-c	include/pcg_variants.h	pcg_output_xsh_rr_64_32	2019-07-18	068e98e166b1ac54

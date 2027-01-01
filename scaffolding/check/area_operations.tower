@@ -20,4 +20,5 @@ fn area_operations(check: Check*): void {
     checked_program(check, "memory", "operations/damage", "operations/damage core/utf8 core/memory");
     step(check, {name: "operations/changed functions", run: "{build}/memory/operations/damage{exe} 500", shows: "Every answer is right.", ..default});
     native_tests(check, "operations/scalar_arithmetic", "compiler/scalar_arithmetic_test.tower", 5, "{texts}");
+    native_tests(check, "operations/operation_ranges", "compiler/operation_ranges_test.tower", 9, "{texts}");
 }
