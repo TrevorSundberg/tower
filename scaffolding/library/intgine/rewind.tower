@@ -26,6 +26,9 @@ struct IntgineRewind {
     // Native allocation wrappers supply their unwrapped entry points.
     allocate: function(void*,usize,usize);
     release: function(void,void*);
+    // Optional memcmp. Set before allocating and keep fixed for the lifetime
+    // of this history. Writers must leave all bytes defined, including padding.
+    compare: function(i32,u8*,u8*,usize);
 }
 
 fn intgine_rewind_open(h: IntgineRewind*, copies: i32): bool {
@@ -70,6 +73,8 @@ fn intgine_rewind_allocate(h: IntgineRewind*, count: usize, width: usize): void*
     if raw == null { return null; }
     var b = bits(IntgineRewindBlock*,raw);
     *b = {size:size,..default};
+    // Rebuilding an image can compare any byte, including spare capacity.
+    if h.compare != null && size != 0 { fill(bits(u8*,b+1),0,size); }
     rewind_link(h,b);
     return bits(void*,b+1);
 }
@@ -96,9 +101,13 @@ fn intgine_rewind_resize(h: IntgineRewind*, address: void*, count: usize, width:
     return data;
 }
 
-fn rewind_release_image(h: IntgineRewind*, image: IntgineRewindImage*): void {
+fn rewind_drop_blocks(h: IntgineRewind*, image: IntgineRewindImage*): void {
     for (var i: usize = 0; i < image.blocks.length; ++i) { rewind_drop(h,image.blocks.data[i]); }
     image.blocks.length = 0;
+}
+
+fn rewind_release_image(h: IntgineRewind*, image: IntgineRewindImage*): void {
+    rewind_drop_blocks(h,image);
     image.bytes.length = 0;
 }
 
@@ -116,12 +125,26 @@ fn intgine_rewind_save(h: IntgineRewind*, frame: i32): bool {
     if slot == h.images.length && vector_extend(&h.images) == null { return false; }
     var image = &h.images.data[slot];
     if !vector_reserve(&image.blocks,h.count) || !vector_reserve(&image.bytes,h.size) { return false; }
-    if frame-h.first == h.capacity { ++h.first; }
-    rewind_release_image(h,image);
+    if frame-h.first == h.capacity {
+        ++h.first;
+        rewind_release_image(h,image);
+    }
+    // Only a discarded suffix retains bytes for this tick. New and
+    // retired slots have no prefix to compare during ordinary play.
+    var prior = h.compare == null ? 0 : image.bytes.length;
+    image.bytes.length = 0;
     for (var b = h.head; b != null; b = b.next) {
         ++b.references;
         image.blocks.data[image.blocks.length++] = b;
-        if b.size != 0 { copy(image.bytes.data+image.bytes.length,bits(u8*,b+1),b.size); }
+        if b.size != 0 {
+            var target = image.bytes.data+image.bytes.length;
+            var source = bits(u8*,b+1);
+            // Every image still owns all of its bytes. Compare only a complete,
+            // previously written span, regardless of changes to block order.
+            if b.size < 1024 || image.bytes.length+b.size > prior || h.compare(target,source,b.size) != 0 {
+                copy(target,source,b.size);
+            }
+        }
         image.bytes.length += b.size;
     }
     ++h.end;
@@ -143,7 +166,8 @@ fn intgine_rewind_restore(h: IntgineRewind*, frame: i32): bool {
     }
     while h.end > frame {
         --h.end;
-        rewind_release_image(h,&h.images.data[h.end%h.capacity]);
+        // The bytes can be reused, but no discarded pointer may stay pinned.
+        rewind_drop_blocks(h,&h.images.data[h.end%h.capacity]);
     }
     return true;
 }

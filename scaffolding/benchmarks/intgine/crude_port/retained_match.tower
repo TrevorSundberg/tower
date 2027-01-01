@@ -25,6 +25,7 @@ import ...host.memory;
 import ...host.work_linked_thread;
 import ...library.intgine.runtime_bridge_compat;
 import ...library.intgine.rewind;
+import ...library.libc as libc;
 import ...library.intgine.simulation_entities;
 import ...library.intgine.simulation_limits;
 import ...library.work_pool;
@@ -145,6 +146,7 @@ export fn intgine_retained_open_v2(data: u8*, size: u32, workers: u32, delay: i3
         if owner.assets == null || w.copies.gate == null || !intgine_rewind_open(history,copies) { return 0; }
         history.allocate = __real_tower_allocate;
         history.release = __real_tower_deallocate;
+        history.compare = libc.memcmp;
         bind_match_copies(&w.copies);
         var loaded = load_retained(owner, &start, header, input.data, convert(usize, workers));
         unbind_match_copies();

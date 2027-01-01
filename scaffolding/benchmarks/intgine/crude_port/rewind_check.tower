@@ -1,4 +1,5 @@
 import tower;
+import ...library.byte_span;
 import ...library.intgine.rewind;
 import retained_history;
 import runtime_input_types;
@@ -45,3 +46,58 @@ var h: IntgineRewind = default;
 if !intgine_rewind_open_default(&h) || h.capacity != IntgineRewindCopies ||
     h.images.length != 0 { trap("Wrong copy default",1); }
 intgine_rewind_close(&h);
+
+var rewind_comparisons: i32 = 0;
+fn compare_rewind_blocks(left: u8*, right: u8*, size: usize): i32 {
+    ++rewind_comparisons;
+    return bytes_equal(left,right,size) ? 0 : 1;
+}
+fn allocate_dirty_block(count: usize, width: usize): void* {
+    var data = alloc(u8,count*width);
+    if data != null { fill(data,99,count*width); }
+    return data;
+}
+
+// Rebuild two discarded images. One is unchanged, the other differs only
+// at the very end of its second block. Both must outlive later writes.
+fn check_large_rewind(): void {
+    var history: IntgineRewind = default;
+    if !intgine_rewind_open(&history,2) { trap("Cannot open large rewind",1); }
+    defer intgine_rewind_close(&history);
+    history.allocate = allocate_dirty_block;
+    history.compare = compare_rewind_blocks;
+    var tail = bits(u8*,intgine_rewind_allocate(&history,2048,1));
+    var head = bits(u8*,intgine_rewind_allocate(&history,2048,1));
+    if tail == null || head == null { trap("Cannot allocate rewind blocks",1); }
+    if head[0] != 0 || tail[2047] != 0 { trap("Uninitialized rewind capacity",1); }
+    fill(head,11,2048);
+    fill(tail,22,2048);
+    if !intgine_rewind_save(&history,0) || !intgine_rewind_save(&history,1) ||
+        !intgine_rewind_restore(&history,0) || !intgine_rewind_save(&history,0) {
+        trap("Cannot rebuild large prefix",1);
+    }
+    if rewind_comparisons != 2 { trap("Expected two previously saved spans",1); }
+    tail[2047] = 33;
+    if !intgine_rewind_save(&history,1) { trap("Cannot save changed tail",1); }
+    head[0] = 44;
+    tail[2047] = 55;
+    if !intgine_rewind_restore(&history,1) || head[0] != 11 || tail[2047] != 33 ||
+        !intgine_rewind_restore(&history,0) || head[0] != 11 || tail[2047] != 22 {
+        trap("Large images lost independent contents",1);
+    }
+    // Shift both spans and grow beyond the old image during the next replay.
+    intgine_rewind_free(&history,head);
+    var front = bits(u8*,intgine_rewind_allocate(&history,2049,1));
+    if front == null { trap("Cannot grow rewind image",1); }
+    fill(front,11,2049);
+    tail[2047] = 66;
+    if !intgine_rewind_save(&history,0) { trap("Cannot replace large blocks",1); }
+    if rewind_comparisons != 5 { trap("Compared past the discarded image",1); }
+    front[2048] = 77;
+    tail[2047] = 88;
+    if !intgine_rewind_restore(&history,0) || history.count != 2 ||
+        front[2048] != 11 || tail[0] != 22 || tail[2047] != 66 {
+        trap("Rebuilt image retained displaced bytes",1);
+    }
+}
+check_large_rewind();
