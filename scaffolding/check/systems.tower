@@ -21,10 +21,10 @@ import values;
 // a run on one computer does not show that the check starts on another one. This makes the table
 // of every system, runs nothing, and says what is wrong with it there.
 //
-//     {table} do systems STATE FOLDER
+//     {table} do systems STATE FILES FOLDER
 //
-// STATE is the folder of the check. FOLDER has the lists of parity.tower: the steps that they name
-// have to be in every table.
+// STATE is the folder of the check, and FILES is {repo}. FOLDER has the lists of parity.tower: the
+// steps that they name have to be in every table.
 
 // Adds what the engine would refuse to check.faults. `tree` has the names of the files under test.
 fn table_faults(check: Check*, tree: Files*): void {
@@ -35,10 +35,10 @@ fn table_faults(check: Check*, tree: Files*): void {
 }
 
 // The tables of all systems. `rows` adds the rows to one that has the values of its system.
-fn every_system(state: u8*, lists: u8*, rows: function(void, Check*), report: TextBuilder*): bool {
+fn every_system(state: u8*, repo: u8*, lists: u8*, rows: function(void, Check*), report: TextBuilder*): bool {
     var here: Check = default; this_system(&here);
     var cache = cache_folder(here.system) ?? return false;
-    var tree: Files = {repo: plain_text(state, "/files/"), ..default}; var listing: ByteBuffer = default;
+    var tree: Files = {repo: plain_text(repo, "/"), ..default}; var listing: ByteBuffer = default;
     // Git's list of the files under test. What its tree is called doesn't matter here.
     if file_read_all(plain_text(state, "/git/listing"), 1 << 30, &listing) != 0 || !read_tree(&tree, &listing, "0000000000000000000000000000000000000000") {
         report.text("There are no files under test\n");
@@ -51,6 +51,7 @@ fn every_system(state: u8*, lists: u8*, rows: function(void, Check*), report: Te
         var check: Check = {used: here.used, arm64: span_ends_with(*name, "arm64"), system: span_starts_with(*name, "windows")
             ? CheckSystem.Windows : span_starts_with(*name, "linux") ? CheckSystem.Linux : CheckSystem.MacOS, ..default};
         system_values(&check, state, cache);
+        set(&check, "repo", repo); set(&check, "scaffolding", "{repo}/scaffolding");
         first_compiler(&check);
         // Some systems have none yet. The check cannot start there, but the table has to be ready.
         var ready = check.faults.length == 0 && (check.steps.length != 0 || file_exists(value_of(&check, "first")));

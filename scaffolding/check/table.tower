@@ -34,7 +34,7 @@ import values;
 //
 // The same for the lists in one folder.
 //
-//     {table} do systems STATE FOLDER
+//     {table} do systems STATE FILES FOLDER
 //
 // Would the check start on every other system too? systems.tower explains that.
 //
@@ -73,7 +73,7 @@ fn find_forgotten_tests(words: vector(u8*)*): i32 {
 }
 fn look_at_every_system(words: vector(u8*)*): i32 {
     var report: TextBuilder = default; defer report.dispose();
-    var fine = every_system(words.data[2], words.data[3], all_rows, &report);
+    var fine = every_system(words.data[2], words.data[3], words.data[4], all_rows, &report);
     say_bytes(report.buffer.data, report.buffer.length);
     return fine ? 0 : 1;
 }
@@ -101,7 +101,7 @@ fn try_odd_folders(files: u8*): i32 {
     return 0;
 }
 fn table_usage(): i32 {
-    program_print("Usage: table STATE, table do parity FOLDER [--all] [--unfinished], table do tested STATE INPUT..., table do tested-lists LISTS SOURCES INPUT..., table do systems STATE FOLDER, or table do odd-folders FILES");
+    program_print("Usage: table STATE, table do parity FOLDER [--all] [--unfinished], table do tested STATE INPUT..., table do tested-lists LISTS SOURCES INPUT..., table do systems STATE FILES FOLDER, or table do odd-folders FILES");
     return 2;
 }
 fn table_main(): i32 {
@@ -113,7 +113,7 @@ fn table_main(): i32 {
         var rest: vector(u8*) = {data: words.data + 1, length: words.length - 1, ..default};
         return tested_by_lists(&rest);
     }
-    if words.length == 4 && words.data[0] == "do" && words.data[1] == "systems" { return look_at_every_system(&words); }
+    if words.length == 5 && words.data[0] == "do" && words.data[1] == "systems" { return look_at_every_system(&words); }
     if words.length == 3 && words.data[0] == "do" && words.data[1] == "odd-folders" { return try_odd_folders(words.data[2]); }
     if words.length != 1 { return table_usage(); }
     var check: Check = default; var rows: Rows = default;
