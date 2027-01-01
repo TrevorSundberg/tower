@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// A measured grid and a later sibling in a column with no assigned width.
+// A measured grid and a sibling in columns with automatic and definite widths.
 // Cross the same retained edit sequence with both responsive and constant labels.
 import tower;
 import oracle;
@@ -22,11 +22,14 @@ struct Stats {
 struct Seen {
     tree: FlexTree*; refs: ReferenceNode**; c: Comparison*;
     frames: FlexNode[96]; local: Trace; native: Trace;
-    constant: bool; detail: bool; extra: f32; directions: usize;
+    constant: bool; detail: bool; responsive: bool; extra: f32; directions: usize;
 }
 
-fn label_width(p: Seen*, direction: FlexDirection): f32 {
+fn label_width(p: Seen*, direction: FlexDirection, placed: bool): f32 {
     var value: f32 = p.constant ? 19 : (direction == FlexDirection.Inherit ? 12 : 24);
+    // The first query can see a sibling before alignment. A later
+    // query lets its live position affect this label's measured width.
+    if p.responsive && placed { value += 5; }
     return value + p.extra;
 }
 
@@ -34,7 +37,8 @@ fn local_size(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
     var p = bits(Seen*, context);
     if p.local.count >= countof(p.frames) / 4 { trap("Unanticipated measurement count", 0); }
     for (var i: usize = 0; i < 4; i++) { p.frames[4 * p.local.count + i] = p.tree.nodes[i]; }
-    p.local.intrinsic.width = label_width(p, p.tree.nodes[3].layout.direction);
+    var peer = &p.tree.nodes[3].layout;
+    p.local.intrinsic.width = label_width(p, peer.direction, peer.position.left > 0 || peer.position.right > 0);
     return trace_measure(bits(usize, &p.local), x, y);
 }
 
@@ -53,16 +57,21 @@ fn yoga_size(node: ReferenceNode*, x: f32, xm: u32, y: f32, ym: u32): f64 {
         }
         compare_nodes(&copy, p.refs, p.c, false);
     }
-    p.native.intrinsic.width = label_width(p, direction);
+    p.native.intrinsic.width = label_width(p, direction, YGNodeLayoutGetLeft(p.refs[4]) > 0 ||
+        YGNodeLayoutGetRight(p.refs[4]) > 0);
     var size = trace_measure(bits(usize, &p.native), { mode: convert(FlexMode, xm), value: x },
         { mode: convert(FlexMode, ym), value: y });
     return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
 }
 
-fn history(seed: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool): void {
+fn history(serial: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool, lines: bool, margins: bool): void {
+    var seed = (serial - 1) % 16544 + 1;
     // After the first 16,384 seeds, isolate a leading peer, overlapping
     // grid margins, the same peer with a fractional end margin, and
     // a definite-width column distributing extra space across lines.
+    var options: FlexAlign[6] = { FlexAlign.Between, FlexAlign.Around,
+        FlexAlign.Evenly, FlexAlign.Center, FlexAlign.End, FlexAlign.Start };
+    var variant = (seed - 1) % 2048;
     var fractional = seed > 16464 && seed <= 16512;
     var stretch = seed > 16512;
     var source = fractional ? seed - 80 : stretch ? seed - 16512 : seed;
@@ -72,6 +81,7 @@ fn history(seed: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool
     var overlap = key >= 16432;
     if leading { key = 2048 + key % 8 + ((key / 8) % 2) * 8192; }
     if overlap { key = (key - 16432) % 16 + (((key - 16432) / 16) % 2) * 8192; }
+    if lines { key = (variant % 16) + ((variant / 16) % 2) * 8192; }
     var fixed = (key & 1) != 0;
     var rtl = (key & 2) != 0;
     var mode = (key / 64) % 4;
@@ -130,11 +140,32 @@ fn history(seed: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool
         flex_set(&grid.margin, FlexEdge.Left, flex_points(4));
         flex_set(&grid.margin, FlexEdge.Start, flex_points(2));
     }
+    if lines {
+        parent.content = options[(seed - 1) / 2048];
+        if (variant & 64) != 0 { grid.width = flex_points(24); }
+        if (variant & 128) != 0 { parent.row_gap = flex_points(1.5); }
+        if (variant & 256) != 0 { parent.column_gap = flex_points(2.25); }
+        if (variant & 512) != 0 {
+            sibling.width = flex_points(10);
+            sibling.align = FlexAlign.End;
+        }
+        if (variant & 1024) != 0 {
+            flex_set(&grid.padding, FlexEdge.Top, flex_points(1.25));
+            flex_set(&grid.margin, FlexEdge.End, flex_points(2.5));
+        }
+    }
+    if margins {
+        // Repeat each history with one or both auto margins on either box.
+        var group = (serial - 1) / 16544;
+        var edges = group < 3 ? &grid.margin : &sibling.margin;
+        if group % 3 != 1 { flex_set(edges, FlexEdge.Start, flex_auto()); }
+        if group % 3 != 0 { flex_set(edges, FlexEdge.End, flex_auto()); }
+    }
     // One silent comparison sentinel suppresses the per-field printer in
     // batch mode. All counters below use changes from the start of each phase.
-    var c: Comparison = { name: constant ? "constant" : "adaptive", seed: seed,
+    var c: Comparison = { name: constant ? "constant" : "adaptive", seed: serial,
         errors: detail ? 0 : 1, verbose: detail, ..default };
-    var p: Seen = { tree: &tree, c: &c, constant: constant, detail: detail, ..default };
+    var p: Seen = { tree: &tree, c: &c, constant: constant, responsive: lines, detail: detail, ..default };
     p.local.intrinsic.height = 20;
     p.local.response = Response.Fixed;
     p.native = p.local;
@@ -151,7 +182,8 @@ fn history(seed: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool
     }
     if repeated {
         var duplicate: usize = (key & 8) != 0 ? 2 : 4;
-        var ids: usize[3] = { leading ? 4 : 2, leading ? 2 : 4, duplicate };
+        var peer_first = leading || (lines && (variant & 32) != 0);
+        var ids: usize[3] = { peer_first ? 4 : 2, peer_first ? 2 : 4, duplicate };
         var linked: ReferenceNode*[3] = { refs[ids[0]], refs[ids[1]], refs[duplicate] };
         if !flex_set_children(&tree, 1, &ids[0], 3) { trap("Cannot repeat", 0); }
         YGNodeSetChildren(refs[1], &linked[0], 3);
@@ -191,7 +223,7 @@ fn history(seed: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool
         var last = c.errors;
         var old_direction = p.directions;
         c.pass = step * 100 + 10;
-        var available: f32 = stretch ? (step == 1 || step == 2 ? 120 : 100) : FlexUndefined;
+        var available: f32 = stretch || lines ? (step == 1 || step == 2 ? 120 : 100) : FlexUndefined;
         flex_layout(&tree, 1, available, height, direction);
         YGNodeCalculateLayout(refs[1], available, height, convert(u32, direction));
         total.during += c.errors - last;
@@ -217,7 +249,7 @@ fn history(seed: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool
         if !oracle_same_result(got, reference_width) { total.widths++; mask |= 32; }
         if detail {
             printf("WIDTH %s seed=%zu step=%zu calls=%zu %s got=%08x ref=%08x\n", c.name,
-                seed, step, p.native.count, "root", bits(u32, got), bits(u32, reference_width));
+                serial, step, p.native.count, "root", bits(u32, got), bits(u32, reference_width));
         }
         if c.errors != prior {
             if first == 8 { first = step; }
@@ -232,25 +264,27 @@ fn history(seed: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool
     total.visits += c.visits;
     if c.errors > start {
         total.failed++;
-        printf("%s %zu %zu %zu %s %u %u\n", "CASE", seed, first, mask, "fields",
+        printf("%s %zu %zu %zu %s %u %u\n", "CASE", serial, first, mask, "fields",
             convert(u32, c.errors - start), convert(u32, hits));
     }
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    var repeated = argc > 1 && strcmp(argv[1], "--repeat") == 0;
+    var lines = argc > 1 && strcmp(argv[1], "--lines") == 0;
+    var margins = argc > 1 && strcmp(argv[1], "--margins") == 0;
+    var repeated = margins || lines || (argc > 1 && strcmp(argv[1], "--repeat") == 0);
     var arg: i32 = repeated ? 2 : 1;
     if argc > arg + 1 { return 2; }
     var detail = argc > arg;
     var wrong = detail && strcmp(argv[arg], "--wrong") == 0;
-    var limit: usize = repeated ? 16544 : 8192;
+    var limit: usize = margins ? 99264 : lines ? 12288 : repeated ? 16544 : 8192;
     var first: usize = !detail ? 1 : wrong ? 2 : convert(usize, atoi(argv[arg]));
     var end: usize = detail ? first : limit;
     if first < 1 || first > limit { return 2; }
     var total: Stats = default;
-    for (var seed = first; seed <= end; seed++) { history(seed, &total, detail, wrong, repeated); }
+    for (var seed = first; seed <= end; seed++) { history(seed, &total, detail, wrong, repeated, lines, margins); }
     printf("TOTAL %s cases=%zu layouts=%zu visits=%zu %s failed=%u no-label=%u\n",
-        repeated ? "repeated" : "column", end - first + 1, total.layouts, total.visits, "histories",
+        margins ? "margins" : lines ? "lines" : repeated ? "repeated" : "column", end - first + 1, total.layouts, total.visits, "histories",
         convert(u32, total.failed), convert(u32, total.no_label));
     printf("TOTAL %s before=%zu during=%zu after=%zu %s offers=%u widths=%u\n",
         "errors", total.before, total.during, total.after, "fields", convert(u32, total.offers), convert(u32, total.widths));

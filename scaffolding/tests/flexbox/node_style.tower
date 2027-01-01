@@ -98,10 +98,6 @@ fn style_layout_args(c: StyleCase*, width: f32, height: f32, direction: FlexDire
     }
 }
 
-fn check_value(c: StyleCase*, value: FlexLength, reference: void*): void {
-    check_getter(c, flex_js_value(&c.host, value), reference);
-}
-
 fn check_getter(c: StyleCase*, actual: void*, reference: void*): void {
     var env = c.host.env;
     var names: void*;
@@ -115,6 +111,7 @@ fn check_getter(c: StyleCase*, actual: void*, reference: void*): void {
 
 fn computed_edges(env: void*, yoga: void*): void {
     var setters: u8*[3] = { "setMargin", "setPadding", "setBorder" };
+    var declared: u8*[3] = { "getMargin", "getPadding", "getBorder" };
     var getters: u8*[3] = { "getComputedMargin", "getComputedPadding", "getComputedBorder" };
     for (var i: usize = 0; i < sizeof(decltype(setters)) / sizeof(u8*); i++) {
         var c: StyleCase = default;
@@ -129,6 +126,9 @@ fn computed_edges(env: void*, yoga: void*): void {
         assert(flex_js_set_edge(&c.host, &c.styles[1], key, FlexEdge.Start, input), setters[i]);
         for (var turn = 0; turn < 2; turn++) {
             style_layout(&c, 100, 100, turn == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
+            // Direction changes which physical edge receives Start. The
+            // authored getters still expose only the original declaration.
+            declared_edges(&c, key, declared[i]);
             for (var side: u32 = 0; side <= convert(u32, FlexEdge.End); side++) {
                 var actual = flex_js_computed_edge(&c.host, c.nodes[0].layout, key, convert(FlexEdge, side));
                 var reference = one(env, c.refs[1], getters[i], number(env, convert(f64, side)));
@@ -361,7 +361,7 @@ fn signed_zero_history(env: void*, yoga: void*): void {
         one(env, c.refs[1], "setFlexBasis", inputs[i]);
         assert(flex_js_set_dimension(&c.host, &c.styles[1], FlexDimension.Basis, inputs[i]));
         var value = c.nodes[0].style.basis;
-        check_value(&c, value, no_args(env, c.refs[1], "getFlexBasis"));
+        check_getter(&c, flex_js_get_dimension(&c.host, &c.styles[1], FlexDimension.Basis), no_args(env, c.refs[1], "getFlexBasis"));
         if value.unit == FlexUnit.Percent { assert(bits(u32, value.value) == (i == 3 ? 0x80000000 : 0)); }
     }
 }
@@ -425,7 +425,7 @@ fn gap_history(env: void*, yoga: void*): void {
             assert(boolean(env, no_args(env, c.refs[1], "isDirty")) == c.nodes[0].dirty, "gutter invalidation");
             for (var k: u32 = 0; k < 3; k++) {
                 var native = one(env, c.refs[1], "getGap", number(env, convert(f64, k)));
-                check_value(&c, flex_js_gap(&c.styles[1], convert(FlexJsGutter, k)), native);
+                check_getter(&c, flex_js_get_gap(&c.host, &c.styles[1], convert(FlexJsGutter, k)), native);
             }
             style_layout(&c, 100, 80, FlexDirection.Ltr);
             style_layout(&c, 100, 80, FlexDirection.Rtl);
@@ -472,13 +472,23 @@ fn throwing_inputs(env: void*, yoga: void*, weak: void**): void {
         assert(!flex_js_set_dimension(&c.host, &c.styles[1], FlexDimension.Width, input));
         assert(equal(env, caught(&c.host, c.host.status), sentinel));
         assert(!c.nodes[0].dirty && !boolean(env, no_args(env, c.refs[1], "isDirty")));
-        check_value(&c, c.nodes[0].style.width, no_args(env, c.refs[1], "getWidth"));
+        check_getter(&c, flex_js_get_dimension(&c.host, &c.styles[1], FlexDimension.Width), no_args(env, c.refs[1], "getWidth"));
     }
     var retry = number(env, 65);
     one(env, c.refs[1], "setWidth", retry);
     assert(flex_js_set_dimension(&c.host, &c.styles[1], FlexDimension.Width, retry));
     style_layout(&c, 100, 80, FlexDirection.Ltr);
     assert(c.nodes[0].layout.size.width == 65);
+}
+
+fn declared_edges(c: StyleCase*, key: FlexEdgeProperty, getter: u8*): void {
+    var env = c.host.env;
+    for (var side: u32 = 0; side <= convert(u32, FlexEdge.All); side++) {
+        var actual = flex_js_get_edge(&c.host, &c.styles[1], key, convert(FlexEdge, side));
+        var reference = one(env, c.refs[1], getter, number(env, convert(f64, side)));
+        if key == FlexEdgeProperty.Border { assert(equal(env, actual, reference), getter); }
+        else { check_getter(c, actual, reference); }
+    }
 }
 
 fn compare_styles(env: void*, yoga: void*): void {

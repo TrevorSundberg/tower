@@ -1936,23 +1936,21 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         // The ordered column already issued the exact requests. Preserve
         // each identity's leading edge and cache until its final slot.
         var aligned_column = flow.align_column_slots && loose && node.item.auto_cross;
-        if aligned_column && track { measured_overflow = false; }
         node.item.loose = aligned_column && node.item.next != key;
         // A repeated child can move the alignment walk past a sibling.
         // Keep its first stretch if the walk never reached that slot.
-        var skipped = early_stretch && !row && parent.style.content == FlexAlign.Stretch &&
-            tree.order != null && tree.order.split && !tree.order.entries[node.item.next - 1].aligned;
+        var skipped = !row && tree.order != null && tree.order.split &&
+            !tree.order.entries[node.item.next - 1].aligned;
+        var keep_fit = skipped && early_stretch && parent.style.content == FlexAlign.Stretch;
         // A cache hit may retain an older request within float tolerance.
         // Avoid resubmitting it with the new request's exact bits.
-        var fitted = aligned_column || skipped || (ratio_stretch && tree.order != null && tree.order.split) ||
+        var fitted = aligned_column || keep_fit || (ratio_stretch && tree.order != null && tree.order.split) ||
             (node.item.fitted && !expanded) || (node.item.align == FlexAlign.Baseline &&
             node.visited && node.first == 0 && flex_same_size(requested, node.last_request));
         // An automatic margin defers stretch while fitting a line. A
         // wrapped line can still offer a different outer box afterwards.
-        if fitted && flow.wrap != FlexWrap.NoWrap && node.item.align == FlexAlign.Stretch &&
-            (!flow.align_column_slots || tree.order.entries[node.item.next - 1].aligned) &&
-            node.item.measure_cross && !node.item.auto_cross && !(node.style.ratio > 0) &&
-            (flex_auto_margin(node, !row, true) || flex_auto_margin(node, !row, false)) {
+        if fitted && flow.wrap != FlexWrap.NoWrap && !flow.align_column_slots && !skipped &&
+            flex_margin_stretch(node, row) {
             var main_size = flex_along(node.layout.raw, row);
             var outer = main_size + (row ? margins : flex_span(margin, true));
             if !flex_near(outer, main_size) || !flex_near(stretch_extent, flex_along(node.layout.raw, !row)) {
@@ -1991,7 +1989,8 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
             node.item.main == node.item.hypothetical || (!web && (!node.item.measured ||
                 (row && node.first != 0 && node.item.main > node.item.hypothetical))) || column_fit ||
             node.item.bounded_column);
-        if (size_only ? prior : node.layout.overflow) && !flex_fitted_ratio_overflow(tree, flow, node) {
+        if (size_only ? prior : node.layout.overflow) && !flex_fitted_ratio_overflow(tree, flow, node) &&
+            !(flow.align_column_slots && track && (aligned_column || flex_margin_stretch(node, false))) {
             parent.layout.overflow = true;
         }
         var main_start = cursor.position;
@@ -2062,7 +2061,9 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         if realign && !automatic && align == FlexAlign.End {
             cross_pos = aligned_start + shift + aligned_height - trail - cross;
         }
-        if repeated && !realign {
+        if flow.align_column_slots && preliminary {
+            cross_pos = flex_side(node.layout.position, cross_leading, false);
+        } else if repeated && !realign {
             cross_pos = flex_side(node.layout.position, cross_leading, false) + aligned_start + offset;
         }
         if align == FlexAlign.Baseline {
@@ -2435,8 +2436,27 @@ fn flex_loose_ratios(tree: FlexTree*, flow: FlexFlow*, line: FlexLine*): void {
     }
 }
 
+// Before redistributing wrapped lines, align each box within the
+// available cross size or, for a loose offer, the bounded natural line.
+fn flex_line_extent(parent: FlexNode*, flow: FlexFlow*, natural: f32, owner: f32): f32 {
+    if flow.exact_cross { return flow.cross; }
+    var frame = flex_frame(parent, !flow.row);
+    return flex_bound(parent, !flow.row, natural + frame, owner) - frame;
+}
+
+fn flex_line_offset(child: FlexNode*, flow: FlexFlow*, extent: f32): f32 {
+    var before = flex_auto_margin(child, !flow.row, flow.cross_reverse);
+    var after = flex_auto_margin(child, !flow.row, !flow.cross_reverse);
+    var align = child.item.align;
+    if !before && (after || align == FlexAlign.Start || align == FlexAlign.Stretch) { return 0; }
+    var size = align == FlexAlign.Baseline || child.item.fitted ? flex_along(child.layout.raw, !flow.row) : child.item.cross;
+    var room = extent - (size + flex_margin_span(child, !flow.row, flow.inner.width));
+    if before { return flex_max(0, room) / (after ? 2.0 : 1.0); }
+    return align == FlexAlign.Center ? room / 2 : room;
+}
+
 fn flex_wrap_natural(tree: FlexTree*, flow: FlexFlow*, line: FlexLine*, policy: u32,
-    prior: f32, inset: f32): void {
+    prior: f32, inset: f32, extent: f32): void {
     var cross: f32 = 0;
     var measured = false;
     for (var key = line.first; key != line.end; key = flex_order_item(tree, key).next) {
@@ -2469,14 +2489,15 @@ fn flex_wrap_natural(tree: FlexTree*, flow: FlexFlow*, line: FlexLine*, policy: 
             flex_compute_request(tree, id, flow.inner, query, flow.direction, caps, FlexReason.Flex);
             if flex_invalid_offer(tree) { return; }
             node.item.cross = flex_along(node.layout.raw, !flow.row);
-            // A later stretch can read the column offset before the
-            // line group is aligned or mirrored in the container.
-            if !flow.row && !flow.refit {
-                var pos = &node.layout.position;
-                if flow.cross_reverse { pos.right = pos.right + prior + inset; }
-                else { pos.left = pos.left + prior + inset; }
-            }
             measured = true;
+        }
+        // A later measurement can read any sibling. Each occurrence
+        // advances the same edge until the final line alignment.
+        if !flow.row && !flow.refit && !node.style.contents {
+            var start = node.item.auto_cross ? inset : inset + flex_line_offset(node, flow, extent);
+            var pos = &node.layout.position;
+            if flow.cross_reverse { pos.right = pos.right + prior + start; }
+            else { pos.left = pos.left + prior + start; }
         }
         cross = flex_max(cross, node.item.cross + flex_margin_span(node, !flow.row, flow.inner.width));
     }
@@ -2962,8 +2983,8 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
             line.cross = flex_max(line.cross, item.cross + margin);
             // The parent reads the grid during line fit. A later slot
             // on this line must not replace that sample after stretch.
-            if flow.align_column_slots && !flow.refit && item.auto_cross &&
-                child.layout.overflow && flex_track_grid(child) { parent.layout.overflow = true; }
+            if flow.align_column_slots && !flow.refit && child.layout.overflow && flex_track_grid(child) &&
+                (item.auto_cross || flex_margin_stretch(child, false)) { parent.layout.overflow = true; }
             // When everything fits, the initial stretch reserves the
             // offered space. A later intrinsic layout can be smaller.
             // Distributing lines uses the reservation in that case.
@@ -3002,6 +3023,14 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
     flex_order_item(tree, line.first).line_height = line.cross;
 }
 
+// An automatic margin allows layout during the fit. A wrapped
+// stretch still consumes the current dimensions at each aligned slot.
+fn flex_margin_stretch(child: FlexNode*, row: bool): bool {
+    return child.item.fitted && child.item.align == FlexAlign.Stretch &&
+        child.item.measure_cross && !child.item.auto_cross && !(child.style.ratio > 0) &&
+        (flex_auto_margin(child, !row, true) || flex_auto_margin(child, !row, false));
+}
+
 // A shared child keeps one layout across occurrences. Publish its
 // leading edge before a stretch can call a descendant's measure function.
 // Each visited slot starts with the preceding visit's measured height.
@@ -3022,7 +3051,7 @@ fn flex_align_column_slot(tree: FlexTree*, flow: FlexFlow*, id: usize, child: Fl
     } else if align != FlexAlign.Start && align != FlexAlign.Stretch { return; }
     if flow.cross_reverse { child.layout.position.right = edge; }
     else { child.layout.position.left = edge; }
-    if !child.item.loose || !child.item.auto_cross { return; }
+    if !(child.item.loose && child.item.auto_cross) && !flex_margin_stretch(child, false) { return; }
 
     // The column's outer height uses the cross-axis margin budget.
     // Grid layout also deducts this logical budget from the offered width.
@@ -3032,9 +3061,10 @@ fn flex_align_column_slot(tree: FlexTree*, flow: FlexFlow*, id: usize, child: Fl
     if flex_near(offered, child.layout.raw.width) && flex_near(outer, child.layout.raw.height) { return; }
     var debit = flex_ratio_layout_margin(tree, child, budget, flex_span(margin, true));
     var request = flex_size(false, outer - flex_span(margin, false), offered - debit);
+    var loose = child.item.loose;
     child.item.loose = false;
     flex_compute_request(tree, id, flow.inner, request, flow.direction, flow.inner, FlexReason.LineStretch);
-    child.item.loose = true;
+    child.item.loose = loose;
 }
 
 // Line collection advances by occurrence, while alignment reads the
@@ -3883,7 +3913,8 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
                     flex_loose_ratios(tree, &flow, &line);
                     if flex_invalid_offer(tree) { return; }
                 }
-                flex_wrap_natural(tree, &flow, &line, policy, cross, flex_start(node, !flow.row, flow.cross_reverse));
+                var extent = flow.row ? 0 : flex_line_extent(node, &flow, fitted, owner.width);
+                flex_wrap_natural(tree, &flow, &line, policy, cross, flex_start(node, !flow.row, flow.cross_reverse), extent);
                 if flex_invalid_offer(tree) { return; }
                 flex_order_item(tree, line.first).line_height = line.cross;
                 // The container still reserves the size fitted before
@@ -3932,22 +3963,13 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
         // initial cross position within its natural line. A callback
         // can interrupt alignment while some items still have that Y.
         if line.baseline && !preview {
-            var frame = flex_frame(node, false);
-            var height = flow.exact_cross ? flow.cross :
-                flex_bound(node, false, line.cross + frame, owner.height) - frame;
+            var height = flex_line_extent(node, &flow, line.cross, owner.height);
             var padding = flex_start(node, false, false);
             for (var key = line.first; key != line.end; key = flex_order_item(tree, key).next) {
                 var id = flex_order_id(tree, key);
                 var child = flex_node(tree, id);
                 if child.style.contents { continue; }
-                var align = child.item.align;
-                var size_y = align == FlexAlign.Baseline || child.item.fitted ? child.layout.raw.height : child.item.cross;
-                var room = height - (size_y + flex_margin_span(child, false, flow.inner.width));
-                var before = flex_auto_margin(child, false, false);
-                var after = flex_auto_margin(child, false, true);
-                if before || after { room = before ? flex_max(0, room) / (after ? 2.0 : 1.0) : 0; }
-                else if align == FlexAlign.Start || align == FlexAlign.Stretch { room = 0; }
-                else if align == FlexAlign.Center { room /= 2; }
+                var room = flex_line_offset(child, &flow, height);
                 child.origin.top = child.origin.top + cross + (padding + room);
                 child.layout.position.top = child.origin.top;
             }
@@ -4145,7 +4167,7 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
                 if proposed + frame > maximum { line.cross = flex_max(maximum - frame, 0); }
             }
         } else if node.style.content != FlexAlign.Stretch && !measure_lines {
-            flex_wrap_natural(tree, &flow, &line, policy, 0, 0);
+            flex_wrap_natural(tree, &flow, &line, policy, 0, 0, 0);
             if flex_invalid_offer(tree) { return; }
         } else if node.style.content == FlexAlign.Stretch && free_space > 0 {
             line.cross += free_space / convert(f32, lines);

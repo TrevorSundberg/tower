@@ -3519,7 +3519,7 @@ test() {
 // A later label can inspect an empty grid before its first layout,
 // or a stretched grid before the column mirrors its final position.
 struct GridPeer {
-    peer: FlexNode*; count: usize; first: FlexDirection; second_top: f32; third_left: f32; inside: bool;
+    peer: FlexNode*; count: usize; first: FlexDirection; second_top: f32; third_left: f32; inside: bool; responsive: bool;
 }
 
 fn read_grid_peer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
@@ -3529,7 +3529,9 @@ fn read_grid_peer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSiz
     if p.count == 1 { p.second_top = p.peer.layout.position.top; }
     if p.count == 2 { p.third_left = p.peer.layout.position.left; }
     p.count++;
-    return { width: direction == FlexDirection.Inherit ? 12 : 24, height: p.inside ? 20 : 12 };
+    var width: f32 = direction == FlexDirection.Inherit ? 12 : 24;
+    if p.responsive && p.peer.layout.position.left > 0 { width += 5; }
+    return { width: width, height: p.inside ? 20 : 12 };
 }
 
 fn check_grid_peer(kind: usize): bool {
@@ -3574,7 +3576,7 @@ test() {
 // sibling at its natural width. Repeating the sibling on one line
 // instead stretches it twice, each time with its horizontal margin.
 test() {
-    for (var mode = 0; mode < 3; mode++) {
+    for (var mode = 0; mode < 5; mode++) {
         var nodes: FlexNode[4];
         var links: FlexLink[8];
         var tree = flex_tree(&nodes[0], countof(nodes));
@@ -3586,6 +3588,34 @@ test() {
         flex_edit(&tree, grid).height = flex_points(40);
         var label = flex_add(&tree, grid);
         var next = flex_add(&tree, column);
+        if mode >= 3 {
+            var earlier = mode == 3;
+            var peer: GridPeer = { peer: flex_node(&tree, next), inside: true, responsive: earlier, ..default };
+            flex_set_measure(&tree, label, bits(usize, &peer), read_grid_peer);
+            if earlier {
+                // The first measurement reads the sibling's temporary
+                // position, before the two lines are redistributed.
+                flex_edit(&tree, column).content = FlexAlign.Between;
+                var style = flex_edit(&tree, next);
+                style.width = flex_points(10);
+                style.height = flex_points(12);
+                style.align = FlexAlign.End;
+                var slots: usize[3] = { next, grid, next };
+                assert(flex_set_children(&tree, column, &slots[0], countof(slots)));
+                flex_layout(&tree, column, 100, 64, FlexDirection.Ltr);
+                assert(peer.count == 2 && nodes[1].layout.raw.width == 29 && nodes[2].layout.raw.width == 29);
+            } else {
+                // The margin is charged once when this grid is stretched.
+                var box = flex_edit(&tree, grid);
+                flex_set(&box.margin, FlexEdge.Start, flex_auto());
+                flex_set(&box.margin, FlexEdge.End, flex_points(1));
+                var slots: usize[3] = { grid, next, grid };
+                assert(flex_set_children(&tree, column, &slots[0], countof(slots)));
+                flex_layout(&tree, column, FlexUndefined, 64, FlexDirection.Ltr);
+                assert(peer.count == 3 && nodes[1].layout.raw.height == 41 && nodes[2].layout.raw.height == 41);
+            }
+            continue;
+        }
         if mode == 2 {
             // The third measurement sees the leading edge before pixel rounding.
             var box = flex_edit(&tree, grid);
@@ -3653,17 +3683,19 @@ fn check_column_widths(order: usize): void {
         var other = branch_box(&b, column, 24, 40);
         flex_edit(&b.tree, other).display_grid = true;
     } else {
-        var ids: usize[3] = { order == 1 ? grid : peer, order == 1 ? peer : grid, grid };
+        if order == 3 { flex_set(&flex_edit(&b.tree, peer).margin, FlexEdge.Start, flex_auto()); }
+        var ids: usize[3] = { order == 2 ? peer : grid, order == 2 ? grid : peer, grid };
         assert(flex_set_children(&b.tree, column, &ids[0], countof(ids)));
     }
     for (var width: f32 = 100; width <= 120; width += 20) {
         branch_layout_at(&b, column, width, 64);
         var layout = flex_node(&b.tree, peer).layout;
-        var want = order == 1 ? 24 : width / 2;
+        var want = order == 3 ? 0 : order == 1 ? 24 : width / 2;
+        if order == 3 { assert(layout.position.left == width, "skipped automatic margin"); }
         assert(layout.size.width == want && layout.raw.width == want, "column width after line stretch");
     }
 }
 
 test() {
-    for (var order: usize = 0; order < 3; order++) { check_column_widths(order); }
+    for (var order: usize = 0; order < 4; order++) { check_column_widths(order); }
 }

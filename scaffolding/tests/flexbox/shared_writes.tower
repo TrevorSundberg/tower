@@ -1,0 +1,277 @@
+// SPDX-License-Identifier: MIT
+// A measured descendant remains shared through two shallow copies.
+// Edit its width immediately before or after a clone callback copies an ancestor.
+import tower;
+import oracle;
+import style_checks;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.config;
+import ..library.flexbox.children;
+import ..library.flexbox.model;
+
+struct Watch { side: usize; id: usize; }
+extern fn YGNodeSetContext(node: ReferenceNode*, ctx: Watch*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): Watch*;
+extern fn YGNodeClone(node: ReferenceNode*): ReferenceNode*;
+extern fn YGConfigSetCloneNodeFunc(config: ReferenceConfig*, fnptr: function(ReferenceNode*, ReferenceNode*, ReferenceNode*, usize)): void;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, fnptr: function(void, ReferenceNode*)): void;
+extern fn YGNodeSetMeasureFunc(node: ReferenceNode*, fnptr: function(f64, ReferenceNode*, f32, u32, f32, u32)): void;
+
+enum Event: u8 { Dirty, Copy, Measure }
+struct Entry {
+    kind: Event; id: usize; owner: usize; slot: usize;
+    x: FlexConstraint; y: FlexConstraint;
+}
+struct Side {
+    tree: FlexTree*; refs: ReferenceNode**; count: usize; slots: Watch[20];
+    log: Entry[40]; length: usize; dirty: usize; trigger: usize;
+    after: bool; change: bool; ran: bool; wrong: bool; wrong_chain: bool; equal: usize; noisy: usize;
+}
+struct Counts {
+    layouts: usize; visits: usize; copies: usize; measures: usize; dirty: usize;
+    nested: usize; equal: usize; changed: usize; prior: usize; failed: usize;
+}
+
+fn note(s: Side*, event: Entry): void {
+    if s.length >= countof(s.log) { trap("Unexpected callback count", 0); }
+    s.log[s.length] = event;
+    s.length++;
+    // The edited leaf has one owner chain, even when two copies reach it.
+    if event.kind == Event.Dirty {
+        if s.dirty >= 5 || event.id != 5 - s.dirty || event.owner != event.id - 1 { s.wrong_chain = true; }
+        s.dirty++;
+    }
+}
+
+fn dirty_local(context: usize, id: usize): void {
+    var p = bits(Watch*, context);
+    var s = bits(Side*, p.side);
+    note(s, { kind: Event.Dirty, id: id, owner: flex_node(s.tree, id).parent, ..default });
+}
+
+fn dirty_native(node: ReferenceNode*): void {
+    var p = YGNodeGetContext(node);
+    var owner = YGNodeGetOwner(node);
+    note(bits(Side*, p.side), { kind: Event.Dirty, id: p.id, owner: owner == null ? 0 : YGNodeGetContext(owner).id, ..default });
+}
+
+fn write_leaf(s: Side*, width: f32, equal: bool): void {
+    var before = s.length;
+    if s.tree == null { YGNodeStyleSetWidth(s.refs[5], width); }
+    else {
+        if s.wrong && s.ran && equal { width += 1; }
+        flex_set_dimension(s.tree, 5, FlexDimension.Width, flex_points(width));
+    }
+    if equal {
+        s.equal++;
+        if s.length != before { s.noisy++; }
+    }
+}
+
+fn intervene(s: Side*, source: usize, after: bool): void {
+    if s.ran || source != s.trigger || after != s.after { return; }
+    s.ran = true;
+    write_leaf(s, 17, true);
+    if s.change {
+        write_leaf(s, 31, false);
+        write_leaf(s, 31, true);
+    }
+}
+
+fn local_copy(s: Side*, source: usize): usize {
+    var id = flex_clone(s.tree, source);
+    flex_node(s.tree, id).context = bits(usize, &s.slots[id]);
+    return id;
+}
+
+fn native_copy(s: Side*, source: ReferenceNode*): ReferenceNode* {
+    s.count++;
+    if s.count >= countof(s.slots) { trap("Too many copies", 0); }
+    var copy = YGNodeClone(source);
+    s.refs[s.count] = copy;
+    YGNodeSetContext(copy, &s.slots[s.count]);
+    return copy;
+}
+
+fn copy_local(context: usize, source: usize, owner: usize, slot: usize): usize {
+    var s = bits(Side*, context);
+    note(s, { kind: Event.Copy, id: source, owner: owner, slot: slot, ..default });
+    intervene(s, source, false);
+    var id = local_copy(s, source);
+    intervene(s, source, true);
+    return id;
+}
+
+fn copy_native(source: ReferenceNode*, owner: ReferenceNode*, slot: usize): ReferenceNode* {
+    var p = YGNodeGetContext(owner);
+    var s = bits(Side*, p.side);
+    var id = YGNodeGetContext(source).id;
+    note(s, { kind: Event.Copy, id: id, owner: p.id, slot: slot, ..default });
+    intervene(s, id, false);
+    var copy = native_copy(s, source);
+    intervene(s, id, true);
+    return copy;
+}
+
+fn measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var p = bits(Watch*, context);
+    note(bits(Side*, p.side), { kind: Event.Measure, id: p.id, x: x, y: y, ..default });
+    return { width: x.value, height: 13 };
+}
+// SysV x64 returns the two f32 values together in a floating point register.
+fn measure_native(n: ReferenceNode*, x: f32, xm: u32, y: f32, ym: u32): f64 {
+    var s = measure(bits(usize, YGNodeGetContext(n)), { value: x, mode: convert(FlexMode, xm) },
+        { value: y, mode: convert(FlexMode, ym) });
+    return bits(f64, convert(u64, bits(u32, s.width)) | (convert(u64, bits(u32, s.height)) << 32));
+}
+
+fn inspect(c: Comparison*, a: Side*, b: Side*, totals: Counts*, consume: bool): bool {
+    compare_flag(c, "clone-count", a.tree.count == b.count);
+    compare_flag(c, "event-count", a.length == b.length);
+    if c.errors != 0 { return false; }
+    for (var i: usize = 0; i < a.length; i++) {
+        var x = &a.log[i];
+        var y = &b.log[i];
+        c.node = x.id;
+        compare_flag(c, "callback", x.kind == y.kind && x.id == y.id && x.owner == y.owner && x.slot == y.slot);
+        if x.kind == Event.Copy { totals.copies++; }
+        if x.kind == Event.Measure {
+            compare_flag(c, "modes", x.x.mode == y.x.mode && x.y.mode == y.y.mode);
+            compare_number(c, "width-offer", x.x.value, y.x.value);
+            compare_number(c, "height-offer", x.y.value, y.y.value);
+            totals.measures++;
+        }
+    }
+    a.length = 0;
+    b.length = 0;
+    for (var id: usize = 1; id <= b.count; id++) {
+        c.node = id;
+        compare_style(c, &flex_node(a.tree, id).style, b.refs[id]);
+    }
+    compare_nodes(a.tree, b.refs, c, consume);
+    return c.errors == 0;
+}
+
+fn leaf(tree: FlexTree*, root: usize): usize {
+    for (var i = 0; i < 4; i++) { root = flex_child_at(tree, root, 0); }
+    return root;
+}
+
+fn layout(c: Comparison*, a: Side*, b: Side*, stats: Counts*, root: usize, dir: FlexDirection, width: f32): bool {
+    flex_layout(a.tree, root, width, 74, dir);
+    YGNodeCalculateLayout(b.refs[root], width, 74, convert(u32, dir));
+    stats.layouts++;
+    return inspect(c, a, b, stats, true);
+}
+fn history(c: Comparison*, count: Counts*, late: bool, wrong: bool): void {
+    var k = c.seed;
+    var nodes: FlexNode[19];
+    var links: FlexLink[32];
+    var refs: ReferenceNode*[20] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    flex_share_storage(&tree, &links[0], countof(links));
+    var a: Side = { tree: &tree, trigger: 2 + k % 4, after: (k & 4) != 0, change: (k & 8) != 0,
+        wrong: wrong, ..default };
+    var b: Side = { refs: &refs[0], count: 6, trigger: a.trigger, after: a.after, change: a.change, ..default };
+    if late { a.after = true; }
+    var settings = flex_config();
+    settings.clone = copy_local;
+    settings.context = bits(usize, &a);
+    for (var id: usize = 1; id < countof(refs); id++) {
+        a.slots[id] = { side: bits(usize, &a), id: id };
+        b.slots[id] = { side: bits(usize, &b), id: id };
+    }
+    for (var id: usize = 1; id <= 6; id++) {
+        flex_add_configured(&tree, id == 6 ? 4 : id - 1, &settings);
+        var style = flex_edit(&tree, id);
+        if id == 4 {
+            style.axis = (k & 16) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+            style.items = FlexAlign.Start;
+        }
+        if id == 5 {
+            style.width = flex_points(17);
+            flex_set_measure(&tree, id, bits(usize, &a.slots[id]), measure);
+        }
+        if id == 6 { style.width = flex_points(9); style.height = flex_points(8); }
+        flex_node(&tree, id).context = bits(usize, &a.slots[id]);
+        flex_node(&tree, id).dirtied = dirty_local;
+    }
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    YGConfigSetCloneNodeFunc(config, copy_native);
+    for (var id: usize = 1; id <= 6; id++) {
+        YGNodeSetContext(refs[id], &b.slots[id]);
+        if id == 5 { YGNodeSetMeasureFunc(refs[id], measure_native); }
+        YGNodeSetDirtiedFunc(refs[id], dirty_native);
+    }
+    var first = (k & 32) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var other = first == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr;
+    if !layout(c, &a, &b, count, 1, first, 104) { return; }
+    var left = local_copy(&a, 1);
+    native_copy(&b, refs[1]);
+    defer YGNodeFreeRecursive(refs[left]);
+    var right = local_copy(&a, left);
+    native_copy(&b, refs[left]);
+    defer YGNodeFreeRecursive(refs[right]);
+    defer {
+        for (var id: usize = 1; id <= b.count; id++) { YGNodeSetDirtiedFunc(refs[id], null); }
+    }
+    compare_flag(c, "shared-leaf", leaf(&tree, left) == 5 && leaf(&tree, right) == 5);
+    if !inspect(c, &a, &b, count, false) { return; }
+    // Both copies still reach the original measured leaf.
+    write_leaf(&a, 17, true);
+    write_leaf(&b, 17, true);
+    if !inspect(c, &a, &b, count, false) { return; }
+    var source_first = (k & 64) != 0;
+    var target = (k & 128) == 0 ? left : right;
+    var peer = target == left ? right : left;
+    if !layout(c, &a, &b, count, target, other, 136) { return; }
+    compare_flag(c, "reached-callback", a.ran && b.ran);
+    compare_flag(c, "owner-chain", !a.wrong_chain && !b.wrong_chain && a.dirty == b.dirty && a.dirty == (a.change ? 5 : 0));
+    var value: f32 = a.change ? 31 : 17;
+    var retained = a.change && b.after && b.trigger == 5;
+    var copied = leaf(&tree, target);
+    compare_flag(c, "claimed-only-target", copied != 5 && leaf(&tree, peer) == 5);
+    compare_number(c, "width-on-return", flex_node(&tree, copied).layout.size.width, retained ? 17 : value);
+    for (var pass = 0; pass < 2; pass++) {
+        var original = source_first == (pass == 0);
+        if !layout(c, &a, &b, count, original ? 1 : peer, first, original ? 104 : 98) { return; }
+    }
+    if !layout(c, &a, &b, count, target, other, 136) { return; }
+    write_leaf(&a, value, true);
+    write_leaf(&b, value, true);
+    if !inspect(c, &a, &b, count, false) { return; }
+    if !layout(c, &a, &b, count, target, first, 104) { return; }
+    if !layout(c, &a, &b, count, peer, other, 136) { return; }
+    if !layout(c, &a, &b, count, 1, first, 104) { return; }
+    compare_flag(c, "silent-equal-writes", a.noisy == 0 && b.noisy == 0 &&
+        a.equal == b.equal && a.equal == (a.change ? 4 : 3));
+    compare_number(c, "original-leaf", flex_node(&tree, 5).layout.size.width, value);
+    compare_number(c, "later-copy", flex_node(&tree, leaf(&tree, peer)).layout.size.width, value);
+    compare_number(c, "first-copy", flex_node(&tree, copied).layout.size.width, retained ? 17 : value);
+    count.visits += c.visits;
+    count.dirty += a.dirty;
+    count.equal += a.equal;
+    count.nested++;
+    if a.change { count.changed++; }
+    if retained { count.prior++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var late = argc == 2 && strcmp(argv[1], "--late") == 0;
+    if argc != (wrong || late ? 2 : 1) { return 2; }
+    var t: Counts = default;
+    var limit: usize = wrong || late ? 1 : 256;
+    for (var k: usize = 0; k < limit; k++) {
+        var c: Comparison = { name: "shared", seed: late ? 11 : k, verbose: wrong || late, ..default };
+        history(&c, &t, late, wrong);
+        if c.errors != 0 { t.failed++; }
+    }
+    printf("%s nested=%zu changes=%zu equal=%zu %s retained=%u failed=%u\n", "shared",
+        t.nested, t.changed, t.equal, "writes", convert(u32, t.prior), convert(u32, t.failed));
+    printf("%s layouts=%zu visits=%zu clones=%zu %s dirty=%u measure=%u\n", "shared",
+        t.layouts, t.visits, t.copies, "callbacks", convert(u32, t.dirty), convert(u32, t.measures));
+    return t.failed == 0 && t.nested == limit ? 0 : 1;
+}
