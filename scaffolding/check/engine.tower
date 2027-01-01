@@ -31,6 +31,7 @@ var Megabyte: u64 = 1048576;
 var Second: u64 = 1000000000;
 var LongStep: u64 = 10000000000;        // a step that took longer gets a line of its own
 var QuietTime: u64 = 30000000000;       // after which a line says what is going on
+var ProgressTime: u64 = 120000000000;   // the same, if there were lines about other things
 
 enum Phase: u8 { Unwanted, Waiting, Queued, Running, Passed, Failed, Blocked }
 
@@ -49,6 +50,7 @@ struct Work {
     threads: u32;
     memory: u64;                // bytes that it is expected to need
     time: u64;                  // nanoseconds that it is expected to take
+    processor: u64;             // and of processor time, or 0 if nobody knows
     chain: u64;                 // the same until the end of all that waits for it
     // while it runs
     process: ChildProcess;
@@ -95,6 +97,7 @@ struct Engine {
     devices: vector(u8*);       // "uses: ..." and "missing: ..." lines, each once
     began: u64;
     spoke: u64;                 // when the last line was printed
+    told: u64;                  // and the last one about what is going on
     stopped: bool;
     spoiled: bool;              // a step wrote into the files under test, so nothing counts
     computer: Computer;
@@ -774,15 +777,28 @@ fn say_file(path: u8*): void {
     say_bytes(text.data, text.length);
 }
 
+// "383 of 4021 done, 118 of about 431 minutes of processor time. " What is left counts as much as it
+// took the last time.
+fn say_done(engine: Engine*, line: TextBuilder*): void {
+    var done: u64 = 0; var used: u64 = 0; var left: u64 = 0; var minute = 60 * Second;
+    foreach (var &work in &engine.work) {
+        used += work.used.processor;
+        if work.phase == Phase.Passed || work.phase == Phase.Failed || work.phase == Phase.Blocked { done++; }
+        else if work.phase != Phase.Unwanted && work.processor > work.used.processor { left += work.processor - work.used.processor; }
+    }
+    line.format("{} of {} done").value(done).value(convert(u64, engine.wanted));
+    if used + left >= minute { line.format(", {} of about {} minutes of processor time").value((used + minute / 2) / minute).value((used + left + minute / 2) / minute); }
+    line.text(". ");
+}
 fn say_progress(engine: Engine*): void {
     // That another clone runs what this one needs gets a line sooner.
     var waits = engine.running.length == 0 && engine.queue.length != 0 && engine.work.data[engine.queue.data[0]].elsewhere != 0;
-    if clock_now() - engine.spoke < (waits && !engine.waits ? 3 * Second : QuietTime) { engine.waits = engine.waits && waits; return; }
+    var now = clock_now();
+    if now - engine.spoke < (waits && !engine.waits ? 3 * Second : QuietTime) && now - engine.told < ProgressTime { engine.waits = engine.waits && waits; return; }
     engine.waits = waits;
-    var done: usize = 0;
-    foreach (var &work in &engine.work) { if work.phase == Phase.Passed || work.phase == Phase.Failed || work.phase == Phase.Blocked { done++; } }
+    engine.told = now;
     var line: TextBuilder = default; defer line.dispose();
-    line.format("{} of {} done. ").value(convert(u64, done)).value(convert(u64, engine.wanted));
+    say_done(engine, &line);
     if waits { line.text("Another clone runs ").text(engine.work.data[engine.queue.data[0]].plan.row.name).text(" now."); }
     else if engine.running.length == 0 { line.text("Waiting until the computer has more free memory "); }
     else { line.text("Running:"); }
@@ -904,6 +920,7 @@ fn prepare_work(engine: Engine*): void {
         var earlier = newest_result(engine.results, plan.row.name);
         if earlier == null { continue; }
         work.time = earlier.time + 1;
+        work.processor = earlier.processor;
         if earlier.memory != 0 { work.memory = earlier.memory + earlier.memory / 10; }
     }
 }
@@ -912,6 +929,7 @@ fn prepare_work(engine: Engine*): void {
 fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
     engine.began = clock_now();
     engine.spoke = engine.began;
+    engine.told = engine.began;
     read_machines(engine.check);
     engine.order.check = engine.check;
     engine.order.files = engine.files;

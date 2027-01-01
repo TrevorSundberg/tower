@@ -785,6 +785,30 @@ fn check_order(tester: Tester*, base: u8*): void {
     more.again = false;
     check_machines(&engine, &more, tester.me);
 }
+// How far a check is, by what the steps took last time. The third one still runs.
+fn check_progress(): void {
+    var engine: Engine = default; var minute = 60 * Second;
+    var steps: Work[6] = {
+        {phase: Phase.Passed, used: {processor: 5 * minute, ..default}, processor: 2 * minute, ..default}, {phase: Phase.Passed, processor: 30 * minute, ..default},
+        {phase: Phase.Running, used: {processor: minute, ..default}, processor: 4 * minute, ..default}, {phase: Phase.Waiting, processor: 10 * minute, ..default},
+        {phase: Phase.Blocked, processor: 50 * minute, ..default}, {phase: Phase.Unwanted, processor: 100 * minute, ..default}
+    };
+    foreach (var &step in &steps) { assert(vector_push(&engine.work, *step), "a step"); }
+    engine.wanted = 5;
+    var line: TextBuilder = default; defer line.dispose();
+    say_done(&engine, &line);
+    assert(span_equal(line.span(), "3 of 5 done, 6 of about 19 minutes of processor time. "), "how far it is");
+    // Other lines do not keep this one away for longer than two minutes.
+    var plan: PlannedStep = {row: {name: "t/runs", ..default}, ..default};
+    engine.work.data[2].plan = &plan;
+    assert(vector_push(&engine.running, 2), "it runs");
+    var now = clock_now(); engine.spoke = now; engine.told = now - ProgressTime / 2;
+    say_progress(&engine);
+    assert(engine.told == now - ProgressTime / 2, "there was a line just now");
+    engine.told = now - ProgressTime;
+    say_progress(&engine);
+    assert(engine.told >= now && engine.spoke >= engine.told, "but none about this for two minutes");
+}
 // One machine for each system. It starts when the computer has memory to spare, or after minutes.
 fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
     var check: Check = {system: CheckSystem.Windows, ..default};
@@ -1080,7 +1104,7 @@ fn engine_checks(): i32 {
     if group == "results" { check_results(&tester, base); check_marks(&tester, base); }
     else if group == "failures" { check_failures(&tester, base); }
     else if group == "hanging" { check_hanging(&tester, base); }
-    else if group == "order" { check_order(&tester, base); }
+    else if group == "order" { check_order(&tester, base); check_progress(); }
     else if group == "surroundings" { check_surroundings(&tester, base); }
     else if group == "strict" { check_strict(&tester, base); }
     else if group == "sharing" { check_sharing(&tester, base); }

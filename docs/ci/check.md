@@ -26,7 +26,7 @@ bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe --fou
 | `check --copy site=FOLDER` | then replaces a folder with one that the steps have made, if all of them passed. It has to be missing, empty or ignored by Git |
 | `check --land` | brings the commits of this clone into `main`, see [Landing with one command](platform-checks.md#landing-with-one-command) |
 
-It works on a copy of the files, so you can go on editing. A second check of the same clone waits for the first. Exit status 0 means that everything passed, 1 that a test failed, 2 that the check itself could not run, and 3 that it was told to stop.
+It works on a copy of the files, so you can go on editing. A second check of the same clone waits for the first. At least every two minutes a line says how far it is, for example `383 of 4021 done, 118 of about 431 minutes of processor time`. What is left counts as much as it took the last time. Exit status 0 means that everything passed, 1 that a test failed, 2 that the check itself could not run, and 3 that it was told to stop.
 
 ## A step
 

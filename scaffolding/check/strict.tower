@@ -302,7 +302,7 @@ fn run_strictly(strict: Strict*, first: Engine*, names: vector(u8*)*): i32 {
     strict.listing = {data: first.files.listing.data, length: first.files.listing.length};
     var engine = &strict.engine;
     *engine = {check: &strict.check, files: &strict.files, results: &strict.results, state: first.state, threads: first.threads,
-        stop: first.stop, path: first.path, environment: first.environment, began: clock_now(), spoke: clock_now(),
+        stop: first.stop, path: first.path, environment: first.environment, began: clock_now(), spoke: clock_now(), told: clock_now(),
         computer: first.computer, look: first.look, pace: first.pace, silence: first.silence, before: open_view, after: close_view, context: strict, ..default};
     engine.order.build = view_folder(strict, 0, "");
     engine.order.build[text_length(first.state) + 6] = 0;   // "{state}/view/"
@@ -320,7 +320,7 @@ fn run_strictly(strict: Strict*, first: Engine*, names: vector(u8*)*): i32 {
         if work == null || !vector_push(&engine.queue, i) { no_memory(); }
         var other = &first.work.data[strict.steps.data[i]];
         *work = {plan: &strict.check.steps.data[i], paths: &engine.order.paths.data[i], phase: Phase.Queued, list: NoList,
-            threads: other.threads, memory: other.memory, time: other.time, chain: other.time, limit: other.limit,
+            threads: other.threads, memory: other.memory, time: other.time, processor: other.processor, chain: other.time, limit: other.limit,
             job: {system: other.job.system, ..default}, ..default};
     }
     engine.wanted = strict.steps.length;
