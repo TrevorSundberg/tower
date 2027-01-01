@@ -642,10 +642,13 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         driver_error("--test-details requires --test", ""); return 1;
     }
     if options.test_mode != DriverTestMode.None {
-        if options.source[0] == 0 || options.interpret || options.link_executable || options.library
+        // The graph interpreter runs them. --interpret-fast means the fast one, and --test-native-runtime
+        // machine code, which is ready sooner with --no-optimize.
+        var fast = options.interpret && options.fast && options.test_mode == DriverTestMode.Run && options.test_runtime == null;
+        if options.source[0] == 0 || (options.interpret && !fast) || options.link_executable || options.library
             || options.unit_count != 0 || (options.link_count != 0 && options.test_runtime == null) || !driver_same(options.emit, "exe")
             || options.check_format || options.raw[0] != 0 || options.optimized[0] != 0
-            || !driver_same(options.target, target) || !options.comments || !options.optimize
+            || !driver_same(options.target, target) || !options.comments || (!options.optimize && options.test_runtime == null)
             || options.sysroot[0] != 0 || options.linker[0] != 0 || !driver_same(options.cc, "clang") {
             driver_error("Test discovery requires one native Tower source without compile or link options", ""); return 1;
         }

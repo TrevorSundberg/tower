@@ -205,6 +205,15 @@ fn driver_inventory_output(files: DriverImportFiles*, line: u8*): bool {
     return true;
 }
 
+// Runs a command of the compiler with one or two options more.
+fn driver_tests_otherwise(args: DriverArguments*, option: u8*, second: u8*): i32 {
+    var count = args.values.length;
+    driver_argument(args, "", option);
+    if second != null { driver_argument(args, "", second); }
+    var status = args.ok ? driver_test_capture(args) : -1;
+    while args.values.length > count { args.values.length--; free(args.values.data[args.values.length]); }
+    return status;
+}
 fn driver_run_companions(files: DriverImportFiles*, compiler: u8*): bool {
     var owner = "import tower; fn private_value():i32 { return 11; } print(7); test() { print(private_value()); }";
     var companion = "import tower; import owner as subject; import extra as extra; test() { print(subject.private_value() + extra.value()); }";
@@ -222,6 +231,17 @@ fn driver_run_companions(files: DriverImportFiles*, compiler: u8*): bool {
     driver_test_read("driver stderr.txt", "2 tests passed for ", false);
     driver_test_read("driver stderr.txt", "owner.tower:1:", false);
     driver_test_read("driver stderr.txt", "owner_test.tower:1:", false);
+    driver_check(driver_tests_otherwise(&args, "--interpret-fast", "--timings") == 0, "tests in the fast interpreter");
+    driver_test_read("driver stdout.txt", "11\n42\n", true);
+    driver_test_read("driver stderr.txt", "2 tests passed for ", false);
+    // Only the fast interpreter has to prepare itself.
+    driver_test_read("driver stderr.txt", "\"prepare\"", false);
+    // Both decide nothing here: the graph interpreter runs tests, and it has no optimizer.
+    var idle: u8*[2] = {"--interpret", "--no-optimize"};
+    foreach (var option in &idle) {
+        driver_check(driver_tests_otherwise(&args, option, null) == 1, option);
+        driver_test_read("driver stderr.txt", "Test discovery requires one native Tower source without compile or link options", false);
+    }
 
     // -o keeps the list of the tests that passed. The depfile names what the run depends on,
     // also a companion that does not exist yet, because it would bring more tests.
@@ -248,6 +268,9 @@ fn driver_run_companions(files: DriverImportFiles*, compiler: u8*): bool {
 
     var wrong = "import library.testing;\ntest() {\n    assert(false, \"Selected wrong expectation\");\n}";
     if !driver_import_add(files, "/owner_test.tower", wrong) || driver_test_capture(&args) != 1 { return false; }
+    driver_test_read("driver stdout.txt", "11\n", true);
+    driver_test_read("driver stderr.txt", "owner_test.tower:3:5: Selected wrong expectation", false);
+    driver_check(driver_tests_otherwise(&args, "--interpret-fast", null) == 1, "a failed assertion in the fast interpreter");
     driver_test_read("driver stdout.txt", "11\n", true);
     driver_test_read("driver stderr.txt", "owner_test.tower:3:5: Selected wrong expectation", false);
     driver_check(!driver_platform_exists(list), "no list of passed tests after a failure");

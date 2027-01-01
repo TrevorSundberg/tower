@@ -2,7 +2,7 @@ import tower;
 import driver;
 import .host.driver_support;
 
-fn driver_test_linked_source(compiler: u8*, runtime: u8*, source: u8*, oracle: u8*): i32 {
+fn driver_test_linked_source(compiler: u8*, runtime: u8*, source: u8*, oracle: u8*, more: u8*): i32 {
     var path: u8* = "native selected.tower";
     driver_check(driver_write_file(path, source, strlen(source)), "write native test input");
     var args: DriverArguments = default;
@@ -16,6 +16,7 @@ fn driver_test_linked_source(compiler: u8*, runtime: u8*, source: u8*, oracle: u
     driver_argument(&args, "", "--test-details");
     driver_argument(&args, "", "--jobs");
     driver_argument(&args, "", "1");
+    if more != null { driver_argument(&args, "", more); }
     if oracle != null {
         driver_argument(&args, "", "--test-oracle");
         driver_argument(&args, "", oracle);
@@ -27,29 +28,36 @@ fn driver_test_linked_source(compiler: u8*, runtime: u8*, source: u8*, oracle: u
 
 fn driver_test_native_link(compiler: u8*, runtime: u8*): void {
     var source: u8* = "import library.testing;\nextern fn getpid(): i32;\ntest() { assert(getpid() > 0); print(27); }\n";
-    driver_check(driver_test_linked_source(compiler, runtime, source, null) == 0, "native dependency execution");
+    driver_check(driver_test_linked_source(compiler, runtime, source, null, null) == 0, "native dependency execution");
     driver_test_read("driver stdout.txt", "27\n", true);
     driver_test_read("driver stderr.txt", "native selected.tower:3:1: test passed", false);
+    driver_test_read("driver stderr.txt", "1 test passed for ", false);
+    // The code is the same program, only slower, and ready sooner.
+    driver_check(driver_test_linked_source(compiler, runtime, source, null, "--no-optimize") == 0, "native tests without optimization");
+    driver_test_read("driver stdout.txt", "27\n", true);
     driver_test_read("driver stderr.txt", "1 test passed for ", false);
     var oracle_path: u8* = "native selected.expected";
     driver_check(driver_write_file(oracle_path, "27\n", 3), "write native stdout expectation");
     for(var i: usize = 0; i < 2; i++) {
-        driver_check(driver_test_linked_source(compiler, runtime, source, oracle_path) == 0, "linked stdout oracle");
+        driver_check(driver_test_linked_source(compiler, runtime, source, oracle_path, null) == 0, "linked stdout oracle");
         driver_test_read("driver stdout.txt", "27\n", true);
         driver_test_read("driver stderr.txt", "1 test passed for ", false);
         driver_test_read("driver stderr.txt", "without a reusable success", false);
     }
     driver_check(driver_write_file(oracle_path, "28\n", 3), "change native stdout expectation");
-    driver_check(driver_test_linked_source(compiler, runtime, source, oracle_path) == 1, "reject wrong linked stdout");
+    driver_check(driver_test_linked_source(compiler, runtime, source, oracle_path, null) == 1, "reject wrong linked stdout");
     driver_test_read("driver stdout.txt", "27\n", true);
     driver_test_read("driver stderr.txt", "first divergent byte offset 1", false);
     // Separate test functions still share globals, run in order, and stop
     // at the original assertion site before the following test can print.
     source = "import library.testing;\nvar count: i32;\ntest() { count = 27; print(count); }\ntest() {\n    assert(count != 27, \"native mismatch\");\n}\ntest() { print(31); }\n";
-    driver_check(driver_test_linked_source(compiler, runtime, source, null) == 1, "native assertion status");
+    driver_check(driver_test_linked_source(compiler, runtime, source, null, null) == 1, "native assertion status");
+    driver_test_read("driver stdout.txt", "27\n", true);
+    driver_test_read("driver stderr.txt", "native selected.tower:5:5: native mismatch", false);
+    driver_check(driver_test_linked_source(compiler, runtime, source, null, "--no-optimize") == 1, "failed assertion without optimization");
     driver_test_read("driver stdout.txt", "27\n", true);
     driver_test_read("driver stderr.txt", "native selected.tower:5:5: native mismatch", false);
     source = "import tower;\nextern fn exit(status: i32): void;\ntest() { exit(0); }\n";
-    driver_check(driver_test_linked_source(compiler, runtime, source, null) == 1, "native premature exit status");
+    driver_check(driver_test_linked_source(compiler, runtime, source, null, null) == 1, "native premature exit status");
     driver_test_read("driver stderr.txt", "without a valid completion or trap record", false);
 }

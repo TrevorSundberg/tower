@@ -13,6 +13,7 @@ struct AffectedSuite {
     suffix: u8*;
     jobs: u8*;
     numeric_semantics: u8*;
+    fast: bool; // in the fast interpreter
     full: ByteBuffer; // what the last complete run has said
 }
 
@@ -59,6 +60,7 @@ fn affected_compare(suite: AffectedSuite*, label: u8*, reuse: bool, status: i32,
         if suite.numeric_semantics != null {
             driver_argument(&args, "", "--numeric-semantics"); driver_argument(&args, "", suite.numeric_semantics);
         }
+        if suite.fast { driver_argument(&args, "", "--interpret-fast"); }
         if suite.oracle != null {
             driver_argument(&args, "", "--test-oracle"); driver_argument(&args, "", suite.oracle);
         }
@@ -168,6 +170,10 @@ fn affected_silent_suite(compiler: u8*): void {
     suite.numeric_semantics = "deterministic";
     affected_compare(&suite, "changed semantics ", false, 0, "", success);
     affected_compare(&suite, "same deterministic request ", true, 0, "", success);
+    suite.fast = true;
+    affected_compare(&suite, "other interpreter ", false, 0, "", success);
+    affected_compare(&suite, "same interpreter ", true, 0, "", success);
+    suite.fast = false;
     suite.numeric_semantics = null;
     affected_fixture(suite.owner, wrong);
     affected_compare(&suite, "silent failure ", false, 1, "", "silent.tower:2:10: silent assertion");

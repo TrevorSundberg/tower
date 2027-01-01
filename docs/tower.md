@@ -52,6 +52,11 @@ tests there are and what they do. To pair `module.tower` with
 `module_spec.tower`, add `--test-suffix _spec.tower`. This changes discovery
 for that request. An ordinary build does not probe either companion.
 
+The graph interpreter runs the tests. With `--interpret-fast` it is the fast
+interpreter, for tests that compute for long. With `--test-native-runtime OBJECT`
+they are compiled to machine code for this computer. There, `--no-optimize` leaves
+LLVM's optimizer out: the tests start sooner and run slower.
+
 Import `library.testing` for source-located assertions. The condition runs once.
 A failed assertion stops execution at the start of the assertion in its owning
 file. An optional message expression runs only on failure. The default message

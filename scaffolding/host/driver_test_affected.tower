@@ -68,6 +68,7 @@ fn driver_affected_open(test: DriverAffectedTest*, request: DriverRequest*): boo
     driver_affected_field(test, bits(u8*, &workers), sizeof(usize));
     driver_affected_field(test, bits(u8*, &options.jobs), sizeof(usize));
     driver_affected_field(test, bits(u8*, &options.test_details), sizeof(bool));
+    driver_affected_field(test, bits(u8*, &options.fast), sizeof(bool));
     driver_affected_field(test, bits(u8*, &options.timings), sizeof(bool));
     var path: ByteBuffer = default;
     var compiler: DriverMappedFile = default;
