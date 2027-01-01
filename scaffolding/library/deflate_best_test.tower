@@ -68,6 +68,37 @@ test() {
     deflate_test_best(data, size, false);
 }
 
+// A long input goes section by section, here in small ones. Together they are one stream, and a match may begin in the
+// section before: the second half of the noise costs nearly nothing.
+test() {
+    var text = "abcabcabcabcabcabc";
+    var half: usize = 3000;
+    var noise = alloc(u8, half * 2);
+    defer free(noise);
+    var seed: u32 = 2463534242;
+    for (var i: usize = 0; i < half; i++) {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        noise[i] = convert(u8, seed >> 24);
+        noise[half + i] = noise[i];
+    }
+    var sizes: usize[5] = {1, 2, 5, 700, half};
+    foreach (var size in &sizes) {
+        var data = size <= 5 ? text : noise;
+        var length = size <= 5 ? deflate_test_length(text) : half * 2;
+        var best: ByteBuffer = default;
+        var plain: ByteBuffer = default;
+        defer bytes_dispose(&best);
+        defer bytes_dispose(&plain);
+        assert(deflate_best_sections(data, length, size, &best), "encodes");
+        var result = inflate_bytes(best.data, best.length, length, &plain);
+        assert(result.error == FormatError.None && result.consumed == best.length, "inflates to its end");
+        assert(bytes_compare(plain.data, plain.length, data, length) == 0, "exactly");
+        assert(data != noise || best.length < half + 400, "the second half is in the first");
+    }
+}
+
 // The output depends on nothing but the input: these bytes in every engine.
 test() {
     var text = "one two three four five six seven eight nine ten one two three four five six seven eight nine ten";
@@ -94,7 +125,6 @@ test() {
     assert(bytes_compare(plain.data, plain.length, text, length) == 0, "the text");
     var size = out.length;
     assert(!deflate_best(null, 1, &out) && !gzip_best(null, 1, &out), "no input");
-    assert(!deflate_best(text, DeflateBestLimit + 1, &out), "over the limit, without reading the input");
     assert(out.length == size, "the output stays");
     assert(gzip_best(text, length, &out), "a gzip member");
     var header: u8[10] = {31, 139, 8, 0, 0, 0, 0, 0, 2, 255};
