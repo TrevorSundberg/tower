@@ -336,6 +336,46 @@ fn check_scene(): void {
         step.pairs[0].pairs != 3 || step.pairs[0].narrow_tests != 0 || step.pairs[0].hits != 0 {
         trap("filtered circle candidate count changed", 1);
     }
+    // Sweep X = 0, 4, 8, 10 in a different order from the dense rows.
+    // The circle at 0 keeps both fixed groups in range. At 4 the circle
+    // touches whichever obstacle is farther right. The last pair must
+    // still touch each other, and a mobile box at 11 when present.
+    set_component_enabled(members[6].node, swept, false);
+    set_component_enabled(members[5].node, kinds.static_rectangles, true);
+    crude_transform_store_set_local(transforms, members[7].id, default);
+    var unit = fixed_q32_from_int(1);
+    *fixed_box = {half_width: unit, half_height: unit, layer: 16, collides: 1, ..default};
+    var middle = add_switchable(members[3].node, kinds.circles.mobile, default, true);
+    *middle = {radius: unit, filter: {layer: 1, contacts: 20, ..default}, ..default};
+    third.radius = unit;
+    third.filter = default;
+    for (var i: usize = 0; i < countof(circles); ++i) {
+        circles[i].radius = unit;
+        circles[i].filter = {layer: 1, contacts: 9, ..default};
+    }
+    crude_transform_store_set_local(transforms, members[1].id, {position: xy(10, 0), ..default});
+    crude_transform_store_set_local(transforms, members[2].id, {position: xy(8, 0), ..default});
+    crude_transform_store_set_local(transforms, members[3].id, {position: xy(4, 0), ..default});
+    crude_transform_store_set_local(transforms, members[4].id, {position: xy(11, 0), ..default});
+    for (var pass: i32 = 0; pass < 3; ++pass) {
+        var box = pass == 0 ? 0 : 2;
+        crude_transform_store_set_local(transforms, neighbors[0].id, {position: xy(2 - box, 0), ..default});
+        crude_transform_store_set_local(transforms, members[5].id, {position: xy(box, 0), ..default});
+        set_component_enabled(members[4].node, kinds.rectangles, pass == 2);
+        var obstacle = pass == 0 ? neighbors[0].id : members[5].id;
+        if !update_collision_world_step(i32, i32, &world, kinds, swept, entities, transforms, &context, null, checked_policy, null, &step, default, pass == 1) ||
+            step.swept.static_circles != 1 || step.swept.static_rectangles != 1 || middle.hits.count != 1 ||
+            middle.hits.items[0].other != convert(i16, obstacle.index) || middle.hits.items[0].overlap.raw != 0 {
+            trap("lost contact at the farther static group", 1);
+        }
+        if step.pairs[0].pairs != 1 || step.pairs[0].hits != 1 || circles[1].hits.count != 1 ||
+            circles[1].hits.items[0].other != convert(i16, members[1].id.index) ||
+            circles[0].hits.count != (pass == 2 ? 2 : 1) || circles[0].hits.items[0].other != convert(i16, members[2].id.index) ||
+            (pass == 2 && (circles[0].hits.items[1].other != convert(i16, members[4].id.index) ||
+                door.hits.count != 1 || door.hits.items[0].other != convert(i16, members[1].id.index))) {
+            trap("mobile contacts beyond the static groups changed", 1);
+        }
+    }
     dispose_sweep_world(&world);
     release_switchable(&swept); release_switchable(&kinds.static_rectangles); release_switchable(&kinds.rectangles);
     close_scene(&scene);
