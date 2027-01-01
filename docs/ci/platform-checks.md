@@ -95,6 +95,23 @@ had no matching artifacts. Only the complete recipe supplies the Linux
 sanitizer, ELF, bootstrap, reactor, opcode and release packaging evidence.
 Real macOS and arm64 hosts still need verification.
 
+One part of the recipe needs more than Docker allows by default: the lane
+`playground/scripts/check-core-lane.sh thread`. Where the kernel uses 32
+random bits for addresses (`/proc/sys/vm/mmap_rnd_bits`, as in Docker
+Desktop), LLVM's checker for threads starts its process again without them.
+Docker's own seccomp profile refuses that call, and the lane ends with
+`CHECK failed: tsan_platform_linux.cpp ... personality`. For this one
+container, take Docker's
+[default profile](https://github.com/moby/profiles/blob/main/seccomp/default.json),
+add the rule below to its `syscalls`, and start with
+`docker run --security-opt seccomp=FILE`:
+
+```json
+{"names": ["personality"], "action": "SCMP_ACT_ALLOW", "args": [{"index": 0, "value": 262144, "op": "SCMP_CMP_EQ"}]}
+```
+
+The new check doesn't need this.
+
 When Docker is unavailable on Windows, the hook uses the Python launcher
 or Python on PATH to check the Jenkins receipt before the host checks.
 
