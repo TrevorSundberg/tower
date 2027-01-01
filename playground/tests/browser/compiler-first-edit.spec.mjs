@@ -6,12 +6,8 @@ import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {compilerResources} from '../../src/compiler-build.mjs';
 
-// Each scenario owns its contexts and build workers. A complete build of the
-// compiler in the browser takes about a minute, so no case repeats another's:
-//   operation  shipped objects give the bytes of a complete build (one)
-//   comment    generations reproduce themselves and retain their objects, also
-//              under an edit of the shader emitter. A second page makes the same
-//              edit with shipped objects at hand (four or five)
+// A complete build of the compiler takes minutes. So only one of the builds here compiles every
+// unit. All others reuse objects, or end as soon as it is clear that they would compile every unit.
 test.describe.configure({mode:"parallel"});
 
 const sourcePath = 'compiler/interpreter.tower';
@@ -246,76 +242,31 @@ async function readCompilerFacts(request) {
   const manifest = await (await request.get('/deployment-manifest.json')).json();
   expect(manifest.assets[indexPath]).toBeTruthy();
   const {rows} = await (await request.get('/'+indexPath)).json();
-  return {units, manifest, rows, reactors:Object.keys(reactors), entries:units.map(unit => unit.entry)};
+  expect(rows.map(row => row.name)).toEqual(units.map(unit => unit.object));
+  const readers = path => rows.filter(row => Buffer.from(row.reads,'base64').toString().split('\0').includes(path));
+  return {units, manifest, rows, readers, reactors:Object.keys(reactors), entries:units.map(unit => unit.entry)};
 }
 
-// The edited unit is compiled and all others are downloaded. Without shipped
-// objects everything is compiled. Both must give the same compiler.
-test('first compiler operation edit matches a full build without shipped objects', {tag:'@desktop-only'}, async ({browser, request}, info) => {
-  const {units, manifest, rows, reactors, entries} = await readCompilerFacts(request);
-  const readers = rows.filter(row => Buffer.from(row.reads,'base64').toString().split('\0').includes(sourcePath));
-  expect(units.filter(unit => readers.some(row => row.name === unit.object)).map(unit => unit.entry)).toEqual([interpreterReader]);
-  let reference;
-  for (const transport of ['healthy', '503']) {
-    const healthy = transport === 'healthy';
-    const context = await browser.newContext();
-    try {
-      const page = await context.newPage();
-      const deliveries = [], requests = [], manifestStatuses = [];
-      context.on('request', req => { if (req.url().includes(optional)) requests.push(req.url()); });
-      context.on('response', response => {
-        // The isolation service worker also returns a response to its client.
-        if (response.fromServiceWorker()) return;
-        const path = new URL(response.url()).pathname;
-        if (path === '/deployment-manifest.json') manifestStatuses.push(response.status());
-        if (path.includes(optional)) deliveries.push(response.body().then(bytes => ({
-          path:path.slice(1), size:bytes.length, status:response.status(),
-          sha256:createHash('sha256').update(bytes).digest('hex'),
-        })));
-      });
-      if (!healthy) await context.route('**/deployment-manifest.json', route => route.fulfill({status:503, body:'Unavailable'}));
-      await openCompiler(page);
-      await openCompilerSource(page, sourcePath);
-      await replaceSource(page, 'return x ^ y;', 'return x | y;');
-      expect(requests).toEqual([]);
-      const start = performance.now();
-      const result = await rebuild(page, 1);
-      const wallMs = performance.now() - start;
-      const delivered = await Promise.all(deliveries);
-      expect(result.stats.timings.map(t => t.entry)).toEqual(healthy ? [interpreterReader] : entries);
-      expect(result.stats.objectHits).toBe(healthy ? units.length - 1 : 0);
-      expect(result.links).toEqual(reactors);
-      expect(manifestStatuses).toEqual([healthy ? 200 : 503]);
-      expect(result.fallbacks).toEqual(healthy ? [] :
-        ['Optional compiler objects unavailable: Compiler manifest HTTP 503. Running full build.']);
-      expect(delivered.map(row => row.path).sort()).toEqual(healthy ? [indexPath,...rows.filter(row => !readers.includes(row))
-        .map(row => 'compiler/first-edit/'+row.hash+'.o')].sort() : []);
-      for (const asset of delivered) {
-        expect(asset.status).toBe(200);
-        expect(asset.sha256).toBe(manifest.assets[asset.path]);
-      }
-      for (const reactor of result.links) {
-        expect(result.hashes[reactor]).toMatch(/^[0-9a-f]{64}$/);
-        expect(result.sizes[reactor]).toBeGreaterThan(0);
-      }
-      if (reference) {
-        expect(result.hashes).toEqual(reference.hashes);
-        expect(result.sizes).toEqual(reference.sizes);
-      }
-      reference = result;
-      await page.locator('#project-kind').selectOption('example:execution');
-      await page.locator('#auto-execute').uncheck();
-      await replaceSource(page,null,'import tower; print(comptime(7 ^ 3));');
-      await page.locator('#execute').click();
-      await expect(page.locator('#execution-output')).toHaveJSProperty('textContent','7\n');
-      await expect(page.locator('#llvm-output')).toHaveJSProperty('textContent','7\n');
-      await info.attach('operation-'+transport,{body:JSON.stringify({wallMs,manifestStatuses,delivered,...result}),contentType:'application/json'});
-    } finally { await context.close(); }
-  }
-});
+// What the page asks for beside the compiler itself.
+function observeDownloads(context) {
+  const requests = [], manifestStatuses = [], deliveries = [];
+  context.on('request', req => { if (req.url().includes(optional)) requests.push(req.url()); });
+  context.on('response', response => {
+    // The isolation service worker also returns a response to its client.
+    if (response.fromServiceWorker()) return;
+    const path = new URL(response.url()).pathname;
+    if (path === '/deployment-manifest.json') manifestStatuses.push(response.status());
+    if (path.includes(optional)) deliveries.push(response.body().then(bytes => ({
+      path:path.slice(1), size:bytes.length, status:response.status(),
+      sha256:createHash('sha256').update(bytes).digest('hex'),
+    })));
+  });
+  return {requests, manifestStatuses, delivered:() => Promise.all(deliveries)};
+}
 
 const shaderPath = 'host/llvm_worker_shader.tower';
 const emitter = 'return emit_parameter_shader(program, selected, result, stage, ShaderProfile.WebGPU, offset, options, *local, indexed, null, null, null, infer_storage, false);';
+const refusingEmitter = 'return "first-edit checked emitter probe";';
 const refusal = {status:'error',error:'first-edit checked emitter probe',errorOffset:0,errorFile:'branch.tower'};
 
 // Loads the candidate reactors of the last build next to the editor. The same
@@ -328,9 +279,9 @@ async function shaderProbe(page) {
   const host = await build({stdin:{contents:`
     import * as host from './compiler-runtime.mjs';
     import {executeWasm} from './llvm-host.mjs';
-    import {linkCompiler} from './compiler-build.mjs';
+    import {compileUnits, linkCompiler} from './compiler-build.mjs';
     import {fetchBytes} from './fetch-bytes.mjs';
-    window.shaderHost = {...host,executeWasm,linkCompiler,fetchBytes};`,
+    window.shaderHost = {...host,executeWasm,compileUnits,linkCompiler,fetchBytes};`,
     resolveDir:fileURLToPath(new URL('../../src/',import.meta.url))},bundle:true,tsconfigRaw:{},format:'esm',write:false});
   await page.addScriptTag({type:'module',content:host.outputFiles[0].text});
   // An inline module can still be pending when its script element is attached.
@@ -371,118 +322,111 @@ async function refuseTemporal(page, expectedReads) {
   await page.evaluate(() => { window.temporalBuild = false; });
 }
 
-// Every unit is compiled again, whichever objects the editor had, and both
-// compilers with a shader emitter then use the edit.
-async function rebuildShaderEmitter(page, probe, generation, entries, retained) {
+// After this edit every unit is compiled again, whichever objects the editor had. The first one
+// does not read the emitter. When two workers begin with the first of all units, nothing is reused.
+async function startShaderEmitterBuild(page, entries, offered) {
+  const active = await page.locator('#active-compiler').textContent();
   await openCompilerSource(page, shaderPath);
-  await replaceSource(page, emitter, 'return "first-edit checked emitter probe";');
-  await refuseTemporal(page, retained);
-  const result = await rebuild(page, generation);
-  expect(await page.evaluate(() => window.offeredReads)).toBe(retained);
-  expect(result.stats.objectHits).toBe(0);
-  expect(result.stats.timings.map(row => row.entry)).toEqual(entries);
-  expect(result.stats.timings.some(row => row.irHit)).toBe(false);
-  expect(result.links.sort()).toEqual(['cross','llvm','tower']);
-  const {shaders, runs} = await probe(generation);
-  expect(shaders).toEqual({llvm:refusal,cross:refusal});
-  expect(runs).toEqual(Array(2).fill({status:'done',output:'4\n'}));
-  return result;
+  await replaceSource(page, emitter, refusingEmitter);
+  await refuseTemporal(page, offered);
+  await page.getByLabel('Build workers',{exact:true}).selectOption('2');
+  await page.locator('#rebuild-compiler').click();
+  const status = page.locator('#compiler-build-status');
+  await expect(status).toHaveText(/^(Compiling |Build failed:)/);
+  expect(await page.evaluate(() => window.buildPhases[0])).toBe(`Compiling ${entries[0]} (1 of ${entries.length}, 2 workers)`);
+  expect(await page.evaluate(() => window.offeredReads)).toBe(offered);
+  await page.locator('#cancel-compiler-build').click();
+  await expect(status).toHaveText('Compiler build cancelled');
+  await expect(page.locator('#active-compiler')).toHaveText(active);
+  await replaceSource(page, refusingEmitter, emitter);
 }
 
-// The packager already compiled every pristine source with the shipped compiler.
-// Read its objects independently of the editor and link them with the tested generator.
-async function checkPackagedLinks(page, request, {units, rows, manifest}, candidate) {
-  expect(rows.map(row => row.name)).toEqual(units.map(unit => unit.object));
-  const objects = await Promise.all(rows.map(async row => {
-    const path = 'compiler/first-edit/'+row.hash+'.o';
-    const bytes = await (await request.get('/'+path)).body();
-    expect(bytes.length).toBe(row.size);
-    expect(createHash('sha256').update(bytes).digest('hex')).toBe(row.hash);
-    expect(row.hash).toBe(manifest.assets[path]);
-    return [row.name,bytes.toString('base64')];
-  }));
-  const reference = await page.evaluate(async objects => {
-    const {linkCompiler,fetchBytes,loadCompilerWithBuiltins} = window.shaderHost;
-    const {files,generator} = window.buildInputs;
+// The units that read the emitter, compiled after the edit and linked with the last objects. A whole
+// build does the same with every unit.
+async function linkShaderEmitter(page, objects) {
+  await page.evaluate(async ({objects, path, before, after}) => {
+    const {getCompiler, compileUnits, linkCompiler, fetchBytes} = window.shaderHost;
     const recipe = await (await fetch('./compiler/project.json')).json();
-    const compiler = await loadCompilerWithBuiltins(generator ?? fetchBytes('./tower-llvm.wasm.gz'));
-    const inputs = Object.fromEntries(objects.map(([name,text]) => [name,Uint8Array.fromBase64(text)]));
-    const {hashes,sizes,linkStats} = await linkCompiler({compiler,recipe,files,inputs,
-      support:name => fetchBytes('./compiler/'+name)});
-    return {hashes,sizes,links:linkStats.calls};
-  },objects);
-  expect(reference.links.sort()).toEqual(['cross','llvm','tower']);
-  expect(candidate.hashes).toEqual(reference.hashes);
-  expect(candidate.sizes).toEqual(reference.sizes);
+    const files = window.buildInputs.files.map(file => file.path === path ? {...file, text:file.text.replace(before, after)} : file);
+    const {compiler} = await getCompiler('./tower-llvm.wasm.gz');
+    const {inputs} = await compileUnits({compiler, files, recipe:{units:recipe.units.filter(unit => objects.includes(unit.object))}});
+    recipe.units.forEach(({object}, i) => { inputs[object] ??= window.verifiedCompilerBuild.retained.objects[i]; });
+    const {modules} = await linkCompiler({compiler, recipe, files, inputs, support:name => fetchBytes('./compiler/'+name)});
+    window.lastModules = modules;
+  }, {objects, path:shaderPath, before:emitter, after:refusingEmitter});
 }
 
-async function openCommentEdit(page) {
+test('an edited compiler has the bytes of a complete build and keeps its objects until the shader emitter changes', {tag:'@desktop-only'}, async ({page, request}, info) => {
+  const {units, manifest, rows, readers, reactors, entries} = await readCompilerFacts(request);
+  const edited = readers(sourcePath), emitting = readers(shaderPath).map(row => row.name);
+  expect(units.filter(unit => edited.some(row => row.name === unit.object)).map(unit => unit.entry)).toEqual([interpreterReader]);
+  expect(emitting).not.toEqual([]);
+  expect(emitting).not.toContain(units[0].object);
+  const {requests, manifestStatuses, delivered} = observeDownloads(page.context());
+  const build = async generation => {
+    const start = performance.now(), result = await rebuild(page, generation);
+    await info.attach('generation-'+generation,{body:JSON.stringify({...result,wallMs:performance.now()-start}),contentType:'application/json'});
+    return result;
+  };
   await openCompiler(page);
+  const probe = await shaderProbe(page), shipped = await probe(0);
+  expect(shipped.shaders.llvm.status).toBe('ready');
+  expect(shipped.shaders.cross).toEqual(shipped.shaders.llvm);
+  await startShaderEmitterBuild(page, entries, 0);
+
+  // One unit is compiled, and the site has the objects of the others.
   await openCompilerSource(page, sourcePath);
   await replaceSource(page, 'Shared scalar semantics', 'Shared scalar behavior!');
-  return shaderProbe(page);
-}
-
-// The shipped compiler and its objects, none of which may be used.
-async function editShippedShaderEmitter(browser, entries) {
-  const context = await browser.newContext(), downloads = [];
-  try {
-    context.on('request', req => { if (req.url().includes(optional)) downloads.push(req.url()); });
-    const page = await context.newPage(), probe = await openCommentEdit(page);
-    const {shaders} = await probe(0);
-    const edited = await rebuildShaderEmitter(page, probe, 1, entries, 0);
-    expect(downloads).toEqual([]);
-    return {shaders, edited};
-  } finally { await context.close(); }
-}
-
-async function editConvergedCompiler(page, request, info) {
-  const facts = await readCompilerFacts(request), {units, entries} = facts;
-  const probe = await openCommentEdit(page);
-  let previous = await rebuild(page, 1), sameGeneratorVerified = false, generation = 2;
-  expect(previous.stats.timings.map(t => t.entry)).toEqual([interpreterReader]);
-  // The shipped generator can differ from the first self-built one.
-  // The receipt becomes eligible after the selected generator reproduces itself.
-  for (;; generation++) {
-    expect(generation).toBeLessThan(5);
-    const start = performance.now();
-    const warm = await rebuild(page, generation);
-    await info.attach('unchanged-'+generation,{body:JSON.stringify({...warm,wallMs:performance.now()-start}),contentType:'application/json'});
-    if (generation === 2) {
-      expect(warm.stats.timings.map(t => t.entry)).toEqual(entries);
-      await checkPackagedLinks(page, request, facts, warm);
-    }
-    expect(warm.verificationReused).toBe(sameGeneratorVerified);
-    if (sameGeneratorVerified) {
-      expect(warm.stats.timings).toEqual([]);
-      expect(warm.stats.workers).toBe(0);
-      expect(warm.stats.objectHits).toBe(units.length);
-      expect(warm.links).toEqual([]);
-      expect(warm.hashes).toEqual(previous.hashes);
-      break;
-    }
-    sameGeneratorVerified = warm.hashes.llvm === previous.hashes.llvm;
-    previous = warm;
+  expect(requests).toEqual([]);
+  expect(manifestStatuses).toEqual([]);
+  const first = await build(1);
+  expect(first.stats.timings.map(unit => unit.entry)).toEqual([interpreterReader]);
+  expect(first.stats.objectHits).toBe(units.length - 1);
+  expect(first.links).toEqual(reactors);
+  expect(first.fallbacks).toEqual([]);
+  expect(manifestStatuses).toEqual([200]);
+  const assets = await delivered();
+  expect(assets.map(asset => asset.path).sort()).toEqual([indexPath,...rows.filter(row => !edited.includes(row))
+    .map(row => 'compiler/first-edit/'+row.hash+'.o')].sort());
+  for (const asset of assets) {
+    expect(asset.status).toBe(200);
+    expect(asset.sha256).toBe(manifest.assets[asset.path]);
   }
+  for (const reactor of reactors) {
+    expect(first.hashes[reactor]).toMatch(/^[0-9a-f]{64}$/);
+    expect(first.sizes[reactor]).toBeGreaterThan(0);
+  }
+
+  // The new compiler compiles all of itself. The packager of the site had two workers for that.
+  await page.getByLabel('Build workers',{exact:true}).selectOption('1');
+  const second = await build(2);
+  expect(second.stats.timings.map(unit => unit.entry)).toEqual(entries);
+  expect(second.stats.workers).toBe(1);
+  expect(second.verificationReused).toBe(false);
+  expect(second.hashes).toEqual(first.hashes);
+  expect(second.sizes).toEqual(first.sizes);
+  // The edit changes a comment, so all objects are the shipped ones.
+  expect(await page.evaluate(() => Promise.all(window.verifiedCompilerBuild.retained.objects.map(async bytes =>
+    new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)).toHex())))).toEqual(rows.map(row => row.hash));
+
+  const third = await build(3);
+  expect(third.stats.timings).toEqual([]);
+  expect(third.stats.workers).toBe(0);
+  expect(third.stats.objectHits).toBe(units.length);
+  expect(third.links).toEqual([]);
+  expect(third.verificationReused).toBe(true);
+  expect(third.hashes).toEqual(first.hashes);
   await expect(page.locator('#compiler-build-status')).toContainText('Reused compiler checks');
-  const {shaders} = await probe(generation);
-  expect(shaders.llvm.status).toBe('ready');
-  expect(shaders.cross).toEqual(shaders.llvm);
+  const answers = Array(2).fill({status:'done',output:'4\n'});
+  expect(await probe(3)).toEqual({...shipped,runs:answers});
+
+  await linkShaderEmitter(page, emitting);
+  expect(await probe(4)).toEqual({shaders:{llvm:refusal,cross:refusal},runs:answers});
   // The small builds take over the objects that they get, so they get a copy.
   await page.evaluate(() => { window.convergedCompilerBuild = structuredClone(window.verifiedCompilerBuild); });
   await checkRetainedCompiler(page);
   await page.evaluate(() => { delete window.convergedCompilerBuild; });
-  return {shaders, edited:await rebuildShaderEmitter(page, probe, generation + 1, entries, units.length)};
-}
-
-test('compiler generations reproduce themselves and retain their objects until the shader emitter changes', {tag:'@desktop-only'}, async ({browser, page, request}, info) => {
-  const {entries} = await readCompilerFacts(request);
-  // One page after the other. Both at once need twice the memory, too much for a computer with 8 GB.
-  const shipped = await editShippedShaderEmitter(browser, entries);
-  const converged = await editConvergedCompiler(page, request, info);
-  expect(converged.shaders).toEqual(shipped.shaders);
-  expect(converged.edited.hashes).toEqual(shipped.edited.hashes);
-  expect(converged.edited.sizes).toEqual(shipped.edited.sizes);
+  await startShaderEmitterBuild(page, entries, units.length);
 });
 
 test('shipped producer requires its manifest and consumers verify the advertised generator', {tag:'@desktop-only'}, async ({page, request}, info) => {
@@ -496,8 +440,15 @@ test('shipped producer requires its manifest and consumers verify the advertised
   await page.context().route('**/compiler/project.json', route => route.fulfill({json:recipe}));
   await page.goto('/capabilities.json');
   const projectFiles = await page.evaluateHandle(async () => (await (await fetch('./compiler/project.json')).json()).files);
+  // Without the shipped objects a consumer compiles the unit itself.
+  const fallbacks = {
+    '503':/^Optional compiler objects unavailable: Compiler manifest HTTP 503\. Running full build\.$/,
+    'reject':/Optional compiler objects unavailable: .*fetch.*Running full build/i,
+    'missing-index':/Optional compiler objects unavailable: compiler\/first-edit\/index\.json HTTP 404\. Running full build/,
+  };
   for (const [mode, producing, expected] of [
     ['503',true,/Compiler manifest HTTP 503/],
+    ['503',false,/Unknown function 'first_edit_missing'/],
     ['reject',true,/fetch/i],
     ['reject',false,/Unknown function 'first_edit_missing'/],
     ['invalid',false,/Missing shipped LLVM digest/],
@@ -521,10 +472,10 @@ test('shipped producer requires its manifest and consumers verify the advertised
         [indexPath]:'1'.repeat(64), 'tower-llvm.wasm.gz':mode === 'invalid' ? 'invalid' : '0'.repeat(64)}}});
     };
     await page.context().route('**/deployment-manifest.json',routeManifest);
-    const result = await page.evaluate(async ({mode,producing,entry,projectFiles}) => {
+    const result = await page.evaluate(async ({compiles,producing,entry,projectFiles}) => {
       // Each worker receives its own structured clone of the source list.
       const files = producing ? projectFiles : projectFiles.map(file => file.path === entry
-        ? {...file, text:file.text + (mode === 'reject' || mode === 'missing-index'
+        ? {...file, text:file.text + (compiles
           ? '\nfn first_edit_probe(): void { first_edit_missing(); }' : '\n// first edit')}
         : file);
       const phases = [];
@@ -539,14 +490,13 @@ test('shipped producer requires its manifest and consumers verify the advertised
           worker.postMessage({id:1, files, buildWorkers:'1', collectShipped:producing});
         });
       } finally { worker.terminate(); }
-    },{mode,producing,entry,projectFiles});
+    },{compiles:!producing && !!fallbacks[mode],producing,entry,projectFiles});
     expect(result.error).toMatch(expected);
     expect(optionalRequests.map(url => new URL(url).pathname)).toEqual(mode === 'missing-index' ? ['/'+indexPath] : []);
     if (mode === 'reject') await expect.poll(() => failedManifest.length).toBe(1);
-    if (!producing && (mode === 'reject' || mode === 'missing-index')) {
-      expect(result.phases[0]).toMatch(mode === 'reject' ? /Optional compiler objects unavailable: .*fetch.*Running full build/i :
-        /Optional compiler objects unavailable: compiler\/first-edit\/index\.json HTTP 404\. Running full build/);
-      expect(result.phases).toContain('Compiling '+entry+' (1 worker)');
+    if (!producing && fallbacks[mode]) {
+      expect(result.phases[0]).toMatch(fallbacks[mode]);
+      expect(result.phases).toContain('Compiling '+entry+' (1 of 1, 1 worker)');
     }
     await info.attach(mode+'-'+(producing ? 'producer' : 'consumer'),{
       body:JSON.stringify({failedManifest,optionalRequests,...result}),contentType:'application/json',

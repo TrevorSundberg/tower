@@ -1769,14 +1769,18 @@ an unsupported-dependency error. The compiler would need to identify the
 accepted source-read occurrences that justify each emitted object.
 
 Run `node playground/scripts/check-browser.mjs --set full compiler-first-edit`
-against the full dist to verify the first Rebuild. An interpreter edit with
-shipped objects gives the reactor hashes and sizes of a complete build, for
-which the manifest answers HTTP 503, and a guest executes with both compilers.
-A comment edit is rebuilt until the generator reproduces itself, linked against
-the packaged objects and then retained through further edits. A shader emitter
-edit compiles every unit, from retained and from shipped objects. Small builds
-receive a rejected manifest fetch and an HTTP 404 for the object index, and
-compile far enough to diagnose an unknown function.
+against the full dist to verify the first Rebuild. After the edit of a comment
+in the interpreter, one unit is compiled and linked with the shipped objects of
+the others. The new compiler then compiles all of itself. Every object has the
+digest of the shipped one, and the three reactors have the same bytes as after
+the first Rebuild. Further edits keep those objects. An edit of the shader
+emitter compiles every unit again, although the site or the page has objects.
+The test ends these builds after the first unit has begun. It compiles only the
+units that read the emitter and links them with the last objects, and then no
+compiler emits the shader any more. Small builds get a rejected manifest fetch,
+an HTTP 503 or an HTTP 404 for the object index, and compile far enough to
+diagnose an unknown function. `compiler-project` edits a message of the
+interpreter and reads it in the editor.
 
 ### Editing a compute script on a running WebGPU device
 

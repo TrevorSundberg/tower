@@ -37,7 +37,7 @@ export async function compileUnits({compiler, recipe, files, workers = 1, create
         const id = work.next();
         if (!id) return;
         const unit = recipe.units[id-1];
-        progress('Compiling '+unit.entry+' ('+workers+' worker'+(workers===1?'':'s')+')');
+        progress('Compiling '+unit.entry+' ('+id+' of '+recipe.units.length+', '+workers+' worker'+(workers===1?'':'s')+')');
         let result;
         if (pool) {
           const prior = priorObjects?.get(unit.object);

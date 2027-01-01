@@ -50,7 +50,7 @@ bedrock.spec.mjs: *	website/bedrock
 c-source.spec.mjs: *	website/c-source
 checked_graph_editor.spec.mjs: *	website/checked_graph_editor
 compiler-first-edit.spec.mjs: *	website/compiler-first-edit
-compiler-project.spec.mjs: *	website/compiler-project
+compiler-project.spec.mjs: *	website/compiler-project	on the narrow page only where that page is different
 compiler-threads.spec.mjs: *	website/compiler-threads
 completion.spec.mjs: *	website/completion
 contracts.spec.mjs: *	website/contracts

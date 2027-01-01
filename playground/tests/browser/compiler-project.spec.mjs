@@ -18,7 +18,15 @@ async function hoverValue(page) {
   });
   await page.mouse.move(position.x,position.y);
 }
-lifecycleTest('browse compiler sources and tests, cancel a build and restore a saved edit',async({page},info) => {
+// Counts the workers that build the compiler for this page, with the ones that their coordinator starts.
+async function buildWorkers(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const {targetInfo} = await cdp.send('Target.getTargetInfo'), {targetInfos} = await cdp.send('Target.getTargets');
+  await cdp.detach();
+  return targetInfos.filter(target => target.browserContextId === targetInfo.browserContextId &&
+    target.type === 'worker' && target.url.endsWith('/compiler-build-worker.js')).length;
+}
+lifecycleTest('browse compiler sources and tests, cancel a build and restore a saved edit',{tag:'@mobile-only'},async({page},info) => {
   const builds = [];
   const executions = [];
   page.on('worker', worker => {
@@ -65,15 +73,10 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
   await expect(page.locator('#cancel-compiler-build')).toBeEnabled();
   await expect(page.locator('#compiler-build-status')).toContainText('Compiling');
   // Cancelling the coordinator must also stop its nested compiler workers.
-  const cdp = await page.context().newCDPSession(page);
-  const {targetInfo} = await cdp.send('Target.getTargetInfo');
-  const buildWorkers = async () => (await cdp.send('Target.getTargets')).targetInfos.filter(target =>
-    target.browserContextId === targetInfo.browserContextId && target.type === 'worker' && target.url.endsWith('/compiler-build-worker.js')).length;
-  await expect.poll(buildWorkers).toBe(1 + admitted);
+  await expect.poll(() => buildWorkers(page)).toBe(1 + admitted);
   await page.locator('#cancel-compiler-build').click();
   await expect(page.locator('#compiler-build-status')).toHaveText('Compiler build cancelled');
-  await expect.poll(buildWorkers).toBe(0);
-  await cdp.detach();
+  await expect.poll(() => buildWorkers(page)).toBe(0);
   await expect(page.locator('#active-compiler')).toHaveText('Original compiler');
   await page.locator('#auto-rebuild-compiler').uncheck();
   const project = await savedProject(page);
@@ -97,13 +100,16 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   // Each worker needs up to a gigabyte. The test above starts four.
   await page.getByLabel('Build workers',{exact:true}).selectOption('2');
   await page.locator('details[data-path="compiler"] > summary').click();
-  const valuesPath = 'compiler/semantic_values.tower';
-  await page.locator(`button[data-path="${valuesPath}"]`).click();
-  const editDiagnostic = text => text.replace('null requires a pointer or function type','Workbench says: null requires a pointer or function type');
+  // One unit of medium size reads this file.
+  const editedPath = 'compiler/interpreter.tower';
+  await page.locator(`button[data-path="${editedPath}"]`).click();
+  const diagnostic = 'Invalid allocation passed to free';
+  const editDiagnostic = text => text.replaceAll(`"${diagnostic}"`,`"Workbench says: ${diagnostic}"`);
+  const faulty = 'import tower; fn broken(): i32 { free("text"); return 1; } print(comptime(broken()));';
   const recipe = await (await page.request.get('/compiler/project.json')).json();
-  const expected = recipe.files.map(({path,text}) => ({path,text:path === valuesPath ? editDiagnostic(text) : text}));
+  const expected = recipe.files.map(({path,text}) => ({path,text:path === editedPath ? editDiagnostic(text) : text}));
   const project = await savedProject(page);
-  await edit(page,editDiagnostic(project.files.find(f=>f.path===valuesPath).text));
+  await edit(page,editDiagnostic(project.files.find(f=>f.path===editedPath).text));
   // Observe only the next rebuild coordinator. Its ownership handshake and
   // transfer list pass through the same native postMessage as the build.
   await page.evaluate(() => {
@@ -149,11 +155,12 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
     expect(index.ok()).toBeTruthy();
     const {rows} = await index.json();
     expect(rows.map(row=>row.name)).toEqual(recipe.units.map(unit=>unit.object));
-    checked = rows.filter(row=>Buffer.from(row.reads,'base64').toString().split('\0').includes(valuesPath)).length;
+    checked = rows.filter(row=>Buffer.from(row.reads,'base64').toString().split('\0').includes(editedPath)).length;
   }
   await expect(page.locator('#compiler-build-status')).toContainText(
     `Units checked ${checked}/${units} · Objects reused ${units-checked} · Links run ${reactors}/${reactors}`);
   await expect(page.locator('#active-compiler')).toHaveText('Compiler generation 1');
+  await expect.poll(() => buildWorkers(page)).toBe(0);
   await page.locator('#project-kind').selectOption('example:execution');
   await page.locator('#auto-execute').uncheck();
   await edit(page,'import tower; var value:i32 = 42; print(value);');await hoverValue(page);
@@ -169,11 +176,11 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await page.locator('#build-targets summary').click();
   await page.locator('#target-c').uncheck();
   await page.locator('#build-targets summary').click();
-  await edit(page,'import tower; var value: i32 = null;'); await page.locator('#execute').click();
-  await expect(page.locator('#execution-error')).toContainText('Workbench says: null requires a pointer or function type');
+  await edit(page,faulty); await page.locator('#execute').click();
+  await expect(page.locator('#execution-error')).toContainText('Workbench says: '+diagnostic);
   await page.locator('#project-kind').selectOption('tower:compiler');
   await page.locator('#auto-rebuild-compiler').uncheck();
-  expect((await savedProject(page)).files.find(f=>f.path==='compiler/semantic_values.tower').text).toContain('Workbench says');
+  expect((await savedProject(page)).files.find(f=>f.path===editedPath).text).toContain('Workbench says');
   await page.locator('details[data-path="units"] > summary').click();
   // The scheduler publishes diagnostics in recipe order. Fail the first
   // unit so unrelated successful compilations cannot delay this assertion.
@@ -187,7 +194,7 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await expect(page.getByRole('textbox',{name:'Tower source'})).toContainText('missing_compiler_source');
   await page.locator('#project-kind').selectOption('example:execution');
   await page.locator('#execute').click();
-  await expect(page.locator('#execution-error')).toContainText('null requires a pointer or function type');
+  await expect(page.locator('#execution-error')).toContainText(diagnostic);
   await expect(page.locator('#execution-error')).not.toContainText('Workbench says');
   await edit(page,'import tower; var value:bool = true; print(value);');await hoverValue(page);
   await expect(page.locator('.tw-hover-signature')).toHaveText('var value: bool');
