@@ -706,6 +706,11 @@ fn flex_grid_limit(strip: FlexStrip*, index: i32, length: f32): bool {
 
 fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange, length: f32, gap: f32,
     max_floor: bool): void {
+    // A skipped or cached probe can leave public edges from a prior offer.
+    // Compute its intrinsic contribution without publishing this scratch.
+    var prior = child.layout;
+    if child.item.grid_provisional { flex_prepare(child, FlexUndefined, child.owner_direction); }
+    defer { if child.item.grid_provisional { child.layout = prior; } }
     var start = lane.first - strip.first;
     // An unresolved percentage minimum contributes no length yet but
     // still replaces the automatic content minimum. The item resolves
@@ -1336,6 +1341,9 @@ fn flex_grid_ratios(tree: FlexTree*, grid: FlexGrid*, head: usize, source: FlexS
         defer { flex_grid_leave(tree, key, id); }
         var child = flex_node(tree, id);
         if !(child.style.ratio > 0) { continue; }
+        var prior = child.layout;
+        if child.item.grid_provisional { flex_prepare(child, FlexUndefined, child.owner_direction); }
+        defer { if child.item.grid_provisional { child.layout = prior; } }
         var axis = source.horizontal;
         var span = flex_area_length(source, *flex_lane(&child.item, axis));
         var stated = flex_grid_specified(child, axis, span);

@@ -126,8 +126,10 @@ fn flex_keep_completed(tree: FlexTree*, storage: FlexBackup*): void {
             before.contents_count = node.contents_count;
             before.baseline_child = node.baseline_child;
         }
+        // The flex basis walk exposes initial offsets before measuring a
+        // child. Keep them even if that child or a later sibling fails.
+        before.layout.position = node.layout.position;
         // A visit resolves direction and edges before entering children.
-        // Until placement finishes, its old rectangle remains visible.
         var entering = node.measured_edges || (node.visited && !node.cached);
         if node.measured_edges {
             // Measurement may have returned and restored its scratch

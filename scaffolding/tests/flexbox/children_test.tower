@@ -3075,18 +3075,30 @@ test() {
     assert(tree.released == tree.count);
 }
 
+struct RepeatedSibling { box: FlexNode*; unwrapped: FlexNode*; calls: usize; }
+
 fn repeated_baseline(context: usize, width: f32, height: f32): f32 {
-    var count = bits(usize*, context);
+    var sibling = bits(RepeatedSibling*, context);
     assert(width == 10 && height == 8);
-    *count = *count + 1;
+    // The first call precedes the last A. Both alignment calls see
+    // the shared box after its second advance.
+    assert(sibling.box.layout.position.left == (sibling.calls == 0 ? 0 : 20));
+    if sibling.unwrapped != null {
+        assert(sibling.unwrapped.layout.overflow);
+        assert(sibling.box.layout.position.top == (sibling.calls == 1 ? 17 : 0));
+    }
+    sibling.calls++;
     return height / 2;
 }
 
 // The final A determines its line number for both slots. When that
 // splits the row, B keeps its preliminary top and misses the two
-// alignment queries. A cache hit never asks for the baseline again.
+// alignment queries. An intrinsic width needs a second fit without
+// advancing the row again. Cache hits never ask for another baseline.
 test() {
-    for (var width: f32 = 20; width <= 30; width += 10) {
+    var offers: f32[4] = { 20, 25, 30, FlexUndefined };
+    for (var i: usize = 0; i < countof(offers); i++) {
+        var width = offers[i];
         var nodes: FlexNode[3];
         var links: FlexLink[3];
         var tree = flex_tree(&nodes[0], 3);
@@ -3104,15 +3116,166 @@ test() {
             style.height = flex_points(8);
         }
         flex_edit(&tree, b).align = FlexAlign.Baseline;
-        var calls: usize = 0;
-        nodes[2].context = bits(usize, &calls);
+        var sibling: RepeatedSibling = { box: &nodes[1], ..default };
+        if width == 25 {
+            row.wrap = FlexWrap.NoWrap;
+            row.items = FlexAlign.Center;
+            sibling.unwrapped = &nodes[0];
+        }
+        nodes[2].context = bits(usize, &sibling);
         nodes[2].baseline = repeated_baseline;
         var children: usize[3] = { a, b, a };
         assert(flex_set_children(&tree, root, &children[0], 3));
         for (var pass = 0; pass < 2; pass++) {
             flex_layout(&tree, root, width, 25, FlexDirection.Ltr);
-            assert(calls == (width == 20 ? 1 : 3));
+            assert(sibling.calls == (width == 20 ? 1 : 3));
+            assert(nodes[1].layout.position.left == (width == 20 ? 0 : 20));
             assert(nodes[2].layout.position.top == (width == 20 ? 17 : 0));
         }
     }
+}
+
+struct LaterSibling { node: FlexNode*; old: FlexLayout; early: usize; calls: usize; }
+
+fn first_line_baseline(context: usize, width: f32, height: f32): f32 {
+    var next = bits(LaterSibling*, context);
+    if next.calls < next.early {
+        var box = &next.node.layout;
+        assert(box.direction == next.old.direction);
+        assert(box.margin.left == next.old.margin.left && box.margin.right == next.old.margin.right);
+        assert(box.padding.left == next.old.padding.left && box.padding.right == next.old.padding.right);
+    }
+    next.calls++;
+    return height / 2;
+}
+
+// Reordering can put B on the first line even though A was inserted
+// first. With two As in a transparent group, both calls precede B.
+test() {
+    later_sibling_edges(true);
+    later_sibling_edges(false);
+}
+
+fn later_sibling_edges(reorder: bool): void {
+    var branch: Branch = default;
+    branch_start(&branch);
+    var tree = &branch.tree;
+    var root = branch_add(&branch, 0);
+    var row = flex_edit(tree, root);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    row.wrap = FlexWrap.Wrap;
+    var a = branch_box(&branch, 0, 10, 8);
+    var b = branch_box(&branch, 0, 10, 6);
+    if reorder {
+        var item = flex_edit(tree, a);
+        item.order = 1;
+        flex_set(&item.margin, FlexEdge.Left, flex_points(2));
+        flex_set(&item.padding, FlexEdge.Left, flex_points(3));
+        flex_edit(tree, b).align = FlexAlign.Baseline;
+        var pair: usize[2] = { a, b };
+        assert(flex_set_children(tree, root, &pair[0], 2));
+        var leaf = flex_node(tree, a);
+        var later: LaterSibling = { node: leaf, old: leaf.layout, early: 1, ..default };
+        flex_node(tree, b).baseline = first_line_baseline;
+        flex_node(tree, b).context = bits(usize, &later);
+        flex_layout(tree, root, 12, 29, FlexDirection.Ltr);
+        assert(later.calls == 3 && leaf.layout.margin.left == 2 && leaf.layout.padding.left == 3);
+        return;
+    }
+    flex_edit(tree, a).align = FlexAlign.Baseline;
+    var last = flex_edit(tree, b);
+    flex_set(&last.margin, FlexEdge.Left, flex_points(4));
+    flex_set(&last.margin, FlexEdge.Start, flex_points(2));
+    flex_set(&last.padding, FlexEdge.Right, flex_points(3));
+    flex_set(&last.padding, FlexEdge.Start, flex_points(1));
+    var group = branch_add(&branch, 0);
+    flex_edit(tree, group).contents = true;
+    assert(flex_insert_child(tree, root, group, 0));
+    var ids: usize[3] = { a, a, b };
+    assert(flex_set_children(tree, group, &ids[0], 3));
+    var next: LaterSibling = { node: flex_node(tree, b), early: 2, ..default };
+    flex_node(tree, a).baseline = first_line_baseline;
+    flex_node(tree, a).context = bits(usize, &next);
+    for (var pass = 0; pass < 2; pass++) {
+        next.calls = 0;
+        next.old = next.node.layout;
+        var dir = pass == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        flex_layout(tree, root, 23, 29, dir);
+        assert(next.calls == 6 && next.node.layout.direction == dir);
+    }
+    assert(next.node.layout.position.left == 15 && next.node.layout.raw.width == 6);
+}
+
+fn overflow_copy(context: usize, source: usize, owner: usize, index: usize): usize {
+    var b = bits(Branch*, context);
+    var overflow = flex_node(&b.tree, owner).layout.overflow;
+    var copy = branch_callback(context, source, owner, index);
+    flex_set_dimension(&b.tree, copy, FlexDimension.Width, flex_points(overflow ? 7 : 11));
+    return copy;
+}
+
+// A full fit-content layout clears overflow before the first clone request.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var b: Branch = default;
+        branch_start(&b);
+        b.supply = true;
+        b.config.clone = overflow_copy;
+        b.config.fit_content = mode == 1;
+        var tree = &b.tree;
+        var row = branch_box(&b, 0, 16, 24);
+        flex_edit(tree, row).axis = FlexAxis.Row;
+        var other = branch_add(&b, 0);
+        var leaf = branch_box(&b, 0, 37, 8);
+        var peer = branch_box(&b, 0, 10, 7);
+        var ids: usize[3] = { leaf, peer, leaf };
+        assert(flex_set_children(tree, row, &ids[0], 3));
+        branch_layout_at(&b, row, 100, 24);
+        assert(flex_node(tree, row).layout.overflow && b.calls == 0);
+        assert(flex_set_children(tree, other, &ids[0], 1));
+        flex_set_dimension(tree, leaf, FlexDimension.Width, flex_points(18));
+        flex_set_dimension(tree, row, FlexDimension.Width, flex_points(80));
+        branch_layout_at(&b, row, 100, 24);
+        assert(b.calls == 2 && b.copies[0].index == 0 && b.copies[1].index == 2);
+        assert(flex_node(tree, leaf).parent == other && !flex_node(tree, row).layout.overflow);
+        assert(flex_node(tree, peer).layout.position.left == (mode == 1 ? 11 : 7));
+    }
+}
+
+struct StretchProbe { prior: FlexNode*; calls: usize; }
+
+fn stretch_baseline(context: usize, width: f32, height: f32): f32 {
+    var probe = bits(StretchProbe*, context);
+    var sibling = probe.prior.layout.raw.height;
+    if probe.calls == 1 { assert(sibling == 0); }
+    if probe.calls == 2 { assert(sibling == height); }
+    probe.calls++;
+    return height / 2;
+}
+
+// The ratio offers 8 points while fitting the row. An empty stretch
+// box then measures zero before adopting the baseline sibling's height.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    var row = flex_edit(&tree, root);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.items = FlexAlign.Stretch;
+    var a = flex_edit(&tree, flex_add(&tree, root));
+    a.width = flex_points(10);
+    a.ratio = 1.25;
+    var b = flex_edit(&tree, flex_add(&tree, root));
+    b.width = flex_points(10);
+    b.ratio = 1.5;
+    b.align = FlexAlign.Baseline;
+    var probe: StretchProbe = { prior: &nodes[1], ..default };
+    nodes[2].baseline = stretch_baseline;
+    nodes[2].context = bits(usize, &probe);
+    flex_layout(&tree, root, 23, 29, FlexDirection.Ltr);
+    assert(probe.calls == 3 && nodes[1].layout.size.height == 7);
+    flex_layout(&tree, root, 12, 29, FlexDirection.Ltr);
+    assert(nodes[1].layout.size.height == 0 && nodes[2].layout.position.top == 0);
 }
