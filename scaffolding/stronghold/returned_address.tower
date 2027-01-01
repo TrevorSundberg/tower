@@ -24,6 +24,7 @@ struct ReturnedAddress {
     // A write through that copy may resume its parent after the write.
     field: void*;
     element: usize; // One-based byte position, zero for fields and scalar loans.
+    through: usize; // Last byte of an anonymous range watch. Zero for individual names.
     via: void*;
     view: void*; // First shared byte result, preserved through copies and offsets.
     position: usize;
@@ -33,7 +34,7 @@ struct ReturnedAddress {
 // Only positions actually reached through shared returns need their own
 // paths. Record those positions on discovery, then follow them from the
 // original call through the existing branch and loop joins.
-struct ByteWatch { view: void*; element: usize; }
+struct ByteWatch { view: void*; element: usize; through: usize; }
 struct ByteWatches { offsets: work_vector(ByteWatch); replay: bool; }
 
 struct ReturnedAddresses {

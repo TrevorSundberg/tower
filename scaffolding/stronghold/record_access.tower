@@ -23,6 +23,9 @@ struct RecordSlot { slot: void*; owner: void*; position: usize; }
 // Use the field declaration for a record and a one-based element for an
 // array. Distinct locals of the same type never share initialization.
 struct RecordMember { owner: void*; field: void*; element: usize; }
+// Read obligations use inclusive one-based positions. Keep a whole
+// uninterrupted run compact even when a helper forwards a large view.
+struct ByteRequirement { owner: void*; first: usize; last: usize; }
 struct ByteSummary {
     formal: void*;
     extent: usize;
@@ -50,7 +53,8 @@ struct RecordAccess {
     // They survive the end of its frame, but never leave this walk.
     writes: work_vector(RecordMember);
     helpers: work_vector(ByteSummary);
-    required: work_vector(RecordMember); // Reads before a definite store.
+    required: work_vector(ByteRequirement); // Reads before a definite store.
+    covered: work_vector(u8); // Scratch for subtracting definite writes from a range.
     guaranteed: work_vector(RecordMember); // Writes common to normal returns.
     breaks: work_vector(RecordMember);
     regions: work_vector(RecordRegion);
@@ -418,7 +422,8 @@ fn record_may_write(state: RecordAccess*, loans: ReturnedAddresses*, owner: void
     }
     for (var i = loans.names.length; i > loans.base;) {
         var name = &loans.names.data[--i];
-        if name.cell != owner || name.field != field || name.element != element { continue; }
+        if name.cell != owner || name.field != field { continue; }
+        if name.element != element && !(name.element < element && element <= name.through) { continue; }
         if writer != null && name.slot == writer { writer = name.via; }
         else if !name.paths.ended && !name.paths.changed {
             name.paths.changed = true;

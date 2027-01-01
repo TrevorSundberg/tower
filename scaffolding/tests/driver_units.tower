@@ -243,6 +243,12 @@ fn driver_test_units(compiler: u8*): void {
             driver_argument(&args, "", "--unit"); driver_argument(&args, "", "driver units extra.tower");
         }
         driver_check(driver_test_capture(&args) == 0, "units compile and link with size optimization and SLP disabled");
+        // The same catalog imported by a later unit is outside the checked
+        // link. The ordinary executable and dependency rules must survive.
+        driver_argument(&args, "", "--profile"); driver_argument(&args, "", "stronghold");
+        driver_check(args.ok && driver_test_capture_status(&args) == 1, "Stronghold refuses a shared provider catalog");
+        driver_test_read("driver stderr.txt", "Stronghold needs checked source inputs", false);
+        driver_test_read("driver stdout.txt", "", true);
         driver_test_read("driver units extra.tower", "import tower; fn unused():i32{return 7;}", true);
         driver_arguments_dispose(&args);
         driver_test_read("driver units.d", "driver\\ units\\ first.tower", false);

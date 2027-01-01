@@ -57,8 +57,9 @@ From the repository root, run
 The [counter](../examples/stronghold_counter.tower) prints 42. Remove
 `= 10` from the declaration to see the compiler explain where the
 starting value is missing. Both interpreters check the expanded program
-before the first instruction. Fast builds a fresh instruction cache from
-that same graph, skipping the ordinary CLI's LLVM normalization pass.
+before the first instruction. Fast lowers that same checked graph to
+Tower instructions and builds fresh bytecode, skipping the ordinary
+CLI's LLVM normalization pass.
 Use a separate build for LLVM output. Precompiled bytecode cannot stand
 in for source. The Playground runs the example as ordinary Tower.
 
@@ -141,8 +142,9 @@ Finish the read first or call `payload` again after the write and read
 through the new result. You cannot write through the returned address.
 
 Every returning path must select the same position in the argument.
-A variable index, a returned slice or a `default` fill needs more
-evidence. See [what the byte check establishes](../../docs/research/stronghold-safety-goal.md#sharing-a-returned-byte-address).
+Returning an address at a variable offset, returning a slice and using a
+`default` fill need more evidence. For an index inside a loop, see
+[reading part of a packet](#read-part-of-a-packet). See [what the byte check establishes](../../docs/research/stronghold-safety-goal.md#sharing-a-returned-byte-address).
 
 For a separate heap proof, [edit `readback` and run `tower-prove`](../examples/proofs/README.md#check-an-array-program-with-one-command).
 Lean and Tower verify the guarded copies and caller in the Foundation
@@ -387,12 +389,49 @@ Use a mask only when the protocol uses that bit.
 The [rule](byte_reader.tower) follows the resolved private function,
 including copies of the parameters. It checks the zero test, the early
 return, the single read at index zero and the value returned. Both
-paths must pass even if you call the function only with 1. The caller
-must supply an initialized local byte, a `usize` proven to be 0 or 1
+paths must pass even if you call the function only with 1. To lend a
+single scalar, supply an initialized byte, a `usize` proven to be 0 or 1
 and a fresh local for the result. The address may be saved in a local first. The helper
 cannot store it, pass it on or write through it. There is no general
 slice rule yet. This build check has a [separate model and limited proof
 coverage](../../docs/research/stronghold-safety-goal.md#guarded-byte-reads).
+
+## Read part of a packet
+
+Try [the packet reader](../examples/stronghold_prefix.tower). Run
+`"$BUILD/tower" scaffolding/examples/stronghold_prefix.tower --profile stronghold --interpret`
+to check it locally. The editable Playground runs ordinary Tower.
+
+```tower
+fn checksum(data: u8*, length: usize): u32 {
+    var total: u32 = 0;
+    for (var i = 0 .. length) {
+        total += convert(u32, data[i]);
+    }
+    return total;
+}
+```
+
+The caller keeps a six-byte packet and passes the address of the third
+byte, `packet[2]`.
+It checks `if length > 3 { print(99); return; }` before using the
+payload. This leaves byte 5 free for a trailer. For length 3 the reader
+adds 65, 0 and 66 and returns 131. Length 0 reads nothing. A separate
+`last` helper handles the empty case before reading `data[length - 1]`.
+It returns 0 for an empty payload in `inspect(0)` and for a real
+trailing zero in `inspect(2)`.
+
+Try moving the assignment to `packet[4]` just before the checksum.
+`checksum` still needs that byte through `saved`. Finish reading before
+writing, or get a fresh address after the write. Changing the
+index inside a loop also ends the permission from `i < length`. Test the
+new index again before reading.
+
+These private readers take a byte address and an unsigned length, read
+from a live local array and return a number. Stronghold checks the
+largest possible prefix at the call. Initialize every byte it could read,
+even if a particular search stops early. The starting address must be
+inside the array even for length zero. See [coverage and limits](../../docs/research/stronghold-safety-goal.md#reading-a-bounded-prefix).
 
 ## Return a shared address to the caller
 

@@ -1,0 +1,291 @@
+import tower;
+import array_owner;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.vector;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_mask(t: FoundationType*): u64;
+
+// A reader borrows the caller's initialized prefix for this call only.
+// All pointer values are copies of data or addresses of local scalars.
+// Neither pointer slots nor the two parameters may be assigned.
+struct RangeSlot {
+    block: usize;
+    live: bool;
+    cell: void*;       // data parameter, or the local scalar addressed
+    bound: usize;       // sequence proving the word below the length
+    stamp: usize;
+    origin: void*;     // word copied in this uninterrupted sequence
+    tested: void*;     // true implies this word is below the length
+}
+
+struct RangeBlock {
+    body: FoundationNode*;
+    id: usize;
+    loop_start: usize;
+    next: usize;
+    other: void*;
+    granted: void*;
+}
+
+struct RangeReader {
+    frame: FoundationNode*;
+    width: u32;
+    slots: work_vector(RangeSlot);
+    blocks: work_vector(RangeBlock);
+    stamp: usize;
+    used: usize;
+    read: bool;
+}
+
+fn range_node(item: void*): FoundationNode* {
+    return item == null ? null : sem_get(item);
+}
+
+fn range_shape(n: FoundationNode*, kind: u32): bool {
+    if n == null || n.kind != kind || n.global || n.staged_initializer || n.static_initializer
+        || n.attributes.length != 0 || n.index_limit != 0 || n.constant && kind != KOperand { return false; }
+    if kind != KLoop && kind != KConvert { return array_edges_with_else(n, kind, false, 0, true); }
+    return (n.body != null) == (kind == KLoop) && (n.value != null) == (kind == KConvert)
+        && n.otherwise == null && n.left == null && n.right == null && n.third == null
+        && n.target == null && n.binding == null && n.items.length == 0
+        && n.locals.length == 0 && n.parameters.length == 0 && !n.exported && !n.external
+        && !n.indirect && !n.script_call;
+}
+
+fn range_type(t: FoundationType*, width: u32): bool {
+    var s = t.scalar;
+    return t.pointers <= 1 && (s == SU8 || s == SU32 || s == SU64 || s == SUSize || s == SBool)
+        && owned_element_type(t, width, s, t.pointers);
+}
+
+fn range_slot(r: RangeReader*, raw: void*): RangeSlot* {
+    var n = range_node(raw);
+    if n == null || n.index >= r.frame.locals.length || r.frame.locals.data[n.index] != raw { return null; }
+    return &r.slots.data[n.index];
+}
+
+fn range_operand(r: RangeReader*, raw: void*): FoundationNode* {
+    var n = range_node(raw);
+    if !range_shape(n, KOperand) || !range_type(&n.type, r.width) { return null; }
+    if n.constant {
+        if n.binding != null || n.type.pointers != 0 || n.bits > semantic_mask(&n.type)
+            || n.type.scalar == SBool && n.bits > 1 { return null; }
+    } else {
+        var slot = range_slot(r, n.binding);
+        if slot == null || !slot.live || !owned_element_type(&sem_get(n.binding).type, r.width,
+            n.type.scalar, n.type.pointers) { return null; }
+    }
+    return n;
+}
+
+// A store or control edge ends a sequence. A comparison may refer back
+// through any number of temporaries, but never past such an edge.
+fn range_origin(r: RangeReader*, n: FoundationNode*): void* {
+    if n.constant { return null; }
+    var src = range_slot(r, n.binding);
+    return src.stamp == r.stamp && src.origin != null ? src.origin : n.binding;
+}
+
+// Guarded words and their copies agree within the sequence that made
+// the comparison. Later copies receive their own bounds. A loop can
+// change outer words on a prior trip, so ignore all pre-loop grants.
+fn range_bounded(r: RangeReader*, slot: RangeSlot*): bool {
+    var start = r.blocks.data[r.blocks.length - 1].loop_start;
+    if slot.bound != 0 && slot.bound >= start { return true; }
+    return slot.origin != null && slot.stamp >= start
+        && range_slot(r, slot.origin).bound == slot.stamp;
+}
+
+fn range_binary(r: RangeReader*, n: FoundationNode*, out: RangeSlot*): bool {
+    var a = range_operand(r, n.left);
+    var b = range_operand(r, n.right);
+    if a == null || b == null || a.type.pointers != 0 || b.type.pointers != 0 || n.type.pointers != 0
+        || a.type.scalar != b.type.scalar || n.op > OGe || n.op == ODiv || n.op == ORem
+        || a.type.scalar == SBool && n.op != OEq && n.op != ONe { return false; }
+    if n.op < OEq { return n.type.scalar == a.type.scalar; }
+    if n.type.scalar != SBool { return false; }
+    if a.type.scalar == SUSize && (n.op == OLt || n.op == OGt) {
+        var small = n.op == OLt ? a : b;
+        var large = n.op == OLt ? b : a;
+        if range_origin(r, large) == r.frame.parameters.data[1] {
+            out.tested = range_origin(r, small);
+        }
+    }
+    return true;
+}
+
+// Declarations are pure. An indirect scalar load can only read a live
+// local. The sole path to bytes in the caller is the guarded index.
+fn range_declare(r: RangeReader*, block: usize, item: void*, n: FoundationNode*): bool {
+    var slot = range_slot(r, item);
+    var v = range_node(n.value);
+    if slot == null || slot.block != block || slot.live || v == null
+        || !owned_element_type(&v.type, r.width, n.type.scalar, n.type.pointers)
+        || !range_shape(v, v.kind) { return false; }
+    if v.kind == KOperand {
+        if range_operand(r, n.value) == null { return false; }
+        if !v.constant {
+            var src = range_slot(r, v.binding);
+            slot.cell = src.cell;
+            if range_bounded(r, src) { slot.bound = r.stamp; }
+            slot.origin = range_origin(r, v);
+            if src.stamp == r.stamp { slot.tested = src.tested; }
+        }
+    } else if v.kind == KBinary {
+        if !range_binary(r, v, slot) { return false; }
+    } else if v.kind == KIndex {
+        var data = range_operand(r, v.left);
+        var index = range_operand(r, v.right);
+        if !owned_element_type(&v.type, r.width, SU8, 0) || v.byte_offset != 0
+            || data == null || !owned_element_type(&data.type, r.width, SU8, 1)
+            || range_slot(r, data.binding).cell != r.frame.parameters.data[0]
+            || index == null || index.constant || !owned_element_type(&index.type, r.width, SUSize, 0)
+            || !range_bounded(r, range_slot(r, index.binding)) { return false; }
+        r.read = true;
+    } else if v.kind == KAddress || v.kind == KLoad || v.kind == KConvert {
+        var src = range_operand(r, v.value);
+        if src == null { return false; }
+        if v.kind == KAddress {
+            if src.constant || sem_get(src.binding).kind != KDeclare || v.type.pointers != 1
+                || src.type.pointers != 0 || v.type.scalar != src.type.scalar { return false; }
+            slot.cell = src.binding;
+        } else if v.kind == KLoad {
+            if v.type.pointers != 0 || src.type.pointers != 1 || v.type.scalar != src.type.scalar { return false; }
+            var cell = range_slot(r, range_slot(r, src.binding).cell);
+            if cell == null || !cell.live || cell.block == 0 { return false; }
+        } else if v.type.pointers != 0 || src.type.pointers != 0 || src.type.scalar == SBool || v.type.scalar == SBool {
+            return false;
+        }
+    } else { return false; }
+    slot.stamp = r.stamp;
+    slot.live = true;
+    return true;
+}
+
+fn range_store(r: RangeReader*, n: FoundationNode*): bool {
+    var src = range_operand(r, n.value);
+    var dest = range_node(n.target);
+    if src == null || src.type.pointers != 0 || dest == null
+        || !owned_element_type(&dest.type, r.width, src.type.scalar, 0) { return false; }
+    var cell = dest.binding;
+    if range_shape(dest, KLoad) {
+        var ptr = range_operand(r, dest.value);
+        if ptr == null || !owned_element_type(&ptr.type, r.width, src.type.scalar, 1) { return false; }
+        cell = range_slot(r, ptr.binding).cell;
+    } else if range_operand(r, n.target) == null || dest.constant { return false; }
+    var slot = range_slot(r, cell);
+    if slot == null || !slot.live || slot.block == 0 { return false; }
+    // Even a store through a copy of an address ends the target's
+    // proof. A later read needs a fresh guard, including after a join.
+    slot.bound = 0;
+    slot.origin = null;
+    slot.stamp = 0;
+    return true;
+}
+
+// Use executable order, independently of the order of the frame and
+// block tables. A declaration must occur once in each applicable table.
+fn range_enter(r: RangeReader*, budget: WorkBudget*, raw: void*, loop_start: usize, tested: void*): bool {
+    var body = range_node(raw);
+    if !range_shape(body, KBlock) || r.blocks.length >= 1024 { return false; }
+    var block: RangeBlock = {body:body, id:r.stamp, loop_start:loop_start, ..default};
+    if tested != null {
+        var grant = range_slot(r, tested);
+        if grant == null || !grant.live { return false; }
+        if grant.bound == 0 || grant.bound < loop_start {
+            grant.bound = r.stamp - 1;
+            block.granted = tested;
+        }
+    }
+    foreach (var local in &body.locals) {
+        var slot = range_slot(r, local);
+        var decl = range_node(local);
+        if slot == null || slot.block != 0 || !range_shape(decl, KDeclare)
+            || !range_type(&decl.type, r.width) { return false; }
+        slot.block = block.id;
+        r.used++;
+    }
+    return r.blocks.push(budget, block);
+}
+
+fn range_reader(f: FoundationNode*, width: u32, budget: WorkBudget*): bool {
+    if !range_shape(f, KFunction) || f.parameters.length != 2 || f.locals.length < 2
+        || !range_type(&f.type, width) || f.type.pointers != 0
+        || !(f.type.scalar == SUSize || f.type.scalar == SU32 || f.type.scalar == SU8) { return false; }
+    var body = range_node(f.body);
+    if !range_shape(body, KBlock) || body.items.length == 0
+        || !range_shape(range_node(body.items.data[body.items.length - 1]), KReturn) { return false; }
+
+    var r: RangeReader = {frame:f, width:width, stamp:1, used:2, ..default};
+    defer r.slots.dispose();
+    defer r.blocks.dispose();
+    if !r.slots.reserve(budget, f.locals.length) { return false; }
+    r.slots.length = f.locals.length;
+    fill(r.slots.data, 0, r.slots.length * sizeof(RangeSlot));
+    for (var i: usize = 0 .. 2) {
+        var raw = f.parameters.data[i];
+        var param = range_node(raw);
+        if raw != f.locals.data[i] || !range_shape(param, KParameter) || param.index != i
+            || !owned_element_type(&param.type, width, i == 0 ? SU8 : SUSize, i == 0 ? 1 : 0) { return false; }
+        r.slots.data[i].live = true;
+    }
+    r.slots.data[0].cell = f.parameters.data[0];
+    if !range_enter(&r, budget, f.body, 0, null) { return false; }
+    while r.blocks.length != 0 {
+        var block = &r.blocks.data[r.blocks.length - 1];
+        if block.other != null {
+            var other = block.other;
+            block.other = null;
+            if !range_enter(&r, budget, other, block.loop_start, null) { return false; }
+            continue;
+        }
+        if block.next == block.body.items.length {
+            foreach (var local in &block.body.locals) {
+                var slot = range_slot(&r, local);
+                if !slot.live { return false; }
+                slot.live = false;
+            }
+            if block.granted != null { range_slot(&r, block.granted).bound = 0; }
+            r.blocks.length--;
+            if ++r.stamp == 0 { return false; }
+            continue;
+        }
+        var raw = block.body.items.data[block.next++];
+        var n = range_node(raw);
+        if n == null || !range_shape(n, n.kind) { return false; }
+        if n.kind == KDeclare {
+            if !range_declare(&r, block.id, raw, n) { return false; }
+            continue;
+        }
+        var tested: void* = null;
+        if n.kind == KIf {
+            var condition = range_operand(&r, n.value);
+            if condition == null || !owned_element_type(&condition.type, width, SBool, 0) { return false; }
+            if !condition.constant {
+                var flag = range_slot(&r, condition.binding);
+                if flag.stamp == r.stamp { tested = flag.tested; }
+            }
+            block.other = n.otherwise;
+        }
+        // A loop can return here with a changed index. Require a guard
+        // from this trip even before the first assignment in its body.
+        if ++r.stamp == 0 { return false; }
+        if n.kind == KBlock || n.kind == KIf || n.kind == KLoop {
+            if !range_enter(&r, budget, n.kind == KBlock ? raw : n.body,
+                n.kind == KLoop ? r.stamp : block.loop_start, tested) { return false; }
+        } else if n.kind == KAssign {
+            if !range_store(&r, n) { return false; }
+        } else if n.kind == KReturn {
+            var value = range_operand(&r, n.value);
+            if value == null || !owned_element_type(&value.type, width, f.type.scalar, 0) { return false; }
+        } else if n.kind == KBreak || n.kind == KContinue {
+            if block.loop_start == 0 { return false; }
+        } else { return false; }
+    }
+    return r.read && r.used == f.locals.length;
+}

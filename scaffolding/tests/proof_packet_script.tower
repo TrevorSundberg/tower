@@ -1,0 +1,168 @@
+import tower;
+import proof_lean_nat;
+import proof_lean_packet_writes;
+import proof_lean_packet_loop;
+import proof_packet_loop;
+import .library.text_builder;
+import utility_checks;
+import .stronghold.profile;
+import .stronghold.array_owner;
+import .stronghold.byte_reader;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Extract just the continuing arm of inspect in the packet example.
+// Retain positions and values in the caller's execution order. Discard
+// all identities before releasing the semantic world.
+enum PacketAction: u8 { Write, Borrow, Tail, Scan, Read }
+struct PacketEvent { action: PacketAction; position: u64; value: u64; }
+struct PacketScript { count: usize; events: PacketEvent[12]; scan: TextBuilder; }
+struct PacketScripts { count: usize; views: PacketScript[4]; }
+
+// No assignment to a named slot is permitted in this projection.
+// Follow immutable copies at most to the number of slots in the frame.
+fn packet_origin(frame: FoundationNode*, item: void*): void* {
+    var n = sem_get(item);
+    for (var i = 0 .. frame.locals.length) {
+        if !byte_node(n, KOperand) || n.constant || !byte_slot(frame, n.binding) { return null; }
+        var slot = sem_get(n.binding);
+        if slot.kind != KDeclare || slot.value == null || sem_get(slot.value).kind != KOperand { return n.binding; }
+        n = sem_get(slot.value);
+    }
+    return null;
+}
+
+fn packet_definition(frame: FoundationNode*, item: void*): FoundationNode* {
+    var raw = packet_origin(frame, item);
+    if raw == null { return null; }
+    var decl = sem_get(raw);
+    return decl.kind == KDeclare && decl.value != null ? sem_get(decl.value) : null;
+}
+
+// Array literals use bits(u8*, &packet) in Foundation. An explicit
+// packet[k] has that same owner directly. Only that array qualifies.
+fn packet_position(frame: FoundationNode*, pos: FoundationNode*, owner: void*, width: u32): u64 {
+    if pos == null || pos.kind != KIndex || pos.byte_offset != 0 || pos.left == null
+        || !array_literal(pos.right, width, SUSize) || sem_get(pos.right).bits >= 6 { return 0; }
+    var base = pos.left;
+    if pos.indirect {
+        var cast = packet_definition(frame, base);
+        if cast == null || cast.kind != KBits || cast.value == null { return 0; }
+        var address = packet_definition(frame, cast.value);
+        if !byte_node(address, KAddress) { return 0; }
+        base = address.value;
+    }
+    if packet_origin(frame, base) != owner { return 0; }
+    return sem_get(pos.right).bits + 1;
+}
+
+fn packet_exit(frame: FoundationNode*, branch: FoundationNode*, length: void*, width: u32): bool {
+    if !byte_node(branch, KIf) || branch.otherwise != null { return false; }
+    var test = packet_definition(frame, branch.value);
+    if !byte_node(test, KBinary) || test.op != OGt || packet_origin(frame, test.left) != length
+        || !array_literal(test.right, width, SUSize) || sem_get(test.right).bits != 3 { return false; }
+    var arm = sem_get(branch.body);
+    if !byte_node(arm, KBlock) || arm.items.length != 2 { return false; }
+    var out = sem_get(arm.items.data[0]);
+    var end = sem_get(arm.items.data[1]);
+    return byte_node(out, KPrint) && array_literal(out.value, width, SI32)
+        && sem_get(out.value).bits == 99 && end.kind == KReturn && end.value == null;
+}
+
+fn packet_script(frame: FoundationNode*, audit: StrongholdByteAudit*, width: u32, script: PacketScript*): bool {
+    var first = &audit.ranges.data[0];
+    var second = &audit.ranges.data[1];
+    if frame.parameters.length != 1 || !byte_slot(frame, first.owner) || !byte_slot(frame, first.view) { return false; }
+    var length = frame.parameters.data[0];
+    var guarded = false;
+    var printed: void* = null;
+    var body = sem_get(frame.body);
+    foreach (var raw in &body.items) {
+        var n = sem_get(raw);
+        if printed != null {
+            if !byte_node(n, KPrint) || packet_origin(frame, n.value) != printed { return false; }
+            printed = null;
+            continue;
+        }
+        if !guarded && n.kind == KIf {
+            if !packet_exit(frame, n, length, width) { return false; }
+            guarded = true;
+            continue;
+        }
+        if n.kind == KDeclare && raw == first.owner && n.value == null { continue; }
+        var event: PacketEvent = default;
+        if n.kind == KAssign {
+            var dst = sem_get(n.target);
+            if !byte_node(dst, KLoad) || !array_literal(n.value, width, SU8) { return false; }
+            var address = packet_definition(frame, dst.value);
+            if !byte_node(address, KAddress) { return false; }
+            event.action = PacketAction.Write;
+            event.position = packet_position(frame, sem_get(address.value), first.owner, width);
+            event.value = sem_get(n.value).bits;
+            if event.position == 0 || event.value > 255 { return false; }
+        } else if n.kind == KDeclare && n.value != null {
+            var rhs = sem_get(n.value);
+            if rhs.kind == KOperand || rhs.kind == KAddress || rhs.kind == KBits { continue; }
+            if rhs.kind == KBinary && !guarded && rhs.op == OGt { continue; }
+            if raw == first.view && rhs.kind == KCall && rhs.items.length == 1 {
+                var address = packet_definition(frame, rhs.items.data[0]);
+                if !byte_node(address, KAddress) || packet_position(frame, sem_get(address.value), first.owner, width) != 1 {
+                    return false;
+                }
+                event.action = PacketAction.Borrow;
+            } else if rhs == first.call || rhs == second.call {
+                if rhs.items.length != 2 || packet_origin(frame, rhs.items.data[0]) != first.view
+                    || packet_origin(frame, rhs.items.data[1]) != length { return false; }
+                // Capture this exact callee only after matching both arguments.
+                if rhs == second.call && (script.scan.buffer.length != 0 || !packet_loop(rhs, width, &script.scan)) {
+                    return false;
+                }
+                event.action = rhs == first.call ? PacketAction.Tail : PacketAction.Scan;
+                printed = raw;
+            } else if rhs.kind == KIndex {
+                event.position = packet_position(frame, rhs, first.owner, width);
+                if event.position == 0 { return false; }
+                event.action = PacketAction.Read;
+                printed = raw;
+            } else { return false; }
+        } else { return false; }
+        if !guarded || script.count >= 12 { return false; }
+        script.events[script.count++] = event;
+    }
+    return guarded && printed == null && script.count == 12 && script.scan.buffer.length != 0;
+}
+
+fn packet_emit(scripts: PacketScripts*): bool {
+    if scripts.count != 4 { return false; }
+    lean_packet_events();
+    puts("def scripts : List (List Event) := [");
+    for (var i: usize = 0 .. scripts.count) {
+        var script = &scripts.views[i];
+        lean_text("  [");
+        for (var j: usize = 0 .. script.count) {
+            if j != 0 { lean_text(", "); }
+            var e = &script.events[j];
+            if e.action == PacketAction.Write {
+                lean_text(".write "); lean_decimal(e.position); lean_text(" "); lean_decimal(e.value);
+            } else if e.action == PacketAction.Borrow { lean_text(".borrow"); }
+            else if e.action == PacketAction.Tail { lean_text(".tail"); }
+            else if e.action == PacketAction.Scan { lean_text(".scan"); }
+            else { lean_text(".read "); lean_decimal(e.position); }
+        }
+        puts("],");
+    }
+    puts("]");
+    lean_packet_writes();
+    lean_packet_loop_header();
+    puts("def measured : List (Nat × Body) := [");
+    for (var i: usize = 0 .. scripts.count) {
+        if i != 0 { puts(","); }
+        lean_text(scripts.views[i].scan.buffer.data);
+    }
+    puts("]");
+    lean_packet_loop_proofs();
+    return true;
+}

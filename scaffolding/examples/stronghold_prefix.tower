@@ -1,0 +1,43 @@
+import tower;
+
+// Read a packet with a two-byte header, up to three data bytes
+// and one trailing byte. The payload stays in the caller.
+fn following(data: u8*): u8* {
+    return &data[1];
+}
+
+fn payload(data: u8*): u8* {
+    return following(following(data));
+}
+
+fn last(data: u8*, length: usize): u8 {
+    if length == 0 { return 0; }
+    return data[length - 1];
+}
+
+fn checksum(data: u8*, length: usize): u32 {
+    var total: u32 = 0;
+    for (var i = 0 .. length) {
+        total += convert(u32, data[i]);
+    }
+    return total;
+}
+
+fn inspect(length: usize): void {
+    if length > 3 { print(99); return; }
+    var packet: u8[6] = {7, 3, 65, 0, 66, 0};
+    var body = payload(&packet[0]);
+    var saved = body;
+    // Change packet[5] to packet[4] here. Stronghold rejects that
+    // write because the checksum may still read packet[4].
+    packet[5] = 67;
+    print(last(body, length));
+    print(checksum(saved, length));
+    packet[4] = 90;
+    print(packet[4]);
+}
+
+inspect(0);
+inspect(2);
+inspect(3);
+inspect(4);

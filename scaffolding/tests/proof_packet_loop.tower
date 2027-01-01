@@ -1,0 +1,167 @@
+import tower;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.text_builder;
+import .library.byte_span;
+import .library.vector;
+import .stronghold.byte_reader;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Capture the bounded reader from its call before the checker releases
+// this program. Only the emitted values outlive the frame. This proof
+// fixture needs the whole loop, including assignments with no new slot.
+// Unsupported groups fail the export, independently of admission.
+// Number declared slots in executable order. Printed and original
+// Foundation may assign different indices to the same temporaries.
+struct PacketSlots {
+    frame: FoundationNode*;
+    out: TextBuilder*;
+    ids: vector(usize);
+    count: usize;
+    width: u32;
+}
+
+fn packet_loop_operand(s: PacketSlots*, raw: void*): bool {
+    if raw == null { return false; }
+    var n = sem_get(raw);
+    if n.kind != KOperand || n.constant || n.type.pointer_bytes != s.width || !byte_slot(s.frame, n.binding) { return false; }
+    var id = s.ids.data[sem_get(n.binding).index];
+    if id == 0 { return false; }
+    s.out.format(" {}").value(id);
+    return true;
+}
+
+fn packet_loop_type(s: PacketSlots*, t: FoundationType*): bool {
+    var tag: u8* = null;
+    if t.pointers == 0 {
+        if t.scalar == SU8 { tag = ".byte"; }
+        if t.scalar == SU32 { tag = ".word"; }
+        if t.scalar == SUSize { tag = ".size"; }
+        if t.scalar == SBool { tag = ".flag"; }
+    } else if t.pointers == 1 {
+        if t.scalar == SU8 { tag = ".bytes"; }
+        if t.scalar == SU32 { tag = ".wordPtr"; }
+        if t.scalar == SUSize { tag = ".sizePtr"; }
+    }
+    if tag == null { return false; }
+    s.out.text(tag);
+    return true;
+}
+
+fn packet_loop_instruction(s: PacketSlots*, raw: void*): bool {
+    var n = sem_get(raw);
+    if n.kind == KAssign {
+        var dest = sem_get(n.target);
+        if dest.kind != KLoad { return false; }
+        s.out.text(".store");
+        return packet_loop_operand(s, dest.value) && packet_loop_operand(s, n.value);
+    }
+    if !(n.kind == KDeclare || n.kind == KParameter) || !byte_slot(s.frame, raw) || s.ids.data[n.index] != 0 {
+        return false;
+    }
+    if n.kind == KDeclare && n.value == null { return false; }
+    var v = n.kind == KParameter ? n : sem_get(n.value);
+    if v == null || v.type.pointer_bytes != s.width || v.type.record != null || v.type.scalar != n.type.scalar
+        || v.type.pointers != n.type.pointers { return false; }
+    var op: u8* = null;
+    if v.kind == KParameter { op = ".param"; }
+    if v.kind == KOperand { op = v.constant ? ".literal" : ".copy"; }
+    if v.kind == KAddress { op = ".addr"; }
+    if v.kind == KLoad { op = ".deref"; }
+    if v.kind == KIndex && v.byte_offset == 0 && v.indirect && v.index_limit == 0 { op = ".index"; }
+    if v.kind == KConvert { op = ".convert"; }
+    if v.kind == KBinary {
+        if v.op == OLt { op = ".less"; }
+        if v.op == OLe { op = ".leq"; }
+        if v.op == OXor && n.type.scalar == SU32 && n.type.pointers == 0 { op = ".xor32"; }
+        if v.op == OAdd && n.type.pointers == 0 {
+            if sem_get(v.right).constant {
+                if n.type.scalar == SUSize || n.type.scalar == SU32 { op = ".plus"; }
+            } else if n.type.scalar == SU32 { op = ".add"; }
+        }
+    }
+    if op == null { return false; }
+    s.out.format("{} {} ").value(op).value(s.count + 1);
+    if n.type.pointer_bytes != s.width || !packet_loop_type(s, &n.type) { return false; }
+    if v.kind == KOperand {
+        if v.constant { s.out.format(" {}").value(v.bits); }
+        else if !packet_loop_operand(s, n.value) { return false; }
+    } else if v.kind == KIndex || v.kind == KBinary {
+        if !packet_loop_operand(s, v.left) { return false; }
+        if v.kind == KBinary && v.op == OAdd && sem_get(v.right).constant {
+            s.out.format(" {}").value(sem_get(v.right).bits);
+        } else if !packet_loop_operand(s, v.right) { return false; }
+    } else if v.kind != KParameter && !packet_loop_operand(s, v.value) { return false; }
+    s.ids.data[n.index] = ++s.count;
+    return true;
+}
+
+fn packet_loop_group(s: PacketSlots*, block: FoundationNode*, low: usize, high: usize): bool {
+    if block.kind != KBlock || high > block.items.length || low > high { return false; }
+    for (var i = low .. high) {
+        if i != low { s.out.text(","); }
+        if !packet_loop_instruction(s, block.items.data[i]) { return false; }
+    }
+    return true;
+}
+
+// The two setup literals are in the function body and the nested for
+// block. Read the flag producer, both arms, update and return in order.
+fn packet_loop(call: FoundationNode*, width: u32, out: TextBuilder*): bool {
+    if call == null || call.binding == null || call.items.length != 2 { return false; }
+    var f = sem_get(call.binding);
+    if f == null || f.kind != KFunction || f.parameters.length != 2 || f.body == null
+        || f.type.scalar != SU32 || f.type.pointers != 0 || f.type.pointer_bytes != width { return false; }
+    var outer = sem_get(f.body);
+    if outer.kind != KBlock || outer.items.length < 4 { return false; }
+    var nested = sem_get(outer.items.data[1]);
+    if nested.kind != KBlock || nested.items.length != 2 { return false; }
+    var repeat = sem_get(nested.items.data[1]);
+    if repeat.kind != KLoop || repeat.body == null { return false; }
+    var inner = sem_get(repeat.body);
+    if inner.kind != KBlock { return false; }
+    var guard: usize = 0;
+    while guard < inner.items.length && sem_get(inner.items.data[guard]).kind != KIf { guard++; }
+    if guard == 0 || guard + 1 >= inner.items.length { return false; }
+    var branch = sem_get(inner.items.data[guard]);
+    if branch.body == null || branch.otherwise == null { return false; }
+    var taken = sem_get(branch.body);
+    var exit = sem_get(branch.otherwise);
+    if taken.kind != KBlock || taken.items.length == 0 || exit.kind != KBlock || exit.items.length != 1
+        || sem_get(exit.items.data[0]).kind != KBreak { return false; }
+    var ret = sem_get(outer.items.data[outer.items.length - 1]);
+    if ret.kind != KReturn { return false; }
+    var s: PacketSlots = default;
+    s.frame = f;
+    s.out = out;
+    s.width = width;
+    defer vector_dispose(&s.ids);
+    for (var i: usize = 0 .. f.locals.length) {
+        if !vector_push(&s.ids, convert(usize, 0)) { return false; }
+    }
+    out.format("  ({},⟨1,2,").value(width);
+    if !packet_loop_type(&s, &f.type) { return false; }
+    out.text(",[");
+    foreach (var formal in &f.parameters) {
+        if sem_get(formal).kind != KParameter || !packet_loop_instruction(&s, formal) { return false; }
+        out.text(",");
+    }
+    if !packet_loop_group(&s, outer, 0, 1) { return false; }
+    out.text(",");
+    if !packet_loop_group(&s, nested, 0, 1) { return false; }
+    out.text("],[");
+    if !packet_loop_group(&s, inner, 0, guard) { return false; }
+    out.text("],");
+    if !packet_loop_operand(&s, branch.value) { return false; }
+    out.text(",[");
+    if !packet_loop_group(&s, taken, 0, taken.items.length) { return false; }
+    out.text("],true,[");
+    if !packet_loop_group(&s, inner, guard + 1, inner.items.length) { return false; }
+    out.text("],[");
+    if !packet_loop_group(&s, outer, 2, outer.items.length - 1) { return false; }
+    out.text("],");
+    if !packet_loop_operand(&s, ret.value) || s.count != f.locals.length { return false; }
+    out.text("⟩)");
+    return out.c_text() != null;
+}

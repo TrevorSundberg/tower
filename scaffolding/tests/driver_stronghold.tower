@@ -1007,9 +1007,30 @@ fn profile_byte_readers(compiler: u8*): void {
         && driver_text(&source, "}\n")
         && driver_text(&source, "display();\nshow(2);\nshow(3);\nrepeat();\n")
         && driver_text(&source, "checked(0);\nchecked(1);\nchecked(2);\nchecked(~convert(usize, 0));\nreverse(0);\nreverse(1);\nreverse(2);\nscan(0);\nequal(1);\nequal(2);\n")
+        // Reuse the interpreter and reload checks for three read patterns,
+        // a shared return and a partly initialized nested argument.
+        && driver_text(&source, "fn tail_byte(p: u8*, count: usize): u8 {\n    if count == 0 { return 0; }\n")
+        && driver_text(&source, "    return p[count - 1];\n")
+        && driver_text(&source, "}\n")
+        && driver_text(&source, "fn total_bytes(p: u8*, count: usize): u32 {\n    var sum: u32 = 0;\n    var i: usize = 0;\n")
+        && driver_text(&source, "    while i < count { sum += convert(u32, p[i]); i++; }\n    return sum;\n")
+        && driver_text(&source, "}\n")
+        && driver_text(&source, "fn find_zero(p: u8*, count: usize): usize {\n")
+        && driver_text(&source, "    for (var k = 0 .. count) { if p[k] == 0 { return k; } }\n    return count;\n")
+        && driver_text(&source, "}\n")
+        && driver_text(&source, "fn part(p: u8*): u8* { return &p[2]; }\n")
+        && driver_text(&source, "fn prefix(count: usize): void {\n    if count > 3 { print(99); return; }\n")
+        && driver_text(&source, "    var packet: u8[6] = {7, 4, 65, 0, 66, 90};\n    var data = part(&packet[0]);\n")
+        && driver_text(&source, "    var copy = data;\n    packet[5] = 77;\n    print(tail_byte(copy, count));\n")
+        && driver_text(&source, "    print(total_bytes(data, count));\n    print(find_zero(copy, count));\n    packet[4] = 70;\n")
+        && driver_text(&source, "}\n")
+        && driver_text(&source, "fn fill_middle(p: u8*): u8 { p[1] = 0; return tail_byte(p, 3); }\n")
+        && driver_text(&source, "fn tiny(): void {\n    var row: u8[5]; row[1] = 10; row[3] = 42; print(fill_middle(&row[1]));\n")
+        && driver_text(&source, "}\n")
+        && driver_text(&source, "prefix(0); prefix(2); prefix(3); prefix(4); tiny();\n")
         && host_text_terminate(&source), "Prepare guarded byte reader");
     driver_units_fixture("byte_reader.tower", source.data);
-    inventory_program(compiler, "byte_reader", "byte_reader.tower", "0\n65\n65\n0\n0\n0\n77\n2\n0\n88\n0\n93\n93\n99\n99\n0\n94\n98\n0\n0\n95\n96\n97\n", null);
+    inventory_program(compiler, "byte_reader", "byte_reader.tower", "0\n65\n65\n0\n0\n0\n77\n2\n0\n88\n0\n93\n93\n99\n99\n0\n94\n98\n0\n0\n95\n96\n97\n0\n0\n0\n0\n65\n1\n66\n131\n1\n99\n42\n", null);
 
     var count = "Stronghold cannot prove this byte count is 0 or 1";
     var reader = "Stronghold needs a private byte reader";
@@ -1050,6 +1071,19 @@ fn profile_byte_readers(compiler: u8*): void {
     profile_byte_edit(compiler, "byte_callback", full,
         "var read: function(u8, u8*, usize) = first_byte; var full = read(&value, 1);",
         "Stronghold cannot lend an address through a callback");
+
+    var fits = "cannot prove this byte count fits";
+    profile_byte_edit(compiler, "prefix_extent", "count > 3", "count > 5", fits);
+    profile_byte_edit(compiler, "prefix_exit", "print(99); return;", "print(99);", fits);
+    profile_byte_edit(compiler, "prefix_aliased_count", "var data = part", "var ptr = &count; *ptr = 5; var data = part", fits);
+    profile_byte_edit(compiler, "prefix_outer", "print(tail_byte(copy, count));",
+        "if count <= 1 { print(tail_byte(&packet[5], count)); } print(tail_byte(&packet[5], count));", fits);
+    profile_byte_edit(compiler, "prefix_last", "count - 1", "count - 2", reader);
+    profile_byte_edit(compiler, "prefix_next", "sum += convert(u32, p[i]); i++;",
+        "i++; sum += convert(u32, p[i]);", reader);
+    profile_byte_edit(compiler, "prefix_changed", "if p[k] == 0", "var alias = &k; *alias = count; if p[k] == 0", reader);
+    profile_byte_edit(compiler, "prefix_overlap", "packet[5] = 77;", "packet[4] = 66;", "write to this byte");
+    profile_byte_edit(compiler, "prefix_gap", "p[1] = 0; return tail_byte", "return tail_byte", "this byte is initialized");
 
     // A matching signature and a valid earlier call cannot license offset one.
     held_edit(&source, "fn display()", "fn other(p: u8*, n: usize): u8 { if n == 0 { return 0; } return p[1]; }\nfn display()");

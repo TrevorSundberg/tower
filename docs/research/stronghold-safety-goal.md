@@ -102,7 +102,8 @@ The [caller analysis](../journal/2027-01-01.md#stronghold--follow-a-byte-count-t
 recognizes a literal, a live copy of a checked local and either ordering
 of a typed bitwise AND with 1. The [branch check](../journal/2027-01-01.md#stronghold--check-a-requested-length-in-the-branch-that-uses-it)
 can also establish this fact from an unsigned comparison like `n <= 1`.
-Only the selected arm can use it. A store clears the fact for the actual
+Use the fact on the selected path, including after an early exit on the
+opposite path. A store clears the fact for the actual
 destination, including through an alias. A loop needs a fresh derivation
 on each iteration. General slices, joins that recover a bound from
 assignments and unchecked counts remain outside this rule.
@@ -220,6 +221,65 @@ runs in the proof suite. Admission itself does not replay the proof.
 
 See the [journal](../journal/2027-01-01.md#stronghold--return-a-borrowed-byte-address)
 for the checks, conservative rejections and remaining work.
+
+## Reading a bounded prefix
+
+[Read a packet by length](../../scaffolding/examples/stronghold_prefix.tower)
+checks an unsigned count in the caller and lends part of a fixed byte
+array. The reader may return the last byte after handling zero, sum the
+bytes or stop when it finds a delimiter. Neither the caller nor the
+reader has to name a lifetime. No length is silently truncated.
+
+The [caller](../../scaffolding/stronghold/profile.tower) combines the
+known offset with a maximum from a literal, a copy, an explicit mask
+or a comparison. A guard that ends the other path can cover the rest
+of its block. The [byte analysis](../../scaffolding/stronghold/local_bytes.tower)
+checks the remaining capacity, subtracts definite writes from the
+initialization requirement and tracks the interval across copies of
+a shared return. An overlapping store before a later use conflicts.
+The [loop check](../../scaffolding/stronghold/range_reader.tower) ties
+each index to a comparison with this reader's length. A store through
+an alias invalidates the target's bound. A new trip needs its own test.
+The rule still requires a fixed starting offset, an initialized prefix,
+a private reader and a numeric result. Passing or returning a `slice(u8)`
+record by value, writing through this pair or handing it to a callback
+needs further evidence.
+
+In [the model](../../scaffolding/tests/proof_lean_byte_range.tower)
+`FieldJoin.ByteRange.guardValid` relates the comparison result to the
+upper bound. `index`, `lastSafe`, `returned` and `loopSafe` prove
+properties of the corresponding reads, including their address,
+initialization and value. They assume a live allocation with a valid
+address range, correct origin and count facts and a complete account
+of possible stores. The modeled loop walks consecutive offsets.
+[The observer](../../scaffolding/tests/proof_lean_byte_samples.tower)
+records how `last` and `checksum` use the same address from `payload`
+in each of four compilations.
+`measured` checks those eight records, including the watched positions,
+against the expected interval. The [packet proof](../../scaffolding/tests/proof_lean_packet.tower)
+uses the recorded bounds for every length. `Packet.safeTrace` covers
+the early exit and both readers. `Packet.outputs` proves the numeric
+results and that the running sum fits in a `u32` for this packet.
+[The caller projection](../../scaffolding/tests/proof_packet_script.tower)
+follows the actual stores, borrow, calls and readback in the continuing
+arm. [The replay](../../scaffolding/tests/proof_lean_packet_writes.tower)
+checks six writes before the borrow, the independent trailer write
+and the overwrite after the last use. `Packet.executed` links that
+sequence to the modeled reads and outputs.
+
+[The loop projection](../../scaffolding/tests/proof_packet_loop.tower)
+takes the function bound to that same checksum call. It preserves the
+order of typed operations, including the accumulator store, the index
+update and the exit. [The interpreter](../../scaffolding/tests/proof_lean_packet_loop.tower)
+runs them on the reconstructed bytes. `Packet.Callee.checked` proves
+that for this packet at both widths and every permitted length the
+loop reads exactly the specified bytes in order and returns their sum.
+A stride of two skips the zero in the middle while still returning
+131 at length three. The read trace distinguishes that program.
+
+The proof still trusts the translation, allocation and lifetime facts
+and the models of the other helpers. General control flow, the derivation
+of every permission and machine code remain outside it. See the [journal](../journal/2027-01-01.md#stronghold--read-a-bounded-prefix).
 
 ## Acceptance order
 

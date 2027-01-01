@@ -9,6 +9,12 @@ files at `84d5b03d`. Statements about other systems are summarized under
 journal's two Stronghold entries of 2026-11-21 (journal lines 32186–32657)
 and does not replace their decisions.
 
+The [bounded-prefix proof](stronghold-safety-goal.md#reading-a-bounded-prefix)
+checks the checksum loop of a borrowed packet at both pointer widths.
+The [January 1 journal](../journal/2027-01-01.md#stronghold--read-a-bounded-prefix)
+records the assumptions, replay checks and limits. A proof for every
+program the build admits remains open.
+
 ## Short answer
 
 Yes. Tower is already a language written as a library:

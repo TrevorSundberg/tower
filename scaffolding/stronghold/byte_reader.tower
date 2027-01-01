@@ -15,6 +15,11 @@ var ByteData: u8 = 2;
 var ByteLength: u8 = 3;
 var ByteEmpty: u8 = 4;
 var ByteLoaded: u8 = 5;
+var ByteLast: u8 = 6;
+
+// Only the proof observer reads this distinction. Classify the actual
+// indexing operation, independently of the name on the call.
+enum ByteReadKind: u8 { First, Last, Indexed }
 
 fn byte_node(n: FoundationNode*, kind: u32): bool {
     return array_edges(n, kind, false, kind == KCall ? 2 : 0)
@@ -46,8 +51,8 @@ fn byte_origin(f: FoundationNode*, item: void*, ready: u8*): u8 {
     return ready[source.index];
 }
 
-// Both input lengths must be safe, independent of which one a particular
-// caller supplies. The empty arm must end the call before the first load.
+// The empty arm must end the call before any load or length subtraction.
+// On the other path the parameter is unchanged and strictly positive.
 fn byte_empty_exit(f: FoundationNode*, branch: FoundationNode*, width: u32, ready: u8*): bool {
     if !byte_node(branch, KIf) || byte_origin(f, branch.value, ready) != ByteEmpty { return false; }
     var arm = sem_get(branch.body);
@@ -60,7 +65,7 @@ fn byte_empty_exit(f: FoundationNode*, branch: FoundationNode*, width: u32, read
 // Parameters and the frame layout have already been checked. Reuse the
 // ordinary reader scratch space. Block membership, order of declaration
 // and frame layout need not give the same order after Foundation reload.
-fn byte_reader(f: FoundationNode*, width: u32, ready: u8*): bool {
+fn byte_reader(f: FoundationNode*, width: u32, ready: u8*, kind: ByteReadKind*): bool {
     if !byte_node(f, KFunction) || !owned_element_type(&f.type, width, SU8, 0)
         || f.parameters.length != 2 || f.locals.length < 2 { return false; }
     var body = sem_get(f.body);
@@ -104,15 +109,24 @@ fn byte_reader(f: FoundationNode*, width: u32, ready: u8*): bool {
             if origin == ByteAbsent || origin == BytePending { return false; }
             ready[n.index] = origin;
         } else if value.kind == KBinary {
-            if !byte_node(value, KBinary) || !owned_element_type(&value.type, width, SBool, 0)
-                || byte_origin(f, value.left, ready) != ByteLength || !byte_literal(value.right, width, SUSize)
-                || value.op != OEq || sem_get(value.right).bits != 0 { return false; }
-            ready[n.index] = ByteEmpty;
+            if !byte_node(value, KBinary) || byte_origin(f, value.left, ready) != ByteLength
+                || !byte_literal(value.right, width, SUSize) { return false; }
+            if value.op == OEq && owned_element_type(&value.type, width, SBool, 0)
+                && sem_get(value.right).bits == 0 {
+                ready[n.index] = ByteEmpty;
+            } else if guarded && value.op == OSub && owned_element_type(&value.type, width, SUSize, 0)
+                && sem_get(value.right).bits == 1 {
+                ready[n.index] = ByteLast;
+            } else { return false; }
         } else if value.kind == KIndex {
             if !guarded || loaded || !byte_node(value, KIndex) || value.byte_offset != 0
                 || !owned_element_type(&value.type, width, SU8, 0)
-                || byte_origin(f, value.left, ready) != ByteData || !byte_literal(value.right, width, SUSize)
-                || sem_get(value.right).bits != 0 { return false; }
+                || byte_origin(f, value.left, ready) != ByteData { return false; }
+            if byte_origin(f, value.right, ready) == ByteLast {
+                *kind = ByteReadKind.Last;
+            } else if byte_literal(value.right, width, SUSize) && sem_get(value.right).bits == 0 {
+                *kind = ByteReadKind.First;
+            } else { return false; }
             ready[n.index] = ByteLoaded;
             loaded = true;
         } else { return false; }

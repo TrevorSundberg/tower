@@ -64,18 +64,26 @@ fn local_byte_use(loan: ReturnedAddress*, frame: FoundationNode*, use: Foundatio
 // conflicts. Slots and owners are identities in this admission only.
 fn local_byte_watch(loans: ReturnedAddresses*, source: ReturnedAddress*, element: usize,
                     budget: WorkBudget*, at: usize*): u8* {
-    if source.view == null || source.element == element { return null; }
+    return local_byte_watch_range(loans, source, element, element, budget, at);
+}
+
+// Keep separate paths for different extents. A shorter second call does
+// not extend the lifetime of a byte read only by the first, longer one.
+fn local_byte_watch_range(loans: ReturnedAddresses*, source: ReturnedAddress*, first: usize, last: usize,
+                          budget: WorkBudget*, at: usize*): u8* {
+    if source.view == null || source.element == first && first == last { return null; }
     var watches = loans.watches;
     if !watches.replay {
         foreach (var &prior in &watches.offsets) {
-            if prior.view == source.view && prior.element == element { return null; }
+            if prior.view == source.view && prior.element == first && prior.through == last { return null; }
         }
-        var watch: ByteWatch = {view:source.view, element:element};
+        var watch: ByteWatch = {view:source.view, element:first, through:last};
         return watches.offsets.push(budget, watch) ? null : "Stronghold ran out of space checking a borrowed range.";
     }
     for (var i = loans.names.length; i > loans.base;) {
         var path = &loans.names.data[--i];
-        if path.slot != null || path.view != source.view || path.element != element || path.cell != source.cell { continue; }
+        if path.slot != null || path.view != source.view || path.element != first
+            || path.through != last || path.cell != source.cell { continue; }
         if path.paths.changed {
             if path.paths.call != 0 { *at = path.paths.call; }
             return byte_conflict();
@@ -124,7 +132,7 @@ fn local_byte_result(state: RecordAccess*, loans: ReturnedAddresses*, actual: Re
     if loans.watches.replay && result.view == slot {
         foreach (var &watch in &loans.watches.offsets) {
             if watch.view != slot { continue; }
-            var path: ReturnedAddress = {cell:result.cell, element:watch.element, view:slot, position:position, ..default};
+            var path: ReturnedAddress = {cell:result.cell, element:watch.element, through:watch.through, view:slot, position:position, ..default};
             if !loans.names.push(budget, path) { return full; }
         }
     }
@@ -155,19 +163,58 @@ fn local_byte_extent(state: RecordAccess*, owner: void*, element: usize): u8* {
     return null;
 }
 
-// A read before a definite store remains a caller obligation even when a
-// later store makes the same byte available at every return.
 fn local_byte_require(state: RecordAccess*, owner: void*, element: usize, budget: WorkBudget*): u8* {
-    var issue = local_byte_extent(state, owner, element);
-    if issue != null || record_contains(&state.initialized, owner, null, element) { return issue; }
+    return local_byte_inputs(state, owner, element, element, budget);
+}
+
+fn local_byte_missing(state: RecordAccess*, owner: void*, first: usize, last: usize, budget: WorkBudget*): u8* {
     if sem_get(owner).kind != KParameter {
         return "Stronghold cannot prove this byte is initialized. Give this element a value on every path before reading it or lending it to a helper.";
     }
-    if !record_contains(&state.required, owner, null, element) {
-        var member: RecordMember = {owner:owner, field:null, element:element};
-        if !state.required.push(budget, member) { return "Stronghold ran out of space while checking byte accesses."; }
+    foreach (var &need in &state.required) {
+        if need.owner == owner && need.first <= first && last <= need.last { return null; }
+    }
+    var need: ByteRequirement = {owner:owner, first:first, last:last};
+    return state.required.push(budget, need) ? null : "Stronghold ran out of space checking the bytes read by a helper.";
+}
+
+// Subtract stores that definitely ran before this read. Propagate each
+// remaining run to the caller, or reject it at the actual local owner.
+// Check the extent before allocating any scratch indexed by the count.
+fn local_byte_inputs(state: RecordAccess*, owner: void*, first: usize, last: usize, budget: WorkBudget*): u8* {
+    if first == 0 || first > last { return local_byte_bounds(); }
+    var issue = local_byte_extent(state, owner, last);
+    if issue != null { return issue; }
+    if first == last {
+        if record_contains(&state.initialized, owner, null, first) { return null; }
+        return local_byte_missing(state, owner, first, last, budget);
+    }
+    var size = last - first + 1;
+    if !state.covered.reserve(budget, size) { return "Stronghold ran out of space checking byte initialization."; }
+    fill(state.covered.data, 0, size);
+    foreach (var &member in &state.initialized) {
+        if member.owner == owner && member.field == null && first <= member.element && member.element <= last {
+            state.covered.data[member.element - first] = 1;
+        }
+    }
+    var i: usize = 0;
+    while i < size {
+        if state.covered.data[i] != 0 { ++i; continue; }
+        var start = i;
+        while i < size && state.covered.data[i] == 0 { ++i; }
+        issue = local_byte_missing(state, owner, first + start, first + i - 1, budget);
+        if issue != null { return issue; }
     }
     return null;
+}
+
+// The requested size is a proven upper bound on the count. The pointer
+// itself always denotes a live element, even for an empty prefix.
+fn local_byte_range(state: RecordAccess*, loans: ReturnedAddresses*, actual: ReturnedAddress*,
+                    first: usize, last: usize, budget: WorkBudget*, at: usize*): u8* {
+    var issue = local_byte_watch_range(loans, actual, first, last, budget, at);
+    if issue != null { return issue; }
+    return local_byte_inputs(state, actual.cell, first, last, budget);
 }
 
 fn local_byte_load(state: RecordAccess*, loan: ReturnedAddress*, frame: FoundationNode*, n: FoundationNode*,
@@ -333,12 +380,10 @@ fn local_byte_effects(state: RecordAccess*, loans: ReturnedAddresses*, n: Founda
     for (var i: usize = 0 .. count) {
         var need = state.required.data[i];
         if need.owner != formal { continue; }
-        if need.element == 0 { return local_byte_error(); }
-        var element = local_byte_shift(extent, actual.element, convert(u64, need.element - 1));
-        if element == 0 { return local_byte_bounds(); }
-        var issue = local_byte_watch(loans, actual, element, budget, at);
-        if issue != null { return issue; }
-        issue = local_byte_require(state, actual.cell, element, budget);
+        if need.first == 0 || need.first > need.last || need.last > summary.extent { return local_byte_error(); }
+        // The whole summary fits, including both ends of this run.
+        var issue = local_byte_range(state, loans, actual, actual.element + need.first - 1,
+            actual.element + need.last - 1, budget, at);
         if issue != null { return issue; }
     }
     count = state.writes.length;

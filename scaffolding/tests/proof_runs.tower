@@ -63,7 +63,10 @@ fn run_program(p: ProofProgram*, fast: bool, output: u8*, stops: u8*): bool {
     session.machine.budget = &p.budget;
     session.machine.stack = InterpreterRootBase;
     session.machine.heap = InterpreterStackBytes;
-    if fast { execution_session_fast(&session); }
+    if fast && !execution_session_fast(&session) {
+        puts("Could not prepare the checked program for Fast.");
+        return false;
+    }
     execution_session_step(&session, RunSteps);
     var name = fast ? "The fast interpreter" : "The interpreter";
     var printed: TextBuilder = default; defer printed.dispose();
