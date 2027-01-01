@@ -892,10 +892,23 @@ fn profile_fields(compiler: u8*): void {
         // seed writes offset one on a new owner, without relay's shift.
         && driver_text(&source, "fn fresh(x: u8): void {\n    var data: u8[5];\n    data[1] = x;\n")
         && driver_text(&source, "    seed(&data[1]);\n    print(data[2]);\n}\nfresh(0);\nfresh(9);\n")
+        // A return starts a shared loan after all of the helper's writes.
+        // The second call shifts a returned address. An indexed read in
+        // the loop has to survive both the initial path and the back edge.
+        && driver_text(&source, "fn after_byte(p: u8*): u8* { return &p[1]; }\n")
+        && driver_text(&source, "fn section(p: u8*): u8* { var start = after_byte(p); return after_byte(start); }\n")
+        && driver_text(&source, "fn put(p: u8*): u8* {\n    if *p == 1 { p[1] = 72; return &p[1]; }\n")
+        && driver_text(&source, "    p[1] = 73; return &p[1];\n}\n")
+        && driver_text(&source, "fn receive(flag: u8): void {\n    var payload: u8[5];\n    payload[1] = flag;\n")
+        && driver_text(&source, "    var header = put(&payload[1]);\n    var kept = header;\n    print(*header);\n")
+        && driver_text(&source, "    payload[3] = 66;\n    payload[4] = 67;\n    var tail = section(&payload[1]);\n")
+        && driver_text(&source, "    set_byte(&payload[1]);\n    print(*kept);\n    print(*tail);\n")
+        && driver_text(&source, "    for (var i = 0; i < 2; i++) { print(next_byte(tail)); payload[2] = 0; }\n")
+        && driver_text(&source, "    payload[4] = 74;\n    print(payload[4]);\n}\nreceive(0);\nreceive(1);\n")
         && host_text_terminate(&source), "Prepare field and byte borrows");
     driver_units_fixture("fields.tower", source.data);
     inventory_program(compiler, "fields", "fields.tower",
-        "11\n5\n9\n20\n12\n5\n9\n20\n10\n8\n8\n8\n4\n6\n12\n11\n10\n9\n9\n9\n4\n6\n12\n11\n11\n31\n31\n0\n11\n41\n41\n1\n11\n51\n51\n2\n31\n41\n", null);
+        "11\n5\n9\n20\n12\n5\n9\n20\n10\n8\n8\n8\n4\n6\n12\n11\n10\n9\n9\n9\n4\n6\n12\n11\n11\n31\n31\n0\n11\n41\n41\n1\n11\n51\n51\n2\n31\n41\n73\n73\n66\n67\n67\n74\n72\n72\n66\n67\n67\n74\n", null);
 
     var call = "Stronghold found a call that can write a field";
     profile_field_edit(compiler, "field_nested_write", "&g.points", "&g.score", call);
@@ -935,6 +948,20 @@ fn profile_fields(compiler: u8*): void {
     profile_field_edit(compiler, "byte_halt_returns", "*q = 13; loop { continue; }", "*q = 13; return;", write);
     // A conditional write through the nested helper still overlaps keep.
     profile_field_edit(compiler, "byte_maybe_write", "q[1] = 31;", "*q = 0; q[1] = 31;", write);
+    // Some of these failures would pass if we checked only the result's
+    // first byte or only its direct uses.
+    var shared = "cannot write through a shared return";
+    profile_field_edit(compiler, "view_escape", "after_byte(p: u8*): u8* { return &p[1]; }",
+        "after_byte(p: u8*): u8* { var tmp: u8[2] = {1,2}; return &tmp[1]; }", "borrowed from the byte argument");
+    profile_field_edit(compiler, "view_different", "p[1] = 73; return &p[1];", "p[1] = 73; return p;",
+        "same borrowed byte");
+    profile_field_edit(compiler, "view_missing", "p[1] = 72; return", "return", initialized);
+    profile_field_edit(compiler, "view_short", "section(&payload[1])", "section(&payload[3])", bounds);
+    profile_field_edit(compiler, "view_write", "print(*kept);", "*kept = 90;", shared);
+    profile_field_edit(compiler, "view_writer", "set_byte(&payload[1]);", "set_byte(&tail[1]);", shared);
+    profile_field_edit(compiler, "view_copy", "set_byte(&payload[1]);", "set_byte(&payload[2]);", write);
+    profile_field_edit(compiler, "view_replay", "set_byte(&payload[1]);", "set_byte(&payload[4]);", write);
+    profile_field_edit(compiler, "view_backedge", "payload[2] = 0;", "payload[4] = 67;", write);
 }
 
 fn profile_byte_readers(compiler: u8*): void {

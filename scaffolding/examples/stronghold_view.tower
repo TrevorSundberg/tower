@@ -1,0 +1,31 @@
+import tower;
+
+// Keep the bytes in the caller. These helpers return shared addresses.
+fn following(p: u8*): u8* {
+    return &p[1];
+}
+
+fn payload(p: u8*): u8* {
+    var next = following(p);
+    return following(next);
+}
+
+fn receive(): void {
+    var packet: u8[6] = {7, 3, 65, 0, 66, 0};
+    var body = payload(&packet[0]);
+    var saved = body;
+    var cursor: usize = 2;
+    print(*body);
+    cursor += 3;
+
+    // Try packet[4] here. The last read of saved still needs that byte.
+    packet[5] = 67;
+    print(saved[1]);
+    print(saved[2]);
+    print(cursor);
+
+    packet[4] = 90;
+    print(packet[4]);
+}
+
+receive();

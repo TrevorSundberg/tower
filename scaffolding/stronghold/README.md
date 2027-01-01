@@ -109,7 +109,8 @@ the call because it could now change the channel. Pass `&packet[3]`
 to the original helper and it would reach beyond the array.
 
 Use a local array of bytes, literal indices and private helpers taking
-one byte address and returning a byte or `void`. Initialize a byte
+one byte address and returning a byte, a shared address into that same
+array or `void`. Initialize a byte
 before the first operation that reads it. A helper can do the first
 write. Its caller may read the byte afterwards if every path back to
 the caller sets it.
@@ -121,10 +122,29 @@ flag at position 3 when that number is 1. Remove `packet[3] = 0;` and Stronghold
 points to the read that might see an uninitialized flag. You can fix
 it by restoring the line or setting the flag on both paths.
 
-A variable index, a returned slice or a `default` fill needs more
-evidence. See [what the byte check establishes](../../docs/research/stronghold-safety-goal.md#initialization-through-a-byte-helper).
+Try [returning the start of the payload](../examples/stronghold_view.tower).
+Here `payload` skips two bytes. You can save the result and read through
+either copy. The original array stays in the caller.
 
-To check a proof separately, [edit `readback` and run `tower-prove`](../examples/proofs/README.md#check-an-array-program-with-one-command).
+```tower
+var packet: u8[6] = {7, 3, 65, 0, 66, 0};
+var body = payload(&packet[0]);
+var saved = body;
+packet[5] = 67;
+print(saved[2]);
+packet[4] = 90;
+```
+
+This prints 66. Move the last assignment before the print and Stronghold
+reports a conflict. Both `packet[4]` and `saved[2]` refer to that same byte.
+Finish the read first or call `payload` again after the write and read
+through the new result. You cannot write through the returned address.
+
+Every returning path must select the same position in the argument.
+A variable index, a returned slice or a `default` fill needs more
+evidence. See [what the byte check establishes](../../docs/research/stronghold-safety-goal.md#sharing-a-returned-byte-address).
+
+For a separate heap proof, [edit `readback` and run `tower-prove`](../examples/proofs/README.md#check-an-array-program-with-one-command).
 Lean and Tower verify the guarded copies and caller in the Foundation
 model on both word widths. You can also [check a library before writing its caller](../examples/proofs/README.md#check-a-library-before-writing-a-caller).
 

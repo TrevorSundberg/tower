@@ -25,17 +25,26 @@ struct ReturnedAddress {
     field: void*;
     element: usize; // One-based byte position, zero for fields and scalar loans.
     via: void*;
+    view: void*; // First shared byte result, preserved through copies and offsets.
     position: usize;
     paths: ReturnPaths;
 }
 
+// Only positions actually reached through shared returns need their own
+// paths. Record those positions on discovery, then follow them from the
+// original call through the existing branch and loop joins.
+struct ByteWatch { view: void*; element: usize; }
+struct ByteWatches { offsets: work_vector(ByteWatch); replay: bool; }
+
 struct ReturnedAddresses {
+    watches: ByteWatches*;
     names: work_vector(ReturnedAddress);
     saved: work_vector(ReturnPaths);
     base: usize; // Suspended callers keep their names below this index.
 }
 
 fn returned_find(loans: ReturnedAddresses*, slot: void*): ReturnedAddress* {
+    if slot == null { return null; } // A watched offset has no source slot.
     for (var i = loans.names.length; i > loans.base;) {
         var name = &loans.names.data[--i];
         if name.slot == slot { return name; }

@@ -142,7 +142,7 @@ The [header](../../scaffolding/examples/stronghold_bytes.tower)
 borrows one byte while a helper changes the next. The
 [checker](../../scaffolding/stronghold/local_bytes.tower) handles
 function-local `u8[N]`, literal indices, saved addresses and private
-one-address helpers returning `u8` or `void`. It tracks positions
+one-address helpers returning `u8`, a shared `u8*` or `void`. It tracks positions
 relative to the formal parameter, including shifts through nested
 calls. Every call checks its own backing array, even after a previous
 call with a larger one. Any possible write expires independent
@@ -188,6 +188,38 @@ initialization and valid permissions. The general translation from
 typed Foundation, loan validity and concurrent execution still need
 proof. Admission runs without the observer or kernel replay. See the
 [measurements and limitations](../journal/2027-01-01.md#stronghold--initialize-a-packet-through-private-helpers).
+
+## Sharing a returned byte address
+
+[Two calls to `following`](../../scaffolding/examples/stronghold_view.tower)
+move a shared address two bytes into the caller's packet. A copy of that
+address reaches byte 4 with `saved[2]`. A write to byte 5 is independent.
+An intervening write to byte 4 conflicts even if it leaves the same bits.
+
+The helper has one byte pointer parameter. Every reachable return has to
+select the same position relative to it. The caller checks the extent and
+the reads and applies possible and definite writes before receiving the
+loan. Copies and shifted results preserve the original shared restriction.
+A first walk collects the additional positions used through a result.
+When there are any, a second walk tracks them from the originating call
+through scopes, branches and loops. These are compiler facts. The program
+still passes an ordinary pointer. This example needs no lifetime annotations.
+
+In the [return model](../../scaffolding/tests/proof_lean_byte_returns.tower)
+`FieldJoin.View.project` relates a chosen path to byte effects and proves
+the offset on normal return. Given one live owner identity, `View.access`
+proves that one later read selects an in-bounds, initialized byte on that
+owner and preserves its value. This requires adequate extent, valid
+initialization facts and a list of intervening stores that excludes that
+byte. [The observer](../../scaffolding/tests/proof_lean_byte_samples.tower)
+records the return, extra positions and effects for both helpers on source
+and reloaded Foundation at both widths. `FieldJoin.viewMeasured` checks the
+eight records against the model. The proof still assumes faithful projection,
+complete tracking of actual stores and valid owner lifetimes. The observer
+runs in the proof suite. Admission itself does not replay the proof.
+
+See the [journal](../journal/2027-01-01.md#stronghold--return-a-borrowed-byte-address)
+for the checks, conservative rejections and remaining work.
 
 ## Acceptance order
 

@@ -23,7 +23,12 @@ struct RecordSlot { slot: void*; owner: void*; position: usize; }
 // Use the field declaration for a record and a one-based element for an
 // array. Distinct locals of the same type never share initialization.
 struct RecordMember { owner: void*; field: void*; element: usize; }
-struct ByteSummary { formal: void*; extent: usize; returns: bool; }
+struct ByteSummary {
+    formal: void*;
+    extent: usize;
+    returns: bool;
+    result: usize; // One-based position relative to formal, zero for a non-address result.
+}
 
 // A branch saves the reachability of its first arm. A loop or function
 // intersects the facts at its breaks or returns. A function suspends
@@ -206,7 +211,7 @@ fn record_enter(state: RecordAccess*, kind: u32, formal: void*, budget: WorkBudg
     if formal != null {
         // The caller must always supply a live byte, even to a helper
         // that never loads it. Return reachability is set on completion.
-        var summary: ByteSummary = {formal:formal, extent:1, returns:false};
+        var summary: ByteSummary = {formal:formal, extent:1, ..default};
         if !state.helpers.push(budget, summary) { return false; }
     }
     return state.regions.push(budget, region);
@@ -414,7 +419,7 @@ fn record_may_write(state: RecordAccess*, loans: ReturnedAddresses*, owner: void
     for (var i = loans.names.length; i > loans.base;) {
         var name = &loans.names.data[--i];
         if name.cell != owner || name.field != field || name.element != element { continue; }
-        if name.slot == writer { writer = name.via; }
+        if writer != null && name.slot == writer { writer = name.via; }
         else if !name.paths.ended && !name.paths.changed {
             name.paths.changed = true;
             name.paths.call = call;

@@ -58,6 +58,79 @@ fn local_byte_use(loan: ReturnedAddress*, frame: FoundationNode*, use: Foundatio
     return null;
 }
 
+// A later index or helper may borrow a different byte through the result.
+// Discover only the positions actually used. On the checking pass start
+// their lifetimes at the call, so a store before the first index still
+// conflicts. Slots and owners are identities in this admission only.
+fn local_byte_watch(loans: ReturnedAddresses*, source: ReturnedAddress*, element: usize,
+                    budget: WorkBudget*, at: usize*): u8* {
+    if source.view == null || source.element == element { return null; }
+    var watches = loans.watches;
+    if !watches.replay {
+        foreach (var &prior in &watches.offsets) {
+            if prior.view == source.view && prior.element == element { return null; }
+        }
+        var watch: ByteWatch = {view:source.view, element:element};
+        return watches.offsets.push(budget, watch) ? null : "Stronghold ran out of space checking a borrowed range.";
+    }
+    for (var i = loans.names.length; i > loans.base;) {
+        var path = &loans.names.data[--i];
+        if path.slot != null || path.view != source.view || path.element != element || path.cell != source.cell { continue; }
+        if path.paths.changed {
+            if path.paths.call != 0 { *at = path.paths.call; }
+            return byte_conflict();
+        }
+        if !path.paths.ended { path.paths.read = true; }
+        return null;
+    }
+    return local_byte_error();
+}
+
+// Only a checked parameter can carry the caller's storage identity out
+// of this frame. A fresh address of a local array cannot escape through
+// a forwarding helper. Every reachable return must agree on the offset.
+fn local_byte_return(state: RecordAccess*, loans: ReturnedAddresses*, frame: FoundationNode*,
+                     n: FoundationNode*, at: usize*): u8* {
+    var denied = "Stronghold needs an address borrowed from the byte argument. Keep local arrays in the caller or return the byte value.";
+    if !byte_node(n, KReturn) || frame.parameters.length != 1 { return denied; }
+    var formal = frame.parameters.data[0];
+    var summary = byte_summary(state, formal);
+    var use = sem_get(n.value);
+    var loan = local_byte_loan(loans, use);
+    if summary == null || loan == null || loan.cell != formal { return denied; }
+    var issue = local_byte_use(loan, frame, use, at);
+    if issue != null || state.ended { return issue; }
+    if summary.result != 0 && summary.result != loan.element {
+        return "Stronghold needs the same borrowed byte on every return. Choose a common position or return the byte value.";
+    }
+    summary.result = loan.element;
+    return local_byte_extent(state, formal, loan.element);
+}
+
+fn local_byte_result(state: RecordAccess*, loans: ReturnedAddresses*, actual: ReturnedAddress*,
+                     summary: ByteSummary*, slot: void*, position: usize, budget: WorkBudget*, at: usize*): u8* {
+    if slot == null || summary.result == 0 || summary.result > summary.extent { return local_byte_error(); }
+    var element = local_byte_shift(local_byte_length(actual.cell), actual.element, convert(u64, summary.result - 1));
+    if element == 0 { return local_byte_bounds(); }
+    var issue = local_byte_watch(loans, actual, element, budget, at);
+    if issue != null { return issue; }
+    // Apply all the helper's writes before creating this loan. The new
+    // result has no permission to write, even if its source did.
+    var result: ReturnedAddress = {slot:slot, cell:actual.cell, element:element,
+        view:actual.view == null ? slot : actual.view, position:position, ..default};
+    var full = "Stronghold ran out of space checking a returned byte address.";
+    if !loans.names.push(budget, result) { return full; }
+    // Pushing can relocate actual. Only use the copied result from here.
+    if loans.watches.replay && result.view == slot {
+        foreach (var &watch in &loans.watches.offsets) {
+            if watch.view != slot { continue; }
+            var path: ReturnedAddress = {cell:result.cell, element:watch.element, view:slot, position:position, ..default};
+            if !loans.names.push(budget, path) { return full; }
+        }
+    }
+    return null;
+}
+
 fn local_byte_length(owner: void*): usize {
     if sem_get(owner).kind == KParameter { return convert(usize, FoundationArrayLengthLimit); }
     return sem_get(sem_get(owner).type.record).length;
@@ -102,6 +175,7 @@ fn local_byte_load(state: RecordAccess*, loan: ReturnedAddress*, frame: Foundati
     if !byte_node(n, KLoad) || !record_matches(&n.type, &sem_get(loan.slot).type, 0) { return local_byte_error(); }
     var issue = local_byte_use(loan, frame, sem_get(n.value), at);
     if issue != null { return issue; }
+    if writing && loan.view != null { return returned_read_only(); }
     if writing { return local_byte_extent(state, loan.cell, loan.element); }
     return local_byte_require(state, loan.cell, loan.element, budget);
 }
@@ -117,13 +191,15 @@ fn local_byte_index(state: RecordAccess*, loans: ReturnedAddresses*, frame: Foun
     var base = sem_get(n.left);
     if !byte_node(index, KOperand) || !index.constant || index.binding != null
         || !owned_element_type(&index.type, width, SUSize, 0) { return local_byte_error(); }
+    var parent: ReturnedAddress* = null;
     if n.indirect {
         if n.index_limit != 0 { return local_byte_error(); }
-        var parent = local_byte_loan(loans, base);
+        parent = local_byte_loan(loans, base);
         var issue = local_byte_use(parent, frame, base, at);
         if issue != null { return issue; }
         name.cell = parent.cell;
         name.element = parent.element;
+        name.view = parent.view;
         if index.bits == 0 { name.via = parent.slot; }
     } else {
         name.cell = record_owner(state, frame, base, 0);
@@ -136,6 +212,10 @@ fn local_byte_index(state: RecordAccess*, loans: ReturnedAddresses*, frame: Foun
     }
     name.element = local_byte_shift(local_byte_length(name.cell), name.element, index.bits);
     if name.element == 0 { return local_byte_bounds(); }
+    if parent != null && parent.view != null {
+        var issue = local_byte_watch(loans, parent, name.element, budget, at);
+        if issue != null { return issue; }
+    }
     if address { return local_byte_extent(state, name.cell, name.element); }
     return local_byte_require(state, name.cell, name.element, budget);
 }
@@ -204,6 +284,7 @@ fn local_byte_declare(state: RecordAccess*, loans: ReturnedAddresses*, program: 
         if issue != null { return issue; }
         name.cell = source.cell;
         name.element = source.element;
+        name.view = source.view;
         name.via = source.slot;
     }
     if !loans.names.push(budget, name) { return full; }
@@ -212,20 +293,21 @@ fn local_byte_declare(state: RecordAccess*, loans: ReturnedAddresses*, program: 
 
 fn local_byte_call(loans: ReturnedAddresses*, program: SemanticProgram*, frame: FoundationNode*, n: FoundationNode*,
                    initializer: void*, statement: bool, at: usize*): u8* {
-    var denied = "Stronghold needs a private helper that takes one byte address and returns a byte or void. Keep the array in the caller.";
+    var denied = "Stronghold needs a private helper that takes one byte address and returns a byte, its borrowed address or void. Keep the array in the caller.";
     var width = program.pointer_bytes;
     var result: u32 = statement ? SVoid : SU8;
+    var depth: u32 = !statement && n.type.pointers == 1 ? 1 : 0;
     if frame.kind != KFunction || !array_edges(n, KCall, false, 1) || n.binding == null || n.global
         || n.constant || n.staged_initializer || n.static_initializer || n.attributes.length != 0 || n.index_limit != 0
-        || !owned_element_type(&n.type, width, result, 0) { return denied; }
+        || !owned_element_type(&n.type, width, result, depth) { return denied; }
     if !statement && (!byte_slot(frame, initializer) || !byte_node(sem_get(initializer), KDeclare)
-        || sem_get(sem_get(initializer).value) != n || !owned_element_type(&sem_get(initializer).type, width, SU8, 0)) {
+        || sem_get(sem_get(initializer).value) != n || !owned_element_type(&sem_get(initializer).type, width, SU8, depth)) {
         return denied;
     }
     var f = sem_get(n.binding);
     if !byte_node(f, KFunction) || f.index == 0 || f.index >= program.functions.length
         || program.functions.data[f.index] != n.binding || f.parameters.length != 1
-        || !owned_element_type(&f.type, width, result, 0) || !byte_node(sem_get(f.body), KBlock) { return denied; }
+        || !owned_element_type(&f.type, width, result, depth) || !byte_node(sem_get(f.body), KBlock) { return denied; }
     var param = sem_get(f.parameters.data[0]);
     if !byte_node(param, KParameter) || !owned_element_type(&param.type, width, SU8, 1) { return denied; }
     var arg = sem_get(n.items.data[0]);
@@ -235,7 +317,8 @@ fn local_byte_call(loans: ReturnedAddresses*, program: SemanticProgram*, frame: 
 // The walker only applies completed, nonrecursive summaries. Each use
 // checks the actual owner's extent from scratch. Copy a fact before
 // appending to its vector when composing a nested helper's effects.
-fn local_byte_effects(state: RecordAccess*, loans: ReturnedAddresses*, n: FoundationNode*, budget: WorkBudget*): u8* {
+fn local_byte_effects(state: RecordAccess*, loans: ReturnedAddresses*, n: FoundationNode*, slot: void*,
+                      position: usize, budget: WorkBudget*, at: usize*): u8* {
     var actual = local_byte_loan(loans, sem_get(n.items.data[0]));
     if actual == null { return local_byte_error(); }
     var formal = sem_get(n.binding).parameters.data[0];
@@ -253,7 +336,9 @@ fn local_byte_effects(state: RecordAccess*, loans: ReturnedAddresses*, n: Founda
         if need.element == 0 { return local_byte_error(); }
         var element = local_byte_shift(extent, actual.element, convert(u64, need.element - 1));
         if element == 0 { return local_byte_bounds(); }
-        var issue = local_byte_require(state, actual.cell, element, budget);
+        var issue = local_byte_watch(loans, actual, element, budget, at);
+        if issue != null { return issue; }
+        issue = local_byte_require(state, actual.cell, element, budget);
         if issue != null { return issue; }
     }
     count = state.writes.length;
@@ -263,6 +348,7 @@ fn local_byte_effects(state: RecordAccess*, loans: ReturnedAddresses*, n: Founda
         if write.element == 0 { return local_byte_error(); }
         var element = local_byte_shift(extent, actual.element, convert(u64, write.element - 1));
         if element == 0 { return local_byte_bounds(); }
+        if actual.view != null { return returned_read_only(); }
         if !record_may_write(state, loans, actual.cell, null, element, actual.slot, n.start, budget) {
             return "Stronghold ran out of space while checking byte writes.";
         }
@@ -270,6 +356,7 @@ fn local_byte_effects(state: RecordAccess*, loans: ReturnedAddresses*, n: Founda
     // A nonreturning call can still read or write. It cannot reach the
     // next statement, even when compiled inside another helper.
     if !summary.returns {
+        if n.type.pointers != 0 { return "Stronghold needs a reachable return to identify the borrowed byte."; }
         state.ended = true;
         // Keep reads before divergence, but a write on this path cannot
         // invalidate a loan used only after the other arm rejoins.
@@ -287,6 +374,9 @@ fn local_byte_effects(state: RecordAccess*, loans: ReturnedAddresses*, n: Founda
         if !record_establish(state, actual.cell, null, element, budget) {
             return "Stronghold ran out of space while checking byte writes.";
         }
+    }
+    if n.type.pointers == 1 {
+        return local_byte_result(state, loans, actual, summary, slot, position, budget, at);
     }
     return null;
 }

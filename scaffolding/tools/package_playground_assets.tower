@@ -286,6 +286,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_borrow", "Stronghold read a borrowed local")
         && playground_example(&json, source, root, "stronghold_bytes", "Stronghold borrow a header byte")
         && playground_example(&json, source, root, "stronghold_initialize", "Stronghold initialize a packet in a helper")
+        && playground_example(&json, source, root, "stronghold_view", "Stronghold return a borrowed byte address")
         && playground_example(&json, source, root, "stronghold_fields", "Stronghold borrow one field")
         && playground_example(&json, source, root, "stronghold_first_byte", "Stronghold read the first byte")
         && playground_example(&json, source, root, "stronghold_score", "Stronghold calculate a score")
