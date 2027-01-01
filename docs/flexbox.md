@@ -3105,6 +3105,16 @@ in the owner suite. `open` has no credited equivalent.
   on the same side. Move the seven-point margin from right to left.
   Check the ratio projection and a specified width smaller than
   the physical margins.
+- [x] Give a [measured grid item](../scaffolding/tests/flexbox/grid_test.tower)
+  width 20 and height 10. The ratio has no missing size to supply.
+  With the right and start margins above, the RTL track stays at
+  36 and the item stays at 27. Moving the seven points to the left
+  gives 15 and 13. Neither change calls the measure function.
+- [x] Compare [absolute insets across a static parent](../scaffolding/library/flexbox/sizing_test.tower).
+  A 100-point RTL block with a left border of two and start border
+  of ten uses 90 as the default percentage basis. Explicit insets
+  follow the immediate parent's direction. Check both offsets and
+  the 45-point percentage margin.
 - [x] Compare [grid ratio transfer](../scaffolding/tests/flexbox/grid_test.tower)
   on explicit and implicit tracks. Test the floating-point values just
   below, at and above 0.0001 against C++. A ratio just below this
@@ -3289,21 +3299,21 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 314 library tests, the 279 checks in the
+Run the 315 library tests, the 279 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 62 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 63 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 93 lifecycle tests, 38 distribution tests, 94 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 669 declarations with one and
+compiler's semantic memory budget. CTest runs these 671 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 121 layout checks
-  and 255 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 122 layout checks
+  and 256 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 151 style, configuration and event checks
   and 142 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 

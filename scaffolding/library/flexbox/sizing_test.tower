@@ -4610,3 +4610,38 @@ test() {
     assert(bits(u32, nodes[1].layout.raw.width) == 0x4201ffe6);
     assert(bits(u32, nodes[1].layout.raw.height) == 0x41d3ffcc);
 }
+
+// The percentage margin uses a 90-point basis in both layouts. The
+// static RTL parent also resolves the opposing insets in its direction.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], 3);
+        tree.scale = 0;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        flex_set(&root.border, FlexEdge.Left, flex_points(2));
+        flex_set(&root.border, FlexEdge.Start, flex_points(10));
+        var parent: usize = 1;
+        if mode == 1 {
+            parent = flex_add(&tree, 1);
+            var panel = flex_edit(&tree, parent);
+            panel.position = FlexPosition.Static;
+            panel.direction = FlexDirection.Rtl;
+            panel.width = flex_points(60);
+            panel.height = flex_points(40);
+        }
+        var id = flex_add(&tree, parent);
+        var badge = flex_edit(&tree, id);
+        badge.position = FlexPosition.Absolute;
+        badge.height = flex_points(10);
+        flex_set(&badge.margin, FlexEdge.Start, flex_percent(50));
+        flex_set(&badge.inset, FlexEdge.Start, flex_points(0));
+        if mode == 0 { badge.width = flex_points(20); }
+        else { flex_set(&badge.inset, FlexEdge.End, flex_points(5)); }
+        flex_layout(&tree, 1, 100, 60, mode == 0 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        var box = &nodes[id - 1].layout;
+        assert(box.margin.right == 45 && box.position.right == 55);
+        if mode == 0 { assert(box.position.left == 25); }
+        else { assert(box.position.left == -3); }
+    }
+}

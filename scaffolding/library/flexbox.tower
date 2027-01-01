@@ -2191,15 +2191,25 @@ fn flex_absolute_axis(node: FlexNode*, row: bool, span: f32, padding_box: f32): 
     return { start: a, end: b, outer: size };
 }
 
+// Percent lengths usually use the block's default border sum. Insets
+// instead follow the immediate parent's direction, even across a static box.
+fn flex_absolute_border(block: FlexNode*, direction: FlexDirection): FlexSides {
+    if direction == block.layout.direction { return block.layout.border; }
+    var edges = &block.style.border;
+    if flex_get(edges, FlexEdge.Start).unit == FlexUnit.Unset &&
+        flex_get(edges, FlexEdge.End).unit == FlexUnit.Unset { return block.layout.border; }
+    return flex_sides(edges, block.last_owner.width, direction == FlexDirection.Rtl, false);
+}
+
 fn flex_absolute_position(tree: FlexTree*, block: FlexNode*, parent: FlexNode*, node: FlexNode*, flow: FlexFlow*,
-    row: bool, axis: FlexAbsoluteAxis, basis: f32, offset: f32, grid: bool, block_size: FlexSize): void {
+    row: bool, axis: FlexAbsoluteAxis, basis: f32, offset: f32, grid: bool, block_size: FlexSize,
+    inset_border: FlexSides): void {
     var main = row == flow.row;
     var from_end = main ? flow.reverse : flow.cross_reverse;
     var reverse = grid ? (row && parent.layout.direction == FlexDirection.Rtl) : from_end;
     var outer = block == parent ? flex_along(block_size, row) : flex_along(parent.layout.raw, row);
     var size = flex_along(node.layout.raw, row);
     var m = node.layout.margin;
-    var b = block.layout.border;
     var distance: f32 = 0;
     var inset = axis.start == axis.start || axis.end == axis.end;
     if inset {
@@ -2211,9 +2221,9 @@ fn flex_absolute_position(tree: FlexTree*, block: FlexNode*, parent: FlexNode*, 
         var far = rtl ? axis.start : axis.end;
         var edge = flex_lead(row, near == near ? rtl : !rtl);
         if near == near {
-            distance = near + flex_side(b, edge, false) + flex_side(m, edge, false);
+            distance = near + flex_side(inset_border, edge, false) + flex_side(m, edge, false);
         } else {
-            distance = outer - size - flex_side(b, edge, false) - flex_side(m, edge, false) - far;
+            distance = outer - size - flex_side(inset_border, edge, false) - flex_side(m, edge, false) - far;
         }
         if rtl != reverse { distance = outer - size - distance; }
     } else {
@@ -2322,10 +2332,14 @@ fn flex_absolutes(tree: FlexTree*, block: FlexNode*, parent: FlexNode*, flow: Fl
             }
         }
         if node.style.position != FlexPosition.Absolute { continue; }
-        var padding_box: FlexSize = { width: block_size.width - flex_span(block.layout.border, true),
-            height: block_size.height - flex_span(block.layout.border, false) };
+        var border = flex_absolute_border(block, parent.layout.direction);
+        var padding_box: FlexSize = { width: block_size.width - flex_span(border, true),
+            height: block_size.height - flex_span(border, false) };
         var owner = padding_box;
         if (flex_errata(tree, parent) & FlexAbsoluteInnerSize) != 0 { owner = flex_inner(block, block_size); }
+        else if parent.layout.direction == FlexDirection.Rtl {
+            owner.width = block_size.width - flex_span(flex_absolute_border(block, FlexDirection.Ltr), true);
+        }
         flex_prepare(node, owner.width, parent.layout.direction);
         var x = flex_absolute_axis(node, true, owner.width, padding_box.width);
         var y = flex_absolute_axis(node, false, owner.height, padding_box.height);
@@ -2410,8 +2424,8 @@ fn flex_absolutes(tree: FlexTree*, block: FlexNode*, parent: FlexNode*, flow: Fl
             node.origin.right += flex_offset(node, true, initial.width);
             node.origin.bottom += flex_offset(node, false, initial.height);
         }
-        flex_absolute_position(tree, block, parent, node, flow, true, x, owner.width, x0, grid, block_size);
-        flex_absolute_position(tree, block, parent, node, flow, false, y, owner.height, y0, grid, block_size);
+        flex_absolute_position(tree, block, parent, node, flow, true, x, owner.width, x0, grid, block_size, border);
+        flex_absolute_position(tree, block, parent, node, flow, false, y, owner.height, y0, grid, block_size, border);
     }
     return published;
 }
@@ -4280,11 +4294,15 @@ fn flex_grid_fit(tree: FlexTree*, child: FlexNode*, nested: bool): bool {
     return !(child.style.ratio > 0) && ((nested && child.first != 0) || flex_grid_enabled(tree, child));
 }
 
-// Empty ratio items derive their contribution from the opposite offer.
-// A ratio container or measured leaf still needs its intrinsic content.
+// An empty ratio item can use the offer on the opposite axis.
+// Containers and measured leaves can also supply intrinsic sizes.
 fn flex_grid_intrinsic_ratio(tree: FlexTree*, child: FlexNode*): bool {
-    return flex_has_grid_ratio(child) &&
-        (child.measure != null || child.first != 0 || flex_grid_enabled(tree, child));
+    if !flex_has_grid_ratio(child) { return false; }
+    // Two definite dimensions leave no axis for the ratio to supply.
+    // Use the track's outer offer before caching the measured leaf.
+    if child.measure != null && flex_grid_specified(child, true, FlexUndefined) >= 0 &&
+        flex_grid_specified(child, false, FlexUndefined) >= 0 { return false; }
+    return child.measure != null || child.first != 0 || flex_grid_enabled(tree, child);
 }
 
 // Resolve the missing axis before a track query. An authored width

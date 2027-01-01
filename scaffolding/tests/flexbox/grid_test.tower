@@ -2307,3 +2307,40 @@ test() {
         assert(nodes[1].layout.raw.width == 15);
     }
 }
+
+// A ratio cannot change the auto column when a measured item already
+// has two definite sizes. Start overrides a different margin in RTL.
+test() {
+    for (var side = 0; side < 2; side++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.scale = 0;
+        var grid: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.items = FlexAlign.Start;
+        var item = flex_edit(&tree, flex_add(&tree, 1));
+        item.direction = FlexDirection.Rtl;
+        item.width = flex_points(20);
+        item.height = flex_points(10);
+        flex_set(&item.margin, side == 0 ? FlexEdge.Right : FlexEdge.Left, flex_points(7));
+        flex_set(&item.margin, FlexEdge.Start, flex_points(2));
+        var calls: usize = 0;
+        flex_set_measure(&tree, 2, bits(usize, &calls), nested_row_size);
+        var column: f32 = side == 0 ? 36 : 15;
+        var width: f32 = side == 0 ? 27 : 13;
+        for (var pass = 0; pass < 3; pass++) {
+            if pass == 1 { flex_set_aspect_ratio(&tree, 2, 2); }
+            if pass == 2 {
+                flex_set_direction(&tree, 2, FlexDirection.Ltr);
+                column = side == 0 ? 29 : 22;
+                width = 20;
+            }
+            flex_layout(&tree, 1, FlexUndefined, 40, FlexDirection.Ltr);
+            assert(nodes[0].layout.raw.width == column && nodes[0].layout.size.width == column);
+            assert(nodes[1].layout.raw.width == width && nodes[1].layout.size.width == width);
+            assert(calls == 0);
+        }
+    }
+}
