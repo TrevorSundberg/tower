@@ -263,20 +263,22 @@ fn deflate_compress(data: u8*, length: usize, out: ByteBuffer*): bool {
 //      match length (the lengths at which that distance changes are kept).
 //   2. Blocks: a first parse is split where separate Huffman codes pay for their headers.
 //   3. Parsing: per block, the cheapest sequence of literals and matches is found by dynamic programming under a cost
-//      model; the model is rebuilt from the result's own statistics and the search repeated, keeping the best.
+//      model; the model is rebuilt from the result's own statistics and the search repeated as long as it gains.
 //   4. Each block is written as stored, fixed or dynamic, whichever is smallest; a dynamic block's header uses the
 //      run-length codes 16, 17 and 18 in whichever combination is shortest.
 //
+// A long input is cut into sections of 4 MiB, one after the other. Matches still reach back into the one before, and
+// each has blocks of its own, so a large file gets codes for each kind of its contents.
+//
 // Written from RFC 1951 and the published ideas of optimal parsing (as in zopfli); no code was taken from zlib or
-// zopfli. The output depends on nothing but the input. It takes about 40 bytes of memory per input byte and, on
-// x86-64, a second or so per megabyte of WebAssembly.
+// zopfli. The output depends on nothing but the input. It takes about 40 bytes of memory for each byte of a section
+// and, on x86-64, a second or so per megabyte of WebAssembly.
 var DeflateBestHashBits: u32 = 16;
 var DeflateBestChainLimit: u32 = 8192;
 var DeflateBestIterations: u32 = 12;
-var DeflateBestMaximumBlocks: usize = 16;
+var DeflateBestSection: usize = 4194304;
+var DeflateBestMaximumBlocks: usize = 16; // in a section
 var DeflateBestInfinite: u64 = 18446744073709551615;
-var DeflateBestLimit: usize = 268435455; // 256 MiB less a byte: positions in i32 chains
-var DeflateBestMatchLimit: usize = 4294967295; // the matches are found by u32 indices
 var DeflateLiteralCodes: usize = 288;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -352,8 +354,8 @@ fn DeflateWriter_align(w: DeflateWriter*): void {
 // ---------------------------------------------------------------------------------------------------------------
 // DeflateMatches
 
-// For position i, the entries spans[i]..spans[i + 1] of `lengths`/`distances` say: every match length from the
-// previous entry's length + 1 (or 3) up to lengths[k] has its shortest distance distances[k].
+// For position i of a section, the entries spans[i]..spans[i + 1] of `lengths`/`distances` say: every match length from
+// the previous entry's length + 1 (or 3) up to lengths[k] has its shortest distance distances[k].
 struct DeflateMatches {
     spans: vector(u32);
     lengths: vector(u16);
@@ -371,7 +373,8 @@ fn deflate_hash3(data: u8*, at: usize): usize {
     return convert(usize, (value * 2654435761) >> (32 - DeflateBestHashBits));
 }
 
-fn deflate_find_matches(data: u8*, length: usize, m: DeflateMatches*): bool {
+// The matches of data[from, length), which may begin in the bytes before it.
+fn deflate_find_matches(data: u8*, from: usize, length: usize, m: DeflateMatches*): bool {
     var head = alloc(i32, convert(usize, 1) << DeflateBestHashBits);
     if head == null { return false; }
     defer free(head);
@@ -379,10 +382,16 @@ fn deflate_find_matches(data: u8*, length: usize, m: DeflateMatches*): bool {
     var previous = alloc(i32, length + 1);
     if previous == null { return false; }
     defer free(previous);
-    if !vector_reserve(&m.spans, length + 1) { return false; }
-    for (var i: usize = 0; i < length; i++) {
-        if m.lengths.length > DeflateBestMatchLimit { return false; }
-        m.spans.data[i] = convert(u32, m.lengths.length);
+    if !vector_reserve(&m.spans, length - from + 1) { return false; }
+    m.lengths.length = 0;
+    m.distances.length = 0;
+    for (var i: usize = 0; i < from && i + DeflateMinimumMatch <= length; i++) {
+        var h = deflate_hash3(data, i);
+        previous[i] = head[h];
+        head[h] = convert(i32, i);
+    }
+    for (var i = from; i < length; i++) {
+        m.spans.data[i - from] = convert(u32, m.lengths.length);
         if i + DeflateMinimumMatch > length { continue; }
         var h = deflate_hash3(data, i);
         var limit = length - i;
@@ -410,9 +419,8 @@ fn deflate_find_matches(data: u8*, length: usize, m: DeflateMatches*): bool {
         previous[i] = head[h];
         head[h] = convert(i32, i);
     }
-    if m.lengths.length > DeflateBestMatchLimit { return false; }
-    m.spans.data[length] = convert(u32, m.lengths.length);
-    m.spans.length = length + 1;
+    m.spans.data[length - from] = convert(u32, m.lengths.length);
+    m.spans.length = length - from + 1;
     return true;
 }
 
@@ -823,10 +831,9 @@ fn deflate_write_block(w: DeflateWriter*, data: u8*, start: usize, end: usize, i
 // The encoder
 
 // Raw deflate data of data[0, length), in the fewest bytes this search finds, replacing the contents of out, which
-// may be the input's storage. False for more than DeflateBestLimit bytes, a null input or no memory; out is then
-// unchanged.
+// may be the input's storage. False for a null input or no memory; out is then unchanged.
 fn deflate_best(data: u8*, length: usize, out: ByteBuffer*): bool {
-    if length > DeflateBestLimit || (data == null && length != 0) { return false; }
+    if data == null && length != 0 { return false; }
     var next: ByteBuffer = default;
     defer bytes_dispose(&next);
     if !deflate_best_append(data, length, &next) { return false; }
@@ -837,6 +844,10 @@ fn deflate_best(data: u8*, length: usize, out: ByteBuffer*): bool {
 }
 
 fn deflate_best_append(data: u8*, length: usize, out: ByteBuffer*): bool {
+    return deflate_best_sections(data, length, DeflateBestSection, out);
+}
+
+fn deflate_best_sections(data: u8*, length: usize, size: usize, out: ByteBuffer*): bool {
     var t: DeflateTables;
     deflate_tables_init(&t);
     var w: DeflateWriter = { out: out, pending: 0, count: 0, ok: true };
@@ -850,18 +861,29 @@ fn deflate_best_append(data: u8*, length: usize, out: ByteBuffer*): bool {
     }
     var m: DeflateMatches = default;
     defer deflate_matches_dispose(&m);
-    if !deflate_find_matches(data, length, &m) { return false; }
     var work: DeflateParse = default;
     defer deflate_parse_dispose(&work);
+    for (var from: usize = 0; from < length; from += size) {
+        var count = length - from < size ? length - from : size;
+        var before = from < DeflateWindow ? from : DeflateWindow;
+        if !deflate_find_matches(data + (from - before), before, before + count, &m)
+            || !deflate_section(&w, data + from, count, from + count == length, &t, &m, &work) { return false; }
+    }
+    w.align();
+    return w.ok;
+}
+
+// The blocks of data[0, length), whose matches are in `m`.
+fn deflate_section(w: DeflateWriter*, data: u8*, length: usize, last: bool, t: DeflateTables*, m: DeflateMatches*, work: DeflateParse*): bool {
     // A first parse of everything with the fixed costs, to find the blocks.
     var first: vector(DeflateItem) = default;
     defer vector_dispose(&first);
     var costs: DeflateCosts = default;
-    deflate_costs_fixed(&costs, &t);
-    if !deflate_parse(data, 0, length, &m, &costs, &t, &work, &first) { return false; }
+    deflate_costs_fixed(&costs, t);
+    if !deflate_parse(data, 0, length, m, &costs, t, work, &first) { return false; }
     var points: vector(usize) = default;
     defer vector_dispose(&points);
-    if !deflate_split(first.data, 0, first.length, &t, &points) { return false; }
+    if !deflate_split(first.data, 0, first.length, t, &points) { return false; }
     // Item indices to byte positions.
     var starts: vector(usize) = default;
     defer vector_dispose(&starts);
@@ -883,28 +905,27 @@ fn deflate_best_append(data: u8*, length: usize, out: ByteBuffer*): bool {
         var start = starts.data[b];
         var end = starts.data[b + 1];
         if end == start { continue; }
-        deflate_costs_fixed(&costs, &t);
+        deflate_costs_fixed(&costs, t);
         var best_bits = DeflateBestInfinite;
         best.length = 0;
         for (var iteration: u32 = 0; iteration < DeflateBestIterations; iteration++) {
             items.length = 0;
-            if !deflate_parse(data, start, end, &m, &costs, &t, &work, &items) { return false; }
-            var size = deflate_dynamic_bits(items.data, items.length, &t);
-            if size < best_bits {
-                best_bits = size;
-                if !vector_reserve(&best, items.length) { return false; }
-                copy(bits(u8*, best.data), bits(u8*, items.data), items.length * sizeof(DeflateItem));
-                best.length = items.length;
-            }
+            if !deflate_parse(data, start, end, m, &costs, t, work, &items) { return false; }
+            var size = deflate_dynamic_bits(items.data, items.length, t);
+            // After a parse that gains nothing, the next ones hardly do.
+            if size >= best_bits { break; }
+            best_bits = size;
+            if !vector_reserve(&best, items.length) { return false; }
+            copy(bits(u8*, best.data), bits(u8*, items.data), items.length * sizeof(DeflateItem));
+            best.length = items.length;
             var s: DeflateStatistics = default;
-            deflate_statistics(items.data, items.length, &t, &s);
+            deflate_statistics(items.data, items.length, t, &s);
             var literal: u8[288];
             var distance: u8[32];
             if !deflate_block_lengths(&s, &literal[0], &distance[0]) { return false; }
-            deflate_costs_from_lengths(&costs, &t, &literal[0], &distance[0]);
+            deflate_costs_from_lengths(&costs, t, &literal[0], &distance[0]);
         }
-        if !deflate_write_block(&w, data, start, end, best.data, best.length, &t, b + 2 == starts.length) { return false; }
+        if !deflate_write_block(w, data, start, end, best.data, best.length, t, last && b + 2 == starts.length) { return false; }
     }
-    w.align();
-    return w.ok;
+    return true;
 }

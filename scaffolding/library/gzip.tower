@@ -31,8 +31,7 @@ fn gzip_compress(data: u8*, length: usize, out: ByteBuffer*): bool {
     return gzip_member(data, length, false, out);
 }
 
-// The same with the smallest deflate data that deflate_best finds; also false
-// for more than DeflateBestLimit bytes.
+// The same with the smallest deflate data that deflate_best finds.
 fn gzip_best(data: u8*, length: usize, out: ByteBuffer*): bool {
     return gzip_member(data, length, true, out);
 }

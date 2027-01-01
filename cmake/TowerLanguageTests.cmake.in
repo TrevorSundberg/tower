@@ -116,7 +116,7 @@ if(driver_tests)
   # Three bytes tests, three CRC tests, the three Huffman tests that deflate brings in, and gzip's own.
   register_language_tests(gzip library/gzip 13 ${archive_links})
   # Each suite imports its test files. The suffix keeps companion discovery from adding others.
-  register_language_tests(library-formats tests/library_suites/formats_suite 70 ${archive_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-formats tests/library_suites/formats_suite 71 ${archive_links} --test-suffix _ci_test.tower)
   register_language_tests(library-media tests/library_suites/media_suite 17 ${archive_links} --test-suffix _ci_test.tower)
   register_language_tests(library-values tests/library_suites/values_suite 82 ${archive_links} --test-suffix _ci_test.tower)
   # float_math and c_integers also in the interpreter, which runs the Tower bodies of their intrinsics.
