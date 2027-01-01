@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: MIT
+// A measured grid and a later sibling in a column with no assigned width.
+// Cross the same retained edit sequence with both responsive and constant labels.
+import tower;
+import oracle;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+extern fn YGNodeStyleSetHeightAuto(node: ReferenceNode*): void;
+
+struct Stats {
+    layouts: usize; visits: usize; calls: usize; failed: usize;
+    before: usize; during: usize; offers: usize; after: usize;
+    direction: usize; widths: usize; no_label: usize;
+}
+struct Seen {
+    tree: FlexTree*; refs: ReferenceNode**; c: Comparison*;
+    frames: FlexNode[96]; local: Trace; native: Trace;
+    constant: bool; detail: bool; extra: f32; directions: usize;
+}
+
+fn label_width(p: Seen*, direction: FlexDirection): f32 {
+    var value: f32 = p.constant ? 19 : (direction == FlexDirection.Inherit ? 12 : 24);
+    return value + p.extra;
+}
+
+fn local_size(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var p = bits(Seen*, context);
+    if p.local.count >= countof(p.frames) / 4 { trap("Unanticipated measurement count", 0); }
+    for (var i: usize = 0; i < 4; i++) { p.frames[4 * p.local.count + i] = p.tree.nodes[i]; }
+    p.local.intrinsic.width = label_width(p, p.tree.nodes[3].layout.direction);
+    return trace_measure(bits(usize, &p.local), x, y);
+}
+
+fn yoga_size(node: ReferenceNode*, x: f32, xm: u32, y: f32, ym: u32): f64 {
+    var p = bits(Seen*, YGNodeGetContext(node));
+    var direction = convert(FlexDirection, YGNodeLayoutGetDirection(p.refs[4]));
+    var index = p.native.count;
+    if index < p.local.count {
+        var copy = *p.tree;
+        copy.nodes = &p.frames[4 * index];
+        var seen = copy.nodes[3].layout.direction;
+        if seen != direction { p.directions++; }
+        if p.detail {
+            printf("CALL %s seed=%zu step=%zu call=%zu %s got=%u ref=%u\n", p.c.name, p.c.seed,
+                p.c.pass / 100, index, "direction", convert(u32, seen), convert(u32, direction));
+        }
+        compare_nodes(&copy, p.refs, p.c, false);
+    }
+    p.native.intrinsic.width = label_width(p, direction);
+    var size = trace_measure(bits(usize, &p.native), { mode: convert(FlexMode, xm), value: x },
+        { mode: convert(FlexMode, ym), value: y });
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+
+fn history(seed: usize, total: Stats*, detail: bool, wrong: bool): void {
+    var key = seed - 1;
+    var fixed = (key & 1) != 0;
+    var rtl = (key & 2) != 0;
+    var mode = (key / 64) % 4;
+    var limit = (key / 256) % 4;
+    var profile = (key / 1024) % 4;
+    var constant = (key & 4096) != 0;
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var parent = flex_edit(&tree, flex_add(&tree, 0));
+    parent.axis = (key & 4) != 0 ? FlexAxis.ColumnReverse : FlexAxis.Column;
+    if (key & 8) != 0 { parent.wrap = FlexWrap.Wrap; }
+    var grid = flex_edit(&tree, flex_add(&tree, 1));
+    grid.display_grid = true;
+    var align: FlexAlign[4] = { FlexAlign.Auto, FlexAlign.Start, FlexAlign.Center, FlexAlign.End };
+    grid.align = align[(key / 16) % countof(align)];
+    if mode == 0 { grid.height = flex_points(40); }
+    if mode == 1 { grid.height = flex_percent(62.5); }
+    if mode == 2 { grid.basis = flex_points(40); }
+    if limit == 1 { grid.min_width = flex_points(22); }
+    if limit == 2 { grid.max_width = flex_points(20); }
+    if limit == 3 { parent.max_width = flex_points(21); }
+    var measured = flex_add(&tree, 2);
+    var sibling = flex_edit(&tree, flex_add(&tree, 1));
+    if fixed { sibling.height = flex_points(12); }
+    if profile == 1 {
+        flex_set(&sibling.margin, FlexEdge.Start, flex_points(2));
+        flex_set(&sibling.padding, FlexEdge.End, flex_points(1));
+    }
+    if profile == 2 {
+        flex_set(&grid.padding, FlexEdge.Top, flex_points(1.25));
+        flex_set(&grid.padding, FlexEdge.Start, flex_points(3));
+        flex_set(&grid.margin, FlexEdge.End, flex_points(2.5));
+    }
+    if profile == 3 {
+        sibling.width = flex_points(8);
+        sibling.grow = 1;
+        sibling.shrink = 1;
+    }
+    // One silent comparison sentinel suppresses the per-field printer in
+    // batch mode. All counters below use changes from the start of each phase.
+    var c: Comparison = { name: constant ? "constant" : "adaptive", seed: seed,
+        errors: detail ? 0 : 1, verbose: detail, ..default };
+    var p: Seen = { tree: &tree, c: &c, constant: constant, detail: detail, ..default };
+    p.local.intrinsic.height = 20;
+    p.local.response = Response.Fixed;
+    p.native = p.local;
+    flex_set_measure(&tree, measured, bits(usize, &p), local_size);
+    var refs: ReferenceNode*[5];
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    p.refs = &refs[0];
+    YGNodeSetContext(refs[measured], bits(Trace*, &p));
+    YGNodeSetMeasureFunc(refs[measured], yoga_size);
+    var start = c.errors;
+    var first: usize = 8;
+    var mask: usize = 0;
+    var call_count: usize = 0;
+    var hits: usize = 0;
+    for (var step: usize = 0; step < 8; step++) {
+        p.local.count = 0;
+        p.native.count = 0;
+        var prior = c.errors;
+        if step == 2 || step == 5 {
+            p.extra = step == 2 ? 4 : 0;
+            flex_mark_dirty(&tree, measured);
+            YGNodeMarkDirty(refs[measured]);
+        }
+        if step == 4 || step == 6 {
+            if fixed == (step == 6) {
+                flex_set_dimension(&tree, 4, FlexDimension.Height, flex_points(12));
+                YGNodeStyleSetHeight(refs[4], 12);
+            } else {
+                flex_set_dimension(&tree, 4, FlexDimension.Height, flex_auto());
+                YGNodeStyleSetHeightAuto(refs[4]);
+            }
+        }
+        var height: f32 = step == 4 || step == 5 ? 47.5 : 64;
+        var direction = rtl != (step >= 3 && step <= 5) ? FlexDirection.Rtl : FlexDirection.Ltr;
+        c.pass = step * 100;
+        compare_nodes(&tree, &refs[0], &c, false);
+        total.before += c.errors - prior;
+        if c.errors != prior { mask |= 1; }
+        var last = c.errors;
+        var old_direction = p.directions;
+        c.pass = step * 100 + 10;
+        flex_layout(&tree, 1, FlexUndefined, height, direction);
+        YGNodeCalculateLayout(refs[1], FlexUndefined, height, convert(u32, direction));
+        total.during += c.errors - last;
+        if p.directions != old_direction { mask |= 2; }
+        if c.errors - last > p.directions - old_direction { mask |= 4; }
+        last = c.errors;
+        c.pass = step * 100 + 60;
+        c.node = measured;
+        if wrong && step == 0 && p.local.count > 0 {
+            var width = &p.local.calls[0].width;
+            width.mode = width.mode == FlexMode.Exactly ? FlexMode.Undefined : FlexMode.Exactly;
+        }
+        compare_calls(&c, &p.local, &p.native);
+        total.offers += c.errors - last;
+        if c.errors != last { mask |= 8; }
+        last = c.errors;
+        c.pass = step * 100 + 90;
+        compare_nodes(&tree, &refs[0], &c, true);
+        total.after += c.errors - last;
+        if c.errors != last { mask |= 16; }
+        var got = nodes[0].layout.size.width;
+        var reference_width = YGNodeLayoutGetWidth(refs[1]);
+        if !oracle_same_result(got, reference_width) { total.widths++; mask |= 32; }
+        if detail {
+            printf("WIDTH %s seed=%zu step=%zu calls=%zu %s got=%08x ref=%08x\n", c.name,
+                seed, step, p.native.count, "root", bits(u32, got), bits(u32, reference_width));
+        }
+        if c.errors != prior {
+            if first == 8 { first = step; }
+            hits++;
+        }
+        call_count += p.native.count;
+        total.layouts++;
+    }
+    total.calls += call_count;
+    if call_count == 0 { total.no_label++; }
+    total.direction += p.directions;
+    total.visits += c.visits;
+    if c.errors > start {
+        total.failed++;
+        printf("%s %zu %zu %zu %s %u %u\n", "CASE", seed, first, mask, "fields",
+            convert(u32, c.errors - start), convert(u32, hits));
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var first: usize = argc == 1 ? 1 : wrong ? 2 : convert(usize, atoi(argv[1]));
+    var end: usize = argc == 1 ? 8192 : first;
+    if first < 1 || first > 8192 { return 2; }
+    var total: Stats = default;
+    for (var seed = first; seed <= end; seed++) { history(seed, &total, argc == 2, wrong); }
+    printf("TOTAL %s cases=%zu layouts=%zu visits=%zu %s failed=%u no-label=%u\n",
+        "column", end - first + 1, total.layouts, total.visits, "histories",
+        convert(u32, total.failed), convert(u32, total.no_label));
+    printf("TOTAL %s before=%zu during=%zu after=%zu %s offers=%u widths=%u\n",
+        "errors", total.before, total.during, total.after, "fields", convert(u32, total.offers), convert(u32, total.widths));
+    printf("TOTAL %s calls=%zu direction-errors=%zu\n", "measure", total.calls, total.direction, 0, "", 0, 0);
+    if wrong && total.offers != 1 { return 3; }
+    return total.failed == 0 ? 0 : 1;
+}

@@ -1,0 +1,226 @@
+// SPDX-License-Identifier: MIT
+// An adjacent item's observable height selects one of two text baselines.
+// The observer never writes either layout tree or consults the other engine.
+import tower;
+import oracle;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, callback: function(f32, ReferenceNode*, f32, f32)): void;
+
+struct Stamp { width: f32; height: f32; sibling: f32; answer: f32; position: u32; }
+struct View {
+    local: FlexTree*; cpp: ReferenceNode**; check: Comparison*;
+    peer: usize; reader: usize; written: usize; seen: usize;
+    order: u32; native: u32;
+    history: Stamp[8]; images: FlexNode[48];
+    low: usize; high: usize; flipped: usize; previous: f32;
+    details: bool;
+}
+struct Score {
+    histories: usize; failures: usize; errors: usize; visits: usize; layouts: usize;
+    measures: usize; marks: usize; low: usize; high: usize; flips: usize;
+    changes: usize; changed_tail: usize; on_edit: usize;
+    snapshots: usize; frames: usize; offers: usize;
+}
+
+fn baseline_for(height: f32, sibling: f32): f32 {
+    return sibling > 7 ? height * 0.75 : height * 0.25;
+}
+
+fn local_mark(key: usize, w: f32, h: f32): f32 {
+    var v = bits(View*, key);
+    var i = v.written;
+    if i >= countof(v.history) { trap("too many local marks", 0); }
+    var observed = v.local.nodes[v.peer - 1].layout.size.height;
+    var result = baseline_for(h, observed);
+    v.order++;
+    v.history[i] = { width: w, height: h, sibling: observed, answer: result, position: v.order };
+    for (var k: usize = 0; k < v.local.count; k++) {
+        v.images[i * v.local.count + k] = v.local.nodes[k];
+    }
+    v.written++;
+    return result;
+}
+
+fn native_mark(node: ReferenceNode*, w: f32, h: f32): f32 {
+    var v = bits(View*, YGNodeGetContext(node));
+    var observed = YGNodeLayoutGetHeight(v.cpp[v.peer]);
+    var result = baseline_for(h, observed);
+    v.native++;
+    if observed > 7 { v.high++; } else { v.low++; }
+    if v.previous != 0 && v.previous != result { v.flipped++; }
+    v.previous = result;
+    var i = v.seen;
+    if i < v.written {
+        var c = v.check;
+        var last = v.history[i];
+        c.node = v.reader;
+        if v.details {
+            printf("READ %s seed=%zu pass=%zu call=%zu %s local=%08x native=%08x\n",
+                c.name, c.seed, c.pass, i, "peer-height", bits(u32, last.sibling), bits(u32, observed));
+            printf("READ %s seed=%zu pass=%zu call=%zu %s local=%08x native=%08x\n",
+                c.name, c.seed, c.pass, i, "baseline", bits(u32, last.answer), bits(u32, result));
+        }
+        compare_number(c, "sibling-height", last.sibling, observed);
+        compare_number(c, "chosen-baseline", last.answer, result);
+        compare_number(c, "mark-width", last.width, w);
+        compare_number(c, "mark-height", last.height, h);
+        compare_flag(c, "timeline", last.position == v.native);
+        var image = *v.local;
+        image.nodes = &v.images[i * image.count];
+        compare_nodes(&image, v.cpp, c, false);
+    }
+    v.seen++;
+    return result;
+}
+
+fn trial(scores: Score*, seed: usize, control: bool, details: bool): void {
+    // A is a second baseline anchor, P is either text or a grid, R reads P.
+    // ARPT / PRAT / RPAT / APRT always put R beside P, with T on a later line.
+    var shape = seed & 3;
+    var grid = (seed & 4) != 0;
+    var peer: usize = shape == 0 ? 4 : (shape == 1 ? 2 : 3);
+    var reader: usize = shape < 2 ? 3 : (shape == 2 ? 2 : 4);
+    var nodes: FlexNode[6];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = (seed & 128) == 0 ? 0 : 1;
+    var dir = (seed & 32) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = (seed & 64) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+    root.wrap = (seed & 16) == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+    root.items = (seed & 8) == 0 ? FlexAlign.Start : FlexAlign.Stretch;
+    var profile = (seed / 256) & 3;
+    var height: f32 = profile == 3 ? FlexUndefined : 52;
+    if profile == 1 { root.content = FlexAlign.Center; }
+    if profile == 2 { root.content = FlexAlign.Stretch; }
+    var initial: f32 = 4.25;
+    var ratio = (seed & 1024) != 0;
+    for (var k: usize = 2; k <= 5; k++) {
+        var style = flex_edit(&tree, flex_add(&tree, 1));
+        style.width = flex_points(10);
+        if k == peer {
+            style.display_grid = grid;
+            if ratio { style.ratio = 2; }
+        } else if k == 5 {
+            style.height = flex_points(6);
+        } else {
+            style.align = FlexAlign.Baseline;
+            style.height = flex_points(k == reader ? 12 : 10);
+        }
+    }
+    if grid {
+        var leaf = flex_edit(&tree, flex_add(&tree, peer));
+        leaf.height = flex_points(initial);
+    }
+    var refs: ReferenceNode*[7];
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    var check: Comparison = { name: grid ? "grid" : "measured", seed: seed, verbose: details, ..default };
+    var view: View = { local: &tree, cpp: &refs[0], peer: peer, reader: reader, check: &check, details: details, ..default };
+    var local: Trace = { intrinsic: { width: 10, height: initial }, sequence: &view.order, ..default };
+    var native = local;
+    native.sequence = &view.native;
+    if !grid {
+        flex_set_measure(&tree, peer, bits(usize, &local), trace_measure);
+        YGNodeSetContext(refs[peer], &native);
+        YGNodeSetMeasureFunc(refs[peer], reference_measure);
+    }
+    nodes[reader - 1].context = bits(usize, &view);
+    nodes[reader - 1].baseline = local_mark;
+    YGNodeSetContext(refs[reader], bits(Trace*, &view));
+    YGNodeSetBaselineFunc(refs[reader], native_mark);
+    var widths: f32[8] = { 20, 20, 20, 32, 32, 32, 20, 20 };
+    var old_top: f32 = 0;
+    var before: f32 = 0;
+    for (var turn: usize = 0; turn < countof(widths); turn++) {
+        var edit = turn == 2 || turn == 4 || turn == 5 || turn == 7;
+        if edit {
+            var next: f32 = turn == 2 || turn == 5 ? 11.25 : 4.25;
+            if grid {
+                flex_set_dimension(&tree, 6, FlexDimension.Height, flex_points(next));
+                YGNodeStyleSetHeight(refs[6], next);
+            } else {
+                local.intrinsic.height = next;
+                native.intrinsic.height = next;
+                flex_dirty(&tree, peer);
+                YGNodeMarkDirty(refs[peer]);
+            }
+            scores.changes++;
+        }
+        if ratio && (turn == 3 || turn == 6) {
+            var value: f32 = turn == 3 ? 1 : 2;
+            flex_set_aspect_ratio(&tree, peer, value);
+            YGNodeStyleSetAspectRatio(refs[peer], value);
+        }
+        check.pass = turn * 10;
+        compare_nodes(&tree, &refs[0], &check, false);
+        view.seen = 0;
+        view.written = 0;
+        var start = check.errors;
+        flex_layout(&tree, 1, widths[turn], height, dir);
+        if control && turn == 0 { view.history[0].answer += 1; }
+        YGNodeCalculateLayout(refs[1], widths[turn], height, convert(u32, dir));
+        compare_flag(&check, "baseline-count", view.written == view.seen);
+        if start != check.errors { scores.snapshots++; }
+        scores.marks += view.seen;
+        check.pass = turn * 10 + 8;
+        start = check.errors;
+        compare_calls(&check, &local, &native);
+        if start != check.errors { scores.offers++; }
+        check.pass++;
+        start = check.errors;
+        compare_nodes(&tree, &refs[0], &check, true);
+        if start != check.errors { scores.frames++; }
+        var top = YGNodeLayoutGetTop(refs[5]);
+        if edit && old_top != top { scores.changed_tail++; }
+        if edit && before != view.previous { scores.on_edit++; }
+        old_top = top;
+        before = view.previous;
+        if details {
+            printf("END %s seed=%zu turn=%zu count=%zu %s local=%08x native=%08x\n", check.name, seed, turn,
+                view.seen, "tail-top", bits(u32, nodes[4].layout.position.top), bits(u32, top));
+        }
+        scores.layouts++;
+    }
+    scores.high += view.high;
+    scores.low += view.low;
+    scores.flips += view.flipped;
+    scores.measures += native.count;
+    scores.histories++;
+    scores.visits += check.visits;
+    scores.errors += check.errors;
+    if check.errors != 0 { scores.failures++; }
+}
+
+fn report(s: Score*, name: u8*): void {
+    printf("TEST %s histories=%zu layouts=%zu visits=%zu %s failures=%u errors=%u\n", name,
+        s.histories, s.layouts, s.visits, "baseline-edits", convert(u32, s.failures), convert(u32, s.errors));
+    printf("CALLS %s measurements=%zu baselines=%zu changes=%zu %s high=%u low=%u\n", name,
+        s.measures, s.marks, s.flips, "baseline-edits", convert(u32, s.high), convert(u32, s.low));
+    printf("EFFECT %s edits=%zu changed_tail=%zu changed_last_mark=%zu %s snapshots=%u frames=%u\n", name,
+        s.changes, s.changed_tail, s.on_edit, "mismatches", convert(u32, s.snapshots), convert(u32, s.frames));
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var detail = argc == 2 && strcmp(argv[1], "--examples") == 0;
+    if argc > 1 && !wrong && !detail { return 2; }
+    var measured: Score = default;
+    var grid: Score = default;
+    for (var seed: usize = 0; seed < 2048; seed++) {
+        if wrong && seed != 0 { continue; }
+        if detail && seed != 0 && seed != 4 { continue; }
+        trial((seed & 4) != 0 ? &grid : &measured, seed, wrong, detail);
+    }
+    report(&measured, "measured");
+    report(&grid, "grid");
+    if !wrong && !detail && (measured.layouts != 8192 || grid.layouts != 8192 ||
+        measured.marks != 21504 || grid.marks != 21504 || measured.measures != 5248 ||
+        measured.visits != 189440 || grid.visits != 227328 ||
+        measured.changed_tail != 1944 || grid.changed_tail != 1944) { return 1; }
+    return measured.errors == 0 && grid.errors == 0 ? 0 : 1;
+}

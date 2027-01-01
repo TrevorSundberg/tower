@@ -3,6 +3,7 @@
 // sibling in a transparent wrapper. Compare again after every fit.
 import tower;
 import oracle;
+import measure_trace;
 import ..library.libc;
 import ..library.flexbox;
 import ..library.flexbox.model;
@@ -12,18 +13,20 @@ import ..library.flexbox.pixels;
 struct Calls {
     peer: usize; alternate: usize; predicted: usize;
     tree: FlexTree*; refs: ReferenceNode**; check: Comparison*;
-    saved: FlexNode[36]; sizes: FlexSize[9]; count: usize; seen: usize;
+    // Both callback kinds share one sequence per engine.
+    order: u32; cpp: u32; stamps: u32[9];
+    saved: FlexNode[45]; sizes: FlexSize[9]; count: usize; seen: usize;
 }
 extern fn YGNodeSetChildren(node: ReferenceNode*, children: ReferenceNode**, count: usize): void;
 extern fn YGNodeRemoveAllChildren(node: ReferenceNode*): void;
 extern fn YGNodeFree(node: ReferenceNode*): void;
-extern fn YGNodeSetContext(node: ReferenceNode*, context: Calls*): void;
-extern fn YGNodeGetContext(node: ReferenceNode*): Calls*;
 extern fn YGNodeSetBaselineFunc(node: ReferenceNode*, callback: function(f32, ReferenceNode*, f32, f32)): void;
 
 fn mark(context: usize, width: f32, height: f32): f32 {
     var calls = bits(Calls*, context);
     if calls.count == countof(calls.sizes) { trap("Unexpected row baseline count", 0); }
+    calls.order++;
+    calls.stamps[calls.count] = calls.order;
     calls.sizes[calls.count] = { width: width, height: height };
     for (var i: usize = 0; i < calls.tree.count; i++) { calls.saved[calls.tree.count * calls.count + i] = calls.tree.nodes[i]; }
     calls.count++;
@@ -32,8 +35,10 @@ fn mark(context: usize, width: f32, height: f32): f32 {
 }
 
 fn line(node: ReferenceNode*, width: f32, height: f32): f32 {
-    var calls = YGNodeGetContext(node);
+    var calls = bits(Calls*, YGNodeGetContext(node));
+    calls.cpp++;
     if calls.seen < calls.count {
+        compare_flag(calls.check, "baseline-order", calls.stamps[calls.seen] == calls.cpp);
         var old = *calls.tree;
         old.nodes = &calls.saved[calls.seen * old.count];
         compare_number(calls.check, "baseline-width", calls.sizes[calls.seen].width, width);
@@ -45,7 +50,7 @@ fn line(node: ReferenceNode*, width: f32, height: f32): f32 {
     return height / 2;
 }
 
-struct RowTotals { alternate: usize; layouts: usize; visits: usize; calls: usize; errors: usize; failures: usize; }
+struct RowTotals { measures: usize; alternate: usize; layouts: usize; visits: usize; calls: usize; errors: usize; failures: usize; }
 
 // Physical and logical edges can mask one another when direction changes.
 fn row_edges(child: FlexStyle*, kind: usize): void {
@@ -73,11 +78,44 @@ fn row_edges(child: FlexStyle*, kind: usize): void {
     if kind == 7 { child.direction = FlexDirection.Ltr; }
 }
 
-fn row_history(totals: RowTotals*, seed: usize, wrapped: bool, edges: bool, ratios: bool, wrong: bool): void {
+// Profiles 1..7 come directly from the ordinary row suite. Separate
+// percentage margin and padding, then exercise the block axis too.
+fn peer_edges(child: FlexStyle*, kind: usize): void {
+    if kind < 8 { row_edges(child, kind); return; }
+    if kind == 8 {
+        flex_set(&child.margin, FlexEdge.Start, flex_percent(5));
+        flex_set(&child.margin, FlexEdge.End, flex_percent(2));
+    }
+    if kind == 9 {
+        flex_set(&child.padding, FlexEdge.Start, flex_percent(8));
+        flex_set(&child.padding, FlexEdge.End, flex_percent(4));
+    }
+    if kind == 10 || kind == 12 {
+        flex_set(&child.margin, FlexEdge.Top, flex_points(2));
+        flex_set(&child.margin, FlexEdge.Bottom, flex_points(1));
+    }
+    if kind == 11 || kind == 12 {
+        flex_set(&child.padding, FlexEdge.Top, flex_points(3));
+        flex_set(&child.padding, FlexEdge.Bottom, flex_points(1));
+    }
+    if kind == 13 || kind == 14 {
+        flex_set(&child.margin, FlexEdge.Top, flex_percent(5));
+        flex_set(&child.margin, FlexEdge.Bottom, flex_percent(2));
+    }
+    if kind == 13 || kind == 15 {
+        flex_set(&child.padding, FlexEdge.Top, flex_percent(8));
+        flex_set(&child.padding, FlexEdge.Bottom, flex_percent(4));
+    }
+}
+
+enum RowContent: u8 { Empty, Measured, Nested, Grid }
+
+fn row_history(totals: RowTotals*, seed: usize, wrapped: bool, edges: bool, ratios: bool,
+    content: RowContent, profile: usize, wrong: bool): void {
     var variant = seed / 512;
-    var nodes: FlexNode[4];
+    var nodes: FlexNode[5];
     var links: FlexLink[6];
-    var tree = flex_tree(&nodes[0], 4);
+    var tree = flex_tree(&nodes[0], 5);
     flex_share_storage(&tree, &links[0], 6);
     var root = flex_edit(&tree, flex_add(&tree, 0));
     tree.fused_sizes = oracle_fused_sizes();
@@ -90,10 +128,10 @@ fn row_history(totals: RowTotals*, seed: usize, wrapped: bool, edges: bool, rati
     if variant == 2 { root.row_gap = flex_points(2); root.column_gap = flex_points(1); }
     if variant == 3 { flex_set(&root.padding, FlexEdge.All, flex_points(1)); }
     if variant == 4 { root.items = FlexAlign.End; }
-    if variant == 5 { root.items = FlexAlign.Stretch; }
+    if variant == 5 || content != RowContent.Empty { root.items = FlexAlign.Stretch; }
     if variant == 6 { tree.scale = 1.5; }
     var receiver: usize = (seed & 4) != 0 ? 2 : 3;
-    var refs: ReferenceNode*[5] = default;
+    var refs: ReferenceNode*[6] = default;
     var cfg = YGConfigNew();
     YGConfigSetErrata(cfg, tree.errata);
     YGConfigSetPointScaleFactor(cfg, tree.scale);
@@ -121,25 +159,48 @@ fn row_history(totals: RowTotals*, seed: usize, wrapped: bool, edges: bool, rati
         }
         if variant == 14 && k == 3 { child.order = -1; }
         if edges && k == 3 { row_edges(child, seed / 64); }
+        if k != receiver && profile != 0 { peer_edges(child, profile); }
         if k == receiver { child.align = FlexAlign.Baseline; }
+        else if content == RowContent.Grid { child.display_grid = true; }
         refs[k] = YGNodeNewWithConfig(cfg);
         oracle_style(refs[k], child);
+    }
+    // Give the stretch child a natural height independent of its ratio.
+    var peer: usize = receiver == 2 ? 3 : 2;
+    var label: Trace = { intrinsic: { width: 5, height: (seed & 64) != 0 ? 11.25 : 4.25 }, ..default };
+    var native = label;
+    var leaf: usize = 0;
+    if content == RowContent.Measured {
+        flex_set_measure(&tree, peer, bits(usize, &label), trace_measure);
+        YGNodeSetContext(refs[peer], &native);
+        YGNodeSetMeasureFunc(refs[peer], reference_measure);
+    } else if content == RowContent.Nested || content == RowContent.Grid {
+        leaf = flex_add(&tree, peer);
+        var style = flex_edit(&tree, leaf);
+        style.height = flex_points(label.intrinsic.height);
+        refs[leaf] = YGNodeNewWithConfig(cfg);
+        oracle_style(refs[leaf], style);
+        YGNodeInsertChild(refs[peer], refs[leaf], 0);
     }
     var kind = seed & 3;
     var ids: usize[3] = { kind == 3 ? 3 : 2, kind >= 2 ? 2 : 3, kind == 2 ? 3 : 2 };
     var count: usize = kind == 0 ? 2 : 3;
     var slots: ReferenceNode*[3] = { refs[ids[0]], refs[ids[1]], refs[ids[2]] };
     var c: Comparison = { name: kind == 0 ? "AB" : (kind == 1 ? "ABA" : (kind == 2 ? "AAB" : "BAA")),
-        seed: seed + (wrapped ? 8192 : 0) + (edges ? 16384 : 0), verbose: true, ..default };
+        seed: seed + (profile * 4 + convert(usize, content)) * 32768 + (wrapped ? 8192 : 0) + (edges ? 16384 : 0), verbose: true, ..default };
     var trace: Calls;
+    trace.order = 0;
+    trace.cpp = 0;
+    label.sequence = &trace.order;
+    native.sequence = &trace.cpp;
     trace.tree = &tree;
     // In ratio mode the baseline changes when a sibling advances.
-    trace.peer = ratios ? (receiver == 2 ? 3 : 2) : 0;
+    trace.peer = ratios ? peer : 0;
     trace.refs = &refs[0];
     trace.check = &c;
     nodes[receiver - 1].context = bits(usize, &trace);
     nodes[receiver - 1].baseline = mark;
-    YGNodeSetContext(refs[receiver], &trace);
+    YGNodeSetContext(refs[receiver], bits(Trace*, &trace));
     YGNodeSetBaselineFunc(refs[receiver], line);
     var parent: usize = 1;
     if wrapped {
@@ -168,16 +229,41 @@ fn row_history(totals: RowTotals*, seed: usize, wrapped: bool, edges: bool, rati
         c.pass = i * 10 + 1;
         var width = edges ? changes[i] : widths[i];
         if edges && (i == 2 || i == 6) { dir = dir == FlexDirection.Ltr ? FlexDirection.Rtl : FlexDirection.Ltr; }
+        if content != RowContent.Empty && (i == 2 || i == 4) {
+            var ratio: f32 = i == 2 ? 2 : (peer == 2 ? 1.25 : 1.5);
+            flex_set_aspect_ratio(&tree, peer, ratio);
+            YGNodeStyleSetAspectRatio(refs[peer], ratio);
+            compare_nodes(&tree, &refs[0], &c, false);
+        }
+        if content != RowContent.Empty && i == 3 && (seed & 128) != 0 {
+            var next: f32 = label.intrinsic.height == 4.25 ? 11.25 : 4.25;
+            if content == RowContent.Measured {
+                label.intrinsic.height = next;
+                native.intrinsic.height = next;
+                flex_dirty(&tree, peer);
+                YGNodeMarkDirty(refs[peer]);
+            } else {
+                flex_set_dimension(&tree, leaf, FlexDimension.Height, flex_points(next));
+                YGNodeStyleSetHeight(refs[leaf], next);
+            }
+            compare_nodes(&tree, &refs[0], &c, false);
+        }
         flex_layout(&tree, 1, width, 29, dir);
-        if wrong && seed == 0 && i == 0 { trace.saved[1].layout.position.left += 1; }
+        if wrong && i == 0 { trace.saved[1].layout.position.left += 1; }
         YGNodeCalculateLayout(refs[1], width, 29, convert(u32, dir));
         compare_flag(&c, "calls", trace.count == trace.seen);
         c.pass = i * 10 + 10;
         compare_nodes(&tree, &refs[0], &c, true);
+        if content == RowContent.Measured { compare_calls(&c, &label, &native); }
         compare_flag(&c, "adaptive", trace.predicted == trace.alternate);
         totals.alternate += trace.alternate;
         totals.calls += trace.seen;
         totals.layouts++;
+    }
+    totals.measures += native.count;
+    if content == RowContent.Nested || content == RowContent.Grid {
+        flex_remove_children(&tree, peer);
+        YGNodeRemoveAllChildren(refs[peer]);
     }
     if wrapped {
         flex_remove_children(&tree, parent);
@@ -194,35 +280,61 @@ fn row_history(totals: RowTotals*, seed: usize, wrapped: bool, edges: bool, rati
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    var ratios = argc >= 2 && strcmp(argv[1], "--ratio") == 0;
+    var stretch = argc >= 2 && strcmp(argv[1], "--stretch") == 0;
+    var nowrap = argc >= 2 && strcmp(argv[1], "--nowrap") == 0;
+    var ratios = stretch || nowrap || (argc >= 2 && strcmp(argv[1], "--ratio") == 0);
     var index: i32 = ratios ? 2 : 1;
     var wrong = argc > index;
     if wrong && (argc > index + 1 || strcmp(argv[index], "--wrong") != 0) { return 2; }
     var limit: usize = ratios ? 5120 : 6144;
     var totals: RowTotals = default;
     for (var mode = 0; mode < 2; mode++) {
+        if stretch || nowrap {
+            for (var k = 0; k < 3; k++) {
+                var content = k == 0 ? RowContent.Measured : (k == 1 ? RowContent.Nested : RowContent.Grid);
+                for (var profile: usize = 0; profile < 16; profile++) {
+                    for (var seed: usize = 0; seed < 512; seed++) {
+                        // The reverse-wrap bit is redundant without a line break.
+                        if nowrap && (seed & 8) != 0 { continue; }
+                        row_history(&totals, seed + (nowrap ? 512 : 2560), mode == 1, false, true, content, profile,
+                            mode == 0 && wrong && k == 0 && profile == 0 && seed == 0);
+                    }
+                }
+            }
+            continue;
+        }
         for (var seed: usize = 0; seed < limit; seed++) {
-            row_history(&totals, seed, mode == 1, false, ratios, mode == 0 && wrong);
+            row_history(&totals, seed, mode == 1, false, ratios, RowContent.Empty, 0, mode == 0 && wrong && seed == 0);
         }
         // Use the default order, raise A or lower B, in both directions.
         for (var variant: usize = 12; variant <= 14; variant++) {
             for (var kind: usize = 0; kind < 4; kind++) {
                 var seed = variant * 512 + kind;
-                row_history(&totals, seed, mode == 1, false, ratios, false);
-                row_history(&totals, seed + 32, mode == 1, false, ratios, false);
+                row_history(&totals, seed, mode == 1, false, ratios, RowContent.Empty, 0, false);
+                row_history(&totals, seed + 32, mode == 1, false, ratios, RowContent.Empty, 0, false);
             }
         }
         // In AAB, A asks twice for a baseline before B gets its line.
         for (var seed: usize = 6; seed < 512; seed += 8) {
-            row_history(&totals, seed, mode == 1, true, ratios, false);
+            row_history(&totals, seed, mode == 1, true, ratios, RowContent.Empty, 0, false);
         }
     }
-    if ratios {
+    if nowrap {
+        printf("TRACE %s adaptive=%zu measures=%zu histories=%zu %s failures=%u errors=%u\n", "callback_rows",
+            totals.alternate, totals.measures, 24576, "nowrap", convert(u32, totals.failures), convert(u32, totals.errors));
+    } else if stretch {
+        printf("TRACE %s adaptive=%zu measures=%zu histories=%zu %s failures=%u errors=%u\n", "callback_rows",
+            totals.alternate, totals.measures, 49152, "stretch", convert(u32, totals.failures), convert(u32, totals.errors));
+    } else if ratios {
         printf("TRACE %s adaptive=%zu calls=%zu histories=%zu %s failures=%u errors=%u\n", "callback_rows",
             totals.alternate, totals.calls, 10416, "ratio", convert(u32, totals.failures), convert(u32, totals.errors));
     }
     printf("TOTAL %s layouts=%zu calls=%zu visits=%zu %s failures=%u errors=%u\n", "callback_rows",
-        totals.layouts, totals.calls, totals.visits, ratios ? "histories=10416" : "histories=12464",
+        totals.layouts, totals.calls, totals.visits, stretch ? "histories=49152" : nowrap ? "histories=24576" : ratios ? "histories=10416" : "histories=12464",
         convert(u32, totals.failures), convert(u32, totals.errors));
+    if nowrap && (totals.layouts != 122880 || totals.calls != 405504 || totals.measures != 0 ||
+        totals.visits != 2662400) { return 1; }
+    if stretch && (totals.layouts != 245760 || totals.calls != 732672 || totals.measures != 62064 ||
+        totals.alternate != 150000 || totals.visits != 4998400) { return 1; }
     return totals.errors == 0 ? 0 : 1;
 }

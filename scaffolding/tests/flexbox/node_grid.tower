@@ -74,7 +74,7 @@ fn alignment_defaults(env: void*, yoga: void*, web: bool): void {
     for (var i = 0; i < 3; i++) {
         if i == 1 {
             one(env, ref, "setAlignContent", property(env, yoga, "ALIGN_AUTO"));
-            flex_edit(&c.tree, 1).content = FlexAlign.Auto;
+            flex_set_align_content(&c.tree, 1, FlexAlign.Auto);
         }
         if i == 2 {
             no_args(env, ref, "reset");
@@ -85,6 +85,43 @@ fn alignment_defaults(env: void*, yoga: void*, web: bool): void {
         assert(style.justify == FlexAlign.Auto);
         assert(same_number(numeric(env, no_args(env, ref, "getJustifyContent")), 0));
         assert(same_number(numeric(env, no_args(env, ref, "getAlignContent")), convert(f64, convert(u32, style.content))));
+    }
+}
+
+// A span and an automatic line both read back as zero. Distinguish them
+// by editing an attached child, then copying its unstyled sibling.
+fn span_placement(env: void*, yoga: void*, lines: u8**, spans: u8**): void {
+    var c: StyleCase = default;
+    var grid: FlexJsGrid = default;
+    var item: FlexJsGrid = default;
+    var tracks: FlexTrack[2] = default;
+    var storage: FlexStyleStorage = default;
+    start_style(&c, env, yoga, false);
+    defer end_style(&c);
+    add_box(&c, 0, FlexUndefined, FlexUndefined);
+    flex_edit(&c.tree, 1).display_grid = true;
+    one(env, c.refs[1], "setDisplay", property(env, yoga, "DISPLAY_GRID"));
+    install_tracks(&c, &grid, true, true, single_track(env, track_value(env, FlexTrackUnit.Points, 55)), &tracks[0], 1);
+    install_tracks(&c, &grid, false, true, single_track(env, track_value(env, FlexTrackUnit.Points, 155)), &tracks[1], 1);
+    var child = add_box(&c, 1, FlexUndefined, FlexUndefined);
+    var plain = add_box(&c, 1, FlexUndefined, FlexUndefined);
+    for (var side: usize = 0; side < 2; side++) {
+        for (var step = 0; step < 3; step++) {
+            var span = step == 1;
+            if step == 2 {
+                one(env, c.refs[child], "copyStyle", c.refs[plain]);
+                assert(flex_js_copy_grid_style(&c.styles[child], &c.styles[plain], &item, &storage));
+            } else {
+                var input = number(env, span ? 2 : convert(f64, side + 2));
+                for (var k = side; k < 4; k += 2) {
+                    one(env, c.refs[child], span ? spans[k] : lines[k], input);
+                    assert(flex_js_set_line(&c.host, &c.styles[child], &item, k < 2, side == 1, span, input));
+                }
+            }
+            default_layout(&c, FlexUndefined, FlexUndefined);
+            var size = flex_node(&c.tree, child).layout.size;
+            assert(size.width == (span ? 110 : 55) && size.height == (span ? 310 : 155), "span placement");
+        }
     }
 }
 
@@ -118,6 +155,7 @@ fn lines(env: void*, yoga: void*, spans: bool): void {
             }
         }
     }
+    if spans { span_placement(env, yoga, &setters[0], &spans_set[0]); }
 }
 
 fn grid_justify(env: void*, yoga: void*): void {
@@ -627,5 +665,5 @@ fn compare_grid(env: void*, yoga: void*): void {
     ordered_tracks(env, yoga);
     missing_tracks(env, yoga);
     zero_line(env, yoga);
-    puts("node-grid cases=10 line-reads=96 justify-reads=46 layouts=15 raw-layouts=12 zero-layouts=2 getter-errors=24 getter-layouts=72 copy-layouts=3 copy-reads=12 track-copies=2 ordered-layouts=12 missing-layouts=12 missing-errors=5 justify-notices=2 failures=0");
+    puts("node-grid cases=10 line-reads=96 span-layouts=6 justify-reads=46 layouts=15 raw-layouts=12 zero-layouts=2 getter-errors=24 getter-layouts=72 copy-layouts=3 copy-reads=12 track-copies=2 ordered-layouts=12 missing-layouts=12 missing-errors=5 justify-notices=2 failures=0");
 }

@@ -2208,3 +2208,24 @@ test() {
         }
     }
 }
+
+// An automatic row height can reuse the earlier grid measurement.
+// The row sees the overflow from the tight stretch before the grid clears it.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    flex_edit(&tree, flex_add(&tree, 0)).axis = FlexAxis.Row;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    grid.rows.tracks = { data: &track, count: 1 };
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_grid = true;
+    panel.grid = &grid;
+    flex_layout(&tree, 1, 100, FlexUndefined, FlexDirection.Ltr);
+    assert(!nodes[0].layout.overflow && !nodes[1].layout.overflow);
+    flex_layout(&tree, 1, 100, 18, FlexDirection.Ltr);
+    assert(!nodes[0].layout.overflow && nodes[1].layout.overflow);
+    flex_layout(&tree, 1, 100, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[0].layout.overflow && !nodes[1].layout.overflow, "overflow before grid grows back");
+}

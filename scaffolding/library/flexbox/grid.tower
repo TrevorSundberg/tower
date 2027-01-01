@@ -5,6 +5,7 @@
 import model;
 import sizing;
 import pixels;
+import slots;
 
 // Track data is local to a layout pass. Multiple children may share a
 // style, so sizing never writes into the input track definitions.
@@ -96,9 +97,9 @@ fn flex_repeat(tree: FlexTree*, strip: FlexStrip*, node: FlexNode*, available: f
     if !(capacity > 1) { return; }
     var groups = capacity >= 10000 ? 10000 : convert(i32, capacity);
     if cover && groups < 10000 && convert(f32, groups) < capacity { groups++; }
-    var expanded = (convert(usize, groups) - 1) * repeat.count;
-    if expanded > convert(usize, FlexTrackLimit) - input.count { trap("Grid repeat exceeds track limit", 0); }
-    strip.extra = convert(i32, expanded);
+    var extra = flex_repeat_extra(input.count, repeat.count, groups, FlexTrackLimit);
+    if extra < 0 { trap("Grid repeat exceeds track limit", 0); }
+    strip.extra = extra;
     strip.limit += strip.extra;
 }
 

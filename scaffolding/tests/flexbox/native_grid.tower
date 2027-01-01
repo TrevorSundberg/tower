@@ -66,9 +66,17 @@ fn feedback(s: Sheet*, root: FlexStyle*, key: usize): void {
     box(s, 1, 100, key == 3 ? 30 : (key == 4 ? 40 : 20));
 }
 
+fn set_column_repeat(s: Sheet*, mode: FlexRepeatMode, start: usize, count: usize): void {
+    var value: FlexRepeat = { mode: mode, start: start, count: count };
+    if !flex_set_grid_repeat(&s.tree, 1, &s.grid, true, value) { trap("Column repeat rejected", 0); }
+    var stored = s.grid.columns.repeat;
+    if stored.mode != mode || stored.start != start || stored.count != count { trap("Column repeat changed", 0); }
+}
+
 // 7–10 and 17. Repeat declarations, a named area, explicit minimum,
 // and distribution past the limit at a half-pixel rounding boundary.
 fn declaration(s: Sheet*, root: FlexStyle*, key: usize): void {
+    root.grid = &s.grid;
     var child = box(s, 1, -1, -1);
     if key == 10 {
         template(s, 0, 0, 1, 0);
@@ -94,17 +102,17 @@ fn declaration(s: Sheet*, root: FlexStyle*, key: usize): void {
         s.names[0] = { name: "a", top: 1, bottom: 2, left: 1, right: 2 };
         s.names[1] = { name: "b", top: 1, bottom: 2, left: 2, right: 3 };
         s.grid.areas = { names: &s.names[0], count: 2, width: 2, height: 1 };
-        child.grid = &s.cell;
-        s.cell.area = "b";
+        if !flex_set_grid_area(&s.tree, 2, &s.cell, "b") { trap("Grid area rejected", 0); }
     } else if key == 7 {
         template(s, 1, 100, 0, 0);
         root.width = flex_points(300);
-        s.cell.columns.start = flex_grid_line(-2, false);
-        child.grid = &s.cell;
-        s.grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 1 };
+        set_column_repeat(s, FlexRepeatMode.Fill, 0, 1);
+        if !flex_set_grid_line(&s.tree, 2, &s.cell, true, false, flex_grid_line(-2, false)) {
+            trap("Grid column start rejected", 0);
+        }
     } else {
         template(s, 2, 100, 0, 0);
-        s.grid.columns.repeat = { mode: FlexRepeatMode.Fit, start: 1, count: 2 };
+        set_column_repeat(s, FlexRepeatMode.Fit, 1, 2);
     }
 }
 
@@ -179,13 +187,11 @@ fn edit(s: Sheet*, refs: ReferenceNode**, key: usize, pass: usize): void {
     if key == 7 {
         var index: usize = pass == 0 ? 1 : (pass == 1 ? ~convert(usize, 0) : 0);
         var length: usize = pass == 1 ? 2 : 1;
-        s.grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: index, count: length };
-        flex_dirty(&s.tree, 1);
+        set_column_repeat(s, FlexRepeatMode.Fill, index, length);
         YGNodeStyleSetGridTemplateColumnsAutoRepeat(refs[1], 1, index, length);
     } else if pass != 0 {
         if key == 9 {
-            s.cell.area = null;
-            flex_dirty(&s.tree, 2);
+            if !flex_set_grid_area(&s.tree, 2, &s.cell, null) { trap("Grid area removal rejected", 0); }
             YGNodeStyleSetGridArea(refs[2], null);
         } else if key == 13 {
             flex_edit(&s.tree, 3).hidden = true;
@@ -365,6 +371,10 @@ fn exercise(name: u8*, key: usize, sample: usize, total: Counts*, detail: bool):
         local = default;
         remote = { nodes: s.tree.count, refs: &refs[0], ..default };
         edit(&s, &refs[0], key, pass);
+        if key >= 7 && key <= 9 {
+            compare_flag(&c, "grid-edit-root", s.nodes[0].dirty && YGNodeIsDirty(refs[1]));
+            compare_flag(&c, "grid-edit-child", s.nodes[1].dirty == YGNodeIsDirty(refs[2]));
+        }
         compare_tree(&s.tree, &refs[0], &c, {width: FlexUndefined, height: FlexUndefined}, FlexDirection.Ltr);
         stream.pass = pass;
         witness.pass = pass;

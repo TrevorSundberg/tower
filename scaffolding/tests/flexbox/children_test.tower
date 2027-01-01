@@ -3243,39 +3243,328 @@ test() {
     }
 }
 
-struct StretchProbe { prior: FlexNode*; calls: usize; }
+struct StretchProbe { prior: FlexNode*; natural: f32; calls: usize; measures: usize; }
+
+fn stretch_measure(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var probe = bits(StretchProbe*, context);
+    assert(width.mode == FlexMode.Exactly && width.value == 10 && height.mode == FlexMode.Undefined);
+    probe.measures++;
+    return { width: width.value, height: probe.natural };
+}
 
 fn stretch_baseline(context: usize, width: f32, height: f32): f32 {
     var probe = bits(StretchProbe*, context);
     var sibling = probe.prior.layout.raw.height;
-    if probe.calls == 1 { assert(sibling == 0); }
-    if probe.calls == 2 { assert(sibling == height); }
+    if probe.calls == 1 { assert(sibling == probe.natural); }
+    if probe.calls == 2 { assert(sibling == (probe.natural > height ? probe.natural : height)); }
     probe.calls++;
     return height / 2;
 }
 
-// The ratio offers 8 points while fitting the row. An empty stretch
-// box then measures zero before adopting the baseline sibling's height.
+// The ratio offers 8 points while fitting the row. The stretch box
+// reports its natural height before taking the taller of the two.
+test() {
+    for (var mode = 0; mode < 4; mode++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], 4);
+        var root = flex_add(&tree, 0);
+        var row = flex_edit(&tree, root);
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.items = FlexAlign.Stretch;
+        var a = flex_edit(&tree, flex_add(&tree, root));
+        a.width = flex_points(10);
+        a.ratio = 1.25;
+        var b = flex_edit(&tree, flex_add(&tree, root));
+        b.width = flex_points(10);
+        b.ratio = 1.5;
+        b.align = FlexAlign.Baseline;
+        var probe: StretchProbe = { prior: &nodes[1], ..default };
+        if mode == 1 {
+            probe.natural = 4.25;
+            flex_set_measure(&tree, 2, bits(usize, &probe), stretch_measure);
+        } else if mode >= 2 {
+            a.display_grid = mode == 3;
+            probe.natural = 11.25;
+            flex_edit(&tree, flex_add(&tree, 2)).height = flex_points(probe.natural);
+        }
+        nodes[2].baseline = stretch_baseline;
+        nodes[2].context = bits(usize, &probe);
+        flex_layout(&tree, root, 23, 29, FlexDirection.Ltr);
+        assert(probe.calls == 3 && nodes[1].layout.size.height == (mode >= 2 ? 11 : 7));
+        if mode == 1 { assert(probe.measures == 1); }
+        flex_layout(&tree, root, 12, 29, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.height == probe.natural);
+        assert(nodes[1].layout.size.height == (mode == 1 ? 5 : (mode >= 2 ? 11 : 0)));
+        assert(nodes[2].layout.position.top == (mode == 1 ? 4 : (mode >= 2 ? 11 : 0)));
+    }
+}
+
+// With overlapping start and left declarations, the flex fit removes
+// the physical margins once. Grid layout uses the logical pair.
 test() {
     var nodes: FlexNode[3];
     var tree = flex_tree(&nodes[0], 3);
-    var root = flex_add(&tree, 0);
-    var row = flex_edit(&tree, root);
+    var row = flex_edit(&tree, flex_add(&tree, 0));
     row.axis = FlexAxis.Row;
     row.wrap = FlexWrap.Wrap;
     row.items = FlexAlign.Stretch;
-    var a = flex_edit(&tree, flex_add(&tree, root));
-    a.width = flex_points(10);
-    a.ratio = 1.25;
-    var b = flex_edit(&tree, flex_add(&tree, root));
-    b.width = flex_points(10);
-    b.ratio = 1.5;
-    b.align = FlexAlign.Baseline;
-    var probe: StretchProbe = { prior: &nodes[1], ..default };
-    nodes[2].baseline = stretch_baseline;
-    nodes[2].context = bits(usize, &probe);
-    flex_layout(&tree, root, 23, 29, FlexDirection.Ltr);
-    assert(probe.calls == 3 && nodes[1].layout.size.height == 7);
-    flex_layout(&tree, root, 12, 29, FlexDirection.Ltr);
-    assert(nodes[1].layout.size.height == 0 && nodes[2].layout.position.top == 0);
+    var grid = flex_edit(&tree, flex_add(&tree, 1));
+    grid.display_grid = true;
+    grid.width = flex_points(10);
+    grid.ratio = 1.25;
+    flex_set(&grid.margin, FlexEdge.Left, flex_points(4));
+    flex_set(&grid.margin, FlexEdge.Start, flex_points(2));
+    var peer = flex_edit(&tree, flex_add(&tree, 1));
+    peer.align = FlexAlign.Baseline;
+    peer.width = flex_points(10);
+    peer.height = flex_points(6);
+    flex_layout(&tree, 1, 23, 29, FlexDirection.Rtl);
+    assert(nodes[1].layout.position.left == 15);
+    assert(nodes[1].layout.size.width == 6 && nodes[1].layout.size.height == 6);
+    flex_layout(&tree, 1, 23, 29, FlexDirection.Ltr);
+    assert(nodes[1].layout.size.width == 10 && nodes[1].layout.size.height == 6);
+}
+
+// The final baseline line can be smaller or larger than its parent.
+// The peer's own ratio still supplies the initial height.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Stretch;
+    var anchor = flex_edit(&tree, flex_add(&tree, 1));
+    anchor.width = flex_points(10);
+    anchor.align = FlexAlign.Baseline;
+    var peer = flex_edit(&tree, flex_add(&tree, 1));
+    peer.width = flex_points(10);
+    peer.ratio = 2;
+    var heights: f32[4] = { 5, 12, 60, 5 };
+    for (var i: usize = 0; i < countof(heights); i++) {
+        flex_set_dimension(&tree, 2, FlexDimension.Height, flex_points(heights[i]));
+        flex_layout(&tree, 1, 20, 52, FlexDirection.Ltr);
+        assert(nodes[2].layout.raw.height == heights[i] && nodes[2].layout.size.height == heights[i]);
+    }
+}
+
+struct GridOverflowProbe { row: FlexNode*; first: bool; calls: usize; }
+
+fn grid_overflow_baseline(context: usize, width: f32, height: f32): f32 {
+    var sample = bits(GridOverflowProbe*, context);
+    if sample.calls == 0 { sample.first = sample.row.layout.overflow; }
+    sample.calls++;
+    return height / 2;
+}
+
+// At the exact ratio fit a grid retains the previous overflow.
+// The baseline reads it before the new track allocation takes effect.
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.items = FlexAlign.Stretch;
+    var grid: FlexGrid = default;
+    var columns: FlexTrack[3] = default;
+    grid.columns.tracks = { data: &columns[0], count: 3 };
+    columns[0].min = { unit: FlexTrackUnit.Fr, value: 3 };
+    columns[1].min = { unit: FlexTrackUnit.Points, value: 2 };
+    columns[2].min = { unit: FlexTrackUnit.Fr, value: 1 };
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.display_grid = true;
+    panel.grid = &grid;
+    panel.width = flex_points(10);
+    panel.ratio = 1.25;
+    panel.column_gap = flex_points(2);
+    flex_set(&panel.margin, FlexEdge.Left, flex_points(4));
+    flex_set(&panel.margin, FlexEdge.Start, flex_points(2));
+    flex_set(&panel.padding, FlexEdge.Start, flex_points(1));
+    var anchor = flex_edit(&tree, flex_add(&tree, 1));
+    anchor.width = flex_points(10);
+    anchor.ratio = 1.5;
+    anchor.align = FlexAlign.Baseline;
+    flex_edit(&tree, flex_add(&tree, 2)).height = flex_points(4.25);
+    flex_edit(&tree, flex_add(&tree, 2)).height = flex_points(2);
+    var sample: GridOverflowProbe = { row: &nodes[0], ..default };
+    nodes[2].baseline = grid_overflow_baseline;
+    nodes[2].context = bits(usize, &sample);
+    flex_layout(&tree, 1, 23, 29, FlexDirection.Rtl);
+    assert(sample.calls > 0 && !sample.first && nodes[1].layout.overflow);
+
+    // Removing the last column clears the grid, one pass before the row.
+    assert(flex_resize_tracks(&tree, 2, &grid, true, false, { data: &columns[0], count: 2 }));
+    sample.calls = 0;
+    flex_layout(&tree, 1, 23, 29, FlexDirection.Rtl);
+    assert(sample.calls > 0 && sample.first && !nodes[1].layout.overflow);
+    assert(flex_set_track(&tree, 2, true, false, 0, columns[0]));
+    sample.calls = 0;
+    flex_layout(&tree, 1, 23, 29, FlexDirection.Rtl);
+    assert(sample.calls > 0 && !sample.first);
+}
+
+struct MeasurePeer { sibling: FlexNode*; seen: FlexDirection[2]; calls: usize; column: bool; }
+
+fn measure_peer(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var sample = bits(MeasurePeer*, context);
+    var direction = sample.sibling.layout.direction;
+    assert(sample.calls < countof(sample.seen));
+    sample.seen[sample.calls++] = direction;
+    return flex_size(!sample.column, 20, direction == FlexDirection.Inherit ? 12 : 24);
+}
+
+fn peer_row(tree: FlexTree*, mode: usize, sample: MeasurePeer*): usize {
+    var row = flex_edit(tree, flex_add(tree, 0));
+    row.axis = FlexAxis.Row;
+    var first = flex_add(tree, 1);
+    var style = flex_edit(tree, first);
+    style.width = flex_points(40);
+    style.display_grid = mode >= 2;
+    var label = mode == 0 ? first : flex_add(tree, first);
+    var next = flex_add(tree, 1);
+    if mode != 2 { flex_edit(tree, next).width = flex_points(12); }
+    if mode == 3 {
+        row.wrap = FlexWrap.Wrap;
+        flex_edit(tree, next).align = FlexAlign.Baseline;
+    }
+    sample.sibling = flex_node(tree, next);
+    flex_set_measure(tree, label, bits(usize, sample), measure_peer);
+    return label;
+}
+
+// A fixed-width leaf, flex panel and wrapped grid see the next sibling
+// before its direction is resolved. The grid with an auto-width sibling
+// sees that sibling after resolution. The measurement sets the row height.
+test() {
+    for (var mode: usize = 0; mode < 4; mode++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        var sample: MeasurePeer = default;
+        var label = peer_row(&tree, mode, &sample);
+        flex_layout(&tree, 1, 64, FlexUndefined, FlexDirection.Ltr);
+        assert(sample.calls == (mode < 2 ? 1 : 2));
+        for (var i: usize = 0; i < sample.calls; i++) {
+            assert(sample.seen[i] == (mode == 2 ? FlexDirection.Ltr : FlexDirection.Inherit), "sibling during measure");
+        }
+        var height: f32 = mode == 2 ? 24 : 12;
+        assert(flex_node(&tree, label).layout.size.height == height && nodes[0].layout.size.height == height);
+        assert(sample.sibling.layout.direction == FlexDirection.Ltr);
+    }
+}
+
+struct MeasureOffset { sibling: FlexNode*; edge: FlexEdge; calls: usize; }
+
+fn measure_offset(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var sample = bits(MeasureOffset*, context);
+    var position = flex_side(sample.sibling.layout.position, sample.edge, false);
+    assert(sample.calls < 2 && position == (sample.calls == 0 ? 0 : 40), "sibling before stretch");
+    assert((sample.sibling.layout.direction == FlexDirection.Inherit) == (sample.calls == 0));
+    sample.calls++;
+    var row = sample.edge == FlexEdge.Left || sample.edge == FlexEdge.Right;
+    return flex_size(row, 20, 12);
+}
+
+// The first measurement precedes justification. A wrapped line then
+// exposes the leading position before asking for the natural cross size.
+test() {
+    var edges: FlexEdge[4] = { FlexEdge.Left, FlexEdge.Right, FlexEdge.Top, FlexEdge.Bottom };
+    for (var i: usize = 0; i < countof(edges); i++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        var row = i < 2;
+        var root = flex_add(&tree, 0);
+        flex_set_axis(&tree, root, row ? FlexAxis.Row : i == 2 ? FlexAxis.Column : FlexAxis.ColumnReverse);
+        flex_set_wrap(&tree, root, FlexWrap.Wrap);
+        var first = flex_add(&tree, root);
+        var next = flex_add(&tree, root);
+        var dimension = row ? FlexDimension.Width : FlexDimension.Height;
+        flex_set_dimension(&tree, first, dimension, flex_points(40));
+        flex_set_dimension(&tree, next, dimension, flex_points(12));
+        var sample: MeasureOffset = { sibling: flex_node(&tree, next), edge: edges[i], ..default };
+        flex_set_measure(&tree, first, bits(usize, &sample), measure_offset);
+        var offer = flex_size(row, 64, FlexUndefined);
+        flex_layout(&tree, root, offer.width, offer.height, i == 1 ? FlexDirection.Rtl : FlexDirection.Ltr);
+        assert(sample.calls == 2);
+    }
+}
+
+// A column knows the grid height before measuring its label. Only a
+// sibling with automatic height needs to reveal its direction first.
+test() {
+    for (var mode: usize = 0; mode < 2; mode++) {
+        var nodes: FlexNode[4];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        var column = flex_add(&tree, 0);
+        var grid = flex_add(&tree, column);
+        flex_edit(&tree, grid).display_grid = true;
+        flex_edit(&tree, grid).height = flex_points(40);
+        var label = flex_add(&tree, grid);
+        var next = flex_add(&tree, column);
+        var fixed = mode == 0;
+        if fixed { flex_edit(&tree, next).height = flex_points(12); }
+        var sample: MeasurePeer = { sibling: flex_node(&tree, next), column: true, ..default };
+        flex_set_measure(&tree, label, bits(usize, &sample), measure_peer);
+        flex_layout(&tree, column, FlexUndefined, 64, FlexDirection.Ltr);
+        var direction = fixed ? FlexDirection.Inherit : FlexDirection.Ltr;
+        assert(sample.calls == 2 && sample.seen[0] == direction && sample.seen[1] == direction, "column peer during measure");
+        assert(sample.sibling.layout.direction == FlexDirection.Ltr);
+        var width: f32 = fixed ? 12 : 24;
+        for (var i: usize = 0; i < countof(nodes); i++) {
+            assert(nodes[i].layout.size.width == width && nodes[i].layout.raw.width == width, "column grid width");
+        }
+    }
+}
+
+// A later label can inspect an empty grid before its first layout,
+// or a stretched grid before the column mirrors its final position.
+struct GridPeer {
+    peer: FlexNode*; count: usize; first: FlexDirection; second_top: f32; inside: bool;
+}
+
+fn read_grid_peer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var p = bits(GridPeer*, context);
+    var direction = p.peer.layout.direction;
+    if p.count == 0 { p.first = direction; }
+    if p.count == 1 { p.second_top = p.peer.layout.position.top; }
+    p.count++;
+    return { width: direction == FlexDirection.Inherit ? 12 : 24, height: p.inside ? 20 : 12 };
+}
+
+fn check_grid_peer(kind: usize): bool {
+    var inside = kind == 0;
+    var reverse = kind >= 2;
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.axis = reverse ? FlexAxis.ColumnReverse : FlexAxis.Column;
+    if reverse { root.wrap = FlexWrap.Wrap; }
+    var grid = flex_edit(&tree, flex_add(&tree, 1));
+    grid.display_grid = true;
+    grid.height = flex_points(40);
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 20 }, ..default };
+    var tracks: FlexGrid = default;
+    tracks.columns.tracks = { data: &track, count: 1 };
+    if inside { grid.basis = { unit: FlexUnit.MaxContent, value: 0 }; }
+    else { grid.grid = &tracks; }
+    if kind == 3 { grid.grow = 1; grid.shrink = 1; }
+    var leaf = flex_add(&tree, inside ? 2 : 1);
+    if inside { flex_add(&tree, 1); }
+    if reverse { leaf = flex_add(&tree, 3); }
+    var p: GridPeer = { peer: &nodes[inside ? 3 : 1], inside: inside, ..default };
+    flex_set_measure(&tree, leaf, bits(usize, &p), read_grid_peer);
+    flex_layout(&tree, 1, FlexUndefined, 64, FlexDirection.Ltr);
+    var calls: usize = kind == 1 ? 1 : 2;
+    if p.count != calls || p.first != (inside ? FlexDirection.Ltr : FlexDirection.Inherit) { return false; }
+    if reverse && p.second_top != 0 { return false; }
+    if nodes[0].layout.size.width != (inside ? 24 : 20) { return false; }
+    if nodes[1].layout.size.height != (kind == 3 ? 52 : 40) { return false; }
+    return nodes[1].layout.position.top == (reverse ? (kind == 3 ? 12 : 24) : 0);
+}
+
+test() {
+    assert(check_grid_peer(0), "grid height with max-content basis");
+    assert(check_grid_peer(1), "empty grid direction before measurement");
+    assert(check_grid_peer(2), "reverse column position during stretch");
+    assert(check_grid_peer(3), "growing grid position during stretch");
 }

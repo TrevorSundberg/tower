@@ -442,7 +442,6 @@ fn logger(p: Pair*): void {
     var alternate = flex_add_configured(&p.tree, 0, &copy);
     p.refs[alternate] = YGNodeNewWithConfig(other);
     // The native deallocation event still reads its configuration.
-    // Release both nodes while the corresponding copies remain alive.
     defer {
         YGNodeFree(p.refs[alternate]);
         p.refs[alternate] = null;
@@ -460,7 +459,8 @@ fn logger(p: Pair*): void {
         var status = flex_log(a, 0, FlexLogLevel.Error, { format: "%s %d", args: &args[0], count: 2 });
         emit_error(b);
         compare_flag(&p.c, "dispatch", status == 0 && p.local_calls == p.native_calls && p.native_calls == i + 1);
-        compare_flag(&p.c, "logger-version", a.version == 0 && copy.context == p.settings.context);
+        compare_flag(&p.c, "logger-version", p.settings.version == 0 && copy.version == 0 &&
+            copy.context == p.settings.context && _ZNK8facebook4yoga6Config10getVersionEv(p.config) == 0);
         config_state(p, a, b);
         layout(p, i + 1, FlexDirection.Ltr);
         compare_flag(&p.c, "cached-after-logger", p.native.summary.cached_layouts == 1);

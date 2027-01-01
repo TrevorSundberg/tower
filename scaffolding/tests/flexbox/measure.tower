@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 import tower;
 import oracle;
+import ..library.flexbox;
 import ..library.flexbox.children;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
@@ -49,6 +50,24 @@ fn measure_case(seed: usize, calls: usize*): Comparison {
 // Eight histories exercise transitions between measurement modes, a
 // nested fractional inset and dependencies on the owner's width.
 enum History: u8 { Grow, Stretch, Start, Tighten, Intrinsic, Inset, Fixed, Percent }
+
+fn expect_pending(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, phase: u8*): void {
+    for (var id: usize = 1; id <= tree.count; id++) {
+        c.node = id;
+        var local = flex_node(tree, id).new_layout;
+        var native = YGNodeGetHasNewLayout(refs[id]);
+        compare_flag(c, phase, local && native);
+    }
+}
+
+// The two-layout cache cases leave both notifications pending across
+// the edit. Checking equality alone would miss clearing both flags.
+fn compare_pending_layout(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, owner: FlexSize): void {
+    flex_layout(tree, 1, owner.width, owner.height, FlexDirection.Ltr);
+    YGNodeCalculateLayout(refs[1], owner.width, owner.height, convert(u32, FlexDirection.Ltr));
+    compare_nodes(tree, refs, c, false);
+    expect_pending(tree, refs, c, "pending-after-layout");
+}
 
 fn measure_history(trial: History, calls: usize*): Comparison {
     var nodes: FlexNode[3];
@@ -104,7 +123,8 @@ fn measure_history(trial: History, calls: usize*): Comparison {
     YGNodeSetContext(refs[id], &reference);
     YGNodeSetMeasureFunc(refs[id], reference_measure);
     var c: Comparison = { name: "measure-cache", seed: convert(usize, trial), verbose: true, ..default };
-    compare_tree(&tree, &refs[0], &c, first, FlexDirection.Ltr);
+    if once { compare_tree(&tree, &refs[0], &c, first, FlexDirection.Ltr); }
+    else { compare_pending_layout(&tree, &refs[0], &c, first); }
     compare_calls(&c, &before, &reference);
     var measured = before.count;
     compare_flag(&c, "first-count", measured == 1);
@@ -119,7 +139,8 @@ fn measure_history(trial: History, calls: usize*): Comparison {
             flex_edit(&tree, root).items = FlexAlign.Stretch;
             YGNodeStyleSetAlignItems(refs[root], convert(u32, FlexAlign.Stretch));
         }
-        compare_tree(&tree, &refs[0], &c, second, FlexDirection.Ltr);
+        expect_pending(&tree, &refs[0], &c, "pending-before-second");
+        compare_pending_layout(&tree, &refs[0], &c, second);
         compare_calls(&c, &before, &reference);
         if trial == History.Percent {
             compare_number(&c, "padding-after", box.padding.top, 20);

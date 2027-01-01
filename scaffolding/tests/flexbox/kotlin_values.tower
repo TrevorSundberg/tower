@@ -44,17 +44,17 @@ fn lookup_shape(c: MethodPanel*, keys: MethodKeys*, axes: void**, style: ChildSt
             var justify: void*[3];
             constants(p, "com/facebook/yoga/YogaJustify", "(I)Lcom/facebook/yoga/YogaJustify;", &justify[0], 3);
             send(p, c.refs[0], "setJustifyContent", "(Lcom/facebook/yoga/YogaJustify;)V", &justify[2]);
-            c.nodes[0].style.justify = FlexAlign.Center;
+            require_result(p, flex_set_justify_content(&c.tree, 1, FlexAlign.Center), "justify content");
         }
         if style == ChildStyle.Items {
             send(p, c.refs[0], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[2]);
-            c.nodes[0].style.items = FlexAlign.Center;
+            flex_set_align_items(&c.tree, 1, FlexAlign.Center);
         }
         panel_size(c, 0, h, full);
         var child = new_sibling(c);
         if style == ChildStyle.Self {
             send(p, c.refs[child], "setAlignSelf", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[2]);
-            c.nodes[child].style.align = FlexAlign.Center;
+            flex_set_align_self(&c.tree, child + 1, FlexAlign.Center);
         }
         panel_size(c, child, style == ChildStyle.Justify ? h : w, flex_percent(40));
         if style != ChildStyle.Justify { area.width = 200; }
@@ -63,14 +63,14 @@ fn lookup_shape(c: MethodPanel*, keys: MethodKeys*, axes: void**, style: ChildSt
         constants(p, "com/facebook/yoga/YogaWrap", "(I)Lcom/facebook/yoga/YogaWrap;", &wrap[0], 3);
         if style == ChildStyle.Content {
             send(p, c.refs[0], "setAlignContent", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[7]);
-            c.nodes[0].style.content = FlexAlign.Around;
+            flex_set_align_content(&c.tree, 1, FlexAlign.Around);
         } else {
             panel_size(c, 0, w, full);
             panel_size(c, 0, h, full);
         }
         var mode = style == ChildStyle.Content ? FlexWrap.Wrap : FlexWrap.Reverse;
         send(p, c.refs[0], "setWrap", "(Lcom/facebook/yoga/YogaWrap;)V", &wrap[convert(usize, mode)]);
-        c.nodes[0].style.wrap = mode;
+        flex_set_wrap(&c.tree, 1, mode);
         if style == ChildStyle.Content {
             panel_size(c, 0, h, full);
             panel_size(c, 0, w, full);

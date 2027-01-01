@@ -182,7 +182,10 @@ fn flex_fit_width(tree: FlexTree*, id: usize, width: f32, direction: FlexDirecti
 
 // Upstream: yoga@2026-12-25 yoga/algorithm/CalculateLayout.cpp computeAutoMinMainSize adapted
 fn flex_auto_min(tree: FlexTree*, id: usize, flow: FlexFlow*): f32 {
-    var node = flex_node(tree, id);
+    return flex_auto_min_at(tree, id, flow, flex_node(tree, id));
+}
+
+fn flex_auto_min_at(tree: FlexTree*, id: usize, flow: FlexFlow*, node: FlexNode*): f32 {
     var row = flow.row;
     var low = row ? node.style.min_width : node.style.min_height;
     if (flex_errata(tree, node) & FlexLegacyMinimum) != 0 || node.style.hidden ||

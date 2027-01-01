@@ -4,6 +4,7 @@ import tower;
 import java_getters;
 import ..library.flexbox;
 import ..library.flexbox.config;
+import ..library.flexbox.grid;
 import ..library.flexbox.jvm;
 import ..library.flexbox.jvm_getters;
 import ..library.flexbox.model;
@@ -73,7 +74,7 @@ fn scalar_matches(p: Probe*, inputs: ScalarInputs*, property: ScalarProperty, as
     if property == ScalarProperty.Axis || web {
         if assign {
             send(p, ref, "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &inputs.axes[1]);
-            flex_edit(&tree, id).axis = FlexAxis.ColumnReverse;
+            flex_set_axis(&tree, id, FlexAxis.ColumnReverse);
         }
         var wanted = web ? FlexAxis.Row : (assign ? FlexAxis.ColumnReverse : FlexAxis.Column);
         return scalar_enum(p, ref, "getFlexDirection", "()Lcom/facebook/yoga/YogaFlexDirection;",
@@ -82,30 +83,29 @@ fn scalar_matches(p: Probe*, inputs: ScalarInputs*, property: ScalarProperty, as
     if property == ScalarProperty.Justify {
         if assign {
             send(p, ref, "setJustifyContent", "(Lcom/facebook/yoga/YogaJustify;)V", &inputs.justify[6]);
-            flex_edit(&tree, id).justify = FlexAlign.Evenly;
+            if !flex_set_justify_content(&tree, id, FlexAlign.Evenly) { return false; }
         }
         return scalar_enum(p, ref, "getJustifyContent", "()Lcom/facebook/yoga/YogaJustify;",
             inputs.justify[assign ? 6 : 0], style.justify == (assign ? FlexAlign.Evenly : FlexAlign.Auto));
     }
     if property == ScalarProperty.JustifyItems || property == ScalarProperty.JustifySelf {
         var grid: FlexGrid = default;
-        flex_edit(&tree, id).grid = &grid;
         if property == ScalarProperty.JustifyItems {
             // YogaJustify.END (9) is distinct from FLEX_END (3).
             send(p, ref, "setJustifyItems", "(Lcom/facebook/yoga/YogaJustify;)V", &inputs.justify[9]);
-            flex_grid_set_items(style.grid, FlexAlign.LogicalEnd);
+            if !flex_set_grid_justify(&tree, id, &grid, false, FlexAlign.LogicalEnd) { return false; }
             return scalar_enum(p, ref, "getJustifyItems", "()Lcom/facebook/yoga/YogaJustify;",
-                inputs.justify[9], flex_grid_items(style.grid) == FlexAlign.LogicalEnd);
+                inputs.justify[9], style.grid == &grid && flex_grid_items(style.grid) == FlexAlign.LogicalEnd);
         }
         send(p, ref, "setJustifySelf", "(Lcom/facebook/yoga/YogaJustify;)V", &inputs.justify[2]);
-        style.grid.justify_self = FlexAlign.Center;
+        if !flex_set_grid_justify(&tree, id, &grid, true, FlexAlign.Center) { return false; }
         return scalar_enum(p, ref, "getJustifySelf", "()Lcom/facebook/yoga/YogaJustify;",
-            inputs.justify[2], style.grid.justify_self == FlexAlign.Center);
+            inputs.justify[2], style.grid == &grid && style.grid.justify_self == FlexAlign.Center);
     }
     if property == ScalarProperty.Items {
         if assign {
             send(p, ref, "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[7]);
-            flex_edit(&tree, id).items = FlexAlign.Around;
+            flex_set_align_items(&tree, id, FlexAlign.Around);
         }
         return scalar_enum(p, ref, "getAlignItems", "()Lcom/facebook/yoga/YogaAlign;",
             keys.align[assign ? 7 : 4], style.items == (assign ? FlexAlign.Around : FlexAlign.Stretch));
@@ -113,7 +113,7 @@ fn scalar_matches(p: Probe*, inputs: ScalarInputs*, property: ScalarProperty, as
     if property == ScalarProperty.Self {
         if assign {
             send(p, ref, "setAlignSelf", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[3]);
-            flex_edit(&tree, id).align = FlexAlign.End;
+            flex_set_align_self(&tree, id, FlexAlign.End);
         }
         return scalar_enum(p, ref, "getAlignSelf", "()Lcom/facebook/yoga/YogaAlign;",
             keys.align[assign ? 3 : 0], style.align == (assign ? FlexAlign.End : FlexAlign.Auto));
@@ -121,7 +121,7 @@ fn scalar_matches(p: Probe*, inputs: ScalarInputs*, property: ScalarProperty, as
     if property == ScalarProperty.Content {
         if assign {
             send(p, ref, "setAlignContent", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[5]);
-            flex_edit(&tree, id).content = FlexAlign.Baseline;
+            flex_set_align_content(&tree, id, FlexAlign.Baseline);
         }
         return scalar_enum(p, ref, "getAlignContent", "()Lcom/facebook/yoga/YogaAlign;",
             keys.align[assign ? 5 : 0], style.content == (assign ? FlexAlign.Baseline : FlexAlign.Auto));
@@ -129,7 +129,7 @@ fn scalar_matches(p: Probe*, inputs: ScalarInputs*, property: ScalarProperty, as
     if property == ScalarProperty.Position {
         if assign {
             send(p, ref, "setPositionType", "(Lcom/facebook/yoga/YogaPositionType;)V", &keys.position[2]);
-            flex_edit(&tree, id).position = FlexPosition.Absolute;
+            flex_set_position_type(&tree, id, FlexPosition.Absolute);
         }
         return scalar_enum(p, ref, "getPositionType", "()Lcom/facebook/yoga/YogaPositionType;",
             keys.position[assign ? 2 : 1], style.position == (assign ? FlexPosition.Absolute : FlexPosition.Relative));
@@ -137,7 +137,7 @@ fn scalar_matches(p: Probe*, inputs: ScalarInputs*, property: ScalarProperty, as
     if property == ScalarProperty.Overflow {
         if assign {
             send(p, ref, "setOverflow", "(Lcom/facebook/yoga/YogaOverflow;)V", &keys.overflow[2]);
-            flex_edit(&tree, id).overflow = FlexOverflow.Scroll;
+            flex_set_overflow(&tree, id, FlexOverflow.Scroll);
         }
         return scalar_enum(p, ref, "getOverflow", "()Lcom/facebook/yoga/YogaOverflow;",
             keys.overflow[assign ? 2 : 0], style.overflow == (assign ? FlexOverflow.Scroll : FlexOverflow.Visible));
