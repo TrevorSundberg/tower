@@ -1,7 +1,7 @@
 import tower;
 import ..compiler.semantic_program_types;
 import ..compiler.lr_types;
-import ..compiler.lr_runtime;
+import ..compiler.lr_runtime_types;
 import ..compiler.lr_grammar;
 import ..compiler.parser_table_types;
 import ..compiler.syntax_types;

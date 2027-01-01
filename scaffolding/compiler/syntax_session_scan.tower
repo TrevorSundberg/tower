@@ -4,7 +4,6 @@ import .library.work_budget_types;
 import component_kinds;
 import frontend_modules;
 import lr_parser;
-import lr_runtime;
 import parser_state;
 import parser_nodes;
 import parser_stream;

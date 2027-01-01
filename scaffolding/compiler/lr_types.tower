@@ -1,15 +1,29 @@
 import tower;
 import .library.work_budget_types;
+import .library.work_buffer_types;
 
 // Transitional parser token sentinels shared by table construction and runtime.
 // These are table indexes, not Foundation program instructions.
 var LRTokenEnd: u32 = 4294967294;
 var LRTokenPropagation: u32 = 4294967293;
 
+fn lr_none(): usize {
+    return maxof(usize);
+}
+
 // Shared disposable LR index records, never a separate semantic graph.
 struct SymbolRange {
     first: u32;
     last: u32;
+}
+
+// A finite-state chain over arbitrary integer symbols. State n accepts; each
+// earlier state has one range transition to its successor. No parse stack.
+struct SymbolSequence {
+    storage: WorkBuffer;
+    symbol_storage: WorkBuffer;
+    symbols: SymbolRange*;
+    count: usize;
 }
 
 // Frames borrow forest handles; the entity forest owns the syntax nodes.

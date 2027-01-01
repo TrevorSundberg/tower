@@ -1,5 +1,5 @@
 import tower;
-import lr_analysis;
+import lr_types;
 import component_kinds;
 import frontend_cache;
 import frontend_revision_types;

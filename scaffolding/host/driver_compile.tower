@@ -48,8 +48,6 @@ import .compiler.temporal_opcodes;
 import .compiler.temporal_opcode_types;
 import .library.work_budget_types;
 
-var OutputProblem: u8* = "Cannot write the output: ";
-
 extern fn sem_resource_message(error: WorkBudgetError): u8*;
 extern fn entity_create_result(store: void*, error: WorkBudgetError*): void*;
 extern fn frontend_modules_swap_test_discovery(environment: void*, next: TestFileDiscovery*): TestFileDiscovery*;
@@ -241,6 +239,10 @@ fn driver_compile_package(state: DriverCompilation*): bool {
     return true;
 }
 
+fn driver_write_result(output: u8*, data: u8*, length: usize): bool {
+    return driver_write_output(output, data, length, false, "Cannot write the output: ");
+}
+
 fn driver_compile_text_output(state: DriverCompilation*): i32 {
     if state.execution.program.resource.error != WorkBudgetError.None {
         driver_compile_execution_report(state);
@@ -275,7 +277,7 @@ fn driver_compile_text_output(state: DriverCompilation*): i32 {
             driver_error("", diagnostic.length != 0 ? diagnostic.data : sem_resource_message(result));
             return 1;
         }
-        return driver_write_output(output, package.data, package.length, false, OutputProblem) ? 0 : 1;
+        return driver_write_result(output, package.data, package.length) ? 0 : 1;
     }
     if driver_same(emit, "script-foundation") {
         var image: FormatResult = {checked: true, budget: state.execution.machine.budget, ..default};
@@ -296,7 +298,7 @@ fn driver_compile_text_output(state: DriverCompilation*): i32 {
         }
         ok = false;
     }
-    ok &&= driver_write_output(output, text.data, text.length, false, OutputProblem);
+    ok &&= driver_write_result(output, text.data, text.length);
     bytes_dispose(&text);
     bytes_dispose(&error);
     return ok ? 0: 1;
@@ -648,11 +650,11 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         return 1;
     }
     if driver_same(options.emit, "object") {
-        return driver_write_output(output, backend_bytes(state.backend), backend_size(state.backend), false, OutputProblem) ? 0 : 1;
+        return driver_write_result(output, backend_bytes(state.backend), backend_size(state.backend)) ? 0 : 1;
     }
     if driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized") {
         var text = driver_same(options.emit, "llvm") ? backend_raw(state.backend): backend_optimized(state.backend);
-        return driver_write_output(output, text, strlen(text), false, OutputProblem) ? 0 : 1;
+        return driver_write_result(output, text, strlen(text)) ? 0 : 1;
     }
     if !driver_same(options.emit, "exe") {
         driver_error("Unknown output kind: ", options.emit);
@@ -770,7 +772,7 @@ fn driver_shader_module_output(state: DriverCompilation*): i32 {
         driver_report(error, offset, input.data, input.length, options.source, request.modules);
         return 1;
     }
-    return driver_write_output(output, text.data, text.length, false, OutputProblem) ? 0 : 1;
+    return driver_write_result(output, text.data, text.length) ? 0 : 1;
 }
 
 fn driver_compile_run(state: DriverCompilation*): i32 {

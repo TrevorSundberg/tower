@@ -1,7 +1,7 @@
 import syntax_template_types;
 import syntax_emission_types;
 import tower;
-import lr_analysis;
+import lr_types;
 import lr_grammar;
 import lr_tree;
 import parser_nodes;

@@ -1,5 +1,5 @@
 import tower;
-import lr_analysis;
+import lr_types;
 import frontend_cache;
 import lr_tree;
 import syntax_emission;

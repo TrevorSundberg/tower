@@ -1,5 +1,4 @@
 import tower;
-import lr_analysis;
 import parser_nodes;
 import parser_types;
 import regex_lowering;

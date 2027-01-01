@@ -5,7 +5,7 @@ import frontend_modules;
 import frontend_revision_types;
 import grammar_observer;
 import grammar_types;
-import lr_analysis;
+import lr_types;
 import parser_markers;
 import parser_nodes;
 import parser_state;

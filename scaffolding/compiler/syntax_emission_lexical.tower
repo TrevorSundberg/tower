@@ -11,7 +11,7 @@ import syntax_reader;
 import syntax_validation;
 import syntax_lexer;
 import parser_nodes;
-import lr_analysis;
+import lr_types;
 import lr_grammar;
 import lr_parser;
 import format_types;
@@ -71,7 +71,7 @@ fn emission_lexical_rows(value: SyntaxEmission*, ordered: SyntaxEmissionEntry**)
         }
         var word = lexicon_word(entry.text.data, entry.text.length);
         if entry.start {
-            ok &&= lr_append(SyntaxEmissionEntry*, &out.starts, &entry);
+            ok &&= out.starts.push(entry);
             // A declaration may begin with the shared attribute delimiter.
             var attributes = entry.text.length == 1 && entry.text.data[0] == AttributeOpenByte;
             out.keyword_starts &&= word || attributes;
@@ -81,7 +81,7 @@ fn emission_lexical_rows(value: SyntaxEmission*, ordered: SyntaxEmissionEntry**)
             copy(&out.literals[out.literal_count], &row, sizeof(SyntaxEmissionLiteral));
             ++out.literal_count;
             ok &&= out.ids.push(entry.literal);
-            ok &&= lr_append(SyntaxEmissionEntry*, &out.by_id, &entry);
+            ok &&= out.by_id.push(entry);
             if word {
                 ok &&= out.keywords.push(entry.text.data);
             }
@@ -143,7 +143,7 @@ fn emission_lexical_tokens(value: SyntaxEmission*): bool {
                 out.string = name;
             }
         }
-        var ok = lr_append(LexiconToken, &out.tokens, &row);
+        var ok = out.tokens.push(row);
         ok &&= out.token_names.push(name);
         if !ok {
             return false;
@@ -254,7 +254,7 @@ export fn syntax_emission_lexicon_result(value: SyntaxEmission*, error: WorkBudg
             ok = false;
             break;
         }
-        ok = lr_append(LexiconToken, &result.tokens, row);
+        ok = result.tokens.push(*row);
         if !ok {
             break;
         }

@@ -10,7 +10,7 @@ import ..library.bytes_types;
 import ..backend.native_generic_types;
 import ..compiler.lr_types;
 import ..compiler.syntax_types;
-import ..compiler.lr_runtime;
+import ..compiler.lr_runtime_types;
 import ..compiler.lr_grammar;
 import ..compiler.syntax_lexer;
 import ..compiler.syntax_session_types;

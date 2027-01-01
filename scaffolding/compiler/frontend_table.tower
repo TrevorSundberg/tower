@@ -1,16 +1,10 @@
 import tower;
 import grammar_types;
 import grammar_builder;
-import lr_analysis;
-import lr_first_work;
 import lr_grammar;
-import lr_lalr;
-import lr_work;
-import lr_state_work;
 import lr_parser;
-import lr_runtime;
-import lr_runtime_work;
-import lr_states;
+import lr_runtime_read;
+import lr_runtime_types;
 import lr_tree;
 import parser_nodes;
 import regex_grammar;
@@ -21,6 +15,19 @@ import syntax_types;
 import lr_types;
 import parser_markers;
 import .library.work_budget_types;
+
+// The tables are made in another unit, units/template_build.tower.
+extern fn lr_analysis_create_budget_result(rules: LRProduction*, rule_count: usize, symbols: LRSymbol*, symbol_count: usize,
+    names: usize, budget: WorkBudget*, error: WorkBudgetError*): void*;
+extern fn lr_analysis_order(analysis: void*, index: usize, order: usize): void;
+extern fn lr_analysis_compute_parallel_result(analysis: void*, anchor: void*): WorkBudgetError;
+extern fn lr_analysis_destroy(analysis: void*): void;
+extern fn lr_states_create_parallel_result(analysis: void*, anchor: void*, error: WorkBudgetError*): void*;
+extern fn lr_states_lalr_parallel_result(states: void*, constructs: bool, anchor: void*): WorkBudgetError;
+extern fn lr_states_destroy(states: void*): void;
+extern fn lr_runtime_create_parallel_result(states: void*, anchor: void*, error: WorkBudgetError*): LRRuntime*;
+extern fn lr_runtime_specialize(runtime: LRRuntime*, states: void*): void;
+extern fn lr_runtime_destroy(runtime: LRRuntime*): void;
 
 var FrontendPatternMaximumBytes: usize = 4096;
 enum FrontendTableStatus: u32 { Complete, ResourceFailure, Conflict, Unresolved }
@@ -64,7 +71,7 @@ export fn frontend_table_finish_result(table: FrontendTable*, constructs: bool, 
     for(var index: usize = 0; index != lr_grammar_name_count(grammar); index++) {
         lr_analysis_order(analysis, index, lr_grammar_name_order(grammar, index));
     }
-    var states: LRStates* = null;
+    var states: void* = null;
     var anchor: void* = null;
     for(var i: usize = 0; i < lr_grammar_rule_count(grammar) && anchor == null; ++i) {
         anchor = lr_grammar_rule_node(grammar, i);

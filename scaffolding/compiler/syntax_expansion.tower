@@ -1,5 +1,5 @@
 import tower;
-import lr_analysis;
+import lr_types;
 import lr_tree;
 import parser_nodes;
 import parser_types;

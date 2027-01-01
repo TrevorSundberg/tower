@@ -1,0 +1,35 @@
+import tower;
+import lr_types;
+import .library.work_budget_types;
+import .library.work_buffer_types;
+import .library.work_vector_types;
+
+// Disposable runtime indexes. Grammar entities and their provenance remain the
+// source of truth; explicit precedence resolves eligible conflicts at build time.
+struct LRRow {
+    storage: WorkBuffer;
+    budget: WorkBudget*;
+    actions: work_vector(LRAction);
+    direct: work_vector(usize);
+    hash: usize;
+    next: usize;
+    reduction: usize;
+}
+
+struct LRRuntimeState {
+    row: LRRow*;
+    gotos: work_vector(LRGoto);
+}
+
+struct LRRuntime {
+    storage: WorkBuffer;
+    budget: WorkBudget*;
+    states: work_vector(LRRuntimeState);
+    rows: work_vector(LRRow*);
+    rules: work_vector(LRProduction);
+    sequence: SymbolSequence*;
+    sequence_states: work_vector(usize);
+    sequence_rule: usize;
+    conflict: LRConflict;
+    block: WorkBuffer; // of lr_dense: it holds the states, rows and rules together
+}

@@ -4,7 +4,7 @@ import .compiler.regex_lowering;
 import .compiler.syntax_emission;
 import syntax_replacements;
 import syntax_scan;
-import .compiler.lr_analysis;
+import .compiler.lr_types;
 import .compiler.lr_tree;
 import .compiler.parser_nodes;
 import .compiler.parser_types;

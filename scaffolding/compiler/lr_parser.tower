@@ -1,8 +1,7 @@
 import tower;
 import lexer_table;
-import lr_analysis;
-import lr_runtime;
-import lr_states;
+import lr_runtime_read;
+import lr_runtime_types;
 import .library.work_buffer;
 import .library.work_buffer_types;
 import .library.work_budget_types;

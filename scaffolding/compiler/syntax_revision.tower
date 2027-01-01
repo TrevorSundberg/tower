@@ -1,7 +1,7 @@
 import tower;
 import frontend_cache;
 import frontend_revision_types;
-import lr_analysis;
+import lr_types;
 import lr_tree;
 import regex_lowering;
 import syntax_nodes;

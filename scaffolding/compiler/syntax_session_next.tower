@@ -11,7 +11,7 @@ import frontend_revision_types;
 import frontend_world;
 import grammar_observer;
 import grammar_attributes;
-import lr_analysis;
+import lr_types;
 import lr_parser;
 import lr_tree;
 import parser_nodes;

@@ -1,7 +1,7 @@
 import tower;
 import lr_types;
-import lexer_table;
 import lr_analysis;
+import lr_runtime_types;
 import lr_states;
 import .library.vector;
 import .library.work_buffer;
@@ -10,35 +10,10 @@ import .library.work_budget_types;
 import .library.work_vector;
 import .library.work_vector_types;
 
-// Disposable runtime indexes. Grammar entities and their provenance remain the
-// source of truth; explicit precedence resolves eligible conflicts at build time.
-struct LRRow {
-    storage: WorkBuffer;
-    budget: WorkBudget*;
-    actions: work_vector(LRAction);
-    direct: work_vector(usize);
-    hash: usize;
-    next: usize;
-    reduction: usize;
-}
-
-struct LRRuntimeState {
-    row: LRRow*;
-    gotos: work_vector(LRGoto);
-}
-
-struct LRRuntime {
-    storage: WorkBuffer;
-    budget: WorkBudget*;
-    states: work_vector(LRRuntimeState);
-    rows: work_vector(LRRow*);
-    rules: work_vector(LRProduction);
-    sequence: SymbolSequence*;
-    sequence_states: work_vector(usize);
-    sequence_rule: usize;
-    conflict: LRConflict;
-    block: WorkBuffer; // of lr_dense: it holds the states, rows and rules together
-}
+extern fn symbol_sequence_create_owned(count: usize, budget: WorkBudget*): SymbolSequence*;
+extern fn symbol_sequence_destroy(sequence: SymbolSequence*): void;
+extern fn symbol_sequence_set(sequence: SymbolSequence*, state: usize, first: u32, last: u32): void;
+extern fn lr_runtime_action(value: LRRuntime*, state: usize, id: u32, result: LRAction*): bool;
 
 fn lr_action_less(a: LRAction*, b: LRAction*): bool {
     var different = a.first != b.first;
@@ -550,109 +525,6 @@ export fn lr_runtime_create_owned_result(source: LRStates*, budget: WorkBudget*,
     return null;
 }
 
-export fn lr_runtime_conflict(value: LRRuntime*, result: LRConflict*): bool {
-    copy(result, &value.conflict, sizeof(LRConflict));
-    var present = value.conflict.state != lr_none();
-    return present;
-}
-
-export fn lr_runtime_action_count(value: LRRuntime*, state: usize): usize {
-    return value.states.data[state].row.actions.length;
-}
-
-export fn lr_runtime_actions(value: LRRuntime*, state: usize): LRAction* {
-    return value.states.data[state].row.actions.data;
-}
-
-export fn lr_runtime_default(value: LRRuntime*, state: usize): usize {
-    return value.states.data[state].row.reduction;
-}
-
-export fn lr_runtime_row_count(value: LRRuntime*): usize {
-    return value.rows.length;
-}
-
-export fn lr_runtime_goto_count(value: LRRuntime*, state: usize): usize {
-    return value.states.data[state].gotos.length;
-}
-
-export fn lr_runtime_goto_data(value: LRRuntime*, state: usize): LRGoto* {
-    return value.states.data[state].gotos.data;
-}
-
-export fn lr_runtime_goto(value: LRRuntime*, state: usize, nonterminal: usize): usize {
-    var gotos = &value.states.data[state].gotos;
-    var low: usize = 0;
-    var high = gotos.length;
-    loop {
-        if low == high {
-            break;
-        }
-        var middle = high -low;
-        middle = middle / 2;
-        middle = middle + low;
-        if gotos.data[middle].nonterminal < nonterminal {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-    var present = low < gotos.length;
-    if present {
-        present = gotos.data[low].nonterminal == nonterminal;
-        if present {
-            return gotos.data[low].state;
-        }
-    }
-    return lr_none();
-}
-
-export fn lr_runtime_action(value: LRRuntime*, state: usize, id: u32, result: LRAction*): bool {
-    var row = value.states.data[state].row;
-    var mask = row.direct.length -1;
-    var bucket = convert(usize, id);
-    bucket = bucket * 16777619;
-    bucket = bucket & mask;
-    loop {
-        var index = row.direct.data[bucket];
-        if index == lr_none() {
-            break;
-        }
-        var action = &row.actions.data[index];
-        if action.first == id {
-            copy(result, action, sizeof(LRAction));
-            return true;
-        }
-        bucket++;
-        bucket = bucket & mask;
-    }
-    var low: usize = 0;
-    var high = row.actions.length;
-    loop {
-        if low == high {
-            break;
-        }
-        var middle = high -low;
-        middle = middle / 2;
-        middle = middle + low;
-        if row.actions.data[middle].last < id {
-            low = middle + 1;
-        } else {
-            high = middle;
-        }
-    }
-    var present = low < row.actions.length;
-    if present {
-        var action = &row.actions.data[low];
-        present = action.first <= id;
-        if present {
-            copy(result, action, sizeof(LRAction));
-            return true;
-        }
-    }
-    return false;
-}
-
 // One nonempty terminal-only root production is a proven finite-state chain.
 // Keep its LR state correspondence for exactly the same lexical/error context.
 export fn lr_runtime_specialize(value: LRRuntime*, source: LRStates*): void {
@@ -730,8 +602,4 @@ export fn lr_runtime_specialize_symbols(value: LRRuntime*, symbols: LRSymbol*): 
     value.sequence_states.length = count;
     value.sequence = sequence;
     value.sequence_rule = root;
-}
-
-export fn lr_runtime_sequence(value: LRRuntime*): usize {
-    return value.sequence_rule;
 }

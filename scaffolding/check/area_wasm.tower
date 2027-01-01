@@ -81,7 +81,7 @@ fn compiler_units(check: Check*): void {
     bound_unit(check, "wasm/runtime-trap", "compiler/units/trap_posix.tower", "compiler_runtime_trap tower_trap");
     // Between the units that differ from module to module.
     set(check, "syntax", "syntax-live-cases compiler-parser-format compiler-parser-integration compiler-parser-fixtures");
-    set(check, "syntax", "{syntax} compiler-template-build compiler-syntax-host shared-graph-components");
+    set(check, "syntax", "{syntax} compiler-syntax-host shared-graph-components");
     set(check, "meaning", "compiler-semantics compiler-frontend-units compiler-query-checks compiler-entities");
     set(check, "meaning", "{meaning} shared-lifecycle compiler-legacy legacy-storage compiler-utf8 compiler-bytes");
     set(check, "wasi-units", "runtime-allocate runtime-trap compiler-host");
@@ -97,7 +97,7 @@ fn browser_reactors(check: Check*): void {
     wasm_unit(check, "script-ide", "compiler/units/ide_script.tower");
     wasm_unit(check, "work-host", "compiler/units/work_browser.tower");
     set(check, "page", "--tower-reactor=browser --strip-all --undefined=tw_foreign_call --allow-undefined-symbol=tw_foreign_call");
-    set(check, "browser", "compiler-interpreter compiler-parser-nodes {syntax} {meaning} {wasi-units} work-host");
+    set(check, "browser", "compiler-interpreter compiler-parser-nodes compiler-template-build {syntax} {meaning} {wasi-units} work-host");
     link(check, "tower", "{page}", "compiler-ide {browser}", "");
     link(check, "tower-ide-checks", "{page}", "compiler-ide-checks {browser}", "");
     link(check, "script_runtime", "{page}", "script-ide {browser}", "");
@@ -105,7 +105,7 @@ fn browser_reactors(check: Check*): void {
 
 fn threaded_reactors(check: Check*): void {
     set(check, "wasi-system", "wasip1-threads");
-    wasm_unit(check, "parser-work", "compiler/units/parser_work.tower");
+    wasm_unit(check, "template-build-checks", "compiler/units/template_build_work.tower");
     wasm_unit(check, "work-host-threads", "compiler/units/work_browser_threads.tower");
     wasm_unit(check, "lr-budget-checks", "tests/lr_budget.tower");
     wasm_unit(check, "work-pool-checks", "tests/work_pool_wasi.tower");
@@ -114,7 +114,7 @@ fn threaded_reactors(check: Check*): void {
     list_options(&imports, "--allow-undefined-symbol=work_host_", "available entry thread_started thread_joined capacity pool_capacity check time heap_enter heap_leave");
     set(check, "workers", line_text(&imports));
     link(check, "tower-threads", "--shared-memory {page} {workers}",
-        "compiler-ide lr-budget-checks compiler-interpreter parser-work {syntax} {meaning} {wasi-units} work-host-threads", "");
+        "compiler-ide lr-budget-checks compiler-interpreter compiler-parser-nodes template-build-checks {syntax} {meaning} {wasi-units} work-host-threads", "");
     link(check, "tower-work-tests", "--shared-memory --tower-reactor=work-tests {workers}", "work-pool-checks runtime-allocate runtime-trap", "");
 }
 
@@ -152,7 +152,7 @@ fn llvm_reactors(check: Check*): void {
     options.text(" --wrap=_ZN4llvm3sys6Memory20allocateMappedMemoryEmPKNS0_11MemoryBlockEjRNSt3__210error_codeE");
     options.text(" --wrap=_ZN4llvm3sys6Memory19releaseMappedMemoryERNS0_11MemoryBlockE");
     set(check, "llvm-options", line_text(&options));
-    set(check, "with-llvm", "compiler-invocation-host compiler-interpreter compiler-parser-nodes {syntax} {meaning}");
+    set(check, "with-llvm", "compiler-invocation-host compiler-interpreter compiler-parser-nodes compiler-template-build {syntax} {meaning}");
     set(check, "llvm-units", "backend-registry backend-linker {wasi-units} work-host");
     // The second library has the other processors, so that nothing of them gets into tower-llvm.
     // Part of it looks for plug-ins. The functions in libdl.a find none.
@@ -183,7 +183,7 @@ fn page_modules(check: Check*): void {
     // What a page's program with dynamic imports links: the compiler's front end, the
     // interpreters, the runtime and the C library. The linker takes only what it needs.
     wasm_unit(check, "dynamic-session", "compiler/units/dynamic_browser.tower");
-    objects(check, "dynamic-wasm32", "dynamic-session compiler-parser-nodes {syntax} {meaning} compiler-interpreter guest-runtime",
+    objects(check, "dynamic-wasm32", "dynamic-session compiler-parser-nodes compiler-template-build {syntax} {meaning} compiler-interpreter guest-runtime",
         "{wasi-libc} {wasi-builtins}/wasm32-unknown-wasip1/libclang_rt.builtins.a");
     wasm_unit(check, "foreign-fixture", "tests/foreign_fixture.tower");
     objects(check, "foreign-fixture", "foreign-fixture", "");
@@ -226,7 +226,7 @@ fn wasi_programs(check: Check*): void {
     wasm_unit(check, "execution-meaning", "tests/execution_meaning.tower");
     // An allocator that counts and can refuse.
     bound_unit(check, "wasm/allocate-counted", "host/memory_instrumented.tower", "{allocator} --state compiler-tests");
-    set(check, "checked", "parser-checks frontend-world-checks emission-oracle emission-checks {syntax} {meaning} shared-checks");
+    set(check, "checked", "parser-checks compiler-template-build frontend-world-checks emission-oracle emission-checks {syntax} {meaning} shared-checks");
     set(check, "checked", "{checked} allocate-counted runtime-trap host-checks work-host");
     set(check, "suites", "storage-checks registry-checks format-checks nodes-checks reader-checks validation-checks regex-checks");
     set(check, "suites", "{suites} lexer-checks lr-grammar-checks lr-analysis-checks");

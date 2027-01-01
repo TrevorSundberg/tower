@@ -2,7 +2,6 @@ import tower;
 import lr_types;
 import component_kinds;
 import frontend_modules;
-import lr_analysis;
 import lr_grammar;
 import lr_parser;
 import parser_nodes;
