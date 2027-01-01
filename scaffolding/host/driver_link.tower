@@ -27,6 +27,7 @@ struct DriverLink {
     wasm_import_memory: bool;
     wasm_export_table: bool;
     windows: bool;
+    pe_fallback: u8*;
     timing: DriverTiming*;
     timings: bool;
     script_export_count: usize;
@@ -263,9 +264,8 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
     }
 }
 
-// What a program still misses comes from the system: from the C library of the target on Linux,
-// and on Windows from the libraries that every Windows has. Another system cannot offer those,
-// so a program for Windows that is built there has to name an import library.
+// Windows hosts can read system DLLs directly. Cross links use the explicit
+// and packaged import libraries already collected by the driver.
 fn driver_system_inputs(inputs: DriverArguments*, target: u8*, sysroot: u8*, linker: u8*): bool {
     var path: ByteBuffer = default; defer bytes_dispose(&path);
     if strstr(target, "windows") != null && (linker[0] == 0 || driver_same(linker, "tower-pe-link")) {
@@ -348,7 +348,7 @@ fn driver_link_finish(link: DriverLink*): i32 {
 // linker implementation into the driver or its platform policy fixtures.
 fn driver_link_bytes(link: DriverLink*, args: DriverArguments*): i32 {
     if !args.ok || (link.wasm ? link.wasm_link == null : link.native_link == null) { driver_error("Tower linker service unavailable", ""); return 1; }
-    var backend: BackendLink = { arguments: args.values, generated: link.generated, ..default };
+    var backend: BackendLink = { arguments: args.values, generated: link.generated, pe_fallback: link.pe_fallback, ..default };
     link.generated = default;
     var views: vector(DriverMappedFile) = default; defer driver_link_files_close(&views);
     defer {

@@ -110,10 +110,12 @@ tower shaders.tower --emit glsl-module -o gl.tower
   Tower finds its files under `/usr/aarch64-linux-gnu/lib`.
   Other Linux commands still use the freestanding runtime.
   The Windows and macOS import files are bundled.
-- A program that declares C functions with `extern fn` is linked with the C
-  library of the system. A Windows computer has it as `ucrtbase.dll`, beside
-  `kernel32.dll`. On other computers, name an import library with `--link`
-  when you build such a program for Windows.
+- For Windows x64, Tower bundles imports for Kernel32 functions such as
+  `CreateEventA` and `CloseHandle`. You can build the [event example](../distribution/checks/windows.tower)
+  with `tower windows.tower --target windows`. When cross-compiling calls
+  to the C runtime or other DLLs, supply their import libraries with `--link`.
+  On Windows the native linker can read `ucrtbase.dll` and `kernel32.dll`
+  from the system directory.
 - An executable runs its top-level statements. The compiler refuses an
   exported function with the name `main`, because nothing would call it.
 - Use `--library` to compile exported functions and static data without a
@@ -206,6 +208,13 @@ The native compiler also accepts explicit LLVM triples and passes them
 through unchanged. On a matching GNU/Linux host, a short name keeps the
 host triple so Tower can find the SDK packaged beside the compiler.
 Omit `--target` when using `--run`.
+
+When cross-compiling a program from source with `--target windows`
+(`x86_64-pc-windows-msvc`), the native compiler's built-in PE
+linker tries your explicit inputs and its runtime imports first. If a
+symbol is still undefined, it retries with `share/tower/targets/kernel32.lib`.
+Keep this archive with the compiler when moving it.
+If you select an external linker, provide its import libraries explicitly.
 
 For a hosted GNU/Linux link, the native compiler checks each runtime
 file in `/usr/lib/<triplet>`, `/lib/<triplet>` and `/usr/<triplet>/lib`

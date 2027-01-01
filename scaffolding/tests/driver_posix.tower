@@ -84,6 +84,29 @@ export fn driver_test_cli_platform(compiler: u8*): void {
     driver_test_read("driver stderr.txt", "different from the input: driver relocated/result.o", false);
     driver_check(driver_read_file(object, &after) && driver_execution_equal(&before, &after), "preserve link input bytes");
     driver_platform_remove(alias);
+    var imports = "driver relocated/share/tower/targets/kernel32.lib";
+    before.length = 0; after.length = 0;
+    driver_check(driver_read_file(imports, &before) && before.length > 0 && link(imports, alias) == 0, "Windows archive hard link");
+    result = driver_test_compile("./driver relocated/tower", source, "exe", alias, "--target", "windows");
+    driver_check(result == 1, "executable output cannot overwrite the implicit Windows import library");
+    driver_test_read("driver stderr.txt", "/targets/kernel32.lib", false);
+    driver_check(driver_read_file(imports, &after) && driver_execution_equal(&before, &after), "preserve Windows import bytes");
+    // The package from driver_test_outputs executes without linking, even
+    // when the target is Windows and the relocated kit has a broken import.
+    driver_platform_remove(imports);
+    driver_check(symlink("missing.lib", imports) == 0, "dangling Windows import library");
+    driver_arguments_init(&args);
+    driver_argument(&args, "", "./driver relocated/tower");
+    driver_argument(&args, "", "driver program.towerbc");
+    driver_argument(&args, "", "--target");
+    driver_argument(&args, "", "windows");
+    result = driver_test_capture(&args);
+    driver_arguments_dispose(&args);
+    driver_platform_remove(imports);
+    driver_check(link(alias, imports) == 0, "restore Windows import library");
+    driver_check(result == 0, "bytecode execution needs no Windows imports");
+    driver_test_read("driver stdout.txt", "42\n", true);
+    driver_platform_remove(alias);
 }
 
 export fn driver_test_platform_cases(): void {

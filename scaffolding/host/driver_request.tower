@@ -65,6 +65,7 @@ struct DriverRequest {
     provider_path: ByteBuffer;
     shader_accessor: void*; // Borrowed from the checked program for shader-object lowering.
     host_sdk_compiler: u8*; // Borrowed executable path only for the implicit packaged host SDK.
+    pe_fallback: u8*; // Borrowed name of the optional Windows cross-link archive.
 }
 
 fn driver_request_path(out: ByteBuffer*, override: u8*, root: u8*, name: u8*): bool {

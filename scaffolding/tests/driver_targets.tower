@@ -1,6 +1,7 @@
 import tower;
 import driver;
 import driver_linking;
+import driver_differentials;
 import driver_target_cases;
 import driver_platform_api;
 import .host.driver_support;
@@ -41,10 +42,23 @@ fn driver_test_windows_linking(context: DriverLinking*, kernel: u8*): i32 {
     driver_linking_run(&args, null);
     driver_linking_compile(context, "/tests/linking.tower", "tower-linking.exe", target, false, false, "windows-fixture.lib", kernel);
     driver_linking_compile(context, "/examples/memory.tower", "tower-memory.exe", target, false, false, kernel, null);
+    // Unlike the external linker cases above, let Tower find its own imports.
+    var event = driver_target_path(context.compiler.grammar, "/../distribution/checks/windows.tower");
+    defer bytes_dispose(&event);
+    driver_platform_remove("event.exe");
+    driver_platform_remove("event.d");
+    var result = driver_execution_command(&context.compiler, event.data, "windows", null, null, "event.exe", true, "event.d");
+    defer driver_execution_close(&result);
+    driver_check(result.code == DriverExecutionSuccess, "link a Windows event without --link or --process");
+    var deps: ByteBuffer = default; defer bytes_dispose(&deps);
+    driver_check(driver_read_file("event.d", &deps) && strstr(deps.data, "/targets/kernel32.lib") != null
+        && strstr(deps.data, "bytes.lib") == null && strstr(deps.data, "-process.o") == null,
+        "track the Windows import library without child process inputs");
     var runner: ByteBuffer = default; defer bytes_dispose(&runner);
     var mode = driver_test_windows_runner(&runner);
     driver_target_windows("tower-linking.exe", driver_target_output(DriverTargetCase.Linking), mode, &runner);
     driver_target_windows("tower-memory.exe", driver_target_output(DriverTargetCase.Memory), mode, &runner);
+    driver_target_windows("event.exe", "42\n", mode, &runner);
     driver_message(DriverLinkingStdout, "Windows PE compilation/linking passed", "", true);
     return 0;
 }
