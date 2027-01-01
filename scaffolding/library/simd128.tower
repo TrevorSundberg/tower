@@ -1,6 +1,7 @@
 import tower;
 import library.simd_operations;
 import library.float_bits;
+import library.float_rounding;
 
 // 128-bit SIMD with the operations and exact semantics of WebAssembly SIMD128.
 //
@@ -1233,79 +1234,17 @@ fn simd_f64_unary(a: v128, operation: SimdOperation): v128 {
     return simd_halves(simd_float_unary(x[0], operation, float_layout(Float64Width)), simd_float_unary(x[1], operation, float_layout(Float64Width)));
 }
 
-// Rounding and square root on the stored bits. Results are exact for every
-// input: integral and nonfinite values pass through (NaN becomes canonical).
+// The bits of one lane. Only the sign changes, or the result is exact for every input.
 fn simd_float_unary(raw: u64, operation: SimdOperation, layout: FloatLayout): u64 {
-    var magnitude_mask = layout.sign - 1;
-    if operation == SimdOperation.Absolute { return raw & magnitude_mask; }
-    if operation == SimdOperation.Negate { return raw ^ layout.sign; }
-    var negative = (raw & layout.sign) != 0;
-    var magnitude = raw & magnitude_mask;
-    if magnitude > layout.infinity { return float_nan(layout); }
-    if operation == SimdOperation.SquareRoot { return simd_float_sqrt(raw, layout); }
-    if magnitude == layout.infinity || magnitude == 0 { return raw; }
-    var exponent = convert(i32, magnitude >> layout.fraction) - layout.bias;
-    if exponent >= convert(i32, layout.fraction) { return raw; }
-    var one = convert(u64, layout.bias) << layout.fraction;
-    if exponent < 0 {
-        // |x| < 1: the result is zero or one with the sign of x.
-        var up = false;
-        if operation == SimdOperation.Floor { up = negative; }
-        if operation == SimdOperation.Ceiling { up = !negative; }
-        if operation == SimdOperation.Nearest { up = exponent == -1 && magnitude != (convert(u64, layout.bias - 1) << layout.fraction); }
-        return float_signed(up ? one : 0, negative, layout);
+    match operation {
+        SimdOperation.Absolute => { return raw & (layout.sign - 1); }
+        SimdOperation.Negate => { return raw ^ layout.sign; }
+        SimdOperation.SquareRoot => { return float_root_bits(raw, layout); }
+        SimdOperation.Floor => { return float_whole_bits(raw, FloatRounding.Down, layout); }
+        SimdOperation.Ceiling => { return float_whole_bits(raw, FloatRounding.Up, layout); }
+        SimdOperation.Nearest => { return float_whole_bits(raw, FloatRounding.Even, layout); }
+        _ => { return float_whole_bits(raw, FloatRounding.Zero, layout); }
     }
-    var unit = convert(u64, 1) << (layout.fraction - convert(u32, exponent));
-    var fraction_mask = unit - 1;
-    var fraction = magnitude & fraction_mask;
-    if fraction == 0 { return raw; }
-    var truncated = magnitude & ~fraction_mask;
-    var up = false;
-    if operation == SimdOperation.Floor { up = negative; }
-    if operation == SimdOperation.Ceiling { up = !negative; }
-    if operation == SimdOperation.Nearest {
-        var half = unit >> 1;
-        up = fraction > half || (fraction == half && (truncated & unit) != 0);
-    }
-    // Adding one unit to the magnitude can carry into the exponent field,
-    // which yields the next power of two exactly.
-    return float_signed(up ? truncated + unit : truncated, negative, layout);
-}
-
-// Correctly rounded square root through an integer square root of the
-// significand with three guard bits and a sticky bit.
-fn simd_float_sqrt(raw: u64, layout: FloatLayout): u64 {
-    var value = float_unpack(raw, layout);
-    if value.category == FloatClass.Zero { return raw; }
-    if value.negative { return float_nan(layout); }
-    if value.category == FloatClass.Infinity { return raw; }
-    var significand = value.significand;
-    var exponent = value.exponent;
-    if (exponent & 1) != 0 { significand <<= 1; exponent--; }
-    // root = floor(sqrt(significand * 2^(fraction + 6))), so that
-    // root * 2^(exponent / 2 - fraction - 3) approximates the result.
-    var shift = layout.fraction + 6;
-    var high = shift >= 64 ? significand << (shift - 64) : significand >> (64 - shift);
-    var low = shift >= 64 ? convert(u64, 0) : significand << shift;
-    var remainder: u64 = 0;
-    var root: u64 = 0;
-    for (var pair: u32 = 0; pair < 64; pair++) {
-        var top = pair < 32 ? high >> (62 - 2 * pair) : low >> (126 - 2 * pair);
-        remainder = (remainder << 2) | (top & 3);
-        var trial = (root << 2) | 1;
-        root <<= 1;
-        if remainder >= trial { remainder -= trial; root |= 1; }
-    }
-    return float_pack(false, exponent / 2, root | convert(u64, remainder != 0), layout);
-}
-
-// wasm min and max: NaN if either input is NaN, and -0 < +0.
-fn simd_float_bound(x: u64, y: u64, maximum: bool, layout: FloatLayout): u64 {
-    var magnitude_mask = layout.sign - 1;
-    if (x & magnitude_mask) > layout.infinity || (y & magnitude_mask) > layout.infinity { return float_nan(layout); }
-    var order = float_order(x, y, layout);
-    if order == FloatOrder.Equal { return maximum ? x & y : x | y; }
-    return (order == FloatOrder.Less) != maximum ? x : y;
 }
 
 fn simd_f32_lane(x: f32, y: f32, operation: SimdOperation): f32 {
@@ -1315,7 +1254,7 @@ fn simd_f32_lane(x: f32, y: f32, operation: SimdOperation): f32 {
     if operation == SimdOperation.Divide { return x / y; }
     if operation == SimdOperation.PseudoMinimum { return y < x ? y : x; }
     if operation == SimdOperation.PseudoMaximum { return x < y ? y : x; }
-    var bound = simd_float_bound(bits(u32, x), bits(u32, y), operation == SimdOperation.Maximum, float_layout(Float32Width));
+    var bound = float_bound_bits(bits(u32, x), bits(u32, y), operation == SimdOperation.Maximum, float_layout(Float32Width));
     return bits(f32, convert(u32, bound));
 }
 
@@ -1326,7 +1265,7 @@ fn simd_f64_lane(x: f64, y: f64, operation: SimdOperation): f64 {
     if operation == SimdOperation.Divide { return x / y; }
     if operation == SimdOperation.PseudoMinimum { return y < x ? y : x; }
     if operation == SimdOperation.PseudoMaximum { return x < y ? y : x; }
-    return bits(f64, simd_float_bound(bits(u64, x), bits(u64, y), operation == SimdOperation.Maximum, float_layout(Float64Width)));
+    return bits(f64, float_bound_bits(bits(u64, x), bits(u64, y), operation == SimdOperation.Maximum, float_layout(Float64Width)));
 }
 
 fn simd_f32_binary(a: v128, b: v128, operation: SimdOperation): v128 {

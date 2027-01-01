@@ -1,6 +1,7 @@
 import tower;
 import .library.byte_span;
 import .library.float_bits;
+import .library.float_math;
 import .library.random;
 import .library.testing;
 import foundation_arithmetic;
@@ -279,6 +280,48 @@ test() {
             for (var j: u32 = 0; j < FloatEdges; j++) { check_pair(&model, class, float_edge(layout, i), float_edge(layout, j)); }
         }
         for (var i: u32 = 0; i < 20000; i++) { check_pair(&model, class, any_float(&random, layout), any_float(&random, layout)); }
+    }
+}
+
+// One float in all operations that have only one. LLVM makes an instruction or a function of its own
+// of those in float_math.
+fn check_single(class: OpClass, x: u64): void {
+    var codes: OpCode[6] = {OpCode.Abs, OpCode.Sqrt, OpCode.Floor, OpCode.Ceil, OpCode.Trunc, OpCode.Nearest};
+    var a = *bits(f32*, &x); var b = *bits(f64*, &x);
+    var short: f32[6] = {f32_abs(a), f32_sqrt(a), f32_floor(a), f32_ceil(a), f32_trunc(a), f32_nearest(a)};
+    var long: f64[6] = {f64_abs(b), f64_sqrt(b), f64_floor(b), f64_ceil(b), f64_trunc(b), f64_nearest(b)};
+    for (var i: u32 = 0 .. 6) {
+        var result = ~x;
+        var name = operation_facts(codes[i]).name;
+        assert(scalar_single(codes[i], class, x, &result), name);
+        assert(as_compiled(class, result, class == OpClass.F32 ? raw(short[i]) : raw(long[i])), name);
+        assert(i == 0 || is_usual(class, result), "the usual NaN");
+    }
+}
+
+test() {
+    var random: Random = default;
+    random.seed(20270101, 4);
+    for (var place: usize = 10; place < 12; place++) {
+        var class = NumberClasses[place];
+        var layout = float_layout(operation_bytes(class, 8) * 8);
+        for (var i: u32 = 0; i < FloatEdges; i++) { check_single(class, float_edge(layout, i)); }
+        for (var i: u32 = 0; i < 100000; i++) { check_single(class, any_float(&random, layout)); }
+        // Halves and their neighbours, and the squares of whole numbers.
+        for (var i: u64 = 0; i < 2000; i++) {
+            var half = compiled_conversion(OpClass.F64, class, raw(convert(f64, i) / 2.0));
+            var square = compiled_conversion(OpClass.U64, class, i * i);
+            for (var j: u64 = 0; j < 3; j++) {
+                if half + j != 0 { check_single(class, half + j - 1); check_single(class, (half + j - 1) | layout.sign); }
+                if square + j != 0 { check_single(class, square + j - 1); }
+            }
+        }
+    }
+    // Nobody computes the others ahead.
+    for (var code: u32 = 0; code < OpCodeCount; code++) {
+        var result: u64;
+        var known = code >= convert(u32, OpCode.Abs) && code <= convert(u32, OpCode.Nearest);
+        assert(scalar_single(convert(OpCode, code), OpClass.F32, 0, &result) == known, "six of them");
     }
 }
 

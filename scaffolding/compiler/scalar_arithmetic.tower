@@ -1,5 +1,6 @@
 import tower;
 import .library.float_bits;
+import .library.float_rounding;
 import operation_types;
 
 // What Tower's instructions compute with numbers, defined once: for the optimizer, and for both
@@ -80,21 +81,34 @@ fn scalar_integer(code: OpCode, mask: u64, signed: bool, x: u64, y: u64, result:
 fn scalar_binary(code: OpCode, class: OpClass, pointer_bytes: u32, x: u64, y: u64, result: u64*): ScalarFault {
     var width = operation_bytes(class, pointer_bytes) * 8;
     if class == OpClass.F32 || class == OpClass.F64 {
-        if code == OpCode.Min || code == OpCode.Max { *result = scalar_float_choice(x, y, code == OpCode.Min, float_layout(width)); }
+        if code == OpCode.Min || code == OpCode.Max { *result = scalar_float_choice(x, y, code == OpCode.Max, float_layout(width)); }
         else { *result = tower_float_binary(x, y, convert(u32, code) - convert(u32, OpCode.Add), width); }
         return ScalarFault.None;
     }
     return scalar_integer(code, scalar_mask(width / 8), operation_signed(class), x, y, result);
 }
 
-// The smaller or the larger one. A number is taken before a NaN, and -0 is less than 0.
-fn scalar_float_choice(x: u64, y: u64, smaller: bool, layout: FloatLayout): u64 {
-    var order = float_order(x, y, layout);
-    // Equal floats with different bits are zeros.
-    if order == FloatOrder.Equal { return smaller ? x | y : x & y; }
-    if order != FloatOrder.Unordered { return (order == FloatOrder.Less) == smaller ? x : y; }
-    var number = (x & (layout.sign - 1)) > layout.infinity ? y : x;
-    return (number & (layout.sign - 1)) > layout.infinity ? float_nan(layout) : number;
+// The smaller or the larger one, where a number is taken before a NaN.
+fn scalar_float_choice(x: u64, y: u64, larger: bool, layout: FloatLayout): u64 {
+    if (x & (layout.sign - 1)) > layout.infinity { x = y; }
+    if (y & (layout.sign - 1)) > layout.infinity { y = x; }
+    return float_bound_bits(x, y, larger, layout);
+}
+
+// An operation with one float. false for those that nobody computes ahead, because graphics cards
+// differ in their last bits.
+fn scalar_single(code: OpCode, class: OpClass, x: u64, result: u64*): bool {
+    var layout = float_layout(operation_bytes(class, 8) * 8);
+    match code {
+        OpCode.Abs => { *result = x & (layout.sign - 1); }
+        OpCode.Sqrt => { *result = float_root_bits(x, layout); }
+        OpCode.Floor => { *result = float_whole_bits(x, FloatRounding.Down, layout); }
+        OpCode.Ceil => { *result = float_whole_bits(x, FloatRounding.Up, layout); }
+        OpCode.Trunc => { *result = float_whole_bits(x, FloatRounding.Zero, layout); }
+        OpCode.Nearest => { *result = float_whole_bits(x, FloatRounding.Even, layout); }
+        _ => { return false; }
+    }
+    return true;
 }
 
 // The same number in another type. Bools and numbers can be converted into each other.

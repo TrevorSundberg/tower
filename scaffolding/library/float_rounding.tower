@@ -1,0 +1,70 @@
+import tower;
+import float_bits;
+
+// Whole numbers, square roots and the smaller of two floats, over their exact bits. Like float_bits,
+// this needs no processor that rounds in a certain way, so every computer gets the same result.
+
+// To which whole number. Even is the nearest one, and a half goes to the even number.
+enum FloatRounding: u32 { Down, Up, Zero, Even }
+
+// Whole numbers, infinities and both zeros stay as they are.
+fn float_whole_bits(raw: u64, rounding: FloatRounding, layout: FloatLayout): u64 {
+    var negative = (raw & layout.sign) != 0;
+    var size = raw & (layout.sign - 1);
+    if size > layout.infinity { return float_nan(layout); }
+    var exponent = convert(i32, size >> layout.fraction) - layout.bias;
+    if size == 0 || exponent >= convert(i32, layout.fraction) { return raw; }
+    // The whole number on the side of 0, the next one, and what lies halfway. Here 0 and 1.
+    var near: u64 = 0;
+    var far = convert(u64, layout.bias) << layout.fraction;
+    var half = convert(u64, layout.bias - 1) << layout.fraction;
+    var odd = false;
+    if exponent >= 0 {
+        var unit = convert(u64, 1) << (layout.fraction - convert(u32, exponent));
+        near = size & ~(unit - 1);
+        if near == size { return raw; }
+        // A carry into the exponent gives the next power of two.
+        far = near + unit;
+        half = near + unit / 2;
+        // The lowest bit in front of the point. For 1 that is the lowest one of the exponent, which is odd.
+        odd = (near & unit) != 0;
+    }
+    var away = rounding == FloatRounding.Down && negative || rounding == FloatRounding.Up && !negative
+        || rounding == FloatRounding.Even && (size > half || size == half && odd);
+    return float_signed(away ? far : near, negative, layout);
+}
+
+// The nearest float to the square root, through the whole root of the significand with three more
+// bits and one for the rest.
+fn float_root_bits(raw: u64, layout: FloatLayout): u64 {
+    var value = float_unpack(raw, layout);
+    if value.category == FloatClass.Zero { return raw; }
+    if value.negative || value.category == FloatClass.NaN { return float_nan(layout); }
+    if value.category == FloatClass.Infinity { return raw; }
+    var significand = value.significand;
+    var exponent = value.exponent;
+    if (exponent & 1) != 0 { significand <<= 1; exponent--; }
+    // The root of significand * 2^(fraction + 6), two of its bits for each bit of the root.
+    var shift = layout.fraction + 6;
+    var high = significand >> (64 - shift);
+    var low = significand << shift;
+    var remainder: u64 = 0;
+    var root: u64 = 0;
+    for (var pair: u32 = 0; pair < 64; pair++) {
+        var top = pair < 32 ? high >> (62 - 2 * pair) : low >> (126 - 2 * pair);
+        remainder = (remainder << 2) | (top & 3);
+        var trial = (root << 2) | 1;
+        root <<= 1;
+        if remainder >= trial { remainder -= trial; root |= 1; }
+    }
+    return float_pack(false, exponent / 2, root | convert(u64, remainder != 0), layout);
+}
+
+// The smaller or the larger one. -0 is less than 0, and with a NaN the result is a NaN.
+fn float_bound_bits(x: u64, y: u64, larger: bool, layout: FloatLayout): u64 {
+    var order = float_order(x, y, layout);
+    if order == FloatOrder.Unordered { return float_nan(layout); }
+    // Equal floats with different bits are zeros.
+    if order == FloatOrder.Equal { return larger ? x & y : x | y; }
+    return (order == FloatOrder.Less) != larger ? x : y;
+}
