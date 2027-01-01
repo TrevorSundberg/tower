@@ -55,7 +55,7 @@ test('initializer inference shows explicit checked types and clear dependency er
   await expect(page.locator('.tw-inline-error')).toHaveCount(0);
 });
 
-test('grammar and semicolon diagnostics recover into a working increment program', async ({ page }, info) => {
+test('grammar and semicolon diagnostics recover into a working increment program', {tag:'@desktop-only'}, async ({ page }, info) => {
   const grammarSource = "import foundation; parse Statement |= 'fart' $name:Identifier ';'\n    => replace { $name - $name; };\n\nvar value: i32 = 5;\nfart value;\nprint(value);";
   await setSource(page, grammarSource);
   await expect(page.locator('.tw-inline-error-message')).toContainText('Replacement for Statement must produce a valid Statement.');
@@ -105,7 +105,7 @@ test('grammar and semicolon diagnostics recover into a working increment program
 });
 
 test('infinite execution stays responsive, cancels, and rejects results after edits', {
-  annotation:{type:'manualEditor'},
+  tag:'@desktop-only', annotation:{type:'manualEditor'},
 }, async ({ page }) => {
   await setSource(page, grammar + '\nloop { print(7); }');
   await page.locator('#execute').click();
@@ -135,6 +135,7 @@ test('compile and runtime errors appear inline and clear after editing', {
   await expect(page.locator('#execution-status')).toContainText('Failed');
   await expect(page.locator('.tw-inline-error-message')).toContainText('Expected i32, got u32');
   await page.locator('#editor-error').click();
+  expect(await page.locator('.tw-inline-error-card').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await page.locator('#editor').screenshot({ path: info.outputPath('execution-error.png') });
   await setSource(page, grammar + '\nvar a: i32; a = 1 / 0;');
   await expect(page.locator('#execution-error')).toContainText('Expected i32, got u32');
@@ -172,7 +173,7 @@ test('cancellation also stops compilation and loading', {tag:'@desktop-only'}, a
   await expect(page.locator('#execution-output')).toHaveText('2\n');
 });
 
-test('automatic execution waits for valid edits, cancels loops and recovers from a runtime trap', async ({ page, request }) => {
+test('automatic execution waits for valid edits, cancels loops and recovers from a runtime trap', {tag:'@desktop-only'}, async ({ page, request }) => {
   const {llvm} = await (await request.get('/capabilities.json')).json();
   await expect(page.locator('#auto-execute')).toBeChecked();
   await expect(page.locator('#execution-status')).toHaveText('Syntax only');

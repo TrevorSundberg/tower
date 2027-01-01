@@ -19,6 +19,7 @@ const server = http.createServer(async ({url, headers}, response) => {
     ...first && {'Content-Range': `bytes ${first}-${Math.min(last, file.length - 1)}/${file.length}`}});
   response.end(first ? file.subarray(first, +last + 1) : file);
 });
+test.use({ownContext:true});   // other servers and other programs than those of the site
 let site, lines;
 test.beforeAll(async () => {
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));

@@ -4,10 +4,12 @@ import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {saveExamples, savedProject} from './project-helpers.mjs';
 
-for (const selection of ['bundled', 'standard']) {
+// These pages have a worker and no editor, so nobody gives the worker threads.
+for (const selection of ['bundled', 'standard']) test.describe(() => {
+  test.use({ownContext: true});
   test(`one ${selection} analysis worker follows resolved script edges across project edits`, {tag:selection === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}) => {
     if (selection === 'standard' && process.env.TOWER_TEST_WASM) {
-      await page.route('**/tower.wasm', route => route.fulfill({path:process.env.TOWER_TEST_WASM, contentType:'application/wasm'}));
+      await page.context().route('**/tower.wasm', route => route.fulfill({path:process.env.TOWER_TEST_WASM, contentType:'application/wasm'}));
     }
     await page.goto('/bedrock.tower');
     const rows = await page.evaluate(async selection => {
@@ -63,7 +65,7 @@ for (const selection of ['bundled', 'standard']) {
     expect(rows[5].used).toContain('layers/tasks/renamed.tower');
     expect(rows[5].used).not.toContain('layers/tasks/value.tower');
   });
-}
+});
 
 test('the editor marks dynamic import closures before startup and across selection and edits', {tag:'@desktop-only'}, async ({page}, info) => {
   await page.goto('/playground/');

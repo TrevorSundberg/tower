@@ -45,51 +45,51 @@ atlas_mip/device.sh: case 0 on SwiftShader has the bytes of the oracle and no va
 atlas_mip/device.sh: case 1 on SwiftShader has the bytes of the oracle and no validation message	devices/atlas on SwiftShader	once more on every graphics card. The old check had no validation layer that could print a message
 atlas_mip/device.sh: case 2 on SwiftShader has the bytes of the oracle and no validation message	devices/atlas on SwiftShader	once more on every graphics card. The old check had no validation layer that could print a message
 atlas_mip/device.sh: case 3 on SwiftShader has the bytes of the oracle and no validation message	devices/atlas on SwiftShader	once more on every graphics card. The old check had no validation layer that could print a message
-base64-late-reply.spec.mjs: *	website/base64-late-reply
-bedrock.spec.mjs: *	website/bedrock
-c-source.spec.mjs: *	website/c-source
-checked_graph_editor.spec.mjs: *	website/checked_graph_editor
+base64-late-reply.spec.mjs: *	website/temporal
+bedrock.spec.mjs: *	website/languages
+c-source.spec.mjs: *	website/outputs	on the narrow page only where that page is different
+checked_graph_editor.spec.mjs: *	website/temporal
 compiler-first-edit.spec.mjs: *	website/compiler-first-edit
 compiler-project.spec.mjs: *	website/compiler-project	on the narrow page only where that page is different
-compiler-threads.spec.mjs: *	website/compiler-threads
-completion.spec.mjs: *	website/completion
-contracts.spec.mjs: *	website/contracts
-diagnostic-delay.spec.mjs: *	website/diagnostic-delay
-dynamic-reload.spec.mjs: *	website/dynamic-reload
-dynamic-temporal.spec.mjs: *	website/dynamic-temporal
-error-bubble.spec.mjs: *	website/error-bubble
-execution.spec.mjs: *	website/execution
-export.spec.mjs: *	website/export
-foundation.spec.mjs: *	website/foundation
-foundation-upgrade.spec.mjs: *	website/foundation-upgrade
-gpu-timestamps.spec.mjs: *	website/gpu-timestamps on SwiftShader	once more on every graphics card
-graph_opcode_worker.spec.mjs: *	website/graph_opcode_worker
-graphics-projects.spec.mjs: *	website/graphics-projects on SwiftShader	once more on every graphics card
-archived-graphics.mjs: desktop > Pong retains its checked script and recompiles its ordinary fragment	website/graphics-projects on SwiftShader	once more on every graphics card
-graphics_refusal.spec.mjs: *	website/graphics_refusal on SwiftShader	once more on every graphics card
-hover.spec.mjs: *	website/hover
-interaction.spec.mjs: *	website/interaction
-isolation-navigation.spec.mjs: *	website/isolation-navigation
-landing.spec.mjs: *	website/landing
-module-input-errors.spec.mjs: *	website/module-input-errors
-nested-source-trace.spec.mjs: *	website/nested-source-trace
-output-highlighting.spec.mjs: *	website/output-highlighting
-playground.spec.mjs: *	website/playground
-projects.spec.mjs: *	website/projects
-recording-coexistence.spec.mjs: *	website/recording-coexistence
-retained-execution.spec.mjs: *	website/retained-execution
-roku.spec.mjs: *	website/roku
-script-compute.spec.mjs: *	website/script-compute on SwiftShader	once more on every graphics card
-script-module-imports.spec.mjs: *	website/script-module-imports
-source-trace.spec.mjs: *	website/source-trace
-stdout-edits.spec.mjs: *	website/stdout-edits
-structs.spec.mjs: *	website/structs
-target-defaults.spec.mjs: *	website/target-defaults
-templates.spec.mjs: *	website/templates
-temporal_receipt.spec.mjs: *	website/temporal_receipt
-test-project.spec.mjs: *	website/test-project
-ui_stability.spec.mjs: *	website/ui_stability
-whole-program-temporal.spec.mjs: *	website/whole-program-temporal
+compiler-threads.spec.mjs: *	website/programs	on the narrow page only where that page is different
+completion.spec.mjs: *	website/editor	on the narrow page only where that page is different
+contracts.spec.mjs: *	website/languages
+diagnostic-delay.spec.mjs: *	website/editor	on the narrow page only where that page is different
+dynamic-reload.spec.mjs: *	website/programs
+dynamic-temporal.spec.mjs: *	website/temporal
+error-bubble.spec.mjs: *	website/editor
+execution.spec.mjs: *	website/programs	on the narrow page only where that page is different
+export.spec.mjs: *	website/outputs	on the narrow page only where that page is different
+foundation.spec.mjs: *	website/languages	on the narrow page only where that page is different
+foundation-upgrade.spec.mjs: *	website/languages
+gpu-timestamps.spec.mjs: *	website/graphics on SwiftShader	once more on every graphics card
+graph_opcode_worker.spec.mjs: *	website/temporal
+graphics-projects.spec.mjs: *	website/graphics on SwiftShader	the ones that draw with a card once more on every graphics card
+archived-graphics.mjs: desktop > Pong retains its checked script and recompiles its ordinary fragment	website/graphics on SwiftShader	once more on every graphics card
+graphics_refusal.spec.mjs: *	website/graphics on SwiftShader
+hover.spec.mjs: *	website/editor	on the narrow page only where that page is different
+interaction.spec.mjs: *	website/editor	on the narrow page only where that page is different
+isolation-navigation.spec.mjs: *	website/programs	on the narrow page only where that page is different
+landing.spec.mjs: *	website/landing	on the narrow page only where that page is different
+module-input-errors.spec.mjs: *	website/languages
+nested-source-trace.spec.mjs: *	website/temporal
+output-highlighting.spec.mjs: *	website/editor	on the narrow page only where that page is different
+playground.spec.mjs: *	website/editor	on the narrow page only where that page is different
+projects.spec.mjs: *	website/projects	on the narrow page only where that page is different
+recording-coexistence.spec.mjs: *	website/projects	on the narrow page only where that page is different
+retained-execution.spec.mjs: *	website/programs	on the narrow page only where that page is different
+roku.spec.mjs: *	website/outputs
+script-compute.spec.mjs: *	website/graphics on SwiftShader	once more on every graphics card
+script-module-imports.spec.mjs: *	website/languages
+source-trace.spec.mjs: *	website/temporal
+stdout-edits.spec.mjs: *	website/temporal
+structs.spec.mjs: *	website/languages	on the narrow page only where that page is different
+target-defaults.spec.mjs: *	website/outputs
+templates.spec.mjs: *	website/languages
+temporal_receipt.spec.mjs: *	website/graphics on SwiftShader
+test-project.spec.mjs: *	website/programs
+ui_stability.spec.mjs: *	website/editor
+whole-program-temporal.spec.mjs: *	website/temporal
 verify-local.mjs: every file of the site is served as it was built, with its type	website/deployment
 verify-local.mjs: the built-in modules and the shader registry belong to the published compiler	website/deployment
 verify-local.mjs: every shader project has verified output for each of its stages	website/deployment

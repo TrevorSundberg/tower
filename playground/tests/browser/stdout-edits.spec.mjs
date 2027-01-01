@@ -73,7 +73,8 @@ function paneSnapshot() {
   });
 }
 
-for (const profile of ['bundled','standard']) {
+for (const profile of ['bundled','standard']) test.describe(() => {
+  test.use({ownContext:profile === 'standard'});   // the service worker of a shared one isolates every page
   test(profile + ' automatic stdin edits highlight the changed stdout bytes in all three panes', {tag:profile === 'standard' ? '@desktop-only' : '@mobile-only'}, async ({page}, info) => {
     if (profile === 'standard') await page.addInitScript(() => sessionStorage.setItem('tower.compiler-isolation-attempt','1'));
     await page.addInitScript(() => localStorage.setItem('tower-project-selected-v1','example:base64'));
@@ -200,7 +201,7 @@ for (const profile of ['bundled','standard']) {
       await expect(removed).toHaveCount(0);
     }
   });
-}
+});
 
 test('Graph shows disjoint removals at their previous display coordinates', {tag:'@desktop-only'}, async ({page}, info) => {
   await page.addInitScript(observeGraph);

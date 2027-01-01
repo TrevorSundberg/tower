@@ -90,7 +90,7 @@ test('slow parsing has no deadline and can be cancelled or superseded', {tag:'@d
   await expect.poll(() => savedSource(page)).toBe(program(4));
 });
 
-test('whole-document tree selects roots, nested nodes and replacements', async ({ page }, info) => {
+test('whole-document tree selects roots, nested nodes and replacements', {tag:'@desktop-only'}, async ({ page }, info) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   const lesson = await readFile(new URL('../../../scaffolding/examples/foreach.tower', import.meta.url), 'utf8');
   await expect(page.locator('.document-children > li')).toHaveCount(10);
@@ -180,7 +180,7 @@ test('live edit installs new keywords; comments and quoted strings keep their cl
   await expect(page.locator('.tw-comment')).toHaveText('// 🚀 café');
   await expect(page.locator('.tw-string').filter({ hasText: '雪' })).toHaveText('"雪🚀 ; // }"');
 });
-test('inline errors mark the source and preserve the saved document', async ({ page }, info) => {
+test('inline errors mark the source and preserve the saved document', {tag:'@mobile-only'}, async ({ page }, info) => {
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   await test.step('navigate empty-literal and conflict diagnostics, then correct the grammar', async () => {
     await setSource(page, "// 雪🚀\nparse Statement = '';\n");
@@ -242,7 +242,7 @@ test('inline errors mark the source and preserve the saved document', async ({ p
   expect(errors).toEqual([]);
 });
 
-test('inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive', async ({ page }, info) => {
+test('inline Unicode and end-of-input locations stay visible until fresh diagnostics arrive', {tag:'@desktop-only'}, async ({ page }, info) => {
   const grammar = "// 雪🚀\n" + numberToken + "parse Statement = Number ';';\n";
   await setSource(page, grammar + '🚀;');
   await expect(page.locator('.tw-inline-error-message')).toHaveText('No token rule matches source. Expected a statement or grammar declaration.');
@@ -279,7 +279,7 @@ test('inline Unicode and end-of-input locations stay visible until fresh diagnos
 
 });
 
-test('the error shortcut reveals errors outside the editor viewport', async ({ page }) => {
+test('the error shortcut reveals errors outside the editor viewport', {tag:'@mobile-only'}, async ({ page }) => {
   await setSource(page, "// A rejected declaration keeps its source location.\ntoken Identifier = /[a-z]*/;\n" + '// more source\n'.repeat(100));
   await expect(page.locator('#status')).toContainText('Stopped');
   await expect(page.locator('#editor-error')).toHaveText('Error · foreach.tower:2:1');
@@ -353,7 +353,7 @@ test('edits during a slow response coalesce and cannot display an obsolete parse
 
 });
 
-test('editable token rules update parsing, highlighting and the grammar inspector', async ({ page, request }, info) => {
+test('editable token rules update parsing, highlighting and the grammar inspector', {tag:'@mobile-only'}, async ({ page, request }, info) => {
   await selectDocument(page, 'tokens.tower');
   await expect(page.locator('#status')).toContainText('Complete · 11 grammar revisions');
   await page.getByRole('textbox',{name:'Tower source'}).press('ControlOrMeta+End');

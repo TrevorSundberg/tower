@@ -7,7 +7,7 @@ import {newProject} from '../../src/projects.mjs';
 
 const panes = ['execution-output','fast-output','llvm-output'];
 
-test('picker and reopened ZIP replace script and stream receipts in each pane', async ({page}, info) => {
+test('picker and reopened ZIP replace script and stream receipts in each pane', {tag:'@desktop-only'}, async ({page}, info) => {
   await page.goto('/playground/');
   const picker = page.locator('#project-kind');
   const observations = [];

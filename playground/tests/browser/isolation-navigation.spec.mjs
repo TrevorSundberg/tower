@@ -1,6 +1,8 @@
 import { test, expect } from './failure-diagnostics.mjs';
 
-test('the first same-tab navigation survives isolation worker activation', async ({ page, context, isMobile }) => {
+test.use({ownContext:true});
+
+test('the first same-tab navigation survives isolation worker activation', {tag:'@desktop-only'}, async ({ page, context }) => {
   // Hold the actual worker script until the user's navigation is in flight.
   const workerRequest = Promise.withResolvers();
   await context.route('**/compiler-isolation-worker.js', route => workerRequest.resolve(route), { times: 1 });
@@ -20,8 +22,7 @@ test('the first same-tab navigation survives isolation worker activation', async
   }, { times: 1 });
   const link = page.getByRole('link', { name: 'Notices' });
   await link.evaluate(anchor => anchor.removeAttribute('target'));
-  if (isMobile) await link.tap();
-  else await link.click();
+  await link.click();
   expect((await bootstrapRequest).url(), 'bootstrap superseded the navigation').toBe(site + 'builtin-sources.json');
   await expect(page).toHaveURL(site + 'THIRD-PARTY-NOTICES.txt');
 });

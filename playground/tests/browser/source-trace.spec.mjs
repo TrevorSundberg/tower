@@ -50,7 +50,8 @@ async function executeAfter(page, previousRevision) {
   return next.jsonValue();
 }
 
-for (const profile of ['bundled', 'standard']) {
+for (const profile of ['bundled', 'standard']) test.describe(() => {
+  test.use({ownContext:profile === 'standard'});   // the service worker of a shared one isolates every page
   test(profile + ' Graph highlights reached Base64 arms in the ordinary editor', {tag:profile === 'bundled' ? '@mobile-only' : '@desktop-only'}, async ({page}, info) => {
     const errors = await openBase64Trace(page,profile);
     const input = page.locator('#program-input'), editor = page.getByRole('textbox',{name:'Tower source'});
@@ -331,13 +332,15 @@ for (const profile of ['bundled', 'standard']) {
           expect(ranges.size, 'changed input must have a displayable source span').toBeGreaterThan(0);
         }
         const painted = new Set();
-        for (const {from,to,attributes,branch} of marks) {
+        const column = byte => source.subarray(0,byte).toString().length;
+        const columns = marks.map(({attributes,branch}) => {
           const start = branch?.start ?? Number(attributes['data-trace-start']);
           const end = branch?.end ?? Number(attributes['data-trace-end']);
-          expect(from).toBe(source.subarray(0,start).toString().length);
-          expect(to).toBe(branch ? from : source.subarray(0,end).toString().length);
           painted.add([branch ? 'branch' : 'source',start,end].join('/'));
-        }
+          return [column(start), column(branch ? start : end)];
+        });
+        // One comparison for all. There are hundreds, and Playwright records each as a step.
+        expect(marks.map(({from,to}) => [from,to])).toEqual(columns);
         expect(painted, 'source decorations for invocation '+id).toEqual(ranges);
         if (id && mode === 'fresh') expect(marks.map(mark => mark.text)).toContain('convert(u32, input[0])');
         sourceSelections.push({id,ranges:[...painted]});
@@ -384,4 +387,4 @@ for (const profile of ['bundled', 'standard']) {
     await info.attach('bracketed-stdin.json',{body:JSON.stringify(observations),contentType:'application/json'});
     expect(errors).toEqual([]);
   });
-}
+});

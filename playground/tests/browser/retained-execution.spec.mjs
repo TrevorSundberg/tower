@@ -11,7 +11,7 @@ async function openArchiveEditor(page) {
   await page.locator('#file-tree button').first().waitFor({state:'visible'});
 }
 
-test('byte edits report actual callback entries and fresh runs', async ({page, isMobile}, info) => {
+test('byte edits report actual callback entries and fresh runs', {tag:'@mobile-only'}, async ({page}, info) => {
   await page.goto('/playground/');
   await openTemporalFixture(page, 'byte_inspector', ['byte_project.tower','browser.tower'], 'A');
   const input = page.locator('#program-input');
@@ -31,13 +31,11 @@ test('byte edits report actual callback entries and fresh runs', async ({page, i
   await page.emulateMedia({reducedMotion:'reduce'});
   await input.fill('Zé');
   await inspect('Retained', 90, 10, 65, 3, [1,1,1,1]);
-  if (isMobile) {
-    await test.step('reopen the byte archive with the saved UTF-8 input', async () => {
-      await page.reload();
-      await expect(input).toHaveValue('Zé');
-      await inspect('Initial', 90, 10, 65, 3, [1,1,1,1]);
-    });
-  }
+  await test.step('reopen the byte archive with the saved UTF-8 input', async () => {
+    await page.reload();
+    await expect(input).toHaveValue('Zé');
+    await inspect('Initial', 90, 10, 65, 3, [1,1,1,1]);
+  });
   expect(await output.locator('[data-temporal-row]').first().evaluate(row => getComputedStyle(row).animationName)).toBe('none');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

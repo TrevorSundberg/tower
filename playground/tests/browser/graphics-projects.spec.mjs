@@ -15,7 +15,10 @@ import {newProject} from '../../src/projects.mjs';
 import {pictureDifference, softwareAdapter} from './gpu-browser.mjs';
 import {revealDiagnostics, saveExamples, savedProject} from './project-helpers.mjs';
 
-// Each profile owns its device, queue, canvas and readbacks.
+// The tests with this tag show what a graphics card does with each kind of shader, draw, copy and
+// readback. They run on every card of the computer. The others show what the page does, which is
+// the same with every card, so they run on SwiftShader only.
+const onEveryCard = '@every-card';
 registerPongTest();
 
 test.beforeEach(async ({page}) => {
@@ -172,7 +175,7 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   }
 });
 
-test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
+test('edited Tower draws appear on the shared canvas', {tag:['@desktop-only', onEveryCard]}, async ({page}) => {
   await openManualExample(page, 'gpu_indirect');
   const canvas = page.locator('#graphics-canvas');
   const execute = page.locator('#execute');
@@ -186,7 +189,7 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   }
   const triangle = [[0.25,0.25],[0.75,0.75]];
   await draw(3, triangle, ['f59136ff', clear]);
-  if (info.project.name === 'mobile') await test.step('reopen the saved count edit', async () => {
+  await test.step('reopen the saved count edit', async () => {
     await page.locator('#file-tree button[data-path="count.tower"]').click();
     await changeSource(page, 'enabled * 3', 'enabled * 0');
     await draw(0, triangle, [clear, clear]);
@@ -201,15 +204,13 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
   await draw(3, triangle, ['c1f6c6ff', clear]);
   await changeSource(page, 'flat_color = true', 'flat_color = false');
   await draw(3, [triangle[0],[0.1,0.4],triangle[1]], ['e15428ff', '1464b4ff', clear]);
-  if (info.project.name === 'desktop') {
-    await test.step('clear the draw and reject the missing indirect usage', async () => {
-      await changeSource(page, 'draw_triangle = true', 'draw_triangle = false');
-      await draw(0, triangle, [clear, clear]);
-      await changeSource(page, 'test_missing_indirect = false', 'test_missing_indirect = true');
-      await execute.click();
-      await expect(page.locator('#project-output')).toContainText(/indirect.*usage|usage.*indirect/i);
-    });
-  }
+  await test.step('clear the draw and reject the missing indirect usage', async () => {
+    await changeSource(page, 'draw_triangle = true', 'draw_triangle = false');
+    await draw(0, triangle, [clear, clear]);
+    await changeSource(page, 'test_missing_indirect = false', 'test_missing_indirect = true');
+    await execute.click();
+    await expect(page.locator('#project-output')).toContainText(/indirect.*usage|usage.*indirect/i);
+  });
   await test.step('a borrowed WebIDL render pass clips the shared Tower draw', async () => {
     const source = await readFile(new URL('../../../scaffolding/examples/playground_webgpu/scissor.tower', import.meta.url), 'utf8');
     await changeSource(page, await outputText(page, 'editor'), source);
@@ -225,8 +226,7 @@ test('edited Tower draws appear on the shared canvas', async ({page}, info) => {
 // SHA-256 of the CPU fixture's complete swapped 64 × 32 RGBA8 frame.
 const swappedBoundDigest = '7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233';
 
-test('bound vertex colors executes imported stages on the editor canvas', async ({page}, info) => {
-  // Desktop also exercises rejection, stage repair and both ZIP import paths.
+test('bound vertex colors executes imported stages on the editor canvas', {tag:['@desktop-only', onEveryCard]}, async ({page}, info) => {
   await page.addInitScript(() => {
     localStorage.setItem('tower-project-selected-v1', 'example:gpu_vertex_color');
     localStorage.setItem('tower-auto-execute-v1', 'false');
@@ -294,9 +294,6 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
   // Each edit is followed by Execute or a file change, which reveals diagnostics.
   await editSource(page, 'swap_colors = false', 'swap_colors = true');
   await draw('swapped', frames.swapped);
-  // Both profiles exercise a live source edit and all three presented frames.
-  // The desktop session continues through stage replacement, repair and ZIP Open.
-  if (info.project.name === 'mobile') return;
   await editSource(page, 'swap_colors = true', 'swap_colors = false');
   const fragment = 'playground_vertex_color/my_fragment_shader.tower', vertex = 'playground_vertex_color/my_vertex_shader.tower';
   const expression = '*flat * 2365747 + 5942056';
@@ -370,7 +367,7 @@ async function comparePerspectiveFrame(canvas, info, name, referenceFrame, edite
   return shot;
 }
 
-test('perspective edit reproduces the reference frames on the editor canvas', async ({page}, info) => {
+test('perspective edit reproduces the reference frames on the editor canvas', {tag:['@desktop-only', onEveryCard]}, async ({page}, info) => {
   const referenceFrame = await loadPerspectiveReference();
   const requests = [];
   const otherPages = [];
@@ -405,10 +402,8 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
   await draw('original', false);
   await expect(page.locator('#wasm-build')).toContainText('Invoked LLVM');
   // The unchanged LLVM executable is cached independently of the canvas format.
-  if (info.project.name === 'desktop') {
-    await draw('repeat', false);
-    await expect(page.locator('#wasm-build')).toContainText('Reused executable');
-  }
+  await draw('repeat', false);
+  await expect(page.locator('#wasm-build')).toContainText('Reused executable');
   await changeSource(page, originalRed, editedRed);
   await draw('edited', true);
   await expect(page.locator('#wasm-build')).toContainText('Invoked LLVM');
@@ -451,9 +446,6 @@ test('perspective edit reproduces the reference frames on the editor canvas', as
     return checkImportFrame(label, reference, stages);
   }
   const originalHashes = await checkImportFrame('stock-imports', stock, [], restored);
-  // Mobile has checked its device-scale frames, source edit, undo and every backend's bitmap.
-  // The desktop continues through shader-package edits, archive contents and worker retirement.
-  if (info.project.use.isMobile) return;
   const beforeEdit = await savedProject(page);
   const file = 'smooth_fragment.tower';
   await page.locator('#file-tree button[data-path="' + file + '"]').click();
@@ -662,7 +654,7 @@ test('switching directly between fare and perspective drains the previous projec
   }
 });
 
-test('reload migrates stock shaders and keeps an edited archive available for export', async ({page}, info) => {
+test('reload migrates stock shaders and keeps an edited archive available for export', {tag:'@desktop-only'}, async ({page}, info) => {
   const receipts = {};
   const prior = new URL('../../../scaffolding/examples/', import.meta.url);
   const oldFiles = new Map(await Promise.all([
@@ -772,7 +764,7 @@ test('reload migrates stock shaders and keeps an edited archive available for ex
   await info.attach('shader-execution.json', {body:JSON.stringify(receipts), contentType:'application/json'});
 });
 
-test('an ordinary saved graphics program executes in Graph, Fast and Wasm', async ({page}) => {
+test('an ordinary saved graphics program executes in Graph, Fast and Wasm', {tag:['@desktop-only', onEveryCard]}, async ({page}) => {
   await page.addInitScript(() => {
     window.comparedPixels = {};
     window.Worker = class extends Worker {
@@ -827,7 +819,7 @@ test('an ordinary saved graphics program executes in Graph, Fast and Wasm', asyn
   await expect(page.locator('#guest-run')).toContainText('0 vertices');
 });
 
-test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output', async ({page}, info) => {
+test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or forged output', {tag:'@desktop-only'}, async ({page}, info) => {
   const receipts = {};
   await openManualExample(page, 'gpu_perspective');
   const reference = await readFile(new URL('../fixtures/perspective/perspective.rgba',import.meta.url));
@@ -842,6 +834,11 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
       shaderCompiles:window.shaderCompiles, webgpu:window.shaderCalls, adapter:window.presentedAdapter,
     }));
   }
+  async function selectBackends(selected) {
+    await page.locator('#build-targets summary').click();
+    for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).setChecked(selected);
+    await page.locator('#build-targets summary').click();
+  }
   async function open(project, name) {
     project.name = name;
     await page.locator('#file').setInputFiles({name:'gpu.zip', mimeType:'application/zip',
@@ -855,44 +852,37 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
   expect(stock.files.some(file => /\.wgsl$/i.test(file.path))).toBe(false);
   expect(stock.shaderPackage.modules).toHaveLength(2);
   expect(stock.shaderPackage.target).toMatchObject({applicationTarget:'wasm32-unknown-unknown', graphicsApi:'webgpu'});
-  await page.locator('#build-targets summary').click();
-  for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).uncheck();
-  await page.locator('#build-targets summary').click();
+  // Archive invalidation depends on the worker. First the one for graphics alone, then those of the backends.
+  await selectBackends(false);
   await open(stock, 'Frozen ZIP');
   await run('zip', {graphics:0});
-  // Both viewports present the reopened ZIP. Archive invalidation depends on
-  // the worker transport, so exercise each set of invalid inputs once.
-  if (info.project.use.isMobile) {
-    const forged = structuredClone(stock);
-    const module = forged.shaderPackage.modules[0];
-    module.wgsl = 'archived text must never reach WebGPU';
-    module.sha256 = createHash('sha256').update(module.wgsl).digest('hex');
-    await open(forged, 'Forged ZIP');
-    await run('forged', {graphics:1});
-    const otherApi = structuredClone(stock);
-    otherApi.shaderPackage.target.graphicsApi = 'vulkan';
-    await open(otherApi, 'Different API');
-    await page.locator('#execute').click();
-    const output = page.locator('#project-output');
-    await expect(output).toContainText('Graphics imports require the browser WebGPU WGSL target');
-    receipts.wrongApi = await output.innerText();
-    const receiptRoute = '**/shader-receipts.json';
-    await page.context().route(receiptRoute, route => route.fulfill({contentType:'application/json', body:'{}'}));
-    await open(stock, 'Damaged receipt');
-    await run('receiptMismatch', {graphics:2});
-    await page.context().unroute(receiptRoute);
-  } else {
-    await page.locator('#build-targets summary').click();
-    for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).check();
-    await page.locator('#build-targets summary').click();
-    const edited = structuredClone(stock);
-    edited.builtins['library/graphics/gpu'] += '\n// Edited project library.\n';
-    await open(edited, 'Edited import');
-    await run('importEdit', {interpreter:2, fast:2, llvm:2});
-    delete stock.shaderPackage.modules;
-    await open(stock, 'Missing package');
-    await run('missing', {interpreter:2, fast:2, llvm:2});
-  }
+  const forged = structuredClone(stock);
+  const module = forged.shaderPackage.modules[0];
+  module.wgsl = 'archived text must never reach WebGPU';
+  module.sha256 = createHash('sha256').update(module.wgsl).digest('hex');
+  await open(forged, 'Forged ZIP');
+  await run('forged', {graphics:1});
+  const otherApi = structuredClone(stock);
+  otherApi.shaderPackage.target.graphicsApi = 'vulkan';
+  await open(otherApi, 'Different API');
+  await page.locator('#execute').click();
+  const output = page.locator('#project-output');
+  await expect(output).toContainText('Graphics imports require the browser WebGPU WGSL target');
+  receipts.wrongApi = await output.innerText();
+  const receiptRoute = '**/shader-receipts.json';
+  await page.context().route(receiptRoute, route => route.fulfill({contentType:'application/json', body:'{}'}));
+  await open(stock, 'Damaged receipt');
+  await run('receiptMismatch', {graphics:2});
+  await page.context().unroute(receiptRoute);
+
+  await selectBackends(true);
+  const edited = structuredClone(stock);
+  edited.builtins['library/graphics/gpu'] += '\n// Edited project library.\n';
+  await open(edited, 'Edited import');
+  await run('importEdit', {interpreter:2, fast:2, llvm:2});
+  delete stock.shaderPackage.modules;
+  await open(stock, 'Missing package');
+  await run('missing', {interpreter:2, fast:2, llvm:2});
   await info.attach('frozen-shader-paths.json', {body:JSON.stringify(receipts), contentType:'application/json'});
 });
 
@@ -946,7 +936,7 @@ async function boundResults(page, info, label, output, colors) {
   return state;
 }
 
-test('Guarded word transform executes its checked import and reopens its saved packet', {tag:'@mobile-only'}, async ({page}, info) => {
+test('Guarded word transform executes its checked import and reopens its saved packet', {tag:['@desktop-only', onEveryCard]}, async ({page}, info) => {
   await openManualFrameEditor(page, 'gpu_compute');
   await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#auto-execute')).not.toBeChecked();
@@ -1036,7 +1026,7 @@ async function openManualFrameEditor(page, project) {
   await expect(page.locator('#project-kind')).toHaveValue('example:' + project);
 }
 
-test('a retired compute readback error leaves the current Bound results intact', async ({page}, info) => {
+test('a retired compute readback error leaves the current Bound results intact', {tag:'@desktop-only'}, async ({page}, info) => {
   await openManualFrameEditor(page, 'gpu_compute');
   const fixture = new URL('../../../scaffolding/examples/shader_compute/', import.meta.url);
   let zip = process.env.TOWER_TEST_COMPUTE_ZIP;
@@ -1097,7 +1087,7 @@ test('a retired compute readback error leaves the current Bound results intact',
   expect(await results('after')).toEqual(before);
 });
 
-test('a retired Bound frame cannot replace the edited draw in the same project', async ({page, browser}, info) => {
+test('a retired Bound frame cannot replace the edited draw in the same project', {tag:'@desktop-only'}, async ({page, browser}, info) => {
   async function openBound(tab) {
     await openManualFrameEditor(tab, 'gpu_vertex_color');
     await expectSelected(tab, 'gpu_vertex_color');
@@ -1123,17 +1113,11 @@ test('a retired Bound frame cannot replace the edited draw in the same project',
       const coldTrace = await tab.evaluate(() => ({requests:window.frameRequests, replies:window.frameReplies}));
       await info.attach('cold-trace.json', {body:JSON.stringify(coldTrace), contentType:'application/json'});
       expect(coldTrace.requests.map(r => r.source)).toEqual([edited, edited, edited]);
-      if (info.project.use.isMobile) {
-        const frame = await captureFrame(tab.locator('#graphics-canvas'));
-        expect([frame.width,frame.height]).toEqual([64,32]);
-        expect(createHash('sha256').update(frame.data).digest('hex')).toBe(swappedBoundDigest);
-      }
+      const frame = await captureFrame(tab.locator('#graphics-canvas'));
+      expect([frame.width,frame.height]).toEqual([64,32]);
+      expect(createHash('sha256').update(frame.data).digest('hex')).toBe(swappedBoundDigest);
       return control;
     } finally { await cold.close(); }
-  }
-  if (info.project.use.isMobile) {
-    await coldControl();
-    return;
   }
   // The control owns a fresh context with its own workers. Drain both
   // contexts before the test releases its browser, including on failure.
@@ -1222,15 +1206,11 @@ function checkFrameResources(reply, submissions, markers, returned) {
 const firstPacket = [3,0,0,0,17,0,0,0,0,0,0,0];
 const lastPacket = [0,0,0,0,0,0,0,0,34,0,0,0];
 
-// Present both frames on each viewport and worker transport. The packet bytes,
-// error offsets and resource lifetimes are independent of viewport dimensions.
-for (const {dedicated, desktop, mobile} of [
-  {dedicated:false, desktop:['one frame', 'two frames', 'first mismatch'],
-    mobile:['two frames', 'second mismatch', 'unfinished frame']},
-  {dedicated:true, desktop:['two frames'], mobile:['two frames', 'first mismatch']},
+for (const {dedicated, variants} of [
+  {dedicated:false, variants:['one frame', 'two frames', 'first mismatch', 'second mismatch', 'unfinished frame']},
+  {dedicated:true, variants:['two frames', 'first mismatch']},
 ]) {
-  test('frame readbacks · ' + (dedicated ? 'dedicated graphics' : 'execution backends'), async ({page}, info) => {
-    const variants = info.project.use.isMobile ? mobile : desktop;
+  test('frame readbacks · ' + (dedicated ? 'dedicated graphics' : 'execution backends'), {tag:dedicated ? '@desktop-only' : ['@desktop-only', onEveryCard]}, async ({page}, info) => {
     const fixture = await openFrameFixture(page, dedicated);
     const stockSource = await outputText(page,'editor');
     const stock = await savedProject(page);
@@ -1279,7 +1259,7 @@ for (const {dedicated, desktop, mobile} of [
   });
 }
 
-test('cancelling a two-frame Execute drains its worker and discards the last bitmap', async ({page},info) => {
+test('cancelling a two-frame Execute drains its worker and discards the last bitmap', {tag:'@desktop-only'}, async ({page},info) => {
   const source = await openFrameFixture(page);
   await changeSource(page,await outputText(page,'editor'),source);
   await observePendingDraw(page);

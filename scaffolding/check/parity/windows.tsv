@@ -49,7 +49,7 @@ check.sh: window_report builds as a web page	pages/window_report.wasm
 check.sh: screen_picture builds as a web page	pages/screen_picture.wasm
 check.sh: page.html, the page that loads them	pages/page.html
 check.sh: the program pages in Chrome, on the graphics card	pages/programs on every graphics card
-check.sh: graphics-projects.spec.mjs in Chrome, on the graphics card	website/graphics-projects on every graphics card
-check.sh: graphics_refusal.spec.mjs in Chrome, on the graphics card	website/graphics_refusal on every graphics card
-check.sh: gpu-timestamps.spec.mjs in Chrome, on the graphics card	website/gpu-timestamps on every graphics card
-check.sh: script-compute.spec.mjs in Chrome, on the graphics card	website/script-compute on every graphics card
+check.sh: graphics-projects.spec.mjs in Chrome, on the graphics card	website/graphics on every graphics card	the ones that draw with a card, all others on SwiftShader
+check.sh: graphics_refusal.spec.mjs in Chrome, on the graphics card	website/graphics on SwiftShader	it replaces the whole interface of WebGPU, so no card takes part
+check.sh: gpu-timestamps.spec.mjs in Chrome, on the graphics card	website/graphics on every graphics card
+check.sh: script-compute.spec.mjs in Chrome, on the graphics card	website/graphics on every graphics card

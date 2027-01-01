@@ -1,6 +1,7 @@
 // Playwright retains its native trace for failures, including secondary contexts.
 // Capture the displayed execution state while the test page is still available.
 import {test as base, expect} from '@playwright/test';
+import {sharedContext} from './shared-context.mjs';
 
 function displayedExecution() {
   const element = id => document.getElementById(id);
@@ -39,10 +40,7 @@ function displayedExecution() {
 // one with an animation, ends by the processor time that the check gives to the step.
 const quietLooks = process.env.TOWER_REQUIRE_BACKENDS === '1' ? 24 : 3, lookSeconds = 10, quietShare = 0.1;
 
-async function watch({browser}, use) {
-  const system = await browser.newBrowserCDPSession();
-  const processorTime = async () => (await system.send('SystemInfo.getProcessInfo')).processInfo
-    .reduce((sum, {cpuTime}) => sum + cpuTime, 0);
+async function watch({browser, processorTime}, use) {
   let before = 0, quiet = 0;
   const timer = setInterval(async () => {
     const now = await processorTime().catch(() => Infinity);
@@ -60,11 +58,16 @@ async function watch({browser}, use) {
   }, lookSeconds * 1000);
   await use();
   clearInterval(timer);
-  await system.detach().catch(() => {});
 }
 
 export const test = base.extend({
+  ...sharedContext,
   watch:[watch, {auto:true}],
+  // Seconds that the browser's processes have needed until now.
+  processorTime:[async ({browser}, use) => {
+    const system = await browser.newBrowserCDPSession();
+    await use(async () => (await system.send('SystemInfo.getProcessInfo')).processInfo.reduce((sum, {cpuTime}) => sum + cpuTime, 0));
+  }, {scope:'worker'}],
   // The page's own limits are for people. A late answer on a busy computer must not fail a test.
   browser:[async ({browser}, use) => {
     const open = browser.newContext.bind(browser);
@@ -75,8 +78,8 @@ export const test = base.extend({
     };
     await use(browser);
   }, {scope:'worker'}],
-  page:async ({page}, use, info) => {
-    const started = performance.now(), errors = [];
+  page:async ({page, processorTime}, use, info) => {
+    const started = performance.now(), before = await processorTime(), errors = [];
     function record(kind, detail) {
       if (errors.length === 32) errors.shift();
       errors.push({ms:Math.round(performance.now()-started), kind, detail:detail.slice(0,600)});
@@ -94,6 +97,9 @@ export const test = base.extend({
     try {
       await use(page);
     } finally {
+      // skip-reporter.mjs lists what each test has cost.
+      const seconds = await processorTime().catch(() => undefined) - before;
+      if (seconds >= 0) info.annotations.push({type:'processor time', description:seconds.toFixed(1)});
       if (info.status !== info.expectedStatus) {
         const display = page.isClosed() ? {closed:true} :
           await page.locator('html').evaluate(displayedExecution, undefined, {timeout:1500})

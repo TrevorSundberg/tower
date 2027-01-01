@@ -1,6 +1,8 @@
 import {test, expect} from './worker-lifecycle.mjs';
 
-test('the static playground establishes isolation and loads the threaded compiler', async ({page}) => {
+test.use({ownContext:true});
+
+test('the static playground establishes isolation and loads the threaded compiler', {tag:'@desktop-only'}, async ({page}) => {
   const errors = [];
   const requests = [];
   page.on('pageerror', error => errors.push(error.message));

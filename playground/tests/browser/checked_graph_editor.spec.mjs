@@ -127,12 +127,9 @@ async function checked(page,reply,{displayedMarks} = {}) {
   expect(r).toMatchObject({version:2,backend:'graph',input:reply.id,revision:stream.sourceRevision});
   expect(stream).toMatchObject({version:2,newSteps:r.reexecuted,reusedSteps:r.reused,
     recorderDispatches:r.recorderDispatches,recorderRowsChecked:r.recorderRowsChecked});
-  for (const c of stream.outputChanges) {
-    const write = r.writes.find(w => w.occurrence === c.occurrence);
-    expect(write).toMatchObject({stream:c.stream ?? 1,span:c.site});
-    expect(write.offset).toBeLessThanOrEqual(c.outputStart);
-    expect(c.outputEnd).toBeLessThanOrEqual(write.offset+write.length);
-  }
+  const changes = stream.outputChanges.map(change => ({change,write:r.writes.find(w => w.occurrence === change.occurrence)}));
+  expect(changes.map(({write}) => write)).toMatchObject(changes.map(({change}) => ({stream:change.stream ?? 1,span:change.site})));
+  expect(changes.filter(({change,write}) => !(write.offset <= change.outputStart && change.outputEnd <= write.offset+write.length))).toEqual([]);
   const coordinates = span => span.start+'-'+span.end;
   const rows = reply.trace.rows.map(row => row.span).filter(s => s?.file === reply.entry && s.start < s.end);
   const painted = await page.getByRole('textbox',{name:'Tower source'}).evaluate(el => {
@@ -437,19 +434,15 @@ async function checkFilter(page,info,name,edits) {
       expect(writes).toHaveLength(earlier.length);
       const reclaimed = earlier.some(write => retiredIds.has(write.occurrence));
       const rows = reclaimed ? (await opcodeTables(page,reply.opcodeReceipt,reply.opcodeReceipt.idRange)).rows : [];
-      for (const [i,write] of earlier.entries()) {
-        if (!retiredIds.has(write.occurrence)) {
-          expect(writes[i]).toEqual(write);
-          continue;
-        }
-        const occurrence = writes[i].occurrence;
-        expect(writes[i]).toEqual({...write,occurrence});
-        expect(occurrence).toBeGreaterThan(write.occurrence);
-        expect(rows[write.occurrence-1]).toMatchObject({free:true,active:false});
-        expect(rows[occurrence-1]).toMatchObject({id:occurrence,active:true,source:write.span});
-      }
+      expect(writes).toEqual(earlier.map((write,i) =>
+        retiredIds.has(write.occurrence) ? {...write,occurrence:writes[i].occurrence} : write));
+      const recreated = earlier.map(({occurrence,span},i) => ({old:occurrence,id:writes[i].occurrence,span}))
+        .filter(({old}) => retiredIds.has(old));
+      expect(recreated.filter(({old,id}) => !(id > old))).toEqual([]);
+      expect(recreated.map(({old}) => rows[old-1])).toMatchObject(recreated.map(() => ({free:true,active:false})));
+      expect(recreated.map(({id}) => rows[id-1])).toMatchObject(recreated.map(({id,span}) => ({id,active:true,source:span})));
     }
-    for (const write of writes) expect(retiredIds.has(write.occurrence)).toBe(false);
+    expect(writes.filter(write => retiredIds.has(write.occurrence))).toEqual([]);
     writesByInput.set(stdin,writes);
     if (retired) {
       const oldWrites = previous.opcodeReceipt.writes;

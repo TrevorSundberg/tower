@@ -55,7 +55,7 @@ test('C is optional, ordered, highlighted, downloadable and obeys shared options
   await expect(page.locator('#preserve-comments')).not.toBeChecked();
 });
 
-test('increment comments survive C downloads and remain visible when scrolled into view',async({page})=>{
+test('increment comments survive C downloads and remain visible when scrolled into view',{tag:'@mobile-only'},async({page})=>{
   await page.addInitScript(()=>{
     localStorage.setItem('tower-build-targets-v3',JSON.stringify({wasm:true,c:true}));
     localStorage.setItem('tower-optimize-v1','false');
