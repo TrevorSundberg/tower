@@ -637,7 +637,7 @@ fn driver_policies_browser(compiler: u8*): void {
         cursor += strlen(part);
     }
     var inputs: u8*[8] = { "driver\\ browser.html:", "driver\\ browser.tower", "driver\\ shell.html", "driver\\ pre.js",
-        "driver\\ post.js", "library/js/bridge.mjs", "library/js/await.mjs", "runtime-wasm32.ll" };
+        "driver\\ post.js", "library/js/bridge.mjs", "library/js/await.mjs", "wasm32-unknown-unknown-runtime.o" };
     foreach (var input in &inputs) { driver_test_read(depfile, input, false); }
 
     var invalid: u8*[2] = { "<main></main>", "{{{ SCRIPT }}}{{{ SCRIPT }}}" };
