@@ -615,6 +615,20 @@ fn driver_test_runtimes(compiler: u8*): void {
     }
 }
 
+// A compiler that ends leaves its memory to the system. With TOWER_CHECK_CLOSE, which the check gives
+// to every step, it gives back everything itself: host/driver_entry.tower.
+fn driver_test_closing(compiler: u8*, closes: bool): void {
+    var source = "driver closing.tower"; var program = "import tower;\nprint(42);\n";
+    driver_check(driver_write_file(source, program, strlen(program)), source);
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    var words: u8*[7] = {compiler, source, "--timings", "--emit", "llvm", "-o", "driver closing.ll"};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    driver_check(driver_test_capture(&args) == 0, "a compiler that ends");
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    driver_check(driver_read_file("driver stderr.txt", &out) && strstr(out.data, "\"total\":") != null, "its timings");
+    driver_check((strstr(out.data, "\"close\":") != null) == closes, closes ? "gives back everything" : "leaves it to the system");
+}
+
 // An import looks beside its own file before it looks in the library. --depfile-missing names that
 // place too, so a build notices when a file appears there and hides the one from the library.
 fn driver_test_hidden_module(compiler: u8*): void {
@@ -788,6 +802,7 @@ fn driver_test_run(argc: i32, argv: u8**): i32 {
         return 0;
     }
     if argc == 3 && driver_same(argv[1], "--async") { driver_test_async(argv[2]); return 0; }
+    if argc == 4 && driver_same(argv[1], "--closing") { driver_test_closing(argv[2], driver_same(argv[3], "all")); return 0; }
     // Only the native Linux registration has a third, independent working directory.
     var split_copies = argc == 6 && driver_same(argv[5], "--copies-in-units");
     if (argc == 3 || argc == 5 || split_copies) && driver_same(argv[1], "--stronghold-profile") {

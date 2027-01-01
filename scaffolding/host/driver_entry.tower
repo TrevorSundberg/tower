@@ -213,13 +213,22 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
     var result: i32 = 1;
     if located {
         var request: DriverRequest;
+        // The system takes the memory of a program that ends, which is faster. With this variable the
+        // compiler gives back everything itself, and aborts if somebody still holds a part of a program.
+        // The check sets it for every step. And --run waits for a program that wants the memory.
+        var closes = options.run || getenv("TOWER_CHECK_CLOSE") != null;
         if driver_request_open(&request, options, resources.data) {
             request.own_system = own_system;
+            request.closes = closes;
             result = driver_compile(options, resources.data, timing, &request);
         } else {
             driver_error("", driver_request_error(&request));
         }
-        driver_request_close(&request);
+        if closes {
+            var started = driver_clock();
+            driver_request_close(&request);
+            if options.timings { driver_timing_value(timing, "close", driver_clock() - started); }
+        }
     } else {
         driver_error("Cannot locate compiler resources", "");
     }

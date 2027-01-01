@@ -893,6 +893,7 @@ export fn driver_compile(options: DriverOptions*, resources: u8*, timing: Driver
     state.request = request;
     state.timing = timing;
     var result = options.test_mode == DriverTestMode.Run ? driver_compile_tests(&state) : driver_compile_run(&state);
+    if !request.closes { return result; }
     driver_execution_close(&state.execution);
     if state.backend != null {
         backend_close(state.backend);

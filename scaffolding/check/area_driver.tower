@@ -109,6 +109,9 @@ fn driver_program(check: Check*): void {
     program(check, "storage/runtime-abi", "storage/runtime-abi core/memory core/utf8 core/bytes");
     driver_mode(check, "command line", "{tower} {build}/core/runtime-bind{exe} {build}/storage/runtime-abi{exe}");
     driver_mode(check, "async functions", "--async {tower}");
+    driver_mode(check, "all memory is given back", "--closing {tower} all");
+    step(check, {name: "driver/memory is left to the system", run: "{build}/driver/checks{exe} --closing {tower} none",
+        with: "TOWER_CHECK_CLOSE", shows: "Driver checks passed", ..default});
     set(check, "shelves", "{scaffolding}/examples/proofs/stronghold_access");
     driver_mode(check, "Stronghold", "--stronghold-profile {tower} {shelves}/dependent.tower {shelves}/can_transfer.tower");
     driver_mode(check, "Stronghold references", "--stronghold-references {tower} {shelves}/held.tower {shelves}/can_transfer.tower");

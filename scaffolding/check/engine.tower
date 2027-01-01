@@ -188,6 +188,8 @@ fn open_environment(engine: Engine*): void {
     var line: TextBuilder = default; defer line.dispose();
     line.text("PATH=").text(engine.path);
     if !engine.environment.change(line.span()) { no_memory(); }
+    // A compiler then gives back all its memory, and stops if somebody in it still holds something: host/driver_entry.tower.
+    if !engine.environment.change("TOWER_CHECK_CLOSE=1") { no_memory(); }
 }
 
 // What curl and npm need to know about the network of this computer. Windows takes names in small
