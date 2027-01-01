@@ -3272,12 +3272,39 @@ in the owner suite. `open` has no credited equivalent.
   When a minimum resolves, padding can leave negative inner space even
   though the border box stays nonnegative. Check callback arguments,
   cached visits and overflow as well as dimensions.
-- [ ] Resolve mixed per-node percentage-height policies. On the
-  9,216-layout four-node comparison, the number of differing layouts
-  fell from 3,118 to 2,646. Equal point bounds now resolve the tile
-  height. The remaining cases include stale layout notifications,
-  overflow, height and visit differences. Include hidden overflow,
-  explicit bases and alignment in every replay.
+- [x] Compare percentage-height policies independently on the root,
+  panel and tile with [mixed_heights](../scaffolding/tests/flexbox/mixed_heights.tower).
+  The 1,536 histories cover automatic and explicit heights, matching
+  limits, clipping, stretch and one repeated layout. Both x64 modes
+  match all 9,216 layouts, 36,864 node checks and 28,456 reference
+  visits. The previous library differed on 2,646 layouts.
+- [x] Resize the main axis, then edit an item's basis with
+  [basis_offers](../scaffolding/tests/flexbox/basis_offers.tower).
+  Each x64 mode matches 6,144 histories, 43,008 layouts and 172,032
+  node checks including the state before relayout after the edit.
+  Keep the initial contribution for a non-web item when the main
+  size becomes definite. A positive width cap can supply an earlier
+  limit, including on the first pass through a nested row. The
+  second half sets the root size explicitly. A capped column can
+  constrain measurement without resolving the percentage basis.
+  With both WebFlexBasis and FlexIndefinitePercentHeight off the
+  10-point child stays at 10 as the column changes from automatic
+  height to 80. A real child edit releases its cached basis.
+- [x] In [intrinsic_rows](../scaffolding/tests/flexbox/intrinsic_rows.tower),
+  compare the width contribution, placement, node flags, visit order and
+  cache counters of rows nested in rows and columns. Run `--auto` and
+  `--fixed` with 1,536 histories each. Both x64 modes match on all
+  21,504 layouts, 118,272 node observations and 138,248 reference visits.
+  A fixed-size measurement can return after bounding both dimensions.
+  An intrinsic row can instead need to distribute against its own
+  minimum or maximum before its owner knows the final width.
+- [x] Resize a 50% maximum against 120 then 60 points under a 40-point
+  minimum. The first row measures 56 and the next one measures 30.
+  Its children still use the 40-point line budget in the second layout.
+- [ ] Extend the intrinsic row histories to simultaneous axis changes,
+  percentage margins, wrap changes and measured children. Replay the
+  previously matched absolute-grid histories when changing how a row
+  uses its minimum during a measurement.
 - [ ] Extend baseline readers to other nested lines. Check
   child-list changes and callbacks with overlapping ownership. Proving
   the absence of external readers and discovering
@@ -3455,7 +3482,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 352 library tests, the 282 checks in the
+Run the 362 library tests, the 282 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
@@ -3463,13 +3490,13 @@ eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 94 lifecycle tests, 38 distribution tests, 96 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 718 declarations with one and
+compiler's semantic memory budget. CTest runs these 728 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 125 layout checks
-  and 297 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+  and 307 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 153 style, configuration and event checks
   and 143 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
@@ -4133,7 +4160,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -4152,6 +4179,24 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
+  for name in mixed_heights basis_offers intrinsic_rows; do
+    wrap=()
+    if [ "$name" != basis_offers ]; then
+      wrap=(-Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE)
+    fi
+    clang++-19 -fuse-ld=lld "${flags[@]}" "${wrap[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
+    cases=(default)
+    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed); fi
+    for selection in "${cases[@]}"; do
+      args=()
+      if [ "$selection" != default ]; then args=("$selection"); fi
+      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "${args[@]}" || exit 1
+      rc=0
+      log="$out/$name-$selection-negative-$mode.log"
+      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "${args[@]}" --wrong > "$log" || rc=$?
+      test "$rc" = 1 && grep -Eq '^TOTAL .* failures=1( |$)' "$log" || exit 1
+    done
+  done
   for name in nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights; do
     wrap=()
     check='^TOTAL mixed histories=4608 failures=1$'

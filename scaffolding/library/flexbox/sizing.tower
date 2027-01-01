@@ -580,7 +580,7 @@ fn flex_width_conflict(style: FlexStyle*, width: f32): bool {
 // A web row can derive its width from the content of flexible
 // items before distributing from their actual bases. All items on
 // the line must agree on which sizing rule is in effect.
-fn flex_content_row(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*): bool {
+fn flex_content_row(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, owner_width: f32): bool {
     if !flow.row || (flow.main == flow.main && !flow.content_main) || !flex_web_basis(tree, parent) { return false; }
     var policy = flex_errata(tree, parent);
     // A finite stretch offer already populates flow.main. Without
@@ -588,7 +588,7 @@ fn flex_content_row(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*): bool {
     if parent.config != null && parent.config.web_defaults &&
         (policy & FlexPreserveRowWidth) != 0 { return false; }
     var limit = flow.measure_limit.width;
-    if flex_width_conflict(&parent.style, limit) { return false; }
+    if flex_width_conflict(&parent.style, owner_width) { return false; }
     // A snapshot decides whether to take contributions from its stored
     // count. Conflicting bounds still come from the live layout children.
     var flatten = flex_unflattened(tree, parent);

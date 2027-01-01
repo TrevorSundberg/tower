@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: MIT
+// A main size can become definite without a style edit on the item.
+// The trailing sibling makes retained contributions directly observable.
+import tower;
+import oracle;
+import trees;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+fn stale_basis(key: u32, detail: bool, wrong: bool): Comparison {
+    var set_main = key >= 3072;
+    var pool: FlexNode[4];
+    var native: ReferenceNode*[5] = default;
+    var tree = flex_tree(&pool[0], countof(pool));
+    tree.scale = 0;
+    tree.web_basis = (key & 4) != 0;
+    if (key & 8) != 0 { tree.errata &= ~FlexIndefinitePercentHeight; }
+    var host = flex_edit(&tree, flex_add(&tree, 0));
+    host.axis = convert(FlexAxis, key % 4);
+    var row = host.axis == FlexAxis.Row || host.axis == FlexAxis.RowReverse;
+    if (key & 16) != 0 { host.items = FlexAlign.Start; }
+    var item = flex_edit(&tree, flex_add(&tree, 1));
+    if (key & 32) != 0 {
+        if row { item.width = flex_points(23); }
+        else { item.height = flex_points(23); }
+    }
+    if (key & 64) != 0 {
+        var child = flex_edit(&tree, flex_add(&tree, 2));
+        child.height = flex_points(11);
+        child.width = flex_points(11);
+    }
+    if (key & 128) != 0 {
+        flex_set(&item.padding, FlexEdge.All, flex_points(2));
+    }
+    if (key & 256) != 0 {
+        if row { host.max_width = flex_points(83); }
+        else { host.max_height = flex_points(83); }
+    }
+    var choice = key % 3072 / 512;
+    if choice == 0 { item.basis = flex_points(0); }
+    if choice == 1 { item.basis = flex_points(36); }
+    if choice == 2 { item.basis = flex_percent(30); }
+    if choice == 3 { item.basis = flex_points(6); item.grow = 1; }
+    if choice == 4 { item.basis = flex_points(36); item.shrink = 1; }
+    var tail = flex_edit(&tree, flex_add(&tree, 1));
+    tail.width = flex_points(7);
+    tail.height = flex_points(7);
+    var cfg = oracle_open(&tree, &native[0], countof(native));
+    defer oracle_close(cfg, &native[0]);
+    var c: Comparison = {name: "basis-offer", seed: convert(usize, key + 1), verbose: detail, ..default};
+    for (var step: usize = 0; step < 7; step++) {
+        var length: f32 = step == 0 || step == 5 ? FlexUndefined : step == 3 ? 19 : 76;
+        var offer: FlexSize = {width: row ? length : 100, height: row ? 100 : length};
+        // In the second half set the size on the root itself. An
+        // external offer alone can leave its capped height indefinite.
+        if set_main && (step == 1 || step == 3 || step == 4) {
+            flex_set_dimension(&tree, 1, row ? FlexDimension.Width : FlexDimension.Height, flex_points(length));
+            if row { YGNodeStyleSetWidth(native[1], length); }
+            else { YGNodeStyleSetHeight(native[1], length); }
+        }
+        if step == 6 {
+            flex_set_dimension(&tree, 2, FlexDimension.Basis, flex_points(31));
+            YGNodeStyleSetFlexBasis(native[2], 31);
+            var dirty = pool[1].dirty;
+            if wrong { pool[1].dirty = !dirty; }
+            compare_nodes(&tree, &native[0], &c, false);
+            if wrong { pool[1].dirty = dirty; }
+        }
+        compare_tree(&tree, &native[0], &c, offer, FlexDirection.Ltr);
+        if detail {
+            printf("ITEM %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n",
+                c.name, c.seed, step, 2, "extent", bits(u32, row ? pool[1].layout.raw.width : pool[1].layout.raw.height),
+                bits(u32, row ? YGNodeLayoutGetRawWidth(native[2]) : YGNodeLayoutGetRawHeight(native[2])));
+        }
+    }
+    if c.visits != tree.count * 8 { trap("basis observations", 0); }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var detail = argc == 2 && !wrong;
+    var first: u32 = detail ? seed_value(argv[1]) : 1;
+    var last: u32 = detail ? first : 6144;
+    if argc > 2 || first == 0 || last > 6144 { return 2; }
+    var failed: usize = 0;
+    var observations: usize = 0;
+    for (var i = first; i <= last; i++) {
+        var c = stale_basis(i - 1, detail, wrong && i == first);
+        observations += c.visits;
+        if c.errors > 0 { failed++; }
+    }
+    var n = convert(usize, last - first + 1);
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s=%u\n",
+        "basis-offer", n, n * 7, observations, "failures", convert(u32, failed), 0);
+    return failed == 0 ? 0 : 1;
+}

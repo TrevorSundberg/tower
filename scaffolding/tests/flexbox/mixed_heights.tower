@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+// Vary root, panel and tile percentage policies independently.
+import tower;
+import ..library.flexbox.config;
+import oracle;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeStyleSetHeightAuto(node: ReferenceNode*): void;
+
+struct HeightCounts {
+    layouts: usize;
+    nodes: usize;
+    visits: usize;
+    failed: usize;
+}
+
+extern fn YGNodeSetConfig(node: ReferenceNode*, config: ReferenceConfig*): void;
+
+fn mixed_heights(seed: usize, counts: HeightCounts*, wrong: bool, detail: bool): void {
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.errata &= ~FlexIndefinitePercentHeight;
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.width = flex_points(100);
+    if seed / 8 % 2 != 0 { root.axis = FlexAxis.Row; }
+    if seed / 16 % 2 != 0 { root.items = FlexAlign.Start; }
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    if seed / 32 % 2 != 0 { panel.axis = FlexAxis.Row; }
+    if seed / 64 % 2 != 0 { panel.overflow = FlexOverflow.Hidden; }
+    if seed / 128 % 2 != 0 { panel.basis = flex_points(48); }
+    var shape = seed / 256;
+    if shape == 0 || shape == 3 {
+        panel.min_height = flex_points(48);
+        panel.max_height = flex_points(48);
+    }
+    if shape == 1 || shape == 4 { panel.height = flex_points(48); }
+    if shape >= 3 { root.max_height = flex_points(71); }
+    var tile = flex_edit(&tree, flex_add(&tree, 2));
+    tile.width = flex_points(20);
+    tile.height = flex_percent(50);
+    var leaf = flex_edit(&tree, flex_add(&tree, 3));
+    leaf.width = flex_points(8);
+    leaf.height = flex_points(10);
+    var legacy = flex_config();
+    var other = YGConfigNew();
+    defer YGConfigFree(other);
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    for (var id: usize = 1; id <= 3; id++) {
+        if (seed & (1 << (id - 1))) == 0 { continue; }
+        if !flex_set_config(&tree, id, &legacy) { trap("config", 0); }
+        YGNodeSetConfig(refs[id], other);
+    }
+    var own: Observed = default;
+    var remote: Observed = default;
+    var hook: VisitHook = {log: &remote, ..default};
+    YGConfigSetContext(cfg, &hook);
+    YGConfigSetContext(other, &hook);
+    defer YGConfigSetContext(other, null);
+    defer YGConfigSetContext(cfg, null);
+    var listener: FlexListener = default;
+    var events = flex_events(&listener, 1);
+    if !flex_listen(&events, bits(usize, &own), capture) { trap("listener", 0); }
+    tree.events = &events;
+
+    // Auto, exact, clean repeat, half height, restore, auto.
+    for (var pass: usize = 0; pass < 6; pass++) {
+        if pass == 1 || pass == 3 || pass == 4 {
+            var h: f32 = pass == 3 ? 40 : 80;
+            flex_set_dimension(&tree, 1, FlexDimension.Height, flex_points(h));
+            YGNodeStyleSetHeight(refs[1], h);
+        } else if pass == 5 {
+            flex_set_dimension(&tree, 1, FlexDimension.Height, flex_auto());
+            YGNodeStyleSetHeightAuto(refs[1]);
+        }
+        own = default;
+        remote = {refs: &refs[0], nodes: tree.count, ..default};
+        var c: Comparison = {name: "mixed", seed: seed, pass: pass, verbose: detail, ..default};
+        var ev = c;
+        var failures: VisitFailures = default;
+        flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        YGNodeCalculateLayout(refs[1], FlexUndefined, FlexUndefined, 1);
+        if wrong && pass == 2 { own.visits[0] ^= 1; }
+        compare_nodes(&tree, &refs[0], &c, true);
+        inspect_events(&ev, &own, &remote, &failures, detail);
+        if c.visits != tree.count || remote.count == 0 || own.count == 0 { trap("missing observation", 0); }
+        var different = c.errors != 0 || ev.errors != 0;
+        if detail || different {
+            printf("PAIR %s %zu %zu %zu %s %u %u\n",
+                "mixed", seed, pass, c.errors, "events", convert(u32, ev.errors), convert(u32, remote.count));
+        }
+        counts.layouts++;
+        counts.nodes += c.visits;
+        counts.visits += remote.count;
+        if different { counts.failed++; }
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var counts: HeightCounts = default;
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var detail = argc == 2 && strcmp(argv[1], "--detail") == 0;
+    if argc != 1 && !wrong && !detail { return 2; }
+    var n: usize = detail ? 1 : 256 * 6;
+    for (var key: usize = 0; key < n; key++) { mixed_heights(key, &counts, wrong && key == 0, detail); }
+    printf("TOTAL %s layouts=%zu nodes=%zu visits=%zu %s failures=%u wrong=%u\n",
+        "mixed", counts.layouts, counts.nodes, counts.visits,
+        "pairs", convert(u32, counts.failed), wrong ? 1 : 0);
+    return counts.failed == 0 ? 0 : 1;
+}
