@@ -110,7 +110,9 @@ fn runtime_libraries(check: Check*): void {
     set(check, "printing", "{printing} guest_runtime_float_to_integer tower_strict_float_to_integer");
     set(check, "printing", "{printing} --declare guest_runtime_output tower_print guest_runtime_print tower_print");
     runtime_unit(check, "core/print", "compiler/units/runtime_{os-family}_library.tower", "{printing} --exports bound");
-    archive(check, "core/memory", "core/allocate core/trap core/output core/output-values core/print core/host");
+    // The driver looks at the characters of a file that it reads.
+    unit(check, "core/utf8", "compiler/utf8.tower");
+    archive(check, "core/memory", "core/allocate core/trap core/output core/output-values core/print core/host core/utf8");
 
     set(check, "all-memory", "guest_runtime_allocate tower_allocate guest_runtime_reallocate tower_reallocate");
     set(check, "all-memory", "{all-memory} guest_runtime_deallocate tower_deallocate guest_runtime_trap tower_trap");
@@ -146,7 +148,6 @@ fn runtime_libraries(check: Check*): void {
 }
 
 fn compiler_libraries(check: Check*): void {
-    unit(check, "core/utf8", "compiler/utf8.tower");
     unit(check, "core/bytes", "library/bytes.tower");
     unit(check, "core/entity-store", "compiler/units/entities.tower");
     unit(check, "core/entity-lifecycle", "host/entity_lifecycle.tower");

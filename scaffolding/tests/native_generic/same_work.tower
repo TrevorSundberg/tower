@@ -4,9 +4,9 @@ import ..library.byte_span;
 import ..library.bytes;
 import ..library.bytes_types;
 import ..library.file_system;
-import ..library.libc;
 import ..library.program;
 import ..library.text_builder;
+import ..library.vector;
 
 // Compares what two runs of check.tower had to do, by what they printed:
 //
@@ -30,7 +30,7 @@ fn read_printed(file: Printed*, name: u8*, receipt: u8*): bool {
 fn printed_text(file: Printed*): ByteSpan { return {data: file.text.data, length: file.text.length}; }
 fn complain(name: u8*, what: ByteSpan): void {
     var line: TextBuilder = default; defer line.dispose();
-    puts(line.text(name).text(": ").text(what).c_text() ?? name);
+    program_print(line.text(name).text(": ").text(what).c_text() ?? name);
 }
 
 // The part that counts of the `index`th line that begins with the text. Empty if there is none.
@@ -47,20 +47,28 @@ fn work_line(file: Printed*, start: u8*, index: usize): ByteSpan {
     return default;
 }
 
-export fn main(argc: i32, argv: u8**): i32 {
-    var count = convert(usize, argc);
-    var second: usize = 1;
-    while second < count && strcmp(argv[second], "--") != 0 { second++; }
+fn same_work(): i32 {
+    // The words after the program's name, which stay until it ends.
+    var words: vector(u8*) = default; defer vector_dispose(&words);
+    loop {
+        var word: ByteBuffer = default;
+        if !program_argument(words.length, &word) { break; }
+        if !vector_push(&words, word.data) { return 2; }
+    }
+    var argv = words.data;
+    var count = words.length;
+    var second: usize = 0;
+    while second < count && !span_equal(argv[second], "--") { second++; }
     second++;
     // As many words on both sides, and at least one LINE.
-    if second < 5 || count - second != second - 2 { puts("Usage: same_work FILE RECEIPT LINE... -- FILE RECEIPT LINE..."); return 2; }
+    if second < 4 || count - second != second - 1 { program_print("Usage: same_work FILE RECEIPT LINE... -- FILE RECEIPT LINE..."); return 2; }
     var left: Printed = default; var right: Printed = default;
     defer { bytes_dispose(&left.text); bytes_dispose(&right.text); }
-    if !read_printed(&left, argv[1], argv[2]) || !read_printed(&right, argv[second], argv[second + 1]) { return 1; }
-    for (var i: usize = 3; i < second - 1; i++) {
+    if !read_printed(&left, argv[0], argv[1]) || !read_printed(&right, argv[second], argv[second + 1]) { return 1; }
+    for (var i: usize = 2; i < second - 1; i++) {
         for (var index: usize = 0; ; index++) {
             var a = work_line(&left, argv[i], index);
-            var b = work_line(&right, argv[second + i - 1], index);
+            var b = work_line(&right, argv[second + i], index);
             if a.length == 0 && b.length == 0 && index != 0 { break; }
             if a.length != 0 && span_equal(a, b) { continue; }
             complain(left.name, a);
@@ -70,3 +78,5 @@ export fn main(argc: i32, argv: u8**): i32 {
     }
     return 0;
 }
+
+program_exit(same_work());
