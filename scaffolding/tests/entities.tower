@@ -2,8 +2,8 @@ import .library.entities;
 import .library.entity_types;
 import tower;
 import .host.memory;
+import entity_storage_finalizer;
 
-// Compose after entities.tower; the host supplies the optional lifecycle bridge.
 var world = entity_store_create();
 var type = entity_create(world);
 print(entity_register(type, sizeof(i32), alignof(i32), 0));

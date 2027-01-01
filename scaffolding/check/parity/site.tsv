@@ -6,9 +6,53 @@ bytecode.test.mjs: *	node/bytecode
 c-source.test.mjs: *	node/c-source
 comparison.test.mjs: *	node/comparison
 compiler-bytes.test.mjs: *	node/compiler-bytes
-compiler-entities.test.mjs: *	node/compiler-entities
-compiler-entity-matrix.test.mjs: *	node/compiler-entity-matrix
-compiler-semantics.test.mjs: *	node/compiler-semantics
+compiler-entities.test.mjs: the browser compiler exposes its real Tower entity store and component query index	node/compiler-entities
+compiler-entities.test.mjs: the shared entity library runs under both interpreter layouts and LLVM	execution/every form of entities, 4 byte pointers
+compiler-entities.test.mjs: the shared entity library runs under both interpreter layouts and LLVM	execution/every form of entities, 8 byte pointers
+compiler-entities.test.mjs: the shared entity library runs under both interpreter layouts and LLVM	execution/entities as machine code
+compiler-entities.test.mjs: the shared entity library runs under both interpreter layouts and LLVM	node/compiled-programs
+compiler-entities.test.mjs: world views defer reclamation and registries reclaim program-owned types	execution/every form of storage, 4 byte pointers
+compiler-entities.test.mjs: world views defer reclamation and registries reclaim program-owned types	execution/every form of storage, 8 byte pointers
+compiler-entities.test.mjs: world views defer reclamation and registries reclaim program-owned types	execution/storage as machine code
+compiler-entities.test.mjs: world views defer reclamation and registries reclaim program-owned types	node/compiled-programs
+compiler-entity-matrix.test.mjs: Tower entity_storage_matrix agrees across graph, fast, LLVM and Foundation text	execution/every form of storage, 4 byte pointers
+compiler-entity-matrix.test.mjs: Tower entity_storage_matrix agrees across graph, fast, LLVM and Foundation text	execution/every form of storage, 8 byte pointers
+compiler-entity-matrix.test.mjs: Tower entity_storage_matrix agrees across graph, fast, LLVM and Foundation text	execution/storage as machine code
+compiler-entity-matrix.test.mjs: Tower entity_storage_matrix agrees across graph, fast, LLVM and Foundation text	node/compiled-programs
+compiler-semantics.test.mjs: Tower semantic compiler preserves layouts, bindings, templates, and Foundation round trips	node/compiler-semantics
+compiler-semantics.test.mjs: Tower semantic diagnostics agree between interpreter and LLVM entry points	node/compiler-semantics
+compiler-semantics.test.mjs: Tower-generated deep layout dependencies compile without recursive traversal	node/compiler-semantics
+compiler-semantics.test.mjs: Tower control-flow parser rejects incomplete and unbraced bodies	node/compiler-semantics
+compiler-semantics.test.mjs: Tower language_control agrees across graph, fast, LLVM and Foundation text	node/compiler-semantics
+compiler-semantics.test.mjs: Tower work_schedule_matrix agrees across graph, fast, LLVM and Foundation text	execution/every form of storage, 4 byte pointers
+compiler-semantics.test.mjs: Tower work_schedule_matrix agrees across graph, fast, LLVM and Foundation text	execution/every form of storage, 8 byte pointers
+compiler-semantics.test.mjs: Tower work_schedule_matrix agrees across graph, fast, LLVM and Foundation text	execution/storage as machine code
+compiler-semantics.test.mjs: Tower work_schedule_matrix agrees across graph, fast, LLVM and Foundation text	node/compiled-programs
+compiler-semantics.test.mjs: Tower language_collections agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 4 byte pointers
+compiler-semantics.test.mjs: Tower language_collections agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 8 byte pointers
+compiler-semantics.test.mjs: Tower language_collections agrees across graph, fast, LLVM and Foundation text	execution/language as machine code
+compiler-semantics.test.mjs: Tower language_collections agrees across graph, fast, LLVM and Foundation text	node/compiled-programs
+compiler-semantics.test.mjs: Tower language_enums agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 4 byte pointers
+compiler-semantics.test.mjs: Tower language_enums agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 8 byte pointers
+compiler-semantics.test.mjs: Tower language_enums agrees across graph, fast, LLVM and Foundation text	execution/language as machine code
+compiler-semantics.test.mjs: Tower language_enums agrees across graph, fast, LLVM and Foundation text	node/compiled-programs
+compiler-semantics.test.mjs: Tower compiler_batch agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 4 byte pointers
+compiler-semantics.test.mjs: Tower compiler_batch agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 8 byte pointers
+compiler-semantics.test.mjs: Tower compiler_batch agrees across graph, fast, LLVM and Foundation text	execution/language as machine code
+compiler-semantics.test.mjs: Tower compiler_batch agrees across graph, fast, LLVM and Foundation text	node/compiled-programs
+compiler-semantics.test.mjs: Tower backend_popcount agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 4 byte pointers
+compiler-semantics.test.mjs: Tower backend_popcount agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 8 byte pointers
+compiler-semantics.test.mjs: Tower backend_popcount agrees across graph, fast, LLVM and Foundation text	execution/language as machine code
+compiler-semantics.test.mjs: Tower backend_popcount agrees across graph, fast, LLVM and Foundation text	node/compiled-programs
+compiler-semantics.test.mjs: Tower backend_stack agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 4 byte pointers
+compiler-semantics.test.mjs: Tower backend_stack agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 8 byte pointers
+compiler-semantics.test.mjs: Tower backend_stack agrees across graph, fast, LLVM and Foundation text	execution/language as machine code
+compiler-semantics.test.mjs: Tower backend_stack agrees across graph, fast, LLVM and Foundation text	node/compiled-programs
+compiler-semantics.test.mjs: Tower backend_import_constants agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 4 byte pointers
+compiler-semantics.test.mjs: Tower backend_import_constants agrees across graph, fast, LLVM and Foundation text	execution/every form of language, 8 byte pointers
+compiler-semantics.test.mjs: Tower backend_import_constants agrees across graph, fast, LLVM and Foundation text	execution/language as machine code
+compiler-semantics.test.mjs: Tower backend_import_constants agrees across graph, fast, LLVM and Foundation text	node/compiled-programs
+compiler-semantics.test.mjs: Tower backend_popcount agrees across graph, fast, LLVM and Foundation text	execution/bits are counted with one instruction
 compiler-threads.test.mjs: *	node/compiler-threads
 compiler-utf8.test.mjs: *	node/compiler-utf8
 compiler-workers.test.mjs: *	node/compiler-workers
@@ -43,7 +87,34 @@ module-path-names.test.mjs: *	node/module-path-names
 module-resolution.test.mjs: *	node/module-resolution
 module-scopes.test.mjs: *	node/module-scopes
 native-opcode-guest.test.mjs: *	node/native-opcode-guest
-operators.test.mjs: *	node/operators
+operators.test.mjs: operators preserve values, grouping and effects through Foundation	node/operators
+operators.test.mjs: operators agree with LLVM/Wasm	node/operators
+operators.test.mjs: null_operators preserve values, grouping and effects through Foundation	execution/every form of language, 4 byte pointers
+operators.test.mjs: null_operators preserve values, grouping and effects through Foundation	execution/every form of language, 8 byte pointers
+operators.test.mjs: null_operators agree with LLVM/Wasm	node/compiled-programs
+operators.test.mjs: byte_literals preserve values, grouping and effects through Foundation	execution/every form of language, 4 byte pointers
+operators.test.mjs: byte_literals preserve values, grouping and effects through Foundation	execution/every form of language, 8 byte pointers
+operators.test.mjs: byte_literals agree with LLVM/Wasm	node/compiled-programs
+operators.test.mjs: implicit_conversions preserve values, grouping and effects through Foundation	execution/every form of language, 4 byte pointers
+operators.test.mjs: implicit_conversions preserve values, grouping and effects through Foundation	execution/every form of language, 8 byte pointers
+operators.test.mjs: implicit_conversions agree with LLVM/Wasm	node/compiled-programs
+operators.test.mjs: statement_forms preserve values, grouping and effects through Foundation	execution/every form of statement_forms, 4 byte pointers
+operators.test.mjs: statement_forms preserve values, grouping and effects through Foundation	execution/every form of statement_forms, 8 byte pointers
+operators.test.mjs: statement_forms agree with LLVM/Wasm	node/compiled-programs
+operators.test.mjs: text_equality preserve values, grouping and effects through Foundation	execution/every form of language, 4 byte pointers
+operators.test.mjs: text_equality preserve values, grouping and effects through Foundation	execution/every form of language, 8 byte pointers
+operators.test.mjs: text_equality agree with LLVM/Wasm	node/compiled-programs
+operators.test.mjs: method_calls preserve values, grouping and effects through Foundation	execution/every form of language, 4 byte pointers
+operators.test.mjs: method_calls preserve values, grouping and effects through Foundation	execution/every form of language, 8 byte pointers
+operators.test.mjs: method_calls agree with LLVM/Wasm	node/compiled-programs
+operators.test.mjs: number_literals preserve values, grouping and effects through Foundation	execution/every form of language, 4 byte pointers
+operators.test.mjs: number_literals preserve values, grouping and effects through Foundation	execution/every form of language, 8 byte pointers
+operators.test.mjs: number_literals agree with LLVM/Wasm	node/compiled-programs
+operators.test.mjs: array_copies preserve values, grouping and effects through Foundation	execution/every form of language, 4 byte pointers
+operators.test.mjs: array_copies preserve values, grouping and effects through Foundation	execution/every form of language, 8 byte pointers
+operators.test.mjs: array_copies agree with LLVM/Wasm	node/compiled-programs
+operators.test.mjs: every compound operator reuses its binary operation semantics	node/operators
+operators.test.mjs: invalid operator operands are rejected before execution	node/operators
 output-syntax.test.mjs: *	node/output-syntax
 platform.test.mjs: *	node/platform
 precedence.test.mjs: *	node/precedence

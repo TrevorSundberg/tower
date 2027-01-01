@@ -1,5 +1,6 @@
 import tower;
 import library.byte_span;
+import library.file_tree;
 import library.text_builder;
 import build;
 import steps;
@@ -52,6 +53,7 @@ fn area_execution(check: Check*): void {
     driver_services(check);
     staged_capture(check);
     small_programs(check);
+    every_form(check);
     package_checks(check);
 }
 
@@ -138,6 +140,50 @@ fn small_programs(check: Check*): void {
     unwritten(check, "optimized", "");
     unwritten(check, "not optimized", " --no-optimize");
 }
+// Programs in every form that the compiler has for them: tests/program_agreement.tower says which, and they also
+// run as machine code. node/compiled-programs runs all of them as WebAssembly. The modules of a row are one
+// program, because the language itself takes most of the time of a small one. What a module prints is in
+// tests/MODULE.expected. Without that file it prints 0.
+fn every_form(check: Check*): void {
+    var whole = "The program prints the same in every form, also back from LLVM";
+    forms_of(check, "language", "language_control language_collections language_enums compiler_batch backend_popcount backend_stack backend_import_constants operators null_operators byte_literals implicit_conversions text_equality method_calls number_literals array_copies", whole, "all");
+    // A type is no value for LLVM. So LLVM has to refuse a program that holds types while it runs in an interpreter.
+    forms_of(check, "statement_forms", "statement_forms", "The program prints the same in every form but LLVM's, because it holds types", "all");
+    // Without the optimizer, LLVM's text of these has 11 MB. It has no kind of statement that the rows above and the optimized text don't have.
+    forms_of(check, "storage", "entity_storage_matrix work_schedule_matrix entity_views generic_registry", "The program prints the same in every form, also back from LLVM's optimizer", "optimized");
+    forms_of(check, "entities", "entities", "The program prints the same in both interpreters", "interpreters");
+    // LLVM finds its own instruction in the shifts, masks and sums of backend_popcount.
+    step(check, {name: "execution/bit-counts.ll", makes: "execution/bit-counts.ll", depfile: "{build}/execution/bit-counts.d",
+        run: "{tower} {scaffolding}/tests/backend_popcount.tower --jobs 1 --emit llvm-optimized --target wasm32-unknown-unknown --foundation {scaffolding}/foundation.tower -o {build}/execution/bit-counts.ll --depfile {build}/execution/bit-counts.d", ..default});
+    step(check, {name: "execution/bits are counted with one instruction", run: "{check} do lines {build}/execution/bit-counts.ll +@llvm.ctpop.", silent: true, ..default});
+}
+fn forms_of(check: Check*, name: u8*, names: u8*, shows: u8*, forms: u8*): void {
+    set(check, "forms", forms);
+    set(check, "program", name);
+    var source: TextBuilder = default; var wanted: TextBuilder = default;
+    defer { source.dispose(); wanted.dispose(); }
+    source.text("{check} do write {build}/execution/forms-{program}.tower '");
+    wanted.text("{check} do join {build}/execution/forms-{program}.expected");
+    var modules = span_split(names, " ");
+    foreach (var &module in &modules) {
+        source.text("import tests.").text(*module).text("; ");
+        set(check, "module", check_copy(*module));
+        var file = filled(check, null, "{scaffolding}/tests/{module}.expected"); defer free(file);
+        wanted.text(" {scaffolding}/tests/").text(file_exists(file) ? value_of(check, "module") : "semantic_port_cases/zero").text(".expected");
+    }
+    step(check, {name: "execution/forms-{program}.tower", run: line_text(source.text("'")), makes: "execution/forms-{program}.tower", ..default});
+    step(check, {name: "execution/forms-{program}.expected", run: line_text(&wanted), makes: "execution/forms-{program}.expected", ..default});
+    var sizes: u8*[2] = {"4", "8"};
+    foreach (var bytes in &sizes) {
+        set(check, "bytes", bytes);
+        reading_step(check, {name: "execution/every form of {program}, {bytes} byte pointers", memory: 900, shows: shows,
+            run: "{build}/execution/suites{exe} {scaffolding} agreement {bytes} {build}/execution/forms-{program}.tower {build}/execution/forms-{program}.expected {forms}", ..default});
+    }
+    step(check, {name: "execution/forms-{program} (program)", makes: "execution/forms-{program}{exe}", depfile: "{build}/execution/forms-{program}.d", memory: 900,
+        run: "{tower} {build}/execution/forms-{program}.tower --jobs 1 --foundation {scaffolding}/foundation.tower -o {build}/execution/forms-{program}{exe} --depfile {build}/execution/forms-{program}.d", ..default});
+    step(check, {name: "execution/{program} as machine code", run: "{build}/execution/forms-{program}{exe}", prints_file: "{build}/execution/forms-{program}.expected", ..default});
+}
+
 // "--interpret-fast" gives two rows: one with the bytecode that comes back from LLVM, and one with
 // what Tower writes itself.
 fn interpreted(check: Check*, name: u8*, source: u8*, mode: u8*, row: Step): void {
