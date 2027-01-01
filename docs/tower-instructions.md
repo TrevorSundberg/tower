@@ -125,7 +125,7 @@ All numbers count from the start of the function. So its rows stay the same when
 
 Beside the columns stand the size of the frame, the number of parameters and a digest of 16 bytes. More than 2^31 rows, 2^29 constants, 65,504 types, or 65,535 fields in a struct end with a message.
 
-**While a function is written**, every column grows on its own, in memory that belongs to one worker. **When it is finished**, all columns move into one block of the exact size. The columns with the largest entries come first, so the only gap is in front of the symbols, and it is filled with zeros. Nobody changes that block again. A pass reads finished functions and writes a new one.
+**While a function is written**, every column grows on its own, in memory that belongs to one worker. **When it is finished**, all columns move into one block of the exact size. The columns with the largest entries come first, so the only gap is in front of the symbols, and it is filled with zeros. Nobody changes that block again. A pass reads finished functions and writes a new one. If it goes over the rows several times, it reads the columns of one writer, fills another, and packs only the last result.
 
 So each function can be one job, and no locks are needed. The coordinator puts the finished blocks in place, in the order of the program. Two builds are equal if the blocks are equal, without the last column. That is how the tests compare 1, 2, 4 and 8 workers.
 

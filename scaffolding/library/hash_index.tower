@@ -102,6 +102,13 @@ fn hash_index_grow(index: HashIndex*, budget: WorkBudget*): WorkBudgetError {
     return WorkBudgetError.None;
 }
 
+// Puts another item with the same hash in the place of the one that next() has just found.
+fn HashIndex_exchange(index: HashIndex*, search: HashSearch, by: u32): void {
+    var slot = &index.slots.data[(search.at - 1) & convert(u32, index.slots.length - 1)];
+    if slot.item == 0 || slot.hash != search.hash { trap("The search has found no item", 0); }
+    slot.item = by;
+}
+
 // Takes out an item, for example an operation that nobody can use behind the end of its block.
 // Those behind it move up, so no search stops too early.
 //
