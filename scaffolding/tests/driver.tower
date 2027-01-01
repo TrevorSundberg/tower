@@ -287,6 +287,16 @@ fn driver_test_capture(args: DriverArguments*): i32 {
 fn driver_test_capture_status(args: DriverArguments*): i64 {
     return driver_test_capture_result(args, true);
 }
+// The program reads `input`.
+fn driver_test_capture_input(args: DriverArguments*, input: u8*): i64 {
+    driver_check(driver_write_file("driver stdin.txt", input, strlen(input)), "write the input of a program");
+    var file = fopen("driver stdin.txt", "rb"); var saved = driver_test_dup(0);
+    driver_check(file != null && driver_test_dup2(driver_test_file(file), 0) >= 0, "give a program its input");
+    var status = driver_test_capture_status(args);
+    if saved >= 0 { driver_test_dup2(saved, 0); driver_test_close(saved); } else { driver_test_close(0); }
+    fclose(file);
+    return status;
+}
 
 fn driver_test_same_file(left: u8*, right: u8*): void {
     var a: ByteBuffer;
