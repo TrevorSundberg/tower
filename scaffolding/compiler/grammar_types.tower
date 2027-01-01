@@ -43,6 +43,7 @@ struct CompilerGrammarCache {
     syntax: void*; // SyntaxBaselines, owned/reset by the world's coordinator
     workers: WorkPool;
     workers_busy: bool;
+    separate_tables: bool; // For a test: every replacement gets a table of its own.
     observer: GrammarObserver;
 }
 

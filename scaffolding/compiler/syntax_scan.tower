@@ -34,6 +34,7 @@ struct SyntaxScanInput {
     captures: SyntaxTemplateCapture*;
     count: usize;
     ranges: SyntaxHoleRange*;
+    terminals: u32*; // What the parser calls each capture, or null: a number of its own for each.
     base: usize;
 }
 
@@ -254,7 +255,7 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*): 
             name_length = name.length;
         }
         if ok && ordinal != lr_none() {
-            result.id = convert(u32, ordinal) + SyntaxTokenId.Hole;
+            result.id = input.terminals != null ? input.terminals[ordinal] : convert(u32, ordinal) + SyntaxTokenId.Hole;
             result.length = input.cursor - result.start;
         }
     } else {
@@ -273,7 +274,7 @@ export fn syntax_scan_read(input: SyntaxScanInput*, result: SyntaxScanResult*): 
                 var data = bits(ParserMatchData*, entity_component_data(component));
                 node_payload_init(4, bits(void*, data));
                 if hole {
-                    data.id = result.id;
+                    data.id = convert(u32, ordinal) + SyntaxTokenId.Hole;
                     data.start = result.start + input.base;
                     data.length = result.length;
                     ok = node_text_set(&data.label, "$");

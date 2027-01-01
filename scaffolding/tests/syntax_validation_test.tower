@@ -10,8 +10,12 @@ import syntax_validation_fixture;
 import validation_oracle;
 import utility_checks;
 import .compiler.syntax_view;
+import .library.work_budget_types;
 
 extern fn syntax_validate(rules: SyntaxRuleView*, count: usize, tokens: void**, token_count: usize, kind: void*, error: ByteBuffer*, offset: usize*, pending: void**): bool;
+extern fn syntax_validate_known_result(rules: SyntaxRuleView*, count: usize, tokens: void**, token_count: usize, kind: void*, error: ByteBuffer*,
+    offset: usize*, pending: void**, known: SyntaxValidated*, resource_error: WorkBudgetError*): bool;
+extern fn syntax_validate_added(known: SyntaxValidated*, rules: SyntaxRuleView*, count: usize, tokens: void**, token_count: usize, added: void*, kind: void*): bool;
 
 fn validation_compare(f: ValidationFixture*, message: u8*, wanted_offset: usize): bool {
     var actual_view: ValidationView;
@@ -206,6 +210,110 @@ fn validation_random_tests(): void {
     }
 }
 
+// A declaration that only adds to a grammar is looked at alone: syntax_validate_added(). When that
+// says yes, the whole grammar has to be valid and complete, and the same rules can be empty.
+fn validation_known(f: ValidationFixture*, known: SyntaxValidated*): bool {
+    var view: ValidationView;
+    validation_view_init(&view, f);
+    defer validation_view_dispose(&view);
+    var error: ByteBuffer = default;
+    defer bytes_dispose(&error);
+    var offset: usize = 0;
+    var resource_error = WorkBudgetError.None;
+    return syntax_validate_known_result(view.rules.data, view.rules.length, f.tokens.data, f.tokens.length, syntax_component_type(),
+        &error, &offset, view.pending.data, known, &resource_error);
+}
+fn validation_declared(random: TestRandom*): void* {
+    var names: u8*[12] = {"N0", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "GrammarSuffix", "ImportPath", "Identifier", "Attributes"};
+    var terms: u8*[20] = {"N0", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "Identifier", "Identifier", "String", "ImportPath", "AttributeList", "x", "y", "z",
+        "Attributes", "Whitespace", "Missing", "a b"};
+    var captures: u8*[6] = {"", "", "", "one", "two", "three"};
+    var repeats: u8[8] = {0, 0, 0, 0, 0, b'*', b'+', b'?'};
+    var lexical = test_random(random) % 6 == 0;
+    var node = validation_node(!lexical ? SyntaxKind.Rule : test_random(random) % 4 == 0 ? SyntaxKind.Skip : SyntaxKind.Token);
+    var data = syntax_get(node);
+    var name = names[test_random(random) % (test_random(random) % 4 == 0 ? 12 : 8)];
+    assert(storage_assign(&data.name, name, strlen(name)), "Name of an added declaration");
+    data.append = test_random(random) % 2 == 0;
+    for (var i: u32 = 0; !lexical && i <= test_random(random) % 3; i++) {
+        var items: void*[4];
+        var count: usize = 0;
+        for (; count < 4 && test_random(random) % 12 > convert(u32, count) * 3; count++) {
+            var at = test_random(random) % (test_random(random) % 4 == 0 ? 20 : 16);
+            var set = test_random(random) % 16 == 0; // [^ ... ], which has no name
+            items[count] = validation_term(set ? "" : terms[at], !set && (at >= 13 && at < 16 || at == 19), repeats[test_random(random) % 8],
+                captures[test_random(random) % 6], ValidationNoOffset);
+            syntax_get(items[count]).terminal_set = set;
+        }
+        var sequence = validation_sequence(&items[0], count, ValidationNoOffset);
+        assert(vector_push(void*, &data.items, sequence), "Alternative of an added declaration");
+        tower_node_attach(sequence, node);
+        tower_node_release_ref(sequence);
+    }
+    return node;
+}
+fn validation_added_tests(): void {
+    var random: TestRandom; test_random_init(&random, 20270101);
+    var yes: usize = 0; var no: usize = 0; var wrong: usize = 0;
+    for (var trial = 0 .. 300) {
+        var own: vector(void*) = default;
+        defer { foreach (var entity in &own) { tower_node_release_ref(entity); } own.dispose(); }
+        var f: ValidationFixture; validation_fixture_init(&f); defer validation_fixture_dispose(&f);
+        var known: SyntaxValidated = default; defer known.nullable.dispose();
+        assert(validation_known(&f, &known) && known.complete && known.nullable.length != 0, "The first grammar is complete");
+        for (var step = 0 .. 12) {
+            var added = validation_declared(&random);
+            assert(own.push(added), "An added declaration");
+            var data = syntax_get(added);
+            var view: ValidationView; validation_view_init(&view, &f);
+            var said = syntax_validate_added(&known, view.rules.data, view.rules.length, f.tokens.data, f.tokens.length, added, syntax_component_type());
+            validation_view_dispose(&view);
+            var next: SyntaxValidated = default; defer next.nullable.dispose();
+            var valid: bool;
+            // Most additions that wait for a missing rule are taken back: while one waits, the answer is always no.
+            var waits = test_random(&random) % 8 == 0;
+            if data.kind != convert(u32, SyntaxKind.Rule) {
+                var at: usize = 0;
+                while at < f.tokens.length {
+                    var name = &syntax_get(f.tokens.data[at]).name;
+                    if validation_bytes_compare(name.data, name.length, data.name.data, data.name.length) == 0 { break; }
+                    at++;
+                }
+                var old: void* = at < f.tokens.length ? f.tokens.data[at] : null;
+                if old == null { assert(f.tokens.push(added), "An added token"); } else { f.tokens.data[at] = added; }
+                valid = validation_known(&f, &next);
+                if !valid || !next.complete && !waits { if old == null { f.tokens.length--; } else { f.tokens.data[at] = old; } }
+            } else {
+                var rule = validation_find(&f, data.name.data, data.name.length, true);
+                var old: vector(void*) = default;
+                if !data.append { old = rule.alternatives; rule.alternatives = default; }
+                var first = rule.alternatives.length;
+                foreach (var alternative in &data.items) { tower_node_add_ref(alternative); assert(rule.alternatives.push(alternative), "An added alternative"); }
+                valid = validation_known(&f, &next);
+                if !valid || !next.complete && !waits {
+                    while rule.alternatives.length > first { tower_node_release_ref(rule.alternatives.data[--rule.alternatives.length]); }
+                    if !data.append { rule.alternatives.dispose(); rule.alternatives = old; old = default; }
+                    if rule.alternatives.length == 0 { validation_erase(&f, data.name.data); }
+                }
+                foreach (var alternative in &old) { tower_node_release_ref(alternative); }
+                old.dispose();
+            }
+            if said {
+                yes++;
+                assert(valid && next.complete, "What an addition alone allows is a valid and complete grammar");
+                assert(next.nullable.length == known.nullable.length && utility_equal(next.nullable.data, known.nullable.data, known.nullable.length),
+                    "No other rule can be empty after an addition");
+            } else { no++; }
+            if !valid { wrong++; }
+            if !valid || !next.complete && !waits { continue; }
+            known.nullable.dispose();
+            known = next;
+            next = default;
+        }
+    }
+    assert(yes > 400 && no > 400 && wrong > 400, "Additions of all kinds");
+}
+
 // Sample after the process-wide grammar and component kind exist, and after
 // each group's deferred fixture cleanup has run.
 fn validation_check_group(group: function(void)): void {
@@ -222,3 +330,4 @@ test() { parser_fixture_setup(); validation_check_group(validation_capture_tests
 test() { parser_fixture_setup(); validation_check_group(validation_declaration_tests); }
 test() { parser_fixture_setup(); validation_check_group(validation_large_capture_tests); }
 test() { parser_fixture_setup(); validation_check_group(validation_random_tests); }
+test() { parser_fixture_setup(); validation_check_group(validation_added_tests); }

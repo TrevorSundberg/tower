@@ -214,22 +214,21 @@ export fn parser_table_build(table: ParserHostTable*, specialize: bool): bool {
     if world != null { grammar_observe(world, GrammarPhase.Table, true, lr_grammar_rule_count(grammar), lr_grammar_symbol_count(grammar)); }
     defer { if world != null { grammar_observe(world, GrammarPhase.Table, false, lr_grammar_rule_count(grammar), lr_grammar_symbol_count(grammar)); } }
     var constructs = table.mode == convert(u32, ParserReadMode.Constructs);
-    // A limited budget is for the builder that gives back what it no longer needs on the way.
     var budget = compiler_world_work_budget(world);
-    if budget == null || budget.bytes == maxof(usize) {
-        table.error = "Unable to construct LR parser tables";
-        var fits = false;
-        table.runtime = lr_dense_create_result(grammar, constructs, budget, &fits, &table.states, &table.context_storage, &table.resource_error);
-        if table.runtime != null { parser_table_publish(table, specialize); return true; }
-        if fits { parser_table_failed(table); return false; }
-        table.error = null;
-    }
+    table.error = "Unable to construct LR parser tables";
+    var fits = false;
+    table.runtime = lr_dense_create_result(grammar, constructs, budget, &fits, &table.states, &table.context_storage, &table.resource_error);
+    if table.runtime != null { parser_table_publish(table, specialize); return true; }
+    if fits { parser_table_failed(table); return false; }
+    // The general builder, for the few grammars that the fast one does not take.
+    table.error = null;
     var analysis = lr_analysis_create_budget_result(lr_grammar_rule_data(grammar), lr_grammar_rule_count(grammar),
     lr_grammar_symbol_data(grammar), lr_grammar_symbol_count(grammar), lr_grammar_name_count(grammar),
     budget, &table.resource_error);
     missing = analysis == null;
     if missing {
         table.error = "Unable to create LR grammar analysis";
+        parser_table_failed(table);
         return false;
     }
     var names = lr_grammar_name_count(grammar);
@@ -278,6 +277,8 @@ fn parser_table_publish(table: ParserHostTable*, specialize: bool): void {
 // guessed allocation failure.
 fn parser_table_failed(table: ParserHostTable*): void {
     if table.resource_error == WorkBudgetError.None { table.resource_error = WorkBudgetError.Invalid; }
+    // Which step had no memory left is nothing that a user can act on.
+    if table.resource_error == WorkBudgetError.Capacity || table.resource_error == WorkBudgetError.Memory { table.error = "Not enough memory for the parser tables"; }
     parser_table_clear_runtime(table);
 }
 

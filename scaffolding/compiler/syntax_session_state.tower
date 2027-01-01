@@ -64,6 +64,7 @@ fn syntax_ahead_dispose(value: SyntaxSession*): void {
     ahead.items.dispose();
     ahead.tokens.dispose();
     ahead.births.dispose();
+    ahead.validated.nullable.dispose();
 }
 
 export fn syntax_session_progress(value: SyntaxSession*): void {

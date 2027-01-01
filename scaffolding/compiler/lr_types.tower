@@ -71,6 +71,19 @@ struct LRProduction {
     associativity: u32;
 }
 
+// One token can end a rule or be shifted by others that share a precedence. The answer is 1 for
+// the first of both, 2 for the second, 3 for neither and 0 for a conflict.
+fn lr_precedence_decide(rule: LRProduction*, power: u32, direction: u32, shift_first: bool): u32 {
+    if rule.precedence == 0 || power == 0 { return 0; }
+    var reduce = rule.precedence > power;
+    if rule.precedence == power {
+        if rule.associativity != direction { return 0; }
+        if direction == 3 { return 3; }
+        reduce = direction == 1;
+    }
+    return reduce != shift_first ? 1 : 2;
+}
+
 struct LRSymbol {
     nonterminal: usize;
     first: u32;

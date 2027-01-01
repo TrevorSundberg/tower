@@ -186,19 +186,6 @@ fn lr_precedence_choice(source: LRStates*, state: usize, a: LRAction*, b: LRActi
     return lr_precedence_decide(rule, power, direction, a_shift);
 }
 
-// One token can end a rule or be shifted by others that share a precedence. The answer is 1 for
-// the first of both, 2 for the second, 3 for neither and 0 for a conflict.
-fn lr_precedence_decide(rule: LRProduction*, power: u32, direction: u32, shift_first: bool): u32 {
-    if rule.precedence == 0 || power == 0 { return 0; }
-    var reduce = rule.precedence > power;
-    if rule.precedence == power {
-        if rule.associativity != direction { return 0; }
-        if direction == 3 { return 3; }
-        reduce = direction == 1;
-    }
-    return reduce != shift_first ? 1 : 2;
-}
-
 fn lr_row_normalize(row: LRRow*, conflict: LRConflict*, state: usize, source: LRStates*): void {
     // Precedence never hides a reduce/reduce conflict behind a chosen shift.
     // Validate pairs before merging ranges or dropping a non-associative action.

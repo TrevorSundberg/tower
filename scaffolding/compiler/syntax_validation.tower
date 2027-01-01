@@ -557,6 +557,12 @@ export fn syntax_validate(rules: SyntaxRuleView*, count: usize, tokens: void**, 
 }
 
 export fn syntax_validate_result(rules: SyntaxRuleView*, count: usize, tokens: void**, token_count: usize, kind: void*, error: vector(u8)*, offset: usize*, pending: void**, resource_error: WorkBudgetError*): bool {
+    return syntax_validate_known_result(rules, count, tokens, token_count, kind, error, offset, pending, null, resource_error);
+}
+
+// Also says what syntax_validate_added() needs to know, if `known` is not null.
+export fn syntax_validate_known_result(rules: SyntaxRuleView*, count: usize, tokens: void**, token_count: usize, kind: void*, error: vector(u8)*,
+    offset: usize*, pending: void**, known: SyntaxValidated*, resource_error: WorkBudgetError*): bool {
     *resource_error = WorkBudgetError.None;
     var value: SyntaxValidation = {
         rules: rules, count: count, tokens: tokens, token_count: token_count, kind: kind,
@@ -574,6 +580,15 @@ export fn syntax_validate_result(rules: SyntaxRuleView*, count: usize, tokens: v
         syntax_validation_properties(&value);
         ok = syntax_validation_productive(&value);
     }
+    if known != null {
+        known.complete = ok && value.queue.length == 0;
+        known.nullable.length = 0;
+        for (var i = 0 .. known.complete ? count : 0) {
+            if value.states.data[i].nullable {
+                known.complete &&= bytes_append(&known.nullable, rules[i].name, rules[i].name_length) && known.nullable.push(0);
+            }
+        }
+    }
     value.states.dispose();
     value.sequences.dispose();
     value.terms.dispose();
@@ -589,4 +604,68 @@ export fn syntax_validate_result(rules: SyntaxRuleView*, count: usize, tokens: v
         return false;
     }
     return ok;
+}
+
+fn syntax_validated_nullable(known: SyntaxValidated*, name: u8*, length: usize): bool {
+    for (var at: usize = 0; at < known.nullable.length;) {
+        var text = known.nullable.data + at;
+        var size = syntax_text_length(text);
+        if size == length && bytes_compare(text, size, name, length) == 0 { return true; }
+        at += size + 1;
+    }
+    return false;
+}
+
+fn syntax_validation_token(value: SyntaxValidation*, name: u8*, length: usize): SyntaxNode* {
+    for (var i = 0 .. value.token_count) {
+        var entry = syntax_validation_node(value, value.tokens[i]);
+        if syntax_validation_is(&entry.name, name, length) { return entry; }
+    }
+    return null;
+}
+
+// Is a grammar still valid, and complete, when the declaration `added` adds to it? The rules and the
+// tokens are the ones before it, and `known` is what the validation has said about them. This only
+// looks at the declaration. It says no whenever that is not enough, so a no means that the whole
+// grammar has to be validated.
+export fn syntax_validate_added(known: SyntaxValidated*, rules: SyntaxRuleView*, count: usize, tokens: void**, token_count: usize, added: void*, kind: void*): bool {
+    if !known.complete { return false; }
+    var value: SyntaxValidation = {rules: rules, count: count, tokens: tokens, token_count: token_count, kind: kind, ..default};
+    var node = syntax_validation_node(&value, added);
+    var name = node.name.data;
+    var length = node.name.length;
+    if syntax_validation_token(&value, name, length) != null { return false; }
+    var exists = syntax_rule_find(rules, count, name, length) != lr_none();
+    if node.kind != SyntaxKind.Rule { return !exists; }
+    // The rules that read declarations and imports have to keep certain captures.
+    if exists != node.append || length >= 6 && (bytes_compare(name, 6, "Gramma", 6) == 0 || bytes_compare(name, 6, "Import", 6) == 0) { return false; }
+    var productive = exists;
+    foreach (var alternative in &node.items) {
+        var items = &syntax_validation_node(&value, alternative).items;
+        var consumes = false; // Something in it cannot be empty.
+        var closed = true;    // It can end without the rule itself.
+        for (var i = 0 .. items.length) {
+            var term = syntax_validation_node(&value, items.data[i]);
+            for (var j = 0 .. term.capture.length == 0 ? 0 : i) {
+                if syntax_validation_is(&syntax_validation_node(&value, items.data[j]).capture, term.capture.data, term.capture.length) { return false; }
+            }
+            if term.literal && syntax_literal_check(term.text.data, term.text.length) != 0 { return false; }
+            var itself = false;
+            if !term.literal && !term.terminal_set {
+                itself = syntax_validation_is(&term.text, name, length);
+                var terminal = syntax_validation_token(&value, term.text.data, term.text.length);
+                if terminal != null ? terminal.kind == SyntaxKind.Skip : !itself && syntax_rule_find(rules, count, term.text.data, term.text.length) == lr_none() { return false; }
+                if syntax_validated_nullable(known, term.text.data, term.text.length) {
+                    if term.repetition == b'*' || term.repetition == b'+' { return false; }
+                    continue;
+                }
+            }
+            if term.repetition == b'*' || term.repetition == b'?' { continue; }
+            consumes = true;
+            closed &&= !itself;
+        }
+        if !consumes { return false; }
+        productive ||= closed;
+    }
+    return productive;
 }

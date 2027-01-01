@@ -34,7 +34,7 @@ extern fn syntax_inspection_reference(session: SyntaxSession*, text: u8*, length
 extern fn syntax_inspection_template(session: SyntaxSession*, body: void*, category: u8**, captures: usize*): void*;
 extern fn syntax_inspection_capture(session: SyntaxSession*, body: void*, index: usize): void*;
 
-fn frontend_template_failure_tests(version: SyntaxVersion*, sequence: void*, capture: void*, cacheable: bool): void {
+fn frontend_template_failure_tests(version: SyntaxVersion*, sequence: void*, capture: void*, reusing: bool): void {
     var baseline = true;
     var allocations: usize = 0;
     var budget: usize = 0;
@@ -47,7 +47,7 @@ fn frontend_template_failure_tests(version: SyntaxVersion*, sequence: void*, cap
         var calls = tower_test_buffer_allocations();
         var structures: ParserStructureCache = default;
         tower_test_buffer_fail_after(baseline ? frontend_world_unlimited() : budget);
-        var status = cacheable ? syntax_replacement_attempt_reusing(owner, "Statement", &structures)
+        var status = reusing ? syntax_replacement_attempt_reusing(owner, "Statement", &structures)
             : syntax_replacement_attempt(owner, "Statement");
         tower_test_buffer_fail_after(frontend_world_unlimited());
         calls = tower_test_buffer_allocations() - calls;
@@ -77,7 +77,7 @@ fn frontend_template_failure_tests(version: SyntaxVersion*, sequence: void*, cap
 
 // A standalone grammar world exercises the actual production callback, without
 // installing a host baseline. Typed captures and diagnostics must use its kinds.
-fn frontend_template_world_tests(world: void*, cacheable: bool): void {
+fn frontend_template_world_tests(world: void*): void {
     var store = compiler_world_store(world);
     var source = entity_create(store);
     defer entity_release(source);
@@ -154,12 +154,12 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
     var destination = "Statement";
     utility_check(syntax_replacement_attempt_prepared(owner, destination, &structures, &prepared) == 1, syntax_replacement_diagnostic(owner));
     var first = prepared.entries[0].grammar;
-    utility_check((first != null) == cacheable && prepared.next == convert(usize, cacheable),
-        "Only an unlimited plan retains the prepared grammar");
-    utility_check(structures.entries.length == convert(usize, cacheable), "only preparations without a byte limit pin their table");
-    var entry = cacheable ? structures.entries.data[0] : null;
+    utility_check(first != null && prepared.next == 1, "The prepared grammar stays for the next body");
+    utility_check(structures.entries.length == 1, "and so does its table");
+    var entry = structures.entries.data[0];
     utility_check(syntax_replacement_resource_error(owner) == WorkBudgetError.None, "valid template has no resource error");
-    frontend_template_failure_tests(version, alternatives[0], capture, cacheable);
+    frontend_template_failure_tests(version, alternatives[0], capture, true);
+    frontend_template_failure_tests(version, alternatives[0], capture, false);
     utility_check(candidate.tree is not null && compiler_node_world(candidate.tree) == world, "capture tree stays in its world");
     var session: SyntaxSession;
     fill(&session, 0, sizeof(SyntaxSession));
@@ -176,19 +176,19 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
     utility_check(syntax_replacement_resource_error(owner) == WorkBudgetError.None, "invalid capture is an ordinary grammar diagnostic");
     utility_check(syntax_replacement_offset(owner) >= 120, "diagnostic offset retains source base");
     utility_check(syntax_replacement_diagnostic(owner)[0] != 0, "invalid capture diagnostic");
-    utility_check(prepared.next == convert(usize, cacheable) && prepared.entries[0].grammar == first,
+    utility_check(prepared.next == 1 && prepared.entries[0].grammar == first,
         "An invalid body uses its own diagnostic on the same prepared grammar");
     // Recovery replaces the earlier owned tree and resets the capture-use row.
     text.length = 0;
     utility_check(bytes_append(text, "x", 1), "recovery literal source");
     utility_check(syntax_replacement_attempt_prepared(owner, destination, &structures, &prepared) == 1, "literal template recovery");
-    utility_check(structures.entries.length == convert(usize, cacheable)
-        && (!cacheable || structures.entries.data[0] == entry), "retry preserves the same prepared table and reparses the new literal");
+    utility_check(structures.entries.length == 1 && structures.entries.data[0] == entry,
+        "retry preserves the same prepared table and reparses the new literal");
     utility_check(syntax_replacement_resource_error(owner) == WorkBudgetError.None, "template recovery has no resource error");
     utility_check(candidate.tree is not null && compiler_node_world(candidate.tree) == world, "recovery tree stays in its world");
     utility_check(candidate.captures.data[0].uses == 0, "recovery clears capture uses");
     frontend_format_text(syntax_replacement_diagnostic(owner), "");
-    utility_check(prepared.next == convert(usize, cacheable) && prepared.entries[0].grammar == first,
+    utility_check(prepared.next == 1 && prepared.entries[0].grammar == first,
         "Reparsing a different body keeps the prepared grammar");
 
     // A sibling declaration can have the same signature with a different ECS term.
@@ -203,7 +203,7 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
     syntax_replacement_begin(next_owner, destination, alternatives[0], 360, 380);
     syntax_replacement_capture(next_owner, "value", sibling);
     utility_check(syntax_replacement_attempt_prepared(next_owner, destination, &structures, &prepared) == 1
-        && prepared.next == convert(usize, cacheable), "Different declaration reuses the exact hole signature");
+        && prepared.next == 1, "Different declaration reuses the exact hole signature");
     utility_check(syntax_replacement_candidate(next_owner, destination).tree != candidate.tree,
         "Separate bodies own distinct output trees");
 
@@ -221,7 +221,7 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
         var slot = prepared.next;
         utility_check(syntax_replacement_attempt_prepared(next_owner, destination, &structures, &prepared) == 1,
             syntax_replacement_diagnostic(next_owner));
-        utility_check(!cacheable || prepared.entries[slot].capture == changed,
+        utility_check(prepared.entries[slot].capture == changed,
             "Changing a capture name, category or repetition prepares a new grammar");
     }
     syntax_replacement_select(owner);
@@ -239,13 +239,13 @@ fn frontend_template_world_tests(world: void*, cacheable: bool): void {
     utility_check(syntax_inspection_capture(&session, body, 1) is null, "inspection rejects capture past end");
 }
 
-fn frontend_template_budget_test(limit: usize, cacheable: bool): void {
+fn frontend_template_budget_test(limit: usize): void {
     var budget: WorkBudget = default;
     utility_check(work_budget_init(&budget, 1, limit, 1), "template test budget");
     var second: void* = null;
     utility_check(compiler_world_create_result(1, &budget, &second) == WorkBudgetError.None, "budgeted template world");
     utility_check(second is not null, "independent budgeted world");
-    frontend_template_world_tests(second, cacheable);
+    frontend_template_world_tests(second);
     utility_check(frontend_world_clear(second) && compiler_world_dispose(second), "second world releases all leases");
     utility_check(budget.live == 0 && budget.used_lanes == 0 && budget.used_bytes == 0 && work_budget_dispose(&budget),
         "template preparation releases the budget");
@@ -255,9 +255,10 @@ fn frontend_template_build_tests(): void {
     var baseline = tower_test_buffer_count();
     var first = compiler_world_create();
     utility_check(first != null, "unbudgeted template world");
-    frontend_template_world_tests(first, true);
-    frontend_template_budget_test(maxof(usize) - 1, false);
-    frontend_template_budget_test(maxof(usize), true);
+    frontend_template_world_tests(first);
+    // A limit for the memory that is never reached changes nothing.
+    frontend_template_budget_test(maxof(usize) - 1);
+    frontend_template_budget_test(maxof(usize));
     utility_check(frontend_world_clear(first) && compiler_world_dispose(first), "first world releases all leases");
     utility_check(tower_test_buffer_count() == baseline, "all template allocations released");
 }

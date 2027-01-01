@@ -89,6 +89,7 @@ fn syntax_session_read(stream: ParserStream*, value: SyntaxSession*, host: Synta
         input.captures = bits(SyntaxTemplateCapture*, host.captures);
         input.count = host.count;
         input.ranges = host.ranges;
+        input.terminals = host.terminals;
         input.base = host.base;
     }
     var result: SyntaxScanResult = default;

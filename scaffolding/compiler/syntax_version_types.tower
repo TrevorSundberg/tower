@@ -2,6 +2,7 @@ import tower;
 import frontend_revision_types;
 import grammar_types;
 import parser_table_types;
+import syntax_template_types;
 import syntax_types;
 import .library.vector;
 import .library.work_budget_types;
@@ -34,6 +35,12 @@ struct SyntaxTemplateCache {
     // Four slots cover the repeated zero- and one-hole grammars in Tower.
     entries: SyntaxPreparedTemplate[4];
     next: usize;
+    // The categories of all replacements and what they capture: for the table that reads them all.
+    categories: vector(u8*);
+    captures: vector(SyntaxTemplateCapture);
+    replacements: usize;
+    shared: void*;
+    shared_tried: bool;
 }
 
 struct SyntaxVersionDiagnostic {

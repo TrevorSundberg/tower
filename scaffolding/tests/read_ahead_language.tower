@@ -1,6 +1,7 @@
 import tower;
 import library.testing;
 import lr_dense_same;
+import replacement_text;
 import .library.vector;
 import .library.work_budget;
 import .compiler.component_kinds;
@@ -35,12 +36,13 @@ extern fn fopen(path: u8*, mode: u8*): void*;
 extern fn fclose(file: void*): i32;
 extern fn fread(data: void*, size: usize, count: usize, file: void*): usize;
 
-struct Counted { tables: usize; again: usize; }
+struct Counted { tables: usize; again: usize; all: usize; }
 
 fn counted_event(context: void*, phase: GrammarPhase, entering: bool, rules: usize, tokens: usize): void {
     var value = bits(Counted*, context);
     if entering && phase == GrammarPhase.Build { value.tables++; }
     if entering && phase == GrammarPhase.Reread { value.again++; }
+    if entering && phase == GrammarPhase.Table { value.all++; }
 }
 
 fn text_add(out: vector(u8)*, text: u8*): void { for (var i: usize = 0; text[i] != 0; ++i) { assert(out.push(text[i]), "Memory for a path"); } }
@@ -81,6 +83,13 @@ fn read_language(world: void*, modules: void*, folder: u8*, name: u8*): void {
     if counted.again != 0 || counted.tables * 4 > declarations { puts(path.data); }
     assert(counted.again == 0, "The reader has to go back in this file: a declaration or its replacement has no proof");
     assert(counted.tables * 4 <= declarations, "This file needs too many tables: how many of its rules replace others?");
+    // One table reads the texts of all replacements, unless a text needs a closer look.
+    var replacements: vector(u8) = default;
+    defer replacements.dispose();
+    var replaced = replacement_text(&replacements, session.pins.version);
+    if counted.all > counted.tables * 2 + 2 { puts(path.data); }
+    assert(counted.all <= counted.tables * 2 + 2, "Too many replacements of this file need a table of their own");
+    assert(replaced > 0 || counted.all == counted.tables, "A file without replacements needs no table for them");
     assert(same_table(parser_table_grammar(session.pins.version.table), true) == SameTable.Table,
         "The fast builder makes the last table of this file, and the other one makes the same");
     frontend_module_destroy(module);

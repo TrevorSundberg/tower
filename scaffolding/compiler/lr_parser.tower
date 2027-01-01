@@ -277,6 +277,12 @@ export fn lr_parser_commit(value: LRParser*, step: LRStep*, first: usize, last: 
     return true;
 }
 
+// Shifts a token that is in no text. It says which of several texts a grammar is about to read.
+export fn lr_parser_select(value: LRParser*, id: u32): bool {
+    var step: LRStep;
+    return lr_parser_step(value, true, id, false, 0, 0, &step) == 1 && lr_parser_commit(value, &step, lr_none(), lr_none());
+}
+
 export fn lr_parser_frame_count(value: LRParser*): usize {
     if value.sequence {
         var count = value.evidence.length + 1;

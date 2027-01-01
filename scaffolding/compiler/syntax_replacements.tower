@@ -35,7 +35,7 @@ extern fn syntax_replacement_capture(host: void*, name: u8*, source: void*): voi
 // 1 success, 2 parser-table conflict, 0 other failure. The candidate owns its
 // tree; selecting/committing transfers it within the revision storage facade.
 extern fn syntax_replacement_attempt_prepared(host: void*, category: u8*, structures: ParserStructureCache*, cache: SyntaxTemplateCache*): u32;
-extern fn syntax_version_release(value: SyntaxVersion*): void;
+extern fn syntax_template_cache_dispose(cache: SyntaxTemplateCache*): void;
 extern fn parser_structure_cache_dispose(cache: ParserStructureCache*): void;
 extern fn syntax_replacement_resource_error(host: void*): WorkBudgetError;
 
@@ -448,6 +448,35 @@ fn replacement_definition_location(state: ReplacementPlanState*, body: SyntaxNod
     state.plan.offset = lr_none();
 }
 
+// Collects the categories and the captures of all replacements. Their texts belong to the rules.
+fn replacement_shared(state: ReplacementPlanState*): bool {
+    var templates = &state.templates;
+    for (var index = 0 .. state.plan.count) {
+        if !state.rules.data[index].reachable { continue; }
+        var rule = &state.plan.rules[index];
+        var used = false;
+        for (var alternative = 0 .. rule.count) {
+            var sequence = replacement_node(state, rule.alternatives[alternative]);
+            if sequence.replacement == null || replacement_node(state, sequence.replacement).kind == SyntaxKind.RunTemplate { continue; }
+            templates.replacements++;
+            used = true;
+            foreach (var entity in &sequence.items) {
+                var term = replacement_node(state, entity);
+                if term.capture.length == 0 { continue; }
+                var category = node_text_get(&term.text);
+                var length = syntax_text_length(category);
+                var known = false;
+                foreach (var &row in &templates.captures) {
+                    known ||= row.repetition == term.repetition && bytes_compare(row.category, syntax_text_length(row.category), category, length) == 0;
+                }
+                if !known && !templates.captures.push({name: category, category: category, repetition: term.repetition, ..default}) { return false; }
+            }
+        }
+        if used && !templates.categories.push(rule.name) { return false; }
+    }
+    return true;
+}
+
 fn replacement_prepare_all(state: ReplacementPlanState*): bool {
     var any = false;
     var scan: usize = 0;
@@ -487,7 +516,8 @@ fn replacement_prepare_all(state: ReplacementPlanState*): bool {
     state.rules.length = state.plan.count;
     var ok = replacement_reachable(state);
     ok &&= replacement_parents(state);
-    if !ok {
+    if ok { state.allocated = replacement_shared(state); }
+    if !ok || !state.allocated {
         return false;
     }
     var index: usize = 0;
@@ -535,10 +565,7 @@ export fn syntax_replacements_prepare(plan: SyntaxReplacementPlan*, shared: Pars
     state.plan = plan;
     state.allocated = true;
     var ok = replacement_prepare_all(&state);
-    for (var i = 0 .. countof(state.templates.entries)) {
-        var entry = &state.templates.entries[i];
-        syntax_version_release(entry.grammar);
-    }
+    syntax_template_cache_dispose(&state.templates);
     foreach(var & rule in &state.rules) {
         vector_dispose(&(*rule).parents);
     }

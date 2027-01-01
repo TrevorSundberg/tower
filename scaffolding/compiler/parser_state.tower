@@ -339,6 +339,8 @@ export fn parser_recognizer_create_prefix_result(table: ParserHostTable*, stream
     return parser_recognizer_create_mode_result(table, stream, true, error);
 }
 
+export fn parser_recognizer_select(request: ParserRequest*, id: u32): bool { return lr_parser_select(request.control, id); }
+
 export fn parser_recognizer_resource_error(request: ParserRequest*): WorkBudgetError {
     return request.resource_error;
 }
