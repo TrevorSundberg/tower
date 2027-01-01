@@ -18,6 +18,19 @@ export function objectsFitTransferBudget(objects, producing) {
   return false;
 }
 
+// What a build keeps of its units for the next one. Without its list of files a unit is compiled
+// again after every edit, without its text only its object is written again. So the lists come
+// first (at most 64 of maxReadSize each), and the texts share the rest of `limit`.
+export function limitReceipts(receipts, limit) {
+  let left = limit;
+  for (const receipt of receipts) left -= receipt?.reads.byteLength ?? 0;
+  for (const [i, receipt] of receipts.entries()) {
+    if (!receipt?.raw) continue;
+    if (receipt.raw.byteLength > left) receipts[i] = {...receipt, raw:undefined};
+    else left -= receipt.raw.byteLength;
+  }
+}
+
 export async function shippedObjectKey(host, generator, recipeBytes) {
   return sha256(new TextEncoder().encode(JSON.stringify([
     'tower-first-edit-v1', host, generator, 'wasm32-unknown-unknown', 3, await sha256(recipeBytes),

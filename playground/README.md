@@ -1667,8 +1667,9 @@ set of admitted unit objects (up to 4 MiB) for the recipe's ordered file
 paths. The set records the host, generator and recipe identity and the
 digests of edited sources. Repeating the build can reuse these objects at
 any worker setting. A compiler with edit support can also retain up to
-32 MiB of import receipts and LLVM text. A worker can transfer up to 8 MiB
-of text per unit. For larger units it uses the browser's gzip streams if
+32 MiB of import receipts and LLVM text. The receipts of all units come
+first, so a unit that finds no more room loses only its text.
+A worker can transfer up to 8 MiB of text per unit. For larger units it uses the browser's gzip streams if
 the compressed text fits and the original is at most 32 MiB. The worker
 restores the exact bytes for comparison. If it cannot retain the text,
 the next change to that unit requires object emission.

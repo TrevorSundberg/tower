@@ -5,6 +5,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
 import {compilerResources} from '../../src/compiler-build.mjs';
+import {maxReceiptBytes} from '../../src/compiler-unit.mjs';
 
 // A complete build of the compiler takes minutes. So only one of the builds here compiles every
 // unit. All others reuse objects, or end as soon as it is clear that they would compile every unit.
@@ -27,7 +28,7 @@ async function replaceSource(page, original, replacement) {
 }
 
 async function checkRetainedCompiler(page) {
-  const receipt = await page.evaluate(async () => {
+  const receipt = await page.evaluate(async budget => {
     const recipe = await fetch('./compiler/project.json').then(r => r.json());
     const build = async (request,retained) => {
       const worker = new window.PlainWorker('./compiler-build-worker.js',{type:'module'});
@@ -65,6 +66,10 @@ async function checkRetainedCompiler(page) {
         workers:result.stats.workers,hits:result.stats.objectHits,compiles:result.stats.timings.length,hashes:result.hashes});
     }
     const supportsReads = WebAssembly.Module.exports(result.modules.llvm).some(({name}) => name === 'frontend_object_reads');
+    // Beside this text the budget has room for every list of files but the last. The Build after
+    // the next one shows whether the last unit kept its list.
+    const filled = result.retained.receipts;
+    filled[0].raw = new Uint8Array(budget - filled.slice(0,-1).reduce((sum,{reads}) => sum + reads.byteLength, 0));
     result = await build({...successor(result,4),files},result.retained);
     if (result.error) throw new Error(result.error);
     const comment = {links:result.linkStats.calls,verifiedEarlier:result.linkStats.verificationReused,hashes:result.hashes, hits:result.stats.objectHits,
@@ -148,7 +153,7 @@ async function checkRetainedCompiler(page) {
       resource:{hashes:resource.hashes,links:resource.linkStats.calls,verifiedEarlier:resource.linkStats.verificationReused},
       repair:{hits:repaired.stats.objectHits,compiles:repaired.stats.timings.length,links:repaired.linkStats.calls,hashes:repaired.hashes},
       error:failed.error,published:!!(failed.retained || failed.modules)};
-  });
+  }, maxReceiptBytes);
   for (const generation of receipt.warm) {
     expect(generation).toEqual({links:[],verifiedEarlier:true,workers:0,hits:receipt.units,compiles:0,hashes:receipt.hashes});
   }

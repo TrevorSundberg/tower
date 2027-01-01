@@ -3,7 +3,7 @@ import {getCompiler, loadCompilerWithBuiltins, useCompiler} from './compiler-run
 import {fetchBytes, sha256} from './fetch-bytes.mjs';
 import {compilerResources, compileUnits, linkCompiler} from './compiler-build.mjs';
 import {compilerUnitMessages, loadUnitCompiler, maxReceiptBytes, objectHost} from './compiler-unit.mjs';
-import {receiptIndex, shippedObjectKey, downloadSparedObjects, objectsFitTransferBudget} from './compiler-object-download.mjs';
+import {receiptIndex, shippedObjectKey, downloadSparedObjects, limitReceipts, objectsFitTransferBudget} from './compiler-object-download.mjs';
 // A single transferred object set. The page owns it only between Builds.
 const maxObjectCount = 64;
 const unitMessages = compilerUnitMessages((data,transfer) => postMessage(data,transfer ?? []));
@@ -182,17 +182,10 @@ self.onmessage = async ({data}) => {
     let retained;
     if (producing || (retain && generator === result.hashes.llvm && (!retainRoot || result.verification))) {
       const objects = recipe.units.map(({object}) => inputs[object]);
-      let receiptBytes = 0;
-      for (const [i,receipt] of receipts.entries()) {
-        if (producing && receipt?.lookupVersion !== 1) throw new Error('Missing observed reads for ' + recipe.units[i].object);
-        if (!receipt) continue;
-        if (receiptBytes + receipt.reads.byteLength > maxReceiptBytes) receipts[i] = undefined;
-        else {
-          receiptBytes += receipt.reads.byteLength;
-          if (receiptBytes + (receipt.raw?.byteLength ?? 0) > maxReceiptBytes) receipts[i] = {...receipt,raw:undefined};
-          else receiptBytes += receipt.raw?.byteLength ?? 0;
-        }
+      if (producing) for (const [i,receipt] of receipts.entries()) {
+        if (receipt?.lookupVersion !== 1) throw new Error('Missing observed reads for ' + recipe.units[i].object);
       }
+      limitReceipts(receipts, maxReceiptBytes);
       if (objectsFitTransferBudget(objects, producing)) {
         if (producing) {
           const published = {key:shippedKey,objects,receipts};

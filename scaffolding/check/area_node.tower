@@ -179,7 +179,7 @@ fn page_tests(tests: NodeTests*): void {
     sources(tests, "decltype_layout decltype_lazy_body generic_body_lazy worker_declaration_matrix worker_iteration");
     sources(tests, "tests/stress: generic_workers type_fields window workers");
     node_test(tests, {name: "compiler-threads", count: 5, images: "tower threads work", threads: 3, memory: 700, ..default});
-    node_test(tests, {name: "compiler_object_budget", count: 1, ..default});
+    node_test(tests, {name: "compiler_object_budget", count: 2, ..default});
     node_test(tests, {name: "native-opcode-guest", count: 4, ..default});
     node_test(tests, {name: "script-compute", count: 3, ..default});
     node_test(tests, {name: "shader-grid", count: 2, ..default});
