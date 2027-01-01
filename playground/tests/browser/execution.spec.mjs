@@ -398,7 +398,7 @@ test('factorial runs off-thread, supports independent targets and reuses idle wo
   // Focus now prewarms the independent completion compiler. Finish a language
   // query before measuring execution-worker reuse, so its first load is excluded.
   await setSource(page,'import tower; pri');await page.keyboard.press('Control+Space');
-  await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+  await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option').filter({hasText:'print'})).toBeVisible();
   await page.keyboard.press('Escape');
   requests.length = 0;
   for (const value of [42, 43]) {

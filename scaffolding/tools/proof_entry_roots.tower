@@ -682,7 +682,7 @@ fn save_marks(text: u8*): bool {
         && read_claim(text, &called[0], countof(called), "end Returned.Static.Loans\n");
 }
 
-// Many.check and Series.check share a header. Match each header with its
+// Many.check, Series.check and Mixed.check share a header. Match each header with its
 // first body line so the copied-read rule cannot satisfy the store check.
 fn save_claims(text: u8*): bool {
     var copies: u8*[3] = {
@@ -743,27 +743,250 @@ fn save_claims(text: u8*): bool {
         "    Cuts.EverySplit l h j off xs explicit x trace ∧\n",
         "    execute p.code w = some trace ∧ observe trace = p.observed ∧ out = [x] ∧\n",
         "    ∀ y, y < 4294967296 → ∃ ys, Cuts.EverySplit l h j off xs explicit y ys\n"};
-    var saved: u8*[13] = {
+    return read_claim(text, &copies[0], countof(copies), "private theorem budget ")
+        && read_claim(text, &series[0], countof(series), "private theorem cancel ")
+        && read_claim(text, &proven[0], countof(proven), "theorem close ")
+        && read_claim(text, &view[0], countof(view), "theorem bind ")
+        && read_claim(text, &traced[0], countof(traced), "theorem traceAt ")
+        && read_claim(text, &observed[0], countof(observed), "theorem observed ");
+}
+
+// Pin the recognized instruction language and the properties at every boundary.
+// An unchanged sample alone says nothing about the operand copied after a write.
+fn mixed_claims(text: u8*): bool {
+    var claim_old: u8*[7] = {
         "\ndef containsStore (p : Code) (explicit : Bool) : Bool :=\n",
         "  match tailOf (Grant.caller p) explicit with\n",
         "  | some d => !d.2.isEmpty\n",
         "  | none => false\n",
         "\n",
         "def saving (p : Code) (w : Nat) (explicit : Bool) : Bool :=\n",
-        "  containsStore p explicit && check p w explicit\n",
+        "  containsStore p explicit && check p w explicit\n"};
+    var claim_suffix: u8*[23] = {
+        "\ndef finish (k : Nat) (explicit : Bool) : List Row :=\n",
+        "  .output (.local k) :: Terminal.ending explicit\n",
         "\n",
-        "def handles (p : Code) (w : Nat) : Bool := saving p w false || saving p w true\n",
+        "def body (g j : Nat) (xs : List Row) (k : Nat) (explicit : Bool) : List Row :=\n",
+        "  .bind j (.load g) :: (xs ++ finish k explicit)\n",
         "\n",
-        "def Saved (p : Program) (w : Nat) (out : List Nat) : Prop :=\n",
-        "  View p w out ∧ handles p.code w = true ∧\n",
-        "  ∃ e, containsStore p.code e = true ∧ Observed p w out e\n"};
-    return read_claim(text, &copies[0], countof(copies), "private theorem budget ")
-        && read_claim(text, &series[0], countof(series), "private theorem cancel ")
-        && read_claim(text, &proven[0], countof(proven), "theorem close ")
-        && read_claim(text, &view[0], countof(view), "theorem bind ")
-        && read_claim(text, &traced[0], countof(traced), "theorem traceAt ")
-        && read_claim(text, &observed[0], countof(observed), "theorem observed ")
-        && read_claim(text, &saved[0], countof(saved), "theorem proveSaved ");
+        "def copies : List Row → List Nat\n",
+        "  | [] => []\n",
+        "  | .bind j _ :: rs => j :: copies rs\n",
+        "  | _ :: rs => copies rs\n",
+        "\n",
+        "def stores : List Row → List Row\n",
+        "  | [] => []\n",
+        "  | .store i src :: rs => .store i src :: stores rs\n",
+        "  | _ :: rs => stores rs\n",
+        "\n",
+        "inductive Shape (i : Nat) : Nat → List Row → Nat → Prop where\n",
+        "  | nil (k : Nat) : Shape i k [] k\n",
+        "  | copy {k j o : Nat} {xs : List Row} (tail : Shape i j xs o) :\n",
+        "      Shape i k (.bind j (.value (.local k)) :: xs) o\n",
+        "  | store {k o : Nat} {src : Atom} {xs : List Row}\n",
+        "      (ok : plainWord 0 src = true) (tail : Shape i k xs o) :\n",
+        "      Shape i k (.store i src :: xs) o\n"};
+    var claim_step: u8*[17] = {
+        "\nprivate def prependRow (r : Row) (p : List Row × Nat) : List Row × Nat :=\n",
+        "  (r :: p.1,p.2)\n",
+        "\n",
+        "private def parseAt (i k : Nat) (explicit : Bool) (row : Row) (rs : List Row)\n",
+        "    (next : Nat → Option (List Row × Nat)) : Option (List Row × Nat) :=\n",
+        "  match row with\n",
+        "  | .bind j (.value (.local src)) =>\n",
+        "    if src = k then (next j).map (prependRow (.bind j (.value (.local src)))) else none\n",
+        "  | .store d src =>\n",
+        "    if d = i ∧ plainWord 0 src = true then (next k).map (prependRow (.store d src)) else none\n",
+        "  | .output (.local src) =>\n",
+        "    if src = k ∧ Terminal.tailIs explicit rs = true then some ([],k) else none\n",
+        "  | _ => none\n",
+        "\n",
+        "def parse (i k : Nat) (explicit : Bool) : List Row → Option (List Row × Nat)\n",
+        "  | [] => none\n",
+        "  | row :: rs => parseAt i k explicit row rs (fun j => parse i j explicit rs)\n"};
+    var claim_inspect: u8*[8] = {
+        "\ndef inspect (i g : Nat) (explicit : Bool) : List Row → Option (Nat × List Row × Nat)\n",
+        "  | .bind j (.load via) :: rest =>\n",
+        "    if via = g then\n",
+        "      match parse i j explicit rest with\n",
+        "      | some d => some (j,d)\n",
+        "      | none => none\n",
+        "    else none\n",
+        "  | _ => none\n"};
+    var claim_tail: u8*[4] = {
+        "\ndef tailOf (f : Frame) (explicit : Bool) : Option (Nat × List Row × Nat) :=\n",
+        "  match f.rows with\n",
+        "  | .bind i _ :: .bind g _ :: rs => if f.result == 2 then inspect i g explicit rs else none\n",
+        "  | _ => none\n"};
+    var claim_test: u8*[20] = {
+        "\ndef check (p : Code) (w : Nat) (explicit : Bool) : Bool :=\n  Bound.accept p w && match Mixed.tailOf (caller p) explicit with\n",
+        "    | some (j,xs,_) =>\n",
+        "      !(stores xs).isEmpty && (decide (xs.length ≤ 19996) && Many.layout p w (j :: copies xs))\n",
+        "    | none => false\n",
+        "\n",
+        "def handles (p : Code) (w : Nat) : Bool := check p w false || check p w true\n",
+        "\n",
+        "def Recognized (p : Code) (w : Nat) (explicit : Bool) : Prop :=\n",
+        "  Bound.accept p w = true ∧ (w == 4 || w == 8) = true ∧ room p w ∧ Bound.rootSlots p.root = true ∧\n",
+        "  ∃ (x : Nat) (l : Locals (site p w)) (h : Plan (helper p)) (op : Op)\n",
+        "      (j off : Nat) (xs : List Row) (o : Nat),\n",
+        "    Root.Form p (caller p) x .direct ∧ Root.replace p (caller p) .direct x = p ∧\n",
+        "    (caller p).rows = two l (helper p).id (body l.g j xs o explicit) ∧\n",
+        "    lowerProgram p = some (key l,op) ∧\n",
+        "    rows (key l) (env l) none (body l.g j xs o explicit) [l.g,l.i,0] = some op ∧\n",
+        "    Shape l.i j xs o ∧ (stores xs).isEmpty = false ∧ xs.length ≤ 19996 ∧\n",
+        "    declaration (caller p).slots j = some ⟨off,0⟩ ∧ canPlace l j off = true ∧\n",
+        "    Many.fitsChain (site p w) 6 (Many.slotAt (site p w) 5 off :: grantStack l) (copies xs) = true ∧\n",
+        "    ∀ y, y < 4294967296 → Placed l Root.zero y ∧ Geometry l h Root.zero y ∧\n",
+        "      Grant.Good l Root.zero y h (invoke p w 126)\n"};
+    var claim_move: u8*[23] = {
+        "\ndef Current (a : Activation) (m : World) (k y : Nat) : Prop :=\n",
+        "  ∃ c, localCell a m k = some c ∧ c.value = .number y\n",
+        "\n",
+        "inductive Moves (a : Activation) (sub : Invoke) (i y : Nat) :\n",
+        "    Env → World → Nat → List Row → Env → World → Nat → List Mark → Prop where\n",
+        "  | nil {e : Env} {m : World} {k : Nat} (src : Current a m k y) :\n",
+        "      Moves a sub i y e m k [] e m k []\n",
+        "  | copy {e out : Env} {m last : World} {k j off o : Nat} {c : Cell}\n",
+        "      {xs : List Row} {marks : List Mark}\n",
+        "      (src : localCell a m k = some c) (value : c.value = .number y)\n",
+        "      (free : find j e = none) (decl : declaration a.frame.slots j = some ⟨off,0⟩)\n",
+        "      (unused : localCell a m j = none)\n",
+        "      (room : _root_.fresh (Load.scalar a m j off y).slot (m.cells.map Cell.slot) = true)\n",
+        "      (tail : Moves a sub i y ((j,.num)::e) (Load.extend m (Load.scalar a m j off y))\n",
+        "        j xs out last o marks) :\n",
+        "      Moves a sub i y e m k (.bind j (.value (.local k)) :: xs) out last o\n",
+        "        (copied c (Load.scalar a m j off y) y ++ marks)\n",
+        "  | store {e out : Env} {m last : World} {k o x v : Nat} {q : Cell} {t : Slot}\n",
+        "      {src : Atom} {r : Option Slot} {xs : List Row} {marks : List Mark}\n",
+        "      (before : Current a m k y) (dest : Store.Direct e a m i q 0 t x)\n",
+        "      (ok : plainWord 0 src = true) (rhs : Store.Rhs e a m src v r)\n",
+        "      (tail : Moves a sub i y e (Store.update m t v) k xs out last o marks) :\n",
+        "      Moves a sub i y e m k (.store i src :: xs) out last o (Store.events q t v r ++ marks)\n"};
+    var claim_run: u8*[25] = {
+        "\ndef called (l : Locals a) (y j off : Nat) (explicit : Bool) (last : World)\n",
+        "    (marks : List Mark) (c : Cell) : Course :=\n",
+        "  ⟨Terminal.jump explicit,last,reading l y j off ++ (marks ++ reported c y)⟩\n",
+        "\n",
+        "-- One evaluated mixed run witnesses all its cuts. No byte replay is assumed.\n",
+        "def Traced (l : Locals (site p w)) (h : Plan (helper p)) (j off : Nat) (xs : List Row)\n",
+        "    (o : Nat) (explicit : Bool) (y : Nat) (trace : List Mark) : Prop :=\n",
+        "  execute (Root.replace p (caller p) .direct y) w = some trace ∧\n",
+        "  prints trace = [y] ∧ LastUse trace ∧ LifetimeOrder trace ∧ trace.any sharedUse = true ∧\n",
+        "  ∃ out last marks c,\n",
+        "    let a := site p w\n",
+        "    let start := after l y j off\n",
+        "    let e := (j,Origin.num)::env l\n",
+        "    let sub := invoke p w 126\n",
+        "    let report := called l y j off explicit last marks c\n",
+        "    course l y (body l.g j xs o explicit) = some report ∧ trace = Many.whole l h y report ∧\n",
+        "    Moves a sub l.i y e start j xs out last o marks ∧\n",
+        "    localCell a last o = some c ∧ c.value = .number y ∧\n",
+        "    last.next = 6 + (copies xs).length ∧\n",
+        "    ∀ pre post, xs = pre ++ post →\n",
+        "      ∃ names mid source early late, marks = early ++ late ∧\n",
+        "        Moves a sub l.i y e start j pre names mid source early ∧\n",
+        "        Moves a sub l.i y names mid source post out last o late ∧\n",
+        "        localCell a mid j = some (cell l y j off) ∧\n",
+        "        operand a mid (.local j) = some (.number y,[.plain (.read (cell l y j off).slot y)])\n"};
+    var claim_bytes: u8*[8] = {
+        "\ndef InRange (c : Cell) : Prop :=\n",
+        "  ∀ n, c.value = .number n → c.slot.scalar = 0 ∧ scalarLayout c.slot = true ∧\n",
+        "      fitsScalar 0 n = true\n",
+        "\n",
+        "structure Matches (m : World) (b : Returned.Words.Store) : Prop where\n",
+        "  slots : b.live = m.cells.map Cell.slot\n",
+        "  atCell : ∀ c ∈ m.cells, lookupSlot c.slot b.live = true ∧\n",
+        "    b.word c.slot = c.value.bits ∧ InRange c\n"};
+    var claim_stored: u8*[2] = {
+        "\ndef written (b : Returned.Words.Store) (t : Slot) (v : Nat) : Returned.Words.Store :=\n",
+        "  ⟨b.live,Returned.Words.put b t v⟩\n"};
+    var claim_rights: u8*[13] = {
+        "\ndef AccessAt (l : Locals a) {f : Frame} (h : Plan f) (y j off : Nat)\n",
+        "    (pre : List Row) (names : Env) (mid : World) (early : List Mark) : Prop :=\n",
+        "  let n := usedName l y\n",
+        "  let ds := destinations 0 (stores pre)\n",
+        "  let cut := loadHistory l y h j off ++ early\n",
+        "  Complete names a mid cut [visits ds n] ∧\n",
+        "  localCell a mid j = some (cell l y j off) ∧\n",
+        "  operand a mid (.local j) = some (.number y,[.plain (.read (cell l y j off).slot y)]) ∧\n",
+        "  operand a mid (.local l.g) = some (.pointer n.target (some n.token),[.shared n.ptr.slot n.target n.token]) ∧\n",
+        "  (Authorized n.token n.target (priorMarks cut []) ↔ stores pre = []) ∧\n",
+        "  (permission (priorMarks cut []) (readCell n.ptr) = true ↔ stores pre = []) ∧\n",
+        "  ((∃ next, ReturnFlow.Machine.walk .rd (visits ds n).flags = some next) ↔ stores pre = []) ∧\n",
+        "  (visits ds n).flags = ⟨!(stores pre).isEmpty,true,false,false,false,false⟩\n"};
+    var claim_cut: u8*[18] = {
+        "\ndef EveryCut (l : Locals (site p w)) (h : Plan (helper p)) (j off : Nat)\n",
+        "    (xs : List Row) (o : Nat) (explicit : Bool) (y : Nat) (trace : List Mark) : Prop :=\n",
+        "  Traced l h j off xs o explicit y trace ∧\n",
+        "  ∃ out last marks c,\n",
+        "    let a := site p w\n",
+        "    let e : Env := (j,.num)::env l\n",
+        "    let sub := invoke p w 126\n",
+        "    let start := after l y j off\n",
+        "    let report := called l y j off explicit last marks c\n",
+        "    course l y (body l.g j xs o explicit) = some report ∧\n",
+        "    trace = Many.whole l h y report ∧\n",
+        "    Moves a sub l.i y e start j xs out last o marks ∧\n",
+        "    localCell a last o = some c ∧ c.value = .number y ∧\n",
+        "    ∀ pre post, xs = pre ++ post →\n",
+        "      ∃ names mid source early late, marks = early ++ late ∧\n",
+        "        Moves a sub l.i y e start j pre names mid source early ∧\n",
+        "        Moves a sub l.i y names mid source post out last o late ∧\n",
+        "        Current a mid source y ∧ AccessAt l h y j off pre names mid early\n"};
+    var claim_protection: u8*[8] = {
+        "\ndef Protected (l : Locals (site p w)) (h : Plan (helper p)) (j off : Nat)\n",
+        "    (xs : List Row) (o : Nat) (explicit : Bool) (y : Nat) (trace : List Mark) : Prop :=\n",
+        "  EveryCut l h j off xs o explicit y trace ∧\n",
+        "  Literal.Safe trace ∧\n",
+        "  (∀ n t front rest, trace = front ++ rest → Prefix.Safe (front.map (Prefix.project n t))) ∧\n",
+        "  (∀ observed output,\n",
+        "    Certified ⟨Root.replace p (caller p) .direct y,observed⟩ w output ↔\n",
+        "      observe trace = observed ∧ output = [y])\n"};
+    var claim_sound: u8*[8] = {
+        "\ndef SoundProgram (p : Code) (w : Nat) (explicit : Bool) : Prop :=\n",
+        "  ∃ (x : Nat) (l : Locals (site p w)) (h : Plan (helper p)) (j off : Nat)\n",
+        "      (xs : List Row) (o : Nat),\n",
+        "    Root.Form p (caller p) x .direct ∧\n",
+        "    (caller p).rows = two l (helper p).id (body l.g j xs o explicit) ∧\n",
+        "    Shape l.i j xs o ∧ (stores xs).isEmpty = false ∧\n",
+        "    (∃ trace, execute p w = some trace ∧ Protected l h j off xs o explicit x trace) ∧\n",
+        "    ∀ y, y < 4294967296 → ∃ trace, Protected l h j off xs o explicit y trace\n"};
+    var claim_matched: u8*[6] = {
+        "\ndef Matched (u : Program) (w : Nat) (out : List Nat) : Prop :=\n",
+        "  Certified u w out ∧\n",
+        "  ∃ e, check u.code w e = true ∧ SoundProgram u.code w e ∧\n",
+        "  ∃ trace x, execute u.code w = some trace ∧ observe trace = u.observed ∧\n",
+        "    out = [x] ∧ prints trace = [x] ∧ Literal.Safe trace ∧\n",
+        "    ∀ y, y < 4294967296 → Proven (Root.replace u.code (caller u.code) .direct y) w y\n"};
+    var claim_handles: u8*[1] = {
+        "\ndef handles (p : Code) (w : Nat) : Bool := Mixed.handles p w\n"};
+    var claim_saved: u8*[8] = {
+        "\ndef Saved (p : Program) (w : Nat) (out : List Nat) : Prop :=\n",
+        "  Mixed.Matched p w out ∧ handles p.code w = true ∧\n",
+        "  (∀ e, saving p.code w e = true → Mixed.check p.code w e = true) ∧\n",
+        "  ∀ e, Mixed.check p.code w e = true →\n",
+        "    Mixed.Recognized p.code w e ∧\n",
+        "    ∀ j xs o, Mixed.tailOf (Grant.caller p.code) e = some (j,xs,o) →\n",
+        "      Mixed.copies xs = [] →\n",
+        "      View p w out ∧ containsStore p.code e = true ∧ Observed p w out e\n"};
+    return read_claim(text, &claim_old[0], countof(claim_old), "end Returned.Static.Loans.Series\n")
+        && read_claim(text, &claim_suffix[0], countof(claim_suffix), "theorem Shape.written ")
+        && read_claim(text, &claim_step[0], countof(claim_step), "private theorem prepended ")
+        && read_claim(text, &claim_inspect[0], countof(claim_inspect), "theorem exactBody ")
+        && read_claim(text, &claim_tail[0], countof(claim_tail), "theorem chosen ")
+        && read_claim(text, &claim_test[0], countof(claim_test), "theorem recognized ")
+        && read_claim(text, &claim_move[0], countof(claim_move), "variable {a ")
+        && read_claim(text, &claim_run[0], countof(claim_run), "theorem traceAt ")
+        && read_claim(text, &claim_bytes[0], countof(claim_bytes), "theorem Matches.push ")
+        && read_claim(text, &claim_stored[0], countof(claim_stored), "theorem Matches.write ")
+        && read_claim(text, &claim_rights[0], countof(claim_rights), "theorem mixedRights ")
+        && read_claim(text, &claim_cut[0], countof(claim_cut), "theorem everyCut ")
+        && read_claim(text, &claim_protection[0], countof(claim_protection), "theorem protectTrace ")
+        && read_claim(text, &claim_sound[0], countof(claim_sound), "theorem soundProgram ")
+        && read_claim(text, &claim_matched[0], countof(claim_matched), "theorem connect ")
+        && read_claim(text, &claim_handles[0], countof(claim_handles), "def Saved ")
+        && read_claim(text, &claim_saved[0], countof(claim_saved), "theorem proveSaved ");
 }
 
 // A plain saved read survives every split of one store run. Only the empty
@@ -825,17 +1048,17 @@ fn save_boundaries(text: u8*): bool {
 fn save_template(module: ByteBuffer*): bool {
     if !read_template(module)
         || !saved_trace_claim(module.data, "end Returned.Static.Immediate.Named.Many\n")
-        || occurrences(module.data, "\ndef check ") != 3
-        || occurrences(module.data, "\ndef check (p : Code) (w : Nat) (explicit : Bool) : Bool :=\n") != 2
+        || occurrences(module.data, "\ndef check ") != 4
+        || occurrences(module.data, "\ndef check (p : Code) (w : Nat) (explicit : Bool) : Bool :=\n") != 3
         || occurrences(module.data, "\ndef View (p : Program) (w : Nat) (out : List Nat) : Prop :=\n") != 1
         || occurrences(module.data, "\ndef saving ") != 1
-        || occurrences(module.data, "\ndef handles ") != 1
+        || occurrences(module.data, "\ndef handles ") != 2
         || occurrences(module.data, "\ndef Saved ") != 1
         || occurrences(module.data, "\ndef Observed ") != 1
-        || occurrences(module.data, "\ndef Traced ") != 1
+        || occurrences(module.data, "\ndef Traced ") != 2
         || occurrences(module.data, "\ntheorem checkedSave :") != 1
         || occurrences(module.data, "\n#print axioms ") != 1
-        || !save_boundaries(module.data)
+        || !save_boundaries(module.data) || !mixed_claims(module.data)
         || !save_rows(module.data) || !save_marks(module.data) || !save_claims(module.data) {
         return false;
     }
@@ -879,9 +1102,26 @@ fn audit_save(module: ByteBuffer*, report: ByteBuffer*, roots: vector(u8*)*): bo
 // Only after leanexport. These dependencies must be reachable from checkedSave.
 fn require_save_support(names: vector(u8*)*): bool {
     if names.length != 1 || strcmp(names.data[0], "Returned.Static.Loans.Series.checkedSave") != 0 { return false; }
-    var support: u8*[28] = {
+    var support: u8*[45] = {
         "Returned.verified",
         "Returned.Static.Loans.Series.proveSaved",
+        "Returned.Static.Loans.Series.savingToMixed",
+        "Returned.Static.Loans.Series.storesOnly",
+        "Returned.Static.Loans.Mixed.parseExact",
+        "Returned.Static.Loans.Mixed.recognized",
+        "Returned.Static.Loans.Mixed.Shape.progress",
+        "Returned.Static.Loans.Mixed.Moves.partition",
+        "Returned.Static.Loans.Mixed.traceAt",
+        "Returned.Static.Loans.Mixed.Moves.tracked",
+        "Returned.Static.Loans.Mixed.mixedRights",
+        "Returned.Static.Loans.Mixed.everyCut",
+        "Returned.Static.Loans.Mixed.Matches.copyBytes",
+        "Returned.Static.Loans.Mixed.Matches.storeBytes",
+        "Returned.Static.Loans.Mixed.Moves.bytes",
+        "Returned.Static.Loans.Mixed.fullHistory",
+        "Returned.Static.Loans.Mixed.protectTrace",
+        "Returned.Static.Loans.Mixed.soundProgram",
+        "Returned.Static.Loans.Mixed.connect",
         "Returned.Static.Loans.Series.observed",
         "Returned.Static.Loans.Series.Cuts.remaining",
         "Returned.Static.Loans.Series.Cuts.beforeOutput",

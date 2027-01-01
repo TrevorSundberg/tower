@@ -280,7 +280,7 @@ fn compile_returned_client(p: ProofTools*, generator: u8*, roots: vector(u8*)*):
         if save {
             puts("In stronghold_returned_save.tower, print(saved) uses the copy. print(pages) bypasses it even when both hold 320.");
             puts("For a read without any writes, try --returned-read with stronghold_returned_read.tower.");
-            return proof_error("Could not prove the saved read for every input. Save the load, write through the original pointer at least once and print the saved local. Only a bare return may follow. See Save.log.");
+            return proof_error("Could not prove the saved read for every input. Save the load and write through the original pointer at least once. Copy only the latest saved value and print it. Only a bare return may follow. See Save.log.");
         }
         return proof_error("Could not prove the read for every input. Use one i32 literal. Return the loaded value directly or print it. If you copy the value, read the previous local each time and print the last one. Only a bare return may follow. See Read.log.");
     }

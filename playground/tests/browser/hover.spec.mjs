@@ -503,7 +503,7 @@ self.onmessage=event=>{
   await editor.press('ControlOrMeta+a');
   await pasteEditorText(editor,'import tower; pri');
   await page.keyboard.press('Control+Space');
-  await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+  await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option').filter({hasText:'print'})).toBeVisible();
   expect(await page.evaluate(text=>window.documentQueries.some(query=>
     query.source===text&&!query.done&&query.retired),text)).toBe(true);
 });

@@ -469,7 +469,7 @@ test('projects own folders, built-ins, undo, links and execution state',{tag:'@d
   await expect(catalog).toBeOK();
   const exampleIds = (await catalog.json()).map(project => project.id);
   expect(exampleIds).toEqual(expect.arrayContaining(['example:match', 'example:collections', 'example:stdin', 'example:script_import', 'example:stronghold_counter',
-    'example:base64', 'example:pong']));
+    'example:stronghold_returned_ticket', 'example:base64', 'example:pong']));
   for (const retired of ['example:tests','example:fare','example:byte_inspector']) expect(exampleIds).not.toContain(retired);
   expect(new Set(exampleIds).size).toBe(exampleIds.length);
   const options = page.locator('#project-kind option');

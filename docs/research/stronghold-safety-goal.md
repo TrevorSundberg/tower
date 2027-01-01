@@ -81,8 +81,11 @@ and [successive-copy checks](../journal/2026-12-31.md#stronghold--prove-successi
 have separate evidence. The [saved-number rule](../journal/2027-01-01.md#stronghold--keep-a-saved-number-across-owner-writes)
 follows a number copied from a shared borrow across direct writes
 through its owner's pointer. It checks the saved slot and the loan
-after every prefix of those writes. General data flow, writes across
-calls and the full admission theorem remain open.
+after every prefix of those writes. The [receipt rule](../journal/2027-01-01.md#stronghold--follow-the-saved-number-between-writes)
+allows the next copy to read the latest saved number between writes.
+It derives a safe execution for each input from a layout and instruction
+check. General data flow, taking another address for the write, writes
+across calls and the full admission theorem remain open.
 
 ## Acceptance order
 

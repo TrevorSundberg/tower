@@ -969,12 +969,10 @@ passes the profile and fails the proof. For an example without writes,
 try [the borrowed read](#prove-a-borrowed-read-for-every-page-count).
 
 Keep the two functions and one top-level call with an `i32` literal.
-After saving the number, write through `original` one or more times
-in a row, using the current `pages` or a 32-bit integer literal.
-Print `saved` once, then end the function or add a bare `return;`.
-The [model](../../tests/returned_paths/observe.tower) allows at most
-19,996 consecutive writes. The compiler must also finish recording
-the supplied call within its own step limit.
+Write through `original` at least once, using the current `pages` or a
+32-bit integer literal. You can [copy the saved number between
+writes](#print-a-receipt-after-the-next-job-starts). Print the last
+copy once, then end the function or add a bare `return;`.
 
 Only the supplied call has observations. For every 32-bit replacement
 of its argument, [`checkedSave`](../../tests/returned_paths/claim.tower)
@@ -988,6 +986,103 @@ The proof relies on the compiler's translation to the model, its
 recorded observations, the Foundation operation meanings and the proof
 kernels. General profile admission, output formatting, the runtime and
 native code generation remain outside the claim.
+
+### Print a receipt after the next job starts
+
+The [print queue](stronghold_returned_ticket.tower) just finished a
+19-page job. By the time the customer gets a receipt, the queue has
+already taken a 73-page job and reset its counter to zero. Which number
+will the customer see?
+
+```tower
+    var saved: i32 = *loan;
+    var billed: i32 = saved;
+    *queue = 73;
+    var receipt: i32 = billed;
+    *queue = 0;
+    print(receipt);
+```
+
+The receipt says **19**. Only the first line reads through the loan.
+The write of 73 ends permission to use `*loan`. Copying `billed` still
+works because it holds the number itself.
+
+In the Playground, choose **Stronghold print a receipt after the next
+job starts**. If **Auto execute** is off, press **Execute**. The
+Playground runs ordinary Tower. The proof command reads your local
+file, so make the same edits there. [Build the proof tools](#check-an-array-program-with-one-command)
+and run this command from the repository root.
+
+```bash
+ticket=scaffolding/examples/proofs/stronghold_returned_ticket.tower
+build/proofs/tower-prove "$ticket" --returned-save --lean-bin "$LEAN_BIN"
+```
+
+Wait for the same success message as in [the saved page
+count](#keep-a-page-count-after-changing-it). In `Proof.lean` the four
+`def printed` lines now show `[19,]`. The proof follows the number
+from `saved` to `billed` to `receipt` for every 32-bit input word.
+
+**Try a different source.** Change `var receipt: i32 = billed;` to
+`var receipt: i32 = pages;`. The program now prints **73**. Stronghold
+allows reading the current count directly. Run the proof command again.
+Expect `Proof incomplete.` and a failed check in `Save.log`.
+
+Now change the last line to `print_receipt(73);`. The proof still
+fails. Restore `billed` in the receipt line and check again. The output
+stays 73 and the proof succeeds. This time the number came from the
+first job, even though both jobs had the same page count.
+
+The [rule](../../tests/returned_paths/mixed_rows.tower) checks the
+Foundation instructions between the load and the print. Each copy must
+read the most recent saved local. Each write must use the original
+pointer passed to the helper. Copies and writes together count toward
+a limit of 19,996 instructions. At least one write is required. The
+compiler also has a separate step limit for recording the supplied call.
+The proof checks [permission and the saved value after each
+step](../../tests/returned_paths/mixed_boundaries.tower) in the same
+[modeled execution](../../tests/returned_paths/mixed_safety.tower).
+
+### Why can an ordinary Tower assignment miss the proof?
+
+The receipt uses `import foundation_syntax;` to spell out which pointer
+does the writing. Save this shorter example as `FareUpdate.tower` in
+the repository root.
+
+```tower
+import tower;
+
+fn borrow_fare(fare: i32*): i32* {
+    return fare;
+}
+
+fn print_ticket(fare: i32): void {
+    var quoted = *borrow_fare(&fare);
+    // The discount starts with the next sale. This ticket should still show 24.
+    fare = 18;
+    var ticket = quoted;
+    print(ticket);
+}
+
+print_ticket(24);
+```
+
+With the [native compiler](#prove-a-borrowed-read-for-every-page-count)
+and proof tools built, run both commands there.
+
+```bash
+build/native/tower FareUpdate.tower --profile stronghold --interpret
+build/proofs/tower-prove FareUpdate.tower --returned-save --lean-bin "$LEAN_BIN"
+```
+
+The profile allows the program and it prints **24**. The proof command
+reports `Proof incomplete.` Look in `Save.log` for the failed checks.
+The command stops before replaying an export with the two kernels.
+
+The compiler takes the address of `fare` once for the helper and again
+for `fare = 18;`. The proof expects the write to use the first pointer.
+The extra address instruction falls outside that rule even though the
+ticket kept the quote.
 
 ### Check every price in the sale model
 

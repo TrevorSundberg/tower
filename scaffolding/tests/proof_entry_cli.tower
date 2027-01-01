@@ -368,25 +368,64 @@ fn read_receipt_edits(source: ByteBuffer*, log: ByteBuffer*): bool {
 }
 
 // Keep searches inside the requested input, even if another view has the same rows.
-fn returned_read_input(text: u8*, view: usize, end: u8**): u8* {
+fn returned_input_record(text: u8*, view: usize, end: u8**, printed: u8*): u8* {
     var labels: u8*[4] = {"\nnamespace Narrow\ndef input : Program := ",
         "\nnamespace Printed.Narrow\ndef input : Program := ",
         "\nnamespace Wide\ndef input : Program := ",
         "\nnamespace Printed.Wide\ndef input : Program := "};
     if view >= countof(labels) || occurrences(text, labels[view]) != 1 { return null; }
     var start = strstr(text, labels[view]) + strlen(labels[view]);
-    var printed = "\ndef printed : List Nat := [320,]\n";
     *end = strstr(start, "\n");
     if *end == null || strncmp(*end, printed, strlen(printed)) != 0 { return null; }
     return start;
 }
 
-// Bypass and NoWrites are admitted, but the saved read proof must refuse both.
-enum StoreExample: u8 { Sequence, Self, Bypass, NoWrites }
+fn returned_read_input(text: u8*, view: usize, end: u8**): u8* {
+    return returned_input_record(text, view, end, "\ndef printed : List Nat := [320,]\n");
+}
+
+// Both bypasses and NoWrites pass admission but must fail the saved read proof.
+enum StoreExample: u8 { Sequence, Self, Bypass, NoWrites, Receipt, ReceiptBypass }
+
+fn receipt_example(example: StoreExample): bool {
+    return example == StoreExample.Receipt || example == StoreExample.ReceiptBypass;
+}
+
+fn store_input(text: u8*, view: usize, end: u8**, example: StoreExample): u8* {
+    if receipt_example(example) { return returned_input_record(text, view, end, "\ndef printed : List Nat := [73,]\n"); }
+    return returned_read_input(text, view, end);
+}
+
+// Both receipts print 73. The read that initializes local 5 distinguishes
+// the saved copy in local 4 from the current owner in local 0.
+fn receipt_record(b: ByteBuffer*, bypass: bool, wide: bool, bare_return: bool): bool {
+    if !proof_text(b, "⟨⟨⟨0,[],0,[],2,[.invoke 2 (.literal 73),]⟩,[⟨1,[98,111,114,114,111,119,95,112,97,103,101,115,],")
+        || !proof_text(b, wide ? "16,[⟨0,1⟩,⟨8,1⟩,]" : "8,[⟨0,1⟩,⟨4,1⟩,]")
+        || !proof_text(b, ",1,[.bind 1 (.value (.local 0)),.give (.local 1),]⟩,⟨2,[112,114,105,110,116,95,114,101,99,101,105,112,116,],")
+        || !proof_text(b, wide ? "36,[⟨0,0⟩,⟨8,1⟩,⟨16,1⟩,⟨24,0⟩,⟨28,0⟩,⟨32,0⟩,]" : "24,[⟨0,0⟩,⟨4,1⟩,⟨8,1⟩,⟨12,0⟩,⟨16,0⟩,⟨20,0⟩,]")
+        || !proof_text(b, ",2,[.bind 1 (.address 0),.bind 2 (.call 1 (.local 1)),.bind 3 (.load 2),")
+        || !proof_text(b, ".bind 4 (.value (.local 3)),.store 1 (.literal 73),")
+        || !proof_text(b, bypass ? ".bind 5 (.value (.local 0))," : ".bind 5 (.value (.local 4)),")
+        || !proof_text(b, ".store 1 (.literal 0),.output (.local 5),")
+        || (bare_return && !proof_text(b, ".finish,")) || !proof_text(b, "]⟩,]⟩,[") { return false; }
+
+    // The extra scalar slots move the helper frame to 48 or 64.
+    return proof_text(b, wide
+        ? "(8,16,4,73),(0,24,8,0),(4,24,8,16),(0,32,8,0),(1,24,8,16),(7,64,8,16),(0,72,8,0),(1,64,8,16),(4,72,8,16),(1,72,8,16),(4,32,8,16),(0,40,4,0),(1,32,8,16),(5,16,4,73),(4,40,4,73),"
+        : "(8,16,4,73),(0,20,4,0),(4,20,4,16),(0,24,4,0),(1,20,4,16),(7,48,4,16),(0,52,4,0),(1,48,4,16),(4,52,4,16),(1,52,4,16),(4,24,4,16),(0,28,4,0),(1,24,4,16),(5,16,4,73),(4,28,4,73),")
+        && proof_text(b, wide
+            ? "(0,44,4,0),(1,40,4,73),(4,44,4,73),(1,24,8,16),(2,16,4,73),(0,48,4,0),"
+            : "(0,32,4,0),(1,28,4,73),(4,32,4,73),(1,20,4,16),(2,16,4,73),(0,36,4,0),")
+        && proof_text(b, bypass ? "(1,16,4,73)," : (wide ? "(1,44,4,73)," : "(1,32,4,73),"))
+        && proof_text(b, wide
+            ? "(4,48,4,73),(1,24,8,16),(2,16,4,0),(1,48,4,73),(3,0,0,73),]⟩"
+            : "(4,36,4,73),(1,20,4,16),(2,16,4,0),(1,36,4,73),(3,0,0,73),]⟩");
+}
 
 // These raw Foundation fixtures keep the same IDs after reload. Pin the
 // complete program, including the helper and both layouts, before its samples.
 fn store_record(b: ByteBuffer*, example: StoreExample, wide: bool, bare_return: bool): bool {
+    if receipt_example(example) { return receipt_record(b, example == StoreExample.ReceiptBypass, wide, bare_return); }
     var sequence = example == StoreExample.Sequence;
     var bypass = example == StoreExample.Bypass;
     var self_store = sequence || example == StoreExample.Self || bypass;
@@ -417,7 +456,7 @@ fn store_read_views(text: u8*, example: StoreExample, bare_return: bool): bool {
     var wanted: ByteBuffer = default; defer bytes_dispose(&wanted);
     for (var view: usize = 0 .. 4) {
         var end: u8* = null;
-        var start = returned_read_input(text, view, &end);
+        var start = store_input(text, view, &end, example);
         wanted.length = 0;
         if start == null || !store_record(&wanted, example, view >= 2, bare_return)
             || bits(usize, end) - bits(usize, start) != wanted.length
@@ -432,12 +471,20 @@ fn checked_store_records(text: u8*, example: StoreExample, bare_return: bool): b
     if !store_read_views(text, example, bare_return) || store_read_views(text, example, !bare_return) { return false; }
     var bypass = example == StoreExample.Bypass;
     var end: u8* = null;
-    var last = returned_read_input(text, 3, &end);
+    var last = store_input(text, 3, &end, example);
     if last == null { return false; }
     var from: u8*[3] = {bypass ? ".output (.local 0)," : ".output (.local 3),",
         bypass ? "(1,16,4,320),(3,0,0,320)" : "(1,40,4,320),(3,0,0,320)", "(2,16,4,320),"};
     var to: u8*[3] = {bypass ? ".output (.local 3)," : ".output (.local 0),",
         bypass ? "(1,40,4,320),(3,0,0,320)" : "(1,16,4,320),(3,0,0,320)", ""};
+    if receipt_example(example) {
+        var owner = example == StoreExample.ReceiptBypass;
+        from[0] = owner ? ".bind 5 (.value (.local 0))," : ".bind 5 (.value (.local 4)),";
+        to[0] = owner ? ".bind 5 (.value (.local 4))," : ".bind 5 (.value (.local 0)),";
+        from[1] = owner ? "(1,16,4,73)," : "(1,44,4,73),";
+        to[1] = owner ? "(1,44,4,73)," : "(1,16,4,73),";
+        from[2] = "(2,16,4,73),";
+    }
     var changed: ByteBuffer = default; defer bytes_dispose(&changed);
     for (var i: usize = 0 .. countof(from)) {
         if i == 2 && example == StoreExample.NoWrites { continue; }
@@ -690,8 +737,8 @@ fn save_receipt_edits(source: ByteBuffer*, report: ByteBuffer*): bool {
     var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
     if !audit_save(source, report, &roots) || roots.length != 1
         || strcmp(roots.data[0], "Returned.Static.Loans.Series.checkedSave") != 0
-        || !require_save_support(&roots) || roots.length != 29 { return false; }
-    var from: u8*[12] = {"Saved Printed.Wide.input 8 Printed.Wide.printed",
+        || !require_save_support(&roots) || roots.length != 46 { return false; }
+    var from: u8*[21] = {"Saved Printed.Wide.input 8 Printed.Wide.printed",
         "containsStore p.code e = true ∧ Observed p w out e",
         "observe trace = p.observed ∧ out = [x] ∧",
         "Authorized n.token n.target (priorMarks cut []) ↔ xs.isEmpty = true",
@@ -702,14 +749,34 @@ fn save_receipt_edits(source: ByteBuffer*, report: ByteBuffer*): bool {
         "∀ y, y < 4294967296 → ∃ ys, Cuts.EverySplit l h j off xs explicit y ys\n",
         "[readCell c, .plain (.print 0 y)]",
         "\n    (Bound.beyond c ++ Bound.ending p w .direct c.world.next Value.unit.bits)\n\nend Returned.Static.Immediate.Named.Many\n",
-        "def jump (explicit : Bool) : Jump := if explicit then .ret .unit else .fall"};
-    var to: u8*[12] = {"Saved Wide.input 8 Wide.printed", "Observed p w out e",
+        "def jump (explicit : Bool) : Jump := if explicit then .ret .unit else .fall",
+        // Check the copy source, store count, layout, rights, trace and compatibility.
+        "if src = k then (next j).map (prependRow",
+        "!(stores xs).isEmpty && (decide",
+        "&& Many.layout p w (j :: copies xs))",
+        "(permission (priorMarks cut []) (readCell n.ptr) = true ↔ stores pre = [])",
+        "Current a mid source y ∧ AccessAt l h y j off pre names mid early",
+        "∀ y, y < 4294967296 → ∃ trace, Protected l h j off xs o explicit y trace",
+        "Certified ⟨Root.replace p (caller p) .direct y,observed⟩ w output ↔",
+        "Mixed.Matched p w out ∧ handles p.code w = true ∧",
+        "(∀ e, saving p.code w e = true → Mixed.check p.code w e = true) ∧"};
+    var to: u8*[21] = {"Saved Wide.input 8 Wide.printed", "Observed p w out e",
         "out = [x] ∧", "True", "Traced l h j off xs explicit x trace ∧",
         "PrefixFacts l h j off pre y last marks\n", "True", "\n  localCell a last l.g = some saved ∧",
         "∀ y, y < 321 → ∃ ys, Cuts.EverySplit l h j off xs explicit y ys\n",
         "[.plain (.print 0 y)]",
         "\n    Bound.ending p w .direct c.world.next Value.unit.bits\n\nend Returned.Static.Immediate.Named.Many\n",
-        "def jump (explicit : Bool) : Jump := .fall"};
+        "def jump (explicit : Bool) : Jump := .fall",
+        // Each edit changes one obligation in the same unmodified module.
+        "if src = 0 then (next j).map (prependRow",
+        "!xs.isEmpty && (decide",
+        "&& Many.layout p w [j])",
+        "(permission (priorMarks cut []) (readCell n.ptr) = true ↔ pre = [])",
+        "Current a mid source y ∧ AccessAt l h y j off xs out last marks",
+        "∀ y, y < 321 → ∃ trace, Protected l h j off xs o explicit y trace",
+        "Certified ⟨Root.replace p (caller p) .direct y,observed⟩ w output →",
+        "handles p.code w = true ∧",
+        "True ∧"};
     var edited: ByteBuffer = default; defer bytes_dispose(&edited);
     var unused: vector(u8*) = default; defer tool_paths_dispose(&unused);
     for (var i: usize = 0 .. countof(from)) {
@@ -724,7 +791,7 @@ fn save_receipt_edits(source: ByteBuffer*, report: ByteBuffer*): bool {
 
 fn returned_save_refused(args: u8**, work: u8*, example: StoreExample): bool {
     var text: ByteBuffer = default; defer bytes_dispose(&text);
-    var stop = "\nIn stronghold_returned_save.tower, print(saved) uses the copy. print(pages) bypasses it even when both hold 320.\nFor a read without any writes, try --returned-read with stronghold_returned_read.tower.\nCould not prove the saved read for every input. Save the load, write through the original pointer at least once and print the saved local. Only a bare return may follow. See Save.log.\nProof incomplete.\n";
+    var stop = "\nIn stronghold_returned_save.tower, print(saved) uses the copy. print(pages) bypasses it even when both hold 320.\nFor a read without any writes, try --returned-read with stronghold_returned_read.tower.\nCould not prove the saved read for every input. Save the load and write through the original pointer at least once. Copy only the latest saved value and print it. Only a bare return may follow. See Save.log.\nProof incomplete.\n";
     var folder = refused_folder(args, work, &text, "\nSave.log\n", stop);
     var log: ByteBuffer = default; defer bytes_dispose(&log);
     if folder == null || !save_projection(folder, example) || !proof_file(folder, "Save.log", &log)
@@ -773,10 +840,10 @@ fn returned_save_options(args: u8**, work: u8*): bool {
         && preflight_failure(&bad[0], missing.data, null) && rmdir(output.data) == 0;
 }
 
-fn returned_save_request(args: u8**, work: u8*): bool {
+fn returned_save_request(args: u8**, root: u8*, work: u8*): bool {
     if !returned_save_options(args, work) || !returned_save_receipt(args, work, StoreExample.Sequence) { return false; }
 
-    // Edit the one raw Foundation example in the temporary directory.
+    // Keep edited copies of the Foundation examples in the temporary directory.
     var input: ByteBuffer = default; defer bytes_dispose(&input);
     var path: ByteBuffer = default; defer bytes_dispose(&path);
     if !tool_read_file(args[1], 65536, &input) || !host_text_terminate(&input)
@@ -802,9 +869,24 @@ fn returned_save_request(args: u8**, work: u8*): bool {
         || !driver_write_file(args[1], edited.data, edited.length)
         || !returned_save_refused(args, work, StoreExample.Bypass) { return false; }
     edited.length = 0;
-    return edited_program(&edited, single.data, "    *original = pages;\n", "")
-        && driver_write_file(args[1], edited.data, edited.length)
-        && returned_save_refused(args, work, StoreExample.NoWrites);
+    if !edited_program(&edited, single.data, "    *original = pages;\n", "")
+        || !driver_write_file(args[1], edited.data, edited.length)
+        || !returned_save_refused(args, work, StoreExample.NoWrites) { return false; }
+
+    // Start the two jobs with the same count. Changing one source
+    // operand now preserves both writes and the output.
+    var ticket: ByteBuffer = default; defer bytes_dispose(&ticket);
+    var ticket_path: ByteBuffer = default; defer bytes_dispose(&ticket_path);
+    edited.length = 0;
+    if !tool_join(&ticket_path, root, "examples/proofs/stronghold_returned_ticket.tower")
+        || !tool_read_file(ticket_path.data, 65536, &ticket) || !host_text_terminate(&ticket)
+        || !edited_program(&edited, ticket.data, "print_receipt(19);", "print_receipt(73);")
+        || !host_text_terminate(&edited) || !driver_write_file(args[1], edited.data, edited.length)
+        || !returned_save_receipt(args, work, StoreExample.Receipt) { return false; }
+    input.length = 0;
+    return edited_program(&input, edited.data, "var receipt: i32 = billed;", "var receipt: i32 = pages;")
+        && driver_write_file(args[1], input.data, input.length)
+        && returned_save_refused(args, work, StoreExample.ReceiptBypass);
 }
 
 fn returned_request(args: u8**, root: u8*, work: u8*, lean_bin: u8*): bool {
@@ -1257,7 +1339,7 @@ fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
         else if read {
             passed = returned_read_request(&args[0], work.data, "\nBoth kernels verified the returned read for every 32-bit input word on 32-bit and 64-bit layouts.\nOnly the supplied call was observed in source and printed Foundation. The proof covers its modeled input replacements.\nStronghold build admission, I/O formatting and the runtime remain outside the proof.\n");
         }
-        else if save { passed = returned_save_request(&args[0], work.data); }
+        else if save { passed = returned_save_request(&args[0], argv[2], work.data); }
         else if returned { passed = returned_request(&args[0], argv[2], work.data, argv[4]); }
         else if shelves { passed = five_shelves_request(argv, runner.data, source.data, work.data); }
         else if reuse { passed = heap_reuse_request(&args[0], work.data); }
