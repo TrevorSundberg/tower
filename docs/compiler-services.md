@@ -461,6 +461,14 @@ eligible array and struct initializers and store the initial bytes in the
 object. An initializer that needs runtime code still fails in a library.
 Stronghold keeps its separate checks and skips this optional evaluation.
 
+For an ordinary executable, the native compiler applies the same
+[optimization settings](attributes.md#code-generation-hints) to the entry
+and every `--unit`. Use `--optimize size` to favor smaller code or
+`--slp-vectorization off` to stop LLVM from combining adjacent scalar
+operations with its SLP vectorizer. You can use both together. The defaults
+are `--optimize speed` and `--slp-vectorization on`. Stronghold rejects both
+changes. The driver also rejects `--optimize size` with `--no-optimize`.
+
 The native driver reads and escapes each
 [`--embed-text` input](modules.md#embedding-a-text-file) once before dispatch.
 Each unit resolves its own imports against the same immutable text.

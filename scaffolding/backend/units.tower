@@ -1,5 +1,6 @@
 import tower;
 import codegen_types;
+import codegen_policy;
 import context;
 import target;
 import lowering;
@@ -86,6 +87,7 @@ struct BackendUnits {
     failed: usize;
     library: bool;
     optimize: bool;
+    optimize_size: bool;
     started: bool;
     finished: bool;
     cancelled: bool;
@@ -159,6 +161,9 @@ fn backend_unit_execute(payload: void*): void {
     }
     if !backend_set_float_lowering(job.backend, batch.float_lowering) { return; }
     if batch.features != null && !backend_set_target_features(job.backend, batch.features) { return; }
+    if batch.optimize_size && !backend_set_size_optimization(job.backend, true) {
+        job.resource_error = "Cannot configure size optimization for compilation unit"; return;
+    }
     if !backend_retain_ir(job.backend, !batch.discard_ir) {
         job.resource_error = "Cannot configure fresh backend IR retention"; return;
     }
@@ -383,6 +388,12 @@ export fn backend_units_set_numeric_semantics(batch: BackendUnits*, semantics: N
 export fn backend_units_set_float_lowering(batch: BackendUnits*, mode: FloatLowering): bool {
     if batch == null || batch.started || batch.finished { return false; }
     batch.float_lowering = mode;
+    return true;
+}
+
+export fn backend_units_set_size_optimization(batch: BackendUnits*, enabled: bool): bool {
+    if batch == null || batch.started || batch.finished || (enabled && !batch.optimize) { return false; }
+    batch.optimize_size = enabled;
     return true;
 }
 

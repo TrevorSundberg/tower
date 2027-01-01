@@ -2,6 +2,8 @@ import tower;
 import utility_checks;
 import proof_lean_nat;
 import .stronghold.record_access;
+import .stronghold.local_bytes;
+import .compiler.foundation_tags;
 import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_vector;
@@ -13,7 +15,7 @@ import .library.work_vector_types;
 fn field_append(s: RecordAccess*, budget: WorkBudget*, keys: RecordMember*, mask: usize): void {
     for (var i: usize = 0 .. 3) {
         var k = &keys[i];
-        if (mask & (1 << i)) != 0 && !record_contains(&s.initialized, k.owner, k.field) {
+        if (mask & (1 << i)) != 0 && !record_contains(&s.initialized, k.owner, k.field, k.element) {
             utility_check(s.initialized.push(budget, *k), "record join input");
         }
     }
@@ -30,11 +32,11 @@ fn field_sample(s: RecordAccess*, budget: WorkBudget*, keys: RecordMember*, star
     utility_check(record_otherwise(s, mark, budget), "second record branch");
     field_append(s, budget, keys, no);
     record_join(s, mark, 1);
-    utility_check(s.first_arm.length == 1 && record_contains(&s.first_arm, keys[2].owner, keys[2].field),
+    utility_check(s.first_arm.length == 1 && record_contains(&s.first_arm, keys[2].owner, keys[2].field, keys[2].element),
         "record join changed the outer branch");
     var result: usize = 0;
     for (var i: usize = 0 .. 3) {
-        if record_contains(&s.initialized, keys[i].owner, keys[i].field) { result |= 1 << i; }
+        if record_contains(&s.initialized, keys[i].owner, keys[i].field, keys[i].element) { result |= 1 << i; }
     }
     utility_check(result == (start | (yes & no)), "record join lost a field or combined different locations");
     return result;
@@ -49,9 +51,14 @@ fn field_samples(): void {
     defer state.first_arm.dispose();
     var ids: u8[4] = default;
     var keys: RecordMember[3] = {
-        {owner:bits(void*, &ids[0]), field:bits(void*, &ids[2])},
-        {owner:bits(void*, &ids[0]), field:bits(void*, &ids[3])},
-        {owner:bits(void*, &ids[1]), field:bits(void*, &ids[2])}
+        {owner:bits(void*, &ids[0]), field:bits(void*, &ids[2]), element:0},
+        {owner:bits(void*, &ids[0]), field:bits(void*, &ids[3]), element:0},
+        {owner:bits(void*, &ids[1]), field:bits(void*, &ids[2]), element:0}
+    };
+    var bytes: RecordMember[3] = {
+        {owner:keys[0].owner, field:null, element:1},
+        {owner:keys[0].owner, field:null, element:2},
+        {owner:keys[2].owner, field:null, element:1}
     };
     puts("def measured : List (List (List (List Bool))) := [");
     for (var a: usize = 8; a > 0; a--) {
@@ -60,6 +67,8 @@ fn field_samples(): void {
             lean_text("    [");
             for (var c: usize = 8; c > 0; c--) {
                 var result = field_sample(&state, &budget, &keys[0], a - 1, b - 1, c - 1);
+                utility_check(field_sample(&state, &budget, &bytes[0], a - 1, b - 1, c - 1) == result,
+                    "byte join and field join differ");
                 lean_text((result & 1) != 0 ? "[true," : "[false,");
                 lean_text((result & 2) != 0 ? "true," : "false,");
                 lean_text((result & 4) != 0 ? "true]," : "false],");
@@ -69,6 +78,31 @@ fn field_samples(): void {
         puts("  ],");
     }
     puts("]");
+}
+
+// Keep a finite implementation comparison separate from the theorem.
+// Include zero and invalid starts, the one-past position, the largest
+// array and indices that must fail before any target-width conversion.
+fn byte_samples(): void {
+    puts("def capturedShifts : List (Nat × Nat × Nat × Nat) := [");
+    var extents: usize[3] = {1, 4, convert(usize, FoundationArrayLengthLimit)};
+    var offsets: u64[6] = {0, 1, 3, FoundationArrayLengthLimit - 1, 4294967296, 18446744073709551615};
+    for (var i: usize = 0 .. countof(extents)) {
+        var size = extents[i];
+        var starts: usize[5] = {0, 1, 2, size, size + 1};
+        for (var j: usize = 0 .. countof(starts)) {
+            for (var k: usize = 0 .. countof(offsets)) {
+                lean_text("  ("); lean_index(size); lean_text(","); lean_index(starts[j]);
+                lean_text(","); lean_decimal(offsets[k]); lean_text(",");
+                lean_index(local_byte_shift(size, starts[j], offsets[k]));
+                puts("),");
+            }
+        }
+    }
+    puts("]");
+    puts("def matchesShift : Nat × Nat × Nat × Nat → Bool");
+    puts("  | (size,start,delta,result) => shift size start delta == result");
+    puts("theorem shifted : capturedShifts.all matchesShift = true := by rfl");
 }
 
 // A theorem about arbitrary logs and a separate comparison with finite
@@ -247,6 +281,76 @@ fn lean_field_joins(): void {
     puts("  let out := (combine base left right [c]).active");
     puts("  [has a out, has b out, has c out]");
     puts("theorem captured : measured = sets (fun start => sets (fun left => sets (check start left))) := by rfl");
+    puts("-- One-based positions encode success. The input delta is zero-based.");
+    puts("def shift (size start delta : Nat) : Nat :=");
+    puts("  if 0 < start then");
+    puts("    if start ≤ size then");
+    puts("      if delta ≤ size - start then start + delta else 0");
+    puts("    else 0");
+    puts("  else 0");
+    puts("");
+    puts("theorem remainder {n m : Nat} (h : n ≤ m) : n + (m - n) = m := by");
+    puts("  induction n generalizing m with");
+    puts("  | zero => rw [Nat.sub_zero,Nat.zero_add]");
+    puts("  | succ n ih =>");
+    puts("    cases m with");
+    puts("    | zero => exact False.elim (Nat.not_lt_zero _ h)");
+    puts("    | succ m =>");
+    puts("      rw [Nat.succ_sub_succ_eq_sub,Nat.succ_add,ih (Nat.le_of_succ_le_succ h)]");
+    puts("");
+    puts("theorem shiftSafe {size start delta : Nat} (accepted : shift size start delta ≠ 0) :");
+    puts("    0 < start ∧ start ≤ size ∧ shift size start delta = start + delta ∧ start + delta ≤ size := by");
+    puts("  unfold shift at accepted");
+    puts("  split at accepted");
+    puts("  · rename_i pos");
+    puts("    split at accepted");
+    puts("    · rename_i fits");
+    puts("      split at accepted");
+    puts("      · rename_i room");
+    puts("        have h := Nat.add_le_add_left room start");
+    puts("        rw [remainder fits] at h");
+    puts("        refine ⟨pos,fits,?_,h⟩");
+    puts("        unfold shift");
+    puts("        rw [ite_eq_left pos,ite_eq_left fits,ite_eq_left room]");
+    puts("      · exact False.elim (accepted rfl)");
+    puts("    · exact False.elim (accepted rfl)");
+    puts("  · exact False.elim (accepted rfl)");
+    puts("");
+    puts("def distance : List Nat → Nat");
+    puts("  | [] => 0");
+    puts("  | d :: rest => d + distance rest");
+    puts("");
+    puts("-- A successful outer check covers all intermediate positions along a");
+    puts("-- route through private helpers. The argument keeps its original owner.");
+    puts("def relay (size : Nat) (base : Member) : List Nat → Member");
+    puts("  | [] => base");
+    puts("  | delta :: rest => relay size ⟨base.owner,shift size base.field delta⟩ rest");
+    puts("");
+    puts("theorem relaySafe (size : Nat) (path : List Nat) (base : Member)");
+    puts("    (within : base.field ≤ size) (ok : (relay size base path).field ≠ 0) :");
+    puts("    let endPos := relay size base path");
+    puts("    endPos.owner = base.owner ∧ 0 < base.field ∧");
+    puts("      endPos.field = base.field + distance path ∧ endPos.field ≤ size := by");
+    puts("  induction path generalizing base with");
+    puts("  | nil =>");
+    puts("    exact ⟨rfl,Nat.pos_of_ne_zero ok,rfl,within⟩");
+    puts("  | cons delta rest ih =>");
+    puts("    let after : Member := ⟨base.owner,shift size base.field delta⟩");
+    puts("    have fit : after.field ≤ size := by");
+    puts("      change shift size base.field delta ≤ size");
+    puts("      by_cases h : shift size base.field delta = 0");
+    puts("      · rw [h]");
+    puts("        exact Nat.zero_le _");
+    puts("      · have fact := shiftSafe h");
+    puts("        rw [fact.2.2.1]");
+    puts("        exact fact.2.2.2");
+    puts("    obtain ⟨owner,live,value,bound⟩ := ih after fit ok");
+    puts("    have step := shiftSafe (size := size) (start := base.field) (delta := delta) (Nat.ne_of_gt live)");
+    puts("    refine ⟨owner,step.1,?_,bound⟩");
+    puts("    change (relay size after rest).field = base.field + (delta + distance rest)");
+    puts("    change (relay size after rest).field = shift size base.field delta + distance rest at value");
+    puts("    rw [value,step.2.2.1,Nat.add_assoc]");
+    byte_samples();
     puts("end FieldJoin");
     puts("#print axioms FieldJoin.expired");
     puts("#print axioms FieldJoin.continued");
@@ -255,4 +359,7 @@ fn lean_field_joins(): void {
     puts("#print axioms FieldJoin.exactJoin");
     puts("#print axioms FieldJoin.readable");
     puts("#print axioms FieldJoin.captured");
+    puts("#print axioms FieldJoin.shiftSafe");
+    puts("#print axioms FieldJoin.relaySafe");
+    puts("#print axioms FieldJoin.shifted");
 }

@@ -1,0 +1,255 @@
+import tower;
+import array_owner;
+import byte_reader;
+import record_access;
+import returned_address;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import .library.vector;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+
+// Track only an actual local array of bytes. One-based positions let a
+// loan distinguish the first byte from a plain scalar or a record field.
+// None of these facts change the representation of pointers at execution.
+fn local_byte_layout(program: SemanticProgram*, t: FoundationType*): bool {
+    if t.scalar != SArray || t.pointers != 0 || t.record == null
+        || t.pointer_bytes != program.pointer_bytes || t.denied_arithmetic != 0 { return false; }
+    foreach (var id in &program.types) {
+        if id != t.record { continue; }
+        var layout = sem_get(id);
+        return record_edges(layout) && layout.kind == KType && !layout.indirect && layout.left == null
+            && layout.binding == null && layout.items.length == 0 && record_matches(&layout.type, t, 0)
+            && layout.length > 0 && convert(u64, layout.length) <= FoundationArrayLengthLimit
+            && layout.size == layout.length && layout.alignment == 1
+            && owned_element_type(&layout.element, program.pointer_bytes, SU8, 0);
+    }
+    return false;
+}
+
+fn local_byte_error(): u8* {
+    return "Stronghold needs a local byte array and a constant index. Use a local u8 array and take an address such as &data[0].";
+}
+
+fn local_byte_bounds(): u8* {
+    return "Stronghold found a position outside this array. Choose a smaller index or pass a view with enough bytes for the helper.";
+}
+
+fn local_byte_loan(loans: ReturnedAddresses*, use: FoundationNode*): ReturnedAddress* {
+    if use == null || use.kind != KOperand || use.binding == null { return null; }
+    var loan = returned_find(loans, use.binding);
+    return loan != null && loan.element != 0 ? loan : null;
+}
+
+fn local_byte_use(loan: ReturnedAddress*, frame: FoundationNode*, use: FoundationNode*, at: usize*): u8* {
+    if loan == null || !byte_node(use, KOperand) || use.constant || loan.slot != use.binding
+        || !byte_slot(frame, loan.slot) || !record_matches(&use.type, &sem_get(loan.slot).type, 1) {
+        return local_byte_error();
+    }
+    if loan.paths.changed {
+        if loan.paths.call != 0 { *at = loan.paths.call; }
+        return byte_conflict();
+    }
+    if !loan.paths.ended { loan.paths.read = true; }
+    return null;
+}
+
+fn local_byte_length(owner: void*): usize {
+    if sem_get(owner).kind == KParameter { return convert(usize, FoundationArrayLengthLimit); }
+    return sem_get(sem_get(owner).type.record).length;
+}
+
+// Zero is never an element. Subtract within the owner before converting
+// the index to the host word size. Reuse this check when a caller shifts
+// an entire helper's requirements and writes to a new starting position.
+fn local_byte_shift(extent: usize, base: usize, offset: u64): usize {
+    if base == 0 || base > extent || offset > convert(u64, extent - base) { return 0; }
+    return base + convert(usize, offset);
+}
+
+// A private parameter's extent is symbolic. Record obligations relative to
+// that parameter, even for address formation. A call must prove every such
+// position in bounds and initialized. A may-write never initializes a byte
+// on behalf of the caller.
+fn local_byte_require(state: RecordAccess*, owner: void*, element: usize, budget: WorkBudget*): u8* {
+    if sem_get(owner).kind == KParameter {
+        if !record_contains(&state.required, owner, null, element) {
+            var member: RecordMember = {owner:owner, field:null, element:element};
+            if !state.required.push(budget, member) { return "Stronghold ran out of space while checking byte accesses."; }
+        }
+    } else if !record_contains(&state.initialized, owner, null, element) {
+        return "Stronghold cannot prove this byte is initialized. Give this element a value on every path before reading it or lending it to a helper.";
+    }
+    return null;
+}
+
+fn local_byte_load(state: RecordAccess*, loan: ReturnedAddress*, frame: FoundationNode*, n: FoundationNode*,
+                   writing: bool, budget: WorkBudget*, at: usize*): u8* {
+    if !byte_node(n, KLoad) || !record_matches(&n.type, &sem_get(loan.slot).type, 0) { return local_byte_error(); }
+    var issue = local_byte_use(loan, frame, sem_get(n.value), at);
+    if issue != null { return issue; }
+    if writing && sem_get(loan.cell).kind != KParameter { return null; }
+    return local_byte_require(state, loan.cell, loan.element, budget);
+}
+
+// A direct index can carry N or, under address formation, N+1 after
+// Foundation reload. Neither metadata value licenses access to element N.
+// Check the full literal against the remaining extent before narrowing.
+fn local_byte_index(state: RecordAccess*, loans: ReturnedAddresses*, frame: FoundationNode*, n: FoundationNode*,
+                    name: ReturnedAddress*, address: bool, width: u32, budget: WorkBudget*, at: usize*): u8* {
+    if !record_base_edges(n) || n.kind != KIndex || n.binding != null || n.value != null || n.items.length != 0
+        || n.byte_offset != 0 || !owned_element_type(&n.type, width, SU8, 0) { return local_byte_error(); }
+    var index = sem_get(n.right);
+    var base = sem_get(n.left);
+    if !byte_node(index, KOperand) || !index.constant || index.binding != null
+        || !owned_element_type(&index.type, width, SUSize, 0) { return local_byte_error(); }
+    if n.indirect {
+        if n.index_limit != 0 { return local_byte_error(); }
+        var parent = local_byte_loan(loans, base);
+        var issue = local_byte_use(parent, frame, base, at);
+        if issue != null { return issue; }
+        name.cell = parent.cell;
+        name.element = parent.element;
+        if index.bits == 0 { name.via = parent.slot; }
+    } else {
+        name.cell = record_owner(state, frame, base, 0);
+        if name.cell == null || base.type.scalar != SArray { return local_byte_error(); }
+        var length = local_byte_length(name.cell);
+        if convert(usize, n.index_limit) != length && !(address && convert(usize, n.index_limit) == length + 1) {
+            return local_byte_error();
+        }
+        name.element = 1;
+    }
+    name.element = local_byte_shift(local_byte_length(name.cell), name.element, index.bits);
+    if name.element == 0 { return local_byte_bounds(); }
+    if address && sem_get(name.cell).kind != KParameter { return null; }
+    return local_byte_require(state, name.cell, name.element, budget);
+}
+
+// Array literal lowering materializes a u8* from a pointer to its array.
+// This recognizes the candidate shape only. Check its exact owner below.
+fn local_byte_cast(value: FoundationNode*): bool {
+    return value.kind == KBits && value.type.scalar == SU8 && value.type.pointers == 1 && value.value != null
+        && sem_get(value.value).type.scalar == SArray && sem_get(value.value).type.pointers == 1;
+}
+
+fn local_byte_declaration(n: FoundationNode*, loans: ReturnedAddresses*): bool {
+    if n.type.scalar == SArray { return true; }
+    if n.value == null || n.type.scalar != SU8 { return false; }
+    var value = sem_get(n.value);
+    return local_byte_cast(value) || value.kind == KIndex || local_byte_loan(loans, value) != null
+        || value.kind == KAddress && value.value != null && sem_get(value.value).kind == KIndex;
+}
+
+fn local_byte_declare(state: RecordAccess*, loans: ReturnedAddresses*, program: SemanticProgram*, frame: FoundationNode*,
+                      raw: void*, position: usize, budget: WorkBudget*, at: usize*): u8* {
+    var n = sem_get(raw);
+    var full = "Stronghold ran out of space while checking byte arrays.";
+    if n.type.scalar == SArray && n.type.pointers == 0 {
+        if !record_edges(n) || n.indirect || n.binding != null || n.left != null || n.items.length != 0
+            || !local_byte_layout(program, &n.type) {
+            return "Stronghold cannot check a fixed-size array here. Use a local u8 array with a value for each byte you read.";
+        }
+        var storage: RecordSlot = {slot:raw, owner:raw, position:position};
+        if !state.slots.push(budget, storage) { return full; }
+        return null;
+    }
+    if !byte_node(n, KDeclare) { return local_byte_error(); }
+    var value = sem_get(n.value);
+    if n.type.pointers != value.type.pointers || !record_matches(&value.type, &n.type, n.type.pointers) {
+        return local_byte_error();
+    }
+    var address = byte_node(value, KAddress);
+    var place = address ? sem_get(value.value) : value;
+    if n.type.scalar == SArray {
+        var owner = record_owner(state, frame, place, address ? 0 : 1);
+        if owner == null || n.type.pointers != 1 || !record_matches(&n.type, &sem_get(owner).type, 1) {
+            return local_byte_error();
+        }
+        var alias: RecordSlot = {slot:raw, owner:owner, position:position};
+        if !state.slots.push(budget, alias) { return full; }
+        return null;
+    }
+    var width = program.pointer_bytes;
+    var name: ReturnedAddress = {slot:raw, position:position, ..default};
+    if place.kind == KIndex {
+        if !owned_element_type(&n.type, width, SU8, address ? 1 : 0) { return local_byte_error(); }
+        var issue = local_byte_index(state, loans, frame, place, &name, address, width, budget, at);
+        if issue != null || !address { return issue; }
+    } else if local_byte_cast(value) {
+        if !record_base_edges(value) || value.index_limit != 0 || value.left != null || value.right != null
+            || value.indirect || value.binding != null || value.items.length != 0
+            || !owned_element_type(&n.type, width, SU8, 1) { return local_byte_error(); }
+        name.cell = record_owner(state, frame, sem_get(value.value), 1);
+        if name.cell == null { return local_byte_error(); }
+        name.element = 1;
+    } else {
+        if address || !owned_element_type(&n.type, width, SU8, 1) { return local_byte_error(); }
+        var source = local_byte_loan(loans, place);
+        var issue = local_byte_use(source, frame, place, at);
+        if issue != null { return issue; }
+        name.cell = source.cell;
+        name.element = source.element;
+        name.via = source.slot;
+    }
+    if !loans.names.push(budget, name) { return full; }
+    return null;
+}
+
+fn local_byte_call(loans: ReturnedAddresses*, program: SemanticProgram*, frame: FoundationNode*, n: FoundationNode*,
+                   initializer: void*, statement: bool, at: usize*): u8* {
+    var denied = "Stronghold needs a private helper that takes one byte address and returns a byte or void. Keep the array in the caller.";
+    var width = program.pointer_bytes;
+    var result: u32 = statement ? SVoid : SU8;
+    if frame.kind != KFunction || !array_edges(n, KCall, false, 1) || n.binding == null || n.global
+        || n.constant || n.staged_initializer || n.static_initializer || n.attributes.length != 0 || n.index_limit != 0
+        || !owned_element_type(&n.type, width, result, 0) { return denied; }
+    if !statement && (!byte_slot(frame, initializer) || !byte_node(sem_get(initializer), KDeclare)
+        || sem_get(sem_get(initializer).value) != n || !owned_element_type(&sem_get(initializer).type, width, SU8, 0)) {
+        return denied;
+    }
+    var f = sem_get(n.binding);
+    if !byte_node(f, KFunction) || f.index == 0 || f.index >= program.functions.length
+        || program.functions.data[f.index] != n.binding || f.parameters.length != 1
+        || !owned_element_type(&f.type, width, result, 0) || !byte_node(sem_get(f.body), KBlock) { return denied; }
+    var param = sem_get(f.parameters.data[0]);
+    if !byte_node(param, KParameter) || !owned_element_type(&param.type, width, SU8, 1) { return denied; }
+    var arg = sem_get(n.items.data[0]);
+    return local_byte_use(local_byte_loan(loans, arg), frame, arg, at);
+}
+
+// The walker only applies completed, nonrecursive summaries. Each use
+// checks the actual owner's extent from scratch. Copy a fact before
+// appending to its vector when composing a nested helper's effects.
+fn local_byte_effects(state: RecordAccess*, loans: ReturnedAddresses*, n: FoundationNode*, budget: WorkBudget*): u8* {
+    var actual = local_byte_loan(loans, sem_get(n.items.data[0]));
+    if actual == null { return local_byte_error(); }
+    var formal = sem_get(n.binding).parameters.data[0];
+    var extent = local_byte_length(actual.cell);
+    var count = state.required.length;
+    for (var i: usize = 0 .. count) {
+        var need = state.required.data[i];
+        if need.owner != formal { continue; }
+        if need.element == 0 { return local_byte_error(); }
+        var element = local_byte_shift(extent, actual.element, convert(u64, need.element - 1));
+        if element == 0 { return local_byte_bounds(); }
+        var issue = local_byte_require(state, actual.cell, element, budget);
+        if issue != null { return issue; }
+    }
+    count = state.writes.length;
+    for (var i: usize = 0 .. count) {
+        var write = state.writes.data[i];
+        if write.owner != formal { continue; }
+        if write.element == 0 { return local_byte_error(); }
+        var element = local_byte_shift(extent, actual.element, convert(u64, write.element - 1));
+        if element == 0 { return local_byte_bounds(); }
+        if !record_write(state, loans, actual.cell, null, element, actual.slot, n.start, budget) {
+            return "Stronghold ran out of space while checking byte writes.";
+        }
+    }
+    return null;
+}

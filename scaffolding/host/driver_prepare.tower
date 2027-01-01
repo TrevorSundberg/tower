@@ -41,8 +41,7 @@ fn driver_stronghold_executable(target: u8*): bool {
     return driver_desktop_triple(target) != null || driver_same(target, "wasm32-unknown-unknown") || driver_wasi_command(target);
 }
 
-// Opt-in code generation policies describe one compiled object. Each names
-// the requests it applies to instead of being silently ignored.
+// A multi-unit build applies the same optimization settings to each object.
 fn driver_codegen_policies_valid(options: DriverOptions*): bool {
     if options.wasm_linker_exports {
         var supported = driver_same(options.emit, "object") || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
@@ -62,13 +61,20 @@ fn driver_codegen_policies_valid(options: DriverOptions*): bool {
             return false;
         }
     }
-    if !options.optimize_size && !options.static_relocation && !options.no_tower_imports && !options.object_addressing && !options.small_aggregates
-        && !options.no_builtins && !options.no_slp_vectorization { return true; }
+    var single_source: u8* = options.static_relocation ? "--relocation-model static"
+        : options.no_tower_imports ? "--no-tower-imports" : options.no_builtins ? "--no-builtins"
+        : options.object_addressing ? "--address-semantics object" : options.small_aggregates ? "--small-aggregates registers" : null;
+    if single_source == null && !options.optimize_size && !options.no_slp_vectorization { return true; }
+    if single_source != null && options.unit_count != 0 {
+        driver_error(single_source, " requires one source without --unit");
+        return false;
+    }
     var compiled = driver_same(options.emit, "exe") || driver_same(options.emit, "object")
         || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized");
-    if !compiled || options.interpret || options.test_mode != DriverTestMode.None || options.unit_count != 0
+    if !compiled || options.interpret || options.test_mode != DriverTestMode.None
         || options.link_executable || options.check_format || options.stronghold {
-        driver_error("--optimize, --relocation-model, --no-tower-imports, --no-builtins, --address-semantics, --small-aggregates and --slp-vectorization apply to LLVM, object and executable output of one source; remove them from this request", "");
+        var flag = single_source ?? (options.optimize_size ? "--optimize size" : "--slp-vectorization off");
+        driver_error(flag, " requires LLVM, object or executable output outside Stronghold");
         return false;
     }
     if options.no_builtins && options.execution_profile != null {

@@ -262,13 +262,14 @@ fn proofs_of_functions(check: Check*): void {
 // refuses an array whose owner it cannot follow, and "fields" one of the message about a
 // variable with a struct.
 fn examples_run(check: Check*): void {
-    var cases: u8*[50] = {
+    var cases: u8*[51] = {
         "admission examples/stronghold_admission.tower 24 6",
         "aliases examples/stronghold_aliases.tower 42",
         "apples examples/stronghold_apples.tower 12 9",
         "arithmetic examples/stronghold_arithmetic.tower 42",
         "borrow examples/stronghold_borrow.tower 42",
         "box-office examples/stronghold_box_office.tower 6",
+        "bytes examples/stronghold_bytes.tower 0 67",
         "callback examples/stronghold_callback.tower 42 42 22 42 43",
         "calls examples/stronghold_calls.tower 0 7 10",
         "control examples/stronghold_control.tower 42",

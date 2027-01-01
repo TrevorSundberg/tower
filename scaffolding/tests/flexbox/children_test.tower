@@ -3519,6 +3519,7 @@ test() {
 // A later label can inspect an empty grid before its first layout,
 // or a stretched grid before the column mirrors its final position.
 struct GridPeer {
+    nodes: FlexNode*; third_grid_left: f32; third_overflow: bool;
     peer: FlexNode*; count: usize; first: FlexDirection; second_top: f32; third_left: f32; inside: bool; responsive: bool;
 }
 
@@ -3527,7 +3528,13 @@ fn read_grid_peer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSiz
     var direction = p.peer.layout.direction;
     if p.count == 0 { p.first = direction; }
     if p.count == 1 { p.second_top = p.peer.layout.position.top; }
-    if p.count == 2 { p.third_left = p.peer.layout.position.left; }
+    if p.count == 2 {
+        p.third_left = p.peer.layout.position.left;
+        if p.nodes != null {
+            p.third_grid_left = p.nodes[1].layout.position.left;
+            p.third_overflow = p.nodes[0].layout.overflow;
+        }
+    }
     p.count++;
     var width: f32 = direction == FlexDirection.Inherit ? 12 : 24;
     if p.responsive && p.peer.layout.position.left > 0 { width += 5; }
@@ -3570,13 +3577,40 @@ test() {
     assert(check_grid_peer(1), "empty grid direction before measurement");
     assert(check_grid_peer(2), "reverse column position during stretch");
     assert(check_grid_peer(3), "growing grid position during stretch");
+
+    // Centering the two lines moves the grid before it measures again.
+    // On resize the label sees overflow sampled from the prior fit.
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var column = flex_edit(&tree, flex_add(&tree, 0));
+    column.wrap = FlexWrap.Wrap;
+    column.content = FlexAlign.Center;
+    var grid = flex_edit(&tree, flex_add(&tree, 1));
+    grid.display_grid = true;
+    grid.height = flex_points(40);
+    flex_set(&grid.margin, FlexEdge.End, flex_points(1));
+    var label = flex_add(&tree, 2);
+    var next = flex_edit(&tree, flex_add(&tree, 1));
+    next.width = flex_points(10);
+    next.height = flex_points(12);
+    next.align = FlexAlign.End;
+    var peer: GridPeer = { nodes: &nodes[0], peer: &nodes[3], inside: true, responsive: true, ..default };
+    flex_set_measure(&tree, label, bits(usize, &peer), read_grid_peer);
+    flex_layout(&tree, 1, 100, 48, FlexDirection.Ltr);
+    assert(peer.count == 4 && peer.third_left == 103 && peer.third_grid_left == 38.5 && !peer.third_overflow,
+        "centered grid during measurement");
+    peer.count = 0;
+    flex_mark_dirty(&tree, label);
+    flex_layout(&tree, 1, 100, 64, FlexDirection.Ltr);
+    assert(peer.count == 4 && peer.third_left == 90 && peer.third_grid_left == 0 && peer.third_overflow,
+        "column overflow during measurement");
 }
 
 // Repeating the grid across a column break leaves the intervening
 // sibling at its natural width. Repeating the sibling on one line
 // instead stretches it twice, each time with its horizontal margin.
 test() {
-    for (var mode = 0; mode < 5; mode++) {
+    for (var mode = 0; mode < 6; mode++) {
         var nodes: FlexNode[4];
         var links: FlexLink[8];
         var tree = flex_tree(&nodes[0], countof(nodes));
@@ -3588,7 +3622,7 @@ test() {
         flex_edit(&tree, grid).height = flex_points(40);
         var label = flex_add(&tree, grid);
         var next = flex_add(&tree, column);
-        if mode >= 3 {
+        if mode == 3 || mode == 4 {
             var earlier = mode == 3;
             var peer: GridPeer = { peer: flex_node(&tree, next), inside: true, responsive: earlier, ..default };
             flex_set_measure(&tree, label, bits(usize, &peer), read_grid_peer);
@@ -3616,22 +3650,33 @@ test() {
             }
             continue;
         }
-        if mode == 2 {
+        if mode == 2 || mode == 5 {
             // The third measurement sees the leading edge before pixel rounding.
             var box = flex_edit(&tree, grid);
-            flex_set(&box.padding, FlexEdge.Top, flex_points(1.25));
-            flex_set(&box.padding, FlexEdge.Start, flex_points(3));
-            flex_set(&box.margin, FlexEdge.End, flex_points(2.5));
             var style = flex_edit(&tree, next);
             style.width = flex_points(10);
-            style.align = FlexAlign.End;
-            flex_set(&style.margin, FlexEdge.End, flex_points(4.2));
+            if mode == 2 {
+                flex_set(&box.padding, FlexEdge.Top, flex_points(1.25));
+                flex_set(&box.padding, FlexEdge.Start, flex_points(3));
+                flex_set(&box.margin, FlexEdge.End, flex_points(2.5));
+                style.align = FlexAlign.End;
+                flex_set(&style.margin, FlexEdge.End, flex_points(4.2));
+            } else {
+                // A preserved ratio gives auto margins priority over centering.
+                tree.errata = FlexDefaultErrata - FlexOverrideCross;
+                flex_set(&box.margin, FlexEdge.End, flex_points(1));
+                style.ratio = 1;
+                style.align = FlexAlign.Center;
+                flex_set(&style.margin, FlexEdge.Start, flex_auto());
+            }
             var peer: GridPeer = { peer: flex_node(&tree, next), inside: true, ..default };
             flex_set_measure(&tree, label, bits(usize, &peer), read_grid_peer);
             var slots: usize[3] = { next, grid, next };
             assert(flex_set_children(&tree, column, &slots[0], countof(slots)));
             flex_layout(&tree, column, FlexUndefined, 64, FlexDirection.Ltr);
-            assert(peer.count == 3 && bits(u32, peer.third_left) == 0x4174cccc, "fractional end margin");
+            assert(peer.count == 3);
+            if mode == 2 { assert(bits(u32, peer.third_left) == 0x4174cccc, "fractional end margin"); }
+            else { assert(peer.third_left == 15, "automatic margin on aspect ratio peer"); }
             continue;
         }
         if mode == 1 {

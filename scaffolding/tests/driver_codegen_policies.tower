@@ -436,6 +436,21 @@ fn driver_policies_slp(compiler: u8*): void {
     driver_check(driver_policies_compile(compiler, "driver slp.tower", "llvm-optimized", "driver slp off.ll", &off[0], countof(off)) == 0,
         "no SLP vectorization");
     driver_policies_text("driver slp off.ll", "<4 x i32>", false);
+
+    // Compile the same function in a separate unit. Only add4 can produce
+    // i32x4.add (SIMD prefix and opcode 174 in unsigned LEB128).
+    var entry: u8*[3] = { "import tower;", "extern fn add4(q: u32*, p: u32*): void;",
+        "var data: u32[4] = default; add4(&data[0], &data[0]); print(data[3]);" };
+    driver_policies_fixture("driver slp entry.tower", &entry[0], countof(entry));
+    var unit: u8*[6] = { "--target-features", "+simd128", "--unit", "driver slp.tower", "--slp-vectorization", "off" };
+    var add: u8[3] = { 253, 174, 1 };
+    for (var disabled: usize = 0; disabled < 2; disabled++) {
+        var output = "driver slp.wasm";
+        driver_check(driver_policies_compile(compiler, "driver slp entry.tower", null, output, &unit[0], disabled == 0 ? 4 : 6) == 0,
+            "link SIMD unit");
+        driver_check(driver_policies_contains(output, &add[0], countof(add)) == (disabled == 0), "SLP setting reaches the linked unit");
+    }
+
     var plain: u8*[2] = { "import tower;", "export fn f(): i32 { return 1; }" };
     var goal: u8*[2] = { "--slp-vectorization", "partial" };
     driver_policies_failure(compiler, "driver slp plain.tower", &plain[0], countof(plain), &goal[0], countof(goal),

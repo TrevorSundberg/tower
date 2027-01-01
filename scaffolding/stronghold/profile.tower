@@ -4,6 +4,7 @@ import byte_reader;
 import call_arguments;
 import returned_address;
 import record_access;
+import local_bytes;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.semantic_program_types;
@@ -207,6 +208,9 @@ fn stronghold_operation_at(n: FoundationNode*, width: u32, returning: bool): u8*
             return "Stronghold cannot check a fixed-size array here. Use separate variables for the elements.";
         }
         return "Stronghold needs an initial value here. Give this variable a value when declaring it.";
+    }
+    if kind == KSizeOf && n.element.scalar == SArray {
+        return "Stronghold cannot check sizeof on this array. For a local byte array, use a list of values or assign each byte you need instead of default.";
     }
     if kind == KSizeOf && n.element.scalar == SStruct {
         return "Stronghold cannot check sizeof on this record. If you used default, give each field a value by name.";
@@ -686,6 +690,7 @@ fn stronghold_count_position(frame: FoundationNode*, call: FoundationNode*, coun
 // function has already been reached through another call site.
 fn stronghold_byte_call(program: SemanticProgram*, frame: FoundationNode*, call: FoundationNode*,
                         result: void*, live: work_vector(void*)*, targets: work_vector(void*)*,
+                        records: RecordAccess*, loans: ReturnedAddresses*,
                         counts: StrongholdCounts*, slots: work_vector(u8)*, budget: WorkBudget*, at: usize*): u8* {
     var width = program.pointer_bytes;
     var denied = "Stronghold needs a private byte reader. Return 0 when the length is zero, then return data[0] without writing or keeping the address.";
@@ -696,7 +701,7 @@ fn stronghold_byte_call(program: SemanticProgram*, frame: FoundationNode*, call:
     var count = sem_get(call.items.data[1]);
     if !stronghold_byte_count(frame, call.items.data[1], width, live, counts) {
         *at = stronghold_count_position(frame, call, count);
-        return "Stronghold cannot prove this byte count is 0 or 1. This local provides one byte. Check that the count is at most 1 before the call and leave it unchanged.";
+        return "Stronghold cannot prove this byte count is 0 or 1. This reader accepts at most one byte. Check that the count is at most 1 before the call and leave it unchanged.";
     }
     var local = "Stronghold needs the address of an initialized local byte here. Store the byte in a local u8 and pass its address.";
     var arg = sem_get(call.items.data[0]);
@@ -704,9 +709,17 @@ fn stronghold_byte_call(program: SemanticProgram*, frame: FoundationNode*, call:
         || !stronghold_local(frame, arg.binding) { return local; }
     var saved = stronghold_live(live, arg.binding);
     if saved == live.length { return local; }
-    var cell = targets.data[saved];
-    if !stronghold_local(frame, cell) || stronghold_live(live, cell) == live.length
-        || !byte_node(sem_get(cell), KDeclare) || !owned_element_type(&sem_get(cell).type, width, SU8, 0) { return local; }
+    var element = local_byte_loan(loans, arg);
+    if element != null {
+        var issue = local_byte_use(element, frame, arg, at);
+        if issue != null { return issue; }
+        issue = local_byte_require(records, element.cell, element.element, budget);
+        if issue != null { return issue; }
+    } else {
+        var cell = targets.data[saved];
+        if !stronghold_local(frame, cell) || stronghold_live(live, cell) == live.length
+            || !byte_node(sem_get(cell), KDeclare) || !owned_element_type(&sem_get(cell).type, width, SU8, 0) { return local; }
+    }
     var reader = sem_get(call.binding);
     if reader == null || reader.index == 0 || reader.index >= program.functions.length
         || program.functions.data[reader.index] != call.binding || stronghold_parameters(reader) != null
@@ -1163,6 +1176,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
     defer records.initialized.dispose();
     defer records.first_arm.dispose();
     defer records.writes.dispose();
+    defer records.required.dispose();
     var loans: ReturnedAddresses = default;
     defer loans.names.dispose();
     defer loans.saved.dispose();
@@ -1222,7 +1236,11 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
         if visit.leave {
             if n.kind == KCall && visit.record {
                 if visited.data[sem_get(n.binding).index] != RecordChecked { return missing; }
-                if !record_effects(&records, &loans, frame, n, budget) { return full; }
+                if sem_get(n.items.data[0]).type.scalar == SU8 {
+                    *at = n.start;
+                    var issue = local_byte_effects(&records, &loans, n, budget);
+                    if issue != null { return issue; }
+                } else if !record_effects(&records, &loans, frame, n, budget) { return full; }
                 continue;
             }
             if n.kind == KBinary || n.kind == KConvert || n.kind == KPrint {
@@ -1248,10 +1266,10 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
                 if dest.kind == KLoad {
                     var via = stronghold_live(&live, sem_get(dest.value).binding);
                     if via == live.length { return missing; }
-                    var writer = record_loan(&loans, sem_get(dest.value));
-                    if writer != null {
+                    var writer = returned_find(&loans, sem_get(dest.value).binding);
+                    if writer != null && (writer.field != null || writer.element != 0) {
                         if visit.parent == null || !byte_node(n, KAssign) { return record_place_error(); }
-                        if !record_write(&records, &loans, writer.cell, writer.field, writer.slot, 0, budget) { return full; }
+                        if !record_write(&records, &loans, writer.cell, writer.field, writer.element, writer.slot, 0, budget) { return full; }
                         // This modifies the field, never a saved scalar count.
                         continue;
                     }
@@ -1376,7 +1394,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
                     return "Stronghold needs the callback to stay fixed. Choose the function when declaring this variable.";
                 }
             }
-            if value.kind == KBits || value.kind == KFunctionReference {
+            if value.kind == KBits && !local_byte_cast(value) || value.kind == KFunctionReference {
                 var cause = stronghold_operation(value, width);
                 if cause != null { return cause; }
             }
@@ -1391,6 +1409,9 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             if visit.record {
                 if visited.data[n.index] == RecordChecked { continue; }
                 if visited.data[n.index] != 0 {
+                    if n.parameters.length == 1 && sem_get(n.parameters.data[0]).type.scalar == SU8 {
+                        return "Stronghold needs to know which bytes the helper can change. Avoid recursive calls that pass a byte address.";
+                    }
                     return "Stronghold needs a completed field check before borrowing again. Avoid recursive calls with record addresses.";
                 }
                 visited.data[n.index] = RecordChecking;
@@ -1481,13 +1502,16 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             || sem_get(n.value).type.scalar != SBool || sem_get(n.value).type.pointers != 0) {
             return "Stronghold needs a boolean condition. Compare the value explicitly.";
         }
-        if n.kind == KDeclare && frame.kind == KFunction && record_declaration(n, &loans) {
+        var local_bytes = n.kind == KDeclare && frame.kind == KFunction && local_byte_declaration(n, &loans);
+        if local_bytes || n.kind == KDeclare && frame.kind == KFunction && record_declaration(n, &loans) {
             if trace != null || array != null || held != null {
-                return "Stronghold needs a proof projection that includes record fields.";
+                return "Stronghold needs a proof projection that includes record fields and local byte arrays.";
             }
             if visit.parent == null || n.global
                 || n.index < declaration_limit && stronghold_live(&live, node) != live.length { return record_place_error(); }
-            var issue = record_declare(&records, &loans, program, frame, node, live.length, budget, at);
+            var issue = local_bytes
+                ? local_byte_declare(&records, &loans, program, frame, node, live.length, budget, at)
+                : record_declare(&records, &loans, program, frame, node, live.length, budget, at);
             if issue != null { return issue; }
             visit.leave = true;
             visit.record = true;
@@ -1497,6 +1521,12 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             continue;
         }
         if n.kind == KLoad && n.value != null {
+            var element = local_byte_loan(&loans, sem_get(n.value));
+            if element != null {
+                var issue = local_byte_load(&records, element, frame, n, visit.destination, budget, at);
+                if issue != null { return issue; }
+                continue;
+            }
             var loan = record_loan(&loans, sem_get(n.value));
             if loan != null {
                 var issue = record_load(&records, loan, frame, n, visit.destination, at);
@@ -1505,10 +1535,16 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             }
         }
         if n.kind == KParameter && visit.record {
-            if n.type.scalar != SStruct || n.type.pointers != 1 || !byte_node(n, KParameter)
+            if !(n.type.scalar == SStruct || n.type.scalar == SU8) || n.type.pointers != 1 || !byte_node(n, KParameter)
                 || frame.parameters.length != 1 || frame.parameters.data[0] != node { return record_place_error(); }
-            var borrowed: RecordSlot = {slot:node, owner:node, position:live.length};
-            if !records.slots.push(budget, borrowed) || !live.push(budget, node)
+            if n.type.scalar == SU8 {
+                var name: ReturnedAddress = {slot:node, cell:node, element:1, position:live.length, ..default};
+                if !loans.names.push(budget, name) { return full; }
+            } else {
+                var borrowed: RecordSlot = {slot:node, owner:node, position:live.length};
+                if !records.slots.push(budget, borrowed) { return full; }
+            }
+            if !live.push(budget, node)
                 || !targets.push(budget, null) || !counts.bounded.push(budget, 0) { return full; }
             continue;
         }
@@ -1625,7 +1661,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             if trace != null || array != null || held != null {
                 return "Stronghold needs a proof projection that includes the guarded byte read.";
             }
-            var issue = stronghold_byte_call(program, frame, n, visit.initializer, &live, &targets, &counts, &reader_slots, budget, at);
+            var issue = stronghold_byte_call(program, frame, n, visit.initializer, &live, &targets, &records, &loans, &counts, &reader_slots, budget, at);
             if issue != null { return issue; }
             reference = null;
         }
@@ -1643,11 +1679,14 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
                 return "Stronghold needs this address to stay in its own function. Return only a single borrowed argument.";
             }
         }
-        if borrow && !paired && sem_get(n.items.data[0]).type.scalar == SStruct {
-            if trace != null || array != null || held != null || visit.parent == null || reference != n.binding {
-                return record_place_error();
+        var byte_helper = borrow && !paired && local_byte_loan(&loans, sem_get(n.items.data[0])) != null;
+        if byte_helper || borrow && !paired && sem_get(n.items.data[0]).type.scalar == SStruct {
+            if trace != null || array != null || held != null || !byte_helper && visit.parent == null || reference != n.binding {
+                return byte_helper ? local_byte_error() : record_place_error();
             }
-            var issue = record_call(&records, program, frame, n);
+            var issue = byte_helper
+                ? local_byte_call(&loans, program, frame, n, visit.initializer, visit.parent != null, at)
+                : record_call(&records, program, frame, n);
             if issue != null { return issue; }
             var apply: StrongholdVisit = {node:node, record:true, leave:true, ..default};
             var check: StrongholdVisit = {node:reference, record:true, ..default};
@@ -1748,6 +1787,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             var item = n.items.data[--i];
             if item == null || sem_get(item) == null { return missing; }
             if foundation_execution_item(n, sem_get(item)) {
+                if byte_call && i == 0 && local_byte_loan(&loans, sem_get(item)) != null { continue; }
                 var child: StrongholdVisit = {node:item, address_copy:borrow || byte_call && i == 0,
                     parent:n.kind == KBlock ? n : null, mark:i, ..default};
                 if !pending.push(budget, child) { return full; }

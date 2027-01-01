@@ -867,9 +867,22 @@ fn profile_fields(compiler: u8*): void {
         && driver_text(&source, "    update(&first);\n    update(&second);\n    print(*saved);\n")
         && driver_text(&source, "    second.score = 20;\n    print(first.points);\n    print(second.points);\n")
         && driver_text(&source, "    print(second.score);\n}\nplay(true);\nplay(false);\n")
-        && host_text_terminate(&source), "Prepare field borrows");
+        // The literal list and the stores below have different lowerings.
+        // Hold a copied loan while changing the same index on another
+        // owner and the adjacent byte on this one, then write its own slot.
+        && driver_text(&source, "fn read_byte(p: u8*): u8 { return *p; }\nfn next_byte(p: u8*): u8 { return p[1]; }\n")
+        && driver_text(&source, "fn set_byte(p: u8*): void { *p = 11; }\nfn sample(slot: usize): void {\n")
+        && driver_text(&source, "    var first: u8[3] = {4, 5, 6};\n    var second: u8[3];\n    second[0] = first[0];\n")
+        && driver_text(&source, "    if slot == 0 { second[1] = 8; } else { second[1] = 9; }\n    second[2] = 10;\n")
+        && driver_text(&source, "    var view = &second[1];\n    var copy = view;\n    first[1] = second[0];\n")
+        && driver_text(&source, "    print(next_byte(&second[1]));\n    set_byte(&second[2]);\n    print(read_byte(copy));\n")
+        && driver_text(&source, "    for (var i = 0; i < 2; i++) { print(*copy); second[0] = first[2]; }\n")
+        && driver_text(&source, "    second[1] = 12;\n    print(first[1]);\n    print(second[0]);\n")
+        && driver_text(&source, "    print(second[1]);\n    print(second[2]);\n}\nsample(0);\nsample(1);\n")
+        && host_text_terminate(&source), "Prepare field and byte borrows");
     driver_units_fixture("fields.tower", source.data);
-    inventory_program(compiler, "fields", "fields.tower", "11\n5\n9\n20\n12\n5\n9\n20\n", null);
+    inventory_program(compiler, "fields", "fields.tower",
+        "11\n5\n9\n20\n12\n5\n9\n20\n10\n8\n8\n8\n4\n6\n12\n11\n10\n9\n9\n9\n4\n6\n12\n11\n", null);
 
     var call = "Stronghold found a call that can write a field";
     profile_field_edit(compiler, "field_nested_write", "&g.points", "&g.score", call);
@@ -884,6 +897,20 @@ fn profile_fields(compiler: u8*): void {
         "for (var i = 0; i < 2; i++) { print(*saved); second.score = 8; }", "Stronghold found a write to this field");
     profile_field_edit(compiler, "field_cycle", "add(g);", "update(g);",
         "Stronghold needs a completed field check");
+
+    var initialized = "this byte is initialized";
+    var write = "write to this byte";
+    var bounds = "outside this array";
+    profile_field_edit(compiler, "byte_other_arm", "second[1] = 9;", "first[1] = 9;", initialized);
+    profile_field_edit(compiler, "byte_gap", "second[2] = 10;",
+        "print(next_byte(&second[1])); second[2] = 10;", initialized);
+    profile_field_edit(compiler, "byte_short", "next_byte(&second[1])", "next_byte(&second[2])", bounds);
+    profile_field_edit(compiler, "byte_overwrite", "set_byte(&second[2]);", "set_byte(&second[1]);", write);
+    profile_field_edit(compiler, "byte_same_value", "set_byte(&second[2]);", "*view = *copy;", write);
+    // The last write on one trip precedes the first read on the next.
+    profile_field_edit(compiler, "byte_loop_write", "second[0] = first[2];", "second[1] = first[2];", write);
+    profile_field_edit(compiler, "byte_limit_index", "print(second[2]);", "print(second[3]);", bounds);
+    profile_field_edit(compiler, "byte_dynamic_index", "print(second[2]);", "print(second[slot]);", "constant index");
 }
 
 fn profile_byte_readers(compiler: u8*): void {
