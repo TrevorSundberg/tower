@@ -6,7 +6,7 @@ import tower;
 
 struct EmulatorHeader { kind: u32; length: u32; }
 var EmulatorHeaderBytes: usize = sizeof(EmulatorHeader);
-var EmulatorVersion: u32 = 1;
+var EmulatorVersion: u32 = 2;
 
 // From the check. Everything before a Run describes that one program. Paths are absolute.
 enum EmulatorOrder: u32 {
@@ -35,7 +35,7 @@ enum EmulatorAnswer: u32 {
     Fault,         // something the machine could not do, as text
     Ended          // EmulatorEnd. The last answer to a Run
 }
-struct EmulatorReady { version: u32; processors: u32; }
+struct EmulatorReady { version: u32; processors: u32; pace: f64; } // pace.tower
 struct EmulatorEnd {
     started: u32;            // 0 if a Fault says why it was not started
     status: u32;             // as wait4 stores it: the signal in the low 7 bits, else the status above 8

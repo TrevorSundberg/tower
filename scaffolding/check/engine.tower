@@ -18,6 +18,7 @@ import digests;
 import emulated;
 import machines;
 import order;
+import pace;
 import programs;
 import results;
 import shared;
@@ -114,25 +115,6 @@ struct Engine {
     silence: u64;               // nanoseconds without work or output after which a step hangs
     patience: u64;              // nanoseconds to wait while another clone runs a step. 0 is as long
                                 // as it may take until it hangs
-}
-
-// SHA-256 of 64 KiB on a fast computer, in nanoseconds.
-var FastTime: u64 = 250000;
-fn computer_pace(): f64 {
-    var block: u8[65536] = default;
-    var best: u64 = maxof(u64);
-    // Other programs can slow down a single try.
-    for (var i = 0 .. 20) {
-        var state: Sha256;
-        var start = clock_now();
-        sha256_init(&state);
-        sha256_update(&state, &block[0], sizeof(block));
-        var bytes = sha256_finish(&state);
-        var time = clock_now() - start;
-        block[0] = bytes.bytes[0];
-        if time < best { best = time; }
-    }
-    return best <= FastTime ? 1.0 : convert(f64, best) / convert(f64, FastTime);
 }
 
 // Standard output, at once.
@@ -523,8 +505,7 @@ fn watch_step(engine: Engine*, work: Work*): void {
     var busy = used.processor - work.used.processor > passed / 100 || used.written != work.used.written;
     work.quiet = busy ? 0 : work.quiet + passed;
     work.used = used;
-    // Emulating a processor takes far longer, and starts with booting a system.
-    var limit = work.machine != null ? work.limit * 30 : work.limit;
+    var limit = work.machine != null ? work.machine.limit(engine.pace, work.plan.row.limit) : work.limit;
     if used.processor > limit { work.trouble = "it hangs: it used more processor time than its limit allows"; }
     else if work.quiet > engine.silence { work.trouble = "it hangs: for minutes it neither computed nor wrote anything"; }
     if work.trouble == null { return; }
@@ -915,8 +896,7 @@ fn prepare_work(engine: Engine*): void {
             work.job.system = plan.row.machine;
             if work.memory < 1024 * Megabyte { work.memory = 1024 * Megabyte; }
         }
-        // Threads that share a core, and a warm computer, can take four times as long.
-        work.limit = convert(u64, convert(f64, plan.row.limit == 0 ? 600 : plan.row.limit) * 4.0 * engine.pace) * Second;
+        work.limit = limit_of(plan.row.limit == 0 ? 600 : plan.row.limit, engine.pace);
         var earlier = newest_result(engine.results, plan.row.name);
         if earlier == null { continue; }
         work.time = earlier.time + 1;
@@ -941,7 +921,7 @@ fn run_steps(engine: Engine*, names: vector(u8*)*): i32 {
     if engine.look == null { engine.look = computer_look; }
     engine.look(&engine.computer);
     if engine.threads == 0 { engine.threads = engine.computer.threads; }
-    if engine.pace == 0.0 { engine.pace = computer_pace(); }
+    if engine.pace == 0.0 { engine.pace = computer_pace(clock_now); }
     if engine.silence == 0 { engine.silence = 300 * Second; }
     clean_build(engine);
     open_environment(engine);

@@ -857,6 +857,25 @@ fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
     assert(!machine.emulator.running, "no step needs it any more");
     assert(sooner(engine, &other, step) && !sooner(engine, step, &other), "the longest chain first");
 
+    // It measures how fast it is, and every part of a step has the whole limit.
+    assert(machine.limit(2.0, 0) == limit_of(MachineLimit, 2.0 * TranslatedPace) && machine.limit(2.0, 1) == limit_of(1, 2.0 * TranslatedPace), "a machine that has not answered yet");
+    words[2] = "spin";
+    assert(process_open(&machine.emulator.process, &words[0], &options), "a program that never ends");
+    machine.emulator.running = true; machine.emulator.ready = 1; machine.emulator.pace = 1000.0;
+    assert(machine.limit(2.0, 0) == limit_of(MachineLimit, 1000.0), "a machine that has answered");
+    var used: ProcessUsage = default;
+    while used.processor < Second / 10 { pause(10); assert(machine.usage(&used), "what it has computed"); }
+    machine.emulator.part++;
+    assert(machine.usage(&used) && used.processor == 0, "the next part begins at nothing");
+    engine.silence = 300 * Second;
+    step.machine = &machine; step.looked = 0; step.trouble = null; step.used = default;
+    watch_step(engine, step);
+    assert(step.trouble == null && machine.emulator.running, "it may compute for hours");
+    machine.emulator.pace = 0.001;
+    while step.trouble == null { pause(100); watch_step(engine, step); }
+    assert(text_starts_with(step.trouble, "it hangs: it used more processor time") && !machine.emulator.running, "the program that never ends");
+    step.machine = null;
+
     set(&check, "qemu", "C:\\t\\qemu-1"); set(&check, "linux-kernels", "C:/t/kernels"); set(&check, "build", "C:/b");
     var job: MachineJob = {system: "linux-x64", ..default};
     var reads: u8*[4] = {"C:/t/qemu-1", "C:/b/program", "C:/t/kernels", "C:/b/check/emulator-linux-x64"};

@@ -20,6 +20,7 @@ import engine;
 import first_run;
 import {read_machines} from machines;
 import order;
+import pace;
 import programs;
 import results;
 import rows;
@@ -505,7 +506,7 @@ fn say_first_check(place: Place*, whole: u8*): void {
     run.others = directory_exists(plain_text(parent.data, "/common/results"));
     disk_space(place.state, &run.free_bytes);
     computer_look(&computer);
-    run.minutes = first_minutes(computer.threads, computer_pace());
+    run.minutes = first_minutes(computer.threads, computer_pace(clock_now));
     var out: TextBuilder = default; defer out.dispose();
     first_lines(&run, &out);
     say_bytes(out.buffer.data, out.buffer.length);

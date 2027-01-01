@@ -154,7 +154,7 @@ No test goes or gets smaller for that. Compile once and use the result in severa
 
 ## Slow computers
 
-There are no time limits. A step hangs if it uses far more processor time than its row allows (`limit`, scaled to the speed of the computer), or if it neither computes nor writes anything for five minutes.
+There are no time limits. A step hangs if it uses far more processor time than its row allows (`limit`, scaled to the speed of the computer), or if it neither computes nor writes anything for five minutes. Programs in the small Linux machine get 20 seconds in place of 600, times what the machine has measured for its own speed when it started.
 
 The check runs as many steps at once as there are threads and free memory. `TOWER_BUILD_JOBS=4` lets it keep only four threads busy.
 

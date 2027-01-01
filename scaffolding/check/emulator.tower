@@ -68,6 +68,8 @@ struct Emulator {
     thread: Thread*;            // sends the job and waits for the answers
     // Shared with that thread.
     ready: u32;                 // the machine has answered
+    pace: f64;                  // since then: by how much it is slower than a fast computer
+    part: u32;                  // goes up when it has answered and when it has all files of a program
     heard: u32;                 // goes up with everything that the machine says about the program
     gone: u32;                  // QEMU ended
     finished: u32;              // the thread will not touch anything here any more
@@ -330,11 +332,15 @@ fn emulator_talk(emulator: Emulator*): bool {
             || header.kind != EmulatorAnswer.Ready || convert(usize, header.length) != sizeof(EmulatorReady)
             || !emulator_receive(emulator.stream, bits(u8*, &ready), sizeof(EmulatorReady)) { return false; }
         if ready.version != EmulatorVersion { return emulator_wrong(emulator, "The machine's program has another version", ""); }
+        emulator.pace = ready.pace;
         tower_atomic_store_release_u32(&emulator.ready, 1);
+        tower_atomic_fetch_add_acq_rel_u32(&emulator.part, 1);
     }
     var talk: EmulatorTalk = {emulator: emulator, stream: emulator.stream, ..default};
     defer bytes_dispose(&talk.out);
-    return emulator_describe(&talk, &emulator.job) && emulator_listen(&talk, &emulator.job);
+    if !emulator_describe(&talk, &emulator.job) { return false; }
+    tower_atomic_fetch_add_acq_rel_u32(&emulator.part, 1);
+    return emulator_listen(&talk, &emulator.job);
 }
 fn emulator_wrong(emulator: Emulator*, what: u8*, detail: u8*): bool {
     emulator.fault.text(what).text(detail).text("\n");

@@ -66,7 +66,7 @@ struct Step {
     threads: u32;   // threads that it keeps busy. 0 is one
     memory: u32;    // megabytes that it needs at most. 0 is 400. Earlier runs correct it
     limit: u32;     // seconds of processor time after which it hangs for sure, measured on a
-                    // fast computer. Slower ones get more. 0 is 600
+                    // fast computer. Slower ones get more. 0 is 600, and 20 in a machine
     alone: u8*;     // two steps with the same word here never run together
     machine: u8*;   // "linux-x64" or "linux-arm64": a program for that system. Runs in an
                     // emulator elsewhere

@@ -1,4 +1,5 @@
 import tower;
+import library.atomics;
 import library.byte_span;
 import library.child_process;
 import library.clock;
@@ -22,6 +23,15 @@ var MachineRoom: u64 = 3221225472;          // bytes that must be free, or a qua
 var MachinePatience: u64 = 300000000000;    // nanoseconds after which it starts with less
 var MachineRest: u64 = 10000000000;         // nanoseconds without a step after which it ends
 
+// What a program may compute in a machine, if its row does not say it: seconds on a fast computer.
+// None has needed 5. A program that hangs ends after minutes, and not after hours.
+var MachineLimit: u32 = 20;
+// A machine measures how fast it is when it starts. Until then, and where QEMU runs a program without
+// one, this is by how much its translation slows a program down.
+var TranslatedPace: f64 = 8.0;
+// Threads that share a core, and a warm computer, can take four times as long.
+fn limit_of(seconds: u32, pace: f64): u64 { return convert(u64, convert(f64, seconds) * 4.0 * pace * 1000.0) * 1000000; }
+
 struct MachineJob {
     system: u8*;                // null if this computer runs the step itself
     reads: vector(u8*); makes: vector(u8*);
@@ -32,7 +42,8 @@ struct Machine {
     system: u8*;
     emulator: Emulator;
     busy: bool;
-    before: u64;                // what the emulator had computed before this step
+    before: u64;                // what the emulator had computed before this part of the step
+    part: u32;                  // and which part that is, as Emulator.part says
     rested: u64;                // since when it has no step
 }
 struct MachineCount { system: u8*; steps: usize; }
@@ -157,12 +168,20 @@ fn Machine_ended(machine: Machine*, status: i32*, processor: u64*, trouble: u8**
     machine.rested = clock_now();
     return true;
 }
+// What its step has computed: while the machine starts, while it gets its files, or since the program runs.
 fn Machine_usage(machine: Machine*, used: ProcessUsage*): bool {
     if !process_usage(&machine.emulator.process, used) { return false; }
+    var part = tower_atomic_load_acquire_u32(&machine.emulator.part);
+    if part != machine.part { machine.part = part; machine.before = used.processor; }
     // It is smaller if the emulator had to start again.
     used.processor = used.processor > machine.before ? used.processor - machine.before : 0;
     used.written = convert(u64, machine.emulator.heard);
     return true;
+}
+// How much each of these parts may compute, in nanoseconds. `seconds` is what the row says, or 0.
+fn Machine_limit(machine: Machine*, pace: f64, seconds: u32): u64 {
+    var answered = machine.emulator.options.user == null && tower_atomic_load_acquire_u32(&machine.emulator.ready) != 0;
+    return limit_of(seconds == 0 ? MachineLimit : seconds, answered ? machine.emulator.pace : pace * TranslatedPace);
 }
 fn Machine_stop(machine: Machine*): void { emulator_stop(&machine.emulator); }
 fn Machines_close(machines: Machines*): void {

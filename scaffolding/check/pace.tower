@@ -1,0 +1,25 @@
+import tower;
+import library.sha256;
+
+// How fast a computer is, or a machine in its emulator. Time limits follow it, so a slow one never
+// fails for being slow.
+
+// SHA-256 of 64 KiB on a fast computer, in nanoseconds.
+var FastTime: u64 = 250000;
+// By how much this one is slower. The clock counts nanoseconds.
+fn computer_pace(clock: function(u64)): f64 {
+    var block: u8[65536] = default;
+    var best: u64 = maxof(u64);
+    // Other programs can slow down a single try.
+    for (var i = 0 .. 20) {
+        var state: Sha256;
+        var start = clock();
+        sha256_init(&state);
+        sha256_update(&state, &block[0], sizeof(block));
+        var bytes = sha256_finish(&state);
+        var time = clock() - start;
+        block[0] = bytes.bytes[0];
+        if time < best { best = time; }
+    }
+    return best <= FastTime ? 1.0 : convert(f64, best) / convert(f64, FastTime);
+}

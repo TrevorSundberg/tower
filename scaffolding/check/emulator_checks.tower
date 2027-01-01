@@ -216,6 +216,13 @@ fn emulator_checks(): i32 {
     else { options.qemu = words[1]; options.firmware = words[2]; options.kernel = words[3]; options.guest = words[4]; }
     if !emulator_open(&trial.emulator, &options) { program_print("There is no such system"); return 2; }
     run("status 3"); expect("the first program", 3, "");
+    // Time limits follow what the machine has measured. QEMU's user mode measures nothing.
+    if options.user == null {
+        var line: TextBuilder = default; defer line.dispose();
+        line.text("The machine is slower than a fast computer by this factor: ").fixed(trial.emulator.pace, 1);
+        program_print(line.c_text());
+        if !(trial.emulator.pace >= (options.plain ? 1.5 : 1.0)) { fail("the speed of the machine", "cannot be right"); }
+    }
     var booted = trial.emulator.booted;
     output_and_status();
     input_and_files();

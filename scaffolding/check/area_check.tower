@@ -95,7 +95,7 @@ fn look_at_helpers(check: Check*): void {
 // fault is a module that the engine imports and that is neither in the first list nor in `others`.
 fn judging_files(check: Check*): u8* {
     // These decide the words and files of a step, which its key has, or what is printed and how fast.
-    var others = "bedrock foundation foundation_syntax tower types check/emulated check/emulator check/emulator_protocol check/machines check/programs check/steps library/atomics library/bytes_types library/clock library/computer library/decimal_text library/fixed_decimal library/float_bits library/float_decimal library/float_text library/hex_text library/integer_bits library/json library/json_types library/json_writer library/libc library/loopback library/platform library/stable_sort library/text_builder library/threads";
+    var others = "bedrock foundation foundation_syntax tower types check/emulated check/emulator check/emulator_protocol check/machines check/pace check/programs check/steps library/atomics library/bytes_types library/clock library/computer library/decimal_text library/fixed_decimal library/float_bits library/float_decimal library/float_text library/hex_text library/integer_bits library/json library/json_types library/json_writer library/libc library/loopback library/platform library/stable_sort library/text_builder library/threads";
     var used = span_split(with_used(check, "check/engine", "scaffolding/check/engine.tower"), " ");
     foreach (var &path in &used) {
         if path.length == 0 { continue; }

@@ -1,6 +1,7 @@
 import tower;
 import emulator_protocol;
 import linux_calls;
+import pace;
 
 // The first program of the small Linux machine that runs programs for Linux on other
 // systems. It is the only file in the machine besides the kernel. It has no C library and
@@ -284,6 +285,8 @@ fn processors(): u32 {
     return count;
 }
 
+fn guest_clock(): u64 { return microseconds(1) * 1000; }
+
 fn serve(): void {
     make_folder("/dev"); make_folder("/proc");
     mount("devtmpfs", "/dev", "devtmpfs", 0, "");
@@ -293,7 +296,7 @@ fn serve(): void {
     }
     strings = alloc(u8, StringRoom);
     reset_program();
-    var ready: EmulatorReady = {version: EmulatorVersion, processors: processors()};
+    var ready: EmulatorReady = {version: EmulatorVersion, processors: processors(), pace: computer_pace(guest_clock)};
     send(EmulatorAnswer.Ready, bits(u8*, &ready), sizeof(EmulatorReady));
     loop {
         var header: EmulatorHeader;
