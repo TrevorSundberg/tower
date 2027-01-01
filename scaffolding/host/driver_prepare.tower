@@ -634,28 +634,33 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     if (options.test_state[0] != 0 || options.test_oracle != null) && options.test_mode != DriverTestMode.Run {
         driver_error("--test-affected and --test-oracle require --test", ""); return 1;
     }
-    if options.test_runtime != null {
-        if options.test_mode != DriverTestMode.Run || options.test_runtime[0] == 0 {
+    if options.installed_tests && options.test_runtime != null {
+        driver_error("Choose --test-native for the installed runtime or --test --test-native-runtime OBJECT for your own", ""); return 1;
+    }
+    var native_tests = options.installed_tests || options.test_runtime != null;
+    if native_tests {
+        if options.test_mode != DriverTestMode.Run || (options.test_runtime != null && options.test_runtime[0] == 0) {
             driver_error("--test-native-runtime requires --test and a native test runtime object", ""); return 1;
         }
         if !driver_object_link_target(target) {
             driver_error("Native tests need Linux GNU, Windows x64 or macOS. This computer is ", target); return 1;
         }
     }
-    if options.test_mode == DriverTestMode.Run && options.link_count != 0 && options.test_runtime == null {
-        driver_error("--link with --test requires --test-native-runtime OBJECT", ""); return 1;
+    if options.test_mode == DriverTestMode.Run && options.link_count != 0 && !native_tests {
+        driver_error("Use --test-native or --test --test-native-runtime OBJECT with --link", ""); return 1;
     }
     if options.test_details && options.test_mode != DriverTestMode.Run {
         driver_error("--test-details requires --test", ""); return 1;
     }
     if options.test_mode != DriverTestMode.None {
-        // The graph interpreter runs them. --interpret-fast means the fast one, and --test-native-runtime
-        // machine code, which is ready sooner with --no-optimize.
-        var fast = options.interpret && options.fast && options.test_mode == DriverTestMode.Run && options.test_runtime == null;
+        if options.installed_tests && options.interpret {
+            driver_error("Choose --test-native for machine code or --test --interpret-fast for the fast interpreter", ""); return 1;
+        }
+        var fast = options.interpret && options.fast && options.test_mode == DriverTestMode.Run && !native_tests;
         if options.source[0] == 0 || (options.interpret && !fast) || options.link_executable || options.library
-            || options.unit_count != 0 || (options.link_count != 0 && options.test_runtime == null) || !driver_same(options.emit, "exe")
+            || options.unit_count != 0 || (options.link_count != 0 && !native_tests) || !driver_same(options.emit, "exe")
             || options.check_format || options.raw[0] != 0 || options.optimized[0] != 0
-            || !driver_same(options.target, target) || !options.comments || (!options.optimize && options.test_runtime == null)
+            || !driver_same(options.target, target) || !options.comments || (!options.optimize && !native_tests)
             || options.sysroot[0] != 0 || options.linker[0] != 0 || !driver_same(options.cc, "clang") {
             driver_error("Test discovery requires one native Tower source without compile or link options", ""); return 1;
         }

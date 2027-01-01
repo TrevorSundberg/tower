@@ -47,15 +47,20 @@ test. The first such statement determines the test's position among explicit
 scope. A helper-only file adds zero tests.
 
 
-On Linux GNU, Windows x64 and macOS, `--test-native-runtime OBJECT` selects native
-execution for the same declarations. The check builds that object as
+On Linux GNU, Windows x64 and macOS, a [native kit](../../docs/platform-modules.md#run-a-test-against-the-installed-file-provider)
+can run the same declarations with `tower --test-native file.tower`.
+The driver looks for `share/tower/test/native-test.o` and `share/tower/test/memory.a`
+relative to the installed compiler. It lists both in the depfile. Use
+`--link` to add other native dependencies and `--no-optimize` for a faster build.
+
+For a custom runtime, use `tower --test file.tower --test-native-runtime OBJECT`.
+The check builds that object as
 `core/native-test.o`, and `native_tests` in
 [`check/build.tower`](../check/build.tower) writes the whole command. In a CMake
 build on Linux it is `guest-native-test.o` of the target `tower-guest-native-test`.
 Supply native dependencies with the usual `--link` arguments, including an
 allocator when the program requires one. Use `--providers` for dependencies
-that import `selected_provider`. In a [native download](../../docs/platform-modules.md#run-a-test-against-the-installed-file-provider)
-the test runtime and allocator live under `share/tower/test/`.
+that import `selected_provider`.
 Only pass trusted native inputs. The driver lowers the selected program once
 and runs the linked executable as a child. Guest stdout and stderr remain
 available. The child writes its result to a private file of the driver: on Linux

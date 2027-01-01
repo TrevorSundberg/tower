@@ -243,6 +243,16 @@ fn driver_run_companions(files: DriverImportFiles*, compiler: u8*): bool {
         driver_test_read("driver stderr.txt", "Test discovery requires one native Tower source without compile or link options", false);
     }
 
+    var native: DriverArguments = default; driver_arguments_init(&native);
+    defer driver_arguments_dispose(&native);
+    driver_argument(&native, "", compiler);
+    driver_argument(&native, files.root.data, "/owner.tower");
+    driver_argument(&native, "", "--test-native");
+    driver_check(driver_tests_otherwise(&native, "--interpret-fast", null) == 1, "Choose a single test engine");
+    driver_test_read("driver stderr.txt", "Choose --test-native for machine code or --test --interpret-fast", false);
+    driver_check(driver_tests_otherwise(&native, "--test-native-runtime", "runtime.o") == 1, "Choose one reporting runtime");
+    driver_test_read("driver stderr.txt", "Choose --test-native for the installed runtime or --test --test-native-runtime OBJECT", false);
+
     // -o keeps the list of the tests that passed. The depfile names what the run depends on,
     // also a companion that does not exist yet, because it would bring more tests.
     var list = "driver tested.txt"; var depfile = "driver tested.d";

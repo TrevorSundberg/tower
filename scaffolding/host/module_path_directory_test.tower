@@ -1,5 +1,6 @@
 import tower;
 import module_path_directory;
+import driver_stat_macos;
 import .library.testing;
 
 // Stands in for a disk. `listed` is what opening a folder shows, and null is a folder that can't be listed.
@@ -48,6 +49,15 @@ test() {
     assert(!matches(text(&path[0], "/work"), 1, &names[0]), "Not listed, and not there");
     assert(matches(text(&path[0], "/home/me"), 6, null) && opened == b'h', "A folder that can't be listed");
     assert(!matches(text(&path[0], "/Tree"), 1, &names[0]), "Listed in other letters");
+
+    // Two Darwin stat records for the same file before and after chmod and link.
+    var first: u64[2] = {0x000181a480000001, 0x100000001};
+    var second: u64[2] = {0x0002818080000001, 0x100000001};
+    assert(!driver_macos_files_differ(&first[0], &second[0]), "Mode and link count can change");
+    second[0]++;
+    assert(driver_macos_files_differ(&first[0], &second[0]), "Another device");
+    second[0] = first[0]; second[1] = 1;
+    assert(driver_macos_files_differ(&first[0], &second[0]), "Inode numbers use all 64 bits");
 }
 
 fn text(path: u8*, value: u8*): u8* {

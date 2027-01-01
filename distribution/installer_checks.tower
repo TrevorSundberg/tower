@@ -6,6 +6,7 @@ import library.child_process;
 import library.computer;
 import library.file_system;
 import library.file_tree;
+import library.format_error;
 import library.gzip;
 import library.process_environment;
 import library.program;
@@ -16,6 +17,7 @@ import library.vector;
 import library.zip_archive;
 import release_archive;
 import release_version;
+import version as release_tags;
 import "../scaffolding/check/helpers.tower" as helpers;
 
 // Uses the installers as people do, with releases that it makes itself:
@@ -146,7 +148,11 @@ fn release(tag: u8*, revision: u8*, native: bool, first: bool): void {
     var later: usize = native ? 1 : 0;
     pack(&files[later], count - later, &archive);
     if native && !(own.windows ? add_version_to_zip(&archive, version) : add_version_to_tar(&archive, version)) { stop("Cannot add the version", "tower"); }
-    publish(tag, revision, {data: archive.data, length: archive.length}, first);
+    var checked: DownloadVersion = default;
+    if !download_version(&archive, &checked) || !span_equal(checked.tag, tag) || !span_equal(checked.revision, revision) {
+        stop("Wrong version in the fixture", tag);
+    }
+    publish(checked.tag, checked.revision, {data: archive.data, length: archive.length}, first);
 }
 // Publishes this archive for every system, as the publisher does, and makes it the latest release.
 fn publish(tag: u8*, revision: u8*, archive: ByteSpan, first: bool): void {
@@ -347,11 +353,14 @@ fn in_terminal(lines: u8*): void {
 
 // The installer selects this release, and a new terminal finds it.
 fn installs(words: u8*, tag: u8*, revision: u8*, versions: u8*): void {
+    check_installation(words, tag, revision, versions, span_equal(tag, NewTag));
+}
+fn check_installation(words: u8*, tag: u8*, revision: u8*, versions: u8*, native: bool): void {
     install(words, "");
     var line = joined(version_of(tag, revision), "\n");
     if own.windows {
         // It prints the version, and so does the compiler. The native one has a second name.
-        var names = span_equal(tag, NewTag) ? "tower.com\ntower.com\ntower.exe\ntower.cmd\n" : "tower.cmd\ntower.cmd\n";
+        var names = native ? "tower.com\ntower.com\ntower.exe\ntower.cmd\n" : "tower.cmd\ntower.cmd\n";
         var wanted = joined(joined(line, line), joined(names, line));
         if !bytes_replace_all(&own.said, "\r\n", "\n", null) { stop("Out of memory", tag); }
         if own.status != 0 || !span_equal(said(), wanted) { stop_with("The installation failed", wanted); }
@@ -516,25 +525,52 @@ fn systems(): void {
     program_print("Chose the archive for every system and the file for every shell");
 }
 
+struct DownloadVersion { tag: u8*; revision: u8*; }
+
+// A native build gets its version at publication. A published kit already has exactly one.
+fn download_version(bytes: ByteBuffer*, result: DownloadVersion*): bool {
+    var stamp: ByteBuffer = default; defer bytes_dispose(&stamp);
+    if read_version(bytes, own.windows, &stamp) != FormatError.None { return false; }
+    if stamp.length == 0 { *result = default; return true; }
+    var line: ByteSpan = {data: stamp.data, length: stamp.length};
+    var at: usize;
+    if !span_find(line, " (", 6, &at) { return false; }
+    result.tag = joined(span_slice(line, 6, at), "");
+    result.revision = joined(span_slice(line, at + 2, line.length - 2), "");
+    var parsed: release_tags.ReleaseVersion = default;
+    return release_tags.parse_tag(result.tag, &parsed) && release_tags.is_revision(result.revision)
+        && span_equal(line, joined(version_of(result.tag, result.revision), "\n"));
+}
+
 // What people really download. They get the files that were packed, and the compiler builds a program.
 // The steps for `folder` use these files in every other way.
 fn download(archive: u8*, folder: u8*): void {
     var bytes: ByteBuffer = default; defer bytes_dispose(&bytes);
     read_file(archive, &bytes);
-    // It gets its version when it is published.
-    var version = joined(version_of(NewTag, NewRevision), "\n");
-    var added = own.windows ? add_version_to_zip(&bytes, version) : add_version_to_tar(&bytes, version);
-    if !added { stop("Cannot add the version to", archive); }
-    publish(NewTag, NewRevision, {data: bytes.data, length: bytes.length}, true);
-    installs(null, NewTag, NewRevision, NewTag);
+    var stamp: DownloadVersion = default;
+    if !download_version(&bytes, &stamp) { stop("Unreadable archive, invalid or duplicate version", archive); }
+    var tag = stamp.tag ?? NewTag; var revision = stamp.revision ?? NewRevision;
+    var version = joined(version_of(tag, revision), "\n");
+    var version_file = joined(folder, "/lib/version.txt");
+    if stamp.tag == null {
+        // Give the build a version as the publisher would.
+        var added = own.windows ? add_version_to_zip(&bytes, version) : add_version_to_tar(&bytes, version);
+        if !added { stop("Cannot add the version to", archive); }
+    } else {
+        // Install a published archive byte for byte, including its original version.
+        var folder_version: ByteBuffer = default; defer bytes_dispose(&folder_version);
+        read_file(version_file, &folder_version);
+        if !span_equal(version, {data: folder_version.data, length: folder_version.length}) { stop("The download has a different version from", version_file); }
+    }
+    publish(tag, revision, {data: bytes.data, length: bytes.length}, true);
+    check_installation(null, tag, revision, tag, true);
     var example = joined({data: own.distribution.data, length: own.distribution.length}, "/example");
     if directory_copy(example, "example", false) != 0 { stop("Cannot copy the folder", example); }
     in_terminal(own.windows ? "tower example/hello.tower -o hello.exe; ./hello.exe" : "tower example/hello.tower -o hello && ./hello");
     if own.status != 0 || !span_equal(said(), "42\n") { stop_with("The installed compiler did not build this program", "42"); }
-    var installed = own.windows ? "my home/Tower/v0.10.0" : "my home/.tower/versions/v0.10.0";
-    // Only these two files differ from the folder.
+    var installed = joined(own.windows ? "my home/Tower/" : "my home/.tower/versions/", tag);
     if own.windows && file_remove(joined(installed, "/tower.com")) != 0 { stop("The second name is missing", names_in(installed)); }
-    copy_file(joined(folder, "/lib/version.txt"), joined(installed, "/lib/version.txt"));
+    if stamp.tag == null { copy_file(version_file, joined(installed, "/lib/version.txt")); }
     var problem = helpers.same_paths(installed, folder);
     if problem != null { stop("The installation has other files", problem); }
     program_print("Installed the real download, and built a program with it in a new terminal");

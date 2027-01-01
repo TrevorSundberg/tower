@@ -4,3 +4,10 @@ import tower;
 export fn driver_stat_mode(data: u8*): u32 {
     return convert(u32, data[4]) |(convert(u32, data[5]) *256);
 }
+
+// The first word also holds the mode and link count. Only the low 32 bits
+// identify the device. The next word holds the full inode on both Darwin ABIs.
+fn driver_macos_files_differ(left: u64*, right: u64*): bool {
+    var device: u64 = 0xffffffff;
+    return (left[0] & device) != (right[0] & device) || left[1] != right[1];
+}

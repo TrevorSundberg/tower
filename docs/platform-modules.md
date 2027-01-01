@@ -135,17 +135,22 @@ so omit `--process`.
 After running the file tool above, check its output in a separate process.
 The `test()` in [hosted.tower](../distribution/checks/hosted.tower) reads
 `numbers.bin` and checks all three bytes. It leaves the file in place.
-In the native kit, `test/native-test.o` reports completion and assertion
-locations to the compiler. `test/memory.a` supplies allocation support.
+With a [native kit](native-download.md), use the catalog for the computer
+running the tests from the table above. For example, on Linux x64 run
 
 ```sh
-./tower/tower --test hosted.tower --providers tower/share/tower/host/tool_targets.tower --test-native-runtime tower/share/tower/test/native-test.o --link tower/share/tower/test/memory.a
+./tower/tower --test-native hosted.tower --providers tower/share/tower/host/tool_targets.tower
 ```
 
-Use the catalog for the computer running the tests from the table above.
-The compiler reports `1 test passed` on stderr. The interpreters can run
-pure Tower providers. A provider calling the operating system needs the
-native test runtime when the interpreter lacks a binding for that call.
+The compiler finds the reporting object and allocator alongside its own
+executable and reports `1 test passed` on stderr. Change one byte in
+`numbers.bin` and run the test again. The assertion fails and leaves
+the file as you changed it. Run the tool again to restore the input.
+
+Use `--test` for interpreted tests, including pure Tower providers. Choose
+`--test-native` for a provider that needs operating system calls. Only run
+native tests and link objects you trust. To supply your own runtime, use
+[`--test --test-native-runtime OBJECT`](../scaffolding/tests/README.md).
 
 ## Files
 

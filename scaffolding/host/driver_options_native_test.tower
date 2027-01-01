@@ -61,6 +61,22 @@ test() {
         driver_dispose(&options);
     }
 
+    var tests: u8*[7] = {"tower", "--link", "helper.o", "--test-native", "--no-optimize", "main.tower", null};
+    assert(driver_parse(&options, 6, &tests[0], linux) && options.installed_tests && options.test_mode == DriverTestMode.Run
+        && options.test_runtime == null && !options.optimize && options.link_count == 1 && options.links[0] == tests[2],
+        "Installed native tests preserve explicit links");
+    driver_dispose(&options);
+    var modes: u8*[3] = {"--test", "--list-test-files", "--test-native"};
+    foreach (var mode in &modes) {
+        tests[6] = mode;
+        assert(!driver_parse(&options, countof(tests), &tests[0], linux) && options.error == convert(u32, DriverOptionError.Unexpected)
+            && options.argument == mode, "Choose one test mode");
+        driver_dispose(&options);
+    }
+    assert(!driver_parse_arguments(&options, 3, &tests[3], linux, true) && !options.installed_tests
+        && options.error == convert(u32, DriverOptionError.Unexpected), "Only native kits provide the test runtime");
+    driver_dispose(&options);
+
     var child: u8*[8] = {"tower", "--process", "--run", "main.tower", "--unit", "worker.tower", "--link", "helper.o"};
     assert(driver_parse(&options, countof(child), &child[0], linux) && options.process && options.run
         && options.unit_count == 1 && options.units[0] == child[5] && options.link_count == 1 && options.links[0] == child[7],

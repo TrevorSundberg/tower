@@ -142,15 +142,12 @@ fn driver_cli_output_safe(options: DriverOptions*, compiler: u8*, resources: u8*
     return true;
 }
 
-// Append the packaged provider after explicit inputs. Both executable paths
-// use this list for output protection, dependencies and linking.
 fn driver_process_links(links: DriverArguments*, options: DriverOptions*, root: u8*): bool {
     var triple = driver_desktop_triple(options.target);
     var file: ByteBuffer = default;
     defer bytes_dispose(&file);
     if !driver_text(&file, "/targets/") || !driver_text(&file, triple) || !driver_text(&file, "-process.o")
         || !host_text_terminate(&file) { return false; }
-    for (var i = 0 .. options.link_count) { driver_argument(links, "", options.links[i]); }
     driver_argument(links, root, file.data);
     var windows = strstr(triple, "windows") != null;
     if windows { driver_argument(links, root, "/targets/bytes.lib"); }
@@ -177,24 +174,38 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
     var links: DriverArguments = {ok: true, ..default};
     var caller_links = options.links;
     var caller_link_count = options.link_count;
+    var caller_runtime = options.test_runtime;
     defer {
         options.links = caller_links;
         options.link_count = caller_link_count;
+        options.test_runtime = caller_runtime;
         driver_arguments_dispose(&links);
     }
     var program = driver_same(options.emit, "exe") && !options.interpret && !options.library && options.test_mode == DriverTestMode.None;
     var bytecode = driver_same(options.source + driver_extension(options.source), ".towerbc");
-    if located && options.process {
-        if !driver_process_links(&links, options, resources.data) {
+    // The output checks, depfile and linker must all see the same installed inputs.
+    if located && (options.process || options.installed_tests) {
+        for (var i = 0 .. caller_link_count) { driver_argument(&links, "", caller_links[i]); }
+        if options.installed_tests {
+            driver_argument(&links, resources.data, "/test/memory.a");
+            driver_argument(&links, resources.data, "/test/native-test.o");
+            if !links.ok { driver_error("Cannot allocate --test-native link inputs", ""); return 1; }
+        } else if !driver_process_links(&links, options, resources.data) {
             driver_error("Cannot allocate --process link inputs", ""); return 1;
         }
         for (var i = caller_link_count .. links.values.length) {
             if !driver_platform_regular(links.values.data[i]) {
-                driver_error("Missing --process input: ", links.values.data[i]); return 1;
+                driver_error(options.installed_tests ? "Missing --test-native input: " : "Missing --process input: ", links.values.data[i]);
+                return 1;
             }
         }
         options.links = links.values.data;
         options.link_count = links.values.length;
+        if options.installed_tests {
+            // The native test linker takes the reporting object separately, before the user objects.
+            options.link_count--;
+            options.test_runtime = options.links[options.link_count];
+        }
     }
     var directory: ByteBuffer = default;
     var name: ByteBuffer = default;

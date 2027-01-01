@@ -131,6 +131,7 @@ struct DriverOptions {
     entries_per_module: usize; // --entries-per-module: a positive group size for compact Tower output
     test_mode: DriverTestMode;
     test_details: bool;
+    installed_tests: bool; // --test-native uses the runtime and allocator from the native kit.
     numeric_semantics: NumericSemantics;
     test_state: u8*;
     test_oracle: u8*;

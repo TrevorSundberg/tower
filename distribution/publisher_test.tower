@@ -10,6 +10,7 @@ import library.bytes_types;
 import library.computer;
 import library.file_system;
 import library.file_tree;
+import library.format_error;
 import library.gzip;
 import library.libc;
 import library.process_environment;
@@ -396,6 +397,24 @@ fn has_version(name: u8*, file: ByteSpan, version: u8*): void {
     fact(convert(i32, archives.read_version(&copy, path_ends_with(name, ".zip"), &found)) == 0, "the archive can't be read");
     same({data: found.data, length: found.length}, version, "version.txt");
 }
+// An empty label must not look like an unversioned build. Two nonempty labels
+// must not look like one, even when their concatenation is a valid version.
+fn invalid_labels(name: u8*): void {
+    var zip = path_ends_with(name, ".zip");
+    var input = built(name);
+    var parts: u8*[2] = {"Tower ", way.joined("v0.2.1 (", way.joined(test.next, ")\n"))};
+    for (var count = 1 .. 3) {
+        var data: ByteBuffer = default; defer bytes_dispose(&data);
+        var found: ByteBuffer = default; defer bytes_dispose(&found);
+        fact(bytes_append(&data, input.data, input.length), "copy the archive");
+        for (var i = 0 .. count) {
+            // ZIP appends, tar prepends.
+            var part = count == 1 ? "" : parts[zip ? i : 1 - i];
+            fact(zip ? archives.add_version_to_zip(&data, part) : archives.add_version_to_tar(&data, part), "write a version member");
+        }
+        fact(archives.read_version(&data, zip, &found) == FormatError.Corrupt, "reject empty or duplicate version files");
+    }
+}
 // The programs that people use to unpack them find the version, too, and have nothing to say about it.
 fn unpack_here(): void {
     var computer: Computer = default;
@@ -436,6 +455,8 @@ fn publishes(): void {
     test.real = false;
     says("v0.2.1 is published from build 42");
     published();
+    invalid_labels("tower-linux-x64.tar.gz");
+    invalid_labels("tower-windows-x64.zip");
     unpack_here();
     // The next build still runs, and then there is none.
     fact(poll() == 0 && test.said.span().length == 0, "build 43 still runs");

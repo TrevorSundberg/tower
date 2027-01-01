@@ -358,17 +358,36 @@ fn native_tool(): void {
     var contents: u8[3] = {40, 0, 2};
     unchanged("numbers.bin", {data: &contents[0], length: countof(contents)});
 
-    var tests: TextBuilder = default; defer tests.dispose();
-    tests.text("--test checks/hosted.tower --providers '").text(catalog).text("' --test-native-runtime '");
-    tests.text(in_download(joined(own.sdk, "/test/native-test.o"))).text("' --link '");
-    tests.text(in_download(joined(own.sdk, "/test/memory.a"))).text("' -o passed.txt");
-    assert(tests.c_text() != null, "memory");
-    var command = tower(tests.buffer.data);
+    var tests = joined(joined("--test-native checks/hosted.tower --providers '", catalog), "'");
+    var command = tower(joined(tests, " -o passed.txt --depfile passed.d").data);
     if run_with_errors(command, "report.txt") != 0 { stop_with("Native tests failed", command, text_of("report.txt")); }
     unchanged("said.txt", "");
     has("report.txt", "1 test passed for ");
     has("passed.txt", "hosted.tower:");
     has("passed.txt", "test passed");
+
+    // Only the first Make rule names the inputs. Later rules can include missing paths.
+    var lines = span_lines(text_of("passed.d"));
+    var inputs: TextBuilder = default; defer inputs.dispose();
+    foreach (var &line in &lines) { inputs.text(*line).text(" "); break; }
+    assert(inputs.ok() && bytes_replace_all(&inputs.buffer, "\\\\", "/", null), "memory");
+    var assets: u8*[2] = {"/test/native-test.o", "/test/memory.a"};
+    foreach (var asset in &assets) {
+        var part = in_download(joined(own.sdk, asset));
+        var suffix = joined("/", part);
+        var escaped: TextBuilder = default; defer escaped.dispose();
+        escaped.text(suffix);
+        assert(escaped.ok() && bytes_replace_all(&escaped.buffer, " ", "\\ ", null), "memory");
+        assert(span_contains(inputs.span(), joined(escaped.span(), " ")), part.data);
+        var before = text_of(part.data);
+        assert(file_link(part.data, "output") == 0, "gives a test input a second name");
+        var message = "Choose an output path different from the input: ";
+        refuses_file(joined(tests, " -o output").data, "", message, suffix.data);
+        refuses_file(joined(tests, " -o passed.txt --depfile output").data, "", message, suffix.data);
+        unchanged("output", before);
+        unchanged(part.data, before);
+        assert(file_remove("output") == 0, "removes the second name");
+    }
 }
 
 // No program may take the place of what it was made from: a source, the compiler or a library.

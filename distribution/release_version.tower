@@ -62,7 +62,7 @@ fn add_version_to_zip(archive: ByteBuffer*, text: ByteSpan): bool {
     return true;
 }
 
-// Reads the whole archive and collects every version.txt in it, so two of them give a wrong text.
+// An unpublished archive has no version. A release must have one nonempty regular file.
 fn read_version(archive: ByteBuffer*, zip: bool, version: ByteBuffer*): FormatError {
     var look: VersionLook = {version: version, ..default};
     var visitor: ArchiveVisitor = {context: &look, entry: version_entry, data: version_data};
@@ -84,7 +84,11 @@ fn read_version(archive: ByteBuffer*, zip: bool, version: ByteBuffer*): FormatEr
 }
 struct VersionLook { version: ByteBuffer*; here: bool; }
 fn version_entry(context: void*, entry: ArchiveEntry*): FormatError {
-    bits(VersionLook*, context).here = span_equal(entry.path, version_path());
+    var look = bits(VersionLook*, context);
+    look.here = span_equal(entry.path, version_path());
+    if look.here && (entry.kind != ArchiveKind.File || entry.size == 0 || look.version.length != 0) {
+        return FormatError.Corrupt;
+    }
     return FormatError.None;
 }
 fn version_data(context: void*, data: u8*, length: usize): FormatError {
