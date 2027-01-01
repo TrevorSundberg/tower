@@ -8,11 +8,14 @@ import driver_c_validation_test;
 import driver_differentials;
 import .host.driver_support;
 
+extern fn strncmp(left: u8*, right: u8*, count: usize): i32;
+
 // Only the standalone executable dispatches the aggregate by command line. The last line of
-// output tells a mode that came to its end from a program that did nothing.
+// output tells a mode that came to its end from a program that did nothing. The modes for C have
+// their own, the number of comparisons. playground/scripts/package-windows-tooling.sh reads it.
 export fn driver_tests(argc: i32, argv: u8**): i32 {
     var status = driver_tests_run(argc, argv);
-    if status == 0 && !(argc > 1 && driver_same(argv[1], "--arguments")) {
+    if status == 0 && !(argc > 1 && (driver_same(argv[1], "--arguments") || strncmp(argv[1], "--c-", 4) == 0)) {
         driver_message(DriverDifferentialStdout, "Driver checks passed", "", true);
     }
     return status;
