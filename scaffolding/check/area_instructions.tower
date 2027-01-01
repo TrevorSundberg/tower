@@ -1,5 +1,6 @@
 import tower;
 import build;
+import downloads;
 import steps;
 
 // The instructions of the processors, which backend/isa.tower reads from rows of text, and the
@@ -25,7 +26,7 @@ fn area_instructions(check: Check*): void {
         prints_file: "{scaffolding}/tests/isa/x64_opcodes.txt", ..default});
 }
 fn asked_llvm(check: Check*, what: u8*, words: u8*): void {
-    set(check, "what", what); set(check, "words", words);
-    var line = filled(check, null, "{build}/compare/instructions/llvm{exe} {processor} {words}");
-    step(check, {name: "compare/instructions/{processor}: {what}", run: line, shows: ", 0 are different", ..default});
+    set(check, "what", what);
+    step(check, {name: "compare/instructions/{processor}: {what}", run: joined("{build}/compare/instructions/llvm{exe} {processor} ", words),
+        shows: ", 0 are different", ..default});
 }
