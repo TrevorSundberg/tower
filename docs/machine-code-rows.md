@@ -47,9 +47,14 @@ One walk from the last row to the first finds them:
 - an address that every load and store of it can add up itself: a register, a second one times 1, 2, 4 or 8, and a number
 - a comparison that only one `if` or `select` uses. It is done there
 - a load right in front of the only row that uses it
+- a load of a variable that nobody writes while the value is needed, if its address goes nowhere else (`b` of `local` is 0). The variable is the place of the value
 - a new name for the same bits, such as `convert` where nothing changes
 
-Only computations on values move to the row that uses them, and values never change. A load never moves past another row. So nothing has to be proved about the order of effects.
+Three rules keep this right:
+
+- Only computations on values move to the row that uses them, because values never change. A load stays where it is. So a comparison that moves can't read its operand from memory.
+- A test stays where its row is, also if nobody needs the value: the limit of an `index`, and what can fail in `div`, `rem` and `convert`.
+- What a moved row reads is kept until the last use of its result.
 
 ## Choosing instructions
 
@@ -67,11 +72,11 @@ Rows that need more have a function of their own:
 
 | Rows | x64 |
 |---|---|
-| `div`, `rem` | The tests for 0 and -1, then `idiv` or `div`. Both need `rax` and `rdx` |
+| `div`, `rem` | The test for 0, then the one for the smallest number by -1, each with its own message. Then `idiv` or `div`, which need `rax` and `rdx` |
 | Shifts by a value | The count goes into `cl`. 8 and 16 bits need their own modulo first |
 | `eq`, `ne` of floats | Two conditions, because a NaN sets the same flag as "equal" |
 | `select` | `cmov`, and a jump for floats |
-| `index` with other sizes | `imul`, then `lea` |
+| `index` | An `i32` gets its sign in 64 bits first. Sizes other than 1, 2, 4 and 8 need `imul` |
 | `copy`, `fill` | Up to 64 bytes of known length through `xmm` registers, all loads before all stores. Else a call of the runtime |
 | `switch` | A table of distances if the cases lie close together, else comparisons |
 | `print`, `alloc`, `realloc`, `free`, `trap` | Calls of the runtime, as today |
@@ -84,13 +89,13 @@ Registers are forgotten behind every call and where several ways meet: at a loop
 - **A value gets a register** where it is made and keeps it until the last row that needs it. If the first operand ends there, the result takes its register, because most instructions of x64 write over their first operand.
 - **A value that is needed behind its stretch is stored once, right where it is made.** Each later stretch that needs it loads it again. A value never changes, so this one store is enough for every way through the function.
 - **If no register is free**, the value whose last use is farthest away is stored. Constants and addresses are made again instead.
-- **A register also remembers the variable** that it was loaded from or stored into, until somebody writes the variable. That is only done if its address goes nowhere else (`b` of `local` is 0).
+- **A register also remembers the variable** that it was loaded from or stored into, until somebody writes the variable. That is only done if its address goes nowhere else.
 
-Both parts of an `if` begin with what the registers held at the condition. An `end` that only one way leads to goes on with the registers of that way, such as behind `if a == null { return; }`.
+Both parts of an `if` begin with what was in registers and what was stored at the condition. An `end` that only one way leads to goes on with the registers of that way, such as behind `if a == null { return; }`.
 
 Places in the frame are given out like registers, and are free again behind the last row that needs them. `operation_uses` knows that row, also for loops. So one look at each row is enough.
 
-Values for the next round of a loop or for a label go to places in the frame, in the order that `library/ordered_copies.tower` finds. Out of a `{ }`, one result goes through `rax` or `xmm0`, like that of a call, and several go through the frame.
+Values for the next round of a loop or for a label go to places in the frame, in the order that `library/ordered_copies.tower` finds. Out of a `{ }`, one result goes through `rax` or `xmm0`, like that of a call. Several go through places that are theirs from its beginning on.
 
 Level 0 doesn't use the registers that a function has to preserve. So there is nothing to save, and the start of a function is one `sub`.
 
@@ -107,7 +112,7 @@ Every call follows the rules of the platform, also inside of a program. They are
 | On the stack | | 32 bytes in front of the arguments |
 
 - The look back knows which value is an argument of which call, so most are computed right in their register. The others move in one step.
-- **We send small numbers with their sign, in 32 bits.** What comes from outside is brought to that form again, because not every platform promises it: results of foreign functions, and the parameters of functions that others can call.
+- **We send small numbers with their sign, in 32 bits.** Not every platform promises that. So every function brings its small parameters to that form again, and every call the result of a foreign function or of a value. Nobody asks who else calls a function, because then its code would depend on the rest of the program. At level 2 the coordinator can say that all callers are Tower's.
 - The call of a value tests for null after its arguments.
 - Tower's own rules between functions of a program, with several results, are decided and come later. They are one more table.
 
@@ -142,14 +147,14 @@ To compare: TPDE, a C++ program of this kind, has 4,505 shared lines and about 2
 
 ## Levels 1 and 2
 
-Only the answer to "where is this value?" changes.
+One function answers where a value is, also at level 0. Only its answers change.
 
 - **Level 1:** values of an innermost loop keep a register through all rounds. They get those that a function has to preserve, so calls don't disturb them.
 - **Level 2:** a step in front of the walk gives out the registers for the whole function. It reads from the same table what each row needs and changes. The walk stays as it is.
 
 ## Tests
 
-- **Functions of rows**, by hand for each case above, and random ones from `tests/operation_random.tower`. Thousands of them are linked into one program, and their results have to be those of `operation_meaning.tower`.
+- **Functions of rows**, by hand for each case above, and random ones that can run, from `tests/operation_random.tower`. Thousands of them are linked into one program, and their results have to be those of `operation_meaning.tower`.
 - **A checker follows every value** through registers and memory. The writer notes where it reads each operand, and our disassembler says what every instruction changes. So a wrong register is found also where the result happens to be right. It is written before the writer. A trial in Tower had 118 lines.
 - **Every program of the execution suites** is compiled, linked and run, on Windows directly and for Linux in the emulator, for both processors. Output, message and place are those of the interpreters.
 - The same bytes with 1, 2, 4 and 8 threads, and on every computer.
@@ -158,7 +163,7 @@ Only the answer to "where is this value?" changes.
 
 **Level 0 on x64:** all native tests pass with `--backend tower`, and the compiler that this writer makes writes the same bytes as the one that LLVM makes. A small function takes at most 10 µs from rows to bytes. Programs are at least as fast as LLVM's without optimization.
 
-**The compiler itself** needs rows that don't exist yet: atomic operations, counting of bits, `cpuid`, `xgetbv` and system calls.
+**The compiler itself** needs rows that don't exist yet: atomic operations, counting of bits, and one for operations of the processor with a number. `cpuid`, `xgetbv` and system calls are such numbers, in a table beside the instructions.
 
 **Not part of this:** vectors, until there are rows for them. 32-bit x86, ARMv7 and `--sanitize` stay with LLVM.
 
@@ -167,7 +172,7 @@ The order: the checker with registers and places; whole numbers, control flow an
 ## Open
 
 - **Forward or backward.** A writer that goes from the last row to the first needs no look back, and Zig has one for arm64. This page takes the look back and a walk forward, because the bytes come in their order, bytecode works the same way, and TPDE, the best measured one, goes forward, too.
-- **One look back for bytecode and machine code.** Both look for the same things with other limits. Once the second one is there, the common part can move out of `bytecode_write.tower`.
+- **One look back for bytecode and machine code.** Both look for the same things with other limits. As soon as this writer needs it, the common part moves out of `bytecode_write.tower`.
 
 ## Sources
 
