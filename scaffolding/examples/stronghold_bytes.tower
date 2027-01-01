@@ -1,0 +1,20 @@
+import tower;
+
+// Two adjacent bytes hold a channel and a sequence number.
+fn advance(header: u8*): void {
+    header[1] += 1;
+}
+
+fn receive(): void {
+    var packet: u8[4] = {65, 0, 66, 67};
+    var channel = &packet[1];
+
+    // The channel stays readable while the next byte changes.
+    advance(&packet[1]);
+    print(*channel);
+    print(packet[2]);
+}
+
+// Run with --profile stronghold --interpret. Change header[1] to
+// header[0] to see why borrowing the channel after the call matters.
+receive();

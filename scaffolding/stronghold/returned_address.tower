@@ -23,6 +23,7 @@ struct ReturnedAddress {
     // A field loan also names the member and the address it copied.
     // A write through that copy may resume its parent after the write.
     field: void*;
+    element: usize; // One-based byte position, zero for fields and scalar loans.
     via: void*;
     position: usize;
     paths: ReturnPaths;
@@ -51,6 +52,10 @@ fn returned_write(loans: ReturnedAddresses*, cell: void*): void {
 
 fn returned_conflict(): u8* {
     return "Stronghold found a variable changed before the last use of this returned address. Finish reading before writing or borrow the updated variable again.";
+}
+
+fn byte_conflict(): u8* {
+    return "Stronghold found a possible write to this byte before the last use of its address. Finish reading before the write or borrow the byte again.";
 }
 
 fn field_conflict(): u8* {
@@ -109,6 +114,7 @@ fn returned_join(loans: ReturnedAddresses*, count: usize, mode: ReturnJoin): u8*
         if mode == ReturnJoin.Loop {
             var repeated = state.changed || state.on_continue;
             if state.read && repeated {
+                if loans.names.data[i].element != 0 { return byte_conflict(); }
                 return loans.names.data[i].field == null ? returned_conflict() : field_conflict();
             }
             // A write can also flow through a later iteration's clean

@@ -20,7 +20,9 @@ extern fn semantic_alignment(t: FoundationType*): usize;
 // Only compiler-side facts. Locations are declaration identities. An offset
 // is evidence for disjointness inside one owner, never an owner identity.
 struct RecordSlot { slot: void*; owner: void*; position: usize; }
-struct RecordMember { owner: void*; field: void*; }
+// Use the field declaration for a record and a one-based element for an
+// array. Distinct locals of the same type never share initialization.
+struct RecordMember { owner: void*; field: void*; element: usize; }
 struct RecordAccess {
     slots: work_vector(RecordSlot);
     initialized: work_vector(RecordMember);
@@ -28,6 +30,7 @@ struct RecordAccess {
     // May-writes are relative to a private helper's formal parameter.
     // They survive the end of its frame, but never leave this walk.
     writes: work_vector(RecordMember);
+    required: work_vector(RecordMember); // Bytes needed by a private helper.
 }
 
 // Require the specified depth on a, matching b's underlying field or
@@ -37,11 +40,15 @@ fn record_matches(a: FoundationType*, b: FoundationType*, depth: u32): bool {
         && a.pointer_bytes == b.pointer_bytes && a.denied_arithmetic == 0 && b.denied_arithmetic == 0;
 }
 
-fn record_edges(n: FoundationNode*): bool {
+fn record_base_edges(n: FoundationNode*): bool {
     return n != null && !n.global && !n.staged_initializer && !n.static_initializer && !n.constant
-        && !n.external && !n.exported && !n.script_call && n.index_limit == 0 && n.attributes.length == 0
-        && n.parameters.length == 0 && n.locals.length == 0 && n.target == null && n.right == null
-        && n.third == null && n.otherwise == null && n.body == null && n.value == null;
+        && !n.external && !n.exported && !n.script_call && n.attributes.length == 0
+        && n.parameters.length == 0 && n.locals.length == 0 && n.target == null
+        && n.third == null && n.otherwise == null && n.body == null;
+}
+
+fn record_edges(n: FoundationNode*): bool {
+    return record_base_edges(n) && n.index_limit == 0 && n.right == null && n.value == null;
 }
 
 // Validate members before using their offsets. Recompute natural alignment,
@@ -93,7 +100,7 @@ fn record_owner(state: RecordAccess*, frame: FoundationNode*, use: FoundationNod
 fn record_field(state: RecordAccess*, frame: FoundationNode*, n: FoundationNode*): void* {
     if !record_edges(n) || n.kind != KField || n.items.length != 0 || n.binding == null || n.left == null { return null; }
     var owner = record_owner(state, frame, sem_get(n.left), n.indirect ? 1 : 0);
-    if owner == null { return null; }
+    if owner == null || sem_get(owner).type.scalar != SStruct { return null; }
     var layout = sem_get(sem_get(owner).type.record);
     foreach (var raw in &layout.items) {
         if raw != n.binding { continue; }
@@ -104,10 +111,10 @@ fn record_field(state: RecordAccess*, frame: FoundationNode*, n: FoundationNode*
     return null;
 }
 
-fn record_contains(members: work_vector(RecordMember)*, owner: void*, field: void*): bool {
+fn record_contains(members: work_vector(RecordMember)*, owner: void*, field: void*, element: usize): bool {
     for (var i = members.length; i != 0;) {
         var p = &members.data[--i];
-        if p.owner == owner && p.field == field { return true; }
+        if p.owner == owner && p.field == field && p.element == element { return true; }
     }
     return false;
 }
@@ -146,7 +153,7 @@ fn record_join(state: RecordAccess*, start: usize, first: usize): void {
         var member = state.initialized.data[i];
         for (var j = first .. state.first_arm.length) {
             var other = &state.first_arm.data[j];
-            if other.owner == member.owner && other.field == member.field {
+            if other.owner == member.owner && other.field == member.field && other.element == member.element {
                 state.initialized.data[keep++] = member;
                 break;
             }
@@ -157,7 +164,7 @@ fn record_join(state: RecordAccess*, start: usize, first: usize): void {
 }
 
 fn record_ready(state: RecordAccess*, owner: void*, field: void*): bool {
-    return sem_get(owner).kind == KParameter || record_contains(&state.initialized, owner, field);
+    return sem_get(owner).kind == KParameter || record_contains(&state.initialized, owner, field, 0);
 }
 
 fn record_uninitialized(): u8* {
@@ -254,15 +261,15 @@ fn record_declare(state: RecordAccess*, loans: ReturnedAddresses*, program: Sema
 // Parent copies precede children, so a single reverse scan follows the
 // chain to its root. A call has no such parent field loan.
 fn record_write(state: RecordAccess*, loans: ReturnedAddresses*, owner: void*, field: void*,
-                writer: void*, call: usize, budget: WorkBudget*): bool {
+                element: usize, writer: void*, call: usize, budget: WorkBudget*): bool {
     var members = sem_get(owner).kind == KParameter ? &state.writes : &state.initialized;
-    if !record_contains(members, owner, field) {
-        var p: RecordMember = {owner:owner, field:field};
+    if !record_contains(members, owner, field, element) {
+        var p: RecordMember = {owner:owner, field:field, element:element};
         if !members.push(budget, p) { return false; }
     }
     for (var i = loans.names.length; i > loans.base;) {
         var name = &loans.names.data[--i];
-        if name.cell != owner || name.field != field { continue; }
+        if name.cell != owner || name.field != field || name.element != element { continue; }
         if name.slot == writer { writer = name.via; }
         else if !name.paths.ended && !name.paths.changed {
             name.paths.changed = true;
@@ -316,7 +323,7 @@ fn record_effects(state: RecordAccess*, loans: ReturnedAddresses*, frame: Founda
     // Propagating a nested call can append facts for the outer parameter.
     for (var i = 0 .. state.writes.length) {
         var write = state.writes.data[i];
-        if write.owner == param && !record_write(state, loans, owner, write.field, null, n.start, budget) { return false; }
+        if write.owner == param && !record_write(state, loans, owner, write.field, 0, null, n.start, budget) { return false; }
     }
     return true;
 }

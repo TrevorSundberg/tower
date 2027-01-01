@@ -88,9 +88,31 @@ copies. Writing through a copy allows its parent address to resume.
 Writing through the parent ends the earlier copy's loan.
 
 Global records, pointer fields, nested records, raw `default` fills,
-recursive record loans and fixed-size arrays still need other rules.
+recursive record loans and arrays of records still need other rules.
 The [field checks and proof boundaries](../../docs/research/stronghold-safety-goal.md#borrowing-one-field)
 describe what has been verified.
+
+The [packet example](../examples/stronghold_bytes.tower) prints 0 and
+67. The zero is a byte of data. The private helper advances the sequence
+number one byte after the address you pass it.
+
+```tower
+var packet: u8[4] = {65, 0, 66, 67};
+var channel = &packet[1];
+advance(&packet[1]);
+print(*channel);
+print(packet[2]);
+```
+
+Change `header[1]` to `header[0]` in the helper. Stronghold points to
+the call because it could now change the channel. Pass `&packet[3]`
+to the original helper and it would reach beyond the array.
+
+Use a local array of bytes, literal indices and private helpers taking
+one byte address and returning a byte or `void`. Initialize every byte
+the helper reaches before calling it. You can leave unrelated positions
+empty. A variable index, a returned slice or a `default` fill needs more
+evidence. See [what the byte check establishes](../../docs/research/stronghold-safety-goal.md#borrowing-a-byte).
 
 To check a proof separately, [edit `readback` and run `tower-prove`](../examples/proofs/README.md#check-an-array-program-with-one-command).
 Lean and Tower verify the guarded copies and caller in the Foundation

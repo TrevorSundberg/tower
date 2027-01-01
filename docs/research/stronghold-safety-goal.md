@@ -136,6 +136,29 @@ obligations. Existing scalar and array proof projections refuse this
 new kind of record. A successful profile build alone supplies no
 kernel certificate for it.
 
+## Borrowing a byte
+
+The [header](../../scaffolding/examples/stronghold_bytes.tower)
+borrows one byte while a helper changes the next. The
+[checker](../../scaffolding/stronghold/local_bytes.tower) handles
+function-local `u8[N]`, literal indices, saved addresses and private
+one-address helpers returning `u8` or `void`. It tracks positions
+relative to the formal parameter, including shifts through nested
+calls. Every call checks its own backing array, even after a previous
+call with a larger one. Any possible write expires independent
+addresses of the same byte. Distinct declarations and distinct
+positions have separate initialization facts.
+
+`FieldJoin.shiftSafe` proves a successful step in the model stays
+within the owner's extent. `FieldJoin.relaySafe` proves a nonzero
+result through any finite chain has the same owner and the exact
+sum of offsets. The chain starts within the extent. `FieldJoin.shifted`
+compares 90 captured calls of the implemented check with the model.
+The [replay and limits](../journal/2027-01-01.md#stronghold--borrow-a-byte-across-a-call)
+include the remaining trust in the typed graph, translation, summary
+construction, frame layout and alias analysis. A successful build
+still lacks a kernel-checked proof of all these premises.
+
 ## Acceptance order
 
 1. **Enforce the profile from the build.** Check the final expanded
