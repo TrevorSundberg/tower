@@ -1,0 +1,133 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.text_builder;
+import library.vector;
+import comments;
+import lock;
+import projects;
+
+// Writes THIRD-PARTY-NOTICES.txt, which goes with every download of Tower. It names the libraries of
+// others in it, and the projects whose code was rewritten in Tower, with all their licenses. Nothing
+// of it is written by hand: the libraries stand in projects.tower, and the lock has what the
+// comments in the code name. So a new source is in the next download by itself.
+
+struct Notices {
+    texts: Texts*;
+    out: TextBuilder;
+    wanted: vector(ByteSpan);   // the files of licenses/ that have to follow, each once
+    report: Report*;
+}
+// The files of licenses/. False if there is none with this name.
+struct Texts { context: void*; get: function(bool, void*, ByteSpan, ByteBuffer*); }
+
+// `libraries` are the names of files in the download, and `downloads` is check/downloads.tower,
+// which says what version they have.
+fn write_notices(libraries: vector(ByteSpan)*, lock: ByteSpan, downloads: ByteSpan, texts: Texts*, out: TextBuilder*, report: Report*): void {
+    var notices: Notices = {texts: texts, report: report, ..default}; defer notices.dispose();
+    notices.out.text("The license of Tower is in the file LICENSE. Here are those of others who made a part of it.\n");
+    if libraries.length != 0 { notices.libraries(libraries, downloads); }
+    notices.ports(lock);
+    for (var i: usize = 0; i < notices.wanted.length; i++) {
+        var name = notices.wanted.data[i];
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        if !texts.get(texts.context, name, &text) { report.line().format("licenses/{} is missing.").text(name); continue; }
+        notices.out.text("\n\n").text(TextMark).text(name).text(TextMark).text("\n\n").text({data: text.data, length: text.length});
+    }
+    out.text(notices.out.span());
+}
+var TextMark: u8* = "==========";
+fn Notices_dispose(notices: Notices*): void { notices.out.dispose(); vector_dispose(&notices.wanted); }
+
+fn Notices_license(notices: Notices*, name: u8*, files: ByteSpan): void {
+    notices.out.text("    License: ").text(name).text(". Its text is below, as ");
+    var parts = span_split(files, " "); var first = true;
+    foreach (var &part in &parts) {
+        notices.out.text(first ? "" : " and ").text(*part); first = false;
+        add_once(&notices.wanted, *part);
+    }
+    notices.out.text("\n");
+}
+fn add_once(list: vector(ByteSpan)*, text: ByteSpan): void {
+    foreach (var &other in list) { if span_equal(*other, text) { return; } }
+    if !vector_push(list, text) { no_memory(); }
+}
+
+fn Notices_libraries(notices: Notices*, files: vector(ByteSpan)*, downloads: ByteSpan): void {
+    notices.out.text("\n\nLibraries that come with Tower, as conda-forge built them\n");
+    foreach (var &file in files) {
+        if find_shipped(*file) == null { notices.report.line().format("Whose library is {}? Read its license, and add it to `shipped` in upstream/projects.tower.").text(*file); }
+    }
+    foreach (var &library in &shipped) {
+        var count: usize = 0;
+        foreach (var &file in files) {
+            if find_shipped(*file) != library { continue; }
+            if count++ == 0 { notices.out.format("\n{} {}\n    Files: ").text(library.name).text(library.version()).text(*file); } else { notices.out.text(", ").text(*file); }
+        }
+        if count == 0 { continue; }
+        notices.out.text("\n");
+        notices.license(library.license, library.notices);
+        notices.out.format("    Source code: {}\n    How it was built: {}\n").text(library.source).text(library.recipe);
+        var package: TextBuilder = default; defer package.dispose();
+        package.text("/").text(library.package).text("-");
+        if !span_contains(downloads, package.span()) {
+            notices.report.line().format("check/downloads.tower does not get {} any more. Read the license of its version, and name that one in upstream/projects.tower.").text(library.package);
+        }
+    }
+}
+
+// What was copied has its license in licenses/. `check` of tools/upstream.tower sees to that. A
+// project that only gave an idea has none there.
+fn Notices_ports(notices: Notices*, text: ByteSpan): void {
+    notices.out.text("\n\nProjects whose code was rewritten in Tower\n");
+    var lock: Lock = default; defer lock.dispose();
+    read_lock(&lock, text);
+    foreach (var &license in &licenses) {
+        var there: ByteBuffer = default; defer bytes_dispose(&there);
+        if !notices.texts.get(notices.texts.context, license.notice, &there) { continue; }
+        var project = find_project(license.project);
+        var cited = false;
+        var statements: vector(ByteSpan) = default; defer vector_dispose(&statements);
+        foreach (var &row in &lock.rows) {
+            var columns = span_split(row.key, "\t");
+            var column: ByteSpan[3] = default; var count: usize = 0;
+            foreach (var &part in &columns) { if count < countof(column) { column[count++] = *part; } }
+            if count < countof(column) || !span_equal(column[0], project.key) || find_license(project, column[1]) != license { continue; }
+            cited = true;
+            if span_equal(column[2], "(c)") { add_once(&statements, row.value); }
+        }
+        if !cited { continue; }
+        notices.out.text("\n").text(project.key).text(", ");
+        home_page(project, &notices.out);
+        notices.out.text("\n");
+        notices.license(license.name, license.notice);
+        foreach (var &statement in &statements) { notices.out.text("    Copyright (c) ").text(*statement).text("\n"); }
+    }
+}
+// Where people can look at it. The address in projects.tower is the one of its bare files.
+fn home_page(project: Project*, out: TextBuilder*): void {
+    var bare = "https://raw.githubusercontent.com/";
+    var address: ByteSpan = project.address;
+    if !span_starts_with(address, bare) { out.text(address); return; }
+    out.text("https://github.com/").text(span_slice(address, text_length(bare), address.length));
+}
+
+// Reports every source of a file that the notices do not have.
+fn check_notices(notices: ByteSpan, file: TowerFile*, report: Report*): void {
+    foreach (var &citation in &file.citations) {
+        if citation.relation == Relation.Idea { continue; }
+        var license = find_license(citation.project, citation.path);
+        if license != null && notices_have(notices, citation.project, license) { continue; }
+        report.at(file.path, citation.line).text("The notices do not name ").text(citation.project.key).text(", or lack its license.");
+    }
+}
+fn notices_have(notices: ByteSpan, project: Project*, license: License*): bool {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("\n").text(project.key).text(", ");
+    home_page(project, &line);
+    if !span_contains(notices, line.text("\n").span()) { return false; }
+    line.clear();
+    line.text("\n").text(TextMark).text(license.notice).text(TextMark).text("\n");
+    return span_contains(notices, line.span());
+}

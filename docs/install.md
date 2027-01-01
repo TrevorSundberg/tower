@@ -149,7 +149,7 @@ tower shaders.tower --emit glsl-module -o gl.tower
 
 Run `tower --help` for the remaining code generation controls. For a
 custom link or host, the matching runtime IR and JavaScript resources
-are in `lib/targets/sdk` under the extracted release directory.
+are in the folder that `sdk` names in `toolchain.json`, as described below.
 
 ## Calling Tower from a build tool
 

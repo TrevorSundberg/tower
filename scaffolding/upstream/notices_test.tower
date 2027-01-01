@@ -1,0 +1,80 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.testing;
+import library.text_builder;
+import library.vector;
+import comments;
+import notices;
+import projects;
+
+// The files of licenses/ for these tests.
+struct TestText { file: u8*; text: u8*; }
+var texts: TestText[4] = {{"zlib.txt", "The text of zlib.\n"}, {"gcc-runtime.txt", "The exception.\n"}, {"gpl-3.txt", "The text of the GPL.\n"}, {"llvm.txt", "The text of LLVM.\n"}};
+fn test_text(context: void*, name: ByteSpan, out: ByteBuffer*): bool {
+    foreach (var &one in &texts) {
+        if span_equal(one.file, name) { return bytes_assign_text(out, one.text, text_length(one.text)); }
+    }
+    return false;
+}
+var Downloads: u8* = "{conda}/linux-64/libzlib-1.3.1-hb9d3cd8_2.conda {conda}/linux-64/libstdcxx-15.2.0-h8f9b012_7.conda {conda}/linux-64/libgcc-15.2.0-h767d61c_7.conda";
+var TestLock: u8* = "# A comment\nllvm\ta.cpp\tf\t23.1.8\t01\nllvm\ta.cpp\t(c)\t23.1.8\t2016, Ann\nllvm\tb.cpp\t(c)\t23.1.8\t2016, Ann\nllvm\tb.cpp\t(c)\t23.1.8\t2017, Bob\ngo\tc.go\tf\t1.27.5\t02\n";
+
+// The notices for these libraries, or what is wrong with them.
+fn noticed(libraries: u8*, downloads: u8*, lock: u8*): u8* {
+    var files: vector(ByteSpan) = default; defer vector_dispose(&files);
+    var names = span_split(libraries, " ");
+    foreach (var &name in &names) { if name.length != 0 { assert(vector_push(&files, *name)); } }
+    var source: Texts = {context: null, get: test_text};
+    var out: TextBuilder = default; var report: Report = default;
+    write_notices(&files, lock, downloads, &source, &out, &report);
+    return report.count == 0 ? out.c_text() : report.text.c_text();
+}
+fn same(text: u8*, wanted: u8*): void { assert(span_equal(text, wanted), text); }
+
+test() {
+    same(noticed("libstdc++.so.6 libz.so.1 libgcc_s.so.1", Downloads, ""), "The license of Tower is in the file LICENSE. Here are those of others who made a part of it.\n\n\nLibraries that come with Tower, as conda-forge built them\n\nzlib 1.3.1\n    Files: libz.so.1\n    License: Zlib. Its text is below, as zlib.txt\n    Source code: https://zlib.net/fossils/zlib-1.3.1.tar.gz\n    How it was built: https://github.com/conda-forge/zlib-feedstock\n\nlibstdc++ of GCC 15.2.0\n    Files: libstdc++.so.6\n    License: GPL-3.0-or-later WITH GCC-exception-3.1. Its text is below, as gcc-runtime.txt and gpl-3.txt\n    Source code: https://ftp.gnu.org/gnu/gcc/gcc-15.2.0/gcc-15.2.0.tar.gz\n    How it was built: https://github.com/conda-forge/ctng-compilers-feedstock\n\nlibgcc of GCC 15.2.0\n    Files: libgcc_s.so.1\n    License: GPL-3.0-or-later WITH GCC-exception-3.1. Its text is below, as gcc-runtime.txt and gpl-3.txt\n    Source code: https://ftp.gnu.org/gnu/gcc/gcc-15.2.0/gcc-15.2.0.tar.gz\n    How it was built: https://github.com/conda-forge/ctng-compilers-feedstock\n\n\nProjects whose code was rewritten in Tower\n\n\n==========zlib.txt==========\n\nThe text of zlib.\n\n\n==========gcc-runtime.txt==========\n\nThe exception.\n\n\n==========gpl-3.txt==========\n\nThe text of the GPL.\n");
+}
+// A project that only gave an idea has no text, so it is not named. Every statement stands there once.
+test() {
+    same(noticed("", "", TestLock), "The license of Tower is in the file LICENSE. Here are those of others who made a part of it.\n\n\nProjects whose code was rewritten in Tower\n\nllvm, https://github.com/llvm/llvm-project\n    License: Apache-2.0 WITH LLVM-exception. Its text is below, as llvm.txt\n    Copyright (c) 2016, Ann\n    Copyright (c) 2017, Bob\n\n\n==========llvm.txt==========\n\nThe text of LLVM.\n");
+}
+test() {
+    same(noticed("libz.so.1 libnew.so.1", Downloads, ""), "Whose library is libnew.so.1? Read its license, and add it to `shipped` in upstream/projects.tower.");
+    same(noticed("libz.so.1", "{conda}/linux-64/libzlib-1.3.2-h1_0.conda", ""), "check/downloads.tower does not get libzlib-1.3.1 any more. Read the license of its version, and name that one in upstream/projects.tower.");
+    same(noticed("libzstd.so.1", "/zstd-1.5.6-h1_0", ""), "licenses/zstd.txt is missing.");
+}
+
+// What a file says about its sources, and what these notices lack of them.
+fn lacking(notices: u8*, text: u8*): u8* {
+    var file: TowerFile = {path: "a.tower", text: text, ..default};
+    var report: Report = default;
+    read_comments(&file, false, &report);
+    assert(report.count == 0, report.text.c_text());
+    check_notices(notices, &file, &report);
+    return report.count == 0 ? "" : report.text.c_text();
+}
+test() {
+    var ported: TextBuilder = default; defer ported.dispose();
+    ported.format("// Upstream: llvm@{} a.cpp f adapted\n// Upstream: go@{} c.go f idea\n").text(find_project("llvm").current).text(find_project("go").current);
+    var all = noticed("", "", TestLock);
+    same(lacking(all, ported.c_text()), "");
+    same(lacking(noticed("", "", ""), ported.c_text()), "a.tower:1: The notices do not name llvm, or lack its license.");
+    // The name alone is not enough. The text has to be there too.
+    var at: usize;
+    assert(span_find(all, "\n==========", 0, &at));
+    same(lacking(text_copy(span_slice(all, 0, at)), ported.c_text()), "a.tower:1: The notices do not name llvm, or lack its license.");
+}
+
+test() {
+    foreach (var &library in &shipped) {
+        var files = span_split(library.files, " ");
+        foreach (var &file in &files) { assert(find_shipped(*file) == library, library.files); }
+        var texts = span_split(library.notices, " ");
+        foreach (var &text in &texts) { assert(span_ends_with(*text, ".txt"), library.notices); }
+        assert(span_starts_with(library.recipe, "https://"), library.recipe);
+        assert(library.version().length != 0 && library.version().length != text_length(library.package), library.package);
+    }
+    assert(find_shipped("libnew.so.1") == null && find_shipped("libLLVM") == null);
+}

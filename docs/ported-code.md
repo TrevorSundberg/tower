@@ -40,6 +40,12 @@ Add it to `versions` in projects.tower, make it the `current` one, and run `upst
 
 Lines whose routine is the same can keep their version.
 
+## What a download says about it
+
+`THIRD-PARTY-NOTICES.txt` in a native download names every project that we have code of, with its license. Nobody writes it by hand. `upstream notices` makes it from the lock and `licenses/`, so a new source is in the next download by itself, and a step fails if a module in the download has a source that the notices don't name.
+
+It also names the libraries of others that lie beside the compiler, such as LLVM's. They are in the table `shipped` in projects.tower. The step fails for a library that isn't there, and when check/downloads.tower gets another version of one. Then read the license of that version, compare the text in `licenses/` with it, and change the row.
+
 ## What the check does not see
 
 - A ported routine without a line, outside of `port_folders`. Whether `Origin: tower` is true, and whether a line names all sources.

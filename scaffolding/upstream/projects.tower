@@ -130,3 +130,44 @@ fn find_license(project: Project*, path: ByteSpan): License* {
     }
     return found;
 }
+
+// Libraries of others that lie in a download of Tower, as long as Tower needs LLVM. No code was
+// copied from them, and the licenses of some would not allow that. So they are no projects.
+struct Shipped {
+    files: u8*;     // how the names of its files begin
+    name: u8*;
+    package: u8*;   // the one of conda-forge that check/downloads.tower gets, with its version
+    license: u8*;   // the SPDX name, if it has one
+    notices: u8*;   // the files in licenses/ with its text. `lock` does not write them
+    source: u8*;    // the source code of this version. Some of the licenses ask for the address
+    recipe: u8*;    // how conda-forge built it
+}
+var shipped: Shipped[13] = {
+    {"LLVM-C.dll", "LLVM", "llvmdev-19.1.1", "Apache-2.0 WITH LLVM-exception", "llvm.txt llvm-parts.txt", "https://github.com/llvm/llvm-project/archive/refs/tags/llvmorg-19.1.1.tar.gz", "https://github.com/conda-forge/llvmdev-feedstock"},
+    {"libLLVM.", "LLVM", "libllvm19-19.1.1", "Apache-2.0 WITH LLVM-exception", "llvm.txt llvm-parts.txt", "https://github.com/llvm/llvm-project/archive/refs/tags/llvmorg-19.1.1.tar.gz", "https://github.com/conda-forge/llvmdev-feedstock"},
+    {"libc++.", "libc++", "libcxx-19.1.1", "Apache-2.0 WITH LLVM-exception", "libcxx.txt", "https://github.com/llvm/llvm-project/archive/refs/tags/llvmorg-19.1.1.tar.gz", "https://github.com/conda-forge/libcxx-feedstock"},
+    {"zlib.dll", "zlib", "libzlib-1.3.1", "Zlib", "zlib.txt", "https://zlib.net/fossils/zlib-1.3.1.tar.gz", "https://github.com/conda-forge/zlib-feedstock"},
+    {"libz.", "zlib", "libzlib-1.3.1", "Zlib", "zlib.txt", "https://zlib.net/fossils/zlib-1.3.1.tar.gz", "https://github.com/conda-forge/zlib-feedstock"},
+    {"zstd.dll", "Zstandard", "zstd-1.5.6", "BSD-3-Clause", "zstd.txt", "https://github.com/facebook/zstd/archive/v1.5.6.tar.gz", "https://github.com/conda-forge/zstd-feedstock"},
+    {"libzstd.", "Zstandard", "zstd-1.5.6", "BSD-3-Clause", "zstd.txt", "https://github.com/facebook/zstd/archive/v1.5.6.tar.gz", "https://github.com/conda-forge/zstd-feedstock"},
+    {"libxml2.", "libxml2", "libxml2-2.13.5", "MIT", "libxml2.txt", "https://gitlab.gnome.org/GNOME/libxml2/-/archive/v2.13.5/libxml2-v2.13.5.tar.gz", "https://github.com/conda-forge/libxml2-feedstock"},
+    {"libiconv.", "GNU libiconv", "libiconv-1.17", "LGPL-2.1-or-later", "libiconv.txt", "https://ftp.gnu.org/pub/gnu/libiconv/libiconv-1.17.tar.gz", "https://github.com/conda-forge/libiconv-feedstock"},
+    {"liblzma.", "liblzma of XZ Utils", "liblzma-5.6.3", "0BSD", "xz.txt", "https://github.com/tukaani-project/xz/releases/download/v5.6.3/xz-5.6.3.tar.gz", "https://github.com/conda-forge/xz-feedstock"},
+    {"libstdc++.", "libstdc++ of GCC", "libstdcxx-15.2.0", "GPL-3.0-or-later WITH GCC-exception-3.1", "gcc-runtime.txt gpl-3.txt", "https://ftp.gnu.org/gnu/gcc/gcc-15.2.0/gcc-15.2.0.tar.gz", "https://github.com/conda-forge/ctng-compilers-feedstock"},
+    {"libgcc_s.", "libgcc of GCC", "libgcc-15.2.0", "GPL-3.0-or-later WITH GCC-exception-3.1", "gcc-runtime.txt gpl-3.txt", "https://ftp.gnu.org/gnu/gcc/gcc-15.2.0/gcc-15.2.0.tar.gz", "https://github.com/conda-forge/ctng-compilers-feedstock"},
+    {"msvcp140.dll vcruntime140.dll vcruntime140_1.dll", "Microsoft Visual C++ Runtime", "vc14_runtime-14.44.35208", "Microsoft Software License Terms", "visual-cpp.txt", "Microsoft does not publish it", "https://github.com/conda-forge/vc-feedstock"}
+};
+// Null if nobody has looked at the license of this library yet.
+fn find_shipped(file: ByteSpan): Shipped* {
+    foreach (var &library in &shipped) {
+        var names = span_split(library.files, " ");
+        foreach (var &name in &names) { if span_starts_with(file, *name) { return library; } }
+    }
+    return null;
+}
+fn Shipped_version(library: Shipped*): ByteSpan {
+    var package: ByteSpan = library.package;
+    var from = package.length;
+    while from != 0 && package.data[from - 1] != b'-' { from--; }
+    return span_slice(package, from, package.length);
+}

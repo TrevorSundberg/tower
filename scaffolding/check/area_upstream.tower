@@ -1,11 +1,13 @@
 import tower;
+import library.text_builder;
 import build;
+import downloads;
 import steps;
 
 // The comments that name the sources of code from other projects. docs/ported-code.md explains
 // them. The program looks at every file, so that nobody has to list new folders with ports.
 fn area_upstream(check: Check*): void {
-    var modules: u8*[4] = {"source_text", "projects", "comments", "lock"};
+    var modules: u8*[5] = {"source_text", "projects", "comments", "lock", "notices"};
     foreach (var &module in &modules) {
         set(check, "module", *module);
         module_tests(check, "upstream/{module}", "upstream/{module}_test.tower", "passed for");
@@ -14,6 +16,11 @@ fn area_upstream(check: Check*): void {
     step(check, {name: "upstream/sources of this repository", run: "{build}/upstream/upstream{exe} check {repo}", reads: "{repo}",
         shows: "files name a source.", ..default});
     wrong_comments(check);
+    // Every library that the download of some system has.
+    notices_for(check, "upstream/notices.txt", "{scaffolding}",
+        "LLVM-C.dll zlib.dll zstd.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll libLLVM.so.19.1 libstdc++.so.6 libgcc_s.so.1 libz.so.1 libzstd.so.1 libxml2.so.2 libiconv.so.2 liblzma.so.5 libc++.1.dylib");
+    step(check, {name: "upstream/notices for an unknown library", run: "{build}/upstream/upstream{exe} notices {repo} libnew.so.1", status: 1, reads: NoticesRead,
+        prints: "Whose library is libnew.so.1? Read its license, and add it to `shipped` in upstream/projects.tower.", ..default});
 }
 
 // A small repository with a wrong comment and a right one, for which the lock and the license are
@@ -24,4 +31,20 @@ fn wrong_comments(check: Check*): void {
     step(check, {name: "upstream/notices wrong comments", run: "{build}/upstream/upstream{exe} check {build}/upstream/wrong", status: 1,
         reads: "{build}/upstream/wrong/code/port.tower",
         prints: "code/port.tower:3: own is no source. A line is \"Upstream: PROJECT@VERSION FILE NAMES RELATION\".\ncode/port.tower:2: lock.tsv does not have A.f. Run `lock`, see docs/ported-code.md.\ncode/port.tower:2: licenses/roadrunner.txt is missing. Run `lock`, see docs/ported-code.md.", ..default});
+    step(check, {name: "upstream/notices without a source", run: "{build}/upstream/upstream{exe} named {build}/upstream/wrong/code/port.tower {build}/upstream/wrong/code", status: 1,
+        reads: "{build}/upstream/wrong/code/port.tower",
+        prints: "port.tower:3: own is no source. A line is \"Upstream: PROJECT@VERSION FILE NAMES RELATION\".\nport.tower:2: The notices do not name roadrunner, or lack its license.", ..default});
+}
+
+var NoticesRead: u8* = "{repo}/licenses {scaffolding}/upstream/lock.tsv {scaffolding}/check/downloads.tower";
+
+// Makes THIRD-PARTY-NOTICES.txt as {build}/FILE, for a download with these libraries of others. It
+// has to name every project that a module in `folder` has code of.
+fn notices_for(check: Check*, file: u8*, folder: u8*, libraries: u8*): void {
+    set(check, "notices", file);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{check} do save {build}/{notices} {build}/upstream/upstream{exe} notices {repo} ").text(libraries);
+    step(check, {name: "{notices}", run: line_text(&line), makes: "{notices}", reads: NoticesRead, ..default});
+    step(check, {name: "{notices} names every source", run: joined("{build}/upstream/upstream{exe} named {build}/{notices} ", folder), reads: folder,
+        shows: "modules name a source, and the notices have them all.", ..default});
 }

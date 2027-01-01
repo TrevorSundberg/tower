@@ -49,11 +49,12 @@ struct TowerFile {
 }
 struct Report { text: TextBuilder; count: usize; }
 
-fn Report_at(report: Report*, path: ByteSpan, line: u32): TextBuilder* {
+fn Report_line(report: Report*): TextBuilder* {
     if report.count != 0 { report.text.text("\n"); }
     report.count++;
-    return report.text.format("{}:{}: ").text(path).value(line);
+    return &report.text;
 }
+fn Report_at(report: Report*, path: ByteSpan, line: u32): TextBuilder* { return report.line().format("{}:{}: ").text(path).value(line); }
 fn no_memory(): void { trap("There is no memory for the comments", 0); }
 
 fn trimmed(text: ByteSpan): ByteSpan {
