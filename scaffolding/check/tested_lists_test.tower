@@ -18,19 +18,21 @@ test() {
     assert(result.blocks == 2 && result.missed == 1);
 }
 
-// Calls outside of functions are a test, or a program that a step makes. Another file whose path only
-// ends the same does not count.
+// Calls outside of functions are a test, or a program that a step makes. Areas may name it from
+// {scaffolding}, too. Another file whose path only ends the same does not count.
 test() {
     var check: Check = default;
-    set(&check, "build", "/b"); set(&check, "repo", "/r"); set(&check, "first", "/first");
+    set(&check, "build", "/b"); set(&check, "repo", "/r"); set(&check, "scaffolding", "/r/scaffolding"); set(&check, "first", "/first");
     step(&check, {name: "tools/one", run: "{first} {repo}/tools/one_test.tower -o {build}/one", makes: "one", ..default});
+    step(&check, {name: "tools/three", run: "{first} {scaffolding}/../tools/three_test.tower -o {build}/three", makes: "three", ..default});
     var result: Tested = {check: &check, ..default};
     var source = "fn all(): void {}\nall();\n";
     tested_module(&result, "tools/one_test.tower", source);
-    assert(result.blocks == 1 && result.missed == 0);
+    tested_module(&result, "tools/three_test.tower", source);
+    assert(result.blocks == 2 && result.missed == 0);
     tested_module(&result, "tools/two_test.tower", source);
     tested_module(&result, "one_test.tower", source);
-    assert(result.blocks == 3 && result.missed == 2);
+    assert(result.blocks == 4 && result.missed == 2);
 }
 
 // Where a block begins. The list has the line of its attribute, if that stands above it.

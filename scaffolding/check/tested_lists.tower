@@ -127,13 +127,15 @@ fn tested_ran(result: Tested*, path: ByteSpan, number: u64): bool {
     return has_name(&result.ran, key.span());
 }
 
-// Whether the command of a step names this file of the repository.
+// Whether the command of a step names this file of the repository, from its top or from {scaffolding}.
 fn step_names_file(check: Check*, name: u8*): bool {
     var path: TextBuilder = default; defer path.dispose();
     path.text(value_of(check, "repo")).text("/").text(name);
-    if path.failed { no_memory(); }
+    var from: TextBuilder = default; defer from.dispose();
+    from.text(value_of(check, "scaffolding")).text("/../").text(name);
+    if path.failed || from.failed { no_memory(); }
     foreach (var &planned in &check.steps) {
-        foreach (var word in &planned.words) { if span_equal(path.span(), word) { return true; } }
+        foreach (var word in &planned.words) { if span_equal(path.span(), word) || span_equal(from.span(), word) { return true; } }
     }
     return false;
 }

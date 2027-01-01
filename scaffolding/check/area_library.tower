@@ -21,15 +21,15 @@ fn area_library(check: Check*): void {
 // A test block that no step of the whole table runs fails here. tested.tower explains how. The
 // inputs are there to fail, and another test looks at how they do.
 fn forgotten_tests(check: Check*): void {
-    set(check, "inputs", "scaffolding/tests/driver_inputs");
-    // "language/a wrong graph is noticed" does what the first one does.
-    set(check, "inputs", "{inputs} scaffolding/library/graph_components_wrong.tower");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{table} do tested {state} scaffolding/tests/driver_inputs scaffolding/tests/test_declaration_inputs scaffolding/examples/tests/score.tower");
+    // "language/a wrong graph is noticed" does what this one does.
+    line.text(" scaffolding/library/graph_components_wrong.tower");
     // These belong to the old check and go with it. Other steps do the same: c/, linking/ and
     // linkers/, and "workers/compiler: lifecycle".
-    set(check, "inputs", "{inputs} scaffolding/tests/driver_c_cases_test.tower scaffolding/tests/driver_c_downloads_test.tower scaffolding/tests/driver_c_validation_test.tower");
-    set(check, "inputs", "{inputs} scaffolding/tests/driver_linking_test.tower scaffolding/tests/semantic_lifecycle_checks_test.tower");
-    step(check, {name: "tests/all of them ran", shows: "test blocks ran.", reads: "{repo} {build}/tested",
-        run: "{table} do tested {state} {inputs} scaffolding/tests/test_declaration_inputs scaffolding/examples/tests/score.tower", ..default});
+    line.text(" scaffolding/tests/driver_c_cases_test.tower scaffolding/tests/driver_c_downloads_test.tower scaffolding/tests/driver_c_validation_test.tower");
+    line.text(" scaffolding/tests/driver_linking_test.tower scaffolding/tests/semantic_lifecycle_checks_test.tower");
+    step(check, {name: "tests/all of them ran", shows: "test blocks ran.", reads: "{repo} {build}/tested", run: line_text(&line), ..default});
 }
 
 // A file below {scaffolding}, without .tower. The tests of FILE_test.tower run too, and those

@@ -15,7 +15,7 @@ fn expect_edit(run: TemporalStdin*, image: SourceSnapshot, changed: bool, index:
     assert(result.ok && result.changed == changed && result.first == index);
 }
 
-fn temporal_stdin_checks(): void {
+test() {
     var original: u8[5] = {97, 240, 159, 152, 128};
     var appended: u8[7] = {97, 240, 159, 152, 128, 0, 122};
     var changed: u8[5] = {97, 240, 158, 152, 128};
@@ -86,5 +86,3 @@ fn temporal_stdin_checks(): void {
     assert(temporal_stdin_close(&candidate));
     assert(temporal_stdin_close(&baseline));
 }
-
-temporal_stdin_checks();
