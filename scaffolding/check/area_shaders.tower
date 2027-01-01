@@ -124,6 +124,11 @@ fn module_shaders(check: Check*): void {
     module_shader(check, "graphics-wgsl", "graphics", "graphics.json", "--emit wgsl-module");
     module_shader(check, "graphics-glsl", "graphics", "graphics_glsl.json", "--emit glsl-module");
     module_shader(check, "graphics-entry", "graphics", "scene.glsl", "--emit glsl-module --entry scene");
+    // Vertex inputs, and outputs that a program reads back. The checks of the download compile this file too.
+    set(check, "cases", "{repo}/distribution/checks");
+    module_shader(check, "feedback", "feedback", "feedback_generated.tower", "--emit glsl-module");
+    set(check, "cases", "{scaffolding}/tests/module_shaders");
+    generated_module(check, "feedback", "feedback_generated", "feedback_generated", "{build}/module-shaders/feedback_generated.tower");
     generated_module(check, "compute-one", "compute_one", "compute_one", "{build}/module-shaders/compute_one.tower");
     // One entry or two in a module must give the same tables as all in one.
     generated_module(check, "group", "compute_groups", "compute_group_2",
@@ -133,13 +138,18 @@ fn module_shaders(check: Check*): void {
         depfile: "{build}/tested/module-shaders-cpu.d", ..default},
         "{tower} --test {cases}/cpu.tower", "-o {build}/tested/module-shaders-cpu --depfile {build}/tested/module-shaders-cpu.d");
 
-    refused_module(check, "wide_group", "A compute workgroup has 1 to 1024 invocations");
-    refused_module(check, "returns_value", "A compute entry returns void");
-    refused_module(check, "doubles", "Shaders support only i32, u32, f32, bool, usize as u32");
-    refused_module(check, "traps", "Shader code cannot trap");
-    refused_module(check, "recursive", "Shader functions cannot be recursive");
-    refused_module(check, "writes_uniform", "Shader code cannot write a uniform, constant, override or input");
-    refused_module(check, "bad_input", "A fragment entry takes nothing or one FragmentInput");
+    refused_module(check, "wgsl", "wide_group", "A compute workgroup has 1 to 1024 invocations");
+    refused_module(check, "wgsl", "returns_value", "A compute entry returns void");
+    refused_module(check, "wgsl", "doubles", "Shaders support only i32, u32, f32, bool, usize as u32");
+    refused_module(check, "wgsl", "traps", "Shader code cannot trap");
+    refused_module(check, "wgsl", "recursive", "Shader functions cannot be recursive");
+    refused_module(check, "wgsl", "writes_uniform", "Shader code cannot write a uniform, constant, override or input");
+    refused_module(check, "wgsl", "bad_input", "A fragment entry takes nothing or one FragmentInput");
+    refused_module(check, "glsl", "fragment_port", "require a GLSL vertex entry");
+    refused_module(check, "glsl", "writes_attribute", "cannot write a uniform, constant, override or input");
+    refused_module(check, "glsl", "bad_port", "A vertex attribute or output needs a scalar or vector");
+    refused_module(check, "glsl", "bad_size", "Point size needs an f32");
+    refused_module(check, "glsl", "two_sizes", "A vertex entry has only one point size");
     // Wrong options. What an earlier run has written stays as it is.
     var count = "Use --entries-per-module once";
     var group = "--entries-per-module requires --emit wgsl-module";
@@ -157,10 +167,10 @@ fn module_shaders(check: Check*): void {
     refused_options(check, "group-object", "out.o", group, "--emit object --entries-per-module 2");
     refused_options(check, "one-entry", "out.json", "or --one-module with wgsl-module", "--emit wgsl-module --one-module --entry blocks");
 }
-fn refused_module(check: Check*, entry: u8*, message: u8*): void {
-    set(check, "entry", entry);
+fn refused_module(check: Check*, dialect: u8*, entry: u8*, message: u8*): void {
+    set(check, "dialect", dialect); set(check, "entry", entry);
     shader_step(check, {name: "shaders/module-refuses-{entry}", status: 1, shows: message, reads: "{scaffolding}/library", ..default},
-        "{tower} {cases}/refusals.tower --emit wgsl-module --entry {entry} -o refused.wgsl", "");
+        "{tower} {cases}/refusals.tower --emit {dialect}-module --entry {entry} -o refused.{dialect}", "");
 }
 fn refused_options(check: Check*, name: u8*, output: u8*, message: u8*, options: u8*): void {
     set(check, "shader", name); set(check, "output", output);
