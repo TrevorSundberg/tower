@@ -173,11 +173,112 @@ fn flex_edit_track_axis(tree: FlexTree*, id: usize, storage: FlexGrid*, columns:
     return flex_attach_track_axis(flex_edit(tree, id), storage, columns);
 }
 
-fn flex_attach_track_axis(style: FlexStyle*, storage: FlexGrid*, columns: bool): FlexTrackAxis* {
+fn flex_attach_grid(style: FlexStyle*, storage: FlexGrid*): void {
     if style.grid == null { *storage = default; }
     else if style.grid != storage { *storage = *style.grid; }
     style.grid = storage;
+}
+
+fn flex_attach_track_axis(style: FlexStyle*, storage: FlexGrid*, columns: bool): FlexTrackAxis* {
+    flex_attach_grid(style, storage);
     return columns ? &storage.columns : &storage.rows;
+}
+
+// Read the current declaration before taking private storage. An equal
+// write keeps the existing grid, including an absent default grid.
+fn flex_set_grid_justify(tree: FlexTree*, id: usize, storage: FlexGrid*, self: bool, value: FlexAlign): bool {
+    if value == FlexAlign.Baseline { return false; }
+    var style = &flex_node(tree, id).style;
+    var current = self ? FlexAlign.Auto : FlexAlign.Stretch;
+    if style.grid != null { current = self ? style.grid.justify_self : flex_grid_items(style.grid); }
+    if value == current { return true; }
+    if storage == null { return false; }
+    flex_attach_grid(style, storage);
+    if self { storage.justify_self = value; }
+    else { flex_grid_set_items(storage, value); }
+    flex_dirty(tree, id);
+    return true;
+}
+
+fn flex_set_grid_flow(tree: FlexTree*, id: usize, storage: FlexGrid*, by_column: bool, dense: bool): bool {
+    var style = &flex_node(tree, id).style;
+    var grid = style.grid;
+    if by_column == (grid != null && grid.by_column) && dense == (grid != null && grid.dense) { return true; }
+    if storage == null { return false; }
+    flex_attach_grid(style, storage);
+    storage.by_column = by_column;
+    storage.dense = dense;
+    flex_dirty(tree, id);
+    return true;
+}
+
+fn flex_set_grid_line(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool,
+    end: bool, value: FlexLineIndex): bool {
+    if value.span || value.value != 0 { value = flex_grid_line(value.value, value.span); }
+    var style = &flex_node(tree, id).style;
+    var current: FlexLineIndex = default;
+    if style.grid != null {
+        var axis = columns ? &style.grid.columns : &style.grid.rows;
+        current = end ? axis.end : axis.start;
+    }
+    if flex_same_line(current, value) { return true; }
+    if storage == null { return false; }
+    var target = flex_attach_track_axis(style, storage, columns);
+    if end { target.end = value; }
+    else { target.start = value; }
+    flex_dirty(tree, id);
+    return true;
+}
+
+// Repeat, area and list writes invalidate layout even on equal input.
+fn flex_set_grid_repeat(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool, value: FlexRepeat): bool {
+    if storage == null { return false; }
+    flex_attach_track_axis(&flex_node(tree, id).style, storage, columns).repeat = value;
+    flex_dirty(tree, id);
+    return true;
+}
+
+fn flex_set_grid_area(tree: FlexTree*, id: usize, storage: FlexGrid*, name: u8*): bool {
+    if storage == null { return false; }
+    flex_attach_grid(&flex_node(tree, id).style, storage);
+    storage.area = name;
+    flex_dirty(tree, id);
+    return true;
+}
+
+// Reuse the same writable buffer or supply disjoint slots. Grid names
+// remain borrowed. A larger template starts with empty new rectangles.
+fn flex_resize_areas(tree: FlexTree*, id: usize, storage: FlexGrid*, areas: FlexTemplate): bool {
+    if storage == null || areas.width < 0 || areas.height < 0 || areas.width > FlexTrackLimit ||
+        areas.height > FlexTrackLimit || (areas.count != 0 && areas.names == null) { return false; }
+    flex_assign_areas(&flex_node(tree, id).style, storage, areas);
+    flex_dirty(tree, id);
+    return true;
+}
+
+fn flex_assign_areas(style: FlexStyle*, storage: FlexGrid*, areas: FlexTemplate): void {
+    flex_attach_grid(style, storage);
+    var old = storage.areas;
+    if areas.names != old.names {
+        for (var i: usize = 0; i < old.count && i < areas.count; i++) { areas.names[i] = old.names[i]; }
+    }
+    for (var i = old.count; i < areas.count; i++) { areas.names[i] = default; }
+    storage.areas = areas;
+}
+
+// A cloned node can still share the original area list even after it
+// receives a private grid header. Supply disjoint storage in that case.
+fn flex_set_template_area(tree: FlexTree*, id: usize, storage: FlexGrid*, slots: FlexArea*,
+    capacity: usize, index: usize, area: FlexArea): bool {
+    var style = &flex_node(tree, id).style;
+    if style.grid == null || storage == null || slots == null || area.name == null { return false; }
+    var list = style.grid.areas;
+    if index >= list.count || list.count > capacity || list.names == null { return false; }
+    list.names = slots;
+    flex_assign_areas(style, storage, list);
+    slots[index] = area;
+    flex_dirty(tree, id);
+    return true;
 }
 
 // Resize a declaration while keeping its prefix and repeat. The caller

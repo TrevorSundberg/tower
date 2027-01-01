@@ -1,0 +1,295 @@
+// SPDX-License-Identifier: MIT
+// Read a changed style inside the dirtied callback, while the previous
+// layout is still visible. Repeat each write on a clean retained tree.
+import tower;
+import oracle;
+import style_checks;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.grid;
+import ..library.flexbox.style;
+import ..library.flexbox.children;
+
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): EditLog*;
+extern fn YGNodeSetContext(node: ReferenceNode*, data: EditLog*): void;
+extern fn YGNodeCopyStyle(to: ReferenceNode*, source: ReferenceNode*): void;
+extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeStyleGetJustifyItems(node: ReferenceNode*): u32;
+extern fn YGNodeStyleGetJustifySelf(node: ReferenceNode*): u32;
+extern fn YGNodeStyleGetGridColumnStart(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridColumnEnd(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridRowStart(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridRowEnd(node: ReferenceNode*): i32;
+extern fn YGNodeStyleGetGridAutoFlow(node: ReferenceNode*): u32;
+extern fn YGNodeStyleSetGridColumnStartAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetGridColumnEndAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetGridRowStartAuto(node: ReferenceNode*): void;
+extern fn YGNodeStyleSetGridRowEndAuto(node: ReferenceNode*): void;
+
+struct EditLog {
+    tree: FlexTree*; ref: ReferenceNode*; saved: ReferenceNode*;
+    local_order: usize; native_order: usize;
+    local_owner: bool; native_owner: bool;
+    local_width: f32; native_width: f32;
+    copy: FlexStyle; storage: FlexStyleStorage;
+    tracks: FlexTrack[2]; areas: FlexArea[2];
+}
+
+fn observe_edit(context: usize, id: usize): void {
+    var log = bits(EditLog*, context);
+    log.local_order = log.local_order * 10 + id;
+    if id != 2 { return; }
+    log.local_owner = flex_node(log.tree, 1).dirty;
+    var node = flex_node(log.tree, id);
+    log.local_width = node.layout.size.width;
+    log.copy = node.style;
+    if log.copy.grid != null {
+        if !flex_store_grid(&log.storage, log.copy.grid) { trap("Missing observation storage", 0); }
+        log.copy.grid = &log.storage.grid;
+    }
+}
+
+fn observe_reference(node: ReferenceNode*): void {
+    var log = YGNodeGetContext(node);
+    log.native_order = log.native_order * 10 + (node == log.ref ? 2 : 1);
+    if node == log.ref {
+        log.native_owner = YGNodeIsDirty(YGNodeGetOwner(node));
+        log.native_width = YGNodeLayoutGetWidth(node);
+        YGNodeCopyStyle(log.saved, node);
+    }
+}
+
+enum Change: u8 {
+    Axis, Wrap, Items, Content, Self, Justify, Position, Overflow, Box,
+    GridItems, GridSelf, Flow, Left, Right, Top, Bottom, Area, Areas, ColumnRepeat, RowRepeat
+}
+
+fn changes_line(key: Change): bool {
+    return key == Change.Left || key == Change.Right || key == Change.Top || key == Change.Bottom;
+}
+
+fn edit_count(field: Change): usize {
+    if field == Change.Wrap || field == Change.Position { return 3; }
+    if field == Change.Box { return 2; }
+    if field == Change.Items || field == Change.Content || field == Change.Self { return 11; }
+    if field == Change.Justify || field == Change.GridItems || field == Change.GridSelf { return 10; }
+    if changes_line(field) { return 8; }
+    if field == Change.Areas { return 6; }
+    return 4;
+}
+
+fn edit_line(ref: ReferenceNode*, key: Change, n: usize): FlexLineIndex {
+    if n == 0 {
+        if key == Change.Left { YGNodeStyleSetGridColumnStartAuto(ref); }
+        if key == Change.Right { YGNodeStyleSetGridColumnEndAuto(ref); }
+        if key == Change.Top { YGNodeStyleSetGridRowStartAuto(ref); }
+        if key == Change.Bottom { YGNodeStyleSetGridRowEndAuto(ref); }
+        return default;
+    }
+    var inputs: i32[8] = {0, 0, 0, 2, -2, 20000, 10000, 1};
+    var value = inputs[n];
+    var span = n == 2 || n == 3;
+    if key == Change.Left {
+        if span { YGNodeStyleSetGridColumnStartSpan(ref, value); }
+        else { YGNodeStyleSetGridColumnStart(ref, value); }
+    } else if key == Change.Right {
+        if span { YGNodeStyleSetGridColumnEndSpan(ref, value); }
+        else { YGNodeStyleSetGridColumnEnd(ref, value); }
+    } else if key == Change.Top {
+        if span { YGNodeStyleSetGridRowStartSpan(ref, value); }
+        else { YGNodeStyleSetGridRowStart(ref, value); }
+    } else {
+        if span { YGNodeStyleSetGridRowEndSpan(ref, value); }
+        else { YGNodeStyleSetGridRowEnd(ref, value); }
+    }
+    return { value: value, span: span, explicit_zero: n == 1 };
+}
+
+fn apply_edit(log: EditLog*, grid: FlexGrid*, areas: FlexArea*, key: Change, n: usize): void {
+    var tree = log.tree;
+    var ref = log.ref;
+    var code = convert(u32, n);
+    if key == Change.Axis {
+        YGNodeStyleSetFlexDirection(ref, code);
+        flex_set_axis(tree, 2, convert(FlexAxis, n));
+    } else if key == Change.Wrap {
+        YGNodeStyleSetFlexWrap(ref, code);
+        flex_set_wrap(tree, 2, convert(FlexWrap, n));
+    } else if key == Change.Items {
+        YGNodeStyleSetAlignItems(ref, code);
+        flex_set_align_items(tree, 2, convert(FlexAlign, n));
+    } else if key == Change.Content {
+        YGNodeStyleSetAlignContent(ref, code);
+        flex_set_align_content(tree, 2, convert(FlexAlign, n));
+    } else if key == Change.Self {
+        YGNodeStyleSetAlignSelf(ref, code);
+        flex_set_align_self(tree, 2, convert(FlexAlign, n));
+    } else if key == Change.Position {
+        var modes: FlexPosition[3] = { FlexPosition.Static, FlexPosition.Relative, FlexPosition.Absolute };
+        YGNodeStyleSetPositionType(ref, code);
+        flex_set_position_type(tree, 2, modes[n]);
+    } else if key == Change.Overflow {
+        YGNodeStyleSetOverflow(ref, code);
+        flex_set_overflow(tree, 2, convert(FlexOverflow, n));
+    } else if key == Change.Box {
+        YGNodeStyleSetBoxSizing(ref, code);
+        flex_set_content_box(tree, 2, n != 0);
+    } else if key == Change.Flow {
+        YGNodeStyleSetGridAutoFlow(ref, code);
+        flex_set_grid_flow(tree, 2, grid, n >= 2, n % 2 == 1);
+    } else if changes_line(key) {
+        var line = edit_line(ref, key, n);
+        flex_set_grid_line(tree, 2, grid, key == Change.Left || key == Change.Right, key == Change.Right || key == Change.Bottom, line);
+    } else if key == Change.Area {
+        var names: u8*[4] = {null, "content", "other", ""};
+        YGNodeStyleSetGridArea(ref, names[n]);
+        flex_set_grid_area(tree, 2, grid, names[n]);
+    } else if key == Change.Areas {
+        if n == 0 || n == 2 || n == 5 {
+            var count: usize = n == 0 ? 1 : (n == 2 ? 2 : 0);
+            YGNodeStyleSetGridTemplateAreasCount(ref, 2, 2, count);
+            flex_resize_areas(tree, 2, grid, { names: areas, count: count, width: 2, height: 2 });
+        } else {
+            var index: usize = n == 1 ? 0 : 1;
+            var a: FlexArea = { name: index == 0 ? "content" : "footer", top: index == 0 ? 1 : 2,
+                bottom: index == 0 ? 2 : 3, left: n == 4 ? 2 : 1, right: n == 4 ? 3 : 2 };
+            YGNodeStyleSetGridTemplateArea(ref, index, a.name, a.top, a.bottom, a.left, a.right);
+            flex_set_template_area(tree, 2, grid, areas, 2, index, a);
+        }
+    } else if key == Change.ColumnRepeat || key == Change.RowRepeat {
+        var repeat: FlexRepeat = { mode: convert(FlexRepeatMode, n % 3), start: 0, count: 1 };
+        if key == Change.ColumnRepeat { YGNodeStyleSetGridTemplateColumnsAutoRepeat(ref, code % 3, 0, 1); }
+        else { YGNodeStyleSetGridTemplateRowsAutoRepeat(ref, code % 3, 0, 1); }
+        flex_set_grid_repeat(tree, 2, grid, key == Change.ColumnRepeat, repeat);
+    } else {
+        var options: FlexAlign[10] = {FlexAlign.Auto, FlexAlign.Start, FlexAlign.Center, FlexAlign.End,
+            FlexAlign.Between, FlexAlign.Around, FlexAlign.Evenly, FlexAlign.Stretch, FlexAlign.LogicalStart, FlexAlign.LogicalEnd};
+        if key == Change.Justify {
+            YGNodeStyleSetJustifyContent(ref, code);
+            flex_set_justify_content(tree, 2, options[n]);
+        } else {
+            if key == Change.GridItems { YGNodeStyleSetJustifyItems(ref, code); }
+            else { YGNodeStyleSetJustifySelf(ref, code); }
+            flex_set_grid_justify(tree, 2, grid, key == Change.GridSelf, options[n]);
+        }
+    }
+}
+
+fn inspect_declarations(c: Comparison*, style: FlexStyle*, ref: ReferenceNode*): void {
+    compare_style(c, style, ref);
+    var empty: FlexGrid = default;
+    var grid = style.grid == null ? &empty : style.grid;
+    compare_flag(c, "grid-items", oracle_justify(flex_grid_items(grid)) == YGNodeStyleGetJustifyItems(ref));
+    compare_flag(c, "grid-self", oracle_justify(grid.justify_self) == YGNodeStyleGetJustifySelf(ref));
+    compare_flag(c, "column-start", flex_line_number(grid.columns.start) == YGNodeStyleGetGridColumnStart(ref));
+    compare_flag(c, "column-end", flex_line_number(grid.columns.end) == YGNodeStyleGetGridColumnEnd(ref));
+    compare_flag(c, "row-start", flex_line_number(grid.rows.start) == YGNodeStyleGetGridRowStart(ref));
+    compare_flag(c, "row-end", flex_line_number(grid.rows.end) == YGNodeStyleGetGridRowEnd(ref));
+    var flow = 2 * convert(u32, grid.by_column) + convert(u32, grid.dense);
+    compare_flag(c, "grid-flow", flow == YGNodeStyleGetGridAutoFlow(ref));
+}
+
+struct EditTotals { changes: usize; notifications: usize; visits: usize; errors: usize; }
+
+fn history(seed: usize, early: bool, totals: EditTotals*): void {
+    var key = convert(Change, seed / 4);
+    var shared = seed % 4 >= 2;
+    var dir = seed % 2 == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var c: Comparison = { name: "keyword", seed: seed, ..default };
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6];
+    var links: FlexLink[8];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = 0;
+    flex_share_storage(&tree, &links[0], 8);
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = key == Change.Area || key == Change.GridSelf;
+    var named: FlexArea[2] = {
+        { name: "content", left: 1, right: 2, top: 1, bottom: 2 },
+        { name: "other", left: 2, right: 3, top: 1, bottom: 2 }
+    };
+    var parent_grid: FlexGrid = { areas: { names: &named[0], count: 2, width: 2, height: 1 }, ..default };
+    if key == Change.Area { root.grid = &parent_grid; }
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.width = flex_points(80);
+    panel.height = flex_points(72);
+    flex_set(&panel.padding, FlexEdge.All, flex_points(2));
+    var grid: FlexGrid = default;
+    var areas: FlexArea[2];
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 15 }, ..default };
+    var initial: FlexGrid = default;
+    if key == Change.ColumnRepeat || key == Change.RowRepeat {
+        var axis = key == Change.ColumnRepeat ? &initial.columns : &initial.rows;
+        axis.tracks = { data: &track, count: 1 };
+        panel.grid = &initial;
+        panel.display_grid = true;
+    } else {
+        panel.display_grid = key == Change.Flow || key == Change.GridItems || key == Change.Areas;
+    }
+    var footer: FlexGrid = { area: "footer", ..default };
+    for (var i = 0; i < 2; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, 2));
+        if key == Change.Areas && i == 1 { child.grid = &footer; }
+        child.width = flex_points(i == 0 ? 27 : 33);
+        child.height = flex_points(i == 0 ? 27 : 43);
+    }
+    var config = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(config, &refs[0]);
+    var log: EditLog = { tree: &tree, ref: refs[2], saved: YGNodeNewWithConfig(config), ..default };
+    defer YGNodeFreeRecursive(log.saved);
+    log.storage = { tracks: &log.tracks[0], track_capacity: 2, areas: &log.areas[0], area_capacity: 2, ..default };
+    var owner: FlexSize = { width: 150, height: 105 };
+    compare_tree(&tree, &refs[0], &c, owner, dir);
+    if shared { refs[flex_clone(&tree, 1)] = YGNodeClone(refs[1]); }
+    for (var id: usize = 1; id <= 2; id++) {
+        var node = flex_node(&tree, id);
+        node.context = bits(usize, &log);
+        node.dirtied = observe_edit;
+        YGNodeSetContext(refs[id], &log);
+        YGNodeSetDirtiedFunc(refs[id], observe_reference);
+    }
+    var count = edit_count(key);
+    for (var step: usize = 0; step < (count + 1) * 2; step++) {
+        log.local_order = 0;
+        log.native_order = 0;
+        c.pass++;
+        c.node = 2;
+        if early { flex_edit(&tree, 2); }
+        apply_edit(&log, &grid, &areas[0], key, step / 2 % count);
+        totals.changes++;
+        compare_flag(&c, "dirty-order", log.local_order == log.native_order);
+        inspect_declarations(&c, panel, refs[2]);
+        if log.native_order != 0 {
+            totals.notifications++;
+            compare_flag(&c, "owner-when-called", log.local_owner == log.native_owner);
+            compare_number(&c, "previous-width", log.local_width, log.native_width);
+            inspect_declarations(&c, &log.copy, log.saved);
+            compare_flag(&c, "published-before-notify", flex_same_style(panel, &log.copy));
+        }
+        compare_nodes(&tree, &refs[0], &c, false);
+        compare_tree(&tree, &refs[0], &c, owner, dir);
+        if log.native_order != 0 {
+            // Copying the captured style back after layout must leave the
+            // source clean, including the fields without public getters.
+            YGNodeCopyStyle(refs[2], log.saved);
+            compare_flag(&c, "reference-copy", !YGNodeIsDirty(refs[2]));
+        }
+    }
+    if shared { YGNodeFreeRecursive(refs[5]); }
+    totals.errors += c.errors;
+    totals.visits += c.visits;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var early = argc == 2 && strcmp(argv[1], "--early") == 0;
+    if argc != 1 && !early { return 2; }
+    var totals: EditTotals = default;
+    var cases = 4 * (1 + convert(usize, Change.RowRepeat));
+    for (var seed: usize = 0; seed < cases; seed++) { history(seed, early, &totals); }
+    printf("%s histories=%zu writes=%zu notifying-writes=%zu %s=%u errors=%u\n",
+        early ? "early" : "keyword", cases, totals.changes, totals.notifications,
+        "visits", convert(u32, totals.visits), convert(u32, totals.errors));
+    return totals.errors == 0 ? 0 : 1;
+}

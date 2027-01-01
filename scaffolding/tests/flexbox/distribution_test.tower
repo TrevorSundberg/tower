@@ -954,3 +954,82 @@ test() {
     assert(nodes[4].layout.position.left == 10 && nodes[4].layout.position.top == 0);
     assert(nodes[5].layout.position.left == 0 && nodes[5].layout.position.top == 0);
 }
+
+// A content-sized container with web flex basis takes the item's
+// contribution in each direction whose factor is nonzero.
+test() {
+    var factors: f32[6] = { -1, -0.00001, bits(f32, 0x80000000), 0, 0.00001, 1 };
+    for (var shape = 0; shape < 4; shape++) {
+        var column = shape >= 2;
+        var shrink = shape % 2 == 1;
+        foreach (var factor in &factors) {
+            var nodes: FlexNode[2];
+            var tree = flex_tree(&nodes[0], countof(nodes));
+            tree.web_basis = true;
+            tree.scale = 0;
+            var root = flex_edit(&tree, flex_add(&tree, 0));
+            root.axis = column ? FlexAxis.Column : FlexAxis.Row;
+            var child = flex_edit(&tree, flex_add(&tree, 1));
+            var basis: f32 = shrink ? 60 : 20;
+            var size: f32 = shrink ? 20 : 60;
+            child.basis = flex_points(basis);
+            if column { root.width = flex_points(20); child.height = flex_points(size); }
+            else { root.height = flex_points(20); child.width = flex_points(size); }
+            if shrink { child.shrink = factor; child.shrink_set = true; }
+            else { child.grow = factor; child.grow_set = true; }
+            flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+            var span = column ? nodes[0].layout.size.height : nodes[0].layout.size.width;
+            assert(span == (factor == 0 ? basis : size));
+            if !column && shrink && factor == -1 {
+                assert(nodes[1].layout.size.width == 120 && nodes[0].layout.overflow);
+            }
+        }
+    }
+}
+
+// The 50% maximum resolves against 100 when the row and its line
+// can grow. With a zero sum the legacy policy uses the occupied 80.
+test() {
+    for (var shape = 0; shape < 6; shape++) {
+        var a: Allocation = default;
+        allocation_row(&a, FlexWrap.NoWrap, 50);
+        var row = &a.storage[1].style;
+        var first = &a.storage[2].style;
+        var last = &a.storage[3].style;
+        if shape >= 3 { flex_config_errata(&a.options, 0); }
+        if shape == 3 { row.axis = FlexAxis.RowReverse; }
+        if shape == 2 || shape == 5 {
+            a.storage[0].style.wrap = FlexWrap.NoWrap;
+            a.storage[0].style.items = FlexAlign.Start;
+            flex_set_measure(&a.tree, 4, 0, null);
+            last.width = flex_points(70);
+            last.height = flex_points(10);
+        }
+        row.grow = shape == 0 ? -1 : 1;
+        first.grow = shape % 3 == 1 ? 1 : 0;
+        last.grow = shape % 3 == 1 ? -1 : 1;
+        allocation_run(&a);
+        assert(a.storage[1].layout.raw.width == (shape == 1 ? 70 : 80));
+        assert(a.storage[3].layout.raw.width == (shape == 1 ? 40 : 50));
+    }
+}
+
+// The scaled shrink weights sum to -0.5. Using it as a divisor
+// instead of -1 would freeze the first item at zero too early.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var a: Allocation = default;
+        allocation_begin(&a, 15.5, 10, mode == 1, false);
+        a.options.scale = 0;
+        for (var i = 0; i < 2; i++) {
+            var child = allocation_child(&a, 1);
+            child.width = flex_points(8);
+            child.min_width = flex_points(0);
+            child.shrink = i == 0 ? -1.0625 : 1;
+        }
+        allocation_run(&a);
+        assert(a.storage[1].layout.size.width == 16.5);
+        assert(a.storage[2].layout.size.width == 0);
+        assert(a.storage[2].layout.position.left == 16.5);
+    }
+}

@@ -683,18 +683,58 @@ fn flex_edit(tree: FlexTree*, id: usize): FlexStyle* {
     return &node.style;
 }
 
-fn flex_set_direction(tree: FlexTree*, id: usize, direction: FlexDirection): void {
-    var node = flex_node(tree, id);
-    if node.style.direction == direction { return; }
-    node.style.direction = direction;
+// A dirtied listener can read any declaration during propagation.
+// Single-property writes publish first and leave equal layouts alone.
+fn flex_write_keyword(T: type, tree: FlexTree*, id: usize, slot: T*, value: T): void {
+    if *slot == value { return; }
+    *slot = value;
     flex_dirty(tree, id);
 }
 
+fn flex_set_direction(tree: FlexTree*, id: usize, direction: FlexDirection): void {
+    flex_write_keyword(FlexDirection, tree, id, &flex_node(tree, id).style.direction, direction);
+}
+
+fn flex_set_axis(tree: FlexTree*, id: usize, axis: FlexAxis): void {
+    flex_write_keyword(FlexAxis, tree, id, &flex_node(tree, id).style.axis, axis);
+}
+
+fn flex_set_wrap(tree: FlexTree*, id: usize, wrap: FlexWrap): void {
+    flex_write_keyword(FlexWrap, tree, id, &flex_node(tree, id).style.wrap, wrap);
+}
+
+fn flex_set_justify_content(tree: FlexTree*, id: usize, value: FlexAlign): bool {
+    if value == FlexAlign.Baseline { return false; }
+    flex_write_keyword(FlexAlign, tree, id, &flex_node(tree, id).style.justify, value);
+    return true;
+}
+
+fn flex_set_align_items(tree: FlexTree*, id: usize, value: FlexAlign): void {
+    flex_write_keyword(FlexAlign, tree, id, &flex_node(tree, id).style.items, value);
+}
+
+fn flex_set_align_content(tree: FlexTree*, id: usize, value: FlexAlign): void {
+    flex_write_keyword(FlexAlign, tree, id, &flex_node(tree, id).style.content, value);
+}
+
+fn flex_set_align_self(tree: FlexTree*, id: usize, value: FlexAlign): void {
+    flex_write_keyword(FlexAlign, tree, id, &flex_node(tree, id).style.align, value);
+}
+
+fn flex_set_position_type(tree: FlexTree*, id: usize, value: FlexPosition): void {
+    flex_write_keyword(FlexPosition, tree, id, &flex_node(tree, id).style.position, value);
+}
+
+fn flex_set_overflow(tree: FlexTree*, id: usize, value: FlexOverflow): void {
+    flex_write_keyword(FlexOverflow, tree, id, &flex_node(tree, id).style.overflow, value);
+}
+
+fn flex_set_content_box(tree: FlexTree*, id: usize, enabled: bool): void {
+    flex_write_keyword(bool, tree, id, &flex_node(tree, id).style.content_box, enabled);
+}
+
 fn flex_set_order(tree: FlexTree*, id: usize, order: i32): void {
-    var node = flex_node(tree, id);
-    if node.style.order == order { return; }
-    node.style.order = order;
-    flex_dirty(tree, id);
+    flex_write_keyword(i32, tree, id, &flex_node(tree, id).style.order, order);
 }
 
 fn flex_gap_slot(style: FlexStyle*, key: FlexGutter): FlexLength* {

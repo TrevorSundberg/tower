@@ -9,6 +9,7 @@ import node_style;
 import style;
 
 extern fn napi_get_value_int32(env: void*, value: void*, result: i32*): i32;
+extern fn napi_has_element(env: void*, array: void*, index: u32, result: bool*): i32;
 
 struct FlexJsGrid {
     data: FlexGrid;
@@ -38,14 +39,9 @@ fn flex_js_justify(grid: FlexJsGrid*, self: bool): FlexJsJustify {
 }
 
 fn flex_js_set_justify(target: FlexJsStyle*, grid: FlexJsGrid*, self: bool, code: FlexJsJustify): void {
-    if flex_js_justify(grid, self) == code { return; }
     var modes: FlexAlign[10] = { FlexAlign.Auto, FlexAlign.Start, FlexAlign.Center, FlexAlign.End,
         FlexAlign.Between, FlexAlign.Around, FlexAlign.Evenly, FlexAlign.Stretch, FlexAlign.LogicalStart, FlexAlign.LogicalEnd };
-    var align = modes[convert(usize, code)];
-    if self { grid.data.justify_self = align; }
-    else { flex_grid_set_items(&grid.data, align); }
-    flex_node(target.tree, target.id).style.grid = &grid.data;
-    flex_dirty(target.tree, target.id);
+    flex_set_grid_justify(target.tree, target.id, &grid.data, self, modes[convert(usize, code)]);
 }
 
 fn flex_js_grid_line(grid: FlexJsGrid*, columns: bool, end: bool): FlexLineIndex* {
@@ -59,14 +55,7 @@ fn flex_js_set_line(host: FlexJsHost*, target: FlexJsStyle*, grid: FlexJsGrid*,
     var value: i32;
     if host.status != 0 || !flex_js_ok(host, napi_coerce_to_number(host.env, input, &number)) ||
         !flex_js_ok(host, napi_get_value_int32(host.env, number, &value)) { return false; }
-    var slot = flex_js_grid_line(grid, columns, end);
-    var line = flex_grid_line(value, span);
-    if !flex_same_line(*slot, line) {
-        *slot = line;
-        flex_node(target.tree, target.id).style.grid = &grid.data;
-        flex_dirty(target.tree, target.id);
-    }
-    return true;
+    return flex_set_grid_line(target.tree, target.id, &grid.data, columns, end, flex_grid_line(value, span));
 }
 
 // Access a range side separately for its type and its value. Each
@@ -88,17 +77,22 @@ fn flex_js_nested_track(host: FlexJsHost*): bool {
     return flex_js_throw(host, "A minmax() grid track was given a minmax() track as one of its sides. CSS minmax() does not nest. Give each side a type of Auto, Points, Percent or Fr.");
 }
 
-fn flex_js_minmax(host: FlexJsHost*, item: void*): bool {
-    var kind = flex_js_kind(host, item);
-    if kind == FlexJsUndefined || kind == FlexJsNull { return false; }
-    var code = flex_js_get(host, item, "type");
+// Only a range side uses optional property access. A missing top-level
+// track throws when the wrapper reads its type, even during preflight.
+fn flex_js_minmax(host: FlexJsHost*, item: void*, side: u8*): bool {
+    var target = side == null ? item : flex_js_get(host, item, side);
+    var kind = flex_js_kind(host, target);
+    if kind == FlexJsUndefined || kind == FlexJsNull {
+        if side != null { return false; }
+        return flex_js_type_error(host, kind == FlexJsNull ?
+            "Cannot read properties of null (reading 'type')" : "Cannot read properties of undefined (reading 'type')");
+    }
+    var code = flex_js_get(host, target, "type");
     return flex_js_kind(host, code) == FlexJsNumber && flex_js_numeric(host, code) == convert(f64, convert(u32, FlexTrackUnit.MinMax));
 }
 
 fn flex_js_track_size(host: FlexJsHost*, item: void*, side: u8*, result: FlexTrackSize*): bool {
-    var kind = flex_js_kind(host, item);
     if host.status != 0 { return false; }
-    if kind == FlexJsUndefined || kind == FlexJsNull { return flex_js_throw(host, "Expected a grid track"); }
     var code = flex_js_track_field(host, item, side, "type");
     if host.status != 0 { return false; }
     if !(code >= 0 && code <= convert(f64, convert(u32, FlexTrackUnit.FitContent))) ||
@@ -127,8 +121,8 @@ fn flex_js_check_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, 
     for (var i: u32 = 0; i < *count; i++) {
         var item: void*;
         if !flex_js_ok(host, napi_get_element(host.env, input, i, &item)) { return false; }
-        if flex_js_minmax(host, item) &&
-            (flex_js_minmax(host, flex_js_get(host, item, "min")) || flex_js_minmax(host, flex_js_get(host, item, "max"))) {
+        if flex_js_minmax(host, item, null) &&
+            (flex_js_minmax(host, item, "min") || flex_js_minmax(host, item, "max")) {
             return flex_js_nested_track(host);
         }
         if host.status != 0 { return false; }
@@ -136,12 +130,19 @@ fn flex_js_check_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, 
     return true;
 }
 
-fn flex_js_fill_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, count: u32): bool {
+fn flex_js_fill_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, count: u32, resized: bool): bool {
     for (var i: u32 = 0; i < count; i++) {
+        // forEach skips a deleted slot, preserving the resized value.
+        // A standalone decoder has no previous list to fall back on.
+        if resized {
+            var present: bool;
+            if !flex_js_ok(host, napi_has_element(host.env, input, i, &present)) { return false; }
+            if !present { continue; }
+        }
         var item: void*;
         if !flex_js_ok(host, napi_get_element(host.env, input, i, &item)) { return false; }
         var track: FlexTrack = default;
-        if flex_js_minmax(host, item) {
+        if flex_js_minmax(host, item, null) {
             track.range = true;
             if !flex_js_track_size(host, item, "min", &track.min) ||
                 !flex_js_track_size(host, item, "max", &track.max) { return false; }
@@ -155,7 +156,7 @@ fn flex_js_fill_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, c
 fn flex_js_tracks(host: FlexJsHost*, input: void*, candidate: FlexTrack*, capacity: usize, out: FlexTracks*): bool {
     var count: u32;
     if !flex_js_check_tracks(host, input, candidate, capacity, &count) ||
-        !flex_js_fill_tracks(host, input, candidate, count) { return false; }
+        !flex_js_fill_tracks(host, input, candidate, count, false) { return false; }
     *out = { data: candidate, count: convert(usize, count) };
     return true;
 }
@@ -171,5 +172,5 @@ fn flex_js_set_tracks(host: FlexJsHost*, target: FlexJsStyle*, grid: FlexJsGrid*
     if !flex_resize_tracks(target.tree, target.id, &grid.data, columns, automatic, list) {
         return flex_js_throw(host, "Invalid grid tracks");
     }
-    return host.status == 0 && flex_js_fill_tracks(host, input, scratch, count);
+    return host.status == 0 && flex_js_fill_tracks(host, input, scratch, count, true);
 }

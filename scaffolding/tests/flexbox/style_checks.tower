@@ -70,10 +70,7 @@ fn compare_style(c: Comparison*, s: FlexStyle*, ref: ReferenceNode*): void {
     compare_flag(c, "items", convert(u32, s.items) == YGNodeStyleGetAlignItems(ref));
     compare_flag(c, "self", convert(u32, s.align) == YGNodeStyleGetAlignSelf(ref));
     compare_flag(c, "content", convert(u32, s.content) == YGNodeStyleGetAlignContent(ref));
-    var justify = convert(u32, s.justify);
-    if s.justify == FlexAlign.Stretch { justify = 7; }
-    else if justify > 5 { justify -= 2; }
-    compare_flag(c, "justify", justify == YGNodeStyleGetJustifyContent(ref));
+    compare_flag(c, "justify", oracle_justify(s.justify) == YGNodeStyleGetJustifyContent(ref));
     var position: u32 = s.position == FlexPosition.Static ? 0 : (s.position == FlexPosition.Relative ? 1 : 2);
     compare_flag(c, "position", position == YGNodeStyleGetPositionType(ref));
     compare_flag(c, "overflow-style", convert(u32, s.overflow) == YGNodeStyleGetOverflow(ref));

@@ -175,7 +175,7 @@ fn pair_layout(pair: Pair*, width: f32, height: f32, arity: usize): void* {
         assert(a.count == b.count && a.dirty == b.dirty, "callback count");
         for (var i: usize = 0; i < 4 * a.count; i++) {
             var x = a.args[i]; var y = b.args[i];
-            assert(same_read(x, y), "measure constraint");
+            assert(same_number(x, y), "measure constraint");
         }
     }
     return root;
@@ -196,9 +196,9 @@ fn incomplete(env: void*, yoga: void*): void {
     layout(&pair);
     for (var id: usize = 2; id <= 4; id++) {
         var size = flex_node(&pair.tree, id).layout.size;
-        assert(pair.actual[id].count == 1 && size.width == 100 && size.height == (id == 2 ? 10 : 0));
-        assert(numeric(env, no_args(env, pair.refs[id], "getComputedWidth")) == convert(f64, size.width));
-        assert(numeric(env, no_args(env, pair.refs[id], "getComputedHeight")) == convert(f64, size.height));
+        assert(pair.actual[id].count == 1 && size.width == 100 && same_number(size.height, id == 2 ? 10 : 0));
+        assert(same_number(numeric(env, no_args(env, pair.refs[id], "getComputedWidth")), size.width));
+        assert(same_number(numeric(env, no_args(env, pair.refs[id], "getComputedHeight")), size.height));
     }
     finish_pair(&pair);
 }
@@ -359,8 +359,6 @@ fn observe(env: void*, probe: Trace*, dirtied: bool): void {
     }
 }
 
-fn same_read(a: f64, b: f64): bool { return a == b || (a != a && b != b); }
-
 fn during_callbacks(env: void*, yoga: void*): void {
     var pair: Pair = default;
     begin_pair(&pair, env, yoga, 120, 80);
@@ -412,10 +410,10 @@ fn during_callbacks(env: void*, yoga: void*): void {
             assert(a.root == b.root && a.dirtied == b.dirtied, "callback read order");
             assert(a.dirty == b.dirty && a.parent_dirty == b.parent_dirty, "callback dirty state");
             assert(a.fresh == b.fresh && a.parent_fresh == b.parent_fresh, "callback hasNewLayout");
-            assert(a.unit == b.unit && same_read(a.width, b.width), "callback style width");
-            assert(a.overflow == b.overflow && a.padding == b.padding, "callback overflow and padding");
+            assert(a.unit == b.unit && same_number(a.width, b.width), "callback style width");
+            assert(a.overflow == b.overflow && same_number(a.padding, b.padding), "callback overflow and padding");
             for (var j: usize = 0; j < sizeof(decltype(a.box)) / sizeof(f64); j++) {
-                assert(same_read(a.box[j], b.box[j]), "callback computed layout");
+                assert(same_number(a.box[j], b.box[j]), "callback computed layout");
             }
         }
     }

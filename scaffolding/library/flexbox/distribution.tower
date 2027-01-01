@@ -21,6 +21,9 @@ fn flex_weights(tree: FlexTree*, line: FlexLine, grow: bool): FlexWeights {
         }
     }
     if grow && weight > 0 && weight < 1 { weight = 1; }
+    // Shrink weights have the opposite sign here. A negative net
+    // shrink between -1 and 0 has unit magnitude on the first pass.
+    if !grow && weight < 0 && weight > -1 { weight = -1; }
     return { total: weight, active: active };
 }
 

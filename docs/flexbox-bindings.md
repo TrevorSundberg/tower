@@ -695,6 +695,11 @@ numeric conversion, that tag reaches the native setter as auto.
 
 **The grid can borrow scratch even when the setter returns false.**
 Insufficient storage and nested minmax rejection leave the list alone.
+The initial scan also rejects a hole, null or undefined track with a
+TypeError before it resizes the list. Optional minmax sides may still
+be absent. If a getter removes a slot during the initial scan after
+that slot was read, the subsequent write pass skips it. If a slot
+instead holds null or undefined on that pass, the type read throws.
 After the nesting check the setter resizes the list and dirties the
 node. A subsequent throwing value getter leaves earlier writes in place.
 Unwritten entries retain the old values within the previous list. Newly

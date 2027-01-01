@@ -74,10 +74,17 @@ fn numeric(env: void*, object: void*): f64 {
     return n;
 }
 
+// Jest uses Object.is for toBe and for scalar leaves of toEqual.
+// Preserve the same signed zero and NaN rules after reading a JS number.
+fn same_number(a: f64, b: f64): bool {
+    return bits(u64, a) == bits(u64, b) || (a != a && b != b);
+}
+
 fn equal(env: void*, a: void*, b: void*): bool {
-    var same: bool;
-    assert(napi_strict_equals(env, a, b, &same) == 0);
-    return same;
+    var global: void*;
+    assert(napi_get_global(env, &global) == 0);
+    var args: void*[2] = { a, b };
+    return boolean(env, method(env, property(env, global, "Object"), "is", 2, &args[0]));
 }
 
 fn object(env: void*): void* {
