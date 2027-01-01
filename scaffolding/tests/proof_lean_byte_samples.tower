@@ -1,0 +1,119 @@
+import tower;
+import frontend_units;
+import proof_program;
+import proof_lean_nat;
+import .stronghold.profile;
+import .stronghold.record_access;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.format_types;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(a: u8*, b: u8*): bool;
+
+// The two helpers are selected by name, then by their live formal. No
+// declaration index or pointer is shared between semantic worlds.
+fn packet_formal(p: ProofProgram*, name: u8*): void* {
+    var found: void* = null;
+    foreach (var raw in &p.program.functions) {
+        var f = sem_get(raw);
+        if f.kind != KFunction || !sem_equal(sem_name(f), name) { continue; }
+        if found != null || f.parameters.length != 1 { return null; }
+        found = f.parameters.data[0];
+    }
+    return found;
+}
+
+fn packet_positions(facts: work_vector(RecordMember)*, formal: void*, extent: usize): bool {
+    foreach (var &fact in facts) {
+        if fact.owner == formal && (fact.field != null || fact.element == 0 || fact.element > extent) { return false; }
+    }
+    return true;
+}
+
+fn packet_observation(p: ProofProgram*, audit: StrongholdByteAudit*, name: u8*): bool {
+    var formal = packet_formal(p, name);
+    if formal == null { return false; }
+    foreach (var &summary in &audit.helpers) {
+        if summary.formal != formal { continue; }
+        if summary.extent == 0 || summary.extent > 4
+            || !packet_positions(&audit.required, formal, summary.extent)
+            || !packet_positions(&audit.writes, formal, summary.extent)
+            || !packet_positions(&audit.guaranteed, formal, summary.extent) { return false; }
+        lean_text("  ("); lean_index(summary.extent); lean_text(summary.returns ? ",true,[" : ",false,[");
+        for (var i: usize = 1 .. 5) {
+            if i > 1 { lean_text(","); }
+            lean_text(record_contains(&audit.required, formal, null, i) ? "(true," : "(false,");
+            lean_text(record_contains(&audit.writes, formal, null, i) ? "true," : "false,");
+            lean_text(record_contains(&audit.guaranteed, formal, null, i) ? "true)" : "false)");
+        }
+        puts("]),");
+        return true;
+    }
+    return false;
+}
+
+fn packet_admission(p: ProofProgram*): bool {
+    var audit: StrongholdByteAudit = default;
+    defer stronghold_clear_bytes(&audit);
+    var at: usize = 0;
+    var problem = stronghold_admit_observed(&p.program, p.width, &p.budget, &at, null, null, null, null, &audit);
+    if problem != null { puts(problem); return false; }
+    return audit.helpers.length == 2 && packet_observation(p, &audit, "advance") && packet_observation(p, &audit, "prepare");
+}
+
+fn packet_pair(root: ProofRoot*, path: u8*, source: ByteBuffer*, width: u32): bool {
+    var initial = proof_compile(root, path, source.data, source.length, width);
+    if initial == null { return false; }
+    defer proof_release(initial);
+    if initial.error != null || !packet_admission(initial) { return false; }
+    var formatted: FormatResult = default;
+    defer format_dispose(&formatted);
+    format_entity(&formatted, initial.program.root, null, null, null);
+    if formatted.failed || formatted.text.length == 0 { return false; }
+    var reload = proof_compile(root, path, formatted.text.data, formatted.text.length, width);
+    if reload == null { return false; }
+    defer proof_release(reload);
+    return reload.error == null && packet_admission(reload);
+}
+
+// Compare the compiler's completed summaries with the model on this
+// fixture. The effect trees below are written independently by hand.
+// This is a finite correspondence check, not a proof of translation.
+fn lean_packet_samples(root: ProofRoot*): bool {
+    var path: vector(u8) = default;
+    defer path.dispose();
+    units_path(root.path, "/examples/stronghold_initialize.tower", &path);
+    proof_file(root, path.data);
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    if !driver_read_file(path.data, &source) || source.length == 0 { return false; }
+    puts("namespace FieldJoin");
+    puts("abbrev PacketFacts := Nat × Bool × List (Bool × Bool × Bool)");
+    puts("def packetObserved : List PacketFacts := [");
+    if !packet_pair(root, path.data, &source, 4) || !packet_pair(root, path.data, &source, 8) {
+        puts("Could not measure the two packet helpers. Check their names, sizes and admission.");
+        return false;
+    }
+    puts("]");
+    puts("def packetFacts (body : Bytes) : PacketFacts :=");
+    puts("  let s := inferBytes 0 0 body");
+    puts("  (s.extent, s.paths.normal, [0,1,2,3].map fun q =>");
+    puts("    let effects := inferBytes q 0 body");
+    puts("    (effects.need, effects.may, effects.normal))");
+    puts("def packetPair : List PacketFacts :=");
+    puts("  let read := fun d => Bytes.access d true false");
+    puts("  let write := fun d => Bytes.access d false true");
+    puts("  let advance := Bytes.seq (read 0) (.branch (.seq (write 1) (.halt .ret)) (.seq (read 0) (write 1)))");
+    puts("  let prepare := Bytes.seq (.call 1 advance) (.seq (read 2) (.branch (write 3) (.halt .step)))");
+    puts("  [packetFacts advance, packetFacts prepare]");
+    puts("theorem byteMeasured : packetObserved = packetPair ++ packetPair ++ packetPair ++ packetPair := by rfl");
+    puts("end FieldJoin");
+    puts("#print axioms FieldJoin.byteMeasured");
+    return true;
+}

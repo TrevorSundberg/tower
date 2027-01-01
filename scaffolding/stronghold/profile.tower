@@ -713,7 +713,11 @@ fn stronghold_byte_call(program: SemanticProgram*, frame: FoundationNode*, call:
     if element != null {
         var issue = local_byte_use(element, frame, arg, at);
         if issue != null { return issue; }
-        issue = local_byte_require(records, element.cell, element.element, budget);
+        // Only the literal zero discharges the read. Validate the live
+        // base and the reader's guard and load order even on this path.
+        issue = byte_literal(call.items.data[1], width, SUSize) && count.bits == 0
+            ? local_byte_extent(records, element.cell, element.element)
+            : local_byte_require(records, element.cell, element.element, budget);
         if issue != null { return issue; }
     } else {
         var cell = targets.data[saved];
@@ -1141,6 +1145,29 @@ fn stronghold_admit(program: SemanticProgram*, width: u32, budget: WorkBudget*, 
 // one walk. Only an explicit proof request can keep the resulting record.
 fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
                              trace: StrongholdObserver*, array: StrongholdArrayAudit*, requested: HeldCall*): u8* {
+    return stronghold_admit_observed(program, width, budget, at, exports, trace, array, requested, null);
+}
+
+// An optional readout for the proof exporter. Only completed admission
+// can move these facts out of the walk. The driver never consults them.
+// All keys are identities of parameters in this live semantic world.
+struct StrongholdByteAudit {
+    helpers: work_vector(ByteSummary);
+    required: work_vector(RecordMember);
+    writes: work_vector(RecordMember);
+    guaranteed: work_vector(RecordMember);
+}
+
+fn stronghold_clear_bytes(audit: StrongholdByteAudit*): void {
+    audit.helpers.dispose();
+    audit.required.dispose();
+    audit.writes.dispose();
+    audit.guaranteed.dispose();
+}
+
+fn stronghold_admit_observed(program: SemanticProgram*, width: u32, budget: WorkBudget*, at: usize*, exports: work_vector(void*)*,
+                             trace: StrongholdObserver*, array: StrongholdArrayAudit*, requested: HeldCall*, bytes: StrongholdByteAudit*): u8* {
+    if bytes != null { stronghold_clear_bytes(bytes); }
     var inferred: HeldCall = default;
     var held = requested;
     // An export can finish before another export or the initializer fails.
@@ -1177,6 +1204,10 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
     defer records.first_arm.dispose();
     defer records.writes.dispose();
     defer records.required.dispose();
+    defer records.helpers.dispose();
+    defer records.guaranteed.dispose();
+    defer records.breaks.dispose();
+    defer records.regions.dispose();
     var loans: ReturnedAddresses = default;
     defer loans.names.dispose();
     defer loans.saved.dispose();
@@ -1228,7 +1259,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
         var n = sem_get(node);
         if n == null { return missing; }
         if visit.alternative {
-            if !record_otherwise(&records, visit.field_mark, budget) { return full; }
+            if !record_alternative(&records, visit.field_mark, budget) { return full; }
             if visit.split_counts && !stronghold_count_arm(&counts, &visit, true) { return missing; }
             if visit.loan_mark != 0 && !returned_otherwise(&loans, visit.loan_mark) { return missing; }
             continue;
@@ -1285,7 +1316,10 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
                 }
                 if loans.names.length > loans.base { returned_write(&loans, cell); }
             }
-            if n.kind == KReturn { returned_exit(&loans, KReturn); }
+            if n.kind == KReturn {
+                if !record_exit(&records, KReturn, budget) { return full; }
+                returned_exit(&loans, KReturn);
+            }
             in_loop = visit.in_loop;
             if n.kind == KFunction || n.kind == KLoop {
                 counts.first = visit.count_mark;
@@ -1322,8 +1356,9 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
                 }
             }
             if n.kind == KBlock { record_close(&records, visit.field_mark); }
-            if n.kind == KLoop { records.initialized.length = visit.field_mark; }
-            if n.kind == KIf { record_join(&records, visit.field_mark, visit.first_arm); }
+            if n.kind == KLoop || n.kind == KIf || n.kind == KFunction {
+                if !record_leave(&records, n.kind, visit.field_mark, visit.first_arm, budget) { return full; }
+            }
             if visit.split_counts && !stronghold_count_arm(&counts, &visit, false) { return missing; }
             if n.kind == KIf { counts.guards.length = visit.guard_mark; }
             if n.kind == KLoop || n.kind == KIf {
@@ -1611,7 +1646,17 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
                 if !trace.record(trace.context, budget, &use_event) { return full; }
             }
         }
-        if n.kind == KBreak || n.kind == KContinue { returned_exit(&loans, n.kind); }
+        if n.kind == KBreak || n.kind == KContinue {
+            if !record_exit(&records, n.kind, budget) { return full; }
+            returned_exit(&loans, n.kind);
+        }
+        if n.kind == KLoop || n.kind == KIf || n.kind == KFunction {
+            var formal: void* = null;
+            if n.kind == KFunction && visit.record && sem_get(n.parameters.data[0]).type.scalar == SU8 {
+                formal = n.parameters.data[0];
+            }
+            if !record_enter(&records, n.kind, formal, budget) { return full; }
+        }
         if n.kind == KIf || n.kind == KLoop {
             visit.loan_mark = loans.names.length - loans.base;
             if !returned_enter(&loans, budget, n.kind == KLoop) { return full; }
@@ -1761,7 +1806,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
         }
         if reference != null && !stronghold_visit(&pending, budget, reference) { return full; }
         if n.otherwise != null && !stronghold_visit(&pending, budget, n.otherwise) { return full; }
-        if n.kind == KIf && (visit.loan_mark != 0 || visit.split_counts || records.slots.length != 0) {
+        if n.kind == KIf {
             var alternate = visit;
             alternate.alternative = true;
             if !pending.push(budget, alternate) { return full; }
@@ -1831,6 +1876,12 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
         }
         held.program = program;
         held.width = width;
+    }
+    if bytes != null {
+        work_vector_move(&bytes.helpers, &records.helpers);
+        work_vector_move(&bytes.required, &records.required);
+        work_vector_move(&bytes.writes, &records.writes);
+        work_vector_move(&bytes.guaranteed, &records.guaranteed);
     }
     admitted = true;
     return null;

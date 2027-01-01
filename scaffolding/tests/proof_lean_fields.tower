@@ -1,6 +1,7 @@
 import tower;
 import utility_checks;
 import proof_lean_nat;
+import proof_lean_byte_effects;
 import .stronghold.record_access;
 import .stronghold.local_bytes;
 import .compiler.foundation_tags;
@@ -351,6 +352,7 @@ fn lean_field_joins(): void {
     puts("    change (relay size after rest).field = shift size base.field delta + distance rest at value");
     puts("    rw [value,step.2.2.1,Nat.add_assoc]");
     byte_samples();
+    lean_byte_effects();
     puts("end FieldJoin");
     puts("#print axioms FieldJoin.expired");
     puts("#print axioms FieldJoin.continued");
@@ -362,4 +364,15 @@ fn lean_field_joins(): void {
     puts("#print axioms FieldJoin.shiftSafe");
     puts("#print axioms FieldJoin.relaySafe");
     puts("#print axioms FieldJoin.shifted");
+    puts("#print axioms FieldJoin.byteCoverage");
+    puts("#print axioms FieldJoin.byteSafety");
+    puts("#print axioms FieldJoin.byteCases");
+    puts("#print axioms FieldJoin.byteRebase");
+    puts("#print axioms FieldJoin.byteCall");
+    puts("#print axioms FieldJoin.byteOutside");
+    puts("#print axioms FieldJoin.bytePosition");
+    puts("#print axioms FieldJoin.placedCases");
+    puts("#print axioms FieldJoin.byteReachable");
+    puts("#print axioms FieldJoin.returnCases");
+    puts("#print axioms FieldJoin.byteInvoke");
 }

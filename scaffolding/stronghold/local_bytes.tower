@@ -71,18 +71,28 @@ fn local_byte_shift(extent: usize, base: usize, offset: u64): usize {
     return base + convert(usize, offset);
 }
 
-// A private parameter's extent is symbolic. Record obligations relative to
-// that parameter, even for address formation. A call must prove every such
-// position in bounds and initialized. A may-write never initializes a byte
-// on behalf of the caller.
+// An address always needs space, including when the callee will only
+// write to it. Keep the maximum one-based position for each formal.
+fn local_byte_extent(state: RecordAccess*, owner: void*, element: usize): u8* {
+    if element == 0 || element > local_byte_length(owner) { return local_byte_bounds(); }
+    if sem_get(owner).kind != KParameter { return null; }
+    var summary = byte_summary(state, owner);
+    if summary == null { return local_byte_error(); }
+    if element > summary.extent { summary.extent = element; }
+    return null;
+}
+
+// A read before a definite store remains a caller obligation even when a
+// later store makes the same byte available at every return.
 fn local_byte_require(state: RecordAccess*, owner: void*, element: usize, budget: WorkBudget*): u8* {
-    if sem_get(owner).kind == KParameter {
-        if !record_contains(&state.required, owner, null, element) {
-            var member: RecordMember = {owner:owner, field:null, element:element};
-            if !state.required.push(budget, member) { return "Stronghold ran out of space while checking byte accesses."; }
-        }
-    } else if !record_contains(&state.initialized, owner, null, element) {
+    var issue = local_byte_extent(state, owner, element);
+    if issue != null || record_contains(&state.initialized, owner, null, element) { return issue; }
+    if sem_get(owner).kind != KParameter {
         return "Stronghold cannot prove this byte is initialized. Give this element a value on every path before reading it or lending it to a helper.";
+    }
+    if !record_contains(&state.required, owner, null, element) {
+        var member: RecordMember = {owner:owner, field:null, element:element};
+        if !state.required.push(budget, member) { return "Stronghold ran out of space while checking byte accesses."; }
     }
     return null;
 }
@@ -92,7 +102,7 @@ fn local_byte_load(state: RecordAccess*, loan: ReturnedAddress*, frame: Foundati
     if !byte_node(n, KLoad) || !record_matches(&n.type, &sem_get(loan.slot).type, 0) { return local_byte_error(); }
     var issue = local_byte_use(loan, frame, sem_get(n.value), at);
     if issue != null { return issue; }
-    if writing && sem_get(loan.cell).kind != KParameter { return null; }
+    if writing { return local_byte_extent(state, loan.cell, loan.element); }
     return local_byte_require(state, loan.cell, loan.element, budget);
 }
 
@@ -126,7 +136,7 @@ fn local_byte_index(state: RecordAccess*, loans: ReturnedAddresses*, frame: Foun
     }
     name.element = local_byte_shift(local_byte_length(name.cell), name.element, index.bits);
     if name.element == 0 { return local_byte_bounds(); }
-    if address && sem_get(name.cell).kind != KParameter { return null; }
+    if address { return local_byte_extent(state, name.cell, name.element); }
     return local_byte_require(state, name.cell, name.element, budget);
 }
 
@@ -230,6 +240,12 @@ fn local_byte_effects(state: RecordAccess*, loans: ReturnedAddresses*, n: Founda
     if actual == null { return local_byte_error(); }
     var formal = sem_get(n.binding).parameters.data[0];
     var extent = local_byte_length(actual.cell);
+    var summary = byte_summary(state, formal);
+    if summary == null || summary.extent == 0 { return local_byte_error(); }
+    var last = local_byte_shift(extent, actual.element, convert(u64, summary.extent - 1));
+    var bounds = local_byte_extent(state, actual.cell, last);
+    if bounds != null { return bounds; }
+    // Check all preconditions before crediting any newly written byte.
     var count = state.required.length;
     for (var i: usize = 0 .. count) {
         var need = state.required.data[i];
@@ -247,7 +263,28 @@ fn local_byte_effects(state: RecordAccess*, loans: ReturnedAddresses*, n: Founda
         if write.element == 0 { return local_byte_error(); }
         var element = local_byte_shift(extent, actual.element, convert(u64, write.element - 1));
         if element == 0 { return local_byte_bounds(); }
-        if !record_write(state, loans, actual.cell, null, element, actual.slot, n.start, budget) {
+        if !record_may_write(state, loans, actual.cell, null, element, actual.slot, n.start, budget) {
+            return "Stronghold ran out of space while checking byte writes.";
+        }
+    }
+    // A nonreturning call can still read or write. It cannot reach the
+    // next statement, even when compiled inside another helper.
+    if !summary.returns {
+        state.ended = true;
+        // Keep reads before divergence, but a write on this path cannot
+        // invalidate a loan used only after the other arm rejoins.
+        returned_exit(loans, KReturn);
+        return null;
+    }
+    // A possible write can invalidate a saved address on just one path.
+    // Only the intersection across normal exits can establish a value.
+    for (var i: usize = 0 .. state.guaranteed.length) {
+        var write = state.guaranteed.data[i];
+        if write.owner != formal { continue; }
+        if write.element == 0 { return local_byte_error(); }
+        var element = local_byte_shift(extent, actual.element, convert(u64, write.element - 1));
+        if element == 0 { return local_byte_bounds(); }
+        if !record_establish(state, actual.cell, null, element, budget) {
             return "Stronghold ran out of space while checking byte writes.";
         }
     }

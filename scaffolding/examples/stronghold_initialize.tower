@@ -1,0 +1,32 @@
+import tower;
+
+// Zero is reserved. Set the next sequence number on both paths.
+fn advance(header: u8*): void {
+    if *header == 255 {
+        header[1] = 1;
+        return;
+    }
+    header[1] = *header + 1;
+}
+
+fn prepare(packet: u8*): void {
+    advance(&packet[1]);
+    if packet[2] == 1 { packet[3] = 1; }
+}
+
+fn send(serial: u8): void {
+    var packet: u8[4];
+    packet[0] = 7;
+    packet[1] = serial;
+    // The helper always writes the next number, but only sometimes sets
+    // the flag. Remove this line to see why the flag needs a value.
+    packet[3] = 0;
+    var channel = &packet[0];
+    prepare(&packet[0]);
+    print(*channel);
+    print(packet[2]);
+    print(packet[3]);
+}
+
+send(40);
+send(255);

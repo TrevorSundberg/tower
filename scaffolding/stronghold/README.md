@@ -109,10 +109,20 @@ the call because it could now change the channel. Pass `&packet[3]`
 to the original helper and it would reach beyond the array.
 
 Use a local array of bytes, literal indices and private helpers taking
-one byte address and returning a byte or `void`. Initialize every byte
-the helper reaches before calling it. You can leave unrelated positions
-empty. A variable index, a returned slice or a `default` fill needs more
-evidence. See [what the byte check establishes](../../docs/research/stronghold-safety-goal.md#borrowing-a-byte).
+one byte address and returning a byte or `void`. Initialize a byte
+before the first operation that reads it. A helper can do the first
+write. Its caller may read the byte afterwards if every path back to
+the caller sets it.
+
+Try [initializing a packet](../examples/stronghold_initialize.tower).
+`prepare` reads the old sequence number at position 1. It always
+sets the next number at position 2, even when it wraps. It sets the
+flag at position 3 when that number is 1. Remove `packet[3] = 0;` and Stronghold
+points to the read that might see an uninitialized flag. You can fix
+it by restoring the line or setting the flag on both paths.
+
+A variable index, a returned slice or a `default` fill needs more
+evidence. See [what the byte check establishes](../../docs/research/stronghold-safety-goal.md#initialization-through-a-byte-helper).
 
 To check a proof separately, [edit `readback` and run `tower-prove`](../examples/proofs/README.md#check-an-array-program-with-one-command).
 Lean and Tower verify the guarded copies and caller in the Foundation

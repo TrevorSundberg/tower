@@ -23,6 +23,20 @@ struct RecordSlot { slot: void*; owner: void*; position: usize; }
 // Use the field declaration for a record and a one-based element for an
 // array. Distinct locals of the same type never share initialization.
 struct RecordMember { owner: void*; field: void*; element: usize; }
+struct ByteSummary { formal: void*; extent: usize; returns: bool; }
+
+// A branch saves the reachability of its first arm. A loop or function
+// intersects the facts at its breaks or returns. A function suspends
+// the outer walk and starts with its own reachable entry.
+struct RecordRegion {
+    kind: u32;
+    ended: bool;
+    seen: bool;
+    mark: usize;
+    first: usize;
+    formal: void*;
+}
+
 struct RecordAccess {
     slots: work_vector(RecordSlot);
     initialized: work_vector(RecordMember);
@@ -30,7 +44,12 @@ struct RecordAccess {
     // May-writes are relative to a private helper's formal parameter.
     // They survive the end of its frame, but never leave this walk.
     writes: work_vector(RecordMember);
-    required: work_vector(RecordMember); // Bytes needed by a private helper.
+    helpers: work_vector(ByteSummary);
+    required: work_vector(RecordMember); // Reads before a definite store.
+    guaranteed: work_vector(RecordMember); // Writes common to normal returns.
+    breaks: work_vector(RecordMember);
+    regions: work_vector(RecordRegion);
+    ended: bool;
 }
 
 // Require the specified depth on a, matching b's underlying field or
@@ -126,6 +145,12 @@ fn record_close(state: RecordAccess*, start: usize): void {
     var keep = start;
     for (var i = start .. state.initialized.length) {
         var member = state.initialized.data[i];
+        // A byte parameter lives in the loan table, outside the local
+        // array slot table. Its facts expire at the function boundary.
+        if member.element != 0 && sem_get(member.owner).kind == KParameter {
+            state.initialized.data[keep++] = member;
+            continue;
+        }
         for (var j = state.slots.length; j != 0;) {
             if state.slots.data[--j].slot == member.owner {
                 state.initialized.data[keep++] = member;
@@ -161,6 +186,120 @@ fn record_join(state: RecordAccess*, start: usize, first: usize): void {
     }
     state.initialized.length = keep;
     state.first_arm.length = first;
+}
+
+fn byte_summary(state: RecordAccess*, formal: void*): ByteSummary* {
+    for (var i = state.helpers.length; i != 0;) {
+        var summary = &state.helpers.data[--i];
+        if summary.formal == formal { return summary; }
+    }
+    return null;
+}
+
+// Initialization grows monotonically while an owner lives. At loop
+// entry keep just the incoming facts. Further iterations can add facts,
+// but a back edge never supplies the first iteration's prerequisites.
+fn record_enter(state: RecordAccess*, kind: u32, formal: void*, budget: WorkBudget*): bool {
+    var region: RecordRegion = {kind:kind, ended:state.ended, formal:formal,
+        mark:state.initialized.length, first:kind == KLoop ? state.breaks.length : state.guaranteed.length, ..default};
+    if kind == KFunction { state.ended = false; }
+    if formal != null {
+        // The caller must always supply a live byte, even to a helper
+        // that never loads it. Return reachability is set on completion.
+        var summary: ByteSummary = {formal:formal, extent:1, returns:false};
+        if !state.helpers.push(budget, summary) { return false; }
+    }
+    return state.regions.push(budget, region);
+}
+
+fn record_alternative(state: RecordAccess*, start: usize, budget: WorkBudget*): bool {
+    if state.regions.length == 0 { return false; }
+    var branch = &state.regions.data[state.regions.length - 1];
+    if branch.kind != KIf || branch.mark != start { return false; }
+    branch.seen = !state.ended;
+    state.ended = branch.ended;
+    return record_otherwise(state, start, budget);
+}
+
+// The first reachable exit seeds the intersection, even when it adds no
+// facts. A break belongs to the innermost loop. A return crosses loops,
+// but can supply only the current function's own byte parameter.
+fn record_exit(state: RecordAccess*, kind: u32, budget: WorkBudget*): bool {
+    if state.ended { return true; }
+    state.ended = true;
+    if kind == KContinue { return true; }
+    for (var i = state.regions.length; i != 0;) {
+        var region = &state.regions.data[--i];
+        if region.kind == KIf || kind == KReturn && region.kind == KLoop { continue; }
+        if kind == KBreak && region.kind != KLoop { return false; }
+        if kind == KReturn && region.formal == null { return true; }
+        var exits = kind == KBreak ? &state.breaks : &state.guaranteed;
+        if !region.seen {
+            region.seen = true;
+            for (var j = region.mark .. state.initialized.length) {
+                var fact = state.initialized.data[j];
+                if kind == KReturn && fact.owner != region.formal { continue; }
+                if !exits.push(budget, fact) { return false; }
+            }
+        } else {
+            var keep = region.first;
+            for (var j = region.first .. exits.length) {
+                var fact = exits.data[j];
+                // Nested calls may have finished between returns. Preserve
+                // their summaries independently of this caller's paths.
+                if kind == KReturn && fact.owner != region.formal
+                    || record_contains(&state.initialized, fact.owner, fact.field, fact.element) {
+                    exits.data[keep++] = fact;
+                }
+            }
+            exits.length = keep;
+        }
+        return true;
+    }
+    return kind == KReturn;
+}
+
+fn record_leave(state: RecordAccess*, kind: u32, start: usize, first: usize, budget: WorkBudget*): bool {
+    if state.regions.length == 0 { return false; }
+    var region = state.regions.data[state.regions.length - 1];
+    if region.kind != kind || region.mark != start { return false; }
+    if kind == KFunction {
+        // Explicit returns were collected after their result expression.
+        // A reachable end of a void body is also a normal return.
+        if !record_exit(state, KReturn, budget) { return false; }
+        if region.formal != null {
+            var summary = byte_summary(state, region.formal);
+            if summary == null { return false; }
+            summary.returns = state.regions.data[state.regions.length - 1].seen;
+        }
+        state.initialized.length = start;
+        state.ended = region.ended;
+    } else if kind == KLoop {
+        state.initialized.length = start;
+        for (var i = region.first .. state.breaks.length) {
+            if !state.initialized.push(budget, state.breaks.data[i]) { return false; }
+        }
+        state.breaks.length = region.first;
+        record_close(state, start);
+        state.ended = !region.seen;
+    } else if region.seen && !state.ended {
+        record_join(state, start, first);
+    } else {
+        // A returning, breaking or continuing arm contributes no path
+        // to the next statement. The absent else is the entry path.
+        if state.ended {
+            state.initialized.length = start;
+            if region.seen {
+                for (var i = first .. state.first_arm.length) {
+                    if !state.initialized.push(budget, state.first_arm.data[i]) { return false; }
+                }
+                state.ended = false;
+            }
+        }
+        state.first_arm.length = first;
+    }
+    state.regions.length--;
+    return true;
 }
 
 fn record_ready(state: RecordAccess*, owner: void*, field: void*): bool {
@@ -256,16 +395,21 @@ fn record_declare(state: RecordAccess*, loans: ReturnedAddresses*, program: Sema
     return null;
 }
 
+fn record_establish(state: RecordAccess*, owner: void*, field: void*, element: usize, budget: WorkBudget*): bool {
+    if record_contains(&state.initialized, owner, field, element) { return true; }
+    var member: RecordMember = {owner:owner, field:field, element:element};
+    return state.initialized.push(budget, member);
+}
+
 // A write through a lowered temporary can resume its source. Other
 // addresses of this member expire, even if the bits stored are identical.
 // Parent copies precede children, so a single reverse scan follows the
 // chain to its root. A call has no such parent field loan.
-fn record_write(state: RecordAccess*, loans: ReturnedAddresses*, owner: void*, field: void*,
+fn record_may_write(state: RecordAccess*, loans: ReturnedAddresses*, owner: void*, field: void*,
                 element: usize, writer: void*, call: usize, budget: WorkBudget*): bool {
-    var members = sem_get(owner).kind == KParameter ? &state.writes : &state.initialized;
-    if !record_contains(members, owner, field, element) {
+    if sem_get(owner).kind == KParameter && !record_contains(&state.writes, owner, field, element) {
         var p: RecordMember = {owner:owner, field:field, element:element};
-        if !members.push(budget, p) { return false; }
+        if !state.writes.push(budget, p) { return false; }
     }
     for (var i = loans.names.length; i > loans.base;) {
         var name = &loans.names.data[--i];
@@ -277,6 +421,15 @@ fn record_write(state: RecordAccess*, loans: ReturnedAddresses*, owner: void*, f
         }
     }
     return true;
+}
+
+// A completed assignment both kills competing loans and initializes
+// its destination. A summary's possible writes only do the former.
+fn record_write(state: RecordAccess*, loans: ReturnedAddresses*, owner: void*, field: void*,
+                element: usize, writer: void*, call: usize, budget: WorkBudget*): bool {
+    if !record_may_write(state, loans, owner, field, element, writer, call, budget) { return false; }
+    if element == 0 && sem_get(owner).kind == KParameter { return true; }
+    return record_establish(state, owner, field, element, budget);
 }
 
 fn record_load(state: RecordAccess*, loan: ReturnedAddress*, frame: FoundationNode*, n: FoundationNode*, writing: bool, at: usize*): u8* {
@@ -323,7 +476,7 @@ fn record_effects(state: RecordAccess*, loans: ReturnedAddresses*, frame: Founda
     // Propagating a nested call can append facts for the outer parameter.
     for (var i = 0 .. state.writes.length) {
         var write = state.writes.data[i];
-        if write.owner == param && !record_write(state, loans, owner, write.field, 0, null, n.start, budget) { return false; }
+        if write.owner == param && !record_may_write(state, loans, owner, write.field, 0, null, n.start, budget) { return false; }
     }
     return true;
 }

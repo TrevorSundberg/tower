@@ -246,7 +246,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         {source: "perspective_vertex.tower", symbol: "clip", stage: WordShaderStage.Vertex},
         {source: "perspective_fragment.tower", symbol: "color", stage: WordShaderStage.Fragment}};
     var graphics_imports: PlaygroundShaderImports = {entries: &selectors[0], count: sizeof(decltype(selectors)) / sizeof(PlaygroundShaderImport), ..default};
-    return playground_asset_text(&archive, "[") && playground_asset_text(&json, "[")
+    var examples_ready = playground_asset_text(&archive, "[") && playground_asset_text(&json, "[")
         && playground_example(&json, source, root, "foreach", "ForEach")
         && playground_example(&json, source, root, "execution", "Execution")
         && playground_example(&json, source, root, "increment", "Increment")
@@ -285,6 +285,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_aliases", "Stronghold shared addresses")
         && playground_example(&json, source, root, "stronghold_borrow", "Stronghold read a borrowed local")
         && playground_example(&json, source, root, "stronghold_bytes", "Stronghold borrow a header byte")
+        && playground_example(&json, source, root, "stronghold_initialize", "Stronghold initialize a packet in a helper")
         && playground_example(&json, source, root, "stronghold_fields", "Stronghold borrow one field")
         && playground_example(&json, source, root, "stronghold_first_byte", "Stronghold read the first byte")
         && playground_example(&json, source, root, "stronghold_score", "Stronghold calculate a score")
@@ -293,8 +294,9 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_copy", "Stronghold copy a score")
         && playground_example(&json, source, root, "stronghold_shared", "Stronghold read a score twice")
         && playground_example(&json, source, root, "stronghold_round", "Stronghold save a score across updates")
-        && playground_example(&json, source, root, "stronghold_apples", "Stronghold apple sale")
-        && playground_project(&json, source, "proofs", "stronghold_returned_sale", "Stronghold read a price before a sale", "program", "",
+        && playground_example(&json, source, root, "stronghold_apples", "Stronghold apple sale");
+    if !examples_ready { return false; }
+    return playground_project(&json, source, "proofs", "stronghold_returned_sale", "Stronghold read a price before a sale", "program", "",
             &returned_sale[0], countof(returned_sale), false, null)
         && playground_project(&json, source, "proofs", "stronghold_returned_loop", "Stronghold reuse a loan in a loop", "program", "",
             &returned_loop[0], countof(returned_loop), false, null)

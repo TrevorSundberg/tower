@@ -159,6 +159,36 @@ include the remaining trust in the typed graph, translation, summary
 construction, frame layout and alias analysis. A successful build
 still lacks a kernel-checked proof of all these premises.
 
+## Initialization through a byte helper
+
+In the [sequence number example](../../scaffolding/examples/stronghold_initialize.tower),
+`prepare` takes four live bytes. Only byte 1 must have a value on entry.
+The call may change bytes 2 and 3, so a saved address of either cannot
+span the call and a loan of byte 0 can. On normal return the caller
+knows that byte 2 was written. Byte 3 may still need its initial value.
+
+The [profile](../../scaffolding/stronghold/local_bytes.tower) computes
+these facts for private, nonrecursive helpers. It includes addresses in
+the required extent, checks inputs before crediting outputs and shifts
+the offsets at each call. [Control flow](../../scaffolding/stronghold/record_access.tower)
+intersects writes at reachable continuations, loop breaks and normal
+returns. A read after an infinite loop may still be rejected. There is
+no extra runtime representation for the facts.
+
+In the [effect model](../../scaffolding/tests/proof_lean_byte_effects.tower)
+`FieldJoin.byteCall` proves bounds and initialization for a queried
+byte at any fitting base, assuming the required bytes were initialized.
+It covers finite path prefixes, including through loops and nested
+calls. [The observer](../../scaffolding/tests/proof_lean_byte_samples.tower)
+captures the actual profile's two summaries on source and reloaded
+Foundation with 32-bit and 64-bit pointers. `FieldJoin.byteMeasured`
+checks their agreement with two independently written effect trees.
+The model assumes a live owner, a faithful effect tree, monotone
+initialization and valid permissions. The general translation from
+typed Foundation, loan validity and concurrent execution still need
+proof. Admission runs without the observer or kernel replay. See the
+[measurements and limitations](../journal/2027-01-01.md#stronghold--initialize-a-packet-through-private-helpers).
+
 ## Acceptance order
 
 1. **Enforce the profile from the build.** Check the final expanded
