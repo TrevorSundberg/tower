@@ -147,10 +147,38 @@ To compare: TPDE, a C++ program of this kind, has 4,505 shared lines and about 2
 
 ## Levels 1 and 2
 
-One function answers where a value is, also at level 0. Only its answers change.
+The same walk writes the code at every level. At level 0 it decides itself where a value goes, one stretch after the other. Later levels decide earlier, and the walk only asks.
 
 - **Level 1:** values of an innermost loop keep a register through all rounds. They get those that a function has to preserve, so calls don't disturb them.
-- **Level 2:** a step in front of the walk gives out the registers for the whole function. It reads from the same table what each row needs and changes. The walk stays as it is.
+- **Level 2:** `backend/machine_registers.tower` gives out the registers for the whole function before the walk begins.
+
+### Registers for a whole function
+
+The values are taken in the order of what they would cost in memory: how many rows read and write them, and how often those rows run. Each gets a register that is free for its whole life, or takes it from cheaper ones. If there is none, its life is split and the pieces try again. What is left lives in the frame. LLVM's "greedy" allocator works like this.
+
+| It has to know | From where |
+|---|---|
+| Which rows a loop has, and which loop lies in which | The rows. A `loop` knows its `end`, and the optimizer leaves no labels |
+| How often a row runs | A guess from the form, one number for each `{ }`: a loop runs 8 times, each part of an `if` every second time, a way to a trap never |
+| When a value is needed | The look back. At level 2 it keeps every row that reads a value, and not only the last one |
+| Which values can share a register | Those that are never needed at the same time. The rows stand in the order of the code, so a life is a few ranges of row numbers, with gaps for the parts of an `if` that don't need the value |
+| Which ones should share one | What `next` and `leave` hand over, with the parameter or result that gets it. An argument with its register. The first operand with the result, where an instruction writes over it |
+| What a row takes and changes | The table of instructions, and a line for each row that has a function of its own |
+| What a value costs in the frame | The same table: some operands can stay in memory, others need a load |
+| Where a life can be split | In front of a loop and behind it, around calls, and at the borders of a part that nearly never runs |
+
+### What level 0 does for that
+
+These rules cost level 0 nothing, and without them level 2 would need a walk of its own:
+
+1. **Where a value is, is a question with a row in it.** One function answers it. Nothing else in the walk remembers a register from one row to the next, or takes for granted that a value was stored.
+2. **What a row needs is known before it is written**, also for `div`, `switch`, `copy` and calls: fixed registers, changed ones, how many in between. Level 0 frees its registers by the same lines.
+3. **There is a place for moves on every way**: in front of each row, and on each way out of a `{ }`, also if that is a jump with a condition. Level 0 uses it for results and parameters.
+4. **A part can stand elsewhere.** The walk gets a list of ranges of rows. At level 0 that is the whole function in its order, at level 2 the parts that nearly never run come last.
+5. **Rows keep their numbers** from the look back to the last byte. Moves are a list beside them.
+6. **The registers to preserve are a set**, which is empty at level 0. The start and the end of the function and its unwind table are written from it.
+
+The rest of the way to fast code: the optimizer turns variables into values and puts the tests at the end of loops. The walk then takes more forms, such as `lea` for a sum of three parts, and loads that move down to their only use if nothing writes in between. A last step shortens jumps.
 
 ## Tests
 
@@ -162,6 +190,8 @@ One function answers where a value is, also at level 0. Only its answers change.
 ## What counts as done
 
 **Level 0 on x64:** all native tests pass with `--backend tower`, and the compiler that this writer makes writes the same bytes as the one that LLVM makes. A small function takes at most 10 µs from rows to bytes. Programs are at least as fast as LLVM's without optimization.
+
+**Level 2 on x64:** the compiler itself needs at most 1.1 times the time of the one that LLVM makes, for the same input. `llc` can write the same compiler with LLVM's simple allocator, or without splitting. This trial comes first and shows how much of that tenth the registers may cost. A small function may take 90 µs at level 2, later 60. [The optimizer](optimizer.md#h-what-it-costs) needs about 30 of them.
 
 **The compiler itself** needs rows that don't exist yet: atomic operations, counting of bits, and one for operations of the processor with a number. `cpuid`, `xgetbv` and system calls are such numbers, in a table beside the instructions.
 
@@ -176,7 +206,7 @@ The order: the checker with registers and places; whole numbers, control flow an
 
 ## Sources
 
-- LLVM 23.1.8: `X86FastISel.cpp` and `AArch64FastISel.cpp` for instructions, `RegAllocFast.cpp` for registers in one block, `X86FrameLowering.cpp` and `X86CallingConv.td` for frames and calls.
+- LLVM 23.1.8: `X86FastISel.cpp` and `AArch64FastISel.cpp` for instructions, `RegAllocFast.cpp` for registers in one block, `RegAllocGreedy.cpp` and `SplitKit.cpp` for a whole function, `X86FrameLowering.cpp` and `X86CallingConv.td` for frames and calls.
 - TPDE, [A Fast Adaptable Compiler Back-End Framework](https://arxiv.org/abs/2505.22610), and its `CompilerBase.hpp`.
 - S. Rideau and X. Leroy, "Validating Register Allocation and Spilling", CC 2010, for the checker.
 - System V ABI for AMD64, Microsoft's x64 calling convention, Arm's AAPCS64, Apple's page on arm64.
