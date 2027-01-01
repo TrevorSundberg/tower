@@ -428,6 +428,7 @@ fn our_commits(data: TextBuilder*): void {
     has(data, ".gitattributes", "* text=auto eol=lf\n");
     has(data, "other", "other\n");
     has(data, "todo.txt", "nothing\n");
+    has(data, "old.zip", "x");
     has(data, "code", code_text("1", "8"));
     var parts: u8*[4] = {"parts/1", "parts/2", "parts/3", "parts/4"};
     foreach (var part in &parts) { has(data, part, part); }
@@ -447,7 +448,7 @@ fn our_commits(data: TextBuilder*): void {
     ours(data, "one-on-2", "x", "base"); has(data, "code", code_text("mine", "theirs")); has(data, "other", "2"); has(data, "notes", "theirs");
     ours(data, "alone-on-2", "x", "one-on-2"); has(data, "code", code_text("mine alone", "theirs"));
     ours(data, "again-on-1", "x", "one-on-1"); has(data, "code", code_text("mine again", "theirs")); has(data, "parts/5", "new");
-    ours(data, "one-on-todo", "x", "one"); has(data, "todo.txt", "something\n");
+    ours(data, "one-on-todo", "x", "one"); has(data, "todo.txt", "something\n"); data.text("D old.zip\n");
     // What has to be refused.
     ours(data, "bad", "bad", "base"); has(data, "broken", "x");
     ours(data, "repaired", "two", "bad"); data.text("D broken\n"); has(data, "new", "x");
@@ -487,7 +488,7 @@ fn commits_of_others(data: TextBuilder*): void {
     commit_as(data, "refs/next/clash", "clash", "refs/heads/main^0"); has(data, "code", code_text("clash", "8"));
     commit_as(data, "refs/next/split", "split", "refs/heads/main^0");
     data.text("R parts/1 left/1\nR parts/2 left/2\nR parts/3 right/3\nR parts/4 right/4\n");
-    commit_as(data, "refs/next/todo", "todo", "refs/heads/main^0"); has(data, "todo.txt", "something\n");
+    commit_as(data, "refs/next/todo", "todo", "refs/heads/main^0"); has(data, "todo.txt", "something\n"); data.text("D old.zip\n");
 }
 fn commit_as(data: TextBuilder*, place: u8*, title: u8*, parent: u8*): void {
     data.format("commit {}\ncommitter Tester <tester@example.invalid> 1600000000 +0000\ndata {}\n{}\n")
@@ -641,7 +642,7 @@ fn rebase_merging(): void {
     must("rm -q -f broken");
     checked(1, null);
     // Git puts the next commit, which is refused, back on its list. What the message says helps.
-    refused("rebase --continue", "git rebase --edit-todo");
+    refused("rebase --continue", "The rebase has this commit on its list again.");
     checked(2, null);
     must("rm -q -f broken");
     must("commit -q --no-edit");
@@ -728,12 +729,13 @@ fn push_behind(): void {
     refused("push -q origin :main", "Push blocked. Nobody deletes main.");
     same(remote_main(), next("todo"), "main at the remote");
     checked(0, null);
-    // Another branch may be older than main. The owner's change there is not a change of ours.
+    // Another branch may be older than main. What main has changed or removed since is no change of ours.
     must("push -q origin main:old");
     checked(1, tree_of("one"));
     configure("../empty.git", "../empty.git", "");
     file_remove(join(git_folder(), "refs/remotes/origin/main"));
     refused("push -q origin main", "main was never fetched here");
+    fact(!span_contains(output(), "old.zip"), "everything counts as new");
     checked(0, null);
 }
 // Whatever a commit is called.
