@@ -1,42 +1,30 @@
 import tower;
 
 extern fn closedir(directory: void*): i32;
-
 extern fn strcmp(a: u8*, b: u8*): i32;
-
 extern fn module_dirent_name(entry: void*): u8*;
+extern fn module_root_alias(): u8*;
 
-fn directory_component_matches(path: u8*, start: usize, open_directory: function(void*, u8*), read_entry: function(void*, void*)): bool {
-    var directory: u8* = ".";
-    var cut: usize = 0;
-    if start != 0 {
-        directory = path;
-        cut = start - 1;
-        if cut == 0 {
-            directory = "/";
-        }
-        else {
-            path[cut] = 0;
-        }
-    }
-    var handle = open_directory(directory);
-    if cut != 0 {
-        path[cut] = 47;
-    }
-    if handle == null {
-        return false;
-    }
-    var found: bool = false;
+fn directory_contains_name(handle: void*, name: u8*, read_entry: function(void*, void*)): bool {
+    if handle == null { return false; }
+    defer closedir(handle);
     loop {
         var entry = read_entry(handle);
-        if entry == null {
-            break;
-        }
-        if strcmp(module_dirent_name(entry), path + start) == 0 {
-            found = true;
-            break;
-        }
+        if entry == null { return false; }
+        if strcmp(module_dirent_name(entry), name) == 0 { return true; }
     }
-    closedir(handle);
-    return found;
+}
+
+fn directory_component_matches(path: u8*, start: usize, open_directory: function(void*, u8*), read_entry: function(void*, void*)): bool {
+    if start == 0 { return directory_contains_name(open_directory("."), path, read_entry); }
+    var name = path + start;
+    if start == 1 {
+        if directory_contains_name(open_directory("/"), name, read_entry) { return true; }
+        var root = module_root_alias();
+        return root != null && directory_contains_name(open_directory(root), name, read_entry);
+    }
+    path[start - 1] = 0;
+    var handle = open_directory(path);
+    path[start - 1] = b'/';
+    return directory_contains_name(handle, name, read_entry);
 }

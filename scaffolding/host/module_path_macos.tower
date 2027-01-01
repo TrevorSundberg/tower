@@ -6,3 +6,5 @@ export fn module_dirent_name(entry: void*): u8* {
     var name = bytes + 21;
     return name;
 }
+
+export fn module_root_alias(): u8* { return null; }

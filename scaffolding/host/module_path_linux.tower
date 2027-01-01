@@ -6,3 +6,7 @@ export fn module_dirent_name(entry: void*): u8* {
     var name = bytes + 19;
     return name;
 }
+
+// QEMU user mode can list its library prefix for "/" while opening a source
+// outside that prefix. The process root still lists the source's first component.
+export fn module_root_alias(): u8* { return "/proc/self/root"; }
