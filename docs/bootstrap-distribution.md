@@ -462,8 +462,8 @@ The full Linux release builds `verify_release` during native package verificatio
 It keeps a private copy for that invocation and checks its checksum before using
 the same executable for the bootstrap matrix. Both compiler producers run for
 every row. The standalone commands above and core-only checks use their usual tools.
-`test-compiler-project.mjs` builds two successive edited browser compilers and
-compares their bytes and behavior. These are real checks with narrower scope
+`compiler-first-edit.spec.mjs` and `compiler-project.spec.mjs` rebuild the compiler in a
+page and compare its bytes and behavior. These are real checks with narrower scope
 than a complete standalone native release. Relocation verification above remains
 required too; retiring the unused recipe frontend does not satisfy release gates.
 

@@ -10,7 +10,6 @@
     "test:node": "cd .. && node --test playground/tests/*.test.mjs",
     "test:roku": "node --test --test-concurrency=1 tests/roku/*.test.mjs",
     "test:browser": "playwright test --shuffle=2412889",
-    "test:compiler": "node scripts/test-compiler-project.mjs",
     "test:deployment": "playwright test deployment.spec.mjs",
     "profile": "node scripts/profile-execution.mjs"
   },

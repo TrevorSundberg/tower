@@ -1717,12 +1717,10 @@ A full browser build now packages the workbench after the parser and LLVM builds
 bash playground/scripts/build-wasm.sh
 TOWER_BROWSER_CROSS=ON bash playground/scripts/build-llvm.sh
 npm run build --prefix playground
-node playground/scripts/test-compiler-project.mjs
 ```
 
-The compiler-project check edits a semantic diagnostic and builds two successive
-complete sets of reactors using the browser host APIs, checking that the edit is
-executed by each successor. It is separate from the quick Node test suite.
+Two tests in `playground/tests/browser` rebuild the compiler in a page, `compiler-project`
+and [`compiler-first-edit`](#optional-objects-for-the-first-compiler-edit).
 Candidate C/Roku comment checks and bounded graph/fast execution checks live in
 `scaffolding/host/ide_candidate.tower`, using the ordinary IDE execution session.
 JavaScript retains reactor instantiation and cross-instance/Wasm transport. The

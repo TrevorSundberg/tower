@@ -675,14 +675,9 @@ Historical `wasm-ld` recipe names also use Tower. There is no Wasm LLD fallback.
 backend/compiler units and support archives. It checks explicit Tower dispatch,
 absence of a temporary output file, unsupported-option failure without fallback,
 and byte-identical retry output. Run it through the same `host-wasi.mjs` binding.
-The existing `playground/scripts/test-compiler-project.mjs` transport accepts
-the folders `TOWER_TEST_COMPILER_PROJECT` and `TOWER_TEST_COMPILER_WORKBENCH`
-plus `TOWER_TEST_LLVM_WASM`.
-Package current compiler units with the existing packager into an isolated
-directory and select those paths; generated recipes already use Tower and lazy
-archives. Two generations with two/four workers pass for both whole and
-lazy archives, including edited semantic behavior, executable compiler checks
-and identical successor hashes. TLS and actual linker-kernel overlap have separate
+In the browser, `compiler-first-edit.spec.mjs` links the whole compiler with this
+linker. The compiler that comes out of it compiles and links itself again, and has to
+make the same objects and reactors. TLS and actual linker-kernel overlap have separate
 fixtures above; compilation worker counts do not establish parallel execution
 inside one link request. Actual SDK34 thread-runtime compatibility is validated;
 dynamic linking, memory64 and wider object profiles remain separate work.

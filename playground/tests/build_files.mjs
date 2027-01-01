@@ -17,5 +17,4 @@ export const foreignArchive = made('TOWER_TEST_FOREIGN_ARCHIVE', 'build/linking/
 export const nativeWasm = made('TOWER_TEST_NATIVE_WASM', 'build/linking/native-compiled.wasm');
 // Folders: the editable compiler, and what tests write themselves.
 export const compilerProject = made('TOWER_TEST_COMPILER_PROJECT', 'build/compiler-project/');
-export const compilerWorkbench = made('TOWER_TEST_COMPILER_WORKBENCH', 'build/compiler-workbench/');
 export const rokuDevice = made('TOWER_TEST_ROKU_DEVICE', 'build/roku-device/');

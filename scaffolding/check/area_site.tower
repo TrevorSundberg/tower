@@ -24,10 +24,8 @@ struct SiteScript {
     reads: u8*;     // more that it reads, by whole paths
     makes: u8*;
     with: u8*;
-    shows: u8*;
     threads: u32;
     memory: u32;
-    limit: u32;
 }
 struct Site { check: Check*; used: UsedFiles; }
 
@@ -112,10 +110,6 @@ fn editable_compiler(site: Site*): void {
     tool(check, "site-parts/project-checks", "tests/editable_compiler_checks.tower");
     step(check, {name: "site/editable compiler: sources", run: "{build}/site-parts/project-checks{exe} {scaffolding}/builtin_modules.txt",
         reads: sources, shows: "PASS sources and units of the editable compiler", ..default});
-    // The compiler builds itself from changed sources, and the new one does the same again.
-    site_script(site, {name: "site/editable compiler: two generations", script: "test-compiler-project",
-        with: "TOWER_TEST_COMPILER_PROJECT={build}/site-parts/project/compiler TOWER_TEST_LLVM_WASM={build}/wasm/tower-llvm.wasm TOWER_TEST_COMPILER_WORKBENCH=generations",
-        shows: "Two successive browser compiler generations passed, including edited semantic behavior.", threads: 4, memory: 3000, limit: 3000, ..default});
 
     // After a small change, the page need not compile what another browser compiled before. This
     // is the smallest site in which it can do that.
@@ -167,6 +161,6 @@ fn site_script(site: Site*, script: SiteScript): void {
         if !in_found_folder(used, &found, path) { reads.text("{repo}/").text(path).byte(b' '); }
     }
     reads.text(script.reads == null ? "" : script.reads);
-    step(check, {name: script.name, run: line_text(&run), reads: line_text(&reads), makes: script.makes, with: script.with, shows: script.shows,
-        threads: script.threads, memory: script.memory, limit: script.limit, ..default});
+    step(check, {name: script.name, run: line_text(&run), reads: line_text(&reads), makes: script.makes, with: script.with,
+        threads: script.threads, memory: script.memory, ..default});
 }
