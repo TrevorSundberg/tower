@@ -10,6 +10,7 @@ import .library.sha256;
 import .library.bytes_interface;
 import .library.bytes_types;
 
+extern fn frontend_modules_observe_source(environment: void*, context: void*, observer: function(void, void*, u8*, u8*, usize)): void;
 extern fn compiler_world_worker_limit(world: void*): usize;
 extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
 extern fn remove(path: u8*): i32;
@@ -77,6 +78,10 @@ fn driver_affected_open(test: DriverAffectedTest*, request: DriverRequest*): boo
     test.complete &&= driver_platform_executable(&path) && driver_platform_map(path.data, &compiler);
     driver_affected_field(test, compiler.data, compiler.length);
     return true;
+}
+
+fn driver_affected_observe(test: DriverAffectedTest*, modules: void*): void {
+    frontend_modules_observe_source(modules, bits(void*, test), test == null ? null : driver_affected_source);
 }
 
 fn driver_affected_source(context: void*, path: u8*, data: u8*, length: usize): void {

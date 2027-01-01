@@ -224,8 +224,14 @@ fn bootstrap_changed_code(name: u8*, target: u8*): u8* {
     // entity_stage_hold_result.
     if strcmp(target, "aarch64-apple-darwin") == 0 { changed = "entities parser-nodes host interpreter semantics"; }
     if bootstrap_symbol_in(changed, name, strlen(name)) { return "large frames touch their pages"; }
-    changed = "entities interpreter semantics";
-    return bootstrap_symbol_in(changed, name, strlen(name)) ? "errors have the place of their statement" : null;
+    // The checked narrowing conversions in syntax_emission and syntax_scan
+    // now name their statements on x64 Linux and Windows.
+    var parser = strcmp(name, "parser-nodes") == 0 &&
+        (strcmp(target, "x86_64-pc-linux-gnu") == 0 || strcmp(target, "x86_64-pc-windows-msvc") == 0);
+    if parser || bootstrap_symbol_in("entities interpreter semantics", name, strlen(name)) {
+        return "errors have the place of their statement";
+    }
+    return null;
 }
 
 struct BootstrapTarget {

@@ -53,7 +53,7 @@ struct NamedUnit { name: u8*; source: u8*; }
 
 // What every reactor has, under the names that the website's editable compiler gives them.
 fn compiler_units(check: Check*): void {
-    var units: NamedUnit[18] = {
+    var units: NamedUnit[17] = {
         {"compiler-interpreter", "compiler/units/interpreter_browser.tower"},
         {"compiler-parser-nodes", "compiler/units/parser.tower"},
         {"syntax-live-cases", "tests/syntax_live.tower"},
@@ -70,10 +70,11 @@ fn compiler_units(check: Check*): void {
         {"shared-lifecycle", "host/entity_lifecycle.tower"},
         {"compiler-legacy", "host/legacy.tower"},
         {"compiler-utf8", "compiler/utf8.tower"},
-        {"compiler-bytes", "library/bytes.tower"},
-        {"compiler-host", "compiler/units/host_wasi_reactor.tower"}
+        {"compiler-bytes", "library/bytes.tower"}
     };
     foreach (var &row in &units) { wasm_unit(check, row.name, row.source); }
+    // The Linux bootstrap cannot compile the mutable heap state in host.wasi_memory.
+    module_unit(check, {name: "wasm/compiler-host", source: "compiler/units/host_wasi_reactor.tower", newer: true, ..default});
     set(check, "allocator", "compiler_runtime_allocate tower_allocate compiler_runtime_reallocate tower_reallocate");
     set(check, "allocator", "{allocator} compiler_runtime_deallocate tower_deallocate");
     bound_unit(check, "wasm/legacy-storage", "host/legacy_storage.tower", "--state compiler-host-debug");
@@ -243,7 +244,8 @@ fn wasi_programs(check: Check*): void {
     link(check, "allocator-tests", "", "allocator-checks allocator-policy allocate-counted runtime-trap", "");
     wasm_test_unit(check, "runtime-checks", "tests/runtime_abi.tower");
     link(check, "runtime-tests", "", "runtime-checks {wasi-units} compiler-utf8 compiler-bytes", "");
-    wasm_unit(check, "memory-checks", "tests/wasi_memory.tower");
+    // Its failure counter also needs mutable module storage.
+    module_unit(check, {name: "wasm/memory-checks", source: "tests/wasi_memory.tower", newer: true, ..default});
     link(check, "memory-tests", "--max-memory=83886080", "memory-checks {wasi-units} compiler-utf8 compiler-bytes", "");
 }
 

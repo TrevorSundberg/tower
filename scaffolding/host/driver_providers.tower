@@ -3,6 +3,7 @@ import driver_api;
 import driver_types;
 import driver_execution;
 import driver_request;
+import driver_test_affected;
 import driver_support;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
@@ -106,16 +107,25 @@ fn driver_select_provider(catalog: DriverRequest*, program: SemanticProgram*, ta
 // The catalog has a separate world. Only the selected absolute path and
 // depfile names cross into the application request. No syntax or metadata
 // address outlives its session, and the catalog never enters the guest graph.
-fn driver_bind_provider(request: DriverRequest*, width: u32): bool {
+fn driver_bind_provider(request: DriverRequest*, width: u32, affected: DriverAffectedTest*): bool {
     var options = *request.options;
     var target = driver_provider_target(&options);
     if target == 0 { driver_error("No provider ABI for target: ", options.target); return false; }
+    // The catalog is always an ordinary module, even if its filename matches the test suffix.
     options.source = options.providers;
+    options.test_mode = DriverTestMode.None;
     options.jobs = 1;
     var catalog: DriverRequest = default;
     defer driver_request_close(&catalog);
     if !driver_request_open(&catalog, &options, request.root) || !driver_request_prepare(&catalog) {
-        driver_error("", driver_request_error(&catalog)); return false;
+        if !driver_platform_regular(options.source) { driver_error("Cannot read --providers catalog: ", options.source); }
+        else { driver_error("", driver_request_error(&catalog)); }
+        return false;
+    }
+    if affected != null {
+        driver_affected_text(affected, "provider catalog");
+        driver_affected_text(affected, options.api ?? "");
+        driver_affected_observe(affected, catalog.modules);
     }
     if !driver_install_grammar(&catalog, false, SyntaxFoundationBaseline) { return false; }
     var execution: ExecutionSession = default;

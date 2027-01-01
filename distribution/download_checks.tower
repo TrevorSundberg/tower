@@ -357,6 +357,18 @@ fn native_tool(): void {
     unchanged("original.bin", "old");
     var contents: u8[3] = {40, 0, 2};
     unchanged("numbers.bin", {data: &contents[0], length: countof(contents)});
+
+    var tests: TextBuilder = default; defer tests.dispose();
+    tests.text("--test checks/hosted.tower --providers '").text(catalog).text("' --test-native-runtime '");
+    tests.text(in_download(joined(own.sdk, "/test/native-test.o"))).text("' --link '");
+    tests.text(in_download(joined(own.sdk, "/test/memory.a"))).text("' -o passed.txt");
+    assert(tests.c_text() != null, "memory");
+    var command = tower(tests.buffer.data);
+    if run_with_errors(command, "report.txt") != 0 { stop_with("Native tests failed", command, text_of("report.txt")); }
+    unchanged("said.txt", "");
+    has("report.txt", "1 test passed for ");
+    has("passed.txt", "hosted.tower:");
+    has("passed.txt", "test passed");
 }
 
 // No program may take the place of what it was made from: a source, the compiler or a library.

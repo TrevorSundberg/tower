@@ -244,8 +244,10 @@ enum declarations. `--bedrock` and `--foundation` still select builtin overrides
 
 An import looks beside its own file before it looks in the library, so a nearer
 file that somebody adds later hides the library's. `--depfile-missing` also names
-the places where an import found nothing. It is for build tools that compare
-contents. For Make and Ninja a missing file has always changed, so they would run
+the places where an import found nothing. When the source graph has such
+lookups, its depfile gives them a second rule for the same output. A build
+watches both rules. The editable compiler packages the sources from the first
+rule. This option is for build tools that compare contents. For Make and Ninja a missing file has always changed, so they would run
 the step every time.
 
 ## Values from the command line

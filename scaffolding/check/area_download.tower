@@ -37,6 +37,14 @@ fn area_download(check: Check*): void {
     native_test_rows(check, {name: "download/release-rules", reads: "{repo}/distribution/release_rules.tower {repo}/distribution/version.tower {repo}/distribution/VERSION", ..default},
         "{repo}/distribution/release_rules_test.tower", "--embed-text version_file={repo}/distribution/VERSION", 3, "");
 
+    // Exercise the host provider without depending on an optional release build.
+    // The program writes a binary file. The test reads it from the same folder.
+    tool(check, "download/hosted", "../distribution/checks/hosted.tower");
+    step(check, {name: "download/hosted data", run: "{build}/download/hosted{exe}", folder: "{build}/download/data",
+        makes: "download/data/numbers.bin", prints: "42\n", ..default});
+    native_test_rows(check, {name: "download/hosted test", folder: "{build}/download/data", reads: "{build}/download/data/numbers.bin", ..default},
+        "{repo}/distribution/checks/hosted.tower", "--test-suffix _ci_test.tower --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/{tool-targets}.tower", 1, "");
+
     fast_tool(check, "download/checks", "../distribution/download_checks.tower");
     var use: DownloadUse = {name: "download/{what} works", program: "{build}/download/checks{exe}", folder: "{build}/{download}", ..default};
     use_download(check, &use);

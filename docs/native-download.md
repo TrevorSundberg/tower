@@ -27,6 +27,7 @@ The names of the files stay as they are, because the installers of every version
 | `lib/built-from.txt` | The SHA-256 of the compiler in it, and the address and SHA-256 of LLVM |
 | `share/tower/` | The language, the library, and `targets/` with the objects of the runtimes |
 | `share/tower/host/` | The [headless tool catalogs](platform-modules.md#tools-without-a-window) and their provider modules |
+| `share/tower/test/` | `native-test.o` and `memory.a` for [native tests with an installed provider](platform-modules.md#run-a-test-against-the-installed-file-provider) |
 | `LICENSE` | Tower's license |
 | `THIRD-PARTY-NOTICES.txt` | [Sources and licenses](ported-code.md#what-a-download-says-about-it) for code used in Tower and the libraries shipped for this system |
 

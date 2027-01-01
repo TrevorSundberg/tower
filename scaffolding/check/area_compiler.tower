@@ -132,6 +132,13 @@ fn system_libraries(check: Check*): void {
     unit(check, "core/work", "compiler/units/work_{os}.tower");
     archive(check, "core/threads", target_system(check) == CheckSystem.Windows ? "core/work" : "core/work find:work_thread_entry");
 }
+// The test process reports completion or a trap to the compiler that started it.
+fn native_test_runtime(check: Check*): void {
+    set(check, "test-start", target_system(check) == CheckSystem.Windows ? "guest_native_test_start mainCRTStartup" : "guest_native_test_main main");
+    runtime_unit(check, "core/native-test", "compiler/units/runtime_{os}_tests.tower",
+        "{printing} guest_native_test_trap tower_trap --declare guest_program_main tower_main {test-start} --exports bound");
+}
+
 // The same in one piece, and what test programs need beside it.
 fn test_libraries(check: Check*): void {
     set(check, "all-memory", "guest_runtime_allocate tower_allocate guest_runtime_reallocate tower_reallocate");
@@ -143,9 +150,7 @@ fn test_libraries(check: Check*): void {
     bound_unit(check, "core/statements", "host/guest_entry.tower",
         "guest_runtime_main main --declare guest_program_main tower_main --exports bound");
 
-    set(check, "test-start", check.system == CheckSystem.Windows ? "guest_native_test_start mainCRTStartup" : "guest_native_test_main main");
-    runtime_unit(check, "core/native-test", "compiler/units/runtime_{os}_tests.tower",
-        "{printing} guest_native_test_trap tower_trap --declare guest_program_main tower_main {test-start} --exports bound");
+    native_test_runtime(check);
 
     unit(check, "core/clock", "host/clock_{os}.tower");
     // Functions of POSIX that test programs print and measure with. Linux has them all, and macOS

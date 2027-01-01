@@ -492,9 +492,15 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     if options.providers != null {
         var output = package || driver_same(options.emit, "object") || driver_same(options.emit, "exe")
             || driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized") || driver_same(options.emit, "foundation");
-        if !output || options.unit_count != 0 || options.link_executable || options.test_mode != DriverTestMode.None
-            || options.interpret || driver_same(options.target, "roku") {
-            driver_error("--providers requires single-source shader, Foundation, LLVM, object or executable emission", ""); return 1;
+        // Test discovery and execution use the same host selection. Only a test run
+        // can ask for the fast interpreter. The test checks below validate its options.
+        var testing = options.test_mode != DriverTestMode.None;
+        if !output || options.unit_count != 0 || options.link_executable || (options.interpret && !testing)
+            || driver_same(options.target, "roku") {
+            driver_error("--providers requires a test request or single-source shader, Foundation, LLVM, object or executable emission", ""); return 1;
+        }
+        if testing && options.shader_tools != null {
+            driver_error("--shader-tools cannot be used with test discovery or execution", ""); return 1;
         }
         if options.webidl && !driver_same(options.target, "wasm32-unknown-unknown") {
             driver_error("--webidl requires --target wasm32-unknown-unknown", ""); return 1;
@@ -633,7 +639,7 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
             driver_error("--test-native-runtime requires --test and a native test runtime object", ""); return 1;
         }
         if !driver_object_link_target(target) {
-            driver_error("Native tests need Linux GNU or Windows x64. This computer is ", target); return 1;
+            driver_error("Native tests need Linux GNU, Windows x64 or macOS. This computer is ", target); return 1;
         }
     }
     if options.test_mode == DriverTestMode.Run && options.link_count != 0 && options.test_runtime == null {

@@ -81,7 +81,7 @@ fn check_sources(root: u8*): void {
 
 // Units, with files of its own. The compiler writes such lists.
 
-fn write_list(object: u8*, files: u8**, count: usize): void {
+fn write_list(object: u8*, files: u8**, count: usize, extra: u8*): void {
     var text: TextBuilder = default; var path: TextBuilder = default;
     defer { text.dispose(); path.dispose(); }
     text.text("ignored.o:");
@@ -94,12 +94,12 @@ fn write_list(object: u8*, files: u8**, count: usize): void {
             text.byte(byte);
         }
     }
-    text.text("\n");
+    text.text("\n").text(extra);
     put_text(path.text(object).text(".d").c_text(), text.c_text());
 }
 fn refused(files: u8**, count: usize): bool {
     var sources: ProjectSources = {root: "case/source", ..default}; defer project_sources_close(&sources);
-    write_list("case/build/refused.o", files, count);
+    write_list("case/build/refused.o", files, count, "");
     return project_unit(&sources, "case/build/refused.o") == null;
 }
 fn check_units(): void {
@@ -114,7 +114,8 @@ fn check_units(): void {
     var sources: ProjectSources = {root: "case/source", ..default}; defer project_sources_close(&sources);
     // The module itself comes last. Both separators are the same, and other files don't matter.
     var files: u8*[3] = {"case/source/leaf # $.tower", "case/source/picture.png", "case\\source\\deep\\one.tower"};
-    write_list("case/build/tower-first-unit.o", &files[0], 3);
+    // The missing lookup in the second rule must not become the unit's source.
+    write_list("case/build/tower-first-unit.o", &files[0], 3, "ignored.o: case/source/missing.tower\n");
     var unit = project_unit(&sources, "case/build/tower-first-unit.o");
     assert(unit != null && unit.entry.data == "units/first_unit.tower" && unit.object.data == "first-unit.o", "the names of a unit");
     var text: TextBuilder = default; defer text.dispose();
@@ -125,7 +126,7 @@ fn check_units(): void {
 
     // A module that was made during the build, and one beside it.
     files[1] = "case/build/gen/beside.tower"; files[2] = "case/build/gen/whole.tower";
-    write_list("case/build/second.o", &files[0], 3);
+    write_list("case/build/second.o", &files[0], 3, "");
     text.clear();
     unit = project_unit(&sources, "case/build/second.o");
     assert(unit != null && has_file(&sources, "units/second.tower", text.text(heading).text("import beside;\n").c_text())
@@ -133,6 +134,9 @@ fn check_units(): void {
 
     // What has no place in the project stops the packager.
     files[2] = "case/source/deep/one.tower";
+    files[1] = "case/source/picture.png";
+    write_list("case/build/mixed.o", &files[0], 3, "other.o: case/source/missing.tower\n");
+    assert(project_unit(&sources, "case/build/mixed.o") == null, "a rule for a different target");
     files[1] = "case/outside.tower";
     assert(refused(&files[0], 3), "a file outside of the sources");
     files[1] = "case/build/gen/beside.tower";

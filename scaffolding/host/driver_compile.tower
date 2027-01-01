@@ -52,7 +52,6 @@ extern fn sem_resource_message(error: WorkBudgetError): u8*;
 extern fn entity_create_result(store: void*, error: WorkBudgetError*): void*;
 extern fn frontend_modules_swap_test_discovery(environment: void*, next: TestFileDiscovery*): TestFileDiscovery*;
 extern fn frontend_modules_set_target_simd128(environment: void*, value: bool): void;
-extern fn frontend_modules_observe_source(environment: void*, context: void*, observer: function(void, void*, u8*, u8*, usize)): void;
 extern fn semantic_is_test_declaration(function_node: void*): bool;
 
 struct DriverCompilation {
@@ -401,6 +400,10 @@ fn driver_compile_tests(state: DriverCompilation*): i32 {
             driver_compile_execution_report(state);
             return 1;
         }
+    }
+    if request.options.providers != null && !driver_provider_loaded(request) {
+        if affected != null && !driver_affected_invalidate(affected) { driver_error("Cannot invalidate ", affected.receipt.data); }
+        return 1;
     }
     var count = state.execution.program.test_count;
     var oracle: DriverTestOracle = default;
@@ -812,7 +815,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
                     driver_error("--emit shader requires a .tower source: ", options.source); return 1;
                 }
                 var catalog_width: u32 = options.webidl ? 4 : 8;
-                if !driver_bind_provider(state.request, catalog_width) { return 1; }
+                if !driver_bind_provider(state.request, catalog_width, null) { return 1; }
             }
             if !driver_compile_program(state) { return 1; }
             if package_shader { return driver_package_shader(state.request, &state.execution.program); }
@@ -827,7 +830,7 @@ fn driver_compile_run(state: DriverCompilation*): i32 {
         // compilation's backend will choose. Interpreted runs answer false.
         var simd = !options.interpret && options.execution_profile == null && backend_simd128_target(state.backend, options.target_features);
         frontend_modules_set_target_simd128(driver_request_modules(state.request), simd);
-        if options.providers != null && !driver_bind_provider(state.request, state.width) { return 1; }
+        if options.providers != null && !driver_bind_provider(state.request, state.width, null) { return 1; }
         // Stronghold Fast builds its per-session cache from the admitted graph.
         // Avoid replacing that graph with the LLVM round trip before execution.
         var normalize = driver_same(options.emit, "bytecode") || driver_same(options.emit, "brightscript")
@@ -865,10 +868,10 @@ export fn driver_compile(options: DriverOptions*, resources: u8*, timing: Driver
             driver_error("Cannot open affected-test state in ", options.test_state); return 1;
         }
         state.affected = &affected;
-        frontend_modules_observe_source(request.modules, bits(void*, &affected), driver_affected_source);
+        driver_affected_observe(&affected, request.modules);
     }
     var formatting = driver_same(options.emit, "source");
-    defer { if state.affected != null { frontend_modules_observe_source(request.modules, null, null); } }
+    defer { if state.affected != null { driver_affected_observe(null, request.modules); } }
     var baseline = formatting ? driver_format_grammar(options.source) : SyntaxFoundationBaseline;
     if !driver_install_grammar(request, false, baseline) {
         if state.affected != null && !driver_affected_invalidate(&affected) { driver_error("Cannot invalidate ", affected.receipt.data); }
@@ -881,6 +884,11 @@ export fn driver_compile(options: DriverOptions*, resources: u8*, timing: Driver
         return 1;
     }
     if !driver_embed_texts(request.modules, options) { return 1; }
+    if options.test_mode != DriverTestMode.None && options.providers != null
+        && !driver_bind_provider(request, convert(u32, sizeof(usize)), state.affected) {
+        if state.affected != null && !driver_affected_invalidate(&affected) { driver_error("Cannot invalidate ", affected.receipt.data); }
+        return 1;
+    }
     if options.test_mode == DriverTestMode.ListFiles { return driver_test_inventory(request); }
     state.request = request;
     state.timing = timing;

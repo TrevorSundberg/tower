@@ -6,8 +6,8 @@ import selected_provider;
 // Program start, the frame loop and exit. Every program that uses window, clock,
 // thread, file or audio modules imports this. Build it with
 //     tower ... --providers scaffolding/host/targets.tower
-// which selects the backends for the target. Only this module may import
-// selected_provider, because tower --test does not accept a catalog.
+// which selects the backends for the target. Import this module in a test
+// to select the same provider. Use --test-native-runtime for platform calls.
 //
 // A program has no exported main. Its root source ends with one of
 //     program_run(&program);         a program with frames. program is a global.

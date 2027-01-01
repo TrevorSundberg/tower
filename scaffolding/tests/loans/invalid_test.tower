@@ -5,17 +5,29 @@ import stronghold.admission;
 import stronghold.batch;
 import library.test_rejections;
 
+// The pinned compiler used by the CMake contract suite reports the byte
+// after the opening brace. The source-built compiler names the statement.
+// Select one set of exact locations before running the tests.
+var StatementPositions = false;
+
+struct LoanSite { offset: usize; line: usize; column: usize; }
+
+fn check_loan_site(path: u8*, message: u8*, opening: LoanSite, statement: LoanSite): void {
+    var site = StatementPositions ? statement : opening;
+    check_fixture_rejection(path, message, site.offset, site.line, site.column);
+}
+
 test() { check_fixture_rejection("tests/loans/readonly.tower", "readonly.expected", 148, 6, 47); }
 test() { check_fixture_rejection("tests/loans/twice.tower", "twice.expected", 173, 6, 5); }
 test() { check_fixture_rejection("tests/loans/release.tower", "release.expected", 128, 5, 5); }
-test() { check_fixture_rejection("tests/loans/escape.tower", "escape.expected", 125, 5, 5); }
-test() { check_fixture_rejection("tests/loans/offset.tower", "offset.expected", 102, 4, 5); }
+test() { check_loan_site("tests/loans/escape.tower", "escape.expected", {119, 4, 57}, {125, 5, 5}); }
+test() { check_loan_site("tests/loans/offset.tower", "offset.expected", {96, 3, 57}, {102, 4, 5}); }
 test() { check_fixture_rejection("tests/loans/uninitialized.tower", "uninitialized.expected", 102, 4, 5); }
-test() { check_fixture_rejection("tests/loans/forge.tower", "forge.expected", 102, 4, 5); }
+test() { check_loan_site("tests/loans/forge.tower", "forge.expected", {96, 3, 57}, {102, 4, 5}); }
 test() { check_fixture_rejection("tests/loans/batch_mode.tower", "batch_mode.expected", 100, 5, 16); }
 test() { check_fixture_rejection("tests/loans/foreign.tower", "foreign.expected", 114, 5, 40); }
 test() { check_fixture_rejection("tests/loans/recursive.tower", "recursive.expected", 41, 4, 1); }
-test() { check_fixture_rejection("tests/loans/returns.tower", "returns.expected", 120, 5, 40); }
+test() { check_loan_site("tests/loans/returns.tower", "returns.expected", {118, 5, 38}, {120, 5, 40}); }
 test() { check_fixture_rejection("tests/loans/fake.tower", "fake.expected", 179, 10, 17); }
 
 test() {

@@ -45,10 +45,14 @@ same rules. `--test-details` locates an implicit test at its first statement.
 
 From a native source build, run `build/native/tower --test module.tower
 --test-details` to see each passing block's file, line and column. Guest output
-goes to stdout and the test report goes to stderr. When all tests passed, `-o LIST`
-keeps these lines in a file, with the names of the source files as seen from its
-folder. `--depfile FILE` names every file that decides which
-tests there are and what they do. To pair `module.tower` with
+goes to stdout and the test report goes to stderr. `-o LIST` records results
+relative to the list's folder. A reused `--test-affected DIR` result says
+`test skipped`. Read `LIST` only after the command exits successfully. A failure
+can leave an earlier run's list in place. Use separate paths for concurrent runs.
+
+With `-o LIST`, `--depfile FILE` tracks compiler inputs and test discovery.
+Declare other files a native test opens, such as `numbers.bin` in the example
+below, separately in the build. To pair `module.tower` with
 `module_spec.tower`, add `--test-suffix _spec.tower`. This changes discovery
 for that request. An ordinary build does not probe either companion.
 
@@ -56,6 +60,18 @@ The graph interpreter runs the tests. With `--interpret-fast` it is the fast
 interpreter, for tests that compute for long. With `--test-native-runtime OBJECT`
 they are compiled to machine code for this computer. There, `--no-optimize` leaves
 LLVM's optimizer out: the tests start sooner and run slower.
+
+A test can import `selected_provider` directly or through `library.program`.
+Give both `--list-test-files` and `--test` the same `--providers catalog.tower`
+and optional `--api name`. The host selects the provider before looking for
+companions. A catalog filename such as `choices_test.tower` names the catalog
+itself. Its declarations are checked separately from the tests. Both depfiles
+include the catalog, its imports and the selected provider. Changing a catalog
+input invalidates a cached `--test-affected` result. Native tests always run.
+
+The selected module can supply pure Tower code to either interpreter.
+For a provider that calls system functions, see the
+[installed native test example](platform-modules.md#run-a-test-against-the-installed-file-provider).
 
 Import `library.testing` for source-located assertions. The condition runs once.
 A failed assertion stops execution at the start of the assertion in its owning

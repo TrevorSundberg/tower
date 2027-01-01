@@ -2793,9 +2793,16 @@ fn module_write_depfile(environment: ModuleEnvironment*, output: u8*, path: u8*,
     module_make_path(&text, output);
     module_require(bytes_append(&text, ":", 1));
     module_make_prerequisites(&text, environment.used.data, environment.used.length);
-    module_make_prerequisites(&text, environment.missing.data, environment.missing.length);
     module_make_prerequisites(&text, inputs, count);
     module_require(bytes_append(&text, "\n", 1));
+    // The editable compiler packages the files of the first rule. A build
+    // also watches failed import probes in case a nearer module appears.
+    if environment.missing.length != 0 {
+        module_make_path(&text, output);
+        module_require(bytes_append(&text, ":", 1));
+        module_make_prerequisites(&text, environment.missing.data, environment.missing.length);
+        module_require(bytes_append(&text, "\n", 1));
+    }
     // Make can rerun discovery after an optional companion or one of its
     // imports disappears, even when the previous depfile still names it.
     if discovery {

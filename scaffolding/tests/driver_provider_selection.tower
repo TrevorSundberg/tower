@@ -66,6 +66,62 @@ fn provider_shader_trial(compiler: u8*): void {
     }
 }
 
+fn provider_test_command(compiler: u8*, list: bool, api: u8*, fast: bool): i32 {
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    var words: u8*[11] = {compiler, list ? "--list-test-files" : "--test", "uses.tower", "--providers", "choices_test.tower",
+        "--api", api, "-o", "choices.list", "--depfile", "choices.d"};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    if !list { driver_argument(&args, "", "--test-affected"); driver_argument(&args, "", "."); }
+    if fast { driver_argument(&args, "", "--interpret-fast"); }
+    driver_check(args.ok, "provider test options");
+    return driver_test_capture(&args);
+}
+
+// Discovery and execution must agree even if an ordinary module shadows the
+// builtin and the catalog itself has the companion suffix.
+fn provider_test_suite(compiler: u8*): void {
+    var masks = "import library.provider_constraint; var desktop: u32 = ProviderLinuxX64Gnu | ProviderLinuxArm64Gnu | ProviderMacArm64 | ProviderMacX64 | ProviderWindowsX64Msvc | ProviderWindowsX64Gnu;\n";
+    provider_fixture("provider_desktop.tower", masks);
+    provider_fixture("choices.tower", "import tower;");
+    provider_fixture("choices_test.tower", "import library.provider_constraint; import provider_desktop; [provider_for(desktop)] struct alpha {} [provider_for(desktop)] struct beta {}");
+    provider_fixture("selected_provider.tower", "import tower; fn value(): i32 { return 9; }");
+    defer driver_platform_remove("selected_provider.tower");
+    provider_fixture("uses.tower", "import selected_provider; import library.testing; test() { assert(value() == 34); }");
+    provider_fixture("beta_test.tower", "import library.testing; test() { assert(true); }");
+    defer driver_platform_remove("beta_test.tower");
+
+    for (var i: usize = 0 .. 2) {
+        driver_check(provider_test_command(compiler, i == 0, "beta", false) == 0, "selected test provider");
+        driver_test_read("choices.list", "beta_test.tower", false);
+        driver_check(driver_test_depends("choices.d", "choices_test.tower") && driver_test_depends("choices.d", "provider_desktop.tower")
+            && driver_test_depends("choices.d", "beta.tower") && !driver_test_depends("choices.d", "alpha.tower")
+            && !driver_test_depends("choices.d", "selected_provider.tower"), "only the selected provider and its catalog");
+        if i == 0 {
+            driver_platform_remove("choices.d");
+            driver_check(driver_test_hard_link("provider_desktop.tower", "choices.d"), "second name of a catalog import");
+            driver_check(provider_test_command(compiler, true, "beta", false) == 1, "keep the catalog import");
+            driver_test_read("driver stderr.txt", "Choose an output path different from the input", false);
+            driver_test_read("choices.d", masks, true);
+            driver_platform_remove("choices.d");
+        }
+    }
+    driver_test_read("driver stderr.txt", "2 tests passed for ", false);
+    driver_check(provider_test_command(compiler, false, "beta", false) == 0, "unchanged selection");
+    driver_test_read("driver stderr.txt", "2 tests skipped for ", false);
+    // A whitespace change in an imported catalog module changes the inputs but not the binding.
+    driver_check(driver_write_file("provider_desktop.tower", masks, strlen(masks) - 1), "edit catalog import");
+    driver_check(provider_test_command(compiler, false, "beta", false) == 0, "changed catalog dependency");
+    driver_test_read("driver stderr.txt", "2 tests passed for ", false);
+    driver_check(provider_test_command(compiler, false, "beta", true) == 0, "fast provider tests");
+    driver_test_read("driver stderr.txt", "2 tests passed for ", false);
+    driver_check(provider_test_command(compiler, false, "alpha", true) == 1, "another provider changes the value");
+    driver_test_read("driver stderr.txt", "uses.tower:1:", false);
+    driver_test_read("driver stderr.txt", "Assertion failed", false);
+    driver_platform_remove("choices_test.tower");
+    driver_check(provider_test_command(compiler, true, "beta", false) == 1, "missing catalog");
+    driver_test_read("driver stderr.txt", "Cannot read --providers catalog: choices_test.tower", false);
+}
+
 fn driver_test_provider_selection(compiler: u8*): void {
     provider_reused_stage();
     provider_shader_trial(compiler);
@@ -98,6 +154,7 @@ fn driver_test_provider_selection(compiler: u8*): void {
     provider_trial(compiler, linux, "beta", false, null);
     driver_test_read("provider.ll", "ret i32 34", false);
     driver_test_read("provider.d", "beta.tower", false);
+    provider_test_suite(compiler);
     provider_fixture("provider_app.tower", "import tower; export fn query(): i32 { return 51; }");
     provider_trial(compiler, linux, "beta", false, "Import selected_provider");
     provider_fixture("provider_masks.tower", "import library.provider_constraint; var first: u32 = 0; var second: u32 = ProviderLinuxX64Gnu;");

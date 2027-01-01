@@ -47,13 +47,15 @@ test. The first such statement determines the test's position among explicit
 scope. A helper-only file adds zero tests.
 
 
-On Linux GNU and on Windows x64, `--test-native-runtime OBJECT` selects native
+On Linux GNU, Windows x64 and macOS, `--test-native-runtime OBJECT` selects native
 execution for the same declarations. The check builds that object as
 `core/native-test.o`, and `native_tests` in
 [`check/build.tower`](../check/build.tower) writes the whole command. In a CMake
 build on Linux it is `guest-native-test.o` of the target `tower-guest-native-test`.
 Supply native dependencies with the usual `--link` arguments, including an
-allocator when the program requires one.
+allocator when the program requires one. Use `--providers` for dependencies
+that import `selected_provider`. In a [native download](../../docs/platform-modules.md#run-a-test-against-the-installed-file-provider)
+the test runtime and allocator live under `share/tower/test/`.
 Only pass trusted native inputs. The driver lowers the selected program once
 and runs the linked executable as a child. Guest stdout and stderr remain
 available. The child writes its result to a private file of the driver: on Linux
@@ -176,6 +178,20 @@ Discovery freezes both files and tracks them with the declaration. The native
 reader requires regular sibling files and rejects leaf symlinks. A registered
 project supplies the same three kinds of input under their exact keys.
 The child resolves imports from the selected graph's frozen inputs.
+
+The [loan checks](loans/invalid_test.tower) cover two compiler generations.
+The pinned Linux compiler places four errors immediately after the opening
+brace and runs the file without options in the CMake contract suite.
+The current compiler reports the statement itself. Both paths require
+an exact offset, line, column and diagnostic. To reproduce
+[the native check](../check/area_stronghold.tower) from the checkout, run
+
+```sh
+tower --test scaffolding/tests/loans/invalid_test.tower --test-details --jobs 1 \
+  --define invalid_test.StatementPositions=true \
+  --bedrock scaffolding/bedrock.tower --foundation scaffolding/foundation.tower
+```
+
 A successful compile returns an empty `FixtureDiagnostic`. A rejected compile
 returns the source map's file identity, zero-based byte offset, one-based
 line and column, and the compiler's counted diagnostic bytes including any

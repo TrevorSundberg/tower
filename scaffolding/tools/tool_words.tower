@@ -60,6 +60,12 @@ fn tool_shell_words(data: u8*, length: usize, out: vector(ByteBuffer)*): bool {
 // $$ is one literal dollar and backslash-newline separates continued words.
 // The target is discarded; dependencies preserve lexical path identity.
 fn tool_depfile_words(data: u8*, length: usize, out: vector(ByteBuffer)*): bool {
+    return tool_depfile_parse(data, length, out, false);
+}
+
+// A single Tower object can have a second rule for places where an import
+// found no file. Its target has the same spelling, including Make escapes.
+fn tool_depfile_parse(data: u8*, length: usize, out: vector(ByteBuffer)*, sources_only: bool): bool {
     if data == null && length != 0 { return false; }
     var at: usize = 0; var separated = false;
     while at < length {
@@ -69,11 +75,17 @@ fn tool_depfile_words(data: u8*, length: usize, out: vector(ByteBuffer)*): bool 
         if byte == *":" { separated = true; break; }
     }
     if !separated { return false; }
+    var target_length = at;
     var next: vector(ByteBuffer) = default; var word: ByteBuffer = default;
     defer tool_words_close(&next); defer bytes_dispose(&word);
     while at < length {
         var byte = data[at++];
         if byte == 0 { return false; }
+        if sources_only && byte == b'\n' && at < length {
+            if length - at < target_length { return false; }
+            for (var i: usize = 0 .. target_length) { if data[i] != data[at + i] { return false; } }
+            break;
+        }
         if byte == *"#" {
             while at < length && data[at] != *"\n" { if data[at++] == 0 { return false; } }
             byte = *" ";

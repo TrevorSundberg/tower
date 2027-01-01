@@ -3,6 +3,7 @@ import library.program;
 import library.file_system;
 import library.bytes;
 import library.bytes_types;
+import library.testing;
 
 // Replace the whole file even when the data contains a zero byte.
 var data: u8[3] = {40, 0, 2};
@@ -12,3 +13,11 @@ if file_read_all("numbers.bin", 3, &result) != 0 || result.length != 3 || result
 print(convert(u32, result.data[0]) + convert(u32, result.data[2]));
 bytes_dispose(&result);
 program_exit(0);
+
+// A native test sees the file from the ordinary run. The script itself must not run again.
+test() {
+    var saved: ByteBuffer = default;
+    defer bytes_dispose(&saved);
+    assert(file_read_all("numbers.bin", 3, &saved) == 0);
+    assert(saved.length == 3 && saved.data[0] == 40 && saved.data[1] == 0 && saved.data[2] == 2);
+}

@@ -92,6 +92,7 @@ fn release_system(check: Check*, system: ReleaseSystem): void {
     set(check, "llvm-place", windows ? "{llvm-library}" : "lib/{llvm-library}");
     system_values(check);
     system_libraries(check);
+    if !system.often { native_test_runtime(check); }
     compiler_libraries(check);
     compiler_program(check);
     release_folder(check, system);
@@ -196,9 +197,10 @@ fn release_folder(check: Check*, system: ReleaseSystem): void {
     line.text(" lib/version.txt= {repo}/distribution/VERSION lib/built-from.txt= {build}/{to}/built-from.txt LICENSE= {repo}/LICENSE");
     line.text(" toolchain.json= {build}/{to}/toolchain.json");
     language_folder(check, &line, "share/tower= {build}/compiler/share/tower", "");
-    // No ordinary step uses these three, so the folder of every check does without them.
+    // Keep the extra files in the distributed kits only.
     if !system.often {
         line.text(" share/tower= {build}/compiler/tool-providers");
+        line.text(" share/tower/test/native-test.o= {build}/{to}/core/native-test.o share/tower/test/memory.a= {build}/{to}/core/memory.a");
         if dynamic_runtime(check, "{to}/reload") { line.text(" share/tower= {build}/{to}/reload"); }
         notices_for(check, "{to}/notices.txt", libraries);
         line.text(" THIRD-PARTY-NOTICES.txt= {build}/{notices}");

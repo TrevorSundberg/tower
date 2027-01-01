@@ -3,6 +3,7 @@ import driver_types;
 import driver_test_affected;
 import .compiler.test_file_rule;
 import driver_request;
+import driver_providers;
 import driver_support;
 import driver_paths;
 import driver_format;
@@ -53,8 +54,8 @@ fn driver_test_watch_directory(directories: DriverArguments*, candidate: vector(
 }
 
 fn driver_test_output_safe(options: DriverOptions*, path: u8*): bool {
-    return (options.output[0] == 0 || driver_output_safe(path, options.output))
-        && (options.depfile[0] == 0 || driver_output_safe(path, options.depfile));
+    return (options.output[0] == 0 || (driver_output_safe(path, options.output) && driver_cli_input_safe(path, options.output)))
+        && (options.depfile[0] == 0 || (driver_output_safe(path, options.depfile) && driver_cli_input_safe(path, options.depfile)));
 }
 
 // The modules of the compiler itself come without tests, and nobody adds one there.
@@ -141,6 +142,14 @@ fn driver_test_inventory(request: DriverRequest*): i32 {
     request.tests.open_sibling = driver_open_fixture_sibling;
     if !frontend_module_discover_tests(root, &request.tests, bits(void*, &probe), driver_test_probe, &companions) {
         driver_report(frontend_module_error(root), 0, input.data, input.length, entry, request.modules); return 1;
+    }
+    if options.providers != null {
+        if !driver_provider_loaded(request) { return 1; }
+        foreach (var path in &request.provider_inputs.values) {
+            if !driver_test_output_safe(options, path) { return 1; }
+            driver_argument(&directories, "", path);
+        }
+        foreach (var path in &request.provider_missing.values) { driver_argument(&directories, "", path); }
     }
     if options.output[0] != 0 {
         for (var i: usize = 0; i < frontend_module_count(root); i++) {

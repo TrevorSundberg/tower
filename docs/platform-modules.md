@@ -28,11 +28,12 @@ Build the window example from the repository root with a native compiler.
 tower example.tower --providers scaffolding/host/targets.tower -o example
 ```
 
-`library/program.tower` is the only module that imports `selected_provider`, and
+`library/program.tower` imports `selected_provider`, and
 [targets.tower](../scaffolding/host/targets.tower) binds that name to
 `host/target_NAME.tower` for the target. Import a contract from `library`, never a
-file from `host`. `tower --test` takes no provider catalog, so code that calls a
-backend is checked by a program instead of a `test()` block.
+file from `host`. Supply the same catalog to `--test` and `--list-test-files`
+when a test imports `library.program`. The selected module belongs to the
+test program. Provider declarations in the catalog stay in the compiler.
 
 The interfaces have to fit a page. A program gives a frame callback and never holds
 the main thread. Files can finish loading in a later frame, the device pulls the
@@ -128,6 +129,23 @@ On Windows, use `./tower/tower.exe` and run `./hosted.exe`. No Windows SDK
 is needed. From a checkout, give the native compiler the same catalog name
 under `scaffolding/host/` instead. Both catalogs include child processes,
 so omit `--process`.
+
+### Run a test against the installed file provider
+
+After running the file tool above, check its output in a separate process.
+The `test()` in [hosted.tower](../distribution/checks/hosted.tower) reads
+`numbers.bin` and checks all three bytes. It leaves the file in place.
+In the native kit, `test/native-test.o` reports completion and assertion
+locations to the compiler. `test/memory.a` supplies allocation support.
+
+```sh
+./tower/tower --test hosted.tower --providers tower/share/tower/host/tool_targets.tower --test-native-runtime tower/share/tower/test/native-test.o --link tower/share/tower/test/memory.a
+```
+
+Use the catalog for the computer running the tests from the table above.
+The compiler reports `1 test passed` on stderr. The interpreters can run
+pure Tower providers. A provider calling the operating system needs the
+native test runtime when the interpreter lacks a binding for that call.
 
 ## Files
 
