@@ -1,4 +1,5 @@
 import tower;
+import library.byte_span;
 import library.text_builder;
 import build;
 import steps;
@@ -139,10 +140,21 @@ fn small_programs(check: Check*): void {
     set(check, "oracle", "{scaffolding}/tests/temporal_oracles/worked_examples");
     interpreted(check, "execution/worked examples, every step", "{oracle}.tower", "--interpret", {prints_file: "{oracle}.expected", ..default});
     interpreted(check, "execution/worked examples, fast", "{oracle}.tower", "--interpret-fast", {prints_file: "{oracle}.expected", ..default});
+    step(check, {name: "execution/float-choices-plain.towerbc", makes: "execution/float-choices-plain.towerbc", depfile: "{build}/execution/float-choices-plain.d",
+        run: "{tower} {selector} --jobs 1 --foundation {scaffolding}/foundation.tower --emit bytecode --no-optimize --backend tower -o {build}/execution/float-choices-plain.towerbc --depfile {build}/execution/float-choices-plain.d", ..default});
+    step(check, {name: "execution/float choices from a package, without LLVM", run: "{tower} {build}/execution/float-choices-plain.towerbc --jobs 1", input: "402", prints: "42", ..default});
+    bit_operations(check);
+    own_backend(check);
     unwritten(check, "optimized", "");
     unwritten(check, "not optimized", " --no-optimize");
 }
+// "--interpret-fast" gives two rows: one with the bytecode that comes back from LLVM, and one with
+// what Tower writes itself.
 fn interpreted(check: Check*, name: u8*, source: u8*, mode: u8*, row: Step): void {
+    if span_equal(mode, "--interpret-fast") {
+        var plain: TextBuilder = default; defer plain.dispose();
+        interpreted(check, line_text(plain.text(name).text(", without LLVM")), source, "--interpret-fast --no-optimize --backend tower", row);
+    }
     // {build}/reads/{reading}.d is the list of files that the step reads.
     set_file_name(check, "reading", name);
     var line: TextBuilder = default; defer line.dispose();
@@ -153,6 +165,39 @@ fn interpreted(check: Check*, name: u8*, source: u8*, mode: u8*, row: Step): voi
     row.depfile = "{build}/reads/{reading}.d";
     step(check, row);
 }
+// LLVM finds operations on bits, and sums of more than 64 bits, in ordinary loops and masks. Every
+// way to run a program has to do them, and with the same results.
+fn bit_operations(check: Check*): void {
+    var ways: u8*[2] = {"--interpret", "--interpret-fast"};
+    foreach (var way in &ways) {
+        set(check, "way", way[11] == 0 ? "every step" : "fast");
+        interpreted(check, "execution/bit operations, {way}", "{scaffolding}/tests/bit_operations.tower", way, {prints_file: "{scaffolding}/tests/bit_operations.expected", ..default});
+        interpreted(check, "execution/a packed text, {way}", "{scaffolding}/tests/packed_text.tower", way, {prints: "91\ntrue\ntrue\ntrue", ..default});
+    }
+    interpreted(check, "execution/bit operations, fast without optimizing", "{scaffolding}/tests/bit_operations.tower", "--interpret-fast --no-optimize",
+        {prints_file: "{scaffolding}/tests/bit_operations.expected", ..default});
+    step(check, {name: "execution/bit-operations (program)", makes: "execution/bit-operations{exe}", depfile: "{build}/execution/bit-operations.d",
+        run: "{tower} {scaffolding}/tests/bit_operations.tower --jobs 1 --foundation {scaffolding}/foundation.tower --cc {clang} -o {build}/execution/bit-operations{exe} --depfile {build}/execution/bit-operations.d", ..default});
+    step(check, {name: "execution/bit operations, machine code", run: "{build}/execution/bit-operations{exe}", prints_file: "{scaffolding}/tests/bit_operations.expected", ..default});
+}
+
+// Tower's own backend writes bytecode so far, and doesn't optimize it. It says so.
+fn own_backend(check: Check*): void {
+    var only = "--backend tower makes bytecode only. Use it with --emit bytecode or --interpret-fast";
+    refused_backend(check, "unknown one", "--interpret-fast --backend other", "Expected --backend llvm or tower, got: other");
+    refused_backend(check, "not every step", "--interpret --no-optimize --backend tower", only);
+    refused_backend(check, "no machine code", "--emit object --no-optimize --backend tower -o none.o", only);
+    refused_backend(check, "no text of LLVM", "--interpret-fast --no-optimize --backend tower --optimized-ir none.ll", only);
+    refused_backend(check, "not optimized", "--interpret-fast --backend tower",
+        "--backend tower doesn't optimize yet. Add --no-optimize or use --backend llvm.");
+}
+fn refused_backend(check: Check*, name: u8*, options: u8*, shows: u8*): void {
+    set(check, "how", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/distribution_program.tower --jobs 1 --foundation {scaffolding}/foundation.tower ").text(options);
+    step(check, {name: "execution/own backend: {how}", run: line_text(&line), status: 1, shows: shows, ..default});
+}
+
 // Reading a module's variable before its first write gives zero.
 fn unwritten(check: Check*, name: u8*, options: u8*): void {
     set(check, "how", name);
@@ -178,6 +223,7 @@ fn package_checks(check: Check*): void {
     package_check(check, "interpret", "{sources}program.tower --interpret", {prints: "42", ..default});
     package_check(check, "foreign names, interpreted", "{sources}foreign.tower --interpret --jobs 1", {prints: "42", ..default});
     package_check(check, "foreign names, interpreted fast", "{sources}foreign.tower --interpret-fast --jobs 1", {prints: "42", ..default});
+    package_check(check, "foreign names, without LLVM", "{sources}foreign.tower --interpret-fast --no-optimize --backend tower --jobs 1", {prints: "42", ..default});
     // The same bytes each time.
     var times: u8*[3] = {"0", "1", "2"};
     foreach (var time in &times) {

@@ -1,0 +1,21 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.deflate;
+import library.inflate;
+
+// Packs a text and unpacks it again. Both turn groups of bits around, which LLVM makes one operation.
+var text = "A text that says the same again and again, and again and again, and then: 0123456789 äöü";
+var size: usize = 0;
+while text[size] != 0 { size++; }
+var packed: ByteBuffer = default;
+if !deflate_best(text, size, &packed) { trap("Cannot pack the text", 0); }
+var room: u8[200] = default;
+var result = inflate_span(packed.data, packed.length, &room[0], sizeof(room));
+print(size);
+print(packed.length < size);
+print(result.produced == size && result.consumed == packed.length);
+var same = true;
+for (var i: usize = 0; i < size; i++) { same = same && room[i] == text[i]; }
+print(same);
+bytes_dispose(&packed);

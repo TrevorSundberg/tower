@@ -100,7 +100,8 @@ export fn backend_import_fixture_overflow_calls(b: Backend*): usize {
         while block != null {
             var instruction = LLVMGetFirstInstruction(block);
             while instruction != null {
-                if bi_multiply_overflow_call(instruction) { count++; }
+                var call: BackendOverflow;
+                if bi_overflow_call(instruction, &call) && call.op == OMul && !call.signed { count++; }
                 instruction = LLVMGetNextInstruction(instruction);
             }
             block = LLVMGetNextBasicBlock(block);

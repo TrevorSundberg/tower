@@ -350,6 +350,7 @@ fn set_text(check: Check*, name: u8*, text: u8*): void {
     set(check, name, line_text(&line));
 }
 
+struct LiveMode { name: u8*; options: u8*; }
 // A source file while somebody edits it. A history mirrors each edit, and both interpreters
 // run what the file then says.
 fn live_edits(check: Check*): void {
@@ -357,15 +358,18 @@ fn live_edits(check: Check*): void {
     step(check, {name: "temporal/live edits", run: "{build}/temporal/live-edits-at-once{exe}", shows: "\nunchanged\t14\t0\t0\timport tower; print(2 + 3 * 4);", ..default});
     var revisions: LiveEdits;
     live_revisions(&revisions);
-    var modes: u8*[2] = {"interpret", "interpret-fast"};
+    var modes: LiveMode[3] = {{"interpret", "--interpret"}, {"interpret-fast", "--interpret-fast"},
+        {"without LLVM", "--interpret-fast --no-optimize --backend tower"}};
     foreach (var &revision in &revisions) {
         set(check, "revision", revision.name);
         set_text(check, "text", revision.source);
         step(check, {name: "temporal/live-edits/{revision}.tower", makes: "temporal/live-edits/{revision}.tower",
             run: "{check} do write {build}/temporal/live-edits/{revision}.tower {text}", ..default});
-        foreach (var mode in &modes) {
-            set(check, "mode", mode);
-            var row: Step = {name: "temporal/live edit {revision}, {mode}", run: "{tower} {build}/temporal/live-edits/{revision}.tower --jobs 1 --{mode}", ..default};
+        foreach (var &mode in &modes) {
+            set(check, "mode", mode.name);
+            var line: TextBuilder = default; defer line.dispose();
+            line.text("{tower} {build}/temporal/live-edits/{revision}.tower --jobs 1 ").text(mode.options);
+            var row: Step = {name: "temporal/live edit {revision}, {mode}", run: line_text(&line), ..default};
             if revision.wanted[0] == b'e' { row.status = 1; row.shows = "{revision}.tower:1:"; } else { row.prints = revision.wanted; }
             step(check, row);
         }

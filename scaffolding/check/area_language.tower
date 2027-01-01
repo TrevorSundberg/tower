@@ -1,6 +1,7 @@
 import tower;
 import library.text_builder;
 import library.vector;
+import area_execution;
 import build;
 import steps;
 
@@ -167,7 +168,6 @@ fn printed_values(check: Check*): void {
         "text_equality", "method_calls", "number_literals", "array_copies"};
     foreach (var name in &names) {
         set(check, "example", name);
-        step(check, {name: "language/{example}", prints_file: "{scaffolding}/tests/{example}.expected", depfile: "{build}/language/{example}.d",
-            run: "{tower} {scaffolding}/tests/{example}.tower --jobs 1 --foundation {scaffolding}/foundation.tower --interpret-fast --depfile {build}/language/{example}.d", ..default});
+        interpreted(check, "language/{example}", "{scaffolding}/tests/{example}.tower", "--interpret-fast", {prints_file: "{scaffolding}/tests/{example}.expected", ..default});
     }
 }
