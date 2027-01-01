@@ -239,15 +239,20 @@ fn ahead_extends(value: SyntaxSession*, last: FrontendRevision*, next: FrontendR
 
 // The grammar of a table for this revision: with Bedrock's rules, and without the ones that wait
 // for a missing rule. Null when a table would report an error.
-fn ahead_ready(value: SyntaxSession*, candidate: FrontendRevision*, kind: void*): FrontendRevision* {
+fn ahead_ready(value: SyntaxSession*, candidate: FrontendRevision*, construct: void*, kind: void*): FrontendRevision* {
     var diagnostic: SyntaxVersionDiagnostic = default;
     defer syntax_version_diagnostic_dispose(&diagnostic);
+    // Most declarations only add to the grammar, and a look at them is enough.
+    var last = value.ahead.ready;
+    if syntax_validate_added(&value.ahead.validated, last.rules.data, last.rules.length, last.tokens.data, last.tokens.length, construct, kind) {
+        return syntax_revision_declare_result(last, construct, kind, &diagnostic.text, &diagnostic.resource_error);
+    }
     var definitions = syntax_revision_overlay_result(value.pins.bedrock, candidate.rules.data, candidate.rules.length,
         candidate.tokens.data, candidate.tokens.length, kind, &diagnostic.resource_error);
     if definitions == null { return null; }
     defer frontend_revision_release(definitions);
     var pending: SyntaxPendingRevision* = null;
-    var ready = syntax_version_validate(definitions, kind, &diagnostic, &pending);
+    var ready = syntax_version_validate(definitions, kind, &diagnostic, &pending, &value.ahead.validated);
     syntax_pending_destroy(pending);
     return ready;
 }
@@ -311,7 +316,7 @@ fn ahead_take(value: SyntaxSession*, item: SyntaxAheadItem*): bool {
     var candidate = syntax_revision_declare_result(value.pins.grammar, construct, kind, &error, &resource_error);
     if candidate == null { return false; }
     defer frontend_revision_release(candidate);
-    var ready = ahead_ready(value, candidate, kind);
+    var ready = ahead_ready(value, candidate, construct, kind);
     if ready == null { return false; }
     defer frontend_revision_release(ready);
     if !ahead_extends(value, ahead.ready, ready, kind) || !ahead.items.push(*item) { return false; }
@@ -567,9 +572,6 @@ fn syntax_ahead(value: SyntaxSession*, structures: ParserStructureCache*): bool 
     var ahead = &value.ahead;
     if value.error.length != 0 || value.resource_error != WorkBudgetError.None || value.cursor < ahead.resume
         || !value.declaration && !value.declarations_only { return false; }
-    // A limited budget has to keep room for the next grammar, so it also gets every table.
-    var budget = compiler_world_work_budget(value.inputs.world);
-    if budget != null && budget.bytes != maxof(usize) { return false; }
     syntax_session_skip(value, &value.cursor, &value.highlights);
     if value.cursor != value.source_length && syntax_session_declaration(value, value.cursor) {
         var place = ahead_place(value);
@@ -577,6 +579,7 @@ fn syntax_ahead(value: SyntaxSession*, structures: ParserStructureCache*): bool 
             ahead.start = place;
             syntax_session_pin_revision(&ahead.grammar, value.pins.grammar);
             syntax_session_pin_revision(&ahead.ready, value.pins.version.grammar);
+            ahead.validated.complete = false;
         }
         var item: SyntaxAheadItem = default;
         if ahead_take(value, &item) { return true; }

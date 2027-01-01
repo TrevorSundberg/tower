@@ -1,5 +1,6 @@
 import tower;
 import library.testing;
+import replacement_text;
 import .library.vector;
 import .library.work_budget;
 import .compiler.component_kinds;
@@ -14,6 +15,8 @@ import .compiler.syntax_version_types;
 // Each text here is read twice, once like that and once with a table for every declaration.
 // Both have to end with the same document, the same table, the same highlights and the same
 // error at the same place. The number of tables is counted, not the time.
+// A third reader makes a table for each replacement, and the others make one for all of them:
+// compiler/syntax_template_build.tower. It also has a limit for its memory, which changes nothing.
 
 extern fn compiler_world_create_result(lanes: usize, budget: WorkBudget*, world: void**): WorkBudgetError;
 extern fn compiler_world_dispose(world: void*): bool;
@@ -44,32 +47,41 @@ struct Reading {
     modules: void*;
     session: SyntaxSession*;
     text: FormatResult;
+    replacements: vector(u8);
+    replaced: usize;
     builds: usize;
+    tables: usize; // with the ones for replacements
 }
 
 fn reading_event(context: void*, phase: GrammarPhase, entering: bool, rules: usize, tokens: usize): void {
-    if phase == GrammarPhase.Build && entering { *bits(usize*, context) += 1; }
+    var value = bits(Reading*, context);
+    if phase == GrammarPhase.Build && entering { value.builds++; }
+    if phase == GrammarPhase.Table && entering { value.tables++; }
 }
 
-fn reading_open(value: Reading*, text: u8*, ahead: bool): void {
+fn reading_open(value: Reading*, text: u8*, ahead: bool, bytes: usize, separate: bool): void {
     *value = default;
-    assert(work_budget_init(&value.budget, 1, maxof(usize), 1), "Budget for a reader");
+    assert(work_budget_init(&value.budget, 1, bytes, 1), "Budget for a reader");
     assert(compiler_world_create_result(1, &value.budget, &value.world) == WorkBudgetError.None, "World for a reader");
     value.modules = frontend_modules_create();
     assert(frontend_modules_bind_world(value.modules, value.world), "Environment for a reader");
     value.session = syntax_session_open(value.world, value.modules, text, null, 0);
     assert(value.session != null, "Session for a reader");
-    compiler_world_grammar(value.world).observer = {context: bits(void*, &value.builds), event: reading_event};
+    compiler_world_grammar(value.world).observer = {context: bits(void*, value), event: reading_event};
+    compiler_world_grammar(value.world).separate_tables = separate;
     if ahead { syntax_read_import(bits(void*, value.session)); }
     else { loop { var root = syntax_next(bits(void*, value.session)); if root == null { break; } entity_release(root); } }
     compiler_world_grammar(value.world).observer = default;
     format_entity(&value.text, value.session.inputs.document, compiler_world_type(value.world, CompilerSyntax), null,
         compiler_world_type(value.world, CompilerParserMatch));
     assert(!value.text.failed && value.text.text.push(0), "Text of the document");
+    value.replaced = replacement_text(&value.replacements, value.session.pins.version);
+    assert(value.replacements.push(0), "Text of the replacements");
 }
 
 fn reading_close(value: Reading*): void {
     format_dispose(&value.text);
+    value.replacements.dispose();
     syntax_destroy(bits(void*, value.session));
     frontend_modules_destroy(value.modules);
     assert(frontend_world_clear(value.world) && compiler_world_dispose(value.world), "Everything of the reader is given back");
@@ -80,12 +92,27 @@ fn reading_items(value: Reading*): vector(void*)* {
     return &bits(SyntaxNode*, compiler_node_get(value.session.inputs.document, CompilerSyntax)).items;
 }
 
+// The same text with a table for each replacement, and with a limit for the memory that is never reached.
+fn read_separate(one: Reading*, text: u8*, builds: usize): void {
+    var value: Reading;
+    reading_open(&value, text, true, convert(usize, 1) << 40, true);
+    defer reading_close(&value);
+    var a = one.session;
+    var b = value.session;
+    assert(strcmp(syntax_get_error(bits(void*, a)), syntax_get_error(bits(void*, b))) == 0 && a.error_offset == b.error_offset
+        && a.error_length == b.error_length && a.cursor == b.cursor, "The same error with separate tables");
+    assert(strcmp(one.text.text.data, value.text.text.data) == 0, "The same document with separate tables");
+    assert(value.builds == builds, "A limit for the memory does not ask for more tables");
+    if one.replaced != value.replaced || strcmp(one.replacements.data, value.replacements.data) != 0 { puts(one.replacements.data); puts(value.replacements.data); }
+    assert(one.replaced == value.replaced && strcmp(one.replacements.data, value.replacements.data) == 0, "The same replacements from tables of their own");
+}
+
 // `builds` is the number of tables after the one that every file starts with. `error` is a part of
 // the message, or null for a text without one.
 fn read_twice(text: u8*, builds: usize, error: u8*): void {
     var one: Reading; var two: Reading;
-    reading_open(&one, text, false);
-    reading_open(&two, text, true);
+    reading_open(&one, text, false, maxof(usize), false);
+    reading_open(&two, text, true, maxof(usize), false);
     defer { reading_close(&one); reading_close(&two); }
     var a = one.session;
     var b = two.session;
@@ -119,9 +146,23 @@ fn read_twice(text: u8*, builds: usize, error: u8*): void {
     var y = bits(ParserHostTable*, b.pins.version.table);
     assert(x.states.length == y.states.length, "The same table");
     for (var i = 0 .. x.states.length) { assert(x.states.data[i].contexts.length == y.states.data[i].contexts.length, "The same states"); }
+    assert(one.replaced == two.replaced && strcmp(one.replacements.data, two.replacements.data) == 0, "The same replacements");
     assert(b.ahead.items.length == 0 && b.ahead.tokens.length == 0 && b.ahead.grammar == null && b.ahead.ready == null, "Nothing waits at the end");
     if two.builds != builds { puts(two.builds < builds ? "Too few tables" : "Too many tables"); puts(text); }
     assert(two.builds == builds, "The number of tables");
+    read_separate(&one, text, builds);
+}
+
+// How many tables a text needs, with the ones that read the texts of its replacements.
+fn read_tables(text: u8*, tables: usize): void {
+    var value: Reading;
+    reading_open(&value, text, true, maxof(usize), false);
+    defer reading_close(&value);
+    var message = syntax_get_error(bits(void*, value.session));
+    if message[0] != 0 { puts(message); }
+    assert(message[0] == 0, "The text has no error");
+    if value.tables != tables { puts(value.tables < tables ? "Too few tables" : "Too many tables"); puts(text); }
+    assert(value.tables == tables, "The number of tables with the ones for replacements");
 }
 
 // Declarations that only add to the grammar need one table together.
@@ -176,6 +217,8 @@ test() {
     read_twice("token Odd = /[a-z]\\{/;\nparse Statement = 'a' ';' | 'a' Odd '}' ';';\nparse Statement |= 'b' ';' => replace { a x{ }; };\nb;\n", 4, "Expected");
     // Behind the semicolon the new grammar looks for one more word.
     read_twice("parse Statement = 'a' ';';\nparse GrammarDeclaration |= $attributes:Attributes 'parse' $name:Identifier $op:GrammarAssignment $alternatives:GrammarAlternatives $replacement:GrammarReplacement ';' 'also';\nparse Statement |= 'b' ';';\na; b;\n", 4, null);
+    // A later word is a keyword here, and was a name for the table that has read the declaration.
+    read_twice("parse Statement = 'a' ';';\nparse rule = 'x';\nparse GrammarDeclaration |= $attributes:Attributes 'rule' $name:Identifier $op:GrammarAssignment $alternatives:GrammarAlternatives $replacement:GrammarReplacement ';';\nparse Statement |= 'b' rule ';';\nrule Extra = 'e';\na; b x;\n", 4, "Unexpected 'rule'");
 }
 
 // A replacement has to be possible with the grammar of its place.
@@ -184,6 +227,16 @@ test() {
     read_twice("parse Statement = 'a' ';';\nparse Statement |= 'b' ';' => replace { c; };\nparse Statement |= 'c' ';';\nb;\n", 3, "Expected");
     read_twice("parse Item = 'x' ';';\nparse Statement = 'q' Item | 'a' ';';\nparse Item |= 'y' ';' => replace { a; };\nparse Statement |= Item;\ny;\n", 4, "Expected");
     read_twice("parse Item = 'x';\nparse Left = Item | 'l' 'l';\nparse Right = Item | 'l' 'l';\nparse Statement = 'a' Left ';' | 'b' Right ';';\nparse Item |= 'y' => replace { l l };\nparse Left |= 'm';\na y;\n", 6, "Ambiguous replacement destination for Item");
+    // Its place is where a statement can first use it.
+    read_twice("parse Extra = 'x';\nparse GrammarSuffix |= Extra;\nparse Extra |= 'y' => replace { z };\nparse Extra |= 'z';\nparse Statement = 'a' ';';\nparse Statement |= Extra ';';\na; y;\n", 1, null);
+    read_twice("parse Extra = 'x';\nparse Statement = 'a' ';';\nparse Extra |= 'y' => replace { x };\nparse Extra |= 'w' Missing;\nparse Extra |= 'v' => replace { y };\nparse Missing = 'm';\nparse Statement |= Extra ';';\nparse Statement |= 'b' ';' => replace { v; };\nparse Extra = 'x' | 'y' => replace { x };\na; b;\n", 4, "is not a valid Statement");
+}
+
+// In these replacements a smaller grammar finds a longer token, or a blank that belongs to one,
+// because one of its states stands for several of the last table.
+test() {
+    read_twice("parse Item = 'x' | 'x' 'y';\n[contextual(Identifier)] token Later = /later/;\nparse Statement = 'p' Item Identifier ';' | 'q' Item Later ';';\nparse Statement |= 'b' ';' => replace { p x later; };\nparse Statement |= 'p' 'x' 'z' ';';\nb;\n", 5, "is not a valid Statement");
+    read_twice("parse Item = 'x' | 'x' 'y';\n[contextual] token Gap = /[ ]+z/;\nparse Statement = 'p' Item 'z' ';' | 'q' Item Gap ';';\nparse Statement |= 'b' ';' => replace { p x z; };\nparse Statement |= 'p' 'x' 'k' ';';\nb;\n", 5, "is not a valid Statement");
 }
 
 // Alternatives do not get older when `=` says a rule again. In the first text `two` comes too late
@@ -206,4 +259,62 @@ test() {
     var formulas = "parse Value = 'n';\n[precedence(10, left)] parse Value |= $left:Value '+' $right:Value;\nparse Statement = Value ';';\nparse Statement |= 'twice' ';' => replace { n + n + n; };\ntwice;\n";
     read_twice(formulas, 1, null);
     read_twice("parse Value = 'n';\n[precedence(10, left)] parse Value |= $left:Value '+' $right:Value;\nparse Statement = Value ';';\nparse Statement |= 'twice' ';' => replace { n + n + n; };\nparse Statement |= 'z' ';';\ntwice; z;\n", 6, null);
+}
+
+// One table reads the texts of all replacements, however many there are. Only a text in which
+// priorities decide gets one of its own, because a smaller grammar could read it in another way.
+test() {
+    read_tables("parse Item = 'x' | 'y' Item;\nparse Statement = 'a' Item ';' | 'f' $items:Item* ';';\na x;\n", 1);
+    read_tables("parse Item = 'x' | 'y' Item;\nparse Statement = 'a' Item ';' | 'f' $items:Item* ';';\nparse Statement |= 'b' $item:Item ';' => replace { a $item; };\nb x;\n", 2);
+    var many = "parse Item = 'x' | 'y' Item;\nparse Statement = 'a' Item ';' | 'f' $items:Item* ';';\nparse Statement |= 'b' $item:Item ';' => replace { a $item; };\nparse Statement |= 'c' $items:Item* ';' => replace { f $items; };\nparse Statement |= 'd' $item:Item $items:Item* ';' => replace { f $items $item $item; };\nparse Item |= 'z' => replace { y x };\nb x; c x x; d x z; a z;\n";
+    read_tables(many, 2);
+    read_twice(many, 1, null);
+    read_tables("parse Value = 'n';\n[precedence(10, left)] parse Value |= $left:Value '+' $right:Value;\nparse Statement = Value ';';\nparse Statement |= 'twice' ';' => replace { n + n; };\nparse Statement |= 'thrice' ';' => replace { n + n + n; };\ntwice; thrice;\n", 3);
+}
+
+// The body of a replacement ends in another place for a grammar on the way, because that grammar
+// knows a longer token. Bedrock's rules for a body take any token, so this needs rules of our own.
+test() {
+    read_twice("parse Item = 'i';\nparse Statement = 'a' ';' | Item ';';\nparse GrammarTemplateItem = GrammarTemplateBlock | Identifier | ';' | '>' | '.' | '<' '{' '>' | '<' '}' '>';\na;\nparse First = 'f';\nparse GrammarTemplateItem |= '.<';\nparse Item |= '.<' '{' '>' 'x' '<' '}' '>';\nparse Item |= 'c' => replace { .<{> x<}> };\nparse Last = 'l';\na;\n", 6, "Unexpected 'parse'. Expected Identifier");
+    read_twice("parse Item = 'i';\nparse Statement = 'a' ';' | Item ';';\nparse MineItem = MineBlock | Identifier | ';' | '>' | '.' | '<' '{' '>' | '<' '}' '>';\nparse MineItems = MineItems MineItem | ;\nparse MineBlock = '{' MineItems '}';\nparse Mine = '{' MineItems '}';\nparse GrammarReplacement = | '=>' 'replace' $body:Mine | '=>' $kind:GrammarCheckKeyword $body:GrammarTemplate;\na;\nparse First = 'f';\nparse MineItem |= '.<';\nparse Item |= '.<' '{' '>' 'x' '<' '}' '>';\nparse Item |= 'c' => replace { .<{> x<}> };\nparse Last = 'l';\na;\n", 6, "Unexpected 'parse'. Expected Identifier");
+}
+
+// With the last grammar a statement can begin with 't'. So precedence ends the declaration before it,
+// without a look at it. The grammar of the place still takes it into the declaration.
+test() {
+    read_twice("parse Statement = 'a' ';';\n[precedence(20, left)] parse Short = 'x';\nparse Tail = Short;\nparse GrammarDeclaration |= $attributes:Attributes 'parse' $name:Identifier $op:GrammarAssignment $alternatives:GrammarAlternatives $replacement:GrammarReplacement 'end' Tail;\na;\nparse Other = 'o';\n[precedence(10, left)] parse Long = 'x' 't';\nparse Tail |= Long;\nparse Statement |= 't' ';' end x\nt;\n", 6, "Unexpected ';'");
+}
+
+// The states that one table shares must not promise more than the grammar of a place can do. Here two
+// rules end with the same word, and the next word decides in another way in each half of the statements.
+test() {
+    read_twice("parse Item = 'w';\nparse Other = 'w';\nparse Statement = 'p' Item 'a' ';' | 'p' Other 'b' ';';\nparse Statement |= 'q' Item 'b' ';' | 'q' Other 'a' ';';\nparse Statement |= 'p' 'w' 'z' ';';\np w a; q w b;\n", 5, "Grammar conflict (reduce/reduce) on 'a'");
+}
+
+// A word that a token takes away, or a literal that is longer than the one of a place: each
+// declaration is cut with the tokens of its place.
+test() {
+    read_twice("parse Item = 'x';\nparse Statement = 'a' ';';\ntoken Odd = /=\\$/;\nparse Extra =$a:Item;\nparse GrammarDeclaration |= $attributes:Attributes 'parse' $name:Identifier $op:GrammarAssignment $alternatives:GrammarAlternatives $replacement:GrammarReplacement '=$' ';';\na;\n", 4, "Unexpected '=$'");
+    read_twice("parse Statement = 'a' ';' | 'n' '{' 'x' '}' ';';\ntoken Open = /\\{[ ]*x/;\nparse Statement |= 'n' Open '}' ';';\nparse Statement |= 'b' ';' => replace { n { x }; };\nb;\n", 5, "Unexpected end of input. Expected '}'");
+    read_twice("parse Statement = 'a' ';' | 'n' '{' 'x' '}' ';';\ntoken Wide = /x[ ]*\\}/;\nparse Statement |= 'n' '{' Wide ';';\nparse Statement |= 'b' ';' => replace { n { x }; };\nb;\n", 4, "Unexpected end of input. Expected Identifier");
+    read_twice("parse Statement = 'a' ';';\nskip Gone = /gone/;\nparse gone = 'y';\na;\n", 2, "Unexpected '='");
+    read_twice("parse Statement = 'a' ';';\nparse gone = 'y';\nskip Gone = /gone/;\nparse Statement |= gone 'b' ';';\nparse Statement |= 'c' ';';\na; b; c;\n", 3, null);
+}
+
+// A rule or a token that goes and comes back.
+test() {
+    read_twice("parse Other = 'x';\nparse Item = 'y';\nparse Statement = Item ';' | 'p' 'y' ';' | 'o' Other ';';\nparse Item = 'x' | Other;\nparse Item = 'y';\ny; o x;\n", 2, "Grammar conflict (reduce/reduce) on ';'");
+    read_twice("[contextual(Identifier)] token Word = /w+/;\nparse Statement = Word ';' | 'n' Identifier ';';\nparse Statement |= 'b' ';' => replace { www; };\ntoken Word = /w+/;\n[contextual(Identifier)] token Word = /w+/;\nb; n www;\n", 2, "is not a valid Statement");
+}
+
+// A declaration whose own rules have priorities, and two ways that a contextual token tells apart.
+test() {
+    read_twice("parse Statement = 'a' ';';\nparse Amount = AttributeInteger;\n[precedence(10, left)] parse Amount |= $a:Amount '+' Amount;\n[precedence(20, left)] parse GrammarDeclaration |= $attributes:Attributes 'parse' $name:Identifier $op:GrammarAssignment $alternatives:GrammarAlternatives $replacement:GrammarReplacement 'sum' Amount '*' Amount ';';\na;\nparse Extra = 'e';\n[precedence(20, left)] parse Amount |= $a:Amount '*' Amount;\nparse GrammarDeclaration |= $attributes:Attributes 'parse' $name:Identifier $op:GrammarAssignment $alternatives:GrammarAlternatives $replacement:GrammarReplacement 'sum' Amount ';';\nparse More = 'm' sum 1 + 2 * 3;\nparse Last = 'l';\na;\n", 7, null);
+    read_twice("parse Statement = 'a' ';';\nparse Amount = AttributeInteger | AttributeInteger '+' AttributeInteger 'y';\n[precedence(10, nonassoc)] parse Amount |= AttributeInteger '+' AttributeInteger;\n[contextual(Identifier)] token Later = /later/;\nparse GrammarDeclaration |= $attributes:Attributes 'parse' $name:Identifier $op:GrammarAssignment $alternatives:GrammarAlternatives $replacement:GrammarReplacement 'sum' Amount Identifier ';';\na;\nparse First = 'f';\nparse GrammarDeclaration |= $attributes:Attributes 'parse' $name:Identifier $op:GrammarAssignment $alternatives:GrammarAlternatives $replacement:GrammarReplacement 'total' Amount Later ';';\nparse Extra = 'e' sum 1 + 2 later;\n[precedence(10, nonassoc)] parse GrammarDeclaration |= $attributes:Attributes 'parse' $name:Identifier $op:GrammarAssignment $alternatives:GrammarAlternatives $replacement:GrammarReplacement 'total' AttributeInteger '+' AttributeInteger Later '!' ';';\na;\n", 4, "Unexpected 'later'");
+    read_twice("parse Item = 'x';\nparse Left = Item | 'l' 'l';\nparse Right = Item | 'l' 'l';\nparse Statement = 'a' Left ';' | 'b' Right ';';\nparse Item |= 'y' => replace { l l };\n[contextual] token Both = /l l/;\nparse Right |= Both 'k';\na y;\n", 6, "Ambiguous replacement destination for Item");
+}
+
+// The way from the statement to the replaced rule is older than the rule.
+test() {
+    read_twice("parse Item = 'x' ';';\nparse Middle = 'a' ';';\nparse Statement = 'q' Item;\nparse Middle |= Item;\nparse Item |= 'y' ';' => replace { a; };\nparse Statement |= Middle;\nparse Statement = 'q' Item | Middle;\ny;\n", 6, "is not a valid Item");
 }

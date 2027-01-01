@@ -26,6 +26,11 @@ struct SyntaxEmissionInput {
     literals: SyntaxEmissionLiteral*;
     literal_count: usize;
     category: u8*;
+    // More destinations of templates, for a table that reads them all. The text of each comes after
+    // a token that says which one it is: the first has the number in `category_id`.
+    categories: u8**;
+    category_count: usize;
+    category_id: u32;
     // Emit only productions reachable from the active roots. A template
     // inherits the complete lexical vocabulary from its parent.
     // False retains the eager emission path for general callers and oracles.

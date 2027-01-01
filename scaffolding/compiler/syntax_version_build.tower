@@ -53,7 +53,8 @@ export fn syntax_version_diagnostic_text(value: SyntaxVersionDiagnostic*): u8* {
 
 // The caller retains the original revision. Only the returned execution view
 // excludes pending declarations; ready revisions may share the original pin.
-fn syntax_version_validate(definitions: FrontendRevision*, kind: void*, diagnostic: SyntaxVersionDiagnostic*, pending: SyntaxPendingRevision**): FrontendRevision* {
+fn syntax_version_validate(definitions: FrontendRevision*, kind: void*, diagnostic: SyntaxVersionDiagnostic*, pending: SyntaxPendingRevision**,
+    known: SyntaxValidated*): FrontendRevision* {
     *pending = null;
     diagnostic.fallback = "Unable to allocate grammar revision";
     if definitions is null { diagnostic.resource_error = WorkBudgetError.Invalid; return null; }
@@ -65,8 +66,8 @@ fn syntax_version_validate(definitions: FrontendRevision*, kind: void*, diagnost
         return null;
     }
     fill(waiting.data, 0, definitions.rules.length * sizeof(void*));
-    if !syntax_validate_result(definitions.rules.data, definitions.rules.length, definitions.tokens.data,
-        definitions.tokens.length, kind, &diagnostic.text, &diagnostic.offset, waiting.data, &diagnostic.resource_error) { return null; }
+    if !syntax_validate_known_result(definitions.rules.data, definitions.rules.length, definitions.tokens.data,
+        definitions.tokens.length, kind, &diagnostic.text, &diagnostic.offset, waiting.data, known, &diagnostic.resource_error) { return null; }
     if !syntax_pending_create_result(definitions.rules.data, definitions.rules.length, waiting.data, kind, pending, &diagnostic.resource_error) { return null; }
     var ready = syntax_revision_ready_result(definitions, waiting.data, &diagnostic.resource_error);
     if ready is null {
@@ -82,7 +83,15 @@ export fn syntax_version_seed(value: SyntaxVersion*, definitions: FrontendRevisi
 }
 
 export fn syntax_version_seed_result(value: SyntaxVersion*, definitions: FrontendRevision*, category: u8*, parent: SyntaxEmission*, error: WorkBudgetError*): bool {
+    return syntax_version_seed_categories_result(value, definitions, &category, category == null ? 0 : 1, 0, parent, error);
+}
+
+// With a token number the grammar reads templates of all the categories. The token `id + i` comes
+// before the text of the category `i`.
+export fn syntax_version_seed_categories_result(value: SyntaxVersion*, definitions: FrontendRevision*, categories: u8**, count: usize, id: u32,
+    parent: SyntaxEmission*, error: WorkBudgetError*): bool {
     *error = WorkBudgetError.Memory;
+    var category = count == 0 ? null : categories[0];
     var reserved: vector(u8*) = default;
     defer reserved.dispose();
     var pending = bits(SyntaxPendingRevision*, value.pending);
@@ -96,6 +105,7 @@ export fn syntax_version_seed_result(value: SyntaxVersion*, definitions: Fronten
         root: value.rules, syntax_kind: value.kinds.syntax, rule_kind: value.kinds.rule,
         reference_kind: value.kinds.reference, string_kind: value.kinds.string, range_kind: value.kinds.range, ..default
     };
+    if id != 0 { input.categories = categories; input.category_count = count; input.category_id = id; }
     value.emission = bits(void*, syntax_emit_inherit_result(&input, parent, error));
     return value.emission is not null;
 }
@@ -154,7 +164,7 @@ fn syntax_version_build_reusing(world: void*, source: FrontendRevision*, bedrock
     if definitions is null { return null; }
     defer frontend_revision_release(definitions);
     var pending: SyntaxPendingRevision*;
-    var ready = syntax_version_validate(definitions, kind, diagnostic, &pending);
+    var ready = syntax_version_validate(definitions, kind, diagnostic, &pending, null);
     if ready is null { return null; }
     defer frontend_revision_release(ready);
     defer syntax_pending_destroy(pending);
@@ -185,9 +195,7 @@ fn syntax_version_build_reusing(world: void*, source: FrontendRevision*, bedrock
     }
     diagnostic.fallback = "Unable to allocate lexical indexes";
     if !syntax_version_lexicon_result(value, &diagnostic.resource_error) { return null; }
-    // Finite ledgers must keep their headroom for the next grammar.
-    var templates = reuse != null && (table.budget == null || table.budget.bytes == maxof(usize))
-        ? syntax_world_template_structures(world, bedrock) : null;
+    var templates = reuse != null ? syntax_world_template_structures(world, bedrock) : null;
     if !syntax_version_replacements(value, diagnostic, templates, witness) { return null; }
     diagnostic.fallback = "";
     published = true;
@@ -199,7 +207,7 @@ export fn syntax_version_bedrock(module: FrontendRevision*, kind: void*, diagnos
     if diagnostic.text_storage.data != null { syntax_version_diagnostic_dispose(diagnostic); }
     diagnostic.text.length = 0;
     var pending: SyntaxPendingRevision*;
-    var ready = syntax_version_validate(module, kind, diagnostic, &pending);
+    var ready = syntax_version_validate(module, kind, diagnostic, &pending, null);
     if ready is null { return false; }
     defer frontend_revision_release(ready);
     defer syntax_pending_destroy(pending);

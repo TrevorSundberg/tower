@@ -10,6 +10,12 @@ struct SyntaxRuleView {
     grammar: FrontendRevision*; // Owning revision of a published view.
 }
 
+// What the validation of a grammar has found out, for the declarations that only add to it.
+struct SyntaxValidated {
+    complete: bool;       // No rule waits for a missing one.
+    nullable: vector(u8); // The names of the rules that can be empty, each with a zero byte.
+}
+
 // Immutable revision indexes pin the original shared grammar entities. The
 // coordinator owns reference/slot mutation; pinned readers only borrow views.
 struct FrontendRevision {

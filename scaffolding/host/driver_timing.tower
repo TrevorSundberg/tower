@@ -7,43 +7,13 @@ import driver_platform;
 struct DriverTiming {
     start: u64;
     previous: u64;
-    values: u64[10];
-    present: bool[10];
+    values: u64[11];
+    present: bool[11];
 }
 
 fn driver_timing_name(index: usize): u8* {
-    match index {
-        0 => {
-            return "after";
-        }
-        1 => {
-            return "before";
-        }
-        2 => {
-            return "bootstrap";
-        }
-        3 => {
-            return "compile";
-        }
-        4 => {
-            return "emit";
-        }
-        5 => {
-            return "execute";
-        }
-        6 => {
-            return "link";
-        }
-        7 => {
-            return "parse";
-        }
-        8 => {
-            return "prepare";
-        }
-        _ => {
-            return "total";
-        }
-    }
+    var names: u8*[11] = {"after", "before", "bootstrap", "close", "compile", "emit", "execute", "link", "parse", "prepare", "total"};
+    return names[index];
 }
 
 export fn driver_timing_open(): DriverTiming* {

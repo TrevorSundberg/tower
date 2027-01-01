@@ -124,7 +124,7 @@ fn driver_test_units(compiler: u8*): void {
     driver_argument(&denied, "", "--unit-retained-bytes"); driver_argument(&denied, "", "1048576");
     driver_check(driver_test_capture(&denied) == 1, "one active unit exhausts the one MiB compilation budget");
     driver_arguments_dispose(&denied);
-    driver_test_read("driver stderr.txt", "driver units main.tower:1:1: Unable to ", false);
+    driver_test_read("driver stderr.txt", "driver units main.tower:1:1: Not enough memory for the parser tables", false);
     var invalid: u8[3] = default;
     invalid[0] = *" "; invalid[2] = *"@";
     driver_check(driver_write_file("driver units first.tower", &invalid[0], sizeof(decltype(invalid))),

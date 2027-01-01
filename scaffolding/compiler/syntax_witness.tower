@@ -63,6 +63,10 @@ struct SyntaxWitness {
     body: usize;             // The production of GrammarTemplate, or lr_none() when a language has changed it.
     character: LexiconToken*;
     colors: bool;            // The last body holds a word that G0 did not know.
+    // For the table that reads all replacements of a grammar: syntax_template_build.tower.
+    start: u32;              // The token that comes before the text, or 0.
+    own: bool;               // This very table has read the text.
+    decided: bool;           // Precedence has decided for the last text.
 }
 
 // A token of the text, and the spellings that could win against it.
@@ -195,6 +199,22 @@ fn witness_accepts(value: SyntaxWitness*, state: usize, id: u32): bool {
 fn witness_ranked(value: SyntaxWitness*, state: usize, id: u32): bool {
     var production = value.finished.data[state];
     return production != lr_none() && value.runtime.rules.data[production].precedence != 0 && witness_shifts(value, state, id, true);
+}
+
+// This table has shifted the token. Does a smaller grammar shift it too, when it has to decide?
+// It can have to where this table does not, because one of its states can stand for several.
+// When this table has to, the decision is the same: see "Conflicts" above.
+fn witness_shifted(value: SyntaxWitness*, state: usize, id: u32): bool {
+    var production = value.finished.data[state];
+    if production == lr_none() { return true; }
+    var items = &value.states[state].contexts;
+    for (var i = 0 .. items.length) {
+        var item = &items.data[i];
+        if !item.terminal || item.first > id || id > item.last { continue; }
+        var rule = &value.runtime.rules.data[item.production];
+        if lr_precedence_decide(&value.runtime.rules.data[production], rule.precedence, rule.associativity, true) > 1 { return false; }
+    }
+    return true;
 }
 
 fn witness_rival(word: SyntaxWitnessToken*, id: u32): bool {
@@ -359,6 +379,8 @@ fn syntax_witness_read(value: SyntaxWitness*, source: u8*, size: usize, tokens: 
     var place: usize = 0;
     var bodies = body != null && body.end != 0;
     value.colors = false;
+    value.decided = false;
+    if value.start != 0 && !lr_parser_select(control, value.start) { return false; }
     var at: usize = 0;
     loop {
         var word: SyntaxWitnessToken = {id: SyntaxTokenId.End, start: size, ..default};
@@ -382,7 +404,10 @@ fn syntax_witness_read(value: SyntaxWitness*, source: u8*, size: usize, tokens: 
                 if !witness_trivia(value, source, size, place, word.start, state) { return false; }
                 asked = ending;
             }
-            if witness_ranked(value, state, word.id) { return false; }
+            if witness_ranked(value, state, word.id) {
+                if !value.own { return false; }
+                value.decided = true;
+            }
             if ending && declaration {
                 // An item that can go on would make a grammar on the way ask for a token.
                 var items = &value.states[state].contexts;
@@ -402,6 +427,7 @@ fn syntax_witness_read(value: SyntaxWitness*, source: u8*, size: usize, tokens: 
             }
             if kind == ParserAction.Accept { return ending && !bodies; }
             if kind != ParserAction.Shift && kind != ParserAction.Reduce || ending && kind == ParserAction.Shift
+                || kind == ParserAction.Shift && value.own && !witness_shifted(value, state, word.id)
                 || !lr_parser_commit(control, &step, lr_none(), lr_none()) { return false; }
             if kind == ParserAction.Shift { break; }
         }
@@ -421,5 +447,34 @@ export fn syntax_witness_template(table: void*, lexicon: void*, source: u8*, siz
     var same = syntax_witness_open(&value, bits(ParserHostTable*, table), bits(SyntaxLexicon*, lexicon))
         && syntax_witness_read(&value, source, size, tokens, count, null, false);
     syntax_witness_dispose(&value);
+    return same;
+}
+
+// The same for one table that reads the texts of many replacements, each after a token of its own.
+// Null when the table cannot speak for the grammars of single replacements.
+export fn syntax_witness_create(table: void*, lexicon: void*): void* {
+    var value = alloc(SyntaxWitness, 1);
+    if value == null { return null; }
+    if !syntax_witness_open(value, bits(ParserHostTable*, table), bits(SyntaxLexicon*, lexicon)) {
+        syntax_witness_destroy(bits(void*, value));
+        return null;
+    }
+    value.own = true;
+    return bits(void*, value);
+}
+
+export fn syntax_witness_destroy(witness: void*): void {
+    if witness == null { return; }
+    syntax_witness_dispose(bits(SyntaxWitness*, witness));
+    free(witness);
+}
+
+// Would the own table of the replacement have read this text in the same way? `steady` says it also
+// for the grammars that came before this one.
+export fn syntax_witness_replacement(witness: void*, start: u32, source: u8*, size: usize, tokens: SyntaxRecentToken*, count: usize, steady: bool*): bool {
+    var value = bits(SyntaxWitness*, witness);
+    value.start = start;
+    var same = syntax_witness_read(value, source, size, tokens, count, null, false);
+    *steady = same && !value.decided;
     return same;
 }

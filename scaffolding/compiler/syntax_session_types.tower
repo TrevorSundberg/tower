@@ -3,6 +3,7 @@ import frontend_revision_types;
 import syntax_version_types;
 import syntax_types;
 import syntax_template_types;
+import syntax_view;
 import .library.vector;
 import .library.work_budget_types;
 import .library.work_buffer_types;
@@ -83,6 +84,7 @@ struct SyntaxAhead {
     start: SyntaxAheadPlace;
     grammar: FrontendRevision*; // At the start.
     ready: FrontendRevision*;   // After the last item, without rules that wait for others.
+    validated: SyntaxValidated; // What is known about `ready`.
     resume: usize;              // Up to here each declaration gets its own table.
     recording: bool;
     failed: bool;
@@ -143,4 +145,5 @@ struct SyntaxTemplateInput {
     count: usize;
     base: usize;
     ranges: SyntaxHoleRange*;
+    terminals: u32*;
 }

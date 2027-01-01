@@ -116,7 +116,7 @@ fn parser_step(check: Check*, name: u8*, options: u8*, shows: u8*): void {
 struct ParserTests { file: u8*; count: u32; }
 fn parser_tests(check: Check*): void {
     var tests: ParserTests[10] = {{"format_suite", 29}, {"syntax_nodes", 4}, {"parser_structure_reuse", 13}, {"syntax_reader", 19},
-        {"syntax_live_replacements", 7}, {"syntax_validation", 10}, {"syntax_emission", 9}, {"regex", 12},
+        {"syntax_live_replacements", 7}, {"syntax_validation", 11}, {"syntax_emission", 9}, {"regex", 12},
         {"syntax_lexer", 4}, {"lr_grammar", 9}};
     foreach (var &entry in &tests) { parser_test(check, entry.file, entry.count, "{parser}"); }
     // It calls the tests of the grammars, but only as a function.
@@ -126,7 +126,7 @@ fn parser_tests(check: Check*): void {
     // The builder of nearly all tables against the one for the rest.
     parser_test(check, "lr_dense", 9, "{parser}");
     // One table for many declarations: the same result as with a table for each, and how many.
-    parser_test(check, "read_ahead", 16, "{parser}");
+    parser_test(check, "read_ahead", 25, "{parser}");
     native_test_rows(check, {name: "language/read_ahead_language.tower", with: "TOWER_LANGUAGE_ROOT={scaffolding}",
         reads: "{scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower", ..default},
         "tests/read_ahead_language.tower", "", 6, "{parser}");

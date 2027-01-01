@@ -722,7 +722,13 @@ fn emission_build(value: SyntaxEmission*, parent: SyntaxEmission*): void {
     var templating = value.input.category != null;
     if templating {
         var root = emission_helper(value, "template");
-        emission_root(value, root, value.input.category);
+        if value.input.category_count == 0 { emission_root(value, root, value.input.category); }
+        for (var i = 0 .. value.input.category_count) {
+            var reference = emission_cname(value, value.input.categories[i]);
+            var rule = emission_production(value, root, false);
+            emission_string(value, rule, value.input.category_id + convert(u32, i));
+            emission_reference(value, rule, reference, "");
+        }
         // The parent supplies all literal identities, including keywords from
         // disconnected rules. Only this destination can consume a template.
         if value.input.reachable && emission_prepare_visits(value) {
@@ -822,6 +828,7 @@ fn emission_reachable(value: SyntaxEmission*, declarations: bool): void {
         emission_visit(value, emission_cname(value, "ImportDeclaration"));
     } else {
         emission_visit(value, emission_cname(value, value.input.category ?? "Statement"));
+        for (var i = 0 .. value.input.category_count) { emission_visit(value, emission_cname(value, value.input.categories[i])); }
     }
     loop {
         var done = index == value.queue.length;

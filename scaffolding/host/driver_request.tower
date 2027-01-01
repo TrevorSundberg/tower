@@ -67,6 +67,7 @@ struct DriverRequest {
     provider_path: ByteBuffer;
     shader_accessor: void*; // Borrowed from the checked program for shader-object lowering.
     own_system: bool; // the program is for this computer, and nobody has named other files of a system for it
+    closes: bool; // gives back all memory at the end, see driver_entry_compile
 }
 
 fn driver_request_path(out: ByteBuffer*, override: u8*, root: u8*, name: u8*): bool {

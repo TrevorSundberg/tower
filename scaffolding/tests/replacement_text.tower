@@ -1,0 +1,61 @@
+import tower;
+import library.testing;
+import .compiler.component_kinds;
+import .compiler.parser_types;
+import .compiler.syntax_expansion_types;
+import .compiler.syntax_version_types;
+import .library.vector;
+
+// What a grammar has made of the texts of its replacements: the tree of each one, with the
+// productions and places in it, and how often it uses what it captures.
+
+extern fn compiler_node_get(node: void*, kind: u32): void*;
+extern fn entity_child_count(node: void*): usize;
+extern fn entity_child_at(node: void*, index: usize): void*;
+extern fn syntax_replacement_input(owner: void*): SyntaxExpansionInput*;
+
+fn replacement_add(out: vector(u8)*, text: u8*): void {
+    for (var i: usize = 0; text != null && text[i] != 0; i++) { assert(out.push(text[i]), "Memory for a replacement's text"); }
+}
+
+fn replacement_number(out: vector(u8)*, mark: u8*, value: usize): void {
+    replacement_add(out, mark);
+    if value == maxof(usize) { replacement_add(out, "-"); return; }
+    var digits: u8[24];
+    var at = countof(digits);
+    loop { digits[--at] = convert(u8, 48 + value % 10); value /= 10; if value == 0 { break; } }
+    for (var i = at .. countof(digits)) { assert(out.push(digits[i]), "Memory for a replacement's text"); }
+}
+
+fn replacement_node(out: vector(u8)*, node: void*): void {
+    var data = bits(ParserMatchData*, compiler_node_get(node, CompilerParserMatch));
+    assert(data != null, "A node of a replacement");
+    replacement_add(out, "(");
+    for (var i = 0 .. data.label.length) { assert(out.push(data.label.data[i]), "Memory for a replacement's text"); }
+    replacement_number(out, data.rule == maxof(usize) ? " token " : " rule ", data.rule);
+    if data.rule == maxof(usize) { replacement_number(out, "#", convert(usize, data.id)); }
+    replacement_number(out, "/", data.alternative);
+    replacement_number(out, "@", data.start);
+    replacement_number(out, "+", data.length);
+    for (var i = 0 .. entity_child_count(node)) { replacement_node(out, entity_child_at(node, i)); }
+    replacement_add(out, ")");
+}
+
+// Returns the number of replacements that have a tree.
+fn replacement_text(out: vector(u8)*, version: SyntaxVersion*): usize {
+    var count: usize = 0;
+    if version.replacements == null { return count; }
+    var input = syntax_replacement_input(version.replacements);
+    for (var i = 0 .. input.count) {
+        var rule = input.rules[i];
+        if rule == null { continue; }
+        replacement_number(out, "\n", i);
+        replacement_add(out, " "); replacement_add(out, rule.rule);
+        replacement_add(out, " as "); replacement_add(out, rule.category);
+        replacement_number(out, "@", rule.start);
+        replacement_number(out, "-", rule.end);
+        for (var j = 0 .. rule.count) { replacement_add(out, " "); replacement_add(out, rule.captures[j].name); replacement_number(out, ":", rule.captures[j].uses); }
+        if rule.tree != null { count++; replacement_add(out, " "); replacement_node(out, rule.tree); }
+    }
+    return count;
+}

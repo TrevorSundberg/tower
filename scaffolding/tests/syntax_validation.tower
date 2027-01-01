@@ -9,5 +9,6 @@ export fn syntax_validation_tests(): void {
     validation_check_group(validation_declaration_tests);
     validation_check_group(validation_large_capture_tests);
     validation_check_group(validation_random_tests);
+    validation_check_group(validation_added_tests);
     puts("Syntax validation: exact independent Tower diagnostics/pending terms, 1500 captures, 600 dependency graphs and allocation failures passed.");
 }
