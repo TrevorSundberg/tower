@@ -1,0 +1,33 @@
+import tower;
+import pack_files;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.program;
+import .library.vector;
+
+// Puts files together under new names, see pack_files.tower:
+//
+//     pack [--best] OUT [NAME]= PATH [-LEFT...]...
+//
+//     pack --best tower.zip tower/tower.exe= build/tower.exe tower/share= share -targets -library/x*
+//
+// OUT is an archive if it ends with .tar.gz or .zip. Anything else is a folder, and what was in
+// it before is gone. --best makes the smallest archive.
+fn pack(): i32 {
+    var words: vector(u8*) = default;   // they stay until the program ends
+    var word: ByteBuffer = default;
+    while program_argument(words.length, &word) {
+        if !vector_push(&words, word.data) { program_print("Not enough memory"); return 1; }
+        word = default;
+    }
+    var best = words.length != 0 && span_equal(words.data[0], "--best");
+    var first: usize = best ? 1 : 0;
+    if words.length < first + 3 { program_print("Usage: pack [--best] OUT [NAME]= PATH [-LEFT...]..."); return 2; }
+    var out = words.data[first];
+    var packing: Packing = default;
+    var archive = span_ends_with(out, ".tar.gz") || span_ends_with(out, ".zip");
+    if packing.words(words.data + first + 1, words.length - first - 1) && (archive ? packing.archive(out, best) : packing.folder(out)) { return 0; }
+    program_print(packing.problem.c_text());
+    return 1;
+}
+program_exit(pack());

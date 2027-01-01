@@ -1,0 +1,166 @@
+import tower;
+import program_file;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.deflate;
+import .library.file_system;
+import .library.file_tree;
+import .library.gzip;
+import .library.libc;
+import .library.stable_sort;
+import .library.tar_write;
+import .library.text_builder;
+import .library.vector;
+import .library.zip_archive;
+
+// Puts files together under new names, as an archive or as a folder. The same files give the same
+// archive on every computer, in whatever order somebody names them: they are sorted by their
+// names, and it has no times and no owners. Its first bytes tell whether a file can be run
+// afterwards, because Windows has no permission that says so.
+
+struct PackedFile { name: u8*; path: u8*; }   // in the archive, and where it is now
+fn PackedFile_compare(left: PackedFile, right: PackedFile): i32 { return strcmp(left.name, right.name); }
+
+struct Packing {
+    files: vector(PackedFile);
+    problem: TextBuilder;      // why a function returned false
+}
+fn Packing_dispose(packing: Packing*): void {
+    foreach (var &file in &packing.files) { free(file.name); free(file.path); }
+    vector_dispose(&packing.files); packing.problem.dispose();
+}
+fn Packing_fail(packing: Packing*, what: u8*, name: u8*, why: u8*): bool {
+    packing.problem.clear();
+    packing.problem.text(what).text(" ").text(name).text(why[0] == 0 ? "" : ": ").text(why);
+    return false;
+}
+
+// NAME= PATH [-LEFT...], as often as wanted. A folder at PATH brings all files in it, to the
+// folder NAME or to the top if NAME is empty. Each -LEFT leaves out a file or a folder of it, or
+// with a "*" at its end everything that begins so.
+fn Packing_words(packing: Packing*, words: u8**, count: usize): bool {
+    for (var at: usize = 0; at < count; at++) {
+        var name: ByteSpan = words[at]; var path = at + 1;
+        if !span_ends_with(name, "=") || path == count { return packing.fail("This is not NAME= PATH:", words[at], ""); }
+        name.length--;
+        at = path;
+        while at + 1 < count && words[at + 1][0] == b'-' { at++; }
+        if !packing.add(name, words[path], words + path + 1, at - path) { return false; }
+    }
+    var scratch = alloc(PackedFile, packing.files.length); defer free(scratch);
+    if packing.files.length == 0 || scratch == null { return packing.fail("There is nothing to pack", "", ""); }
+    stable_sort(packing.files.data, scratch, packing.files.length);
+    for (var i: usize = 1 .. packing.files.length) {
+        if strcmp(packing.files.data[i].name, packing.files.data[i - 1].name) == 0 { return packing.fail("Two files get the name", packing.files.data[i].name, ""); }
+    }
+    return true;
+}
+fn Packing_add(packing: Packing*, name: ByteSpan, path: u8*, left: u8**, count: usize): bool {
+    if !directory_exists(path) {
+        if name.length == 0 || count != 0 { return packing.fail("This is no folder:", path, ""); }
+        return packing.put(name, path);
+    }
+    var list: FileList = default; var place: TextBuilder = default; var from: ByteBuffer = default;
+    defer { file_list_dispose(&list); place.dispose(); bytes_dispose(&from); }
+    var error = directory_list(path, true, &list);
+    if error != 0 { return packing.fail("Cannot read the folder", path, file_error_text(error)); }
+    for (var i: usize = 0 .. count) {
+        var found = false; var name_left = left[i] + 1;   // without its dash
+        for (var file: usize = 0 .. list.count) {
+            if !packing_leaves(file_list_name(&list, file), name_left) { continue; }
+            found = true;
+            list.entries[file].directory = true;   // folders are passed over below
+            list.entries[file].link = false;
+        }
+        // Somebody mistyped it, or it has another name now.
+        if !found { return packing.fail("There is nothing to leave out:", name_left, ""); }
+    }
+    for (var file: usize = 0 .. list.count) {
+        if list.entries[file].link { return packing.fail("This leads to another folder:", file_list_name(&list, file), ""); }
+        if list.entries[file].directory { continue; }
+        place.clear();
+        place.text(name).text(name.length == 0 ? "" : "/").text(file_list_name(&list, file));
+        if !path_join(&from, path, file_list_name(&list, file)) || !packing.put(place.span(), from.data) { return packing.fail("Not enough memory for", path, ""); }
+    }
+    return true;
+}
+fn Packing_put(packing: Packing*, name: ByteSpan, path: u8*): bool {
+    var file: PackedFile = {name: text_copy(name), path: text_copy(path)};
+    if file.name != null && file.path != null && vector_push(&packing.files, file) { return true; }
+    free(file.name); free(file.path);
+    return packing.fail("Not enough memory for", path, "");
+}
+fn packing_leaves(name: ByteSpan, left: ByteSpan): bool {
+    if span_ends_with(left, "*") { return span_starts_with(name, span_slice(left, 0, left.length - 1)); }
+    return span_starts_with(name, left) && (name.length == left.length || name.data[left.length] == b'/');
+}
+fn Packing_read(packing: Packing*, file: PackedFile*, data: ByteBuffer*): bool {
+    var error = file_read_all(file.path, maxof(usize) - 1, data);
+    return error == 0 || packing.fail("Cannot read", file.path, file_error_text(error));
+}
+
+// An archive, by the end of its name: .tar.gz, or .zip for Windows. The best one is a quarter
+// smaller and takes a second for each megabyte.
+fn Packing_archive(packing: Packing*, archive: u8*, best: bool): bool {
+    var out: ByteBuffer = default; defer bytes_dispose(&out);
+    if !(path_ends_with(archive, ".zip") ? packing.zip(best, &out) : packing.tar(best, &out)) { return false; }
+    return packing.write(archive, &out);
+}
+fn Packing_write(packing: Packing*, path: u8*, data: ByteBuffer*): bool {
+    var parent: ByteBuffer = default; defer bytes_dispose(&parent);
+    if bytes_assign_text(&parent, path, strlen(path)) && path_parent(&parent) { directory_create(parent.data); }
+    var error = file_write_atomic(path, data.data, data.length);
+    return error == 0 || packing.fail("Cannot write", path, file_error_text(error));
+}
+fn Packing_tar(packing: Packing*, best: bool, out: ByteBuffer*): bool {
+    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    foreach (var &file in &packing.files) {
+        if !packing.read(file, &data) { return false; }
+        var run = program_file({data: data.data, length: data.length}) != ProgramFile.None;
+        if !tar_add(out, {path: file.name, size: convert(u64, data.length), executable: run, ..default}, data.data) {
+            return packing.fail("Cannot pack", file.name, "its name is too long, or there is no memory");
+        }
+    }
+    if tar_end(out) && (best ? gzip_best(out.data, out.length, out) : gzip_compress(out.data, out.length, out)) { return true; }
+    return packing.fail("Not enough memory to compress", "", "");
+}
+fn Packing_zip(packing: Packing*, best: bool, out: ByteBuffer*): bool {
+    // All of them are in memory until the archive is written.
+    var entries: vector(ZipEntry) = default; var held: vector(ByteBuffer) = default;
+    defer { foreach (var &data in &held) { bytes_dispose(data); } vector_dispose(&held); vector_dispose(&entries); }
+    foreach (var &file in &packing.files) {
+        var content: ByteBuffer = default; var small: ByteBuffer = default;
+        var read = packing.read(file, &content);
+        var fits = read && (best ? deflate_best(content.data, content.length, &small) : deflate_compress(content.data, content.length, &small));
+        // 33 is the first day that a date there can name.
+        var entry: ZipEntry = {name: file.name, name_length: strlen(file.name), content: content.data, length: content.length,
+            compressed: small.data, compressed_length: small.length, made_by: 20, dos_date: 33,
+            method: small.length < content.length ? ZipMethod.Deflate : ZipMethod.Stored, ..default};
+        if !vector_push(&held, content) || !vector_push(&held, small) || !vector_push(&entries, entry) { fits = false; }
+        if !fits { return read ? packing.fail("Not enough memory for", file.path, "") : false; }
+    }
+    match zip32_write(entries.data, entries.length, maxof(usize), out) {
+        ZipResult.Ok => { return true; }
+        ZipResult.AllocationFailure => { return packing.fail("Not enough memory for the archive", "", ""); }
+        _ => { return packing.fail("ZIP has no place for one of these names, or for so much", "", ""); }
+    }
+}
+
+// A folder with these files and nothing else. They are second names of the files, which cost
+// no space, or copies on a disk that has none.
+fn Packing_folder(packing: Packing*, folder: u8*): bool {
+    var error = tree_remove(folder);
+    if error == 0 { error = directory_create(folder); }
+    if error != 0 { return packing.fail("Cannot empty", folder, file_error_text(error)); }
+    var place: ByteBuffer = default; var data: ByteBuffer = default; defer { bytes_dispose(&place); bytes_dispose(&data); }
+    foreach (var &file in &packing.files) {
+        if !path_join(&place, folder, file.name) || !path_parent(&place) || directory_create(place.data) != 0 || !path_join(&place, folder, file.name) {
+            return packing.fail("Cannot make a folder for", file.name, "");
+        }
+        if file_link(file.path, place.data) == 0 { continue; }
+        if !packing.read(file, &data) || !packing.write(place.data, &data) { return false; }
+        if program_file({data: data.data, length: data.length}) != ProgramFile.None { file_set_executable(place.data); }
+    }
+    return true;
+}

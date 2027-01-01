@@ -1,0 +1,30 @@
+import tower;
+import .library.testing;
+import .library.byte_span;
+import program_file;
+import .library.unaligned;
+
+test() {
+    var file: u8[72] = default;
+    var data: ByteSpan = {data: &file[0], length: countof(file)};
+    assert(program_file(data) == ProgramFile.None && program_file("") == ProgramFile.None && program_file("#") == ProgramFile.None);
+    assert(program_file("#!/bin/sh\n") == ProgramFile.Script);
+
+    store_u32(&file[0], 0x464c457f);
+    file[16] = 1; assert(program_file(data) == ProgramFile.None, "an object of Linux");
+    file[16] = 2; assert(program_file(data) == ProgramFile.Linux);
+    file[16] = 3; assert(program_file(data) == ProgramFile.Linux);
+    assert(program_file({data: data.data, length: 63}) == ProgramFile.None, "a piece of one");
+
+    store_u32(&file[0], 0xfeedfacf);
+    store_u32(&file[12], 1); assert(program_file(data) == ProgramFile.None, "an object of macOS");
+    store_u32(&file[12], 2); assert(program_file(data) == ProgramFile.MacOS);
+    store_u32(&file[12], 6); assert(program_file(data) == ProgramFile.MacOS);
+
+    file[0] = b'M'; file[1] = b'Z';
+    store_u32(&file[60], 68); store_u32(&file[68], 0x4550);
+    assert(program_file(data) == ProgramFile.Windows);
+    store_u32(&file[68], 0x454e); assert(program_file(data) == ProgramFile.None, "for an older Windows");
+    store_u32(&file[60], 69); assert(program_file(data) == ProgramFile.None, "it ends too early");
+    store_u32(&file[60], 0xffffffff); assert(program_file(data) == ProgramFile.None);
+}

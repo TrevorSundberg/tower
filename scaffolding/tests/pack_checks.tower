@@ -1,0 +1,147 @@
+import tower;
+import library.testing;
+import library.archive_cases;
+import library.archive_keep;
+import library.byte_span;
+import library.byte_stream;
+import library.bytes;
+import library.bytes_types;
+import library.crc32;
+import library.file_system;
+import library.file_tree;
+import library.format_error;
+import library.gzip_decode;
+import library.program;
+import library.tar_read;
+import library.text_builder;
+import library.unaligned;
+import library.unpack;
+import library.vector;
+import tools.pack_files;
+
+// Checks tools/pack_files.tower with real files. Run it in an empty folder of its own.
+
+fn write(path: u8*, data: ByteSpan): void {
+    var parent: ByteBuffer = default; defer bytes_dispose(&parent);
+    assert(path_join(&parent, ".", path) && path_parent(&parent) && directory_create(parent.data) == 0);
+    assert(file_write_atomic(path, data.data, data.length) == 0, path);
+}
+fn read(path: u8*, data: ByteBuffer*): ByteSpan {
+    assert(file_read_all(path, 1 << 20, data) == 0, path);
+    return {data: data.data, length: data.length};
+}
+// Runs the tool with the words of a line. Null if it did its work, otherwise what it says.
+var said: TextBuilder = default;
+fn pack(out: u8*, line: u8*, best: bool): u8* {
+    var words: vector(u8*) = default; var packing: Packing = default;
+    defer { foreach (var word in &words) { free(word); } vector_dispose(&words); packing.dispose(); }
+    var parts = span_split(line, " ");
+    foreach (var &part in &parts) { assert(vector_push(&words, text_copy(*part))); }
+    var archive = span_ends_with(out, ".gz") || span_ends_with(out, ".zip");
+    if packing.words(words.data, words.length) && (archive ? packing.archive(out, best) : packing.folder(out)) { return null; }
+    said.clear();
+    return said.text(packing.problem.span()).c_text();
+}
+// "NAME CRC32" for each file of a folder.
+fn list_of(folder: u8*, out: TextBuilder*): u8* {
+    var files: FileList = default; var path: ByteBuffer = default; var data: ByteBuffer = default;
+    defer { file_list_dispose(&files); bytes_dispose(&path); bytes_dispose(&data); }
+    assert(directory_list(folder, true, &files) == 0, folder);
+    out.clear();
+    for (var i: usize = 0 .. files.count) {
+        if files.entries[i].directory { continue; }
+        assert(path_join(&path, folder, file_list_name(&files, i)));
+        out.text(file_list_name(&files, i)).text(" ").value(crc32_update(0, read(path.data, &data).data, data.length)).text("\n");
+    }
+    return out.c_text();
+}
+fn unpacked(archive: u8*, list: TextBuilder*): u8* {
+    var keep: ArchiveKeep = default; var problem: TextBuilder = default; defer { keep.dispose(); problem.dispose(); }
+    assert(tree_remove("again") == 0 && directory_create("again") == 0);
+    assert(unpack(archive, "again", &keep, &problem), problem.c_text());
+    return list_of("again", list);
+}
+
+// Files as three systems start them, and others that only look so.
+fn make_files(): void {
+    var linux: u8[80] = default; var macos: u8[80] = default; var windows: u8[80] = default;
+    store_u32(&linux[0], 0x464c457f); linux[16] = 3;
+    store_u32(&macos[0], 0xfeedfacf); macos[12] = 2;
+    windows[0] = b'M'; windows[1] = b'Z'; windows[60] = 64; store_u32(&windows[64], 0x4550);
+    write("made/tower", {data: &linux[0], length: 80});
+    write("made/share/targets/macos", {data: &macos[0], length: 80});
+    write("made/tower.exe", {data: &windows[0], length: 80});
+    linux[16] = 1;
+    write("made/share/targets/process.o", {data: &linux[0], length: 80});
+    write("made/install", "#!/bin/sh\necho installed\n");
+    write("made/share/library/bytes.tower", "import tower;\n");
+    write("made/share/library_notes", "not in the folder library\n");
+    write("made/empty", "");
+    write("LICENSE", "Everybody may use it.\n");
+}
+
+fn archives(): void {
+    var data: ByteBuffer = default; var again: ByteBuffer = default; var list: TextBuilder = default; var from: TextBuilder = default;
+    defer { bytes_dispose(&data); bytes_dispose(&again); list.dispose(); from.dispose(); }
+    assert(pack("out/one.tar.gz", "tower= made -share/library -tower.exe tower/LICENSE.txt= LICENSE", false) == null, said.c_text());
+    var log: ArchiveLog = default; defer log.text.dispose();
+    var whole = read("out/one.tar.gz", &data);
+    var input = byte_input(whole.data, whole.length);
+    var tar: TarReader = {visitor: log.visitor(), ..default}; defer tar.dispose();
+    assert(gzip_decode(&input, tar.sink()) == FormatError.None && tar.finish() == FormatError.None);
+    // Those with a star can be run, although this may be Windows.
+    // The checksums come from Python's zlib.
+    var wanted_files: TextBuilder = default; defer wanted_files.dispose();
+    wanted_files.text("file tower/LICENSE.txt 271609847\nfile tower/empty 0\nfile tower/install 135521152*\nfile tower/share/library_notes 3724268070\n");
+    wanted_files.text("file tower/share/targets/macos 2598422996*\nfile tower/share/targets/process.o 932695974\nfile tower/tower 4069298893*\n");
+    archive_log_check(&log, wanted_files.c_text());
+    // In another order, and as the smallest one.
+    assert(pack("out/two.tar.gz", "tower/LICENSE.txt= LICENSE tower= made -tower.exe -share/library", false) == null, said.c_text());
+    assert(span_equal(whole, read("out/two.tar.gz", &again)), "the same files give the same archive");
+    assert(pack("out/two.tar.gz", "tower/LICENSE.txt= LICENSE tower= made -tower.exe -share/library", true) == null, said.c_text());
+    assert(read("out/two.tar.gz", &again).length < data.length, "smaller");
+    var wanted = unpacked("out/one.tar.gz", &list);
+    assert(span_equal(unpacked("out/two.tar.gz", &from), wanted), "with the same files");
+    assert(pack("out/two.zip", "tower/LICENSE.txt= LICENSE tower= made -tower.exe -share/library", false) == null, said.c_text());
+    assert(span_equal(unpacked("out/two.zip", &from), wanted), "as ZIP");
+    assert(pack("out/three.zip", "tower/LICENSE.txt= LICENSE tower= made -tower.exe -share/library", true) == null, said.c_text());
+    assert(span_equal(unpacked("out/three.zip", &from), wanted), "as the smallest ZIP");
+}
+
+fn folders(): void {
+    var list: TextBuilder = default; var from: TextBuilder = default; var data: ByteBuffer = default;
+    defer { list.dispose(); from.dispose(); bytes_dispose(&data); }
+    assert(pack("folder", "= made", false) == null, said.c_text());
+    assert(span_equal(list_of("folder", &list), list_of("made", &from)), "the same files");
+    // What was there before is gone, and the files that it had the names of are still whole.
+    assert(pack("folder", "= made/share/library notes= LICENSE", false) == null, said.c_text());
+    list_of("folder", &list);
+    assert(span_starts_with(list.span(), "bytes.tower ") && span_contains(list.span(), "\nnotes ") && span_equal(read("made/share/library/bytes.tower", &data), "import tower;\n"));
+    assert(file_exists("made/tower") && file_exists("made/share/library_notes"));
+}
+
+fn refused(line: u8*, says: u8*): void {
+    var got = pack("out/refused.tar.gz", line, false);
+    assert(got != null && span_starts_with(got, says), got == null ? line : got);
+    assert(!file_exists("out/refused.tar.gz"));
+}
+fn mistakes(): void {
+    refused("made", "This is not NAME= PATH: made");
+    refused("tower=", "This is not NAME= PATH: tower=");
+    refused("tower= made LICENSE", "This is not NAME= PATH: LICENSE");
+    refused("= LICENSE", "This is no folder: LICENSE");
+    refused("license= LICENSE -copy", "This is no folder: LICENSE");
+    refused("tower= made -share/librar", "There is nothing to leave out: share/librar");
+    refused("tower= made -share/x*", "There is nothing to leave out: share/x*");
+    refused("tower= nowhere", "Cannot read nowhere: not found");
+    refused("= made empty= LICENSE", "Two files get the name empty");
+    refused("tower= made/share -library -library_notes -targets", "There is nothing to pack");
+}
+
+make_files();
+archives();
+folders();
+mistakes();
+assert(tree_remove("made") == 0 && tree_remove("out") == 0 && tree_remove("again") == 0 && tree_remove("folder") == 0 && file_remove("LICENSE") == 0);
+program_print("PASS packing");
+program_exit(0);

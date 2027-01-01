@@ -1,0 +1,18 @@
+import tower;
+import build;
+import steps;
+
+// The programs that make the archives of a release and look at them.
+fn area_release(check: Check*): void {
+    module_tests(check, "core/programs of every system", "tools/program_file_test.tower", "1 test passed");
+    tool(check, "core/pack", "tools/pack.tower");
+    tool(check, "core/pack-checks", "tests/pack_checks.tower");
+    step(check, {name: "core/packing", run: "{build}/core/pack-checks{exe}", shows: "PASS packing", ..default});
+    tool(check, "core/digests", "tools/digests.tower");
+    step(check, {name: "core/digests of a file", run: "{check} do write {build}/core/abc.txt abc", makes: "core/abc.txt", ..default});
+    step(check, {name: "core/a list of digests", run: "{build}/core/digests{exe} 'Made of these=' {build}/core/abc.txt",
+        prints: "Made of these\nba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  abc.txt", ..default});
+    tool(check, "core/needed-libraries", "check/needed_libraries.tower");
+    step(check, {name: "core/a missing library", run: "{build}/core/needed-libraries{exe} {llvm}/bin/llvm-readobj{exe} {build}/compiler/tower{exe}",
+        status: 1, shows: "tower{exe} needs", ..default});
+}

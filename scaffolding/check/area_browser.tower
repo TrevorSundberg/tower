@@ -31,10 +31,10 @@ fn area_browser(check: Check*): void {
 // gets only that, so a computer with a desktop shows as well that it is enough.
 fn without_desktop(check: Check*): void {
     if value_of(check, "chrome-libraries") == null { return; }
-    tool(check, "browser/needed-libraries", "check/needed_libraries.tower");
-    step(check, {name: "browser/libraries", run: "{build}/browser/needed-libraries {llvm}/bin/llvm-readobj {chrome} {chromium}/lib",
+    tool(check, "core/needed-libraries", "check/needed_libraries.tower");
+    step(check, {name: "browser/libraries", run: "{build}/core/needed-libraries {llvm}/bin/llvm-readobj {chrome} {chromium}/lib",
         shows: "Nothing is missing", ..default});
-    step(check, {name: "browser/a missing library", run: "{build}/browser/needed-libraries {llvm}/bin/llvm-readobj {chrome} {chromium}/lib/nss",
+    step(check, {name: "browser/a missing library", run: "{build}/core/needed-libraries {llvm}/bin/llvm-readobj {chrome} {chromium}/lib/nss",
         status: 1, shows: "chrome-headless-shell needs libX11.so.6, which nobody has", ..default});
     font_list(check, "browser/own-fonts.conf", "");
     step(check, {name: "browser/without a desktop", with: "LD_LIBRARY_PATH={chromium}/lib FONTCONFIG_FILE={build}/browser/own-fonts.conf", memory: 900,

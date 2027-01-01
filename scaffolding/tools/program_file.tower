@@ -1,0 +1,26 @@
+import tower;
+import .library.byte_span;
+import .library.unaligned;
+
+// What a system starts or loads into a program, by the first bytes of a file. The name does not
+// tell on Linux and macOS, and Windows has no permission that does.
+
+// None is everything else, also an object and a library that only linkers read.
+enum ProgramFile: u32 { None, Linux, MacOS, Windows, Script }
+
+fn program_file(data: ByteSpan): ProgramFile {
+    if span_starts_with(data, "#!") { return ProgramFile.Script; }
+    if data.length < 64 { return ProgramFile.None; }
+    var start = load_u32(data.data);
+    // ELF. Of its kinds, 1 is an object, 2 a program at a fixed address, 3 any other program or a library.
+    if start == 0x464c457f { return data.data[16] == 2 || data.data[16] == 3 ? ProgramFile.Linux : ProgramFile.None; }
+    // Mach-O. Here 1 is an object, 2 a program, 6 a library.
+    if start == 0xfeedfacf {
+        var kind = load_u32(data.data + 12);
+        return kind == 2 || kind == 6 ? ProgramFile.MacOS : ProgramFile.None;
+    }
+    if !span_starts_with(data, "MZ") { return ProgramFile.None; }
+    // The place of "PE", with which the part for Windows begins.
+    var at = convert(usize, load_u32(data.data + 60));
+    return at <= data.length - 4 && load_u32(data.data + at) == 0x4550 ? ProgramFile.Windows : ProgramFile.None;
+}

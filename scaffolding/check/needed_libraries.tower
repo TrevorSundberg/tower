@@ -3,52 +3,81 @@ import library.byte_span;
 import library.bytes;
 import library.bytes_types;
 import library.child_process;
+import library.file_system;
 import library.file_tree;
 import library.program;
 import library.text_builder;
 import library.text_map;
 import library.vector;
+import tools.program_file;
 import programs;
 import steps;
 
-// Does a program for Linux find its libraries on a computer that has only glibc?
+// Do programs find their libraries on a computer that has only its system?
 //
-//     needed_libraries LLVM_READOBJ PROGRAM FOLDER
+//     needed_libraries LLVM_READOBJ PATH...
 //
-// FOLDER has the libraries that come with the program, files with ".so" in the name. Says which
-// others the program or one of these needs. A computer with a desktop has them all, so there nobody would notice.
+// Each PATH is a program, or a folder with programs and with the libraries that come along. Says
+// which others one of them needs. A computer with a desktop or with tools for developers often
+// has them all, so there nobody would notice.
 
-fn in_glibc(name: ByteSpan): bool {
-    var names = span_split("libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libresolv.so.2 libutil.so.1", " ");
+// What every computer has. Macs and Windows have many more, but ours need no others.
+fn in_system(kind: ProgramFile, library: ByteSpan): bool {
+    var names = span_split(kind == ProgramFile.Linux ? "libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1 libresolv.so.2 libutil.so.1"
+        : kind == ProgramFile.MacOS ? "/usr/lib/libSystem.B.dylib /usr/lib/libc++abi.dylib"
+        : "advapi32.dll kernel32.dll ntdll.dll shell32.dll ucrtbase.dll", " ");
+    var name: ByteSpan = kind == ProgramFile.Windows ? small_name(library) : check_copy(library);
     foreach (var &own in &names) { if span_equal(name, *own) { return true; } }
-    return span_starts_with(name, "ld-linux-");
+    return kind == ProgramFile.Linux ? span_starts_with(name, "ld-linux-") : kind == ProgramFile.Windows && span_starts_with(name, "api-ms-win-crt-");
+}
+// The last name of a path in small letters, because Windows does not tell them apart.
+fn small_name(path: ByteSpan): u8* {
+    var name = check_copy(last_name(path));
+    for (var i: usize = 0; name[i] != 0; i++) { if name[i] >= b'A' && name[i] <= b'Z' { name[i] += 32; } }
+    return name;
+}
+fn last_name(path: ByteSpan): ByteSpan {
+    var at = path.length;
+    while at > 0 && !path_separator(path.data[at - 1]) { at--; }
+    return span_slice(path, at, path.length);
 }
 
+struct ReadFiles { words: vector(u8*); there: TextMap; kinds: vector(ProgramFile); }
+// Adds a file if a system starts it or loads it into a program.
+fn add_file(files: ReadFiles*, path: u8*): void {
+    var start: u8[4096] = default; var file: void* = null; var size: u64 = 0;
+    if file_open(path, &file, &size) != 0 { return; }
+    var count: usize = size < 4096 ? convert(usize, size) : 4096;
+    var error = file_read_at(file, 0, &start[0], count);
+    file_close(file);
+    var kind = error == 0 ? program_file({data: &start[0], length: count}) : ProgramFile.None;
+    if kind == ProgramFile.None || kind == ProgramFile.Script { return; }
+    var name = small_name(path);
+    if !vector_push(&files.words, check_copy(path)) || !vector_push(&files.kinds, kind) || !files.there.put(name, span_of(name).length, 1) { no_memory(); }
+}
+fn span_of(text: ByteSpan): ByteSpan { return text; }
+
 fn needed_libraries(): i32 {
-    var given: ByteBuffer[3];   // stay until the program ends
-    for (var i: usize = 0 .. 3) {
-        given[i] = default;
-        if !program_argument(i, &given[i]) { program_print("Usage: needed_libraries LLVM_READOBJ PROGRAM FOLDER"); return 2; }
+    var files: ReadFiles = default; var word: ByteBuffer = default;   // all of this stays until the program ends
+    if !program_argument(1, &word) || !program_argument(0, &word) { program_print("Usage: needed_libraries LLVM_READOBJ PATH..."); return 2; }
+    if !vector_push(&files.words, check_copy(word.data)) || !vector_push(&files.words, "--needed-libs") { no_memory(); }
+    for (var i: usize = 1; program_argument(i, &word); i++) {
+        if !directory_exists(word.data) { add_file(&files, word.data); continue; }
+        var list: FileList = default; var path: ByteBuffer = default; defer { file_list_dispose(&list); bytes_dispose(&path); }
+        var error = directory_list(word.data, true, &list);
+        if error != 0 { return cannot_read(word.data, file_error_text(error)); }
+        for (var file: usize = 0 .. list.count) {
+            if list.entries[file].directory { continue; }
+            if !path_join(&path, word.data, file_list_name(&list, file)) { no_memory(); }
+            add_file(&files, path.data);
+        }
     }
-    var folder = given[2].data;
-    var files: FileList = default;
-    var error = directory_list(folder, true, &files);
-    if error != 0 { program_print(problem(folder, file_error_text(error))); return 1; }
-    var words: vector(u8*) = default; var there: TextMap = default;
-    var first: u8*[3] = {given[0].data, "--needed-libs", given[1].data};
-    foreach (var word in &first) { if !vector_push(&words, word) { no_memory(); } }
-    for (var i: usize = 0 .. files.count) {
-        if files.entries[i].directory || !span_contains(file_list_name(&files, i), ".so") { continue; }
-        var path: ByteBuffer = default;
-        if !path_join(&path, folder, file_list_name(&files, i)) || !vector_push(&words, path.data) { no_memory(); }
-        var name = last_name(path.data);
-        if !there.put(name.data, name.length, 1) { no_memory(); }
-    }
-    var count = words.length - 3;
-    if !vector_push(&words, null) { no_memory(); }
+    var count = files.kinds.length;
+    if count == 0 { return cannot_read("The programs", "there is none"); }
+    if !vector_push(&files.words, null) { no_memory(); }
 
     var options: ProcessOptions = default; var out: ByteBuffer = default;
-    var status = run_captured(words.data, &options, "needed.txt", &out);
+    var status = run_captured(files.words.data, &options, "needed.txt", &out);
     var read: usize = 0; var missing: usize = 0;
     var file: ByteSpan = default; var in_list = false;
     var lines = span_lines({data: out.data, length: out.length});
@@ -56,27 +85,23 @@ fn needed_libraries(): i32 {
         if span_starts_with(line, "File: ") { file = last_name(line); continue; }
         if span_starts_with(line, "NeededLibraries [") { in_list = true; read++; continue; }
         if span_equal(line, "]") { in_list = false; }
-        if !in_list { continue; }
+        if !in_list || read > count { continue; }
         var name = span_slice(line, 2, line.length);
-        var known: u32;
-        if in_glibc(name) || there.get(name.data, name.length, &known) { continue; }
+        var small = small_name(name); var known: u32;
+        if in_system(files.kinds.data[read - 1], name) || files.there.get(small, span_of(small).length, &known) { continue; }
         missing++;
         var text: TextBuilder = default; defer text.dispose();
         program_print(text.text(file).text(" needs ").text(name).text(", which nobody has").c_text());
     }
-    if status != 0 || read != count + 1 || count == 0 { say_bytes(out.data, out.length); program_print("LLVM did not read every file"); return 1; }
+    if status != 0 || read != count { say_bytes(out.data, out.length); program_print("LLVM did not read every file"); return 1; }
     if missing != 0 { return 1; }
     var text: TextBuilder = default; defer text.dispose();
-    program_print(text.text("Nothing is missing in ").value(count).text(" libraries").c_text());
+    program_print(text.text("Nothing is missing in ").value(count).text(count == 1 ? " file" : " files").c_text());
     return 0;
 }
-fn problem(path: u8*, why: u8*): u8* {
+fn cannot_read(path: u8*, why: u8*): i32 {
     var text: TextBuilder = default; defer text.dispose();
-    return check_copy(text.text(path).text(": ").text(why).span());
-}
-fn last_name(path: ByteSpan): ByteSpan {
-    var at = path.length;
-    while at > 0 && !path_separator(path.data[at - 1]) { at--; }
-    return span_slice(path, at, path.length);
+    program_print(text.text(path).text(": ").text(why).c_text());
+    return 1;
 }
 program_exit(needed_libraries());
