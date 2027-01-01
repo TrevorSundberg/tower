@@ -4,7 +4,6 @@ import compiler_dependency_observations;
 import frontend_units;
 import meeting;
 import utility_checks;
-import .library.text_builder;
 import .library.vector;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -61,8 +60,12 @@ fn seed_input(input: SeedInput*, seed: u32, ordinal: usize, failure: bool): void
 fn seed_trial(root: u8*, bedrock: u8*, foundation: u8*, seed: u32, workers: usize,
     mode: u8*, wrong: bool, receipt: SeedReceipt*): bool {
     var revision = convert(u64, seed) + 1;
-    var line: TextBuilder = default; defer line.dispose();
-    puts(line.format("Seed={} workers={} mode={} revision={}").value(seed).value(workers).value(mode).value(revision).c_text());
+    var line: FormatResult = default; defer format_dispose(&line);
+    var out: FormatEngine = {result: &line, ..default};
+    format_text(&out, "Seed="); format_unsigned(&out, seed); format_text(&out, " workers="); format_unsigned(&out, convert(u64, workers));
+    format_text(&out, " mode="); format_text(&out, mode); format_text(&out, " revision="); format_unsigned(&out, revision);
+    units_check(!line.failed && vector_push(&line.text, 0), "Line of a seed");
+    puts(line.text.data);
     fflush(null);
     var failure = strcmp(mode, "cycle") == 0;
     var cancelled = strcmp(mode, "cancel") == 0;

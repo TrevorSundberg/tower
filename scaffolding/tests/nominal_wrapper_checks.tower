@@ -1,9 +1,10 @@
 import tower;
 import frontend_units;
 import frontend_units_memory;
-import .library.text_builder;
 import .library.vector;
 import .library.work_budget;
+import .compiler.format_api;
+import .compiler.format_types;
 
 extern fn frontend_units_error_offset(batch: void*): usize;
 extern fn frontend_modules_source_location(environment: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
@@ -72,11 +73,14 @@ fn nominal_wrapper_range(root: u8*, first: u32, last: u32): bool {
     if first >= count || first > last { return false; }
     var end = last < count ? convert(usize, last) + 1 : count;
     nominal_wrapper_failures(root, &cases[first], end - first);
-    var passed: TextBuilder = default; defer passed.dispose();
-    passed.format("Nominal wrapper and conversion diagnostics {} to {} of {} passed at both target widths with one and four workers.");
-    passed.value(first).value(end - 1).value(count);
-    units_check(passed.ok(), "Nominal wrapper receipt");
-    puts(passed.c_text());
+    // library.text_builder would bring the implementation of byte buffers along, which the old recipe links as an object, too.
+    var passed: FormatResult = default; defer format_dispose(&passed);
+    var out: FormatEngine = {result: &passed, ..default};
+    format_text(&out, "Nominal wrapper and conversion diagnostics "); format_unsigned(&out, first);
+    format_text(&out, " to "); format_unsigned(&out, convert(u64, end - 1)); format_text(&out, " of "); format_unsigned(&out, convert(u64, count));
+    format_text(&out, " passed at both target widths with one and four workers.");
+    units_check(!passed.failed && vector_push(&passed.text, 0), "Nominal wrapper receipt");
+    puts(passed.text.data);
     return true;
 }
 

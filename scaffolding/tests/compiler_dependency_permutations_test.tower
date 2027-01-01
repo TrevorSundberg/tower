@@ -5,7 +5,6 @@ import frontend_units;
 import frontend_units_memory;
 import meeting;
 import world_budget;
-import .library.text_builder;
 import .library.vector;
 import .library.work_budget;
 import .library.work_budget_types;
@@ -19,8 +18,12 @@ extern fn frontend_modules_source(environment: void*, path: u8*, source: u8*, le
 
 fn permutation_trial(root: u8*, bedrock: u8*, foundation: u8*, seed: u32,
     imported: bool, cycle: bool, workers: usize, wrong: bool, receipt: SeedReceipt*): bool {
-    var line: TextBuilder = default; defer line.dispose();
-    puts(line.format("Permutation seed={} workers={} mode={}").value(seed).value(workers).value(imported ? "imported" : "local").c_text());
+    var line: FormatResult = default; defer format_dispose(&line);
+    var words: FormatEngine = {result: &line, ..default};
+    format_text(&words, "Permutation seed="); format_unsigned(&words, seed); format_text(&words, " workers="); format_unsigned(&words, convert(u64, workers));
+    format_text(&words, imported ? " mode=imported" : " mode=local");
+    units_check(!line.failed && vector_push(&line.text, 0), "Line of a permutation");
+    puts(line.text.data);
     fflush(null);
     var inputs: FormatResult[PermutationUnits] = default;
     defer { for(var i: usize = 0; i < PermutationUnits; i++) { format_dispose(&inputs[i]); } }
