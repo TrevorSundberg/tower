@@ -51,6 +51,18 @@ fn folder_checks(check: Check*): void {
     native_tests(check, "core/names of modules in the output", "tests/module_labels.tower", 1, "core/threads core/frontend core/evaluation");
     step(check, {name: "compiler/its files show no folder", run: "{check} do without {build}/compiler {build} {repo}",
         reads: "{build}/compiler", silent: true, ..default});
+    // The compiler that a check starts with writes the folder of a module into a name that another one has as well.
+    tool(check, "core/same-names", "check/same_names.tower");
+    if value_of(check, "dynamic") != null {
+        step(check, {name: "core/no name that two modules have", silent: true,
+            run: "{build}/core/same-names{exe} {build}/core/dynamic.a {scaffolding}/backend {scaffolding}/compiler {scaffolding}/host {scaffolding}/library", ..default});
+    }
+    step(check, {name: "core/twice/first module", makes: "core/twice/first.tower",
+        run: "{check} do write {build}/core/twice/first.tower 'fn twice(): twice@{build}/core/twice/first.tower'", ..default});
+    step(check, {name: "core/twice/second module", makes: "core/twice/second.tower",
+        run: "{check} do write {build}/core/twice/second.tower 'fn twice():'", ..default});
+    step(check, {name: "core/twice/notices a name that two modules have", run: "{build}/core/same-names{exe} {build}/core/twice/first.tower {build}/core/twice",
+        status: 1, shows: "More than one module has twice:\n{build}/core/twice/first.tower\n{build}/core/twice/second.tower", ..default});
     step(check, {name: "core/moved/a file that shows a folder", run: "{check} do write {build}/core/moved/shown.txt 'Made in {build}/core/moved'",
         makes: "core/moved/shown.txt", ..default});
     step(check, {name: "core/moved/notices a file that shows a folder", run: "{check} do without {build}/core/moved/shown.txt {repo} {build}",

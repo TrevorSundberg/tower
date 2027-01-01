@@ -1,0 +1,78 @@
+import tower;
+import library.byte_span;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.program;
+import library.text_builder;
+import library.vector;
+
+// Does a file of the compiler have a name that two modules of a unit gave to a function or a type?
+//
+//     same_names FILE FOLDER...
+//
+// In an object both also have the name of their module, such as "refuse@C:/tower/scaffolding/backend/text.tower". The
+// compiler of this tree leaves the folder out. Those that a check starts with don't, so everybody who gets the file sees
+// where somebody made it. FILE is an object or a library, and the modules lie below each FOLDER. This says which of them
+// have such a name, and fails.
+
+fn in_name(byte: u8): bool {
+    return byte == b'_' || byte >= b'0' && byte <= b'9' || byte >= b'A' && byte <= b'Z' || byte >= b'a' && byte <= b'z';
+}
+fn no_memory(): void { trap("There is no memory to compare the names", 0); }
+
+// Whether this module begins a function or a type with this name.
+fn has_name(module: ByteSpan, name: ByteSpan): bool {
+    var words: u8*[3] = {"fn ", "struct ", "enum "};
+    foreach (var word in &words) {
+        for (var at: usize = 0; span_find(module, word, at, &at); at++) {
+            var rest = span_slice(module, at + text_length(word), module.length);
+            if span_starts_with(rest, name) && (rest.length == name.length || !in_name(rest.data[name.length])) { return true; }
+        }
+    }
+    return false;
+}
+fn print_modules(folder: u8*, name: ByteSpan): void {
+    var files: FileList = default; var path: ByteBuffer = default; var module: ByteBuffer = default; var line: TextBuilder = default;
+    if directory_list(folder, true, &files) != 0 { return; }
+    for (var i: usize = 0 .. files.count) {
+        if files.entries[i].directory || !span_ends_with(file_list_name(&files, i), ".tower") { continue; }
+        if !path_join(&path, folder, file_list_name(&files, i)) { no_memory(); }
+        if file_read_all(path.data, maxof(usize) - 1, &module) != 0 || !has_name({data: module.data, length: module.length}, name) { continue; }
+        line.clear();
+        program_print(line.text("    ").text(path.data).c_text());
+    }
+}
+
+// What it reads stays until the program ends.
+fn same_names(): i32 {
+    var path: ByteBuffer = default; var data: ByteBuffer = default; var line: TextBuilder = default;
+    var folders: vector(u8*) = default; var names: vector(ByteSpan) = default;
+    var folder: ByteBuffer = default;
+    while program_argument(1 + folders.length, &folder) {
+        if !vector_push(&folders, folder.data) { no_memory(); }
+        folder = default;
+    }
+    if folders.length == 0 || !program_argument(0, &path) { program_print("Usage: same_names FILE FOLDER..."); return 2; }
+    var error = file_read_all(path.data, maxof(usize) - 1, &data);
+    if error != 0 { program_print(line.text("Cannot read ").text(path.data).text(": ").text(file_error_text(error)).c_text()); return 1; }
+    var file: ByteSpan = {data: data.data, length: data.length};
+    for (var at: usize = 0; span_find(file, "@", at, &at); at++) {
+        var from = at; var module = span_slice(file, at + 1, file.length); var new = false;
+        while from != 0 && in_name(file.data[from - 1]) { from--; }
+        var name = span_slice(file, from, at);
+        foreach (var below in &folders) { new ||= name.length != 0 && span_starts_with(module, below); }
+        foreach (var &known in &names) { new &&= !span_equal(*known, name); }
+        if new && !vector_push(&names, name) { no_memory(); }
+    }
+    foreach (var &name in &names) {
+        line.clear();
+        program_print(line.text("More than one module has ").text(*name).text(":").c_text());
+        foreach (var below in &folders) { print_modules(below, *name); }
+    }
+    if names.length == 0 { return 0; }
+    line.clear();
+    program_print(line.text("Give one of them another name. Until then ").text(path.data).text(" shows in which folder they are.").c_text());
+    return 1;
+}
+program_exit(same_names());
