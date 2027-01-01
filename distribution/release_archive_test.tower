@@ -6,7 +6,7 @@ import release_archive;
 
 // Every entry has less than 512 bytes, so its header and contents are one block or two.
 test() {
-    var names: u8*[6] = {"tower", "tower/lib", "tower/tower", "tower/lib/node", "tower/lib/driver.wasm", "tower/lib/host.mjs"};
+    var names: u8*[7] = {"tower", "tower/lib", "tower/tower", "tower/lib/node", "tower/lib/driver.wasm", "tower/lib/host.mjs", "tower/toolchain.json"};
     var archive: ByteBuffer = default; defer bytes_dispose(&archive);
     for (var i: usize = 0 .. countof(names)) {
         var folder = i < 2;

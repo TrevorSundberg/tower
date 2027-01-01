@@ -25,6 +25,9 @@ fn area_download(check: Check*): void {
     step(check, {name: "download/{launcher}", run: "{check} do copy {repo}/distribution/{launcher} {build}/{download}/{launcher}",
         makes: "{download}/{launcher}", ..default});
 
+    toolchain_file(check, "{download}", check.system == CheckSystem.Windows ? "win-x64" : check.system == CheckSystem.Linux ? (check.arm64 ? "linux-arm64" : "linux-x64")
+        : (check.arm64 ? "darwin-arm64" : "darwin-x64"), false);
+
     // Archives for Linux and macOS: that anybody may read the files and run the launcher.
     native_tests(check, "download/tar-writer", "library/tar_write_test.tower", 2, "");
     native_test_rows(check, {name: "download/archive-modes", reads: "{repo}/distribution/release_archive.tower", ..default},
@@ -41,6 +44,16 @@ fn area_download(check: Check*): void {
     download_check(check, "sources", "Kept an imported module, the compiler and a library");
 }
 
+// toolchain.json tells build tools how to start the compiler without a shell, see "Calling
+// Tower from a build tool" in docs/install.md. A native one needs no driver as first argument.
+fn toolchain_file(check: Check*, folder: u8*, platform: u8*, native: bool): void {
+    var windows = platform[0] == b'w';
+    set(check, "folder", folder); set(check, "platform", platform);
+    set(check, "started", native ? (windows ? "tower.exe" : "tower") : windows ? "lib/node.exe" : "lib/node");
+    set(check, "beside", native ? "\"sdk\":\"share/tower\"" : "\"driver\":\"lib/host.mjs\",\"sdk\":\"lib/targets/sdk\"");
+    step(check, {name: "{folder}/toolchain.json", makes: "{folder}/toolchain.json",
+        run: "{check} do write {build}/{folder}/toolchain.json '{{\"schema\":1,\"platform\":\"{platform}\",\"executable\":\"{started}\",{beside}}\n'", ..default});
+}
 // Files and folders that the compiler finds beside itself.
 fn lib_files(check: Check*, what: u8*, from: u8*, names: u8*): void {
     set(check, "what", what); set(check, "from", from);
@@ -58,6 +71,6 @@ fn lib_files(check: Check*, what: u8*, from: u8*, names: u8*): void {
 }
 fn download_check(check: Check*, what: u8*, shows: u8*): void {
     set(check, "what", what);
-    step(check, {name: "download/{what} works", run: "{build}/download/checks{exe} {build}/{download} {repo}/distribution {what}",
+    step(check, {name: "download/{what} works", run: "{build}/download/checks{exe} {build}/{download} {repo}/distribution {what} {node}",
         reads: "{build}/{download} {repo}/distribution/checks {repo}/distribution/example", shows: shows, memory: 900, ..default});
 }

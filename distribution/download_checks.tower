@@ -6,7 +6,9 @@ import library.child_process;
 import library.computer;
 import library.file_system;
 import library.file_tree;
+import library.json;
 import library.libc;
+import library.process_environment;
 import library.program;
 import library.testing;
 import library.text_builder;
@@ -14,15 +16,23 @@ import library.vector;
 import "../scaffolding/tools/tool_words.tower";
 
 // Uses the download as a person does who has unpacked it, in the current folder:
-//     download_checks DOWNLOAD SOURCES CHECK
-// DOWNLOAD is the unpacked folder with the launcher and lib. SOURCES is distribution/ of the
-// repository, whose folders checks and example have the programs to compile. The current
-// folder has to be empty. scaffolding/check/area_download.tower has a step for each check.
+//     download_checks DOWNLOAD SOURCES CHECK [NODE]
+// DOWNLOAD is the unpacked folder, with the compiler for Node or with the native one. Both have
+// to do and say the same. SOURCES is distribution/ of the repository, whose folders checks and
+// example have the programs to compile. The current folder has to be empty. NODE runs what
+// CHECK "browser" makes. scaffolding/check/area_download.tower has a step for each check.
+//
+// PATH leads nowhere here, so a compiler that needs Clang or anything else fails.
 //
 // In commands and messages, {host} is the target that this computer runs, {exe} the end of
 // its programs' names and {/} what its paths have between folders.
 
-struct Download { folder: ByteBuffer; sources: ByteBuffer; node: ByteSpan; host: u8*; exe: u8*; slash: u8*; }
+struct Download {
+    folder: ByteBuffer; sources: ByteBuffer; node: ByteBuffer;
+    executable: ByteSpan; driver: ByteSpan; sdk: ByteSpan;  // from toolchain.json, in that folder
+    host: u8*; exe: u8*; slash: u8*;
+    environment: Environment;
+}
 var own: Download = default;
 
 fn joined(first: ByteSpan, second: ByteSpan): ByteSpan {
@@ -38,6 +48,7 @@ fn filled(text: u8*): ByteSpan {
         && bytes_replace_all(&line.buffer, "{/}", own.slash, null) && line.c_text() != null, "memory");
     return line.span();
 }
+fn in_download(path: ByteSpan): ByteSpan { return joined(joined({data: own.folder.data, length: own.folder.length}, "/"), path); }
 fn text_of(path: u8*): ByteSpan {
     var bytes: ByteBuffer = default;
     if file_read_all(filled(path).data, 1 << 28, &bytes) != 0 { program_print(path); trap("Cannot read this file", source_offset()); }
@@ -62,7 +73,8 @@ fn run(command: ByteSpan): i32 {
     foreach (var &word in &words) { assert(vector_push(&arguments, word.data), "memory"); }
     assert(vector_push(&arguments, null), "memory");
     var process: ChildProcess = default;
-    if !process_start(&process, arguments.data, "said.txt") || !process_wait(&process) { stop_with("Cannot start this:", command, ""); }
+    var options: ProcessOptions = {environment: own.environment.list(), output: "said.txt", ..default};
+    if !process_open(&process, arguments.data, &options) || !process_wait(&process) { stop_with("Cannot start this:", command, ""); }
     return process.status;
 }
 fn prints(command: u8*, output: u8*): void {
@@ -74,11 +86,33 @@ fn prints(command: u8*, output: u8*): void {
     stop_with("This did not print what it should:", line, said);
 }
 
-// Runs the compiler of the download with these arguments. The launcher has a check of its own.
+// Runs the compiler with these arguments as a build tool does, see "Calling Tower from a build
+// tool" in docs/install.md. The launcher has a check of its own.
 fn tower(arguments: u8*): ByteSpan {
-    var program = joined("'", own.node);
-    var script = joined("' '", joined({data: own.folder.data, length: own.folder.length}, "/lib/host.mjs' "));
-    return joined(joined(program, script), filled(arguments));
+    var line: TextBuilder = default;
+    line.text("'").text(in_download(own.executable)).text("' ");
+    if own.driver.length != 0 { line.text("'").text(in_download(own.driver)).text("' "); }
+    line.text(filled(arguments));
+    assert(line.c_text() != null, "memory");
+    return line.span();
+}
+fn open_toolchain(platform: u8*): void {
+    var text = text_of(in_download("toolchain.json").data);
+    var document: JsonDocument = default;
+    assert(json_read(&document, text.data, text.length), "toolchain.json is JSON");
+    var root = json_root(&document);
+    var schema: u32 = 0;
+    assert(json_get(json_member(root, "schema"), &schema) && schema == 1, "toolchain.json has schema 1");
+    assert(json_is(json_member(root, "platform"), platform), "toolchain.json names this computer");
+    own.executable = named_file(json_member(root, "executable"));
+    own.sdk = named_file(json_member(root, "sdk"));
+    if json_exists(json_member(root, "driver")) { own.driver = named_file(json_member(root, "driver")); }
+}
+fn named_file(name: JsonValue): ByteSpan {
+    var text = json_text(name);
+    var path = joined({data: text.data, length: text.length}, "");
+    assert(text.length != 0 && (file_exists(in_download(path).data) || directory_exists(in_download(path).data)), "toolchain.json names files that are there");
+    return path;
 }
 fn compiles(arguments: u8*): void {
     var line = tower(arguments);
@@ -96,6 +130,7 @@ fn refused(arguments: u8*, message: u8*, starts: bool): void {
     stop_with("The compiler did not refuse this as it should:", line, said);
 }
 fn refuses(arguments: u8*, message: u8*): void { refused(arguments, message, false); }
+fn native(): bool { return own.driver.length == 0; }
 
 fn has(path: u8*, part: u8*): void {
     if span_contains(text_of(path), part) { return; }
@@ -110,15 +145,24 @@ fn unchanged(path: u8*, before: ByteSpan): void {
 fn launcher(): void {
     // From another folder, in a path with a space.
     copy_folder({data: own.folder.data, length: own.folder.length}, "my tower");
-    var command = own.exe[0] == 0 ? "'./my tower/tower' " : "'./my tower/tower.cmd' ";
+    if own.exe[0] != 0 {
+        launches("'./my tower/tower.cmd' ");
+        if native() { launches("'./my tower/tower.exe' "); }
+    } else {
+        // In front of Node it is a script, which uses programs of the system.
+        if !native() { assert(own.environment.change("PATH=/usr/bin:/bin"), "memory"); }
+        launches("'./my tower/tower' ");
+    }
+    program_print("The launcher works from any folder, and passes arguments, output and status on");
+}
+fn launches(command: u8*): void {
     var version = text_of("my tower/lib/version.txt");
     prints(joined(command, "--version").data, version.data);
-    if run(joined(command, "--help")) != 0 || !span_contains(text_of("said.txt"), "tower --run FILE.tower") {
+    if run(joined(command, "--help")) != 0 || !span_contains(text_of("said.txt"), "tower --run ") {
         stop_with("The launcher shows no help", command, text_of("said.txt"));
     }
     assert(run(joined(command, "example/none.tower")) == 1, "passes the status on");
     prints(joined(command, "--run example/hello.tower").data, "42\n");
-    program_print("The launcher works from any folder, and passes arguments, output and status on");
 }
 
 // Programs for this computer run. Those for the others have to link.
@@ -135,8 +179,10 @@ fn programs(): void {
     // A character of two UTF-16 units in an imported file counts as one column. A mistake
     // leaves the last program as it was.
     refuses("checks/main.tower -o 'hello world{exe}'", "tower: checks{/}point.tower:4:20: Unknown local 'missing'");
-    refuses("example/dynamic.tower -o 'hello world{exe}'",
-        "tower: The portable compiler cannot reload example{/}answer.tower. Use the Playground or the native compiler for import dynamic.");
+    if !native() {
+        refuses("example/dynamic.tower -o 'hello world{exe}'",
+            "tower: The portable compiler cannot reload example{/}answer.tower. Use the Playground or the native compiler for import dynamic.");
+    }
     prints("'./hello world{exe}'", "42\n");
     program_print("Compiled and ran a program of two files, and kept it after a mistake");
 
@@ -165,16 +211,14 @@ fn browser(): void {
     refuses("checks/browser.tower --target browser --emit esm --entry signed_input -o 'browser output.mjs' --wasm-memory-bytes 4294967296",
         "tower: Browser --entry expects zero or one u32 parameter and a u32 or void result: signed_input");
     write_file("load.mjs", "import {load} from './browser output.mjs';\nconsole.log(await load({answer:41}));\n");
-    prints(joined(joined("'", own.node), "' load.mjs").data, "42\n");
+    prints(joined(joined("'", {data: own.node.data, length: own.node.length}), "' load.mjs").data, "42\n");
     program_print("Ran a module for pages without a network, and refused a signed entry");
 }
 
 fn options(): void {
     var sdk: u8*[3] = {"runtime-wasm32.ll", "runtime-wasip1.ll", "runtime-host-linux-x64.ll"};
-    foreach (var name in &sdk) {
-        var path = joined({data: own.folder.data, length: own.folder.length}, joined("/lib/targets/sdk/", name));
-        has(path.data, "; ModuleID = 'Tower'\nsource_filename = \"Tower\"");
-    }
+    foreach (var name in &sdk) { has(in_download(joined(joined(own.sdk, "/"), name)).data, "; ModuleID = 'Tower'\nsource_filename = \"Tower\""); }
+    has(in_download(joined(own.sdk, "/library/js/bridge.mjs")).data, "export");
     write_file("some text", "OK");
     // checks/data.tower adds the offset, the length of the text and one if there is SIMD.
     var data = "checks/data.tower --project-root . --library --define offset=37 --embed-text 'note=some text' ";
@@ -232,18 +276,29 @@ fn sources(): void {
     refuses("plain.tower --unit -part.tower --project-root . -o answer.src", "tower: Refusing to replace a Tower source file");
     unchanged("answer.src", answer);
     // A mistake here must not reach the download itself.
-    copy_folder(joined({data: own.folder.data, length: own.folder.length}, "/lib"), "lib");
-    own.folder.length = 0;
-    assert(bytes_assign_text(&own.folder, ".", 1), "uses the copy");
-    var parts: u8*[2] = {"lib/host.mjs", "lib/targets/kernel32.lib"};
-    foreach (var part in &parts) {
+    copy_folder({data: own.folder.data, length: own.folder.length}, "own copy");
+    assert(bytes_assign_text(&own.folder, "own copy", 8), "uses the copy");
+    var kept = "tower: Refusing to replace the Tower compiler";
+    var library = native() ? "share/tower/targets/kernel32.lib" : "lib/targets/kernel32.lib";
+    var parts: u8*[5] = {own.executable.data, library, "toolchain.json", "lib/version.txt", native() ? "tower.cmd" : "lib/host.mjs"};
+    foreach (var name in &parts) {
+        var part = in_download(name).data;
+        if !file_exists(part) { continue; }
         var before = text_of(part);
         assert(file_link(part, "output") == 0, "gives a part of the compiler a second name");
-        refuses("hello.tower -o output --target windows", "tower: Refusing to replace the Tower compiler");
-        unchanged("output", before);
+        if native() && name != own.executable.data {
+            // It writes every output as a new file, which only takes the name.
+            compiles("hello.tower -o output --target windows");
+        } else {
+            refuses("hello.tower -o output --target windows", kept);
+            unchanged("output", before);
+        }
         unchanged(part, before);
         assert(file_remove("output") == 0, "removes the second name");
     }
+    var before = text_of(in_download(library).data);
+    refuses(joined(joined("hello.tower --target windows -o 'own copy/", library), "'").data, kept);
+    unchanged(in_download(library).data, before);
     assert(file_replace("hello.tower", "-demo.tower") == 0, "renames the program");
     prints(tower("--run --no-optimize -- -demo.tower").data, "42\n");
     program_print("Kept an imported module, the compiler and a library, and ran a file whose name begins with a dash");
@@ -252,16 +307,18 @@ fn sources(): void {
 fn download_checks(): i32 {
     var check: ByteBuffer = default;
     if !program_argument(0, &own.folder) || !program_argument(1, &own.sources) || !program_argument(2, &check) {
-        program_print("Usage: download_checks DOWNLOAD SOURCES CHECK");
+        program_print("Usage: download_checks DOWNLOAD SOURCES CHECK [NODE]");
         return 2;
     }
+    program_argument(3, &own.node);
     var computer: Computer = default;
     computer_look(&computer);
     var windows = computer.system == ComputerSystem.Windows;
     own.host = windows ? "windows" : computer.system == ComputerSystem.Linux ? (computer.arm64 ? "linux-arm" : "linux") : (computer.arm64 ? "mac-arm" : "mac");
     own.exe = windows ? ".exe" : "";
     own.slash = windows ? "\\" : "/";
-    own.node = joined({data: own.folder.data, length: own.folder.length}, windows ? "/lib/node.exe" : "/lib/node");
+    assert(own.environment.inherit() && own.environment.change("PATH=nowhere"), "memory");
+    open_toolchain(windows ? "win-x64" : computer.system == ComputerSystem.Linux ? (computer.arm64 ? "linux-arm64" : "linux-x64") : (computer.arm64 ? "darwin-arm64" : "darwin-x64"));
     copy_folder(joined({data: own.sources.data, length: own.sources.length}, "/checks"), "checks");
     copy_folder(joined({data: own.sources.data, length: own.sources.length}, "/example"), "example");
     if check.data == "launcher" { launcher(); return 0; }
