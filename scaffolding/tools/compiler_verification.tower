@@ -148,6 +148,7 @@ fn verification_run(v: Verification*, name: u8*, executable: u8*, a: u8*, b: u8*
     if c != null && !tool_process_argument(&args, c) { return false; }
     if d != null && !tool_process_argument(&args, d) { return false; }
     if e != null && !tool_process_argument(&args, e) { return false; }
+    if strcmp(name, "host_recompile") == 0 && !tool_process_argument(&args, "--timings") { return false; }
     // Package profiles already run in parallel. Limit the small interpreter
     // and library fixtures to their slot. Keep default object and executable builds.
     if executable == null && b != null && (strcmp(b, "--interpret") == 0
@@ -172,6 +173,9 @@ fn verification_run(v: Verification*, name: u8*, executable: u8*, a: u8*, b: u8*
     // Help must describe the compiler options; an arbitrary successful program
     // is not a verifier success. Diagnostics must identify a source column.
     if strcmp(name, "help") == 0 { passed &&= logs_ok && strstr(stdout_data.data, "--target") != null; }
+    if strcmp(name, "host_units") == 0 {
+        passed &&= logs_ok && strstr(stderr_data.data, "\"runtimeCompile\"") == null;
+    }
     if strcmp(name, "diagnostic") == 0 {
         var location = logs_ok ? strstr(stderr_data.data, "invalid.tower:4:") : null;
         if location == null { passed = false; }
@@ -197,14 +201,19 @@ fn verification_run(v: Verification*, name: u8*, executable: u8*, a: u8*, b: u8*
     return verification_save(v) && verification_checkpoint(v.profile, name, elapsed) && recorded && passed;
 }
 
-fn verification_dependency(v: Verification*, depfile: u8*, key: u8*, dependency: u8*): bool {
+fn verification_dependency(v: Verification*, depfile: u8*, key: u8*, dependency: u8*, unused: u8*): bool {
     var path: ByteBuffer = default; var input: ByteBuffer = default; var words: vector(ByteBuffer) = default;
     defer bytes_dispose(&path); defer bytes_dispose(&input); defer tool_words_close(&words);
     if !tool_join(&path, v.directory, depfile) || !tool_read_file(path.data, VerificationLogLimit, &input)
         || !tool_depfile_words(input.data, input.length, &words) { return false; }
+    var found = false;
     foreach(var & word in &words) {
-        if strcmp(word.data, dependency) == 0 { return verification_record(v, key, dependency); }
+        if unused != null && strcmp(word.data, unused) == 0 {
+            puts("Unexpected dependency on unused runtime IR."); puts(depfile); puts(unused); return false;
+        }
+        if strcmp(word.data, dependency) == 0 { found = true; }
     }
+    if found { return verification_record(v, key, dependency); }
     puts("Missing packaged dependency in the compiler depfile.");
     puts(depfile); puts(dependency);
     return false;
@@ -225,7 +234,7 @@ fn verification_dynamic(v: Verification*, compiler_directory: u8*): bool {
     var bundled: ByteBuffer = default; var installed: ByteBuffer = default;
     defer bytes_dispose(&bundled); defer bytes_dispose(&installed);
     if !tool_join(&bundled, compiler_directory, "lib/libLLVM.so.19.1")
-        || !verification_dependency(v, "dynamic.d", "dynamic_llvm_input", bundled.data) { return false; }
+        || !verification_dependency(v, "dynamic.d", "dynamic_llvm_input", bundled.data, null) { return false; }
     var started = verification_clock();
     if !tool_join(&path, v.directory, "libLLVM.so.19.1") || !verification_file_hash(path.data, bundled.data, &installed) {
         puts("Dynamic program needs the packaged LLVM beside it."); return false;
@@ -235,6 +244,27 @@ fn verification_dynamic(v: Verification*, compiler_directory: u8*): bool {
         && verification_text(&search, "LD_LIBRARY_PATH=.:") && verification_text(&search, compiler_directory)
         && verification_text(&search, "/lib") && host_text_terminate(&search)
         && verification_run(v, "dynamic_execution", "/usr/bin/env", search.data, "./live", null, null, null, success, "42\n", null);
+}
+
+fn verification_host_runtime(v: Verification*, compiler_directory: u8*): bool {
+    var success = convert(i32, VerificationExit.Success);
+    var path: ByteBuffer = default; var program: ByteBuffer = default; var digest: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&program); defer bytes_dispose(&digest);
+    var ir: ByteBuffer = default; defer bytes_dispose(&ir);
+    if !tool_join(&path, compiler_directory, "share/tower/host-sysroot/tower-runtime.o")
+        || !tool_join(&ir, compiler_directory, "share/tower/runtime-host-linux-x64.ll")
+        || !verification_dependency(v, "program.d", "host_runtime", path.data, ir.data)
+        || !verification_dependency(v, "dynamic.d", "dynamic_runtime", path.data, ir.data)
+        || !verification_run(v, "host_units", null, "link.tower", "--unit", "library.tower", "--timings", null, success, null, "\"link\":")
+        || !verification_run(v, "units_execution", "./link", null, null, null, null, null, success, "42\n", null) { return false; }
+    // Explicit --cc still compiles the kit's IR and must produce the same image.
+    if !tool_join(&path, compiler_directory, "tools/clang")
+        || !verification_run(v, "host_recompile", null, "program.tower", "--cc", path.data, "-o", "rebuilt", success, null, "\"runtimeCompile\":")
+        || !tool_join(&program, v.directory, "program") || !tool_join(&path, v.directory, "rebuilt")
+        || !verification_file_hash(program.data, path.data, &digest) {
+        puts("The packaged runtime and explicit Clang must produce identical programs."); return false;
+    }
+    return verification_record(v, "host_program_sha256", digest.data);
 }
 
 fn verification_checks(v: Verification*, mode: VerificationMode, compiler_directory: u8*): bool {
@@ -288,8 +318,9 @@ fn verification_checks(v: Verification*, mode: VerificationMode, compiler_direct
         defer bytes_dispose(&sdk); defer bytes_dispose(&path);
         if !verification_run(v, "compile_executable", null, "program.tower", "--target", "linux", "--depfile", "program.d", success, null, null)
             || !tool_join(&sdk, compiler_directory, "share/tower/host-sysroot/usr/lib/x86_64-linux-gnu")
-            || !tool_join(&path, sdk.data, "Scrt1.o") || !verification_dependency(v, "program.d", "host_startup", path.data)
-            || !tool_join(&path, sdk.data, "libc.so.6") || !verification_dependency(v, "program.d", "host_libc", path.data) { return false; }
+            || !tool_join(&path, sdk.data, "Scrt1.o") || !verification_dependency(v, "program.d", "host_startup", path.data, null)
+            || !tool_join(&path, sdk.data, "libc.so.6") || !verification_dependency(v, "program.d", "host_libc", path.data, null)
+            || !verification_host_runtime(v, compiler_directory) { return false; }
     } else if !verification_run(v, "compile_executable", null, "program.tower", "-o", "program", null, null, success, null, null) { return false; }
     for (var at: usize = 0; at < VerificationRepeatCount; at++) {
         name.length = 0;

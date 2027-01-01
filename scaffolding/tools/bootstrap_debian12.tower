@@ -116,6 +116,33 @@ fn debian12_build_host(supported: bool*): bool {
     return true;
 }
 
+// Compile the bytes captured for this package. An object from another
+// build directory may come from a different compiler or a freestanding ABI.
+fn debian_host_runtime(files: vector(BootstrapFile*)*, directory: u8*, clang: u8*, output: u8*): bool {
+    var runtime: BootstrapFile* = null;
+    var total: usize = 0;
+    foreach (var file in files) {
+        total += file.data.length;
+        if strcmp(file.name.data, "share/tower/runtime-host-linux-x64.ll") == 0 { runtime = file; }
+    }
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    if runtime == null || !tool_join(&source, directory, "runtime.ll") { return false; }
+    defer remove(source.data);
+    // Mirror driver_link_compile_arguments. No headers or libraries enter
+    // this IR-to-object step. The offline verifier compares both executables.
+    var args: u8*[13] = {clang, "--target=x86_64-pc-linux-gnu", "-O2", "-ffreestanding", "-fno-builtin",
+        "-c", source.data, "-o", output, "-mllvm", "-disable-loop-idiom-all", "-Wno-override-module", null};
+    if !driver_write_file(source.data, runtime.data.data, runtime.data.length)
+        || tool_process_status(tool_process(clang, &args[0])) != 0
+        || !bootstrap_file_add(files, "share/tower/host-sysroot/tower-runtime.o", output, &total) { return false; }
+    // The package manifest and relocation step expect the compiler last.
+    var last = files.length - 1;
+    var compiler = files.data[last - 1];
+    files.data[last - 1] = files.data[last];
+    files.data[last] = compiler;
+    return true;
+}
+
 fn bootstrap_package_debian12(input: BootstrapInputs*, patchelf: u8*): bool {
     var libraries_directory = "/usr/lib/x86_64-linux-gnu";
     var clang = "/usr/lib/llvm-19/bin/clang";
@@ -154,6 +181,9 @@ fn bootstrap_package_debian12(input: BootstrapInputs*, patchelf: u8*): bool {
             || !bootstrap_file_add(&files, name.data, path.data, &total) { return false; }
     }
     if !debian_notices(&files, &packages, temp.data, &total) || !bootstrap_collect(input, &files) { return false; }
+    if !debian_host_runtime(&files, directory.data, clang, temp.data) {
+        puts("Cannot build the packaged Debian host runtime."); return false;
+    }
     var compiler = files.data[files.length - 1];
     var remaining = BootstrapInputLimit;
     foreach (var file in &files) { if file != compiler { remaining -= file.data.length; } }

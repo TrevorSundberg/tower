@@ -238,6 +238,21 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
         }
     }
     if options.link_executable { return driver_link_objects(options); }
+    // The offline Debian kit builds the runtime with its own Clang for this
+    // exact host. Older kits, custom toolchains and cross links keep using IR.
+    var runtime: ByteBuffer = default;
+    defer bytes_dispose(&runtime);
+    var host_runtime: u8* = null;
+    if host_sdk_compiler != null && program && !bytecode && !options.cc_explicit
+        && driver_same(host_target, "x86_64-pc-linux-gnu")
+        && (options.linker[0] == 0 || driver_same(options.linker, "tower-elf-link")) {
+        if !driver_request_path(&runtime, "", sdk.data, "tower-runtime.o") {
+            driver_error("Cannot construct packaged runtime path", ""); return 1;
+        }
+        var kind = driver_platform_file_kind(runtime.data);
+        if kind == DriverFileKind.Unavailable { driver_error("Cannot read packaged runtime: ", runtime.data); return 1; }
+        if kind == DriverFileKind.Regular { host_runtime = runtime.data; }
+    }
     var clang: ByteBuffer = default;
     defer bytes_dispose(&clang);
     var caller_cc = options.cc;
@@ -253,6 +268,7 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
         var request: DriverRequest;
         if driver_request_open(&request, options, resources.data) {
             request.host_sdk_compiler = host_sdk_compiler;
+            request.host_runtime = host_runtime;
             if !options.process && options.link_count > caller_link_count {
                 request.pe_fallback = options.links[caller_link_count];
             }

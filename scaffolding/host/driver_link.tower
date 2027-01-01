@@ -33,7 +33,8 @@ struct DriverLink {
     script_export_count: usize;
     runpath: u8*; // Linux: a DT_RUNPATH such as $ORIGIN, or null.
     program: ByteBuffer;
-    runtime: ByteBuffer;
+    runtime: ByteBuffer; // Only an owned compiler temporary is removed on close.
+    host_runtime: u8*;
     allowed: ByteBuffer;
     imports: ByteBuffer;
     exports: DriverArguments;
@@ -226,7 +227,7 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
         }
     }
     driver_argument(args, "", link.program.data);
-    driver_argument(args, "", link.runtime.data);
+    driver_argument(args, "", link.host_runtime ?? link.runtime.data);
     var linux = !link.wasm && !link.windows && strstr(link.target, "linux") != null && driver_link_uses_tower(link);
     var exports = link.wasm || linux;
     if link.windows {
@@ -303,7 +304,7 @@ fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
         if !driver_link_generated_name(link, &link.program, "tower-input.o")
             || !driver_link_generated_name(link, &link.allowed, "tower-allowed.txt") { return false; }
     } else { if !driver_platform_temporary(&link.program) || !driver_platform_temporary(&link.allowed) { return false; } }
-    if !driver_platform_temporary(&link.runtime) {
+    if link.host_runtime == null && !driver_platform_temporary(&link.runtime) {
         return false;
     }
     if internal {
@@ -319,15 +320,15 @@ fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
 
 fn driver_link_finish(link: DriverLink*): i32 {
     var internal = driver_link_uses_tower(link);
-    var compile: DriverArguments;
-    driver_arguments_init(&compile);
-    driver_link_compile_arguments(link, &compile);
-    var result = driver_command(&compile);
-    driver_arguments_dispose(&compile);
-    if result != 0 {
-        return result;
+    if link.host_runtime == null {
+        var compile: DriverArguments;
+        driver_arguments_init(&compile);
+        driver_link_compile_arguments(link, &compile);
+        var status = driver_command(&compile);
+        driver_arguments_dispose(&compile);
+        if status != 0 { return status; }
+        driver_timing_mark(link.timing, link.timings, "runtimeCompile");
     }
-    driver_timing_mark(link.timing, link.timings, "runtimeCompile");
     if link.wasm && !internal {
         if !driver_write_file(link.allowed.data, link.imports.data, link.imports.length) {
             driver_error("Cannot write linker import list", "");
@@ -337,7 +338,7 @@ fn driver_link_finish(link: DriverLink*): i32 {
     var args: DriverArguments;
     driver_arguments_init(&args);
     driver_link_arguments(link, &args);
-    result = internal ? driver_link_bytes(link, &args) : driver_command(&args);
+    var result = internal ? driver_link_bytes(link, &args) : driver_command(&args);
     driver_arguments_dispose(&args);
     driver_timing_mark(link.timing, link.timings, "link");
     return result;
@@ -356,7 +357,7 @@ fn driver_link_bytes(link: DriverLink*, args: DriverArguments*): i32 {
         vector_dispose(&backend.output); vector_dispose(&backend.error);
     }
     var ok = (!link.wasm || backend_link_input_store(&backend.generated, link.allowed.data, link.imports.data, link.imports.length))
-        && driver_link_file(&backend, &views, link.runtime.data);
+        && driver_link_file(&backend, &views, link.host_runtime ?? link.runtime.data);
     foreach (var name in &link.inputs.values) {
         if !ok { break; }
         ok = driver_link_file(&backend, &views, name);

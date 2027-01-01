@@ -366,6 +366,8 @@ On December 11, two builds using the native compiler from `9b30164a7` produced t
 
 The driver loads a packaged host SDK from `share/tower/host-sysroot` when the requested triple equals the compiler's GNU/Linux host triple. An explicit `--sysroot` takes precedence. The development package omits this directory and uses the system SDK.
 
+For an ordinary host build such as `tower hello.tower` or `tower --run hello.tower`, the Debian 12 x64 kit links `share/tower/host-sysroot/tower-runtime.o` directly. The packager compiles it from the hosted LLVM IR once. Executable depfiles track the object. Using `--cc`, an explicit `--sysroot`, a different target triple or an external linker keeps runtime compilation from IR. Older kits without the object also use IR. A damaged object fails the link.
+
 For `import dynamic`, the native Debian 12 compiler looks for `libLLVM.so.19.1` in the SDK first. Only the automatically selected host SDK can also use the compiler's own `lib/` directory. An explicit `--sysroot` must supply LLVM itself, even when it names the packaged SDK. The driver records the selected library in the executable's depfile and copies it beside the program.
 
 On a minimal host, LLVM may need additional shared libraries from the kit. With `app` and `kit` set to the absolute paths of the trusted program directory and the unpacked `linux-x64` directory, run `LD_LIBRARY_PATH="$app:$kit/lib" "$app/live"`. The offline verifier checks the explicit SDK diagnostic, links with automatic selection, verifies the LLVM dependency and adjacent copy, then runs the program with that library search path.
