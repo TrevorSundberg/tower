@@ -22,6 +22,7 @@ import driver_stronghold;
 import driver_formatting;
 import driver_codegen_policies;
 import driver_alias_cases;
+import driver_linux_programs;
 import driver_llvm_files;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
@@ -110,6 +111,15 @@ fn driver_test_policies(): void {
     driver_check_argument(&args, 3, "/lib64/ld-linux-x86-64.so.2");
     driver_check_argument(&args, 6, "--export-dynamic-symbol=hello");
     driver_arguments_dispose(&args);
+    // Nobody can look up a name in a program that stands alone.
+    link.alone = true;
+    driver_arguments_init(&args);
+    driver_link_arguments(link, &args);
+    var alone: u8*[7] = {"tower-elf-link", "-static", "program.o", "runtime.o", "external lib.o", "-o", "output path"};
+    for (var i: usize = 0 .. countof(alone)) { driver_check_argument(&args, i, alone[i]); }
+    driver_check(args.values.length == countof(alone), "no exports and no library");
+    driver_arguments_dispose(&args);
+    link.alone = false;
     link.wasm = true;
     driver_arguments_init(&args);
     driver_link_arguments(link, &args);
@@ -560,19 +570,6 @@ fn driver_test_errors(compiler: u8*, source: u8*): void {
     var args: DriverArguments;
     driver_arguments_init(&args);
     driver_argument(&args, "", compiler);
-    driver_argument(&args, "", source);
-    driver_argument(&args, "", "--target");
-    driver_argument(&args, "", "x86_64-unknown-linux-gnu");
-    driver_argument(&args, "", "--sysroot");
-    // An existing regular file cannot contain the target SDK on any host.
-    driver_argument(&args, "", source);
-    driver_argument(&args, "", "-o");
-    driver_argument(&args, "", "driver failed");
-    driver_check(driver_test_capture_status(&args) == 1, "missing Linux C library exits 1");
-    driver_test_read("driver stderr.txt", "Cannot find Linux target SDK input: libc.so.6", false);
-    driver_arguments_dispose(&args);
-    driver_arguments_init(&args);
-    driver_argument(&args, "", compiler);
     driver_argument(&args, "", "--help");
     driver_argument(&args, "", "--unknown");
     result = driver_test_capture(&args);
@@ -760,6 +757,8 @@ fn driver_test_cli(compiler: u8*): void {
     driver_test_errors(compiler, source);
     driver_test_exported_main(compiler);
     driver_test_hidden_module(compiler);
+    driver_test_linux_programs(compiler);
+    driver_test_linux_folders();
     var fault = driver_test_own_llvm();
     driver_check(fault == null, fault);
     driver_test_runtimes(compiler);

@@ -19,3 +19,11 @@ export fn guest_linux_map_number(): i64 {
 export fn guest_linux_unmap_number(): i64 {
     return 11;
 }
+
+export fn guest_linux_remap_number(): i64 {
+    return 25;
+}
+
+export fn guest_linux_break_number(): i64 {
+    return 12;
+}

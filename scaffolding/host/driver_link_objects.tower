@@ -29,6 +29,7 @@ struct DriverObjectLink {
     path: ByteBuffer;
 }
 fn driver_object_link_close(link: DriverObjectLink*): void {
+    backend_link_inputs_release(&link.backend.inputs); vector_dispose(&link.backend.inputs);
     backend_link_inputs_release(&link.backend.generated); vector_dispose(&link.backend.generated);
     vector_dispose(&link.backend.output); vector_dispose(&link.backend.error);
     driver_arguments_dispose(&link.arguments); driver_link_files_close(&link.views); bytes_dispose(&link.path);

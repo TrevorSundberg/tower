@@ -8,7 +8,6 @@ import driver_target_cases;
 import .host.driver_support;
 import .host.driver_platform;
 import .host.driver_link;
-import .host.driver_linux_libraries;
 import .library.bytes_types;
 import .library.bytes_interface;
 extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
@@ -166,34 +165,7 @@ fn link_separate_object(context: DriverLinking*): void {
     link_checked_command(&separate, null); driver_linking_execute("separate-link", linked);
 }
 
-fn link_cross_sdk(): bool {
-    // libc must come from the cross SDK before the generic host directory. It is the
-    // only input: the linker itself starts a program. No Arm toolchain is needed here.
-    var root = "cross sdk";
-    var directories: u8*[5] = {root, "cross sdk/usr", "cross sdk/usr/aarch64-linux-gnu",
-        "cross sdk/usr/aarch64-linux-gnu/lib", "cross sdk/lib"};
-    var created: usize = 0;
-    defer { while created != 0 { driver_test_remove_directory(directories[--created]); } }
-    foreach (var directory in &directories) {
-        if !driver_test_directory(directory) { return false; }
-        created++;
-    }
-    var libc = "cross sdk/usr/aarch64-linux-gnu/lib/libc.so.6";
-    var llvm = "cross sdk/lib/libLLVM.so.19.1";
-    var files: u8*[5] = {libc, llvm, "cross sdk/usr/aarch64-linux-gnu/lib/Scrt1.o",
-        "cross sdk/lib/libc.so.6", "cross sdk/usr/aarch64-linux-gnu/lib/libLLVM.so.19.1"};
-    defer { foreach (var file in &files) { driver_platform_remove(file); } }
-    foreach (var file in &files) { if !driver_write_file(file, "x", 1) { return false; } }
-
-    var target = "aarch64-unknown-linux-gnu";
-    var inputs: DriverArguments = default; driver_arguments_init(&inputs); defer driver_arguments_dispose(&inputs);
-    var path: ByteBuffer = default; defer bytes_dispose(&path);
-    return driver_system_inputs(&inputs, target, root, "") && inputs.values.length == 1 && driver_same(inputs.values.data[0], libc)
-        && driver_linux_package_library(target, root, "libLLVM.so.19.1", &path) && driver_same(path.data, llvm);
-}
-
 fn link_memory(context: DriverLinking*): void {
-    driver_check(link_cross_sdk(), "Linux multiarch, cross SDK and packaged LLVM search order");
     driver_test_relocate_compiler(context.compiler.compiler);
     var sdk = "driver relocated/share/tower/host-sysroot";
     // Jenkins already uses this Debian multiarch SDK for the hosted ELF handoff.

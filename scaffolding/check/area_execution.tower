@@ -23,6 +23,7 @@ fn area_execution(check: Check*): void {
     program(check, "execution/suites", "execution/suites execution/meaning execution/temporal execution/attributes execution/filter core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
 
     native_tests(check, "execution/guest memory model", "tests/guest_memory_model_test.tower", 1, "");
+    native_tests(check, "execution/memory of programs for Linux", "host/guest_linux_test.tower", 9, "");
     both_sizes(check, "core", "78 trials: both engines and an independent Foundation transcript agree\nTower execution, Foundation round trips and package contracts passed");
     both_sizes(check, "body-type-queries", "workers=1 checked\nworkers=4 checked");
     suite(check, "editor", "Editor observations: typed document and retained completion scopes agree at workers 1/2/4/8.");

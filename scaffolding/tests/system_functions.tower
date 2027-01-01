@@ -1,0 +1,6 @@
+import tower;
+
+// A program calls the C library of its system without naming a library.
+extern fn atoi(text: u8*): i32;
+
+print(atoi("42"));

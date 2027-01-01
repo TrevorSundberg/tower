@@ -1,4 +1,5 @@
 import tower;
+import guest_linux_heap;
 
 // Private runtime artifact production through upstream LLVM C APIs. These are
 // explicit platform ABI implementations of ordinary foreign calls, not new
@@ -236,6 +237,14 @@ export fn runtime_host_state(context: void*, module: void*, diagnostic: bool): b
 
 fn runtime_platform_linux(context: void*, module: void*, arm: bool): bool {
     var integer = LLVMInt64TypeInContext(context);
+    var state = runtime_platform_declaration(module, "guest_linux_context", LLVMFunctionType(LLVMPointerTypeInContext(context, 0), null, 0, 0));
+    if state == null { return false; }
+    var layout = LLVMArrayType2(integer, convert(u64, sizeof(GuestLinuxHeap) / sizeof(void*)));
+    var storage = LLVMAddGlobal(module, layout, "tower.runtime.linux.heap");
+    LLVMSetLinkage(storage, RuntimePrivateLinkage);
+    LLVMSetAlignment(storage, 8);
+    LLVMSetInitializer(storage, LLVMConstNull(layout));
+    runtime_platform_return(context, state, storage);
     var parameters: void*[7];
     var i: u32 = 0;
     while i < 7 {

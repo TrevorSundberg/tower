@@ -1,5 +1,6 @@
 import tower;
 import host.guest_runtime;
+import host.guest_memory;
 import host.guest_linux;
 import host.guest_linux_arm64;
 import host.guest_bytes;

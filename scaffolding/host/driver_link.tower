@@ -34,6 +34,8 @@ struct DriverLink {
     runpath: u8*; // Linux: a DT_RUNPATH such as $ORIGIN, or null.
     program: ByteBuffer;
     runtime: ByteBuffer;
+    alone: bool;         // see driver_runtime_alone
+    without: ByteBuffer; // why the program can't stand alone
     allowed: ByteBuffer;
     imports: ByteBuffer;
     exports: DriverArguments;
@@ -50,6 +52,10 @@ fn driver_link_uses_tower(link: DriverLink*): bool {
     if link.windows { return link.linker[0] == 0 || driver_same(link.linker, "tower-pe-link"); }
     if strstr(link.target, "linux") != null { return link.linker[0] == 0 || driver_same(link.linker, "tower-elf-link"); }
     return strstr(link.target, "apple") != null && (driver_same(link.linker, "tower-macho-link") || (link.linker[0] == 0 && link.sysroot[0] == 0));
+}
+
+fn driver_link_linux(link: DriverLink*): bool {
+    return !link.wasm && !link.windows && strstr(link.target, "linux") != null && driver_link_uses_tower(link);
 }
 
 fn driver_link_generated_name(link: DriverLink*, name: ByteBuffer*, initial: u8*): bool {
@@ -111,9 +117,9 @@ fn driver_link_checked_unit(link: DriverLink*, ordinal: usize, data: u8*, length
         && host_text_terminate(&name) && backend_link_input_store(&link.generated, name.data, data, length);
 }
 
-fn driver_runtime_argument(args: DriverArguments*, root: u8*, target: u8*): void {
-    var resource = driver_runtime_resource(target);
-    if resource != null { driver_argument(args, root, resource); }
+fn driver_runtime_arguments(args: DriverArguments*, root: u8*, target: u8*): void {
+    var resources: u8*[2] = {driver_runtime_resource(target), driver_runtime_alone(target)};
+    foreach (var resource in &resources) { if resource != null { driver_argument(args, root, resource); } }
 }
 
 extern fn strstr(text: u8*, part: u8*): u8*;
@@ -135,6 +141,13 @@ fn driver_runtime_resource(target: u8*): u8* {
     if strstr(target, "windows") != null { return arm ? "/targets/aarch64-pc-windows-msvc-runtime.o" : "/targets/x86_64-pc-windows-msvc-runtime.o"; }
     if strstr(target, "apple") != null { return arm ? "/targets/arm64-apple-macos11-runtime.o" : "/targets/x86_64-apple-macos11-runtime.o"; }
     return arm ? "/targets/aarch64-unknown-linux-gnu-host-runtime.o" : "/targets/x86_64-unknown-linux-gnu-host-runtime.o";
+}
+
+// A program for Linux that misses nothing with this runtime stands alone: it asks Linux itself and
+// needs neither a loader nor C's library. So it runs on every Linux, and every computer can link it.
+fn driver_runtime_alone(target: u8*): u8* {
+    if strstr(target, "linux") == null { return null; }
+    return strstr(target, "aarch64") == target ? "/targets/aarch64-unknown-linux-gnu-runtime.o" : "/targets/x86_64-unknown-linux-gnu-runtime.o";
 }
 
 fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
@@ -173,7 +186,8 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
             driver_argument(args, "/out:", link.output);
         } else {
             if driver_link_uses_tower(link) {
-                if strstr(link.target, "linux") != null {
+                if link.alone { driver_argument(args, "", "-static"); }
+                else if driver_link_linux(link) {
                     driver_argument(args, "", "-pie"); driver_argument(args, "", "--dynamic-linker");
                     driver_argument(args, "", strstr(link.target, "aarch64") == link.target ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2");
                     if link.runpath != null { driver_argument(args, "", "-rpath"); driver_argument(args, "", link.runpath); }
@@ -188,8 +202,8 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
     }
     driver_argument(args, "", link.program.data);
     driver_argument(args, "", link.runtime.data);
-    var linux = !link.wasm && !link.windows && strstr(link.target, "linux") != null && driver_link_uses_tower(link);
-    var exports = link.wasm || linux;
+    var linux = driver_link_linux(link);
+    var exports = link.wasm || (linux && !link.alone);
     if link.windows {
         exports = true;
     }
@@ -227,6 +241,7 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
 
 // Windows hosts can read system DLLs directly. Cross links use the explicit
 // and packaged import libraries already collected by the driver.
+// A program for Linux may miss nothing, so only the link itself says that there is no C library.
 fn driver_system_inputs(inputs: DriverArguments*, target: u8*, sysroot: u8*, linker: u8*): bool {
     var path: ByteBuffer = default; defer bytes_dispose(&path);
     if strstr(target, "windows") != null && (linker[0] == 0 || driver_same(linker, "tower-pe-link")) {
@@ -237,8 +252,7 @@ fn driver_system_inputs(inputs: DriverArguments*, target: u8*, sysroot: u8*, lin
         }
     }
     if strstr(target, "linux") == null || (linker[0] != 0 && !driver_same(linker, "tower-elf-link")) { return inputs.ok; }
-    if !driver_linux_library(target, sysroot, "libc.so.6", &path) { return false; }
-    driver_argument(inputs, "", path.data);
+    if driver_linux_has_library(target, sysroot, "libc.so.6", &path) { driver_argument(inputs, "", path.data); }
     return inputs.ok;
 }
 
@@ -261,7 +275,8 @@ fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
         if !driver_link_generated_name(link, &link.program, "tower-input.o")
             || !driver_link_generated_name(link, &link.allowed, "tower-allowed.txt") { return false; }
     } else { if !driver_platform_temporary(&link.program) || !driver_platform_temporary(&link.allowed) { return false; } }
-    if !driver_text(&link.runtime, link.root) || !driver_text(&link.runtime, runtime) || !host_text_terminate(&link.runtime) { return false; }
+    link.alone = driver_link_linux(link) && link.runpath == null;
+    if !driver_link_runtime(link) { return false; }
     if internal {
         if !backend_link_input_store(&link.generated, link.program.data, data, length) {
             driver_error("Cannot prepare linker bytes", ""); return false;
@@ -273,6 +288,12 @@ fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
     return true;
 }
 
+fn driver_link_runtime(link: DriverLink*): bool {
+    var resource = link.alone ? driver_runtime_alone(link.target) : driver_runtime_resource(link.target);
+    link.runtime.length = 0;
+    return driver_text(&link.runtime, link.root) && driver_text(&link.runtime, resource) && host_text_terminate(&link.runtime);
+}
+
 fn driver_link_finish(link: DriverLink*): i32 {
     var internal = driver_link_uses_tower(link);
     if link.wasm && !internal {
@@ -281,13 +302,22 @@ fn driver_link_finish(link: DriverLink*): i32 {
             return 1;
         }
     }
-    var args: DriverArguments;
-    driver_arguments_init(&args);
-    driver_link_arguments(link, &args);
-    var result = internal ? driver_link_bytes(link, &args) : driver_command(&args);
-    driver_arguments_dispose(&args);
+    var result = driver_link_once(link, internal);
+    // What the program misses then comes from C's library.
+    if link.without.length != 0 {
+        link.alone = false;
+        result = driver_link_runtime(link) ? driver_link_once(link, internal) : 1;
+    }
     driver_timing_mark(link.timing, link.timings, "link");
     return result;
+}
+fn driver_link_once(link: DriverLink*, internal: bool): i32 {
+    if driver_link_linux(link) && !link.alone && link.system_inputs.values.length == 0 {
+        driver_linux_missing("libc.so.6", link.without.data); return 1;
+    }
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    driver_link_arguments(link, &args);
+    return internal ? driver_link_bytes(link, &args) : driver_command(&args);
 }
 
 // The CLI supplies filesystem inputs explicitly; the backend owns only byte
@@ -299,7 +329,8 @@ fn driver_link_bytes(link: DriverLink*, args: DriverArguments*): i32 {
     link.generated = default;
     var views: vector(DriverMappedFile) = default; defer driver_link_files_close(&views);
     defer {
-        backend_link_inputs_release(&backend.generated); vector_dispose(&backend.generated);
+        link.generated = backend.generated; // for another try
+        backend_link_inputs_release(&backend.inputs); vector_dispose(&backend.inputs);
         vector_dispose(&backend.output); vector_dispose(&backend.error);
     }
     var ok = !link.wasm || backend_link_input_store(&backend.generated, link.allowed.data, link.imports.data, link.imports.length);
@@ -313,12 +344,15 @@ fn driver_link_bytes(link: DriverLink*, args: DriverArguments*): i32 {
         if !ok { driver_error("Cannot read linker input: ", name); }
     }
     foreach (var name in &link.system_inputs.values) {
-        if !ok { break; }
+        if !ok || link.alone { break; }
         ok = driver_link_file(&backend, &views, name);
         if !ok { driver_error("Cannot read target SDK input: ", name); }
     }
     if !ok { driver_error("Cannot prepare linker bytes", ""); return 1; }
-    if !(link.wasm ? link.wasm_link(&backend) : link.native_link(&backend, link.target)) { driver_error("", backend.error.data); return 1; }
+    if !(link.wasm ? link.wasm_link(&backend) : link.native_link(&backend, link.target)) {
+        if !link.alone || !driver_text(&link.without, backend.error.data) || !host_text_terminate(&link.without) { driver_error("", backend.error.data); }
+        return 1;
+    }
     if link.image != null {
         *link.image = backend.output;
         backend.output = default;
@@ -340,7 +374,7 @@ export fn driver_link_close(link: DriverLink*): void {
     }
     if driver_link_uses_tower(link) { bytes_dispose(&link.program); bytes_dispose(&link.allowed); }
     else { driver_temporary_dispose(&link.program); driver_temporary_dispose(&link.allowed); }
-    bytes_dispose(&link.runtime);
+    bytes_dispose(&link.runtime); bytes_dispose(&link.without);
     backend_link_inputs_release(&link.generated); vector_dispose(&link.generated);
     bytes_dispose(&link.imports);
     driver_arguments_dispose(&link.exports);

@@ -1,4 +1,6 @@
 import tower;
+import guest_memory;
+import guest_linux_heap;
 
 // The remaining native connection is the architecture's syscall instruction.
 // The Tower runtime owns selection, arguments, output policy and exit status.
@@ -6,66 +8,227 @@ extern fn system_call(number: i64, a: i64, b: i64, c: i64, d: i64, e: i64, f: i6
 
 extern fn guest_linux_write_number(): i64;
 extern fn guest_linux_read_number(): i64;
-
 extern fn guest_linux_exit_number(): i64;
-
 extern fn guest_linux_map_number(): i64;
-
 extern fn guest_linux_unmap_number(): i64;
+extern fn guest_linux_remap_number(): i64;
+extern fn guest_linux_break_number(): i64;
+
+// Storage in the program that starts as zeros, see runtime_platform.tower.
+extern fn guest_linux_context(): GuestLinuxHeap*;
 
 var GuestLinuxReadWrite: i64 = 3;
 var GuestLinuxPrivateAnonymous: i64 = 34;
-var GuestLinuxHeaderBytes: usize = 16;
+var GuestLinuxMayMove: i64 = 1;
+var GuestLinuxPageBytes: usize = 4096;
 
-// Existing freestanding mmap-per-allocation policy, now expressed in Tower.
-// The prefix is allocator metadata, not a checked Foundation pointer handle.
-export fn guest_host_allocate(bytes: usize): void* {
-    var maximum: usize = 0;
-    --maximum;
-    var limit = maximum -GuestLinuxHeaderBytes;
-    if bytes > limit {
-        return null;
+// A program without a C library has one thread, so nothing here waits for a lock. Its blocks lie in
+// the arena that programs for wasm32 have too, at the end of its data. Linux moves that end (brk).
+// A large block has pages of its own, which go back to Linux when it is freed.
+// A small block that it frees waits for the next one of the same size, so most of them come and go
+// without a look at the arena.
+
+// Upstream: mallopt@6.20 parameter M_MMAP_THRESHOLD idea
+var GuestLinuxLargeBytes: usize = 131072;
+var GuestLinuxLargestShared: usize = 33554432;
+
+// The arena grows by an eighth and at least this much, so that a run of small blocks asks Linux seldom.
+var GuestLinuxGrowthBytes: usize = 1048576;
+var GuestLinuxGrowthDivisor: usize = 8;
+// What is free at its end goes back to Linux when it is more than this many of such steps.
+var GuestLinuxSpareSteps: usize = 4;
+
+fn guest_linux_failed(result: i64): bool { return bits(u64, result) >= 18446744073709547521; }
+
+// Linux answers with the end that it had before if it refuses the new one.
+fn guest_linux_break(end: usize): usize {
+    return bits(usize, system_call(guest_linux_break_number(), bits(i64, end), 0, 0, 0, 0, 0));
+}
+
+fn guest_linux_page(address: usize): usize { return (address + GuestLinuxPageBytes - 1) / GuestLinuxPageBytes * GuestLinuxPageBytes; }
+
+fn guest_linux_step(state: GuestLinuxHeap*): usize {
+    var step = (state.heap.cursor - state.begin) / GuestLinuxGrowthDivisor;
+    return step < GuestLinuxGrowthBytes ? GuestLinuxGrowthBytes : step;
+}
+
+fn guest_linux_heap(): GuestLinuxHeap* {
+    var state = guest_linux_context();
+    if state.begin == 0 {
+        state.begin = guest_linux_page(guest_linux_break(0));
+        state.peak = state.begin;
+        state.large = GuestLinuxLargeBytes;
+        guest_heap_init(&state.heap, bits(u8*, state.begin), bits(u8*, state.begin));
     }
+    return state;
+}
+
+// Make room for this many bytes behind the last block.
+fn guest_linux_grow(state: GuestLinuxHeap*, bytes: usize): bool {
+    var heap = &state.heap;
+    var needed = guest_linux_page(heap.cursor + bytes);
+    if needed < heap.cursor { return false; }
+    var target = guest_linux_page(heap.limit + guest_linux_step(state));
+    if target < needed { target = needed; }
+    if guest_linux_break(target) < target {
+        target = needed;
+        if guest_linux_break(target) < target { return false; }
+    }
+    if target > state.peak { state.peak = target; }
+    return guest_heap_extend(heap, bits(u8*, target));
+}
+
+fn guest_linux_trim(state: GuestLinuxHeap*): void {
+    var heap = &state.heap;
+    var spare = heap.limit - heap.cursor;
+    var step = guest_linux_step(state);
+    if spare <= step * GuestLinuxSpareSteps || spare / 2 <= state.large { return; }
+    var end = guest_linux_page(heap.cursor + step);
+    if guest_linux_break(end) == end { heap.limit = end; }
+}
+
+// As much as this and an eighth of the arena's blocks may wait.
+var GuestLinuxWaitingBytes: usize = 262144;
+var GuestLinuxWaitingDivisor: usize = 8;
+
+// What a block that the program has says in `left`. A free one has another block or nothing there.
+var GuestLinuxTaken: usize = 1;
+fn guest_linux_take(state: GuestLinuxHeap*, block: GuestBlock*): void* {
+    block.left = bits(GuestBlock*, GuestLinuxTaken);
+    state.used += block.size;
+    return bits(void*, block + 1);
+}
+
+// The blocks that wait go back to the arena, where neighbours become one block again.
+fn guest_linux_collect(state: GuestLinuxHeap*): void {
+    for (var size: usize = 0 .. countof(state.waiting)) {
+        while state.waiting[size] != null {
+            var block = state.waiting[size];
+            state.waiting[size] = block.left;
+            guest_heap_free(&state.heap, block + 1);
+        }
+    }
+    state.total = state.used;
+}
+
+// Says when that is next. In a large arena it is also when the program has only half as much as now,
+// because one small block near the end would keep everything before it from Linux.
+fn guest_linux_balance(state: GuestLinuxHeap*): void {
+    var most = state.total / GuestLinuxWaitingDivisor + GuestLinuxWaitingBytes;
+    state.least = state.total > most ? state.total - most : 0;
+    var half = state.used / 2;
+    if state.heap.limit - state.begin > GuestLinuxGrowthBytes * GuestLinuxSpareSteps && state.least < half { state.least = half; }
+}
+
+// Pages of its own, with their number of bytes in front of the block.
+var GuestLinuxHeaderBytes: usize = 16;
+fn guest_linux_map(bytes: usize): void* {
+    var maximum = ~convert(usize, 0);
+    if bytes > maximum - GuestLinuxHeaderBytes { return null; }
     var total = bytes + GuestLinuxHeaderBytes;
     var result = system_call(guest_linux_map_number(), 0, bits(i64, total), GuestLinuxReadWrite, GuestLinuxPrivateAnonymous, -1, 0);
-    var address = bits(u64, result);
-    if address >= 18446744073709547521 {
-        return null;
+    if guest_linux_failed(result) { return null; }
+    *bits(usize*, result) = total;
+    return bits(void*, bits(usize, result) + GuestLinuxHeaderBytes);
+}
+
+fn guest_linux_shared(state: GuestLinuxHeap*, pointer: void*): bool {
+    var address = bits(usize, pointer);
+    return address >= state.begin && address < state.peak;
+}
+
+export fn guest_host_allocate(bytes: usize): void* {
+    var state = guest_linux_heap();
+    if bytes < countof(state.waiting) * 16 - 15 {
+        // Upstream: mallopt@6.20 parameter M_MXFAST idea
+        var size = bytes == 0 ? 1 : (bytes + 15) / 16;
+        var block = state.waiting[size];
+        if block != null { state.waiting[size] = block.left; return guest_linux_take(state, block); }
     }
-    var header = bits(usize*, result);
-    header[0] = total;
-    var data = bits(u8*, header);
-    data = data + GuestLinuxHeaderBytes;
-    return bits(void*, data);
+    if bytes >= state.large { return guest_linux_map(bytes); }
+    var result = guest_heap_allocate(&state.heap, bytes, 1);
+    if result == null && state.total != state.used {
+        guest_linux_collect(state);
+        result = guest_heap_allocate(&state.heap, bytes, 1);
+    }
+    if result == null && guest_linux_grow(state, sizeof(GuestBlock) + guest_heap_request_size(bytes, 1)) {
+        result = guest_heap_allocate(&state.heap, bytes, 1);
+    }
+    if result == null { return guest_linux_map(bytes); }
+    var block = bits(GuestBlock*, result) - 1;
+    state.total += block.size;
+    guest_linux_take(state, block);
+    guest_linux_balance(state);
+    return result;
 }
 
 export fn guest_host_free(pointer: void*): void {
-    if pointer == null {
+    if pointer == null { return; }
+    var state = guest_linux_heap();
+    if guest_linux_shared(state, pointer) {
+        var block = bits(GuestBlock*, pointer) - 1;
+        // Freeing a block twice changes nothing.
+        if bits(usize, block.left) != GuestLinuxTaken { return; }
+        state.used -= block.size;
+        var size = block.size / 16;
+        if size < countof(state.waiting) {
+            block.left = state.waiting[size];
+            state.waiting[size] = block;
+            if state.used >= state.least { return; }
+        } else {
+            block.left = null;
+            state.total -= block.size;
+            guest_heap_free(&state.heap, pointer);
+        }
+        if state.used < state.least { guest_linux_collect(state); }
+        guest_linux_trim(state);
+        guest_linux_balance(state);
         return;
     }
-    var base = bits(u8*, pointer);
-    base = base - GuestLinuxHeaderBytes;
-    var header = bits(usize*, base);
-    system_call(guest_linux_unmap_number(), bits(i64, base), bits(i64, header[0]), 0, 0, 0, 0);
+    var base = bits(usize*, bits(usize, pointer) - GuestLinuxHeaderBytes);
+    var total = *base;
+    // A program that needs a large block again and again gets it from the arena from now on. New
+    // pages cost more than the block, because Linux fills them with zeros at the first use.
+    // Upstream: mallopt@6.20 note on the dynamic threshold idea
+    if total > state.large && total <= GuestLinuxLargestShared { state.large = total; }
+    system_call(guest_linux_unmap_number(), bits(i64, base), bits(i64, total), 0, 0, 0, 0);
+}
+
+// The last block can grow where it is. That is the usual case for a list that a program fills.
+fn guest_linux_stretch(state: GuestLinuxHeap*, block: GuestBlock*, bytes: usize): bool {
+    var heap = &state.heap;
+    if guest_block_end(block) != heap.cursor { return false; }
+    var more = guest_heap_request_size(bytes, 1) - block.size;
+    if heap.limit - heap.cursor < more && !guest_linux_grow(state, more) { return false; }
+    block.size += more;
+    state.used += more;
+    state.total += more;
+    heap.cursor += more;
+    return true;
 }
 
 export fn guest_host_reallocate(pointer: void*, bytes: usize): void* {
-    if pointer == null {
-        return guest_host_allocate(bytes);
+    if pointer == null { return guest_host_allocate(bytes); }
+    if bytes == 0 { guest_host_free(pointer); return null; }
+    var state = guest_linux_heap();
+    var old: usize = 0;
+    if guest_linux_shared(state, pointer) {
+        var block = bits(GuestBlock*, pointer) - 1;
+        old = block.size;
+        if bytes <= old || (bytes < state.large && guest_linux_stretch(state, block, bytes)) { return pointer; }
+    } else {
+        var base = bits(usize*, bits(usize, pointer) - GuestLinuxHeaderBytes);
+        var maximum = ~convert(usize, 0);
+        if bytes > maximum - GuestLinuxHeaderBytes { return null; }
+        var total = bytes + GuestLinuxHeaderBytes;
+        // Linux gives the same pages another address, so nothing is copied.
+        var moved = system_call(guest_linux_remap_number(), bits(i64, base), bits(i64, *base), bits(i64, total), GuestLinuxMayMove, 0, 0);
+        if guest_linux_failed(moved) { return null; }
+        *bits(usize*, moved) = total;
+        return bits(void*, bits(usize, moved) + GuestLinuxHeaderBytes);
     }
-    if bytes == 0 {
-        guest_host_free(pointer);
-        return null;
-    }
-    var base = bits(u8*, pointer);
-    base = base - GuestLinuxHeaderBytes;
-    var header = bits(usize*, base);
-    var old = header[0] -GuestLinuxHeaderBytes;
     var result = guest_host_allocate(bytes);
     if result != null {
-        if bytes < old {
-            old = bytes;
-        }
         copy(result, pointer, old);
         guest_host_free(pointer);
     }

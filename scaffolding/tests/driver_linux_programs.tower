@@ -1,0 +1,68 @@
+import tower;
+import driver;
+import driver_platform_api;
+import .host.driver_link;
+import .host.driver_linux_libraries;
+import .host.driver_platform;
+import .host.driver_support;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+fn linux_program(compiler: u8*, source: u8*, text: u8*, target: u8*): i32 {
+    driver_check(driver_write_file(source, text, strlen(text)), source);
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    // A file is no folder, so it has no files of a system either.
+    var words: u8*[10] = {compiler, source, "--target", target, "--sysroot", source, "-o", "linux program", "--depfile", "linux.d"};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    return driver_test_capture(&args);
+}
+
+// Programs for Linux on a computer without the files of a Linux.
+fn driver_test_linux_programs(compiler: u8*): void {
+    var targets: u8*[2] = {"x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"};
+    foreach (var target in &targets) {
+        driver_platform_remove("linux program");
+        driver_check(linux_program(compiler, "linux.tower", "import tower;\nvar list = alloc(i32, 10);\nlist[9] = 42;\nprint(list[9]);\nfree(list);\n", target) == 0,
+            "a program that needs nothing from the system");
+        var program: ByteBuffer = default; defer bytes_dispose(&program);
+        driver_check(driver_read_file("linux program", &program), "the program");
+        var bytes: ByteSpan = {data: program.data, length: program.length};
+        driver_check(bytes.length > 64 && span_equal({data: bytes.data + 1, length: 3}, "ELF") && !span_contains(bytes, "ld-linux") && !span_contains(bytes, "libc.so"),
+            "it has no loader and no library");
+        driver_check(driver_test_depends("linux.d", driver_runtime_alone(target)) && driver_test_depends("linux.d", driver_runtime_resource(target)),
+            "the runtime that it has, and the one that it gets with a library");
+        driver_check(linux_program(compiler, "linux process.tower", "import tower;\nextern fn getpid(): i32;\nprint(getpid() > 0);\n", target) == 1,
+            "a program that needs the library");
+        driver_test_read("driver stderr.txt", "Cannot find Linux target SDK input: libc.so.6\nWithout it: Link failed: undefined ELF symbol: getpid\n", false);
+        driver_test_same_bytes("linux program", &program);
+    }
+}
+fn driver_test_same_bytes(path: u8*, before: ByteBuffer*): void {
+    var now: ByteBuffer = default; defer bytes_dispose(&now);
+    driver_check(driver_read_file(path, &now) && span_equal({data: now.data, length: now.length}, {data: before.data, length: before.length}),
+        "what was there before stays");
+}
+
+// Where the library of another processor lies. Folders with its name come first, and those without
+// any name of a processor come last.
+fn driver_test_linux_folders(): void {
+    var root = "cross sdk";
+    var directories: u8*[5] = {root, "cross sdk/usr", "cross sdk/usr/aarch64-linux-gnu", "cross sdk/usr/aarch64-linux-gnu/lib", "cross sdk/lib"};
+    var created: usize = 0;
+    defer { while created != 0 { driver_test_remove_directory(directories[--created]); } }
+    foreach (var directory in &directories) { driver_check(driver_test_directory(directory), directory); created++; }
+    var libc = "cross sdk/usr/aarch64-linux-gnu/lib/libc.so.6";
+    var llvm = "cross sdk/lib/libLLVM.so.19.1";
+    var files: u8*[4] = {libc, llvm, "cross sdk/lib/libc.so.6", "cross sdk/usr/aarch64-linux-gnu/lib/libLLVM.so.19.1"};
+    defer { foreach (var file in &files) { driver_platform_remove(file); } }
+    foreach (var file in &files) { driver_check(driver_write_file(file, "x", 1), file); }
+
+    var target = "aarch64-unknown-linux-gnu";
+    var inputs: DriverArguments = default; driver_arguments_init(&inputs); defer driver_arguments_dispose(&inputs);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    driver_check(driver_system_inputs(&inputs, target, root, "") && inputs.values.length == 1 && driver_same(inputs.values.data[0], libc),
+        "the C library of the other processor");
+    driver_check(driver_linux_package_library(target, root, "libLLVM.so.19.1", &path) && driver_same(path.data, llvm),
+        "LLVM comes from no folder of a cross compiler");
+}

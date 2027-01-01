@@ -311,14 +311,15 @@ fn moved_compiler(check: Check*): void {
     }
     // On Windows it finds LLVM's library through PATH.
     var windows = check.system == CheckSystem.Windows;
-    step(check, {name: "packages/moved compiler makes a program", run: "'{moved}/tower{exe}' {scaffolding}/examples/memory.tower -o {build}/packages/moved{exe} --depfile {build}/packages/moved.d",
+    // This one needs the C library.
+    step(check, {name: "packages/moved compiler makes a program", run: "'{moved}/tower{exe}' {scaffolding}/tests/system_functions.tower -o {build}/packages/moved{exe} --depfile {build}/packages/moved.d",
         with: windows ? "PATH={build}/without-clang" : "PATH=/dev/null", reads: windows ? "'{moved}' {build}/without-clang" : "'{moved}'",
         makes: "packages/moved{exe}", depfile: "{build}/packages/moved.d", ..default});
     step(check, {name: "packages/moved compiler uses its own files", silent: true, run: linux
         ? "{check} do lines {build}/packages/moved.d '+*/share/tower/foundation.tower*' '+*/share/tower/host-sysroot/lib/libc.so.6*'"
         : "{check} do lines {build}/packages/moved.d '+*/packages/moved*compiler/share/tower/foundation.tower*'", ..default});
     // The files of the C library may be newer than those of this computer.
-    step(check, {name: "packages/moved compiler's program runs", prints: "5\n84\n42", reads: linux ? "{linux-libc}/{own-processor}" : null, run: linux
+    step(check, {name: "packages/moved compiler's program runs", prints: "42", reads: linux ? "{linux-libc}/{own-processor}" : null, run: linux
         ? "{linux-libc}/{own-processor}/{own-loader} --library-path {linux-libc}/{own-processor}/lib {build}/packages/moved{exe}" : "{build}/packages/moved{exe}", ..default});
 }
 fn moved_file(line: TextBuilder*, makes: TextBuilder*, folder: u8*, name: u8*): void {

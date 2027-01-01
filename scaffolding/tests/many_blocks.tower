@@ -1,0 +1,40 @@
+import tower;
+
+// Uses every way in which the memory of a program for Linux asks its system for more, see
+// host/guest_linux.tower: many small blocks, a list that grows, and large blocks that come again.
+var SmallBlocks: usize = 20000;
+var LargeBytes: usize = 300000;
+
+var blocks = alloc(u64*, SmallBlocks);
+for (var i: usize = 0 .. SmallBlocks) { blocks[i] = alloc(u64, 1 + i % 50); *blocks[i] = convert(u64, i); }
+// Every other one goes, and others take their places.
+for (var i: usize = 0; i < SmallBlocks; i += 2) { free(blocks[i]); }
+for (var i: usize = 0; i < SmallBlocks; i += 2) { blocks[i] = alloc(u64, 1 + i % 30); *blocks[i] = convert(u64, i); }
+var total: u64 = 0;
+for (var i: usize = 0 .. SmallBlocks) { total += *blocks[i]; free(blocks[i]); }
+print(total);
+
+var length: usize = 2;
+var list = alloc(u32, length);
+list[0] = 1; list[1] = 1;
+while length < 8000000 {
+    list = realloc(u32, list, length * 2);
+    for (var i = length .. length * 2) { list[i] = list[i - length] + 1; }
+    length *= 2;
+}
+total = 0;
+for (var i: usize = 0 .. length) { total += convert(u64, list[i]); }
+print(total);
+
+for (var round: usize = 0 .. 100) {
+    for (var i: usize = 0 .. 10) {
+        blocks[i] = alloc(u64, LargeBytes / sizeof(u64) * (i + 1));
+        *blocks[i] = convert(u64, round); blocks[i][LargeBytes / sizeof(u64) * (i + 1) - 1] = convert(u64, i);
+    }
+    for (var i: usize = 0 .. 10) {
+        if *blocks[i] != convert(u64, round) || blocks[i][LargeBytes / sizeof(u64) * (i + 1) - 1] != convert(u64, i) { print("a large block has changed"); }
+        free(blocks[i]);
+    }
+}
+free(list); free(blocks);
+print(42);

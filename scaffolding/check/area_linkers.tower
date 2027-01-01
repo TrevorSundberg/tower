@@ -242,11 +242,12 @@ fn small_programs(check: Check*): void {
     small_programs_for(check, "windows", "x64", "x86_64-pc-windows-msvc");
 }
 fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void {
-    var programs: SmallProgram[4] = {
+    var programs: SmallProgram[5] = {
         // It and an archive call each other.
         {"foreign", "tests/linking", "{build}/linkers/{target-system}/foreign.a", "33\ntrue\ntrue\n42\n42\n18446744073709551615\n0\ntrue\n5\n42"},
         {"memory", "examples/memory", null, "5\n84\n42"},
         {"collections", "examples/collections", null, "30\n20\n10\n10\n20\n30"},
+        {"blocks", "tests/many_blocks", null, "199990000\n100663296\n42"},
         // Without instructions that round, no function of a library may be missing.
         {"rounding", "../distribution/checks/rounding", null, "42"}
     };
@@ -278,10 +279,7 @@ fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bo
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {scaffolding}/{small-source}.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small-file} --depfile {build}/linkers/{target-system}/{small}.d");
     if program.links != null { line.text(" --link ").text(program.links); }
-    // Otherwise the compiler takes the C library of this computer, if it has one.
-    if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
-    step(check, {name: "linkers/{target-system}/{small-file}", run: line_text(&line), makes: "linkers/{target-system}/{small-file}", depfile: "{build}/linkers/{target-system}/{small}.d",
-        reads: linux ? "{linux-libc}/{processor}" : null, ..default});
+    step(check, {name: "linkers/{target-system}/{small-file}", run: line_text(&line), makes: "linkers/{target-system}/{small-file}", depfile: "{build}/linkers/{target-system}/{small}.d", ..default});
     runs_there(check, "linkers/{target-system}/{small-file}", program.prints);
     target_unit(check, program.source, "linkers/{target-system}-lld/{small}", false);
     line.clear();
@@ -296,12 +294,11 @@ fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bo
     runs_there(check, "linkers/{target-system}-lld/{small-file}", program.prints);
 }
 // Runs a program for {target-system}. Those for Linux and Windows run on every computer, those for
-// macOS on a Mac.
+// macOS on a Mac. The ones for Linux need no C library, and there is none.
 fn runs_there(check: Check*, program: u8*, prints: u8*): void {
     set(check, "there", program);
     if span_starts_with(value_of(check, "target-system"), "linux-") {
-        step(check, {name: "{there} runs", run: "{build}/{there}", machine: "{target-system}", prints: prints,
-            with: "QEMU_LD_PREFIX={linux-libc}/{processor}", reads: "{linux-libc}/{processor}", ..default});
+        step(check, {name: "{there} runs", run: "{build}/{there}", machine: "{target-system}", prints: prints, ..default});
     } else if span_starts_with(value_of(check, "target-system"), "windows-") {
         windows_program(check, "{there} runs", "{build}/{there}", prints);
     } else if span_equal(value_of(check, "target-system"), value_of(check, "here")) {

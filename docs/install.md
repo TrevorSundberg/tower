@@ -107,8 +107,11 @@ tower shaders.tower --emit glsl-module -o gl.tower
   For a Linux program the linker reads the target's `libc.so.6`, which
   every Linux with glibc has. For `--target linux-arm` on an x64 Debian,
   the package `libc6-dev-arm64-cross` brings it, and Tower finds it under
-  `/usr/aarch64-linux-gnu/lib`. Other Linux commands still use the
-  freestanding runtime. The Windows and macOS import files are bundled.
+  `/usr/aarch64-linux-gnu/lib`. The Windows and macOS import files are
+  bundled.
+- A program for Linux that needs no function of the C library stands alone.
+  Every computer can link it, and it runs on every Linux, with any C library
+  or none.
 - For Windows x64, Tower bundles imports for Kernel32 functions such as
   `CreateEventA` and `CloseHandle`. You can build the [event example](../distribution/checks/windows.tower)
   with `tower windows.tower --target windows`. When cross-compiling calls
@@ -201,8 +204,8 @@ repository root with the `hello.tower` example above. Use a fresh output directo
 The native compiler accepts the same short target names as the download.
 `linux`, `windows` and `mac` select x64. Use `linux-arm` or `mac-arm` for
 Arm64, `wasm` for the playground host and `wasip1` for WASI Preview 1.
-The last command writes a Windows object without linking it. Linking a
-cross-target executable can require a target SDK.
+The last command writes a Windows object without linking it. A program that
+calls functions of the other system can require a target SDK.
 
 The native compiler also accepts explicit LLVM triples and passes them
 through unchanged. On a matching GNU/Linux host, a short name keeps the
@@ -216,8 +219,9 @@ symbol is still undefined, it retries with `share/tower/targets/kernel32.lib`.
 Keep this archive with the compiler when moving it.
 If you select an external linker, provide its import libraries explicitly.
 
-For a hosted GNU/Linux link, the native compiler checks each runtime
-file in `/usr/lib/<triplet>`, `/lib/<triplet>` and `/usr/<triplet>/lib`
+If a program for Linux misses a function when it stands alone, the native
+compiler links it with the C library. It looks for that library in
+`/usr/lib/<triplet>`, `/lib/<triplet>` and `/usr/<triplet>/lib`
 before the generic library directories. The triplet is `aarch64-linux-gnu`
 or `x86_64-linux-gnu`. Use `--sysroot DIR` to search only inside that
 SDK. For example, `--sysroot /usr/aarch64-linux-gnu` finds `libc.so.6`
