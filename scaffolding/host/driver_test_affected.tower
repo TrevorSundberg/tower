@@ -2,6 +2,7 @@ import tower;
 import driver_request;
 import driver_test_oracle;
 import driver_mapped_file;
+import driver_paths;
 import driver_support;
 import driver_platform;
 import driver_types;
@@ -12,9 +13,6 @@ import .library.bytes_types;
 extern fn compiler_world_worker_limit(world: void*): usize;
 extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
 extern fn remove(path: u8*): i32;
-extern fn fopen(path: u8*, mode: u8*): void*;
-extern fn fclose(file: void*): i32;
-extern fn fwrite(data: u8*, size: usize, count: usize, file: void*): usize;
 extern fn memcmp(left: u8*, right: u8*, length: usize): i32;
 
 struct DriverAffectedTest {
@@ -109,23 +107,7 @@ fn driver_affected_invalidate(test: DriverAffectedTest*): bool {
     return remove(test.receipt.data) == 0 || driver_platform_file_kind(test.receipt.data) == DriverFileKind.Missing;
 }
 
-// Exclusive sibling staging keeps incomplete writes invisible. A terminated
-// process may leave a .tmp file, which is never consulted during selection.
-fn driver_affected_stage(test: DriverAffectedTest*, stage: ByteBuffer*): bool {
-    if !driver_text(stage, test.receipt.data) || !driver_text(stage, ".")
-        || !host_json_unsigned(stage, driver_clock()) || !driver_text(stage, ".tmp")
-        || !host_text_terminate(stage) { return false; }
-    var file = fopen(stage.data, "wbx");
-    if file == null { return false; }
-    var written = fwrite(&test.digest.bytes[0], 1, sizeof(Sha256Digest), file);
-    if fclose(file) == 0 && written == sizeof(Sha256Digest) { return true; }
-    driver_platform_remove(stage.data);
-    return false;
-}
+// A terminated process may leave a .tmp file, which is never consulted during selection.
 fn driver_affected_publish(test: DriverAffectedTest*): bool {
-    var problem = "Cannot publish ";
-    var stage: ByteBuffer = default; defer bytes_dispose(&stage);
-    if !driver_affected_stage(test, &stage) { driver_error(problem, test.receipt.data); return false; }
-    defer driver_platform_remove(stage.data);
-    return driver_publish(stage.data, test.receipt.data, problem);
+    return driver_write_output(test.receipt.data, &test.digest.bytes[0], sizeof(Sha256Digest), false, "Cannot publish ");
 }

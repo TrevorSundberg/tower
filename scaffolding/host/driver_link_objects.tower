@@ -126,8 +126,5 @@ fn driver_link_objects(options: DriverOptions*): i32 {
     if !link.arguments.ok || !backend_link_tower_native(&link.backend, options.target) {
         driver_error("", link.backend.error.data ?? "Cannot allocate linker request"); return 1;
     }
-    if !driver_write_file(options.output, link.backend.output.data, link.backend.output.length) || !driver_platform_make_executable(options.output) {
-        driver_error("Cannot write executable output: ", options.output); return 1;
-    }
-    return 0;
+    return driver_write_output(options.output, link.backend.output.data, link.backend.output.length, true, "Cannot write executable output: ") ? 0 : 1;
 }

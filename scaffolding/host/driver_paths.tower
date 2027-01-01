@@ -1,6 +1,7 @@
 import tower;
 import driver_support;
 import driver_platform;
+import driver_types;
 import .library.vector;
 import .library.bytes_types;
 import .library.bytes_interface;
@@ -10,6 +11,9 @@ extern fn driver_platform_absolute(path: u8*, out: ByteBuffer*): bool;
 extern fn driver_platform_spirv_distinct(source: u8*, output: u8*): bool;
 extern fn driver_platform_regular(path: u8*): bool;
 extern fn driver_platform_make_executable(path: u8*): bool;
+extern fn driver_platform_file_kind(path: u8*): DriverFileKind;
+extern fn fopen(path: u8*, mode: u8*): void*;
+extern fn fclose(file: void*): i32;
 
 // Lexical checks run in the individual emitters. Check file identity here too,
 // before a primary output or an IR side file can truncate an input via an alias.
@@ -17,6 +21,20 @@ fn driver_cli_input_safe(input: u8*, output: u8*): bool {
     if input == null || input[0] == 0 || !driver_platform_regular(input) { return true; }
     if driver_platform_spirv_distinct(input, output) { return true; }
     driver_error("Choose an output path different from the input: ", input);
+    return false;
+}
+
+// Whether a path leads into this folder, which must not be the root of a drive. Second names of
+// the folders on the way don't matter.
+fn driver_path_inside(path: u8*, folder: u8*): bool {
+    var full: ByteBuffer = default; defer bytes_dispose(&full);
+    var ok = driver_path_full(path, &full);
+    var shortest: usize = 3; // C:/
+    for (var i = full.length; ok && i > shortest; i--) {
+        if full.data[i - 1] != b'/' { continue; }
+        full.data[i - 1] = 0;
+        if !driver_platform_spirv_distinct(folder, full.data) { return true; }
+    }
     return false;
 }
 
@@ -181,5 +199,31 @@ fn driver_output_pair(left: u8*, right: u8*): bool {
         if y >= b'A' && y <= b'Z' { y += b'a' - b'A'; }
         if x != y { return true; }
     }
+    return false;
+}
+
+// Makes an empty file in the folder of a finished one, which can then take its name.
+fn driver_stage_beside(path: u8*, stage: ByteBuffer*): bool {
+    if !driver_text(stage, path) || !driver_text(stage, ".") || !host_json_unsigned(stage, driver_clock())
+        || !driver_text(stage, ".tmp") || !host_text_terminate(stage) { return false; }
+    var file = fopen(stage.data, "wbx"); // x: fails if there is one
+    return file != null && fclose(file) == 0;
+}
+
+// Writes what the compiler was asked for. It gets its name when it is complete, so the last one
+// stays after a failure. A file of which this was a second name keeps its contents. So does a
+// program that still runs: Linux refuses to write into it, and macOS would not start it again.
+fn driver_write_output(path: u8*, data: u8*, length: usize, program: bool, problem: u8*): bool {
+    var stage: ByteBuffer = default; defer bytes_dispose(&stage);
+    // A device or a pipe stays what it is, and some folders accept no new files.
+    if driver_platform_file_kind(path) == DriverFileKind.Unavailable || !driver_stage_beside(path, &stage) {
+        if driver_write_file(path, data, length) && (!program || driver_platform_make_executable(path)) { return true; }
+        driver_error(problem, path);
+        return false;
+    }
+    if driver_write_file(stage.data, data, length) && (!program || driver_platform_make_executable(stage.data)) {
+        if driver_publish(stage.data, path, problem) { return true; }
+    } else { driver_error(problem, path); }
+    driver_platform_remove(stage.data);
     return false;
 }

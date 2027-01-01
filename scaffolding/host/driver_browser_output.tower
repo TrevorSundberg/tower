@@ -136,8 +136,5 @@ fn driver_browser_write(browser: DriverBrowser*, options: DriverOptions*): bool 
         driver_error("Cannot package browser output. Check the bridge and inline script contents for ", options.output);
         return false;
     }
-    if !driver_write_file(options.output, output.data, output.length) {
-        driver_error("Cannot write browser output ", options.output); return false;
-    }
-    return true;
+    return driver_write_output(options.output, output.data, output.length, false, "Cannot write browser output ");
 }

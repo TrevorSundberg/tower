@@ -48,6 +48,8 @@ import .compiler.temporal_opcodes;
 import .compiler.temporal_opcode_types;
 import .library.work_budget_types;
 
+var OutputProblem: u8* = "Cannot write the output: ";
+
 extern fn sem_resource_message(error: WorkBudgetError): u8*;
 extern fn entity_create_result(store: void*, error: WorkBudgetError*): void*;
 extern fn frontend_modules_swap_test_discovery(environment: void*, next: TestFileDiscovery*): TestFileDiscovery*;
@@ -263,7 +265,7 @@ fn driver_compile_text_output(state: DriverCompilation*): i32 {
             driver_error("", diagnostic.length != 0 ? diagnostic.data : sem_resource_message(result));
             return 1;
         }
-        return driver_write_file(output, package.data, package.length) ? 0 : 1;
+        return driver_write_output(output, package.data, package.length, false, OutputProblem) ? 0 : 1;
     }
     if driver_same(emit, "script-foundation") {
         var image: FormatResult = {checked: true, budget: state.execution.machine.budget, ..default};
@@ -284,7 +286,7 @@ fn driver_compile_text_output(state: DriverCompilation*): i32 {
         }
         ok = false;
     }
-    ok &&= driver_write_file(output, text.data, text.length);
+    ok &&= driver_write_output(output, text.data, text.length, false, OutputProblem);
     bytes_dispose(&text);
     bytes_dispose(&error);
     return ok ? 0: 1;
@@ -359,9 +361,7 @@ fn driver_test_results(state: DriverCompilation*, watched: DriverArguments*, out
     if options.test_oracle != null { driver_argument(watched, "", options.test_oracle); }
     if !driver_test_fixtures(request, watched) || !driver_depfile_extra(request, request.modules, options.output,
         options.test_runtime == null ? DriverDepfileRule.Source : DriverDepfileRule.Executable, options.depfile, watched) { return false; }
-    if driver_write_file(options.output, lines.data, lines.length) { return true; }
-    driver_error("Cannot write the test list ", options.output);
-    return false;
+    return driver_write_output(options.output, lines.data, lines.length, false, "Cannot write the test list ");
 }
 
 fn driver_compile_tests(state: DriverCompilation*): i32 {
@@ -638,11 +638,11 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         return 1;
     }
     if driver_same(options.emit, "object") {
-        return driver_write_file(output, backend_bytes(state.backend), backend_size(state.backend)) ? 0: 1;
+        return driver_write_output(output, backend_bytes(state.backend), backend_size(state.backend), false, OutputProblem) ? 0 : 1;
     }
     if driver_same(options.emit, "llvm") || driver_same(options.emit, "llvm-optimized") {
         var text = driver_same(options.emit, "llvm") ? backend_raw(state.backend): backend_optimized(state.backend);
-        return driver_write_file(output, text, strlen(text)) ? 0: 1;
+        return driver_write_output(output, text, strlen(text), false, OutputProblem) ? 0 : 1;
     }
     if !driver_same(options.emit, "exe") {
         driver_error("Unknown output kind: ", options.emit);
@@ -759,7 +759,7 @@ fn driver_shader_module_output(state: DriverCompilation*): i32 {
         driver_report(error, offset, input.data, input.length, options.source, request.modules);
         return 1;
     }
-    return driver_write_file(output, text.data, text.length) ? 0 : 1;
+    return driver_write_output(output, text.data, text.length, false, OutputProblem) ? 0 : 1;
 }
 
 fn driver_compile_run(state: DriverCompilation*): i32 {

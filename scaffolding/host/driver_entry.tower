@@ -53,7 +53,8 @@ fn driver_program_output(options: DriverOptions*, name: ByteBuffer*): bool {
     return true;
 }
 
-fn driver_cli_output_safe(options: DriverOptions*, compiler: u8*, output: u8*, program: bool): bool {
+// `resources` is the folder with the compiler's own files.
+fn driver_cli_output_safe(options: DriverOptions*, compiler: u8*, resources: u8*, output: u8*, program: bool): bool {
     var kind = driver_platform_file_kind(output);
     if kind == DriverFileKind.Missing { return true; }
     if kind == DriverFileKind.Unavailable {
@@ -61,7 +62,7 @@ fn driver_cli_output_safe(options: DriverOptions*, compiler: u8*, output: u8*, p
         driver_error("Choose an executable output file with -o. Cannot write to ", output);
         return false;
     }
-    if !driver_platform_spirv_distinct(compiler, output) {
+    if !driver_platform_spirv_distinct(compiler, output) || (program && driver_path_inside(output, resources)) {
         driver_error("Rename the source or choose a path with -o that does not overwrite the Tower compiler: ", output);
         return false;
     }
@@ -184,14 +185,14 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
             output = driver_output_name(options.emit, false, false);
         }
         if output[0] == 0 && driver_same(options.emit, "source") && !options.check_format { output = "formatted.tower"; }
-        if located && output[0] != 0 && !driver_cli_output_safe(options, executable.data, output, program) { return 1; }
+        if located && output[0] != 0 && !driver_cli_output_safe(options, executable.data, resources.data, output, program) { return 1; }
     }
     if located {
         var paths: u8*[4] = {output, options.raw, options.optimized, options.depfile};
         for (var i: usize = 1 .. countof(paths)) {
             var path = paths[i];
             if path[0] == 0 { continue; }
-            if !driver_cli_output_safe(options, executable.data, path, false) { return 1; }
+            if !driver_cli_output_safe(options, executable.data, resources.data, path, false) { return 1; }
             // Browser products also check the selected runtime and HTML inputs together.
             if options.browser_kind != null { continue; }
             for (var k: usize = 0 .. i) {

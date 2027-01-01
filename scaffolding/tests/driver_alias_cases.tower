@@ -58,6 +58,7 @@ fn driver_test_aliases(compiler: u8*): void {
     driver_test_read("driver stderr.txt", "different from the input", false);
     driver_test_read(source, "import tower;\nprint(42);\n", true);
     driver_test_double_suffix(compiler, source);
+    driver_test_second_name(compiler, relocated, source, alias);
 
     var object = "driver relocated/result.o";
     var before: ByteBuffer = default; defer bytes_dispose(&before);
@@ -70,6 +71,20 @@ fn driver_test_aliases(compiler: u8*): void {
     driver_test_read("driver stderr.txt", "different from the input: driver relocated/result.o", false);
     driver_check(driver_read_file(object, &after) && driver_execution_equal(&before, &after), "preserve link input bytes");
     driver_platform_remove(alias);
+}
+
+// A program takes only the name of its output. The file that had this name before keeps its
+// contents, if it has another one. No program may replace a file of the compiler by its path.
+fn driver_test_second_name(compiler: u8*, relocated: u8*, source: u8*, alias: u8*): void {
+    var library = "driver relocated/share/tower/runtime-wasm32.ll";
+    var before: ByteBuffer = default; defer bytes_dispose(&before);
+    var after: ByteBuffer = default; defer bytes_dispose(&after);
+    driver_platform_remove(alias);
+    driver_check(driver_test_hard_link(library, alias) && driver_read_file(library, &before) && before.length != 0, "second name of a file");
+    driver_check(driver_test_compile(compiler, source, "exe", alias, "", null) == 0, "a program takes the second name of a file");
+    driver_check(driver_read_file(library, &after) && driver_execution_equal(&before, &after), "the file keeps its contents under its other name");
+    driver_check(driver_test_compile(relocated, source, "exe", library, "", null) == 1, "a program cannot replace a file of the compiler");
+    driver_test_read("driver stderr.txt", "overwrite the Tower compiler", false);
 }
 
 // The compiler looks for its files where it really is, not where a link to it is. Windows has

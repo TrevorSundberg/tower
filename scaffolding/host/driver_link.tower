@@ -324,11 +324,7 @@ fn driver_link_bytes(link: DriverLink*, args: DriverArguments*): i32 {
         backend.output = default;
         return 0;
     }
-    if !driver_write_file(link.output, backend.output.data, backend.output.length) {
-        driver_error("Cannot write linked executable: ", link.output); return 1;
-    }
-    if !link.wasm && !driver_platform_make_executable(link.output) { driver_error("Cannot mark executable output: ", link.output); return 1; }
-    return 0;
+    return driver_write_output(link.output, backend.output.data, backend.output.length, !link.wasm, "Cannot write linked executable: ") ? 0 : 1;
 }
 
 fn driver_temporary_dispose(path: ByteBuffer*): void {
@@ -366,19 +362,7 @@ export fn driver_link_run(link: DriverLink*, data: u8*, length: usize): i32 {
 }
 
 export fn driver_write_ir(raw_path: u8*, raw: u8*, raw_count: usize, optimized_path: u8*, optimized: u8*, optimized_count: usize): bool {
-    var ok = true;
-    var requested = raw_path[0] != 0;
-    if requested {
-        ok = driver_write_file(raw_path, raw, raw_count);
-    }
-    requested = optimized_path[0] != 0;
-    if ok {
-        if requested {
-            ok = driver_write_file(optimized_path, optimized, optimized_count);
-        }
-    }
-    if !ok {
-        driver_error("Cannot write LLVM output", "");
-    }
-    return ok;
+    var problem = "Cannot write LLVM output: ";
+    return (raw_path[0] == 0 || driver_write_output(raw_path, raw, raw_count, false, problem))
+        && (optimized_path[0] == 0 || driver_write_output(optimized_path, optimized, optimized_count, false, problem));
 }

@@ -162,8 +162,7 @@ fn driver_test_inventory(request: DriverRequest*): i32 {
             driver_error("Cannot write test dependency file: ", options.depfile); return 1;
         }
     }
-    var written = options.output[0] == 0 ? driver_platform_write_result(1, list.data, list.length)
-        : driver_write_file(options.output, list.data, list.length);
-    if !written { driver_error("Cannot write companion file list", ""); return 1; }
+    if options.output[0] != 0 { return driver_write_output(options.output, list.data, list.length, false, "Cannot write companion file list: ") ? 0 : 1; }
+    if !driver_platform_write_result(1, list.data, list.length) { driver_error("Cannot write companion file list", ""); return 1; }
     return 0;
 }
