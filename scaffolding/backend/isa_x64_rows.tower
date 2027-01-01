@@ -41,7 +41,7 @@ import .library.byte_span;
 // LLVM's disassembler is the referee (tests/isa_compare.tower).
 //
 // Upstream: asmjit@2026-12-30 db/isa_x86.json * table
-fn x64_rows(table: IsaTable*, read: function(bool, IsaForm*, ByteSpan)): void {
+fn x64_rows(table: IsaTable*, read: IsaReader): void {
     var rows: u8*[556] = {
         // Integers.
         "add 00 Eb,Gb; 01 Ev,Gv; 02 Gb,Eb; 03 Gv,Ev; 04 AL,Ib; 05 Av,Iz; 80/0 Eb,Ib; 81/0 Ev,Iz; 83/0 Ev,Ib",

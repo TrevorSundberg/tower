@@ -1,10 +1,13 @@
 import tower;
 import .backend.isa;
+import .backend.isa_arm64;
 import .backend.isa_x64;
 import .backend.text;
 import .library.byte_span;
 import .library.bytes_types;
+import .library.hex_text;
 import .library.program;
+import .library.test_data;
 import .library.vector;
 import .library.xxhash;
 import isa_sweep;
@@ -12,10 +15,12 @@ import isa_sweep;
 // Checks a table of instructions by itself, and prints an example for each of its forms:
 //
 //     isa_examples x64 > tests/isa/x64.txt
+//     isa_examples arm64 > tests/isa/arm64.txt
 //
-// A line has the bytes and the text of an instruction. The last lines have a hash of all the texts
-// that isa_sweep.tower leads to. isa_compare.tower asks LLVM about the same instructions. When a
-// row has changed and LLVM still agrees, the new output replaces the file.
+// A line has the bytes and the text of an instruction, for arm64 the word. Lines without a tab are
+// about the whole table. The last ones have a hash of all the texts that isa_sweep.tower leads to.
+// isa_compare.tower asks LLVM about the same instructions. When a row has changed and LLVM still
+// agrees, the new output replaces the file.
 
 fn fault(table: IsaTable*, form: IsaForm*, what: u8*): bool {
     var line: vector(u8) = default; defer vector_dispose(&line);
@@ -24,20 +29,34 @@ fn fault(table: IsaTable*, form: IsaForm*, what: u8*): bool {
     return false;
 }
 
-// Of two forms that fit the same word, the first one has to be a special case of the second.
-fn is_ordered(table: IsaTable*): bool {
-    var good = true;
+// Of two forms that fit the same word, the first one has to be a special case of the second. Some
+// of arm64 are not, and then the output says which one is first.
+fn is_ordered(table: IsaTable*, arm: bool): bool {
+    var good = true; var random: u32 = 1;
     for (var i: usize = 0 .. table.forms.length) {
         var first = &table.forms.data[i];
         for (var k = i + 1 .. table.forms.length) {
             var second = &table.forms.data[k];
             if ((first.code ^ second.code) & first.mask & second.mask) != 0 { continue; }
-            if (first.mask & second.mask) == second.mask && first.mask != second.mask { continue; }
-            good = fault(table, first, " fits bytes that the next one also fits, but it is no special case of that:");
-            fault(table, second, "");
+            if (first.mask & second.mask) == second.mask && (arm || first.mask != second.mask || first.rule != 0) { continue; }
+            if arm && !arm64_share(table, first, second, &random) { continue; }
+            var line: vector(u8) = default; defer vector_dispose(&line);
+            backend_text(&line, arm ? " comes before " : " fits bytes that this form also fits, but it is no special case of it: ");
+            backend_text(&line, &table.names.data[second.name]);
+            good = fault(table, first, line.data) || (good && arm);
         }
     }
     return good;
+}
+// Is there a word that both could write?
+fn arm64_share(table: IsaTable*, first: IsaForm*, second: IsaForm*, random: u32*): bool {
+    var text: vector(u8) = default; defer vector_dispose(&text);
+    for (var i = 0 .. 1000) {
+        var word = first.code | second.code | (test_xorshift32(random) & ~(first.mask | second.mask));
+        text.length = 0;
+        if arm64_text(table, first, word, &text) && arm64_text(table, second, word, &text) { return true; }
+    }
+    return false;
 }
 
 // The bytes of a form with the registers 1 to 3 or the address [rcx + 5], and with small constants.
@@ -98,10 +117,10 @@ fn x64_print_form(table: IsaTable*, form: IsaForm*, vex: bool, address: bool): b
 }
 
 // A hash of the texts of many instructions, and how many bytes each has.
-struct Sweep { table: IsaTable*; text: vector(u8); hash: u64; count: u64; }
-fn x64_hash(sweep: Sweep*, trial: Trial*): void {
+struct Sweep { table: IsaTable*; read: IsaInstruction; text: vector(u8); hash: u64; count: u64; }
+fn hash_trial(sweep: Sweep*, trial: Trial*): void {
     sweep.text.length = 0;
-    var length = x64_instruction(sweep.table, &trial.bytes[0], trial.count, &sweep.text);
+    var length = sweep.read(sweep.table, &trial.bytes[0], trial.count, &sweep.text);
     if length == 0 { return; }
     backend_decimal(&sweep.text, length);
     sweep.hash = xxhash64(sweep.hash, sweep.text.data, sweep.text.length);
@@ -114,19 +133,13 @@ fn print_hash(sweep: Sweep*, what: u8*): void {
     sweep.hash = 0; sweep.count = 0;
 }
 
-fn x64_examples(): bool {
-    var table: IsaTable = default;
-    if !x64_table(&table) {
-        program_print("This row has a fault:"); program_print(table.wrong.data);
-        return false;
-    }
-    if !is_ordered(&table) { return false; }
+fn x64_examples(table: IsaTable*): bool {
     var address = false;
     foreach (var &form in &table.forms) {
         // Every second form that can have both gets the address.
         address = !address;
-        if (form.code & X64Word.Vex) == 0 && !x64_print_form(&table, form, false, address) { return false; }
-        if ((form.mask & X64Word.Vex) == 0 || (form.code & X64Word.Vex) != 0) && !x64_print_form(&table, form, true, address) { return false; }
+        if (form.code & X64Word.Vex) == 0 && !x64_print_form(table, form, false, address) { return false; }
+        if ((form.mask & X64Word.Vex) == 0 || (form.code & X64Word.Vex) != 0) && !x64_print_form(table, form, true, address) { return false; }
     }
     // Prefixes, registers and addresses that no form above has.
     var samples: u8*[72] = {
@@ -148,20 +161,95 @@ fn x64_examples(): bool {
             isa_hex({data: sample + at, length: 2}, &byte);
             put(&example, byte);
         }
-        if !x64_print(&table, &example) { return false; }
+        if !x64_print(table, &example) { return false; }
     }
-    var sweep: Sweep = {table: &table, ..default};
-    sweep_x64_opcodes(Sweep, &sweep, x64_hash, false); sweep_x64_opcodes(Sweep, &sweep, x64_hash, true);
+    var sweep: Sweep = {table: table, read: x64_instruction, ..default};
+    sweep_x64_opcodes(Sweep, &sweep, hash_trial, false); sweep_x64_opcodes(Sweep, &sweep, hash_trial, true);
     print_hash(&sweep, "all opcodes: ");
-    sweep_x64_addresses(Sweep, &sweep, x64_hash);
+    sweep_x64_addresses(Sweep, &sweep, hash_trial);
     print_hash(&sweep, "all addresses: ");
+    return true;
+}
+
+fn arm64_line(line: vector(u8)*, word: u32, text: u8*): void {
+    var digits: HexDigits;
+    hex_unsigned(&digits[0], word, 8);
+    backend_text_append(line, &digits[0], 8); backend_text(line, text);
+}
+// Bits that an operand has and that can mean nothing: a pattern that repeats can be turned by more
+// than its width.
+fn arm64_unused(form: IsaForm*): u32 {
+    foreach (var &operand in &form.operands) { if operand.kind == b'#' && isa_has("lo", operand.detail) { return 0x003f0000; } }
+    return 0;
+}
+// A random word. Some forms need many zeros or many ones, so two of four words have them.
+fn arm64_chance(tries: usize, random: u32*): u32 {
+    var word = test_xorshift32(random);
+    if (tries & 3) == 0 { word &= test_xorshift32(random) & test_xorshift32(random); }
+    if (tries & 3) == 1 { word |= test_xorshift32(random) | test_xorshift32(random); }
+    return word;
+}
+// Does this form write the word, and not another one before it?
+fn arm64_takes(table: IsaTable*, form: IsaForm*, word: u32, text: vector(u8)*): bool {
+    text.length = 0;
+    return arm64_read(table, word, text) == form;
+}
+// An example for a form, with the registers 1 to 4 if it can have them. Then every bit that can be
+// chosen has to show in the text.
+fn arm64_print_form(table: IsaTable*, form: IsaForm*, random: u32*): bool {
+    var line: vector(u8) = default; var text: vector(u8) = default; var other: vector(u8) = default;
+    defer { vector_dispose(&line); vector_dispose(&text); vector_dispose(&other); }
+    // The registers are 1, 2, 3 at d, n, m and 4 at a, or n and m are the same, or d is 31, or m is
+    // an index with a shift.
+    var simple: u32[5] = {0x00031041, 0x00021041, 0x0003105f, 0x00000041, 0x00037041};
+    var tries: usize = 0;
+    var found = 0;
+    while found != 16 {
+        var chosen = tries < countof(simple) ? simple[tries] : arm64_chance(tries, random);
+        var word = form.code | (chosen & ~form.mask);
+        tries++;
+        if tries == 1000000 { return fault(table, form, " is hidden by other forms"); }
+        if !arm64_takes(table, form, word, &text) { continue; }
+        if found == 0 {
+            arm64_line(&line, word, text.data);
+            program_print(line.data);
+        }
+        found++;
+        for (var bit: u32 = 1; bit != 0; bit <<= 1) {
+            if ((form.mask | arm64_unused(form)) & bit) != 0 { continue; }
+            other.length = 0;
+            if arm64_read(table, word ^ bit, &other) != null && backend_equal(text.data, other.data) {
+                line.length = 0;
+                arm64_line(&line, word, " and "); arm64_line(&line, word ^ bit, " have the same text:"); backend_text(&line, text.data);
+                program_print(line.data);
+                return false;
+            }
+        }
+    }
+    return true;
+}
+fn arm64_examples(table: IsaTable*): bool {
+    var random: u32 = 1;
+    var good = true;
+    foreach (var &form in &table.forms) { good = arm64_print_form(table, form, &random) && good; }
+    if !good { return false; }
+    var sweep: Sweep = {table: table, read: arm64_instruction, ..default};
+    sweep_arm64_forms(Sweep, &sweep, hash_trial, table);
+    print_hash(&sweep, "all forms: ");
+    sweep_arm64_words(Sweep, &sweep, hash_trial);
+    print_hash(&sweep, "all kinds: ");
     return true;
 }
 
 fn isa_examples(): i32 {
     var name: ByteBuffer = default;
-    if program_argument(0, &name) && backend_equal(name.data, "x64") { return x64_examples() ? 0 : 1; }
-    program_print("usage: isa_examples x64");
-    return 2;
+    var arm = program_argument(0, &name) && backend_equal(name.data, "arm64");
+    if !arm && (name.length == 0 || !backend_equal(name.data, "x64")) { program_print("usage: isa_examples x64 | arm64"); return 2; }
+    var table: IsaTable = default;
+    if !(arm ? arm64_table(&table) : x64_table(&table)) {
+        program_print("This row has a fault:"); program_print(table.wrong.data);
+        return 1;
+    }
+    return is_ordered(&table, arm) && (arm ? arm64_examples(&table) : x64_examples(&table)) ? 0 : 1;
 }
 program_exit(isa_examples());

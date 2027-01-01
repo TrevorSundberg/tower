@@ -12,21 +12,31 @@ fn area_instructions(check: Check*): void {
     tool(check, "compare/instructions/sources", "tools/isa_sources.tower");
     unit(check, "compare/instructions/llvm", "tests/isa_compare.tower");
     program(check, "compare/instructions/llvm", "compare/instructions/llvm core/memory llvm");
-    set(check, "processor", "x64");
-    set(check, "list", "isa_x86.json");
+    instructions_of(check, "x64", "isa_x86.json");
+    asked_llvm(check, "all addresses", "addresses");
+    asked_llvm(check, "the first compiler for Windows", "program {repo}/bootstrap/windows-x64/tower.exe");
+    asked_llvm(check, "Debian's C library", "program {linux-libc}/x64/lib/libc.so.6");
+    sweep_by_llvm(check, "all opcodes", "opcodes");
+    instructions_of(check, "arm64", "isa_aarch64.json");
+    sweep_by_llvm(check, "many words of each form", "forms");
+    sweep_by_llvm(check, "words of all kinds", "words");
+}
+fn instructions_of(check: Check*, processor: u8*, list: u8*): void {
+    set(check, "processor", processor); set(check, "list", list);
     step(check, {name: "instructions/{processor}: the text of each form", run: "{build}/instructions/examples{exe} {processor}",
         prints_file: "{scaffolding}/tests/isa/{processor}.txt", ..default});
     step(check, {name: "compare/instructions/{processor}: asmjit's list", run: "{build}/compare/instructions/sources{exe} {processor} {asmjit}/{list}",
         prints_file: "{scaffolding}/tests/isa/{processor}_asmjit.txt", ..default});
     asked_llvm(check, "all examples", "examples {scaffolding}/tests/isa/{processor}.txt");
-    asked_llvm(check, "all addresses", "addresses");
-    asked_llvm(check, "Debian's C library", "program {linux-libc}/{processor}/lib/libc.so.6");
-    asked_llvm(check, "the first compiler for Windows", "program {repo}/bootstrap/windows-x64/tower.exe");
-    step(check, {name: "compare/instructions/x64: all opcodes", run: "{build}/compare/instructions/llvm{exe} x64 opcodes",
-        prints_file: "{scaffolding}/tests/isa/x64_opcodes.txt", ..default});
 }
 fn asked_llvm(check: Check*, what: u8*, words: u8*): void {
     set(check, "what", what);
     step(check, {name: "compare/instructions/{processor}: {what}", run: joined("{build}/compare/instructions/llvm{exe} {processor} ", words),
         shows: ", 0 are different", ..default});
+}
+// Here LLVM knows more than our table. What it knows is in a file.
+fn sweep_by_llvm(check: Check*, what: u8*, word: u8*): void {
+    set(check, "what", what); set(check, "word", word);
+    step(check, {name: "compare/instructions/{processor}: {what}", run: "{build}/compare/instructions/llvm{exe} {processor} {word}",
+        prints_file: "{scaffolding}/tests/isa/{processor}_{word}.txt", ..default});
 }

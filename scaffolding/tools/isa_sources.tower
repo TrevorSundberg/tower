@@ -1,5 +1,6 @@
 import tower;
 import .backend.isa;
+import .backend.isa_arm64;
 import .backend.isa_x64;
 import .backend.text;
 import .library.byte_span;
@@ -8,19 +9,28 @@ import .library.file_system;
 import .library.json;
 import .library.json_types;
 import .library.program;
+import .library.test_data;
 import .library.vector;
 
 // isa_sources x64 isa_x86.json
+// isa_sources arm64 isa_aarch64.json
 //
-// Compares Tower's rows of instructions with asmjit's list, which others keep. Each entry there has
-// the types of its operands and a notation for its bytes. The tool makes such bytes, with small
-// registers and with memory, and Tower's disassembler has to find the same name and types in them.
+// Compares Tower's rows of instructions with asmjit's lists, which others keep. It prints what is
+// different, what only the list has, and which rows no entry has reached. area_instructions.tower
+// compares that with tests/isa/x64_asmjit.txt and arm64_asmjit.txt.
 //
-// It prints what is different, what only the list has, and which rows no entry has reached.
-// area_instructions.tower compares that with tests/isa/x64_asmjit.txt. Most differences there are
-// matters of taste, as in the comparisons that have names of their own. Others are mistakes in the
-// list: vmovups and vmovupd are confused, one shrd has a 66 too many, and vpmovmskb, vaesimc and
-// vaeskeygenassist have a register in VEX that does not exist.
+// For x64 an entry has the types of its operands and a notation for its bytes. The tool makes such
+// bytes, with small registers and with memory, and Tower's disassembler has to find the same name
+// and types in them. Most differences are matters of taste, as in the comparisons that have names
+// of their own. Others are mistakes in the list: vmovups and vmovupd are confused, one shrd has a
+// 66 too many, and vpmovmskb, vaesimc and vaeskeygenassist have a register in VEX that does not
+// exist.
+//
+// For arm64 an entry has the constant bits and the widths of its fields. An entry with the same
+// name has to fit every word that Tower's disassembler reads, and it has to find the name of each
+// entry in some word. LLVM judges the operands. Tower has no vectors of unknown length (SVE, SME).
+// The list has a wrong bit in ret, dsb, cas, fsqrt, ror and in cbz for 64 bits, and mov with a
+// pattern of 32 bits or less for a register of 64 is missing.
 
 struct Entry {
     extension: ByteSpan;
@@ -254,13 +264,16 @@ fn compare_entry(c: Comparison*, entry: Entry*): void {
             }
         }
     }
-    var extension = find_extension(c, entry.extension);
-    extension.entries++;
     if good { c.same++; }
+    count_entry(c, entry.extension, entry.name, known);
+}
+fn count_entry(c: Comparison*, of: ByteSpan, name: ByteSpan, known: bool): void {
+    var extension = find_extension(c, of);
+    extension.entries++;
     if known { return; }
     extension.missing++;
-    if !span_equal(extension.last, entry.name) { backend_text(&extension.names, " "); backend_text_append(&extension.names, entry.name.data, entry.name.length); }
-    extension.last = entry.name;
+    if !span_equal(extension.last, name) { backend_text(&extension.names, " "); backend_text_append(&extension.names, name.data, name.length); }
+    extension.last = name;
 }
 
 // Our rows that no entry has reached.
@@ -275,38 +288,132 @@ fn print_rest(c: Comparison*): void {
         program_print(line.data);
     }
     line.length = 0;
-    backend_text(&line, "Only Tower has:");
     for (var i: usize = 0 .. c.table.forms.length) {
         if c.reached.data[i] { continue; }
-        backend_text(&line, " "); backend_text(&line, &c.table.names.data[c.table.forms.data[i].name]);
+        backend_text(&line, line.length == 0 ? "Only Tower has: " : " "); backend_text(&line, &c.table.names.data[c.table.forms.data[i].name]);
     }
-    program_print(line.data);
+    if line.length != 0 { program_print(line.data); }
     line.length = 0;
     backend_decimal(&line, c.same); backend_text(&line, " of "); backend_decimal(&line, c.entries); backend_text(&line, " entries of the list are the same");
     program_print(line.data);
 }
 
+// An entry for arm64: "10001011|sop:2|0|Rm|n:6|Rn|Rd".
+struct Pattern { extension: ByteSpan; name: ByteSpan; code: u32; mask: u32; }
+fn read_pattern(value: JsonValue, extension: ByteSpan, out: Pattern*): bool {
+    var name = member(value, "inst");
+    *out = {extension: extension, name: isa_take(&name), ..default};
+    var bits: u32 = 0;
+    var parts = span_split(member(value, "op"), "|");
+    foreach (var &part in &parts) {
+        var word = trimmed(*part);
+        // Single bits are constant, or have a letter if they can be chosen: 0011, W1.
+        var single = true;
+        for (var at: usize = 0 .. word.length) { single = single && isa_has("01WX", word.data[at]); }
+        var width = single ? convert(u32, word.length) : field_width(word);
+        bits += width;
+        out.code <<= width; out.mask <<= width;
+        for (var at: usize = 0; single && at < word.length; at++) {
+            var bit = convert(u32, 1) << convert(u32, word.length - 1 - at);
+            if word.data[at] == b'1' { out.code |= bit; }
+            if word.data[at] <= b'1' { out.mask |= bit; }
+        }
+    }
+    return bits == 32;
+}
+// "n:6", "idx[0]" and "imm[3:1]" say their width. The others are registers, or have it here.
+fn field_width(word: ByteSpan): u32 {
+    var name = cut(word, "[");
+    if name.length != word.length {
+        var range = cut(span_slice(word, name.length + 1, word.length), "]");
+        var high = cut(range, ":");
+        return high.length == range.length ? 1 : small_number(high) - small_number(span_slice(range, high.length + 1, range.length)) + 1;
+    }
+    name = cut(word, ":");
+    if name.length != word.length { return small_number(span_slice(word, name.length + 1, word.length)); }
+    return isa_number("sz sop", word) >= 0 ? 2 : isa_number("cond nzcv CRn CRm", word) >= 0 ? 4 : span_equal(word, "!post") ? 1 : 5;
+}
+fn small_number(text: ByteSpan): u32 {
+    var value: u32 = 0;
+    for (var at: usize = 0 .. text.length) { value = value * 10 + text.data[at] - b'0'; }
+    return value;
+}
+// Does the text have the name of this entry? The list has b.<cond> for all conditions, and asr|asrv
+// for one instruction with two names.
+fn has_name(pattern: Pattern*, text: ByteSpan): bool {
+    var name = cut(span_slice(text, 1, text.length), "\t");
+    var start = cut(pattern.name, "<");
+    if start.length != pattern.name.length { return span_starts_with(name, start); }
+    var names = span_split(pattern.name, "|");
+    foreach (var &one in &names) { if span_equal(name, *one) { return true; } }
+    return false;
+}
+fn compare_patterns(c: Comparison*, patterns: vector(Pattern)*): void {
+    var random: u32 = 1;
+    var line: vector(u8) = default; defer vector_dispose(&line);
+    // Each word that a form reads belongs to an entry with the name that the text has.
+    foreach (var &form in &c.table.forms) {
+        for (var i = 0 .. 256) {
+            var word = form.code | (test_xorshift32(&random) & ~form.mask);
+            c.text.length = 0;
+            if arm64_read(&c.table, word, &c.text) != form { continue; }
+            var found = false;
+            foreach (var &pattern in patterns) {
+                if (word & pattern.mask) == pattern.code && has_name(pattern, {data: c.text.data, length: c.text.length}) { found = true; break; }
+            }
+            if found { continue; }
+            line.length = 0;
+            isa_hexadecimal(&line, word); backend_text(&line, " is not in the list:"); backend_text(&line, c.text.data);
+            program_print(line.data);
+            break;
+        }
+    }
+    foreach (var &pattern in patterns) {
+        c.entries++;
+        var found = false;
+        for (var i = 0; i < 4096 && !found; i++) {
+            c.text.length = 0;
+            found = arm64_read(&c.table, pattern.code | (test_xorshift32(&random) & ~pattern.mask), &c.text) != null
+                && has_name(pattern, {data: c.text.data, length: c.text.length});
+        }
+        if found { c.same++; }
+        count_entry(c, pattern.extension, pattern.name, found);
+    }
+}
+
 fn isa_sources(): i32 {
     var processor: ByteBuffer = default; var path: ByteBuffer = default; var source: ByteBuffer = default;
-    if !program_argument(0, &processor) || !program_argument(1, &path) || !backend_equal(processor.data, "x64") { program_print("usage: isa_sources x64 isa_x86.json"); return 2; }
+    var two = program_argument(0, &processor) && program_argument(1, &path);
+    var arm = two && backend_equal(processor.data, "arm64");
+    if !two || (!arm && !backend_equal(processor.data, "x64")) { program_print("usage: isa_sources x64 isa_x86.json, isa_sources arm64 isa_aarch64.json"); return 2; }
     var document: JsonDocument = default; var c: Comparison = default;
     if file_read_all(path.data, maxof(usize) - 1, &source) != 0 || !json_read(&document, source.data, source.length) { program_print("Cannot read this list:"); program_print(path.data); return 1; }
-    if !x64_table(&c.table) || !vector_reserve(&c.reached, c.table.forms.length) { program_print("A row has a fault:"); program_print(c.table.wrong.data); return 1; }
-    fill(c.reached.data, 0, c.table.forms.length);
+    if !(arm ? arm64_table(&c.table) : x64_table(&c.table)) || !vector_reserve(&c.reached, c.table.forms.length) { program_print("A row has a fault:"); program_print(c.table.wrong.data); return 1; }
+    fill(c.reached.data, arm ? 1 : 0, c.table.forms.length);
+    var patterns: vector(Pattern) = default;
     var groups = json_member(json_root(&document), "instructions");
     foreach (var &group in &groups) {
         var extension = member(*group, "ext");
         if extension.length == 0 { extension = member(*group, "category"); }
-        var entries = json_member(*group, "instructions");
+        var entries = json_member(*group, arm ? "data" : "instructions");
         foreach (var &value in &entries) {
             var own = member(*value, "ext");
-            var entry = read_entry(*value, own.length == 0 ? extension : own);
+            if own.length == 0 { own = extension; }
+            if arm {
+                var pattern: Pattern = default;
+                if span_starts_with(own, "SVE") || span_starts_with(own, "SME") { c.entries++; count_entry(&c, own, member(*value, "inst"), false); }
+                else if read_pattern(*value, own, &pattern) { *vector_extend(&patterns) = pattern; }
+                else { program_print("An entry has no 32 bits:"); backend_text_append(&c.text, pattern.name.data, pattern.name.length); program_print(c.text.data); return 1; }
+                continue;
+            }
+            var entry = read_entry(*value, own);
             // The others are for programs of 32 bits.
             if entry.notation.length == 0 { continue; }
             c.entries++;
             compare_entry(&c, &entry);
         }
     }
+    if arm { compare_patterns(&c, &patterns); }
     print_rest(&c);
     return 0;
 }

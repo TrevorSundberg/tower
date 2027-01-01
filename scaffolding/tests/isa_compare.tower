@@ -1,6 +1,7 @@
 import tower;
 import .backend.bindings;
 import .backend.isa;
+import .backend.isa_arm64;
 import .backend.isa_x64;
 import .backend.text;
 import .library.byte_span;
@@ -10,10 +11,15 @@ import isa_sweep;
 // Compares Tower's disassembler with LLVM's. Both read the same bytes, and the length and the
 // text of every instruction must be the same.
 //
-//     isa_compare x64 examples FILE    the lines that isa_examples.tower has printed
-//     isa_compare x64 program FILE     all instructions of a program
-//     isa_compare x64 opcodes          every opcode with each prefix and some operands
-//     isa_compare x64 addresses        every way to write an address, both from isa_sweep.tower
+//     isa_compare PROCESSOR examples FILE   the lines that isa_examples.tower has printed
+//     isa_compare PROCESSOR program FILE... all instructions of programs or objects
+//
+// isa_sweep.tower has instructions that no program needs:
+//
+//     isa_compare x64 opcodes               every opcode with each prefix and some operands
+//     isa_compare x64 addresses             every way to write an address
+//     isa_compare arm64 forms               many words of each form
+//     isa_compare arm64 words               words of all kinds
 //
 // It prints every difference and what only LLVM knows, and area_instructions.tower compares that
 // with a file in tests/isa.
@@ -23,6 +29,11 @@ extern fn LLVMInitializeX86TargetInfo(): void;
 extern fn LLVMInitializeX86Target(): void;
 extern fn LLVMInitializeX86TargetMC(): void;
 extern fn LLVMInitializeX86Disassembler(): void;
+extern fn LLVMInitializeAArch64TargetInfo(): void;
+extern fn LLVMInitializeAArch64Target(): void;
+extern fn LLVMInitializeAArch64TargetMC(): void;
+extern fn LLVMInitializeAArch64Disassembler(): void;
+extern fn LLVMCreateDisasmCPUFeatures(triple: u8*, cpu: u8*, features: u8*, info: void*, tag_type: i32, op_info: void*, symbol_lookup: void*): void*;
 extern fn LLVMCreateMemoryBufferWithContentsOfFile(path: u8*, buffer: void**, error: u8**): i32;
 
 // What LLVM's text and ours can be.
@@ -37,6 +48,8 @@ enum Verdict: u8 {
 struct Finding { verdict: Verdict; count: u64; name: ByteSpan; bytes: u8[16]; length: usize; text: vector(u8); own: vector(u8); }
 struct Comparison {
     llvm: void*;
+    read: IsaInstruction;
+    arm: bool;
     table: IsaTable;
     text: vector(u8);
     line: u8[1024];
@@ -49,8 +62,11 @@ fn read_both(c: Comparison*, bytes: u8*, count: usize, own: usize*): usize {
     c.line[0] = 0;
     c.text.length = 0;
     backend_text(&c.text, "");
-    *own = x64_instruction(&c.table, bytes, count, &c.text);
-    return LLVMDisasmInstruction(c.llvm, bytes, convert(u64, count), 4096, &c.line[0], sizeof(decltype(c.line)));
+    *own = c.read(&c.table, bytes, count, &c.text);
+    var length = LLVMDisasmInstruction(c.llvm, bytes, convert(u64, count), 4096, &c.line[0], sizeof(decltype(c.line)));
+    // For arm64 LLVM remarks behind some instructions what the processor does.
+    for (var at: usize = 0; c.line[at] != 0; at++) { if backend_prefix(&c.line[at], " // ") { c.line[at] = 0; break; } }
+    return length;
 }
 fn verdict(c: Comparison*, bytes: u8*, count: usize, length: usize*): Verdict {
     var own: usize = 0;
@@ -59,39 +75,55 @@ fn verdict(c: Comparison*, bytes: u8*, count: usize, length: usize*): Verdict {
     if own == *length && backend_equal(&c.line[0], c.text.data) { return Verdict.Same; }
     if own != 0 || *length == 0 { return Verdict.Different; }
     // Only LLVM knows it. Is it the prefix?
-    if bytes[0] == 0x66 || bytes[0] == 0xf2 || bytes[0] == 0xf3 {
+    if !c.arm && (bytes[0] == 0x66 || bytes[0] == 0xf2 || bytes[0] == 0xf3) {
         var line: u8[1024] = c.line;
         var shorter = read_both(c, bytes + 1, count - 1, &own);
         if own == shorter && shorter + 1 == *length && backend_equal(&line[0], &c.line[0]) && backend_equal(&line[0], c.text.data) { return Verdict.Ignored; }
         read_both(c, bytes, count, &own);
     }
-    if bytes[0] == 0x62 { return Verdict.Avx512; }
+    if !c.arm && bytes[0] == 0x62 { return Verdict.Avx512; }
     if backend_contains(&c.line[0], "\tmm") || backend_contains(&c.line[0], " mm") { return Verdict.Mmx; }
-    var name = llvm_name(c);
+    var name = first_word(&c.line[0]);
     foreach (var &form in &c.table.forms) {
         var known = &c.table.names.data[form.name];
-        if span_equal(name, known) || (name.data[0] == b'v' && (form.rule & X64AddsV) != 0 && span_equal(span_slice(name, 1, name.length), known)) { return Verdict.Different; }
+        if c.arm ? arm64_has_name(known, name)
+            : span_equal(name, known) || (name.data[0] == b'v' && (form.rule & X64AddsV) != 0 && span_equal(span_slice(name, 1, name.length), known)) { return Verdict.Different; }
     }
     return Verdict.Unknown;
 }
-// The first word behind the tab.
-fn llvm_name(c: Comparison*): ByteSpan {
-    var name = span_slice(&c.line[0], 1, sizeof(decltype(c.line)));
-    var end: usize = 0;
-    while name.data[end] != 0 && name.data[end] != b'\t' { end++; }
+// Can a name of the table, with its letters in braces, be this one?
+fn arm64_has_name(known: u8*, name: ByteSpan): bool {
+    if *known == 0 || *known == b'_' { return name.length == 0; }
+    if *known != b'{' { return name.length != 0 && *known == name.data[0] && arm64_has_name(known + 1, span_slice(name, 1, name.length)); }
+    var end = known;
+    while *end != b'}' { end += 1; }
+    // At most all of these letters, in their order. Two can only be a and l.
+    for (var count: usize = 0; count <= 2 && count <= name.length; count++) {
+        var fits = count == 0 || (count == 1 && isa_has("ablhw", name.data[0])) || (name.data[0] == b'a' && name.data[1] == b'l');
+        if fits && arm64_has_name(end + 1, span_slice(name, count, name.length)) { return true; }
+    }
+    return false;
+}
+// The name of an instruction: what stands between the first two tabs of its text.
+fn first_word(text: u8*): ByteSpan {
+    var name = span_slice(text, 1, text_length(text));
+    var end = name.length;
+    span_find(name, "\t", 0, &end);
     return span_slice(name, 0, end);
 }
 
-// Returns how many bytes LLVM has read, but at least 1.
+// Returns how many bytes LLVM has read, but at least one, or 4 for arm64.
 fn compare(c: Comparison*, bytes: u8*, count: usize): usize {
     var length: usize = 0;
     var found = verdict(c, bytes, count, &length);
     c.counts[found]++;
-    if found == Verdict.Unknown || found == Verdict.Different { remember(c, found, bytes, count); }
-    return length == 0 ? 1 : length;
+    if found == Verdict.Unknown || found == Verdict.Different { remember(c, found, bytes, c.arm ? 4 : count); }
+    return c.arm ? 4 : length == 0 ? 1 : length;
 }
 fn remember(c: Comparison*, found: Verdict, bytes: u8*, count: usize): void {
-    var name = llvm_name(c);
+    // If LLVM refuses the bytes, only our text has a name.
+    var refused = c.line[0] == 0;
+    var name = first_word(refused ? c.text.data : &c.line[0]);
     foreach (var &old in &c.findings) {
         if old.verdict == found && span_equal(old.name, name) { old.count++; return; }
     }
@@ -99,7 +131,7 @@ fn remember(c: Comparison*, found: Verdict, bytes: u8*, count: usize): void {
     finding.verdict = found; finding.count = 1; finding.length = count < 16 ? count : 16;
     copy(&finding.bytes[0], bytes, finding.length);
     backend_text(&finding.text, &c.line[0]); backend_text(&finding.own, c.text.data);
-    finding.name = span_slice(finding.text.data, 1, name.length + 1);
+    finding.name = first_word(refused ? finding.own.data : finding.text.data);
 }
 
 fn read_file(path: u8*): ByteSpan {
@@ -110,6 +142,7 @@ fn read_file(path: u8*): ByteSpan {
 // All sections with code, whatever the format of the file. Between two functions can be zeros, and
 // reading them as instructions can end in the middle of the next one. Both do that alike.
 fn compare_program(c: Comparison*, path: u8*): bool {
+    var before = c.counts[Verdict.Same];
     var file = read_file(path);
     if file.length == 0 { return false; }
     var error: u8* = null;
@@ -126,7 +159,7 @@ fn compare_program(c: Comparison*, path: u8*): bool {
         }
         LLVMMoveToNextSection(section);
     }
-    if c.counts[Verdict.Same] == 0 { puts("This program has no code"); return false; }
+    if c.counts[Verdict.Same] == before { puts("This program has no code:"); puts(path); return false; }
     return true;
 }
 
@@ -136,21 +169,19 @@ fn compare_examples(c: Comparison*, path: u8*): bool {
     var good = true;
     var lines = span_lines(read_file(path));
     foreach (var &line in &lines) {
-        if span_starts_with(*line, "all ") { continue; }    // the hashes at the end
         var trial: Trial = default;
-        for (var at: usize = 0; at + 1 < line.length && line.data[at] != b'\t'; at += 2) {
-            var byte: u32 = 0;
-            isa_hex(span_slice(*line, at, at + 2), &byte);
-            put(&trial, byte);
-        }
-        if trial.count == 0 { continue; }
+        var text: usize = 0;
+        if !span_find(*line, "\t", 0, &text) { continue; }
+        var number: u32 = 0;
+        if c.arm { isa_hex(span_slice(*line, 0, text), &number); put_word(&trial, number); }
+        else { for (var at: usize = 0; at < text; at += 2) { isa_hex(span_slice(*line, at, at + 2), &number); put(&trial, number); } }
         var same = c.counts[Verdict.Same];
         if compare(c, &trial.bytes[0], trial.count) == trial.count && c.counts[Verdict.Same] != same
-            && span_equal(span_slice(*line, trial.count * 2, line.length), c.text.data) { continue; }
+            && span_equal(span_slice(*line, text, line.length), c.text.data) { continue; }
         puts("This example is wrong. The file, we and LLVM say:");
-        var text: vector(u8) = default; defer vector_dispose(&text);
-        backend_text_append(&text, line.data, line.length);
-        puts(text.data); puts(c.text.data); puts(&c.line[0]);
+        var shown: vector(u8) = default; defer vector_dispose(&shown);
+        backend_text_append(&shown, line.data, line.length);
+        puts(shown.data); puts(c.text.data); puts(&c.line[0]);
         good = false;
     }
     return good;
@@ -194,19 +225,26 @@ fn print_findings(c: Comparison*): void {
 
 export fn main(argc: i32, argv: u8**): i32 {
     LLVMInitializeX86TargetInfo(); LLVMInitializeX86Target(); LLVMInitializeX86TargetMC(); LLVMInitializeX86Disassembler();
+    LLVMInitializeAArch64TargetInfo(); LLVMInitializeAArch64Target(); LLVMInitializeAArch64TargetMC(); LLVMInitializeAArch64Disassembler();
     var c: Comparison = default;
-    c.llvm = LLVMCreateDisasm("x86_64-pc-windows-msvc", null, 0, null, null);
-    if c.llvm == null || LLVMSetDisasmOptions(c.llvm, 6) == 0 { puts("LLVM has no disassembler for x64"); return 1; }
-    if !x64_table(&c.table) { puts("This row has a fault:"); puts(c.table.wrong.data); return 1; }
+    c.arm = argc > 1 && backend_equal(argv[1], "arm64");
+    c.read = c.arm ? arm64_instruction : x64_instruction;
+    // Everything that the table has. For macOS LLVM writes vectors differently.
+    c.llvm = c.arm ? LLVMCreateDisasmCPUFeatures("aarch64-unknown-linux-gnu", "", "+neon,+crc,+lse,+rcpc,+jsconv,+fullfp16,+bti,+ccpp,+pauth,+el3,+ras,+sb,+lor", null, 0, null, null)
+        : LLVMCreateDisasm("x86_64-pc-windows-msvc", null, 0, null, null);
+    if c.llvm == null || LLVMSetDisasmOptions(c.llvm, c.arm ? 2 : 6) == 0 { puts("LLVM has no disassembler for this processor"); return 1; }
+    if !(c.arm ? arm64_table(&c.table) : x64_table(&c.table)) { puts("This row has a fault:"); puts(c.table.wrong.data); return 1; }
     var good = true;
-    var what = argc < 3 || !backend_equal(argv[1], "x64") ? "" : argv[2];
+    var what = argc < 3 || (!c.arm && !backend_equal(argv[1], "x64")) ? "" : argv[2];
     if argc == 4 && backend_equal(what, "examples") { good = compare_examples(&c, argv[3]); }
-    else if argc == 4 && backend_equal(what, "program") { good = compare_program(&c, argv[3]); }
-    else if argc == 3 && backend_equal(what, "opcodes") {
+    else if argc >= 4 && backend_equal(what, "program") { for (var i = 3 .. argc) { good = compare_program(&c, argv[i]) && good; } }
+    else if argc == 3 && !c.arm && backend_equal(what, "opcodes") {
         sweep_x64_opcodes(Comparison, &c, compare_trial, false); sweep_x64_opcodes(Comparison, &c, compare_trial, true);
     }
-    else if argc == 3 && backend_equal(what, "addresses") { sweep_x64_addresses(Comparison, &c, compare_trial); }
-    else { puts("usage: isa_compare x64 examples FILE | program FILE | opcodes | addresses"); return 2; }
+    else if argc == 3 && !c.arm && backend_equal(what, "addresses") { sweep_x64_addresses(Comparison, &c, compare_trial); }
+    else if argc == 3 && c.arm && backend_equal(what, "forms") { sweep_arm64_forms(Comparison, &c, compare_trial, &c.table); }
+    else if argc == 3 && c.arm && backend_equal(what, "words") { sweep_arm64_words(Comparison, &c, compare_trial); }
+    else { puts("usage: isa_compare x64|arm64 examples FILE | program FILE..., x64 opcodes | addresses, arm64 forms | words"); return 2; }
     print_findings(&c);
     return good ? 0 : 1;
 }

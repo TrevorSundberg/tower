@@ -1,10 +1,15 @@
 import tower;
+import .backend.isa;
+import .library.test_data;
 
 // Instructions that no program needs, but every reader of machine code has to understand. Each is
 // handed to `read` with more bytes behind it than any instruction has.
 
 struct Trial { bytes: u8[32]; count: usize; }
 fn put(trial: Trial*, byte: u32): void { trial.bytes[trial.count++] = convert(u8, byte); }
+fn put_word(trial: Trial*, word: u32): void {
+    for (var shift: u32 = 0; shift < 32; shift += 8) { put(trial, word >> shift & 255); }
+}
 
 // Behind an opcode: every digit of ModRM with a register, a near address and one relative to rip.
 // `high` makes the constants negative.
@@ -68,4 +73,27 @@ fn sweep_x64_addresses(T: type, context: T*, read: function(void, T*, Trial*)): 
         for (var i = 0 .. 4) { put(&trial, (kind & 8) != 0 ? 254 : 0); }
         read(context, &trial);
     } } }
+}
+
+// Some words of each form of arm64, with everything that can be chosen by chance.
+fn sweep_arm64_forms(T: type, context: T*, read: function(void, T*, Trial*), table: IsaTable*): void {
+    var random: u32 = 1;
+    foreach (var &form in &table.forms) {
+        for (var i = 0 .. 1024) {
+            var trial: Trial = default;
+            put_word(&trial, form.code | (test_xorshift32(&random) & ~form.mask));
+            read(context, &trial);
+        }
+    }
+}
+// Words of all kinds. The table has no instructions for vectors yet.
+fn sweep_arm64_words(T: type, context: T*, read: function(void, T*, Trial*)): void {
+    var random: u32 = 2;
+    for (var i = 0 .. 4000000) {
+        var word = test_xorshift32(&random);
+        if ((word & 0x0e000000) == 0x0e000000 && (word & 0x5e000000) != 0x1e000000) || (word & 0xbe000000) == 0x0c000000 { continue; }
+        var trial: Trial = default;
+        put_word(&trial, word);
+        read(context, &trial);
+    }
 }

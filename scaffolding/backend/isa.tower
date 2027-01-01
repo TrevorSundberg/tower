@@ -1,13 +1,14 @@
 import tower;
 import text;
 import .library.byte_span;
+import .library.hex_text;
 import .library.vector;
 
 // The instructions of a processor as a table, for the disassembler now and for the writer of
 // machine code later. The table is read from rows of text. A row has a name and all its forms:
 //
 //     add 00 Eb,Gb; 01 Ev,Gv; 02 Gb,Eb                   x64, see isa_x64_rows.tower
-//     add 11000000 Rd+,Rn+,I12; 0b000000 Rd,Rn,Ma        arm64, see isa_arm64_rows.tower
+//     add 11000000 RD,RN,#i; 0b000000 Rd,Rn,Ma           arm64, see isa_arm64_rows.tower
 //
 // Every instruction has a word of 32 bits. For arm64 it is the instruction itself, for x64 it is
 // gathered from the bytes. A form fits a word if (word & mask) == code. If two forms fit, the
@@ -45,8 +46,9 @@ fn isa_dispose(table: IsaTable*): void {
     vector_dispose(&table.starts); vector_dispose(&table.order);
 }
 
-// Adds a row. `read` understands the text of one form.
-fn isa_row(table: IsaTable*, row: ByteSpan, read: function(bool, IsaForm*, ByteSpan)): void {
+// Reads one form from its text. The first text is the name of the row.
+var IsaReader: type = function(bool, IsaForm*, ByteSpan, ByteSpan);
+fn isa_row(table: IsaTable*, row: ByteSpan, read: IsaReader): void {
     var end: usize = 0;
     var name = table.names.length;
     var good = span_find(row, " ", 0, &end) && vector_reserve(&table.names, name + end + 1);
@@ -58,7 +60,7 @@ fn isa_row(table: IsaTable*, row: ByteSpan, read: function(bool, IsaForm*, ByteS
     var forms = span_split(span_slice(row, end + 1, row.length), "; ");
     foreach (var &text in &forms) {
         var form: IsaForm = {name: convert(u16, name), ..default};
-        good = good && read(&form, *text) && vector_push(&table.forms, form);
+        good = good && read(&form, span_slice(row, 0, end), *text) && vector_push(&table.forms, form);
     }
     if !good && table.wrong.length == 0 { table.wrong = row; }
 }
@@ -133,16 +135,28 @@ fn isa_number(words: u8*, word: ByteSpan): i32 {
     return -1;
 }
 
-// A number of lowercase hexadecimal digits.
+// A number of hexadecimal digits.
 fn isa_hex(text: ByteSpan, value: u32*): bool {
     *value = 0;
     for (var at: usize = 0 .. text.length) {
-        var digit = convert(u32, text.data[at]) - 48;
-        if digit > 9 { digit = convert(u32, text.data[at]) - 97 + 10; if digit < 10 || digit > 15 { return false; } }
-        *value = (*value << 4) | digit;
+        var digit = hex_value(text.data[at]);
+        if digit < 0 { return false; }
+        *value = (*value << 4) | convert(u32, digit);
     }
     return text.length != 0;
 }
+fn isa_hexadecimal(out: vector(u8)*, value: u64): void {
+    var digits: HexDigits;
+    var count: usize = 1;
+    while count < HexDigitCapacity && value >> (count * 4) != 0 { count++; }
+    hex_unsigned(&digits[0], value, count);
+    backend_text(out, "0x"); backend_text_append(out, &digits[0], count);
+}
+
+// Writes the instruction at the beginning of some bytes as text: a tab, its name, a tab and its
+// operands. Returns the number of its bytes, 0 if they are none of the table. Each processor has
+// such a function.
+var IsaInstruction: type = function(usize, IsaTable*, u8*, usize, vector(u8)*);
 
 // Writes the word with this number from a text of words, 0 is the first one.
 fn isa_word(out: vector(u8)*, words: u8*, number: u32): void {

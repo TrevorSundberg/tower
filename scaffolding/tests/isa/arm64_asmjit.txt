@@ -1,0 +1,78 @@
+0xb2007bf9 is not in the list:	mov	x25, #0x7fffffff7fffffff
+0x93de1fde is not in the list:	ror	x30, x30, #0x7
+0xb4590967 is not in the list:	cbz	x7, #0xb212c
+0xd65f03c0 is not in the list:	ret
+0xd65f0080 is not in the list:	ret	x4
+0xd503339f is not in the list:	dsb	osh
+0x88a97e9a is not in the list:	cas	w9, w26, [x20]
+0xc8e77f48 is not in the list:	casa	x7, x8, [x26]
+0x88a0fc69 is not in the list:	casl	w0, w9, [x3]
+0x88fffdbe is not in the list:	casal	wzr, w30, [x13]
+0x1e21c3e1 is not in the list:	fsqrt	s1, s31
+SVE is only in the list
+SVE_BF16 is only in the list
+SVE_F32MM is only in the list
+SVE_F64MM is only in the list
+SVE_I8MM is only in the list
+SVE2 is only in the list
+SVE2_AES is only in the list
+SVE2_BITPERM is only in the list
+SVE2_SHA3 is only in the list
+SVE2_SM4 is only in the list
+SME is only in the list
+GP has more in the list: at bfc bfm cbz dcps1 dcps2 dcps3 movn movz ret ror sbfm tlbi ubfm
+XS is only in the list
+BRBE is only in the list
+CHK is only in the list
+CLRBHB is only in the list
+CPA is only in the list
+CSSC is only in the list
+D128 is only in the list
+FLAGM is only in the list
+FLAGM2 is only in the list
+GCS is only in the list
+HBC is only in the list
+ITE is only in the list
+LRCPC2 is only in the list
+LRCPC3 is only in the list
+LS64 is only in the list
+LS64_ACCDATA is only in the list
+LS64_V is only in the list
+LSE has more in the list: cas casa casal casl cas casa casal casl stadda staddal stadda staddal staddab staddalb staddah staddalh stclra stclral stclra stclral stclrab stclralb stclrah stclralh steora steoral steora steoral steorab steoralb steorah steoralh stseta stsetal stseta stsetal stsetab stsetalb stsetah stsetalh stsmaxa stsmaxal stsmaxa stsmaxal stsmaxab stsmaxalb stsmaxah stsmaxalh stsmina stsminal stsmina stsminal stsminab stsminalb stsminah stsminalh stumaxa stumaxal stumaxa stumaxal stumaxab stumaxalb stumaxah stumaxalh stumina stuminal stumina stuminal stuminab stuminalb stuminah stuminalh
+MOPS is only in the list
+MTE is only in the list
+MTE2 is only in the list
+PAUTH has more in the list: autda autdb autdza autdzb autia autib autiza autizb blraa blraaz blrab blrabz braa braaz brab brabz eretaa eretab ldraa ldrab pacda pacdb pacdza pacdzb pacga pacia pacib paciza pacizb retaa retab xpacd xpaci
+RPRFM is only in the list
+SPE is only in the list
+SPECRES is only in the list
+SPECRES2 is only in the list
+SYSINSTR128 is only in the list
+SYSREG128 is only in the list
+THE is only in the list
+TME is only in the list
+TRF is only in the list
+WFXT is only in the list
+ASIMD has more in the list: abs add addhn addhn2 addp addv and bic bif bit bsl cls clz cmeq cmge cmgt cmhi cmhs cmle cmlt cmtst cnt dup|mov dup eor ext fabd fabs facge facgt fadd faddp fcmeq fcmge fcmgt fcmle fcmlt fcvtas fcvtau fcvtl fcvtl2 fcvtl fcvtl2 fcvtms fcvtmu fcvtn fcvtn2 fcvtn fcvtn2 fcvtns fcvtnu fcvtps fcvtpu fcvtx fcvtx2 fcvtx fcvtx2 fcvtzs fcvtzu fdiv fmax fmaxnm fmaxnmp fmaxnmv fmaxp fmaxv fmin fminnm fminnmp fminnmv fminp fminv fmla fmls fmov fmul fmulx fneg frecpe frecps frecpx frinta frinti frintm frintn frintp frintx frintz frsqrte frsqrts fsqrt fsub ins|mov ld1 ld1r ld2 ld2r ld3 ld3r ld4 ld4r mla mls mov movi mul mvni neg not|mvn orn orr pmul pmull pmull2 raddhn raddhn2 rbit rev16 rev32 rev64 rshrn rshrn2 rsubhn rsubhn2 saba sabal sabal2 sabd sabdl sabdl2 sadalp saddl saddl2 saddlp saddlv saddw saddw2 scvtf shadd shl shll shll2 shll shll2 shll shll2 shrn shrn2 shsub sli smax smaxp smaxv smin sminp sminv smlal smlal2 smlal smlal2 smlal smlal2 smlsl smlsl2 smlsl smlsl2 smlsl smlsl2 smov smull smull2 smull smull2 smull smull2 sqabs sqadd sqdmlal sqdmlal2 sqdmlal sqdmlal2 sqdmlal sqdmlal2 sqdmlsl sqdmlsl2 sqdmlsl sqdmlsl2 sqdmlsl sqdmlsl2 sqdmulh sqdmull sqdmull2 sqdmull sqdmull2 sqdmull sqdmull2 sqneg sqrdmulh sqrshl sqrshrn sqrshrn2 sqrshrn sqrshrn2 sqrshrn sqrshrn2 sqrshrun sqrshrun2 sqrshrun sqrshrun2 sqrshrun sqrshrun2 sqshl sqshlu sqshrn sqshrn2 sqshrun sqshrun2 sqshrun sqshrun2 sqshrun sqshrun2 sqsub sqxtn sqxtn2 sqxtun sqxtun2 srhadd sri srshl srshr srsra sshl sshll sshll2 sshr ssra ssubl ssubl2 ssubw ssubw2 st1 st2 st3 st4 sub subhn subhn2 suqadd sxtl sxtl2 tbl tbx trn1 trn2 uaba uabal uabal2 uabd uabdl uabdl2 uadalp uaddl uaddl2 uaddlp uaddlv uaddw uaddw2 ucvtf uhadd uhsub umax umaxp umaxv umin uminp uminv umlal umlal2 umlal umlal2 umlal umlal2 umlsl umlsl2 umlsl umlsl2 umlsl umlsl2 umov umov|mov umull umull2 umull umull2 umull umull2 uqadd uqrshl uqrshrn uqrshrn2 uqrshrn uqrshrn2 uqrshrn uqrshrn2 uqshl uqshrn uqshrn2 uqsub uqxtn uqxtn2 urecpe urhadd urshl urshr ursqrte ursra ushl ushll ushll2 ushr usqadd usra usubl usubl2 usubw usubw2 uxtl uxtl2 uzp1 uzp2 xtn xtn2 zip1 zip2
+AES is only in the list
+BF16 is only in the list
+DOTPROD is only in the list
+FAMINMAX is only in the list
+FCMA is only in the list
+FHM is only in the list
+FP16 has more in the list: fabd fabs facge facgt fadd faddp fcmeq fcmge fcmgt fcmle fcmlt fcvtas fcvtau fcvtms fcvtmu fcvtns fcvtnu fcvtps fcvtpu fcvtzs fcvtzu fdiv fmax fmaxnm fmaxnmp fmaxnmv fmaxp fmaxv fmin fminnm fminnmp fminnmv fminp fminv fmla fmls fmov fmul fmulx fneg frecpe frecps frecpx frinta frinti frintm frintn frintp frintx frintz frsqrte frsqrts fsqrt fsub scvtf ucvtf
+FP8 is only in the list
+FP8DOT2 is only in the list
+FP8DOT4 is only in the list
+FP8FMA is only in the list
+FRINTTS is only in the list
+I8MM is only in the list
+LUT is only in the list
+RDM is only in the list
+SHA1 is only in the list
+SHA256 is only in the list
+SHA3 is only in the list
+SHA512 is only in the list
+SM3 is only in the list
+SM4 is only in the list
+890 of 3577 entries of the list are the same

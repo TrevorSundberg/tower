@@ -1,4 +1,5 @@
 # Written by `lock` of scaffolding/tools/upstream.tower. scaffolding/upstream/lock.tower explains it.
+asmjit	db/isa_aarch64.json	*	2026-12-30	ec929fcc92d05a5a
 asmjit	db/isa_x86.json	*	2026-12-30	2585402261d7d60d
 dawn	src/tint/lang/wgsl/resolver/uniformity.cc	(c)	2026-12-30	2022 The Dawn & Tint Authors
 dawn	src/tint/lang/wgsl/resolver/uniformity.cc	UniformityGraph::ProcessStatement	2026-12-30	29201d2035e24706
@@ -125,6 +126,12 @@ llvm	llvm/include/llvm-c/Transforms/PassBuilder.h	LLVMRunPasses	23.1.8	942e85384
 llvm	llvm/include/llvm/Support/GenericDomTreeConstruction.h	SemiNCAInfo::eval	23.1.8	f89d2a96c6818873
 llvm	llvm/lib/Support/Windows/Path.inc	rename	23.1.8	fed58b0ba995ba0e
 llvm	llvm/lib/Support/Windows/Path.inc	rename_handle	23.1.8	db20516fd6390570
+llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h	decodeLogicalImmediate	23.1.8	14efe877d55dade2
+llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h	isAnyMOVWMovAlias	23.1.8	90d91452fd55d2f4
+llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h	processLogicalImmediate	23.1.8	638a7270471a3812
+llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64InstPrinter.cpp	AArch64InstPrinter::printArithExtend	23.1.8	b1b0934689a95c59
+llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64InstPrinter.cpp	AArch64InstPrinter::printInst	23.1.8	929d676d4f3d80e0
+llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64InstPrinter.cpp	AArch64InstPrinter::printShifter	23.1.8	69fca6ec03d8feb6
 llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	readModRM	23.1.8	daa4b6b9823945ae
 llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	readSIB	23.1.8	b29f5df1d3f532f3
 llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	translateDstIndex	23.1.8	0c7e3140e3bcc8ec

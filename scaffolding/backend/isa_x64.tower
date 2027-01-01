@@ -31,7 +31,7 @@ var X64NeedsModRm: u8 = 1;
 var X64NeedsSecond: u8 = 2;    // it has a register in VEX.vvvv
 var X64AddsV: u8 = 4;          // with VEX, a v comes before the name
 
-fn x64_form(form: IsaForm*, text: ByteSpan): bool {
+fn x64_form(form: IsaForm*, name: ByteSpan, text: ByteSpan): bool {
     form.mask = X64Word.Vex | X64Word.Map | X64Word.Opcode;
     var rest = text;
     var word = isa_take(&rest);

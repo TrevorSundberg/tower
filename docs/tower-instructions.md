@@ -352,7 +352,7 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | Labels to blocks | | site | a draft of wasm has passed 2,000 random functions, 602 of them with loops that have several entries |
 | The new forms in Foundation | `foundation_syntax.tower` and the checker | wasm | after the tables of the language are saved on disk |
 | Printing and reading back | | proofs | |
-| Disassembler | | linkers | |
+| Instructions of the processors, and the disassembler | `backend/isa.tower`, `isa_x64.tower`, `isa_arm64.tower`, each with its rows | linkers | x64 and arm64 are done, without AVX-512 and without the vectors of arm64. No compiler links it yet |
 
 Each line is one or more small commits. The new files change no output until a writer reads rows.
 

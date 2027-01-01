@@ -1,0 +1,69 @@
+Only LLVM knows: ldrab ldraa dcps1 dcps2 dcps3 pacga pacizb blrab pacib brab pacia braa pacdb blraa autia pacda
+    autib autdb
+930 times like 02 8c 00 08
+    LLVM	stlxrb	w0, w2, [x0]
+    ours
+1017 times like 35 4b 4c 9b
+    LLVM	smulh	x21, x25, x12
+    ours
+1941 times like 8f cb 1e c8
+    LLVM	stlxr	w30, x15, [x28]
+    ours
+958 times like 7b 97 17 48
+    LLVM	stlxrh	w23, w27, [x27]
+    ours
+922 times like a9 4b 16 08
+    LLVM	stxrb	w22, w9, [x29]
+    ours
+1882 times like 60 65 0f c8
+    LLVM	stxr	w15, x0, [x11]
+    ours
+1773 times like 73 95 66 88
+    LLVM	ldaxp	w19, w5, [x11]
+    ours
+1811 times like 5d 49 70 88
+    LLVM	ldxp	w29, w18, [x10]
+    ours
+927 times like 96 31 c7 9b
+    LLVM	umulh	x22, x12, x7
+    ours
+541 times like 79 9c 06 d5
+    LLVM	msr	S0_6_C9_C12_3, x25
+    ours
+479 times like 91 5b 25 d5
+    LLVM	mrs	x17, S0_5_C5_C11_4
+    ours
+987 times like 0d 24 0b 48
+    LLVM	stxrh	w11, w13, [x0]
+    ours
+55 times like d9 eb a2 f8
+    LLVM	rprfm	#0x31, x2, [x30]
+    ours	prfm	#0x19, [x30, x2, sxtx]
+2 times like ae 00 af 9e
+    LLVM	fmov	v14.d[1], x5
+    ours
+10 times like ad 09 40 78
+    LLVM
+    ours	ldtrh	w13, [x13]
+32 times like 10 9a 4b f8
+    LLVM
+    ours	ldtr	x16, [x16, #0xb9]
+19 times like e7 d8 ca 38
+    LLVM
+    ours	ldtrsb	w7, [x7, #0xad]
+3 times like 28 22 2a 1e
+    LLVM	fcmp	s17, #0.0
+    ours
+21 times like 94 1a ca 78
+    LLVM
+    ours	ldtrsh	w20, [x20, #0xa1]
+16 times like f7 2a 40 38
+    LLVM
+    ours	ldtrb	w23, [x23, #0x2]
+1 times like 7e 78 08 d5
+    LLVM	at	s1e0w, x30
+    ours	sys	#0x0, c7, c8, #0x3, x30
+2 times like 78 20 fa 1e
+    LLVM	fcmpe	h3, #0.0
+    ours
+1135571 have the same text, 2408445 are no instruction for both, 4110 have a name that only LLVM knows, 14329 are different
