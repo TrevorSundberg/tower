@@ -42,6 +42,10 @@ fn reloads(check: Check*): void {
     }
     step(check, {name: "dynamic/reload, off", run: "{build}/dynamic/reload-checks{exe} {build}/dynamic/reload program{exe} off",
         shows: "An edit left the running program alone", ..default});
+    // Edits of the types that the program and its module share.
+    installed(check, "types", "{scaffolding}/tests/dynamic_types_host.tower");
+    step(check, {name: "dynamic/reload, types", run: "{build}/dynamic/reload-checks{exe} {build}/dynamic/types program{exe} types",
+        shows: "New code found all types as the old code has left them", ..default});
 }
 
 // What the compiler installs, and what stays if it fails.

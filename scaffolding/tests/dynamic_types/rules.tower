@@ -1,0 +1,48 @@
+import tower;
+
+// Data that the program and this module share. dynamic_reload_driver.tower edits the installed
+// copy of this file while the program runs.
+struct Player { x: i32; health: i32; }
+struct Enemy { x: i32; health: i32; }
+struct Point { x: i32; y: i32; }
+struct Node { value: i32; next: Node*; }
+struct Letter { sender: i32; receiver: i32; }
+enum Mood: u8 { Calm, Angry }
+var Amount: type = i32;
+
+var calls: i32 = 0;
+var player: Player = {x: 1, health: 100};
+var first: Node* = null;
+var mood: Mood = Mood.Calm;
+var table: i32[4] = {1, 2, 3, 4};
+var rule: function(i32, Amount) = null;
+
+fn count(): i32 { calls++; return calls; }
+fn player_health(): i32 { return player.health; }
+fn enemy_health(enemy: Enemy*): i32 { return convert(i32, enemy.health); }
+fn column(point: Point): i32 { return point.x; }
+
+// The objects stay on the heap for later versions.
+fn add(value: i32): void {
+    var node = alloc(Node, 1);
+    node.value = value;
+    node.next = first;
+    first = node;
+}
+// The program sees neither this type nor this function.
+struct Sum { total: i32; count: i32; }
+fn include(sum: Sum*, value: i32): void { sum.total += value; sum.count++; }
+fn average(): i32 {
+    var sum: Sum = default;
+    for (var node = first; node != null; node = node.next) { include(&sum, node.value); }
+    return sum.total / sum.count;
+}
+
+// Nothing here reads the letter.
+fn lost(letter: Letter*): bool { return letter == null; }
+fn calm(): bool { return mood == Mood.Calm; }
+fn fourth(): i32 { return convert(i32, table[3]); }
+// Later versions still call the function of the one that has set the variable.
+fn half(value: Amount): i32 { return convert(i32, value / 2); }
+fn choose(): void { rule = half; }
+fn ruled(value: i32): i32 { return rule(convert(Amount, value)); }

@@ -202,7 +202,7 @@ fn product_tests(tests: NodeTests*): void {
         sources: "tests/cross_target_program playground/tests/fixtures/cross_compilation/",
         with: "TOWER_CROSS_BUILD={build}/cross/..", reads: "{build}/targets", ..default});
     published_compiler(tests);
-    node_test(tests, {name: "dynamic-program", count: 3, images: "llvm dynamic", sources: "examples/dynamic_reload/", ..default});
+    node_test(tests, {name: "dynamic-program", count: 4, images: "llvm dynamic", sources: "examples/dynamic_reload/", ..default});
     sources(tests, "playground/tests/roku/fixtures/ examples: collections functions match memory structs");
     sources(tests, "tests: backend_semantics narrow_output narrow_scalar llvm-scalar-idioms.json");
     node_test(tests, {name: "roku/emitter", without: "population", count: 8, images: "tower llvm packages", makes: "node/roku-emitter",

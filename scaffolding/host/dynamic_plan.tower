@@ -8,6 +8,7 @@ import .library.bytes_types;
 import .library.bytes_interface;
 import .library.vector;
 import package_paths_posix;
+import dynamic_types;
 
 extern fn strlen(text: u8*): usize;
 extern fn strcmp(left: u8*, right: u8*): i32;
@@ -34,6 +35,7 @@ fn dynamic_same(left: u8*, right: u8*): bool {
 //   file KEY HASH
 //   function KEY NAME SIGNATURE
 //   global KEY NAME TYPE
+//   the structs and enums of these signatures and types, see dynamic_types.tower
 // HASH identifies the bytes the program was compiled from, so the runtime only
 // reloads a module whose installed closure differs from the compiled one.
 // KEY is the module's path relative to the executable's directory. A
@@ -42,17 +44,15 @@ fn dynamic_same(left: u8*, right: u8*): bool {
 extern fn sem_get(node: void*): FoundationNode*;
 extern fn sem_member(node: void*, name: u8*): void*;
 extern fn compiler_name_text(node: void*, scratch: vector(u8)*): u8*;
-extern fn semantic_size(type: FoundationType*): usize;
-extern fn semantic_alignment(type: FoundationType*): usize;
 extern fn semantic_aggregate(type: FoundationType*): bool;
 extern fn frontend_modules_location(modules: void*, offset: usize, line: usize*, column: usize*): u8*;
 extern fn frontend_modules_script_count(modules: void*): usize;
 extern fn frontend_modules_script_name(modules: void*, index: usize): u8*;
 extern fn frontend_modules_script_file_count(modules: void*): usize;
 extern fn frontend_modules_script_file(modules: void*, index: usize): SyntaxSource*;
-extern fn backend_reload_retained(backend: void*, root: void*, functions: void**, count: usize, retained: vector(u8)*): bool;
+extern fn backend_reload_called(backend: void*, root: void*, functions: void**, count: usize, called: vector(u8)*): bool;
 
-fn dynamic_manifest_header(): u8* { return "tower-dynamic 1\n"; }
+fn dynamic_manifest_header(): u8* { return "tower-dynamic 2\n"; }
 fn dynamic_start_symbol(): u8* { return "tower_dynamic_start"; }
 // The runtime entry every Fast thunk calls.
 fn dynamic_fast_call_symbol(): u8* { return "tower_dynamic_fast_call"; }
@@ -170,27 +170,19 @@ fn dynamic_hash_text(out: ByteBuffer*, data: u8*, size: usize): bool {
     return bytes_append(out, &digits[0], 16) && host_text_terminate(out);
 }
 
-// Layout-level identity of a value crossing the host/module boundary.
-fn dynamic_type_text(out: ByteBuffer*, t: FoundationType*): bool {
-    return dynamic_append_text(out, "s") && host_json_unsigned(out, convert(u64, t.scalar))
-        && dynamic_append_text(out, "p") && host_json_unsigned(out, convert(u64, t.pointers))
-        && dynamic_append_text(out, "z") && host_json_unsigned(out, convert(u64, semantic_size(t)))
-        && dynamic_append_text(out, "a") && host_json_unsigned(out, convert(u64, semantic_alignment(t)));
-}
-
-fn dynamic_signature_text(out: ByteBuffer*, f: FoundationNode*): bool {
-    var ok = dynamic_type_text(out, &f.type) && dynamic_append_text(out, "(");
-    for (var i: usize = 0; ok && i < f.parameters.length; i++) {
-        ok = (i == 0 || dynamic_append_text(out, ",")) && dynamic_type_text(out, &sem_get(f.parameters.data[i]).type);
-    }
-    return ok && dynamic_append_text(out, ")") && host_text_terminate(out);
-}
-
 // "Restart needed: <before><name><after>", for a change a swap cannot apply.
 fn dynamic_restart(problem: ByteBuffer*, before: u8*, name: u8*, after: u8*): void {
     problem.length = 0;
     if !dynamic_append_text(problem, "Restart needed: ") || !dynamic_append_text(problem, before) || !dynamic_append_text(problem, name)
         || !dynamic_append_text(problem, after) || !host_text_terminate(problem) { bytes_dispose(problem); }
+}
+// "...' uses 'Enemy', which changed at 'health'"
+fn dynamic_restart_type(problem: ByteBuffer*, before: u8*, name: u8*, types: DynamicTypes*): void {
+    var after: ByteBuffer = default;
+    defer bytes_dispose(&after);
+    var ok = dynamic_append_text(&after, "' uses '") && dynamic_append_text(&after, types.record ?? "a type") && dynamic_append_text(&after, "', which changed");
+    if types.part != null { ok = ok && dynamic_append_text(&after, " at '") && dynamic_append_text(&after, types.part) && dynamic_append_text(&after, "'"); }
+    dynamic_restart(problem, before, name, ok && host_text_terminate(&after) ? after.data : "' uses a type that changed");
 }
 
 fn dynamic_line(p: DynamicPlan*, kind: u8*, key: u8*, name: u8*, detail: u8*): bool {
@@ -288,7 +280,8 @@ fn dynamic_reloadable_function(f: FoundationNode*): bool {
     return f.kind == KFunction && !f.external && f.body != null;
 }
 
-// The host needs slots only for executable functions, including exports.
+// The host needs slots only for the functions that it calls. An edit may rename
+// and change all others, because a module calls its own functions directly.
 // Keep all module variables available to helpers introduced by a later edit.
 fn dynamic_plan_host(p: DynamicPlan*, program: SemanticProgram*, modules: void*, project: u8*, resources: u8*,
     backend: void*, checked_indexing: bool, deterministic: bool): bool {
@@ -304,9 +297,9 @@ fn dynamic_plan_host(p: DynamicPlan*, program: SemanticProgram*, modules: void*,
         if !dynamic_keys_add(&closure, frontend_modules_script_file(modules, i).name.data, project, resources) { return false; }
     }
     if dynamic_text_count(&roots.keys) == 0 { return true; }
-    var retained: vector(u8) = default;
-    defer vector_dispose(&retained);
-    if !backend_reload_retained(backend, program.root, program.functions.data, program.functions.length, &retained) { return false; }
+    var called: vector(u8) = default;
+    defer vector_dispose(&called);
+    if !backend_reload_called(backend, program.root, program.functions.data, program.functions.length, &called) { return false; }
     if !dynamic_append_text(&p.manifest, dynamic_manifest_header()) { return false; }
     if checked_indexing && !dynamic_line(p, "array-bounds", "checked", null, null) { return false; }
     if deterministic && !dynamic_line(p, "numeric-semantics", "deterministic", null, null) { return false; }
@@ -317,6 +310,8 @@ fn dynamic_plan_host(p: DynamicPlan*, program: SemanticProgram*, modules: void*,
     defer bytes_dispose(&key);
     var signature: ByteBuffer = default;
     defer bytes_dispose(&signature);
+    var records: ByteBuffer = default;
+    defer bytes_dispose(&records);
     var scratch: vector(u8) = default;
     defer vector_dispose(&scratch);
     for (var i: usize = 0; i < frontend_modules_script_file_count(modules); i++) {
@@ -325,7 +320,7 @@ fn dynamic_plan_host(p: DynamicPlan*, program: SemanticProgram*, modules: void*,
         if !dynamic_hash_text(&signature, file.text.data, file.text.length) || !dynamic_line(p, "file", key.data, signature.data, null) { return false; }
     }
     for (var i: usize = 1; i < program.functions.length; i++) {
-        if retained.data[i] == 0 { continue; }
+        if called.data[i] == 0 { continue; }
         var f = sem_get(program.functions.data[i]);
         if !dynamic_reloadable_function(f) { continue; }
         var module = dynamic_declaration_key(&key, modules, f, project, resources);
@@ -336,8 +331,8 @@ fn dynamic_plan_host(p: DynamicPlan*, program: SemanticProgram*, modules: void*,
         var slot = dynamic_symbol(p, "slot", module, name);
         var fast = !checked_indexing && dynamic_fast_signature(f) ? dynamic_symbol(p, "fast", module, name) : null;
         if slot == null || !dynamic_name_push(&p.fast, program.functions.data[i], fast) { return false; }
-        if !dynamic_signature_text(&signature, f) || !dynamic_name_push(&p.functions, program.functions.data[i], slot)
-            || !dynamic_line(p, "function", module, name, signature.data) { return false; }
+        if !dynamic_signature_text(&signature, &records, &f.type, &f.parameters) || !host_text_terminate(&signature)
+            || !dynamic_name_push(&p.functions, program.functions.data[i], slot) || !dynamic_line(p, "function", module, name, signature.data) { return false; }
     }
     var root = sem_get(program.root);
     foreach (var local in &root.locals) {
@@ -349,16 +344,13 @@ fn dynamic_plan_host(p: DynamicPlan*, program: SemanticProgram*, modules: void*,
         if !dynamic_plain(name) { continue; }
         signature.length = 0;
         var symbol = dynamic_symbol(p, "global", module, name);
-        if symbol == null || !dynamic_type_text(&signature, &n.type) || !host_text_terminate(&signature)
+        if symbol == null || !dynamic_type_text(&signature, &records, &n.type) || !host_text_terminate(&signature)
             || !dynamic_name_push(&p.globals, local, symbol) || !dynamic_line(p, "global", module, name, signature.data) { return false; }
     }
-    if !host_text_terminate(&p.manifest) { return false; }
+    if !dynamic_record_lines(&p.manifest, &records) || !host_text_terminate(&p.manifest) { return false; }
     dynamic_plan_seal(p, BackendReloadMode.Host);
     return true;
 }
-
-// One manifest line split in place into at most four fields.
-struct DynamicLine { kind: u8*; key: u8*; name: u8*; detail: u8*; }
 
 fn dynamic_manifest_next(text: u8**, line: DynamicLine*): bool {
     var at = *text;
@@ -428,13 +420,14 @@ fn dynamic_manifest_find(m: DynamicManifest*, kind: u8*, key: u8*, name: u8*): D
 
 // Module: entry symbols for the root's functions the host has slots for, and
 // the host's names for the module variables it defines. A changed signature or
-// variable type cannot be swapped into the running program.
+// type cannot be swapped into the running program.
 fn dynamic_plan_module(p: DynamicPlan*, m: DynamicManifest*, program: SemanticProgram*, modules: void*, root_key: u8*,
     install: u8*, resources: u8*, runtime: bool, problem: ByteBuffer*): bool {
     var key: ByteBuffer = default;
     defer bytes_dispose(&key);
-    var text: ByteBuffer = default;
-    defer bytes_dispose(&text);
+    var types: DynamicTypes = default;
+    defer dynamic_types_dispose(&types);
+    if !dynamic_types_open(&types, dynamic_manifest_lines(m), dynamic_manifest_count(m)) { return false; }
     // Every slot retained in the host must resolve before any can change.
     // New private helpers need no slot.
     for (var i: usize = 0; i < dynamic_manifest_count(m); i++) {
@@ -447,12 +440,12 @@ fn dynamic_plan_module(p: DynamicPlan*, m: DynamicManifest*, program: SemanticPr
             return false;
         }
         var f = sem_get(entity);
-        text.length = 0;
-        if !dynamic_signature_text(&text, f) { return false; }
-        if line.detail == null || !dynamic_same(line.detail, text.data) {
+        var signature = line.detail ?? "";
+        if !dynamic_signature_same(&types, &signature, &f.type, &f.parameters) || *signature != 0 {
             dynamic_restart(problem, "'", line.name, "' changed its signature");
             return false;
         }
+        if !dynamic_records_same(&types) { dynamic_restart_type(problem, "'", line.name, &types); return false; }
         var entry_name = dynamic_symbol(p, "entry", root_key, line.name);
         if entry_name == null || !dynamic_name_push(&p.functions, entity, entry_name) { return false; }
         // Only the running program publishes slots and dispatches Fast calls.
@@ -478,12 +471,12 @@ fn dynamic_plan_module(p: DynamicPlan*, m: DynamicManifest*, program: SemanticPr
             dynamic_restart(problem, "module variable '", name, "' has no storage in the running program");
             return false;
         }
-        text.length = 0;
-        if !dynamic_type_text(&text, &n.type) || !host_text_terminate(&text) { return false; }
-        if line.detail == null || !dynamic_same(line.detail, text.data) {
+        var type = line.detail ?? "";
+        if !dynamic_type_same(&types, &type, &n.type) || *type != 0 {
             dynamic_restart(problem, "module variable '", name, "' changed its type");
             return false;
         }
+        if !dynamic_records_same(&types) { dynamic_restart_type(problem, "module variable '", name, &types); return false; }
         var symbol = dynamic_symbol(p, "global", module, name);
         if symbol == null || !dynamic_name_push(&p.globals, local, symbol) { return false; }
     }

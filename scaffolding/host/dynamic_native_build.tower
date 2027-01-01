@@ -84,12 +84,10 @@ export fn dynamic_platform_build(rt: DynamicRuntime*, root: DynamicRoot*, g: Dyn
     defer dynamic_built(rt);
     var started = driver_clock();
     var key = root.key.data;
-    var plan: DynamicPlan = default;
-    defer dynamic_plan_dispose(&plan);
-    if !dynamic_plan_for(rt, root, g, &plan) { return DynamicBuild.Failed; }
+    var plan = &g.plan;
     var addresses: ByteBuffer = default;
-    defer bytes_dispose(&addresses);
-    if !dynamic_native_addresses(rt, &plan, &addresses) {
+    defer { plan.backend.addresses = null; bytes_dispose(&addresses); }
+    if !dynamic_native_addresses(rt, plan, &addresses) {
         dynamic_report(rt, true, key, "cannot find a module variable of the running program", ~convert(u64, 0), null);
         dynamic_count(&rt.status.failures);
         return DynamicBuild.Failed;

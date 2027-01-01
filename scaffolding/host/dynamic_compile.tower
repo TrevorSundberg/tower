@@ -13,6 +13,7 @@ import driver_support;
 import driver_platform;
 import driver_paths;
 import syntax_baseline_api;
+import dynamic_plan;
 
 // The compiler session behind one dynamic module. The first compile installs
 // the grammar into a compiler world that later compiles reuse while the
@@ -25,13 +26,14 @@ extern fn frontend_modules_read_with(modules: void*, context: void*, reader: fun
 // The installed grammar, shared by the generations compiled with it.
 struct DynamicFrontend { world: void*; modules: void*; grammar: ScriptInputs; references: usize; }
 
-// One compiled version of the module and the inputs it read.
+// One compiled version of the module, the inputs it read and what of it the program uses.
 struct DynamicGeneration {
     frontend: DynamicFrontend*;
     options: DriverOptions;
     request: DriverRequest;
     inputs: ScriptInputs;
     program: ExecutionSession;
+    plan: DynamicPlan; // Empty for the version that the program was built from.
 }
 
 struct DynamicRejection { inputs: ScriptInputs; diagnostic: ByteBuffer; }
@@ -57,6 +59,7 @@ fn dynamic_clear_rejection(failure: DynamicRejection*): void {
 
 fn dynamic_dispose_generation(g: DynamicGeneration*): void {
     if g == null { return; }
+    dynamic_plan_dispose(&g.plan);
     execution_session_close(&g.program);
     if g.frontend != null { g.request.world = null; g.request.modules = null; }
     driver_request_close(&g.request);

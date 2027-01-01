@@ -1160,12 +1160,18 @@ export fn backend_separate_test(b: Backend*, index: usize): bool {
 
 var BackendAtomicAcquire: u32 = 4;
 
-// Plan slots from the same host roots as ordinary lowering. A private
-// function without a caller has no code for a slot or a Fast thunk to use.
-export fn backend_reload_retained(backend: void*, root: void*, functions: void**, count: usize, retained: vector(u8)*): bool {
+// Marks the functions that the program calls through `import dynamic`, from the
+// same roots as ordinary lowering. Only these calls can reach another version.
+// A module calls its own functions directly.
+export fn backend_reload_called(backend: void*, root: void*, functions: void**, count: usize, called: vector(u8)*): bool {
     var b = bits(Backend*, backend);
-    var selection: ExecutionSelection = { graphics: &b.graphics_entries, source_offset: &b.source_offset, error: null };
-    return backend_execution_partition(root, functions, count, retained, &selection, null, null, false, null);
+    var calls: vector(void*) = default;
+    defer vector_dispose(&calls);
+    var selection: ExecutionSelection = { graphics: &b.graphics_entries, source_offset: &b.source_offset, script_calls: &calls, ..default };
+    if !backend_execution_partition(root, functions, count, called, &selection, null, null, false, null) { return false; }
+    fill(called.data, 0, count);
+    foreach (var entity in &calls) { called.data[sem_get(entity).index] = 1; }
+    return true;
 }
 
 // Borrow a reload plan for the next lowering of an ordinary native object.
@@ -1563,7 +1569,7 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
     var retained: vector(u8) = default;
     defer vector_dispose(&retained);
     var framed = b.execution_profile == BackendExecutionProfile.TemporalFrameV1;
-    var selection: ExecutionSelection = { graphics: &b.graphics_entries, source_offset: &b.source_offset, error: null };
+    var selection: ExecutionSelection = { graphics: &b.graphics_entries, source_offset: &b.source_offset, ..default };
     if framed && implementation == null && !backend_execution_partition(root, functions, count, &retained, &selection, bindings, null, true, null) {
         backend_fail(b, selection.error ?? "Cannot discover checked temporal dynamic imports");
         return false;

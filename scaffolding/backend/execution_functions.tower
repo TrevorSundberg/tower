@@ -10,6 +10,7 @@ struct ExecutionSelection {
     graphics: vector(void*)*;
     source_offset: usize*;
     error: u8*;
+    script_calls: vector(void*)*; // Gets the functions that calls through `import dynamic` name.
 }
 
 fn backend_has_pointer(values: vector(void*)*, value: void*): bool {
@@ -80,6 +81,7 @@ fn backend_execution_partition(root: void*, functions: void**, count: usize, ret
                 if !backend_has_pointer(bindings, node.binding) && !vector_push(bindings, node.binding) { return false; }
             }
         }
+        if node.script_call && selection != null && selection.script_calls != null && !vector_push(selection.script_calls, node.binding) { return false; }
         if !backend_execution_child(&pending, foundation_execution_reference(node))
             || !backend_execution_child(&pending, node.left) || !backend_execution_child(&pending, node.right)
             || !backend_execution_child(&pending, node.value) || !backend_execution_child(&pending, node.target)

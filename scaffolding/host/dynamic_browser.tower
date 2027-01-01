@@ -78,9 +78,7 @@ fn dynamic_request_number(out: ByteBuffer*, kind: u8*, value: u64): bool {
 // module variable and carries every file the generation compiled, so the page
 // builds exactly that version.
 export fn dynamic_platform_build(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*, step: DynamicStep, compile_ms: u64): DynamicBuild {
-    var plan: DynamicPlan = default;
-    defer dynamic_plan_dispose(&plan);
-    if !dynamic_plan_for(rt, root, g, &plan) { return DynamicBuild.Failed; }
+    var plan = &g.plan;
     var build = alloc(DynamicBrowserBuild, 1);
     if build == null {
         dynamic_report(rt, true, root.key.data, "out of memory", ~convert(u64, 0), null);
@@ -136,9 +134,8 @@ export fn tower_dynamic_built(runtime: void*, build: void*, ok: bool, targets: u
     if g == null || root.active != g { return DynamicBuilt.Unused; }
     var used = DynamicBuilt.Unused;
     if ok {
-        var plan: DynamicPlan = default;
-        defer dynamic_plan_dispose(&plan);
-        if dynamic_plan_for(rt, root, g, &plan) && count == plan.backend.function_count {
+        var plan = &g.plan;
+        if count == plan.backend.function_count {
             var slots: vector(void*) = default;
             defer vector_dispose(&slots);
             var values: vector(void*) = default;

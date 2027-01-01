@@ -1,0 +1,22 @@
+import tower;
+import dynamic dynamic_types.rules;
+
+extern fn usleep(microseconds: u32): i32;
+
+// Prints calls * 1000 + 365 every 20 ms, like dynamic_reload_host.tower. The 365 is the sum of
+// all that the module reads from the memory that both share. A new version that expects
+// something else there reads another number.
+var enemy: rules.Enemy = {x: 2, health: 200};
+var point: rules.Point = {x: 30, y: 3};
+var letter: rules.Letter = {sender: 7, receiver: 8};
+rules.add(10);
+rules.add(20);
+rules.add(30);
+rules.choose();
+for (;;) {
+    var sum = rules.player_health() + rules.enemy_health(&enemy) + rules.column(point) + rules.average() + rules.fourth() + rules.ruled(12);
+    if rules.calm() { sum += 5; }
+    if rules.lost(&letter) { sum = 0; }
+    print(rules.count() * 1000 + sum);
+    usleep(20000);
+}

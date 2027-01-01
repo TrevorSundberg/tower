@@ -14,8 +14,11 @@ const example = 'scaffolding/examples/dynamic_reload/';
 const [main, rules, runtime, llvmBytes] = await Promise.all([read(example + 'main.tower').then(String),
   read(example + 'rules.tower').then(String), readFile(dynamicRuntime), readFile(llvmWasm)]);
 const llvm = await loadLLVM(llvmBytes, undefined, builtins.foundation);
-const project = {entry:'main.tower', files:[{path:'main.tower', text:main}, {path:'rules.tower', text:rules}, ...files], builtins, library:'.tower'};
-const compiled = llvm.compileDynamicProject(project, main, true);
+function compile(main, rules) {
+  const project = {entry:'main.tower', files:[{path:'main.tower', text:main}, {path:'rules.tower', text:rules}, ...files], builtins, library:'.tower'};
+  return {project, compiled:llvm.compileDynamicProject(project, main, true)};
+}
+const scoring = compile(main, rules);
 const original = 'return calls * 1000 + 1;';
 const version = body => rules.replace(original, body);
 // Data in the module, and frames that need the program's stack: native code
@@ -32,7 +35,7 @@ fn score(frame: i32): i32 {`).replace(original, `var digits = "0123456789";
 
 // Run the program, saving edits[n] as rules.tower at its nth sleep. Each line
 // records the sleeps before it.
-async function run(edits, environment = {}) {
+async function run(edits, environment = {}, {project, compiled} = scoring) {
   assert.equal(compiled.status, 'compiled', compiled.error);
   const lines = [], decoder = new TextDecoder();
   let sleeps = 0;
@@ -80,6 +83,25 @@ for (const tier of ['all', 'fast']) {
     assert.ok(at('Restart needed') > at('compile error'));
   });
 }
+
+// The new code works on the memory that the old code has filled.
+test('an edit that moves the fields of a struct needs a restart in the browser runtime', async () => {
+  const fighting = compile(`import tower;
+import dynamic rules;
+extern fn usleep(microseconds: u32): i32;
+var enemy: rules.Enemy = {x: 7, health: 200};
+for (var round = 0 .. 60) { print(rules.health(&enemy)); usleep(20000); }
+`, `import tower;
+struct Enemy { x: i32; health: i32; }
+fn health(enemy: Enemy*): i32 { return enemy.health; }
+`);
+  const module = (fields, health) => `import tower;\nstruct Enemy { ${fields} }\nfn health(enemy: Enemy*): i32 { return ${health}; }\n`;
+  const lines = await run({10:module('health: i32; x: i32;', 'enemy.health'), 30:module('x: i32; health: i32;', 'enemy.health + enemy.x')}, {}, fighting);
+  assert.ok(scores(lines, 0, 30).every(value => value === 200), scores(lines, 0, 30).join(' '));
+  assert.deepEqual(reports(lines.filter(line => line.sleeps >= 10 && line.sleeps < 30)),
+    ["[tower] rules.tower: Restart needed: 'health' uses 'Enemy', which changed at 'x'; the running version stays in use"]);
+  assert.ok(scores(lines, 30).every(value => value === 207), scores(lines, 30).join(' '));
+});
 
 test('TOWER_DYNAMIC=0 keeps the built module', async () => {
   const lines = await run({100:version('return calls * 1000 + 2;')}, {TOWER_DYNAMIC:'0'});

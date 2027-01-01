@@ -1,0 +1,242 @@
+import tower;
+import .compiler.foundation_types;
+import .compiler.foundation_tags;
+import .library.bytes_types;
+import .library.bytes_interface;
+import .library.vector;
+
+// A running program and the new version of its module use the same memory. So they have to agree
+// on every type that both can see: the types in signatures and of module variables, and all that
+// these point to. The manifest of the program describes them.
+//
+//   *TYPE                      a pointer
+//   [LENGTH]TYPE               an array
+//   (RESULT,PARAMETER,...)     a function, or a function value
+//   sNUMBER                    a scalar
+//   rNUMBER                    a struct or an enum, by its place among these lines, from 0:
+//
+//   struct SIZE:ALIGNMENT NAME      and its fields, each as    field OFFSET TYPE NAME
+//   enum TYPE NAME                  and its members, each as   member VALUE NAME
+//
+// What lies behind a void* or behind an address in an integer has no type to compare.
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_enum(type: FoundationType*): bool;
+extern fn semantic_mask(type: FoundationType*): u64;
+extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
+extern fn strcmp(left: u8*, right: u8*): i32;
+
+// One line of the manifest, split in place into at most four words.
+struct DynamicLine { kind: u8*; key: u8*; name: u8*; detail: u8*; }
+
+fn dynamic_has_parts(t: FoundationType*): bool { return t.scalar == SStruct || semantic_enum(t); }
+
+// ---- The running program describes its types.
+
+fn dynamic_put(out: ByteBuffer*, before: u8, value: usize): bool {
+    return bytes_push(out, before) && host_json_unsigned(out, convert(u64, value));
+}
+
+fn dynamic_plain_byte(value: u8): bool { return value > b' ' && value != b'%'; }
+
+// A space and a name, with %HH for a byte that would end a word or a line.
+fn dynamic_put_name(out: ByteBuffer*, name: u8*): bool {
+    var digits = "0123456789abcdef";
+    var ok = bytes_push(out, b' ');
+    for (var i: usize = 0; ok && name != null && name[i] != 0; i++) {
+        ok = dynamic_plain_byte(name[i]) ? bytes_push(out, name[i])
+            : bytes_push(out, b'%') && bytes_push(out, digits[name[i] / 16]) && bytes_push(out, digits[name[i] % 16]);
+    }
+    return ok;
+}
+
+fn dynamic_records(records: ByteBuffer*): void** { return bits(void**, records.data); }
+fn dynamic_record_count(records: ByteBuffer*): usize { return records.length / sizeof(void*); }
+
+// Adds the text of a type. `records` gets each struct and enum that it names, once.
+fn dynamic_type_text(out: ByteBuffer*, records: ByteBuffer*, t: FoundationType*): bool {
+    for (var i: u32 = 0; i < t.pointers; i++) { if !bytes_push(out, b'*') { return false; } }
+    if t.scalar == SArray {
+        var array = sem_get(t.record);
+        return dynamic_put(out, b'[', array.length) && bytes_push(out, b']') && dynamic_type_text(out, records, &array.element);
+    }
+    if t.scalar == SFunction {
+        var f = sem_get(t.record);
+        return dynamic_signature_text(out, records, &f.element, &f.parameters);
+    }
+    if !dynamic_has_parts(t) { return dynamic_put(out, b's', convert(usize, t.scalar)); }
+    var number: usize = 0;
+    var count = dynamic_record_count(records);
+    while number < count && dynamic_records(records)[number] != t.record { number++; }
+    if number == count && !bytes_append(records, bits(u8*, &t.record), sizeof(void*)) { return false; }
+    return dynamic_put(out, b'r', number);
+}
+
+fn dynamic_signature_text(out: ByteBuffer*, records: ByteBuffer*, result: FoundationType*, parameters: vector(void*)*): bool {
+    var ok = bytes_push(out, b'(') && dynamic_type_text(out, records, result);
+    foreach (var parameter in parameters) {
+        ok = ok && bytes_push(out, b',') && dynamic_type_text(out, records, &sem_get(parameter).type);
+    }
+    return ok && bytes_push(out, b')');
+}
+
+// The lines of these structs and enums. Their fields can add more of them.
+fn dynamic_record_lines(out: ByteBuffer*, records: ByteBuffer*): bool {
+    for (var i: usize = 0; i < dynamic_record_count(records); i++) {
+        var n = sem_get(dynamic_records(records)[i]);
+        var members = semantic_enum(&n.type);
+        var ok = members ? bytes_append(out, "enum ", 5) && dynamic_type_text(out, records, &n.element)
+            : bytes_append(out, "struct", 6) && dynamic_put(out, b' ', n.size) && dynamic_put(out, b':', n.alignment);
+        ok = ok && dynamic_put_name(out, n.name.data) && bytes_push(out, b'\n');
+        foreach (var item in &n.items) {
+            var part = sem_get(item);
+            ok = ok && (members ? bytes_append(out, "member ", 7) && host_json_unsigned(out, part.bits & semantic_mask(&n.element))
+                : bytes_append(out, "field", 5) && dynamic_put(out, b' ', part.byte_offset) && bytes_push(out, b' ')
+                    && dynamic_type_text(out, records, &part.type));
+            ok = ok && dynamic_put_name(out, part.name.data) && bytes_push(out, b'\n');
+        }
+        if !ok { return false; }
+    }
+    return true;
+}
+
+// ---- A new version compares its own types with them.
+
+// A struct or enum of the manifest, and the one that has its place in the new version.
+struct DynamicTypePair { number: usize; record: void*; }
+
+struct DynamicTypes {
+    lines: DynamicLine*;
+    count: usize;
+    records: ByteBuffer; // usize: the line of each struct and enum
+    pairs: ByteBuffer; // DynamicTypePair, each once
+    compared: usize; // This many pairs agree. The next ones wait.
+    record: u8*; // The struct or enum that differs,
+    part: u8*; // and its field or member, if it is one
+}
+
+fn dynamic_types_dispose(types: DynamicTypes*): void {
+    bytes_dispose(&types.records);
+    bytes_dispose(&types.pairs);
+}
+
+fn dynamic_types_open(types: DynamicTypes*, lines: DynamicLine*, count: usize): bool {
+    *types = { lines: lines, count: count, ..default };
+    for (var i: usize = 0; i < count; i++) {
+        var starts = strcmp(lines[i].kind, "struct") == 0 || strcmp(lines[i].kind, "enum") == 0;
+        if starts && !bytes_append(&types.records, bits(u8*, &i), sizeof(usize)) { return false; }
+    }
+    return true;
+}
+
+fn dynamic_take(text: u8**, wanted: u8): bool {
+    if **text != wanted { return false; }
+    *text = *text + 1;
+    return true;
+}
+fn dynamic_take_number(text: u8**): u64 {
+    var value: u64 = 0;
+    while **text >= b'0' && **text <= b'9' { value = value * 10 + convert(u64, **text - b'0'); *text = *text + 1; }
+    return value;
+}
+fn dynamic_name_same(text: u8*, name: u8*): bool {
+    var digits = "0123456789abcdef";
+    var at = text ?? "";
+    for (var i: usize = 0; name != null && name[i] != 0; i++) {
+        var value = name[i];
+        var same = dynamic_plain_byte(value) ? dynamic_take(&at, value)
+            : dynamic_take(&at, b'%') && dynamic_take(&at, digits[value / 16]) && dynamic_take(&at, digits[value % 16]);
+        if !same { return false; }
+    }
+    return *at == 0;
+}
+
+// Whether the text that starts here describes this type. Its structs and enums only get paired.
+fn dynamic_type_same(types: DynamicTypes*, text: u8**, t: FoundationType*): bool {
+    for (var i: u32 = 0; i < t.pointers; i++) { if !dynamic_take(text, b'*') { return false; } }
+    if t.scalar == SArray {
+        var array = sem_get(t.record);
+        return dynamic_take(text, b'[') && dynamic_take_number(text) == convert(u64, array.length) && dynamic_take(text, b']')
+            && dynamic_type_same(types, text, &array.element);
+    }
+    if t.scalar == SFunction {
+        var f = sem_get(t.record);
+        return dynamic_signature_same(types, text, &f.element, &f.parameters);
+    }
+    if !dynamic_has_parts(t) { return dynamic_take(text, b's') && dynamic_take_number(text) == convert(u64, t.scalar); }
+    if !dynamic_take(text, b'r') { return false; }
+    var pair: DynamicTypePair = { number: convert(usize, dynamic_take_number(text)), record: t.record };
+    var pairs = bits(DynamicTypePair*, types.pairs.data);
+    for (var i: usize = 0; i < types.pairs.length / sizeof(DynamicTypePair); i++) {
+        if pairs[i].number == pair.number && pairs[i].record == pair.record { return true; }
+    }
+    return bytes_append(&types.pairs, bits(u8*, &pair), sizeof(DynamicTypePair));
+}
+
+fn dynamic_signature_same(types: DynamicTypes*, text: u8**, result: FoundationType*, parameters: vector(void*)*): bool {
+    if !dynamic_take(text, b'(') || !dynamic_type_same(types, text, result) { return false; }
+    foreach (var parameter in parameters) {
+        if !dynamic_take(text, b',') || !dynamic_type_same(types, text, &sem_get(parameter).type) { return false; }
+    }
+    return dynamic_take(text, b')');
+}
+
+// Whether all structs and enums that got paired agree in what code reads from memory.
+fn dynamic_records_same(types: DynamicTypes*): bool {
+    while types.compared < types.pairs.length / sizeof(DynamicTypePair) {
+        // Comparing can add pairs and move them.
+        var pair = bits(DynamicTypePair*, types.pairs.data)[types.compared];
+        if pair.number >= types.records.length / sizeof(usize) { return false; }
+        if !dynamic_record_same(types, bits(usize*, types.records.data)[pair.number], pair.record) { return false; }
+        types.compared++;
+    }
+    return true;
+}
+
+fn dynamic_record_same(types: DynamicTypes*, at: usize, record: void*): bool {
+    var line = &types.lines[at];
+    var n = sem_get(record);
+    types.record = line.name;
+    types.part = null;
+    if semantic_enum(&n.type) { return strcmp(line.kind, "enum") == 0 && dynamic_enum_same(types, at, n); }
+    if strcmp(line.kind, "struct") != 0 { return false; }
+    var text: u8* = null;
+    foreach (var item in &n.items) {
+        at++;
+        var field = sem_get(item);
+        // A field that the program does not have is the first difference, so it gets named.
+        types.part = field.name.data;
+        if at == types.count || strcmp(types.lines[at].kind, "field") != 0 { return false; }
+        var old = &types.lines[at];
+        types.part = old.detail;
+        text = old.key;
+        if !dynamic_name_same(old.detail, field.name.data) || dynamic_take_number(&text) != convert(u64, field.byte_offset) { return false; }
+        text = old.name;
+        if !dynamic_type_same(types, &text, &field.type) || *text != 0 { return false; }
+    }
+    at++;
+    if at < types.count && strcmp(types.lines[at].kind, "field") == 0 { types.part = types.lines[at].detail; return false; }
+    types.part = null;
+    text = line.key;
+    return dynamic_take_number(&text) == convert(u64, n.size) && dynamic_take(&text, b':') && dynamic_take_number(&text) == convert(u64, n.alignment);
+}
+
+// Memory can hold the number of any member. New members may follow.
+fn dynamic_enum_same(types: DynamicTypes*, at: usize, n: FoundationNode*): bool {
+    var text = types.lines[at].key;
+    if !dynamic_type_same(types, &text, &n.element) || *text != 0 { return false; }
+    for (var i = at + 1; i < types.count && strcmp(types.lines[i].kind, "member") == 0; i++) {
+        var old = &types.lines[i];
+        types.part = old.name;
+        text = old.key;
+        var value = dynamic_take_number(&text);
+        var found = false;
+        foreach (var item in &n.items) {
+            var member = sem_get(item);
+            found ||= value == (member.bits & semantic_mask(&n.element)) && dynamic_name_same(old.name, member.name.data);
+        }
+        if !found { return false; }
+    }
+    types.part = null;
+    return true;
+}

@@ -533,6 +533,22 @@ column. Removing, renaming or changing the signature of a function the host
 calls requires a restart. So does adding a module variable that needs
 run-time storage or changing its type. Tower reports "Restart needed"
 and keeps running the previous code.
+
+New code works on the memory that the code before it has filled. So Tower also
+compares every struct and enum that such a signature or a module variable
+names, in fields and behind pointers too. Each field has to keep its name, its
+type and its place, and each member of an enum its number. An enum may get new
+members, and a struct another name. Functions that only the module itself calls
+and types that only the inside of a function uses may change freely. The report
+says what is in the way:
+
+```text
+[tower] rules.tower: Restart needed: 'hit' uses 'Enemy', which changed at 'health'; the running version stays in use
+```
+
+Tower can't compare what lies behind a `void*` or behind an address that is
+kept in an integer. Restart the program yourself after such a change.
+
 A program whose installed files changed while it was stopped compiles them
 before its first call.
 

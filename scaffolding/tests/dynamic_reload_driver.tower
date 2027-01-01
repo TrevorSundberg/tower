@@ -14,7 +14,8 @@ import temporal_file_actions;
 
 // `import dynamic` from end to end. dynamic_reload_host.tower prints a score every 20 ms, and
 // this program saves edits to the module that computes it, as an editor does. It reads the
-// scores, and what the runtime says about each edit.
+// scores, and what the runtime says about each edit. dynamic_types_host.tower does the same
+// with types that it shares with its module.
 //
 //     checks FOLDER PROGRAM MODE
 //
@@ -25,12 +26,13 @@ import temporal_file_actions;
 //     native   only as native code
 //     poll     like all, but the runtime compares its files instead of waiting for the system
 //     off      an edit never reaches the program
+//     types    like all, with the edits of dynamic_types_host.tower
 
 var module_file = "live/examples/dynamic_reload/rules.tower";
 var saving_file = "live/examples/dynamic_reload/rules.tower.saving";
 var output_file = "printed";
 
-enum ReloadMode: u8 { All, Fast, Native, Poll, Off }
+enum ReloadMode: u8 { All, Fast, Native, Poll, Off, Types }
 
 // What the runtime said so far, in numbers.
 struct Reports {
@@ -40,6 +42,7 @@ struct Reports {
     native_code: u32; optimized: u32; optimized_first: bool;
     compile_errors: u32; places: u32;
     restarts: u32; missing_function: u32; missing_storage: u32;
+    right_restarts: u32;     // those with the text of trial.restart
 }
 struct Trial {
     program: ChildProcess;
@@ -49,6 +52,7 @@ struct Trial {
     calls: u64;                 // each score is calls * 1000 + the edited number
     number: u64;
     said: Reports;
+    restart: u8*;               // why the next edit needs a restart
 }
 var trial: Trial;
 
@@ -148,6 +152,7 @@ fn read_line(line: ByteSpan): void {
     count_if(names_place(line), &said.places);
     count_if(span_contains(line, "Restart needed: 'score' no longer identifies a unique function"), &said.missing_function);
     count_if(span_contains(line, "Restart needed: module variable 'added' has no storage in the running program"), &said.missing_storage);
+    count_if(trial.restart != null && span_contains(line, "Restart needed: ") && span_contains(line, trial.restart), &said.right_restarts);
 }
 // Reads the lines that are complete since the last time, up to the first score. False if there
 // is none yet.
@@ -218,11 +223,15 @@ fn wait_report(counter: u32*, number: u64, limit: u64, what: u8*): void {
 }
 
 fn reload_program(folder: u8*, name: u8*, mode: ReloadMode): void {
+    if mode == ReloadMode.Types {
+        module_file = "live/dynamic_types/rules.tower";
+        saving_file = "live/dynamic_types/rules.tower.saving";
+    }
     require(directory_copy(folder, "live", true) == 0, "Cannot copy the installed program");
     require(file_read_all(module_file, 65536, &trial.original) == 0, "The module does not lie beside the program");
     var program: TextBuilder = default; defer program.dispose();
     var environment: Environment = default; defer environment.dispose();
-    var switches: u8*[5] = {"TOWER_DYNAMIC=1", "TOWER_DYNAMIC_TIER=fast", "TOWER_DYNAMIC_TIER=native", "TOWER_DYNAMIC_WATCH=poll", "TOWER_DYNAMIC=0"};
+    var switches: u8*[6] = {"TOWER_DYNAMIC=1", "TOWER_DYNAMIC_TIER=fast", "TOWER_DYNAMIC_TIER=native", "TOWER_DYNAMIC_WATCH=poll", "TOWER_DYNAMIC=0", "TOWER_DYNAMIC=1"};
     require(environment.inherit() && environment.change("TOWER_DYNAMIC*") && environment.change(switches[convert(usize, convert(u8, mode))]),
         "No memory for the environment");
     var arguments: u8*[2] = {program.text("live/").text(name).c_text(), null};
@@ -242,18 +251,65 @@ fn check_off(): void {
     program_print("An edit left the running program alone");
 }
 
-fn check_edits(mode: ReloadMode): void {
-    var said = &trial.said;
-    // The compile at the start reads everything for the first time, so it tells how fast this
-    // computer is. An edit has to arrive sooner than that took, or within a second.
+// Milliseconds until the runtime watches the module. That includes its first compile, which reads
+// everything for the first time, so it tells how fast this computer is.
+fn wait_start(number: u64): u64 {
     var watch = stopwatch();
     var ten_minutes: u64 = 600000;
-    while said.watching == 0 {
-        if read_score("The program ended before it watched its module") { require(trial.number == 1, "The program begins with a wrong score"); }
+    while trial.said.watching == 0 {
+        if read_score("The program ended before it watched its module") { require(trial.number == number, "The program begins with a wrong score"); }
         require(watch.elapsed() <= ten_minutes, "The compile at the start does not end");
     }
+    return watch.elapsed();
+}
+
+// An edit of a type that the program and its module share, and why the runtime has to refuse it.
+// Null if the new code can go on with the memory as it is.
+struct TypeEdit { before: u8*; after: u8*; restart: u8*; }
+var type_edits: TypeEdit[16] = {
+    {"Player { x: i32; health: i32; }", "Player { health: i32; x: i32; }", "module variable 'player' uses 'Player', which changed at 'x';"},
+    {"Point { x: i32; y: i32; }", "Point { y: i32; x: i32; }", "'column' uses 'Point', which changed at 'x';"},
+    {"Enemy { x: i32; health: i32; }", "Enemy { armor: i32; shield: i32; x: i32; health: i32; }", "'enemy_health' uses 'Enemy', which changed at 'x';"},
+    {"Enemy { x: i32; health: i32; }", "Enemy { x: i32; health: i32; armor: i32; }", "'enemy_health' uses 'Enemy', which changed at 'armor';"},
+    {"Enemy { x: i32; health: i32; }", "Enemy { x: i32; health: f32; }", "'enemy_health' uses 'Enemy', which changed at 'health';"},
+    {"Letter { sender: i32; receiver: i32; }", "Letter { sender: i32; }", "'lost' uses 'Letter', which changed at 'receiver';"},
+    {"Node { value: i32;", "Node { weight: i32; value: i32;", "module variable 'first' uses 'Node', which changed at 'value';"},
+    {"{ Calm, Angry }", "{ Happy, Calm, Angry }", "module variable 'mood' uses 'Mood', which changed at 'Calm';"},
+    {"table: i32[4] = {1, 2, 3, 4}", "table: f32[4] = {1.0, 2.0, 3.0, 4.0}", "module variable 'table' changed its type;"},
+    {"Amount: type = i32", "Amount: type = u32", "module variable 'rule' changed its type;"},
+    {"{ Calm, Angry }", "{ Calm, Angry, Happy }", null},
+    {"struct Letter {", "struct Parcel { weight: i32; }\nstruct Letter {", null},
+    {"Sum { total: i32; count: i32; }", "Sum { count: i32; largest: i32; total: i32; }", null},
+    {"fn half(value: Amount): i32 { return convert(i32, value / 2); }\nfn choose(): void { rule = half; }",
+     "fn third(value: Amount): i32 { return convert(i32, value / 3); }\nfn choose(): void { rule = third; }", null},
+    {"var player: Player = {x: 1, health: 100};\nvar first: Node* = null;", "var first: Node* = null;\nvar player: Player = {x: 1, health: 100};", null},
+    {"struct Player { x: i32; health: i32; }", "struct Fighter { x: i32; health: i32; }\nvar Player: type = Fighter;", null},
+};
+fn check_types(): void {
+    var said = &trial.said;
+    var right: u64 = 365;
+    var hangs = 60000 + 20 * wait_start(right);
+    var restarts: u32 = 0;
+    foreach (var &edit in &type_edits) {
+        trial.restart = edit.restart;
+        said.right_restarts = 0;
+        said.optimized = 0;
+        save_with(edit.before, edit.after);
+        if edit.restart == null { wait_report(&said.optimized, right, hangs, "An edit that leaves the memory as it is did not arrive"); continue; }
+        wait_report(&said.right_restarts, right, hangs, "The runtime does not say why an edit of a type needs a restart");
+        restarts++;
+    }
+    save_with("enemy.health)", "enemy.health) + 100");
+    wait_number(right + 100, hangs, "An edit did not arrive after the ones that need a restart");
+    require(said.restarts == restarts, "The runtime said more than once that an edit needs a restart");
+    program_print("New code found all types as the old code has left them");
+}
+
+fn check_edits(mode: ReloadMode): void {
+    var said = &trial.said;
+    var start = wait_start(1);
     require((said.polling != 0) == (mode == ReloadMode.Poll), "The runtime watches the files in another way than it should");
-    var start = watch.elapsed();
+    // An edit has to arrive sooner than the first compile took, or within a second.
     var soon: u64 = start > 1000 ? start : 1000;
     var hangs = 60000 + 20 * start;
 
@@ -291,18 +347,19 @@ fn check_edits(mode: ReloadMode): void {
 }
 
 fn dynamic_reload_checks(): i32 {
-    var names: u8*[5] = {"all", "fast", "native", "poll", "off"};
+    var names: u8*[6] = {"all", "fast", "native", "poll", "off", "types"};
     var words: ByteBuffer[3];
     for (var i: usize = 0 .. countof(words)) {
         words[i] = default;
-        if !program_argument(i, &words[i]) { program_print("Usage: checks FOLDER PROGRAM all|fast|native|poll|off"); return 2; }
+        if !program_argument(i, &words[i]) { program_print("Usage: checks FOLDER PROGRAM all|fast|native|poll|off|types"); return 2; }
     }
     var mode: usize = 0;
     while mode < countof(names) && !span_equal(words[2].data, names[mode]) { mode++; }
     if mode == countof(names) { program_print("There is no such mode"); return 2; }
     trial = default;
-    reload_program(words[0].data, words[1].data, convert(ReloadMode, convert(u8, mode)));
-    if convert(ReloadMode, convert(u8, mode)) == ReloadMode.Off { check_off(); } else { check_edits(convert(ReloadMode, convert(u8, mode))); }
+    var chosen = convert(ReloadMode, convert(u8, mode));
+    reload_program(words[0].data, words[1].data, chosen);
+    if chosen == ReloadMode.Off { check_off(); } else if chosen == ReloadMode.Types { check_types(); } else { check_edits(chosen); }
     process_stop(&trial.program);
     process_wait(&trial.program);
     return 0;

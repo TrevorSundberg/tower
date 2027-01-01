@@ -415,14 +415,18 @@ fn dynamic_adopt(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*)
     script_inputs_close(&r.failed_reads);
 }
 
-fn dynamic_plan_for(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*, plan: DynamicPlan*): bool {
+// Whether the running program can use this version. One that needs a restart is refused like
+// one that does not compile: an equal save repeats nothing.
+fn dynamic_plan_for(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*): bool {
     var problem: ByteBuffer = default;
-    defer bytes_dispose(&problem);
-    if dynamic_plan_module(plan, &rt.manifest, &g.program.program, g.request.modules, root.key.data, rt.install.data, rt.resources.data, true, &problem) {
+    if dynamic_plan_module(&g.plan, &rt.manifest, &g.program.program, g.request.modules, root.key.data, rt.install.data, rt.resources.data, true, &problem) {
+        bytes_dispose(&problem);
         return true;
     }
     dynamic_report(rt, true, root.key.data, problem.length != 0 ? problem.data : "cannot plan the reload", ~convert(u64, 0), "; the running version stays in use");
     dynamic_count(&rt.status.failures);
+    root.rejected = { inputs: g.inputs, diagnostic: problem };
+    g.inputs = default;
     return false;
 }
 
@@ -559,7 +563,8 @@ fn dynamic_fast_retire(rt: DynamicRuntime*, fast: DynamicFast*): void {
 
 // Fast programs for the generation's entries, or null when this version cannot
 // run in Fast. Runs on the worker under the runtime lock.
-fn dynamic_fast_prepare(rt: DynamicRuntime*, g: DynamicGeneration*, plan: DynamicPlan*): DynamicFast* {
+fn dynamic_fast_prepare(rt: DynamicRuntime*, g: DynamicGeneration*): DynamicFast* {
+    var plan = &g.plan;
     var fast = alloc(DynamicFast, 1);
     if fast == null { return null; }
     *fast = { generation: g, ..default };
@@ -606,8 +611,8 @@ fn dynamic_fast_prepare(rt: DynamicRuntime*, g: DynamicGeneration*, plan: Dynami
 }
 
 // Point the slots at the version's Fast thunks. Retire versions no row names.
-fn dynamic_fast_install(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*, plan: DynamicPlan*): bool {
-    var fast = dynamic_fast_prepare(rt, g, plan);
+fn dynamic_fast_install(rt: DynamicRuntime*, root: DynamicRoot*, g: DynamicGeneration*): bool {
+    var fast = dynamic_fast_prepare(rt, g);
     if fast == null { return false; }
     var rows = bits(DynamicFastRow*, rt.rows.data);
     var entries = bits(DynamicFastEntry*, fast.entries.data);
@@ -735,23 +740,18 @@ fn dynamic_refresh(rt: DynamicRuntime*, root: DynamicRoot*, first: bool): void {
         root.optimized = true;
         return;
     }
+    if !dynamic_plan_for(rt, root, g) {
+        dynamic_lock(rt);
+        dynamic_dispose_generation(g);
+        dynamic_unlock(rt);
+        return;
+    }
     var fast_live = false;
     var native_live = false;
     if rt.tier != DynamicTier.Native {
-        var plan: DynamicPlan = default;
-        defer dynamic_plan_dispose(&plan);
-        if !dynamic_plan_for(rt, root, g, &plan) {
-            script_inputs_close(&r.failed_reads);
-            r.failed_reads = g.inputs;
-            g.inputs = default;
-            dynamic_lock(rt);
-            dynamic_dispose_generation(g);
-            dynamic_unlock(rt);
-            return;
-        }
         var fast_started = driver_clock();
         dynamic_lock(rt);
-        fast_live = dynamic_fast_install(rt, root, g, &plan);
+        fast_live = dynamic_fast_install(rt, root, g);
         dynamic_unlock(rt);
         if fast_live {
             dynamic_count(&rt.status.reloads);
