@@ -153,6 +153,9 @@ fn check_scene(): void {
         inline_list_push(&door.hits, previous);
         inline_list_push(&circles[0].hits, previous);
     }
+    // Packed history also includes inactive slots when the live count is zero.
+    circles[1].hits = default;
+    circles[1].hits.items[countof(circles[1].hits.items) - 1] = previous;
     crude_entity_store_set_parent(entities, members[1].id, members[0].id);
     crude_entity_store_set_parent(entities, members[5].id, members[7].id);
     // A held reader or earlier write lease must leave both output and world live.
