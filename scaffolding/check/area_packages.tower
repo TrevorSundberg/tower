@@ -5,6 +5,7 @@ import area_targets;
 import build;
 import library.byte_span;
 import library.text_builder;
+import machines;
 import tools.builtin_module_sources;
 import tools.guest_resource_plan;
 import tools.process_resources;
@@ -48,6 +49,9 @@ fn starting_program(check: Check*, os: u8*, processor: u8*, triple: u8*): void {
     if windows { line.text(" --link {build}/targets/bytes.lib"); }
     step(check, {name: "packages/{place}/process", run: line_text(&line), reads: linux ? "{linux-libc}/{processor}" : null,
         makes: "packages/{place}/process{ending}", depfile: "{folder}/process.d", ..default});
+    if translated_alone(check, value_of(check, "place")) {
+        step(check, {name: "packages/{place}/started", run: "{check} do copy {build}/check/translated-start '{folder}/started/hello world'", makes: "packages/{place}/started", ..default});
+    }
     starts_another(check, "process");
 
     set(check, "libc", "{linux-libc}/{processor}/lib");
@@ -72,9 +76,16 @@ fn starts_another(check: Check*, name: u8*): void {
     set(check, "object", name);
     var linux = span_starts_with(value_of(check, "place"), "linux-");
     if !linux && !span_equal(value_of(check, "place"), value_of(check, "here")) { return; }
-    step(check, {name: "packages/{place}/{object} starts another program", run: "{folder}/{object}{ending}", folder: "{folder}", machine: linux ? "{place}" : null,
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(linux ? "QEMU_LD_PREFIX={linux-libc}/{processor}" : "");
+    var folder = "{folder}";
+    if translated_alone(check, value_of(check, "place")) {
+        folder = "{folder}/started";
+        started_by_qemu(check, value_of(check, "place"), "{folder}/hello world", &line);
+    }
+    step(check, {name: "packages/{place}/{object} starts another program", run: "{folder}/{object}{ending}", folder: folder, machine: linux ? "{place}" : null,
         reads: linux ? "'{folder}/hello world{ending}' {linux-libc}/{processor}" : "'{folder}/hello world{ending}'",
-        with: linux ? "QEMU_LD_PREFIX={linux-libc}/{processor}" : null, prints: "42", ..default});
+        with: linux ? line_text(&line) : null, prints: "42", ..default});
 }
 
 // ---- Shaders as text for Windows and macOS ----

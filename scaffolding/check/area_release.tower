@@ -6,6 +6,7 @@ import area_download;
 import area_targets;
 import build;
 import downloads;
+import machines;
 import steps;
 import {tool_targets} from values;
 
@@ -245,12 +246,21 @@ fn folder_runs(check: Check*, place: RunPlace): void {
 // Files and programs as both use them there, with the same C library. A machine gives a program only
 // the variables of its row, and these tests also ask for those that every user has.
 fn system_tests(check: Check*, place: RunPlace): void {
-    place.environment = joined(place.environment, " HOME=/tmp TMPDIR=/tmp PATH=/bin");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(place.environment).text(" HOME=/tmp TMPDIR=/tmp PATH=/bin");
+    var alone = translated_alone(check, value_of(check, "other"));
+    if alone { started_by_qemu(check, value_of(check, "other"), "{build}/{to}/system-programs", &line); }
+    place.environment = line_text(&line);
+    set(check, "itself", alone ? "{build}/check/translated-start" : "{build}/{to}/system-programs");
     system_program(check, "system-programs", "tests/platform/system_programs.tower", " --no-optimize");
-    step(check, {name: "{to}/files of the system", run: "{build}/{to}/system-programs alone {build}/{to}/system-programs files",
+    step(check, {name: "{to}/files of the system", run: "{build}/{to}/system-programs alone {itself} files",
         machine: place.machine, with: place.environment, reads: place.library, shows: "PASS files", ..default});
-    step(check, {name: "{to}/programs that it starts", run: "{build}/{to}/system-programs alone {build}/{to}/system-programs process",
+    step(check, {name: "{to}/programs that it starts", run: "{build}/{to}/system-programs alone {itself} process",
         machine: place.machine, with: place.environment, reads: place.library, shows: "PASS processes", ..default});
+    if alone {
+        left_out(check, "how a program for Linux with the other processor ends all programs that it has started, because QEMU translates no PR_SET_CHILD_SUBREAPER");
+        return;
+    }
     system_program(check, "process-tree", "tests/process_tree_conformance.tower", " --no-optimize");
     step(check, {name: "{to}/programs that start others", run: "{build}/{to}/process-tree {build}/{to}/process-tree",
         machine: place.machine, with: place.environment, reads: place.library, shows: "PASS process trees", ..default});

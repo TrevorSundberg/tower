@@ -1,5 +1,6 @@
 import tower;
 import library.byte_span;
+import library.text_builder;
 import steps;
 
 // The small machines that run programs for Linux on every computer: which steps need one, and
@@ -10,6 +11,14 @@ import steps;
 fn emulated(check: Check*, system: u8*): bool {
     if system == null { return false; }
     return check.system != CheckSystem.Linux || !span_equal(system, check.arm64 ? "linux-arm64" : "linux-x64");
+}
+
+// Whether QEMU translates only the program itself. That is so on Linux, which needs no machine. The programs
+// that this one starts can't run then. {build}/check/translated-start can: it becomes QEMU with the program
+// that started_by_qemu names in `with`.
+fn translated_alone(check: Check*, system: u8*): bool { return check.system == CheckSystem.Linux && emulated(check, system); }
+fn started_by_qemu(check: Check*, system: u8*, program: u8*, out: TextBuilder*): void {
+    out.text(" TOWER_TRANSLATOR=").text(machine_files(check, system)).text(" 'TOWER_TRANSLATED=").text(program).text("'");
 }
 
 // Words like those in the `reads` of a step, with their values still to be filled in. Null
