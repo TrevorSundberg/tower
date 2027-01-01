@@ -237,6 +237,17 @@ fn verification_dynamic(v: Verification*, compiler_directory: u8*): bool {
         && verification_run(v, "dynamic_execution", "/usr/bin/env", search.data, "./live", null, null, null, success, "42\n", null);
 }
 
+// Each link takes the runtime of its system ready-made from the kit. A program of several units does so, too.
+fn verification_host_runtime(v: Verification*, compiler_directory: u8*): bool {
+    var success = convert(i32, VerificationExit.Success);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    return tool_join(&path, compiler_directory, "share/tower/targets/x86_64-unknown-linux-gnu-host-runtime.o")
+        && verification_dependency(v, "program.d", "host_runtime", path.data)
+        && verification_dependency(v, "dynamic.d", "dynamic_runtime", path.data)
+        && verification_run(v, "units_link", null, "link.tower", "--unit", "library.tower", "-o", "units", success, null, null)
+        && verification_run(v, "units_execution", "./units", null, null, null, null, null, success, "42\n", null);
+}
+
 fn verification_checks(v: Verification*, mode: VerificationMode, compiler_directory: u8*): bool {
     var success = convert(i32, VerificationExit.Success); var failure = convert(i32, VerificationExit.Failure);
     if !verification_run(v, "help", null, "--help", null, null, null, null, success, null, null)
@@ -284,8 +295,8 @@ fn verification_checks(v: Verification*, mode: VerificationMode, compiler_direct
         defer bytes_dispose(&sdk); defer bytes_dispose(&path);
         if !verification_run(v, "compile_executable", null, "program.tower", "--target", "linux", "--depfile", "program.d", success, null, null)
             || !tool_join(&sdk, compiler_directory, "share/tower/host-sysroot/usr/lib/x86_64-linux-gnu")
-            || !tool_join(&path, sdk.data, "Scrt1.o") || !verification_dependency(v, "program.d", "host_startup", path.data)
-            || !tool_join(&path, sdk.data, "libc.so.6") || !verification_dependency(v, "program.d", "host_libc", path.data) { return false; }
+            || !tool_join(&path, sdk.data, "libc.so.6") || !verification_dependency(v, "program.d", "host_libc", path.data)
+            || !verification_host_runtime(v, compiler_directory) { return false; }
     } else if !verification_run(v, "compile_executable", null, "program.tower", "-o", "program", null, null, success, null, null) { return false; }
     for (var at: usize = 0; at < VerificationRepeatCount; at++) {
         name.length = 0;
