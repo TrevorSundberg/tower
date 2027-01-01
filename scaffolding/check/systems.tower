@@ -34,6 +34,32 @@ fn table_faults(check: Check*, tree: Files*): void {
     order_steps(&order);
 }
 
+// The compiler refuses a program if the list after --providers has no modules for its system. Only a
+// computer with that system would show it, so this looks into the lists. `read` gives the text of one.
+fn lists_without_modules(check: Check*, read: function(bool, u8*, ByteBuffer*)): void {
+    foreach (var &step in &check.steps) {
+        var list: u8* = null; var target = value_of(check, "own-triple");
+        for (var i: usize = 0; i + 1 < step.words.length; i++) {
+            if span_equal(step.words.data[i], "--providers") { list = step.words.data[i + 1]; }
+            if span_equal(step.words.data[i], "--target") { target = step.words.data[i + 1]; }
+        }
+        if list == null { continue; }
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        if !read(list, &text) || !span_contains({data: text.data, length: text.length}, provider_name(target)) {
+            check_fault(check, step.row.name, "no modules for its system are in", list);
+        }
+    }
+}
+fn read_list(path: u8*, text: ByteBuffer*): bool { return file_read_all(path, 1 << 20, text) == 0; }
+// What library/provider_constraint.tower calls the system of a target.
+fn provider_name(target: ByteSpan): u8* {
+    var arm64 = span_starts_with(target, "aarch64") || span_starts_with(target, "arm64");
+    if span_starts_with(target, "wasm") { return "ProviderBrowserWebIDL"; }
+    if span_contains(target, "windows") { return span_ends_with(target, "gnu") ? "ProviderWindowsX64Gnu" : "ProviderWindowsX64Msvc"; }
+    if span_contains(target, "apple") { return arm64 ? "ProviderMacArm64" : "ProviderMacX64"; }
+    return arm64 ? "ProviderLinuxArm64Gnu" : "ProviderLinuxX64Gnu";
+}
+
 // The tables of all systems. `rows` adds the rows to one that has the values of its system.
 fn every_system(state: u8*, repo: u8*, lists: u8*, rows: function(void, Check*), report: TextBuilder*): bool {
     var here: Check = default; this_system(&here);
@@ -58,6 +84,7 @@ fn every_system(state: u8*, repo: u8*, lists: u8*, rows: function(void, Check*),
         if !ready { check.faults.length = 0; set(&check, "given-first", "{tools}/first"); }
         rows(&check);
         table_faults(&check, &tree);
+        lists_without_modules(&check, read_list);
         forgotten(&check);
         here.used = check.used;
         var said: TextBuilder = default; defer said.dispose();

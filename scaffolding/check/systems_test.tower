@@ -1,5 +1,7 @@
 import tower;
 import library.byte_span;
+import library.bytes;
+import library.bytes_types;
 import library.testing;
 import digests;
 import steps;
@@ -50,4 +52,26 @@ test() {
     assert(!has_fault(&check, "right: "));
     assert(has_fault(&check, "wrong: there is no /w/files/A.txt\n") && has_fault(&check, "wrong: there is no /w/files/b\n"));
     assert(has_fault(&check, "arm: there is no such machine: linux-arm65\n"));
+}
+
+// Each program needs modules for its own system, whatever computer compiles it.
+fn two_systems(path: u8*, text: ByteBuffer*): bool {
+    var list: ByteSpan = "[provider_for(ProviderMacArm64)]\nstruct macs {}\n[provider_for(ProviderWindowsX64Gnu | ProviderWindowsX64Msvc)]\n";
+    return span_ends_with(path, "/two.tower") && bytes_assign_text(text, list.data, list.length);
+}
+test() {
+    var check = table(CheckSystem.MacOS);
+    set(&check, "own-triple", "x86_64-apple-macos11");
+    step(&check, {name: "arm", run: "x --target arm64-apple-macos11 --providers {repo}/two.tower", silent: true, ..default});
+    step(&check, {name: "intel", run: "x --providers {repo}/two.tower", silent: true, ..default});
+    step(&check, {name: "windows", run: "x --providers {repo}/two.tower --target x86_64-w64-windows-gnu", silent: true, ..default});
+    step(&check, {name: "linux", run: "x --providers {repo}/two.tower --target aarch64-unknown-linux-gnu", silent: true, ..default});
+    step(&check, {name: "gone", run: "x --target arm64-apple-macos11 --providers {repo}/gone.tower", silent: true, ..default});
+    step(&check, {name: "none", run: "x --target x86_64-apple-macos11", silent: true, ..default});
+    lists_without_modules(&check, two_systems);
+    assert(has_fault(&check, "intel: no modules for its system are in /w/files/two.tower\n") && has_fault(&check, "linux: no modules for its system"));
+    assert(has_fault(&check, "gone: no modules for its system are in /w/files/gone.tower\n"));
+    assert(!has_fault(&check, "arm: ") && !has_fault(&check, "windows: ") && !has_fault(&check, "none: "));
+    assert(span_equal(provider_name("x86_64-pc-windows-msvc"), "ProviderWindowsX64Msvc") && span_equal(provider_name("wasm32-unknown-unknown"), "ProviderBrowserWebIDL"));
+    assert(span_equal(provider_name("x86_64-pc-linux-gnu"), "ProviderLinuxX64Gnu") && span_equal(provider_name("x86_64-apple-macos11"), "ProviderMacX64"));
 }

@@ -2,7 +2,7 @@
 
 A program that opens a window, reads files, plays sound or starts other programs
 imports library modules that name no platform. The build target selects the
-backend. The same source builds for Windows x64, for Linux and for a browser page.
+backend. The same source builds for Windows x64, for Linux, for macOS and for a browser page.
 
 ```tower
 import tower;
@@ -155,7 +155,7 @@ drawn, and opens another device after one was lost. The program makes what it dr
 
 ## Backends
 
-| Contract | Windows | Linux | Page |
+| Contract | Windows | Linux, macOS | Page |
 | --- | --- | --- | --- |
 | Program, clock, threads, files, requests | yes | yes | yes, without threads |
 | Child processes | yes | yes | no |
@@ -164,22 +164,24 @@ drawn, and opens another device after one was lost. The program makes what it dr
 | `graphics/gpu_device` | Vulkan 1.1 | Vulkan 1.1, without a window | WebGPU |
 
 A headless window has a size and takes fed input but shows nothing. Headless sound
-keeps the samples for a check. A Linux program therefore runs without a display and
-plays nothing. `host/target_portable.tower` is for targets that have no backend: every
-call answers that it is unavailable.
+keeps the samples for a check. A program for Linux or macOS therefore runs without a
+display and plays nothing. macOS has no Vulkan itself. A program there looks for the
+loader of the Vulkan SDK and draws with a driver such as SwiftShader, but not yet on the
+Mac's own graphics card. `host/target_portable.tower` is for targets that have no backend:
+every call answers that it is unavailable.
 
 ## Checks
 
-`scaffolding/check/area_devices.tower` has them as steps. A Mac and an arm64 computer need
-backends of their own before they can run them.
+`scaffolding/check/area_devices.tower` has them as steps. No Mac and no computer with Arm has
+run them yet.
 
 | Check | Where it runs |
 | --- | --- |
-| The unit tests of these modules in one suite, `tests/library_suites/platform_suite` | Windows and Linux |
-| `tests/platform/programs`: program start, files, processes, requests, window, sound, alert and graphics, with a window, sound and alert that the checks control | Windows and Linux |
+| The unit tests of these modules in one suite, `tests/library_suites/platform_suite` | every system |
+| `tests/platform/programs`: program start, files, processes, requests, window, sound, alert and graphics, with a window, sound and alert that the checks control | every system |
 | `tests/platform/desktop_programs`: the window, sound, message box and clipboard of Windows | Windows |
 | `tests/platform/windows_programs`: the same with the programs that need a person | compiled on every system |
-| The backends that a Mac gets until it has its own | compiled on every system |
+| `tests/platform/programs` for Linux and for macOS | compiled on every system |
 
 A check of graphics runs on SwiftShader, which draws on the processor and comes with the
 browser of the tests. `tests/platform/graphics_cards` then runs it on every graphics card of

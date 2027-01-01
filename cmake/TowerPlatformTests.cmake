@@ -18,8 +18,7 @@ function(tower_platform_tests root work)
   endforeach()
   # The loader finds no driver then.
   set_tests_properties(tower-platform-screen PROPERTIES ENVIRONMENT "VK_DRIVER_FILES=none.json;VK_ICD_FILENAMES=none.json")
-  # The backends of Windows with the programs that need a person, and those of a Mac, which
-  # has none of its own yet.
+  # The backends of Windows with the programs that need a person, and those of a Mac.
   add_test(NAME tower-platform-compiles-windows COMMAND tower "${root}/scaffolding/tests/platform/windows_programs.tower"
     --jobs 2 --target x86_64-w64-windows-gnu --foundation "${root}/scaffolding/foundation.tower"
     --providers "${root}/scaffolding/host/targets.tower" --emit foundation -o "${work}/windows_programs.txt")

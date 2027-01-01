@@ -1,0 +1,3 @@
+import tower;
+// macOS has no other window, sound or alert yet.
+import ..host.target_macos;
