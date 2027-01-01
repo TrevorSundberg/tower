@@ -932,7 +932,8 @@ fn shader_scan(s: ShaderLowering*, f: ShaderFrame*, entity: void*): bool {
         if place.kind == KOperand && !place.constant && !vector_push(&f.changed, place.binding) { return shader_no_memory(s); }
     }
     foreach (var child in &n.items) { if !shader_scan(s, f, child) { return false; } }
-    if n.kind == KOperand || n.kind == KFunctionReference { return true; }
+    // A label names the function's body as its own.
+    if n.kind == KOperand || n.kind == KFunctionReference || n.kind == KLabel { return true; }
     return shader_scan(s, f, n.value) && shader_scan(s, f, n.left) && shader_scan(s, f, n.right)
         && shader_scan(s, f, n.body) && shader_scan(s, f, n.otherwise) && shader_scan(s, f, n.target);
 }
@@ -1310,6 +1311,7 @@ fn shader_statement(s: ShaderLowering*, entity: void*): bool {
     if n.kind == KFill { return shader_fill(s, n); }
     if n.kind == KPrint { return shader_fail(s, n, "print is unavailable in a shader"); }
     if n.kind == KTrap { return shader_fail(s, n, "trap is unavailable in a shader"); }
+    if n.kind == KLabel || n.kind == KJump { return shader_fail(s, n, "label and jump are unavailable in a shader"); }
     if n.kind == KAllocate || n.kind == KReallocate || n.kind == KFree { return shader_fail(s, n, "Heap memory is unavailable in a shader"); }
     return shader_fail(s, n, "This statement is unavailable in a shader");
 }

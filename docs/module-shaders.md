@@ -86,7 +86,7 @@ structs of them, passed, returned and copied by value. Pointer parameters to loc
 `ptr<function, T>` (GLSL `inout`). Such a pointer names one value: a function that walks through an
 array behind it is refused, but it can take a struct that holds the array. All structured statements
 are supported: `if`, `for`, `while`, `match`, `break`, `continue`, `return` and `defer`. Recursion,
-function values, traps, prints and allocation are not.
+function values, `label` and `jump`, traps, prints and allocation are not.
 
 The vector library's operators (`+ - * / %`, the bitwise operators and shifts, with vector or scalar
 operands), swizzles (`.xzxz`, and `v.xy = w`), `select_lanes`, `any`, `all`, `convert_lanes`,

@@ -44,3 +44,4 @@ fn pick(a: u32*, b: u32*): u32* { return a; }
 [compute_shader(4, 1, 1).storage_mut(0, 0)] fn chosen(input: ComputeInput, o: u32*): void { var go = false; if o[0] > 4 { go = true; } if go { workgroup_barrier(); } }
 fn plain(x: u32): u32 { return x; }
 struct u32_4 { values: u32[4]; }
+[compute_shader(1, 1, 1).storage_mut(0, 0)] fn jumping(input: ComputeInput, o: u32*): void { label(again); o[0] += 1; if o[0] < 4 { jump(again); } }

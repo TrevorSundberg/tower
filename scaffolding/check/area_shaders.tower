@@ -70,6 +70,7 @@ fn shader_entries(check: Check*): void {
     refused_shader(check, "global", "A shader cannot read this module variable");
     refused_shader(check, "external", "This external function is unavailable in a shader");
     refused_shader(check, "trapping", "trap is unavailable in a shader");
+    refused_shader(check, "jumping", "label and jump are unavailable in a shader");
     refused_shader(check, "twice", "Two resources use this group and binding");
     refused_shader(check, "unbound", "Each resource parameter needs one slot");
     refused_shader(check, "not_texture", "A texture slot needs a Texture2D");
@@ -161,6 +162,7 @@ fn module_shaders(check: Check*): void {
     refused_module(check, "wgsl", "returns_value", "A compute entry returns void");
     refused_module(check, "wgsl", "doubles", "Shaders support only i32, u32, f32, bool, usize as u32");
     refused_module(check, "wgsl", "traps", "Shader code cannot trap");
+    refused_module(check, "wgsl", "jumps", "Shader code needs structured control flow");
     refused_module(check, "wgsl", "recursive", "Shader functions cannot be recursive");
     refused_module(check, "wgsl", "writes_uniform", "Shader code cannot write a uniform, constant, override or input");
     refused_module(check, "wgsl", "bad_input", "A fragment entry takes nothing or one FragmentInput");
