@@ -23,5 +23,6 @@ import ..library.text_map_test;
 import ..library.trigonometry_test;
 import ..library.unaligned_test;
 import ..library.value_noise_test;
+import ..library.work_graph_random_test;
 import ..library.graphics.bitmap_font_test;
 import ..library.graphics.texture_atlas_test;

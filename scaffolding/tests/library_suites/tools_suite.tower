@@ -4,8 +4,6 @@ import ..backend.coff_import_test;
 import ..backend.elf_names_test;
 import ..check.parity_test;
 import ..host.driver_options_native_test;
-import ..library.temporal_source_diff_test;
-import ..library.temporal_stdin_test;
 import .temporal_oracles.regions_test;
 import .work_arena_test;
 import .work_buffer_test;

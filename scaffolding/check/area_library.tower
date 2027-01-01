@@ -4,8 +4,12 @@ import build;
 import steps;
 
 // Test blocks of the library, of the compiler's modules and of the language, in files called
-// NAME_test.tower. They run as machine code or in the compiler's interpreter, which has 4 threads
+// NAME_test.tower. They run as machine code or in the compiler's interpreters, which have 4 threads
 // for it, see native_tests. A suite is a file that imports many short ones.
+//
+// The graph interpreter also runs what a program does while it compiles, so each module of the
+// library that somebody may use there has a test in it. Tests that compute for long run in the fast
+// one. comptime_suite then has what the graph interpreter must still see of their modules.
 
 fn area_library(check: Check*): void {
     set(check, "texts", "core/bytes core/utf8");
@@ -98,9 +102,10 @@ fn native_libraries(check: Check*): void {
 // Tests of functions that are single instructions as machine code, but Tower bodies in the
 // interpreter, and some that need no machine code.
 fn interpreted_libraries(check: Check*): void {
-    var files: TestFile[10] = {
-        {"library/simd128_test", null},
-        {"library/sse2_test", null},
+    var files: TestFile[11] = {
+        {"library/simd128_test", "--interpret-fast"},
+        {"library/sse2_test", "--interpret-fast"},
+        {"tests/library_suites/comptime_suite", "--test-suffix _ci_test.tower --define simd128_test.FewVectors=true --define sse2_test.FewVectors=true"},
         {"library/float_math", "--test-suffix _test.tower"},
         {"library/c_integers", "--test-suffix _test.tower"},
         {"library/vector", "--test-suffix _growth_test.tower"},
@@ -122,7 +127,7 @@ fn interpreted_others(check: Check*): void {
     var files: TestFile[20] = {
         {"tests/library_suites/language_suite", suite},
         {"tests/library_suites/graphics_suite", suite},
-        {"tests/library_suites/tools_suite", suite},
+        {"tests/library_suites/tools_suite", "--test-suffix _ci_test.tower --interpret-fast"},
         {"compiler/format_diagnostic_test", null},
         {"compiler/semantic_module_cases/configured/main_test", null},
         {"examples/increment_test", null},
@@ -165,7 +170,7 @@ fn interpreted_compiler(check: Check*): void {
         {"compiler/lr_runtime", null},
         {"compiler/utf8", null},
         {"compiler/syntax_source_cases/snapshot", null},
-        {"compiler/bytecode_package", null},
+        {"compiler/bytecode_package_test", "--interpret-fast"},
         {"compiler/generics_test", null},
         {"compiler/semantic_defer", null},
         {"tests/operators", null},
