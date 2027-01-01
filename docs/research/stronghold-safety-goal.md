@@ -142,7 +142,7 @@ kernel certificate for it.
 The [header](../../scaffolding/examples/stronghold_bytes.tower)
 borrows one byte while a helper changes the next. The
 [checker](../../scaffolding/stronghold/local_bytes.tower) handles
-function-local `u8[N]`, literal indices, saved addresses and private
+function-local `u8[N]`, [bounded reads](#looking-up-a-byte), saved addresses and private
 one-address helpers returning `u8`, a shared `u8*` or `void`. It tracks positions
 relative to the formal parameter, including shifts through nested
 calls. Every call checks its own backing array, even after a previous
@@ -280,6 +280,37 @@ A stride of two skips the zero in the middle while still returning
 The proof still trusts the translation, allocation and lifetime facts
 and the models of the other helpers. General control flow, the derivation
 of every permission and machine code remain outside it. See the [journal](../journal/2027-01-01.md#stronghold--read-a-bounded-prefix).
+
+## Looking up a byte
+
+[Decode a byte](../../scaffolding/examples/stronghold_lookup.tower) reads
+a fixed array directly. Only its first three cells have values. A comparison
+with 3 rules out every uninitialized cell. The same fact would be too weak
+for a two-byte array. A bound of 4 would fit this array but permit a read
+from an uninitialized cell.
+
+The [profile](../../scaffolding/stronghold/profile.tower) records an
+unsigned maximum plus one. A code of zero gives no information. On a
+direct load the code is the exclusive upper bound on the index. The
+[byte check](../../scaffolding/stronghold/local_bytes.tower) compares
+it with the extent and requires initialization of every possible byte.
+An assignment through an alias invalidates the bound on the assigned
+word. A previously saved copy can retain its own bound. Addresses,
+writes and indirect accesses still need a fixed offset here.
+
+[The index lemmas](../../scaffolding/tests/proof_lean_byte_range.tower)
+derive address, initialization, permission and value for a valid
+live interval and a sound bound. The [lookup projection](../../scaffolding/tests/proof_lean_local_table.tower)
+reads back the code used at admission. It resolves the formal parameter
+for the guard and the load independently and accounts for the three
+stores in order. `LocalTable.decoded` proves the modeled result for all
+inputs in all four observations, including the difference between
+reading zero and skipping the load. It assumes a live allocation,
+a correct translation and faithful execution of these projected
+operations. The use of a particular body shape belongs to the example
+proof alone. The compiler rule also admits other guards and masks.
+The proof still has to cover their general derivation, alias tracking
+and control flow. See the [journal](../journal/2027-01-01.md#stronghold--guard-a-local-byte-lookup).
 
 ## Acceptance order
 

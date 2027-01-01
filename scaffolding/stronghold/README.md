@@ -109,12 +109,12 @@ Change `header[1]` to `header[0]` in the helper. Stronghold points to
 the call because it could now change the channel. Pass `&packet[3]`
 to the original helper and it would reach beyond the array.
 
-Use a local array of bytes, literal indices and private helpers taking
-one byte address and returning a byte, a shared address into that same
-array or `void`. Initialize a byte
-before the first operation that reads it. A helper can do the first
-write. Its caller may read the byte afterwards if every path back to
-the caller sets it.
+Use a constant index to take the address of a local array element.
+A private helper can take one byte address and return a byte, a shared
+address into that same array or `void`. Initialize a byte before its
+first read. A helper can do the first write. Its caller may read the
+byte afterwards if every path back to the caller sets it. For a direct
+read with a variable index, see [Look up a byte](#look-up-a-byte).
 
 Try [initializing a packet](../examples/stronghold_initialize.tower).
 `prepare` reads the old sequence number at position 1. It always
@@ -395,6 +395,44 @@ and a fresh local for the result. The address may be saved in a local first. The
 cannot store it, pass it on or write through it. There is no general
 slice rule yet. This build check has a [separate model and limited proof
 coverage](../../docs/research/stronghold-safety-goal.md#guarded-byte-reads).
+
+## Look up a byte
+
+Try [the decoder](../examples/stronghold_lookup.tower) with
+`"$BUILD/tower" scaffolding/examples/stronghold_lookup.tower --profile stronghold --interpret`.
+It prints 12, 0, 90, 99 and 99. The last two calls pass 3 and the
+largest `usize`. Both return before reading the array.
+
+```tower
+fn decode(index: usize): void {
+    var levels: u8[6];
+    levels[0] = 12;
+    levels[1] = 0;
+    levels[2] = 90;
+    if index >= 3 {
+        print(99);
+        return;
+    }
+    print(levels[index]);
+}
+```
+
+The guard limits the read to the first three bytes. Stronghold checks
+that every byte from zero through the largest possible index has a
+value on every path to the read. Change the guard to `index >= 4` and
+byte 3 becomes reachable. Set `levels[3] = 42;` before the guard or
+restore the original limit. Removing `levels[1] = 0;` also fails.
+Storing zero counts as initialization.
+
+Use a `usize` index and keep it unchanged between the check and
+the read. If you change it, even through a pointer, check it again.
+For a field encoded in the low bit, `levels[index & 1]` selects
+only byte 0 or 1.
+
+This rule covers direct reads of fixed-size local `u8` arrays.
+Writing an element, taking its address or indexing a saved byte
+pointer still requires a constant index here. For a helper reading
+through a pointer and a length, see [Read part of a packet](#read-part-of-a-packet).
 
 ## Read part of a packet
 

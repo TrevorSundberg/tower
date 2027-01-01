@@ -32,7 +32,7 @@ fn local_byte_layout(program: SemanticProgram*, t: FoundationType*): bool {
 }
 
 fn local_byte_error(): u8* {
-    return "Stronghold needs a local byte array and a constant index. Use a local u8 array and take an address such as &data[0].";
+    return "Stronghold needs a local byte array. Use a constant index for an address, a store or a pointer read. For a direct read, a checked index also works.";
 }
 
 fn local_byte_bounds(): u8* {
@@ -231,16 +231,16 @@ fn local_byte_load(state: RecordAccess*, loan: ReturnedAddress*, frame: Foundati
 // Foundation reload. Neither metadata value licenses access to element N.
 // Check the full literal against the remaining extent before narrowing.
 fn local_byte_index(state: RecordAccess*, loans: ReturnedAddresses*, frame: FoundationNode*, n: FoundationNode*,
-                    name: ReturnedAddress*, address: bool, width: u32, budget: WorkBudget*, at: usize*): u8* {
+                    name: ReturnedAddress*, address: bool, width: u32, index_bound: usize, budget: WorkBudget*, at: usize*): u8* {
     if !record_base_edges(n) || n.kind != KIndex || n.binding != null || n.value != null || n.items.length != 0
         || n.byte_offset != 0 || !owned_element_type(&n.type, width, SU8, 0) { return local_byte_error(); }
     var index = sem_get(n.right);
     var base = sem_get(n.left);
-    if !byte_node(index, KOperand) || !index.constant || index.binding != null
+    if !byte_node(index, KOperand) || index.constant != (index.binding == null)
         || !owned_element_type(&index.type, width, SUSize, 0) { return local_byte_error(); }
     var parent: ReturnedAddress* = null;
     if n.indirect {
-        if n.index_limit != 0 { return local_byte_error(); }
+        if !index.constant || n.index_limit != 0 { return local_byte_error(); }
         parent = local_byte_loan(loans, base);
         var issue = local_byte_use(parent, frame, base, at);
         if issue != null { return issue; }
@@ -254,6 +254,16 @@ fn local_byte_index(state: RecordAccess*, loans: ReturnedAddresses*, frame: Foun
         var length = local_byte_length(name.cell);
         if convert(usize, n.index_limit) != length && !(address && convert(usize, n.index_limit) == length + 1) {
             return local_byte_error();
+        }
+        // For an index, maximum + 1 is exactly the number of bytes
+        // that might be read. Establish them all on this path. There
+        // is no permission to form a pointer to a set of positions.
+        if !index.constant {
+            if address { return local_byte_error(); }
+            if index_bound == 0 || index_bound > length {
+                return "Stronghold cannot prove this byte index fits. Check index < array length before reading, leave the index unchanged or use a constant index.";
+            }
+            return local_byte_inputs(state, name.cell, 1, index_bound, budget);
         }
         name.element = 1;
     }
@@ -283,7 +293,7 @@ fn local_byte_declaration(n: FoundationNode*, loans: ReturnedAddresses*): bool {
 }
 
 fn local_byte_declare(state: RecordAccess*, loans: ReturnedAddresses*, program: SemanticProgram*, frame: FoundationNode*,
-                      raw: void*, position: usize, budget: WorkBudget*, at: usize*): u8* {
+                      raw: void*, position: usize, index_bound: usize, budget: WorkBudget*, at: usize*): u8* {
     var n = sem_get(raw);
     var full = "Stronghold ran out of space while checking byte arrays.";
     if n.type.scalar == SArray && n.type.pointers == 0 {
@@ -315,7 +325,7 @@ fn local_byte_declare(state: RecordAccess*, loans: ReturnedAddresses*, program: 
     var name: ReturnedAddress = {slot:raw, position:position, ..default};
     if place.kind == KIndex {
         if !owned_element_type(&n.type, width, SU8, address ? 1 : 0) { return local_byte_error(); }
-        var issue = local_byte_index(state, loans, frame, place, &name, address, width, budget, at);
+        var issue = local_byte_index(state, loans, frame, place, &name, address, width, index_bound, budget, at);
         if issue != null || !address { return issue; }
     } else if local_byte_cast(value) {
         if !record_base_edges(value) || value.index_limit != 0 || value.left != null || value.right != null

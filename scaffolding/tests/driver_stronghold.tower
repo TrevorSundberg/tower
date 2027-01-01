@@ -936,7 +936,8 @@ fn profile_fields(compiler: u8*): void {
     // The last write on one trip precedes the first read on the next.
     profile_field_edit(compiler, "byte_loop_write", "second[0] = first[2];", "second[1] = first[2];", write);
     profile_field_edit(compiler, "byte_limit_index", "print(second[2]);", "print(second[3]);", bounds);
-    profile_field_edit(compiler, "byte_dynamic_index", "print(second[2]);", "print(second[slot]);", "constant index");
+    profile_field_edit(compiler, "byte_dynamic_index", "print(second[2]);", "print(second[slot]);",
+        "Stronghold cannot prove this byte index fits.");
     profile_field_edit(compiler, "byte_spare_extent", "&p[3]", "&p[4]", bounds);
     profile_field_edit(compiler, "byte_neighbor", "print(b[3]);", "print(b[4]);", initialized);
     profile_field_edit(compiler, "byte_read_before_write", "q[1] = 31;", "q[1] = q[1];", initialized);
@@ -1028,9 +1029,17 @@ fn profile_byte_readers(compiler: u8*): void {
         && driver_text(&source, "fn tiny(): void {\n    var row: u8[5]; row[1] = 10; row[3] = 42; print(fill_middle(&row[1]));\n")
         && driver_text(&source, "}\n")
         && driver_text(&source, "prefix(0); prefix(2); prefix(3); prefix(4); tiny();\n")
+        // Only three bytes have values. Read through the mask before the
+        // guard so even the largest index exercises the independent bound.
+        && driver_text(&source, "fn decode(i: usize): void {\n    var row: u8[6];\n")
+        && driver_text(&source, "    row[0] = 12; row[1] = 0; row[2] = 90;\n")
+        && driver_text(&source, "    print(row[i & 1]);\n    if i >= 3 {\n        print(99);\n        return;\n    }\n")
+        && driver_text(&source, "    print(row[i]);\n}\n")
+        && driver_text(&source, "decode(0); decode(1); decode(2); decode(3); decode(~convert(usize, 0));\n")
         && host_text_terminate(&source), "Prepare guarded byte reader");
     driver_units_fixture("byte_reader.tower", source.data);
-    inventory_program(compiler, "byte_reader", "byte_reader.tower", "0\n65\n65\n0\n0\n0\n77\n2\n0\n88\n0\n93\n93\n99\n99\n0\n94\n98\n0\n0\n95\n96\n97\n0\n0\n0\n0\n65\n1\n66\n131\n1\n99\n42\n", null);
+    inventory_program(compiler, "byte_reader", "byte_reader.tower",
+        "0\n65\n65\n0\n0\n0\n77\n2\n0\n88\n0\n93\n93\n99\n99\n0\n94\n98\n0\n0\n95\n96\n97\n0\n0\n0\n0\n65\n1\n66\n131\n1\n99\n42\n12\n12\n0\n0\n12\n90\n0\n99\n0\n99\n", null);
 
     var count = "Stronghold cannot prove this byte count is 0 or 1";
     var reader = "Stronghold needs a private byte reader";
@@ -1084,6 +1093,14 @@ fn profile_byte_readers(compiler: u8*): void {
     profile_byte_edit(compiler, "prefix_changed", "if p[k] == 0", "var alias = &k; *alias = count; if p[k] == 0", reader);
     profile_byte_edit(compiler, "prefix_overlap", "packet[5] = 77;", "packet[4] = 66;", "write to this byte");
     profile_byte_edit(compiler, "prefix_gap", "p[1] = 0; return tail_byte", "return tail_byte", "this byte is initialized");
+
+    var initialized = "Stronghold cannot prove this byte is initialized.";
+    var index_fits = "Stronghold cannot prove this byte index fits.";
+    profile_byte_edit(compiler, "lookup_missing_zero", "row[1] = 0;", "", initialized);
+    profile_byte_edit(compiler, "lookup_stale", "print(row[i]);",
+        "var alias = &i; *alias = 6; print(row[i]);", index_fits);
+    profile_byte_edit(compiler, "lookup_guard", "i >= 3", "i >= 4", initialized);
+    profile_byte_edit(compiler, "lookup_wide_mask", "row[i & 1]", "row[i & 7]", index_fits);
 
     // A matching signature and a valid earlier call cannot license offset one.
     held_edit(&source, "fn display()", "fn other(p: u8*, n: usize): u8 { if n == 0 { return 0; } return p[1]; }\nfn display()");

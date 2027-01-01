@@ -1,0 +1,21 @@
+import tower;
+
+// A decoder has six slots. Only the first three have values.
+// Change the guard to 4 and Stronghold reports the missing byte.
+fn decode(index: usize): void {
+    var levels: u8[6];
+    levels[0] = 12;
+    levels[1] = 0;
+    levels[2] = 90;
+    if index >= 3 {
+        print(99);
+        return;
+    }
+    print(levels[index]);
+}
+
+decode(0);
+decode(1);
+decode(2);
+decode(3);
+decode(~convert(usize, 0));

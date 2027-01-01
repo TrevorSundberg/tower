@@ -1206,7 +1206,14 @@ struct StrongholdByteRange {
     maximum: usize;
 }
 
+struct StrongholdIndexRead {
+    frame: FoundationNode*;
+    load: FoundationNode*;
+    code: usize;
+}
+
 struct StrongholdByteAudit {
+    indices: work_vector(StrongholdIndexRead);
     ranges: work_vector(StrongholdByteRange);
     watches: work_vector(ByteWatch);
     helpers: work_vector(ByteSummary);
@@ -1216,6 +1223,7 @@ struct StrongholdByteAudit {
 }
 
 fn stronghold_clear_bytes(audit: StrongholdByteAudit*): void {
+    audit.indices.dispose();
     audit.ranges.dispose();
     audit.watches.dispose();
     audit.helpers.dispose();
@@ -1277,6 +1285,8 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
     defer records.writes.dispose();
     defer records.required.dispose();
     defer records.covered.dispose();
+    var indices: work_vector(StrongholdIndexRead) = default;
+    defer indices.dispose();
     var readings: work_vector(StrongholdByteRange) = default;
     defer readings.dispose();
     defer records.helpers.dispose();
@@ -1632,10 +1642,24 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
             }
             if visit.parent == null || n.global
                 || n.index < declaration_limit && stronghold_live(&live, node) != live.length { return record_place_error(); }
+            // A direct read consumes its bound immediately. Never use a
+            // range as the identity of an address or the target of a store.
+            var index_bound: usize = 0;
+            if local_bytes && n.value != null {
+                var value = sem_get(n.value);
+                if value != null && value.kind == KIndex && !value.indirect
+                    && byte_node(sem_get(value.right), KOperand) && !sem_get(value.right).constant {
+                    index_bound = stronghold_byte_count(frame, value.right, width, &live, &counts);
+                }
+            }
             var issue = local_bytes
-                ? local_byte_declare(&records, &loans, program, frame, node, live.length, budget, at)
+                ? local_byte_declare(&records, &loans, program, frame, node, live.length, index_bound, budget, at)
                 : record_declare(&records, &loans, program, frame, node, live.length, budget, at);
             if issue != null { return issue; }
+            if bytes != null && index_bound != 0 {
+                var row: StrongholdIndexRead = {frame:frame, load:sem_get(n.value), code:index_bound};
+                if !indices.push(budget, row) { return full; }
+            }
             visit.leave = true;
             visit.record = true;
             visit.in_loop = in_loop;
@@ -1982,6 +2006,7 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
         held.width = width;
     }
     if bytes != null && (watches.replay || watches.offsets.length == 0) {
+        work_vector_move(&bytes.indices, &indices);
         work_vector_move(&bytes.ranges, &readings);
         work_vector_move(&bytes.watches, &watches.offsets);
         work_vector_move(&bytes.helpers, &records.helpers);

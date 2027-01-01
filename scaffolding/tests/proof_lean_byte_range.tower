@@ -205,6 +205,7 @@ fn lean_byte_range(): void {
     puts("#print axioms FieldJoin.ByteRange.loopSafe");
     puts("#print axioms FieldJoin.ByteRange.examples");
     lean_byte_range_counts();
+    lean_local_index();
 }
 
 // The caller carries an inclusive unsigned maximum, encoded as maximum + 1.
@@ -344,4 +345,42 @@ fn lean_byte_range_counts(): void {
     puts("#print axioms FieldJoin.ByteRange.guardValid");
     puts("#print axioms FieldJoin.ByteRange.fromFacts");
     puts("#print axioms FieldJoin.ByteRange.guards");
+}
+
+fn lean_local_index(): void {
+    puts("namespace FieldJoin.ByteRange");
+    puts("-- For an index the code is already the exclusive upper bound.");
+    puts("-- Zero means unknown. The loan covers at least this many bytes.");
+    puts("def LocalRead (s : Loan) (i code : Nat) : Prop :=");
+    puts("  let r := load (View.applyStores s.changes s.memory) ⟨s.owner,1⟩ i");
+    puts("  i < code ∧ code < limit s.width ∧ i < s.capacity ∧");
+    puts("  s.address + i < limit s.width ∧ i+1 < limit s.width ∧");
+    puts("  Safe s i r ∧ r = (⟨s.owner,i+1⟩,s.memory ⟨s.owner,i+1⟩)");
+    puts("");
+    puts("theorem localIndex {s : Loan} {i code : Nat}");
+    puts("    (ok : holds s = true) (base : s.start = 0)");
+    puts("    (fact : Valid i code) (known : code ≠ 0) (fits : code ≤ s.bound) :");
+    puts("    LocalRead s i code := by");
+    puts("  have lt := fact known");
+    puts("  have origin : Member.mk s.owner 1 = ⟨s.owner,s.start+1⟩ := by rw [base]");
+    puts("  obtain ⟨small,safe⟩ := index ok origin fits lt");
+    puts("  have detail := safe");
+    puts("  unfold Safe at detail");
+    puts("  dsimp only at detail");
+    puts("  rw [base,Nat.zero_add] at detail");
+    puts("  obtain ⟨inside,address,position,_,_,_,_,read⟩ := detail");
+    puts("  exact ⟨lt,small,inside,address,position,safe,read⟩");
+    puts("");
+    puts("theorem guardedIndex {s : Loan} {op : Op} {left invert arm : Bool} {k i : Nat}");
+    puts("    (ok : holds s = true) (base : s.start = 0)");
+    puts("    (taken : (eval op left k i != invert) = arm)");
+    puts("    (known : guardCode op left k invert arm ≠ 0)");
+    puts("    (fits : guardCode op left k invert arm ≤ s.bound) :");
+    puts("    LocalRead s i (guardCode op left k invert arm) := by");
+    puts("  have fact := guardValid op left k i invert");
+    puts("  rw [taken] at fact");
+    puts("  exact localIndex ok base fact known fits");
+    puts("end FieldJoin.ByteRange");
+    puts("#print axioms FieldJoin.ByteRange.localIndex");
+    puts("#print axioms FieldJoin.ByteRange.guardedIndex");
 }
