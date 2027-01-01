@@ -324,6 +324,7 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | Checked program to rows | `compiler/operation_build.tower`, and `operation_program.tower` for a whole program and many threads | wasm | done for everything that programs can say today. The new forms follow with the grammar |
 | A model that runs rows for the tests | `compiler/operation_meaning.tower` | wasm | done, without blocks that have results |
 | Bytecode of level 0 from rows | | temporal | being written |
+| The optimizer, [the design](optimizer.md) | its table of modules names them | optimizer, later several | designed and tried |
 | Rows that a graphics card can run, [Rows for graphics cards](shader-rows.md) | `backend/device_fit.tower` | threads | being written |
 | SPIR-V from rows | `backend/spirv_writer.tower` | threads | after that. Its table of instructions and its validator are done |
 | WebAssembly from rows, [the design](webassembly-rows.md) | `backend/wasm_places.tower`, `wasm_code.tower`, `wasm_rules.tower`, `wasm_object_write.tower` | wasm | designed |
