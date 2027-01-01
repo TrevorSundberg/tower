@@ -97,4 +97,5 @@ tower-proof-returned-sale-export	proofs/programs	case returned-sale-export
 tower-proof-returned-loop-export	proofs/programs	case returned-loop-export
 tower-proof-returned-break-export	proofs/programs	case returned-break-export
 tower-proof-returned-read-export	proofs/programs	case returned-read-export
+tower-proof-returned-save-export	proofs/programs	case returned-save-export
 tower-proof-heap-reuse	proofs/arrays	case heap-reuse

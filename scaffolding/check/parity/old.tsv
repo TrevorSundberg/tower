@@ -339,6 +339,7 @@ tower-proof-returned-sale-export	native language
 tower-proof-returned-loop-export	native language
 tower-proof-returned-break-export	native language
 tower-proof-returned-read-export	native language
+tower-proof-returned-save-export	native language
 tower-proof-heap-reuse	native language	7.14
 build-bootstrap.sh: SHA-256 of the checked-in compiler and its files	inputs
 setup-wasi.sh: SHA-256 of the WASI SDK	inputs

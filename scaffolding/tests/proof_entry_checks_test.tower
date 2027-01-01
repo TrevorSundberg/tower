@@ -21,16 +21,22 @@ test() {
     assert(capacity_report_checks(false, true) && capacity_report_checks(true, true), "A capacity for each pointer width");
 }
 test() { assert(batch_requests(), "Several requests in one command"); }
-// The rules for every input word are the real ones, from tests/returned_paths/checked_read.tower.
+// The rules are the real ones, from tests/returned_paths/checked_read.tower and checked_save.tower.
 test() {
+    assert(rule_checks("TOWER_READ_RULES", "'Returned.Static.Immediate.checkedRead' does not depend on any axioms\n", read_receipt_edits),
+        "The proof for every input word");
+}
+test() {
+    assert(rule_checks("TOWER_SAVE_RULES", "'Returned.Static.Loans.Series.checkedSave' does not depend on any axioms\n", save_receipt_edits),
+        "The proof for a word that is saved before writes");
+}
+fn rule_checks(variable: u8*, report: u8*, edits: function(bool, ByteBuffer*, ByteBuffer*)): bool {
     var rules: ByteBuffer = default; defer bytes_dispose(&rules);
     var log: ByteBuffer = default; defer bytes_dispose(&log);
-    assert(tool_read_file(getenv("TOWER_READ_RULES"), 1048576, &rules), "The rules for every input word");
+    if !tool_read_file(getenv(variable), 1048576, &rules) { return false; }
     // Windows ends every line that a program prints with a carriage return, too.
     var length: usize = 0;
     for (var i: usize = 0 .. rules.length) { if rules.data[i] != b'\r' { rules.data[length++] = rules.data[i]; } }
     rules.length = length;
-    assert(host_text_terminate(&rules), "Memory for the rules");
-    assert(proof_text(&log, "'Returned.Static.Immediate.checkedRead' does not depend on any axioms\n") && host_text_terminate(&log), "A report for them");
-    assert(read_receipt_edits(&rules, &log), "The proof for every input word");
+    return host_text_terminate(&rules) && proof_text(&log, report) && host_text_terminate(&log) && edits(&rules, &log);
 }
