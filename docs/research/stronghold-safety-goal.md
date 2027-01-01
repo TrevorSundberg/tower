@@ -87,6 +87,24 @@ It derives a safe execution for each input from a layout and instruction
 check. General data flow, taking another address for the write, writes
 across calls and the full admission theorem remain open.
 
+## Guarded byte reads
+
+The [first-byte example](../../scaffolding/examples/stronghold_first_byte.tower)
+lends an initialized local byte to a direct private helper. At each call
+the [build](../../scaffolding/stronghold/profile.tower) checks the
+current origin and a literal length of zero or one. The
+[reader analysis](../../scaffolding/stronghold/byte_reader.tower) follows
+the two parameters and their copies through the guard, load and return.
+It allows no input read on the empty path and exactly one at offset
+zero on the other path. A helper cannot write or retain the address.
+
+The [January 1 checks](../journal/2027-01-01.md#stronghold--lend-one-byte-to-a-private-reader)
+compare a separate model with typed inputs and observations of Foundation.
+The model assumes live initialized storage and no interference. Its
+caller decoder covers fewer forms than the build. The profile still
+trusts the translation and the checker implementation. A new call
+gets no independent proof from these examples.
+
 ## Acceptance order
 
 1. **Enforce the profile from the build.** Check the final expanded

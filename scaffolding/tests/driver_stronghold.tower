@@ -833,6 +833,52 @@ fn profile_return_refusals(compiler: u8*, helpers: u8*, program: u8*): void {
     profile_build(compiler, "ordinary.foundation", "1", true, "denied.foundation", dead);
 }
 
+// Each edit starts from the same two calls. Check both the source and
+// the ordinary compiler's Foundation without executing a rejected input.
+fn profile_byte_edit(compiler: u8*, name: u8*, before: u8*, after: u8*, reason: u8*): void {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    driver_check(driver_read_file("byte_reader.tower", &text), name);
+    held_edit(&text, before, after);
+    held_rejection(compiler, name, &text, reason);
+}
+
+fn profile_byte_readers(compiler: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    driver_check(driver_text(&source, "import tower;\n\nfn first_byte(data: u8*, length: usize): u8 {\n")
+        && driver_text(&source, "    if length == 0 { return 0; }\n    return data[0];\n}\n\n")
+        && driver_text(&source, "fn display(): void {\n    var value: u8 = 65;\n")
+        && driver_text(&source, "    var empty = first_byte(&value, 0);\n    var full = first_byte(&value, 1);\n")
+        && driver_text(&source, "    print(empty);\n    print(full);\n}\n\ndisplay();\n")
+        && host_text_terminate(&source), "Prepare guarded byte reader");
+    driver_units_fixture("byte_reader.tower", source.data);
+    inventory_program(compiler, "byte_reader", "byte_reader.tower", "0\n65\n", null);
+
+    var count = "Stronghold needs a literal byte count of 0 or 1";
+    var reader = "Stronghold needs a private byte reader";
+    var full = "var full = first_byte(&value, 1);";
+    profile_byte_edit(compiler, "byte_extent", full, "var full = first_byte(&value, 2);", count);
+    profile_byte_edit(compiler, "byte_named", full, "var n: usize = 1; var full = first_byte(&value, n);", count);
+    profile_byte_edit(compiler, "byte_early", "if length == 0 { return 0; }\n    return data[0];",
+        "var early = data[0]; if length == 0 { return 0; } return early;", reader);
+    profile_byte_edit(compiler, "byte_inverted", "length == 0", "length != 0", reader);
+    profile_byte_edit(compiler, "byte_write", "return data[0];", "data[0] = 65; return data[0];", reader);
+    profile_byte_edit(compiler, "byte_export", "fn first_byte", "export fn first_byte",
+        "Stronghold needs this address to stay in its own function");
+    profile_byte_edit(compiler, "byte_missing", "var value: u8 = 65;", "var value: u8;", "Stronghold needs an initial value");
+    profile_byte_edit(compiler, "byte_global", "fn display(): void {\n    var value: u8 = 65;",
+        "var value: u8 = 65;\nfn display(): void {", "Stronghold needs the address of an initialized local byte");
+    profile_byte_edit(compiler, "byte_callback", full,
+        "var read: function(u8, u8*, usize) = first_byte; var full = read(&value, 1);",
+        "Stronghold cannot lend an address through a callback");
+
+    // A matching signature and a valid earlier call cannot license offset one.
+    held_edit(&source, "fn display()", "fn other(p: u8*, n: usize): u8 { if n == 0 { return 0; } return p[1]; }\nfn display()");
+    held_edit(&source, full, "var full = other(&value, 1);");
+    held_rejection(compiler, "byte_other", &source, reader);
+}
+
 // Compile these local-value cases together and compare every line of output.
 // The two increments have different weights. Updating the same local
 // twice gives 41 or 43, even though the unweighted sum would still be 42.
@@ -1102,6 +1148,7 @@ fn driver_test_stronghold(compiler: u8*, split_copies: bool): void {
     profile_execution(compiler, "ordinary.foundation", initial);
     profile_reject(compiler, "import tower; parse Statement |= 'allow' $code:CoreBlock => run { replace { $code }; } check { }; allow { var x:i32; print(x); }", initial);
     profile_reject(compiler, "import tower; fn read():i32{return x;} print(read()); var x:i32=17;", "Initialize it before this use");
+    profile_byte_readers(compiler);
     profile_local_values(compiler);
     var conflict = "while the second reads the same local";
     profile_reject(compiler, "import tower; fn put(d:i32*,s:i32*):void {*d=*s;} fn use(n:i32):i32 {var a=&n;var b=a;put(b,a);return n;} print(use(21));", conflict);

@@ -284,6 +284,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_void_saved_nested", "Stronghold borrowed counters")
         && playground_example(&json, source, root, "stronghold_aliases", "Stronghold shared addresses")
         && playground_example(&json, source, root, "stronghold_borrow", "Stronghold read a borrowed local")
+        && playground_example(&json, source, root, "stronghold_first_byte", "Stronghold read the first byte")
         && playground_example(&json, source, root, "stronghold_score", "Stronghold calculate a score")
         && playground_example(&json, source, root, "stronghold_reset", "Stronghold reset a score")
         && playground_example(&json, source, root, "stronghold_increment", "Stronghold increment two scores")

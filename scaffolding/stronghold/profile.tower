@@ -1,5 +1,6 @@
 import tower;
 import array_owner;
+import byte_reader;
 import call_arguments;
 import returned_address;
 import .compiler.foundation_types;
@@ -472,6 +473,41 @@ fn stronghold_local(frame: FoundationNode*, node: void*): bool {
 fn stronghold_plain(n: FoundationNode*, depth: u32, width: u32): bool {
     return n != null && n.type.scalar == SI32 && n.type.pointers == depth && n.type.pointer_bytes == width
         && n.type.record == null && n.type.denied_arithmetic == 0;
+}
+
+// A private byte reader takes a temporary shared loan. Resolve the
+// address and its referent separately on each call, even when the
+// function has already been reached through another call site.
+fn stronghold_byte_call(program: SemanticProgram*, frame: FoundationNode*, call: FoundationNode*,
+                        result: void*, live: work_vector(void*)*, targets: work_vector(void*)*,
+                        slots: work_vector(u8)*, budget: WorkBudget*, at: usize*): u8* {
+    var width = program.pointer_bytes;
+    var denied = "Stronghold needs a private byte reader. Return 0 when the length is zero, then return data[0] without writing or keeping the address.";
+    if !byte_node(call, KCall) || call.binding == null || !owned_element_type(&call.type, width, SU8, 0)
+        || frame.kind != KFunction || !stronghold_local(frame, result) || stronghold_live(live, result) != live.length
+        || !byte_node(sem_get(result), KDeclare) || sem_get(sem_get(result).value) != call
+        || !owned_element_type(&sem_get(result).type, width, SU8, 0) { return denied; }
+    var count = sem_get(call.items.data[1]);
+    if !byte_literal(call.items.data[1], width, SUSize) {
+        if count.start != 0 { *at = count.start; }
+        return "Stronghold needs a literal byte count of 0 or 1 here. This local can supply only one byte.";
+    }
+    var local = "Stronghold needs the address of an initialized local byte here. Store the byte in a local u8 and pass its address.";
+    var arg = sem_get(call.items.data[0]);
+    if !byte_node(arg, KOperand) || arg.constant || !owned_element_type(&arg.type, width, SU8, 1)
+        || !stronghold_local(frame, arg.binding) { return local; }
+    var saved = stronghold_live(live, arg.binding);
+    if saved == live.length { return local; }
+    var cell = targets.data[saved];
+    if !stronghold_local(frame, cell) || stronghold_live(live, cell) == live.length
+        || !byte_node(sem_get(cell), KDeclare) || !owned_element_type(&sem_get(cell).type, width, SU8, 0) { return local; }
+    var reader = sem_get(call.binding);
+    if reader == null || reader.index == 0 || reader.index >= program.functions.length
+        || program.functions.data[reader.index] != call.binding || stronghold_parameters(reader) != null
+        || stronghold_frame(reader, width, at) != null { return denied; }
+    if !slots.reserve(budget, reader.locals.length) { return "Stronghold ran out of space while checking this program."; }
+    if !byte_reader(reader, width, slots.data) { return denied; }
+    return null;
 }
 
 // A binary initializer additionally has exactly two checked operand edges.
@@ -1231,6 +1267,17 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
         // stronghold_operation_at has already matched the argument and result
         // types. Resolve this call separately, without marking the reader
         // visited. A function reference must still pass the ordinary walk.
+        var byte_call = n.kind == KCall && n.items.length == 2 && sem_get(n.items.data[0]).type.pointers == 1
+            && sem_get(n.items.data[0]).type.scalar == SU8 && sem_get(n.items.data[1]).type.pointers == 0
+            && sem_get(n.items.data[1]).type.scalar == SUSize;
+        if byte_call {
+            if trace != null || array != null || held != null {
+                return "Stronghold needs a proof projection that includes the guarded byte read.";
+            }
+            var issue = stronghold_byte_call(program, frame, n, visit.initializer, &live, &targets, &reader_slots, budget, at);
+            if issue != null { return issue; }
+            reference = null;
+        }
         var paired = n.kind == KCall && n.items.length == 2 && sem_get(n.items.data[0]).type.pointers != 0
             && sem_get(n.items.data[1]).type.pointers != 0;
         var borrow = paired || n.kind == KCall && n.items.length == 1 && sem_get(n.items.data[0]).type.pointers != 0;
@@ -1338,7 +1385,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             var item = n.items.data[--i];
             if item == null || sem_get(item) == null { return missing; }
             if foundation_execution_item(n, sem_get(item)) {
-                var child: StrongholdVisit = {node:item, address_copy:borrow, statement:n.kind == KBlock, ..default};
+                var child: StrongholdVisit = {node:item, address_copy:borrow || byte_call && i == 0, statement:n.kind == KBlock, ..default};
                 if !pending.push(budget, child) { return full; }
             }
         }
