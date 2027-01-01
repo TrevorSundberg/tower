@@ -8967,7 +8967,9 @@ fn check_failed_tail(s: GenSession*, dst: u8*, first: u32, last: u32, next: u32)
 
 // A retained tick can be surrounded by zero-width reads at one cursor.
 // Growing either run must leave the same match and the same search bound.
-fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize): void {
+enum CursorTail: u8 { End, Other, Earlier, Queued }
+
+fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize, tail_kind: CursorTail): void {
     require(bytes_append(&s.input, "abcdef", removed == 3 ? 6 : 5), "Cannot prepare cursor probe");
     var arriving = gen_new_row(s, 2, 0, 0);
     var first = tower_generic_read_v1(1, 0, dst, 1, 0, 0, 0);
@@ -8975,8 +8977,11 @@ fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize
     require(first != 0 && second != 0 && arriving != 0, "Missing cursor probe prefix");
     var head: u32 = 0;
     var inside: u32 = 0;
+    var earlier: u32 = 0;
     for (var n: usize = 0; n < chunks*GenSeqSplit; n++) {
-        var zero = tower_generic_read_v1(1, n == 2 ? 1 : 0, dst, 0, 0, 0, 0);
+        var match_site = tail_kind == CursorTail.Earlier && n+1 == chunks*GenSeqSplit;
+        var zero = tower_generic_read_v1(match_site ? 3 : 1, n == 2 ? 1 : 0, dst, 0, 0, 0, 0);
+        if match_site { earlier = zero; }
         require(zero != 0, "Missing a stationary prefix read");
         if n == 0 { head = zero; }
         if n == 1 { inside = zero; }
@@ -8985,11 +8990,16 @@ fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize
     var later = tower_generic_read_v1(1, 0, dst, 0, 0, 0, 0);
     require(boundary != 0 && later != 0, "Missing boundary");
     if removed != 0 {
-        // Map cursor two inside, at the end of or beyond the final
+        // Map cursor two inside, at the end of or beyond the first
         // two-byte read. The two larger deletions leave a short read.
         var read = tower_generic_read_v1(1, 0, dst, 2, 0, 0, 0);
         require(read != 0 && gen_read_start(s, read) == 2 && gen_read_end(s, read) == 4
             && bytes_append(&s.accepted_input, s.input.data, s.input.length), "Missing the two-byte advance");
+        var extra: u32 = 0;
+        if tail_kind != CursorTail.End {
+            extra = tower_generic_read_v1(3, 0, dst, 1, 0, 0, 0);
+            require(extra != 0 && gen_read_start(s, extra) == 4 && gen_read_end(s, extra) == 5, "Missing the other read site");
+        }
         if removed == 3 {
             // A terminal at another site must not force a scan.
             var stop = gen_new_row(s, 2, 0, 0);
@@ -9002,15 +9012,33 @@ fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize
         require(bytes_append(&s.input, edited, strlen(edited)), "Cannot delete bytes of the advance");
         s.mode = GenMode.Evaluate;
         s.splice_at = 2; s.splice_removed = convert(u64, removed); s.splice_scan = head;
+        if tail_kind == CursorTail.Queued {
+            // A pending change to a zero-width request may invalidate
+            // the proof. Stop before the failed descriptor after it.
+            gen_queue(s, inside);
+            require(gen_continue_reads(s) && s.splice_row == 0 && s.splice_scan == gen_row(s, inside).next
+                && s.queue.length == 1 && gen_pop(s) == inside, "Skipped a queued stationary read");
+            return;
+        }
         var probes = s.read_probes;
-        require(gen_continue_reads(s) && s.splice_scan == 0 && s.splice_row == 0
+        require(gen_continue_reads(s), "Stationary continuation failed");
+        if tail_kind == CursorTail.Earlier {
+            require(earlier != 0 && s.splice_scan == 0 && s.splice_row == earlier
+                && s.queue.length == 1 && gen_pop(s) == earlier && s.read_probes == probes+4,
+                "Missed the first matching site in a stationary interval");
+            return;
+        }
+        require(s.splice_scan == extra && s.splice_row == 0
             && s.queue.length == 1 && gen_pop(s) == read, "Lost the changed read after the rejoin");
-        // Two directory probes reach the advancing read. At or beyond
-        // its end we also inspect the tail and search once at that read.
-        require(s.read_probes == probes+(removed == 1 ? 2 : 5), "Walked the stationary reads after an unaligned rejoin");
+        // Two directory probes reach the advancing read. At its end
+        // we also search once at the destination. Without a following
+        // read we examine the last observation as well.
+        var cost: usize = removed == 1 ? 2 : extra != 0 ? 4 : 5;
+        require(s.read_probes == probes+cost, "Walked the stationary reads after an unaligned rejoin");
         var addr = convert(u64, bits(usize, dst));
+        var stop_label = extra == 0 ? GenNoValue : gen_label(s, extra);
         require(gen_apply_read(s, read, true) && gen_read_end(s, read) == convert(u64, s.input.length)
-            && gen_value_at(s, addr, GenNoValue) == edited[2] && gen_value_at(s, addr+1, GenNoValue) == (removed == 1 ? b'e' : 0),
+            && gen_value_at(s, addr, stop_label) == edited[2] && gen_value_at(s, addr+1, stop_label) == (removed == 1 ? b'e' : 0),
             "Lost the replacement bytes after the stationary reads");
         return;
     }
@@ -9207,6 +9235,10 @@ fn check_read_cursor(stationary: bool, chunks: usize): void {
 }
 
 fn check_cursor_case(stationary: bool, chunks: usize, site_probes: usize*, removed: usize): void {
+    check_cursor_tail(stationary, chunks, site_probes, removed, CursorTail.End);
+}
+
+fn check_cursor_tail(stationary: bool, chunks: usize, site_probes: usize*, removed: usize, tail_kind: CursorTail): void {
     var scratch: u8[8] = default;
     var sites: u32[1+4*GenericSiteWords] = default;
     sites[1] = convert(u32, bits(u8, GenericKind.Read)) | (convert(u32, 3) << 16);
@@ -9214,6 +9246,7 @@ fn check_cursor_case(stationary: bool, chunks: usize, site_probes: usize*, remov
     sites[1+2*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Call));
     sites[1+3*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Return)) | (convert(u32, 1) << 16);
     var count: usize = site_probes == null ? 2 : 4;
+    if tail_kind != CursorTail.End { count = 3; sites[1+2*GenericSiteWords] = sites[1]; }
     var s: GenSession = {sites:&sites[0], site_count:convert(u32, count), scratch:&scratch[0], mode:GenMode.Record,
         stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
     defer gen_session_close(&s);
@@ -9229,7 +9262,7 @@ fn check_cursor_case(stationary: bool, chunks: usize, site_probes: usize*, remov
     gen_register_global(&s, dst, &backing[0], convert(u64, countof(backing)), 0);
     if site_probes != null { check_recursive_cursor(&s, dst, chunks, site_probes); return; }
     if chunks != 0 && !stationary { check_shifted_chunks(&s, dst, chunks); return; }
-    if chunks != 0 { check_stationary_tick(&s, dst, chunks, removed); return; }
+    if chunks != 0 { check_stationary_tick(&s, dst, chunks, removed, tail_kind); return; }
     if stationary { check_unreached_cursor(&s, dst); return; }
     require(bytes_append(&s.input, "ac", 2), "Cannot prepare shifted reads");
     var failed = tower_generic_read_v1(1, 1, dst, 1, 0, 0, 0);
@@ -10974,6 +11007,11 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_read_cursor(true, 4);
         check_read_cursor(true, 64);
         check_read_cursor(true, 0);
+        check_cursor_tail(true, 4, null, 2, CursorTail.Queued);
+        check_cursor_tail(true, 4, null, 2, CursorTail.Other);
+        check_cursor_tail(true, 64, null, 2, CursorTail.Other);
+        check_cursor_tail(true, 4, null, 2, CursorTail.Earlier);
+        check_cursor_tail(true, 64, null, 2, CursorTail.Earlier);
         for (var removed: usize = 1; removed <= 3; removed++) {
             check_cursor_case(true, 4, null, removed);
             check_cursor_case(true, 64, null, removed);

@@ -7033,8 +7033,27 @@ fn gen_memo_seek(s: GenSession*, site: u32, frame: u32, old: u64, entry: bool, p
     return gen_memo_search(s, site, frame, old, entry, probes, &crossed);
 }
 
-// On a miss, report the first retained read that passed the target
-// cursor. The continuation can use it without another lookup.
+// If the first read at old advances the cursor, no other read can
+// start there. Find its earliest occurrence in its activation at or after
+// first. A stationary continuation can skip up to that occurrence or
+// the read that reached old, whichever comes first. The caller checks
+// the stationary interval, queued changes and both endpoints.
+fn gen_stationary_bound(s: GenSession*, p: GenPos, read: u32, old: u64, first: u64): u32 {
+    if s.threaded || s.sched_region || s.linked || s.sched_sites != 0 || s.splice_shifted { return 0; }
+    gen_seq_next(&s.reads, &p);
+    if gen_seq_end(&s.reads, p) { return 0; }
+    var next = gen_entry_row(gen_seq_at(&s.reads, p));
+    if !gen_cursor_hint(s, next) || gen_read_start(s, next) != old || gen_read_end(s, next) <= old { return 0; }
+    var row = gen_row(s, next);
+    var q = &s.site_rows[convert(usize, row.site-1)];
+    var at = gen_memo_lower(s, q, row.frame, first, null);
+    if gen_seq_end(q, at) { return 0; }
+    var earliest = gen_entry_row(gen_seq_at(q, at));
+    if gen_row(s, earliest).frame != row.frame { return 0; }
+    return gen_before(s, earliest, read) ? earliest : read;
+}
+
+// On a miss, report a bound for skipping stationary observations.
 fn gen_memo_search(s: GenSession*, site: u32, frame: u32, old: u64, entry: bool, probes: usize*, crossed: u32*): u32 {
     var start = gen_read_start(s, s.memo_start);
     if old < start { return 0; }
@@ -7050,6 +7069,9 @@ fn gen_memo_search(s: GenSession*, site: u32, frame: u32, old: u64, entry: bool,
         if end != old {
             if end > old { *crossed = read; }
             return 0;
+        }
+        if !s.memo_active && s.splice_scan == s.memo_start && gen_read_end(s, s.memo_start) == start {
+            *crossed = gen_stationary_bound(s, p, read, old, first);
         }
         first = gen_label(s, read)+1;
     }
@@ -7352,6 +7374,9 @@ fn gen_memo_finish(s: GenSession*, old_live: usize): bool {
     // They enter in front of the surviving suffix, like any splice's.
     s.memo_active = true;
     var entered = gen_index_pending(s);
+    // Locating the first surviving read is part of the match. Keep
+    // the forward search and its probe accounting through this lookup.
+    var next: u32 = entered ? gen_next_read(s, end_label) : 0;
     s.memo_active = false;
     if !entered { return false; }
     // With no earlier visits this receipt contains only the rerun, all
@@ -7359,7 +7384,6 @@ fn gen_memo_finish(s: GenSession*, old_live: usize): bool {
     if s.retired_hi != 0 && s.memo_first.index == 0 && s.retired_first == s.memo_start {
         s.retired_dispatch = false;
     }
-    var next = gen_next_read(s, end_label);
     if s.memo_delta == 0 {
         // A later request may change width and align again. Check it
         // only after the preceding reads and their consumers settle.
@@ -8484,7 +8508,7 @@ fn gen_step_stop(s: GenSession*, id: u32): bool {
     return s.trap_row != 0 || gen_fail(s, "Temporal step limit did not stop at the first excess row");
 }
 
-// Before a consuming read at this same retained cursor there can only
+// Before a later read at this same retained cursor there can only
 // be zero-width requests or failed descriptors. Input remained available
 // in both histories. No pending dependency may change a request before
 // that read. A fault or limit ends the live serial run.

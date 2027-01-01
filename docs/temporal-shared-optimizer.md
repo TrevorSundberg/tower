@@ -179,6 +179,41 @@ For eligible repeat visits, 95.15% repeated the ordered producer
 Share the description of the work. Preserve which occurrence supplied
 each input. [Census and limitations](journal/2026-12-31.md#charge-the-shared-and-per-visit-parts-of-a-compiler-history).
 
+### An eight-byte local in the real decimal parser
+
+We measured the compiler's
+[`semantic_decimal_magnitude`](../scaffolding/compiler/semantic_integer_literal.tower)
+through [the literal scanner](../scaffolding/tests/compiler_source_repair/literal_scan.tower).
+As it reads digits, the helper checks for overflow, then updates a
+private `u64` named `number`. On either exit it writes the accumulated
+value through a caller's pointer. These two writes have different
+lifetimes even though the lowered code uses pointers for both.
+
+| Input | Stores to `number` | Loads | Byte versions | Reader links | Bytes in those two tables |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `12345678` | 9 | 17 | 72 | 136 | 3,328 |
+| `18446744073709551616` | 20 | 40 | 160 | 320 | 7,680 |
+
+Graph and Fast agreed at both pointer widths. Each populated version
+and link took 16 bytes in these runs. The counts exclude spare capacity,
+the instructions and the separate records for addresses. They measure
+the current representation. We have yet to remove any of these records.
+
+For eight digits, the helper accounted for 2,198 of 2,863 live rows
+on Graph with four-byte pointers. Yet changing the last digit from 8 to
+9 dispatched just 60 operations across the program. An optimizer that
+always ran the entire helper after a change could lose that advantage.
+
+**Preserve the relationship between an address and the local it came
+from.** Even the assignment to `number` went through a saved pointer.
+An analysis that recognized only a direct store missed it. Prove that
+all eight bytes have one writer per store in this call, then test
+whether a single writer identity and a byte offset can answer every
+original dependency query. Preserve the digit where overflow occurs,
+the prefix returned on failure, the caller-visible write and the points
+where an edit can stop. Measure the extra proof and indexing costs.
+[Observer and controls](journal/2027-01-01.md#the-decimal-accumulator-in-graph-and-fast).
+
 ## What to preserve in the shared instructions now
 
 Give the checker, optimizer, interpreters, CPU and GPU generators,
@@ -462,6 +497,16 @@ initial flag. Its reader should stay asleep until a later serial
 makes the conditional store disappear. Stronghold establishes the
 [byte guarantees](research/stronghold-safety-goal.md#initialization-through-a-byte-helper).
 Temporal needs the writer that supplied each byte on this visit.
+
+The [returned view example](../scaffolding/examples/stronghold_view.tower)
+shows why an inliner should keep the origin of a returned address.
+Two calls to `following` make `saved` point at `packet[2]`. Its last
+read, `saved[2]`, observes `packet[4]`. Writing `packet[5]` before
+that read is fine. Moving the write to byte 4 conflicts. Try the
+same test before and after inlining. The shared analysis should
+identify the same owner and offsets in both forms. For Temporal,
+also redirect the view to equal bytes in another packet and edit
+each packet independently. The read must follow the new owner.
 
 Keep explicit policy at the smallest boundary the compiler cannot
 inspect. Tower already has [foreign access declarations](../scaffolding/library/foreign_access.tower)
