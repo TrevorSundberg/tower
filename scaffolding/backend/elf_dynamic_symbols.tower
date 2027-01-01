@@ -54,6 +54,7 @@ fn elf_dynamic_symbols(link: ElfLink*): bool {
                     return elf_fail(&link.error, ElfError.Unsupported, target.name, relocation.offset);
                 }
                 source.resolved = target;
+                library.library.needed = true;
                 if !target.needed {
                     if !vector_push(&link.imports, target) { return elf_fail(&link.error, ElfError.Allocation, target.name, 0); }
                     target.needed = true; target.weak_import = source.binding == ElfBinding.Weak;

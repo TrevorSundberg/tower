@@ -366,13 +366,13 @@ The packager follows the ELF dependencies of Tower and Clang, copies the Debian 
 
 On December 11, two builds using the native compiler from `9b30164a7` produced the same archive with SHA-256 `33fb571b79b97e5a4e4b0674c645450a8bca81162dabcbdada0f8973ecc8db41`. UID 1001 verified the archive and its members, moved the compiler to a path with spaces and compiled the memory example with an empty tool path. The native executable matched the expected output. The direct object link printed `42`. Removing the packaged `crti.o` produced the missing-SDK-input diagnostic and no executable.
 
-The driver loads a packaged host SDK from `share/tower/host-sysroot` when the requested triple names the compiler's own GNU/Linux system. An explicit `--sysroot` takes precedence. The development package omits this directory and uses the system SDK.
+The compiler has the names of glibc's functions beside its runtimes in `share/tower/targets`, so a package brings no SDK. An explicit `--sysroot` takes precedence.
 
-For `import dynamic`, the compiler copies the `libLLVM.so.19.1` that it has loaded itself beside the program. An explicit `--sysroot` must supply LLVM, even when it names the packaged SDK. The driver records the selected library in the executable's depfile.
+For `import dynamic`, the compiler copies the `libLLVM.so.19.1` that it has loaded itself beside the program. An explicit `--sysroot` must supply LLVM. The driver records the selected library in the executable's depfile.
 
 LLVM may need additional shared libraries that a minimal host doesn't have. If they lie beside this LLVM, as in the kit, the compiler copies them too, and the program names them itself. So it needs no `LD_LIBRARY_PATH`. The offline verifier checks the explicit SDK diagnostic, links with automatic selection, verifies the LLVM dependency and adjacent copy, then runs the program.
 
-For the Debian 12 test package, build the native compiler with `bash playground/scripts/build-native.sh` and copy `build/native/tower` and its adjacent `share` directory to a fresh prefix. Place `libc.so.6` from the matching Debian amd64 SDK under `share/tower/host-sysroot/usr/lib/x86_64-linux-gnu/`. Every link needs only this file, because Tower's linker writes the code that starts a program itself.
+For the Debian 12 test package, build the native compiler with `bash playground/scripts/build-native.sh` and copy `build/native/tower` and its adjacent `share` directory to a fresh prefix.
 
 Collect the resolved non-glibc dependencies from `ldd` on the compiler into the package's `lib` directory, naming each file by its SONAME. With the package as the working directory, set its loader path using `patchelf --force-rpath --set-rpath '$ORIGIN/lib' tower`. The original candidate also needed Clang in its `tools` directory. The compiler now links ready-built runtimes and starts no other tool. The tested runtime baseline provided the amd64 glibc 2.36 loader, libc, libdl and libm.
 

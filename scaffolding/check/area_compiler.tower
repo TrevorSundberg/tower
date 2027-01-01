@@ -315,6 +315,7 @@ fn language_files(check: Check*): void {
     foreach (var name in &modules.paths) { if !vector_push(&files, name) { no_memory(); } }
     var assets = builtin_library_assets();
     foreach (var name in &assets.paths) { if !vector_push(&files, name) { no_memory(); } }
-    if !vector_push(&files, "targets/libSystem.tbd") { no_memory(); }
+    var names = system_names();
+    foreach (var name in &names.files) { if !vector_push(&files, name) { no_memory(); } }
     copied_files(check, "compiler/share/tower", &files);
 }

@@ -194,7 +194,6 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
                     driver_argument(args, "", "-pie"); driver_argument(args, "", "--dynamic-linker");
                     driver_argument(args, "", strstr(link.target, "aarch64") == link.target ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2");
                     if link.runpath != null { driver_argument(args, "", "-rpath"); driver_argument(args, "", link.runpath); }
-                    foreach (var input in &link.system_inputs.values) { driver_argument(args, "", input); }
                 } else {
                 driver_argument(args, "", "-arch"); driver_argument(args, "", strstr(link.target, "x86_64") == link.target ? "x86_64" : "arm64");
                 driver_argument(args, "", "-platform_version"); driver_argument(args, "", "macos");
@@ -234,17 +233,17 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
     for(var i: usize = 0; i < link.inputs.values.length; i++) {
         driver_argument(args, "", link.inputs.values.data[i]);
     }
-    if !linux { foreach (var input in &link.system_inputs.values) { driver_argument(args, link.windows ? "/defaultlib:" : "", input); } }
+    if linux && !link.alone { driver_argument(args, "", "--as-needed"); }
+    foreach (var input in &link.system_inputs.values) { if !link.alone { driver_argument(args, link.windows ? "/defaultlib:" : "", input); } }
     if !link.windows {
         driver_argument(args, "", "-o");
         driver_argument(args, "", link.output);
     }
 }
 
-// What a program still misses comes from the system. For Linux that is the C library of the target.
-// The program may miss nothing, so only the link itself says that there is none. Of Windows and
-// macOS the compiler has the names of the functions in the folder `root`, so every computer makes
-// the same program.
+// What a program still misses comes from the system. The compiler has the names of its functions in
+// the folder `root`, so every computer makes the same program. Only with --sysroot the C library for
+// Linux is the one there. The program may miss nothing, so the link itself says if there is none.
 fn driver_system_inputs(inputs: DriverArguments*, root: u8*, target: u8*, sysroot: u8*, linker: u8*): bool {
     if !driver_links_itself(target, linker, sysroot) { return inputs.ok; }
     if strstr(target, "windows") != null {
@@ -252,8 +251,14 @@ fn driver_system_inputs(inputs: DriverArguments*, root: u8*, target: u8*, sysroo
         foreach (var name in &names) { driver_argument(inputs, root, name); }
     }
     if strstr(target, "apple") != null { driver_argument(inputs, root, "/targets/libSystem.tbd"); }
+    if strstr(target, "linux") == null { return inputs.ok; }
+    if sysroot[0] == 0 { driver_argument(inputs, root, strstr(target, "aarch64") == target ? "/targets/glibc_aarch64.txt" : "/targets/glibc_x86_64.txt"); return inputs.ok; }
     var path: ByteBuffer = default; defer bytes_dispose(&path);
-    if strstr(target, "linux") != null && driver_linux_has_library(target, sysroot, "libc.so.6", &path) { driver_argument(inputs, "", path.data); }
+    var names: u8*[4] = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0"}; // the last two are empty since glibc 2.34
+    foreach (var name in &names) {
+        if driver_linux_has_library(target, sysroot, name, &path) { driver_argument(inputs, "", path.data); }
+        else if name == names[0] { break; }
+    }
     return inputs.ok;
 }
 

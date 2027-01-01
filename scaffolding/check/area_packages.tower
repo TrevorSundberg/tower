@@ -7,6 +7,7 @@ import library.byte_span;
 import library.text_builder;
 import tools.builtin_module_sources;
 import tools.guest_resource_plan;
+import tools.process_resources;
 import steps;
 
 // What people get beside the compiler itself.
@@ -287,8 +288,8 @@ fn one_message(check: Check*, function_name: u8*, calls: u8*): void {
 
 // ---- The compiler ----
 
-// The compiler works wherever somebody puts it, also below a folder with a space in its name. On
-// Linux it can bring the files of the C library along. It needs nothing else: no Clang either.
+// The compiler works wherever somebody puts it, also below a folder with a space in its name. It
+// needs nothing else: no Clang, and for a program with functions of C's library no file of that.
 fn moved_compiler(check: Check*): void {
     var linux = check.system == CheckSystem.Linux;
     set(check, "moved", "{build}/packages/moved compiler");
@@ -300,22 +301,18 @@ fn moved_compiler(check: Check*): void {
     makes.text("'{moved}/tower{exe}'");
     foreach (var name in &modules.paths) { moved_file(&line, &makes, "share/tower/", name); }
     foreach (var &resource in &resources.entries) { moved_file(&line, &makes, "share/tower/", resource.object); }
-    var names: u8*[4] = {"ucrtbase.lib", "kernel32.lib", "kernelbase.lib", "libSystem.tbd"};
-    foreach (var name in &names) { moved_file(&line, &makes, "share/tower/targets/", name); }
+    var libraries: u8*[3] = {"targets/ucrtbase.lib", "targets/kernel32.lib", "targets/kernelbase.lib"}; var names = system_names();
+    foreach (var name in &libraries) { moved_file(&line, &makes, "share/tower/", name); }
+    foreach (var name in &names.files) { moved_file(&line, &makes, "share/tower/", name); }
     step(check, {name: "packages/moved compiler", run: line_text(&line), makes: line_text(&makes), ..default});
-    if linux {
-        step(check, {name: "packages/moved compiler/share/tower/host-sysroot", run: "{check} do copy {linux-libc}/{own-processor} '{moved}/share/tower/host-sysroot'",
-            makes: "'{moved}/share/tower/host-sysroot'", ..default});
-    }
     // On Windows it finds LLVM's library through PATH.
     var windows = check.system == CheckSystem.Windows;
     // This one needs the C library.
     step(check, {name: "packages/moved compiler makes a program", run: "'{moved}/tower{exe}' {scaffolding}/tests/system_functions.tower -o {build}/packages/moved{exe} --depfile {build}/packages/moved.d",
         with: windows ? "PATH={build}/without-clang" : "PATH=/dev/null", reads: windows ? "'{moved}' {build}/without-clang" : "'{moved}'",
         makes: "packages/moved{exe}", depfile: "{build}/packages/moved.d", ..default});
-    step(check, {name: "packages/moved compiler uses its own files", silent: true, run: linux
-        ? "{check} do lines {build}/packages/moved.d '+*/share/tower/foundation.tower*' '+*/share/tower/host-sysroot/lib/libc.so.6*'"
-        : "{check} do lines {build}/packages/moved.d '+*/packages/moved*compiler/share/tower/foundation.tower*'", ..default});
+    step(check, {name: "packages/moved compiler uses its own files", silent: true,
+        run: "{check} do lines {build}/packages/moved.d '+*/packages/moved*compiler/share/tower/foundation.tower*'", ..default});
     // The files of the C library may be newer than those of this computer.
     step(check, {name: "packages/moved compiler's program runs", prints: "42\ntrue", reads: linux ? "{linux-libc}/{own-processor}" : null, run: linux
         ? "{linux-libc}/{own-processor}/{own-loader} --library-path {linux-libc}/{own-processor}/lib {build}/packages/moved{exe}" : "{build}/packages/moved{exe}", ..default});

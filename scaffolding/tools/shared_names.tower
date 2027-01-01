@@ -1,0 +1,71 @@
+import tower;
+import .backend.elf_shared;
+import .backend.elf_types;
+import .backend.wasm_bytes;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.program;
+import .library.stable_sort;
+import .library.text_builder;
+import .library.vector;
+
+// shared-names x64|arm64 NAMES.txt LIBRARY... writes down what these libraries for Linux offer, for
+// links on computers that do not have them. backend/elf_names.tower reads it. It has made
+// targets/glibc_x86_64.txt and glibc_aarch64.txt from the C library in check/downloads.tower.
+struct SharedName { data: bool; version: ByteSpan; name: ByteSpan; }
+fn SharedName_compare(left: SharedName, right: SharedName): i32 {
+    if left.data != right.data { return left.data ? 1 : -1; }
+    var order = bytes_compare(left.version.data, left.version.length, right.version.data, right.version.length);
+    return order != 0 ? order : bytes_compare(left.name.data, left.name.length, right.name.data, right.name.length);
+}
+fn shared_span(bytes: WasmBytes): ByteSpan { return {data: bytes.data, length: bytes.length}; }
+
+var SharedLineLength: usize = 100;
+fn shared_names_write(library: ElfDylib*, out: TextBuilder*): bool {
+    var names: vector(SharedName) = default; defer vector_dispose(&names);
+    foreach (var &symbol in &library.symbols) {
+        // Each version also is a symbol. What glibc keeps for its own libraries is in no program.
+        if wasm_bytes_equal(symbol.name, symbol.version) || wasm_bytes_text(symbol.version, "GLIBC_PRIVATE") { continue; }
+        var data = symbol.kind == ElfTypeObject;
+        if symbol.version.length == 0 || (!data && symbol.kind != ElfTypeFunction && symbol.kind != ElfTypeIfunc) { return false; }
+        if !vector_push(&names, {data: data, version: shared_span(symbol.version), name: shared_span(symbol.name)}) { return false; }
+    }
+    var scratch = alloc(SharedName, names.length); defer free(scratch);
+    if scratch == null { return false; }
+    stable_sort(names.data, scratch, names.length);
+    out.text("library ").text(shared_span(library.soname));
+    var width: usize = 0; var last: SharedName = default;
+    foreach (var &name in &names) {
+        if name.data != last.data || !span_equal(name.version, last.version) {
+            out.text(name.data ? "\ndata " : "\nfunctions ").text(name.version);
+            width = name.version.length + 10;
+        } else if width + name.name.length >= SharedLineLength { out.text("\n"); width = 0; }
+        out.text(" ").text(name.name);
+        width += name.name.length + 1;
+        last = *name;
+    }
+    return out.text("\n").ok();
+}
+
+fn shared_names(): i32 {
+    var word: ByteBuffer = default; var output: ByteBuffer = default; var out: TextBuilder = default;
+    defer { bytes_dispose(&word); bytes_dispose(&output); out.dispose(); }
+    var given = program_argument(0, &word) && program_argument(1, &output);
+    var x64 = given && span_equal(word.data, "x64");
+    if !given || (!x64 && !span_equal(word.data, "arm64")) { program_print("Usage: shared-names x64|arm64 NAMES.txt LIBRARY..."); return 2; }
+    for (var at: usize = 2; program_argument(at, &word); at++) {
+        var file: ByteBuffer = default; var error: ElfDiagnostic = default; var library: ElfDylib = default;
+        defer { elf_shared_dispose(&library); bytes_dispose(&file); }
+        var failed = file_read_all(word.data, maxof(usize) - 1, &file);
+        if failed != 0 { program_print(word.data); program_print(file_error_text(failed)); return 1; }
+        library = {name: wasm_text_bytes(word.data), bytes: {data: file.data, length: file.length}, ..default};
+        if !elf_shared_read(&library, x64 ? ElfMachine.X64 : ElfMachine.Arm64, &error) { program_print(word.data); program_print(elf_message(error.kind)); return 1; }
+        if !shared_names_write(&library, &out) { program_print(word.data); program_print("has a name without a version, or of an unknown kind"); return 1; }
+    }
+    if file_write_atomic(output.data, out.span().data, out.span().length) != 0 { program_print("Cannot write the names"); return 1; }
+    return 0;
+}
+program_exit(shared_names());

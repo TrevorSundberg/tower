@@ -27,13 +27,12 @@ struct DriverObjectLink {
     arguments: DriverArguments;
     views: vector(DriverMappedFile);
     backend: BackendLink;
-    path: ByteBuffer;
 }
 fn driver_object_link_close(link: DriverObjectLink*): void {
     backend_link_inputs_release(&link.backend.inputs); vector_dispose(&link.backend.inputs);
     backend_link_inputs_release(&link.backend.generated); vector_dispose(&link.backend.generated);
     vector_dispose(&link.backend.output); vector_dispose(&link.backend.error);
-    driver_arguments_dispose(&link.arguments); driver_link_files_close(&link.views); bytes_dispose(&link.path);
+    driver_arguments_dispose(&link.arguments); driver_link_files_close(&link.views);
 }
 
 fn driver_object_link_word(link: DriverObjectLink*, word: u8*): void { driver_argument(&link.arguments, "", word); }
@@ -81,19 +80,15 @@ fn driver_object_link_inputs(link: DriverObjectLink*): bool {
         if link.windows {
             if text_starts_with(input, "/export:") || driver_same(input, "/manifest:no") { driver_object_link_word(link, input); continue; }
         }
-        // libSystem is always there, and every function of a program can be found by its name.
-        if link.macos && (driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread")
-            || text_starts_with(input, "-Wl,--export-dynamic")) { continue; }
+        // What these bring is always there. On macOS every function of a program can be found by its name.
+        if driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread")
+            || (link.macos && text_starts_with(input, "-Wl,--export-dynamic")) { continue; }
         if !link.windows && !link.macos {
             if text_starts_with(input, "-Wl,-rpath,") || text_starts_with(input, "-Wl,-rpath=") {
                 if runpath.length != 0 && !driver_text(&runpath, ":") { return false; }
                 if !driver_text(&runpath, input + strlen("-Wl,-rpath,")) { return false; } continue;
             }
             if text_starts_with(input, "-Wl,--export-dynamic") { driver_object_link_word(link, input + strlen("-Wl,")); continue; }
-            if driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread") {
-                var name = driver_same(input, "-ldl") ? "libdl.so.2" : (driver_same(input, "-lm") ? "libm.so.6" : "libpthread.so.0");
-                if !driver_linux_library(options.target, options.sysroot, name, &link.path) { return false; } input = link.path.data;
-            }
         }
         if !driver_output_safe(input, options.output) || !driver_object_link_input(link, "", input) { return false; }
     }
@@ -112,12 +107,11 @@ fn driver_link_objects(options: DriverOptions*, root: u8*): i32 {
     driver_arguments_init(&link.arguments); defer driver_object_link_close(&link);
     if !driver_object_link_start(&link) || !driver_object_link_inputs(&link) { return 1; }
     // What is still missing comes from the system: C's library, and on Windows the system itself.
-    if link.windows {
-        var system: DriverArguments = default; driver_arguments_init(&system); defer driver_arguments_dispose(&system);
-        if !driver_system_inputs(&system, root, options.target, "", "") { return 1; }
-        foreach (var input in &system.values) { if !driver_object_link_input(&link, "/defaultlib:", input) { return 1; } }
-    } else if !link.macos && (!driver_linux_library(options.target, options.sysroot, "libc.so.6", &link.path)
-        || !driver_object_link_input(&link, "", link.path.data)) { return 1; }
+    var system: DriverArguments = default; driver_arguments_init(&system); defer driver_arguments_dispose(&system);
+    if !link.macos && !driver_system_inputs(&system, root, options.target, options.sysroot, "") { return 1; }
+    if !link.macos && system.values.length == 0 { driver_linux_missing("libc.so.6", null); return 1; }
+    if !link.macos && !link.windows { driver_object_link_word(&link, "--as-needed"); }
+    foreach (var input in &system.values) { if !driver_object_link_input(&link, link.windows ? "/defaultlib:" : "", input) { return 1; } }
     link.backend.arguments = link.arguments.values;
     if !link.arguments.ok || !backend_link_tower_native(&link.backend, options.target) {
         driver_error("", link.backend.error.data ?? "Cannot allocate linker request"); return 1;

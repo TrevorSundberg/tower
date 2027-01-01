@@ -206,21 +206,9 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
             }
         }
     }
-    var sdk: ByteBuffer = default;
-    defer bytes_dispose(&sdk);
-    var caller_sysroot = options.sysroot;
-    defer options.sysroot = caller_sysroot;
     // x64 Linux has several names.
     var own_system = options.sysroot[0] == 0
         && (driver_same(options.target, host_target) || (backend_x64_gnu_target(options.target) && backend_x64_gnu_target(host_target)));
-    // A native GNU/Linux package can carry its host SDK alongside the grammars.
-    // Cross targets and explicit sysroots retain their own SDK selection.
-    if located && own_system && strstr(host_target, "-linux-gnu") != null {
-        if !driver_text(&sdk, resources.data) || !driver_text(&sdk, "/host-sysroot") || !host_text_terminate(&sdk) {
-            driver_error("Cannot construct packaged host sysroot path", ""); return 1;
-        }
-        if driver_platform_exists(sdk.data) { options.sysroot = sdk.data; }
-    }
     if options.link_executable { return driver_link_objects(options, located ? resources.data : ""); }
     var result: i32 = 1;
     if located {

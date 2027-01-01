@@ -28,6 +28,7 @@ export fn backend_link_tower_hosted_elf(backend: BackendLink*, triple: u8*): boo
         if backend_equal(arg, "-pie") || backend_equal(arg, "--build-id=none") { continue; }
         if backend_equal(arg, "--export-dynamic") { link.export_all = true; continue; }
         if backend_equal(arg, "-shared") { link.library = true; continue; }
+        if backend_equal(arg, "--as-needed") { link.as_needed = true; continue; }
         if backend_prefix(arg, "--export-dynamic-symbol=") {
             ok = vector_push(&link.export_names, wasm_text_bytes(arg + backend_length("--export-dynamic-symbol="))); continue;
         }

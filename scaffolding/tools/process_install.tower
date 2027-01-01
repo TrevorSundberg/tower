@@ -45,5 +45,10 @@ fn install_process_resources(Builder: type, Status: type, build: Builder*, root:
         var output = strcmp(resource.file, "bytes.obj") == 0 ? resource.file : path.data;
         if compile(&target, resource.source, output, "object", false) != 0 { return false; }
     }
+    var names = system_names(); var text: ByteBuffer = default; defer bytes_dispose(&text);
+    foreach (var name in &names.files) {
+        if !join(&path, build.src, name) || !driver_read_file(path.data, &text)
+            || !join(&path, root, name) || !driver_write_file(path.data, text.data, text.length) { return false; }
+    }
     return join(&path, build.src, "targets") && install_process_archives(path.data, directory.data) && remove("bytes.obj") == 0;
 }

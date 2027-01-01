@@ -167,15 +167,6 @@ fn link_separate_object(context: DriverLinking*): void {
 
 fn link_memory(context: DriverLinking*): void {
     driver_test_relocate_compiler(context.compiler.compiler);
-    var sdk = "driver relocated/share/tower/host-sysroot";
-    // Jenkins already uses this Debian multiarch SDK for the hosted ELF handoff.
-    // Expose it only to the relocated compiler and verify its paths in the depfile.
-    var lib = "driver relocated/share/tower/host-sysroot/lib";
-    var projected = !driver_platform_exists(sdk);
-    if projected {
-        driver_check(driver_test_directory(sdk) && driver_test_symlink("/usr/lib/x86_64-linux-gnu", lib), "project native SDK");
-    }
-    defer { if projected { driver_platform_remove(lib); driver_test_remove_directory(sdk); } }
     var memory = driver_target_output(DriverTargetCase.Memory);
     var compiler = context.compiler;
     compiler.compiler = "./driver relocated/tower";
@@ -187,10 +178,7 @@ fn link_memory(context: DriverLinking*): void {
     driver_argument(&args, "", "PATH=/dev/null");
     driver_execution_arguments(&args, &compiler, path.data, null, null, null, "native-memory", true, "memory.d");
     link_checked_command(&args, null);
-    driver_test_read("memory.d", "/host-sysroot/", false);
-    if projected {
-        driver_test_read("memory.d", "/host-sysroot/lib/libc.so.6", false);
-    }
+    driver_test_read("memory.d", "relocated/share/tower/targets/glibc_x86_64.txt", false);
     driver_linking_execute("native-memory", memory);
     var result = driver_execution_command(&compiler, path.data, null, "--interpret", null, null, true, null);
     defer driver_execution_close(&result);

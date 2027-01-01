@@ -65,6 +65,12 @@ DSO exports occupy additional request-owned components. Interpreter path, input
 DSOs/startup objects, export names and optional runpath are explicit inputs.
 `backend_link_tower_hosted_elf` provides the corresponding byte-plan adapter.
 
+A text can stand for shared libraries that are not there. It has their names and those of their
+functions with the versions, as [elf_names.tower](../scaffolding/backend/elf_names.tower) describes.
+The program is the same as with the libraries themselves. After `--as-needed` the program asks only
+for the libraries that it takes something from, as with other linkers. Of two libraries with the same
+SONAME the first one counts.
+
 The service emits PIE executables with eager GOT/PLT binding, dynamic relocations,
 SONAME dependencies, default GNU symbol versions, dynamic exports, SysV symbol
 hashes, non-executable stacks and page-separated RELRO. It preserves preinit,
@@ -107,11 +113,15 @@ Mac architectures and Windows. LLD is a differential test tool only.
 Windows x64 defaults to `tower-pe-link`; macOS without an explicit SDK/sysroot or
 linker defaults to `tower-macho-link`. Both use the byte services with explicit OS
 import metadata. Extra object/archive/TBD inputs are read by the driver and supplied
-as bytes. Clang still compiles the bundled Tower-generated runtime LLVM text into
-a target object. An explicitly selected external linker remains an opt-in route.
+as bytes. The runtime of each target lies ready as an object in `share/tower/targets`.
+An explicitly selected external linker remains an opt-in route.
 
-The Linux GNU CLI defaults to `tower-elf-link` and the `libc.so.6` that it finds
-beneath its target sysroot. No development package is needed: unless an input defines
+The Linux GNU CLI defaults to `tower-elf-link`. A program that misses nothing with the compiler's own
+runtime stands alone. Any other is linked with the C library, whose names the compiler has in
+`share/tower/targets`: those of `libc.so.6` and `libm.so.6` in glibc 2.36, the same on every computer.
+[shared_names.tower](../scaffolding/tools/shared_names.tower) has written them, and the check compares them
+with Debian's library. With `--sysroot` the library is the one below that folder.
+No development package is needed: unless an input defines
 `_start`, the linker itself [writes the code](../scaffolding/backend/elf_start.tower) that
 gives `main` to the C library. glibc before 2.34 doesn't run constructors for such a program,
 so linking objects that have some with an older library fails and needs `Scrt1.o` and
@@ -124,9 +134,9 @@ No large shared library is copied merely to inspect its exports.
 links existing Linux GNU objects directly, without compiling a source or adding a
 Tower runtime. Supply the needed runtime object explicitly. It accepts `--target`,
 `--sysroot`, `--jobs` and additional positional object/library paths. It supplies
-the target's libc, exports defined globals and accepts the
-bounded native build flags `-ldl`, `-lm`, `-lpthread`,
-`-Wl,--export-dynamic[-symbol=NAME]` and `-Wl,-rpath,PATH`. Unknown flags fail.
+the target's C library, exports defined globals and accepts the
+bounded native build flags `-Wl,--export-dynamic[-symbol=NAME]` and `-Wl,-rpath,PATH`.
+`-ldl`, `-lm` and `-lpthread` add nothing, as these functions are there anyway. Unknown flags fail.
 This command can link the complete Tower compiler against the LLVM DSO.
 
 For `x86_64-pc-windows-msvc` the same command links COFF objects and libraries.

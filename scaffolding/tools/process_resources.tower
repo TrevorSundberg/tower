@@ -19,6 +19,10 @@ fn process_resources(): ProcessResources {
     }};
 }
 
+// What a program for macOS or Linux can call there, as texts that lie beside these objects.
+struct SystemNames { files: u8*[3]; }
+fn system_names(): SystemNames { return {{"targets/libSystem.tbd", "targets/glibc_x86_64.txt", "targets/glibc_aarch64.txt"}}; }
+
 // Offer bytes as a lazy member. Programs importing library.bytes already
 // define these symbols. Programs importing only child_process need them.
 fn process_bytes_archive(object: ByteBuffer*, archive: ByteBuffer*): bool {

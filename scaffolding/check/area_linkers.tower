@@ -18,6 +18,7 @@ fn area_linkers(check: Check*): void {
     tool(check, "linkers/elf-arrays", "tests/elf_hosted_arrays.tower");
     tool(check, "linkers/pe-link", "tests/pe_link_driver.tower");
     tool(check, "linkers/macho-link", "tests/macho_link_driver.tower");
+    tool(check, "linkers/shared-names", "tools/shared_names.tower");
     step(check, {name: "linkers/imports.tbd", run: "{build}/linkers/macho-link{exe} {build}/linkers/imports.tbd --imports", makes: "linkers/imports.tbd", ..default});
     tool(check, "check/loopback", "tests/loopback_conformance.tower");
     step(check, {name: "check/streams between programs", run: "{build}/check/loopback{exe}", shows: "PASS streams between programs", ..default});
@@ -261,7 +262,7 @@ fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void
         makes: "linkers/{target-system}/foreign.a", ..default});
     var linux = span_equal(os, "linux");
     foreach (var &program in &programs) { small_program(check, program, linux, span_equal(os, "windows")); }
-    if linux { return; }
+    if linux { library_functions(check); return; }
     if span_equal(os, "windows") {
         // It calls functions of Windows that no runtime needs. On another system the package has their names.
         var event: SmallProgram = {"event", "../distribution/checks/windows", null, "42"};
@@ -273,6 +274,31 @@ fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void
     small_program(check, &table, linux, span_equal(os, "windows"));
     var functions: SmallProgram = {"functions", "tests/system_functions", null, "42\ntrue"};
     small_program(check, &functions, linux, span_equal(os, "windows"));
+}
+// A program for Linux that calls C's library. The compiler has the names of its functions, so that
+// no computer needs the library itself, and with the library the program is the same.
+fn library_functions(check: Check*): void {
+    set(check, "libc", "{linux-libc}/{processor}");
+    set(check, "cpu", span_equal(value_of(check, "processor"), "arm64") ? "aarch64" : "x86_64");
+    step(check, {name: "linkers/glibc_{cpu}.txt", makes: "linkers/glibc_{cpu}.txt",
+        run: "{build}/linkers/shared-names{exe} {processor} {build}/linkers/glibc_{cpu}.txt {libc}/lib/libc.so.6 {libc}/lib/libm.so.6", ..default});
+    step(check, {name: "linkers/glibc_{cpu}.txt is what the compiler has", silent: true,
+        run: "{check} do same {build}/linkers/glibc_{cpu}.txt {build}/compiler/share/tower/targets/glibc_{cpu}.txt", ..default});
+    library_program(check, "functions", "");
+    step(check, {name: "linkers/{target-system}/functions runs", run: "{build}/linkers/{target-system}/functions", machine: "{target-system}",
+        with: "QEMU_LD_PREFIX={libc}", reads: "{libc}", prints: "true\n5.0", ..default});
+    library_program(check, "functions-with-sysroot", " --sysroot {libc}");
+    library_program(check, "functions-with-libc", " --link {libc}/lib/libc.so.6");
+    step(check, {name: "linkers/{target-system}/functions are the same with the library", silent: true,
+        run: "{check} do same {build}/linkers/{target-system}/functions {build}/linkers/{target-system}/functions-with-sysroot", ..default});
+    step(check, {name: "linkers/{target-system}/functions are the same with libc.so.6 alone", silent: true,
+        run: "{check} do same {build}/linkers/{target-system}/functions {build}/linkers/{target-system}/functions-with-libc", ..default});
+}
+fn library_program(check: Check*, name: u8*, options: u8*): void {
+    set(check, "small", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/linux_library_functions.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small} --depfile {build}/linkers/{target-system}/{small}.d").text(options);
+    step(check, {name: "linkers/{target-system}/{small}", run: line_text(&line), makes: "linkers/{target-system}/{small}", depfile: "{build}/linkers/{target-system}/{small}.d", ..default});
 }
 fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bool): void {
     set(check, "small", program.name);

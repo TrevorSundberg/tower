@@ -141,10 +141,6 @@ fn bootstrap_package_debian12(input: BootstrapInputs*, patchelf: u8*): bool {
             || !debian_dependencies(patchelf, path.data, &libraries) || !debian_package_owner(path.data, &packages)
             || !bootstrap_file_add(&files, name.data, path.data, &total) { return false; }
     }
-    // Programs that the compiler links need it. The linker itself writes the code that calls main.
-    if !tool_join(&path, libraries_directory, "libc.so.6")
-        || !debian_package_owner(path.data, &packages)
-        || !bootstrap_file_add(&files, "share/tower/host-sysroot/usr/lib/x86_64-linux-gnu/libc.so.6", path.data, &total) { return false; }
     if !debian_notices(&files, &packages, temp.data, &total) || !bootstrap_collect(input, &files) { return false; }
     var compiler = files.data[files.length - 1];
     var remaining = BootstrapInputLimit;

@@ -7,9 +7,6 @@ import .library.bytes_interface;
 
 // Linux GNU target SDK paths, evaluated by the host transport. A sysroot is an
 // explicit input; no target code is executed and no external linker is invoked.
-fn driver_linux_library(target: u8*, sysroot: u8*, name: u8*, out: ByteBuffer*): bool {
-    return driver_linux_has_library(target, sysroot, name, out) || driver_linux_missing(name, null);
-}
 fn driver_linux_has_library(target: u8*, sysroot: u8*, name: u8*, out: ByteBuffer*): bool {
     var cross: u8* = null;
     if backend_arm64_gnu_target(target) { cross = "/usr/aarch64-linux-gnu/lib/"; }
