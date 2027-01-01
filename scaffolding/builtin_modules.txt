@@ -62,6 +62,8 @@ library/file_requests.tower
 library/file_system.tower
 library/file_tree.tower
 library/fixed_decimal.tower
+library/fixed_point.tower
+library/fixed_q32.tower
 library/fixed_vectors.tower
 library/float_bits.tower
 library/float_constructors.tower

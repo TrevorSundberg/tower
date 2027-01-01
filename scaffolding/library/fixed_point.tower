@@ -1,0 +1,29 @@
+import tower;
+
+// Integers with a caller-selected binary point. Keep the full accumulator
+// until all terms have been added. A half unit rounds toward positive infinity.
+var Q15FractionBits: u32 = 15;
+var Q16FractionBits: u32 = 16;
+
+// Bias for a fused multiply-add and shift. The biased sum must fit the
+// accumulator. For example, (sum + fixed_round_bias_i32(15)) >> 15.
+// Use 0..31 fractional bits in a signed 32-bit accumulator.
+fn fixed_round_bias_i32(fraction_bits: u32): i32 {
+    return fraction_bits == 0 ? 0 : 1 << (fraction_bits - 1);
+}
+
+// Round ties up even at the ends of the input range, without overflow during
+// bias addition. T is a signed or unsigned integer. Shift by 0..width-1.
+fn fixed_round_shift(T: type, value: T, fraction_bits: u32): T {
+    if fraction_bits == 0 { return value; }
+    return (value >> fraction_bits) + ((value >> (fraction_bits - 1)) & 1);
+}
+
+// Multiply two unsigned words, discard the low fractional bits (floor),
+// and wrap the result to u32. The product is exact before rescaling.
+// For Q16.16 this returns bits 16 through 47 of the product.
+fn fixed_multiply_wrap_u32(left: u32, right: u32, fraction_bits: u32): u32 {
+    if fraction_bits >= 64 { return 0; }
+    var product = convert(u64, left) * right;
+    return convert(u32, (product >> fraction_bits) & 0xFFFFFFFF);
+}

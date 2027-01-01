@@ -4352,6 +4352,13 @@ fn native_worker_return_pair(s: NativeOpcodeSession*, c: NativeCandidate*, guard
     return other.control == pair.alternate && native_return_parent(s,c,guard,decision.operation,pair.original,end.detail+1);
 }
 
+// A scalar branch can end at a two-way join or at a phi shared by
+// several branches. Accept the same saved value on entry and on undo.
+// IncomingPhi has its own predecessor and block checks.
+fn native_scalar_merge_tag(tag: u32): bool {
+    return tag == convert(u32,NativeOpcode.JoinPhi)+1 || tag == convert(u32,NativeOpcode.Phi)+1;
+}
+
 fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize, target: u64): bool {
     var h = &s.history;
     var decision = &h.rows.data[guard-1];
@@ -4427,7 +4434,7 @@ fn native_toggle_arm(s: NativeOpcodeSession*, c: NativeCandidate*, guard: usize,
             var phi = &h.rows.data[decision.operation-1];
             if phi.kind != TemporalOpcode.Forward || phi.count != 1 || phi.detail+1 != decision.extent ||
                 phi.detail >= convert(usize,tower_native_entry_count_v1()) ||
-                tower_native_entries_v1()[phi.detail].tag != convert(u32,NativeOpcode.JoinPhi)+1 { return false; }
+                !native_scalar_merge_tag(tower_native_entries_v1()[phi.detail].tag) { return false; }
             var pos = last+1;
             while pos <= h.rows.length && native_lane_at(s,opcode_at(h,pos)) != owner { ++pos; }
             if pos > h.rows.length { return false; }

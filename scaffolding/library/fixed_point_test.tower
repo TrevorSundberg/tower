@@ -1,0 +1,107 @@
+import tower;
+import library.testing;
+import fixed_point;
+import fixed_q32;
+
+// Independent bit-at-a-time reference for 0 <= remainder < divisor <= 2^63.
+fn fraction_reference(remainder: u64, divisor: u64): i64 {
+    var raw: i64 = 0;
+    for (var bit = 0; bit < 32; bit++) {
+        raw <<= 1;
+        remainder += remainder;
+        if remainder >= divisor {
+            remainder -= divisor;
+            ++raw;
+        }
+    }
+    if remainder >= divisor - remainder { ++raw; }
+    return raw;
+}
+
+test() {
+    assert(fixed_round_bias_i32(0) == 0 && fixed_round_bias_i32(Q15FractionBits) == 16384);
+    assert(fixed_round_shift(i32, -17, 0) == -17);
+    assert(fixed_round_shift(i32, 16383, Q15FractionBits) == 0);
+    assert(fixed_round_shift(i32, 16384, Q15FractionBits) == 1);
+    assert(fixed_round_shift(i32, -16384, Q15FractionBits) == 0);
+    assert(fixed_round_shift(i32, -16385, Q15FractionBits) == -1);
+    assert(fixed_round_shift(i32, maxof(i32), 1) == 1073741824);
+    assert(fixed_round_shift(i32, minof(i32), 31) == -1);
+    assert(fixed_round_shift(u64, maxof(u64), 32) == 4294967296);
+    assert(fixed_multiply_wrap_u32(65536, 32768, Q16FractionBits) == 32768);
+    assert(fixed_multiply_wrap_u32(1, 65535, 16) == 0);
+    assert(fixed_multiply_wrap_u32(0xFFFFFFFF, 0xFFFFFFFF, 16) == 0xFFFE0000);
+    assert(fixed_multiply_wrap_u32(0xFFFFFFFF, 0xFFFFFFFF, 32) == 0xFFFFFFFE);
+    assert(fixed_multiply_wrap_u32(0xFFFFFFFF, 0xFFFFFFFF, 64) == 0);
+}
+
+test() {
+    var smallest: FixedQ32 = {raw: FixedQ32Min};
+    var largest: FixedQ32 = {raw: FixedQ32Max};
+    var tick: FixedQ32 = {raw: 1};
+    assert(sizeof(FixedQ32) == 8 && fixed_q32_from_int(minof(i32)).raw == smallest.raw);
+    assert(fixed_q32_add(largest, tick).raw == largest.raw);
+    assert(fixed_q32_subtract(smallest, tick).raw == smallest.raw);
+    assert(fixed_q32_abs(smallest).raw == largest.raw);
+    assert(fixed_q32_floor_to_i32({raw: -1}) == -1);
+    assert(fixed_q32_floor({raw: -1}).raw == -FixedQ32Unit);
+    assert(fixed_q32_ceiling({raw: -1}).raw == 0);
+    assert(fixed_q32_ceiling(largest).raw == largest.raw);
+    assert(fixed_q32_clamp(largest, smallest, tick).raw == 1);
+}
+
+test() {
+    var half: FixedQ32 = {raw: FixedQ32Unit / 2};
+    var minus_tick: FixedQ32 = {raw: -1};
+    assert(fixed_q32_multiply({raw: 1}, half).raw == 1);
+    assert(fixed_q32_multiply(minus_tick, half).raw == 0);
+    assert(fixed_q32_scale_fraction(minus_tick, half).raw == 0);
+    assert(fixed_q32_fast_multiply(minus_tick, half).raw == -1);
+    // Rounding must carry through the cross terms.
+    assert(fixed_q32_multiply({raw: FixedQ32Unit * 2 - 1}, half).raw == FixedQ32Unit);
+    assert(fixed_q32_multiply({raw: -9223372034707292159}, {raw: -4294967297}).raw == FixedQ32Max);
+    assert(fixed_q32_multiply({raw: FixedQ32Min}, {raw: FixedQ32Max}).raw == FixedQ32Min);
+}
+
+test() {
+    var two = fixed_q32_from_int(2);
+    assert(fixed_q32_divide({raw: -1}, two).raw == -1);
+    assert(fixed_q32_divide_integer({raw: 1}, -2).raw == -1);
+    assert(fixed_q32_divide_integer({raw: FixedQ32Min}, -1).raw == FixedQ32Max);
+    assert(fixed_q32_reciprocal(two).raw == FixedQ32Unit / 2);
+    assert(fixed_q32_fraction_of({raw: 1}, two).raw == 1);
+    assert(fixed_q32_divide({raw: FixedQ32Min}, {raw: FixedQ32Min}).raw == FixedQ32Unit);
+    assert(fixed_q32_divide({raw: FixedQ32Max}, {raw: 1}).raw == FixedQ32Max);
+}
+
+test() {
+    // At 2^48+1 the first estimate is 65536, one above the largest digit.
+    // Using (d >> 16) as numerator forces a correction on the second digit.
+    var low: i64 = 281474976710656;
+    assert(fixed_q32_divide({raw: low}, {raw: low + 1}).raw == FixedQ32Unit);
+    var divisors: i64[5] = {low - 1, low, low + 1, low + 65535, FixedQ32Max};
+    for (var i: usize = 0; i < 5; ++i) {
+        var d = divisors[i];
+        var inputs: i64[5] = {d - 1, d >> 16, d / 3, d / 2, 4294967297};
+        for (var j: usize = 0; j < 5; ++j) {
+            var n = inputs[j];
+            var raw = fraction_reference(convert(u64, n), convert(u64, d));
+            assert(fixed_q32_divide({raw: n}, {raw: d}).raw == raw);
+            assert(fixed_q32_divide({raw: n}, {raw: -d}).raw == -raw);
+            assert(fixed_q32_divide({raw: -n}, {raw: -d}).raw == raw);
+        }
+    }
+}
+
+test() {
+    var two = fixed_q32_from_int(2);
+    var edge: FixedVec2 = {x: {raw: FixedQ32Max}, y: {raw: FixedQ32Min}};
+    var both: FixedVec2 = {x: two, y: two};
+    assert(sizeof(FixedVec2) == 16);
+    assert(fixed_vec2_dot(edge, both).raw == -1);
+    assert(fixed_vec2_cross(edge, both).raw == FixedQ32Max);
+    var sum = fixed_vec2_add(edge, both);
+    assert(sum.x.raw == FixedQ32Max && fixed_vec2_subtract(sum, both).y.raw == FixedQ32Min);
+    var scaled = fixed_vec2_scale(both, two);
+    assert(scaled.x.raw == 4 * FixedQ32Unit && fixed_vec2_divide(scaled, two).y.raw == two.raw);
+}

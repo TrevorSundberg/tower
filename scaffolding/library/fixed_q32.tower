@@ -1,0 +1,238 @@
+import tower;
+import {unsigned_magnitude_i64} from integer_bits;
+import {clamp} from range;
+import fixed_point;
+
+// Signed Q32.32 in one 64-bit word. Arithmetic saturates unless indicated
+// otherwise. Products round ties up, quotients round ties away from zero.
+struct FixedQ32 { raw: i64; }
+
+// The signed integer word rounds negative fractions toward negative infinity.
+fn fixed_q32_floor_to_i32(value: FixedQ32): i32 {
+    return convert(i32, value.raw >> 32);
+}
+
+fn fixed_q32_clamp(value: FixedQ32, low: FixedQ32, high: FixedQ32): FixedQ32 {
+    return {raw: clamp(value.raw, low.raw, high.raw)};
+}
+
+var FixedQ32Min: i64 = -9223372036854775808;
+var FixedQ32Max: i64 = 9223372036854775807;
+var FixedQ32Unit: i64 = 4294967296;
+
+fn fixed_q32_from_int(value: i32): FixedQ32 {
+    return {raw: convert(i64, value) * FixedQ32Unit};
+}
+
+fn fixed_q32_add(left: FixedQ32, right: FixedQ32): FixedQ32 {
+    var sum = left.raw + right.raw;
+    if right.raw >= 0 && sum < left.raw { return {raw: FixedQ32Max}; }
+    if right.raw < 0 && sum > left.raw { return {raw: FixedQ32Min}; }
+    return {raw: sum};
+}
+
+fn fixed_q32_subtract(left: FixedQ32, right: FixedQ32): FixedQ32 {
+    var result = left.raw - right.raw;
+    if right.raw < 0 && result < left.raw { return {raw: FixedQ32Max}; }
+    if right.raw >= 0 && result > left.raw { return {raw: FixedQ32Min}; }
+    return {raw: result};
+}
+
+fn fixed_q32_negate(value: FixedQ32): FixedQ32 {
+    if value.raw == FixedQ32Min { return {raw: FixedQ32Max}; }
+    return {raw: -value.raw};
+}
+
+fn fixed_q32_signed_high_word(value: i64): i64 {
+    return convert(i64, fixed_q32_floor_to_i32({raw: value}));
+}
+
+fn fixed_q32_multiply(left: FixedQ32, right: FixedQ32): FixedQ32 {
+    // Split each signed raw operand into a signed high word and an unsigned
+    // low word. Each cross product plus its 32-bit carry fits in signed i64.
+    var low_mask: i64 = FixedQ32Unit - 1;
+    var left_high = fixed_q32_signed_high_word(left.raw);
+    var right_high = fixed_q32_signed_high_word(right.raw);
+    // The reference saturates when the integer-word product exceeds its
+    // carry range, even when fractional terms would bring the result back.
+    var integer_product = left_high * right_high;
+    if integer_product >= FixedQ32Unit { return {raw: FixedQ32Max}; }
+    if integer_product < -FixedQ32Unit { return {raw: FixedQ32Min}; }
+    var left_low = left.raw & low_mask;
+    var right_low = right.raw & low_mask;
+    var low_product = convert(u64, left_low) * convert(u64, right_low);
+    // Round before the cross terms. Even (2^32 - 1)^2 leaves room for
+    // the half unit, and the cross terms propagate its carry exactly once.
+    var cross = left_high * right_low + convert(i64, (low_product + 2147483648) >> 32);
+    var middle = left_low * right_high + (cross & low_mask);
+    var high = integer_product + fixed_q32_signed_high_word(cross) + fixed_q32_signed_high_word(middle);
+
+    if high > 2147483647 { return {raw: FixedQ32Max}; }
+    if high < -2147483648 { return {raw: FixedQ32Min}; }
+    return {raw: (high << 32) | (middle & low_mask)};
+}
+
+fn fixed_q32_magnitude(value: i64): u64 {
+    return unsigned_magnitude_i64(value);
+}
+
+// For a normalized fraction the scaled numerator and the quotient both fit one native word.
+fn fixed_q32_fraction_of(part: FixedQ32, total: FixedQ32): FixedQ32 {
+    if total.raw <= 0 || bits(u64, part.raw) > convert(u64, FixedQ32Unit) || part.raw > total.raw {
+        return fixed_q32_divide(part, total);
+    }
+    if part.raw == total.raw { return {raw: FixedQ32Unit}; }
+    if part.raw == FixedQ32Unit { return fixed_q32_divide(part, total); }
+    var scaled = bits(u64, part.raw) << 32;
+    var divisor = bits(u64, total.raw);
+    var quotient = scaled / divisor;
+    var remainder = scaled % divisor;
+    return {raw: convert(i64, quotient + (remainder >= divisor - remainder ? 1 : 0))};
+}
+
+// A factor in [0,1] cannot overflow the signed input's magnitude.
+fn fixed_q32_scale_fraction(value: FixedQ32, factor: FixedQ32): FixedQ32 {
+    if bits(u64, factor.raw) > convert(u64, FixedQ32Unit) { return fixed_q32_multiply(value, factor); }
+    var low = (bits(u64, value.raw) & 4294967295) * bits(u64, factor.raw);
+    var high = fixed_q32_signed_high_word(value.raw) * factor.raw;
+    return {raw: high + convert(i64, fixed_round_shift(u64, low, 32))};
+}
+
+// An unscaled integer divisor leaves the numerator in Q32.32 units.
+fn fixed_q32_divide_integer(value: FixedQ32, divisor: i32): FixedQ32 {
+    if divisor == 0 { trap("Q32.32 division by zero", 1); }
+    if divisor == -1 && value.raw == FixedQ32Min { return {raw: FixedQ32Max}; }
+    var denominator = convert(i64, divisor);
+    var quotient = value.raw / denominator;
+    var remainder = unsigned_magnitude_i64(value.raw % denominator);
+    if remainder * 2 >= unsigned_magnitude_i64(denominator) {
+        quotient += (value.raw < 0) != (divisor < 0) ? -1 : 1;
+    }
+    return {raw: quotient};
+}
+
+fn fixed_q32_divide(left: FixedQ32, right: FixedQ32): FixedQ32 {
+    if right.raw == FixedQ32Unit { return left; }
+    if right.raw == 0 { trap("Q32.32 division by zero", 1); }
+    var negative = (left.raw < 0) != (right.raw < 0);
+    var numerator = unsigned_magnitude_i64(left.raw);
+    var divisor = unsigned_magnitude_i64(right.raw);
+    var quotient: u64 = 0;
+    var remainder: u64 = 0;
+    if numerator <= 4294967295 {
+        var scaled = numerator << 32;
+        quotient = scaled / divisor;
+        remainder = scaled % divisor;
+    } else {
+        quotient = numerator / divisor;
+        remainder = numerator % divisor;
+        if quotient >= 2147483648 {
+            return {raw: negative ? FixedQ32Min : FixedQ32Max};
+        }
+        // Append the fractional quotient in chunks whenever the scaled remainder fits.
+        if remainder <= 4294967295 {
+            remainder <<= 32;
+            quotient = (quotient << 32) + remainder / divisor;
+            remainder %= divisor;
+        } else {
+            if divisor <= (1 << 48) {
+                for (var chunk: usize = 0; chunk < 2; ++chunk) {
+                    remainder <<= 16;
+                    quotient = (quotient << 16) + remainder / divisor;
+                    remainder %= divisor;
+                }
+            } else {
+                // Emit two base-65536 digits. With divisor > 2^48, dropping
+                // its low 16 bits overestimates each digit by at most one:
+                // the relative error is below 2^-32 and a digit is < 2^16.
+                // The remainder fits even when the shifted numerator wraps.
+                // A negative trial remainder wraps above 2^63 and is the
+                // only case in which it can reach the divisor.
+                var top = divisor >> 16;
+                for (var chunk: usize = 0; chunk < 2; ++chunk) {
+                    var digit = remainder / top;
+                    remainder = (remainder << 16) - digit * divisor;
+                    if remainder >= divisor {
+                        remainder += divisor;
+                        --digit;
+                    }
+                    quotient = (quotient << 16) + digit;
+                }
+            }
+        }
+    }
+    // Division rounds half a unit away from zero on either side.
+    if remainder >= divisor - remainder { ++quotient; }
+    if quotient > bits(u64, FixedQ32Max) {
+        return {raw: negative ? FixedQ32Min : FixedQ32Max};
+    }
+    var signed_result = bits(i64, quotient);
+    return {raw: negative ? -signed_result : signed_result};
+}
+
+// The exact unsigned numerator is 2^64. Divide its predecessor in 64 bits,
+// then count the missing unit in the rounding decision before restoring the sign.
+fn fixed_q32_reciprocal(value: FixedQ32): FixedQ32 {
+    if value.raw == 0 { trap("Q32.32 division by zero", 1); }
+    var divisor = unsigned_magnitude_i64(value.raw);
+    if divisor <= 2 { return {raw: value.raw < 0 ? FixedQ32Min : FixedQ32Max}; }
+    var predecessor = bits(u64, convert(i64,-1));
+    var quotient = predecessor / divisor;
+    var remainder = predecessor % divisor + 1;
+    if remainder >= divisor - remainder { ++quotient; }
+    var signed_result = bits(i64, quotient);
+    return {raw: value.raw < 0 ? -signed_result : signed_result};
+}
+
+// FastMul returns the middle 64 bits of the signed product. Keep the two
+// signed high words sign-extended in the cross terms. The high and low
+// discarded words do not cause saturation or rounding.
+fn fixed_q32_fast_multiply(a: FixedQ32, b: FixedQ32): FixedQ32 {
+    var a_low = bits(u64,a.raw) & 4294967295;
+    var b_low = bits(u64,b.raw) & 4294967295;
+    var a_high = bits(u64,fixed_q32_signed_high_word(a.raw));
+    var b_high = bits(u64,fixed_q32_signed_high_word(b.raw));
+    var result = ((a_low * b_low) >> 32) + a_high * b_low + a_low * b_high + ((a_high * b_high) << 32);
+    return {raw: bits(i64,result)};
+}
+
+fn fixed_q32_abs(value: FixedQ32): FixedQ32 {
+    if value.raw < 0 { return fixed_q32_negate(value); }
+    return value;
+}
+
+fn fixed_q32_floor(value: FixedQ32): FixedQ32 {
+    return {raw: value.raw & ~(FixedQ32Unit - 1)};
+}
+
+fn fixed_q32_ceiling(value: FixedQ32): FixedQ32 {
+    if (value.raw & (FixedQ32Unit - 1)) == 0 { return value; }
+    return fixed_q32_add(fixed_q32_floor(value), fixed_q32_from_int(1));
+}
+
+// Each product saturates before the vector sum or difference.
+struct FixedVec2 { x: FixedQ32; y: FixedQ32; }
+
+fn fixed_vec2_add(left: FixedVec2, right: FixedVec2): FixedVec2 {
+    return {x: fixed_q32_add(left.x, right.x), y: fixed_q32_add(left.y, right.y)};
+}
+
+fn fixed_vec2_subtract(left: FixedVec2, right: FixedVec2): FixedVec2 {
+    return {x: fixed_q32_subtract(left.x, right.x), y: fixed_q32_subtract(left.y, right.y)};
+}
+
+fn fixed_vec2_scale(value: FixedVec2, factor: FixedQ32): FixedVec2 {
+    return {x: fixed_q32_multiply(value.x, factor), y: fixed_q32_multiply(value.y, factor)};
+}
+
+fn fixed_vec2_divide(value: FixedVec2, divisor: FixedQ32): FixedVec2 {
+    return {x: fixed_q32_divide(value.x, divisor), y: fixed_q32_divide(value.y, divisor)};
+}
+
+fn fixed_vec2_dot(left: FixedVec2, right: FixedVec2): FixedQ32 {
+    return fixed_q32_add(fixed_q32_multiply(left.x, right.x), fixed_q32_multiply(left.y, right.y));
+}
+
+fn fixed_vec2_cross(left: FixedVec2, right: FixedVec2): FixedQ32 {
+    return fixed_q32_subtract(fixed_q32_multiply(left.x, right.y), fixed_q32_multiply(left.y, right.x));
+}

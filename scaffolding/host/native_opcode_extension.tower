@@ -2448,7 +2448,7 @@ fn native_scalar_path(s:NativeOpcodeSession*,c:NativeCandidate*,run:Continuation
             if word==0 || (word&CompiledLiteralSite)!=0 || edge.lane!=TemporalWholeWord || edge.producer==0 ||
                 opcode_position(h,edge.producer)<=at || !opcode_precedes(h,edge.producer,jump) ||
                 h.rows.data[edge.producer-1].detail!=word {return false;}
-            if step.tag!=convert(u32,NativeOpcode.JoinPhi)+1 && step.tag!=convert(u32,NativeOpcode.Phi)+1 {return false;}
+            if !native_scalar_merge_tag(step.tag) {return false;}
             grouped=true;
         } else {
             jump=0;

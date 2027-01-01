@@ -1,5 +1,6 @@
 import tower;
 import fixed_q32;
+import ..fixed_q32 as fp;
 import ...benchmarks.intgine.fixed_point.rounding;
 import square_root;
 import fixed_trig;
@@ -7,17 +8,7 @@ import fixed_trig;
 // Q32.32 raw form of ln(2), rounded to nearest at conversion from double.
 var IntgineLn2Raw: i64 = 2977044472;
 
-// FastMul returns the middle 64 bits of the signed product. Keep the two
-// signed high words sign-extended in the cross terms. The high and low
-// discarded words do not cause saturation or rounding.
-fn fixed_q32_fast_multiply(a: FixedQ32, b: FixedQ32): FixedQ32 {
-    var a_low = bits(u64,a.raw) & 4294967295;
-    var b_low = bits(u64,b.raw) & 4294967295;
-    var a_high = bits(u64,fixed_q32_signed_high_word(a.raw));
-    var b_high = bits(u64,fixed_q32_signed_high_word(b.raw));
-    var result = ((a_low * b_low) >> 32) + a_high * b_low + a_low * b_high + ((a_high * b_high) << 32);
-    return {raw: bits(i64,result)};
-}
+fn fixed_q32_fast_multiply(a: FixedQ32, b: FixedQ32): FixedQ32 { return fp.fixed_q32_fast_multiply(a, b); }
 
 fn fixed_q32_log2(value: FixedQ32): FixedQ32 {
     if value.raw <= 0 { trap("fixed log2 requires a positive argument", 1); }
