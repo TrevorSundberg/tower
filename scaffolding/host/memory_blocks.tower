@@ -1,0 +1,61 @@
+import tower;
+import block_heap;
+import memory;
+import .library.atomics;
+
+// The allocation functions of the compiler with a heap of its own. The C library still has the blocks that
+// its own functions make, and all of them when the system has no 64 GB of addresses for us.
+extern fn block_heap_state(): u32*; // a word that starts as 0. host/runtime_bind.tower makes it.
+extern fn getenv(name: u8*): u8*;
+extern fn atoi(text: u8*): i32;
+
+var HeapOpening: u32 = 1; // Some thread makes the heap.
+var HeapMissing: u32 = 2; // Any other value is the address of the heap in steps of 64 KB.
+
+fn heap_open(word: u32*): usize {
+    if tower_atomic_compare_exchange_acq_rel_u32(word, 0, HeapOpening) == 0 {
+        // The check sets this variable where a use of a block that went back has to show.
+        var filling = getenv("TOWER_CHECK_FILL");
+        var region = block_heap_open(maxof(usize), filling == null ? 0 : convert(u32, atoi(filling)));
+        tower_atomic_store_release_u32(word, region == 0 ? HeapMissing : convert(u32, region >> 16));
+        return region;
+    }
+    while tower_atomic_load_acquire_u32(word) == HeapOpening { memory_region_pause(); }
+    return heap_region();
+}
+// Its address, or 0 when there is none.
+fn heap_region(): usize {
+    var word = block_heap_state();
+    var state = tower_atomic_load_acquire_u32(word);
+    if state > HeapMissing { return convert(usize, state) << 16; }
+    return state == HeapMissing ? 0 : heap_open(word);
+}
+// 0 when the product has no room in a usize.
+fn heap_bytes(count: usize, size: usize): usize {
+    if (count | size) >> 32 == 0 { return count * size; }
+    return size == 0 || count <= maxof(usize) / size ? count * size : 0;
+}
+
+export fn compiler_runtime_allocate(count: usize, size: usize): void* {
+    var bytes = heap_bytes(count, size);
+    if bytes == 0 { return null; }
+    var region = heap_region();
+    return region == 0 ? compiler_host_reallocate(null, bytes) : block_heap_allocate(region, bytes);
+}
+
+export fn compiler_runtime_reallocate(pointer: void*, count: usize, size: usize): void* {
+    if pointer == null { return compiler_runtime_allocate(count, size); }
+    var bytes = heap_bytes(count, size);
+    if bytes == 0 {
+        if count == 0 || size == 0 { compiler_runtime_deallocate(pointer); }
+        return null;
+    }
+    var region = heap_region();
+    return region == 0 || !block_heap_has(region, pointer) ? compiler_host_reallocate(pointer, bytes) : block_heap_resize(region, pointer, bytes);
+}
+
+export fn compiler_runtime_deallocate(pointer: void*): void {
+    if pointer == null { return; }
+    var region = heap_region();
+    if region == 0 || !block_heap_has(region, pointer) { compiler_host_deallocate(pointer); } else { block_heap_free(region, pointer); }
+}

@@ -21,6 +21,7 @@ import bootstrap_labels;
 //                                         deletes that text
 //     same UNIT TARGET OLD NEW [LIST LIST]        fails if the objects or the lists differ
 //     differs UNIT TARGET OLD NEW [LIST LIST]     fails if they do not
+//     places UNIT TARGET OLD NEW LIST LIST        fails if the objects are the same or the lists differ
 //     modules same TARGET OLD NEW...      the same for all modules of a compiler. It fails if
 //     modules differs TARGET OLD NEW...   one of them differs, or if none does
 //     modules itself TARGET OLD NEW...    like same, where the compiler of NEW was compiled by
@@ -30,7 +31,8 @@ import bootstrap_labels;
 //
 // The LLVM text of one module has up to 60 MB. Its list has a digest and a name for each
 // function and each line outside of functions, in the same order, but not for comments. That is
-// enough to say which functions differ.
+// enough to say which functions differ. Places of errors are left out, because only the objects
+// show them: a new place is a new number in the same code.
 
 var Table: u8* = "scaffolding/check/area_generations.tower";
 var MostNames: usize = 8;
@@ -83,7 +85,12 @@ fn list_functions(text: ByteSpan, list: TextBuilder*): void {
             inside = span_starts_with(line, "define ");
             name = name_of(line);
         }
-        if !sha256_update(&state, line.data, line.length) || !sha256_update(&state, "\n", 1) { trap("The text is too long", 0); }
+        var from: usize; var to: usize; var rest = *line;
+        if bootstrap_trap_place(rest, &from, &to) {
+            if !sha256_update(&state, rest.data, from) { trap("The text is too long", 0); }
+            rest = span_slice(rest, to, rest.length);
+        }
+        if !sha256_update(&state, rest.data, rest.length) || !sha256_update(&state, "\n", 1) { trap("The text is too long", 0); }
         if inside && !span_equal(line, "}") { continue; }
         inside = false;
         var digest = sha256_finish(&state); var hex: u8[65];
@@ -150,23 +157,29 @@ fn read_pair(pair: Pair*, words: vector(u8*)*, first: usize): bool {
     return true;
 }
 
-fn compare(words: vector(u8*)*, wanted: bool): i32 {
+fn compare(words: vector(u8*)*): i32 {
     var objects: Pair = default; var lists: Pair = default; var line: TextBuilder = default;
     defer { objects.dispose(); lists.dispose(); line.dispose(); }
-    var listed = words.length == 7;
+    var listed = words.length == 7; var mode = words.data[0];
     if !read_pair(&objects, words, 3) || listed && !read_pair(&lists, words, 5) { return 1; }
     var unit = words.data[1]; var target = words.data[2];
     var same = objects.same() && (!listed || lists.same());
     if same {
         line.format("{} for {}: both compilers write the same {} bytes").text(unit).text(target).value(convert(u64, objects.new.length));
-        if !wanted { line.format(". Take the line about them out of changed_code in {}").text(Table); }
+        if mode != "same" { line.format(". Take the line about them out of changed_code in {}").text(Table); }
         say(line.c_text() ?? "");
-        return wanted ? 0 : 1;
+        return mode == "same" ? 0 : 1;
+    }
+    if mode == "places" && lists.same() {
+        line.format("{} for {}: only the places of errors are new").text(unit).text(target);
+        say(line.c_text() ?? "");
+        return 0;
     }
     line.format("{} for {}: the two compilers write different code.").text(unit).text(target);
     if !objects.same() {
         line.format(" The objects have {} and {} bytes.").value(convert(u64, objects.old.length)).value(convert(u64, objects.new.length));
     }
+    if listed && lists.same() { line.text(" Their LLVM text is the same but for the places of errors."); }
     if listed && !lists.same() {
         var found: Differences = default; defer found.names.dispose();
         compare_lists({data: lists.old.data, length: lists.old.length}, {data: lists.new.data, length: lists.new.length}, &found);
@@ -177,11 +190,11 @@ fn compare(words: vector(u8*)*, wanted: bool): i32 {
             line.text(found.named > MostNames ? ", ..." : "");
         }
     }
-    if wanted {
+    if mode != "differs" {
         line.format("\nIf you wanted to change the generated code, say in changed_code in {} for this unit and target why. docs/ci/check.md explains it.").text(Table);
     }
     say(line.c_text() ?? "");
-    return wanted ? 1 : 0;
+    return mode == "differs" ? 0 : 1;
 }
 
 fn compare_modules(words: vector(u8*)*, wanted: bool): i32 {
@@ -244,10 +257,10 @@ fn compiler_generations(): i32 {
     var count = words.length;
     var name: u8* = count == 0 ? "" : words.data[0];
     if name == "listing" && count > 4 { return listing(&words); }
-    if (name == "same" || name == "differs") && (count == 5 || count == 7) { return compare(&words, name == "same"); }
+    if (name == "same" || name == "differs") && count == 5 || (name == "same" || name == "differs" || name == "places") && count == 7 { return compare(&words); }
     if name == "modules" && count > 4 && count % 2 == 1 { return compare_modules(&words, words.data[1] != "differs"); }
     if name == "names" && count > 4 { return names(&words); }
-    say("Usage: listing LLVM LIST -- COMPILER..., same UNIT TARGET OLD NEW [LIST LIST], differs UNIT TARGET OLD NEW [LIST LIST], modules same|differs|itself TARGET OLD NEW..., or names UNIT TARGET -- NM...");
+    say("Usage: listing LLVM LIST -- COMPILER..., same UNIT TARGET OLD NEW [LIST LIST], differs UNIT TARGET OLD NEW [LIST LIST], places UNIT TARGET OLD NEW LIST LIST, modules same|differs|itself TARGET OLD NEW..., or names UNIT TARGET -- NM...");
     return 2;
 }
 program_exit(compiler_generations());

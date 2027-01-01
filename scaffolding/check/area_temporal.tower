@@ -46,7 +46,7 @@ fn recorded_suite(check: Check*, name: u8*, shows: u8*): void {
 fn source_scans(check: Check*): void {
     step(check, {name: "temporal/source scans source", makes: "temporal/source_scans.tower",
         run: "{check} do write {build}/temporal/source_scans.tower '{driver} import tests.compiler_source_repair.scan_checks;'", ..default});
-    unit(check, "temporal/source-scans", "{build}/temporal/source_scans.tower");
+    test_unit(check, "temporal/source-scans", "{build}/temporal/source_scans.tower");
     program(check, "temporal/source-scans", "temporal/source-scans {posix} core/files-read core/frontend core/interpreter core/memory core/threads");
     reading_step(check, {name: "temporal/source scans", run: "{build}/temporal/source-scans{exe} {scaffolding}",
         shows: "cancelled_name_queries=2 retry_dispatches=0\ntarget_open_rows=", ..default});
@@ -64,7 +64,7 @@ fn made(check: Check*, name: u8*, source: u8*, options: u8*): void {
 // A program with statements outside of functions: {build}/temporal/NAME{exe}.
 fn whole_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
     set(check, "whole", name);
-    main_unit(check, "temporal/{whole}", source);
+    module_unit(check, {name: "temporal/{whole}", source: source, main: true, plain: true, ..default});
     var line: TextBuilder = default; defer line.dispose();
     program(check, "temporal/{whole}", line_text(line.text("temporal/{whole} ").text(parts).text(" {posix} core/statements core/runtime")));
 }
@@ -107,7 +107,7 @@ fn frame_profile(check: Check*): void {
     refused(check, "temporal/refuses to copy the stack to the caller", "{frame}/mixed_range.tower", "{frame}/execution.profile", copied);
     refused(check, "temporal/refuses to copy a part of the stack", "{frame}/stack_range.tower", "{frame}/execution.profile", copied);
     // Every recorded load and store still says which bytes of the source it stands for.
-    unit(check, "temporal/frame/source-sites", "{frame}/source_sites.tower");
+    test_unit(check, "temporal/frame/source-sites", "{frame}/source_sites.tower");
     program(check, "temporal/frame/source-sites", "temporal/frame/source-sites core/runtime llvm");
     set(check, "code", "{build}/temporal/frame/sites");
     step(check, {name: "temporal/frame/sites.ll", makes: "temporal/frame/sites.o temporal/frame/sites.ll temporal/frame/sites.optimized.ll", depfile: "{code}.d",
@@ -139,17 +139,17 @@ fn framed(check: Check*, folder: u8*, name: u8*, environment: u8*, shows: u8*): 
 
 // Programs that call the recorder in library/temporal_history.tower themselves.
 fn histories(check: Check*): void {
-    unit(check, "temporal/history", "tests/temporal_history.tower");
+    test_unit(check, "temporal/history", "tests/temporal_history.tower");
     program(check, "temporal/history", "temporal/history core/runtime");
     step(check, {name: "temporal/history", run: "{build}/temporal/history{exe}", prints: "42", ..default});
     bound_unit(check, "temporal/limited-memory", "tests/limited_memory.tower",
         "limited_allocate tower_allocate limited_reallocate tower_reallocate limited_deallocate tower_deallocate --exports bound");
     program(check, "temporal/history-limited", "temporal/history temporal/limited-memory core/memory");
     step(check, {name: "temporal/history survives a refused allocation", run: "{build}/temporal/history-limited{exe} allocation", prints: "43", ..default});
-    unit(check, "temporal/insert", "tests/temporal_insert.tower");
+    test_unit(check, "temporal/insert", "tests/temporal_insert.tower");
     program(check, "temporal/insert", "temporal/insert core/runtime");
     step(check, {name: "temporal/insert", run: "{build}/temporal/insert{exe}", prints: "42", ..default});
-    unit(check, "temporal/remove", "tests/temporal_remove.tower");
+    test_unit(check, "temporal/remove", "tests/temporal_remove.tower");
     program(check, "temporal/remove", "temporal/remove {posix} core/runtime");
     step(check, {name: "temporal/remove", run: "{build}/temporal/remove{exe}", prints: "42", ..default});
     set(check, "edits", "partial"); removals(check);
@@ -164,7 +164,7 @@ fn histories(check: Check*): void {
 
     whole_program(check, "guest-import", "tests/temporal_guest_import.tower", "");
     step(check, {name: "temporal/images of guests", run: "{build}/temporal/guest-import{exe}", prints: "69", ..default});
-    unit(check, "temporal/bulk-ranges", "tests/temporal_bulk_ranges.tower");
+    test_unit(check, "temporal/bulk-ranges", "tests/temporal_bulk_ranges.tower");
     program(check, "temporal/bulk-ranges", "temporal/bulk-ranges {posix} core/runtime");
     step(check, {name: "temporal/ranges with one producer", run: "{build}/temporal/bulk-ranges{exe}", shows: "extent=1000 relocated_rows=\nextent=4096 relocated_rows=", ..default});
 
@@ -217,7 +217,7 @@ fn measurements(check: Check*): void {
 }
 fn measured_unit(check: Check*, name: u8*, source: u8*, parts: u8*): void {
     set(check, "measured", name);
-    unit(check, "temporal/{measured}", source);
+    test_unit(check, "temporal/{measured}", source);
     var line: TextBuilder = default; defer line.dispose();
     program(check, "temporal/{measured}", line_text(line.text("temporal/{measured} ").text(parts).text(" {posix} core/runtime")));
 }
@@ -253,7 +253,7 @@ fn watched(check: Check*, name: u8*, module: u8*, shows: u8*): void {
 fn entries(check: Check*): void {
     step(check, {name: "temporal/entries source", makes: "temporal/entries.tower",
         run: "{check} do write {build}/temporal/entries.tower '{driver} import tests.temporal_execution;'", ..default});
-    unit(check, "temporal/entries", "{build}/temporal/entries.tower");
+    test_unit(check, "temporal/entries", "{build}/temporal/entries.tower");
     program(check, "temporal/entries", "temporal/entries {posix} core/files-read core/frontend core/interpreter core/memory core/threads {hooks}");
     var engines: u8*[2] = {"graph", "fast"};
     var modes: u8*[4] = {"check", "check32", "program", "owner"};
@@ -335,7 +335,10 @@ fn loaded_guest(check: Check*, folder: u8*, name: u8*, source: u8*, host: u8*): 
         line.text("{llvm}/bin/lld-link{exe} /nologo /Brepro /dll /noentry /noimplib /export:calc /export:tower_history_v1_calc");
         line.text(" /out:{build}/{place}/{guest}.so {build}/{place}/{guest}-plain.o {build}/{place}/{guest}-framed.o {build}/temporal/{host}.lib");
     } else {
-        line.text(check.system == CheckSystem.Linux ? "{llvm}/bin/ld.lld -shared" : "{clang} -target {triple} -dynamiclib -nostdlib -undefined dynamic_lookup");
+        // LLD by the same names as elsewhere. A Mac without Xcode has no linker of its own.
+        line.text(check.system == CheckSystem.Linux ? "{llvm}/bin/ld.lld -shared"
+            : "{llvm}/bin/lld-link -flavor darwin -dylib -undefined dynamic_lookup -platform_version macos 11.0 11.0 -arch ");
+        if check.system == CheckSystem.MacOS { line.text(check.arm64 ? "arm64" : "x86_64"); }
         line.text(" -o {build}/{place}/{guest}.so {build}/{place}/{guest}-plain.o {build}/{place}/{guest}-framed.o");
     }
     step(check, {name: "{place}/{guest}.so", run: line_text(&line), makes: "{place}/{guest}.so", ..default});

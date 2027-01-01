@@ -132,7 +132,7 @@ fn request_missing_source(fixture: RequestFixture*): void {
     var source = options.source;
     options.source = "driver request missing.tower";
     assert(!driver_request_open(request, options, fixture.root), "missing source rejected");
-    assert(driver_same(driver_request_error(request), "Supply a Tower source file; use --help for options"), "missing-source diagnostic");
+    assert(driver_same(driver_request_error(request), "Cannot read file: driver request missing.tower"), "missing-source diagnostic");
     driver_request_close(request);
     request_counts(fixture.baseline);
     options.source = source;

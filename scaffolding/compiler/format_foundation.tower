@@ -1054,6 +1054,7 @@ fn format_node(f: FormatEngine*, entity: void*): void {
         if !f.source_names { format_text(f, "import foundation_syntax;\n\n"); }
         format_node_comments(f, n);
         var previous = false;
+        var first = true;
         var i: usize = 0;
         loop {
             if i == n.items.length {
@@ -1062,12 +1063,14 @@ fn format_node(f: FormatEngine*, entity: void*): void {
             var item = n.items.data[i];
             var child = format_foundation(f, item);
             var function = format_is_Function(child);
+            if function && f.reached != null && f.reached[child.index] == 0 { i++; continue; }
             var type = format_is_Type(child);
             var declaration = format_or(function, type);
             var separate = format_or(previous, declaration);
-            if i == 0 {
+            if first {
                 separate = false;
             }
+            first = false;
             if separate {
                 format_newline(f, true);
             }

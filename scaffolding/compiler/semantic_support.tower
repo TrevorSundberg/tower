@@ -1042,6 +1042,7 @@ fn sem_shape(c: SemanticContext*, n: void*, capture: u8*): bool {
 fn sem_node_offset(c: SemanticContext*, n: void*): usize {
     n ??= c.current;
     while n != null {
+        if n == c.lifted_block { return c.lifted_at; }
         if sem_match(n) != null { return sem_offset(c, n); }
         var value = sem_get(n);
         if value != null { return value.start; }

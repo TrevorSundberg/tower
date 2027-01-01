@@ -137,7 +137,7 @@ fn bootstrap_report_difference(path: u8*, file: ByteBuffer*, offset: usize, ir: 
 }
 
 fn bootstrap_comparison_equal(directory: u8*, left: u8*, right: u8*, suffix: u8*): bool {
-    return bootstrap_compare_files(directory, left, right, suffix, null);
+    return bootstrap_compare_files(directory, left, right, suffix, null, false);
 }
 
 fn bootstrap_comparison_read(directory: u8*, name: u8*, suffix: u8*, path: ByteBuffer*, file: ByteBuffer*): bool {
@@ -160,7 +160,8 @@ fn bootstrap_comparison_changed(directory: u8*, left: u8*, right: u8*, reason: u
     return !same;
 }
 
-fn bootstrap_compare_files(directory: u8*, left: u8*, right: u8*, suffix: u8*, folder: u8*): bool {
+// With `places` the places of errors in LLVM's text may be others.
+fn bootstrap_compare_files(directory: u8*, left: u8*, right: u8*, suffix: u8*, folder: u8*, places: bool): bool {
     var a: ByteBuffer = default; var b: ByteBuffer = default;
     var a_path: ByteBuffer = default; var b_path: ByteBuffer = default;
     defer bytes_dispose(&a); defer bytes_dispose(&b);
@@ -171,6 +172,7 @@ fn bootstrap_compare_files(directory: u8*, left: u8*, right: u8*, suffix: u8*, f
     if ir && folder != null && !bootstrap_relative_labels({data: a.data, length: a.length}, folder, &old) { return false; }
     var baseline = old.length != 0 ? &old : &a;
     if baseline.length != 0 && baseline.length == b.length && memcmp(baseline.data, b.data, b.length) == 0 { return true; }
+    if places && baseline.length != 0 && bootstrap_same_but_places({data: baseline.data, length: baseline.length}, {data: b.data, length: b.length}) { return true; }
     puts("Bootstrap comparison failed (artifact path and SHA-256)");
     var offset: usize = 0;
     if ir {
@@ -204,15 +206,16 @@ fn bootstrap_comparison_target(context: BootstrapComparison*, name: u8*, target:
     if fflush(null) != 0 { return false; }
     if !bootstrap_comparison_stage(context, source.data, context.predecessor, target, before.data, unit)
         || !bootstrap_comparison_stage(context, source.data, context.successor, target, after.data, unit) { return false; }
-    var ir_equal = bootstrap_compare_files(context.directory, before.data, after.data, ".ll", context.scaffolding);
     var reason = bootstrap_changed_code(name, target);
+    var ir_equal = bootstrap_compare_files(context.directory, before.data, after.data, ".ll", context.scaffolding, reason != null);
     var object_right = reason == null ? bootstrap_comparison_equal(context.directory, before.data, after.data, ".o")
         : bootstrap_comparison_changed(context.directory, before.data, after.data, reason);
     return ir_equal && object_right;
 }
 
 // Why today's compiler writes other machine code for a unit than the pinned one, or null. LLVM's text has
-// to be the same even then. area_generations.tower has the same list for the new check.
+// to be the same even then, but for the places of errors. area_generations.tower has the same list for the
+// new check.
 fn bootstrap_changed_code(name: u8*, target: u8*): u8* {
     var changed = "";
     if strcmp(target, "x86_64-pc-linux-gnu") == 0 { changed = "host semantics"; }
@@ -220,7 +223,9 @@ fn bootstrap_changed_code(name: u8*, target: u8*): u8* {
     // On arm64 LLVM also places the code around the frame of some small functions in another way, such as
     // entity_stage_hold_result.
     if strcmp(target, "aarch64-apple-darwin") == 0 { changed = "entities parser-nodes host interpreter semantics"; }
-    return bootstrap_symbol_in(changed, name, strlen(name)) ? "large frames touch their pages" : null;
+    if bootstrap_symbol_in(changed, name, strlen(name)) { return "large frames touch their pages"; }
+    changed = "entities interpreter semantics";
+    return bootstrap_symbol_in(changed, name, strlen(name)) ? "errors have the place of their statement" : null;
 }
 
 struct BootstrapTarget {

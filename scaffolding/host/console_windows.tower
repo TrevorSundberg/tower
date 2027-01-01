@@ -1,0 +1,39 @@
+import tower;
+import windows_text;
+
+// A console of Windows reads bytes as letters of its code page, which seldom is UTF-8. So text with
+// other letters than ASCII's goes there as UTF-16. Files and pipes get the bytes as they are.
+extern fn GetConsoleMode(console: void*, mode: u32*): i32;
+extern fn WriteConsoleW(console: void*, text: u16*, units: u32, written: u32*, reserved: void*): i32;
+
+fn windows_console_needs(file: void*, text: u8*, length: usize): bool {
+    var mode: u32 = 0;
+    for (var i: usize = 0 .. length) { if text[i] >= 128 { return GetConsoleMode(file, &mode) != 0; } }
+    return false;
+}
+
+// How many bytes at the end are the beginning of a character.
+fn windows_console_rest(text: u8*, length: usize): usize {
+    for (var back: usize = 1; back <= 3 && back <= length; back++) {
+        var byte = text[length - back];
+        if byte < 128 { return 0; }
+        if byte >= 192 { return byte <= 244 && back < (byte >= 240 ? 4 : byte >= 224 ? 3 : 2) ? back : 0; }
+    }
+    return 0;
+}
+
+// The text has whole characters. Windows shows U+FFFD for bytes that are none.
+fn windows_console_write(console: void*, text: u8*, length: usize): bool {
+    var wide: u16[1024];
+    while length != 0 {
+        var count = length;
+        if count > countof(wide) { count = countof(wide) - windows_console_rest(text, countof(wide)); }
+        var units = convert(u32, MultiByteToWideChar(WindowsUtf8, 0, text, convert(i32, count), &wide[0], convert(i32, countof(wide))));
+        var at: u32 = 0; var written: u32 = 0;
+        for (; at < units; at += written) {
+            if WriteConsoleW(console, &wide[at], units - at, &written, null) == 0 || written == 0 { return false; }
+        }
+        text += count; length -= count;
+    }
+    return true;
+}

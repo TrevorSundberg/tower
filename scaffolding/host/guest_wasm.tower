@@ -1,65 +1,11 @@
 import tower;
 import guest_memory;
+import guest_growth;
 
-// wasm32, unshared memory 0, 65536-byte pages. These are upstream LLVM target
-// intrinsics reached through ordinary Foundation foreign-call declarations.
+// wasm32, unshared memory 0.
 // The owner must serialize access and own the complete suffix after init. Do
 // not mix this growing arena with another allocator/grower in the same memory.
 // Context storage is supplied by the caller, never hidden in a pointer handle.
-extern fn `llvm.wasm.memory.size.i32`(memory: u32): u32;
-
-extern fn `llvm.wasm.memory.grow.i32`(memory: u32, pages: u32): u32;
-
-fn guest_wasm_pages(): u32 {
-    return `llvm.wasm.memory.size.i32`(0);
-}
-
-// A full 4 GiB memory has no representable one-past address in wasm32.
-// Preserve the raw allocator's address-overflow rule, leaving its final byte
-// outside the arena rather than wrapping the committed limit to null.
-fn guest_wasm_limit(pages: u32): usize {
-    var limit = convert(u64, pages) *65536;
-    if limit > 4294967295 {
-        limit = 4294967295;
-    }
-    return convert(usize, limit);
-}
-
-var GuestWasmPageBytes: u64 = 65536;
-var GuestWasmMaxPages: u32 = 65536;
-// Growth commits at least an eighth of the committed pages, so a run of small
-// allocations does not grow memory one page at a time. A one-page grow took
-// 0.06 ms at 47 MiB and 0.75 ms at 250 MiB in Node 22 on Windows, and the
-// temporal host grew 2,129 times to record one 512 KiB copy (2026-12-21).
-var GuestWasmGrowthDivisor: u32 = 8;
-
-// The page count to commit for a request that needs needed pages.
-fn guest_wasm_grow_target(pages: u32, needed: u32): u32 {
-    var target = convert(u64, pages) + convert(u64, pages / GuestWasmGrowthDivisor);
-    if target < convert(u64, needed) {
-        target = convert(u64, needed);
-    }
-    if target > convert(u64, GuestWasmMaxPages) {
-        target = convert(u64, GuestWasmMaxPages);
-    }
-    return convert(u32, target);
-}
-
-// Grow memory from pages to target pages. If the memory's maximum refuses
-// the wider step, ask once more for exactly needed pages, so a request near
-// the maximum succeeds whenever it fits. Returns the committed page count,
-// or zero when memory did not grow.
-fn guest_wasm_commit(pages: u32, needed: u32, target: u32): u32 {
-    // memory.grow returns the previous page count, or UINT32_MAX on failure.
-    if `llvm.wasm.memory.grow.i32`(0, target - pages) == pages {
-        return target;
-    }
-    if target != needed && `llvm.wasm.memory.grow.i32`(0, needed - pages) == pages {
-        return needed;
-    }
-    return 0;
-}
-
 export fn guest_wasm_init(heap: GuestHeap*): bool {
     var pages = guest_wasm_pages();
     if pages >= 65536 {

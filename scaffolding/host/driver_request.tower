@@ -162,7 +162,8 @@ fn driver_request_inputs(request: DriverRequest*, options: DriverOptions*, root:
     request.options = options;
     request.root = root;
     if read_disk && options.test_mode == DriverTestMode.None && !(driver_platform_exists(options.source)) {
-        return driver_request_failure(request, "Supply a Tower source file; use --help for options", "");
+        return options.source[0] == 0 ? driver_request_failure(request, "Supply a Tower source file; use --help for options", "")
+            : driver_request_failure(request, "Cannot read file: ", options.source);
     }
     if !(driver_request_path(&request.bedrock_path, options.bedrock, root, "bedrock.tower")) {
         return false;

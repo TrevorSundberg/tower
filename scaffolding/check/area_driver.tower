@@ -43,7 +43,7 @@ fn exported_main(check: Check*): void {
         run: "{check} do keep old{exe} -- {tower} {inputs}/exported_main.tower -o old{exe}", ..default});
     step(check, {name: "driver/refuses an exported main in a second unit", status: 1, shows: refused,
         run: "{check} do keep old{exe} -- {tower} {inputs}/statement.tower --unit {inputs}/exported_main.tower -o old{exe}", ..default});
-    unit(check, "driver/exported-main", "tests/driver_inputs/exported_main.tower");
+    test_unit(check, "driver/exported-main", "tests/driver_inputs/exported_main.tower");
     program(check, "driver/exported-main", "driver/exported-main core/memory");
     step(check, {name: "driver/main of a library", run: "{build}/driver/exported-main{exe} one two", prints: "3", status: 3, ..default});
 }
@@ -94,7 +94,7 @@ fn shader_tools(check: Check*): void {
 // ways. Each mode gets an empty folder of its own.
 fn driver_program(check: Check*): void {
     driver_unit(check, "checks", "import tests.driver_{os-family}; import tests.driver_test_entry;");
-    unit(check, "driver/checks-main", check.system == CheckSystem.Windows ? "tests/driver_standalone.tower" : "tests/driver_posix_standalone.tower");
+    test_unit(check, "driver/checks-main", check.system == CheckSystem.Windows ? "tests/driver_standalone.tower" : "tests/driver_posix_standalone.tower");
     program(check, "driver/checks", "driver/checks driver/checks-main core/bytes core/runtime");
     // The files of the language, and what the modes read besides.
     var inputs: vector(u8*) = default; defer vector_dispose(&inputs);
@@ -124,6 +124,12 @@ fn driver_program(check: Check*): void {
     driver_mode(check, "module paths", "--module-paths {tower} {build}/driver/inputs");
     native_tests(check, "driver/case of paths", "host/module_path_test.tower", 2, "");
     native_tests(check, "driver/case of paths in a folder", "host/module_path_directory_test.tower", 2, "");
+    native_tests(check, "driver/letters for a console", "host/console_windows_test.tower", 3, "");
+    if check.system == CheckSystem.Windows {
+        tool(check, "driver/console-checks", "tests/console_checks.tower");
+        step(check, {name: "driver/letters on a console", run: "{build}/driver/console-checks{exe} {tower} {build}/driver/console",
+            makes: "driver/console", shows: "Grüße Ω\ngröße.tower:3:25: Division by zero", ..default});
+    }
     driver_mode(check, "formatting", "--formatting {tower} {build}/driver/inputs");
     driver_mode(check, "programs against the interpreter", "--native-differential {tower} {build}/driver/inputs");
     driver_mode(check, "packages for wasm32 against the interpreter", "--package-differential {tower} {build}/driver/inputs wasm32-unknown-unknown");
@@ -138,7 +144,7 @@ fn driver_mode(check: Check*, name: u8*, words: u8*): void {
 // The driver's modules without its start, and other modules beside them, as {build}/driver/NAME.o.
 fn driver_unit(check: Check*, name: u8*, imports: u8*): void {
     driver_source(check, name, imports);
-    unit(check, "driver/{driver-unit}", "{build}/driver/{driver-unit}.tower");
+    test_unit(check, "driver/{driver-unit}", "{build}/driver/{driver-unit}.tower");
 }
 fn driver_source(check: Check*, name: u8*, imports: u8*): void {
     set(check, "driver-unit", name);
@@ -168,7 +174,7 @@ fn driver_requests(check: Check*): void {
 
 // area_language.tower has the other tests of the formatter.
 fn formatter(check: Check*): void {
-    unit(check, "driver/format-services", "compiler/syntax_session_format_inputs/native.tower");
+    test_unit(check, "driver/format-services", "compiler/syntax_session_format_inputs/native.tower");
     native_test_rows(check, {name: "driver/formatter_suite.tower", folder: "{scaffolding}",
         reads: "{scaffolding}/compiler/syntax_session_format_inputs {scaffolding}/tests/increment_builtin.tower {scaffolding}/examples/increment.tower", ..default},
         "tests/library_suites/formatter_suite.tower", "--test-suffix _ci_test.tower", 15, "driver/format-services {counted} core/compiler core/evaluation");

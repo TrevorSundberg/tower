@@ -15,6 +15,7 @@ import .library.work_vector_types;
 import lr_types;
 import parser_types;
 import lr_grammar;
+import lr_grammar_types;
 import format_diagnostic_types;
 import frontend_diagnostic_types;
 import parser_table_types;

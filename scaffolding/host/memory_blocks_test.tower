@@ -1,0 +1,33 @@
+import tower;
+import .library.testing;
+import memory_blocks;
+import memory;
+
+// host/memory_blocks.tower on a system that has no 64 GB of addresses for the heap. Then all blocks
+// come from the C library, and nobody asks again.
+
+var word: u32 = 0;
+var asked: u32 = 0;
+export fn block_heap_state(): u32* { return &word; }
+export fn memory_region_reserve(bytes: usize): void* { asked++; return null; }
+export fn memory_region_use(place: void*, bytes: usize): bool { return false; }
+export fn memory_region_empty(place: void*, bytes: usize): bool { return false; }
+export fn memory_region_leave(place: void*, bytes: usize): void { assert(false, "There is no region"); }
+export fn memory_region_pause(): void { assert(false, "Nobody has to wait"); }
+
+test() {
+    var data = bits(u8*, compiler_runtime_allocate(10, 10));
+    assert(data != null && asked == 1, "A block without a heap");
+    for (var i: u8 = 0 .. 100) { data[i] = i; }
+    data = bits(u8*, compiler_runtime_reallocate(data, 100000, 10));
+    assert(data != null, "A larger one");
+    for (var i: u8 = 0 .. 100) { assert(data[i] == i, "Its bytes moved with it"); }
+    // The products are 16 and 2 more than the largest number of bytes.
+    assert(compiler_runtime_reallocate(data, maxof(usize) / 8 + 2, 16) == null, "No block is that large");
+    assert(data[99] == 99, "The block is still there");
+    assert(compiler_runtime_reallocate(data, 0, 10) == null, "A block of 0 bytes is none");
+    assert(compiler_runtime_allocate(0, 10) == null && compiler_runtime_allocate(maxof(usize) / 2 + 2, 2) == null, "Nor do these");
+    compiler_runtime_deallocate(compiler_runtime_allocate(1, 1));
+    compiler_runtime_deallocate(null);
+    assert(asked == 1, "The system was asked once");
+}

@@ -5,7 +5,9 @@ import driver_support;
 import driver_timing;
 import driver_platform;
 import driver_paths;
+import driver_types;
 import driver_linux_libraries;
+import driver_link_flags;
 import driver_link_input;
 import driver_mapped_file;
 import .backend.link_types;
@@ -30,7 +32,7 @@ struct DriverLink {
     timing: DriverTiming*;
     timings: bool;
     script_export_count: usize;
-    runpath: u8*; // Linux: a DT_RUNPATH such as $ORIGIN, or null.
+    runpath: ByteBuffer; // Linux: where the program looks for its libraries, with ':' in between
     program: ByteBuffer;
     runtime: ByteBuffer;
     alone: bool;         // see driver_runtime_alone
@@ -38,6 +40,7 @@ struct DriverLink {
     allowed: ByteBuffer;
     imports: ByteBuffer;
     exports: DriverArguments;
+    words: DriverArguments; // options for Tower's linker
     inputs: DriverArguments;
     system_inputs: DriverArguments;
     generated: vector(BackendLinkInput);
@@ -48,14 +51,12 @@ struct DriverLink {
 
 // Whether Tower links a program for this system itself. An SDK for macOS asks for another linker.
 fn driver_links_itself(target: u8*, linker: u8*, sysroot: u8*): bool {
+    if strstr(target, "wasm") == target { return linker[0] == 0 || driver_same(linker, "tower-wasm-ld"); }
     if strstr(target, "windows") != null { return linker[0] == 0 || driver_same(linker, "tower-pe-link"); }
     if strstr(target, "linux") != null { return linker[0] == 0 || driver_same(linker, "tower-elf-link"); }
     return strstr(target, "apple") != null && (driver_same(linker, "tower-macho-link") || (linker[0] == 0 && sysroot[0] == 0));
 }
-fn driver_link_uses_tower(link: DriverLink*): bool {
-    if link.wasm { return link.linker[0] == 0 || driver_same(link.linker, "tower-wasm-ld"); }
-    return driver_links_itself(link.target, link.linker, link.sysroot);
-}
+fn driver_link_uses_tower(link: DriverLink*): bool { return driver_links_itself(link.target, link.linker, link.sysroot); }
 
 fn driver_link_linux(link: DriverLink*): bool {
     return !link.wasm && !link.windows && strstr(link.target, "linux") != null && driver_link_uses_tower(link);
@@ -91,6 +92,7 @@ export fn driver_link_open(target: u8*, cc: u8*, linker: u8*, sysroot: u8*, outp
     link.timing = timing;
     link.timings = timings;
     driver_arguments_init(&link.exports);
+    driver_arguments_init(&link.words);
     driver_arguments_init(&link.inputs);
     driver_arguments_init(&link.system_inputs);
     link.ok = driver_text(&link.imports, "tower_print\ntower_trap\n");
@@ -107,7 +109,29 @@ export fn driver_link_export(link: DriverLink*, name: u8*): void {
 }
 
 export fn driver_link_input(link: DriverLink*, name: u8*): void {
-    driver_argument(&link.inputs, "", name);
+    var value = name;
+    var word = driver_link_uses_tower(link) ? driver_link_word(link.target, name, &value) : DriverLinkWord.File;
+    if word == DriverLinkWord.File { driver_argument(&link.inputs, "", name); }
+    if word == DriverLinkWord.Option { driver_argument(&link.words, "", value); }
+    if word == DriverLinkWord.Runpath { driver_link_look_in(link, value); }
+}
+// Where a program for Linux looks for its libraries, such as $ORIGIN, its own folder.
+fn driver_link_look_in(link: DriverLink*, folder: u8*): void {
+    link.ok &&= (link.runpath.length == 0 || driver_text(&link.runpath, ":")) && driver_text(&link.runpath, folder) && host_text_terminate(&link.runpath);
+}
+
+// Another linker gets every word as it is. These tell early which of them have to be files.
+fn driver_link_names_file(options: DriverOptions*, word: u8*): bool {
+    var value: u8*;
+    return driver_links_itself(options.target, options.linker, options.sysroot) ? driver_link_word(options.target, word, &value) == DriverLinkWord.File
+        : !driver_link_option(options.target, word);
+}
+fn driver_link_files_exist(options: DriverOptions*): bool {
+    for (var i: usize = 0 .. options.link_count) {
+        var word = options.links[i];
+        if driver_link_names_file(options, word) && !driver_platform_regular(word) { driver_error("Missing link input: ", word); return false; }
+    }
+    return true;
 }
 
 // Keep checked unit bytes owned by the internal linker. The generated
@@ -193,7 +217,7 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
                 else if driver_link_linux(link) {
                     driver_argument(args, "", "-pie"); driver_argument(args, "", "--dynamic-linker");
                     driver_argument(args, "", strstr(link.target, "aarch64") == link.target ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2");
-                    if link.runpath != null { driver_argument(args, "", "-rpath"); driver_argument(args, "", link.runpath); }
+                    if link.runpath.length != 0 { driver_argument(args, "", "-rpath"); driver_argument(args, "", link.runpath.data); }
                 } else {
                 driver_argument(args, "", "-arch"); driver_argument(args, "", strstr(link.target, "x86_64") == link.target ? "x86_64" : "arm64");
                 driver_argument(args, "", "-platform_version"); driver_argument(args, "", "macos");
@@ -227,6 +251,7 @@ fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
             driver_argument(args, "--sysroot=", link.sysroot);
         }
     }
+    foreach (var word in &link.words.values) { driver_argument(args, "", word); }
     foreach (var &input in &link.generated) {
         if !driver_same(input.name.data, link.program.data) { driver_argument(args, "", input.name.data); }
     }
@@ -254,7 +279,8 @@ fn driver_system_inputs(inputs: DriverArguments*, root: u8*, target: u8*, sysroo
     if strstr(target, "linux") == null { return inputs.ok; }
     if sysroot[0] == 0 { driver_argument(inputs, root, strstr(target, "aarch64") == target ? "/targets/glibc_aarch64.txt" : "/targets/glibc_x86_64.txt"); return inputs.ok; }
     var path: ByteBuffer = default; defer bytes_dispose(&path);
-    var names: u8*[4] = {"libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0"}; // the last two are empty since glibc 2.34
+    // In the order of that list, in which a program names them. Since glibc 2.34 only libc.so.6 and libm.so.6 have functions.
+    var names: u8*[5] = {"libc.so.6", "libdl.so.2", "libm.so.6", "libpthread.so.0", "librt.so.1"};
     foreach (var name in &names) {
         if driver_linux_has_library(target, sysroot, name, &path) { driver_argument(inputs, "", path.data); }
         else if name == names[0] { break; }
@@ -270,7 +296,7 @@ fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
     }
     var ok = link.ok;
     ok &&= link.exports.ok;
-    ok &&= link.inputs.ok;
+    ok &&= link.words.ok && link.inputs.ok;
     if !ok {
         driver_error("Unable to allocate link arguments", "");
         return false;
@@ -281,7 +307,7 @@ fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
         if !driver_link_generated_name(link, &link.program, "tower-input.o")
             || !driver_link_generated_name(link, &link.allowed, "tower-allowed.txt") { return false; }
     } else { if !driver_platform_temporary(&link.program) || !driver_platform_temporary(&link.allowed) { return false; } }
-    link.alone = driver_link_linux(link) && link.runpath == null;
+    link.alone = driver_link_linux(link) && link.runpath.length == 0 && link.words.values.length == 0;
     if !driver_link_runtime(link) { return false; }
     if internal {
         if !backend_link_input_store(&link.generated, link.program.data, data, length) {
@@ -380,10 +406,11 @@ export fn driver_link_close(link: DriverLink*): void {
     }
     if driver_link_uses_tower(link) { bytes_dispose(&link.program); bytes_dispose(&link.allowed); }
     else { driver_temporary_dispose(&link.program); driver_temporary_dispose(&link.allowed); }
-    bytes_dispose(&link.runtime); bytes_dispose(&link.without);
+    bytes_dispose(&link.runtime); bytes_dispose(&link.without); bytes_dispose(&link.runpath);
     backend_link_inputs_release(&link.generated); vector_dispose(&link.generated);
     bytes_dispose(&link.imports);
     driver_arguments_dispose(&link.exports);
+    driver_arguments_dispose(&link.words);
     driver_arguments_dispose(&link.inputs);
     driver_arguments_dispose(&link.system_inputs);
     free(link);

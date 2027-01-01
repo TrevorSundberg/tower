@@ -6,6 +6,7 @@ import driver_paths;
 import driver_prepare;
 import driver_linux_libraries;
 import driver_link;
+import driver_link_flags;
 import driver_link_input;
 import driver_mapped_file;
 import .backend.link_types;
@@ -77,19 +78,13 @@ fn driver_object_link_inputs(link: DriverObjectLink*): bool {
     if options.test_runtime != null && !driver_object_link_input(link, "", options.test_runtime) { return false; }
     var runpath: ByteBuffer = default; defer bytes_dispose(&runpath);
     for (var index: usize = 0; index < options.link_count; index++) {
-        var input = options.links[index];
-        if link.windows {
-            if text_starts_with(input, "/export:") || driver_same(input, "/manifest:no") { driver_object_link_word(link, input); continue; }
-        }
-        // What these bring is always there. On macOS every function of a program can be found by its name.
-        if driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread")
-            || (link.macos && text_starts_with(input, "-Wl,--export-dynamic")) { continue; }
-        if !link.windows && !link.macos {
-            if text_starts_with(input, "-Wl,-rpath,") || text_starts_with(input, "-Wl,-rpath=") {
-                if runpath.length != 0 && !driver_text(&runpath, ":") { return false; }
-                if !driver_text(&runpath, input + strlen("-Wl,-rpath,")) { return false; } continue;
-            }
-            if text_starts_with(input, "-Wl,--export-dynamic") { driver_object_link_word(link, input + strlen("-Wl,")); continue; }
+        var input = options.links[index]; var value: u8*;
+        var word = driver_link_word(options.target, input, &value);
+        if word == DriverLinkWord.Nothing { continue; }
+        if word == DriverLinkWord.Option { driver_object_link_word(link, value); continue; }
+        if word == DriverLinkWord.Runpath {
+            if runpath.length != 0 && !driver_text(&runpath, ":") || !driver_text(&runpath, value) { return false; }
+            continue;
         }
         if !driver_output_safe(input, options.output) || !driver_object_link_input(link, "", input) { return false; }
     }

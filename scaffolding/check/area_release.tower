@@ -14,11 +14,12 @@ import {tool_targets} from values;
 // What people get who download Tower, and the compilers that a check starts with. The compiler of
 // this tree compiles itself for all five systems, and it does that in the same way on every
 // computer. So each of them can make all the files, with the same bytes, and nobody needs a Mac
-// or an Arm processor for that. An ordinary check makes the compiler for Linux on Arm and runs it.
-// "check release" makes the others and the archives, with the same steps below release/.
+// or an Arm processor for that. "check release" makes them and the archives. An ordinary check makes
+// the compiler for Linux on Arm with the same steps and runs it. Parts that hardly run there are not
+// optimized then, which takes half of the time.
 //
-//     {build}/for/SYSTEM                tower and the modules below core, here for Linux on Arm
-//     {build}/release/for/SYSTEM        the same for the others, and check.exe for all
+//     {build}/for/linux-arm64           that compiler, the modules below core, and its folder in unpacked/tower
+//     {build}/release/for/SYSTEM        tower, the modules below core, and check.exe
 //     {build}/release/SYSTEM/tower      what somebody has who has unpacked the download
 //     {build}/release/first             SYSTEM.tar.gz: both programs with the language, for bootstrap/first.txt
 //     {build}/release/downloads         tower-SYSTEM.tar.gz, for Windows a .zip, and SHA256SUMS
@@ -32,15 +33,17 @@ struct ReleaseSystem {
     name: u8*;
     triple: u8*;
     platform: u8*;  // as Node calls it, for toolchain.json
-    often: bool;    // every check makes its compiler, and not only "check release"
+    often: bool;    // for every check, and not only for "check release"
 }
 
 fn area_release(check: Check*): void {
     release_tools(check);
+    var often: ReleaseSystem = {"linux-arm64", "aarch64-unknown-linux-gnu", "linux-arm64", true};
+    release_system(check, often);
     var systems: ReleaseSystem[5] = {
         {"windows-x64", "x86_64-pc-windows-msvc", "win-x64", false},
         {"linux-x64", "x86_64-unknown-linux-gnu", "linux-x64", false},
-        {"linux-arm64", "aarch64-unknown-linux-gnu", "linux-arm64", true},
+        {"linux-arm64", "aarch64-unknown-linux-gnu", "linux-arm64", false},
         {"macos-x64", "x86_64-apple-macos11", "darwin-x64", false},
         {"macos-arm64", "arm64-apple-macos11", "darwin-arm64", false}
     };
@@ -58,7 +61,7 @@ fn area_release(check: Check*): void {
 // The programs that make archives and look at them.
 fn release_tools(check: Check*): void {
     module_tests(check, "core/programs of every system", "tools/program_file_test.tower", "1 test passed");
-    tool(check, "core/pack", "tools/pack.tower");
+    fast_tool(check, "core/pack", "tools/pack.tower");
     tool(check, "core/pack-checks", "tests/pack_checks.tower");
     step(check, {name: "core/packing", run: "{build}/core/pack-checks{exe}", shows: "PASS packing", ..default});
     tool(check, "core/digests", "tools/digests.tower");
@@ -74,11 +77,13 @@ fn release_system(check: Check*, system: ReleaseSystem): void {
     set(check, "other", system.name);
     set(check, "asked", system.often ? "" : "release/");
     set(check, "to", "{asked}for/{other}");
+    set(check, "unpacked", system.often ? "{to}/unpacked/tower" : "release/{other}/tower");
     var llvm = joined("llvm-", system.name);
-    llvm_for(check, system.often ? llvm : joined("release/", llvm), system.name);
+    if value_of(check, llvm) == null { llvm_for(check, system.often ? llvm : joined("release/", llvm), system.name); }
     set(check, "other-llvm", value_of(check, llvm));
     set(check, "other-llvm-from", value_of(check, joined(llvm, "-from")));
-    build_for(check, "{to}/", system.triple);
+    build_in(check, {place: "{to}/", triple: system.triple,
+        plain: system.often ? "core/backend-native core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf" : null});
     var windows = target_system(check) == CheckSystem.Windows; var linux = target_system(check) == CheckSystem.Linux;
     set(check, "other-exe", windows ? ".exe" : "");
     // LLVM's library, and where the folder has it. Windows looks for it beside the program.
@@ -89,19 +94,19 @@ fn release_system(check: Check*, system: ReleaseSystem): void {
     system_libraries(check);
     compiler_libraries(check);
     compiler_program(check);
-    release_folder(check, system.platform);
+    release_folder(check, system);
     // With nothing but the folder and what the system has: in the emulator the C library of 2018.
     var place: RunPlace = linux ? {"{other}", "QEMU_LD_PREFIX={old-libc}", "{old-libc}"} : {null, windows ? "PATH={windows}/System32" : "PATH=/usr/bin", null};
     var runs = linux || span_equal(system.name, own_system(check));
     if runs { folder_runs(check, place); }
     if linux { system_tests(check, place); }
-    // What follows is only for those who ask, for all systems.
-    set(check, "to", "release/for/{other}");
+    if system.often { return; }
     check_program(check);
     if runs {
         step(check, {name: "{to}/check.exe starts", run: "{build}/{to}/check.exe do download",
             machine: place.machine, with: place.environment, reads: place.library, status: 2, shows: "Usage: do download FOLDER", ..default});
     }
+    if linux && !span_equal(system.name, own_system(check)) { people_use_it(check, place); }
     first_archive(check);
     download_archive(check);
 }
@@ -115,7 +120,7 @@ fn compiler_program(check: Check*): void {
     var line: TextBuilder = default; defer line.dispose();
     match system {
         CheckSystem.Windows => {
-            tool(check, "core/link", "tools/link_windows.tower");
+            fast_tool(check, "core/link", "tools/link_windows.tower");
             unit(check, "core/start", "host/start_windows.tower");
             line.text("{build}/core/link{exe} {build}/{to}/tower.exe /stack:8388608 {build}/{to}/core/start.o");
             foreach (var name in &linked.finds) { line.text(" /export:").text(name); }
@@ -176,13 +181,12 @@ fn llvm_libraries(check: Check*): u8* {
         _ => { return "{llvm-library} libc++.1.dylib libz.1.dylib libzstd.1.dylib libxml2.2.dylib libiconv.2.dylib liblzma.5.dylib"; }
     }
 }
-fn release_folder(check: Check*, platform: u8*): void {
+fn release_folder(check: Check*, system: ReleaseSystem): void {
     var windows = target_system(check) == CheckSystem.Windows;
-    toolchain_file(check, "{to}", platform, true);
+    toolchain_file(check, "{to}", system.platform, true);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{build}/core/pack{exe} {build}/release/{other}/tower tower{other-exe}= {build}/{to}/tower{other-exe}");
+    line.text("{build}/core/pack{exe} {build}/{unpacked} tower{other-exe}= {build}/{to}/tower{other-exe}");
     var libraries = llvm_libraries(check);
-    notices_for(check, "{to}/THIRD-PARTY-NOTICES.txt", libraries);
     var files = span_split(libraries, " ");
     foreach (var &name in &files) {
         line.text(windows ? " " : " lib/").text(name).text(windows ? "= {other-llvm}/bin/" : "= {other-llvm}/lib/").text(name);
@@ -191,16 +195,20 @@ fn release_folder(check: Check*, platform: u8*): void {
     if windows { line.text(" tower.cmd= {repo}/distribution/native/tower.cmd"); }
     line.text(" lib/version.txt= {repo}/distribution/VERSION lib/built-from.txt= {build}/{to}/built-from.txt LICENSE= {repo}/LICENSE");
     line.text(" toolchain.json= {build}/{to}/toolchain.json");
-    line.text(" THIRD-PARTY-NOTICES.txt= {build}/{to}/THIRD-PARTY-NOTICES.txt");
     language_folder(check, &line, "share/tower= {build}/compiler/share/tower", "");
-    line.text(" share/tower= {build}/compiler/tool-providers");
-    if dynamic_runtime(check, "{to}/reload") { line.text(" share/tower= {build}/{to}/reload"); }
-    step(check, {name: "{to}/folder", run: line_text(&line), makes: "release/{other}/tower", ..default});
-    notices_named(check, "release/{other}/tower/THIRD-PARTY-NOTICES.txt", "{build}/release/{other}/tower/share/tower");
+    // No ordinary step uses these three, so the folder of every check does without them.
+    if !system.often {
+        line.text(" share/tower= {build}/compiler/tool-providers");
+        if dynamic_runtime(check, "{to}/reload") { line.text(" share/tower= {build}/{to}/reload"); }
+        notices_for(check, "{to}/notices.txt", libraries);
+        line.text(" THIRD-PARTY-NOTICES.txt= {build}/{notices}");
+    }
+    step(check, {name: "{to}/folder", run: line_text(&line), makes: "{unpacked}", ..default});
+    if !system.often { notices_named(check, "{unpacked}/THIRD-PARTY-NOTICES.txt", "{build}/{unpacked}/share/tower"); }
     // No commit, no date and no path, so the same inputs give the same archive.
     step(check, {name: "{to}/built-from.txt", makes: "{to}/built-from.txt",
         run: "{check} do save {build}/{to}/built-from.txt {build}/core/digests{exe} 'LLVM {other-llvm-from}=' {build}/{to}/tower{other-exe}", ..default});
-    step(check, {name: "{to}/folder has every library", run: "{build}/core/needed-libraries{exe} {llvm}/bin/llvm-readobj{exe} {build}/release/{other}/tower",
+    step(check, {name: "{to}/folder has every library", run: "{build}/core/needed-libraries{exe} {llvm}/bin/llvm-readobj{exe} {build}/{unpacked}",
         shows: windows ? "Nothing is missing in 7 files" : target_system(check) == CheckSystem.Linux ? "Nothing is missing in 9 files" : "Nothing is missing in 8 files", ..default});
 }
 // Take the shared sources without the build computer's runtime. A computer without
@@ -212,9 +220,9 @@ fn language_folder(check: Check*, line: TextBuilder*, folder: u8*, below: u8*): 
 // Without LLVM or the runtime for dynamic imports. The first compiler only builds the next one.
 fn first_archive(check: Check*): void {
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{build}/core/pack{exe} {build}/release/first/{other}.tar.gz tower{other-exe}= {build}/release/{other}/tower/tower{other-exe} check.exe= {build}/{to}/check.exe");
+    line.text("{build}/core/pack{exe} {build}/release/first/{other}.tar.gz tower{other-exe}= {build}/{unpacked}/tower{other-exe} check.exe= {build}/{to}/check.exe");
     if target_system(check) == CheckSystem.Windows { line.text(" lib/kernel32.lib= {build}/compiler/share/tower/targets/kernel32.lib"); }
-    line.text(" LICENSE= {repo}/LICENSE LLVM-LICENSE.txt= {repo}/bootstrap/linux-x64/LLVM-LICENSE.txt");
+    line.text(" LICENSE= {repo}/LICENSE THIRD-PARTY-NOTICES.txt= {build}/{to}/notices.txt");
     language_folder(check, &line, "share= {build}/compiler/share", "tower/");
     step(check, {name: "release/first/{other}.tar.gz", run: line_text(&line), makes: "release/first/{other}.tar.gz", ..default});
 }
@@ -226,8 +234,9 @@ fn download_archive(check: Check*): void {
         memory: 2600, limit: 1200, ..default});
     set(check, "download", target_system(check) == CheckSystem.Windows ? "release/downloads/tower-{other}.zip" : "release/downloads/tower-{other}.tar.gz");
     // The number of a release exists only when it is published. publish.tower adds it.
-    step(check, {name: "{download}", run: "{build}/core/pack{exe} --best {build}/{download} tower= {build}/release/{other}/tower -lib/version.txt tower/{llvm-place}=gz {build}/{to}/llvm.gz",
+    step(check, {name: "{download}", run: "{build}/core/pack{exe} --best {build}/{download} tower= {build}/{unpacked} -lib/version.txt tower/{llvm-place}=gz {build}/{to}/llvm.gz",
         makes: "{download}", memory: 900, ..default});
+    if span_equal(value_of(check, "other"), own_system(check)) { real_download(check, "{build}/release/{other}/tower"); }
 }
 
 struct RunPlace {
@@ -237,9 +246,9 @@ struct RunPlace {
 }
 fn folder_runs(check: Check*, place: RunPlace): void {
     var reads: TextBuilder = default; defer reads.dispose();
-    reads.text("{build}/release/{other}/tower");
+    reads.text("{build}/{unpacked}");
     if place.library != null { reads.text(" ").text(place.library); }
-    set(check, "there", "{build}/release/{other}/tower/tower{other-exe}");
+    set(check, "there", "{build}/{unpacked}/tower{other-exe}");
     step(check, {name: "{to}/folder reports its version", run: "{there} --version",
         machine: place.machine, with: place.environment, reads: line_text(&reads), prints_file: "{repo}/distribution/VERSION", silent: true, ..default});
     step(check, {name: "{to}/folder runs a program", run: "{there} {scaffolding}/tests/driver_inputs/statement.tower --interpret",
@@ -247,10 +256,24 @@ fn folder_runs(check: Check*, place: RunPlace): void {
     // And without LLVM's code.
     step(check, {name: "{to}/folder runs a program with its own bytecode", run: "{there} {scaffolding}/tests/driver_inputs/statement.tower --interpret-fast --backend tower --no-optimize",
         machine: place.machine, with: place.environment, reads: line_text(&reads), prints: "42", ..default});
-    step(check, {name: "{to}/folder compiles a module", run: "{there} {build}/release/{other}/tower/share/tower/library/bytes.tower --library --emit object --jobs 1 -o {build}/{to}/bytes.o",
+    step(check, {name: "{to}/folder compiles a module", run: "{there} {build}/{unpacked}/share/tower/library/bytes.tower --library --emit object --jobs 1 -o {build}/{to}/bytes.o",
         machine: place.machine, with: place.environment, reads: line_text(&reads), makes: "{to}/bytes.o", ..default});
     // For its own system it makes the same code as the compiler here did.
     step(check, {name: "{to}/folder makes the same code", silent: true, run: "{check} do same {build}/{to}/bytes.o {build}/{to}/core/bytes.o", ..default});
+}
+// distribution/download_checks.tower uses the folder as its owner does, in the emulator with the C
+// library of 2018, as far as that can make a difference. On this computer's own system it uses the
+// folder in every way, see area_download.tower. The small machine has no room for a program with
+// `import dynamic`, which gets its own LLVM.
+fn people_use_it(check: Check*, place: RunPlace): void {
+    if translated_alone(check, value_of(check, "other")) {
+        left_out(check, "how people use the download for the other processor, because QEMU can't start the programs here that its compiler has made");
+        return;
+    }
+    system_program(check, "download-checks", "../distribution/download_checks.tower", "");
+    var use: DownloadUse = {name: "{to}/folder, {what} works", program: "{build}/{to}/download-checks", folder: "{build}/{unpacked}",
+        machine: place.machine, with: place.environment, library: place.library, ..default};
+    use_download(check, &use);
 }
 // Files and programs as both use them there, with the same C library. A machine gives a program only
 // the variables of its row, and these tests also ask for those that every user has.

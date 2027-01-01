@@ -85,7 +85,11 @@ fn entity_dense_pages(store: EntityStore*, kinds: Entity**, budgeted: bool): voi
         var descriptor = entity_owned_allocate_rows_result(Entity, &pool, null, 1, limit, &error);
         assert(error == WorkBudgetError.None && descriptor != null);
         var block = entity_owned_page(bits(u8*, descriptor));
-        assert(block != null && block.capacity == first.capacity * 16);
+        // As many rows as sixteen ordinary pages have, without those that would only reach into another 4 KB.
+        assert(block != null && block.capacity <= first.capacity * 16);
+        var bytes = compiler_buffer_allocation_size(block.allocation.capacity);
+        var all = bytes + (first.capacity * 16 - block.capacity) * block.stride;
+        assert(bytes <= all / 4096 * 4096 && bytes + block.stride > all / 4096 * 4096);
         entity_owned_free(Entity, descriptor);
         var small = entity_owned_allocate_rows_result(u8, &pool, null, 1, limit, &error);
         assert(error == WorkBudgetError.None && small != null);

@@ -26,8 +26,8 @@ fn area_language(check: Check*): void {
 }
 
 fn text_tests(check: Check*): void {
-    unit(check, "language/guarded-bytes", "tests/guarded_bytes_{os}.tower");
-    unit(check, "language/utf8", "tests/utf8_main.tower");
+    test_unit(check, "language/guarded-bytes", "tests/guarded_bytes_{os}.tower");
+    test_unit(check, "language/utf8", "tests/utf8_main.tower");
     program(check, "language/utf8", "language/utf8 language/guarded-bytes core/utf8 core/memory");
     step(check, {name: "language/UTF-8 against a second implementation", run: "{build}/language/utf8{exe}",
         shows: "Tower-written UTF-8: exhaustive scalars, malformed inputs and buffer boundaries passed.", ..default});
@@ -43,7 +43,7 @@ fn text_tests(check: Check*): void {
         "byte_abi_reallocate tower_reallocate byte_abi_deallocate tower_deallocate");
     native_tests(check, "language/bytes.tower", "tests/bytes.tower", 1, "core/bytes language/bytes-allocator");
 
-    unit(check, "language/lexer-table", "tests/lexer_table_main.tower");
+    test_unit(check, "language/lexer-table", "tests/lexer_table_main.tower");
     program(check, "language/lexer-table", "language/lexer-table {counted} core/bytes core/utf8 core/memory");
     step(check, {name: "language/lexer tables against direct simulation", run: "{build}/language/lexer-table{exe}",
         shows: "Tower automata: allocation failures and 150 random integer-symbol NFAs agree with direct simulation.", ..default});
@@ -54,7 +54,7 @@ fn text_tests(check: Check*): void {
 }
 
 fn entity_tests(check: Check*): void {
-    unit(check, "language/entity-store", "tests/entity_store_main.tower");
+    test_unit(check, "language/entity-store", "tests/entity_store_main.tower");
     program(check, "language/entity-store", "language/entity-store {counted} core/bytes core/utf8 core/memory");
     step(check, {name: "language/entity store", run: "{build}/language/entity-store{exe}",
         prints_file: "{scaffolding}/tests/entity_store_native.expected", ..default});
@@ -62,13 +62,13 @@ fn entity_tests(check: Check*): void {
         "--test-suffix _native_test.tower --test-oracle {scaffolding}/tests/entity_store_native.expected",
         1, "{counted}");
 
-    unit(check, "language/entity-mutations", "tests/entity_mutation_results_main.tower");
+    test_unit(check, "language/entity-mutations", "tests/entity_mutation_results_main.tower");
     program(check, "language/entity-mutations", "language/entity-mutations core/allocate-counted core/memory");
     step(check, {name: "language/entity mutations are undone when memory is refused", run: "{build}/language/entity-mutations{exe}",
         shows: "Typed entity mutation and allocation rollback passed.", ..default});
     native_tests(check, "language/entity_mutation_results.tower", "tests/entity_mutation_results.tower", 12, "core/allocate-counted");
 
-    unit(check, "language/row-pool", "tests/row_pool.tower");
+    test_unit(check, "language/row-pool", "tests/row_pool.tower");
     // Three jobs have to overlap, also on a computer with one processor.
     program(check, "language/row-pool", "language/row-pool workers/threads core/runtime");
     step(check, {name: "language/rows shared by several threads", run: "{build}/language/row-pool{exe}", prints: "3", threads: 3, ..default}); // threads at once
@@ -76,17 +76,18 @@ fn entity_tests(check: Check*): void {
 
 // One program with the tests of the parser, and what it prints about each part.
 fn parser_programs(check: Check*): void {
-    unit(check, "core/parser-live", "tests/syntax_live.tower");
-    unit(check, "core/parser-integration-checks", "tests/parser_integration.tower");
+    test_unit(check, "core/parser-live", "tests/syntax_live.tower");
+    test_unit(check, "core/parser-integration-checks", "tests/parser_integration.tower");
     archive(check, "core/parser-fixtures", "core/parser-live core/parser-integration-checks");
     set(check, "parser", "{counted} core/parser-fixtures core/frontend-checks core/evaluation-checks");
-    unit(check, "language/parser-main", "tests/parser_tests_main.tower");
-    unit(check, "language/storage-cases", "tests/storage_cases.tower");
-    set(check, "suites", "language/parser-main language/storage-cases");
-    var units: u8*[8] = {"format_suite", "syntax_nodes", "syntax_reader", "syntax_validation", "regex_test", "syntax_lexer", "lr_grammar", "lr_analysis"};
+    test_unit(check, "language/parser-main", "tests/parser_tests_main.tower");
+    test_unit(check, "language/storage-cases", "tests/storage_cases.tower");
+    unit(check, "language/lr_analysis", "tests/lr_analysis.tower");
+    set(check, "suites", "language/parser-main language/storage-cases language/lr_analysis");
+    var units: u8*[7] = {"format_suite", "syntax_nodes", "syntax_reader", "syntax_validation", "regex_test", "syntax_lexer", "lr_grammar"};
     foreach (var name in &units) {
         set(check, "suite", name);
-        unit(check, "language/{suite}", "tests/{suite}.tower");
+        test_unit(check, "language/{suite}", "tests/{suite}.tower");
         set(check, "suites", "{suites} language/{suite}");
     }
     program(check, "language/parser-tests", "{suites} {parser} core/memory");
@@ -115,10 +116,13 @@ fn parser_step(check: Check*, name: u8*, options: u8*, shows: u8*): void {
 // The same tests as test blocks, with those of all files that FILE.tower leads to.
 struct ParserTests { file: u8*; count: u32; }
 fn parser_tests(check: Check*): void {
-    var tests: ParserTests[10] = {{"format_suite", 29}, {"syntax_nodes", 4}, {"parser_structure_reuse", 13}, {"syntax_reader", 19},
+    var tests: ParserTests[9] = {{"format_suite", 29}, {"syntax_nodes", 4}, {"syntax_reader", 19},
         {"syntax_live_replacements", 7}, {"syntax_validation", 11}, {"syntax_emission", 9}, {"regex", 12},
         {"syntax_lexer", 4}, {"lr_grammar", 9}};
     foreach (var &entry in &tests) { parser_test(check, entry.file, entry.count, "{parser}"); }
+    // It is large and computes little, see test_unit.
+    native_test_rows(check, {name: "language/parser_structure_reuse.tower", folder: "{build}/language/inputs", ..default},
+        "tests/parser_structure_reuse.tower", "--no-optimize", 13, "{parser}");
     // It calls the tests of the grammars, but only as a function.
     parser_test(check, "lr_analysis", 29, "language/lr_grammar {parser}");
     parser_test(check, "syntax_live_attributes_test", 6, "{parser}");
@@ -130,6 +134,10 @@ fn parser_tests(check: Check*): void {
     native_test_rows(check, {name: "language/read_ahead_language.tower", with: "TOWER_LANGUAGE_ROOT={scaffolding}",
         reads: "{scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower", ..default},
         "tests/read_ahead_language.tower", "", 6, "{parser}");
+    // What the text that a page runs leaves out of a program.
+    native_test_rows(check, {name: "language/reached_functions.tower", with: "TOWER_LANGUAGE_ROOT={scaffolding}",
+        reads: "{scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower", ..default},
+        "tests/reached_functions.tower", "", 8, "{parser}");
     native_test_rows(check, {name: "language/backend_execution_index_test.tower", with: "TOWER_EXECUTION_INDEX_ROOT={scaffolding}",
         reads: "{scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower {scaffolding}/tests/backend_execution_roots.tower", ..default},
         "tests/backend_execution_index_test.tower", "", 1, "{parser}");
@@ -142,7 +150,7 @@ fn parser_test(check: Check*, file: u8*, count: u32, parts: u8*): void {
 // One program with the tests that need the whole frontend: who owns memory and when it is given
 // back, the worlds of sessions and of the editor, bodies that several threads check.
 fn frontend_programs(check: Check*): void {
-    unit(check, "language/frontend-main", "tests/frontend_main.tower");
+    test_unit(check, "language/frontend-main", "tests/frontend_main.tower");
     program(check, "language/frontend-tests", "language/frontend-main {counted} core/parser-fixtures core/frontend-checks core/evaluation-checks {posix} core/files-read core/memory");
     set(check, "frontend-tests", "{build}/language/frontend-tests{exe}");
     reading_step(check, {name: "language/all tests of the frontend but bodies", run: "{frontend-tests} {scaffolding} without-bodies", shows: "frontend: syntax_lexer_tests", ..default});

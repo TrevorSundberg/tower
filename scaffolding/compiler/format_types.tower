@@ -51,6 +51,7 @@ struct FormatStageLiteral { declaration: void*; text: u8*; length: usize; header
 struct FormatEngine {
     stage_literals: FormatStageLiteral*;
     stage_count: usize;
+    reached: u8*; // By the index of each function. Zero leaves it out of the program's text.
     result: FormatResult*;
     syntax_kind: void*;
     foundation_kind: void*;

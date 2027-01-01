@@ -904,16 +904,6 @@ fn sem_lift_self_reference(c: SemanticContext*, initial: void*, declaration: voi
     return false;
 }
 
-// Library validation sees the first remaining module instruction.
-// It can be a temporary, even for a discarded call or an if guard.
-fn sem_lift_statement_span(c: SemanticContext*, block: void*, begin: usize, source: void*): void {
-    if block != c.program.root { return; }
-    var owner = sem_get(block);
-    if begin < owner.items.length && owner.items.data[begin] != source {
-        sem_lift_span(owner.items.data[begin], source);
-    }
-}
-
 fn sem_lift_block(c: SemanticContext*, block: void*): void {
     if !sem_ok(c) { return; }
     var value = sem_get(block);
@@ -924,6 +914,10 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
         if !sem_push_checked(c, source, value.items.data[index]) { return; }
     }
     value.items.length = 0;
+    var outer = c.lifted_block;
+    var outer_at = c.lifted_at;
+    c.lifted_block = block;
+    defer { c.lifted_block = outer; c.lifted_at = outer_at; }
     index = 0;
     loop {
         if index == source.length {
@@ -937,11 +931,11 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
             if !sem_ok(c) { return; }
             continue;
         }
+        c.lifted_at = statement.start;
         var begin = value.items.length;
         if statement.kind == SurfaceDiscard {
             sem_lift_value(c, block, statement.value);
             if !sem_ok(c) { return; }
-            sem_lift_statement_span(c, block, begin, n);
             statement.kind = KBlock;
             statement.value = null;
             continue;
@@ -1000,7 +994,6 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
         if assignment && semantic_aggregate(&sem_get(statement.target).type) {
             sem_lift_initialization(c, block, statement.target, statement.value);
             if !sem_ok(c) { return; }
-            sem_lift_statement_span(c, block, begin, n);
             statement.kind = KBlock;
             statement.target = null;
             statement.value = null;
@@ -1048,7 +1041,6 @@ fn sem_lift_block(c: SemanticContext*, block: void*): void {
             sem_lift_append(c, block, n);
             if !sem_ok(c) { return; }
         }
-        sem_lift_statement_span(c, block, begin, n);
         if known != null && known.evaluation != null { known.end = value.items.length; }
         if declaration { sem_capture_range(c, n, block, begin); }
     }

@@ -32,7 +32,7 @@ struct Site { check: Check*; used: UsedFiles*; }
 fn area_site(check: Check*): void {
     var site: Site = {check: check, used: files_of(check)};
     site_packages(check);
-    tool(check, "site-parts/packager", "tools/package_playground_assets.tower");
+    fast_tool(check, "site-parts/packager", "tools/package_playground_assets.tower");
     site_pages(&site);
     editable_compiler(&site);
     // All of the scripts together, as "npm run build" starts them, with small texts instead of
@@ -93,7 +93,7 @@ fn site_pages(site: Site*): void {
 // Somebody can change the compiler in the page and build it there again.
 fn editable_compiler(site: Site*): void {
     var check = site.check;
-    tool(check, "site-parts/project-packager", "tools/package_editable_compiler.tower");
+    fast_tool(check, "site-parts/project-packager", "tools/package_editable_compiler.tower");
     var reads: TextBuilder = default; defer reads.dispose();
     reads.text("{scaffolding}/compiler {scaffolding}/host {scaffolding}/backend {scaffolding}/library {scaffolding}/stronghold");
     reads.text(" {scaffolding}/bedrock.tower {scaffolding}/foundation.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower {scaffolding}/tower.tower");

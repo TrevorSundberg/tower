@@ -1,0 +1,13 @@
+import tower;
+import dynamic number;
+
+extern fn usleep(microseconds: u32): i32;
+
+// Prints the number of the module, and the next one as soon as somebody has edited the module.
+var last = 0;
+while last != 42 {
+    var now = number.number();
+    if now != last { print(now); }
+    last = now;
+    usleep(20000);
+}

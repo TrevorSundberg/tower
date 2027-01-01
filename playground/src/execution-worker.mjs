@@ -6,7 +6,7 @@ import { executeWasm } from './llvm-host.mjs';
 import {compiledDisplay, linkOpcodeGuest, opcodeHostFile, openOpcodeGuest} from './native-opcode-guest.mjs';
 import {fetchBytes} from './fetch-bytes.mjs';
 import {resolveShaderAssets, requireTowerShaderSources} from './shader-assets.mjs';
-import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
+import {graphicsEntry, graphicsModules, openGraphics} from './graphics-imports.mjs';
 import { executionSpanProjection, originalDiagnostic, projectExecutionTrace } from './foundation-source.mjs';
 import { getTower, getCanonicalTower, getCompiler, warmCompiler, useCompiler } from './compiler-runtime.mjs';
 import {liveComputeProject, projectDiagnostic} from './projects.mjs';
@@ -134,7 +134,7 @@ async function repairInput(event) {
 
 async function receive(event) {
   if (event.data.command === 'repairInput') return repairInput(event);
-  const {command, id, source, foundation, bedrock, backend, stdin, testMode, testSuffix, pointerBytes=4, inputs={}, files, drive=[], builtins={}, entry='input.tower', bytecode, optimize=true, comments=true, compiler, library='.tower'} = event.data;
+  const {command, id, source, foundation, bedrock, backend, stdin, testMode, testSuffix, pointerBytes=4, inputs={}, files, drive=[], builtins={}, entry='input.tower', bytecode, optimize=true, comments=true, compiler, library='.tower', modules} = event.data;
   if (command === 'closeCompute') {
     try { await closeCompute(); postMessage({closedCompute:true}); }
     catch (error) { postMessage({closedCompute:true,error:error.message}); }
@@ -270,12 +270,18 @@ async function receive(event) {
       timings.load = frontend.loadMs; timings.loadCached = frontend.cached;
       let at = performance.now();
       tower.mountFiles(drive);
-      handle = testMode ? tower.compileTests({pointerBytes, suffix:testSuffix}) : tower.compile(files?.[0]?.text ?? source,{pointerBytes});
-      const graphics = !testMode && tower.dependencies().some(path => path.endsWith('/library/graphics/gpu.tower'));
-      const stageArtifacts = graphics && tower.dependencies().some(path => path.endsWith('/library/graphics/stage_artifact.tower'));
+      // A program that draws gets a root with the browser's provider. The page has parsed this revision and knows its
+      // modules. Without that answer the program compiles once more, to find them.
+      let drawing = testMode ? undefined : graphicsModules(modules);
+      if (!drawing) {
+        handle = testMode ? tower.compileTests({pointerBytes, suffix:testSuffix}) : tower.compile(files?.[0]?.text ?? source,{pointerBytes});
+        if (!testMode) drawing = graphicsModules(tower.dependencies());
+      }
+      const graphics = !!drawing, stageArtifacts = drawing?.stageArtifacts;
       if (graphics) {
         const root = graphicsEntry(drive, entry, stageArtifacts);
-        tower.destroyExecution(handle); handle = undefined;
+        if (handle) tower.destroyExecution(handle);
+        handle = undefined;
         tower.configureModules({entry:root.path});
         handle = tower.compile(root.text, {pointerBytes});
       }
@@ -286,7 +292,7 @@ async function receive(event) {
       if (!testMode) {
         at = performance.now();
         if (!comments) tower.stripComments(handle);
-        formatted = stageArtifacts ? tower.webgpuFoundation(handle) : tower.foundation(handle,!!temporal);
+        formatted = stageArtifacts || graphics && tower.exports.tw_exec_webgpu_foundation ? tower.webgpuFoundation(handle) : tower.foundation(handle,!!temporal);
         if (stageArtifacts && backend === 'interpreter') {
           tower.destroyExecution(handle); handle = undefined;
           ({tower} = await getCanonicalTower());

@@ -43,6 +43,12 @@ function translate(table, index) {
   return table[index];
 }
 
+// What a program with these modules needs beside its own, or nothing if it doesn't draw.
+export function graphicsModules(modules) {
+  const uses = name => modules.some(path => path.endsWith('/library/graphics/' + name));
+  return modules && uses('gpu.tower') ? {stageArtifacts:uses('stage_artifact.tower')} : undefined;
+}
+
 export function graphicsEntry(files, entry, stageArtifacts = false) {
   // A separate root preserves the path and offsets of every editable module.
   let path = 'browser_entry.tower';

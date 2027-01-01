@@ -89,7 +89,9 @@ The [complete check](check.md) tests what Tower has on the system that it runs o
 | --- | --- | --- |
 | Linux, macOS | The system's own window, sound and message box | The library has none for them yet. The tests get some that need no display. |
 | macOS | Drawing on the graphics card | The library draws with Vulkan, and macOS has none. The tests draw with SwiftShader. |
+| macOS on Intel | Programs that compile their own modules again while they run | The runtime for that exists for Apple silicon only. |
 | macOS, Linux on Arm | Shaders for Direct3D 12 | Microsoft has its compiler only for Windows and for Linux on x64. |
+| Linux | How people use the native download for the other processor (`check release`) | QEMU translates a single program there, and `tower --run` starts the one that it has just made. Windows, a Mac and a computer with that processor test it. |
 
 Programs for Direct3D 12 run only on Windows, and those for macOS only on a Mac. Every other system compiles and links
 them.

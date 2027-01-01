@@ -1546,9 +1546,6 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
         var ordinary = b.execution_profile == BackendExecutionProfile.Ordinary;
         // Stronghold certifies executable statements, never their static bytes.
         var source_storage = ordinary && !b.stronghold_symbols;
-        // An aggregate's initialization temporaries carry no span of their
-        // own. Report them at the declaration they initialize.
-        var declared: FoundationNode* = null;
         foreach(var & item in &program.items) {
             var n = sem_get(*item);
             if ordinary && (n.staged_initializer || source_storage && n.static_initializer) {
@@ -1557,11 +1554,10 @@ fn backend_lower_program(b: Backend*, root: void*, functions: void**, count: usi
             }
             if n.kind == KFunction || n.kind == KType || backend_reload_module(b) { continue; }
             if !source_storage || !backend_static_declaration(n) {
-                b.source_offset = n.start == n.end && declared != null ? declared.start : n.start;
+                b.source_offset = n.start;
                 backend_fail(b, "Library source cannot contain top-level executable statements; a module variable needs an initializer that compile-time evaluation can produce");
                 return false;
             }
-            if n.start != n.end { declared = n; }
         }
         b.library_storage = source_storage;
     }

@@ -3,6 +3,7 @@ import syntax_emission_types;
 import tower;
 import lr_types;
 import lr_grammar;
+import lr_grammar_types;
 import lr_tree;
 import parser_nodes;
 import regex_lowering;

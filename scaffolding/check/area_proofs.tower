@@ -60,7 +60,8 @@ fn rules_of_program(check: Check*, rules: u8*, name: u8*): void {
 // The checker of what Lean exports, and the numbers of any size that it computes with.
 fn lean_checker(check: Check*): void {
     set(check, "export", "{scaffolding}/tests/lean_identity.ndjson");
-    tool(check, "proofs/lean-reader", "tests/lean_reader.tower");
+    // Its deepest terms need more than the stack of a thread when its code is not optimized.
+    fast_tool(check, "proofs/lean-reader", "tests/lean_reader.tower");
     step(check, {name: "proofs/checker of Lean's exports", run: "{build}/proofs/lean-reader{exe} {export}",
         shows: "The checker of Lean's proofs passed its tests", threads: 4, ..default});
     tool(check, "proofs/check-lean", "tools/check_lean.tower");

@@ -31,13 +31,26 @@ import used_files;
 // ends with a slash. The compiler of this tree makes them, on any computer, and so they are the
 // same on all. In a list, a name means the part in that place. build_here ends it.
 // area_release.tower links them.
-fn build_for(check: Check*, place: u8*, triple: u8*): void {
-    set(check, "unit-place", place);
-    set(check, "triple", triple);
+struct BuildPlace {
+    place: u8*;
+    triple: u8*;
+    plain: u8*;     // units that are not optimized, because they hardly have to run there
 }
-fn build_here(check: Check*): void { build_for(check, "", "{own-triple}"); }
-struct BuildPlace { place: u8*; triple: u8*; }
-fn place_now(check: Check*): BuildPlace { return {place: value_of(check, "unit-place") ?? "", triple: value_of(check, "triple")}; }
+fn build_in(check: Check*, place: BuildPlace): void {
+    set(check, "unit-place", place.place);
+    set(check, "triple", place.triple);
+    set(check, "unit-plain", place.plain ?? "");
+}
+fn build_here(check: Check*): void { build_in(check, {place: "", triple: "{own-triple}", ..default}); }
+fn place_now(check: Check*): BuildPlace {
+    return {place: value_of(check, "unit-place") ?? "", triple: value_of(check, "triple"), plain: value_of(check, "unit-plain") ?? ""};
+}
+// Whether the list `words` has `name`.
+fn in_words(words: u8*, name: u8*): bool {
+    var parts = span_split(words, " ");
+    foreach (var &part in &parts) { if span_equal(*part, name) { return true; } }
+    return false;
+}
 fn is_elsewhere(check: Check*): bool { return place_now(check).place[0] != 0; }
 fn placed(check: Check*, name: u8*): u8* {
     if !is_elsewhere(check) { return name; }
@@ -67,11 +80,11 @@ fn module_unit(check: Check*, unit: BuildPart): void {
         compile_unit(check, unit, "object", "{unit}.o");
         return;
     }
-    compile_unit(check, unit, unit.runtime ? "llvm" : "llvm-optimized", "{unit}.unbound.ll");
+    compile_unit(check, unit, unit.runtime || unit.plain ? "llvm" : "llvm-optimized", "{unit}.unbound.ll");
     bind_unit(check, unit.names);
     var line: TextBuilder = default; defer line.dispose();
     // With -target alone, Clang adds the version of an installed Visual C++ to the triple.
-    line.text("{clang} -target {triple} -Xclang -triple -Xclang {triple} -O2");
+    line.text("{clang} -target {triple} -Xclang -triple -Xclang {triple} ").text(unit.plain ? "-O0" : "-O2");
     // Without this, Clang writes the time into an object for Windows.
     if span_contains(value_of(check, "triple"), "windows") { line.text(" -mno-incremental-linker-compatible"); }
     // Without this, Clang calls functions of libgcc for atomic operations.
@@ -89,7 +102,8 @@ fn compile_unit(check: Check*, unit: BuildPart, emit: u8*, file: u8*): void {
     line.text(" --emit ").text(emit);
     line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
     line.text(" -o {build}/{unit-file} --depfile {build}/{unit-file}.d");
-    if unit.plain && span_equal(emit, "object") { line.text(" --no-optimize"); }
+    var here = place_now(check);
+    if (unit.plain || in_words(here.plain, unit.name + text_length(here.place))) && span_equal(emit, "object") { line.text(" --no-optimize"); }
     if unit.text { set(check, "raw-text", raw_text(unit)); line.text(" --raw-ir {build}/{raw-text}"); }
     step(check, {name: "{unit-file}", run: line_text(&line), makes: unit.text ? "{unit-file} {raw-text}" : "{unit-file}",
         depfile: "{build}/{unit-file}.d", memory: 900, ..default});
@@ -142,7 +156,7 @@ fn binder(check: Check*): void {
         unit(check, "core/runtime-bind", "host/runtime_bind.tower");
         program(check, "core/runtime-bind", "core/runtime-bind llvm");
     }
-    build_for(check, before.place, before.triple);
+    build_in(check, before);
 }
 
 // Modules as {build}/NAME.a. A program gets only those of them that it needs.
@@ -208,7 +222,8 @@ fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*)
 // Clang knows where the runtimes of LLVM's checkers are and what they need. On Windows they
 // come with the static Visual C++ runtime. With the other one, that of LLVM 19 cannot start
 // here: it does not know an instruction in Windows' own functions. Linux may have no linker, no
-// start files and no libc.so, so there everything comes from the downloads.
+// start files and no libc.so, so there everything comes from the downloads. A Mac without Xcode
+// has no linker either, and no list of its functions.
 fn link_with_clang(check: Check*, linked: LinkedParts*, line: TextBuilder*): void {
     line.text("{clang} -target {triple}");
     if linked.sanitizer != null { line.text(" -fsanitize=").text(linked.sanitizer); }
@@ -216,6 +231,7 @@ fn link_with_clang(check: Check*, linked: LinkedParts*, line: TextBuilder*): voi
         set(check, "libc", check.arm64 ? "{linux-libc}/arm64/lib" : "{linux-libc}/x64/lib");
         line.text(" -fuse-ld=lld -nostdlib {libc}/Scrt1.o {libc}/crti.o {libc}/crtbeginS.o");
     }
+    if check.system == CheckSystem.MacOS { line.text(" -fuse-ld=lld -L{scaffolding}/targets"); }
     linked_files(linked, line);
     match check.system {
         CheckSystem.Windows => {
@@ -243,7 +259,7 @@ fn windows_linker(check: Check*): void {
     set(check, "triple", "{own-triple}");
     unit(check, "core/start", "host/start_windows.tower");
     set(check, "triple", target);
-    tool(check, "core/link", "tools/link_windows.tower");
+    fast_tool(check, "core/link", "tools/link_windows.tower");
 }
 
 // LLVM's library for Tower's linker, which gets the text `before` in front of every word. On
@@ -269,13 +285,16 @@ fn module_tests(check: Check*, name: u8*, file: u8*, shows: u8*): void {
 
 // A program without a window and without the C library, as {build}/NAME{exe}. The statements
 // outside of functions are its start, and host/tool_targets.tower gives it files, threads and
-// processes.
-fn tool(check: Check*, name: u8*, source: u8*): void {
+// processes. Only the check uses it, so its machine code is not optimized, see test_unit.
+fn tool(check: Check*, name: u8*, source: u8*): void { built_tool(check, name, source, " --no-optimize"); }
+// The same, optimized, for a program that computes for longer than its compilation takes.
+fn fast_tool(check: Check*, name: u8*, source: u8*): void { built_tool(check, name, source, ""); }
+fn built_tool(check: Check*, name: u8*, source: u8*, options: u8*): void {
     set(check, "tool", name);
     set(check, "tool-source", source);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{first} {scaffolding}/{tool-source} -o {build}/{tool}{exe} --foundation {scaffolding}/foundation.tower");
-    line.text(" --providers {scaffolding}/host/{tool-targets}.tower --cc {clang} --depfile {build}/{tool}.d");
+    line.text(options).text(" --providers {scaffolding}/host/{tool-targets}.tower --cc {clang} --depfile {build}/{tool}.d");
     if check.system == CheckSystem.Windows { line.text(" --link {first-folder}/lib/kernel32.lib"); }
     step(check, {name: "{tool} (program)", run: line_text(&line), makes: "{tool}{exe}", depfile: "{build}/{tool}.d", ..default});
 }
@@ -412,7 +431,9 @@ fn checked_parts(check: Check*, step: u8*, parts: u8*): u8* {
     }
     return check_copy(out.span());
 }
-fn checked_part(check: Check*, step: u8*, part: BuildPart): u8* {
+fn checked_part(check: Check*, step: u8*, found: BuildPart): u8* {
+    // The checkers watch the C library's allocator, and don't know the blocks of the compiler's own.
+    var part = span_equal(found.name, "core/allocate") ? *part_of(check, step, "core/allocate-plain") : found;
     set(check, "plain", part.name);
     var name = filled(check, step, "{checked}/{plain}");
     if has_part(check, name) { return name; }

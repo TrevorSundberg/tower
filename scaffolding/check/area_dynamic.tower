@@ -1,4 +1,5 @@
 import tower;
+import area_compiler;
 import build;
 import steps;
 
@@ -6,14 +7,19 @@ import steps;
 // these modules beside the program, the LLVM that compiles it, and all that this one needs.
 
 fn area_dynamic(check: Check*): void {
-    // The same modules once as they are, and once compiled into the program for good.
+    // The same modules once compiled into the program for good, and once as they are.
+    step(check, {name: "dynamic/static-example (program)", makes: "dynamic/static-example{exe}", depfile: "{build}/dynamic/static-example.d",
+        run: "{tower} {scaffolding}/examples/script_import/static_host.tower -o {build}/dynamic/static-example{exe} --depfile {build}/dynamic/static-example.d", ..default});
+    step(check, {name: "dynamic/static example", run: "{build}/dynamic/static-example{exe}", prints: "42", ..default});
+    macos_module(check);
+    if !has_reload_runtime(check) {
+        left_out(check, "programs that compile their own modules again while they run, because Intel Macs have no runtime for that yet");
+        return;
+    }
     installed(check, "example", "{scaffolding}/examples/script_import/host.tower");
     // Windows would also look for a missing file in PATH.
     step(check, {name: "dynamic/example", run: "{build}/dynamic/example/program{exe}", reads: "{build}/dynamic/example", input: "P0\nQ0\n",
         with: "TOWER_DYNAMIC=quiet PATH=/dev/null", prints: "42\n44", ..default});
-    step(check, {name: "dynamic/static-example (program)", makes: "dynamic/static-example{exe}", depfile: "{build}/dynamic/static-example.d",
-        run: "{tower} {scaffolding}/examples/script_import/static_host.tower -o {build}/dynamic/static-example{exe} --depfile {build}/dynamic/static-example.d", ..default});
-    step(check, {name: "dynamic/static example", run: "{build}/dynamic/static-example{exe}", prints: "42", ..default});
     installed(check, "editable", "{scaffolding}/examples/editable_program/main.tower");
     step(check, {name: "dynamic/editable program", run: "{build}/dynamic/editable/program{exe}", reads: "{build}/dynamic/editable",
         prints: "1\n20\n4\n99", ..default});
@@ -21,7 +27,6 @@ fn area_dynamic(check: Check*): void {
     step(check, {name: "dynamic/script meter", run: "{build}/dynamic/meter/program{exe}", reads: "{build}/dynamic/meter", prints: "22", ..default});
     reloads(check);
     packages(check);
-    macos_module(check);
 }
 // {build}/dynamic/NAME is the folder that the compiler fills.
 fn installed(check: Check*, name: u8*, source: u8*): void {
@@ -71,7 +76,7 @@ fn macos_module(check: Check*): void {
         run: "{tower} {scaffolding}/tests/dynamic_macos_module.tower --library --target arm64-apple-macos11 -o {build}/dynamic/macos-module.o --depfile {build}/dynamic/macos-module.d", ..default});
     step(check, {name: "dynamic/macos-link source", makes: "dynamic/macos-link.tower",
         run: "{check} do write {build}/dynamic/macos-link.tower '{driver} import host.driver_execution; import tests.dynamic_macos_link;'", ..default});
-    unit(check, "dynamic/macos-link", "{build}/dynamic/macos-link.tower");
+    test_unit(check, "dynamic/macos-link", "{build}/dynamic/macos-link.tower");
     program(check, "dynamic/macos-link", "dynamic/macos-link {posix} core/compiler core/interpreter core/memory core/threads");
     step(check, {name: "dynamic/macos-module.dylib", makes: "dynamic/macos-module.dylib", shows: "Tower macOS reload dylib checked",
         run: "{build}/dynamic/macos-link{exe} {build}/dynamic/macos-module.o {build}/dynamic/macos-module.dylib dynamic_macos_score", ..default});

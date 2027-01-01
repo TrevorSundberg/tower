@@ -1,0 +1,53 @@
+import tower;
+import .library.bytes;
+import .library.bytes_types;
+import .library.child_process;
+import .library.file_system;
+import .library.file_tree;
+import .library.program;
+import .library.utf8;
+
+// console-checks COMPILER FOLDER shows what a console of Windows shows when the compiler writes into
+// it: the output of an interpreted program, and a message with the name of its file. The console is
+// a buffer of its own that is on no screen.
+extern fn CreateConsoleScreenBuffer(access: u32, share: u32, security: void*, kind: u32, data: void*): void*;
+extern fn ReadConsoleOutputCharacterW(console: void*, text: u16*, count: u32, place: u32, received: u32*): i32;
+extern fn GetStdHandle(stream: u32): void*;
+extern fn SetStdHandle(stream: u32, file: void*): i32;
+var ConsoleReadWrite: u32 = 3221225472;
+var ConsoleOutput: u32 = 4294967285;
+var ConsoleErrors: u32 = 4294967284;
+
+var ConsoleSource: u8* = "import tower;\nimport library.platform;\nfn part(of: i32): i32 { return 1 / of; }\nplatform_write(1, \"Grüße Ω\\n\", 11);\nprint(part(0));\n";
+
+fn console_checks(): i32 {
+    var compiler: ByteBuffer = default; var folder: ByteBuffer = default; var path: ByteBuffer = default;
+    defer { bytes_dispose(&compiler); bytes_dispose(&folder); bytes_dispose(&path); }
+    if !program_argument(0, &compiler) || !program_argument(1, &folder) { program_print("Usage: console-checks COMPILER FOLDER"); return 2; }
+    var length: usize = 0; while ConsoleSource[length] != 0 { length++; }
+    if directory_create(folder.data) != 0 || !path_join(&path, folder.data, "größe.tower") || file_write_atomic(path.data, ConsoleSource, length) != 0 {
+        program_print("Cannot write the program"); return 1;
+    }
+    var console = CreateConsoleScreenBuffer(ConsoleReadWrite, 3, null, 1, null);
+    if bits(i64, console) == -1 { program_print("This program has no console"); return 1; }
+    var output = GetStdHandle(ConsoleOutput); var errors = GetStdHandle(ConsoleErrors);
+    SetStdHandle(ConsoleOutput, console); SetStdHandle(ConsoleErrors, console);
+    var arguments: u8*[6] = {compiler.data, "--interpret", path.data, "--jobs", "1", null};
+    var compile: ChildProcess;
+    var ended = process_open(&compile, &arguments[0], null) && process_wait(&compile);
+    SetStdHandle(ConsoleOutput, output); SetStdHandle(ConsoleErrors, errors);
+    var cells: u16[4000]; var count: u32 = 0;
+    if !ended || ReadConsoleOutputCharacterW(console, &cells[0], convert(u32, countof(cells)), 0, &count) == 0 { program_print("Nothing can be read"); return 1; }
+    // A line goes on in the next row if it is too long. Behind its end are blanks.
+    var text: ByteBuffer = default; defer bytes_dispose(&text); var blanks = 0;
+    for (var i: u32 = 0; i < count; i++) {
+        if cells[i] == b' ' { blanks++; continue; }
+        if blanks > 1 { bytes_push(&text, b'\n'); } else if blanks == 1 { bytes_push(&text, b' '); }
+        blanks = 0;
+        utf8_append(&text, convert(u32, cells[i]));
+    }
+    bytes_push(&text, 0);
+    program_print(text.data);
+    return compile.status == 1 ? 0 : 1;
+}
+program_exit(console_checks());

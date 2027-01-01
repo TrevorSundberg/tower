@@ -230,6 +230,10 @@ struct SemanticContext {
     token_storage: WorkBuffer;
     surface_expressions: bool;
     lifted_match: bool;
+    // The block whose statements are being lifted, and where the current one
+    // begins. What lifting adds to the block belongs to that statement.
+    lifted_block: void*;
+    lifted_at: usize;
     deferred: void*;
     deferring: usize;
     defer_bindings: SemanticTable*;

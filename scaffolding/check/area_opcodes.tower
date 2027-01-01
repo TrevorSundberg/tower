@@ -62,12 +62,23 @@ fn area_opcodes(check: Check*): void {
 
 // The programs that compare. They are the same for every guest.
 fn opcode_programs(check: Check*): void {
-    module_unit(check, {name: "opcodes/{opcode-system}/check", source: "tests/native_opcodes/check.tower", newer: true, ..default});
-    module_unit(check, {name: "opcodes/{opcode-system}/extension", source: "tests/native_opcodes/extension_receipt.tower", newer: true, ..default});
-    module_unit(check, {name: "opcodes/{opcode-system}/serial", source: "tests/native_opcodes/serial_receipt.tower", newer: true, ..default});
-    unit(check, "opcodes/{opcode-system}/interval", "tests/native_opcodes/interval_receipt.tower");
-    unit(check, "opcodes/{opcode-system}/span", "tests/native_opcodes/borrowed_span.tower");
-    unit(check, "opcodes/{opcode-system}/span-serial", "tests/native_opcodes/span_serial.tower");
+    opcode_unit(check, "check", "tests/native_opcodes/check.tower");
+    opcode_unit(check, "extension", "tests/native_opcodes/extension_receipt.tower");
+    opcode_unit(check, "serial", "tests/native_opcodes/serial_receipt.tower");
+    opcode_unit(check, "interval", "tests/native_opcodes/interval_receipt.tower");
+    opcode_unit(check, "span", "tests/native_opcodes/borrowed_span.tower");
+    opcode_unit(check, "span-serial", "tests/native_opcodes/span_serial.tower");
+    if !wasm_guests(check) {
+        unit(check, "opcodes/native/absent", "tests/native_opcodes/absent.tower");
+        set(check, "opcode-library", "{opcode-library} opcodes/native/absent");
+    }
+}
+// As machine code of this computer they are a `test_unit`. WebAssembly without optimizing is
+// compiled only a quarter faster and runs much longer. The checked-in compiler for Linux has too little
+// room for the larger ones.
+fn opcode_unit(check: Check*, name: u8*, source: u8*): void {
+    set(check, "opcode-unit", name);
+    module_unit(check, {name: "opcodes/{opcode-system}/{opcode-unit}", source: source, plain: !wasm_guests(check), newer: true, ..default});
 }
 
 fn opcode_guests(check: Check*, system: u8*): void {

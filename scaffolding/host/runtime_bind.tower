@@ -236,7 +236,12 @@ export fn main(argc: i32, argv: u8**): i32 {
         }
         if strcmp(argv[i], "--state") == 0 {
             if strcmp(argv[next], "backend-registry") == 0 {
-                ok = runtime_target_registry_state(context, module);
+                ok = runtime_word_state(context, module, "backend_registry_control", "tower.runtime.backend.registry");
+                i += 2;
+                continue;
+            }
+            if strcmp(argv[next], "block-heap") == 0 {
+                ok = runtime_word_state(context, module, "block_heap_state", "tower.runtime.block.heap");
                 i += 2;
                 continue;
             }

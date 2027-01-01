@@ -2,6 +2,7 @@ import tower;
 import .backend.elf_shared;
 import .backend.elf_types;
 import .backend.wasm_bytes;
+import .backend.wasm_names;
 import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
@@ -12,34 +13,60 @@ import .library.stable_sort;
 import .library.text_builder;
 import .library.vector;
 
-// shared-names x64|arm64 NAMES.txt LIBRARY... writes down what these libraries for Linux offer, for
-// links on computers that do not have them. backend/elf_names.tower reads it. It has made
-// targets/glibc_x86_64.txt and glibc_aarch64.txt from the C library in check/downloads.tower.
-struct SharedName { data: bool; version: ByteSpan; name: ByteSpan; }
+// shared-names x64|arm64 NAMES.txt LIBRARY... [--older LIBRARY...] writes down what these libraries
+// for Linux offer, for links on computers that do not have them. backend/elf_names.tower reads it.
+//
+// Behind --older come the libraries of an older system. What they have too is written down as it is
+// there: with that library and that version. So a program needs the newer system only if it calls a
+// function that the older one lacks. What only the older one has is left out.
+//
+// It has made targets/glibc_x86_64.txt and glibc_aarch64.txt from both C libraries in check/downloads.tower.
+struct SharedName { library: ByteSpan; data: bool; version: ByteSpan; name: ByteSpan; }
 fn SharedName_compare(left: SharedName, right: SharedName): i32 {
+    var order = bytes_compare(left.library.data, left.library.length, right.library.data, right.library.length);
+    if order != 0 { return order; }
     if left.data != right.data { return left.data ? 1 : -1; }
-    var order = bytes_compare(left.version.data, left.version.length, right.version.data, right.version.length);
+    order = bytes_compare(left.version.data, left.version.length, right.version.data, right.version.length);
     return order != 0 ? order : bytes_compare(left.name.data, left.name.length, right.name.data, right.name.length);
 }
 fn shared_span(bytes: WasmBytes): ByteSpan { return {data: bytes.data, length: bytes.length}; }
 
-var SharedLineLength: usize = 100;
-fn shared_names_write(library: ElfDylib*, out: TextBuilder*): bool {
-    var names: vector(SharedName) = default; defer vector_dispose(&names);
-    foreach (var &symbol in &library.symbols) {
-        // Each version also is a symbol. What glibc keeps for its own libraries is in no program.
-        if wasm_bytes_equal(symbol.name, symbol.version) || wasm_bytes_text(symbol.version, "GLIBC_PRIVATE") { continue; }
-        var data = symbol.kind == ElfTypeObject;
-        if symbol.version.length == 0 || (!data && symbol.kind != ElfTypeFunction && symbol.kind != ElfTypeIfunc) { return false; }
-        if !vector_push(&names, {data: data, version: shared_span(symbol.version), name: shared_span(symbol.name)}) { return false; }
+struct SharedFile { bytes: ByteBuffer; library: ElfDylib; older: bool; }
+fn shared_names_collect(files: vector(SharedFile)*, names: vector(SharedName)*): bool {
+    foreach (var &file in files) {
+        if file.older { continue; }
+        foreach (var &symbol in &file.library.symbols) {
+            // Each version also is a symbol. What glibc keeps for its own libraries is in no program.
+            if wasm_bytes_equal(symbol.name, symbol.version) || wasm_bytes_text(symbol.version, "GLIBC_PRIVATE") { continue; }
+            var data = symbol.kind == ElfTypeObject;
+            if symbol.version.length == 0 || (!data && symbol.kind != ElfTypeFunction && symbol.kind != ElfTypeIfunc) { return false; }
+            var name: SharedName = {shared_span(file.library.soname), data, shared_span(symbol.version), shared_span(symbol.name)};
+            foreach (var &before in files) {
+                var at = before.older ? wasm_names_get(&before.library.names, symbol.name) : ElfNoIndex;
+                if at == ElfNoIndex { continue; }
+                var version = before.library.symbols.data[convert(usize, at)].version;
+                if wasm_bytes_text(version, "GLIBC_PRIVATE") { continue; }
+                name.library = shared_span(before.library.soname); name.version = shared_span(version);
+                break;
+            }
+            if !vector_push(names, name) { return false; }
+        }
     }
+    return true;
+}
+
+var SharedLineLength: usize = 100;
+fn shared_names_write(names: vector(SharedName)*, out: TextBuilder*): bool {
     var scratch = alloc(SharedName, names.length); defer free(scratch);
     if scratch == null { return false; }
     stable_sort(names.data, scratch, names.length);
-    out.text("library ").text(shared_span(library.soname));
     var width: usize = 0; var last: SharedName = default;
-    foreach (var &name in &names) {
-        if name.data != last.data || !span_equal(name.version, last.version) {
+    foreach (var &name in names) {
+        // libc.so.6 and libm.so.6 both have a few functions. The older one of a name is in one of them.
+        if SharedName_compare(*name, last) == 0 { continue; }
+        var library = !span_equal(name.library, last.library);
+        if library { out.text(last.library.length == 0 ? "" : "\n").text("library ").text(name.library); }
+        if library || name.data != last.data || !span_equal(name.version, last.version) {
             out.text(name.data ? "\ndata " : "\nfunctions ").text(name.version);
             width = name.version.length + 10;
         } else if width + name.name.length >= SharedLineLength { out.text("\n"); width = 0; }
@@ -52,20 +79,31 @@ fn shared_names_write(library: ElfDylib*, out: TextBuilder*): bool {
 
 fn shared_names(): i32 {
     var word: ByteBuffer = default; var output: ByteBuffer = default; var out: TextBuilder = default;
-    defer { bytes_dispose(&word); bytes_dispose(&output); out.dispose(); }
+    var files: vector(SharedFile) = default; var names: vector(SharedName) = default;
+    defer {
+        foreach (var &file in &files) { elf_shared_dispose(&file.library); bytes_dispose(&file.bytes); }
+        bytes_dispose(&word); bytes_dispose(&output); out.dispose(); vector_dispose(&files); vector_dispose(&names);
+    }
     var given = program_argument(0, &word) && program_argument(1, &output);
     var x64 = given && span_equal(word.data, "x64");
-    if !given || (!x64 && !span_equal(word.data, "arm64")) { program_print("Usage: shared-names x64|arm64 NAMES.txt LIBRARY..."); return 2; }
-    for (var at: usize = 2; program_argument(at, &word); at++) {
-        var file: ByteBuffer = default; var error: ElfDiagnostic = default; var library: ElfDylib = default;
-        defer { elf_shared_dispose(&library); bytes_dispose(&file); }
-        var failed = file_read_all(word.data, maxof(usize) - 1, &file);
-        if failed != 0 { program_print(word.data); program_print(file_error_text(failed)); return 1; }
-        library = {name: wasm_text_bytes(word.data), bytes: {data: file.data, length: file.length}, ..default};
-        if !elf_shared_read(&library, x64 ? ElfMachine.X64 : ElfMachine.Arm64, &error) { program_print(word.data); program_print(elf_message(error.kind)); return 1; }
-        if !shared_names_write(&library, &out) { program_print(word.data); program_print("has a name without a version, or of an unknown kind"); return 1; }
+    if !given || (!x64 && !span_equal(word.data, "arm64")) {
+        program_print("Usage: shared-names x64|arm64 NAMES.txt LIBRARY... [--older LIBRARY...]"); return 2;
     }
-    if file_write_atomic(output.data, out.span().data, out.span().length) != 0 { program_print("Cannot write the names"); return 1; }
+    var older = false;
+    for (var at: usize = 2; program_argument(at, &word); at++) {
+        if span_equal(word.data, "--older") { older = true; continue; }
+        var file: SharedFile = {older: older, ..default}; var error: ElfDiagnostic = default;
+        var failed = file_read_all(word.data, maxof(usize) - 1, &file.bytes);
+        if failed != 0 { program_print(word.data); program_print(file_error_text(failed)); return 1; }
+        file.library = {name: {data: file.bytes.data, length: 0}, bytes: {data: file.bytes.data, length: file.bytes.length}, ..default};
+        var read = elf_shared_read(&file.library, x64 ? ElfMachine.X64 : ElfMachine.Arm64, &error) && file.library.soname.length != 0;
+        if !vector_push(&files, file) { return 1; }
+        if !read { program_print(word.data); program_print(elf_message(error.kind)); return 1; }
+    }
+    if !shared_names_collect(&files, &names) { program_print("A name has no version, or is of an unknown kind"); return 1; }
+    if !shared_names_write(&names, &out) || file_write_atomic(output.data, out.span().data, out.span().length) != 0 {
+        program_print("Cannot write the names"); return 1;
+    }
     return 0;
 }
 program_exit(shared_names());

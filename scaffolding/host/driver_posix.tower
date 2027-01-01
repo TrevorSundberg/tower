@@ -129,9 +129,17 @@ export fn driver_platform_remove_directory(path: u8*): void {
 
 extern fn driver_platform_absolute(path: u8*, out: ByteBuffer*): bool;
 
+// An output before it gets its name. mkstemp finds a free name, but only the owner may read its file.
+// This one gets what the umask of the user allows, like every other output.
 export fn driver_platform_temporary_beside(path: u8*, out: ByteBuffer*): bool {
-    return driver_platform_absolute(path, out) && driver_text(out, ".XXXXXX")
-        && host_text_terminate(out) && driver_posix_create_temporary(out);
+    if !driver_platform_absolute(path, out) || !driver_text(out, ".XXXXXX") || !host_text_terminate(out)
+        || !driver_posix_create_temporary(out) { return false; }
+    driver_platform_remove(out.data);
+    var file = fopen(out.data, "wbx"); // x: fails if somebody took the name
+    if file != null && fclose(file) == 0 { return true; }
+    driver_error("Cannot create temporary file: ", strerror(driver_error_code()));
+    out.length = 0;
+    return false;
 }
 
 fn driver_posix_create_temporary(out: ByteBuffer*): bool {

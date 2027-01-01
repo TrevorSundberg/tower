@@ -13,6 +13,7 @@ import .library.bytes_types;
 import .library.bytes_interface;
 import .library.vector;
 import .compiler.foundation_types;
+import .compiler.foundation_reach;
 import .compiler.foundation_tags;
 import .compiler.format_types;
 import .compiler.format_storage;
@@ -255,15 +256,48 @@ export fn tw_exec_stream_foundation(handle: u32): u8* {
     return ide_result(out);
 }
 
-export fn tw_exec_foundation(handle: u32): u8* { return ide_foundation_output(handle, false, false); }
-export fn tw_exec_mapped_foundation(handle: u32): u8* { return ide_foundation_output(handle, true, false); }
+export fn tw_exec_foundation(handle: u32): u8* { return ide_foundation_output(handle, false, false, null); }
+export fn tw_exec_mapped_foundation(handle: u32): u8* { return ide_foundation_output(handle, true, false, null); }
 
-export fn tw_exec_webgpu_foundation(handle: u32): u8* { return ide_foundation_output(handle, true, true); }
+// The text that the page runs, with the shaders that the browser takes. The modules are those of the last compilation.
+export fn tw_exec_webgpu_foundation(handle: u32, modules: void*): u8* { return ide_foundation_output(handle, true, true, modules); }
+
+extern fn frontend_modules_source_count(modules: void*): usize;
+extern fn frontend_modules_source_name(modules: void*, index: usize): u8*;
+extern fn frontend_modules_source_base(modules: void*, index: usize): usize;
+extern fn frontend_modules_source_length(modules: void*, index: usize): usize;
+extern fn sem_get(node: void*): FoundationNode*;
+
+fn ide_library_position(modules: void*, position: usize): bool {
+    if modules == null { return false; }
+    var folder = ".tower/";
+    for (var i = 0 .. frontend_modules_source_count(modules)) {
+        var base = frontend_modules_source_base(modules, i);
+        if position < base || position - base >= frontend_modules_source_length(modules, i) { continue; }
+        var name = frontend_modules_source_name(modules, i);
+        var same: usize = 0;
+        while folder[same] != 0 && name[same] == folder[same] { same++; }
+        return folder[same] == 0;
+    }
+    return false;
+}
+
+// A function in one of the project's own files stays in the text that the page shows, used or not. Of the library it
+// shows what the program reaches, a fraction of what a drawing program imports.
+fn ide_reached_functions(program: SemanticProgram*, modules: void*, reached: vector(u8)*): bool {
+    var entries: vector(void*) = default;
+    defer entries.dispose();
+    for (var i: usize = 1 .. program.functions.length) {
+        var function = program.functions.data[i];
+        if !ide_library_position(modules, sem_get(function).start) && !entries.push(function) { return false; }
+    }
+    return foundation_reach(program.root, &program.functions, &entries, reached);
+}
 
 extern fn format_entity_stages(result: FormatResult*, entity: void*, syntax: void*, foundation: void*, match_kind: void*,
-    stages: FormatStageLiteral*, count: usize): void;
+    stages: FormatStageLiteral*, count: usize, reached: u8*): void;
 
-fn ide_foundation_output(handle: u32, map_execution: bool, webgpu: bool): u8* {
+fn ide_foundation_output(handle: u32, map_execution: bool, webgpu: bool, modules: void*): u8* {
     var session = ide_execution(handle);
     if session != null && session.program.resource.error != WorkBudgetError.None {
         return "{\"status\":\"error\",\"error\":\"Compiler resource request failed\"}";
@@ -284,11 +318,16 @@ fn ide_foundation_output(handle: u32, map_execution: bool, webgpu: bool): u8* {
             ide_string(output, "error", error); ide_field(output, "errorOffset", offset); ide_text(output, "}");
             return ide_result(output);
         }
+        var reached: vector(u8) = default;
+        defer reached.dispose();
+        if !ide_reached_functions(&session.program, modules, &reached) {
+            return "{\"status\":\"error\",\"error\":\"Cannot list the functions of the program\"}";
+        }
         format_storage_begin(&formatted, session.machine.budget);
         formatted.map_execution = map_execution;
         var root = session.program.root;
         format_entity_stages(&formatted, root, compiler_node_type(root, CompilerSyntax), null,
-            compiler_node_type(root, CompilerParserMatch), literals.data, literals.length);
+            compiler_node_type(root, CompilerParserMatch), literals.data, literals.length, reached.data);
         if formatted.failed {
             format_dispose(&formatted);
             return "{\"status\":\"error\",\"error\":\"Cannot format linked graphics artifacts\"}";

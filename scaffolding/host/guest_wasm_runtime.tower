@@ -1,5 +1,6 @@
 import tower;
 import guest_memory;
+import guest_growth;
 import guest_wasm;
 
 // Private wasm32 runtime ABI supplied by the Tower runtime artifact builder.

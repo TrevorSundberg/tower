@@ -25,8 +25,6 @@ struct NodeTest {
     with: u8*;      // more environment
     reads: u8*;     // more that it reads, by whole paths
     makes: u8*;
-    only: u8*;      // Runs the tests with this word in their names, as the step NAME-WORD
-    without: u8*;   // and here all others
     threads: u32;
     memory: u32;    // 0 is 600 with the LLVM compiler, and otherwise the usual 400
     limit: u32;
@@ -202,12 +200,9 @@ fn product_tests(tests: NodeTests*): void {
     published_compiler(tests);
     node_test(tests, {name: "dynamic-program", count: 4, images: "llvm dynamic", sources: "examples/dynamic_reload/", ..default});
     sources(tests, "playground/tests/roku/fixtures/ examples: collections functions match memory structs");
-    sources(tests, "tests: backend_semantics narrow_output narrow_scalar llvm-scalar-idioms.json");
-    node_test(tests, {name: "roku/emitter", without: "population", count: 8, images: "tower llvm packages", makes: "node/roku-emitter",
+    sources(tests, "tests: backend_popcount backend_semantics narrow_output narrow_scalar llvm-scalar-idioms.json");
+    node_test(tests, {name: "roku/emitter", count: 9, images: "tower llvm packages", makes: "node/roku-emitter",
         with: "TOWER_TEST_ROKU_DEVICE={build}/node/roku-emitter", memory: 900, ..default});
-    // The simulator needs one to two seconds for each of the 256 numbers.
-    node_test(tests, {name: "roku/emitter", only: "population", count: 1, images: "tower llvm packages", limit: 2400,
-        sources: "playground/tests/roku/fixtures/ tests/backend_popcount", ..default});
     node_test(tests, {name: "roku/integers", count: 4, images: "tower packages", makes: "node/roku-integers",
         sources: "playground/tests/roku/fixtures/", with: "TOWER_TEST_ROKU_DEVICE={build}/node/roku-integers", ..default});
 }
@@ -276,8 +271,7 @@ fn node_image(tests: NodeTests*, test: NodeTest*, name: u8*): NodeImage {
 fn node_test(tests: NodeTests*, test: NodeTest): void {
     var check = tests.check; var used = tests.used;
     set(check, "test", test.name);
-    set(check, "part", test.only ?? "");
-    set(check, "row", test.row ?? filled(check, null, test.only == null ? "{test}" : "{test}-{part}"));
+    set(check, "row", test.row ?? "{test}");
     var name = filled(check, null, "node/{row}");
     var with: TextBuilder = default; var reads: TextBuilder = default; var shows: TextBuilder = default;
     var words: vector(u8*) = default; var found: vector(u32) = default;
@@ -325,10 +319,7 @@ fn node_test(tests: NodeTests*, test: NodeTest): void {
     if test.reads != null { reads.text(test.reads); }
     shows.text("# pass ").value(convert(u64, test.count)).text("\n# fail 0\n# cancelled 0\n# skipped 0\n# todo 0");
     var run: TextBuilder = default; defer run.dispose();
-    run.text("{node} --test-reporter=tap ");
-    if test.only != null { run.text("--test-name-pattern={part} "); }
-    if test.without != null { run.text("--test-skip-pattern=").text(test.without).byte(b' '); }
-    run.text("{repo}/playground/tests/{test}.test.mjs");
+    run.text("{node} --test-reporter=tap {repo}/playground/tests/{test}.test.mjs");
     step(check, {name: name, run: line_text(&run), with: line_text(&with),
         reads: line_text(&reads), shows: line_text(&shows), makes: makes.span().length == 0 ? null : line_text(&makes), threads: test.threads, memory: test.memory, limit: test.limit, ..default});
 }

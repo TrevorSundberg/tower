@@ -1,0 +1,254 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.program;
+import library.text_builder;
+import library.vector;
+import order;
+import steps;
+import used_files;
+
+// The old check runs Tower's tests in selections, and its files in cmake/ say how many tests each one has:
+//
+//     register_language_tests(sha256 library/sha256 10 --link ...)
+//     tower_native_test_selections(guest-main guest_runtime_main "2 tests" "1 test" ...)
+//
+// A selection has the tests of its file, of every module that this one imports, and of the files beside them
+// that end with _test.tower. So a new test in one library changes many of these numbers. The old check says so
+// only on Linux, and only after it has built the compiler. This counts them in the sources instead. It goes
+// together with the old check.
+//
+//     old_counts FOLDER_OF_CMAKE_FILES SCAFFOLDING
+
+struct Module {
+    path: u8*;                  // below the folder of the sources
+    near: bool;                 // found beside the module that imports it. A built-in module brings no tests along
+    followed: bool;
+    tests: usize;
+}
+struct Counting {
+    sources: u8*;
+    modules: vector(Module);
+    suffix: ByteSpan;
+    selections: usize;
+    unknown: usize;             // selections whose number only CMake knows
+    wrong: usize;
+    report: TextBuilder;
+}
+
+fn say_report(report: TextBuilder*): void { if report.span().length != 0 { program_print(report.c_text() ?? "There is no memory for the report"); } }
+
+fn source_place(counting: Counting*, path: ByteSpan, place: ByteBuffer*): u8* {
+    place.length = 0;
+    var name = check_copy(path); defer free(name);
+    if !path_join(place, counting.sources, name) { no_memory(); }
+    return place.data;
+}
+fn has_source(counting: Counting*, path: ByteSpan): bool {
+    var place: ByteBuffer = default; defer bytes_dispose(&place);
+    return file_exists(source_place(counting, path, &place));
+}
+fn with_ending(path: ByteSpan, ending: ByteSpan, new_ending: ByteSpan): u8* {
+    var name: TextBuilder = default; defer name.dispose();
+    return check_copy(name.text(span_slice(path, 0, path.length - ending.length)).text(new_ending).span());
+}
+
+// A module without its comments and without what stands in its texts.
+fn plain_source(counting: Counting*, path: ByteSpan, out: ByteBuffer*): void {
+    var place: ByteBuffer = default; defer bytes_dispose(&place);
+    if file_read_all(source_place(counting, path, &place), maxof(usize) - 1, out) != 0 { trap("A module that is there cannot be read", 0); }
+    var quote: u8 = 0; var comment = false;
+    for (var i: usize = 0; i < out.length; i++) {
+        var c = out.data[i];
+        if c == b'\n' { quote = 0; comment = false; continue; }
+        if comment { out.data[i] = b' '; continue; }
+        if quote != 0 {
+            if c == quote { quote = 0; continue; }
+            // An import can stand in quotes.
+            if quote == b'\'' { out.data[i] = b' '; }
+            if c == b'\\' && i + 1 < out.length && out.data[i + 1] != b'\n' { i++; }
+            continue;
+        }
+        if c == b'"' || c == b'\'' { quote = c; }
+        else if c == b'/' && i + 1 < out.length && out.data[i + 1] == b'/' { comment = true; out.data[i] = b' '; }
+    }
+}
+fn skip_blanks(line: ByteSpan, at: usize): usize {
+    while at < line.length && (line.data[at] == b' ' || line.data[at] == b'\t') { at++; }
+    return at;
+}
+// A test begins with "test(" at the start of its line. An attribute can stand before it.
+fn tests_in(text: ByteSpan): usize {
+    var tests: usize = 0;
+    var lines = span_lines(text);
+    foreach (var &line in &lines) {
+        var at = skip_blanks(*line, 0);
+        if at < line.length && line.data[at] == b'[' {
+            while at < line.length && line.data[at] != b']' { at++; }
+            at = skip_blanks(*line, at + 1);
+        }
+        if at >= line.length || !span_starts_with(span_slice(*line, at, line.length), "test") { continue; }
+        at = skip_blanks(*line, at + 4);
+        if at < line.length && line.data[at] == b'(' { tests++; }
+    }
+    return tests;
+}
+
+fn add_module(counting: Counting*, path: ByteSpan, near: bool): void {
+    foreach (var &module in &counting.modules) {
+        if !span_equal(path, module.path) { continue; }
+        // It is looked at again, because now it brings its tests along.
+        if near && !module.near { module.near = true; module.followed = false; }
+        return;
+    }
+    if !vector_push(&counting.modules, {path: check_copy(path), near: near, ..default}) { no_memory(); }
+}
+fn follow_module(counting: Counting*, index: usize): void {
+    var module = counting.modules.data[index];
+    counting.modules.data[index].followed = true;
+    var text: ByteBuffer = default; var name: ByteBuffer = default; var path: ByteBuffer = default;
+    defer { bytes_dispose(&text); bytes_dispose(&name); bytes_dispose(&path); }
+    plain_source(counting, module.path, &text);
+    var content: ByteSpan = {data: text.data, length: text.length};
+    counting.modules.data[index].tests = tests_in(content);
+    for (var at: usize = 0; next_import(content, &at, &name);) {
+        var beside = relative_path(folder_of(module.path), name.data, &path) && has_source(counting, {data: path.data, length: path.length});
+        if beside { add_module(counting, {data: path.data, length: path.length}, module.near); }
+        else if has_source(counting, name.data) { add_module(counting, name.data, false); }
+    }
+    if !module.near || span_ends_with(module.path, counting.suffix) { return; }
+    var companion = with_ending(module.path, ".tower", counting.suffix); defer free(companion);
+    if has_source(counting, companion) { add_module(counting, companion, true); }
+}
+// The same files as in compiler/frontend_modules.tower.
+fn selected_tests(counting: Counting*, path: ByteSpan, suffix: ByteSpan): usize {
+    counting.modules.length = 0; counting.suffix = suffix;
+    add_module(counting, path, true);
+    if span_ends_with(path, suffix) {
+        // The tests of one file alone
+        var owner = with_ending(path, suffix, ".tower"); defer free(owner);
+        if has_source(counting, owner) {
+            var text: ByteBuffer = default; defer bytes_dispose(&text);
+            plain_source(counting, path, &text);
+            var tests = tests_in({data: text.data, length: text.length});
+            counting.modules.data[0].tests = tests;
+            return tests;
+        }
+    }
+    for (var more = true; more;) {
+        more = false;
+        for (var i: usize = 0; i < counting.modules.length; i++) {
+            if !counting.modules.data[i].followed { follow_module(counting, i); more = true; }
+        }
+    }
+    var tests: usize = 0;
+    foreach (var &module in &counting.modules) { tests += module.tests; }
+    return tests;
+}
+
+// The words of a call in CMake. A text in quotes is one of them.
+fn call_words(text: ByteSpan, start: usize, words: vector(ByteSpan)*): void {
+    words.length = 0;
+    var at = start;
+    while at < text.length && text.data[at] != b')' {
+        if span_contains(" \t\r\n", {data: text.data + at, length: 1}) { at++; continue; }
+        var quoted = text.data[at] == b'"';
+        if quoted { at++; }
+        var from = at;
+        while at < text.length && (quoted ? text.data[at] != b'"' : !span_contains(" \t\r\n)", {data: text.data + at, length: 1})) { at++; }
+        if !vector_push(words, span_slice(text, from, at)) { no_memory(); }
+        if quoted { at++; }
+    }
+}
+fn wanted_number(word: ByteSpan, number: usize*): bool {
+    *number = 0;
+    var at: usize = 0;
+    for (; at < word.length && word.data[at] >= b'0' && word.data[at] <= b'9'; at++) { *number = *number * 10 + word.data[at] - b'0'; }
+    return at != 0 && (at == word.length || word.data[at] == b' ');
+}
+fn compare_selection(counting: Counting*, file: u8*, path: ByteSpan, wanted: usize, suffix: ByteSpan): void {
+    counting.selections++;
+    var tests = selected_tests(counting, path, suffix);
+    if tests == wanted { return; }
+    counting.wrong++;
+    counting.report.format("Tests of {}: {}, and {} says {}. They are in").text(path).value(tests).text(file).value(wanted);
+    foreach (var &module in &counting.modules) { if module.tests != 0 { counting.report.text(" ").text(module.path).text(" ").value(module.tests); } }
+    counting.report.text("\n");
+}
+// The number stands behind the file, which is the first or the second word.
+fn compare_call(counting: Counting*, file: u8*, language: bool, pair: bool, words: vector(ByteSpan)*): void {
+    var wanted: usize; var direct: usize;
+    var at: usize = language ? 2 : 1;
+    while at < 3 && at < words.length && !wanted_number(words.data[at], &wanted) { at++; }
+    if at >= 3 || at >= words.length || span_contains(words.data[at - 1], "$") { counting.unknown++; return; }
+    var suffix: ByteSpan = "_test.tower";
+    for (var i = at; i + 1 < words.length; i++) { if span_equal(words.data[i], "--test-suffix") { suffix = words.data[i + 1]; } }
+    // A pair also selects the file of tests alone.
+    var both = pair && at + 1 < words.length && wanted_number(words.data[at + 1], &direct);
+    var place: TextBuilder = default; var test: u8* = null;
+    defer { place.dispose(); free(test); }
+    var folders: u8*[3] = {"tests/", "", "tests/"}; var endings: u8*[3] = {".tower", ".tower", "_fixture.tower"};
+    for (var i: usize = language ? 1 : 0; i < countof(folders); i++) {
+        place.clear(); free(test);
+        place.text(folders[i]).text(words.data[at - 1]).text(endings[i]);
+        test = with_ending(place.span(), ".tower", "_test.tower");
+        if has_source(counting, place.span()) && (!both || has_source(counting, test)) { break; }
+        place.clear();
+    }
+    if place.span().length == 0 {
+        counting.wrong++;
+        counting.report.format("{} names {}, and there is no such file of tests\n").text(file).text(words.data[at - 1]);
+        return;
+    }
+    compare_selection(counting, file, place.span(), wanted, suffix);
+    if both { compare_selection(counting, file, test, direct, suffix); }
+}
+fn compare_file(counting: Counting*, file: u8*, text: ByteBuffer*): void {
+    var line_start = true; var comment = false;
+    for (var i: usize = 0 .. text.length) {
+        var c = text.data[i];
+        if c == b'\n' { line_start = true; comment = false; continue; }
+        if line_start && c == b'#' { comment = true; }
+        if comment { text.data[i] = b' '; }
+        if c != b' ' && c != b'\t' { line_start = false; }
+    }
+    var content: ByteSpan = {data: text.data, length: text.length};
+    var words: vector(ByteSpan) = default; defer vector_dispose(&words);
+    var language: ByteSpan = "register_language_tests"; var single: ByteSpan = "selection"; var pair: ByteSpan = "selections";
+    for (var at: usize = 0; span_find(content, "(", at, &at); at++) {
+        var before = span_slice(content, 0, at);
+        var kind = span_ends_with(before, language) ? 0 : span_ends_with(before, pair) ? 1 : span_ends_with(before, single) ? 2 : 3;
+        if kind == 3 { continue; }
+        call_words(content, at + 1, &words);
+        compare_call(counting, file, kind == 0, kind == 1, &words);
+    }
+}
+
+fn old_counts(): i32 {
+    var folder: ByteBuffer = default; var sources: ByteBuffer = default;
+    if !program_argument(0, &folder) || !program_argument(1, &sources) { program_print("Usage: old_counts FOLDER_OF_CMAKE_FILES SCAFFOLDING"); return 2; }
+    var counting: Counting = {sources: sources.data, ..default};
+    var files: FileList = default; defer { file_list_dispose(&files); counting.report.dispose(); }
+    var error = directory_list(folder.data, false, &files);
+    if error != 0 { program_print(file_error_text(error)); return 2; }
+    for (var i: usize = 0 .. files.count) {
+        if files.entries[i].directory { continue; }
+        var path: ByteBuffer = default; var text: ByteBuffer = default; defer { bytes_dispose(&path); bytes_dispose(&text); }
+        var name = file_list_name(&files, i);
+        if !path_join(&path, folder.data, name) { no_memory(); }
+        error = file_read_all(path.data, maxof(usize) - 1, &text);
+        if error != 0 { program_print(file_error_text(error)); return 2; }
+        compare_file(&counting, name, &text);
+    }
+    if counting.selections + counting.wrong == 0 { counting.report.text("No file in this folder has a selection of the old check"); }
+    else if counting.wrong == 0 {
+        counting.report.format("{} selections of the old check have as many tests as it wants. CMake makes the numbers of {} others.")
+            .value(counting.selections).value(counting.unknown);
+    }
+    say_report(&counting.report);
+    return counting.wrong == 0 && counting.selections != 0 ? 0 : 1;
+}
+program_exit(old_counts());

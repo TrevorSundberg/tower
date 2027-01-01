@@ -39,6 +39,10 @@ fn pool_tests(check: Check*): void {
         prints: "Work graph: reversed dependency completions retain deterministic continuation order.", ..default});
     unit(check, "workers/barrier", "host/work_barrier_{os}.tower");
     unit(check, "workers/arena-library", "library/work_arena.tower");
+    // The compiler's allocator. Eight threads use one heap at the same time.
+    unit(check, "workers/memory-region", "host/memory_region_{os}.tower");
+    native_tests(check, "workers/memory of the compiler", "host/block_heap_test.tower", 10, "workers/memory-region workers/threads");
+    native_tests(check, "workers/memory of the compiler without room for a heap", "host/memory_blocks_test.tower", 1, "");
 }
 // A program with the runtime of an ordinary one, whose variables change.
 fn worker_main_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
@@ -174,12 +178,12 @@ fn compiler_programs(check: Check*): void {
     // core/template-build-checks has functions that only tests call. It replaces the ordinary one in core/frontend.
     set(check, "test-compiler", "core/template-build-checks core/query-checks core/frontend core/backend-checks core/evaluation");
     set(check, "test-compiler", "{test-compiler} core/memory core/clock workers/threads");
-    unit(check, "workers/backend", "tests/backend_main.tower");
+    test_unit(check, "workers/backend", "tests/backend_main.tower");
     program(check, "workers/backend", "workers/backend {test-compiler}");
-    bound_unit(check, "workers/compiler-main", "tests/lr_work_main.tower", "lr_work_test_main main");
-    bound_unit(check, "workers/receipts", "tests/semantic_receipt_checks.tower", "main semantic_receipt_tests");
-    bound_unit(check, "workers/failure-order", "tests/semantic_failure_order_checks.tower", "main semantic_failure_order_tests");
-    unit(check, "workers/lifecycle-frontier", "tests/semantic_lifecycle_frontier_checks.tower");
+    module_unit(check, {name: "workers/compiler-main", source: "tests/lr_work_main.tower", names: "lr_work_test_main main", plain: true, ..default});
+    module_unit(check, {name: "workers/receipts", source: "tests/semantic_receipt_checks.tower", names: "main semantic_receipt_tests", plain: true, ..default});
+    module_unit(check, {name: "workers/failure-order", source: "tests/semantic_failure_order_checks.tower", names: "main semantic_failure_order_tests", plain: true, ..default});
+    test_unit(check, "workers/lifecycle-frontier", "tests/semantic_lifecycle_frontier_checks.tower");
     program(check, "workers/compiler", "workers/compiler-main workers/receipts workers/failure-order workers/lifecycle-frontier core/files-read {test-compiler} find:named_worker_entry");
 }
 
@@ -251,7 +255,7 @@ struct CompilerTests { file: u8*; count: u32; parts: u8*; reads: u8*; }
 fn compiled_compiler_tests(check: Check*): void {
     set(check, "checker", "core/frontend core/evaluation core/clock workers/threads");
     // The semantics with the functions that these tests call. In a list it stands before core/frontend and replaces the ordinary one.
-    unit(check, "workers/semantics-opened", "tests/semantic_aggregate_admission_services.tower");
+    test_unit(check, "workers/semantics-opened", "tests/semantic_aggregate_admission_services.tower");
     // The test stands between the pool and the real signals.
     bound_unit(check, "workers/threads-signals", "compiler/units/work_{os}.tower", "work_signal_open __real_work_signal_open");
     var language = "scaffolding/tower.tower";

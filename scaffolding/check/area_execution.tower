@@ -19,8 +19,8 @@ fn area_execution(check: Check*): void {
     unit(check, "execution/meaning", "tests/execution_meaning.tower");
     // Isolate the oracles from the execution driver and export just their entry.
     bound_unit(check, "execution/temporal", "tests/execution_temporal.tower", "--entry-only execution_temporal_tests");
-    unit(check, "execution/attributes", "tests/syntax_live_attributes.tower");
-    unit(check, "execution/filter", "tests/temporal_filter_edits.tower");
+    test_unit(check, "execution/attributes", "tests/syntax_live_attributes.tower");
+    test_unit(check, "execution/filter", "tests/temporal_filter_edits.tower");
     program(check, "execution/suites", "execution/suites execution/meaning execution/temporal execution/attributes execution/filter core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
 
     native_tests(check, "execution/guest memory model", "tests/guest_memory_model_test.tower", 1, "");
@@ -101,7 +101,7 @@ fn driver_services(check: Check*): void {
     set(check, "asked", "{asked} --keep driver_platform_remove --keep driver_platform_run --keep driver_platform_run_status");
     set(check, "asked", "{asked} --keep driver_platform_separator --keep driver_platform_spirv_distinct --keep driver_platform_temporary --keep driver_project_resolve");
     bound_unit(check, "execution/system", "{build}/execution/system.tower", "{asked} --keep driver_platform_write --exports bound");
-    unit(check, "execution/support", "tests/execution_support.tower");
+    test_unit(check, "execution/support", "tests/execution_support.tower");
     archive(check, "execution/services", "execution/system execution/support execution/meaning");
 }
 
@@ -110,9 +110,10 @@ fn driver_services(check: Check*): void {
 fn staged_capture(check: Check*): void {
     step(check, {name: "execution/capture source", makes: "execution/capture.tower",
         run: "{check} do write {build}/execution/capture.tower '{driver} import tests.staged_capture_publication;'", ..default});
-    unit(check, "execution/capture", "{build}/execution/capture.tower");
-    unit(check, "execution/capture-main", "tests/staged_capture_main.tower");
-    bound_unit(check, "execution/capture-interpreter", "compiler/units/interpreter.tower", "semantic_known_publish_kernel capture_publish_original");
+    test_unit(check, "execution/capture", "{build}/execution/capture.tower");
+    test_unit(check, "execution/capture-main", "tests/staged_capture_main.tower");
+    module_unit(check, {name: "execution/capture-interpreter", source: "compiler/units/interpreter.tower",
+        names: "semantic_known_publish_kernel capture_publish_original", plain: true, ..default});
     set(check, "capturing", "execution/capture execution/capture-interpreter core/frontend core/threads");
     program(check, "execution/capture", "execution/capture-main {capturing} core/files-read core/memory");
     reading_step(check, {name: "execution/staged capture", run: "{build}/execution/capture{exe} {scaffolding}",
@@ -255,7 +256,7 @@ fn package_checks(check: Check*): void {
     package_check(check, "help", "--help", {shows: "--target", ..default});
     package_check(check, "version", "--version", {shows: "Tower ", ..default});
     package_check(check, "an unknown option", "--not-an-option", {status: 1, shows: "Unexpected argument", ..default});
-    package_check(check, "a missing file", "missing.tower", {status: 1, shows: "Tower source file", ..default});
+    package_check(check, "a missing file", "missing.tower", {status: 1, shows: "Cannot read file: missing.tower", ..default});
     package_check(check, "a wrong program", "{sources}invalid.tower --interpret",
         {status: 1, shows: "distribution_invalid.tower:4:18: Expected i32, got bool", ..default});
     package_check(check, "interpret", "{sources}program.tower --interpret", {prints: "42", ..default});

@@ -112,6 +112,9 @@ fn race_programs(check: Check*, folder: u8*, report: u8*): void {
 // Programs of area_workers.tower that work with several threads. Under a checker they give the
 // same results, and it reports nothing.
 fn worker_programs(check: Check*, kind: u8*): void {
+    unit(check, "workers/block-heap", "tests/block_heap_threads_main.tower");
+    checked_program(check, kind, "workers/block-heap", "workers/block-heap workers/memory-region workers/threads core/memory");
+    step(check, {name: "threads/{kind}: memory of the compiler", run: "{build}/{kind}/workers/block-heap{exe}", threads: 4, prints: "0", ..default});
     checked_program(check, kind, "workers/pool", "workers/pool workers/threads core/memory");
     step(check, {name: "threads/{kind}: jobs of a pool", run: "{build}/{kind}/workers/pool{exe}", threads: 4,
         prints: "Work graph: reversed dependency completions retain deterministic continuation order.", ..default});
@@ -121,6 +124,6 @@ fn worker_programs(check: Check*, kind: u8*): void {
     step(check, {name: "threads/{kind}: compiler with several threads", run: "{build}/{kind}/workers/compiler{exe} {scaffolding} alias-type-queries", threads: 4, memory: 3000,
         shows: "Alias inference/condition: exact messages, source positions and terminal failures without partial programs passed at 32/64 bits and workers 1/4.", ..default});
     // No grammar of a program divides the work on its tables among threads, so this has large ones of its own.
-    step(check, {name: "threads/{kind}: parser tables of several threads", run: "{build}/{kind}/workers/compiler{exe} none lr", threads: 4, memory: 3000,
-        shows: "LR waves: \nNative production worker policy: serial/threaded LR graph and lifetime comparisons passed.", ..default});
+    step(check, {name: "threads/{kind}: parser tables of several threads", run: "{build}/{kind}/workers/compiler{exe} none lr-races", threads: 4, memory: 3000,
+        shows: "LR waves: ", ..default});
 }

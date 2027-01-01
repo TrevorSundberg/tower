@@ -2,16 +2,16 @@ import {stageArtifactProfile, stageFoundation} from './stage-artifacts.mjs';
 import {getTower, useCompiler} from './compiler-runtime.mjs';
 import {executeWasm} from './llvm-host.mjs';
 import {resolveShaderAssets, projectShaderCompiler, requireTowerShaderSources} from './shader-assets.mjs';
-import {graphicsEntry, openGraphics} from './graphics-imports.mjs';
+import {graphicsEntry, graphicsModules, openGraphics} from './graphics-imports.mjs';
 
 let retiring = false;
-async function compileProject({files, builtins, library, entry, compiler, shaderPackage, checkedShader, inputs}) {
+async function compileProject({files, builtins, library, entry, compiler, shaderPackage, checkedShader, inputs, modules}) {
   let root = graphicsEntry(files, entry);
   if (shaderPackage?.profile === stageArtifactProfile || !shaderPackage && !files.some(file => file.path.endsWith('.shader.json'))) {
     useCompiler(compiler);
     const {tower} = await getTower(builtins.foundation, builtins.bedrock, {entry, files, builtins, library});
-    let linked = shaderPackage?.profile === stageArtifactProfile;
-    if (!linked) {
+    let linked = shaderPackage?.profile === stageArtifactProfile || graphicsModules(modules)?.stageArtifacts;
+    if (linked === undefined) {
       const check = tower.compile(files.find(file => file.path === entry).text);
       try { linked = tower.dependencies().some(path => path.endsWith('/library/graphics/stage_artifact.tower')); }
       finally { tower.destroyExecution(check); }

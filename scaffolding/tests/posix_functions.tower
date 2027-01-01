@@ -1,8 +1,22 @@
 import tower;
 
-// Functions from both parts of C's library for Linux, libc.so.6 and libm.so.6. macOS has one library.
+// Functions from each part of C's library. Linux had five libraries for them until glibc 2.34, in this
+// order: libc.so.6, libdl.so.2, libm.so.6, libpthread.so.0 and librt.so.1. macOS has one.
 extern fn getpid(): i32;
+extern fn dlopen(path: u8*, flags: i32): void*;
+extern fn dlsym(library: void*, name: u8*): void*;
 extern fn hypot(x: f64, y: f64): f64;
+extern fn pthread_create(thread: void**, attributes: void*, run: function(void*, void*), argument: void*): i32;
+extern fn pthread_join(thread: void*, result: void**): i32;
+extern fn shm_unlink(name: u8*): i32;
 
-print(getpid() > 0);
+var ResolveNow: i32 = 2;
+fn answer(number: void*): void* { *bits(i32*, number) = 42; return number; }
+
+var found = bits(function(i32), dlsym(dlopen(null, ResolveNow), "getpid"));
+print(getpid() > 0 && found() == getpid());
 print(hypot(3.0, 4.0));
+var number: i32 = 0; var thread: void* = null;
+print(pthread_create(&thread, null, answer, bits(void*, &number)) + pthread_join(thread, null));
+print(number);
+print(shm_unlink("/tower has no such memory"));

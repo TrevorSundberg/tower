@@ -1,0 +1,27 @@
+import tower;
+
+// Pages of memory from Linux and macOS for host/block_heap.tower. The two have other numbers for their mappings.
+extern fn mmap(place: void*, bytes: usize, access: i32, kind: i32, file: i32, offset: i64): void*;
+extern fn munmap(place: void*, bytes: usize): i32;
+extern fn mprotect(place: void*, bytes: usize, access: i32): i32;
+extern fn sched_yield(): i32;
+extern fn memory_region_kind(): i32; // private, without a file, and not counted as used
+var NoAccess: i32 = 0;
+var ReadAndWrite: i32 = 3;
+var AtThisPlace: i32 = 16;
+var RegionStep: usize = 65536;
+
+export fn memory_region_reserve(bytes: usize): void* {
+    var all = bits(usize, mmap(null, bytes + RegionStep, NoAccess, memory_region_kind(), -1, 0));
+    if all == maxof(usize) { return null; }
+    var start = (all + RegionStep - 1) / RegionStep * RegionStep;
+    if start != all { munmap(bits(void*, all), start - all); }
+    if start != all + RegionStep { munmap(bits(void*, start + bytes), all + RegionStep - start); }
+    return bits(void*, start);
+}
+export fn memory_region_use(place: void*, bytes: usize): bool { return mprotect(place, bytes, ReadAndWrite) == 0; }
+export fn memory_region_empty(place: void*, bytes: usize): bool {
+    return bits(usize, mmap(place, bytes, NoAccess, memory_region_kind() | AtThisPlace, -1, 0)) != maxof(usize);
+}
+export fn memory_region_leave(place: void*, bytes: usize): void { munmap(place, bytes); }
+export fn memory_region_pause(): void { sched_yield(); }

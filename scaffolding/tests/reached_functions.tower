@@ -1,0 +1,107 @@
+import tower;
+import .library.testing;
+import .library.bytes_interface;
+import .library.vector;
+import .compiler.component_kinds;
+import .compiler.format_types;
+import .compiler.foundation_reach;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import frontend_units;
+
+extern fn getenv(name: u8*): u8*;
+extern fn format_entity_stages(result: FormatResult*, entity: void*, syntax: void*, foundation: void*, match_kind: void*,
+    stages: FormatStageLiteral*, count: usize, reached: u8*): void;
+
+struct Language { root: u8*; bedrock: vector(u8); foundation: vector(u8); }
+
+fn compiled(language: Language*, source: u8*, length: usize): void* {
+    var batch = frontend_units_create(1, 1, 8, 1, 8, language.bedrock.data, language.foundation.data, language.root);
+    assert(batch != null && units_source(batch, 1, language.root, "/tests/reached_functions_input.tower", source, length), "the source has an owner");
+    while !frontend_units_step(batch, true) { }
+    if frontend_units_failed(batch) != 0 { puts(frontend_units_error(batch)); }
+    assert(frontend_units_failed(batch) == 0, "the source is correct");
+    return batch;
+}
+
+fn is_reached(program: SemanticProgram*, reached: vector(u8)*, name: u8*): bool {
+    for (var i: usize = 1 .. program.functions.length) {
+        if strcmp(sem_get(program.functions.data[i]).name.data, name) == 0 { return reached.data[i] != 0; }
+    }
+    puts(name);
+    assert(false, "the program has this function");
+    return false;
+}
+
+fn reached_text(program: SemanticProgram*, reached: u8*, text: FormatResult*): void {
+    format_entity_stages(text, program.root, compiler_node_type(program.root, CompilerSyntax), null,
+        compiler_node_type(program.root, CompilerParserMatch), null, 0, reached);
+    assert(!text.failed && text.text.length != 0 && text.text.push(0), "the program has a text");
+    text.text.length--; // the zero only ends it for strstr
+}
+
+test() {
+    var language: Language = {root: getenv("TOWER_LANGUAGE_ROOT"), ..default};
+    defer { language.bedrock.dispose(); language.foundation.dispose(); }
+    assert(language.root != null, "TOWER_LANGUAGE_ROOT names the folder of the language's files");
+    units_read(language.root, "/bedrock.tower", &language.bedrock);
+    units_read(language.root, "/foundation.tower", &language.foundation);
+
+    var lines: u8*[17] = {
+        "import tower;",
+        "struct Handler { call: function(i32, i32); }",
+        "fn handler(call: function(i32, i32)): Handler { return {call: call}; }",
+        "fn handles(value: i32): i32 { return handles_inner(value); }",
+        "fn handles_inner(value: i32): i32 { return value + 1; }",
+        "[handler(handles)] var annotated: i32 = 3;",
+        "fn staged(value: i32): i32 { return staged_inner(value); }",
+        "fn staged_inner(value: i32): i32 { return value * 2; }",
+        "var doubled: i32 = comptime(staged(21));",
+        "fn called(value: i32): i32 { if value == 0 { return 0; } return called(value - 1) + 1; }",
+        "fn chosen(value: i32): i32 { return value; }",
+        "fn unused(value: i32): i32 { return unused_inner(value); }",
+        "fn unused_inner(value: i32): i32 { return value; }",
+        "export fn offered(): i32 { return offered_inner(); }",
+        "fn offered_inner(): i32 { return 5; }",
+        "var selected: function(i32, i32) = chosen;",
+        "print(called(annotated) + selected(doubled));"};
+    var source: vector(u8) = default; defer source.dispose();
+    foreach (var line in &lines) {
+        for (var i: usize = 0 .. strlen(line)) { assert(source.push(line[i])); }
+        assert(source.push(*"\n"));
+    }
+    var batch = compiled(&language, source.data, source.length);
+    defer frontend_units_close(batch);
+    var program = frontend_units_program(batch, 1);
+    var reached: vector(u8) = default; var entries: vector(void*) = default; var text: FormatResult = default; var whole: FormatResult = default;
+    defer { reached.dispose(); entries.dispose(); format_dispose(&text); format_dispose(&whole); }
+    assert(foundation_reach(program.root, &program.functions, &entries, &reached), "every function has its place");
+    assert(is_reached(program, &reached, "called") && is_reached(program, &reached, "chosen"), "a call and a function value reach");
+    assert(is_reached(program, &reached, "offered") && is_reached(program, &reached, "offered_inner"), "an exported function reaches");
+    assert(is_reached(program, &reached, "handles") && is_reached(program, &reached, "handles_inner"), "an attribute reaches");
+    assert(!is_reached(program, &reached, "handler") && !is_reached(program, &reached, "staged") && !is_reached(program, &reached, "staged_inner"),
+        "what ran while the program was compiled is not reached");
+    assert(!is_reached(program, &reached, "unused") && !is_reached(program, &reached, "unused_inner"), "nothing reaches these");
+
+    // The shorter text is a complete program, and all of its functions are reached.
+    reached_text(program, null, &whole);
+    reached_text(program, reached.data, &text);
+    assert(text.text.length < whole.text.length && strstr(whole.text.data, "fn unused_inner(") != null, "the whole text has every function");
+    assert(strstr(text.text.data, "unused") == null && strstr(text.text.data, "staged") == null, "the shorter text leaves them out");
+    var again = compiled(&language, text.text.data, text.text.length);
+    defer frontend_units_close(again);
+    var rebuilt = frontend_units_program(again, 1);
+    var second: vector(u8) = default; var same: FormatResult = default;
+    defer { second.dispose(); format_dispose(&same); }
+    assert(foundation_reach(rebuilt.root, &rebuilt.functions, &entries, &second), "the shorter program has an index too");
+    foreach (var mark in &second) { assert(mark != 0, "it has nothing to leave out"); }
+    reached_text(rebuilt, second.data, &same);
+    assert(strcmp(same.text.data, text.text.data) == 0, "its text stays the same");
+
+    // An entry keeps a function and what it calls.
+    for (var i: usize = 1 .. program.functions.length) {
+        if strcmp(sem_get(program.functions.data[i]).name.data, "unused") == 0 { assert(entries.push(program.functions.data[i])); }
+    }
+    assert(entries.length == 1 && foundation_reach(program.root, &program.functions, &entries, &reached), "one more entry");
+    assert(is_reached(program, &reached, "unused") && is_reached(program, &reached, "unused_inner") && !is_reached(program, &reached, "staged"), "only what it reaches");
+}

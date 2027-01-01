@@ -17,9 +17,13 @@ import .library.hex_text;
 // What the registers hold at the start: x86-64 psABI 1.0, 3.4.1 Initial Stack and Register State.
 // arm64: glibc 2.41, sysdeps/aarch64/dl-start.S, _dl_start_user.
 // What the C library takes: glibc 2.41, csu/libc-start.c, LIBC_START_MAIN.
+//
+// Since version 2.34 the C library runs the constructors of a program by itself. An older one wants a
+// function of the program for that, and a newer one calls that function too if there is one. Each
+// constructor gets what main gets: System V ABI, Initialization and Termination Functions.
 
 fn elf_start_x64(out: ByteBuffer*): bool {
-    var code: u8*[12] = {
+    var code: u8*[28] = {
         "31ed",           // xor ebp, ebp          no function called this one
         "4989d1",         // mov r9, rdx           what the loader wants to run at the end
         "488b3424",       // mov rsi, [rsp]        argc
@@ -27,11 +31,27 @@ fn elf_start_x64(out: ByteBuffer*): bool {
         "4889e0",         // mov rax, rsp
         "4883e4f0",       // and rsp, -16
         "5050",           // push rax, twice       the end of the stack, as the seventh argument
-        "31c9",           // xor ecx, ecx          the C library finds init and fini by itself
-        "4531c0",         // xor r8d, r8d
+        "488d0d10000000", // lea rcx, [rip + constructors]
+        "4531c0",         // xor r8d, r8d          the loader runs the destructors
         "488d3d00000000", // lea rdi, [rip + main]
         "e800000000",     // call __libc_start_main
-        "f4"              // hlt
+        "f4",             // hlt
+        "4154415541565355", // constructors: push r12, r13, r14, rbx, rbp
+        "4189fc",         // mov r12d, edi         argc
+        "4989f5",         // mov r13, rsi          argv
+        "4989d6",         // mov r14, rdx          envp
+        "488d1d00000000", // lea rbx, [rip + __init_array_start]
+        "488d2d00000000", // lea rbp, [rip + __init_array_end]
+        "4839eb",         // next: cmp rbx, rbp
+        "7411",           // je done
+        "4489e7",         // mov edi, r12d
+        "4c89ee",         // mov rsi, r13
+        "4c89f2",         // mov rdx, r14
+        "ff13",           // call [rbx]
+        "4883c308",       // add rbx, 8
+        "ebea",           // jmp next
+        "5d5b415e415d415c", // done: pop rbp, rbx, r14, r13, r12
+        "c3"              // ret
     };
     foreach (var digits in &code) {
         for (var at: usize = 0; digits[at] != 0; at += 2) { if !elf_start_byte(out, digits + at) { return false; } }
@@ -39,7 +59,7 @@ fn elf_start_x64(out: ByteBuffer*): bool {
     return true;
 }
 fn elf_start_arm64(out: ByteBuffer*): bool {
-    var code: u8*[12] = {
+    var code: u8*[35] = {
         "d280001d", // mov x29, 0          no function called this one
         "d280001e", // mov x30, 0
         "aa0003e5", // mov x5, x0          what the loader wants to run at the end
@@ -48,12 +68,35 @@ fn elf_start_arm64(out: ByteBuffer*): bool {
         "910003e6", // mov x6, sp          the end of the stack
         "90000000", // adrp x0, main
         "91000000", // add x0, x0, :lo12:main
-        "d2800003", // mov x3, 0           the C library finds init and fini by itself
-        "d2800004", // mov x4, 0
+        "10000083", // adr x3, constructors
+        "d2800004", // mov x4, 0           the loader runs the destructors
         "94000000", // bl __libc_start_main
-        "d4200000"  // brk 0
+        "d4200000", // brk 0
+        "a9bd7bfd", // constructors: stp x29, x30, [sp, -48]!
+        "a90153f3", // stp x19, x20, [sp, 16]
+        "a9025bf5", // stp x21, x22, [sp, 32]
+        "910003fd", // mov x29, sp
+        "aa0003f4", // mov x20, x0         argc
+        "aa0103f5", // mov x21, x1         argv
+        "aa0203f6", // mov x22, x2         envp
+        "90000013", // adrp x19, __init_array_start
+        "91000273", // add x19, x19, :lo12:__init_array_start
+        "90000003", // next: adrp x3, __init_array_end
+        "91000063", // add x3, x3, :lo12:__init_array_end
+        "eb03027f", // cmp x19, x3
+        "540000e0", // b.eq done
+        "f8408663", // ldr x3, [x19], 8
+        "aa1403e0", // mov x0, x20
+        "aa1503e1", // mov x1, x21
+        "aa1603e2", // mov x2, x22
+        "d63f0060", // blr x3
+        "17fffff7", // b next
+        "a9425bf5", // done: ldp x21, x22, [sp, 32]
+        "a94153f3", // ldp x19, x20, [sp, 16]
+        "a8c37bfd", // ldp x29, x30, [sp], 48
+        "d65f03c0"  // ret
     };
-    // Its lowest byte is the first one in memory.
+    // The lowest byte of an instruction is the first one in memory.
     foreach (var digits in &code) {
         for (var at: usize = 8; at != 0; at -= 2) { if !elf_start_byte(out, digits + at - 2) { return false; } }
     }
@@ -91,41 +134,31 @@ fn elf_link_start(link: ElfLink*): bool {
     var start: ElfSymbol = { name: link.entry, binding: ElfBinding.Global, kind: ElfTypeFunction, section: 1, size: size, object: file, ..default };
     var main: ElfSymbol = { name: wasm_text_bytes("main"), binding: ElfBinding.Global, object: file, ..default };
     var library: ElfSymbol = { name: wasm_text_bytes("__libc_start_main"), binding: ElfBinding.Global, object: file, ..default };
+    // elf_dynamic_layout fills in where the table of the constructors is.
+    var begin: ElfSymbol = { name: wasm_text_bytes("__init_array_start"), section: ElfAbsolute, object: file, ..default };
+    var end: ElfSymbol = { name: wasm_text_bytes("__init_array_end"), section: ElfAbsolute, object: file, ..default };
     var ok = vector_push(&object.sections, nothing) && vector_push(&object.sections, code)
-        && vector_push(&object.symbols, none) && vector_push(&object.symbols, start) && vector_push(&object.symbols, main) && vector_push(&object.symbols, library);
+        && vector_push(&object.symbols, none) && vector_push(&object.symbols, start) && vector_push(&object.symbols, main) && vector_push(&object.symbols, library)
+        && vector_push(&object.symbols, begin) && vector_push(&object.symbols, end);
     if x64 {
-        // Both distances count from the end of the four bytes that hold them.
-        ok = ok && elf_start_patch(object, 31, 2, convert(u32, ElfX64Reloc.Pc32), -4)
-            && elf_start_patch(object, 36, 3, convert(u32, ElfX64Reloc.Plt32), -4);
+        // The distances count from the end of the four bytes that hold them.
+        ok = ok && elf_start_patch(object, 36, 2, convert(u32, ElfX64Reloc.Pc32), -4)
+            && elf_start_patch(object, 41, 3, convert(u32, ElfX64Reloc.Plt32), -4)
+            && elf_start_patch(object, 66, 4, convert(u32, ElfX64Reloc.Pc32), -4)
+            && elf_start_patch(object, 73, 5, convert(u32, ElfX64Reloc.Pc32), -4);
     } else {
         ok = ok && elf_start_patch(object, 24, 2, convert(u32, ElfArmReloc.Page21), 0)
             && elf_start_patch(object, 28, 2, convert(u32, ElfArmReloc.Add12), 0)
-            && elf_start_patch(object, 40, 3, convert(u32, ElfArmReloc.Call26), 0);
+            && elf_start_patch(object, 40, 3, convert(u32, ElfArmReloc.Call26), 0)
+            && elf_start_patch(object, 76, 4, convert(u32, ElfArmReloc.Page21), 0)
+            && elf_start_patch(object, 80, 4, convert(u32, ElfArmReloc.Add12), 0)
+            && elf_start_patch(object, 84, 5, convert(u32, ElfArmReloc.Page21), 0)
+            && elf_start_patch(object, 88, 5, convert(u32, ElfArmReloc.Add12), 0);
     }
+    if ok { link.constructors = &object.symbols.data[4]; }
     return ok || elf_fail(&link.error, ElfError.Allocation, link.entry, 0);
 }
 fn elf_start_patch(object: ElfObject*, offset: u64, symbol: u32, kind: u32, addend: i64): bool {
     var relocation: ElfRelocation = { section: 1, offset: offset, symbol: symbol, kind: kind, addend: addend, ..default };
     return vector_push(&object.relocations, relocation);
-}
-
-// The C library runs the constructors of a program since version 2.34. Older ones leave that to
-// glibc's start code, so with the code above a program would start without them.
-fn elf_start_constructors(link: ElfLink*): bool {
-    if link.start.length == 0 || !elf_start_old_library(link) { return true; }
-    foreach (var & entry in &link.objects) {
-        foreach (var & section in &entry.object.sections) {
-            if section.kind == ElfSectionType.InitArray && section.size != 0 && !section.discarded {
-                return elf_fail(&link.error, ElfError.Unsupported, wasm_text_bytes("constructors need glibc 2.34 or newer"), 0);
-            }
-        }
-    }
-    return true;
-}
-fn elf_start_old_library(link: ElfLink*): bool {
-    foreach (var & entry in &link.dylibs) {
-        var index = wasm_names_get(&entry.library.names, wasm_text_bytes("__libc_start_main"));
-        if index != ElfNoIndex { return !wasm_bytes_text(entry.library.symbols.data[convert(usize, index)].version, "GLIBC_2.34"); }
-    }
-    return false;
 }

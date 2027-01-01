@@ -186,23 +186,23 @@ export fn runtime_test_state(context: void*, module: void*): bool {
     return true;
 }
 
-export fn runtime_target_registry_state(context: void*, module: void*): bool {
+// A word that starts as 0 in every program with this module. The function `name` returns its address.
+export fn runtime_word_state(context: void*, module: void*, name: u8*, storage: u8*): bool {
     var width = LLVMPointerSize(LLVMGetModuleDataLayout(module));
     var integer = LLVMInt32TypeInContext(context);
     if width == 8 { integer = LLVMInt64TypeInContext(context); }
     else {
-        if width != 4 { puts("Unsupported target-registry control layout"); return false; }
+        if width != 4 { puts("Unsupported layout for a word of state"); return false; }
     }
     var pointer = LLVMPointerTypeInContext(context, 0);
     var signature = LLVMFunctionType(pointer, null, 0, 0);
     // An otherwise empty library may optimize away its unused declaration.
-    var function = LLVMGetNamedFunction(module, "backend_registry_control");
-    if function == null { function = LLVMAddFunction(module, "backend_registry_control", signature); }
-    else { function = runtime_platform_declaration(module, "backend_registry_control", signature); }
+    var function = LLVMGetNamedFunction(module, name);
+    if function == null { function = LLVMAddFunction(module, name, signature); }
+    else { function = runtime_platform_declaration(module, name, signature); }
     if function == null { return false; }
-    // Native once APIs own this zero-initialized platform word. It is object
-    // production, not a change to Foundation's uninitialized storage semantics.
-    var global = LLVMAddGlobal(module, integer, "tower.runtime.backend.registry");
+    // The object has this word. Nothing changes for variables that are written in Tower.
+    var global = LLVMAddGlobal(module, integer, storage);
     LLVMSetLinkage(global, RuntimePrivateLinkage);
     LLVMSetAlignment(global, width);
     LLVMSetInitializer(global, LLVMConstNull(integer));

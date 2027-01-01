@@ -1,0 +1,50 @@
+import tower;
+import lr_types;
+import .library.work_arena_types;
+import .library.work_budget_types;
+import .library.work_buffer_types;
+import .library.work_vector_types;
+
+// Derived indexes over ordinary grammar entities. Names/captures are snapshots
+// for this table revision; source entities and declaration order remain intact.
+struct LRGrammarName {
+    text: u8*;
+    hash: usize;
+    next: usize;
+    order: usize;
+}
+
+struct LRGrammarRule {
+    node: void*;
+    alternative: usize;
+    generated: bool;
+}
+
+struct LRGrammarSymbol {
+    node: void*;
+    capture: u8*;
+}
+
+struct LRUnresolved {
+    name: u8*;
+    symbol: usize;
+}
+
+struct LRGrammar {
+    storage: WorkBuffer;
+    references: usize;
+    budget: WorkBudget*;
+    resource_error: WorkBudgetError;
+    // Names and capture strings share this immutable grammar lifetime. The
+    // arena keeps their addresses stable while derived index vectors grow.
+    snapshots: WorkArena;
+    names: work_vector(LRGrammarName*);
+    buckets: work_vector(usize);
+    rule_storage: WorkBuffer;
+    rules: LRProduction*;
+    rule_metadata_storage: WorkBuffer;
+    rule_metadata: LRGrammarRule*;
+    symbols: work_vector(LRSymbol);
+    symbol_metadata: work_vector(LRGrammarSymbol);
+    unresolved: work_vector(LRUnresolved);
+}

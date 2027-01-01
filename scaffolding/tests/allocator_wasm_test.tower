@@ -1,5 +1,6 @@
 import allocator_abi.case;
 import .host.guest_memory;
+import .host.guest_growth;
 import .host.guest_wasm;
 
 // Link with 128 KiB initial / 512 KiB maximum memory. No libc allocator runs

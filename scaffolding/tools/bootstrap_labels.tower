@@ -29,3 +29,33 @@ fn bootstrap_relative_labels(text: ByteSpan, folder: u8*, output: ByteBuffer*): 
     }
     return from == 0 || bytes_append(output, text.data + from, text.length - from);
 }
+
+// The place of an error is a number in the call that reports it: @tower_trap(ptr @1, i64 98301).
+// Finds this number in a line of LLVM's text.
+fn bootstrap_trap_place(line: ByteSpan, from: usize*, to: usize*): bool {
+    var at: usize;
+    if !span_find(line, "@tower_trap(", 0, &at) { return false; }
+    while span_find(line, ", i", at, &at) {
+        at += 3;
+        var width = span_slice(line, at, line.length);
+        if !span_starts_with(width, "64 ") && !span_starts_with(width, "32 ") { continue; }
+        *from = at + 3; *to = *from;
+        while *to < line.length && line.data[*to] >= b'0' && line.data[*to] <= b'9' { *to += 1; }
+        return *to != *from;
+    }
+    return false;
+}
+// Whether two texts are the same but for the places of errors.
+fn bootstrap_same_but_places(left: ByteSpan, right: ByteSpan): bool {
+    var lines = span_lines(left); var others = span_lines(right);
+    var line: ByteSplitIteration = default; var other: ByteSplitIteration = default;
+    while ByteSplit_iterate_next(&lines, &line) {
+        if !ByteSplit_iterate_next(&others, &other) { return false; }
+        if span_equal(line.part, other.part) { continue; }
+        var from: usize; var to: usize; var other_from: usize; var other_to: usize;
+        if !bootstrap_trap_place(line.part, &from, &to) || !bootstrap_trap_place(other.part, &other_from, &other_to)
+            || !span_equal(span_slice(line.part, 0, from), span_slice(other.part, 0, other_from))
+            || !span_equal(span_slice(line.part, to, line.part.length), span_slice(other.part, other_to, other.part.length)) { return false; }
+    }
+    return !ByteSplit_iterate_next(&others, &other);
+}

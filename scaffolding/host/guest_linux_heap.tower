@@ -12,5 +12,5 @@ struct GuestLinuxHeap {
     used: usize;  // bytes in the arena's blocks that the program has
     total: usize; // and in those that wait for the next one of their size
     least: usize; // if the program has less than this, nothing waits any more
-    waiting: GuestBlock*[65]; // free blocks of 16, 32, ... 1024 bytes. Each has the next one in `left`
+    waiting: GuestBlock*[513]; // free blocks of 16, 32, ... 8192 bytes. Each has the next one in `left`
 }

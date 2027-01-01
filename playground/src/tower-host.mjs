@@ -460,7 +460,7 @@ export async function loadTower(bytes, log = () => {}, bootstrap, foundation, be
     webgpuFoundation(handle) {
       if (!exports.tw_exec_webgpu_foundation) throw Error('Selected compiler lacks WebGPU stage artifacts');
       const sourceMap = sourceMaps.get(handle);
-      const result = JSON.parse(string(exports.tw_exec_webgpu_foundation(handle)));
+      const result = JSON.parse(string(exports.tw_exec_webgpu_foundation(handle, modules.environment)));
       if (result.status === 'error') throw Object.assign(Error(result.error), moduleDiagnostic(result, sourceMap));
       return {...result, sourceMap};
     },

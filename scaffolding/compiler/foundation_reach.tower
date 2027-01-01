@@ -1,0 +1,47 @@
+import tower;
+import foundation_tags;
+import foundation_types;
+import .library.vector;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn foundation_execution_reference(node: FoundationNode*): void*;
+
+fn reach_all(pending: vector(void*)*, nodes: vector(void*)*): bool {
+    foreach (var node in nodes) { if !pending.push(node) { return false; } }
+    return true;
+}
+
+// Marks the functions that a text of this program has to declare, by their place in functions. Statements, exported
+// functions and entries reach others through calls, function values and attributes. Code that only ran while the program
+// was compiled stays unmarked, and so does what an imported module offers and nobody uses.
+fn foundation_reach(root: void*, functions: vector(void*)*, entries: vector(void*)*, reached: vector(u8)*): bool {
+    if functions.length == 0 || !reached.reserve(functions.length) { return false; }
+    reached.length = functions.length;
+    fill(reached.data, 0, functions.length);
+    reached.data[0] = 1; // the program itself
+    var pending: vector(void*) = default;
+    defer pending.dispose();
+    if !reach_all(&pending, entries) { return false; }
+    foreach (var item in &sem_get(root).items) {
+        var declared = sem_get(item);
+        if (declared.kind != KFunction || declared.exported) && !pending.push(item) { return false; }
+    }
+    while pending.length != 0 {
+        var subject = pending.data[--pending.length];
+        if subject == null { continue; }
+        var node = sem_get(subject);
+        if node.kind == KFunction {
+            if node.index >= functions.length || functions.data[node.index] != subject { return false; }
+            if reached.data[node.index] != 0 { continue; }
+            reached.data[node.index] = 1;
+        }
+        if !reach_all(&pending, &node.attributes) { return false; }
+        // A type's fields and a label belong to no run.
+        if node.kind == KType || node.kind == KLabel { continue; }
+        if !pending.push(foundation_execution_reference(node)) || !pending.push(node.left) || !pending.push(node.right)
+            || !pending.push(node.third) || !pending.push(node.value) || !pending.push(node.target)
+            || !pending.push(node.body) || !pending.push(node.otherwise)
+            || !reach_all(&pending, &node.items) || !reach_all(&pending, &node.parameters) { return false; }
+    }
+    return true;
+}

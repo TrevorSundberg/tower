@@ -751,7 +751,7 @@ fn busybox(check: Check*): void {
 fn linux_libc(check: Check*): void {
     set(check, "libc-package", "{debian}/c/cross-toolchain-base");
     set(check, "gcc-package", "{debian}/g/gcc-12-cross");
-    var libraries = "libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0";
+    var libraries = "libc.so.6 libm.so.6 libdl.so.2 libpthread.so.0 librt.so.1";
     // The last one has atexit and pthread_atfork, which the runtimes of LLVM's checkers call.
     var start = "Scrt1.o crti.o crtn.o libc_nonshared.a"; var both_ends = "crtbeginS.o crtendS.o";
     var x64 = "usr/x86_64-linux-gnu/lib/"; var arm64 = "usr/aarch64-linux-gnu/lib/";

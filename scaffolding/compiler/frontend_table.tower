@@ -2,6 +2,7 @@ import tower;
 import grammar_types;
 import grammar_builder;
 import lr_grammar;
+import lr_grammar_types;
 import lr_parser;
 import lr_runtime_read;
 import lr_runtime_types;

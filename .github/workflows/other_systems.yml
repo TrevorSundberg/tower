@@ -58,7 +58,12 @@ jobs:
           RELEASE: ${{ inputs.release }}
         run: |
           tower=$RUNNER_TEMP/archive/tower failed=0
-          [ "$RUNNER_OS" = Windows ] && start=$tower/tower.cmd || start=$tower/tower
+          if [ "$RUNNER_OS" = Windows ]; then
+            start=$tower/tower.cmd exe=.exe
+            shell=("$SYSTEMROOT/System32/WindowsPowerShell/v1.0/powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File)
+          else
+            start=$tower/tower exe= shell=(/bin/sh)
+          fi
           # The publisher gives a download its version. The archives of first-REVISION come without one.
           [ -f "$tower/lib/version.txt" ] || echo "Tower $RELEASE" > "$tower/lib/version.txt"
           "$start" --version
@@ -67,11 +72,18 @@ jobs:
           # those modules go with the library beside them.
           modules=$GITHUB_WORKSPACE/scaffolding list=tool_targets
           case $FILE in *linux-arm64*|*macos-x64*) list=tool_targets_next ;; esac
-          "$start" "$GITHUB_WORKSPACE/distribution/download_checks.tower" --bedrock "$modules/bedrock.tower" \
-            --foundation "$modules/foundation.tower" --providers "$modules/host/$list.tower" -o checks.exe
-          for what in launcher programs options shaders sources; do
-            mkdir "$what" && (cd "$what" && ../checks.exe "$tower" "$GITHUB_WORKSPACE/distribution" "$what") || failed=1
+          for what in download installer; do
+            "$start" "$GITHUB_WORKSPACE/distribution/${what}_checks.tower" --bedrock "$modules/bedrock.tower" \
+              --foundation "$modules/foundation.tower" --providers "$modules/host/$list.tower" -o "$what-checks$exe"
           done
+          # Programs for Intel Macs can't compile their own modules again.
+          kinds="launcher programs links options shaders sources"
+          case $FILE in *macos-x64*) ;; *) kinds="$kinds dynamic" ;; esac
+          for what in $kinds; do
+            mkdir "$what" && (cd "$what" && "../download-checks$exe" "$tower" "$GITHUB_WORKSPACE/distribution" "$what") || failed=1
+          done
+          # The installer of this system gets the archive from that program, as if it were the newest release.
+          mkdir i && (cd i && "../installer-checks$exe" "$GITHUB_WORKSPACE/distribution" download "$RUNNER_TEMP/archive/$FILE" "$tower" "${shell[@]}") || failed=1
           exit $failed
 
   check:
@@ -79,7 +91,7 @@ jobs:
     if: inputs.release == '' || startsWith(inputs.release, 'first-')
     strategy: *systems
     runs-on: *computer
-    timeout-minutes: 350
+    timeout-minutes: 355
     env:
       FILE: ${{ matrix.system }}.tar.gz
     steps:
@@ -87,7 +99,16 @@ jobs:
         with:
           persist-credentials: false
       - *archive
+      # What the last run on this system left behind. A result counts until something that its step reads changes, so
+      # this one only repeats the rest, and a run that gets to its time limit goes on when somebody starts it again.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &place ~/.cache/tower
+          key: &results check-${{ matrix.system }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: check-${{ matrix.system }}-
       - name: Check
+        # A job may take six hours, and the results have to be kept in that time, too.
+        timeout-minutes: 320
         shell: bash
         env:
           RELEASE: ${{ inputs.release }}
@@ -97,6 +118,11 @@ jobs:
           if [ -z "$RELEASE" ]; then exec sh .githooks/check "${steps[@]}"; fi
           export TOWER_FIRST_ROOT=$RUNNER_TEMP/archive
           exec "$TOWER_FIRST_ROOT/check.exe" "${steps[@]}"
+      - if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *place
+          key: *results
       # What the steps printed, what those that failed left behind, and how long each of them took.
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

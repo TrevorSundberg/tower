@@ -37,15 +37,15 @@ fn area_download(check: Check*): void {
     native_test_rows(check, {name: "download/release-rules", reads: "{repo}/distribution/release_rules.tower {repo}/distribution/version.tower {repo}/distribution/VERSION", ..default},
         "{repo}/distribution/release_rules_test.tower", "--embed-text version_file={repo}/distribution/VERSION", 3, "");
 
-    tool(check, "download/checks", "../distribution/download_checks.tower");
-    // These checks start the compiler and the programs it builds on this computer.
+    fast_tool(check, "download/checks", "../distribution/download_checks.tower");
+    var use: DownloadUse = {name: "download/{what} works", program: "{build}/download/checks{exe}", folder: "{build}/{download}", ..default};
+    use_download(check, &use);
+    // And the native one for this computer, when somebody asks for the releases.
     set(check, "release-host", own_system(check));
-    download_check(check, "launcher", "The launcher works from any folder");
-    download_check(check, "programs", "Compiled and ran a program of two files\nRounding works here\nPrograms that start others work here");
-    download_check(check, "browser", "Ran a module for pages without a network");
-    download_check(check, "options", "Compiled libraries, WebAssembly, WASI and native objects");
-    download_check(check, "shaders", "Wrote shader modules");
-    download_check(check, "sources", "Kept an imported module, the compiler and a library");
+    use.name = "release/download/{what} works";
+    use.folder = "{build}/release/{release-host}/tower";
+    use.reloads = check.system != CheckSystem.MacOS || check.arm64;
+    use_download(check, &use);
     installers(check);
 }
 
@@ -65,7 +65,7 @@ fn installers(check: Check*): void {
     line.text(" -o {build}/download/linux/installer-checks --depfile {build}/download/linux/installer-checks.d");
     step(check, {name: "download/linux/installer-checks (program)", run: line_text(&line), makes: "download/linux/installer-checks",
         depfile: "{build}/download/linux/installer-checks.d", reads: "{linux-libc}/{processor}", ..default});
-    if check.system != CheckSystem.Linux { tool(check, "download/installer-checks", "../distribution/installer_checks.tower"); }
+    if check.system != CheckSystem.Linux { fast_tool(check, "download/installer-checks", "../distribution/installer_checks.tower"); }
 
     installer_check(check, "latest", "Installed the latest version, twice");
     installer_check(check, "versions", "Installed versions and revisions, newer and older ones");
@@ -89,8 +89,24 @@ fn installer_check(check: Check*, what: u8*, shows: u8*): void {
     if check.system == CheckSystem.Windows && what != "systems" {
         own.text("{repo}/distribution/install.ps1").text(launchers);
         step(check, {name: "download/install.ps1, {what}", reads: line_text(&own), shows: shows,
-            run: "{build}/download/installer-checks{exe} {repo}/distribution {what} {windows}/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File", ..default});
+            run: joined("{build}/download/installer-checks{exe} {repo}/distribution {what} ", PowerShellCommand), ..default});
     }
+}
+var PowerShellCommand: u8* = "{windows}/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File";
+
+// {build}/{download} is a real archive for this computer's system, and `folder` has the files that it
+// was made from. The installer that people use installs it, and it builds a program.
+fn real_download(check: Check*, folder: u8*): void {
+    set(check, "packed-from", folder);
+    var linux = check.system == CheckSystem.Linux; var windows = check.system == CheckSystem.Windows;
+    var line: TextBuilder = default; var reads: TextBuilder = default; defer { line.dispose(); reads.dispose(); }
+    line.text(linux ? "{build}/download/linux/installer-checks" : "{build}/download/installer-checks{exe}");
+    line.text(" {repo}/distribution download {build}/{download} {packed-from} ");
+    line.text(windows ? PowerShellCommand : linux ? "{busybox}/busybox sh" : "/bin/sh");
+    reads.text("{repo}/distribution/example {repo}/distribution/").text(windows ? "install.ps1" : "install.sh");
+    if linux { reads.text(" {linux-libc}/{processor}"); }
+    step(check, {name: "{download}, installed", run: line_text(&line), reads: line_text(&reads), with: linux ? "QEMU_LD_PREFIX={linux-libc}/{processor}" : null,
+        shows: "Installed the real download, and built a program with it in a new terminal", memory: 900, ..default});
 }
 
 // toolchain.json tells build tools how to start the compiler without a shell, see "Calling
@@ -118,11 +134,41 @@ fn lib_files(check: Check*, what: u8*, from: u8*, names: u8*): void {
     }
     step(check, {name: "download/{what}", run: line_text(&line), folder: "{build}", reads: line_text(&reads), makes: line_text(&makes), ..default});
 }
-fn download_check(check: Check*, what: u8*, shows: u8*): void {
-    set(check, "what", what);
-    step(check, {name: "download/{what} works", run: "{build}/download/checks{exe} {build}/{download} {repo}/distribution {what} {node}",
-        reads: "{build}/{download} {repo}/distribution/checks {repo}/distribution/example", shows: shows, memory: 900, ..default});
-    step(check, {name: "release/download/{what} works",
-        run: "{build}/download/checks{exe} {build}/release/{release-host}/tower {repo}/distribution {what} {node}",
-        reads: "{build}/release/{release-host}/tower {repo}/distribution/checks {repo}/distribution/example", shows: shows, memory: 900, ..default});
+
+// distribution/download_checks.tower uses an unpacked download as its owner does, here or in the
+// emulator.
+struct DownloadUse {
+    name: u8*;      // of a step, with {what}
+    program: u8*;   // that one
+    folder: u8*;    // the download
+    reloads: bool;  // it has a library for programs that load their imports again
+    machine: u8*; with: u8*; library: u8*; // for the emulator, or null
+}
+fn use_download(check: Check*, use: DownloadUse*): void {
+    var groups: u8*[16] = {
+        "launcher", "The launcher works from any folder",
+        "programs", "Compiled and ran a program of two files\nRounding works here\nA program that starts others works here",
+        "dynamic", "A running program got the new code of its module\nA program recompiled its installed module before the first call",
+        "links", "Linked programs for every other system",
+        "browser", "Ran a module for pages without a network",
+        "options", "Compiled libraries, WebAssembly, WASI and native objects",
+        "shaders", "Wrote shader modules",
+        "sources", "Kept an imported module, the compiler and a library"
+    };
+    set(check, "use-program", use.program); set(check, "use-folder", use.folder);
+    var here = use.machine == null;
+    var reads: TextBuilder = default; defer reads.dispose();
+    reads.text("{use-folder} {repo}/distribution/checks {repo}/distribution/example");
+    if use.library != null { reads.text(" ").text(use.library); }
+    for (var i: usize = 0; i < countof(groups); i += 2) {
+        set(check, "what", groups[i]);
+        // From here on, everything comes out the same on every system.
+        if groups[i] == "links" && !here { return; }
+        if groups[i] == "dynamic" && !use.reloads { continue; }
+        var shows: TextBuilder = default; defer shows.dispose();
+        shows.text(groups[i + 1]);
+        if groups[i] == "dynamic" && here && check.system != CheckSystem.Windows { shows.text("\nOther users can read what it wrote"); }
+        step(check, {name: use.name, reads: line_text(&reads), shows: line_text(&shows), machine: use.machine, with: use.with, memory: here ? 900 : 0,
+            run: here ? "{use-program} {use-folder} {repo}/distribution {what} {node}" : "{use-program} {use-folder} {repo}/distribution {what}", ..default});
+    }
 }

@@ -1,0 +1,8 @@
+import tower;
+import block_heap_threads;
+
+// For the race checker, which wants a whole program and makes it many times slower.
+export fn main(): i32 {
+    print(heap_exchange(2000));
+    return 0;
+}

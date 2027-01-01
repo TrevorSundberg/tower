@@ -114,7 +114,7 @@ var CompareOpcode: u32 = 42;    // icmp
 var CallOpcode: u32 = 45;
 var EqualPredicate: u32 = 32;
 var UnequalPredicate: u32 = 33;
-var OptimizeLess: u32 = 1;
+var OptimizeNone: u32 = 0;
 var RelocationPic: u32 = 2;
 var ObjectFile: u32 = 1;
 
@@ -149,11 +149,11 @@ fn show(message: u8*): bool {
     return false;
 }
 
-fn run_passes(module: void*, passes: u8*, machine: void*): bool {
+fn run_passes(module: void*, passes: u8*): bool {
     var options = LLVMCreatePassBuilderOptions();
     if options == null { puts("Cannot allocate LLVM pass options"); return false; }
     defer LLVMDisposePassBuilderOptions(options);
-    var error = LLVMRunPasses(module, passes, machine, options);
+    var error = LLVMRunPasses(module, passes, null, options);
     if error == null { return true; }
     var message = LLVMGetErrorMessage(error);
     puts(message);
@@ -614,9 +614,9 @@ fn instrument(context: void*, module: void*, kind: Instrumentation*): bool {
         definitions++;
     }
     if definitions == 0 && LLVMGetFirstGlobal(module) == null { puts("Input defines nothing to instrument"); return false; }
-    if kind.before != null && !run_passes(module, kind.before, null) { return false; }
+    if kind.before != null && !run_passes(module, kind.before) { return false; }
     if kind.threads { hide_shared_variables(context, module); }
-    if !run_passes(module, kind.passes, null) { return false; }
+    if !run_passes(module, kind.passes) { return false; }
     if kind.threads { check_other_sizes(context, module); }
     if kind.races {
         name_functions(context, module);
@@ -640,10 +640,10 @@ fn write_object(module: void*, path: u8*): bool {
     var target: void* = null;
     var message: u8* = null;
     if LLVMGetTargetFromTriple(triple, &target, &message) != 0 { return show(message); }
-    var machine = LLVMCreateTargetMachine(target, triple, "generic", "", OptimizeLess, RelocationPic, 0);
+    // Not optimized: a checked program runs for a shorter time than its modules compile.
+    var machine = LLVMCreateTargetMachine(target, triple, "generic", "", OptimizeNone, RelocationPic, 0);
     if machine == null { puts("LLVM cannot make code for the target of the input"); return false; }
     defer LLVMDisposeTargetMachine(machine);
-    if !run_passes(module, "default<O1>", machine) { return false; }
     if LLVMTargetMachineEmitToFile(machine, module, path, ObjectFile, &message) != 0 { return show(message); }
     return true;
 }

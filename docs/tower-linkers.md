@@ -118,14 +118,15 @@ An explicitly selected external linker remains an opt-in route.
 
 The Linux GNU CLI defaults to `tower-elf-link`. A program that misses nothing with the compiler's own
 runtime stands alone. Any other is linked with the C library, whose names the compiler has in
-`share/tower/targets`: those of `libc.so.6` and `libm.so.6` in glibc 2.36, the same on every computer.
+`share/tower/targets`: those of glibc 2.36, the same on every computer. A function that glibc 2.28 has too
+is there with the library and the version of 2.28, because a newer system knows these as well. So a program
+starts on both, unless it calls a function that came later.
 [shared_names.tower](../scaffolding/tools/shared_names.tower) has written them, and the check compares them
-with Debian's library. With `--sysroot` the library is the one below that folder.
+with Debian's libraries. With `--sysroot` the library is the one below that folder.
 No development package is needed: unless an input defines
 `_start`, the linker itself [writes the code](../scaffolding/backend/elf_start.tower) that
-gives `main` to the C library. glibc before 2.34 doesn't run constructors for such a program,
-so linking objects that have some with an older library fails and needs `Scrt1.o` and
-`libc_nonshared.a` among the inputs. The driver maps file inputs read-only
+gives `main` to the C library and runs the constructors of linked objects, which glibc before 2.34
+leaves to the program. The driver maps file inputs read-only
 and holds the mappings through worker completion; input files must not be changed
 or truncated during the request. Windows/macOS use their native mapping APIs too.
 No large shared library is copied merely to inspect its exports.

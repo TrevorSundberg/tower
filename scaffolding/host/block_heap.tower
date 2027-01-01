@@ -1,0 +1,465 @@
+import tower;
+import .library.atomics;
+
+// The memory of the compiler. A small program already makes it ask for 265,000 blocks, most of them
+// with a few bytes, and the C library's allocator took a quarter of the time for that.
+//
+// A heap is a region of 64 GB of addresses. Only the part that was used has memory behind it. It is
+// cut into units of 4 KB, and one or more units in a row are a span. Blocks of up to 16 KB share a
+// span with others of the same size, and a larger block has a span of its own. A free span joins the
+// free ones beside it.
+//
+// Any thread may give back any block. There are 32 groups of spans with small blocks, and the place of
+// its stack tells a thread where to begin. Nobody waits for a group: who finds it busy takes a block
+// from the next one, or leaves the block that it brings back in a list for the owner. The spans have
+// one lock, which is only held for a moment.
+
+extern fn memory_region_reserve(bytes: usize): void*; // addresses without memory, in steps of 64 KB, or null
+extern fn memory_region_use(place: void*, bytes: usize): bool; // puts memory behind them, or changes nothing
+extern fn memory_region_empty(place: void*, bytes: usize): bool; // takes it away again, or changes nothing
+extern fn memory_region_leave(place: void*, bytes: usize): void;
+extern fn memory_region_pause(): void; // lets another thread run
+extern fn abort(): void;
+
+var UnitBits: usize = 12;
+var RegionUnits: usize = 16777216;
+var PageBytes: usize = 65536;       // no system has larger pages
+var PageUnits: u32 = 16;
+var LargestSmall: usize = 16384;    // a larger block has a span of its own
+var GroupCount: u32 = 32;
+var LongSpan: u32 = 256;            // free spans from this length on share the list 0, shorter ones have one for each length
+var LeastAhead: u32 = 32;           // units that get memory before somebody asks
+var MostAhead: u32 = 4096;
+var EmptyFrom: u32 = 1024;          // free units with memory: when there are more, and more than a part of the used ones,
+var EmptyPart: u32 = 16;            // the memory of spans that have at least so many units goes back
+var EmptyLength: u32 = 32;
+
+// The low two bits of a unit's mark say what its span is. Above them is a number of units: the distance to the
+// first unit of a span with small blocks, and for others the length, which only the first and the last unit have.
+var MarkSmall: u32 = 1;
+var MarkLarge: u32 = 2;
+var MarkFree: u32 = 3;
+
+// A list names a span by its first unit, and 0 is none. A block is named by its distance from the
+// start of the region in steps of 16 bytes.
+struct BlockSpan {
+    next: u32;     // in the list of free spans, or of spans with room for a block
+    previous: u32;
+    free: u32;     // the block that came back last. Each names the one before it.
+    fresh: u32;    // bytes from the start of the span to the part that no block has used yet
+    end: u32;      // where no further block fits
+    size: u32;     // of each block
+    used: u32;     // blocks that somebody has
+    kind: u8;      // the number of this size
+    group: u8;
+    length: u8;    // in units
+    listed: bool;  // it has room
+}
+
+struct BlockGroup {
+    busy: u32;
+    returned: u32; // blocks that came back while the group was busy
+    room: u32[113]; // for each kind the first span with room
+    made: u8[113]; // and how many spans it got, up to three
+    apart: u8[67]; // No two groups share a cache line, or the pair of lines that processors like to load.
+}
+
+// At the start of the region. The marks of all units and their BlockSpans come behind it.
+struct BlockHeap {
+    busy: u32;    // the lock of the spans
+    end: u32;     // the first unit that no span has used yet
+    ready: u32;   // the units before this one have memory
+    limit: u32;
+    idle: u32;    // units in free spans
+    empty: u32;   // pages in them whose memory went back to the system
+    kept: u32;    // units in them that still had memory after that, because their spans are too short
+    fill: u32;    // For a test: what the bytes of a new block and of a returned one get, or 0.
+    free: u32[256];
+    apart: u32[24];
+    groups: BlockGroup[32];
+}
+
+fn marks_start(): usize { return PageBytes; }
+fn spans_start(): usize { return marks_start() + RegionUnits * sizeof(u32); }
+fn pages_start(): usize { return spans_start() + RegionUnits * sizeof(BlockSpan); }
+fn first_unit(): u32 { return convert(u32, pages_start() + RegionUnits / PageUnits >> UnitBits) + 1; }
+
+// The first unit of a page.
+fn page_before(unit: u32): u32 { return unit / PageUnits * PageUnits; }
+fn page_after(unit: u32): u32 { return page_before(unit + PageUnits - 1); }
+
+fn heap_of(region: usize): BlockHeap* { return bits(BlockHeap*, region); }
+fn mark_of(region: usize, unit: u32): u32* { return bits(u32*, region + marks_start()) + unit; }
+fn span_of(region: usize, unit: u32): BlockSpan* { return bits(BlockSpan*, region + spans_start()) + unit; }
+fn place_of(region: usize, unit: u32): usize { return region + (convert(usize, unit) << UnitBits); }
+// Did the memory of this page go back to the system? Then the whole page lies in a free span.
+fn empty_of(region: usize, page: u32): bool* { return bits(bool*, region + pages_start()) + page; }
+
+fn word_lock(word: u32*): void {
+    for (var tries: u32 = 1; tower_atomic_exchange_acq_rel_u32(word, 1) != 0; tries++) {
+        if tries % 64 == 0 { memory_region_pause(); } else { tower_atomic_relax(); }
+    }
+}
+fn word_try(word: u32*): bool { return tower_atomic_exchange_acq_rel_u32(word, 1) == 0; }
+fn word_unlock(word: u32*): void { tower_atomic_store_release_u32(word, 0); }
+
+// Memory for a part of a table, from one index to another.
+fn table_use(table: usize, size: usize, from: u32, to: u32): bool {
+    var start = convert(usize, from) * size / PageBytes * PageBytes;
+    var end = (convert(usize, to) * size + PageBytes - 1) / PageBytes * PageBytes;
+    return memory_region_use(bits(void*, table + start), end - start);
+}
+fn units_use(region: usize, from: u32, to: u32): bool {
+    return memory_region_use(bits(void*, place_of(region, from)), convert(usize, to - from) << UnitBits)
+        && table_use(region + marks_start(), sizeof(u32), from, to)
+        && table_use(region + spans_start(), sizeof(BlockSpan), from, to)
+        && table_use(region + pages_start(), sizeof(bool), from / PageUnits, to / PageUnits);
+}
+// Gives the pages from one to another their memory back, or takes it away. Pages that are like that already stay as
+// they are, and the others in a row go together. False when the system refuses, what it did until then stays.
+fn pages_change(region: usize, from: u32, to: u32, empty: bool): bool {
+    var heap = heap_of(region);
+    for (var page = from; page < to;) {
+        var end = page;
+        while end < to && *empty_of(region, end) != empty { end++; }
+        if end == page { page++; continue; }
+        var place = bits(void*, place_of(region, page * PageUnits));
+        var bytes = convert(usize, end - page) * PageBytes;
+        if !(empty ? memory_region_empty(place, bytes) : memory_region_use(place, bytes)) { return false; }
+        if empty { heap.empty += end - page; } else { heap.empty -= end - page; }
+        while page < end { *empty_of(region, page) = empty; page++; }
+    }
+    return true;
+}
+
+// The address of a new heap for at most `limit` units, or 0 when the system has no room for it.
+export fn block_heap_open(limit: usize, filling: u32): usize {
+    var region = bits(usize, memory_region_reserve(RegionUnits << UnitBits));
+    if region == 0 { return 0; }
+    var first = page_after(first_unit());
+    if limit > RegionUnits - first { limit = RegionUnits - first; }
+    if !memory_region_use(bits(void*, region), marks_start()) || !units_use(region, first - PageUnits, first) {
+        block_heap_close(region);
+        return 0;
+    }
+    var heap = heap_of(region);
+    heap.end = first;
+    heap.ready = first;
+    heap.limit = first + convert(u32, limit);
+    heap.fill = filling;
+    return region;
+}
+export fn block_heap_close(region: usize): void { memory_region_leave(bits(void*, region), RegionUnits << UnitBits); }
+// Does this heap have the block?
+export fn block_heap_has(region: usize, block: void*): bool { return bits(usize, block) - region < RegionUnits << UnitBits; }
+
+// span_new, span_free and span_resize take the lock of the spans. Who calls another function with `span` in its
+// name already has it.
+fn span_add_free(region: usize, first: u32, length: u32): void {
+    var list = &heap_of(region).free[length < LongSpan ? length : 0];
+    *mark_of(region, first) = length << 2 | MarkFree;
+    *mark_of(region, first + length - 1) = length << 2 | MarkFree;
+    var span = span_of(region, first);
+    span.next = *list;
+    span.previous = 0;
+    if span.next != 0 { span_of(region, span.next).previous = first; }
+    *list = first;
+}
+fn span_take_free(region: usize, first: u32): u32 {
+    var span = span_of(region, first);
+    var length = *mark_of(region, first) >> 2;
+    if span.previous != 0 { span_of(region, span.previous).next = span.next; }
+    else { heap_of(region).free[length < LongSpan ? length : 0] = span.next; }
+    if span.next != 0 { span_of(region, span.next).previous = span.previous; }
+    return length;
+}
+// Takes the first units of a free span, and the rest stays free. False when there is no memory for them.
+fn span_take(region: usize, heap: BlockHeap*, first: u32, length: u32): bool {
+    if heap.empty != 0 && !pages_change(region, first / PageUnits, page_after(first + length) / PageUnits, false) { return false; }
+    var size = span_take_free(region, first);
+    heap.idle -= length;
+    if size > length { span_add_free(region, first + length, size - length); }
+    return true;
+}
+// The length of the free span that has this unit as its first or its last one, or 0.
+fn free_length(region: usize, unit: u32): u32 {
+    var mark = *mark_of(region, unit);
+    return (mark & 3) == MarkFree ? mark >> 2 : 0;
+}
+
+// Takes units that no span has used yet, and with them the free span before them.
+fn span_grow(region: usize, heap: BlockHeap*, length: u32): u32 {
+    var before = free_length(region, heap.end - 1);
+    var first = heap.end - before;
+    if length > heap.limit - first { return 0; }
+    var end = first + length;
+    if end > heap.ready {
+        // A larger heap gets memory in larger steps.
+        var more = (heap.ready - first_unit()) / 128 + LeastAhead;
+        if more > MostAhead { more = MostAhead; }
+        var ready = page_before(end + more);
+        if ready > heap.limit || !units_use(region, heap.ready, ready) {
+            ready = page_after(end);
+            if !units_use(region, heap.ready, ready) { return 0; }
+        }
+        heap.ready = ready;
+    }
+    if before != 0 && !span_take(region, heap, first, before) { return 0; }
+    heap.end = end;
+    return first;
+}
+
+// Joins the span with the free ones beside it.
+fn span_join(region: usize, heap: BlockHeap*, first: u32, length: u32): void {
+    heap.idle += length;
+    var end = first + length;
+    var after = end < heap.end ? free_length(region, end) : 0;
+    if after != 0 { span_take_free(region, end); }
+    var before = free_length(region, first - 1);
+    if before != 0 { span_take_free(region, first - before); }
+    span_add_free(region, first - before, before + length + after);
+    // The checker needs much memory that is free again when the machine code is made, and LLVM has its own allocator.
+    var warm = heap.idle - heap.empty * PageUnits;
+    if warm < heap.kept { heap.kept = warm; }
+    if warm > heap.kept + EmptyFrom && warm > (heap.end - first_unit() - heap.idle) / EmptyPart { spans_empty(region, heap); }
+}
+fn spans_empty(region: usize, heap: BlockHeap*): void {
+    for (var list = EmptyLength; list <= LongSpan; list++) {
+        for (var first = heap.free[list % LongSpan]; first != 0; first = span_of(region, first).next) {
+            pages_change(region, page_after(first) / PageUnits, (first + free_length(region, first)) / PageUnits, true);
+        }
+    }
+    heap.kept = heap.idle - heap.empty * PageUnits;
+}
+fn span_mark_large(region: usize, first: u32, length: u32): void {
+    *mark_of(region, first) = length << 2 | MarkLarge;
+    *mark_of(region, first + length - 1) = length << 2 | MarkLarge;
+}
+
+// The first unit of a span that nobody else has, or 0. Blocks of up to 16 KB can begin in any of its units, so
+// each of them gets a mark then.
+fn span_new(region: usize, length: u32, small: bool): u32 {
+    var heap = heap_of(region);
+    word_lock(&heap.busy);
+    defer word_unlock(&heap.busy);
+    var first: u32 = 0;
+    for (var i = length; i < LongSpan && first == 0; i++) { first = heap.free[i]; }
+    if first == 0 {
+        var best = maxof(u32);
+        for (var at = heap.free[0]; at != 0 && best != length; at = span_of(region, at).next) {
+            var size = free_length(region, at);
+            if size >= length && size < best { best = size; first = at; }
+        }
+    }
+    if first == 0 {
+        first = span_grow(region, heap, length);
+        if first == 0 { return 0; }
+    } else {
+        if !span_take(region, heap, first, length) { return 0; }
+    }
+    if small { for (var i: u32 = 0 .. length) { *mark_of(region, first + i) = i << 2 | MarkSmall; } }
+    else { span_mark_large(region, first, length); }
+    return first;
+}
+fn span_free(region: usize, first: u32, length: u32): void {
+    var heap = heap_of(region);
+    word_lock(&heap.busy);
+    span_join(region, heap, first, length);
+    word_unlock(&heap.busy);
+}
+// Makes the span of a large block longer or shorter where it is, if the units behind it allow that.
+fn span_resize(region: usize, first: u32, old: u32, length: u32): bool {
+    var heap = heap_of(region);
+    word_lock(&heap.busy);
+    defer word_unlock(&heap.busy);
+    if length < old {
+        span_mark_large(region, first, length);
+        span_join(region, heap, first + length, old - length);
+        return true;
+    }
+    var end = first + old;
+    var more = length - old;
+    var size = end < heap.end ? free_length(region, end) : 0;
+    if size >= more {
+        if !span_take(region, heap, end, more) { return false; }
+    } else if end + size != heap.end || span_grow(region, heap, more) == 0 { return false; }
+    span_mark_large(region, first, length);
+    return true;
+}
+
+// The first 16 sizes are 16 to 256 bytes, and 16 follow for each doubling.
+fn kind_of(bytes: usize): u32 {
+    if bytes <= 256 { return convert(u32, (bytes + 15) / 16); }
+    var kind: u32 = 16;
+    var from: usize = 256;
+    while bytes > from * 2 { from *= 2; kind += 16; }
+    var step = from / 16;
+    return kind + convert(u32, (bytes - from + step - 1) / step);
+}
+fn kind_size(kind: u32): u32 {
+    if kind <= 16 { return kind * 16; }
+    return (convert(u32, 16) << (kind - 17) / 16) * (17 + (kind - 17) % 16);
+}
+
+// Who calls a function with `group` in its name has the lock of that group.
+fn group_list(region: usize, group: BlockGroup*, first: u32, span: BlockSpan*): void {
+    var list = &group.room[span.kind];
+    span.next = *list;
+    span.previous = 0;
+    span.listed = true;
+    if span.next != 0 { span_of(region, span.next).previous = first; }
+    *list = first;
+}
+fn group_unlist(region: usize, group: BlockGroup*, span: BlockSpan*): void {
+    if span.previous != 0 { span_of(region, span.previous).next = span.next; } else { group.room[span.kind] = span.next; }
+    if span.next != 0 { span_of(region, span.next).previous = span.previous; }
+    span.listed = false;
+}
+fn group_return(region: usize, group: BlockGroup*, block: usize): void {
+    var unit = convert(u32, block - region >> UnitBits);
+    var first = unit - (*mark_of(region, unit) >> 2);
+    var span = span_of(region, first);
+    if span.used == 0 { abort(); } // The block came back twice.
+    *bits(u32*, block) = span.free;
+    span.free = convert(u32, block - region >> 4);
+    span.used--;
+    if !span.listed { group_list(region, group, first, span); }
+    // The last span of a size stays, so that one block that comes and goes doesn't make a new span each time.
+    if span.used == 0 && (span.previous != 0 || span.next != 0) {
+        group_unlist(region, group, span);
+        span_free(region, first, span.length);
+    }
+}
+fn group_returned(region: usize, group: BlockGroup*): void {
+    var at = tower_atomic_exchange_acq_rel_u32(&group.returned, 0);
+    while at != 0 {
+        var block = region + (convert(usize, at) << 4);
+        at = *bits(u32*, block);
+        group_return(region, group, block);
+    }
+}
+// How many units a span gets. Most sizes are rare, so the first span of a size in a group only has room for one
+// block or for 4 KB. From the fourth one on it is more than four and at most eight times as much, whatever leaves
+// the smallest part of the span unused behind its last block.
+fn span_length(size: u32, made: u32): u32 {
+    var least = (size - 1 >> UnitBits) + 1;
+    if made < 3 { return least << made; }
+    var best = least * 8;
+    for (var length = best - 1; length > least * 4; length--) {
+        if (length << UnitBits) % size * best <= (best << UnitBits) % size * length { best = length; }
+    }
+    return best;
+}
+
+// The first unit of a span with room for a block of this kind, or 0.
+fn group_room(region: usize, group: BlockGroup*, number: u32, kind: u32): u32 {
+    if group.room[kind] != 0 { return group.room[kind]; }
+    if tower_atomic_load_acquire_u32(&group.returned) != 0 {
+        group_returned(region, group);
+        if group.room[kind] != 0 { return group.room[kind]; }
+    }
+    var size = kind_size(kind);
+    var made = group.made[kind];
+    var length = span_length(size, made);
+    var first = span_new(region, length, true);
+    if first == 0 { return 0; }
+    if made < 3 { group.made[kind] = made + 1; }
+    var span = span_of(region, first);
+    *span = {size: size, kind: convert(u8, kind), group: convert(u8, number), length: convert(u8, length),
+        end: (length << UnitBits) / size * size, ..default};
+    group_list(region, group, first, span);
+    return first;
+}
+
+// Null when there is no memory. The bytes of a block have no defined value, and its address is a multiple of 16.
+export fn block_heap_allocate(region: usize, bytes: usize): void* {
+    var block = bytes > LargestSmall ? block_large(region, bytes) : block_small(region, kind_of(bytes));
+    if block == 0 { return null; }
+    var filling = heap_of(region).fill;
+    if filling != 0 { fill(bits(u8*, block), filling, block_heap_size(region, bits(void*, block))); }
+    return bits(void*, block);
+}
+fn block_large(region: usize, bytes: usize): usize {
+    if bytes > RegionUnits << UnitBits { return 0; }
+    var first = span_new(region, convert(u32, bytes - 1 >> UnitBits) + 1, false);
+    return first == 0 ? 0 : place_of(region, first);
+}
+fn block_small(region: usize, kind: u32): usize {
+    var heap = heap_of(region);
+    var here: u32 = 0;
+    // Most threads have another megabyte for their stack. The product spreads them over all groups.
+    var number = (convert(u32, (bits(usize, &here) >> 20) & maxof(u32)) * 2654435769) >> 27;
+    for (var tries: u32 = 1; !word_try(&heap.groups[number].busy); tries++) {
+        number = (number + 1) % GroupCount;
+        if tries % 64 == 0 { memory_region_pause(); }
+    }
+    var group = &heap.groups[number];
+    var first = group_room(region, group, number, kind);
+    if first == 0 { word_unlock(&group.busy); return 0; }
+    var span = span_of(region, first);
+    var block: usize;
+    if span.free != 0 {
+        block = region + (convert(usize, span.free) << 4);
+        span.free = *bits(u32*, block);
+    } else {
+        block = place_of(region, first) + span.fresh;
+        span.fresh += span.size;
+    }
+    span.used++;
+    if span.free == 0 && span.fresh == span.end { group_unlist(region, group, span); }
+    word_unlock(&group.busy);
+    return block;
+}
+
+// How many bytes the owner of the block may use.
+export fn block_heap_size(region: usize, block: void*): usize {
+    var unit = convert(u32, bits(usize, block) - region >> UnitBits);
+    var mark = *mark_of(region, unit);
+    if (mark & 3) == MarkLarge { return convert(usize, mark >> 2) << UnitBits; }
+    if (mark & 3) != MarkSmall { abort(); } // Nobody has this block.
+    return convert(usize, span_of(region, unit - (mark >> 2)).size);
+}
+
+export fn block_heap_free(region: usize, data: void*): void {
+    var heap = heap_of(region);
+    var block = bits(usize, data);
+    var size = block_heap_size(region, data);
+    if heap.fill != 0 { fill(data, heap.fill, size); }
+    var unit = convert(u32, block - region >> UnitBits);
+    if size > LargestSmall { span_free(region, unit, convert(u32, size >> UnitBits)); return; }
+    var group = &heap.groups[span_of(region, unit - (*mark_of(region, unit) >> 2)).group];
+    if word_try(&group.busy) {
+        group_return(region, group, block);
+        if tower_atomic_load_acquire_u32(&group.returned) != 0 { group_returned(region, group); }
+        word_unlock(&group.busy);
+        return;
+    }
+    var own = convert(u32, block - region >> 4);
+    var last = tower_atomic_load_acquire_u32(&group.returned);
+    loop {
+        *bits(u32*, block) = last;
+        var seen = tower_atomic_compare_exchange_acq_rel_u32(&group.returned, last, own);
+        if seen == last { return; }
+        last = seen;
+    }
+}
+
+// The same bytes in a block of another size, or null when there is no memory. Then the old block is still there.
+export fn block_heap_resize(region: usize, block: void*, bytes: usize): void* {
+    var old = block_heap_size(region, block);
+    if bytes <= old && bytes > old / 2 { return block; }
+    if old > LargestSmall && bytes > LargestSmall && bytes <= RegionUnits << UnitBits {
+        var unit = convert(u32, bits(usize, block) - region >> UnitBits);
+        if span_resize(region, unit, convert(u32, old >> UnitBits), convert(u32, bytes - 1 >> UnitBits) + 1) {
+            var size = block_heap_size(region, block);
+            var filling = heap_of(region).fill;
+            if size > old && filling != 0 { fill(bits(u8*, block) + old, filling, size - old); }
+            return block;
+        }
+    }
+    var moved = block_heap_allocate(region, bytes);
+    if moved == null { return null; }
+    copy(moved, block, bytes < old ? bytes : old);
+    block_heap_free(region, block);
+    return moved;
+}

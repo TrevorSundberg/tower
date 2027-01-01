@@ -13,8 +13,8 @@ export function upgradeBrowserProvider(project, bundled) {
   if (project.baseline && typeof project.baseline === 'object') project.baseline[name] = bundled[name];
 }
 
-export function startGraphicsProject({project, canvas, signal, revision}) {
+export function startGraphicsProject({project, canvas, signal, revision, modules}) {
   const controller = new AbortController();
   const lifetime = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-  return {done:runGraphicsProject({project, canvas, revision, signal:lifetime}), dispose:() => controller.abort()};
+  return {done:runGraphicsProject({project, canvas, revision, modules, signal:lifetime}), dispose:() => controller.abort()};
 }

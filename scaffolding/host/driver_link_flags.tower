@@ -1,11 +1,41 @@
 import tower;
 import .library.byte_span;
 
-// Whether a word for the linker is an option, so that no file has this name.
-fn driver_link_option(arg: u8*): bool { return arg[0] == b'-' || text_starts_with(arg, "/export:"); }
+extern fn strlen(text: u8*): usize;
+extern fn strstr(text: u8*, part: u8*): u8*;
 
-fn driver_native_link_option(arg: u8*): bool {
-    return text_starts_with(arg, "-Wl,--export-dynamic-symbol=") || arg == "-Wl,--export-dynamic"
-        || text_starts_with(arg, "-Wl,-rpath,") || text_starts_with(arg, "-Wl,-rpath=")
-        || arg == "-ldl" || arg == "-lm" || arg == "-lpthread";
+// What a word after --link or --link-executable is for Tower's own linkers.
+enum DriverLinkWord: u8 {
+    File,    // the name of a file, which has to exist
+    Nothing, // asks for what every program can use anyway
+    Option,
+    Runpath  // a folder in which a program for Linux looks for its libraries
+}
+
+// `value` becomes the option or the folder, as Tower's linkers take it.
+fn driver_link_word(target: u8*, word: u8*, value: u8**): DriverLinkWord {
+    *value = word;
+    var linux = strstr(target, "linux") != null;
+    if strstr(target, "windows") != null && (text_starts_with(word, "/export:") || word == "/manifest:no") { return DriverLinkWord.Option; }
+    if !linux && strstr(target, "apple") == null { return DriverLinkWord.File; }
+    if word == "-ldl" || word == "-lm" || word == "-lpthread" { return DriverLinkWord.Nothing; }
+    if text_starts_with(word, "-Wl,--export-dynamic") {
+        *value = word + strlen("-Wl,");
+        // On macOS every function of a program can be found by its name.
+        return linux ? DriverLinkWord.Option : DriverLinkWord.Nothing;
+    }
+    if !linux || !(text_starts_with(word, "-Wl,-rpath,") || text_starts_with(word, "-Wl,-rpath=")) { return DriverLinkWord.File; }
+    *value = word + strlen("-Wl,-rpath,");
+    return DriverLinkWord.Runpath;
+}
+
+// Whether a word that begins with '-' can be for the linker. Linux has all of them.
+fn driver_native_link_option(word: u8*): bool {
+    var value: u8*;
+    return driver_link_word("linux", word, &value) != DriverLinkWord.File;
+}
+
+// Other linkers have options of their own. No file has such a name.
+fn driver_link_option(target: u8*, word: u8*): bool {
+    return word[0] == b'-' || (strstr(target, "windows") != null && word[0] == b'/' && strstr(word, ":") != null);
 }

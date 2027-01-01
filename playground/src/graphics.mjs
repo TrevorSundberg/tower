@@ -51,7 +51,7 @@ export function retireGraphicsWorker(worker, draining) {
   }
 }
 
-export function runGraphicsProject({project, canvas, revision, signal:external}) {
+export function runGraphicsProject({project, canvas, revision, modules, signal:external}) {
   const controller = new AbortController();
   const signal = external ? AbortSignal.any([controller.signal, external]) : controller.signal;
   return new Promise((resolve, reject) => {
@@ -103,7 +103,7 @@ export function runGraphicsProject({project, canvas, revision, signal:external})
     try {
       worker.postMessage({files:project.files, stdin:project.stdin, ...(compiled ? {compiled} : {
         builtins:project.builtins, library:project.library ?? '.tower', entry:projectSources(project)[0]?.path,
-        compiler, inputs, cacheable, shaderPackage:project.shaderPackage, checkedShader:project.checkedShader,
+        compiler, inputs, cacheable, modules, shaderPackage:project.shaderPackage, checkedShader:project.checkedShader,
       })});
     } catch (error) { stop(); reject(error); }
   });

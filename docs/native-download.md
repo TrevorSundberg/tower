@@ -110,9 +110,15 @@ Each has 14 GB of room and six hours for one job. There may be 20 jobs at once, 
 
 [One workflow](../.github/workflows/other_systems.yml) has two jobs for each system:
 
-- `download` unpacks the archive that people download and uses it as its owner would.
+- `download` unpacks the archive that people download and uses it as its owner would. Then the installer of that system
+  installs it.
 - `check` starts the complete check, or the steps that somebody names. So everything that it finds can be repeated
   elsewhere.
+
+`check` keeps `~/.cache/tower` from one run on a system to the next. A result counts until something that its step reads
+changes, so the next run only repeats the rest. One that stops at its limit of 320 minutes goes on where it was when
+somebody starts it again. GitHub keeps 10 GB of this for the whole project and throws away what nobody has used for a
+week. After that a run begins from nothing.
 
 Somebody starts it by hand. `release` names the release whose compilers it takes, and `system` one of the four:
 

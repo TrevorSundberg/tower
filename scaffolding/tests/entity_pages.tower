@@ -38,18 +38,34 @@ fn check_capacity(budget: WorkBudget*, staged: bool, size: usize, rows: usize, t
     check(pool.owned == null);
 }
 
+// What a page and its block need beside the slots: both headers, and room to align the first slot.
+fn page_headers(): usize {
+    return compiler_buffer_allocation_size(sizeof(EntityComponentPage) + sizeof(EntityComponent) + alignof(u64) - 1);
+}
+// A block of more than 16 KB ends with a whole 4 KB, so these are the rows that such a page has.
+fn filled_rows(rows: usize, slot: usize): usize {
+    var bytes = page_headers() + rows * slot;
+    return bytes > EntityComponentPageBytes ? (bytes - bytes % 4096 - page_headers()) / slot : rows;
+}
+
 fn page_growth(budget: WorkBudget*): void {
     // A 32-bit component header needs padding before an aligned u64.
     var bytes = sizeof(EntityComponent) + sizeof(u64);
-    var stride = (bytes + alignof(u64) - 1) / alignof(u64) * alignof(u64);
-    var normal = EntityComponentPageBytes / (sizeof(EntityDetails) + stride);
-    check_capacity(null, false, sizeof(u64), (normal + 1) * 8 - 1, normal);
-    check_capacity(null, false, sizeof(u64), (normal + 1) * 8, normal + 1);
-    check_capacity(null, false, sizeof(u64), ~convert(usize, 0), normal * 4);
+    var slot = sizeof(EntityDetails) + (bytes + alignof(u64) - 1) / alignof(u64) * alignof(u64);
+    var normal = EntityComponentPageBytes / slot;
+    var first = filled_rows(normal, slot);
+    check(first < normal);
+    check_capacity(null, false, sizeof(u64), (normal + 1) * 8 - 1, first);
+    // The next larger page has 20 KB. One row less than that needs, and it stays at 16 KB.
+    var larger = (20480 - page_headers() + slot - 1) / slot;
+    check_capacity(null, false, sizeof(u64), larger * 8 - 1, first);
+    check_capacity(null, false, sizeof(u64), larger * 8, (20480 - page_headers()) / slot);
+    check_capacity(null, false, sizeof(u64), ~convert(usize, 0), filled_rows(normal * 4, slot));
+    // Admission counts only the slots.
     check_capacity(budget, false, sizeof(u64), normal * 64, normal);
-    check_capacity(null, true, sizeof(u64), normal * 64, normal);
-    check_capacity(null, false, 64 - sizeof(EntityComponent), normal * 64,
-        EntityComponentPageBytes / (sizeof(EntityDetails) + 64));
+    check_capacity(null, true, sizeof(u64), normal * 64, first);
+    slot = sizeof(EntityDetails) + 64;
+    check_capacity(null, false, 64 - sizeof(EntityComponent), normal * 64, filled_rows(EntityComponentPageBytes / slot, slot));
 }
 
 fn interleaved_pages(budget: WorkBudget*): void {
@@ -113,7 +129,10 @@ fn published_pages(budget: WorkBudget*): void {
         } else if i == 2 * EntityComponentPageRows {
             check(page.capacity == 2 * EntityComponentPageRows);
         } else if i + 1 == countof(owners) {
-            check(page.capacity == limit);
+            // The page and its headers fill 16 KB, and have no room for another row.
+            check(page.capacity > limit * 15 / 16);
+            check(compiler_buffer_allocation_size(page.allocation.capacity) <= EntityComponentPageBytes);
+            check(compiler_buffer_allocation_size(page.allocation.capacity) + sizeof(EntityDetails) + page.stride > EntityComponentPageBytes);
         }
         *bits(u64*, entity_component_data(component)) = convert(u64, i);
     }

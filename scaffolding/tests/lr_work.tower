@@ -1177,6 +1177,38 @@ export fn lr_state_wide_admission(root: void*, size: usize, admits: bool): bool 
         && lr_work_equal(serial, result) && admitted == (admits && compiler_worker_capacity(root) > 1);
 }
 
+// Every kind of job for a parser table, for the race checker. It makes the program many times
+// slower, so the grammars are as small as several threads allow. lr_work_tests has more of them.
+export fn lr_race_tests(): u32 {
+    var world = compiler_world_create();
+    var root = entity_create(compiler_world_store(world));
+    var chain: usize = 1024;
+    var symbols: LRSymbol[1026];
+    for (var i = 0 .. countof(symbols)) { symbols[i] = {nonterminal: lr_none(), first: convert(u32, i), last: convert(u32, i)}; }
+    var rules: LRProduction[513];
+    rules[0] = {count: chain, ..default};
+    var waves: LRWaves;
+    lr_waves_begin(world, &waves);
+    var failures: u32 = 0;
+    if !lr_first_work_trial(root, 0) { failures++; }
+    if !lr_propagation_work_trial(root, LRPropagationGrain * 2, true, null) { failures++; }
+    if !lr_work_trial(root, &rules[0], 1, &symbols[0], chain, 1) { failures++; }
+    // The same chain ends with a choice of two tokens that overlap. Only those make jobs for closures.
+    symbols[chain - 1].nonterminal = 1;
+    symbols[chain].last = symbols[chain + 1].last;
+    rules[1] = {owner: 1, begin: chain, count: 1, ..default};
+    rules[2] = {owner: 1, begin: chain + 1, count: 1, ..default};
+    if !lr_work_trial(root, &rules[0], 3, &symbols[0], countof(symbols), 2) { failures++; }
+    // One state with 512 ways on.
+    rules[0].count = 1;
+    symbols[0].nonterminal = 1;
+    for (var i = 1 .. countof(rules)) { rules[i] = {owner: 1, begin: i, count: 1, ..default}; }
+    if !lr_work_trial(root, &rules[0], countof(rules), &symbols[0], countof(rules), 2) { failures++; }
+    if !lr_waves_end(world, &waves) { failures++; }
+    entity_release(root);
+    return compiler_world_dispose(world) ? failures : failures + 1;
+}
+
 export fn lr_work_tests(): u32 {
     var world = compiler_world_create();
     var store = compiler_world_store(world);

@@ -85,15 +85,17 @@ The compiler of this tree compiles itself for all five systems, in the same way 
 
 | Folder in `{build}` | Contents |
 | --- | --- |
-| `for/linux-arm64` | the compiler for Linux on Arm, made and tried in every check |
-| `release/for/SYSTEM` | the compilers for the other four, and the check program for all. These and what follows are made by `check release` |
-| `release/SYSTEM/tower` | what somebody has who has unpacked a download. For `linux-arm64` every check makes it |
+| `for/linux-arm64` | the compiler for Linux on Arm, made and tried in every check. Parts that hardly run there aren't optimized. Its folder is `unpacked/tower` |
+| `release/for/SYSTEM` | the compiler and the check program for each of the five systems. These and what follows are made by `check release` |
+| `release/SYSTEM/tower` | what somebody has who has unpacked a download |
 | `release/downloads` | the five archives and `SHA256SUMS` |
 | `release/first/SYSTEM.tar.gz` | compiler and check program with the language, for `bootstrap/first.txt` |
 
 - **LLVM** comes as a library that the check downloads for each system, with the libraries that it needs itself. All of them are in the archive, so a download needs nothing but the system. A step reads which libraries each file asks for, and fails if one is neither in the archive nor part of the system. LLVM's library is most of an archive and takes ten minutes to compress. That is a step of its own, `release/for/SYSTEM/llvm.gz`, which runs again only for another LLVM.
 - **Older systems.** The programs for Linux are linked with Debian 10's C library, glibc 2.28, and run with exactly that one in the emulator. Those for macOS start from version 11.
 - **What runs.** The compilers for Linux run in the emulator. The one for your own system runs too, without LLVM in its `PATH`. Each runs a small program, also with `--backend tower`, and compiles a module of the library. That has to be the same object as the one that the compiler here wrote. The tests of files and of programs that start others run in the emulator as well, because both compiler and check program need that from the system. Programs for macOS run only there. For those, a step looks up every function that they call in the list of what the system has.
+- **What people do with it.** [download_checks.tower](../../distribution/download_checks.tower) uses each of these folders as its owner does, with a `PATH` that leads nowhere: it builds and runs programs, libraries and shader modules, edits a module while the program runs, and gives wrong commands. On its own system it does everything, and in the emulator what an old C library can make different. Today's download passes the same checks, with the words of its own messages.
+- **The archive itself.** For your own system, [installer_checks.tower](../../distribution/installer_checks.tower) gives the real archive a version, installs it with the installer that people use, and builds a program in a new terminal. Then it compares every file with the folder, so what the other steps found also holds for the archive.
 
 ## Results of other clones
 
@@ -119,6 +121,8 @@ All others must still be the same. For those that you name, the check asks two o
 
 - The code really is different.
 - The compiler that the new one has made of itself writes the same code as the new one.
+
+A new place of an error is only a new number in the same code. For such a module the comparison of LLVM's text without these numbers is enough. What LLVM makes of its text is compared for the other modules.
 
 New checked-in compilers have the change in them. Then the first of the two fails and tells you to take the line out.
 

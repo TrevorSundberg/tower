@@ -15,6 +15,7 @@ EXPORTS
   FormatMessageA
   GetActiveProcessorCount
   GetActiveProcessorGroupCount
+  GetConsoleMode
   GetCurrentProcess
   GetCurrentProcessId
   GetCurrentThreadId
@@ -57,4 +58,5 @@ EXPORTS
   WaitForSingleObject
   WaitForThreadpoolWorkCallbacks
   WakeConditionVariable
+  WriteConsoleW
   WriteFile

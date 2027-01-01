@@ -580,7 +580,7 @@ async function runEditorProject(id) {
   try {
     if (project.runtime === 'graphics') {
       if (liveComputeProject(project.shaderPackage)) throw Error('Select WebAssembly to execute the editable compute import');
-      graphicsRun = startGraphicsProject({project, canvas, revision:documentRevision});
+      graphicsRun = startGraphicsProject({project, canvas, revision:documentRevision, modules:knownModules()});
       const result = await graphicsRun.done;
       if (id !== executionId) return;
       retainShaderModules(result.shaderModules);
@@ -879,7 +879,7 @@ function execute(freshProgram = true) {
       compiler:compilerSelection(),library:project.library ?? '.tower',id,source:text,foundation,bedrock,backend,
       files:editingModule ? undefined : projectSources(project),drive:project.files,shaderPackage:project.shaderPackage,
       checkedShader:project.checkedShader,builtins:project.builtins,stdin,entry,pointerBytes,inputs:linkInputsForTarget(linkInputs,'wasm'),
-      optimize,comments,wholeProgramTemporal,...temporalInput,
+      optimize,comments,wholeProgramTemporal,...temporalInput,modules:knownModules(),
       dynamic:backend === 'llvm' && !wholeProgramTemporal && !editingModule && scriptRoots.size > 0,environment:programEnvironment()};
     if (compute) {
       request.entry = projectSources(project)[0].path;
@@ -1176,6 +1176,8 @@ function replaceSource(text) {
 }
 // The entry's dynamic imports, and every file they read.
 let scriptRoots = new Set(), ordinaryScriptRoots = new Set(), markedScripts = new Set();
+// The files that the program of this revision imports, once it has been read without an error.
+function knownModules() { return !dirty && result?.end?.status === 'done' ? project.dependencies : undefined; }
 function renderFiles() {
   const visible = projects.filter(p => !replacedStdinExamples.has(p.id) || p === project);
   $('project-kind').replaceChildren(...visible.map(p => new Option(p.name, p.id)));

@@ -3,6 +3,7 @@ import library.byte_span;
 import library.bytes;
 import library.bytes_types;
 import library.child_process;
+import library.clock;
 import library.computer;
 import library.file_system;
 import library.file_tree;
@@ -12,6 +13,7 @@ import library.process_environment;
 import library.program;
 import library.testing;
 import library.text_builder;
+import library.threads;
 import library.vector;
 import "../scaffolding/tools/tool_words.tower";
 
@@ -57,6 +59,18 @@ fn text_of(path: u8*): ByteSpan {
 }
 fn write_file(path: u8*, text: u8*): void { assert(file_write_atomic(path, text, strlen(text)) == 0, "writes a file"); }
 fn copy_folder(from: ByteSpan, to: u8*): void { assert(directory_copy(from.data, to, false) == 0, "copies a folder"); }
+// The download once more, in this folder. Its files are second names of the same ones, because the
+// small machine for programs of Linux has no memory for 200 MB more.
+fn second_download(to: u8*): void {
+    var files: FileList = default; defer file_list_dispose(&files);
+    assert(directory_list(own.folder.data, true, &files) == 0 && directory_create(to) == 0, "opens the download");
+    for (var i: usize = 0 .. files.count) {
+        var name = file_list_name(&files, i);
+        var path = joined(joined(to, "/"), name).data;
+        var error = files.entries[i].directory ? directory_create(path) : file_link(in_download(name).data, path);
+        assert(error == 0, "gives a file of the download a second name");
+    }
+}
 
 // ---- Running things ----
 
@@ -174,7 +188,7 @@ fn unchanged(path: u8*, before: ByteSpan): void {
 
 fn launcher(): void {
     // From another folder, in a path with a space.
-    copy_folder({data: own.folder.data, length: own.folder.length}, "my tower");
+    second_download("my tower");
     if own.exe[0] != 0 {
         launches("'./my tower/tower.cmd' ");
         if native() { launches("'./my tower/tower.exe' "); }
@@ -225,34 +239,24 @@ fn programs(): void {
 
     compiles("checks/rounding.tower --target {host} -o 'rounding{exe}'");
     prints("'./rounding{exe}'", "42\n");
-    links_for("checks/rounding.tower", "");
-    program_print("Rounding works here and links for every other system");
+    program_print("Rounding works here");
 
-    // A program that starts others. Linux needs the C library of the system for that.
     compiles("checks/process.tower --process --target {host} -o 'process{exe}'");
     prints("'./process{exe}'", "42\n");
     assert(span_equal(text_of("process output.txt"), "42\n42\n"), "both children write to one file");
-    links_for("checks/process.tower --process", "linux linux-arm");
-    compiles("checks/macos.tower --process --target mac -o 'mac program'");
-    if own.host == "mac" { prints("'./mac program'", "42\n"); }
-    compiles("checks/macos.tower --process --target mac-arm -o 'mac arm program'");
-    if own.host == "mac-arm" { prints("'./mac arm program'", "42\n"); }
-    compiles("checks/windows.tower --target windows -o event.exe");
-    if own.host == "windows" { prints("./event.exe", "42\n"); }
-    program_print("Programs that start others work here and link for Windows and macOS");
-
-    if native() && own.host != "mac" {
-        // Only a reload can return 43. The program was compiled with the answer 42.
-        assert(directory_create("live") == 0, "makes a folder for a program and its modules");
-        compiles("example/dynamic.tower -o live/program{exe}");
-        unchanged("live/answer.tower", text_of("example/answer.tower"));
-        write_file("live/answer.tower", "import tower; fn answer(): i32 { return 43; }\n");
-        assert(own.environment.change("TOWER_DYNAMIC=quiet"), "memory");
-        assert(own.environment.change("TOWER_DYNAMIC_WATCH=poll"), "memory");
-        assert(own.environment.change("TOWER_DYNAMIC_TIER=fast"), "memory");
-        prints("./live/program{exe}", "43\n");
-        program_print("A program recompiled its installed module before the first call");
-    }
+    program_print("A program that starts others works here");
+    if own.host[0] == b'l' { return; }
+    compiles(own.host == "windows" ? "checks/windows.tower --target windows -o 'system{exe}'" : "checks/macos.tower --process --target {host} -o 'system{exe}'");
+    prints("'./system{exe}'", "42\n");
+    program_print("A program with functions of this system works here");
+}
+fn links(): void {
+    links_for("checks/rounding.tower", "");
+    // The portable compiler needs the C library of a Linux for that.
+    links_for("checks/process.tower --process", native() ? "" : "linux linux-arm");
+    links_for("checks/macos.tower --process", "windows linux linux-arm");
+    links_for("checks/windows.tower", "linux linux-arm mac mac-arm");
+    program_print("Linked programs for every other system");
 }
 
 fn browser(): void {
@@ -409,6 +413,46 @@ fn sources(): void {
     program_print("Kept an imported module, the compiler and a library, and ran a file whose name begins with a dash");
 }
 
+// Only native archives can do this. A program has LLVM beside it and compiles its modules again. It
+// has to run without the download, as on the computer of somebody who got it from a friend.
+fn dynamic(): void {
+    second_download("own copy");
+    assert(bytes_assign_text(&own.folder, "own copy", 8) && directory_create("reload") == 0 && directory_create("live") == 0, "uses the copy");
+    compiles("checks/reload.tower -o 'reload/program{exe}'");
+    compiles("example/dynamic.tower -o live/program{exe}");
+    assert(tree_remove("own copy") == 0, "removes the compiler");
+    // The small machine for programs of Linux has no such tool.
+    if file_exists("/usr/bin/find") {
+        prints("/usr/bin/find reload -type f ! -perm -044", "");
+        program_print("Other users can read what it wrote");
+    }
+    var child: ChildProcess = default;
+    var words: u8*[2] = {filled("./reload/program{exe}").data, null};
+    var options: ProcessOptions = {environment: own.environment.list(), output: "said.txt", ..default};
+    assert(process_open(&child, &words[0], &options), "starts the program");
+    // It ends by itself when it has the edit.
+    var edited = false;
+    while !process_ended(&child) {
+        if !edited && span_contains(text_of("said.txt"), "1041\n") {
+            edited = true;
+            write_file("reload/number.tower", "import tower;\nfn number(): i32 { return 42; }\n");
+        }
+        thread_sleep_until(clock_now() + 20000000);
+    }
+    var said = text_of("said.txt");
+    if !edited || child.status != 0 || !span_contains(said, "42\n") { stop_with("The running program did not get its new code:", "checks/reload.tower", said); }
+    program_print("A running program got the new code of its module, without the download");
+
+    // Only a reload can return 43. The program was compiled with the answer 42.
+    unchanged("live/answer.tower", text_of("example/answer.tower"));
+    write_file("live/answer.tower", "import tower; fn answer(): i32 { return 43; }\n");
+    assert(own.environment.change("TOWER_DYNAMIC=quiet"), "memory");
+    assert(own.environment.change("TOWER_DYNAMIC_WATCH=poll"), "memory");
+    assert(own.environment.change("TOWER_DYNAMIC_TIER=fast"), "memory");
+    prints("./live/program{exe}", "43\n");
+    program_print("A program recompiled its installed module before the first call");
+}
+
 fn download_checks(): i32 {
     var check: ByteBuffer = default;
     if !program_argument(0, &own.folder) || !program_argument(1, &own.sources) || !program_argument(2, &check) {
@@ -428,10 +472,12 @@ fn download_checks(): i32 {
     copy_folder(joined({data: own.sources.data, length: own.sources.length}, "/example"), "example");
     if check.data == "launcher" { launcher(); return 0; }
     if check.data == "programs" { programs(); return 0; }
+    if check.data == "links" { links(); return 0; }
     if check.data == "browser" { browser(); return 0; }
     if check.data == "options" { options(); return 0; }
     if check.data == "shaders" { shaders(); return 0; }
     if check.data == "sources" { sources(); return 0; }
+    if check.data == "dynamic" { dynamic(); return 0; }
     program_print("No check has this name");
     return 2;
 }

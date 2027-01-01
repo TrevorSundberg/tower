@@ -9,7 +9,7 @@ import used_files;
 
 // The check itself: its table, its engine, and the programs that it starts others with.
 fn area_check(check: Check*): void {
-    tool(check, "check/helpers", "check/helpers_main.tower");
+    fast_tool(check, "check/helpers", "check/helpers_main.tower");
     look_at_helpers(check);
     tool(check, "check/process-tree", "tests/process_tree_conformance.tower");
     step(check, {name: "check/process trees", run: "{build}/check/process-tree{exe} {build}/check/process-tree{exe}",
@@ -19,7 +19,7 @@ fn area_check(check: Check*): void {
         tool(check, "check/consoles", "tests/windows_consoles.tower");
         step(check, {name: "check/one console", run: "{build}/check/consoles{exe} {build}/check/consoles{exe}", shows: "PASS one console without a window for all", ..default});
     }
-    tool(check, "check/engine", "check/engine_checks.tower");
+    fast_tool(check, "check/engine", "check/engine_checks.tower"); // it hashes many files, and so does the next one
     var judging = judging_files(check);
     var groups = span_split("results failures hanging order surroundings strict sharing", " ");
     foreach (var &group in &groups) {
@@ -27,7 +27,7 @@ fn area_check(check: Check*): void {
         step(check, {name: "check/engine {group}", run: "{build}/check/engine{exe} {group} {build}/check/engine{exe}",
             reads: judging, shows: "PASS engine {group}", ..default});
     }
-    tool(check, "check/tree", "check/tree_checks.tower");
+    fast_tool(check, "check/tree", "check/tree_checks.tower");
     groups = span_split("edits repairs several", " ");
     foreach (var &group in &groups) {
         set(check, "group", check_copy(*group));
@@ -112,11 +112,6 @@ fn judging_files(check: Check*): u8* {
         foreach (var &name in &names) { reads.text("{scaffolding}/").text(*name).text(".tower "); }
     }
     return check_copy(reads.span());
-}
-fn in_words(words: u8*, name: u8*): bool {
-    var parts = span_split(words, " ");
-    foreach (var &part in &parts) { if span_equal(*part, name) { return true; } }
-    return false;
 }
 
 // The compilers in Git are as they were published: every file has its digest in the list beside it.

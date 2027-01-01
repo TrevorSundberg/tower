@@ -1,0 +1,131 @@
+import tower;
+import .library.testing;
+import mt19937;
+import .host.block_heap;
+import .host.memory;
+import .library.atomics;
+import .library.work_pool;
+
+// What the tests of host/block_heap.tower share, and eight threads that exchange their blocks.
+
+fn heap_first(): u32 { return page_after(first_unit()); }
+
+// Every unit belongs to one span, no two free spans lie side by side, and the lists name exactly the free
+// ones. Only whole pages in free spans are without memory. A group keeps at most one span without a block
+// for each size. Returns the number of blocks that somebody has.
+fn heap_sound(region: usize): usize {
+    var heap = heap_of(region);
+    var idle: u32 = 0;
+    var spans: u32 = 0;
+    var blocks: usize = 0;
+    var pages: u32 = 0;
+    var after_free = false;
+    var empty: bool[32 * 113] = default;
+    var first = heap_first();
+    while first < heap.end {
+        var mark = *mark_of(region, first);
+        var length = mark >> 2;
+        if (mark & 3) == MarkSmall {
+            var span = span_of(region, first);
+            assert(length == 0 && span.end <= convert(u32, span.length) << UnitBits && span.fresh <= span.end, "A span with small blocks begins here");
+            length = span.length;
+            for (var i: u32 = 0 .. length) { assert(*mark_of(region, first + i) == (i << 2 | MarkSmall), "Each of its units knows the first one"); }
+            var there = span.used + (span.end - span.fresh) / span.size;
+            for (var at = span.free; at != 0 && there <= span.end / span.size; at = *bits(u32*, region + (convert(usize, at) << 4))) { there++; }
+            assert(there == span.end / span.size, "Somebody has a block, or it is in the list of its span");
+            blocks += span.used;
+            if span.used == 0 {
+                var at = &empty[convert(usize, span.group) * 113 + span.kind];
+                assert(!*at, "Only one empty span of a size stays");
+                *at = true;
+            }
+        } else {
+            assert(length != 0 && first + length <= heap.end && *mark_of(region, first + length - 1) == mark, "The last unit says what the first one says");
+            if (mark & 3) == MarkLarge { blocks++; }
+        }
+        var is_free = (mark & 3) == MarkFree;
+        assert(!is_free || !after_free, "Free spans side by side are one");
+        if is_free {
+            idle += length;
+            spans++;
+            for (var page = page_after(first) / PageUnits; page < (first + length) / PageUnits; page++) { if *empty_of(region, page) { pages++; } }
+        }
+        after_free = is_free;
+        first += length;
+    }
+    assert(first == heap.end && heap.end <= heap.ready && heap.idle == idle, "All units are counted");
+    for (var page = heap_first() / PageUnits .. heap.ready / PageUnits) { if *empty_of(region, page) { pages--; } }
+    assert(pages == 0 && heap.empty * PageUnits <= idle, "No page that somebody uses is without memory");
+    for (var i: u32 = 0 .. LongSpan) {
+        var before: u32 = 0;
+        for (var at = heap.free[i]; at != 0; at = span_of(region, at).next) {
+            var length = free_length(region, at);
+            assert(length != 0 && (i == 0 ? length >= LongSpan : length == i) && span_of(region, at).previous == before, "A free span in its list");
+            before = at;
+            spans--;
+        }
+    }
+    assert(spans == 0, "The lists have all free spans");
+    return blocks;
+}
+fn random_size(random: TestRandom*): usize {
+    var kind = test_random(random) % 64;
+    var most: usize = kind < 40 ? 128 : kind < 56 ? 2048 : kind < 62 ? 40000 : 3000000;
+    return convert(usize, test_random(random)) % most + 1;
+}
+
+// Most blocks come back from another thread than the one that made them.
+struct Exchange { region: usize; slots: u32*; count: u32; steps: u32; seed: u32; wrong: u32; }
+fn exchange_value(bytes: usize): u8 { return convert(u8, bytes % 251 + 1); }
+fn exchange_run(job: Exchange*): void {
+    var random: TestRandom; test_random_init(&random, job.seed);
+    for (var step: u32 = 0 .. job.steps) {
+        var bytes = random_size(&random) % 60000 + sizeof(usize);
+        var mine: u32 = 0;
+        if step % 5 != 0 {
+            var data = bits(u8*, block_heap_allocate(job.region, bytes));
+            if data == null { job.wrong++; return; }
+            fill(data, exchange_value(bytes), bytes);
+            *bits(usize*, data) = bytes;
+            mine = convert(u32, (bits(usize, data) - job.region) >> 4);
+        }
+        exchange_check(job, tower_atomic_exchange_acq_rel_u32(&job.slots[test_random(&random) % job.count], mine));
+    }
+}
+fn exchange_check(job: Exchange*, other: u32): void {
+    if other == 0 { return; }
+    var data = bits(u8*, job.region + (convert(usize, other) << 4));
+    var bytes = *bits(usize*, data);
+    var value = exchange_value(bytes);
+    if bytes > block_heap_size(job.region, data) { job.wrong++; return; }
+    for (var i = sizeof(usize) .. bytes) { if data[i] != value { job.wrong++; return; } }
+    block_heap_free(job.region, data);
+}
+export fn work_kernel_execute(job: void*): void { exchange_run(bits(Exchange*, job)); }
+
+// The number of mistakes, when each thread makes so many steps.
+fn heap_exchange(steps: u32): u32 {
+    var region = block_heap_open(maxof(usize), 0);
+    if region == 0 { return 1; }
+    var slots: u32[300] = default;
+    var jobs: Exchange[8] = default;
+    var pool: WorkPool;
+    assert(work_pool_open(&pool, 8), "Eight threads");
+    for (var i: u32 = 0 .. 8) {
+        jobs[i] = {region: region, slots: &slots[0], count: 300, steps: steps, seed: i + 1, wrong: 0};
+        assert(work_pool_submit(&pool, &jobs[i]), "A job for each");
+    }
+    for (var i = 0 .. 8) { assert(work_pool_receive(&pool, true) != null, "A job that has ended"); }
+    work_pool_close(&pool);
+    heap_sound(region);
+    var held: usize = 0;
+    foreach (var slot in &slots) { if slot != 0 { held++; exchange_check(&jobs[0], slot); } }
+    var wrong: u32 = held > 200 ? 0 : 1;
+    foreach (var &job in &jobs) { wrong += job.wrong; }
+    // Blocks that wait for a busy group still count as used.
+    var heap = heap_of(region);
+    for (var i: u32 = 0 .. GroupCount) { group_returned(region, &heap.groups[i]); }
+    if heap_sound(region) != 0 { wrong++; }
+    block_heap_close(region);
+    return wrong;
+}

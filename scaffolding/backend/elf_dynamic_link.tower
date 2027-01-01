@@ -17,8 +17,7 @@ fn elf_dynamic_link_run(link: ElfLink*): bool {
         return elf_fail(&link.error, ElfError.Input, wasm_text_bytes("invalid hosted ELF request or worker budget"), 0);
     }
     link.started = true;
-    if link.error.kind == ElfError.None && elf_link_start(link) && elf_link_symbols(link)
-        && elf_start_constructors(link) && elf_dynamic_emit(link) { return true; }
+    if link.error.kind == ElfError.None && elf_link_start(link) && elf_link_symbols(link) && elf_dynamic_emit(link) { return true; }
     link.output.length = 0;
     if link.error.kind == ElfError.None { elf_fail(&link.error, ElfError.Allocation, default(WasmBytes), 0); }
     return false;

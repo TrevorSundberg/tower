@@ -1,0 +1,30 @@
+import tower;
+import guest_growth;
+
+// The C library's allocator gets its memory here, in place of the library's own sbrk. It asks for 64 KiB at a time, and
+// growing the memory costs the same for a small step as for a large one: a millisecond below 64 MiB, up to ten at 1 GiB
+// (Node 22 on Windows, 2027-01-01). A large program spent seconds on it. This takes the wider steps of compiled
+// programs and keeps what is left.
+var HeapBreak: usize = 0;
+var HeapCommitted: usize = 0;
+var HeapRefused: usize = 4294967295; // what sbrk returns without memory
+
+// The allocator holds its lock meanwhile. Zero asks for the heap's end, and a negative increment gives the last step back.
+export fn sbrk(increment: usize): void* {
+    var pages = guest_wasm_pages();
+    var end = guest_wasm_limit(pages);
+    // The heap starts at the memory's end, and once more if somebody else has grown the memory.
+    if end != HeapCommitted { HeapBreak = end; HeapCommitted = end; }
+    var start = HeapBreak;
+    if increment > HeapRefused / 2 { HeapBreak += increment; return bits(void*, start); }
+    var next = convert(u64, start) + convert(u64, increment);
+    if next >= convert(u64, HeapRefused) { return bits(void*, HeapRefused); }
+    if next > convert(u64, end) {
+        var needed = convert(u32, (next + GuestWasmPageBytes - 1) / GuestWasmPageBytes);
+        var committed = guest_wasm_commit(pages, needed, guest_wasm_grow_target(pages, needed));
+        if committed == 0 { return bits(void*, HeapRefused); }
+        HeapCommitted = guest_wasm_limit(committed);
+    }
+    HeapBreak = convert(usize, next);
+    return bits(void*, start);
+}

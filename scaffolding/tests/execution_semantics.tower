@@ -123,6 +123,36 @@ fn execution_semantic_type_argument(modules: void*, width: u32): void {
     execution_roundtrip(&graph, modules, false);
 }
 
+struct ExecutionSite { source: u8*; statement: u8*; }
+
+// The checker gives an operation inside of an expression a statement of its
+// own. An error in it belongs to the statement that was written.
+fn execution_semantic_statement_site(modules: void*, width: u32): void {
+    var sites: ExecutionSite[6] = {
+        {"import tower; var zero = 0;\nprint(7);\n  print(1 / zero);", "print(1"},
+        {"import tower; var zero = 0; fn same(x: i32): i32 { return x; }\nprint(7);\n  var later = same(1 / zero);", "var later"},
+        {"import tower; var zero = 0; fn stop(): void {\n    print(7);\n    if zero == 0 {\n        print(1 / zero);\n    }\n}\nstop();", "print(1"},
+        {"import tower; var zero = 0; fn stop(): void {\n    print(7);\n    if zero == 0 && 1 / zero == 2 { print(8); }\n}\nstop();", "if zero"},
+        {"import tower; var zero = 0; fn stop(): void {\n    print(7);\n    while zero < 1 {\n        zero += 0;\n        print(1 / zero);\n    }\n}\nstop();", "print(1"},
+        {"import tower; var zero = 0; fn stop(): void {\n    defer { print(1 / zero); }\n    print(7);\n}\nstop();", "print(1"}
+    };
+    foreach (var & site in &sites) {
+        var graph: ExecutionSession = default;
+        var fast: ExecutionSession = default;
+        execution_compile(&graph, site.source, width, modules);
+        execution_compile(&fast, site.source, width, modules);
+        execution_check(execution_session_fast(&fast), "prepare a program with an error in Fast");
+        execution_run(&graph, 7, 10000);
+        execution_run(&fast, 7, 10000);
+        execution_check(graph.machine.failed && execution_text(&graph.output, "7\n") && execution_text(&graph.error, "Division by zero")
+            && graph.machine.error_offset == execution_semantic_entry_base(modules)
+                + bits(usize, strstr(site.source, site.statement)) - bits(usize, site.source), site.source);
+        execution_same(&graph, &fast);
+        execution_close_checked(&graph);
+        execution_close_checked(&fast);
+    }
+}
+
 // Each projection shares its lookup across callers. After one successful read,
 // fail either at the second index or at the second named edge.
 fn execution_semantic_projection_site(modules: void*, width: u32, bad_index: bool): void {
@@ -160,6 +190,7 @@ fn execution_semantic_tests(modules: void*): void {
         execution_semantic_projection_site(modules, width, false);
         execution_semantic_projection_site(modules, width, true);
         execution_semantic_type_argument(modules, width);
+        execution_semantic_statement_site(modules, width);
         for (var i: usize = 0; execution_semantic_invalid(i) != null; i++) {
             var source = execution_semantic_invalid(i);
             var accepted = execution_session_compile(&session, source, strlen(source), width, modules);

@@ -40,19 +40,19 @@ functions GLIBC_2.17 _Exit _IO_adjust_column _IO_adjust_wcolumn _IO_default_doal
  __iswdigit_l __iswgraph_l __iswlower_l __iswprint_l __iswpunct_l __iswspace_l __iswupper_l
  __iswxdigit_l __isxdigit_l __ivaliduser __libc_allocate_rtsig __libc_calloc __libc_current_sigrtmax
  __libc_current_sigrtmin __libc_free __libc_freeres __libc_init_first __libc_mallinfo __libc_malloc
- __libc_mallopt __libc_memalign __libc_pvalloc __libc_realloc __libc_sa_len __libc_valloc
- __longjmp_chk __lseek __lxstat __lxstat64 __mbrlen __mbrtowc __mbsnrtowcs_chk __mbsrtowcs_chk
- __mbstowcs_chk __memcpy_chk __memmove_chk __mempcpy __mempcpy_chk __memset_chk __monstartup
- __nanosleep __newlocale __nl_langinfo_l __nss_configure_lookup __nss_hostname_digits_dots
- __obstack_printf_chk __obstack_vprintf_chk __open __open64 __open64_2 __open_2 __openat64_2
- __openat_2 __overflow __pipe __poll __poll_chk __posix_getopt __ppoll_chk __pread64 __pread64_chk
- __pread_chk __printf_chk __printf_fp __profile_frequency __ptsname_r_chk __pwrite64 __rawmemchr
- __read __read_chk __readlink_chk __readlinkat_chk __realpath_chk __recv_chk __recvfrom_chk
- __register_atfork __res_init __res_nclose __res_ninit __res_randomid __res_state __sbrk
- __sched_cpualloc __sched_cpucount __sched_cpufree __sched_get_priority_max __sched_get_priority_min
- __sched_getparam __sched_getscheduler __sched_setscheduler __sched_yield __select __setmntent
- __setpgid __sigaction __signbit __signbitf __signbitl __sigpause __sigsetjmp __sigsuspend
- __snprintf_chk __sprintf_chk __stack_chk_fail __statfs __stpcpy __stpcpy_chk __stpncpy
+ __libc_mallopt __libc_memalign __libc_pvalloc __libc_realloc __libc_sa_len __libc_start_main
+ __libc_valloc __longjmp_chk __lseek __lxstat __lxstat64 __mbrlen __mbrtowc __mbsnrtowcs_chk
+ __mbsrtowcs_chk __mbstowcs_chk __memcpy_chk __memmove_chk __mempcpy __mempcpy_chk __memset_chk
+ __monstartup __nanosleep __newlocale __nl_langinfo_l __nss_configure_lookup
+ __nss_hostname_digits_dots __obstack_printf_chk __obstack_vprintf_chk __open __open64 __open64_2
+ __open_2 __openat64_2 __openat_2 __overflow __pipe __poll __poll_chk __posix_getopt __ppoll_chk
+ __pread64 __pread64_chk __pread_chk __printf_chk __printf_fp __profile_frequency __ptsname_r_chk
+ __pwrite64 __rawmemchr __read __read_chk __readlink_chk __readlinkat_chk __realpath_chk __recv_chk
+ __recvfrom_chk __register_atfork __res_init __res_nclose __res_ninit __res_randomid __res_state
+ __sbrk __sched_cpualloc __sched_cpucount __sched_cpufree __sched_get_priority_max
+ __sched_get_priority_min __sched_getparam __sched_getscheduler __sched_setscheduler __sched_yield
+ __select __setmntent __setpgid __sigaction __signbit __signbitf __signbitl __sigpause __sigsetjmp
+ __sigsuspend __snprintf_chk __sprintf_chk __stack_chk_fail __statfs __stpcpy __stpcpy_chk __stpncpy
  __stpncpy_chk __strcasecmp __strcasecmp_l __strcasestr __strcat_chk __strcoll_l __strcpy_chk
  __strdup __strerror_r __strfmon_l __strftime_l __strncasecmp_l __strncat_chk __strncpy_chk
  __strndup __strsep_g __strtod_internal __strtod_l __strtof_internal __strtof_l __strtok_r
@@ -232,52 +232,17 @@ functions GLIBC_2.28 fcntl64 renameat2 statx thrd_current thrd_equal thrd_sleep 
 functions GLIBC_2.29 getcpu posix_spawn_file_actions_addchdir_np
  posix_spawn_file_actions_addfchdir_np
 functions GLIBC_2.30 getdents64 gettid tgkill twalk_r
-functions GLIBC_2.32 pthread_attr_getsigmask_np pthread_attr_setaffinity_np
- pthread_attr_setsigmask_np pthread_getaffinity_np pthread_getattr_np pthread_sigmask sigabbrev_np
- sigdescr_np strerrordesc_np strerrorname_np
+functions GLIBC_2.32 pthread_attr_getsigmask_np pthread_attr_setsigmask_np sigabbrev_np sigdescr_np
+ strerrordesc_np strerrorname_np
 functions GLIBC_2.33 fstat fstat64 fstatat fstatat64 lstat lstat64 mallinfo2 mknod mknodat stat
  stat64
-functions GLIBC_2.34 _Fork __libc_start_main __mq_open_2 __pthread_cleanup_routine
- __pthread_key_create __pthread_register_cancel __pthread_register_cancel_defer
- __pthread_unregister_cancel __pthread_unregister_cancel_restore __pthread_unwind_next
- _pthread_cleanup_pop _pthread_cleanup_push aio_cancel aio_cancel64 aio_error aio_error64 aio_fsync
- aio_fsync64 aio_init aio_read aio_read64 aio_return aio_return64 aio_suspend aio_suspend64
- aio_write aio_write64 call_once close_range closefrom cnd_broadcast cnd_destroy cnd_init cnd_signal
- cnd_timedwait cnd_wait dladdr dladdr1 dlclose dlerror dlinfo dlmopen dlopen dlsym dlvsym dn_comp
- dn_expand dn_skipname execveat forkpty gai_cancel gai_error gai_suspend getaddrinfo_a lio_listio
- lio_listio64 login login_tty logout logwtmp mq_close mq_getattr mq_notify mq_open mq_receive
- mq_send mq_setattr mq_timedreceive mq_timedsend mq_unlink mtx_destroy mtx_init mtx_lock
- mtx_timedlock mtx_trylock mtx_unlock ns_name_compress ns_name_ntop ns_name_pack ns_name_pton
- ns_name_skip ns_name_uncompress ns_name_unpack openpty posix_spawn_file_actions_addclosefrom_np
- pthread_attr_getaffinity_np pthread_attr_getguardsize pthread_attr_getstack
- pthread_attr_getstackaddr pthread_attr_getstacksize pthread_attr_setguardsize pthread_attr_setstack
- pthread_attr_setstackaddr pthread_attr_setstacksize pthread_barrier_destroy pthread_barrier_init
- pthread_barrier_wait pthread_barrierattr_destroy pthread_barrierattr_getpshared
- pthread_barrierattr_init pthread_barrierattr_setpshared pthread_cancel pthread_clockjoin_np
- pthread_cond_clockwait pthread_condattr_getclock pthread_condattr_getpshared
- pthread_condattr_setclock pthread_condattr_setpshared pthread_create pthread_detach
- pthread_getattr_default_np pthread_getconcurrency pthread_getcpuclockid pthread_getname_np
- pthread_getspecific pthread_join pthread_key_create pthread_key_delete pthread_kill
- pthread_mutex_clocklock pthread_mutex_consistent pthread_mutex_getprioceiling
- pthread_mutex_setprioceiling pthread_mutex_timedlock pthread_mutex_trylock
- pthread_mutexattr_destroy pthread_mutexattr_getprioceiling pthread_mutexattr_getprotocol
- pthread_mutexattr_getpshared pthread_mutexattr_getrobust pthread_mutexattr_gettype
- pthread_mutexattr_init pthread_mutexattr_setprioceiling pthread_mutexattr_setprotocol
- pthread_mutexattr_setpshared pthread_mutexattr_setrobust pthread_mutexattr_settype pthread_once
- pthread_rwlock_clockrdlock pthread_rwlock_clockwrlock pthread_rwlock_destroy pthread_rwlock_init
- pthread_rwlock_rdlock pthread_rwlock_timedrdlock pthread_rwlock_timedwrlock
- pthread_rwlock_tryrdlock pthread_rwlock_trywrlock pthread_rwlock_unlock pthread_rwlock_wrlock
- pthread_rwlockattr_destroy pthread_rwlockattr_getkind_np pthread_rwlockattr_getpshared
- pthread_rwlockattr_init pthread_rwlockattr_setkind_np pthread_rwlockattr_setpshared
- pthread_setaffinity_np pthread_setattr_default_np pthread_setconcurrency pthread_setname_np
- pthread_setschedprio pthread_setspecific pthread_sigqueue pthread_spin_destroy pthread_spin_init
- pthread_spin_lock pthread_spin_trylock pthread_spin_unlock pthread_testcancel pthread_timedjoin_np
- pthread_tryjoin_np res_dnok res_hnok res_mailok res_mkquery res_nmkquery res_nquery
- res_nquerydomain res_nsearch res_nsend res_ownok res_query res_querydomain res_search res_send
- sem_clockwait sem_close sem_destroy sem_getvalue sem_init sem_open sem_post sem_timedwait
- sem_trywait sem_unlink sem_wait shm_open shm_unlink thrd_create thrd_detach thrd_exit thrd_join
- timer_create timer_delete timer_getoverrun timer_gettime timer_settime timespec_getres tss_create
- tss_delete tss_get tss_set
+functions GLIBC_2.34 _Fork close_range closefrom dn_comp dn_expand dn_skipname execveat forkpty
+ gai_cancel gai_error gai_suspend getaddrinfo_a login login_tty logout logwtmp ns_name_compress
+ ns_name_ntop ns_name_pack ns_name_pton ns_name_skip ns_name_uncompress ns_name_unpack openpty
+ posix_spawn_file_actions_addclosefrom_np pthread_clockjoin_np pthread_cond_clockwait
+ pthread_mutex_clocklock pthread_rwlock_clockrdlock pthread_rwlock_clockwrlock res_dnok res_hnok
+ res_mailok res_mkquery res_nmkquery res_nquery res_nquerydomain res_nsearch res_nsend res_ownok
+ res_query res_querydomain res_search res_send sem_clockwait timespec_getres
 functions GLIBC_2.35 __memcmpeq _dl_find_object epoll_pwait2
  posix_spawn_file_actions_addtcsetpgrp_np
 functions GLIBC_2.36 arc4random arc4random_buf arc4random_uniform c8rtomb fsconfig fsmount fsopen
@@ -293,29 +258,29 @@ data GLIBC_2.17 _IO_2_1_stderr_ _IO_2_1_stdin_ _IO_2_1_stdout_ _IO_file_jumps _I
  optopt program_invocation_name program_invocation_short_name re_syntax_options rexecoptions stderr
  stdin stdout timezone tzname
 data GLIBC_2.32 __libc_single_threaded
+library libdl.so.2
+functions GLIBC_2.17 dladdr dladdr1 dlclose dlerror dlinfo dlmopen dlopen dlsym dlvsym
 library libm.so.6
-functions GLIBC_2.17 __clog10 __clog10f __clog10l __finite __finitef __finitel __fpclassify
- __fpclassifyf __fpclassifyl __signbit __signbitf __signbitl acos acosf acosh acoshf acoshl acosl
- asin asinf asinh asinhf asinhl asinl atan atan2 atan2f atan2l atanf atanh atanhf atanhl atanl cabs
- cabsf cabsl cacos cacosf cacosh cacoshf cacoshl cacosl carg cargf cargl casin casinf casinh casinhf
- casinhl casinl catan catanf catanh catanhf catanhl catanl cbrt cbrtf cbrtl ccos ccosf ccosh ccoshf
- ccoshl ccosl ceil ceilf ceill cexp cexpf cexpl cimag cimagf cimagl clog clog10 clog10f clog10l
- clogf clogl conj conjf conjl copysign copysignf copysignl cos cosf cosh coshf coshl cosl cpow cpowf
- cpowl cproj cprojf cprojl creal crealf creall csin csinf csinh csinhf csinhl csinl csqrt csqrtf
- csqrtl ctan ctanf ctanh ctanhf ctanhl ctanl drem dremf dreml erf erfc erfcf erfcl erff erfl exp10
- exp10l exp2l expl expm1 expm1f expm1l fabs fabsf fabsl fdim fdimf fdiml feclearexcept
- fedisableexcept feenableexcept fegetenv fegetexcept fegetexceptflag fegetround feholdexcept
- feraiseexcept fesetenv fesetexceptflag fesetround fetestexcept feupdateenv finite finitef finitel
- floor floorf floorl fma fmaf fmal fmax fmaxf fmaxl fmin fminf fminl fmod fmodf fmodl frexp frexpf
- frexpl gamma gammaf gammal hypotl ilogb ilogbf ilogbl j0 j0f j0l j1 j1f j1l jn jnf jnl ldexp ldexpf
- ldexpl lgamma_r lgammaf_r lgammal_r llrint llrintf llrintl llround llroundf llroundl log10 log10f
- log10l log1p log1pf log1pl log2l logb logbf logbl logl lrint lrintf lrintl lround lroundf lroundl
- modf modff modfl nan nanf nanl nearbyint nearbyintf nearbyintl nextafter nextafterf nextafterl
- nexttoward nexttowardf nexttowardl powl remainder remainderf remainderl remquo remquof remquol rint
- rintf rintl round roundf roundl scalb scalbf scalbl scalbln scalblnf scalblnl scalbn scalbnf
- scalbnl significand significandf significandl sin sincos sincosf sincosl sinf sinh sinhf sinhl sinl
- sqrt sqrtf sqrtl tan tanf tanh tanhf tanhl tanl tgamma tgammaf tgammal trunc truncf truncl y0 y0f
- y0l y1 y1f y1l yn ynf ynl
+functions GLIBC_2.17 __clog10 __clog10f __clog10l __fpclassify __fpclassifyf __fpclassifyl acos
+ acosf acosh acoshf acoshl acosl asin asinf asinh asinhf asinhl asinl atan atan2 atan2f atan2l atanf
+ atanh atanhf atanhl atanl cabs cabsf cabsl cacos cacosf cacosh cacoshf cacoshl cacosl carg cargf
+ cargl casin casinf casinh casinhf casinhl casinl catan catanf catanh catanhf catanhl catanl cbrt
+ cbrtf cbrtl ccos ccosf ccosh ccoshf ccoshl ccosl ceil ceilf ceill cexp cexpf cexpl cimag cimagf
+ cimagl clog clog10 clog10f clog10l clogf clogl conj conjf conjl cos cosf cosh coshf coshl cosl cpow
+ cpowf cpowl cproj cprojf cprojl creal crealf creall csin csinf csinh csinhf csinhl csinl csqrt
+ csqrtf csqrtl ctan ctanf ctanh ctanhf ctanhl ctanl drem dremf dreml erf erfc erfcf erfcl erff erfl
+ exp exp10 exp10f exp10l exp2 exp2l expl expm1 expm1f expm1l fabs fabsf fabsl fdim fdimf fdiml
+ feclearexcept fedisableexcept feenableexcept fegetenv fegetexcept fegetexceptflag fegetround
+ feholdexcept feraiseexcept fesetenv fesetexceptflag fesetround fetestexcept feupdateenv floor
+ floorf floorl fma fmaf fmal fmax fmaxf fmaxl fmin fminf fminl fmod fmodf fmodl gamma gammaf gammal
+ hypot hypotf hypotl ilogb ilogbf ilogbl j0 j0f j0l j1 j1f j1l jn jnf jnl lgamma_r lgammaf_r
+ lgammal_r llrint llrintf llrintl llround llroundf llroundl log log10 log10f log10l log1p log1pf
+ log1pl log2 log2l logb logbf logbl logl lrint lrintf lrintl lround lroundf lroundl nan nanf nanl
+ nearbyint nearbyintf nearbyintl nextafter nextafterf nextafterl nexttoward nexttowardf nexttowardl
+ pow powl remainder remainderf remainderl remquo remquof remquol rint rintf rintl round roundf
+ roundl scalb scalbf scalbl scalbln scalblnf scalblnl significand significandf significandl sin
+ sincos sincosf sincosl sinf sinh sinhf sinhl sinl sqrt sqrtf sqrtl tan tanf tanh tanhf tanhl tanl
+ tgamma tgammaf tgammal trunc truncf truncl y0 y0f y0l y1 y1f y1l yn ynf ynl
 functions GLIBC_2.18 __issignaling __issignalingf __issignalingl
 functions GLIBC_2.23 lgamma lgammaf lgammal
 functions GLIBC_2.24 nextdown nextdownf nextdownl nextup nextupf nextupl
@@ -323,7 +288,8 @@ functions GLIBC_2.25 __iseqsig __iseqsigf __iseqsigl canonicalize canonicalizef 
  fegetmode fesetexcept fesetmode fetestexceptflag fmaxmag fmaxmagf fmaxmagl fminmag fminmagf
  fminmagl fromfp fromfpf fromfpl fromfpx fromfpxf fromfpxl getpayload getpayloadf getpayloadl llogb
  llogbf llogbl roundeven roundevenf roundevenl setpayload setpayloadf setpayloadl setpayloadsig
- setpayloadsigf setpayloadsigl ufromfp ufromfpf ufromfpl ufromfpx ufromfpxf ufromfpxl
+ setpayloadsigf setpayloadsigl totalorder totalorderf totalorderl totalordermag totalordermagf
+ totalordermagl ufromfp ufromfpf ufromfpl ufromfpx ufromfpxf ufromfpxl
 functions GLIBC_2.27 acosf128 acosf32 acosf32x acosf64 acosf64x acoshf128 acoshf32 acoshf32x
  acoshf64 acoshf64x asinf128 asinf32 asinf32x asinf64 asinf64x asinhf128 asinhf32 asinhf32x asinhf64
  asinhf64x atan2f128 atan2f32 atan2f32x atan2f64 atan2f64x atanf128 atanf32 atanf32x atanf64
@@ -374,20 +340,17 @@ functions GLIBC_2.27 acosf128 acosf32 acosf32x acosf64 acosf64x acoshf128 acoshf
  sincosf32x sincosf64 sincosf64x sinf128 sinf32 sinf32x sinf64 sinf64x sinhf128 sinhf32 sinhf32x
  sinhf64 sinhf64x sqrtf128 sqrtf32 sqrtf32x sqrtf64 sqrtf64x tanf128 tanf32 tanf32x tanf64 tanf64x
  tanhf128 tanhf32 tanhf32x tanhf64 tanhf64x tgammaf128 tgammaf32 tgammaf32x tgammaf64 tgammaf64x
- truncf128 truncf32 truncf32x truncf64 truncf64x ufromfpf128 ufromfpf32 ufromfpf32x ufromfpf64
- ufromfpf64x ufromfpxf128 ufromfpxf32 ufromfpxf32x ufromfpxf64 ufromfpxf64x y0f128 y0f32 y0f32x
- y0f64 y0f64x y1f128 y1f32 y1f32x y1f64 y1f64x ynf128 ynf32 ynf32x ynf64 ynf64x
+ totalorderf128 totalorderf32 totalorderf32x totalorderf64 totalorderf64x totalordermagf128
+ totalordermagf32 totalordermagf32x totalordermagf64 totalordermagf64x truncf128 truncf32 truncf32x
+ truncf64 truncf64x ufromfpf128 ufromfpf32 ufromfpf32x ufromfpf64 ufromfpf64x ufromfpxf128
+ ufromfpxf32 ufromfpxf32x ufromfpxf64 ufromfpxf64x y0f128 y0f32 y0f32x y0f64 y0f64x y1f128 y1f32
+ y1f32x y1f64 y1f64x ynf128 ynf32 ynf32x ynf64 ynf64x
 functions GLIBC_2.28 daddl ddivl dmull dsubl f32addf128 f32addf32x f32addf64 f32addf64x f32divf128
  f32divf32x f32divf64 f32divf64x f32mulf128 f32mulf32x f32mulf64 f32mulf64x f32subf128 f32subf32x
  f32subf64 f32subf64x f32xaddf128 f32xaddf64 f32xaddf64x f32xdivf128 f32xdivf64 f32xdivf64x
  f32xmulf128 f32xmulf64 f32xmulf64x f32xsubf128 f32xsubf64 f32xsubf64x f64addf128 f64addf64x
  f64divf128 f64divf64x f64mulf128 f64mulf64x f64subf128 f64subf64x f64xaddf128 f64xdivf128
  f64xmulf128 f64xsubf128 fadd faddl fdiv fdivl fmul fmull fsub fsubl
-functions GLIBC_2.29 exp exp2 log log2 pow
-functions GLIBC_2.31 totalorder totalorderf totalorderf128 totalorderf32 totalorderf32x
- totalorderf64 totalorderf64x totalorderl totalordermag totalordermagf totalordermagf128
- totalordermagf32 totalordermagf32x totalordermagf64 totalordermagf64x totalordermagl
-functions GLIBC_2.32 exp10f
 functions GLIBC_2.35 dfmal dsqrtl f32fmaf128 f32fmaf32x f32fmaf64 f32fmaf64x f32sqrtf128 f32sqrtf32x
  f32sqrtf64 f32sqrtf64x f32xfmaf128 f32xfmaf64 f32xfmaf64x f32xsqrtf128 f32xsqrtf64 f32xsqrtf64x
  f64fmaf128 f64fmaf64x f64sqrtf128 f64sqrtf64x f64xfmaf128 f64xsqrtf128 ffma ffmal fmaximum
@@ -402,6 +365,42 @@ functions GLIBC_2.35 dfmal dsqrtl f32fmaf128 f32fmaf32x f32fmaf64 f32fmaf64x f32
  fminimum_magf32x fminimum_magf64 fminimum_magf64x fminimum_magl fminimum_num fminimum_numf
  fminimum_numf128 fminimum_numf32 fminimum_numf32x fminimum_numf64 fminimum_numf64x fminimum_numl
  fminimumf fminimumf128 fminimumf32 fminimumf32x fminimumf64 fminimumf64x fminimuml fsqrt fsqrtl
- hypot hypotf
 data GLIBC_2.17 signgam
 data GLIBC_2.23 __signgam
+library libpthread.so.0
+functions GLIBC_2.17 __pthread_cleanup_routine __pthread_key_create __pthread_register_cancel
+ __pthread_register_cancel_defer __pthread_unregister_cancel __pthread_unregister_cancel_restore
+ __pthread_unwind_next _pthread_cleanup_pop _pthread_cleanup_push pthread_attr_getaffinity_np
+ pthread_attr_getguardsize pthread_attr_getstack pthread_attr_getstackaddr pthread_attr_getstacksize
+ pthread_attr_setaffinity_np pthread_attr_setguardsize pthread_attr_setstack
+ pthread_attr_setstackaddr pthread_attr_setstacksize pthread_barrier_destroy pthread_barrier_init
+ pthread_barrier_wait pthread_barrierattr_destroy pthread_barrierattr_getpshared
+ pthread_barrierattr_init pthread_barrierattr_setpshared pthread_cancel pthread_condattr_getclock
+ pthread_condattr_getpshared pthread_condattr_setclock pthread_condattr_setpshared pthread_create
+ pthread_detach pthread_getaffinity_np pthread_getattr_np pthread_getconcurrency
+ pthread_getcpuclockid pthread_getname_np pthread_getspecific pthread_join pthread_key_create
+ pthread_key_delete pthread_kill pthread_mutex_consistent pthread_mutex_getprioceiling
+ pthread_mutex_setprioceiling pthread_mutex_timedlock pthread_mutex_trylock
+ pthread_mutexattr_destroy pthread_mutexattr_getprioceiling pthread_mutexattr_getprotocol
+ pthread_mutexattr_getpshared pthread_mutexattr_getrobust pthread_mutexattr_gettype
+ pthread_mutexattr_init pthread_mutexattr_setprioceiling pthread_mutexattr_setprotocol
+ pthread_mutexattr_setpshared pthread_mutexattr_setrobust pthread_mutexattr_settype pthread_once
+ pthread_rwlock_destroy pthread_rwlock_init pthread_rwlock_rdlock pthread_rwlock_timedrdlock
+ pthread_rwlock_timedwrlock pthread_rwlock_tryrdlock pthread_rwlock_trywrlock pthread_rwlock_unlock
+ pthread_rwlock_wrlock pthread_rwlockattr_destroy pthread_rwlockattr_getkind_np
+ pthread_rwlockattr_getpshared pthread_rwlockattr_init pthread_rwlockattr_setkind_np
+ pthread_rwlockattr_setpshared pthread_setaffinity_np pthread_setconcurrency pthread_setname_np
+ pthread_setschedprio pthread_setspecific pthread_sigmask pthread_sigqueue pthread_spin_destroy
+ pthread_spin_init pthread_spin_lock pthread_spin_trylock pthread_spin_unlock pthread_testcancel
+ pthread_timedjoin_np pthread_tryjoin_np sem_close sem_destroy sem_getvalue sem_init sem_open
+ sem_post sem_timedwait sem_trywait sem_unlink sem_wait
+functions GLIBC_2.18 pthread_getattr_default_np pthread_setattr_default_np
+functions GLIBC_2.28 call_once cnd_broadcast cnd_destroy cnd_init cnd_signal cnd_timedwait cnd_wait
+ mtx_destroy mtx_init mtx_lock mtx_timedlock mtx_trylock mtx_unlock thrd_create thrd_detach
+ thrd_exit thrd_join tss_create tss_delete tss_get tss_set
+library librt.so.1
+functions GLIBC_2.17 __mq_open_2 aio_cancel aio_cancel64 aio_error aio_error64 aio_fsync aio_fsync64
+ aio_init aio_read aio_read64 aio_return aio_return64 aio_suspend aio_suspend64 aio_write
+ aio_write64 lio_listio lio_listio64 mq_close mq_getattr mq_notify mq_open mq_receive mq_send
+ mq_setattr mq_timedreceive mq_timedsend mq_unlink shm_open shm_unlink timer_create timer_delete
+ timer_getoverrun timer_gettime timer_settime

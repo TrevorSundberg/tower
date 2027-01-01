@@ -663,14 +663,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
         driver_error("Unknown output kind: ", options.emit);
         return 1;
     }
-    var i: usize = 0;
-    while i < options.link_count {
-        if !driver_platform_regular(options.links[i]) {
-            driver_error("Missing link input: ", options.links[i]);
-            return 1;
-        }
-        ++i;
-    }
+    if !driver_link_files_exist(options) { return 1; }
     var artifact_image: DriverOutput = default; defer driver_close_output(&artifact_image);
     var linked_output = output;
     if package.inputs.values.length != 0 {
@@ -690,13 +683,13 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     link.wasm_stack_bytes = options.wasm_stack_bytes;
     link.wasm_import_memory = options.wasm_import_memory;
     link.wasm_export_table = options.wasm_export_table;
+    if package.dynamic { driver_link_look_in(link, "$ORIGIN"); }
     // Explicit objects link before the dynamic import runtime archive.
     for (var at: usize = 0; at < options.link_count; at++) { driver_link_input(link, options.links[at]); }
     if package.inputs.values.length != 0 {
         for (var at: usize = 0; at < package.link_count; at++) { driver_link_input(link, package.inputs.values.data[at]); }
     }
     if package.dynamic {
-        link.runpath = "$ORIGIN";
         for (var at: usize = 0; at < dynamic.backend.function_count; at++) {
             driver_link_export(link, dynamic.backend.functions[at].name);
             if dynamic.backend.fast[at].name != null { driver_link_export(link, dynamic.backend.fast[at].name); }
@@ -711,7 +704,7 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     }
     link.wasm_link = backend_link_tower_wasm;
     link.native_link = backend_link_tower_native;
-    i = 1;
+    var i: usize = 1;
     while i < program.functions.length {
         var function = sem_get(program.functions.data[i]);
         if function.external {

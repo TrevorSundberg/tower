@@ -188,6 +188,12 @@ test() {
     guest_host_free(first); guest_host_free(second); guest_host_free(third);
     assert(guest_host_allocate(97) == second && guest_host_allocate(112) == first, "the last one of the size comes first");
     assert(guest_host_allocate(100) != third && guest_host_allocate(128) == third, "another size stays where it is");
+    var most = (countof(LinuxHeap.waiting) - 1) * 16;
+    var large = guest_host_allocate(most); var larger = guest_host_allocate(most + 1); guest_host_allocate(1);
+    var waiting = LinuxHeap.total - LinuxHeap.used;
+    guest_host_free(larger); assert(LinuxHeap.total - LinuxHeap.used == waiting, "a larger one goes back at once");
+    guest_host_free(large); assert(LinuxHeap.total - LinuxHeap.used == waiting + most, "the largest that waits");
+    assert(guest_host_allocate(most) == large, "it comes again");
 }
 
 // Before the arena asks Linux for more, it takes what waits.
@@ -214,8 +220,10 @@ test() {
         assert(guest_host_reallocate(list, bytes) == list, "the same place");
     }
     var after = guest_host_allocate(100);
-    assert(guest_host_reallocate(list, 120000) != list, "another one is behind it now");
-    guest_host_free(before); guest_host_free(after);
+    var moved = guest_host_reallocate(list, 120000);
+    assert(moved != list, "another one is behind it now");
+    guest_host_free(before); guest_host_free(after); guest_host_free(moved);
+    assert(everything_is_free(), "nothing is left");
 }
 
 // The end of the arena goes back to Linux.
@@ -252,10 +260,11 @@ test() {
     assert(everything_is_free(), "the second time changes nothing");
     guest_host_free(second);
     assert(everything_is_free(), "nor when it waits no longer");
-    first = guest_host_allocate(5000); second = guest_host_allocate(5000); var third = guest_host_allocate(5000);
+    var bytes = countof(LinuxHeap.waiting) * 16;
+    first = guest_host_allocate(bytes); second = guest_host_allocate(bytes); var third = guest_host_allocate(bytes);
     guest_host_free(first); guest_host_free(second); guest_host_free(second); guest_host_free(first);
     guest_host_free(third);
-    assert(everything_is_free(), "nor with larger ones");
+    assert(everything_is_free(), "nor with blocks that never wait");
 }
 
 // No memory is left.

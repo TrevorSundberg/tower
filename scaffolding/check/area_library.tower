@@ -44,11 +44,12 @@ struct TestFile { file: u8*; options: u8*; }
 struct NativeFile { file: u8*; options: u8*; parts: u8*; }
 
 fn native_libraries(check: Check*): void {
-    // The compiler adds no other files to a suite, because nothing ends like this.
-    var suite = "--test-suffix _ci_test.tower";
+    // The compiler adds no other files to a suite, because nothing ends like this. Most suites are
+    // large and compute for a moment, so their machine code is not optimized, see test_unit.
+    var suite = "--no-optimize --test-suffix _ci_test.tower"; var fast_suite = "--test-suffix _ci_test.tower";
     unit(check, "library/narrow-foreign", "tests/narrow_foreign_library.tower");
     unit(check, "library/work-owner", "tests/compiler_work_owner_provider.tower");
-    var files: NativeFile[44] = {
+    var files: NativeFile[46] = {
         {"library/stack", null, "{texts}"},
         {"library/queue", null, "{texts}"},
         {"library/sha256", null, null},
@@ -62,6 +63,7 @@ fn native_libraries(check: Check*): void {
         {"library/temporal_region", null, null},
         {"library/float_bits", null, null},
         {"library/float_text", null, null},
+        {"compiler/utf8", null, null},
         {"library/integer_bits", "--test-suffix _width_test.tower", null},
         {"library/simd128_test", null, null},
         {"library/sse2_test", null, null},
@@ -81,7 +83,7 @@ fn native_libraries(check: Check*): void {
         {"tests/library_suites/scene_suite", suite, "{texts}"},
         {"tests/library_suites/platform_suite", suite, "core/utf8"},
         {"tests/library_suites/media_suite", suite, "core/utf8"},
-        {"tests/library_suites/optimizer_suite", suite, "{texts}"},
+        {"tests/library_suites/optimizer_suite", fast_suite, "{texts}"},
         {"tests/flexbox/layout_suite", suite, "{texts}"},
         {"tests/flexbox/style_suite", suite, "{texts}"},
         {"tests/decimal_round_trips", null, null},
@@ -92,6 +94,7 @@ fn native_libraries(check: Check*): void {
         {"tests/work_arena_fault_fixture", null, "core/allocate-counted {texts}"},
         {"tools/target_pack_imports_test", null, null},
         {"tests/entity_views", null, null},
+        {"tests/frame_clock", null, null},
         {"tests/generic_registry", null, null},
         {"tests/entity_store", null, "core/allocate-counted"}
     };
@@ -128,6 +131,7 @@ fn interpreted_others(check: Check*): void {
     // runs only blocks.
     var files: TestFile[20] = {
         {"tests/library_suites/language_suite", suite},
+        {"tests/library_suites/semantics_suite", suite},
         {"tests/library_suites/graphics_suite", suite},
         {"tests/library_suites/tools_suite", "--test-suffix _ci_test.tower --interpret-fast"},
         {"compiler/format_diagnostic_test", null},
@@ -141,7 +145,6 @@ fn interpreted_others(check: Check*): void {
         {"library/graphics/metal/drawable_capture_test", null},
         {"library/graphics/metal/frame_encoding_test", null},
         {"tests/fixed_float_vectors", null},
-        {"tests/frame_clock", null},
         {"tests/gpu_recording/d3d12_test", null},
         {"tests/gpu_recording/metal_arm64_test", null},
         {"tests/gpu_recording/vulkan_test", null},
@@ -164,17 +167,14 @@ fn interpreted_others(check: Check*): void {
     foreach (var name in &compiled) { var file: TestFile = {file: name, options: null}; interpreted_tests(check, &file); }
 }
 
-// The compiler compiles its own modules, and tests them inside of itself. semantic_defer imports
-// generic_body_types and semantic_aggregates, _call_inference, _control, _expression_lowering,
-// _expressions, _iteration, _layout, _types and _values, so the tests of these run with its own.
+// The compiler compiles its own modules, and tests them inside of itself. A test beside such a
+// module that only looks at what programs do is in semantics_suite, without the module.
 fn interpreted_compiler(check: Check*): void {
-    var files: TestFile[18] = {
+    var files: TestFile[15] = {
         {"compiler/lr_runtime", null},
-        {"compiler/utf8", null},
         {"compiler/syntax_source_cases/snapshot", null},
         {"compiler/bytecode_package_test", "--interpret-fast"},
         {"compiler/generics_test", null},
-        {"compiler/semantic_defer", null},
         {"tests/operators", null},
         {"tests/null_operators", null},
         {"tests/compound_operators", null},
@@ -185,8 +185,7 @@ fn interpreted_compiler(check: Check*): void {
         {"tests/forward", null},
         {"tests/check_hooks_cases/check_hooks", null},
         {"tests/semantic_statements_cfg_inputs/exchange", null},
-        {"tests/fixture_diagnostics", null},
-        {"host/driver_options", "--test-suffix _native_test.tower"}
+        {"tests/fixture_diagnostics", null}
     };
     foreach (var &file in &files) { interpreted_tests(check, file); }
 }
@@ -221,9 +220,9 @@ fn printed_values_of(check: Check*, name: u8*, wanted: u8*): void {
         set(check, "file", name);
         set_number(check, "jobs", convert(u64, threads));
         set(check, "threads", threads == 1 ? "1 thread" : "4 threads");
-        // glibc then overwrites memory that was freed, so that a stale pointer into the compiler's
-        // stack of open blocks shows. Other C libraries ignore the variable.
-        step(check, {name: "library/{file} prints with {threads}", threads: threads, with: "MALLOC_PERTURB_=165",
+        // The compiler then overwrites memory that it gives back, so that a stale pointer into its stack of
+        // open blocks shows: host/memory_blocks.tower.
+        step(check, {name: "library/{file} prints with {threads}", threads: threads, with: "TOWER_CHECK_FILL=165",
             run: "{tower} {scaffolding}/{file}.tower --interpret --jobs {jobs} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --depfile {build}/library/{file}-{jobs}.d",
             depfile: "{build}/library/{file}-{jobs}.d", prints: wanted == null ? "0" : null, prints_file: wanted, ..default});
     }

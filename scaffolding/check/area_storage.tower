@@ -39,12 +39,12 @@ fn storage_unit(check: Check*, name: u8*, imports: u8*): void {
     set(check, "storage-unit", name); set(check, "imports", imports);
     step(check, {name: "storage/{storage-unit} source", makes: "storage/{storage-unit}.tower",
         run: "{check} do write {build}/storage/{storage-unit}.tower '{imports}'", ..default});
-    unit(check, "storage/{storage-unit}", "{build}/storage/{storage-unit}.tower");
+    test_unit(check, "storage/{storage-unit}", "{build}/storage/{storage-unit}.tower");
 }
 
 // The functions with which every program gets, changes and gives back memory.
 fn runtime_tests(check: Check*): void {
-    unit(check, "storage/allocator", "tests/allocator_glue.tower");
+    test_unit(check, "storage/allocator", "tests/allocator_glue.tower");
     program(check, "storage/allocator", "storage/allocator {counted} core/memory core/utf8 core/bytes");
     step(check, {name: "storage/allocator", run: "{build}/storage/allocator{exe}", shows: "Tower allocator glue passed", ..default});
     unit(check, "storage/runtime-abi", "tests/runtime_abi.tower");
@@ -65,7 +65,7 @@ fn runtime_tests(check: Check*): void {
     storage_tests(check, "temporal_file_sample", 2, "{counted}", null, null, null);
     // One file under several names, before the compiler writes over it.
     storage_unit(check, "driver-host", "{driver}");
-    unit(check, "storage/file-names", "tests/file_names_{os-family}.tower");
+    test_unit(check, "storage/file-names", "tests/file_names_{os-family}.tower");
     storage_tests(check, "tool_output_identity", 1, "storage/driver-host storage/file-names core/bytes core/utf8", null, null, null);
 }
 
@@ -74,7 +74,7 @@ struct StorageSuite { name: u8*; word: u8*; shows: u8*; files: bool; }
 
 fn storage_program(check: Check*): void {
     storage_unit(check, "compiler", "{driver} import tests.storage_main;");
-    unit(check, "storage/syntax-resources", "tests/syntax_resource_checks.tower");
+    test_unit(check, "storage/syntax-resources", "tests/syntax_resource_checks.tower");
     program(check, "storage/compiler", "storage/compiler storage/syntax-resources core/files-read {counted} core/frontend core/backend-checks core/interpreter core/memory");
     reading_step(check, {name: "storage/compiler", run: "{build}/storage/compiler{exe} {scaffolding}", folder: "{scaffolding}", memory: 1500,
         shows: "Tower compiler storage: snapshots, payloads, aliases, deep clones and failure cleanup passed.\nDiagnostic construction preserves first cause, exact source ownership and allocation-free retries.\nModule and inspection registry admission faults passed.\nComponent page allocation and publication failure cleanup passed\nArchetype query, transition and leased-publication failure cleanup passed\nStaged names and provenance ownership allocation failures passed\nRuntime table allocation failures, retry, conflict order and cleanup passed.",
@@ -114,7 +114,7 @@ fn import_tests(check: Check*): void {
     storage_unit(check, "overflow",
         "{driver} import host.driver_execution; import tests.backend_import_overflow_execution_test; import tests.backend_overflow_link;");
     set(check, "overflow", "storage/overflow {counted} core/frontend core/backend-checks core/interpreter");
-    unit(check, "storage/processes", "host/process_{os}.tower");
+    test_unit(check, "storage/processes", "host/process_{os}.tower");
     var with: TextBuilder = default; defer with.dispose();
     with.text("TOWER_OVERFLOW_TARGET={triple} TOWER_OVERFLOW_CLANG={clang} TOWER_OVERFLOW_RUNTIME={build}/compiler/share/tower");
     if check.system == CheckSystem.Windows { with.text(" TOWER_OVERFLOW_LIBRARY={build}/compiler/lib/kernel32.lib"); }
@@ -131,7 +131,7 @@ fn session_tests(check: Check*): void {
     step(check, {name: "storage/sessions source", makes: "core/registry/sessions.tower",
         run: "{check} do write {build}/core/registry/sessions.tower '{imports}'",
         reads: "{build}/core/registry/tower_backend_native_targets.tower", ..default});
-    unit(check, "storage/sessions", "{build}/core/registry/sessions.tower");
+    test_unit(check, "storage/sessions", "{build}/core/registry/sessions.tower");
     set(check, "sessions", "storage/sessions {posix} core/backend-once core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf");
     set(check, "sessions", "{sessions} {registry-entry} llvm core/frontend core/evaluation core/clock");
     storage_tests(check, "backend_response_checks", 2, "{counted} {sessions}", null, null, null);

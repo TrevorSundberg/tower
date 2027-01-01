@@ -99,6 +99,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
     }
     if unit == BootstrapUnit.Host {
         var directory_calls = macos_x64 ? "access closedir" : "access closedir opendir readdir";
+        // The words after --link are read with it, until host/driver_link_flags.tower works on spans.
+        if bootstrap_symbol_in("strstr", symbol, length) { return true; }
         return bootstrap_symbol_in("malloc realloc free tower_allocate abort bytes_reserve bytes_push bytes_append bytes_dispose tower_utf8_validate", symbol, length)
             || bootstrap_symbol_in("fopen fread fwrite ferror feof fclose strcmp", symbol, length)
             || (!windows && bootstrap_symbol_in(directory_calls, symbol, length));

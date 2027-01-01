@@ -251,9 +251,7 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
             }
         }
     }
-    for (var i: usize = 0; i < options.link_count; i++) {
-        if !driver_platform_regular(options.links[i]) { driver_error("Missing link input: ", options.links[i]); return 1; }
-    }
+    if !driver_link_files_exist(options) { return 1; }
     // A fresh request owns revision one; target width is an explicit profile
     // input. No cross-request cache or host-dependent evaluation is introduced.
     var width = backend_pointer_bytes(target);

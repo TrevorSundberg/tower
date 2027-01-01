@@ -8,12 +8,26 @@ fn area_parity(check: Check*): void {
     step(check, {name: "parity/lists of old tests", run: "{table} do parity {scaffolding}/check/parity",
         reads: "{scaffolding}/check/parity", shows: "tests of the old check have a step", ..default});
     first_compiler_limits(check);
+    old_numbers(check);
+}
+
+// The old check wants an exact number of tests from each of its selections. old_counts.tower says why this
+// matters here. It goes with the old check.
+fn old_numbers(check: Check*): void {
+    tool(check, "parity/old-counts", "check/old_counts.tower");
+    step(check, {name: "parity/numbers of tests in the old check", run: "{build}/parity/old-counts{exe} {repo}/cmake {scaffolding}",
+        reads: "{repo}/cmake {scaffolding}", shows: "selections of the old check have as many tests as it wants", ..default});
+    step(check, {name: "parity/wrong-numbers", makes: "parity/wrong-numbers/one.cmake",
+        run: "{check} do write {build}/parity/wrong-numbers/one.cmake 'register_language_tests(crc32 library/crc32 1)\ntower_native_test_selections(none no_such_suite \"2 tests\" \"1 test\")\n'", ..default});
+    step(check, {name: "parity/wrong numbers are noticed", run: "{build}/parity/old-counts{exe} {build}/parity/wrong-numbers {scaffolding}",
+        reads: "{scaffolding}", status: 1, shows: "and one.cmake says 1. They are in library/crc32_test.tower \none.cmake names no_such_suite, and there is no such file of tests", ..default});
 }
 
 // What the checked-in compiler for Linux refuses stops the old check and a new clone there. These
 // libraries are the ones nearest to its limits and those with most of the tests. This goes with that compiler.
 fn first_compiler_limits(check: Check*): void {
-    tool(check, "parity/limits", "tools/first_compiler_limits.tower");
+    fast_tool(check, "parity/limits", "tools/first_compiler_limits.tower");
+    set(check, "library-target", "x86_64-pc-linux-gnu");
     linux_library(check, "tests/first_compiler_refused", {name: "parity/limits finds what the first compiler for Linux refuses",
         fails: true, shows: "and this one has 3: names, changed, message.", ..default});
     var libraries: u8*[5] = {"compiler/units/semantics", "compiler/units/driver_linux_x64", "tests/execution_main",
@@ -21,10 +35,18 @@ fn first_compiler_limits(check: Check*): void {
     foreach (var name in &libraries) {
         linux_library(check, name, {name: "parity/the first compiler for Linux takes {library}", shows: "takes this library", memory: 900, ..default});
     }
+    // What only the WebAssembly builds of the old check have. Ten larger libraries would take 90 s more.
+    set(check, "library-target", "wasm32-unknown-unknown");
+    var reactors: u8*[12] = {"compiler/units/host_wasi", "compiler/units/work_browser", "compiler/units/work_browser_threads",
+        "compiler/units/trap_posix", "compiler/units/runtime_wasi", "compiler/units/backend_wasi_wasm", "host/invocation_execution",
+        "tests/work_pool_wasi", "tests/lr_budget", "tests/syntax_live", "tests/evaluation_query_checks", "tests/parser_integration"};
+    foreach (var name in &reactors) {
+        linux_library(check, name, {name: "parity/the first compiler for Linux takes {library}", shows: "takes this library", ..default});
+    }
 }
 fn linux_library(check: Check*, library: u8*, row: Step): void {
     set(check, "library", library);
-    row.run = "{build}/parity/limits{exe} {tower} {scaffolding}/{library}.tower --jobs 1 --target x86_64-pc-linux-gnu --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --depfile {build}/parity/{library}.d";
+    row.run = "{build}/parity/limits{exe} {tower} {scaffolding}/{library}.tower --jobs 1 --target {library-target} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --depfile {build}/parity/{library}.d";
     row.depfile = "{build}/parity/{library}.d";
     step(check, row);
 }

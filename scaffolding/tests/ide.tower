@@ -26,6 +26,7 @@ import .compiler.semantic_program_types;
 import .library.work_budget_types;
 
 extern fn frontend_module_read_disk(path: u8*, text: vector(u8)*): u32;
+extern fn frontend_module_environment(module: void*): void*;
 extern fn sem_resource_record(program: SemanticProgram*, error: WorkBudgetError, offset: usize): void;
 extern fn sem_resource_message(error: WorkBudgetError): u8*;
 extern fn puts(text: u8*): i32;
@@ -403,7 +404,7 @@ fn ide_test_source_trace(width: u32): bool {
     return branch == 1 && t.calls.data[1].occurrence == 1 && t.calls.data[1].output_end == 2;
 }
 
-// A generated conversion guard inherits the function block's offset. The
+// A generated conversion guard has the offset of the written statement. The
 // debugger still needs the selected expression's complete byte interval.
 fn ide_test_arm_guard(width: u32, source: u8*, before_arm: u8*, arm: u8*): bool {
     var handle = ide_test_compile(source, width);
@@ -416,7 +417,7 @@ fn ide_test_arm_guard(width: u32, source: u8*, before_arm: u8*, arm: u8*): bool 
         || !ide_test_contains(result, "\"outputBytes\":[]") || trace.omitted != 0 || trace.calls.length != 2 { return false; }
     var body = sem_get(trace.calls.data[1].function).body;
     var brace = sem_get(body).start;
-    if session.machine.error_offset != brace { return false; }
+    if session.machine.error_offset != brace + ide_length("{ ") { return false; }
     var selected = brace + ide_length(before_arm);
     var hits: u64 = 0;
     for (var i: usize = 0; i < trace.rows.length; ++i) {
@@ -938,6 +939,24 @@ fn ide_test_fast_call_ordinals(width: u32): bool {
     return true;
 }
 
+// The text that the page runs has of the library only what the program reaches, and every function of the project.
+fn ide_test_reached_text(width: u32): bool {
+    var lease = syntax_completion_create("", 0);
+    var modules = frontend_module_environment(syntax_completion_module(lease));
+    syntax_destroy(lease);
+    var handle = ide_test_compile("import tower; import library.float_vectors; fn kept(value: i32): i32 { return value; } var point: f32_2 = {1.0, 2.0}; print(lanes2_equal(lanes2_subtract(point, point), point) ? 1 : 2);", width);
+    if handle == 0 { return false; }
+    defer tw_exec_destroy(handle);
+    var whole = tw_exec_foundation(handle);
+    if !ide_test_contains(whole, "fn kept(") || !ide_test_contains(whole, "fn lanes2_equal(") || !ide_test_contains(whole, "fn lanes2_subtract(")
+        || !ide_test_contains(whole, "fn lanes3_subtract(") { return false; }
+    // Without the modules every function is the project's own.
+    if !ide_test_contains(tw_exec_webgpu_foundation(handle, null), "fn lanes3_subtract(") { return false; }
+    var text = tw_exec_webgpu_foundation(handle, modules);
+    return ide_test_contains(text, "fn kept(") && ide_test_contains(text, "fn lanes2_equal(") && ide_test_contains(text, "fn lanes2_subtract(")
+        && !ide_test_contains(text, "fn lanes3_subtract(") && !ide_test_contains(text, "fn lanes2_divide(");
+}
+
 export fn ide_tests(): u32 {
     ide_completion_checks();
     ide_hover_checks();
@@ -956,6 +975,7 @@ export fn ide_tests(): u32 {
     widths[0] = 4;
     widths[1] = 8;
     for(var i: usize = 0; i < sizeof(decltype(widths)) / sizeof(u32); i++) {
+        if !ide_test_reached_text(widths[i]) { return 118; }
         if !ide_test_opcode_candidate(widths[i], false) { return 114; }
         if !ide_test_opcode_candidate(widths[i], true) { return 115; }
         if !ide_test_fast_branch(widths[i]) { return 116; }

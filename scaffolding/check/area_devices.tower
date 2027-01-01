@@ -54,11 +54,13 @@ fn area_devices(check: Check*): void {
 // A program with the backends that `targets` lists. Tower links it itself. On Windows it reads
 // from the system's own libraries what they have, and needs no SDK.
 fn platform_program(check: Check*, name: u8*, source: u8*, targets: u8*): void { linked_program(check, name, source, targets, ""); }
-// The same with one more library.
+// The same with one more library. The sound of "programs" has to keep up while other threads
+// compute, so that one is optimized. The others are not, see test_unit.
 fn linked_program(check: Check*, name: u8*, source: u8*, targets: u8*, library: u8*): void {
     set(check, "platform", name); set(check, "source", source); set(check, "targets", targets);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {scaffolding}/{source} --target {triple} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+    if !span_equal(name, "programs") { line.text(" --no-optimize"); }
     if targets[0] != 0 { line.text(" --providers {scaffolding}/{targets}"); }
     if check.system == CheckSystem.Windows { line.text(" --link {windows}/System32/user32.dll"); }
     if library[0] != 0 { line.text(" --link ").text(library); }

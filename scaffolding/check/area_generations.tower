@@ -43,8 +43,13 @@ fn changed_code(unit: u8*, target: u8*): u8* {
     var arm64 = target == "macos-arm64" && (unit == "parser-nodes" || unit == "interpreter" || unit == "entities");
     var both = (target == "linux-x64" || target == "macos-arm64") && (unit == "host" || unit == "semantics");
     if arm64 || both || (target == "macos-x64" && unit == "host") { return "large frames touch their pages"; }
+    var parser = unit == "parser-nodes" && (target == "linux-x64" || target == "windows-x64");
+    if parser || unit == "entities" || unit == "interpreter" || unit == "semantics" { return "errors have the place of their statement"; }
     return null;
 }
+// A new place of an error is a new number in the same code. The comparison of LLVM's text shows that, so nobody
+// has to compile the module once more. This computer's own modules have no such text here.
+fn only_places(reason: u8*): bool { return reason == "errors have the place of their statement"; }
 
 fn area_generations(check: Check*): void {
     var units: CodeUnit[7] = {
@@ -69,7 +74,7 @@ fn area_generations(check: Check*): void {
         foreach (var &unit in &units) {
             if !target.all && unit.name != "host" { continue; }
             second ||= changed_code(unit.name, target.name) != null;
-            same_code(check, unit, target);
+            same_code(check, unit, target, other != null);
         }
     }
     compiles_itself(check, other, second);
@@ -80,7 +85,8 @@ fn area_generations(check: Check*): void {
         shows: "Bootstrap symbol checks passed", ..default});
 }
 
-fn same_code(check: Check*, code: CodeUnit*, target: CodeTarget*): void {
+// `third`: the second compiler makes the biggest modules for this computer anyway, see compiles_itself.
+fn same_code(check: Check*, code: CodeUnit*, target: CodeTarget*, third: bool): void {
     set(check, "code-unit", code.name);
     set(check, "code-target", target.name);
     set(check, "code-triple", target.triple);
@@ -96,11 +102,14 @@ fn same_code(check: Check*, code: CodeUnit*, target: CodeTarget*): void {
     var reason = changed_code(code.name, target.name);
     if reason == null {
         compare_code(check, "generations/{code-unit} for {code-target}", "same", "{old-code}", "{new-code}", !own);
+    } else if !own && only_places(reason) {
+        compare_code(check, "generations/{code-unit} for {code-target}", "places", "{old-code}", "{new-code}", true);
     } else {
+        var made = third && own && (code.name == "semantics" || code.name == "parser-nodes");
         set(check, "reason", reason);
         compare_code(check, "generations/{code-unit} for {code-target} is new: {reason}", "differs", "{old-code}", "{new-code}", !own);
-        listed_code(check, "again", "{build}/generations/second/tower{exe}", code.memory);
-        compare_code(check, "generations/{code-unit} for {code-target}", "same", "{new-code}", "generations/again/{code}", !own);
+        if !made { listed_code(check, "again", "{build}/generations/second/tower{exe}", code.memory); }
+        compare_code(check, "generations/{code-unit} for {code-target}", "same", "{new-code}", made ? "generations/third/{code-part}" : "generations/again/{code}", !own);
     }
     step(check, {name: "generations/{code-unit} for {code-target}: functions from elsewhere", shows: "all allowed",
         run: "{build}/generations/compare{exe} names {code-unit} {code-triple} -- {llvm}/bin/llvm-nm{exe} --undefined-only {build}/{new-code}.o", ..default});
@@ -125,7 +134,8 @@ fn compare_code(check: Check*, name: u8*, mode: u8*, old: u8*, new: u8*, lists: 
     var line: TextBuilder = default; defer line.dispose();
     line.text("{build}/generations/compare{exe} ").text(mode).text(" {code-unit} {code-target} {build}/").text(old).text(".o {build}/").text(new).text(".o");
     if lists { line.text(" {build}/").text(old).text(".txt {build}/").text(new).text(".txt"); }
-    step(check, {name: name, run: line_text(&line), shows: mode == "same" ? "both compilers write the same" : "the two compilers write different code", ..default});
+    step(check, {name: name, run: line_text(&line), shows: mode == "same" ? "both compilers write the same" : mode == "places" ? "only the places of errors are new"
+        : "the two compilers write different code", ..default});
 }
 
 // Every module of the compiler as {build}/generations/second/NAME.o, made by the compiler that

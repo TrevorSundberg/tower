@@ -147,6 +147,10 @@ fn elf_dynamic_layout(link: ElfLink*, image: ElfDynamicImage*): bool {
     if !elf_dynamic_array(link, ElfDynamicRegion.PreinitArray, &cursor, bias, &image.preinit_array, &image.preinit_size)
         || !elf_dynamic_array(link, ElfDynamicRegion.InitArray, &cursor, bias, &image.init_array, &image.init_size)
         || !elf_dynamic_array(link, ElfDynamicRegion.FiniArray, &cursor, bias, &image.fini_array, &image.fini_size) { return false; }
+    if link.constructors != null {
+        link.constructors[0].value = image.init_array;
+        link.constructors[1].value = image.init_array + image.init_size;
+    }
     cursor = elf_align(cursor, link.page_size); image.relro_end = cursor;
     if !elf_dynamic_region_layout(link, ElfDynamicRegion.Write, &cursor, bias) { return false; }
     link.write_end = cursor;

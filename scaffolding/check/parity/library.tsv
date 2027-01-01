@@ -2,7 +2,7 @@
 # The old check ran most test blocks twice, with 1 and with 4 threads in the compiler. One step stands for both, see native_tests in build.tower.
 tower-shader-host-1	library/library/graphics/shader_host_test interpreted with 4 threads
 tower-vector-storage-1	library/library/vector interpreted with 4 threads
-tower-driver-float-options	library/host/driver_options interpreted with 4 threads
+tower-driver-float-options	library/tests/library_suites/tools_suite interpreted with 4 threads
 tower-type_layout_order-1	library/tests/type_layout_order prints with 1 thread
 tower-type_layout_order-4	library/tests/type_layout_order prints with 4 threads
 tower-nested_branch_blocks-1	library/tests/nested_branch_blocks prints with 1 thread

@@ -4,7 +4,6 @@ import driver_paths;
 import driver_request;
 import driver_types;
 import driver_link;
-import driver_link_flags;
 import driver_support;
 import driver_platform;
 
@@ -72,7 +71,7 @@ fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, ru
     if options.foundation[0] != 0 && options.bedrock[0] == 0 { driver_argument(&inputs, "", request.bedrock_path.data); }
     if rule == DriverDepfileRule.Executable {
         for (var i: usize = 0; i < options.link_count; i++) {
-            if !driver_link_option(options.links[i]) { driver_argument(&inputs, "", options.links[i]); }
+            if driver_link_names_file(options, options.links[i]) { driver_argument(&inputs, "", options.links[i]); }
         }
         if !driver_system_inputs(&inputs, request.root, options.target, options.sysroot, options.linker) { return false; }
         driver_runtime_arguments(&inputs, request.root, options.target);

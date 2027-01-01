@@ -1,0 +1,16 @@
+import tower;
+
+// What runs before and after a program for Linux, as in one with objects from C++. The tables with
+// these functions are in an object that elf_hosted_arrays.tower writes. The loader runs the first and
+// the last ones, the C library those between. Before glibc 2.34 it needs a function for that, which
+// backend/elf_start.tower gives to it.
+extern fn puts(text: u8*): i32;
+extern fn strcmp(left: u8*, right: u8*): i32;
+fn given(argc: i32, argv: u8**, environment: u8**): bool { return argc == 2 && strcmp(argv[1], "one") == 0 && environment[0] != null; }
+
+export fn hosted_preinit(): void { puts("preinit"); }
+export fn hosted_first(argc: i32, argv: u8**, environment: u8**): void { puts(given(argc, argv, environment) ? "first" : "first without arguments"); }
+export fn hosted_second(argc: i32, argv: u8**, environment: u8**): void { puts(given(argc, argv, environment) ? "second" : "second without arguments"); }
+export fn hosted_fini_second(): void { puts("last but one"); }
+export fn hosted_fini_first(): void { puts("last"); }
+puts("program");

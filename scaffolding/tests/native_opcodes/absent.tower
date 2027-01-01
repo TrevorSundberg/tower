@@ -1,0 +1,8 @@
+import tower;
+
+// Functions that the programs of this folder name and never call. Where nobody optimizes them,
+// the linker asks for these: a part of the compiler, and two that only WebAssembly has.
+extern fn abort(): void;
+export fn sem_get(node: void*): void* { abort(); return null; }
+export fn executed_instructions(): u64 { abort(); return 0; }
+export fn monotonic_ns(): u64 { abort(); return 0; }

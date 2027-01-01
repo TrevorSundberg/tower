@@ -50,7 +50,7 @@ fn area_compiler(check: Check*): void {
     set(check, "compiler-parts", "core/driver core/compiler core/interpreter core/memory core/threads");
     program(check, "compiler/tower", "{compiler-parts}");
     native_tests(check, "core/names of POSIX functions", "tests/posix_names.tower", 1, "");
-    native_tests(check, "core/names that a program looks up", "tests/link_exports_test.tower", 1, "core/threads core/frontend core/evaluation");
+    native_test_rows(check, {name: "core/names that a program looks up", ..default}, "tests/link_exports_test.tower", "--no-optimize", 1, "core/threads core/frontend core/evaluation");
     folder_checks(check);
 }
 
@@ -113,7 +113,9 @@ fn system_values(check: Check*): void {
 fn system_libraries(check: Check*): void {
     set(check, "allocator", "compiler_runtime_allocate tower_allocate compiler_runtime_reallocate tower_reallocate");
     set(check, "allocator", "{allocator} compiler_runtime_deallocate tower_deallocate");
-    bound_unit(check, "core/allocate", "compiler/units/allocate.tower", "{allocator} --exports bound");
+    bound_unit(check, "core/allocate", "compiler/units/allocate_{os}.tower", "{allocator} --state block-heap --exports bound");
+    // With nothing but the C library's allocator, for programs with a checker that watches it: checked_part in build.tower.
+    bound_unit(check, "core/allocate-plain", "compiler/units/allocate.tower", "{allocator} --exports bound");
     bound_unit(check, "core/trap", "host/memory_trap.tower", "compiler_runtime_trap tower_trap --exports bound");
     unit(check, "core/output", "host/memory_output_{os-family}.tower");
     unit(check, "core/output-values", "host/platform_output.tower");
@@ -221,20 +223,19 @@ fn registry_unit(check: Check*, name: u8*, source: u8*): void {
 }
 
 fn compiler_checks(check: Check*): void {
-    unit(check, "core/parser-checks", "compiler/units/parser_modules_checks.tower");
+    unit(check, "core/parser-checks", "compiler/units/parser_modules_checks.tower"); // the compiler's own parser is in it
     unit(check, "core/template-build-checks", "compiler/units/template_build_work.tower");
-    unit(check, "core/frontend-world-checks", "tests/frontend_world.tower");
-    unit(check, "core/syntax-oracle", "tests/syntax_emission_oracle.tower");
+    test_unit(check, "core/frontend-world-checks", "tests/frontend_world.tower");
+    test_unit(check, "core/syntax-oracle", "tests/syntax_emission_oracle.tower");
     unit(check, "core/syntax-emission-checks", "tests/syntax_emission.tower");
     unit(check, "core/query-checks", "tests/evaluation_query_checks.tower");
-    unit(check, "core/shared-checks", "compiler/units/shared_checks.tower");
-    unit(check, "core/host-checks", "compiler/units/{host-unit}_checks.tower");
+    test_unit(check, "core/shared-checks", "compiler/units/shared_checks.tower");
+    test_unit(check, "core/host-checks", "compiler/units/{host-unit}_checks.tower");
     bound_unit(check, "core/legacy-storage-checks", "host/legacy_storage.tower", "--state compiler-host-debug");
     set(check, "checks", "core/parser-checks core/template-build-checks core/frontend-world-checks core/syntax-oracle core/syntax-emission-checks");
     set(check, "checks", "{checks} core/query-checks core/shared-checks core/host-checks core/legacy-storage-checks");
     archive(check, "core/frontend-checks", "{checks} {frontend}");
-    unit(check, "core/interpreter-checks", "compiler/units/interpreter_checks.tower");
-    unit(check, "core/evaluation-checks", "compiler/units/evaluation_checks.tower");
+    unit(check, "core/evaluation-checks", "compiler/units/evaluation_checks.tower"); // and here its interpreter
     registry_unit(check, "backend-native-checks", "tests/backend_registry_{os}.tower");
     archive(check, "core/backend-checks", "core/backend-native-checks {backend}");
     archive(check, "core/compiler-checks", "core/frontend-checks core/backend-checks");
@@ -246,7 +247,7 @@ fn compiler_checks(check: Check*): void {
 fn dynamic_runtime(check: Check*, folder: u8*): bool {
     var system = target_system(check); var arm64 = target_arm64(check);
     var windows = system == CheckSystem.Windows;
-    if windows ? arm64 : system == CheckSystem.MacOS && !arm64 { return false; }
+    if !has_reload_runtime(check) { return false; }
     bound_unit(check, "core/dynamic-session", "compiler/units/dynamic_{os-cpu}.tower", "--imports temporal-frame-v1");
     unit(check, "core/dynamic-frame", "library/temporal_history.tower");
     if windows { unit(check, "core/link-pe", "backend/linker_tower_pe.tower"); }
@@ -270,6 +271,14 @@ fn dynamic_runtime(check: Check*, folder: u8*): bool {
             run: "{check} do copy {scaffolding}/targets/dynamic_macos_llvm.tbd {build}/{runtime-file}-llvm.tbd", ..default});
     }
     return true;
+}
+fn has_reload_runtime(check: Check*): bool {
+    var arm64 = target_arm64(check);
+    match target_system(check) {
+        CheckSystem.Windows => { return !arm64; }
+        CheckSystem.MacOS => { return arm64; }
+        _ => { return true; }
+    }
 }
 fn import_library(check: Check*, functions: u8*, makes: u8*): void {
     set(check, "functions", functions);

@@ -1,0 +1,263 @@
+import tower;
+import .library.testing;
+import .library.vector;
+import .tests.mt19937;
+import .tests.block_heap_threads;
+import block_heap;
+
+// host/block_heap.tower, the memory of the compiler. The tests look into the heap after each step that
+// could leave it wrong, and fill every block so that two blocks on the same place show.
+
+fn heap_open(limit: usize, filling: u32): usize {
+    var region = block_heap_open(limit, filling);
+    assert(region != 0 && heap_sound(region) == 0, "A new heap");
+    return region;
+}
+fn heap_close(region: usize): void { assert(heap_sound(region) == 0, "Every block has come back"); block_heap_close(region); }
+
+struct Held { data: u8*; bytes: usize; value: u8; }
+fn held_new(region: usize, bytes: usize, value: u8): Held {
+    var held: Held = {data: bits(u8*, block_heap_allocate(region, bytes)), bytes: bytes, value: value};
+    assert(held.data != null && bits(usize, held.data) % 16 == 0 && block_heap_size(region, held.data) >= bytes, "A new block");
+    fill(held.data, value, bytes);
+    return held;
+}
+fn held_check(held: Held*, bytes: usize): void {
+    var wrong: usize = 0;
+    for (var i = 0 .. bytes) { if held.data[i] != held.value { wrong++; } }
+    assert(wrong == 0, "Nobody else has written into the block");
+}
+
+test() {
+    var before: u32 = 0;
+    for (var bytes: usize = 1 .. LargestSmall + 1) {
+        var kind = kind_of(bytes);
+        var size = convert(usize, kind_size(kind));
+        assert(kind < 113 && kind >= before && size >= bytes && size % 16 == 0, "The kind for a size has room for it");
+        assert(size - bytes < 16 || size - bytes < bytes / 16, "And not much more than that");
+        assert(kind == 1 || convert(usize, kind_size(kind - 1)) < bytes, "No smaller kind has room");
+        before = kind;
+    }
+    // The first spans of a size are short. A later one has the length that leaves the smallest part of it unused.
+    for (var kind: u32 = 1 .. 113) {
+        var size = kind_size(kind);
+        var least = (size + 4095) / 4096;
+        for (var made: u32 = 0 .. 3) { assert(span_length(size, made) == least << made, "One, two and four times the least"); }
+        var length = span_length(size, 3);
+        assert(length > least * 4 && length <= least * 8, "Then between four and eight times as much");
+        for (var other = least * 4 + 1 .. least * 8 + 1) {
+            assert(length * 4096 % size * other <= other * 4096 % size * length, "No other length leaves less");
+        }
+    }
+    assert(before == 112 && sizeof(BlockGroup) == 640 && sizeof(BlockHeap) == 1152 + 32 * 640, "112 kinds, and no cache line with two groups");
+}
+
+test() {
+    var region = heap_open(maxof(usize), 0);
+    var random: TestRandom; test_random_init(&random, 20270101);
+    var held: Held[150] = default;
+    for (var step: u32 = 0 .. 20000) {
+        var at = &held[test_random(&random) % 150];
+        var bytes = random_size(&random);
+        if at.data == null { *at = held_new(region, bytes, convert(u8, step % 251 + 1)); }
+        else if step % 3 == 0 {
+            var data = bits(u8*, block_heap_resize(region, at.data, bytes));
+            assert(data != null && bits(usize, data) % 16 == 0 && block_heap_size(region, data) >= bytes, "A block with another size");
+            at.data = data;
+            held_check(at, bytes < at.bytes ? bytes : at.bytes);
+            at.bytes = bytes;
+            fill(data, at.value, bytes);
+        } else {
+            held_check(at, at.bytes);
+            block_heap_free(region, at.data);
+            *at = default;
+        }
+        if step % 500 == 0 { heap_sound(region); }
+    }
+    var count: usize = 0;
+    foreach (var &at in &held) { if at.data != null { count++; } }
+    assert(count > 20 && heap_sound(region) == count, "The heap has as many blocks as we do");
+    foreach (var &at in &held) { if at.data != null { held_check(at, at.bytes); block_heap_free(region, at.data); } }
+    heap_close(region);
+}
+
+// A heap for 102 units. When it is full nobody gets a block, and nothing else changes.
+test() {
+    var region = heap_open(102, 0);
+    for (var round = 0 .. 3) {
+        var held: vector(Held) = default; defer held.dispose();
+        var count: usize = 0;
+        while true {
+            var data = bits(u8*, block_heap_allocate(region, 6000));
+            if data == null { break; }
+            assert(count < 102, "A heap has no more than its units");
+            fill(data, convert(u8, count % 251), 6000);
+            assert(held.push({data: data, bytes: 6000, value: convert(u8, count % 251)}), "Memory for the test");
+            count++;
+        }
+        // Spans of 2, 4 and 8 units with 1, 2 and 5 blocks, and nine of 9 units with 6 blocks. The rounds after the
+        // first one find one of them where it was.
+        assert(round == 0 ? count == 62 : count > 50, "Blocks of 6 KB in nearly all units");
+        for (var length: u32 = 9 .. LongSpan) { assert(heap_of(region).free[length] == 0, "No free span has room for another nine units"); }
+        if round == 0 {
+            // Seven units are left, in a row at the end.
+            var last = held_new(region, 17000, 9);
+            assert(block_heap_resize(region, last.data, 7 * 4096) == last.data, "It grows until all units are used");
+            assert(block_heap_resize(region, last.data, 7 * 4096 + 1) == null, "And no further");
+            assert(block_heap_allocate(region, 20000) == null, "No room for another");
+            assert(block_heap_resize(region, held.data[5].data, 12000) == null, "Nor for a span with larger blocks");
+            held_check(&last, last.bytes);
+            block_heap_free(region, last.data);
+        }
+        foreach (var &at in &held) { held_check(at, at.bytes); block_heap_free(region, at.data); }
+        assert(heap_sound(region) == 0, "All blocks came back");
+    }
+    heap_close(region);
+    assert(block_heap_allocate(heap_open(100, 0), maxof(usize)) == null, "No heap has so much");
+}
+
+// A large block grows and shrinks where it is, if the units behind it are free.
+test() {
+    var region = heap_open(maxof(usize), 0);
+    var first = held_new(region, 1000000, 1);
+    assert(block_heap_resize(region, first.data, 3000000) == first.data, "It grows at the end of the heap");
+    held_check(&first, 1000000);
+    var second = held_new(region, 500000, 2);
+    assert(bits(usize, second.data) > bits(usize, first.data), "The next span");
+    assert(block_heap_resize(region, first.data, 1000000) == first.data && heap_of(region).idle != 0, "It gives back what it doesn't need");
+    heap_sound(region);
+    assert(block_heap_resize(region, first.data, 2000000) == first.data, "And takes it again");
+    held_check(&first, 1000000);
+    fill(first.data, 1, 2000000);
+    first.bytes = 2000000;
+    var moved = bits(u8*, block_heap_resize(region, first.data, 4000000));
+    assert(moved != null && moved != first.data, "But not what somebody else has");
+    first.data = moved;
+    held_check(&first, 2000000);
+    held_check(&second, second.bytes);
+    block_heap_free(region, second.data);
+    block_heap_free(region, first.data);
+    assert(heap_of(region).idle == heap_of(region).end - heap_first(), "All of it is one free span");
+    heap_close(region);
+}
+
+// Of all free spans with enough units, the shortest gives a block, and its rest stays free.
+test() {
+    for (var order = 0 .. 2) {
+        var region = heap_open(maxof(usize), 0);
+        var long = held_new(region, 400 * 4096, 1);
+        var between = held_new(region, 5 * 4096, 2);
+        var short = held_new(region, 300 * 4096, 3);
+        var behind = held_new(region, 5 * 4096, 4);
+        block_heap_free(region, order == 0 ? long.data : short.data);
+        block_heap_free(region, order == 0 ? short.data : long.data);
+        var data = bits(u8*, block_heap_allocate(region, 290 * 4096));
+        assert(data == short.data && heap_of(region).idle == 400 + 10, "The shorter one has room");
+        heap_sound(region);
+        block_heap_free(region, data);
+        assert(block_heap_allocate(region, 301 * 4096) == long.data, "And the longer one for a larger block");
+        block_heap_free(region, long.data);
+        held_check(&between, between.bytes);
+        held_check(&behind, behind.bytes);
+        block_heap_free(region, between.data);
+        block_heap_free(region, behind.data);
+        heap_close(region);
+    }
+}
+
+// Every byte of a new block and of one that came back has the value that the heap was opened with.
+test() {
+    var region = heap_open(maxof(usize), 165);
+    var sizes: usize[4] = {24, 3000, 16384, 100000};
+    foreach (var bytes in &sizes) {
+        var data = bits(u8*, block_heap_allocate(region, bytes));
+        var other = block_heap_allocate(region, bytes);
+        for (var i = 0 .. bytes) { assert(data[i] == 165, "A new block"); }
+        fill(data, 7, bytes);
+        block_heap_free(region, data);
+        // The heap keeps its list in the first bytes.
+        for (var i = 4 .. bytes) { assert(data[i] == 165, "A block that came back"); }
+        fill(other, 7, bytes);
+        data = bits(u8*, block_heap_resize(region, other, bytes * 3));
+        for (var i = 0 .. bytes * 3) { assert(data[i] == (i < bytes ? 7 : 165), "And the new bytes of a larger one"); }
+        block_heap_free(region, data);
+    }
+    heap_close(region);
+}
+
+// What a large compile has left goes back to the system, and can be used again.
+test() {
+    var region = heap_open(maxof(usize), 0);
+    var heap = heap_of(region);
+    var before = held_new(region, 100, 3);
+    var large = held_new(region, convert(usize, EmptyFrom + 2000) << UnitBits, 5);
+    var between = held_new(region, 20000, 4);
+    var second = held_new(region, large.bytes, 6);
+    var behind = held_new(region, 20000, 7);
+    block_heap_free(region, large.data);
+    assert(heap.idle == EmptyFrom + 2000 && heap.idle - heap.empty * PageUnits < 2 * PageUnits, "All whole pages of it go back");
+    heap_sound(region);
+    block_heap_free(region, second.data);
+    assert(heap.idle - heap.empty * PageUnits < 4 * PageUnits, "And those of the second");
+    heap_sound(region);
+    held_check(&before, before.bytes);
+    held_check(&between, between.bytes);
+    held_check(&behind, behind.bytes);
+    // A block takes the first part of a free span, grows, and gets what it lies on from the system each time.
+    var pages = heap.empty;
+    var data = bits(u8*, block_heap_allocate(region, large.bytes / 4));
+    assert(data == large.data || data == second.data, "The same addresses are used again");
+    assert(data[large.bytes / 8] == 0 && pages - heap.empty >= (EmptyFrom + 2000) / 4 / PageUnits, "With new memory");
+    fill(data, 8, large.bytes / 4);
+    heap_sound(region);
+    assert(block_heap_resize(region, data, large.bytes / 2) == data, "It grows where it is");
+    fill(data + large.bytes / 4, 8, large.bytes / 4);
+    large = {data: data, bytes: large.bytes / 2, value: 8};
+    held_check(&large, large.bytes);
+    heap_sound(region);
+    held_check(&between, between.bytes);
+    block_heap_free(region, data);
+    block_heap_free(region, between.data);
+    block_heap_free(region, behind.data);
+    block_heap_free(region, before.data);
+    assert(heap.idle == heap.end - heap_first() - span_of(region, heap_first()).length, "Everything is free again");
+    heap_close(region);
+}
+
+// Spans that are too short for that keep their memory, and the heap doesn't look at all of them again each time.
+test() {
+    var region = heap_open(maxof(usize), 0);
+    var heap = heap_of(region);
+    var held: void*[2000];
+    for (var i = 0 .. 2000) { held[i] = block_heap_allocate(region, 20000); }
+    for (var i: usize = 0; i < 2000; i += 2) { block_heap_free(region, held[i]); }
+    assert(heap.idle == 5000 && heap.empty == 0, "Spans of five units");
+    assert(heap.kept < heap.idle && heap.idle - heap.kept <= EmptyFrom, "The last look was some blocks ago");
+    for (var i: usize = 1; i < 2000; i += 2) { block_heap_free(region, held[i]); }
+    assert(heap.empty * PageUnits > heap.idle / 2, "Together they are long enough");
+    heap_close(region);
+}
+
+// A thread that finds a group busy takes a block from the next one, and leaves the one that it brings back.
+test() {
+    var region = heap_open(maxof(usize), 0);
+    var heap = heap_of(region);
+    var first = held_new(region, 50, 1);
+    var number: u32 = span_of(region, heap_first()).group;
+    var group = &heap.groups[number];
+    assert(word_try(&group.busy) && !word_try(&group.busy), "Somebody else has the group");
+    var second = held_new(region, 50, 2);
+    var next = span_of(region, heap_first() + 1);
+    assert(convert(u32, next.group) == (number + 1) % GroupCount && next.used == 1, "The next group gives a block");
+    block_heap_free(region, first.data);
+    assert(group.returned != 0 && span_of(region, heap_first()).used == 1, "The owner still has to take it");
+    word_unlock(&group.busy);
+    // It does so when it has no other block of a size.
+    var other = held_new(region, 5000, 3);
+    assert(group.returned == 0 && span_of(region, heap_first()).used == 0, "The owner has taken it");
+    block_heap_free(region, other.data);
+    block_heap_free(region, second.data);
+    heap_close(region);
+}
+
+test() { assert(heap_exchange(20000) == 0, "Eight threads exchanged their blocks"); }

@@ -111,10 +111,19 @@ tower shaders.tower --emit glsl-module --entry triangle -o triangle.tower
   program for every system, for example the
   [event example](../distribution/checks/windows.tower) with
   `tower windows.tower --target windows`. Name other libraries with `--link`.
+- `--link` also takes a few words that build tools give to a linker. For
+  Linux, `-Wl,-rpath,DIR` names a folder in which the program looks for its
+  libraries. With `-Wl,--export-dynamic` or `-Wl,--export-dynamic-symbol=NAME`
+  these libraries can call functions of the program, and for Windows
+  `/export:NAME` does that. `-lm`, `-ldl` and `-lpthread` change nothing,
+  because the C library has these functions. Every other word is the name of
+  a file. If you choose a linker with `--linker`, it gets its options as you
+  write them.
 - A program for Linux that needs no function of the C library stands alone.
   It runs on every Linux, with any C library or none. One that needs the
-  library runs where glibc 2.34 or newer is. A function that came later,
-  like `arc4random`, needs the glibc that brought it.
+  library runs with glibc 2.28 from 2018 or newer. A function that came
+  later needs the glibc that brought it, like `stat` in 2.33 and
+  `arc4random` in 2.36.
 - An executable runs its top-level statements. The compiler refuses an
   exported function with the name `main`, because nothing would call it.
 - Use `--library` to compile exported functions and static data without a
@@ -241,8 +250,8 @@ libraries come first, so they can also define a function with such a name.
 If you select an external linker, name its import libraries yourself.
 
 If a program for Linux misses a function when it stands alone, the native
-compiler links it with the C library. The names are those of glibc 2.36. For
-a newer function, or for another library, use `--sysroot DIR`. Then the
+compiler links it with the C library. It has the names of all functions up
+to glibc 2.36. For a newer one, or for another library, use `--sysroot DIR`. Then the
 compiler takes `libc.so.6` and its companions from that folder, and with
 `--sysroot /` from this computer. It looks in `usr/lib/<triplet>`,
 `lib/<triplet>` and `usr/<triplet>/lib` there, before the generic library

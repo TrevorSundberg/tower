@@ -1,0 +1,68 @@
+import tower;
+import console_windows;
+import .library.testing;
+import .compiler.utf8;
+
+// This console keeps what it shows, on every computer. It takes a few units at once, and refuses
+// more when it is full.
+var Shown: u16[3000];
+var ShownCount: usize = 0;
+var ShownLimit: usize = 3000;
+var TakenAtOnce: u32 = 7;
+var Asked: i32 = 0;
+export fn GetConsoleMode(console: void*, mode: u32*): i32 { Asked++; return console == bits(void*, &Shown[0]) ? 1 : 0; }
+export fn WriteConsoleW(console: void*, text: u16*, units: u32, written: u32*, reserved: void*): i32 {
+    assert(console == bits(void*, &Shown[0]), "the console");
+    *written = 0;
+    while *written < units && *written < TakenAtOnce && ShownCount < ShownLimit { Shown[ShownCount++] = text[*written]; (*written)++; }
+    return *written == 0 ? 0 : 1;
+}
+export fn MultiByteToWideChar(page: u32, flags: u32, text: u8*, count: i32, wide: u16*, size: i32): i32 {
+    assert(page == 65001 && flags == 0, "UTF-8, and what is wrong as U+FFFD");
+    var units: i32 = 0;
+    for (var at: usize = 0; at < convert(usize, count);) {
+        var code: u32 = 0; var taken = tower_utf8_decode(&text[at], convert(usize, count) - at, &code);
+        if taken == 0 { taken = 1; code = 65533; }
+        at += taken;
+        if code >= 65536 { code -= 65536; wide[units++] = convert(u16, 55296 + (code >> 10)); code = 56320 + (code & 1023); }
+        wide[units++] = convert(u16, code);
+    }
+    assert(units <= size, "room for all of them");
+    return units;
+}
+fn shown(text: u8*, length: usize, wanted: u16*, count: usize): void {
+    ShownCount = 0; ShownLimit = countof(Shown);
+    assert(windows_console_write(bits(void*, &Shown[0]), text, length), "written");
+    assert(ShownCount == count, "all of it");
+    for (var i: usize = 0 .. count) { assert(Shown[i] == wanted[i], "each character"); }
+}
+
+// Characters of one to four bytes, so many that the writer needs three blocks, and moved so that
+// each byte of each character once is the last one of a block.
+test() {
+    var characters = "aéあ𝄞"; var units: u16[5] = {97, 233, 12354, 55348, 56606};
+    for (var before: usize = 0 .. 10) {
+        var text: u8[2500]; var wanted: u16[2500]; var length = before; var count = before;
+        for (var i: usize = 0 .. before) { text[i] = b'x'; wanted[i] = b'x'; }
+        while length + 10 <= countof(text) {
+            copy(&text[length], characters, 10); copy(&wanted[count], &units[0], sizeof(decltype(units)));
+            length += 10; count += 5;
+        }
+        shown(&text[0], length, &wanted[0], count);
+    }
+}
+
+// Bytes that are no character, and one that lacks its end.
+test() {
+    var wrong: u8[7] = {255, 97, 128, 98, 195, 99, 195}; var wanted: u16[7] = {65533, 97, 65533, 98, 65533, 99, 65533};
+    shown(&wrong[0], countof(wrong), &wanted[0], countof(wanted));
+}
+
+// A console that takes no more, and who needs it.
+test() {
+    ShownCount = 0; ShownLimit = 3;
+    assert(!windows_console_write(bits(void*, &Shown[0]), "12345", 5) && ShownCount == 3, "says so");
+    assert(windows_console_needs(bits(void*, &Shown[0]), "eé", 3) && Asked == 1, "a letter beyond ASCII");
+    assert(!windows_console_needs(bits(void*, &ShownCount), "é", 2) && Asked == 2, "but not in a file");
+    assert(!windows_console_needs(bits(void*, &Shown[0]), "~\n", 2) && Asked == 2, "other text asks nobody");
+}

@@ -22,6 +22,7 @@ import driver_stronghold;
 import driver_formatting;
 import driver_codegen_policies;
 import driver_alias_cases;
+import driver_link_words;
 import driver_linux_programs;
 import driver_llvm_files;
 
@@ -120,7 +121,7 @@ fn driver_test_policies(): void {
     driver_check(args.values.length == countof(alone), "no exports and no library");
     driver_arguments_dispose(&args);
     link.alone = false;
-    link.wasm = true;
+    link.wasm = true; link.target = "wasm32-unknown-unknown";
     driver_arguments_init(&args);
     driver_link_arguments(link, &args);
     driver_check_argument(&args, 0, "tower-wasm-ld");
@@ -135,7 +136,7 @@ fn driver_test_policies(): void {
     driver_check_argument(&args, 8, "--max-memory=4294967296");
     driver_arguments_dispose(&args);
     link.wasm = false;
-    link.windows = true;
+    link.windows = true; link.target = "x86_64-pc-windows-msvc";
     driver_arguments_init(&args);
     driver_link_arguments(link, &args);
     driver_check_argument(&args, 0, "tower-pe-link");
@@ -825,6 +826,7 @@ fn driver_test_cli(compiler: u8*): void {
     driver_test_hidden_module(compiler);
     driver_test_linux_programs(compiler);
     driver_test_linux_folders();
+    driver_test_link_words(compiler);
     var fault = driver_test_own_llvm();
     driver_check(fault == null, fault);
     driver_test_runtimes(compiler);

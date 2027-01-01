@@ -21,6 +21,23 @@ fn bootstrap_label_cases(): void {
         && memcmp(labels.data, wanted, labels.length) == 0, "A function name changes only outside metadata");
 }
 
+// A new place of an error is no other code. Everything else in such a line is.
+fn bootstrap_place_cases(): void {
+    var text = "b:\n  tail call void @tower_trap(ptr nonnull @1, i64 98301)\n  ret i64 7\n";
+    var places: u8*[2] = { text, "b:\n  tail call void @tower_trap(ptr nonnull @1, i64 7)\n  ret i64 7\n" };
+    foreach (var place in &places) { utility_check(bootstrap_same_but_places(text, place) && bootstrap_same_but_places(place, text), "a new place of an error"); }
+    var others: u8*[7] = {
+        "b:\n  tail call void @tower_trap(ptr nonnull @2, i64 98301)\n  ret i64 7\n",
+        "b:\n  tail call void @tower_trap(ptr nonnull @1, i32 98301)\n  ret i64 7\n",
+        "b:\n  tail call void @tower_trap(ptr nonnull @1, i64 %3)\n  ret i64 7\n",
+        "b:\n  tail call void @tower_trap(ptr nonnull @1, i64 98301) #4\n  ret i64 7\n",
+        "b:\n  tail call void @tower_trap(ptr nonnull @1, i64 98301)\n  ret i64 8\n",
+        "b:\n  tail call void @tower_trap(ptr nonnull @1, i64 98301)\n",
+        "b:\n  tail call void @tower_trap(ptr nonnull @1, i64 98301)\n  ret i64 7\n}\n"
+    };
+    foreach (var other in &others) { utility_check(!bootstrap_same_but_places(text, other) && !bootstrap_same_but_places(other, text), "other code beside a place"); }
+}
+
 fn symbol_target_case(unit: BootstrapUnit, target: u8*, text: u8*, bad: u8*): void {
     var input: BootstrapSymbol = { data: text, length: strlen(text) };
     var rejected: BootstrapSymbol = default;
@@ -59,6 +76,7 @@ fn symbol_admission_cases(unit: BootstrapUnit, wrong_unit: BootstrapUnit, name: 
 
 export fn main(): i32 {
     bootstrap_label_cases();
+    bootstrap_place_cases();
     symbol_wasm_callback_case(BootstrapUnit.ParserFormat);
     symbol_wasm_callback_case(BootstrapUnit.TemplateBuild);
     // The staged borrowed-origin finalizer carries a relative Wasm table index.

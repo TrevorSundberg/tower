@@ -1,0 +1,61 @@
+import tower;
+
+// Linked as the page's compilers are, so that the C library's allocator calls sbrk of host/wasi_memory.tower.
+extern fn `llvm.wasm.memory.size.i32`(memory: u32): u32;
+extern fn `llvm.wasm.memory.grow.i32`(memory: u32, pages: u32): u32;
+extern fn sbrk(increment: usize): void*;
+extern fn puts(text: u8*): i32;
+
+var PageBytes: usize = 65536;
+var MaximumPages: usize = 1280; // --max-memory of this program
+var Refused: usize = 4294967295;
+var Failures: i32 = 0;
+
+fn check(ok: bool, message: u8*): void { if !ok { puts(message); Failures++; } }
+fn pages(): usize { return convert(usize, `llvm.wasm.memory.size.i32`(0)); }
+
+export fn __main_argc_argv(argc: i32, argv: u8**): i32 {
+    // The allocator asks for one page each time. Up to 56 MiB that were 900 steps.
+    var blocks: u8*[1000];
+    var count: usize = 0;
+    var steps: usize = 0;
+    var size = PageBytes - 64;
+    var before = pages();
+    while pages() < before + 900 && count < countof(blocks) {
+        var now = pages();
+        var block = alloc(u8, size);
+        if block == null { break; }
+        fill(block, convert(u8, count & 255), size);
+        blocks[count] = block; count++;
+        if pages() != now { steps++; }
+    }
+    check(count >= 800 && steps != 0 && steps <= 60, "The allocator's memory grows in wide steps");
+    for (var i: usize = 0 .. count) { check(blocks[i][0] == convert(u8, i & 255) && blocks[i][size - 1] == convert(u8, i & 255), "Every block keeps its bytes"); }
+
+    // What C expects of sbrk: consecutive memory, its end for zero, and the last step back for a negative number.
+    var start = bits(usize, sbrk(0));
+    check(bits(usize, sbrk(PageBytes)) == start && bits(usize, sbrk(3 * PageBytes)) == start + PageBytes, "Steps follow each other");
+    check(bits(usize, sbrk(0)) == start + 4 * PageBytes && start + 4 * PageBytes <= pages() * PageBytes, "The end is inside the memory");
+    bits(u8*, start + 4 * PageBytes - 1)[0] = 7;
+    sbrk(0 - 3 * PageBytes);
+    check(bits(usize, sbrk(0)) == start + PageBytes, "The last step is given back");
+
+    // What somebody else has grown stays his. The heap goes on behind it.
+    var foreign = convert(usize, `llvm.wasm.memory.grow.i32`(0, 2));
+    check(foreign != Refused && bits(usize, sbrk(PageBytes)) == (foreign + 2) * PageBytes, "The heap goes on behind foreign memory");
+
+    // A step one page wider than the heap would grow anyway, and its last page holds only 100 bytes.
+    sbrk(100);
+    var inside = pages() + pages() / 8 - bits(usize, sbrk(0)) / PageBytes;
+    check(bits(usize, sbrk(inside * PageBytes)) != Refused && bits(usize, sbrk(0)) <= pages() * PageBytes, "The page in which a step ends is granted");
+    sbrk(PageBytes - 100);
+
+    // Near the maximum a wide step is too much, but what fits is still granted.
+    check(bits(usize, sbrk((MaximumPages - 20 - pages()) * PageBytes)) != Refused, "A large step that fits is granted");
+    while bits(usize, sbrk(PageBytes)) != Refused { }
+    var end = MaximumPages * PageBytes;
+    check(pages() == MaximumPages && bits(usize, sbrk(0)) == end, "The last page is granted");
+    check(bits(usize, sbrk(2147483647)) == Refused && bits(usize, sbrk(0)) == end, "A refusal changes nothing");
+    if Failures == 0 { puts("The heap of the page's compilers grows in wide steps"); }
+    return Failures;
+}

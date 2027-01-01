@@ -9,6 +9,7 @@ var EntityComponentPageBytes: usize = 16384;
 var EntityComponentPageRows: usize = 64;
 var EntityOwnedPageRows: usize = 32;
 var EntityOwnedPageBytes: usize = 4096;
+var EntityPageStep: usize = 4096; // A block for a page with more than 16 KB has whole steps.
 var EntityChildIndexMinimum: usize = 4;
 var EntityComponentIndexMinimum: usize = 4;
 var EntityPooledIndexMaximum: usize = 4 * EntityComponentIndexMinimum;
@@ -660,6 +661,12 @@ fn entity_storage_reserve(pool: EntityComponentPool*, budget: WorkBudget*, id: u
         && output != null && budget == null && owner != null && owner.stage == null
         && rows / 8 > capacity {
         capacity = rows / 8 < ordinary * 4 ? rows / 8 : ordinary * 4;
+    }
+    // A few rows less, and such a page with its headers doesn't reach a little into the next step.
+    var beside = compiler_buffer_allocation_size(sizeof(EntityComponentPage) + prefix_size + mask);
+    if capacity >= 2 && budget == null && beside + capacity * slot > EntityComponentPageBytes {
+        capacity = ((beside + capacity * slot) / EntityPageStep * EntityPageStep - beside) / slot;
+        if ordinary > capacity { ordinary = capacity; }
     }
     var info: EntityDetails* = null;
     var data: u8* = null;

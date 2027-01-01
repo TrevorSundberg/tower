@@ -279,7 +279,8 @@ fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void
     var linux = span_equal(os, "linux");
     foreach (var &program in &programs) { small_program(check, program, linux, span_equal(os, "windows")); }
     large_frames(check, os);
-    if linux { library_functions(check); return; }
+    var posix_prints = "true\n5.0\n0\n42\n-1";
+    if linux { library_functions(check, posix_prints); return; }
     if span_equal(os, "windows") {
         // It calls functions of Windows that no runtime needs. On another system the package has their names.
         var event: SmallProgram = {"event", "../distribution/checks/windows", null, "42"};
@@ -287,7 +288,7 @@ fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void
         var functions: SmallProgram = {"functions", "tests/system_functions", null, "42\ntrue"};
         small_program(check, &functions, false, true);
     } else {
-        var functions: SmallProgram = {"functions", "tests/posix_functions", null, "true\n5.0"};
+        var functions: SmallProgram = {"functions", "tests/posix_functions", null, posix_prints};
         small_program(check, &functions, false, false);
     }
     // Here the system moves the addresses in the library's table when the program starts.
@@ -296,29 +297,43 @@ fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void
     small_program(check, &table, linux, span_equal(os, "windows"));
 }
 // A program for Linux that calls C's library. The compiler has the names of its functions, so that
-// no computer needs the library itself, and with the library the program is the same.
-fn library_functions(check: Check*): void {
-    set(check, "libc", "{linux-libc}/{processor}");
+// no computer needs the library itself, and with the library of an old system the program is the
+// same. It runs with that one and with a new one.
+fn library_functions(check: Check*, prints: u8*): void {
+    set(check, "libc", "{linux-libc}/{processor}"); set(check, "old-libc", "{old-linux-libc}/{processor}");
     set(check, "cpu", span_equal(value_of(check, "processor"), "arm64") ? "aarch64" : "x86_64");
     step(check, {name: "linkers/glibc_{cpu}.txt", makes: "linkers/glibc_{cpu}.txt",
-        run: "{build}/linkers/shared-names{exe} {processor} {build}/linkers/glibc_{cpu}.txt {libc}/lib/libc.so.6 {libc}/lib/libm.so.6", ..default});
+        run: "{build}/linkers/shared-names{exe} {processor} {build}/linkers/glibc_{cpu}.txt {libc}/lib/libc.so.6 {libc}/lib/libm.so.6 --older {old-libc}/lib/libc.so.6 {old-libc}/lib/libdl.so.2 {old-libc}/lib/libm.so.6 {old-libc}/lib/libpthread.so.0 {old-libc}/lib/librt.so.1", ..default});
     step(check, {name: "linkers/glibc_{cpu}.txt is what the compiler has", silent: true,
         run: "{check} do same {build}/linkers/glibc_{cpu}.txt {build}/compiler/share/tower/targets/glibc_{cpu}.txt", ..default});
-    library_program(check, "functions", "");
-    step(check, {name: "linkers/{target-system}/functions runs", run: "{build}/linkers/{target-system}/functions", machine: "{target-system}",
-        with: "QEMU_LD_PREFIX={libc}", reads: "{libc}", prints: "true\n5.0", ..default});
-    library_program(check, "functions-with-sysroot", " --sysroot {libc}");
-    library_program(check, "functions-with-libc", " --link {libc}/lib/libc.so.6");
+    library_program(check, "functions", "posix_functions", "");
+    runs_with_library(check, "functions", prints);
+    library_program(check, "functions-with-sysroot", "posix_functions", " --sysroot {old-libc}");
+    library_program(check, "functions-with-libc", "posix_functions", " --link {old-libc}/lib/libc.so.6");
     step(check, {name: "linkers/{target-system}/functions are the same with the library", silent: true,
         run: "{check} do same {build}/linkers/{target-system}/functions {build}/linkers/{target-system}/functions-with-sysroot", ..default});
     step(check, {name: "linkers/{target-system}/functions are the same with libc.so.6 alone", silent: true,
         run: "{check} do same {build}/linkers/{target-system}/functions {build}/linkers/{target-system}/functions-with-libc", ..default});
+    library_program(check, "constructors", "linux_constructors", " --link {build}/linkers/hosted-arrays-{processor}.o");
+    runs_with_library(check, "constructors", "preinit\nfirst\nsecond\nprogram\nlast but one\nlast");
 }
-fn library_program(check: Check*, name: u8*, options: u8*): void {
-    set(check, "small", name);
+fn library_program(check: Check*, name: u8*, source: u8*, options: u8*): void {
+    set(check, "small", name); set(check, "small-source", source);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {scaffolding}/tests/posix_functions.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small} --depfile {build}/linkers/{target-system}/{small}.d").text(options);
+    line.text("{tower} {scaffolding}/tests/{small-source}.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small} --depfile {build}/linkers/{target-system}/{small}.d").text(options);
     step(check, {name: "linkers/{target-system}/{small}", run: line_text(&line), makes: "linkers/{target-system}/{small}", depfile: "{build}/linkers/{target-system}/{small}.d", ..default});
+}
+// The constructors want the argument "one" and an environment. The functions look at neither. In the
+// small machine a program has no environment but what its step gives to it.
+fn runs_with_library(check: Check*, program: u8*, prints: u8*): void {
+    set(check, "small", program);
+    step(check, {name: "linkers/{target-system}/{small} runs", run: "{build}/linkers/{target-system}/{small} one", machine: "{target-system}",
+        with: "QEMU_LD_PREFIX={libc}", reads: "{libc}", prints: prints, ..default});
+    // The old loader is the program here. So the old library is there on a computer with Linux, too.
+    set(check, "loader", span_equal(value_of(check, "processor"), "arm64") ? "/lib/ld-linux-aarch64.so.1" : "/lib64/ld-linux-x86-64.so.2");
+    step(check, {name: "linkers/{target-system}/{small} runs with glibc 2.28", machine: "{target-system}",
+        run: "{old-libc}{loader} --library-path {old-libc}/lib {build}/linkers/{target-system}/{small} one",
+        with: "LC_ALL=C", reads: "{old-libc} {build}/linkers/{target-system}/{small}", prints: prints, ..default});
 }
 // Calls that go too deep have to end where the stack ends, also if a function has more variables
 // than fit into a page. Then the system stops the program.

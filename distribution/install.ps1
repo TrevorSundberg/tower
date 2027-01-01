@@ -56,6 +56,12 @@
                 }
             }
         } else { Move-Item -LiteralPath $app -Destination $destination }
+        # Windows loads its settings for a game with the name TOWER.EXE at every start of tower.exe.
+        # The same file starts twice as fast as tower.com, and terminals look for this name first.
+        $program, $quick = (Join-Path $destination 'tower.exe'), (Join-Path $destination 'tower.com')
+        if ((Test-Path -LiteralPath $program) -and -not (Test-Path -LiteralPath $quick)) {
+            $null = New-Item -ItemType HardLink -Path $quick -Target $program
+        }
         $launcher = Join-Path $destination 'tower.cmd'
         & $launcher --version
         if ($LASTEXITCODE -ne 0) { throw 'Tower failed to start' }

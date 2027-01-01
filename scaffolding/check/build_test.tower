@@ -41,7 +41,7 @@ test() {
         module_unit(&check, {name: "a/two", source: "{build}/made/two.tower", newer: true, ..default});
         set(&check, "both", "a/one a/two");
         archive(&check, "a/all", "{both} llvm find:start file:/other/library");
-        unit(&check, "a/main", "main.tower");
+        test_unit(&check, "a/main", "main.tower");
         program(&check, "a/run", "a/main a/all");
         // On Windows, the linker and the start code of programs are steps too. On macOS, it is
         // the file that says where LLVM lies.
@@ -49,6 +49,7 @@ test() {
         assert(check.faults.length == 0 && check.steps.length == 5 + more);
         var one = planned(&check, "a/one.o");
         assert(has_word(one, "/s/one.tower") && has_word(one, "--library") && has_word(one, "object"));
+        assert(!has_word(one, "--no-optimize") && has_word(planned(&check, "a/main.o"), "--no-optimize"));
         assert(span_equal(one.makes.data[0], "/b/a/one.o") && span_equal(one.row.depfile, "/b/a/one.o.d"));
         assert(has_word(one, "/first") && !has_word(one, "--depfile-missing"));
         var two = planned(&check, "a/two.o");
@@ -125,7 +126,7 @@ test() {
     set(&check, "tower", "/tower");
     unit(&check, "a/one", "one.tower");
     archive(&check, "a/all", "a/one llvm");
-    build_for(&check, "for/other/", "aarch64-unknown-linux-gnu");
+    build_in(&check, {place: "for/other/", triple: "aarch64-unknown-linux-gnu", ..default});
     assert(is_elsewhere(&check) && target_system(&check) == CheckSystem.Linux && target_arm64(&check) && !has_part(&check, "a/one"));
     bound_unit(&check, "a/one", "one.tower", "mine tower_trap");
     archive(&check, "a/all", "a/one find:start");
@@ -143,10 +144,17 @@ test() {
     assert(has_word(planned(&check, "for/other/a/one.o"), "-mno-outline-atomics") && has_word(planned(&check, "for/other/a/all.a"), "for/other/a/one.o"));
     // The program that gives it its names is one of this computer.
     assert(has_word(planned(&check, "for/other/a/one.ll"), "/b/core/runtime-bind.exe") && has_word(planned(&check, "core/runtime-bind.o"), "/first"));
-    build_for(&check, "for/mac/", "arm64-apple-macos11");
+    build_in(&check, {place: "for/mac/", triple: "arm64-apple-macos11", ..default});
     assert(target_system(&check) == CheckSystem.MacOS && target_arm64(&check));
-    build_for(&check, "for/intel/", "x86_64-apple-macos11");
+    build_in(&check, {place: "for/intel/", triple: "x86_64-apple-macos11", ..default});
     assert(target_system(&check) == CheckSystem.MacOS && !target_arm64(&check));
+    // There, units that hardly have to run are not optimized.
+    build_in(&check, {place: "for/plain/", triple: "aarch64-unknown-linux-gnu", plain: "a/two a/four"});
+    unit(&check, "a/two", "two.tower"); unit(&check, "a/three", "three.tower"); unit(&check, "a/four", "four.tower");
+    build_here(&check);
+    unit(&check, "a/two", "two.tower");
+    assert(has_word(planned(&check, "for/plain/a/two.o"), "--no-optimize") && has_word(planned(&check, "for/plain/a/four.o"), "--no-optimize"));
+    assert(!has_word(planned(&check, "for/plain/a/three.o"), "--no-optimize") && !has_word(planned(&check, "a/two.o"), "--no-optimize"));
 }
 
 // Test blocks run as a program of this computer.

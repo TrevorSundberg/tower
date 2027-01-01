@@ -1,0 +1,5 @@
+import tower;
+import memory_region_posix;
+
+// MAP_PRIVATE, MAP_ANON and MAP_NORESERVE.
+export fn memory_region_kind(): i32 { return 2 | 4096 | 64; }

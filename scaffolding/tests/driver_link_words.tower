@@ -1,0 +1,93 @@
+import tower;
+import driver;
+import driver_units;
+import .host.driver_link;
+import .host.driver_support;
+import .host.driver_types;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+// --link takes more than files. Tower's linkers get such a word in the form and at the place that
+// they know. A word that they don't know counts as a file, so people are told that it is missing.
+struct LinkWords { target: u8*; linker: u8*; all: u8*; files: u8*; }
+
+fn driver_test_link_words(compiler: u8*): void {
+    var words: u8*[7] = {"-lm", "-Wl,-rpath,lib", "own.o", "-Wl,--export-dynamic-symbol=own", "-Wl,-rpath=/opt", "/export:own", "-lown"};
+    var rows: LinkWords[5] = {
+        {"x86_64-unknown-linux-gnu", "",
+            "tower-elf-link -pie --dynamic-linker /lib64/ld-linux-x86-64.so.2 -rpath lib:/opt program.o runtime.o --export-dynamic-symbol=own own.o /export:own -lown --as-needed -o out",
+            "own.o /export:own -lown"},
+        {"arm64-apple-macos11", "",
+            "tower-macho-link -arch arm64 -platform_version macos 11.0 11.0 -e _main program.o runtime.o -Wl,-rpath,lib own.o -Wl,-rpath=/opt /export:own -lown -o out",
+            "-Wl,-rpath,lib own.o -Wl,-rpath=/opt /export:own -lown"},
+        {"x86_64-pc-windows-msvc", "",
+            "tower-pe-link /entry:mainCRTStartup /subsystem:console /out:out program.o runtime.o /export:own -lm -Wl,-rpath,lib own.o -Wl,--export-dynamic-symbol=own -Wl,-rpath=/opt -lown",
+            "-lm -Wl,-rpath,lib own.o -Wl,--export-dynamic-symbol=own -Wl,-rpath=/opt -lown"},
+        // Other linkers get every word as it is. They have options of their own.
+        {"x86_64-unknown-linux-gnu", "ld",
+            "ld --target=x86_64-unknown-linux-gnu program.o runtime.o -lm -Wl,-rpath,lib own.o -Wl,--export-dynamic-symbol=own -Wl,-rpath=/opt /export:own -lown -o out",
+            "own.o /export:own"},
+        {"x86_64-pc-windows-msvc", "lld-link",
+            "lld-link /entry:mainCRTStartup /subsystem:console /out:out program.o runtime.o -lm -Wl,-rpath,lib own.o -Wl,--export-dynamic-symbol=own -Wl,-rpath=/opt /export:own -lown",
+            "own.o"}
+    };
+    foreach (var &row in &rows) {
+        var options: DriverOptions = {target: row.target, linker: row.linker, sysroot: "", ..default};
+        var link = driver_link_open(row.target, "", row.linker, "", "out", "", false, strstr(row.target, "windows") != null, null, false);
+        driver_check(link != null && driver_text(&link.program, "program.o") && host_text_terminate(&link.program)
+            && driver_text(&link.runtime, "runtime.o") && host_text_terminate(&link.runtime), "a link");
+        var all: DriverArguments = default; driver_arguments_init(&all); defer driver_arguments_dispose(&all);
+        var files: DriverArguments = default; driver_arguments_init(&files); defer driver_arguments_dispose(&files);
+        foreach (var word in &words) {
+            driver_link_input(link, word);
+            if driver_link_names_file(&options, word) { driver_argument(&files, "", word); }
+        }
+        driver_link_arguments(link, &all);
+        link_words_are(&all, row.all);
+        link_words_are(&files, row.files);
+        // There are no such files that it could remove.
+        link.program.length = 0;
+        driver_link_close(link);
+    }
+    link_words_in_programs(compiler);
+}
+extern fn strstr(text: u8*, part: u8*): u8*;
+fn link_words_are(words: DriverArguments*, wanted: u8*): void {
+    var line: ByteBuffer = default; defer bytes_dispose(&line);
+    foreach (var word in &words.values) { driver_check(driver_text(&line, line.length == 0 ? "" : " ") && driver_text(&line, word), "memory"); }
+    driver_check(words.ok && host_text_terminate(&line), "memory");
+    if !driver_same(line.data, wanted) { driver_error("The linker gets: ", line.data); driver_check(false, wanted); }
+}
+
+// The same words in programs, which every computer can link for the other systems.
+fn link_words_in_programs(compiler: u8*): void {
+    // LLVM would calculate the cosine of a number that it knows.
+    driver_units_fixture("words.tower", "import tower;\nextern fn cos(x: f64): f64;\nextern fn atof(text: u8*): f64;\nprint(cos(atof(\"0\")) > 0.5);\n");
+    var linux: u8*[11] = {"words.tower", "--target", "x86_64-unknown-linux-gnu", "-o", "words", "--depfile", "words.d", "--link", "-Wl,-rpath,own/lib", "--link", "-lm"};
+    driver_check(link_compile(compiler, &linux[0], countof(linux)) == 0, "a program for Linux with -lm");
+    driver_check(link_holds("words", "own/lib") && link_holds("words", "libm.so.6"), "it looks for its libraries in the folder, and needs the one with cos");
+    driver_check(!link_holds("words.d", "-lm") && !link_holds("words.d", "-rpath"), "an option is no file that a build tool has to watch");
+    linux[countof(linux) - 1] = "-lown";
+    driver_check(link_compile(compiler, &linux[0], countof(linux)) == 1, "a library that nobody has");
+    driver_test_read("driver stderr.txt", "Missing link input: -lown\n", false);
+
+    driver_units_fixture("named.tower", "import tower;\nexport fn named_function(): i32 { return 42; }\n");
+    driver_units_fixture("unnamed.tower", "import tower;\nprint(1);\n");
+    var object: u8*[8] = {"named.tower", "--library", "--emit", "object", "--target", "x86_64-pc-windows-msvc", "-o", "named.o"};
+    driver_check(link_compile(compiler, &object[0], countof(object)) == 0, "an object for Windows");
+    var windows: u8*[9] = {"unnamed.tower", "--target", "x86_64-pc-windows-msvc", "-o", "unnamed.exe", "--link", "named.o", "--link", "/export:named_function"};
+    driver_check(link_compile(compiler, &windows[0], countof(windows) - 2) == 0 && !link_holds("unnamed.exe", "named_function"), "a program for Windows that keeps the name to itself");
+    driver_check(link_compile(compiler, &windows[0], countof(windows)) == 0 && link_holds("unnamed.exe", "named_function"), "one that tells it with /export:");
+}
+fn link_compile(compiler: u8*, words: u8**, count: usize): i32 {
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", compiler);
+    for (var i: usize = 0 .. count) { driver_argument(&args, "", words[i]); }
+    return driver_test_capture(&args);
+}
+fn link_holds(path: u8*, text: u8*): bool {
+    var file: ByteBuffer = default; defer bytes_dispose(&file);
+    driver_check(driver_read_file(path, &file), path);
+    return span_contains({data: file.data, length: file.length}, text);
+}

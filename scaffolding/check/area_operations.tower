@@ -14,9 +14,9 @@ fn area_operations(check: Check*): void {
     native_tests(check, "operations/operation_check", "compiler/operation_check_test.tower", 9, "{texts}");
     native_tests(check, "operations/operation_blocks", "compiler/operation_blocks_test.tower", 5, "{texts}");
     // Makes a function of a shader one that a graphics card can run.
-    native_tests(check, "operations/device_fit", "backend/device_fit_test.tower", 13, "core/utf8");
+    native_test_rows(check, {name: "operations/device_fit", ..default}, "backend/device_fit_test.tower", "--no-optimize", 13, "core/utf8");
     // Whatever stands in the columns of a function, the checker of rows must not look beside them.
-    unit(check, "operations/damage", "tests/operation_damage.tower");
+    test_unit(check, "operations/damage", "tests/operation_damage.tower");
     checked_program(check, "memory", "operations/damage", "operations/damage core/utf8 core/memory");
     step(check, {name: "operations/changed functions", run: "{build}/memory/operations/damage{exe} 500", shows: "Every answer is right.", ..default});
     native_tests(check, "operations/scalar_arithmetic", "compiler/scalar_arithmetic_test.tower", 6, "{texts}");

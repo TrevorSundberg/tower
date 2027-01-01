@@ -1,0 +1,17 @@
+import tower;
+
+// Pages of memory from Windows for host/block_heap.tower.
+extern fn VirtualAlloc(place: void*, bytes: usize, kind: u32, access: u32): void*;
+extern fn VirtualFree(place: void*, bytes: usize, kind: u32): i32;
+extern fn SwitchToThread(): i32;
+var Commit: u32 = 4096;
+var Reserve: u32 = 8192;
+var Decommit: u32 = 16384;
+var Release: u32 = 32768;
+var ReadAndWrite: u32 = 4;
+
+export fn memory_region_reserve(bytes: usize): void* { return VirtualAlloc(null, bytes, Reserve, ReadAndWrite); }
+export fn memory_region_use(place: void*, bytes: usize): bool { return VirtualAlloc(place, bytes, Commit, ReadAndWrite) != null; }
+export fn memory_region_empty(place: void*, bytes: usize): bool { return VirtualFree(place, bytes, Decommit) != 0; }
+export fn memory_region_leave(place: void*, bytes: usize): void { VirtualFree(place, 0, Release); }
+export fn memory_region_pause(): void { SwitchToThread(); }
