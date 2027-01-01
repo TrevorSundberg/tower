@@ -60,9 +60,14 @@ fn yoga_size(node: ReferenceNode*, x: f32, xm: u32, y: f32, ym: u32): f64 {
 }
 
 fn history(seed: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool): void {
-    // The last 80 histories isolate an earlier aligned peer and
-    // overlapping logical and physical grid margins in both directions.
-    var key = seed - 1;
+    // After the first 16,384 seeds, isolate a leading peer, overlapping
+    // grid margins, the same peer with a fractional end margin, and
+    // a definite-width column distributing extra space across lines.
+    var fractional = seed > 16464 && seed <= 16512;
+    var stretch = seed > 16512;
+    var source = fractional ? seed - 80 : stretch ? seed - 16512 : seed;
+    var key = source - 1;
+    if stretch { key = key % 16 + ((key / 16) % 2) * 8192; }
     var leading = key >= 16384 && key < 16432;
     var overlap = key >= 16432;
     if leading { key = 2048 + key % 8 + ((key / 8) % 2) * 8192; }
@@ -113,7 +118,13 @@ fn history(seed: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool
     if leading {
         var positions: FlexAlign[3] = { FlexAlign.Center, FlexAlign.End, FlexAlign.Start };
         sibling.width = flex_points(10);
-        sibling.align = positions[(seed - 16385) / 16];
+        sibling.align = positions[(source - 16385) / 16];
+        if fractional { flex_set(&sibling.margin, FlexEdge.End, flex_points(4.2)); }
+    }
+    if stretch {
+        parent.content = FlexAlign.Stretch;
+        parent.items = FlexAlign.Stretch;
+        grid.width = flex_points(24);
     }
     if overlap {
         flex_set(&grid.margin, FlexEdge.Left, flex_points(4));
@@ -180,8 +191,9 @@ fn history(seed: usize, total: Stats*, detail: bool, wrong: bool, repeated: bool
         var last = c.errors;
         var old_direction = p.directions;
         c.pass = step * 100 + 10;
-        flex_layout(&tree, 1, FlexUndefined, height, direction);
-        YGNodeCalculateLayout(refs[1], FlexUndefined, height, convert(u32, direction));
+        var available: f32 = stretch ? (step == 1 || step == 2 ? 120 : 100) : FlexUndefined;
+        flex_layout(&tree, 1, available, height, direction);
+        YGNodeCalculateLayout(refs[1], available, height, convert(u32, direction));
         total.during += c.errors - last;
         if p.directions != old_direction { mask |= 2; }
         if c.errors - last > p.directions - old_direction { mask |= 4; }
@@ -231,7 +243,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if argc > arg + 1 { return 2; }
     var detail = argc > arg;
     var wrong = detail && strcmp(argv[arg], "--wrong") == 0;
-    var limit: usize = repeated ? 16464 : 8192;
+    var limit: usize = repeated ? 16544 : 8192;
     var first: usize = !detail ? 1 : wrong ? 2 : convert(usize, atoi(argv[arg]));
     var end: usize = detail ? first : limit;
     if first < 1 || first > limit { return 2; }
