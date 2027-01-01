@@ -3,7 +3,9 @@ import driver_types;
 import .backend.codegen_types;
 import .compiler.test_file_rule;
 import driver_support;
+import driver_platform;
 import .library.bytes_interface;
+import .library.bytes_types;
 
 extern fn strstr(text: u8*, part: u8*): u8*;
 
@@ -12,6 +14,8 @@ extern fn driver_parse(options: DriverOptions*, argc: usize, argv: u8**, target:
 extern fn driver_help(): u8*;
 
 extern fn driver_version(): u8*;
+
+extern fn driver_install_directory(out: ByteBuffer*, executable: u8*): bool;
 
 extern fn driver_output_valid(emit: u8*): bool;
 
@@ -184,6 +188,16 @@ export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, targe
     return driver_prepare_cli(options, argc, argv, target, driver_help(), driver_version());
 }
 
+// A release says in lib/version.txt which one it is.
+fn driver_show_version(otherwise: u8*): void {
+    var program: ByteBuffer = default; var path: ByteBuffer = default; var release: ByteBuffer = default;
+    defer { bytes_dispose(&program); bytes_dispose(&path); bytes_dispose(&release); }
+    var known = driver_platform_executable(&program) && driver_install_directory(&path, program.data)
+        && driver_text(&path, "lib/version.txt") && host_text_terminate(&path)
+        && driver_platform_exists(path.data) && driver_read_file(path.data, &release) && host_text_terminate(&release);
+    driver_message(1, known ? release.data : otherwise, "", false);
+}
+
 fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: u8*, help: u8*, version: u8*): i32 {
     if !driver_parse(options, argc, argv, target) {
         match convert(DriverOptionError, options.error) {
@@ -260,7 +274,7 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         return 1;
     }
     if options.version {
-        driver_message(1, version, "", false);
+        driver_show_version(version);
         return 2;
     }
     if options.help {

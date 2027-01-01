@@ -30,10 +30,24 @@ fn driver_test_alias(target: u8*, path: u8*): void {
     driver_check(driver_test_symlink(target, path) || driver_test_hard_link(target, path), path);
 }
 
+// Only a compiler from a release has a file that says which one it is.
+fn driver_test_version(): void {
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", driver_test_relocated()); driver_argument(&args, "", "--version");
+    driver_check(driver_test_capture(&args) == 0, "version without a release");
+    driver_test_read("driver stdout.txt", "Tower development (", false);
+    var release = "Tower v1.2.3 (0123456789abcdef)\n";
+    driver_test_directory("driver relocated/lib");
+    driver_check(driver_write_file("driver relocated/lib/version.txt", release, strlen(release))
+        && driver_test_capture(&args) == 0, "version of a release");
+    driver_test_read("driver stdout.txt", release, true);
+}
+
 fn driver_test_aliases(compiler: u8*): void {
     var source = "driver fixture with spaces.tower";
     var alias = "./driver alias.exe";
     driver_test_relocate_compiler(compiler);
+    driver_test_version();
     var relocated = driver_test_relocated();
     var depfile = "driver relocated/result.d";
     driver_check(driver_test_compile(relocated, source, "object", "driver relocated/result.o", "--depfile", depfile) == 0,
