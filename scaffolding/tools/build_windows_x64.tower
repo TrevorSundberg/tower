@@ -146,7 +146,9 @@ fn install_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): 
 // The UCRT bootstrap link needs kernel32.lib before prepare builds its tools.
 fn install_imports(b: Build*): bool {
     var output = "package/share/tower";
-    return install_process_resources(Build, i64, b, output, compile, join)
+    // No compiler makes the folder that its output goes to.
+    return output_parents("package/share/tower/targets/kernel32.lib")
+        && install_process_resources(Build, i64, b, output, compile, join)
         && copy_member("package/share/tower/targets", "package/lib", "kernel32.lib");
 }
 
