@@ -1,0 +1,114 @@
+import tower;
+import wasm_count;
+import .backend.wasm_bytes;
+import .backend.wasm_object_types;
+import .library.bytes;
+import .library.bytes_types;
+import .library.hex_text;
+import .library.testing;
+import .tests.wasm_link_fixture;
+
+// Appends bytes that are written as hex digits. "+3" stands for the instructions that add 3 to the
+// count: global.get, i64.const 3, i64.add, global.set.
+fn append_code(out: ByteBuffer*, text: u8*, variable: u8): void {
+    for (var i: usize = 0; text[i] != 0; i++) {
+        if text[i] == b' ' { continue; }
+        i++;
+        if text[i - 1] == b'+' {
+            var add: u8[7] = {35, variable, 66, convert(u8, hex_value(text[i])), 124, 36, variable};
+            assert(bytes_append(out, &add[0], sizeof(add)));
+        } else { assert(bytes_push(out, convert(u8, hex_value(text[i - 1]) * 16 + hex_value(text[i])))); }
+    }
+}
+
+// A module with memory and one function, which takes a number. `code` are its locals and instructions.
+fn write_module(out: ByteBuffer*, code: u8*, counts: bool): void {
+    var section: ByteBuffer = default; var body: ByteBuffer = default;
+    defer { bytes_dispose(&section); bytes_dispose(&body); }
+    append_code(out, "00 61 73 6d 01 00 00 00  01 05 01 60 01 7f 00  03 02 01 00  05 03 01 00 01", 0);
+    if counts {
+        append_code(out, "06 06 01 7e 01 42 00 0b", 0); // i64.const 0
+        wasm_test_byte(&section, 1); wasm_test_name(&section, "instructions"); append_code(&section, "03 00", 0);
+        wasm_test_section(out, WasmSection.Export, &section);
+    }
+    append_code(&body, code, 0);
+    wasm_test_byte(&section, 1); wasm_test_index(&section, convert(u64, body.length));
+    assert(bytes_append(&section, body.data, body.length));
+    wasm_test_section(out, WasmSection.Code, &section);
+}
+// Whether counting changes the first code to the second one, and what stands around it as it should.
+fn becomes(code: u8*, counted: u8*): bool {
+    var from: ByteBuffer = default; var to: ByteBuffer = default; var out: ByteBuffer = default;
+    defer { bytes_dispose(&from); bytes_dispose(&to); bytes_dispose(&out); }
+    write_module(&from, code, false);
+    write_module(&to, counted, true);
+    return wasm_count({data: from.data, length: from.length}, &out) == null
+        && bytes_compare(out.data, out.length, to.data, to.length) == 0;
+}
+fn problem_of(module: u8*): u8* {
+    var from: ByteBuffer = default; var out: ByteBuffer = default;
+    defer { bytes_dispose(&from); bytes_dispose(&out); }
+    append_code(&from, module, 0);
+    return wasm_count({data: from.data, length: from.length}, &out);
+}
+
+// Each arm counts what it runs. Nothing counts nop, block, loop, else and end.
+test() {
+    // if, else, nop
+    assert(becomes("00 2000 0440 2000 1a 05 01 4105 4106 6a 1a 0b 0b",
+        "00 +2 2000 0440 +2 2000 1a 05 +4 01 4105 4106 6a 1a 0b 0b"));
+    // A loop counts each round. The part before it does not.
+    assert(becomes("00 2000 1a 0340 2000 4101 6b 2200 0d00 0b 0b",
+        "00 +2 2000 1a 0340 +5 2000 4101 6b 2200 0d00 0b 0b"));
+    // br_table, and return with code behind it
+    assert(becomes("00 0240 0240 2000 0e010001 0b 2000 1a 0f 01 0b 0b",
+        "00 +2 0240 0240 2000 0e010001 0b +3 2000 1a 0f 01 0b 0b"));
+}
+
+// Numbers in the code that look like instructions belong to the one before them.
+test() {
+    assert(becomes("00 440b0b0b0b0b0b0b0b 1a 430b0b0b0b 1a 0b", "00 +4 440b0b0b0b0b0b0b0b 1a 430b0b0b0b 1a 0b"));
+    // i32.load and i32.store with an offset of two bytes, call, call_indirect, and a vector
+    assert(becomes("00 2000 2000 28028b02 36028b02 2000 1000 2000 2000 110000 0b", "00 +9 2000 2000 28028b02 36028b02 2000 1000 2000 2000 110000 0b"));
+    assert(becomes("00 fd0c0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b 1a 0b", "00 +2 fd0c0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b 1a 0b"));
+}
+
+// Copying and filling count their size too: one for eight bytes. A new local keeps it: local.tee,
+// global.get, local.get, i32.const 3, i32.shr_u, i64.extend_i32_u, i64.add, global.set.
+test() {
+    assert(becomes("00 4100 4110 2000 fc0a0000 0b",
+        "01 017f +4 4100 4110 2000 2201 2300 2001 4103 76 ad 7c 2400 fc0a0000 0b"));
+    // Behind two locals of 64 bits
+    assert(becomes("01 027e 4100 4110 2000 fc0b00 0b",
+        "02 027e 017f +4 4100 4110 2000 2203 2300 2003 4103 76 ad 7c 2400 fc0b00 0b"));
+}
+
+// A module keeps the variables and exports that it has.
+test() {
+    var from: ByteBuffer = default; var to: ByteBuffer = default; var out: ByteBuffer = default;
+    defer { bytes_dispose(&from); bytes_dispose(&to); bytes_dispose(&out); }
+    var start = "00 61 73 6d 01 00 00 00  01 04 01 60 00 00  03 02 01 00";
+    append_code(&from, start, 0);
+    append_code(&from, "06 06 01 7f004105 0b  07 05 01 01 66 0000  0a 07 01 05 00 2300 1a 0b", 0);
+    append_code(&to, start, 0);
+    append_code(&to, "06 0b 02 7f004105 0b 7e014200 0b", 0);
+    append_code(&to, "07 14 02 01 66 0000 0c 696e737472756374696f6e73 0301", 0); // "instructions"
+    append_code(&to, "0a 0e 01 0c 00 +2 2300 1a 0b", 1);
+    assert(wasm_count({data: from.data, length: from.length}, &out) == null);
+    assert(bytes_compare(out.data, out.length, to.data, to.length) == 0);
+}
+
+// What it doesn't know it refuses.
+test() {
+    // The last byte of a function is its end. Here the number of i32.const and f64.const takes it.
+    assert(wasm_bytes_text(wasm_text_bytes(problem_of("00 61 73 6d 01 00 00 00  01 04 01 60 00 00  03 02 01 00  0a 05 01 03 00 41 0b")),
+        wasm_read_message(WasmReadError.Truncated)));
+    assert(wasm_bytes_text(wasm_text_bytes(problem_of("00 61 73 6d 01 00 00 00  01 04 01 60 00 00  03 02 01 00  0a 05 01 03 00 44 0b")),
+        wasm_read_message(WasmReadError.Truncated)));
+    // try, from before exceptions were finished
+    assert(wasm_bytes_text(wasm_text_bytes(problem_of("00 61 73 6d 01 00 00 00  01 04 01 60 00 00  03 02 01 00  0a 07 01 05 00 0640 0b 0b")),
+        wasm_read_message(WasmReadError.Unsupported)));
+    assert(wasm_bytes_text(wasm_text_bytes(problem_of("00 61 73 6d 01 00 00 00  05 03 01 04 01")), "a memory of 64 bits cannot be counted yet"));
+    assert(wasm_bytes_text(wasm_text_bytes(problem_of("00 61 73 6d 01 00 00 00  06 06 01 7e014200 0b  07 10 01 0c 696e737472756374696f6e73 0300")),
+        "the module exports instructions already"));
+}

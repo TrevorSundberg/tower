@@ -1,7 +1,7 @@
 import tower;
 import ..host.native_opcode_serial;
 import {NativeOpcode} from ..backend.native_opcode_types;
-import {now} from compiler_input;
+import {cost} from compiler_input;
 import {Totals,digest,verify_history,report} from compiler_splices;
 import {require,project,compare} from serial_checks;
 import oracle;
@@ -41,9 +41,9 @@ fn check_revision(s: Serial*, samples: Samples*, totals: Totals*, dispatches: us
     var ticket = s.latest+1;
     var elapsed: u64 = 0;
     if s.accepted == 0 {
-        var start = now();
+        var start = cost();
         require(tw_native_record_clocks(s,data,n,&source),tw_native_problem(s) ?? "Missing clock recording");
-        totals.initial = now()-start;
+        totals.initial = cost()-start;
     } else {
         if cancel {
             var parent = digest(s);
@@ -53,10 +53,10 @@ fn check_revision(s: Serial*, samples: Samples*, totals: Totals*, dispatches: us
             ++ticket;
             ++totals.cancelled;
         }
-        var start = now();
+        var start = cost();
         require(tw_native_splice_clocks(s,s.accepted,ticket,prefix,old.length-prefix,data+prefix,n-prefix,&source)
             && tw_native_accept(s,ticket),tw_native_problem(s) ?? "Clock repair failed");
-        elapsed = now()-start;
+        elapsed = cost()-start;
         totals.repair += elapsed;
         ++totals.accepted;
         require(s.old.read_dispatches == (same_stdin ? 0 : 1),"Clock sample invalidated stdin");
@@ -91,17 +91,17 @@ fn check_revision(s: Serial*, samples: Samples*, totals: Totals*, dispatches: us
     require(consumers == (writer == 0 ? 0 : 2),"Missing timestamp consumers");
     ordinary = *samples;
     cursor = 0;
-    var start = now();
+    var start = cost();
     fresh(data,n);
-    totals.ordinary += now()-start;
+    totals.ordinary += cost()-start;
     require(cursor == n,"Incomplete ordinary observations");
     compare(s);
     var cold = tw_native_open();
     require(cold != null,"Missing clock oracle");
     defer tw_native_close(cold);
-    start = now();
+    start = cost();
     require(tw_native_record_clocks(cold,data,n,&source),"Missing fresh sample");
-    var recording = now()-start;
+    var recording = cost()-start;
     totals.recording += recording;
     project(cold,null,0);
     compare(cold);
@@ -131,15 +131,15 @@ fn compare_live(s: Serial*, data: u8*, n: usize, elapsed: u64): void {
     require(cold != null,"Missing live clock oracle");
     defer tw_native_close(cold);
     var source: ClockSource = {&ordinary,observe};
-    var start = now();
+    var start = cost();
     require(tw_native_record_clocks(cold,data,n,&source),"Live clock oracle failed");
     var totals: Totals = default;
-    var recording = now()-start;
+    var recording = cost()-start;
     project(cold,null,0);
     compare(cold);
     var pair = verify_history(s,cold,&totals,elapsed,recording);
     require(pair.repaired == digest(s) && pair.recorded == digest(cold),"Paired and standalone digests differ");
-    // main looks at the time.
+    require(totals.costly == 0,"Live sample cost more than a repair may");
     require(totals.excess == 0,"Live sample exceeded repair budget");
 }
 
@@ -152,17 +152,17 @@ fn check_live_clock(): void {
     require(tw_native_record_next(null,s,&data[0],observed,null,0),"Live clock recording failed");
     project(s,null,0);
     compare_live(s,&data[0],observed,0);
-    var start = now();
+    var start = cost();
     require(tw_native_splice(s,1,2,observed,0,&data[observed],1) && tw_native_accept(s,2),"Live append failed");
-    var elapsed = now()-start;
+    var elapsed = cost()-start;
     project(s,null,0);
     require(s.old.stats.executed == 0 && s.old.clock_dispatches == 0 && s.recordings == 1,"Resampled live clock");
     compare_live(s,&data[0],countof(data),elapsed);
     var kept = s.old.clocks.data[1].stamp;
     data[1] = 1;
-    start = now();
+    start = cost();
     require(tw_native_splice(s,2,3,1,1,&data[1],1) && tw_native_accept(s,3),"Live selector failed");
-    elapsed = now()-start;
+    elapsed = cost()-start;
     project(s,null,0);
     require(s.old.clocks.length == observed && s.old.clocks.data[0].selector == 1 &&
         s.old.clock_dispatches == 1 && s.old.clocks.data[1].stamp.seconds == kept.seconds &&

@@ -13,6 +13,8 @@ function string(address) {
 }
 const env = {
   monotonic_ns: process.hrtime.bigint,
+  // Zero if nobody asked this program to count (tools/count_wasm.tower).
+  executed_instructions: () => instance.exports.instructions?.value ?? 0n,
   abort() { throw Error('Wasm aborted'); },
   platform_write(stream, address, length) { return BigInt(writeSync(stream, bytes().subarray(address, address + length))); },
   puts(address) { console.log(string(address)); return 0; },

@@ -1,0 +1,230 @@
+import tower;
+import .backend.wasm_bytes;
+import .backend.wasm_object;
+import .backend.wasm_object_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+
+// Changes a linked WebAssembly module so that it counts the instructions that it runs. The export
+// `instructions` is a variable of 64 bits with the count. The same module does the same work on
+// every computer, so a test can say how much work something may cost without looking at a clock.
+//
+// The code of a function falls into parts that run from their first instruction to their last one.
+// Each part adds its length to the count when it begins. Copying and filling memory counts one more
+// for every eight bytes.
+
+struct WasmCount {
+    section: ByteBuffer;    // the contents of the section that is being written
+    function: ByteBuffer;   // the new code of one function
+    part: ByteBuffer;       // the instructions since the last place where a jump starts or ends
+    length: usize;          // how many of them do something
+    variable: u64;          // the number of the new variable
+    size: u64;              // the number of a new local for the size of a copy
+    copies: bool;           // the function needs it
+    declared: bool;         // the module has the variable
+    exported: bool;
+}
+fn wasm_count_dispose(c: WasmCount*): void {
+    bytes_dispose(&c.section); bytes_dispose(&c.function); bytes_dispose(&c.part);
+}
+
+// What an instruction means for the count. A mark is only there for the decoder. At an edge a jump
+// can arrive, and after a jump the next instruction need not run.
+enum WasmEffect: u8 { Plain, Mark, Edge, Jump, Copy }
+
+fn wasm_skip_number(r: WasmReader*): void { while (wasm_read_byte(r) & WasmLebContinuation) != 0 {} }
+fn wasm_skip_address(r: WasmReader*): void {
+    var with_memory: u32 = 64;
+    if (wasm_read_index(r) & with_memory) != 0 { wasm_skip_number(r); }
+    wasm_skip_number(r);
+}
+
+// Reads one instruction with its operands. The numbers are those of the WebAssembly specification,
+// version 3.0, section 5.4.
+fn wasm_read_instruction(r: WasmReader*): WasmEffect {
+    var code = wasm_read_byte(r);
+    if code == 0 || code == 15 { return WasmEffect.Jump; }                      // unreachable, return
+    if code == 1 { return WasmEffect.Mark; }                                    // nop
+    if code <= 4 {                                                              // block, loop, if
+        wasm_skip_number(r);
+        return code == 2 ? WasmEffect.Mark : code == 3 ? WasmEffect.Edge : WasmEffect.Jump;
+    }
+    if code == 5 || code == 11 { return WasmEffect.Edge; }                      // else, end
+    if code == 12 || code == 13 || code == 18 { wasm_skip_number(r); return WasmEffect.Jump; } // br, br_if, return_call
+    if code == 14 {                                                             // br_table
+        var count = wasm_read_index(r);
+        for (var at: u32 = 0; at < count && r.error == WasmReadError.None; at++) { wasm_skip_number(r); }
+        wasm_skip_number(r);
+        return WasmEffect.Jump;
+    }
+    if code == 17 || code == 19 {                                               // call_indirect, return_call_indirect
+        wasm_skip_number(r); wasm_skip_number(r);
+        return code == 17 ? WasmEffect.Plain : WasmEffect.Jump;
+    }
+    if code == 28 { wasm_read_bytes(r, convert(usize, wasm_read_index(r))); return WasmEffect.Plain; } // select with types
+    if code == 26 || code == 27 || (code >= 69 && code <= 196) || code == 209 { return WasmEffect.Plain; }
+    // call, variables and tables, size of the memory, whole constants, functions as values
+    if code == 16 || (code >= 32 && code <= 38) || (code >= 63 && code <= 66) || code == 208 || code == 210 {
+        wasm_skip_number(r); return WasmEffect.Plain;
+    }
+    if code >= 40 && code <= 62 { wasm_skip_address(r); return WasmEffect.Plain; }
+    if code == 67 || code == 68 { wasm_read_bytes(r, code == 67 ? 4 : 8); return WasmEffect.Plain; } // f32.const, f64.const
+    var more = wasm_read_index(r);
+    if code == 252 && more <= 17 {
+        if more <= 7 { return WasmEffect.Plain; }                               // conversions that saturate
+        wasm_skip_number(r);
+        if more == 8 || more == 10 || more == 12 || more == 14 { wasm_skip_number(r); }
+        return more == 8 || more == 10 || more == 11 ? WasmEffect.Copy : WasmEffect.Plain; // memory.init, copy, fill
+    }
+    if code == 253 && more <= 275 {                                             // vectors
+        var lane = more >= 84 && more <= 91;
+        if more <= 11 || more == 92 || more == 93 || lane { wasm_skip_address(r); }
+        if more == 12 || more == 13 { wasm_read_bytes(r, 16); }                 // v128.const, i8x16.shuffle
+        if lane || (more >= 21 && more <= 34) { wasm_read_byte(r); }
+        return WasmEffect.Plain;
+    }
+    if code == 254 && (more <= 3 || (more >= 16 && more <= 78)) {               // atomic operations
+        if more == 3 { wasm_read_byte(r); } else { wasm_skip_address(r); }
+        return WasmEffect.Plain;
+    }
+    wasm_read_fail(r, WasmReadError.Unsupported);
+    return WasmEffect.Plain;
+}
+
+var WasmLocalTee: u8 = 34;
+var WasmI32ShiftRight: u8 = 118;    // without a sign
+var WasmI64ExtendI32: u8 = 173;
+var WasmI64Add: u8 = 124;
+
+fn wasm_count_load(c: WasmCount*, out: ByteBuffer*): bool {
+    return bytes_push(out, convert(u8, WasmOpcode.GlobalGet)) && wasm_write_uleb(out, c.variable);
+}
+fn wasm_count_store(c: WasmCount*, out: ByteBuffer*): bool {
+    return bytes_push(out, WasmI64Add) && bytes_push(out, convert(u8, WasmOpcode.GlobalSet)) && wasm_write_uleb(out, c.variable);
+}
+// The size of a copy is on top of the stack, and stays there.
+fn wasm_count_copy(c: WasmCount*): bool {
+    var out = &c.part;
+    c.copies = true;
+    return bytes_push(out, WasmLocalTee) && wasm_write_uleb(out, c.size) && wasm_count_load(c, out)
+        && bytes_push(out, convert(u8, WasmOpcode.LocalGet)) && wasm_write_uleb(out, c.size)
+        && bytes_push(out, convert(u8, WasmOpcode.I32Const)) && wasm_write_sleb(out, 3) && bytes_push(out, WasmI32ShiftRight)
+        && bytes_push(out, WasmI64ExtendI32) && wasm_count_store(c, out);
+}
+fn wasm_count_part(c: WasmCount*): bool {
+    var out = &c.function;
+    if c.length != 0 && !(wasm_count_load(c, out) && bytes_push(out, convert(u8, WasmOpcode.I64Const))
+        && wasm_write_sleb(out, convert(i64, c.length)) && wasm_count_store(c, out)) { return false; }
+    if !bytes_append(out, c.part.data, c.part.length) { return false; }
+    c.part.length = 0;
+    c.length = 0;
+    return true;
+}
+
+// Appends the function with its length to the section.
+fn wasm_count_function(c: WasmCount*, r: WasmReader*, parameters: u32): bool {
+    var groups = wasm_read_index(r);
+    var first = r.at;
+    c.size = convert(u64, parameters);
+    for (var at: u32 = 0; at < groups && r.error == WasmReadError.None; at++) {
+        c.size += convert(u64, wasm_read_index(r));
+        wasm_read_byte(r);
+    }
+    var locals: WasmBytes = {data: r.bytes.data + first, length: r.at - first};
+    c.function.length = 0;
+    c.copies = false;
+    while r.at < r.bytes.length && r.error == WasmReadError.None {
+        var begin = r.at;
+        var effect = wasm_read_instruction(r);
+        if effect == WasmEffect.Copy && !wasm_count_copy(c) { return false; }
+        if !bytes_append(&c.part, r.bytes.data + begin, r.at - begin) { return false; }
+        if effect != WasmEffect.Mark && effect != WasmEffect.Edge { c.length++; }
+        if (effect == WasmEffect.Edge || effect == WasmEffect.Jump) && !wasm_count_part(c) { return false; }
+    }
+    // The last instruction is an end, which has written the last part.
+    if c.part.length != 0 { wasm_read_fail(r, WasmReadError.Truncated); }
+    if r.error != WasmReadError.None { return true; }
+    // How many groups of locals there are, the groups, and one more.
+    var head: ByteBuffer = default; defer bytes_dispose(&head);
+    if !wasm_write_uleb(&head, convert(u64, groups) + (c.copies ? 1 : 0)) || !bytes_append(&head, locals.data, locals.length) { return false; }
+    if c.copies && !(bytes_push(&head, 1) && bytes_push(&head, convert(u8, WasmValueType.I32))) { return false; }
+    return wasm_write_uleb(&c.section, convert(u64, head.length + c.function.length)) && bytes_append(&c.section, head.data, head.length)
+        && bytes_append(&c.section, c.function.data, c.function.length);
+}
+
+fn wasm_count_code(c: WasmCount*, object: WasmObject*, error: WasmReadError*): bool {
+    var first = convert(usize, object.imported_functions);
+    if !wasm_write_uleb(&c.section, convert(u64, object.functions.length - first)) { return false; }
+    for (var at = first; at < object.functions.length; at++) {
+        var function = &object.functions.data[at];
+        if convert(usize, function.type_index) >= object.types.length { *error = WasmReadError.Index; return true; }
+        var r: WasmReader = {bytes: function.code, ..default};
+        if !wasm_count_function(c, &r, object.types.data[function.type_index].parameters) { return false; }
+        *error = r.error;
+        if r.error != WasmReadError.None { return true; }
+    }
+    return true;
+}
+
+fn wasm_count_section(c: WasmCount*, out: ByteBuffer*, kind: WasmSection): bool {
+    var ok = bytes_push(out, convert(u8, kind)) && wasm_write_uleb(out, convert(u64, c.section.length))
+        && bytes_append(out, c.section.data, c.section.length);
+    c.section.length = 0;
+    return ok;
+}
+// Writes a list of variables or exports with one more at its end. `old` can be empty.
+fn wasm_count_longer(c: WasmCount*, out: ByteBuffer*, kind: WasmSection, old: WasmBytes): bool {
+    var r: WasmReader = {bytes: old, ..default};
+    var count = old.length == 0 ? 0 : wasm_read_index(&r);
+    if !wasm_write_uleb(&c.section, convert(u64, count) + 1) || !bytes_append(&c.section, old.data + r.at, old.length - r.at) { return false; }
+    if kind == WasmSection.Global {
+        c.declared = true;
+        var zero: u8[5] = {convert(u8, WasmValueType.I64), 1, convert(u8, WasmOpcode.I64Const), 0, convert(u8, WasmOpcode.End)};
+        return bytes_append(&c.section, &zero[0], sizeof(zero)) && wasm_count_section(c, out, kind);
+    }
+    c.exported = true;
+    return wasm_write_name(&c.section, wasm_text_bytes("instructions")) && bytes_push(&c.section, convert(u8, WasmExternal.Global))
+        && wasm_write_uleb(&c.section, c.variable) && wasm_count_section(c, out, kind);
+}
+
+// Appends the changed module to `out`. The result is null, or says why there is none.
+fn wasm_count(bytes: WasmBytes, out: ByteBuffer*): u8* {
+    var object: WasmObject = default; defer wasm_object_dispose(&object);
+    var c: WasmCount = default; defer wasm_count_dispose(&c);
+    var reader: WasmReader = {bytes: bytes, ..default};
+    wasm_object_sections(&object, &reader);
+    if reader.error != WasmReadError.None { return wasm_read_message(reader.error); }
+    foreach (var &memory in &object.memories) {
+        if (memory.limits.flags & convert(u32, WasmLimitFlag.Memory64)) != 0 { return "a memory of 64 bits cannot be counted yet"; }
+    }
+    foreach (var &exported in &object.exports) {
+        if wasm_bytes_text(exported.name, "instructions") { return "the module exports instructions already"; }
+    }
+    var full = "out of memory";
+    c.variable = convert(u64, object.globals.length);
+    var nothing: WasmBytes = default;
+    // The eight bytes that every module begins with.
+    if !bytes_append(out, bytes.data, 8) { return full; }
+    var last: u8 = 255;
+    for (var at: usize = 0; at <= object.sections.length; at++) {
+        var section = at < object.sections.length ? &object.sections.data[at] : null;
+        var kind = section == null ? WasmSection.Data : convert(WasmSection, section.kind);
+        var order = section == null ? last : wasm_section_order(section.kind);
+        if !c.declared && order > wasm_section_order(convert(u8, WasmSection.Global)) && !wasm_count_longer(&c, out, WasmSection.Global, nothing) { return full; }
+        if !c.exported && order > wasm_section_order(convert(u8, WasmSection.Export)) && !wasm_count_longer(&c, out, WasmSection.Export, nothing) { return full; }
+        if section == null { break; }
+        var ok = true;
+        if kind == WasmSection.Global || kind == WasmSection.Export { ok = wasm_count_longer(&c, out, kind, section.bytes); }
+        else if kind == WasmSection.Code {
+            var error = WasmReadError.None;
+            ok = wasm_count_code(&c, &object, &error);
+            if error != WasmReadError.None { return wasm_read_message(error); }
+            ok = ok && wasm_count_section(&c, out, kind);
+        } else {
+            ok = bytes_push(out, section.kind) && wasm_write_uleb(out, convert(u64, section.bytes.length))
+                && bytes_append(out, section.bytes.data, section.bytes.length);
+        }
+        if !ok { return full; }
+    }
+    return null;
+}

@@ -1,0 +1,41 @@
+import tower;
+import {counts_instructions,cost} from compiler_input;
+
+// Work whose size everybody knows, for a program that counts its instructions
+// (tools/count_wasm.tower): the count has to grow with it, and by the same number each time.
+
+var words: u32[4096] = default;
+var state: u32 = 1;
+
+fn rounds(count: u32): u64 {
+    var start = cost();
+    for (var i: u32 = 0; i < count; i++) {
+        state = (state^i)*1664525+1013904223;
+        words[state%4096] += state;
+    }
+    return cost()-start;
+}
+fn copied(size: usize): u64 {
+    var start = cost();
+    copy(&words[2048],&words[0],size);
+    return cost()-start;
+}
+
+extern fn puts(text: u8*): i32;
+extern fn printf(format: u8*, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64, g: u64, h: u64): i32;
+// Three costs grow in two steps of the same size, which is `least` or more. What stands around the
+// work can differ by a few instructions.
+fn even(a: u64, b: u64, c: u64, least: u64): bool {
+    var first = b-a; var second = c-b;
+    if first >= least && first <= second+50 && second <= first+50 { return true; }
+    printf("The costs are %lu, %lu and %lu\n",a,b,c,0,0,0,0,0);
+    return false;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if !counts_instructions() { puts("This program doesn't count"); return 1; }
+    if !even(rounds(1000),rounds(2000),rounds(3000),5000) { puts("Rounds cost something else"); return 2; }
+    if !even(copied(2048),copied(4096),copied(6144),256) { puts("Copies cost something else"); return 3; }
+    puts("The count grows with the work");
+    return 0;
+}

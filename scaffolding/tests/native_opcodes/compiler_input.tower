@@ -16,6 +16,22 @@ fn now(): u64 {
     return convert(u64,t.seconds)*1000000000 + convert(u64,t.nanos);
 }
 
+// What a program has cost so far. One for WebAssembly knows how many instructions it ran, if
+// tools/count_wasm.tower has changed it. That is the same number on every computer, so only such a
+// program decides that something costs too much. The others have a clock.
+extern fn executed_instructions(): u64;
+fn counts_instructions(): bool {
+    if sizeof(usize) == sizeof(u32) { return executed_instructions() != 0; }
+    return false;
+}
+fn cost(): u64 {
+    if sizeof(usize) == sizeof(u32) {
+        var count = executed_instructions();
+        if count != 0 { return count; }
+    }
+    return now();
+}
+
 fn word(b: ByteBuffer*, value: usize): void {
     if !bytes_append(b,bits(u8*,&value),sizeof(usize)) { trap("Cannot append word",1); }
 }

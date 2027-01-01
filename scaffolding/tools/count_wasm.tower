@@ -1,0 +1,30 @@
+import tower;
+import tool_failure;
+import wasm_count;
+import .compiler.utf8;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.program;
+
+// Makes a WebAssembly module that counts the instructions that it runs:
+//
+//     count_wasm FROM.wasm TO.wasm
+//
+// The export `instructions` of the new one is the count.
+// Build it with --providers scaffolding/host/tool_targets.tower.
+
+fn count_command(): bool {
+    var from: ByteBuffer = default; var to: ByteBuffer = default; var file: ByteBuffer = default; var out: ByteBuffer = default;
+    defer { bytes_dispose(&from); bytes_dispose(&to); bytes_dispose(&file); bytes_dispose(&out); }
+    if !program_argument(0, &from) || !program_argument(1, &to) { program_print("usage: count_wasm FROM.wasm TO.wasm"); return false; }
+    var error = file_read_all(from.data, maxof(usize) - 1, &file);
+    if error != 0 { return tool_failed("Cannot read", from.data, file_error_text(error)); }
+    var problem = wasm_count({data: file.data, length: file.length}, &out);
+    if problem != null { return tool_failed("Cannot count the instructions of", from.data, problem); }
+    error = file_write_atomic(to.data, out.data, out.length);
+    return error == 0 || tool_failed("Cannot write", to.data, file_error_text(error));
+}
+
+program_exit(count_command() ? 0 : 1);

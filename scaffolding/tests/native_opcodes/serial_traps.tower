@@ -3,7 +3,7 @@ import ..host.native_opcode_serial;
 import ..backend.native_opcode_types;
 import ..library.bytes;
 import ..library.bytes_types;
-import {now,strlen} from compiler_input;
+import {cost,strlen} from compiler_input;
 import {digest,Totals,verify_history,report} from compiler_splices;
 import {require,project,compare} from serial_checks;
 import oracle;
@@ -76,10 +76,10 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
     var r: Serial* = null;
     defer tw_native_close(r);
     if cold {
-        var start = now();
+        var start = cost();
         require(tw_native_record_next(null,s,outcome.input,outcome.length,null,0),
             tw_native_problem(s) ?? "Initial terminal trace failed");
-        totals.initial = now()-start;
+        totals.initial = cost()-start;
     } else {
         var ticket = s.latest+1;
         var before = digest(s);
@@ -102,10 +102,10 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
         // and the accepted byte splice. Keep both checks outside timing.
         r = tw_native_open();
         require(r != null,"Cannot open fresh terminal guest");
-        var fresh_start = now();
+        var fresh_start = cost();
         require(tw_native_record_next(null,r,outcome.input,outcome.length,null,0),
             tw_native_problem(r) ?? "Fresh terminal recording failed");
-        recording = now()-fresh_start;
+        recording = cost()-fresh_start;
         totals.recording += recording;
         project(r,null,0);
         check_pending(s,ticket,r);
@@ -130,10 +130,10 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
         check_expired(s,ticket);
         ++totals.cancelled;
         ++ticket;
-        var start = now();
+        var start = cost();
         require(tw_native_splice(s,s.accepted,ticket,at,removed,insert,added) &&
             tw_native_accept(s,ticket),tw_native_problem(s) ?? "Cannot publish terminal trace");
-        elapsed = now()-start;
+        elapsed = cost()-start;
         totals.repair += elapsed;
         check_expired(s,ticket);
         require(s.recordings == 1,"Terminal recording fallback");
@@ -148,9 +148,9 @@ fn check_revision(s: Serial*, totals: Totals*, outcome: Outcome, at: usize, suff
     // specified error and effects directly and compare the entire history
     // against an independent recording on every edit, including traps.
     if outcome.diagnostic == null {
-        var start = now();
+        var start = cost();
         fresh(outcome.input,outcome.length);
-        totals.ordinary += now()-start;
+        totals.ordinary += cost()-start;
     }
     check_outcome(s,outcome);
     if cold { return; }

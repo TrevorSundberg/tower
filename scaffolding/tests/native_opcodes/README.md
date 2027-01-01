@@ -119,11 +119,12 @@ name equality and a checked conversion that can trap. Each session
 starts with one recording.
 
 A repair that executes at least nine tenths of a fresh run may take 1.5 times as long as that run and
-half a millisecond more. Other programs on the computer disturb single measurements. So a program
-that finds a slow repair does all its edits again, up to eight times, and only an edit that was slow
-every time fails. See [repair_time.tower](repair_time.tower). Node compiles the WebAssembly guest up
-front, which keeps one-time compilation out of that comparison. Both sides use the same instance with
-normal execution tiering.
+half a millisecond more. A clock can't decide that: on a computer that is slow or busy it stops
+sometimes in the repair and sometimes in the fresh run. So the check counts instructions, which are
+the same number on every computer. [tools/count_wasm.tower](../../tools/count_wasm.tower) changes the
+WebAssembly program so that it adds them up, and the program compares its counts. Today a large repair
+runs 0.7 to 0.9 times the instructions of a fresh run, a very small one up to 1.3 times. Programs for this
+computer print times, but don't decide by them.
 
 With `b` and `page` from above:
 

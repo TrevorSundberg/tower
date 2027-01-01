@@ -33,9 +33,19 @@ struct OpcodeGuest {
 
 fn area_opcodes(check: Check*): void {
     set(check, "opcode-fixtures", "{scaffolding}/tests/native_opcodes");
+    // Changes a program so that it counts its instructions.
+    tool(check, "opcodes/count-wasm", "tools/count_wasm.tower");
+    native_tests(check, "opcodes/count instructions", "tools/wasm_count_test.tower", 5, "core/utf8");
     opcode_system(check, "wasm32");
     opcode_programs(check);
+    unit(check, "opcodes/wasm32/counted_work", "tests/native_opcodes/counted_work.tower");
+    recorded_program(check, "opcodes/wasm32/counted_work", "opcodes/wasm32/counted_work {opcode-library}");
+    counted_program(check, "opcodes/wasm32/counted_work");
+    counted_run(check, "opcodes/wasm32/counted_work", "opcodes/wasm32/counted_work", "", {shows: "The count grows with the work", ..default});
     opcode_guests(check, "wasm32");
+    set(check, "place", "opcodes/{opcode-system}/source_scan");
+    counted_run(check, "{place}: a repair that records everything again is noticed", "{place}/program", "source_scan record-again",
+        {status: 3, shows: "costly_revision=", ..default});
     opcode_intervals(check);
     unit(check, "opcodes/wasm32/clock_growth", "tests/native_opcodes/clock_growth.tower");
     recorded_program(check, "opcodes/wasm32/clock_growth", "opcodes/wasm32/clock_growth {opcode-library}");
@@ -187,12 +197,13 @@ fn opcode_guest(check: Check*, guest: OpcodeGuest*): void {
     var serial = guest.words == null;
     var extension = !serial && text_starts_with(guest.words, "extension");
     opcode_link(check, "{place}/program", serial ? "serial" : extension ? "extension" : "check", threads);
-    opcode_run(check, "{place}", "{place}/program", serial ? guest.name : guest.words);
+    if serial { serial_run(check, "{place}", "{place}/program", guest.name); }
+    else { opcode_run(check, "{place}", "{place}/program", guest.words); }
     if guest.serial {
         opcode_link(check, "{place}/serial", "serial", threads);
         // These two compare traps too.
         var traps = span_equal(guest.name, "bulk_expression") || span_equal(guest.name, "parity");
-        opcode_run(check, "{place}, serial", "{place}/serial", traps ? "{guest}.serial" : guest.name);
+        serial_run(check, "{place}, serial", "{place}/serial", traps ? "{guest}.serial" : guest.name);
     }
 }
 
@@ -215,7 +226,7 @@ fn opcode_intervals(check: Check*): void {
     set(check, "place", "opcodes/{opcode-system}/{guest}");
     recorded_guest(check, null, "", false);
     opcode_link(check, "{place}/program", "serial", "");
-    opcode_run(check, "{place}", "{place}/program", "serial_preview");
+    serial_run(check, "{place}", "{place}/program", "serial_preview");
 }
 fn opcode_part(check: Check*, name: u8*, program_name: u8*, more: u8*): void {
     var line: TextBuilder = default; defer line.dispose();
@@ -237,6 +248,28 @@ fn opcode_link(check: Check*, name: u8*, program_name: u8*, more: u8*): void {
 }
 fn recorded_program(check: Check*, name: u8*, parts: u8*): void {
     opcode_program(check, name, parts, "-z stack-size=262144 --initial-memory=8388608");
+}
+// A repair of a program with one thread may not cost much more than a fresh run. As WebAssembly it
+// counts the instructions of both, which are the same number on every computer.
+fn serial_run(check: Check*, name: u8*, program_name: u8*, words: u8*): void {
+    if !wasm_guests(check) { opcode_run(check, name, program_name, words); return; }
+    counted_program(check, program_name);
+    counted_run(check, name, program_name, words, {shows: "No repair ran more instructions than it may\nEvery repair matched", ..default});
+}
+// Makes {build}/PROGRAM-counted.wasm of {build}/PROGRAM.wasm.
+fn counted_program(check: Check*, program_name: u8*): void {
+    set(check, "counted", program_name);
+    step(check, {name: "{counted}-counted.wasm", makes: "{counted}-counted.wasm",
+        run: "{build}/opcodes/count-wasm{exe} {build}/{counted}.wasm {build}/{counted}-counted.wasm", ..default});
+}
+fn counted_run(check: Check*, name: u8*, program_name: u8*, words: u8*, row: Step): void {
+    set(check, "counted", program_name);
+    var line: TextBuilder = default; defer line.dispose();
+    opcode_command(check, &line, "{counted}-counted");
+    line.text(words);
+    row.name = name;
+    row.run = line_text(&line);
+    step(check, row);
 }
 fn opcode_run(check: Check*, name: u8*, program_name: u8*, words: u8*): void {
     var line: TextBuilder = default; defer line.dispose();

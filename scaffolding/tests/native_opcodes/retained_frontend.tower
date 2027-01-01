@@ -107,9 +107,9 @@ fn check_revision(s: Serial*, input: ByteBuffer*, elapsed: u64): bool {
         actual,cold,visit_count(&s.old),visit_count(&reference.old),s.old.stats.history,
         reference.old.stats.history,ordinary,recorded);
     if actual != cold { puts("history=1"); return false; }
-    printf("history=0 storage=0 broad=%lu slow=%lu excess=%lu peak_draft=%lu wrong=0 refused=0 fallback=0\n",
-        stats.broad,stats.slow,stats.excess,s.repair_bytes,0,0,0,0);
-    return stats.slow == 0 && stats.excess == 0;
+    printf("history=0 storage=0 broad=%lu costly=%lu excess=%lu peak_draft=%lu wrong=0 refused=0 fallback=0\n",
+        stats.broad,stats.costly,stats.excess,s.repair_bytes,0,0,0,0);
+    return stats.costly == 0 && stats.excess == 0;
 }
 
 // Only accepted writes are materialized. The diagnostic stream includes

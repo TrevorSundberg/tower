@@ -4,7 +4,7 @@ import {InterpreterStackBytes} from ..compiler.interpreter_types;
 import {NativeOpcode,NativeOpcodeOperands,native_source_at} from ..backend.native_opcode_types;
 import ..library.bytes;
 import ..library.bytes_types;
-import {strlen,now} from compiler_input;
+import {strlen,cost} from compiler_input;
 import {Totals,record,edit,report,verify_history,digest} from compiler_splices;
 import {require,project,compare,output_problem} from serial_checks;
 import {check_expired} from serial_traps;
@@ -17,19 +17,19 @@ struct Splice { text: u8*; prefix: usize; suffix: usize; }
 // reaches its write or return. The next edit has to recover all frames.
 fn check_trap(s: Serial*, input: ByteBuffer*, totals: Totals*): void {
     var ticket = s.latest+1;
-    var start = now();
+    var start = cost();
     require(tw_native_splice(s,s.accepted,ticket,0,s.old.input.length,input.data,input.length) &&
         tw_native_accept(s,ticket),tw_native_problem(s) ?? "Missing recursive trap");
-    var elapsed = now()-start;
+    var elapsed = cost()-start;
     totals.repair += elapsed;
     project(s,null,0);
     var r = tw_native_open();
     require(r != null,"Cannot open trap oracle");
     defer tw_native_close(r);
     if s.call_block_rows != 0 { index_calls(r,s.call_block_rows); }
-    start = now();
+    start = cost();
     require(tw_native_record_next(null,r,input.data,input.length,null,0),tw_native_problem(r) ?? "Missing fresh trap");
-    var recording = now()-start;
+    var recording = cost()-start;
     totals.recording += recording;
     project(r,null,0);
     require(s.recordings == 1 && s.old.effects.length == 0 && tw_native_trap(s) != null &&

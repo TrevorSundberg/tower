@@ -4,9 +4,8 @@ import {NativeOpcode} from ..backend.native_opcode_types;
 import {InterpreterStackBytes,im_align} from ..compiler.interpreter_types;
 import ..library.bytes;
 import ..library.bytes_types;
-import {image,now,strlen,name,word} from compiler_input;
+import {image,cost,counts_instructions,strlen,name,word} from compiler_input;
 import {require,compare,project} from serial_checks;
-import {repair_too_slow} from repair_time;
 import oracle;
 
 extern fn printf(fmt:u8*,a:u64,b:u64,c:u64,d:u64,e:u64,f:u64,g:u64,h:u64):i32;
@@ -122,23 +121,23 @@ struct Totals {
     repair: u64; ordinary: u64; recording: u64; dispatches: u64; inspected: u64;
     operations: u64; peak: usize; cancelled: usize; noops: usize; reads: usize;
     accepted: usize; initial: u64; broad: usize;
-    slow: usize; excess: usize; worst: u64; extra: usize;
+    costly: usize; excess: usize; worst: u64; extra: usize;
 }
 
 fn verify(s: Serial*, b: ByteBuffer*, stats: Totals*, elapsed: u64): void {
     var t = &s.old;
     require(bytes_compare(t.input.data,t.input.length,b.data,b.length) == 0,"Wrong compiler input");
-    var start = now();
+    var start = cost();
     fresh(b.data,b.length);
-    stats.ordinary += now()-start;
+    stats.ordinary += cost()-start;
     compare(s);
     var r = tw_native_open();
     require(r != null,"Cannot open fresh compiler guest");
     defer tw_native_close(r);
     if s.call_block_rows != 0 { index_calls(r,s.call_block_rows); }
-    start = now();
+    start = cost();
     require(tw_native_record_next(null,r,b.data,b.length,null,0),tw_native_problem(r) ?? "Fresh recording failed");
-    var recording = now()-start;
+    var recording = cost()-start;
     stats.recording += recording;
     project(r,null,0);
     compare(r);
@@ -162,6 +161,13 @@ fn common_incoming_slots(t: Trace*, cold: Trace*): usize {
         t.observed == cold.observed && n == b.incoming.length && n > first && n-first-1 == t.observed,
         "Wrong incoming index extent");
     return n;
+}
+
+// An edit that runs at least nine tenths of a fresh run again may cost 1.5 times as much as that
+// run and half a millisecond more, here with one instruction for each nanosecond.
+fn costs_too_much(repair: u64, fresh_run: u64): bool {
+    var little: u64 = 500000;
+    return counts_instructions() && repair > fresh_run + fresh_run / 2 + little;
 }
 
 fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recording: u64): HistoryDigests {
@@ -252,9 +258,9 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
         ++stats.broad;
         require(s.repair_bytes != 0,"Unmeasured broad repair");
         if elapsed > stats.worst { stats.worst = elapsed; }
-        if repair_too_slow(elapsed,recording) {
-            ++stats.slow;
-            printf("slow_revision=%lu executed=%lu fresh_ops=%lu repair_ns=%lu fresh_ns=%lu input_bytes=%lu\n",
+        if costs_too_much(elapsed,recording) {
+            ++stats.costly;
+            printf("costly_revision=%lu executed=%lu fresh_ops=%lu repair=%lu fresh=%lu input_bytes=%lu\n",
                 convert(u64,s.accepted),convert(u64,t.stats.executed),convert(u64,cold.stats.occurrences),
                 elapsed,recording,convert(u64,t.input.length),0,0);
         }
@@ -276,9 +282,9 @@ fn verify_history(s: Serial*, r: Serial*, stats: Totals*, elapsed: u64, recordin
 }
 
 fn record(s: Serial*, b: ByteBuffer*, stats: Totals*): void {
-    var start = now();
+    var start = cost();
     require(tw_native_record_next(null,s,b.data,b.length,null,0),tw_native_problem(s) ?? "Cannot record compiler guest");
-    stats.initial = now()-start;
+    stats.initial = cost()-start;
     project(s,null,0);
     fresh(b.data,b.length);
     compare(s);
@@ -286,6 +292,14 @@ fn record(s: Serial*, b: ByteBuffer*, stats: Totals*): void {
         !tw_native_splice(s,s.accepted,2,b.length,1,null,0) &&
         !tw_native_splice(s,s.accepted,2,0,0,b.data,maxof(usize)) &&
         !tw_native_splice(s,0,2,0,0,null,0) && s.pending == 0 && s.latest == 1,"Accepted malformed splice");
+}
+
+// What a repair must never do. The check asks for it to see that somebody notices.
+var records_again = false;
+fn record_again(b: ByteBuffer*): void {
+    var s = tw_native_open();
+    defer tw_native_close(s);
+    require(s != null && tw_native_record_next(null,s,b.data,b.length,null,0),"Cannot record once more");
 }
 
 fn edit(s: Serial*, b: ByteBuffer*, stats: Totals*, offset: usize, suffix: usize,
@@ -308,11 +322,12 @@ fn edit(s: Serial*, b: ByteBuffer*, stats: Totals*, offset: usize, suffix: usize
         ++stats.cancelled;
         ++ticket;
     }
-    var start = now();
+    var start = cost();
     require(tw_native_splice(s,s.accepted,ticket,offset,removed,b.data+offset,inserted),
         tw_native_problem(s) ?? "Refused compiler edit");
     require(tw_native_accept(s,ticket),"Cannot publish compiler edit");
-    var elapsed = now()-start;
+    if records_again { record_again(b); }
+    var elapsed = cost()-start;
     stats.repair += elapsed;
     project(s,null,0);
     require(s.accepted == ticket && s.recordings == 1,"Compiler recording fallback");
@@ -329,11 +344,11 @@ fn edit(s: Serial*, b: ByteBuffer*, stats: Totals*, offset: usize, suffix: usize
 fn report(s: Serial*, stats: Totals*): i32 {
     printf("accepted=%lu cancelled=%lu noops=%lu reads_executed=%lu refused=0 wrong=0 fallbacks=%lu history_failures=0 broad=%lu\n",
         convert(u64,stats.accepted),convert(u64,stats.cancelled),convert(u64,stats.noops),convert(u64,stats.reads),convert(u64,s.recordings-1),convert(u64,stats.broad),0,0);
-    printf("ops=%lu inspected=%lu fresh_ops=%lu peak_history=%lu initial_ns=%lu repair_ns=%lu ordinary_ns=%lu recording_ns=%lu\n",
+    printf("ops=%lu inspected=%lu fresh_ops=%lu peak_history=%lu initial=%lu repair=%lu ordinary=%lu recording=%lu\n",
         stats.dispatches,stats.inspected,stats.operations,convert(u64,stats.peak),stats.initial,stats.repair,stats.ordinary,stats.recording);
-    printf("slow=%lu excess_peak=%lu worst_repair_ns=%lu max_excess_bytes=%lu\n",
-        convert(u64,stats.slow),convert(u64,stats.excess),stats.worst,convert(u64,stats.extra),0,0,0,0);
-    return stats.slow == 0 && stats.excess == 0 ? 0 : 3;
+    printf("costly=%lu excess_peak=%lu worst_repair=%lu max_excess_bytes=%lu\n",
+        convert(u64,stats.costly),convert(u64,stats.excess),stats.worst,convert(u64,stats.extra),0,0,0,0);
+    return stats.costly == 0 && stats.excess == 0 ? 0 : 3;
 }
 
 fn check_compiler_splices(s: Serial*, rounds: usize): i32 {
