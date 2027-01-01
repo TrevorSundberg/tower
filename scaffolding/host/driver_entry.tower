@@ -18,7 +18,6 @@ extern fn dynamic_native_target(): u8*;
 extern fn driver_dispose(options: DriverOptions*): void;
 
 extern fn driver_resource_root(out: ByteBuffer*, executable: u8*): bool;
-extern fn driver_install_directory(out: ByteBuffer*, executable: u8*): bool;
 extern fn driver_platform_run_status(argv: u8**): i32;
 extern fn driver_platform_run_directory(out: ByteBuffer*): bool;
 extern fn driver_platform_remove_directory(path: u8*): void;
@@ -218,16 +217,6 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
         if driver_platform_exists(sdk.data) { options.sysroot = sdk.data; }
     }
     if options.link_executable { return driver_link_objects(options); }
-    var clang: ByteBuffer = default;
-    defer bytes_dispose(&clang);
-    var caller_cc = options.cc;
-    defer options.cc = caller_cc;
-    if located && !options.cc_explicit && driver_same(options.emit, "exe") && strstr(host_target, "-linux-gnu") != null {
-        if !driver_install_directory(&clang, executable.data) || !driver_text(&clang, "tools/clang") || !host_text_terminate(&clang) {
-            driver_error("Cannot construct packaged Clang path", ""); return 1;
-        }
-        if driver_platform_regular(clang.data) { options.cc = clang.data; }
-    }
     var result: i32 = 1;
     if located {
         var request: DriverRequest;

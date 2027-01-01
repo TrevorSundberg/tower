@@ -15,8 +15,8 @@ Docker build. LLVM and platform libraries remain third-party dependencies.
 Production browser linking for Wasm, Linux ELF, Windows PE and macOS Mach-O
 executes in Tower. The CLI uses the Tower byte linkers by default for these
 outputs. For hosted Linux ELF it reads the target's `libc.so.6`.
-The development CLI loads system LLVM for emission and invokes matching Clang
-to compile the target runtime IR. LLD is retained only as a test/build-tool reference, not
+The development CLI loads system LLVM for emission and links the runtime
+objects that lie beside it. LLD is retained only as a test/build-tool reference, not
 as a library linked into the production browser backend.
 
 The canonical bootstrap is the Linux x64 one with its documented Docker build,
@@ -94,7 +94,8 @@ CLI resources now accompany each built compiler:
 tower                 # tower.exe on Windows
 share/tower/bedrock.tower
 share/tower/foundation.tower
-share/tower/runtime-*.ll  # generated target artifacts; development CLI uses Clang
+share/tower/targets/*-runtime.o  # what the CLI links into a program for each target
+share/tower/runtime-*.ll         # the same as LLVM text, for builds that link by themselves
 ```
 
 The native platform service locates the actual running executable, and Tower
@@ -388,10 +389,8 @@ The journal records a real package move into a path with spaces, with the origin
 cache's resource directory temporarily unavailable during both environment checks.
 
 The development run permits installed tools. The restricted run searches only
-the package root and its `tools` directory; the development package must fail at
-linking with `Cannot find tool: clang`. The explicit `expect_missing_clang` mode
-requires all earlier checks to pass and this specific link failure; ordinary
-restricted mode rejects that development package.
+the package root and its `tools` directory, so it has no Clang. The development
+package has to link and run its programs there too.
 
 On Debian 12 amd64 with LLVM 19, the native Jenkins lane also builds an offline
 package and runs the strict checks plus direct object linking against its host

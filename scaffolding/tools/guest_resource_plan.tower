@@ -3,23 +3,24 @@ import .library.vector;
 
 // Guest runtime resources have their own target ABI, independent of the builder's host.
 // The Linux and Windows compiler builders and scaffolding/check share this plan. Each one
-// compiles the source and runs the binder command in its own way.
+// compiles the source, and runs the binder command and Clang's in its own way. The compiler
+// links the object into programs, so whoever uses it needs no Clang.
 enum GuestAbi: u8 { Posix, Windows, LinuxX64, LinuxArm64, Wasm, Wasi }
-struct GuestResource { file: u8*; target: u8*; abi: GuestAbi; source: u8*; } // source: a path below scaffolding
+struct GuestResource { file: u8*; object: u8*; target: u8*; abi: GuestAbi; source: u8*; } // source: a path below scaffolding
 struct GuestResources { entries: GuestResource[10]; }
 
 fn guest_resources(): GuestResources {
     return {{
-        {"runtime-wasm32.ll", "wasm32-unknown-unknown", GuestAbi.Wasm, "compiler/units/runtime_browser.tower"},
-        {"runtime-wasip1.ll", "wasm32-unknown-wasi", GuestAbi.Wasi, "compiler/units/runtime_wasi.tower"},
-        {"runtime-linux-x64.ll", "x86_64-unknown-linux-gnu", GuestAbi.LinuxX64, "compiler/units/runtime_linux_x64.tower"},
-        {"runtime-linux-arm64.ll", "aarch64-unknown-linux-gnu", GuestAbi.LinuxArm64, "compiler/units/runtime_linux_arm64.tower"},
-        {"runtime-host-linux-x64.ll", "x86_64-unknown-linux-gnu", GuestAbi.Posix, "compiler/units/runtime_posix.tower"},
-        {"runtime-host-linux-arm64.ll", "aarch64-unknown-linux-gnu", GuestAbi.Posix, "compiler/units/runtime_posix.tower"},
-        {"runtime-windows-x64.ll", "x86_64-pc-windows-msvc", GuestAbi.Windows, "compiler/units/runtime_windows.tower"},
-        {"runtime-windows-arm64.ll", "aarch64-pc-windows-msvc", GuestAbi.Windows, "compiler/units/runtime_windows.tower"},
-        {"runtime-macos-x64.ll", "x86_64-apple-macos11", GuestAbi.Posix, "compiler/units/runtime_posix.tower"},
-        {"runtime-macos-arm64.ll", "arm64-apple-macos11", GuestAbi.Posix, "compiler/units/runtime_posix.tower"}
+        {"runtime-wasm32.ll", "targets/wasm32-unknown-unknown-runtime.o", "wasm32-unknown-unknown", GuestAbi.Wasm, "compiler/units/runtime_browser.tower"},
+        {"runtime-wasip1.ll", "targets/wasm32-unknown-wasi-runtime.o", "wasm32-unknown-wasi", GuestAbi.Wasi, "compiler/units/runtime_wasi.tower"},
+        {"runtime-linux-x64.ll", "targets/x86_64-unknown-linux-gnu-runtime.o", "x86_64-unknown-linux-gnu", GuestAbi.LinuxX64, "compiler/units/runtime_linux_x64.tower"},
+        {"runtime-linux-arm64.ll", "targets/aarch64-unknown-linux-gnu-runtime.o", "aarch64-unknown-linux-gnu", GuestAbi.LinuxArm64, "compiler/units/runtime_linux_arm64.tower"},
+        {"runtime-host-linux-x64.ll", "targets/x86_64-unknown-linux-gnu-host-runtime.o", "x86_64-unknown-linux-gnu", GuestAbi.Posix, "compiler/units/runtime_posix.tower"},
+        {"runtime-host-linux-arm64.ll", "targets/aarch64-unknown-linux-gnu-host-runtime.o", "aarch64-unknown-linux-gnu", GuestAbi.Posix, "compiler/units/runtime_posix.tower"},
+        {"runtime-windows-x64.ll", "targets/x86_64-pc-windows-msvc-runtime.o", "x86_64-pc-windows-msvc", GuestAbi.Windows, "compiler/units/runtime_windows.tower"},
+        {"runtime-windows-arm64.ll", "targets/aarch64-pc-windows-msvc-runtime.o", "aarch64-pc-windows-msvc", GuestAbi.Windows, "compiler/units/runtime_windows.tower"},
+        {"runtime-macos-x64.ll", "targets/x86_64-apple-macos11-runtime.o", "x86_64-apple-macos11", GuestAbi.Posix, "compiler/units/runtime_posix.tower"},
+        {"runtime-macos-arm64.ll", "targets/arm64-apple-macos11-runtime.o", "arm64-apple-macos11", GuestAbi.Posix, "compiler/units/runtime_posix.tower"}
     }};
 }
 
@@ -30,6 +31,17 @@ fn guest_resource_words(out: vector(u8*)*, words: u8**): bool {
         words++;
     }
     return true;
+}
+
+// The null-terminated command that makes the object from the bound text.
+fn guest_object_command(resource: GuestResource*, clang: u8*, text: u8*, output: u8*, command: vector(u8*)*): bool {
+    // Clang alone would add the version of an installed Visual C++ to the target.
+    var common: u8*[18] = {clang, "-target", resource.target, "-Xclang", "-triple", "-Xclang", resource.target,
+        "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector", "-mllvm", "-disable-loop-idiom-all", "-c", text, "-o", output, null};
+    if !guest_resource_words(command, &common[0]) { return false; }
+    // Or else the object has the time in it.
+    if resource.abi == GuestAbi.Windows && !vector_push(command, "-mno-incremental-linker-compatible") { return false; }
+    return vector_push(command, null);
 }
 
 // The null-terminated binder command from guest-unbound.ll to output.

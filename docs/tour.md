@@ -272,7 +272,7 @@ LLVM. It targets Linux, Windows, macOS and WebAssembly.
 
 ```sh
 tower example.tower --interpret
-tower example.tower --cc clang-19 -o example && ./example
+tower example.tower -o example && ./example
 ```
 
 Shaders are Tower too. This function compiles to a Vulkan SPIR-V compute

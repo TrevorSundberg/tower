@@ -51,6 +51,8 @@ foreach(resource IN LISTS builtin_modules)
 endforeach()
 get_property(scc_runtimes GLOBAL PROPERTY TOWER_GUEST_NATIVE_RESOURCES)
 install(FILES ${scc_runtimes} DESTINATION scc-suite/share/tower ${scc_install})
+get_property(scc_targets GLOBAL PROPERTY TOWER_GUEST_NATIVE_TARGETS)
+install(FILES ${scc_targets} DESTINATION scc-suite/share/tower/targets ${scc_install})
 install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_components_test.tower scaffolding/library/graph_components_wrong.tower
   scaffolding/library/graph_components_expectations.tower scaffolding/library/sha256_test.tower scaffolding/library/float_bits_test.tower
   scaffolding/library/simd128_test.tower scaffolding/library/sse2_test.tower

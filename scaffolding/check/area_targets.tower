@@ -1,7 +1,6 @@
 import tower;
 import area_compiler;
 import build;
-import library.byte_span;
 import library.text_builder;
 import steps;
 
@@ -10,19 +9,20 @@ import steps;
 //
 //     TRIPLE-runtime.o         memory, output and the start of a program that stands alone
 //     TRIPLE-host-runtime.o    the same for programs that use the C library of Linux
+//                              (the compiler has both: tools/guest_resource_plan.tower)
 //     TRIPLE-process.o         library.child_process
 //     bytes.lib                library.bytes, if a program for Windows has only its process.o
 //     kernel32.lib             the names of Windows' own functions
 //     libSystem.tbd            the names of macOS' own functions
 
 fn area_targets(check: Check*): void {
-    target_pack(check, "x86_64-unknown-linux-gnu", "linux", "linux-x64");
-    target_runtime(check, "host-linux-x64", "{triple}-host-runtime");
-    target_pack(check, "aarch64-unknown-linux-gnu", "linux", "linux-arm64");
-    target_runtime(check, "host-linux-arm64", "{triple}-host-runtime");
-    target_pack(check, "x86_64-apple-macos11", "macos", "macos-x64");
-    target_pack(check, "arm64-apple-macos11", "macos", "macos-arm64");
-    target_pack(check, "x86_64-pc-windows-msvc", "windows", "windows-x64");
+    target_pack(check, "x86_64-unknown-linux-gnu", "linux");
+    target_runtime(check, "{triple}-host-runtime");
+    target_pack(check, "aarch64-unknown-linux-gnu", "linux");
+    target_runtime(check, "{triple}-host-runtime");
+    target_pack(check, "x86_64-apple-macos11", "macos");
+    target_pack(check, "arm64-apple-macos11", "macos");
+    target_pack(check, "x86_64-pc-windows-msvc", "windows");
     target_unit(check, "library/bytes", "packages/bytes", true);
     step(check, {name: "targets/bytes.lib", run: "{llvm}/bin/llvm-ar{exe} rcsD {build}/targets/bytes.lib {build}/packages/bytes.o", makes: "targets/bytes.lib", ..default});
     set(check, "triple", "{own-triple}");
@@ -30,22 +30,16 @@ fn area_targets(check: Check*): void {
     import_library(check, "kernel32_exports", "targets/kernel32.lib");
     step(check, {name: "targets/libSystem.tbd", run: "{check} do copy {scaffolding}/targets/libSystem.tbd {build}/targets/libSystem.tbd", makes: "targets/libSystem.tbd", ..default});
 }
-fn target_pack(check: Check*, triple: u8*, system: u8*, runtime: u8*): void {
+fn target_pack(check: Check*, triple: u8*, system: u8*): void {
     set(check, "triple", triple);
     set(check, "target-system", system);
-    target_runtime(check, runtime, "{triple}-runtime");
+    target_runtime(check, "{triple}-runtime");
     target_unit(check, "host/process_{target-system}", "targets/{triple}-process", true);
 }
-// The runtime NAME that the compiler has as text, as an object for {triple}.
-fn target_runtime(check: Check*, name: u8*, object: u8*): void {
-    set(check, "runtime", name);
+fn target_runtime(check: Check*, object: u8*): void {
     set(check, "object", object);
-    var line: TextBuilder = default; defer line.dispose();
-    line.text("{clang} --target={triple} -Xclang -triple -Xclang {triple} -O2 -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all");
-    // Or else the object has the time in it.
-    if span_contains(value_of(check, "triple"), "windows") { line.text(" -mno-incremental-linker-compatible"); }
-    line.text(" -c {build}/compiler/share/tower/runtime-{runtime}.ll -o {build}/targets/{object}.o");
-    step(check, {name: "targets/{object}.o", run: line_text(&line), makes: "targets/{object}.o", ..default});
+    step(check, {name: "targets/{object}.o", run: "{check} do copy {build}/compiler/share/tower/targets/{object}.o {build}/targets/{object}.o",
+        makes: "targets/{object}.o", ..default});
 }
 // A module as {build}/OBJECT.o for {triple}. Unlike those of build.tower the new compiler makes
 // it. `library` is false for one with statements outside of functions.
@@ -60,5 +54,3 @@ fn target_unit(check: Check*, source: u8*, object: u8*, library: bool): void {
 }
 // The compiler's own folder has only a part of the library.
 fn of_this_tree(): u8* { return " --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower"; }
-// The compiler links programs itself, but Clang makes an object of their runtime.
-fn with_clang(): u8* { return " --cc {clang}"; }

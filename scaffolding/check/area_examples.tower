@@ -61,7 +61,7 @@ fn example(check: Check*, name: u8*, source: u8*, input: u8*, prints: u8*): void
     var file = value_of(check, "example-file");
     for (var i: usize = 0; file[i] != 0; i++) { if file[i] == b' ' { file[i] = b'-'; } }
     step(check, {name: "examples/{example} (program)", makes: "examples/{example-file}{exe}", depfile: "{build}/examples/{example-file}.d",
-        run: "{tower} {scaffolding}/{example-source}.tower --target {triple} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --cc {clang} -o {build}/examples/{example-file}{exe} --depfile {build}/examples/{example-file}.d", ..default});
+        run: "{tower} {scaffolding}/{example-source}.tower --target {triple} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/examples/{example-file}{exe} --depfile {build}/examples/{example-file}.d", ..default});
     step(check, {name: "examples/{example}", run: "{build}/examples/{example-file}{exe}", input: input, prints: prints, ..default});
     interpreted(check, "examples/{example} in the interpreter", "{scaffolding}/{example-source}.tower", "--interpret-fast", {input: input, prints: prints, ..default});
 }
@@ -78,7 +78,7 @@ fn compiled_object(check: Check*): void {
         makes: "examples/compiled-object/transformed.txt", ..default});
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {object-sources}/package_anywhere.tower --embed-text transformed={object}/transformed.txt --jobs 1");
-    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --cc {clang}");
+    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower");
     if check.system == CheckSystem.Windows { line.text(" --link {repo}/bootstrap/windows-x64/lib/kernel32.lib"); }
     line.text(" -o {object}/package{exe} --depfile {object}/package.d");
     step(check, {name: "examples/package (program)", run: line_text(&line), makes: "examples/compiled-object/package{exe}", depfile: "{object}/package.d", ..default});
@@ -88,7 +88,7 @@ fn compiled_object(check: Check*): void {
     step(check, {name: "examples/out of libtransformed.a", run: "{llvm}/bin/llvm-ar{exe} x {object}/libtransformed.a", folder: "{object}/out", makes: "examples/compiled-object/out/transformed.o", ..default});
     step(check, {name: "examples/libtransformed.a has the object", run: "{check} do same {object}/transformed.o {object}/out/transformed.o", silent: true, ..default});
     step(check, {name: "examples/reference (program)", makes: "examples/compiled-object/reference", depfile: "{object}/reference.d", reads: "{linux-libc}/arm64",
-        run: "{tower} {object-sources}/reference.tower --target aarch64-unknown-linux-gnu --sysroot {linux-libc}/arm64 --link {object}/libtransformed.a --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --cc {clang} -o {object}/reference --depfile {object}/reference.d", ..default});
+        run: "{tower} {object-sources}/reference.tower --target aarch64-unknown-linux-gnu --sysroot {linux-libc}/arm64 --link {object}/libtransformed.a --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {object}/reference --depfile {object}/reference.d", ..default});
     step(check, {name: "examples/a program for Arm calls the function", run: "{object}/reference", machine: "linux-arm64",
         with: "QEMU_LD_PREFIX={linux-libc}/arm64", reads: "{linux-libc}/arm64", prints: "5\n26\n-7", ..default});
 }

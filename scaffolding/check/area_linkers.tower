@@ -226,7 +226,7 @@ fn compiler_image(check: Check*, fixture: u8*, target: u8*, name: u8*, options: 
     set(check, "fixture", fixture); set(check, "target", target); set(check, "image", name);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {scaffolding}/tests/{fixture}_program.tower --unit {scaffolding}/tests/{fixture}_library.tower --target {target}");
-    line.text(value_of(check, "mode-options")).text(" --jobs 1").text(with_clang()).text(options);
+    line.text(value_of(check, "mode-options")).text(" --jobs 1").text(options);
     line.text(" -o {build}/linkers/images/cli-executables/{image} --depfile {build}/linkers/{image}.d");
     step(check, {name: "linkers/{image}", run: line_text(&line), makes: "linkers/images/cli-executables/{image}", depfile: "{build}/linkers/{image}.d", ..default});
 }
@@ -271,7 +271,7 @@ fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bo
     set(check, "small-source", program.source);
     set(check, "small-file", windows ? "{small}.exe" : "{small}");
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {scaffolding}/{small-source}.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small-file} --depfile {build}/linkers/{target-system}/{small}.d").text(with_clang());
+    line.text("{tower} {scaffolding}/{small-source}.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small-file} --depfile {build}/linkers/{target-system}/{small}.d");
     if program.links != null { line.text(" --link ").text(program.links); }
     // Otherwise the compiler takes the C library of this computer, if it has one.
     if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
@@ -335,7 +335,6 @@ fn program_here(check: Check*, name: u8*, source: u8*, links: u8*, prints: u8*):
     set(check, "small-source", source);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {scaffolding}/{small-source}.tower -o {build}/linkers/here/{small}{exe} --depfile {build}/linkers/here/{small}.d");
-    line.text(with_clang());
     if links != null { line.text(" --link ").text(links); }
     step(check, {name: "linkers/here/{small}", run: line_text(&line), makes: "linkers/here/{small}{exe}", depfile: "{build}/linkers/here/{small}.d", ..default});
     step(check, {name: "linkers/here/{small} runs", run: "{build}/linkers/here/{small}{exe}", with: links != null ? "{library-path}" : null, prints: prints, ..default});
@@ -368,7 +367,7 @@ fn web_program(check: Check*, source: u8*, target: u8*, name: u8*, links: u8*, f
     set(check, "small-source", source);
     set(check, "small-target", target);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {scaffolding}/{small-source}.tower --target {small-target} --jobs 1 -o {build}/linkers/wasm32/{small}.wasm --depfile {build}/linkers/wasm32/{small}.d").text(with_clang());
+    line.text("{tower} {scaffolding}/{small-source}.tower --target {small-target} --jobs 1 -o {build}/linkers/wasm32/{small}.wasm --depfile {build}/linkers/wasm32/{small}.d");
     if links != null { line.text(" --link ").text(links); }
     step(check, {name: "linkers/wasm32/{small}.wasm", run: line_text(&line), folder: folder, makes: "linkers/wasm32/{small}.wasm", depfile: "{build}/linkers/wasm32/{small}.d", ..default});
 }

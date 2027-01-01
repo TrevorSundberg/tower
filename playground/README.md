@@ -772,9 +772,9 @@ and 23.5 MiB more sampled peak process-tree RSS per build.
 and `--sysroot` control emission/tool selection. `--interpret` uses the portable
 interpreter. The native driver locates Bedrock, Foundation and generated runtime target artifacts
 in the adjacent `share/tower` resource directory. Move that complete resource tree
-with the executable; the development package still requires external LLVM/Clang.
-The browser includes prebuilt runtime packs. The native driver compiles its
-runtime with Clang. For Windows cross builds, use `--link build/targets/kernel32.lib`
+with the executable; the development package still requires external LLVM.
+Like the browser, the native driver has the runtime of each target as a ready-built
+object and needs no Clang. For Windows cross builds, use `--link build/targets/kernel32.lib`
 to supply the same Windows imports as the browser and installed CLI.
 General native libraries can require a matching SDK/sysroot and additional inputs.
 

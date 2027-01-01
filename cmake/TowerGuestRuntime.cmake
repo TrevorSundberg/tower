@@ -170,7 +170,15 @@ function(tower_guest_native_resources triple)
     add_custom_command(OUTPUT "${resource}"
       COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${ir}" "${resource}"
       DEPENDS "${ir}" VERBATIM)
-    add_custom_target(tower-runtime-resource-${name} DEPENDS "${resource}")
+    # The compiler links this object into programs. tools/guest_resource_plan.tower has its name too.
+    get_property(object GLOBAL PROPERTY TOWER_GUEST_${name}_OBJECT)
+    string(REGEX MATCH "^host-" hosted "${name}")
+    set(object_resource "${CMAKE_CURRENT_BINARY_DIR}/share/tower/targets/${target}-${hosted}runtime.o")
+    set_property(GLOBAL APPEND PROPERTY TOWER_GUEST_NATIVE_TARGETS "${object_resource}")
+    add_custom_command(OUTPUT "${object_resource}"
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${object}" "${object_resource}"
+      DEPENDS "${object}" VERBATIM)
+    add_custom_target(tower-runtime-resource-${name} DEPENDS "${resource}" "${object_resource}")
     add_dependencies(tower tower-runtime-resource-${name})
   endforeach()
 

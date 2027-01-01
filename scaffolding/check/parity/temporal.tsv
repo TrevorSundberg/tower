@@ -9,27 +9,27 @@ tower-unwritten-module-variables-optimized	execution/unwritten variables, optimi
 tower-unwritten-module-variables-unoptimized-compile	execution/unwritten-plain (program)
 tower-unwritten-module-variables-unoptimized	execution/unwritten variables, not optimized
 tower-driver-guest-memory-model	execution/guest memory model with 1 thread
-verify_release: development package, help	execution/development package: help
-verify_release: development package, version	execution/development package: version
-verify_release: development package, invalid_option	execution/development package: an unknown option
-verify_release: development package, missing_source	execution/development package: a missing file
-verify_release: development package, diagnostic	execution/development package: a wrong program
-verify_release: development package, interpret	execution/development package: interpret
-verify_release: development package, foreign_interpret	execution/development package: foreign names, interpreted
-verify_release: development package, foreign_fast	execution/development package: foreign names, interpreted fast
-verify_release: development package, compile_0	execution/development package: object 0
-verify_release: development package, compile_1	execution/development package: object 1	a step of its own compares it with object 0
-verify_release: development package, compile_2	execution/development package: object 2	a step of its own compares it with object 0
-verify_release: development package, library	execution/development package: library
-verify_release: development package, foreign_library	execution/development package: foreign library
-verify_release: development package, link	execution/development package: link
-verify_release: development package, linked_execution	execution/development package: linked program runs
-verify_release: development package, foreign_link	execution/development package: foreign link
-verify_release: development package, foreign_execution	execution/development package: foreign program runs
-verify_release: development package, compile_executable	execution/development package: program
-verify_release: development package, execution_0	execution/development package: program runs 0
-verify_release: development package, execution_1	execution/development package: program runs 1
-verify_release: development package, execution_2	execution/development package: program runs 2
+verify_release: development package, help	execution/package without Clang: help
+verify_release: development package, version	execution/package without Clang: version
+verify_release: development package, invalid_option	execution/package without Clang: an unknown option
+verify_release: development package, missing_source	execution/package without Clang: a missing file
+verify_release: development package, diagnostic	execution/package without Clang: a wrong program
+verify_release: development package, interpret	execution/package without Clang: interpret
+verify_release: development package, foreign_interpret	execution/package without Clang: foreign names, interpreted
+verify_release: development package, foreign_fast	execution/package without Clang: foreign names, interpreted fast
+verify_release: development package, compile_0	execution/package without Clang: object 0
+verify_release: development package, compile_1	execution/package without Clang: object 1	a step of its own compares it with object 0
+verify_release: development package, compile_2	execution/package without Clang: object 2	a step of its own compares it with object 0
+verify_release: development package, library	execution/package without Clang: library
+verify_release: development package, foreign_library	execution/package without Clang: foreign library
+verify_release: development package, link	execution/package without Clang: link
+verify_release: development package, linked_execution	execution/package without Clang: linked program runs
+verify_release: development package, foreign_link	execution/package without Clang: foreign link
+verify_release: development package, foreign_execution	execution/package without Clang: foreign program runs
+verify_release: development package, compile_executable	execution/package without Clang: program
+verify_release: development package, execution_0	execution/package without Clang: program runs 0
+verify_release: development package, execution_1	execution/package without Clang: program runs 1
+verify_release: development package, execution_2	execution/package without Clang: program runs 2
 verify_release: package without Clang, help	execution/package without Clang: help
 verify_release: package without Clang, version	execution/package without Clang: version
 verify_release: package without Clang, invalid_option	execution/package without Clang: an unknown option
@@ -43,7 +43,7 @@ verify_release: package without Clang, compile_1	execution/package without Clang
 verify_release: package without Clang, compile_2	execution/package without Clang: object 2	a step of its own compares it with object 0
 verify_release: package without Clang, library	execution/package without Clang: library
 verify_release: package without Clang, foreign_library	execution/package without Clang: foreign library
-verify_release: package without Clang, link	execution/package without Clang: link
+verify_release: package without Clang, link	execution/package without Clang: link	it used to fail without Clang, and now it works
 tower-temporal-scalar-project	temporal/scalar with recording	the project only ran the other steps in order
 tower-temporal-scalar-recorder	temporal/scalar/recorder.o
 tower-temporal-scalar-ordinary-object	temporal/scalar/guest.o

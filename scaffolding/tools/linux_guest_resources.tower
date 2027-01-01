@@ -9,13 +9,17 @@ import .library.vector;
 fn build_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bool {
     var source: ByteBuffer = default; defer bytes_dispose(&source);
     var output: ByteBuffer = default; defer bytes_dispose(&output);
+    var object: ByteBuffer = default; defer bytes_dispose(&object);
     var command: vector(u8*) = default; defer vector_dispose(&command);
-    if !tool_join(&source, b.src, resource.source) || !tool_join(&output, directory, resource.file) { return false; }
+    var clang: vector(u8*) = default; defer vector_dispose(&clang);
+    if !tool_join(&source, b.src, resource.source) || !tool_join(&output, directory, resource.file)
+        || !tool_join(&object, directory, resource.object) || !tool_output_parents(object.data) { return false; }
     var target = *b;
     target.target = resource.target;
     if compile_path(&target, source.data, "guest-unbound.ll", "llvm", false, null) != 0 { return false; }
     var end: u8*[1] = {null};
-    return guest_resource_command(resource, "./runtime_bind", output.data, &command) && run(command.data, &end[0]);
+    return guest_resource_command(resource, "./runtime_bind", output.data, &command) && run(command.data, &end[0])
+        && guest_object_command(resource, getenv("CLANG"), output.data, object.data, &clang) && run(clang.data, &end[0]);
 }
 
 fn build_guest_resources(b: Build*, directory: u8*): bool {

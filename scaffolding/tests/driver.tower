@@ -96,12 +96,6 @@ fn driver_test_policies(): void {
     driver_link_export(link, "hello");
     var args: DriverArguments;
     driver_arguments_init(&args);
-    driver_link_compile_arguments(link, &args);
-    driver_check_argument(&args, 0, "cc path");
-    driver_check_argument(&args, 6, "/resource path/runtime-host-linux-x64.ll");
-    driver_check_argument(&args, 9, "--sysroot=/sdk path");
-    driver_arguments_dispose(&args);
-    driver_arguments_init(&args);
     driver_link_arguments(link, &args);
     driver_check_argument(&args, 0, "cc path");
     driver_check_argument(&args, 4, "--sysroot=/sdk path");
@@ -187,7 +181,7 @@ fn driver_test_process(self: u8*): void {
     driver_check(check4, "nonzero tool exit becomes one");
     driver_arguments_dispose(&args);
 
-    // The missing compiler must be reached after the external link has prepared real files.
+    // The missing linker must be reached after the link has prepared real files.
     var missing_tool = "tower-deliberately-missing-tool-239482";
     var link = driver_link_open("x86_64-unknown-linux-gnu", missing_tool, missing_tool, "", "out", "resources", false, false, null, false);
     driver_check(link != null, "failure link allocation");
@@ -201,12 +195,10 @@ fn driver_test_process(self: u8*): void {
     driver_arguments_init(&paths);
     defer driver_arguments_dispose(&paths);
     driver_argument(&paths, "", link.program.data);
-    driver_argument(&paths, "", link.runtime.data);
     driver_argument(&paths, "", link.allowed.data);
     driver_check(paths.ok, "retain temporary paths across link cleanup");
-    driver_check(!driver_same(link.program.data, link.runtime.data)
-        && !driver_same(link.program.data, link.allowed.data)
-        && !driver_same(link.runtime.data, link.allowed.data), "unique temporary names");
+    driver_check(!driver_same(link.program.data, link.allowed.data), "unique temporary names");
+    driver_check_text(link.runtime.data, "resources/targets/x86_64-unknown-linux-gnu-host-runtime.o");
     driver_test_read(link.program.data, input, true);
     foreach (var path in &paths.values) { driver_check(driver_platform_exists(path), path); }
     var status = driver_link_finish(link);
@@ -482,7 +474,7 @@ fn driver_test_link_depfile(compiler: u8*): void {
         driver_check(driver_test_capture(&args) == 0, "separate library linking");
         driver_arguments_dispose(&args);
         driver_test_read("driver linked.d", "driver\\ library.o", false);
-        driver_check(driver_test_depends("driver linked.d", "share/tower/runtime-"), "the link runtime is a dependency");
+        driver_check(driver_test_depends("driver linked.d", "share/tower/targets/"), "the link runtime is a dependency");
         driver_test_read("driver linked.d", "driver\\ link.tower", false);
         if units != 0 { driver_test_read("driver linked.d", "driver\\ link\\ unit.tower", false); }
         driver_arguments_init(&args);
@@ -549,10 +541,14 @@ fn driver_test_errors(compiler: u8*, source: u8*): void {
     ok = result == 1;
     driver_check(ok, "missing link input exit code");
     driver_test_read("driver stderr.txt", "Missing link input: driver missing.o", false);
-    result = driver_test_compile(compiler, source, "exe", "driver failed", "--cc", "tower-deliberately-missing-tool-239482");
+    var missing_tool = "tower-deliberately-missing-tool-239482";
+    result = driver_test_compile(compiler, source, "exe", "driver failed", "--linker", missing_tool);
     ok = result == 1;
-    driver_check(ok, "missing compiler exit code");
+    driver_check(ok, "missing linker exit code");
     driver_test_read("driver stderr.txt", "Cannot find tool: tower-deliberately-missing-tool-239482", false);
+    result = driver_test_compile(compiler, source, "exe", "driver without clang", "--cc", missing_tool);
+    ok = result == 0;
+    driver_check(ok, "no other compiler is needed for a program");
     result = driver_test_compile(compiler, source, "unknown", "driver failed", "", null);
     ok = result == 1;
     driver_check(ok, "unknown output exit code");
@@ -597,6 +593,19 @@ fn driver_test_errors(compiler: u8*, source: u8*): void {
     driver_check(ok, "missing value exit code");
     driver_test_read("driver stderr.txt", "Missing argument for --target\nTower timings (ms): {", false);
     driver_arguments_dispose(&args);
+}
+
+// What the compiler links into the programs for each target lies beside it.
+fn driver_test_runtimes(compiler: u8*): void {
+    var root: ByteBuffer = default; defer bytes_dispose(&root);
+    driver_check(driver_resource_root(&root, compiler), "the folder of the compiler");
+    var targets: u8*[8] = {"wasm32-unknown-unknown", "wasm32-wasip1", "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
+        "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc", "x86_64-apple-macos11", "arm64-apple-macos11"};
+    foreach (var target in &targets) {
+        var path: ByteBuffer = default; defer bytes_dispose(&path);
+        driver_check(driver_text(&path, root.data) && driver_text(&path, driver_runtime_resource(target)) && host_text_terminate(&path)
+            && driver_platform_exists(path.data), target);
+    }
 }
 
 // An import looks beside its own file before it looks in the library. --depfile-missing names that
@@ -753,6 +762,7 @@ fn driver_test_cli(compiler: u8*): void {
     driver_test_hidden_module(compiler);
     var fault = driver_test_own_llvm();
     driver_check(fault == null, fault);
+    driver_test_runtimes(compiler);
     driver_test_compilation(compiler);
     driver_test_provider_selection(compiler);
     driver_test_units(compiler);

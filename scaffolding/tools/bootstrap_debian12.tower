@@ -118,7 +118,6 @@ fn debian12_build_host(supported: bool*): bool {
 
 fn bootstrap_package_debian12(input: BootstrapInputs*, patchelf: u8*): bool {
     var libraries_directory = "/usr/lib/x86_64-linux-gnu";
-    var clang = "/usr/lib/llvm-19/bin/clang";
     if tool_file_kind(input.output, false) != ToolFileKind.Missing { puts("Bootstrap output already exists."); return false; }
     var supported = false;
     if !debian12_build_host(&supported) || !supported { puts("Requires Debian 12 amd64 and LLVM 19."); return false; }
@@ -132,11 +131,7 @@ fn bootstrap_package_debian12(input: BootstrapInputs*, patchelf: u8*): bool {
     var libraries: vector(u8*) = default; var packages: vector(u8*) = default;
     defer tool_paths_dispose(&libraries); defer tool_paths_dispose(&packages);
     var total: usize = 0;
-    if !debian_dependencies(patchelf, input.compiler, &libraries) || !debian_dependencies(patchelf, clang, &libraries)
-        || !debian_package_owner(clang, &packages)
-        || !bootstrap_file_add(&files, "tools/clang", clang, &total)
-        || !debian_relocate(patchelf, files.data[0], "$ORIGIN/../lib", temp.data, BootstrapInputLimit) { return false; }
-    total = files.data[0].data.length;
+    if !debian_dependencies(patchelf, input.compiler, &libraries) { return false; }
     var path: ByteBuffer = default; var name: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&name);
     // Traversal appends unseen DT_NEEDED names to the same work list.

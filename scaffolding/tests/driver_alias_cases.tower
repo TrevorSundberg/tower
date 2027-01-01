@@ -39,9 +39,9 @@ fn driver_test_aliases(compiler: u8*): void {
     driver_check(driver_test_compile(relocated, source, "object", "driver relocated/result.o", "--depfile", depfile) == 0,
         "complete relocated compiler package");
     driver_check(driver_test_depends(depfile, "driver\\ relocated/share/tower/bedrock.tower")
-        && !driver_test_depends(depfile, "share/tower/runtime-"), "object emission does not depend on a link runtime");
+        && !driver_test_depends(depfile, "share/tower/targets/"), "object emission does not depend on a link runtime");
     driver_check(driver_test_compile(relocated, source, "exe", "driver relocated/result.exe", "--depfile", depfile) == 0
-        && driver_test_depends(depfile, "driver\\ relocated/share/tower/runtime-"), "relocated executable link");
+        && driver_test_depends(depfile, "driver\\ relocated/share/tower/targets/"), "relocated executable link");
 
     driver_test_linked_compiler(compiler, source, alias);
 
@@ -80,7 +80,7 @@ fn driver_test_linked_compiler(compiler: u8*, source: u8*, alias: u8*): void {
     driver_check(driver_test_folder_link("driver relocated", folder), "folder link fixture");
     driver_check(driver_test_compile(windows ? "./driver linked folder/tower.exe" : "./driver linked folder/tower", source, "exe",
         "driver linked result.exe", "--depfile", depfile) == 0
-        && driver_test_depends(depfile, "driver\\ relocated/share/tower/runtime-"), "compiler behind a linked folder");
+        && driver_test_depends(depfile, "driver\\ relocated/share/tower/targets/"), "compiler behind a linked folder");
     driver_test_remove_directory(folder);
     driver_platform_remove(folder);
 

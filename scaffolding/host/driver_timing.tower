@@ -7,8 +7,8 @@ import driver_platform;
 struct DriverTiming {
     start: u64;
     previous: u64;
-    values: u64[11];
-    present: bool[11];
+    values: u64[10];
+    present: bool[10];
 }
 
 fn driver_timing_name(index: usize): u8* {
@@ -40,9 +40,6 @@ fn driver_timing_name(index: usize): u8* {
         8 => {
             return "prepare";
         }
-        9 => {
-            return "runtimeCompile";
-        }
         _ => {
             return "total";
         }
@@ -63,7 +60,7 @@ export fn driver_timing_value(timing: DriverTiming*, name: u8*, nanoseconds: u64
     if timing == null {
         return;
     }
-    for(var i: usize = 0; i < 11; i++) {
+    for(var i: usize = 0; i < countof(timing.values); i++) {
         if driver_same(name, driver_timing_name(i)) {
             timing.values[i] = nanoseconds;
             timing.present[i] = true;
@@ -93,7 +90,7 @@ export fn driver_timing_mark(timing: DriverTiming*, enabled: bool, name: u8*): v
 fn driver_timing_render(out: ByteBuffer*, timing: DriverTiming*): bool {
     var ok = driver_text(out, "Tower timings (ms): {");
     var first = true;
-    for(var i: usize = 0; i < 11; i++) {
+    for(var i: usize = 0; i < countof(timing.values); i++) {
         if timing.present[i] {
             if !first {
                 ok &&= driver_text(out, ",");

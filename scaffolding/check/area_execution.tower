@@ -50,8 +50,7 @@ fn area_execution(check: Check*): void {
     test_blocks(check);
     staged_capture(check);
     small_programs(check);
-    package_checks(check, "development package", "");
-    package_checks(check, "package without Clang", "PATH={build}/without-clang");
+    package_checks(check);
 }
 
 // Tests in a source and in its companion files, and the fixtures that the compiler has to refuse,
@@ -158,7 +157,7 @@ fn interpreted(check: Check*, name: u8*, source: u8*, mode: u8*, row: Step): voi
 fn unwritten(check: Check*, name: u8*, options: u8*): void {
     set(check, "how", name);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {scaffolding}/tests/unwritten_module_variables.tower --jobs 1 --foundation {scaffolding}/foundation.tower --cc {clang}").text(options);
+    line.text("{tower} {scaffolding}/tests/unwritten_module_variables.tower --jobs 1 --foundation {scaffolding}/foundation.tower").text(options);
     line.text(" -o {build}/execution/{file}{exe} --depfile {build}/execution/{file}.d");
     set(check, "file", options[0] == 0 ? "unwritten" : "unwritten-plain");
     step(check, {name: "execution/{file} (program)", run: line_text(&line), makes: "execution/{file}{exe}", depfile: "{build}/execution/{file}.d", ..default});
@@ -166,60 +165,50 @@ fn unwritten(check: Check*, name: u8*, options: u8*): void {
 }
 
 // What somebody does with a new compiler. It has only its own folder, so no row names any file
-// of the language. `environment` takes Clang out of its reach, or is "".
-fn package_checks(check: Check*, name: u8*, environment: u8*): void {
-    var whole = environment[0] == 0;
-    set(check, "package", name);
-    set(check, "place", whole ? "package" : "package-without-clang");
+// of the language. Nor does it find Clang.
+fn package_checks(check: Check*): void {
     set(check, "sources", "{scaffolding}/tests/distribution_");
-    if !whole { llvm_without_clang(check); }
-    package_check(check, "help", "--help", environment, {shows: "--target", ..default});
-    package_check(check, "version", "--version", environment, {shows: "Tower ", ..default});
-    package_check(check, "an unknown option", "--not-an-option", environment, {status: 1, shows: "Unexpected argument", ..default});
-    package_check(check, "a missing file", "missing.tower", environment, {status: 1, shows: "Tower source file", ..default});
-    package_check(check, "a wrong program", "{sources}invalid.tower --interpret", environment,
+    llvm_without_clang(check);
+    package_check(check, "help", "--help", {shows: "--target", ..default});
+    package_check(check, "version", "--version", {shows: "Tower ", ..default});
+    package_check(check, "an unknown option", "--not-an-option", {status: 1, shows: "Unexpected argument", ..default});
+    package_check(check, "a missing file", "missing.tower", {status: 1, shows: "Tower source file", ..default});
+    package_check(check, "a wrong program", "{sources}invalid.tower --interpret",
         {status: 1, shows: "distribution_invalid.tower:4:18: Expected i32, got bool", ..default});
-    package_check(check, "interpret", "{sources}program.tower --interpret", environment, {prints: "42", ..default});
-    package_check(check, "foreign names, interpreted", "{sources}foreign.tower --interpret --jobs 1", environment, {prints: "42", ..default});
-    package_check(check, "foreign names, interpreted fast", "{sources}foreign.tower --interpret-fast --jobs 1", environment, {prints: "42", ..default});
+    package_check(check, "interpret", "{sources}program.tower --interpret", {prints: "42", ..default});
+    package_check(check, "foreign names, interpreted", "{sources}foreign.tower --interpret --jobs 1", {prints: "42", ..default});
+    package_check(check, "foreign names, interpreted fast", "{sources}foreign.tower --interpret-fast --jobs 1", {prints: "42", ..default});
     // The same bytes each time.
     var times: u8*[3] = {"0", "1", "2"};
     foreach (var time in &times) {
         set(check, "time", time);
-        package_check(check, "object {time}", "{sources}program.tower --emit object -o {build}/{place}/program-{time}.o", environment,
-            {makes: "{place}/program-{time}.o", ..default});
+        package_check(check, "object {time}", "{sources}program.tower --emit object -o {build}/package/program-{time}.o", {makes: "package/program-{time}.o", ..default});
         if time[0] == b'0' { continue; }
-        step(check, {name: "execution/{package}: object {time} is the same", silent: true,
-            run: "{check} do same {build}/{place}/program-0.o {build}/{place}/program-{time}.o", ..default});
+        step(check, {name: "execution/package without Clang: object {time} is the same", silent: true,
+            run: "{check} do same {build}/package/program-0.o {build}/package/program-{time}.o", ..default});
     }
-    package_check(check, "library", "{sources}library.tower --library --jobs 1 -o {build}/{place}/library.o", environment, {makes: "{place}/library.o", ..default});
-    package_check(check, "foreign library", "{sources}foreign_library.tower --library --jobs 1 -o {build}/{place}/foreign.o", environment,
-        {makes: "{place}/foreign.o", ..default});
-    if !whole {
-        package_check(check, "link", "{sources}link.tower --link {build}/{place}/library.o -o linked", environment,
-            {status: 1, shows: "Cannot find tool: clang", ..default});
-        return;
-    }
-    package_check(check, "link", "{sources}link.tower --link {build}/{place}/library.o -o {build}/{place}/linked{exe}", environment,
-        {makes: "{place}/linked{exe}", ..default});
-    package_check(check, "foreign link", "{scaffolding}/tests/backend_foreign_calls.tower --link {build}/{place}/foreign.o -o {build}/{place}/foreign{exe}",
-        environment, {makes: "{place}/foreign{exe}", ..default});
-    package_check(check, "program", "{sources}program.tower -o {build}/{place}/program{exe}", environment, {makes: "{place}/program{exe}", ..default});
-    step(check, {name: "execution/{package}: linked program runs", run: "{build}/{place}/linked{exe}", prints: "42", ..default});
-    step(check, {name: "execution/{package}: foreign program runs", run: "{build}/{place}/foreign{exe}", prints: "42", ..default});
+    package_check(check, "library", "{sources}library.tower --library --jobs 1 -o {build}/package/library.o", {makes: "package/library.o", ..default});
+    package_check(check, "foreign library", "{sources}foreign_library.tower --library --jobs 1 -o {build}/package/foreign.o", {makes: "package/foreign.o", ..default});
+    package_check(check, "link", "{sources}link.tower --link {build}/package/library.o -o {build}/package/linked{exe}", {makes: "package/linked{exe}", ..default});
+    package_check(check, "foreign link", "{scaffolding}/tests/backend_foreign_calls.tower --link {build}/package/foreign.o -o {build}/package/foreign{exe}",
+        {makes: "package/foreign{exe}", ..default});
+    package_check(check, "program", "{sources}program.tower -o {build}/package/program{exe}", {makes: "package/program{exe}", ..default});
+    step(check, {name: "execution/package without Clang: linked program runs", run: "{build}/package/linked{exe}", prints: "42", ..default});
+    step(check, {name: "execution/package without Clang: foreign program runs", run: "{build}/package/foreign{exe}", prints: "42", ..default});
     foreach (var time in &times) {
         set(check, "time", time);
-        step(check, {name: "execution/{package}: program runs {time}", run: "{build}/{place}/program{exe}", prints: "42", ..default});
+        step(check, {name: "execution/package without Clang: program runs {time}", run: "{build}/package/program{exe}", prints: "42", ..default});
     }
 }
-fn package_check(check: Check*, name: u8*, words: u8*, environment: u8*, row: Step): void {
+fn package_check(check: Check*, name: u8*, words: u8*, row: Step): void {
     var title: TextBuilder = default; var line: TextBuilder = default;
     defer { title.dispose(); line.dispose(); }
-    title.text("execution/{package}: ").text(name);
+    title.text("execution/package without Clang: ").text(name);
     line.text("{tower} ").text(words);
     row.name = line_text(&title);
     row.run = line_text(&line);
-    if environment[0] != 0 { row.with = environment; row.reads = "{build}/without-clang"; }
+    row.with = "PATH={build}/without-clang";
+    row.reads = "{build}/without-clang";
     step(check, row);
 }
 // The folder {build}/without-clang. The compiler for Windows finds LLVM's library through PATH.

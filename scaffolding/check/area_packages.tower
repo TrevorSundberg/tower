@@ -36,13 +36,13 @@ fn starting_program(check: Check*, os: u8*, processor: u8*, triple: u8*): void {
     set(check, "apple-cpu", span_equal(processor, "arm64") ? "arm64" : "x86_64");
     set(check, "folder", "{build}/packages/{place}");
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {repo}/distribution/example/hello.tower --target {triple} --jobs 1 -o '{folder}/hello world{ending}' --depfile {folder}/hello.d").text(with_clang());
+    line.text("{tower} {repo}/distribution/example/hello.tower --target {triple} --jobs 1 -o '{folder}/hello world{ending}' --depfile {folder}/hello.d");
     if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
     step(check, {name: "packages/{place}/hello world", run: line_text(&line), reads: linux ? "{linux-libc}/{processor}" : null,
         makes: "'packages/{place}/hello world{ending}'", depfile: "{folder}/hello.d", ..default});
 
     line.clear();
-    line.text("{tower} {repo}/distribution/checks/process.tower --target {triple} --jobs 1 --link {build}/targets/{triple}-process.o -o {folder}/process{ending} --depfile {folder}/process.d").text(with_clang());
+    line.text("{tower} {repo}/distribution/checks/process.tower --target {triple} --jobs 1 --link {build}/targets/{triple}-process.o -o {folder}/process{ending} --depfile {folder}/process.d");
     if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
     if windows { line.text(" --link {build}/targets/bytes.lib"); }
     // Only a compiler on Windows can look into Windows' own libraries. Elsewhere it knows just the few
@@ -213,7 +213,7 @@ fn windows_drawing(check: Check*): void {
 fn drawing_program(check: Check*, name: u8*, options: u8*): void {
     set(check, "drawing", name);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {scaffolding}/tests/d3d12/{drawing}.tower --target {triple} --jobs 1").text(of_this_tree()).text(options).text(with_clang());
+    line.text("{tower} {scaffolding}/tests/d3d12/{drawing}.tower --target {triple} --jobs 1").text(of_this_tree()).text(options);
     line.text(" --link {d3d12}/d3d12.lib --link {d3d12}/dxgi.lib --link {d3d12}/d3dcompiler_47.lib --link {d3d12}/version.lib --link {d3d12}/ucrtbase.lib --link {build}/targets/kernel32.lib");
     line.text(" -o {d3d12}/{drawing}.exe --depfile {d3d12}/{drawing}.d");
     step(check, {name: "packages/d3d12/{drawing} (program)", run: line_text(&line), makes: "packages/d3d12/{drawing}.exe", depfile: "{d3d12}/{drawing}.d", ..default});
@@ -291,8 +291,7 @@ fn one_message(check: Check*, function_name: u8*, calls: u8*): void {
 // ---- The compiler ----
 
 // The compiler works wherever somebody puts it, also below a folder with a space in its name. On
-// Linux it can bring Clang and the files of the C library along. Then it needs nothing else. This
-// Clang has its libraries in the folder where the check has put it.
+// Linux it can bring the files of the C library along. It needs nothing else: no Clang either.
 fn moved_compiler(check: Check*): void {
     var linux = check.system == CheckSystem.Linux;
     set(check, "moved", "{build}/packages/moved compiler");
@@ -304,21 +303,17 @@ fn moved_compiler(check: Check*): void {
     makes.text("'{moved}/tower{exe}'");
     if check.system == CheckSystem.Windows { moved_file(&line, &makes, "lib/", "kernel32.lib"); }
     foreach (var name in &modules.paths) { moved_file(&line, &makes, "share/tower/", name); }
-    foreach (var &resource in &resources.entries) { moved_file(&line, &makes, "share/tower/", resource.file); }
+    foreach (var &resource in &resources.entries) { moved_file(&line, &makes, "share/tower/", resource.object); }
     step(check, {name: "packages/moved compiler", run: line_text(&line), makes: line_text(&makes), ..default});
     if linux {
-        step(check, {name: "packages/moved compiler/tools/clang", run: "{check} do link {clang} '{moved}/tools/clang'", makes: "'{moved}/tools/clang'", ..default});
         step(check, {name: "packages/moved compiler/share/tower/host-sysroot", run: "{check} do copy {linux-libc}/{own-processor} '{moved}/share/tower/host-sysroot'",
             makes: "'{moved}/share/tower/host-sysroot'", ..default});
     }
-    line.clear();
-    line.text("'{moved}/tower{exe}' {scaffolding}/examples/memory.tower -o {build}/packages/moved{exe} --depfile {build}/packages/moved.d");
-    if !linux { line.text(with_clang()); }
-    step(check, {name: "packages/moved compiler makes a program", run: line_text(&line), reads: "'{moved}'", with: linux ? "PATH=/dev/null LD_LIBRARY_PATH={llvm}/lib" : null,
+    // On Windows it finds LLVM's library through PATH.
+    var windows = check.system == CheckSystem.Windows;
+    step(check, {name: "packages/moved compiler makes a program", run: "'{moved}/tower{exe}' {scaffolding}/examples/memory.tower -o {build}/packages/moved{exe} --depfile {build}/packages/moved.d",
+        with: windows ? "PATH={build}/without-clang" : "PATH=/dev/null", reads: windows ? "'{moved}' {build}/without-clang" : "'{moved}'",
         makes: "packages/moved{exe}", depfile: "{build}/packages/moved.d", ..default});
-    // Whoever names Clang means the one in PATH, and not the one beside the compiler.
-    step(check, {name: "packages/moved compiler takes --cc clang from PATH", run: "'{moved}/tower{exe}' {scaffolding}/examples/memory.tower --cc clang -o memory{exe}",
-        with: "PATH={build}/without-clang", reads: "'{moved}' {build}/without-clang", status: 1, shows: "Cannot find tool: clang", ..default});
     step(check, {name: "packages/moved compiler uses its own files", silent: true, run: linux
         ? "{check} do lines {build}/packages/moved.d '+*/share/tower/foundation.tower*' '+*/share/tower/host-sysroot/lib/libc.so.6*'"
         : "{check} do lines {build}/packages/moved.d '+*/packages/moved*compiler/share/tower/foundation.tower*'", ..default});

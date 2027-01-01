@@ -115,24 +115,6 @@ fn driver_runtime_argument(args: DriverArguments*, root: u8*, target: u8*): void
     if resource != null { driver_argument(args, root, resource); }
 }
 
-fn driver_link_compile_arguments(link: DriverLink*, args: DriverArguments*): void {
-    driver_argument(args, "", link.cc);
-    driver_argument(args, "--target=", link.target);
-    driver_argument(args, "", "-O2");
-    driver_argument(args, "", "-ffreestanding");
-    driver_argument(args, "", "-fno-builtin");
-    driver_argument(args, "", "-c");
-    driver_runtime_argument(args, link.root, link.target);
-    driver_argument(args, "", "-o");
-    driver_argument(args, "", link.runtime.data);
-    if link.sysroot[0] != 0 {
-        driver_argument(args, "--sysroot=", link.sysroot);
-    }
-    driver_argument(args, "", "-mllvm");
-    driver_argument(args, "", "-disable-loop-idiom-all");
-    driver_argument(args, "", "-Wno-override-module");
-}
-
 extern fn strstr(text: u8*, part: u8*): u8*;
 
 // The runtime of an executable has the only main that can run. Linux and macOS would report a
@@ -142,37 +124,16 @@ fn driver_main_unused(target: u8*, name: u8*): u8* {
     return "An executable starts at its top-level statements, so this 'main' would never run. Rename it and call it from there, or compile with --library and link it yourself";
 }
 
+// The object with memory, output and the start of a program for this target, below the compiler's
+// resources. Null if there is none. See tools/guest_resource_plan.tower.
 fn driver_runtime_resource(target: u8*): u8* {
-    if driver_wasi_command(target) { return "/runtime-wasip1.ll"; }
-    if strstr(target, "wasm32") == target {
-        return "/runtime-wasm32.ll";
-    }
-    var arm = strstr(target, "aarch64") == target;
-    arm ||= strstr(target, "arm64") == target;
-    var x64 = strstr(target, "x86_64") == target;
-    var supported = arm;
-    if x64 {
-        supported = true;
-    }
-    if !supported {
-        return null;
-    }
-    if strstr(target, "windows") != null {
-        if arm {
-            return "/runtime-windows-arm64.ll";
-        }
-        return "/runtime-windows-x64.ll";
-    }
-    if strstr(target, "apple") != null {
-        if arm {
-            return "/runtime-macos-arm64.ll";
-        }
-        return "/runtime-macos-x64.ll";
-    }
-    if arm {
-        return "/runtime-host-linux-arm64.ll";
-    }
-    return "/runtime-host-linux-x64.ll";
+    if driver_wasi_command(target) { return "/targets/wasm32-unknown-wasi-runtime.o"; }
+    if strstr(target, "wasm32") == target { return "/targets/wasm32-unknown-unknown-runtime.o"; }
+    var arm = strstr(target, "aarch64") == target || strstr(target, "arm64") == target;
+    if !arm && strstr(target, "x86_64") != target { return null; }
+    if strstr(target, "windows") != null { return arm ? "/targets/aarch64-pc-windows-msvc-runtime.o" : "/targets/x86_64-pc-windows-msvc-runtime.o"; }
+    if strstr(target, "apple") != null { return arm ? "/targets/arm64-apple-macos11-runtime.o" : "/targets/x86_64-apple-macos11-runtime.o"; }
+    return arm ? "/targets/aarch64-unknown-linux-gnu-host-runtime.o" : "/targets/x86_64-unknown-linux-gnu-host-runtime.o";
 }
 
 fn driver_link_arguments(link: DriverLink*, args: DriverArguments*): void {
@@ -300,9 +261,7 @@ fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
         if !driver_link_generated_name(link, &link.program, "tower-input.o")
             || !driver_link_generated_name(link, &link.allowed, "tower-allowed.txt") { return false; }
     } else { if !driver_platform_temporary(&link.program) || !driver_platform_temporary(&link.allowed) { return false; } }
-    if !driver_platform_temporary(&link.runtime) {
-        return false;
-    }
+    if !driver_text(&link.runtime, link.root) || !driver_text(&link.runtime, runtime) || !host_text_terminate(&link.runtime) { return false; }
     if internal {
         if !backend_link_input_store(&link.generated, link.program.data, data, length) {
             driver_error("Cannot prepare linker bytes", ""); return false;
@@ -316,15 +275,6 @@ fn driver_link_prepare(link: DriverLink*, data: u8*, length: usize): bool {
 
 fn driver_link_finish(link: DriverLink*): i32 {
     var internal = driver_link_uses_tower(link);
-    var compile: DriverArguments;
-    driver_arguments_init(&compile);
-    driver_link_compile_arguments(link, &compile);
-    var result = driver_command(&compile);
-    driver_arguments_dispose(&compile);
-    if result != 0 {
-        return result;
-    }
-    driver_timing_mark(link.timing, link.timings, "runtimeCompile");
     if link.wasm && !internal {
         if !driver_write_file(link.allowed.data, link.imports.data, link.imports.length) {
             driver_error("Cannot write linker import list", "");
@@ -334,7 +284,7 @@ fn driver_link_finish(link: DriverLink*): i32 {
     var args: DriverArguments;
     driver_arguments_init(&args);
     driver_link_arguments(link, &args);
-    result = internal ? driver_link_bytes(link, &args) : driver_command(&args);
+    var result = internal ? driver_link_bytes(link, &args) : driver_command(&args);
     driver_arguments_dispose(&args);
     driver_timing_mark(link.timing, link.timings, "link");
     return result;
@@ -352,8 +302,11 @@ fn driver_link_bytes(link: DriverLink*, args: DriverArguments*): i32 {
         backend_link_inputs_release(&backend.generated); vector_dispose(&backend.generated);
         vector_dispose(&backend.output); vector_dispose(&backend.error);
     }
-    var ok = (!link.wasm || backend_link_input_store(&backend.generated, link.allowed.data, link.imports.data, link.imports.length))
-        && driver_link_file(&backend, &views, link.runtime.data);
+    var ok = !link.wasm || backend_link_input_store(&backend.generated, link.allowed.data, link.imports.data, link.imports.length);
+    if ok {
+        ok = driver_link_file(&backend, &views, link.runtime.data);
+        if !ok { driver_error("Cannot read the runtime for this target: ", link.runtime.data); }
+    }
     foreach (var name in &link.inputs.values) {
         if !ok { break; }
         ok = driver_link_file(&backend, &views, name);
@@ -391,7 +344,7 @@ export fn driver_link_close(link: DriverLink*): void {
     }
     if driver_link_uses_tower(link) { bytes_dispose(&link.program); bytes_dispose(&link.allowed); }
     else { driver_temporary_dispose(&link.program); driver_temporary_dispose(&link.allowed); }
-    driver_temporary_dispose(&link.runtime);
+    bytes_dispose(&link.runtime);
     backend_link_inputs_release(&link.generated); vector_dispose(&link.generated);
     bytes_dispose(&link.imports);
     driver_arguments_dispose(&link.exports);

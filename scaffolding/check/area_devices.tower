@@ -53,7 +53,7 @@ fn platform_program(check: Check*, name: u8*, source: u8*, targets: u8*): void {
 fn linked_program(check: Check*, name: u8*, source: u8*, targets: u8*, library: u8*): void {
     set(check, "platform", name); set(check, "source", source); set(check, "targets", targets);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("{tower} {scaffolding}/{source} --target {triple} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --cc {clang}");
+    line.text("{tower} {scaffolding}/{source} --target {triple} --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
     if targets[0] != 0 { line.text(" --providers {scaffolding}/{targets}"); }
     if check.system == CheckSystem.Windows { line.text(" --link {windows}/System32/user32.dll"); }
     if library[0] != 0 { line.text(" --link ").text(library); }

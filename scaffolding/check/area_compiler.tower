@@ -268,6 +268,12 @@ fn language_runtimes(check: Check*): void {
         line.clear();
         foreach (var word in &words) { if word != null { line.text(word).text(" "); } }
         step(check, {name: "compiler/{runtime}", run: line_text(&line), makes: "compiler/share/tower/{runtime}", ..default});
+        set(check, "runtime-object", resource.object);
+        words.length = 0;
+        if !guest_object_command(resource, "{clang}", "{build}/compiler/share/tower/{runtime}", "{build}/compiler/share/tower/{runtime-object}", &words) { no_memory(); }
+        line.clear();
+        foreach (var word in &words) { if word != null { line.text(word).text(" "); } }
+        step(check, {name: "compiler/{runtime-object}", run: line_text(&line), makes: "compiler/share/tower/{runtime-object}", ..default});
     }
 }
 

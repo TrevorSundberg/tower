@@ -353,7 +353,7 @@ fn bootstrap_publish(input: BootstrapInputs*, files: vector(BootstrapFile*)*, ma
     defer { if !published { bootstrap_stage_dispose(stage.data, files); } }
     if !tool_join(&root, stage.data, "linux-x64") { return false; }
     foreach (var file in files) {
-        var executable = strcmp(file.name.data, "tower") == 0 || strcmp(file.name.data, "tools/clang") == 0;
+        var executable = strcmp(file.name.data, "tower") == 0;
         var mode = executable ? BootstrapExecutableMode : BootstrapRegularMode;
         if !bytes_append(&checksums, &file.digest[0], BootstrapHexBytes) || !bootstrap_text(&checksums, "  ")
             || !bootstrap_text(&checksums, file.name.data) || !bootstrap_text(&checksums, "\n")

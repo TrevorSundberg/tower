@@ -143,7 +143,6 @@ fn driver_prepare_browser(options: DriverOptions*): bool {
         driver_error("--target browser requires one executable Tower source without --unit, --library, test or interpreter options", "");
         return false;
     }
-    // --cc still selects the compiler for the bundled runtime IR.
     if options.link_count != 0 || options.sysroot[0] != 0
         || (options.linker[0] != 0 && !driver_same(options.linker, "tower-wasm-ld")) {
         driver_error("--target browser uses the built-in Wasm linker without --link, --sysroot or a custom --linker", "");

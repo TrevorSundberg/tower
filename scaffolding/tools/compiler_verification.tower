@@ -13,7 +13,7 @@ import .host.driver_files;
 
 // Linux x64 development tooling. GNU env/timeout are existing platform process
 // capabilities, outside the compiler's restricted PATH. No shell is invoked.
-enum VerificationMode: i32 { Restricted, Development, ExpectMissingClang, OfflineDebian12 }
+enum VerificationMode: i32 { Restricted, Development, OfflineDebian12 }
 enum VerificationExit: i32 { Success = 0, Failure = 1, Usage = 2 }
 struct VerificationTime { seconds: i64; nanoseconds: i64; }
 struct Verification {
@@ -271,10 +271,6 @@ fn verification_checks(v: Verification*, mode: VerificationMode, compiler_direct
     if !verification_record(v, "object_sha256", baseline.data)
         || !verification_run(v, "library", null, "library.tower", "--library", "-o", "library.o", null, success, null, null)
         || !verification_run(v, "foreign_library", null, "foreign_library.tower", "--library", "-o", "foreign.o", null, success, null, null) { return false; }
-    if mode == VerificationMode.ExpectMissingClang {
-        return verification_run(v, "link", null, "link.tower", "--link", "library.o", "-o", "linked", failure, null, "Cannot find tool: clang")
-            && verification_record(v, "result", "expected missing clang; restricted release verification has NOT passed");
-    }
     if !verification_run(v, "link", null, "link.tower", "--link", "library.o", "-o", "linked", success, null, null)
         || !verification_run(v, "linked_execution", "./linked", null, null, null, null, null, success, "42\n", null)
         // The existing quoted-name caller independently consumes the imported
@@ -331,8 +327,7 @@ fn verification_execute(compiler_input: u8*, fixture_input: u8*, output: u8*, mo
     }
     if !host_text_terminate(&path) { return failure; }
     var profile = mode == VerificationMode.OfflineDebian12 ? "debian" :
-        (mode == VerificationMode.Development ? "development" :
-        (mode == VerificationMode.ExpectMissingClang ? "missing-clang" : "restricted"));
+        (mode == VerificationMode.Development ? "development" : "restricted");
     var v: Verification = { compiler: compiler, directory: directory, path: path.data, profile: profile, ..default };
     defer bytes_dispose(&v.summary);
     var ok = verification_hash(compiler, &digest) && verification_record(&v, "compiler_sha256", digest.data)
@@ -350,9 +345,7 @@ fn verification_execute(compiler_input: u8*, fixture_input: u8*, output: u8*, mo
     if !ok { verification_record(&v, "result", "FAILED"); }
     ok = verification_save(&v) && ok;
     puts(directory);
-    if ok && mode == VerificationMode.ExpectMissingClang {
-        puts("Expected missing Clang confirmed; restricted release verification has NOT passed.");
-    } else { puts(ok ? "Compiler host checks passed; see checks.txt and command logs." : "Compiler verification failed; see checks.txt and command logs."); }
+    puts(ok ? "Compiler host checks passed; see checks.txt and command logs." : "Compiler verification failed; see checks.txt and command logs.");
     return ok ? convert(i32, VerificationExit.Success) : failure;
 }
 
@@ -371,7 +364,7 @@ fn verification_development_package(compiler: u8*, fixtures: u8*, output: u8*): 
         || !tool_join(&restricted, reports.data, "restricted") { return failure; }
     var status = verification_execute(compiler, fixtures, development.data, VerificationMode.Development);
     if status != convert(i32, VerificationExit.Success) { return status; }
-    return verification_execute(compiler, fixtures, restricted.data, VerificationMode.ExpectMissingClang);
+    return verification_execute(compiler, fixtures, restricted.data, VerificationMode.Restricted);
 }
 
 fn verification_main(argc: i32, argv: u8**): i32 {
@@ -385,7 +378,7 @@ fn verification_main(argc: i32, argv: u8**): i32 {
         return verification_development_package(argv[2], argv[3], argv[4]);
     }
     if argc != required_count && argc != optional_count {
-        puts("Usage: verify_compiler COMPILER FIXTURE_DIRECTORY NEW_OUTPUT_DIRECTORY [restricted|development|expect_missing_clang|offline_debian12]");
+        puts("Usage: verify_compiler COMPILER FIXTURE_DIRECTORY NEW_OUTPUT_DIRECTORY [restricted|development|offline_debian12]");
         return usage;
     }
     var mode = VerificationMode.Restricted;
@@ -393,7 +386,6 @@ fn verification_main(argc: i32, argv: u8**): i32 {
         if strcmp(argv[4], "restricted") == 0 { return verification_execute(argv[1], argv[2], argv[3], mode); }
         if strcmp(argv[4], "offline_debian12") == 0 { mode = VerificationMode.OfflineDebian12; }
         if strcmp(argv[4], "development") == 0 { mode = VerificationMode.Development; }
-        if strcmp(argv[4], "expect_missing_clang") == 0 { mode = VerificationMode.ExpectMissingClang; }
         if mode == VerificationMode.Restricted { return usage; }
     }
     return verification_execute(argv[1], argv[2], argv[3], mode);

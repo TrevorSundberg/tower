@@ -23,7 +23,7 @@ tower-driver-tests --linking: a native archive with an exported callback	linkers
 tower-driver-tests --linking: a WebAssembly archive with the built-in linker, twice the same bytes	linkers/a file called tower-input.o is linked	linked once from linkers/wasm32/foreign.a and once from a copy of it called tower-input.o
 tower-driver-tests --linking: WASI commands with the packaged library	linkers/wasm32/memory runs	and linkers/wasm32/files.wasm
 tower-driver-tests --linking: an object linked with Clang and our runtime by hand	linkers/linux-x64-lld/memory runs	linked by LLD, for five systems
-tower-driver-tests --linking: memory.tower with a moved compiler, its own Clang and its own system files, and interpreted	packages/moved compiler makes a program	Clang and the system files on Linux. linkers/here/memory is interpreted
+tower-driver-tests --linking: memory.tower with a moved compiler, its own Clang and its own system files, and interpreted	packages/moved compiler makes a program	The system files on Linux. No link starts Clang any more. linkers/here/memory is interpreted
 tower-driver-tests --linking: storage.tower, compiled and interpreted	linkers/here/storage runs
 tower-driver-tests --linking: llvm_c.tower with the LLVM library	linkers/here/llvm runs
 tower-driver-tests --linking: platform.tower, compiled and interpreted	linkers/here/platform runs

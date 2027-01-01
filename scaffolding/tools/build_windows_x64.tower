@@ -131,13 +131,16 @@ fn copy_member(root: u8*, destination: u8*, name: u8*): bool {
 
 fn install_guest_resource(b: Build*, resource: GuestResource*, directory: u8*): bool {
     var output: ByteBuffer = default; defer bytes_dispose(&output);
+    var object: ByteBuffer = default; defer bytes_dispose(&object);
     var command: vector(u8*) = default; defer vector_dispose(&command);
-    if !join(&output, directory, resource.file) { return false; }
+    var clang: vector(u8*) = default; defer vector_dispose(&clang);
+    if !join(&output, directory, resource.file) || !join(&object, directory, resource.object) || !output_parents(object.data) { return false; }
     var target = *b;
     target.target = resource.target;
     if compile(&target, resource.source, "guest-unbound.ll", "llvm", false) != 0 { return false; }
     var end: u8*[1] = {null};
-    return guest_resource_command(resource, "./runtime_bind.exe", output.data, &command) && run(command.data, &end[0]);
+    return guest_resource_command(resource, "./runtime_bind.exe", output.data, &command) && run(command.data, &end[0])
+        && guest_object_command(resource, b.clang, output.data, object.data, &clang) && run(clang.data, &end[0]);
 }
 
 // The UCRT bootstrap link needs kernel32.lib before prepare builds its tools.
