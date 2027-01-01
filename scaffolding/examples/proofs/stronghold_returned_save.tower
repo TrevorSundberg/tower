@@ -1,0 +1,23 @@
+import foundation_syntax;
+
+var i32: type = integer_type(32, 1);
+var void: type = empty_type();
+
+fn borrow_pages(count: i32*): i32* {
+    var copy: i32* = count;
+    return copy;
+}
+
+fn show_pages(pages: i32): void {
+    var original: i32* = &pages;
+    var loan: i32* = borrow_pages(original);
+    // Save the number before writing. Even putting the same number
+    // back ends permission to read through the old loan.
+    var saved: i32 = *loan;
+    *original = pages;
+    *original = 2147483647;
+    *original = 0;
+    print(saved);
+}
+
+show_pages(320);

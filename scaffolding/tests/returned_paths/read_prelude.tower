@@ -1,0 +1,61 @@
+// Shared proof module through the definition of Many.whole.
+import tower;
+import output;
+import machine_rules;
+import prefix_rules;
+import reflection_rules;
+import static_rules;
+import read_identity;
+import read_access;
+import read_grant;
+import read_entry;
+import read_root;
+import read_retire;
+import read_layout;
+import read_helper;
+import read_caller;
+import read_destination;
+import read_result;
+import read_fallthrough;
+import read_saved;
+import read_saved_result;
+
+// The caller can add the copy rules before closing the Many namespace.
+fn open_read_trace(): void {
+    line("import Proof");
+    return_machine_rules(false);
+    line("end ReturnFlow.Machine");
+    return_prefix_rules();
+    line("end Returned.Prefix");
+    return_reflection_rules();
+    line("end ReturnFlow.Reflection");
+    return_static_rules();
+    line("end Returned.Static");
+    read_identity();
+    read_access();
+    read_grant();
+    read_entry();
+    read_root();
+    read_retire();
+    read_layout();
+    read_helper();
+    read_caller();
+    read_destination();
+    read_result();
+    read_fallthrough();
+    read_saved();
+    read_saved_result();
+    line("namespace Returned.Static.Immediate.Named.Many");
+    line("open Grant Entry.Placement Entry.Placement.Forward Entry Combine Returned.Identity Returned.Prefix ReturnFlow.Reflection");
+    line("set_option backward.match.sparseCases false");
+    line("set_option maxHeartbeats 7000000");
+    line("set_option maxRecDepth 30000");
+    line("");
+    line("-- The shape, operands and storage are fixed before choosing a replacement word.");
+    line("-- Samples include the reads and output. The full modeled trace includes cleanup.");
+    line("def whole {p : Code} {w : Nat} (l : Locals (site p w)) (h : Plan (helper p)) (y : Nat)");
+    line("    (c : Course) : List Mark :=");
+    line("  Bound.before .direct l h y c.world.next ++");
+    line("    (Bound.beyond c ++ Bound.ending p w .direct c.world.next Value.unit.bits)");
+    line("");
+}

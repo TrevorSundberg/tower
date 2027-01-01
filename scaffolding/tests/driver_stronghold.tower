@@ -779,6 +779,11 @@ fn profile_return_refusals(compiler: u8*, helpers: u8*, program: u8*): void {
     var after = "var p=forward(&n);var old=*p;n=8;";
     profile_return_edit(&cases, "early.tower", "fn after(", after, "var p=forward(&n);n=8;var old=*p;", changed);
     profile_return_edit(&cases, "same_value.tower", "fn after(", after, "var p=forward(&n);n=21;var old=*p;", changed);
+    // Move only the load past the self-assignment. Both orders would print 73.
+    profile_return_edit(&cases, "late_saved_chain.tower", "fn print_saved_chain(",
+        "var saved=*loan;*original=n;", "*original=n;var saved=*loan;",
+        "Stronghold found a variable changed before the last use of this returned address. Finish reading before writing or borrow the updated variable again.");
+    driver_test_read("driver stdout.txt", "", true);
     profile_return_edit(&cases, "alias.tower", "fn bump(", "var old=*p;increment(alias);", "*alias=8;var old=*p;", changed);
     profile_return_edit(&cases, "update.tower", "fn bump(", "var old=*p;increment(alias);", "increment(alias);var old=*p;", changed);
     profile_return_edit(&cases, "between.tower", "fn again(", "var b=*q;return a+b;", "n=8;var b=*q;return a+b;", changed);
@@ -876,12 +881,16 @@ fn profile_local_values(compiler: u8*): void {
         && driver_text(&source, "fn later_break(n:i32):i32 {var p=forward(&n);var old=*p;loop {if n==8 {break;}n=8;continue;} return old;} print(later_break(21));\n")
         && driver_text(&source, "fn literals(n:i32):i32 {var p=forward(&n);if false {reset(&n);} var fee=0;if true {fee=1;} else {n=8;} return *p+fee;} print(literals(21));\n")
         && driver_text(&source, "fn leave_once(n:i32):i32 {var p=forward(&n);var old=0;loop {old=*p;n=8;if true {break;} else {continue;}} return old+n;} print(leave_once(21));\n")
+        // Match the two-local returned-read example with an explicit return.
+        && driver_text(&source, "fn print_chain(n:i32):void {var copy=*forward(&n);var second=copy;print(second);return;} print_chain(320);\n")
+        // The saved value crosses two owner writes. The final copy prints 73 while n holds 0.
+        && driver_text(&source, "fn print_saved_chain(n:i32):void {var original=&n;var loan=forward(original);var saved=*loan;*original=n;var first=saved;*original=0;var second=first;print(second);return;} print_saved_chain(73);\n")
         && host_text_terminate(&source), "Prepare Stronghold local values");
     driver_units_fixture("locals.tower", source.data);
     profile_build(compiler, "locals.tower", "1", false, "ordinary.foundation", null);
     profile_build(compiler, "locals.tower", "4", true, "locals.foundation", null);
     driver_test_same_file("ordinary.foundation", "locals.foundation");
-    var wanted = "42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n21\n29\n13\n29\n21\n21\n29\n43\n29\n13\n42\n42\n50\n50\n92\n29\n22\n8\n42\n8\n42\n42\n29\n50\n8\n21\n29\n21\n22\n29\n";
+    var wanted = "42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n42\n21\n29\n13\n29\n21\n21\n29\n43\n29\n13\n42\n42\n50\n50\n92\n29\n22\n8\n42\n8\n42\n42\n29\n50\n8\n21\n29\n21\n22\n29\n320\n73\n";
     profile_output(compiler, "locals.tower", "--interpret", null, wanted);
     dependent_output(compiler, "locals.tower", wanted);
     profile_output(compiler, "locals.foundation", "--interpret", null, wanted);

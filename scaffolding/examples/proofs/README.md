@@ -36,10 +36,11 @@ cmake -S . -B build/proofs -G Ninja -DTOWER_PARSER_ONLY=ON \
 cmake --build build/proofs --target tower-prove --parallel 4
 ```
 
-Building `tower-prove` also builds both checkers and the `tower-returned-read`
-proof generator. No earlier proof run is required. In the same shell,
-give the source file and exported name. For a [top-level heap program](#verify-a-top-level-heap-program),
-put `--infer-heap` in place of the name.
+Building `tower-prove` also builds both checkers and the proof generators
+`tower-returned-read` and `tower-returned-save`. No earlier proof run is
+required. In the same shell, give the source file and exported name.
+For a [top-level heap program](#verify-a-top-level-heap-program), put
+`--infer-heap` in place of the name.
 
 ```bash
 build/proofs/tower-prove scaffolding/examples/proofs/stronghold_access/readback.tower \
@@ -62,8 +63,9 @@ and the agreement between those forms. Look for the recorded answers under
 
 If you move the tools, use `--root` for the checkout’s `scaffolding`
 directory and `--out` for an existing writable directory. Set `--tools`
-to the directory containing `tower-proof-check`, `tower-check-lean` and,
-for `--returned-read`, `tower-returned-read`.
+to the directory containing `tower-proof-check` and `tower-check-lean`.
+Include `tower-returned-read` for `--returned-read` and
+`tower-returned-save` for `--returned-save`.
 
 For `readback`, the recorded run prints **13, 13, 29**. The [guard](stronghold_access/can_transfer.tower)
 skips an out-of-range index on the first call and a self-copy on the
@@ -901,6 +903,91 @@ those steps to the recorded observations for the supplied call.
 The proof trusts the compiler's projection and observations, the
 Foundation model and the proof kernels. It leaves source spellings,
 signed text formatting and native code generation outside the claim.
+
+### Keep a page count after changing it
+
+In [the saved page count](stronghold_returned_save.tower), the
+caller wants to print the original count after setting `pages` to zero.
+`borrow_pages` returns the address of `pages`. Reading `*loan` copies the
+number at that address into a separate local, `saved`.
+
+```tower
+fn show_pages(pages: i32): void {
+    var original: i32* = &pages;
+    var loan: i32* = borrow_pages(original);
+    var saved: i32 = *loan;
+    *original = pages;
+    *original = 2147483647;
+    *original = 0;
+    print(saved);
+}
+
+show_pages(320);
+```
+
+The first write puts 320 back where it came from. Even this write
+revokes permission to read through `loan`. The pointer still holds the
+address of `pages`. The next two writes set `pages` to 2147483647 and
+then to 0. The caller prints **320** from `saved`.
+
+Run the [first setup block](#check-an-array-program-with-one-command)
+to build the proof tools, including `tower-returned-save`. In the same
+Bash shell, run this command from the repository root. Give the
+example file and omit the export name. The file uses Foundation syntax
+so the proof can follow the load directly into `saved`.
+The Playground runs ordinary Tower. Use the command below to check
+the loan and replay the proof.
+
+```bash
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_returned_save.tower \
+  --returned-save --lean-bin "$LEAN_BIN"
+```
+
+Wait for “Both kernels verified the saved read across owner writes for
+every 32-bit input word on 32-bit and 64-bit layouts.” Open the directory
+under “Proof evidence”. The four `def printed` lines in `Proof.lean` each
+contain `[320,]`. They record the supplied call in source and reloaded
+Foundation, each with 32-bit and 64-bit pointers. In `Save.log`, check
+that `Returned.Static.Loans.Series.checkedSave` depends on no axioms.
+Look for “Lean default kernel accepts the solution” in `Proof.kernel.log`.
+Tower’s `Proof.1.log` and `Proof.4.log` should report identical results
+with one and four workers.
+
+**Try moving the read.** Move `var saved: i32 = *loan;` just below
+`*original = pages;` and run the command again. Stronghold stops before
+the proof and reports “Finish reading before writing or borrow the
+updated variable again.” Move the read back to keep the original count.
+
+**Which number did you print?** Remove the two writes of 2147483647
+and 0. Leave the first write in place and check again. This still
+passes. Now change only `print(saved);` to `print(pages);`. The profile
+allows it and the result is still 320. Expect `Proof incomplete.` and
+look in `Save.log`. The proof requires the print to read the saved local.
+
+Restore `print(saved);` and remove the last remaining write. This also
+passes the profile and fails the proof. For an example without writes,
+try [the borrowed read](#prove-a-borrowed-read-for-every-page-count).
+
+Keep the two functions and one top-level call with an `i32` literal.
+After saving the number, write through `original` one or more times
+in a row, using the current `pages` or a 32-bit integer literal.
+Print `saved` once, then end the function or add a bare `return;`.
+The [model](../../tests/returned_paths/observe.tower) allows at most
+19,996 consecutive writes. The compiler must also finish recording
+the supplied call within its own step limit.
+
+Only the supplied call has observations. For every 32-bit replacement
+of its argument, [`checkedSave`](../../tests/returned_paths/claim.tower)
+in `Save.lean` proves that the modeled caller prints the original word
+once and releases its stack slots. The proof checks the saved number
+[before the first write and after each write](../../tests/returned_paths/boundary.tower).
+It stays readable and keeps its original value. The old loan permits
+a read only before the first write.
+
+The proof relies on the compiler's translation to the model, its
+recorded observations, the Foundation operation meanings and the proof
+kernels. General profile admission, output formatting, the runtime and
+native code generation remain outside the claim.
 
 ### Check every price in the sale model
 

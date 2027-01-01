@@ -372,6 +372,10 @@ fn request_boundary(argc: i32, argv: u8**): i32 {
 }
 
 fn batch_requests(): bool {
+    var save: u8*[6] = {"prove", "input.foundation", "--returned-save", "--also", "b", "f"};
+    var single: vector(ProofRequest) = default; defer vector_dispose(&single);
+    if batch_options(3, &save[0], &single) != 3 || single.length != 1
+        || single.data[0].mode != ProofMode.ReturnedSave || request_boundary(6, &save[0]) >= 0 { return false; }
     var args: u8*[12] = {"prove", "a", "a", "--active-entry", "--also", "b", "b",
         "--also", "c", "c", "--root", "root"};
     if request_boundary(12, &args[0]) != 10 || request_boundary(7, &args[0]) != 7
