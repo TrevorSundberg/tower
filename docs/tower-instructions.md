@@ -131,6 +131,26 @@ So each function can be one job, and no locks are needed. The coordinator puts t
 
 What a pass wants to know besides, such as how often a value is used or which row must have run before another, it keeps in arrays of its own, by row number.
 
+## Who owns the rows
+
+The rows of a function belong to its entity. A component, `CompilerRows`, holds the finished block, and the root of the program has the rows of the program's own code. A function from outside has none, and neither has one that nothing refers to. There is one set for each function: better rows take the place of the ones before.
+
+| Who | What he does with them |
+|---|---|
+| The coordinator of a build | He alone puts rows on an entity or exchanges them: after the workers have joined, in the order of the program, and while nobody has a view of the world open |
+| `operation_program` | Makes the rows of level 0. Each worker writes one function after the other into memory of its own |
+| The optimizer | Reads finished functions and writes new ones, which the coordinator exchanges |
+| Bytecode, WebAssembly, machine code, shaders | Read them. `operation_rows(function)` returns a `Body*`, or null |
+| The world | Frees the block when the entity goes |
+
+A reader opens a view of the world before his workers start, and closes it when they have joined. Until then nobody can exchange or free rows. A `Body` has the same address for as long as its entity lives. So a list that has the functions in their order, such as `OpProgram.functions`, keeps that address and never looks for the component. A list can also keep its rows to itself. The tests do that, because they make the rows of one program several times and compare them.
+
+**The first reader is the bytecode of level 0.** With `--backend tower --no-optimize`, the driver makes the rows of the whole program and opens the view. `bytecode_program` then writes the bytecode of the same functions in the same order, and nothing runs in between. The rows stay. They take 24 bytes for an operation, the checked program beside them takes 590, and a build of level 2 in the background starts from them.
+
+**After an edit**, every compile makes a new checked program today. Its functions are new entities, and the old ones take their rows with them. So rows are never out of date, and nobody has to ask. Once the checker keeps functions that didn't change, the rule is this: rows depend on their own checked function and on everything that their column `symbols` names. Those are the functions that they call or have taken in, types and variables. If one of them gets another entity, size or signature, the coordinator drops the rows. One look at that column of every function finds them all.
+
+What somebody has made from rows can be kept over an edit by their digest. The digest leaves out the symbols, which are addresses, so equal rows can call other functions than before. Whoever takes over an old result binds it to the symbols of the new rows, entry by entry.
+
 ## The operations
 
 `scaffolding/compiler/operation_types.tower` defines each operation once. The checker, optimizer, interpreters, writers, disassembler and this table take it from there. The names are those of the rows. The texts are how Foundation writes them.
@@ -319,6 +339,7 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | The operations and their test | `compiler/operation_types.tower` | wasm | done |
 | Columns of a function, how they are written and packed | `compiler/operation_body.tower`, and in `library` `bit_set`, `hash_index` and `ordered_copies` | workers | done |
 | Order of blocks, what every way goes through, loops | `library/flow_graph.tower` | workers | done |
+| The component that holds the rows, [Who owns the rows](#who-owns-the-rows) | `compiler/operation_rows.tower` | workers | the code comes after the next batch |
 | How often and how long a value is used | `compiler/operation_uses.tower` | temporal | done |
 | Checker of rows, and random functions for the tests | `compiler/operation_check.tower`, `tests/operation_random.tower` | proofs | done |
 | Checked program to rows | `compiler/operation_build.tower`, and `operation_program.tower` for a whole program and many threads | wasm | done for everything that programs can say today. The new forms follow with the grammar |
