@@ -319,6 +319,7 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | Bytecode of level 0 from rows | | temporal | being written |
 | Rows that a graphics card can run, [Rows for graphics cards](shader-rows.md) | `backend/device_fit.tower` | threads | being written |
 | SPIR-V from rows | `backend/spirv_writer.tower` | threads | after that. Its table of instructions and its validator are done |
+| WebAssembly from rows, [the design](webassembly-rows.md) | `backend/wasm_places.tower`, `wasm_code.tower`, `wasm_rules.tower`, `wasm_object_write.tower` | wasm | designed |
 | Labels to blocks | | site | a draft of wasm has passed 2,000 random functions, 602 of them with loops that have several entries |
 | The new forms in Foundation | `foundation_syntax.tower` and the checker | wasm | after the tables of the language are saved on disk |
 | Printing and reading back | | proofs | |
