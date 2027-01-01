@@ -122,4 +122,5 @@ The first compilers for these systems come from `bootstrap/first.txt`, as on eve
 that are published as pre-releases, `first-REVISION`. A normal one would become the newest release, and the installers
 would take it.
 
-Exists: the workflow. It has not run yet, because the first pre-release is still missing.
+Exists: the workflow. It has run on Windows for Arm with the compiler of the repository. The other systems wait for the
+first pre-release.
