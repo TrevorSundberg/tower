@@ -59,11 +59,7 @@ fn flex_js_copy_style(target: FlexJsStyle*, source: FlexJsStyle*, storage: FlexS
 
 fn flex_js_store_length(target: FlexJsStyle*, slot: usize, value: FlexLength): FlexLength {
     if value.unit != FlexUnit.Points && value.unit != FlexUnit.Percent { return value; }
-    var mask = convert(u64, 1) << convert(u32, slot);
-    if (target.floating & mask) != 0 { return value; }
-    var n = value.value;
-    if n < -2047 || n > 2047 || convert(f32, convert(i32, n)) != n { target.floating |= mask; }
-    else if n == 0 { value.value = 0; }
+    value.value = flex_stored_number(&target.floating, slot, 0, value.value);
     return value;
 }
 
@@ -261,7 +257,7 @@ fn flex_js_set_edge(host: FlexJsHost*, target: FlexJsStyle*, key: FlexEdgeProper
 }
 
 fn flex_js_edge_offset(property: usize): usize {
-    return convert(usize, FlexDimension.Basis) + 1 + (convert(usize, FlexEdge.All) + 1) * property;
+    return flex_edge_offset(property);
 }
 
 fn flex_js_gap(target: FlexJsStyle*, gutter: FlexJsGutter): FlexLength {
@@ -272,7 +268,7 @@ fn flex_js_set_gap(host: FlexJsHost*, target: FlexJsStyle*, gutter: FlexJsGutter
     var value: FlexLength;
     if !flex_js_length(host, "setGap", input, false, false, &value) { return false; }
     var index = convert(usize, gutter);
-    var offset = flex_js_edge_offset(convert(usize, FlexEdgeProperty.Inset) + 1);
+    var offset = flex_gap_offset();
     value = flex_js_store_length(target, offset + index, value);
     flex_set_gap(target.tree, target.id, convert(FlexGutter, index), value);
     return true;

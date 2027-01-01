@@ -38,6 +38,7 @@ tower-driver-tests --target-packs: Windows x64 runs memory.tower under Wine	link
 tower-driver-tests --target-packs: Windows x64 runs collections.tower under Wine	linkers/windows-x64-lld/collections.exe runs without Windows
 tower-driver-tests --target-packs: Linux arm64 runs memory.tower under QEMU	linkers/linux-arm64-lld/memory runs
 tower-driver-tests --target-packs: Linux arm64 runs collections.tower under QEMU	linkers/linux-arm64-lld/collections runs
+tower-driver-tests --windows-linking: distribution/checks/windows.tower without --link, under Wine	linkers/windows-x64/event.exe runs without Windows
 tower-driver-tests --windows-linking: linking.tower with a library of its own, under Wine	linkers/windows-x64/foreign.exe runs without Windows
 tower-driver-tests --windows-linking: memory.tower under Wine	linkers/windows-x64/memory.exe runs without Windows
 package_targets: the packs for Linux, Windows and macOS	linkers/macos-arm64-lld/memory	the steps targets/... make the same files, and the compiler makes them by itself when it links

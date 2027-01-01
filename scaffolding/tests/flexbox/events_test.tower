@@ -891,6 +891,56 @@ test() {
     assert(r.nodes[1].layout.size.height == 100);
 }
 
+// The declared width or height sets the other axis before the cap
+// limits the anchor. Neither box needs a measurement visit.
+test() {
+    var r: EventRun = default;
+    for (var axis = 0; axis < 2; axis++) {
+        var tree = event_tree(&r);
+        flex_add(tree, 0);
+        var child = flex_edit(tree, flex_add(tree, 1));
+        child.position = FlexPosition.Absolute;
+        child.ratio = 2;
+        if axis == 0 { child.width = flex_points(100); child.max_width = flex_points(60); }
+        else { child.height = flex_points(100); child.max_height = flex_points(60); }
+        var stats = event_layout(&r, 300, 200);
+        var box = &r.nodes[1].layout;
+        assert(stats.measures == 0 && stats.layouts == 2);
+        assert(box.size.width == (axis == 0 ? 60 : 200) && box.size.height == (axis == 0 ? 50 : 60));
+        assert(box.raw.width == box.size.width && box.raw.height == box.size.height);
+        assert(event_layout(&r, 300, 200).cached_layouts == 1);
+    }
+}
+
+// An empty grid still measures its tracks. A new wrapping width
+// changes that measurement request but leaves the exact layout intact.
+test() {
+    var r: EventRun = default;
+    var tree = event_tree(&r);
+    flex_add(tree, 0);
+    var col: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 20 }, ..default };
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 10 }, ..default };
+    var tracks: FlexGrid = default;
+    tracks.columns.tracks = { data: &col, count: 1 };
+    tracks.rows.tracks = { data: &row, count: 1 };
+    var child = flex_edit(tree, flex_add(tree, 1));
+    child.position = FlexPosition.Absolute;
+    child.display_grid = true;
+    child.grid = &tracks;
+    for (var pass = 0; pass < 2; pass++) {
+        r.log.count = 0;
+        var stats = event_layout(&r, pass == 0 ? 300 : 301, 200);
+        assert(r.nodes[1].layout.size.width == 20 && r.nodes[1].layout.size.height == 10);
+        assert(stats.measures == 1 && stats.max_cache == 2);
+        assert(stats.layouts == (pass == 0 ? 2 : 1) && stats.cached_layouts == (pass == 0 ? 0 : 1));
+        expect_flex(&r.log, 1, 2, FlexEventKind.Visit);
+        expect_flex(&r.log, 2, 2, FlexEventKind.Visit);
+        assert(r.log.entries[1].visit == FlexVisit.Measure);
+        assert(r.log.entries[2].visit == (pass == 0 ? FlexVisit.Layout : FlexVisit.CachedLayout));
+        if pass == 0 { assert(event_layout(&r, 300, 200).cached_layouts == 1); }
+    }
+}
+
 // Only a column offers a wrapping width. An auto-sized absolute
 // child measures before its exact layout, regardless of scrolling.
 fn event_absolute_text(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {

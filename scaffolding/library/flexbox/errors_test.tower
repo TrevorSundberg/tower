@@ -212,6 +212,58 @@ test() {
     assert(nodes[2].parent == 2 && nodes[1].measure == null && nodes[1].context == 0);
 }
 
+// The same node starts as an attached container, then loses its
+// children, becomes a measured leaf and finally leaves its parent.
+test() {
+    var cfg = flex_config();
+    var sink: ErrorSink = { owner: &cfg, ..default };
+    cfg.context = bits(usize, &sink);
+    flex_set_logger(&cfg, broken_sink);
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    flex_add(&tree, 0);
+    var id = flex_add_configured(&tree, 1, &cfg);
+    var child = flex_add(&tree, id);
+    var grid: FlexGrid = default;
+    var slot: FlexArea = default;
+    assert(flex_resize_areas(&tree, id, &grid, { names: &slot, width: 1, height: 1, count: 1 }));
+    flex_set_edge(&tree, id, FlexEdgeProperty.Padding, FlexEdge.Right, flex_points(11));
+    flex_layout(&tree, 1, 100, 60, FlexDirection.Rtl);
+    flex_mark_layout_seen(&tree, id);
+    var reset = flex_try_reset(&tree, id);
+    assert(reset.kind == FlexErrorKind.Logic && sink.calls == 1);
+    assert(checked_message(reset.message, "Cannot reset a node which still has children attached"));
+    var dirty = flex_try_mark_dirty(&tree, id);
+    assert(dirty.kind == FlexErrorKind.Logic && sink.calls == 2);
+    assert(checked_message(dirty.message, "Only leaf nodes with custom measure functions should manually mark themselves as dirty"));
+    var edge: f32 = -1;
+    var error = flex_try_layout_edge(&tree, id, FlexEdgeProperty.Padding, FlexEdge.Horizontal, &edge);
+    assert(error.kind == FlexErrorKind.Logic && edge == -1 && sink.calls == 3);
+    assert(checked_message(error.message, "Cannot get layout properties of multi-edge shorthands"));
+    assert(flex_try_layout_edge(&tree, id, FlexEdgeProperty.Inset, FlexEdge.Top, &edge).kind == FlexErrorKind.Argument);
+    assert(flex_try_layout_edge(&tree, id, FlexEdgeProperty.Margin, FlexEdge.Top, null).kind == FlexErrorKind.Argument);
+    assert(flex_try_layout_edge(&tree, id, FlexEdgeProperty.Padding, FlexEdge.Start, &edge).kind == FlexErrorKind.None);
+    assert(edge == 11 && sink.calls == 3);
+    var area: FlexArea = { name: "label", left: 1, top: 1, right: 2, bottom: 2 };
+    assert(flex_try_set_template_area(&tree, id, &grid, &slot, 1, 0, default).kind == FlexErrorKind.Logic);
+    assert(flex_try_set_template_area(&tree, id, &grid, &slot, 1, 1, area).kind == FlexErrorKind.Logic);
+    assert(flex_try_set_template_area(&tree, id, &grid, &slot, 0, 0, area).kind == FlexErrorKind.Argument);
+    assert(sink.calls == 5 && slot.name == null && !nodes[1].dirty && !nodes[1].new_layout && !nodes[0].dirty);
+    assert(flex_try_set_template_area(&tree, id, &grid, &slot, 1, 0, area).kind == FlexErrorKind.None);
+    assert(checked_message(slot.name, "label") && nodes[1].dirty && nodes[0].dirty);
+    assert(flex_remove_child(&tree, id, child));
+    reset = flex_try_reset(&tree, id);
+    assert(reset.kind == FlexErrorKind.Logic && sink.calls == 6);
+    assert(checked_message(reset.message, "Cannot reset a node still attached to a owner"));
+    flex_set_measure(&tree, id, 0, checked_measure);
+    flex_layout(&tree, 1, 100, 60, FlexDirection.Ltr);
+    assert(!nodes[1].dirty && !nodes[0].dirty);
+    assert(flex_try_mark_dirty(&tree, id).kind == FlexErrorKind.None && nodes[1].dirty && nodes[0].dirty);
+    assert(flex_remove_child(&tree, 1, id));
+    assert(flex_try_reset(&tree, id).kind == FlexErrorKind.None && sink.calls == 6);
+    assert(nodes[1].config == &cfg && nodes[1].measure == null && nodes[1].style.grid == null);
+}
+
 struct CheckedLabel { width: f32; calls: usize; failure: usize; invalid_line: bool; }
 
 fn checked_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {

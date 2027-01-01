@@ -688,13 +688,24 @@ fn flex_insert_shared(tree: FlexTree*, parent: usize, child: usize, index: usize
     return true;
 }
 
+// A release listener may read the node before its slot retires. Do not
+// let it start a second finalization during that interval.
+fn flex_notify_release(tree: FlexTree*, id: usize): void {
+    if tree.events == null { return; }
+    var pending = tree.finalizing;
+    tree.finalizing = true;
+    var config = flex_config_view(tree.nodes[id - 1].config);
+    flex_send(tree.events, { kind: FlexEventKind.Released, id: id, config: config, ..default });
+    tree.finalizing = pending;
+}
+
 // Finalize a detached snapshot without disconnecting its borrowed
 // children. A listener can still inspect the list during delivery.
 // Reject any operation that would leave an owner or child ID dangling.
 fn flex_finalize_snapshot(tree: FlexTree*, id: usize): bool {
-    if tree == null || tree.nodes == null || id == 0 || id > tree.count { return false; }
+    if tree == null || tree.nodes == null || tree.finalizing || id == 0 || id > tree.count { return false; }
     var node = &tree.nodes[id - 1];
-    if node.released || node.parent != 0 || flex_has_displaced(tree, id) { return false; }
+    if node.released || node.selected || node.parent != 0 || flex_has_displaced(tree, id) { return false; }
     if node.first != 0 && node.links == null { return false; }
     for (var link = node.links; link != null; link = link.next) {
         var child = &tree.nodes[link.id - 1];
@@ -708,9 +719,7 @@ fn flex_finalize_snapshot(tree: FlexTree*, id: usize): bool {
             if !other.released && other.links != null && flex_listed(tree, other, id) { return false; }
         }
     }
-    if tree.events != null {
-        flex_send(tree.events, { kind: FlexEventKind.Released, id: id, config: flex_config_view(node.config), ..default });
-    }
+    flex_notify_release(tree, id);
     flex_unlink_children(tree, id, false);
     *node = { released: true, ..default };
     tree.released++;
@@ -724,24 +733,26 @@ fn flex_closed_group(tree: FlexTree*): bool {
         var node = &tree.nodes[i];
         if node.released { continue; }
         if node.parent != 0 && tree.nodes[node.parent - 1].selected != node.selected { return false; }
-        if !node.selected {
-            for (var link = node.links; link != null; link = link.next) {
-                if tree.nodes[link.id - 1].selected { return false; }
-            }
+        if node.selected { continue; }
+        for (var link = node.links; link != null; link = link.next) {
+            if tree.nodes[link.id - 1].selected { return false; }
         }
     }
     return true;
 }
 
-// Finalize an unreachable group in caller order. The caller owns the
-// separate ID array and must keep it stable until the operation returns.
+// A default session exclusively borrows the tree and a stable, disjoint
+// list of unreachable IDs until the last call. Keep both alive, leave
+// the list unchanged and use the session from one thread without copying.
+struct FlexFinalization {
+    tree: FlexTree*; ids: usize*; count: usize; remaining: usize; sending: bool;
+}
+
 // A retiring list may borrow surviving nodes. A surviving list cannot
 // refer to a retiring node, even through a different shallow copy.
-fn flex_finalize_group(tree: FlexTree*, ids: usize*, count: usize): bool {
-    if tree == null || tree.nodes == null { return false; }
-    if count == 0 { return true; }
-    if ids == null || count > tree.count - tree.released { return false; }
-    if count == 1 { return flex_finalize_snapshot(tree, ids[0]); }
+fn flex_begin_finalization(session: FlexFinalization*, tree: FlexTree*, ids: usize*, count: usize): bool {
+    if session == null || session.tree != null || tree == null || tree.nodes == null || tree.finalizing ||
+        ids == null || count == 0 || count > tree.count - tree.released { return false; }
     var marked: usize = 0;
     while marked < count {
         var id = ids[marked];
@@ -751,22 +762,34 @@ fn flex_finalize_group(tree: FlexTree*, ids: usize*, count: usize): bool {
         node.selected = true;
         marked++;
     }
-    var valid = marked == count && flex_closed_group(tree);
-    for (var i: usize = 0; i < marked; i++) { tree.nodes[ids[i] - 1].selected = false; }
-    if !valid { return false; }
-
-    // A parent may follow its children in the notification order.
-    // Keep the sibling chains readable until every listener has returned.
-    flex_finish_display_edit(tree);
-    if tree.events != null {
-        for (var i: usize = 0; i < count; i++) {
-            var id = ids[i];
-            var config = flex_config_view(flex_node(tree, id).config);
-            flex_send(tree.events, { kind: FlexEventKind.Released, id: id, config: config, ..default });
-        }
+    if marked != count || !flex_closed_group(tree) {
+        for (var i: usize = 0; i < marked; i++) { tree.nodes[ids[i] - 1].selected = false; }
+        return false;
     }
-    for (var i: usize = 0; i < count; i++) {
-        var node = &tree.nodes[ids[i] - 1];
+    flex_finish_display_edit(tree);
+    tree.finalizing = true;
+    *session = { tree: tree, ids: ids, count: count, remaining: count, sending: false };
+    return true;
+}
+
+// Notify once per member, in any order. Release listeners can inspect
+// the original owner and child links even if a peer was notified first.
+fn flex_finalize(session: FlexFinalization*, id: usize): bool {
+    if session == null || session.tree == null || session.sending { return false; }
+    var tree = session.tree;
+    if id == 0 || id > tree.count { return false; }
+    var member = &tree.nodes[id - 1];
+    if member.released || !member.selected { return false; }
+    if tree.events != null {
+        session.sending = true;
+        flex_notify_release(tree, id);
+        session.sending = false;
+    }
+    member.selected = false;
+    session.remaining--;
+    if session.remaining != 0 { return true; }
+    for (var i: usize = 0; i < session.count; i++) {
+        var node = &tree.nodes[session.ids[i] - 1];
         while node.links != null {
             var link = node.links;
             node.links = link.next;
@@ -774,7 +797,23 @@ fn flex_finalize_group(tree: FlexTree*, ids: usize*, count: usize): bool {
         }
         *node = { released: true, ..default };
     }
-    tree.released += count;
+    tree.released += session.count;
+    tree.finalizing = false;
+    *session = default;
+    return true;
+}
+
+// Deliver a complete group in array order using the same guarded calls.
+fn flex_finalize_group(tree: FlexTree*, ids: usize*, count: usize): bool {
+    if tree == null || tree.nodes == null { return false; }
+    if count == 0 { return true; }
+    if ids == null { return false; }
+    if count == 1 { return flex_finalize_snapshot(tree, ids[0]); }
+    var session: FlexFinalization = default;
+    if !flex_begin_finalization(&session, tree, ids, count) { return false; }
+    for (var i: usize = 0; i < count; i++) {
+        if !flex_finalize(&session, ids[i]) { return false; }
+    }
     return true;
 }
 
@@ -826,9 +865,7 @@ fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
     node.first = 0;
     node.last = 0;
     node.links = null;
-    if tree.events != null {
-        flex_send(tree.events, { kind: FlexEventKind.Released, id: id, config: flex_config_view(node.config), ..default });
-    }
+    flex_notify_release(tree, id);
     *node = { released: true, ..default };
     tree.released++;
 }

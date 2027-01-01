@@ -15,6 +15,9 @@ fn flex_pixel(value: f64, scale: f64, mode: FlexSnap): f64 {
         return x / scale;
     }
     var whole = convert(f64, convert(i64, x));
+    // A published position at unit scale is often already integral.
+    // The integer conversion also gives the ordinary positive zero.
+    if scale == 1 && whole == x { return whole; }
     if x < whole { whole -= 1; }
     var part = x - whole;
     var up = mode == FlexSnap.Up || (mode == FlexSnap.Nearest && 0.5 - part < FlexPixelTolerance);

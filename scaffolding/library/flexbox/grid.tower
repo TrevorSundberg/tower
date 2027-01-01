@@ -74,7 +74,7 @@ fn flex_repeat(tree: FlexTree*, strip: FlexStrip*, node: FlexNode*, available: f
         if node.style.content_box { bound += frame; }
         available = flex_max(bound - frame, 0);
     }
-    var gap = flex_max(flex_resolve(strip.gap, available), 0);
+    var gap = flex_resolve_gap(strip.gap, available);
     var outside: f32 = 0;
     var stride: f32 = 0;
     for (var i: usize = 0; i < input.count; i++) {
@@ -654,7 +654,7 @@ fn flex_grid_queries(strip: FlexStrip*, child: FlexNode*, lane: FlexRange, avail
 // A fixed upper bound on every spanned row gives the first width
 // probe a height even before row sizing. One unknown makes it indefinite.
 fn flex_known_height(rows: FlexStrip*, lane: FlexRange, available: f32): f32 {
-    var gap = flex_max(flex_resolve(rows.gap, available), 0);
+    var gap = flex_resolve_gap(rows.gap, available);
     var sum: f32 = 0;
     for (var i = lane.first; i < lane.first + lane.span; i++) {
         if i != lane.first { sum += gap; }
@@ -1158,7 +1158,7 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
     strip.fraction = 0;
     var count = strip.limit - strip.first;
     if count == 0 { return; }
-    var gap = flex_max(flex_resolve(strip.gap, available), 0);
+    var gap = flex_resolve_gap(strip.gap, available);
     var has_weights = false;
     for (var i = 0; i < count; i++) {
         strip.bands[i] = flex_band(flex_track_at(strip, strip.first + i), available);

@@ -2455,6 +2455,70 @@ test() {
     transfer_children(true, 3);
 }
 
+struct FinalNotice { tree: FlexTree*; session: FlexFinalization*; next_id: usize; seen: usize; }
+
+fn observe_final_member(context: usize, event: FlexEvent): void {
+    var notice = bits(FinalNotice*, context);
+    var tree = notice.tree;
+    assert(event.kind == FlexEventKind.Released && event.id == notice.next_id);
+    notice.next_id = 0;
+    notice.seen++;
+    var other: FlexFinalization = default;
+    var survivor: usize = 4;
+    assert(!flex_begin_finalization(&other, tree, &survivor, 1));
+    if event.id == survivor {
+        assert(tree.released == 3 && !flex_finalize_snapshot(tree, survivor));
+        return;
+    }
+    assert(tree.released == 0 && tree.spare == null);
+    assert(flex_node(tree, 2).parent == 1 && flex_child_at(tree, 1, 0) == 2);
+    assert(flex_child_at(tree, 3, 0) == 2 && !flex_finalize(notice.session, 3));
+    // The borrower remains live even after its notification.
+    assert(!flex_finalize_snapshot(tree, 3));
+}
+
+// An owner and its child can receive individual finalizers in either
+// order. A shallow copy still pointing into that graph must join them.
+test() {
+    for (var first: usize = 1; first <= 3; first++) {
+        var nodes: FlexNode[4];
+        var links: FlexLink[1];
+        var tree = flex_tree(&nodes[0], 4);
+        flex_share_storage(&tree, &links[0], 1);
+        flex_add(&tree, 0);
+        flex_add(&tree, 1);
+        assert(flex_clone(&tree, 1) == 3);
+        var survivor = flex_add(&tree, 0);
+        var session: FlexFinalization = default;
+        var notice: FinalNotice = { tree: &tree, session: &session, ..default };
+        var slot: FlexListener;
+        var events = flex_events(&slot, 1);
+        assert(flex_listen(&events, bits(usize, &notice), observe_final_member));
+        tree.events = &events;
+        var ids: usize[3] = {1, 2, 3};
+        assert(!flex_begin_finalization(&session, &tree, &ids[0], 2));
+        assert(!flex_finalize(&session, first) && !flex_finalize_snapshot(&tree, 1));
+        assert(flex_begin_finalization(&session, &tree, &ids[0], 3));
+        var other: FlexFinalization = default;
+        assert(!flex_begin_finalization(&other, &tree, &survivor, 1));
+        assert(!flex_finalize(&session, 0) && !flex_finalize(&session, survivor));
+        assert(!flex_finalize(&session, tree.count + 1) && notice.seen == 0);
+        notice.next_id = first;
+        assert(flex_finalize(&session, first) && !flex_finalize(&session, first));
+        assert(notice.seen == 1 && session.remaining == 2);
+        notice.next_id = first == 1 ? 2 : 1;
+        assert(flex_finalize(&session, notice.next_id) && notice.seen == 2);
+        notice.next_id = first == 3 ? 2 : 3;
+        assert(flex_finalize(&session, notice.next_id) && notice.seen == 3);
+        assert(session.tree == null && !flex_finalize(&session, 3));
+        assert(tree.released == 3 && tree.spare == &links[0]);
+        assert(!nodes[3].released && !nodes[3].selected);
+        notice.next_id = survivor;
+        assert(flex_finalize_group(&tree, &survivor, 1));
+        assert(notice.seen == 4 && tree.released == 4 && !flex_finalize_snapshot(&tree, survivor));
+    }
+}
+
 struct FinalGroup { tree: FlexTree*; order: usize*; seen: usize; }
 
 fn observe_final_group(context: usize, event: FlexEvent): void {
@@ -2828,5 +2892,52 @@ test() {
         flex_release(&tree, copy, true);
         flex_release(&tree, source, true);
         assert(tree.released == tree.count);
+    }
+}
+
+// The dirtied leaf still has its last computed basis when its listener
+// takes the first copy. The owner listener observes the cleared basis.
+struct DirtyBasisCopies { tree: FlexTree*; during: usize; propagated: usize; }
+
+fn copy_dirty_basis(context: usize, id: usize): void {
+    var copies = bits(DirtyBasisCopies*, context);
+    assert(flex_node(copies.tree, id).dirty);
+    var copy = flex_clone(copies.tree, 2);
+    flex_node(copies.tree, copy).dirtied = null;
+    if id == 2 { copies.during = copy; }
+    else { copies.propagated = copy; }
+}
+
+test() {
+    for (var web = 0; web < 2; web++) {
+        var nodes: FlexNode[6];
+        var tree = flex_tree(&nodes[0], 6);
+        tree.web_basis = web != 0;
+        var root = flex_add(&tree, 0);
+        var leaf = flex_add(&tree, root);
+        flex_set_axis(&tree, root, FlexAxis.Row);
+        flex_set_dimension(&tree, leaf, FlexDimension.Basis, flex_percent(25));
+        flex_layout(&tree, root, 100, 30, FlexDirection.Ltr);
+        assert(nodes[1].layout.size.width == 25);
+        var copies: DirtyBasisCopies = { tree: &tree, ..default };
+        for (var id = root; id <= leaf; id++) {
+            var node = flex_node(&tree, id);
+            node.context = bits(usize, &copies);
+            node.dirtied = copy_dirty_basis;
+        }
+        flex_set_dimension(&tree, leaf, FlexDimension.Basis, flex_percent(40));
+        assert(copies.during == 3 && copies.propagated == 4);
+        for (var id = copies.during; id <= copies.propagated; id++) {
+            var copy = flex_node(&tree, id);
+            assert(copy.dirty && copy.style.basis.value == 40);
+            flex_set_order(&tree, id, 7);
+            var owner = flex_add(&tree, 0);
+            flex_set_axis(&tree, owner, FlexAxis.Row);
+            assert(flex_insert_child(&tree, owner, id, 0));
+            flex_layout(&tree, owner, 200, 30, FlexDirection.Ltr);
+            assert(copy.layout.size.width == (id == copies.during && web == 0 ? 25 : 80));
+        }
+        flex_layout(&tree, root, 200, 30, FlexDirection.Ltr);
+        assert(nodes[1].layout.size.width == 80);
     }
 }

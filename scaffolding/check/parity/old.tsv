@@ -1428,6 +1428,7 @@ tower-driver-tests --target-packs: Windows x64 runs memory.tower under Wine	targ
 tower-driver-tests --target-packs: Windows x64 runs collections.tower under Wine	target link checks
 tower-driver-tests --target-packs: Linux arm64 runs memory.tower under QEMU	target link checks
 tower-driver-tests --target-packs: Linux arm64 runs collections.tower under QEMU	target link checks
+tower-driver-tests --windows-linking: distribution/checks/windows.tower without --link, under Wine	target link checks
 tower-driver-tests --windows-linking: linking.tower with a library of its own, under Wine	target link checks
 tower-driver-tests --windows-linking: memory.tower under Wine	target link checks
 backend-worlds.test.mjs: backend source requests retain their explicit ECS world	Node tests		skipped every time: it needs a browser compiler built with TOWER_BACKEND_TESTS=ON

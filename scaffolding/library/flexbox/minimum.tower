@@ -115,8 +115,8 @@ fn flex_min_container(tree: FlexTree*, id: usize, view: FlexNode*, row: bool, wi
         width: row ? width : (horizontal ? FlexUndefined : flex_probe_width(view, width)), ..default };
     flex_min_children(tree, id, &walk);
     if sum && walk.count > 1 {
-        var gap = flex_resolve(flex_layout_gap(&view.style, row), 0);
-        walk.extent += flex_max(gap, 0) * convert(f32, walk.count - 1);
+        var gap = flex_resolve_gap(flex_layout_gap(&view.style, row), 0);
+        walk.extent += gap * convert(f32, walk.count - 1);
     }
     return { value: walk.extent + flex_frame(view, row),
         uses_width: walk.uses_width || flex_depends_on_width(&view.style.padding), ..default };

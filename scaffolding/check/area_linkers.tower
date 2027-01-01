@@ -261,6 +261,11 @@ fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void
     var linux = span_equal(os, "linux");
     foreach (var &program in &programs) { small_program(check, program, linux, span_equal(os, "windows")); }
     if linux { return; }
+    if span_equal(os, "windows") {
+        // It calls functions of Windows that no runtime needs. On another system the package has their names.
+        var event: SmallProgram = {"event", "../distribution/checks/windows", null, "42"};
+        small_program(check, &event, false, true);
+    }
     // Here the system moves the addresses in the library's table when the program starts.
     target_unit(check, "tests/address_table_library", "linkers/{target-system}/address-table", true);
     var table: SmallProgram = {"table", "tests/address_table", "{build}/linkers/{target-system}/address-table.o", "17\n42\n-14"};
