@@ -112,7 +112,7 @@ fn nest_statement(n: Nest*): void {
     }
     n.open.length--;
     // An end that nothing reaches has no results.
-    var count = h.w.left && !h.w.open.data[h.w.open.length - 1].reached ? 0 : part.results;
+    var count = h.w.left && h.w.open.data[h.w.open.length - 1].reached == 0 ? 0 : part.results;
     var end = row(h, OpCode.End, count == 1 ? plain(OpClass.U32) : 0, 0, count, 0);
     if count == 1 { vector_push(&n.values, end); return; }
     for (var i: u32 = 0 .. count) { vector_push(&n.values, row(h, OpCode.Result, plain(OpClass.U32), i, 0, 0)); }
