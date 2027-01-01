@@ -3,6 +3,7 @@ import program_file;
 import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
+import .library.crc32;
 import .library.deflate;
 import .library.file_system;
 import .library.file_tree;
@@ -11,6 +12,7 @@ import .library.libc;
 import .library.stable_sort;
 import .library.tar_write;
 import .library.text_builder;
+import .library.unaligned;
 import .library.vector;
 import .library.zip_archive;
 
@@ -18,8 +20,14 @@ import .library.zip_archive;
 // archive on every computer, in whatever order somebody names them: they are sorted by their
 // names, and it has no times and no owners. Its first bytes tell whether a file can be run
 // afterwards, because Windows has no permission that says so.
+//
+// Compression takes longer than all else. So a big file that stays the same can be compressed
+// alone, once, and every archive takes that as it is. A .gz may consist of several parts.
 
-struct PackedFile { name: u8*; path: u8*; }   // in the archive, and where it is now
+struct PackedFile {
+    name: u8*; path: u8*;   // in the archive, and where it is now
+    ready: u8*;             // a .gz with the same contents, or null
+}
 fn PackedFile_compare(left: PackedFile, right: PackedFile): i32 { return strcmp(left.name, right.name); }
 
 struct Packing {
@@ -27,7 +35,7 @@ struct Packing {
     problem: TextBuilder;      // why a function returned false
 }
 fn Packing_dispose(packing: Packing*): void {
-    foreach (var &file in &packing.files) { free(file.name); free(file.path); }
+    foreach (var &file in &packing.files) { free(file.name); free(file.path); free(file.ready); }
     vector_dispose(&packing.files); packing.problem.dispose();
 }
 fn Packing_fail(packing: Packing*, what: u8*, name: u8*, why: u8*): bool {
@@ -38,10 +46,17 @@ fn Packing_fail(packing: Packing*, what: u8*, name: u8*, why: u8*): bool {
 
 // NAME= PATH [-LEFT...], as often as wanted. A folder at PATH brings all files in it, to the
 // folder NAME or to the top if NAME is empty. Each -LEFT leaves out a file or a folder of it, or
-// with a "*" at its end everything that begins so.
+// with a "*" at its end everything that begins so. NAME=gz FILE.gz: the archive's file NAME is
+// there in compressed form, as an archive FILE.gz with only this file.
 fn Packing_words(packing: Packing*, words: u8**, count: usize): bool {
+    var ready: vector(usize) = default; defer vector_dispose(&ready);
     for (var at: usize = 0; at < count; at++) {
         var name: ByteSpan = words[at]; var path = at + 1;
+        if span_ends_with(name, "=gz") && path != count {
+            if !vector_push(&ready, at) { return packing.fail("Not enough memory for", words[at], ""); }
+            at = path;
+            continue;
+        }
         if !span_ends_with(name, "=") || path == count { return packing.fail("This is not NAME= PATH:", words[at], ""); }
         name.length--;
         at = path;
@@ -53,6 +68,12 @@ fn Packing_words(packing: Packing*, words: u8**, count: usize): bool {
     stable_sort(packing.files.data, scratch, packing.files.length);
     for (var i: usize = 1 .. packing.files.length) {
         if strcmp(packing.files.data[i].name, packing.files.data[i - 1].name) == 0 { return packing.fail("Two files get the name", packing.files.data[i].name, ""); }
+    }
+    foreach (var at in &ready) {
+        var name: ByteSpan = words[at]; name.length -= text_length("=gz");
+        var found = false;
+        foreach (var &file in &packing.files) { if span_equal(file.name, name) { free(file.ready); file.ready = text_copy(words[at + 1]); found = file.ready != null; } }
+        if !found { return packing.fail("No file gets this name:", words[at], ""); }
     }
     return true;
 }
@@ -86,7 +107,7 @@ fn Packing_add(packing: Packing*, name: ByteSpan, path: u8*, left: u8**, count: 
     return true;
 }
 fn Packing_put(packing: Packing*, name: ByteSpan, path: u8*): bool {
-    var file: PackedFile = {name: text_copy(name), path: text_copy(path)};
+    var file: PackedFile = {name: text_copy(name), path: text_copy(path), ..default};
     if file.name != null && file.path != null && vector_push(&packing.files, file) { return true; }
     free(file.name); free(file.path);
     return packing.fail("Not enough memory for", path, "");
@@ -100,12 +121,37 @@ fn Packing_read(packing: Packing*, file: PackedFile*, data: ByteBuffer*): bool {
     return error == 0 || packing.fail("Cannot read", file.path, file_error_text(error));
 }
 
-// An archive, by the end of its name: .tar.gz, or .zip for Windows. The best one is a quarter
-// smaller and takes a second for each megabyte.
+// The .gz of a file whose contents are `data`.
+fn Packing_take(packing: Packing*, file: PackedFile*, data: ByteBuffer*, ready: ByteBuffer*): bool {
+    var error = file_read_all(file.ready, maxof(usize) - 1, ready);
+    if error != 0 { return packing.fail("Cannot read", file.ready, file_error_text(error)); }
+    // The fourth byte says what else is in front, and at the end are checksum and length.
+    var end = ready.data + ready.length - ReadyEnd;
+    if ready.length < ReadyFront + ReadyEnd || ready.data[0] != GzipMagicFirst || ready.data[1] != GzipMagicSecond || ready.data[3] != 0
+        || load_u32(end) != crc32_update(0, data.data, data.length) || load_u32(end + 4) != convert(u32, data.length & 0xffffffff) {
+        return packing.fail("This has not the contents of", file.path, file.ready);
+    }
+    return true;
+}
+var ReadyFront: usize = 10;
+var ReadyEnd: usize = 8;
+
+// An archive, by the end of its name: .tar.gz, or .zip for Windows, or only .gz for one file
+// alone. The best one is a quarter smaller and takes seconds for each megabyte.
 fn Packing_archive(packing: Packing*, archive: u8*, best: bool): bool {
     var out: ByteBuffer = default; defer bytes_dispose(&out);
-    if !(path_ends_with(archive, ".zip") ? packing.zip(best, &out) : packing.tar(best, &out)) { return false; }
+    if !(path_ends_with(archive, ".zip") ? packing.zip(best, &out) : path_ends_with(archive, ".tar.gz") ? packing.tar(best, &out) : packing.alone(best, &out)) { return false; }
     return packing.write(archive, &out);
+}
+// Adds a part of a .gz.
+fn packing_part(data: u8*, length: usize, best: bool, out: ByteBuffer*): bool {
+    var part: ByteBuffer = default; defer bytes_dispose(&part);
+    return (best ? gzip_best(data, length, &part) : gzip_compress(data, length, &part)) && bytes_append(out, part.data, part.length);
+}
+fn Packing_alone(packing: Packing*, best: bool, out: ByteBuffer*): bool {
+    var file = &packing.files.data[0]; var data: ByteBuffer = default; defer bytes_dispose(&data);
+    if packing.files.length != 1 { return packing.fail("Only one file fits into a .gz, and there is also", packing.files.data[1].name, ""); }
+    return packing.read(file, &data) && (packing_part(data.data, data.length, best, out) || packing.fail("Not enough memory for", file.path, ""));
 }
 fn Packing_write(packing: Packing*, path: u8*, data: ByteBuffer*): bool {
     var parent: ByteBuffer = default; defer bytes_dispose(&parent);
@@ -114,15 +160,26 @@ fn Packing_write(packing: Packing*, path: u8*, data: ByteBuffer*): bool {
     return error == 0 || packing.fail("Cannot write", path, file_error_text(error));
 }
 fn Packing_tar(packing: Packing*, best: bool, out: ByteBuffer*): bool {
-    var data: ByteBuffer = default; defer bytes_dispose(&data);
+    // `open` is the end of the archive that is not compressed yet, behind `closed` bytes that are.
+    var data: ByteBuffer = default; var open: ByteBuffer = default; var ready: ByteBuffer = default; var closed: u64 = 0;
+    defer { bytes_dispose(&data); bytes_dispose(&open); bytes_dispose(&ready); }
     foreach (var &file in &packing.files) {
         if !packing.read(file, &data) { return false; }
         var run = program_file({data: data.data, length: data.length}) != ProgramFile.None;
-        if !tar_add(out, {path: file.name, size: convert(u64, data.length), executable: run, ..default}, data.data) {
+        var contents = open.length + 512;
+        if !tar_add(&open, {path: file.name, size: convert(u64, data.length), executable: run, ..default}, data.data) {
             return packing.fail("Cannot pack", file.name, "its name is too long, or there is no memory");
         }
+        if file.ready == null { continue; }
+        if !packing.take(file, &data, &ready) { return false; }
+        if !packing_part(open.data, contents, best, out) || !bytes_append(out, ready.data, ready.length) { return packing.fail("Not enough memory to compress", "", ""); }
+        // Only the zeros behind its contents stay, fewer than 512.
+        var behind = contents + data.length;
+        closed += convert(u64, behind);
+        open.length -= behind;
+        copy(open.data, open.data + behind, open.length);
     }
-    if tar_end(out) && (best ? gzip_best(out.data, out.length, out) : gzip_compress(out.data, out.length, out)) { return true; }
+    if tar_end_after(&open, closed) && packing_part(open.data, open.length, best, out) { return true; }
     return packing.fail("Not enough memory to compress", "", "");
 }
 fn Packing_zip(packing: Packing*, best: bool, out: ByteBuffer*): bool {
@@ -131,12 +188,14 @@ fn Packing_zip(packing: Packing*, best: bool, out: ByteBuffer*): bool {
     defer { foreach (var &data in &held) { bytes_dispose(data); } vector_dispose(&held); vector_dispose(&entries); }
     foreach (var &file in &packing.files) {
         var content: ByteBuffer = default; var small: ByteBuffer = default;
-        var read = packing.read(file, &content);
-        var fits = read && (best ? deflate_best(content.data, content.length, &small) : deflate_compress(content.data, content.length, &small));
+        var read = packing.read(file, &content) && (file.ready == null || packing.take(file, &content, &small));
+        var fits = read && (file.ready != null || (best ? deflate_best(content.data, content.length, &small) : deflate_compress(content.data, content.length, &small)));
+        var front = fits && file.ready != null ? ReadyFront : 0;
+        var length = fits && file.ready != null ? small.length - ReadyFront - ReadyEnd : small.length;
         // 33 is the first day that a date there can name.
         var entry: ZipEntry = {name: file.name, name_length: strlen(file.name), content: content.data, length: content.length,
-            compressed: small.data, compressed_length: small.length, made_by: 20, dos_date: 33,
-            method: small.length < content.length ? ZipMethod.Deflate : ZipMethod.Stored, ..default};
+            compressed: small.data + front, compressed_length: length, made_by: 20, dos_date: 33,
+            method: length < content.length ? ZipMethod.Deflate : ZipMethod.Stored, ..default};
         if !vector_push(&held, content) || !vector_push(&held, small) || !vector_push(&entries, entry) { fits = false; }
         if !fits { return read ? packing.fail("Not enough memory for", file.path, "") : false; }
     }

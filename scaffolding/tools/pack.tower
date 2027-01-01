@@ -12,7 +12,11 @@ import .library.vector;
 //     pack --best tower.zip tower/tower.exe= build/tower.exe tower/share= share -targets -library/x*
 //
 // OUT is an archive if it ends with .tar.gz or .zip. Anything else is a folder, and what was in
-// it before is gone. --best makes the smallest archive.
+// it before is gone. --best makes the smallest archive. It takes seconds for each megabyte, so
+// big files that stay the same can be compressed once and for all:
+//
+//     pack --best llvm.gz LLVM-C.dll= LLVM-C.dll
+//     pack --best tower.zip tower= folder tower/LLVM-C.dll=gz llvm.gz
 fn pack(): i32 {
     var words: vector(u8*) = default;   // they stay until the program ends
     var word: ByteBuffer = default;
@@ -25,7 +29,7 @@ fn pack(): i32 {
     if words.length < first + 3 { program_print("Usage: pack [--best] OUT [NAME]= PATH [-LEFT...]..."); return 2; }
     var out = words.data[first];
     var packing: Packing = default;
-    var archive = span_ends_with(out, ".tar.gz") || span_ends_with(out, ".zip");
+    var archive = span_ends_with(out, ".gz") || span_ends_with(out, ".zip");
     if packing.words(words.data + first + 1, words.length - first - 1) && (archive ? packing.archive(out, best) : packing.folder(out)) { return 0; }
     program_print(packing.problem.c_text());
     return 1;

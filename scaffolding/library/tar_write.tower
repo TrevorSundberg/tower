@@ -63,9 +63,12 @@ fn tar_add(out: ByteBuffer*, entry: ArchiveEntry, data: u8*): bool {
 }
 
 // Two blocks of zeros, and more of them up to a multiple of 10240 bytes, as tar programs do.
-fn tar_end(out: ByteBuffer*): bool {
+fn tar_end(out: ByteBuffer*): bool { return tar_end_after(out, 0); }
+// The same if the archive has `before` more bytes, which are not in `out` any more.
+fn tar_end_after(out: ByteBuffer*, before: u64): bool {
     var zeros: u8[512] = default;
-    var count = (out.length / 512 + 2 + 19) / 20 * 20 - out.length / 512;
+    var blocks = (before + convert(u64, out.length)) / 512;
+    var count = convert(usize, (blocks + 2 + 19) / 20 * 20 - blocks);
     if !bytes_reserve(out, out.length + count * 512) { return false; }
     for (var i: usize = 0 .. count) { bytes_append(out, &zeros[0], 512); }
     return true;

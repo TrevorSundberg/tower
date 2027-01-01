@@ -55,6 +55,9 @@ fn list_of(folder: u8*, out: TextBuilder*): u8* {
     }
     return out.c_text();
 }
+fn append(context: void*, data: u8*, length: usize): FormatError {
+    return bytes_append(bits(ByteBuffer*, context), data, length) ? FormatError.None : FormatError.OutOfMemory;
+}
 fn unpacked(archive: u8*, list: TextBuilder*): u8* {
     var keep: ArchiveKeep = default; var problem: TextBuilder = default; defer { keep.dispose(); problem.dispose(); }
     assert(tree_remove("again") == 0 && directory_create("again") == 0);
@@ -106,6 +109,23 @@ fn archives(): void {
     assert(span_equal(unpacked("out/two.zip", &from), wanted), "as ZIP");
     assert(pack("out/three.zip", "tower/LICENSE.txt= LICENSE tower= made -tower.exe -share/library", true) == null, said.c_text());
     assert(span_equal(unpacked("out/three.zip", &from), wanted), "as the smallest ZIP");
+
+    // Two files that were compressed before. The first is the last one before the end.
+    assert(pack("out/tower.gz", "any= made/tower", true) == null && pack("out/empty.gz", "any= made/empty", true) == null, said.c_text());
+    assert(tree_remove("again") == 0 && directory_create("again") == 0);
+    var tower = read("out/tower.gz", &again); var plain: ByteBuffer = default; defer bytes_dispose(&plain);
+    input = byte_input(tower.data, tower.length);
+    assert(gzip_decode(&input, {context: &plain, write: append}) == FormatError.None && span_equal({data: plain.data, length: plain.length}, read("made/tower", &data)), "one file alone");
+    var line = "tower/tower=gz out/tower.gz tower/LICENSE.txt= LICENSE tower= made -tower.exe -share/library tower/empty=gz out/empty.gz";
+    assert(pack("out/four.tar.gz", line, true) == null, said.c_text());
+    assert(span_contains(read("out/four.tar.gz", &data), tower), "as it was");
+    assert(span_equal(unpacked("out/four.tar.gz", &from), wanted), "in several parts");
+    whole = read("out/four.tar.gz", &data);
+    input = byte_input(whole.data, whole.length); plain.length = 0;
+    assert(gzip_decode(&input, {context: &plain, write: append}) == FormatError.None && plain.length % 10240 == 0, "up to a whole block");
+    assert(pack("out/four.zip", line, true) == null, said.c_text());
+    assert(span_contains(read("out/four.zip", &data), span_slice(tower, 10, tower.length - 8)), "without what is around it");
+    assert(span_equal(unpacked("out/four.zip", &from), wanted), "in a ZIP");
 }
 
 fn folders(): void {
@@ -136,6 +156,11 @@ fn mistakes(): void {
     refused("tower= nowhere", "Cannot read nowhere: not found");
     refused("= made empty= LICENSE", "Two files get the name empty");
     refused("tower= made/share -library -library_notes -targets", "There is nothing to pack");
+    refused("tower= made other=gz out/tower.gz", "No file gets this name: other=gz");
+    refused("tower= made tower/install=gz out/tower.gz", "This has not the contents of made/install: out/tower.gz");
+    refused("tower= made tower/install=gz LICENSE", "This has not the contents of made/install: LICENSE");
+    refused("tower= made tower/install=gz nowhere", "Cannot read nowhere: not found");
+    assert(pack("out/two.gz", "= made", false) != null && span_starts_with(said.span(), "Only one file fits into a .gz, and there is also "), said.c_text());
 }
 
 make_files();
