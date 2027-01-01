@@ -1,0 +1,395 @@
+import tower;
+import .library.byte_span;
+import .library.float_bits;
+import .library.random;
+import .library.testing;
+import foundation_arithmetic;
+import foundation_memory;
+import foundation_tags;
+import foundation_types;
+import operation_types;
+import scalar_arithmetic;
+
+// Two others have to agree with every result: what today's compiler makes of the same operation
+// with variables of the type, and the model of Foundation, which has its own definition.
+var NumberClasses: OpClass[12] = {OpClass.Bool, OpClass.I8, OpClass.U8, OpClass.I16, OpClass.U16, OpClass.I32, OpClass.U32,
+    OpClass.I64, OpClass.U64, OpClass.USize, OpClass.F32, OpClass.F64};
+var NumberCodes: OpCode[18] = {OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.Div, OpCode.Rem, OpCode.And, OpCode.Or, OpCode.Xor,
+    OpCode.Eq, OpCode.Ne, OpCode.Lt, OpCode.Le, OpCode.Gt, OpCode.Ge, OpCode.ShiftLeft, OpCode.ShiftRight, OpCode.Min, OpCode.Max};
+fn is_float(class: OpClass): bool { return class == OpClass.F32 || class == OpClass.F64; }
+fn is_nan(class: OpClass, x: u64): bool {
+    if !is_float(class) { return false; }
+    var layout = float_layout(operation_bytes(class, 8) * 8);
+    return (x & (layout.sign - 1)) > layout.infinity;
+}
+// Every operation gives the same NaN.
+fn is_usual(class: OpClass, x: u64): bool { return !is_nan(class, x) || x == float_nan(float_layout(operation_bytes(class, 8) * 8)); }
+// An ordinary program can have another NaN than the interpreters, and nothing else.
+fn as_compiled(class: OpClass, result: u64, compiled: u64): bool {
+    return result == compiled || is_nan(class, result) && is_nan(class, compiled);
+}
+
+// What the model asks about its nodes and types.
+export fn sem_get(node: void*): FoundationNode* { return bits(FoundationNode*, node); }
+export fn semantic_size(t: FoundationType*): usize {
+    if t.scalar == SBool || t.scalar == SI8 || t.scalar == SU8 { return 1; }
+    if t.scalar == SI16 || t.scalar == SU16 { return 2; }
+    return t.scalar == SI32 || t.scalar == SU32 || t.scalar == SF32 ? 4 : 8;
+}
+export fn semantic_alignment(t: FoundationType*): usize { return semantic_size(t); }
+export fn semantic_width(t: FoundationType*): u32 { return convert(u32, semantic_size(t) * 8); }
+export fn semantic_float(t: FoundationType*): bool { return t.scalar == SF32 || t.scalar == SF64; }
+export fn semantic_signed(t: FoundationType*): bool { return t.scalar == SI8 || t.scalar == SI16 || t.scalar == SI32 || t.scalar == SI64; }
+
+fn model_type(class: OpClass): FoundationType {
+    var scalars: u32[12] = {SBool, SI8, SU8, SI16, SU16, SI32, SU32, SI64, SU64, SUSize, SF32, SF64};
+    for (var i: usize = 0; i < 12; i++) { if NumberClasses[i] == class { return {scalar: scalars[i], pointer_bytes: 8, ..default}; } }
+    trap("The model has no such type", 0);
+    return default;
+}
+// Returns with which fault the model stopped.
+fn model_fault(model: Meaning*): ScalarFault {
+    var faults: ScalarFault[3] = {ScalarFault.DivisionByZero, ScalarFault.DivisionOverflow, ScalarFault.ConversionRange};
+    var message = model.error;
+    model.error = null;
+    model.outcome = MeaningOutcome.Running;
+    if message == null { return ScalarFault.None; }
+    foreach (var fault in &faults) {
+        var text = scalar_fault_text(fault);
+        if text_starts_with(message, text) && text_starts_with(text, message) { return fault; }
+    }
+    trap(message, 0);
+    return ScalarFault.None;
+}
+
+fn raw(T: type, value: T): u64 {
+    var all: u64 = 0;
+    *bits(T*, &all) = value;
+    return all;
+}
+fn compiled_number(T: type, code: OpCode, x: u64, y: u64): u64 {
+    var a = *bits(T*, &x);
+    var b = *bits(T*, &y);
+    match code {
+        OpCode.Add => { return raw(T, a + b); }
+        OpCode.Sub => { return raw(T, a - b); }
+        OpCode.Mul => { return raw(T, a * b); }
+        OpCode.Div => { return raw(T, a / b); }
+        OpCode.Eq => { return raw(a == b); }
+        OpCode.Ne => { return raw(a != b); }
+        OpCode.Lt => { return raw(a < b); }
+        OpCode.Le => { return raw(a <= b); }
+        OpCode.Gt => { return raw(a > b); }
+        OpCode.Ge => { return raw(a >= b); }
+        // A number before a NaN, and -0 before 0.
+        OpCode.Min => { return b != b || a < b ? raw(T, a) : a != a || a > b ? raw(T, b) : x | y; }
+        OpCode.Max => { return b != b || a > b ? raw(T, a) : a != a || a < b ? raw(T, b) : x & y; }
+        _ => { trap("Floats have no such operation", 0); return 0; }
+    }
+}
+fn compiled_integer(T: type, code: OpCode, x: u64, y: u64): u64 {
+    var a = *bits(T*, &x);
+    var b = *bits(T*, &y);
+    match code {
+        OpCode.Rem => { return raw(T, a % b); }
+        OpCode.And => { return raw(T, a & b); }
+        OpCode.Or => { return raw(T, a | b); }
+        OpCode.Xor => { return raw(T, a ^ b); }
+        OpCode.ShiftLeft => { return raw(T, a << b); }
+        OpCode.ShiftRight => { return raw(T, a >> b); }
+        _ => { return compiled_number(T, code, x, y); }
+    }
+}
+fn compiled(class: OpClass, code: OpCode, x: u64, y: u64): u64 {
+    match class {
+        OpClass.I8 => { return compiled_integer(i8, code, x, y); }
+        OpClass.U8 => { return compiled_integer(u8, code, x, y); }
+        OpClass.I16 => { return compiled_integer(i16, code, x, y); }
+        OpClass.U16 => { return compiled_integer(u16, code, x, y); }
+        OpClass.I32 => { return compiled_integer(i32, code, x, y); }
+        OpClass.U32 => { return compiled_integer(u32, code, x, y); }
+        OpClass.I64 => { return compiled_integer(i64, code, x, y); }
+        OpClass.U64 => { return compiled_integer(u64, code, x, y); }
+        OpClass.USize => { return compiled_integer(usize, code, x, y); }
+        OpClass.F32 => { return compiled_number(f32, code, x, y); }
+        OpClass.F64 => { return compiled_number(f64, code, x, y); }
+        _ => { trap("Nothing to compute with", 0); return 0; }
+    }
+}
+
+// All operations with two numbers of a class.
+fn check_pair(model: Meaning*, class: OpClass, x: u64, y: u64): void {
+    var mask = scalar_mask(operation_bytes(class, 8));
+    var signed = operation_signed(class);
+    foreach (var code in &NumberCodes) {
+        var facts = operation_facts(code);
+        if (facts.a.takes & operation_takes(class)) == 0 { continue; }
+        var result = ~x;
+        var fault = scalar_binary(code, class, 8, x, y, &result);
+        var divides = (code == OpCode.Div || code == OpCode.Rem) && !is_float(class);
+        var wanted = ScalarFault.None;
+        if divides && y == 0 { wanted = ScalarFault.DivisionByZero; }
+        if divides && signed && x == mask / 2 + 1 && y == mask { wanted = ScalarFault.DivisionOverflow; }
+        assert(fault == wanted, facts.name);
+        assert(is_usual(class, result), "the usual NaN");
+        if fault == ScalarFault.None { assert(as_compiled(facts.gives == OpGives.Bool ? OpClass.Bool : class, result, compiled(class, code, x, y)), facts.name); }
+        else { assert(result == (code == OpCode.Div ? x : 0), "what a graphics card has there"); }
+        // The others are no operations of Foundation.
+        if convert(u32, code) > convert(u32, OpCode.Ge) { continue; }
+        var type = model_type(class);
+        var meant = meaning_binary_values(model, convert(u32, code) - convert(u32, OpCode.Add), &type, x, y, 0);
+        assert(model_fault(model) == fault, "the model stops with the same message");
+        assert(fault != ScalarFault.None || meant == result, "the model has the same result");
+    }
+}
+
+// Numbers at which something changes, as bits of any type.
+var EdgeCount: u32 = 44;
+fn edge(i: u32): u64 {
+    var places: u32[14] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 31, 32, 63};
+    if i >= 42 { return maxof(u64) - (i - 42); }
+    return (convert(u64, 1) << places[i / 3]) + i % 3 - 1;
+}
+// A number with any length, so that small ones are as likely as large ones.
+fn any_bits(random: Random*): u64 {
+    var all = (convert(u64, random.next()) << 32) | random.next();
+    return all >> random.below(64);
+}
+
+test() {
+    // All pairs of bytes, and all pairs of bools.
+    var model: Meaning = default;
+    for (var x: u64 = 0; x < 256; x++) {
+        for (var y: u64 = 0; y < 256; y++) {
+            check_pair(&model, OpClass.I8, x, y);
+            check_pair(&model, OpClass.U8, x, y);
+        }
+    }
+    for (var x: u64 = 0; x < 2; x++) {
+        for (var y: u64 = 0; y < 2; y++) {
+            var a = x == 1;
+            var b = y == 1;
+            var codes: OpCode[5] = {OpCode.And, OpCode.Or, OpCode.Xor, OpCode.Eq, OpCode.Ne};
+            var wanted: bool[5] = {a && b, a || b, a != b, a == b, a != b};
+            for (var i: usize = 0; i < 5; i++) {
+                var result: u64 = 2;
+                assert(scalar_binary(codes[i], OpClass.Bool, 8, x, y, &result) == ScalarFault.None && result == convert(u64, wanted[i]), "bools");
+            }
+        }
+    }
+}
+
+test() {
+    // Longer numbers, and those with the size of a pointer where it has 4 bytes.
+    var model: Meaning = default;
+    var random: Random = default;
+    random.seed(20270101, 1);
+    for (var place: usize = 3; place < 10; place++) {
+        var class = NumberClasses[place];
+        var mask = scalar_mask(operation_bytes(class, 8));
+        for (var i: u32 = 0; i < EdgeCount; i++) {
+            for (var j: u32 = 0; j < EdgeCount; j++) { check_pair(&model, class, edge(i) & mask, edge(j) & mask); }
+        }
+        for (var i: u32 = 0; i < 20000; i++) { check_pair(&model, class, any_bits(&random) & mask, any_bits(&random) & mask); }
+    }
+    for (var i: u32 = 0; i < EdgeCount; i++) {
+        for (var j: u32 = 0; j < EdgeCount; j++) {
+            var x = edge(i) & scalar_mask(4);
+            var y = edge(j) & scalar_mask(4);
+            foreach (var code in &NumberCodes) {
+                var size: u64;
+                var word: u64;
+                var fault = scalar_binary(code, OpClass.USize, 4, x, y, &size);
+                assert(scalar_has(code) && fault == scalar_binary(code, OpClass.U32, 8, x, y, &word) && size == word, "a pointer with 4 bytes");
+            }
+        }
+    }
+}
+
+// The same with numbers of 4 bits, computed without any limit and cut off at the end. No type has
+// them, but tests of other modules go through all of them.
+fn whole_number(code: OpCode, a: i64, b: i64, places: i64): i64 {
+    var power: i64 = places == 0 ? 1 : places == 1 ? 2 : places == 2 ? 4 : 8;
+    match code {
+        OpCode.Add => { return a + b; }
+        OpCode.Sub => { return a - b; }
+        OpCode.Mul => { return a * b; }
+        OpCode.Div => { return b == 0 ? a : a / b; }
+        OpCode.Rem => { return b == 0 ? 0 : a % b; }
+        OpCode.Lt => { return a < b ? 1 : 0; }
+        OpCode.Le => { return a <= b ? 1 : 0; }
+        OpCode.Gt => { return a > b ? 1 : 0; }
+        OpCode.Ge => { return a >= b ? 1 : 0; }
+        OpCode.ShiftLeft => { return a * power; }
+        OpCode.Min => { return a < b ? a : b; }
+        OpCode.Max => { return a < b ? b : a; }
+        _ => { return (a - ((a % power) + power) % power) / power; }
+    }
+}
+test() {
+    var codes: OpCode[13] = {OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.Div, OpCode.Rem, OpCode.Lt, OpCode.Le, OpCode.Gt, OpCode.Ge,
+        OpCode.ShiftLeft, OpCode.ShiftRight, OpCode.Min, OpCode.Max};
+    for (var x: u64 = 0; x < 16; x++) {
+        for (var y: u64 = 0; y < 16; y++) {
+            foreach (var code in &codes) {
+                for (var turn: u32 = 0; turn < 2; turn++) {
+                    var signed = turn == 1;
+                    var a = convert(i64, x) - (signed && x > 7 ? 16 : 0);
+                    var b = convert(i64, y) - (signed && y > 7 ? 16 : 0);
+                    var result: u64;
+                    scalar_integer(code, 15, signed, x, y, &result);
+                    assert(result == (bits(u64, whole_number(code, a, b, convert(i64, y % 4))) & 15), "4 bits");
+                }
+            }
+        }
+    }
+}
+
+// Numbers with `layout` of every kind: both zeros, the smallest and largest of each size, those
+// around 1 and around the largest integers, infinity, and three NaNs.
+fn float_edge(layout: FloatLayout, i: u32): u64 {
+    var exponents: u32[22] = {0, 1, 2, convert(u32, layout.bias) - 1, convert(u32, layout.bias), convert(u32, layout.bias) + 1, convert(u32, layout.bias) + 6,
+        convert(u32, layout.bias) + 7, convert(u32, layout.bias) + 8, convert(u32, layout.bias) + 14, convert(u32, layout.bias) + 15, convert(u32, layout.bias) + 16,
+        convert(u32, layout.bias) + 30, convert(u32, layout.bias) + 31, convert(u32, layout.bias) + 32, convert(u32, layout.bias) + 62, convert(u32, layout.bias) + 63,
+        convert(u32, layout.bias) + 64, convert(u32, layout.bias) + layout.fraction, convert(u32, layout.bias) * 2 - 1, convert(u32, layout.bias) * 2, convert(u32, layout.bias) * 2 + 1};
+    var one: u64 = 1;
+    var hidden = one << layout.fraction;
+    var fractions: u64[5] = {0, 1, hidden / 2, hidden - 2, hidden - 1};
+    return (i % 2 == 0 ? 0 : layout.sign) | (convert(u64, exponents[i / 2 % 22]) << layout.fraction) | fractions[i / 44];
+}
+var FloatEdges: u32 = 220;
+// A float between about 0.25 and the largest integers, and now and then any other one.
+fn any_float(random: Random*, layout: FloatLayout): u64 {
+    var all = (convert(u64, random.next()) << 32) | random.next();
+    var number = all & (layout.sign | (layout.sign - 1));
+    if random.below(4) == 0 { return number; }
+    var exponent = convert(u64, convert(u32, layout.bias) - 2 + random.below(68));
+    return (number & ~layout.infinity) | (exponent << layout.fraction);
+}
+
+test() {
+    // Floats.
+    var model: Meaning = default;
+    var random: Random = default;
+    random.seed(20270101, 2);
+    for (var place: usize = 10; place < 12; place++) {
+        var class = NumberClasses[place];
+        var layout = float_layout(operation_bytes(class, 8) * 8);
+        for (var i: u32 = 0; i < FloatEdges; i++) {
+            for (var j: u32 = 0; j < FloatEdges; j++) { check_pair(&model, class, float_edge(layout, i), float_edge(layout, j)); }
+        }
+        for (var i: u32 = 0; i < 20000; i++) { check_pair(&model, class, any_float(&random, layout), any_float(&random, layout)); }
+    }
+}
+
+fn compiled_from(T: type, to: OpClass, x: u64): u64 {
+    var value = *bits(T*, &x);
+    match to {
+        OpClass.Bool => { return raw(convert(bool, value)); }
+        OpClass.I8 => { return raw(convert(i8, value)); }
+        OpClass.U8 => { return raw(convert(u8, value)); }
+        OpClass.I16 => { return raw(convert(i16, value)); }
+        OpClass.U16 => { return raw(convert(u16, value)); }
+        OpClass.I32 => { return raw(convert(i32, value)); }
+        OpClass.U32 => { return raw(convert(u32, value)); }
+        OpClass.I64 => { return raw(convert(i64, value)); }
+        OpClass.U64 => { return raw(convert(u64, value)); }
+        OpClass.USize => { return raw(convert(usize, value)); }
+        OpClass.F32 => { return raw(convert(f32, value)); }
+        OpClass.F64 => { return raw(convert(f64, value)); }
+        _ => { trap("Nothing to convert to", 0); return 0; }
+    }
+}
+fn compiled_conversion(from: OpClass, to: OpClass, x: u64): u64 {
+    match from {
+        OpClass.Bool => { return compiled_from(bool, to, x); }
+        OpClass.I8 => { return compiled_from(i8, to, x); }
+        OpClass.U8 => { return compiled_from(u8, to, x); }
+        OpClass.I16 => { return compiled_from(i16, to, x); }
+        OpClass.U16 => { return compiled_from(u16, to, x); }
+        OpClass.I32 => { return compiled_from(i32, to, x); }
+        OpClass.U32 => { return compiled_from(u32, to, x); }
+        OpClass.I64 => { return compiled_from(i64, to, x); }
+        OpClass.U64 => { return compiled_from(u64, to, x); }
+        OpClass.USize => { return compiled_from(usize, to, x); }
+        OpClass.F32 => { return compiled_from(f32, to, x); }
+        _ => { return compiled_from(f64, to, x); }
+    }
+}
+// The number of an integer type that is nearest to one that lies outside of it, found by trying
+// all of them if the type is small. Who is no number is nearest to the smallest one.
+fn nearest(to: OpClass, x: f64): u64 {
+    var mask = scalar_mask(operation_bytes(to, 8));
+    var low = operation_signed(to) ? mask / 2 + 1 : 0;
+    if mask > 255 || x != x { return x > 0.0 ? (low - 1) & mask : low; }
+    // All numbers are equally far from infinity.
+    var place = x > 1000000.0 ? 1000000.0 : x < -1000000.0 ? -1000000.0 : x;
+    var best = low;
+    var distance = 2000000.0;
+    for (var number: u64 = 0; number < 256; number++) {
+        var value = compiled_conversion(to, OpClass.F64, number);
+        var away = *bits(f64*, &value) - place;
+        if away < 0.0 { away = -away; }
+        if away < distance { distance = away; best = number; }
+    }
+    return best;
+}
+
+// One number in all types.
+fn check_conversions(model: Meaning*, from: OpClass, x: u64): void {
+    foreach (var to in &NumberClasses) {
+        var result = ~x;
+        var fault = scalar_convert(from, to, 8, x, &result);
+        var source = model_type(from);
+        var target = model_type(to);
+        var meant = meaning_conversion(model, x, &source, &target, 0);
+        assert(model_fault(model) == fault, "the model stops with the same message");
+        if fault == ScalarFault.None {
+            assert(meant == result && is_usual(to, result), "the model has the same result");
+            assert(as_compiled(to, result, compiled_conversion(from, to, x)), "a compiled program has the same result");
+        } else if is_float(from) {
+            var wide = compiled_conversion(from, OpClass.F64, x);
+            assert(result == nearest(to, *bits(f64*, &wide)), "the nearest number of the type");
+        } else {
+            // Above a number, the bits are all those of its sign.
+            var sign = operation_signed(from) ? scalar_mask(operation_bytes(from, 8)) / 2 + 1 : 0;
+            assert(result == (((x ^ sign) - sign) & scalar_mask(operation_bytes(to, 8))), "the low bits of an integer");
+        }
+        // And where pointers have 4 bytes.
+        if to == OpClass.USize {
+            var short: u64;
+            var word: u64;
+            var size_fault = scalar_convert(from, to, 4, from == OpClass.USize ? x & scalar_mask(4) : x, &short);
+            var word_fault = scalar_convert(from == OpClass.USize ? OpClass.U32 : from, OpClass.U32, 4, from == OpClass.USize ? x & scalar_mask(4) : x, &word);
+            assert(size_fault == word_fault && short == word, "a pointer with 4 bytes");
+        }
+    }
+}
+
+test() {
+    var model: Meaning = default;
+    var random: Random = default;
+    random.seed(20270101, 3);
+    for (var x: u64 = 0; x < 2; x++) { check_conversions(&model, OpClass.Bool, x); }
+    for (var x: u64 = 0; x < 256; x++) { check_conversions(&model, OpClass.I8, x); check_conversions(&model, OpClass.U8, x); }
+    for (var place: usize = 3; place < 10; place++) {
+        var class = NumberClasses[place];
+        var mask = scalar_mask(operation_bytes(class, 8));
+        for (var i: u32 = 0; i < EdgeCount; i++) {
+            check_conversions(&model, class, edge(i) & mask);
+            check_conversions(&model, class, (0 - edge(i)) & mask);
+        }
+        for (var i: u32 = 0; i < 20000; i++) { check_conversions(&model, class, any_bits(&random) & mask); }
+    }
+    for (var place: usize = 10; place < 12; place++) {
+        var class = NumberClasses[place];
+        var layout = float_layout(operation_bytes(class, 8) * 8);
+        for (var i: u32 = 0; i < FloatEdges; i++) { check_conversions(&model, class, float_edge(layout, i)); }
+        for (var i: u32 = 0; i < 20000; i++) { check_conversions(&model, class, any_float(&random, layout)); }
+        // -128.99 becomes -128, and -129 is too far for 8 bits. The same for 16 and 32.
+        for (var width: u32 = 8; width <= 32; width *= 2) {
+            var beyond = compiled_conversion(OpClass.I64, class, 0 - (convert(u64, 1) << (width - 1)) - 1);
+            for (var i: u64 = 0; i < 3; i++) { check_conversions(&model, class, beyond + 1 - i); }
+        }
+    }
+}
