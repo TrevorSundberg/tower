@@ -22,6 +22,7 @@ import ..library.flexbox.config;
 import ..library.flexbox.events;
 import ..library.flexbox.children;
 import ..library.flexbox.grid;
+import ..library.flexbox.pixels;
 
 extern fn YGNodeStyleSetGridColumnStartAuto(node: ReferenceNode*): void;
 extern fn YGNodeStyleSetGridRowStartAuto(node: ReferenceNode*): void;
@@ -615,7 +616,162 @@ fn history(seed: u32, listen: Listen, live: bool, wrong: bool, transparent: bool
     if c.errors != 0 { totals.failed++; }
 }
 
+// Exercise real borrowed links and policy rebinding on a retained wrapping
+// row before a width change, a cached repeat and a second shallow copy.
+extern fn YGNodeRemoveChild(node: ReferenceNode*, child: ReferenceNode*): void;
+
+fn append_copy(tree: FlexTree*, refs: ReferenceNode**, parent: usize, child: usize, index: usize): void {
+    if !flex_insert_child(tree, parent, child, index) { trap("insertion", 0); }
+    YGNodeInsertChild(refs[parent], refs[child], index);
+}
+
+fn detach(tree: FlexTree*, refs: ReferenceNode**, parent: usize, child: usize): void {
+    if !flex_remove_child(tree, parent, child) { trap("removal", 0); }
+    YGNodeRemoveChild(refs[parent], refs[child]);
+}
+
+fn rebind_history(seed: usize, totals: Totals*, verbose: bool, wrong: bool): void {
+    var c: Comparison = { name: "borrow", seed: seed, verbose: verbose, ..default };
+    var nodes: FlexNode[32];
+    var refs: ReferenceNode*[33] = default;
+    var links: FlexLink[48];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    flex_share_storage(&tree, &links[0], countof(links));
+    tree.errata = FlexLegacyMinimum;
+    tree.web_basis = true;
+    // Flip direction, measure the first leaf, choose a custom clone,
+    // alter the source display and insert the private panel first or last.
+    var choice = (seed & 4) != 0 ? Choice.Content : Choice.Default;
+    var a: Branch = { choice: choice, live: true, tree: &tree, ..default };
+    var b: Branch = { choice: choice, live: true, ..default };
+    var cfg = flex_config();
+    flex_config_errata(&cfg, tree.errata);
+    flex_config_web_basis(&cfg, tree.web_basis);
+    cfg.clone = copy_local;
+    cfg.context = bits(usize, &a);
+    var root = flex_add_configured(&tree, 0, &cfg);
+    var base = flex_edit(&tree, root);
+    base.width = flex_points(185);
+    base.items = FlexAlign.Start;
+    var row = flex_add_configured(&tree, root, &cfg);
+    var style = flex_edit(&tree, row);
+    style.axis = FlexAxis.Row;
+    style.wrap = FlexWrap.Wrap;
+    style.items = FlexAlign.Start;
+    flex_set(&style.padding, FlexEdge.All, flex_points(4));
+    var outer = flex_add_configured(&tree, row, &cfg);
+    flex_set_display(&tree, outer, FlexDisplay.Contents);
+    var inner = flex_add_configured(&tree, outer, &cfg);
+    flex_set_display(&tree, inner, FlexDisplay.Contents);
+    var leaf = flex_add_configured(&tree, inner, &cfg);
+    var panel = flex_add_configured(&tree, row, &cfg);
+    var box = flex_edit(&tree, panel);
+    box.basis = flex_points(80);
+    box.grow = 1;
+    var label = flex_add_configured(&tree, panel, &cfg);
+    for (var i: usize = 0; i < 4; i++) {
+        a.trace[i].sequence = &a.order;
+        b.trace[i].sequence = &b.order;
+        a.trace[i].intrinsic = { width: i == 0 ? 17 : 80, height: i == 0 ? 10 : 30 };
+        b.trace[i].intrinsic = a.trace[i].intrinsic;
+    }
+    if (seed & 2) != 0 { flex_set_measure(&tree, leaf, bits(usize, &a.trace[0]), trace_measure); }
+    else {
+        var fixed = flex_edit(&tree, leaf);
+        fixed.width = flex_points(0);
+        fixed.height = flex_points(0);
+    }
+    flex_set_measure(&tree, label, bits(usize, &a.trace[1]), trace_measure);
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    b.visits.refs = &refs[0];
+    b.visits.nodes = tree.count;
+    var hook: VisitHook = { context: bits(usize, &b), publish: watch, log: &b.visits };
+    YGConfigSetContext(config, &hook);
+    YGConfigSetCloneNodeFunc(config, copy_native);
+    for (var id: usize = 1; id <= tree.count; id++) {
+        var node = flex_node(&tree, id);
+        if node.measure != null {
+            YGNodeSetContext(refs[id], &b.trace[id == label ? 1 : 0]);
+            YGNodeSetMeasureFunc(refs[id], reference_measure);
+        } else {
+            node.context = bits(usize, &a);
+            node.dirtied = dirty_local;
+            YGNodeSetDirtiedFunc(refs[id], dirty_native);
+        }
+    }
+    var storage: FlexListener = default;
+    var events = flex_events(&storage, 1);
+    if !flex_listen(&events, bits(usize, &a), observe) { trap("listener", 0); }
+    tree.events = &events;
+    var copy: usize = 0;
+    var fork: usize = 0;
+    var dir = (seed & 1) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var widths: f32[7] = { 185, 185, 184, 184, 90, 185, 185 };
+    for (var pass: usize = 0; pass < countof(widths); pass++) {
+        c.pass = pass;
+        if pass == 1 {
+            copy = flex_clone(&tree, outer);
+            if YGNodeClone(refs[outer]) != refs[copy] { trap("clone id", 0); }
+            detach(&tree, &refs[0], row, outer);
+            detach(&tree, &refs[0], row, panel);
+            append_copy(&tree, &refs[0], row, copy, 0);
+            append_copy(&tree, &refs[0], copy, panel, (seed & 16) != 0 ? 0 : 1);
+            if (seed & 8) != 0 {
+                flex_set_display(&tree, inner, FlexDisplay.Flex);
+                YGNodeStyleSetDisplay(refs[inner], 0);
+            }
+            if !wrong { cfg.clone = alternate_local; }
+            YGConfigSetCloneNodeFunc(config, alternate_native);
+        }
+        if pass == 4 {
+            fork = flex_clone(&tree, row);
+            if YGNodeClone(refs[row]) != refs[fork] { trap("fork id", 0); }
+            detach(&tree, &refs[0], root, row);
+            append_copy(&tree, &refs[0], root, fork, 0);
+            cfg.clone = copy_local;
+            YGConfigSetCloneNodeFunc(config, copy_native);
+        }
+        if pass != 0 && widths[pass] != widths[pass - 1] {
+            flex_set_dimension(&tree, root, FlexDimension.Width, flex_points(widths[pass]));
+            YGNodeStyleSetWidth(refs[root], widths[pass]);
+        }
+        compare_nodes(&tree, &refs[0], &c, false);
+        flex_layout(&tree, root, FlexUndefined, FlexUndefined, dir);
+        YGNodeCalculateLayout(refs[root], FlexUndefined, FlexUndefined, convert(u32, dir));
+        if !check_layout(&c, &a, &b, totals) { break; }
+    }
+    c.pass = countof(widths);
+    flex_release(&tree, root, true); YGNodeFreeRecursive(refs[root]);
+    if fork != 0 { flex_release(&tree, row, true); YGNodeFreeRecursive(refs[row]); }
+    if copy != 0 { flex_release(&tree, outer, true); YGNodeFreeRecursive(refs[outer]); }
+    check_stream(&c, &a, &b, totals);
+    compare_flag(&c, "release", tree.count == tree.released && b.visits.nodes == b.released);
+    YGConfigFree(config);
+    totals.histories++;
+    totals.nodes += c.visits;
+    totals.callbacks += b.callbacks;
+    totals.clones += b.clones;
+    totals.released += b.released;
+    if c.errors != 0 {
+        printf("FAILED %s seed=%zu errors=%zu clones=%zu\n", c.name, seed, c.errors, b.clones, "", 0, 0);
+        totals.failed++;
+    }
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 1 && strcmp(argv[1], "--rebind") == 0 {
+        var fault = argc == 3 && strcmp(argv[2], "--wrong-clone") == 0;
+        if argc != 2 && !fault { return 2; }
+        var counts: Totals = default;
+        for (var seed: usize = 0; seed < 32; seed++) {
+            rebind_history(seed, &counts, false, fault && seed == 4);
+        }
+        printf("TOTAL %s histories=%zu passes=%zu nodes=%zu %s visits=%u failures=%u\n",
+            "rebind", counts.histories, counts.passes, counts.nodes, "reference", convert(u32, counts.visits), convert(u32, counts.failed));
+        printf("CALLS %s callbacks=%zu allocated=%zu measures=%zu %s released=%u\n",
+            "rebind", counts.callbacks, counts.clones, counts.measured, "nodes", convert(u32, counts.released), 0);
+        return counts.failed == 0 ? 0 : 1;
+    }
     var grid = argc > 1 && strcmp(argv[1], "--grid") == 0;
     if grid { argc--; argv++; }
     var misorder = grid && argc > 1 && strcmp(argv[1], "--misorder") == 0;

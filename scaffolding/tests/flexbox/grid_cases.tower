@@ -2,6 +2,8 @@
 // Exercise placement independently of the authored HTML cases. All
 // generated tracks have definite lengths, including the implicit ones.
 import tower;
+import ..library.flexbox.children;
+import ..library.flexbox.grid;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 import ..library.libc;
@@ -62,13 +64,16 @@ fn grid_case(seed: u32, trace: bool): Comparison {
     var c: Comparison = { name: "grid", seed: convert(usize, seed), verbose: trace, ..default };
     compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
     compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
-    var changed = flex_edit(&tree, 2);
-    changed.hidden = !changed.hidden;
-    YGNodeStyleSetDisplay(refs[2], convert(u32, changed.hidden));
+    var display = flex_display(&tree, 2) == FlexDisplay.None ? FlexDisplay.Flex : FlexDisplay.None;
+    flex_set_display(&tree, 2, display);
+    YGNodeStyleSetDisplay(refs[2], convert(u32, display));
     compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
-    grids[2].columns.start = { span: false, value: -2, ..default };
-    flex_dirty(&tree, 3);
+    if !flex_set_grid_line(&tree, 3, &grids[2], true, false, flex_grid_line(-2, false)) {
+        trap("Column start rejected", 0);
+    }
     YGNodeStyleSetGridColumnStart(refs[3], -2);
+    compare_flag(&c, "placement-root-dirty", flex_node(&tree, 1).dirty == YGNodeIsDirty(refs[1]));
+    compare_flag(&c, "placement-child-dirty", flex_node(&tree, 3).dirty == YGNodeIsDirty(refs[3]));
     compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Rtl);
     tree.scale = 2;
     YGConfigSetPointScaleFactor(config, tree.scale);
@@ -76,66 +81,146 @@ fn grid_case(seed: u32, trace: bool): Comparison {
     return c;
 }
 
-// Exercise the full large-track paths in compiled code. The smaller
-// suite independently checks the bounds before track sizing.
-fn grid_limits(): Comparison {
-    var c: Comparison = { name: "grid_limits", ..default };
-    var refs: ReferenceNode*[4];
-    var nodes: FlexNode[3];
-    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
-    {
-        var tree = flex_tree(&nodes[0], 3);
-        var root = flex_add(&tree, 0);
-        var parent = flex_edit(&tree, root);
-        parent.display_grid = true;
-        parent.width = flex_points(1000000);
-        var unit: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 1 }, ..default };
-        var grid: FlexGrid = default;
-        grid.columns.tracks = { data: &unit, count: 1 };
-        grid.columns.repeat = { mode: FlexRepeatMode.Fill, start: 0, count: 1 };
-        parent.grid = &grid;
-        var cell: FlexGrid = default;
-        cell.columns.start.value = -2;
-        flex_edit(&tree, flex_add(&tree, root)).grid = &cell;
-        var config = oracle_open(&tree, &refs[0], 4);
-        defer oracle_close(config, &refs[0]);
-        compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
-        compare_number(&c, "last-column", flex_node(&tree, 2).layout.position.left, 9999);
+// YGGridAutoRepeatTest. Feed each API the same declarations, including
+// out-of-range edits. Never reconstruct the reference from Tower's style.
+extern fn YGNodeNew(): ReferenceNode*;
+extern fn YGNodeStyleGetGridColumnStart(node: ReferenceNode*): i32;
+
+enum RepeatCase: u8 { Bounded, Outside, Fit }
+
+fn repeat_edit(tree: FlexTree*, grid: FlexGrid*, parent: ReferenceNode*, repeat: FlexRepeat): void {
+    if !flex_set_grid_repeat(tree, 1, grid, true, repeat) { trap("Column repeat rejected", 0); }
+    YGNodeStyleSetGridTemplateColumnsAutoRepeat(parent, convert(u32, repeat.mode), repeat.start, repeat.count);
+    var stored = grid.columns.repeat;
+    if stored.start != repeat.start || stored.count != repeat.count || stored.mode != repeat.mode {
+        trap("Column repeat changed", 0);
     }
-    {
-        var tree = flex_tree(&nodes[0], 3);
-        var root = flex_add(&tree, 0);
-        flex_edit(&tree, root).display_grid = true;
-        var cells: FlexGrid[2] = default;
-        cells[0].columns.start.value = 1;
-        for (var i = 0; i < 2; i++) {
-            cells[i].rows.start.value = 1;
-            flex_edit(&tree, flex_add(&tree, root)).grid = &cells[i];
+}
+
+fn repeat_case(which: RepeatCase): Comparison {
+    var bounded = which == RepeatCase.Bounded;
+    var fit = which == RepeatCase.Fit;
+    var c: Comparison = { name: bounded ? "grid_auto_fill_repetitions_are_bounded" :
+        (fit ? "grid_auto_fit_outside_the_track_list_collapses_nothing" :
+        "grid_auto_repeat_outside_the_track_list_is_ignored"), ..default };
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.fused_sizes = oracle_fused_sizes();
+    var root = flex_add(&tree, 0);
+    var parent = YGNodeNew();
+    defer YGNodeFreeRecursive(parent);
+    flex_set_display(&tree, root, FlexDisplay.Grid);
+    YGNodeStyleSetDisplay(parent, convert(u32, FlexDisplay.Grid));
+    if !fit {
+        var width: f32 = bounded ? 1000000 : 300;
+        flex_set_dimension(&tree, root, FlexDimension.Width, flex_points(width));
+        YGNodeStyleSetWidth(parent, width);
+    }
+    var grid: FlexGrid = default;
+    var tracks: FlexTrack[2];
+    var count: usize = fit ? 2 : 1;
+    if !flex_resize_tracks(&tree, root, &grid, true, false, { data: &tracks[0], count: count }) {
+        trap("Column count rejected", 0);
+    }
+    YGNodeStyleSetGridTemplateColumnsCount(parent, count);
+    var points: f32 = bounded ? 1 : 100;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: points }, ..default };
+    for (var i: usize = 0; i < count; i++) {
+        if !flex_set_track(&tree, root, true, false, i, track) { trap("Column rejected", 0); }
+        YGNodeStyleSetGridTemplateColumn(parent, i, convert(u32, FlexTrackUnit.Points), points);
+    }
+    repeat_edit(&tree, &grid, parent, { mode: fit ? FlexRepeatMode.Fit : FlexRepeatMode.Fill,
+        start: fit ? 1 : 0, count: count });
+    var item = flex_add(&tree, 0);
+    var child = YGNodeNew();
+    var cell: FlexGrid = default;
+    if !fit {
+        if !flex_set_grid_line(&tree, item, &cell, true, false, flex_grid_line(-2, false)) {
+            trap("Negative column start rejected", 0);
         }
-        var high: i32 = 2147483647;
-        cells[1].columns.end = { value: high, span: true, ..default };
-        var config = oracle_open(&tree, &refs[0], 4);
-        defer oracle_close(config, &refs[0]);
+        YGNodeStyleSetGridColumnStart(child, -2);
+        compare_flag(&c, "column-start", cell.columns.start.value == -2 &&
+            !cell.columns.start.span && YGNodeStyleGetGridColumnStart(child) == -2);
+    }
+    if !flex_insert_child(&tree, root, item, 0) { trap("Grid insertion rejected", 0); }
+    YGNodeInsertChild(parent, child, 0);
+    var refs: ReferenceNode*[3] = { null, parent, child };
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    var passes: usize = which == RepeatCase.Outside ? 3 : 1;
+    for (var pass: usize = 0; pass < passes; pass++) {
+        if which == RepeatCase.Outside {
+            var start: usize = pass == 0 ? 1 : (pass == 1 ? ~convert(usize, 0) : 0);
+            repeat_edit(&tree, &grid, parent, { mode: FlexRepeatMode.Fill,
+                start: start, count: pass == 1 ? 2 : 1 });
+        }
+        compare_flag(&c, "repeat-root-dirty", flex_node(&tree, root).dirty && YGNodeIsDirty(parent));
+        compare_flag(&c, "repeat-child-dirty", flex_node(&tree, item).dirty == YGNodeIsDirty(child));
         compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
-        var lane = &flex_node(&tree, 3).item.column;
-        compare_flag(&c, "max-span", lane.first == 1 && lane.span == 10000);
-        cells[1].columns.end.value = -high - 1;
-        flex_dirty(&tree, 3);
-        YGNodeStyleSetGridColumnEndSpan(refs[3], cells[1].columns.end.value);
-        compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
-        compare_flag(&c, "min-span", lane.first == 1 && lane.span == 1);
+        if fit {
+            compare_number(&c, "root-width", flex_node(&tree, root).layout.size.width, 200);
+            compare_number(&c, "native-root-width", YGNodeLayoutGetWidth(parent), 200);
+        } else {
+            var want: f32 = bounded ? 9999 : (pass == 2 ? 200 : 0);
+            compare_number(&c, "last-column", flex_node(&tree, flex_child_at(&tree, root, 0)).layout.position.left, want);
+            compare_number(&c, "native-last-column", YGNodeLayoutGetLeft(YGNodeGetChild(parent, 0)), want);
+        }
     }
     return c;
 }
 
+fn grid_limits(): Comparison {
+    return repeat_case(RepeatCase.Bounded);
+}
+
+fn grid_spans(): Comparison {
+    var c: Comparison = { name: "grid_spans", ..default };
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    var root = flex_add(&tree, 0);
+    flex_set_display(&tree, root, FlexDisplay.Grid);
+    var cells: FlexGrid[2] = default;
+    for (var i = 0; i < 2; i++) {
+        var item = flex_add(&tree, root);
+        if !flex_set_grid_line(&tree, item, &cells[i], false, false, flex_grid_line(1, false)) {
+            trap("Row start rejected", 0);
+        }
+    }
+    if !flex_set_grid_line(&tree, 2, &cells[0], true, false, flex_grid_line(1, false)) {
+        trap("Column start rejected", 0);
+    }
+    var refs: ReferenceNode*[4];
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var high: i32 = 2147483647;
+    var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    for (var pass = 0; pass < 2; pass++) {
+        var span = pass == 0 ? high : -high - 1;
+        if !flex_set_grid_line(&tree, 3, &cells[1], true, true, { value: span, span: true, ..default }) {
+            trap("Column span rejected", 0);
+        }
+        YGNodeStyleSetGridColumnEndSpan(refs[3], span);
+        compare_flag(&c, "span-dirty", flex_node(&tree, 3).dirty && YGNodeIsDirty(refs[3]));
+        compare_tree(&tree, &refs[0], &c, owner, FlexDirection.Ltr);
+        var lane = &flex_node(&tree, 3).item.column;
+        compare_flag(&c, "placement", lane.first == 1 && lane.span == (pass == 0 ? 10000 : 1));
+    }
+    return c;
+}
+
+fn report_grid(c: Comparison): bool {
+    printf("CASE %s nodes=%zu errors=%zu\n", c.name, c.visits, c.errors, 0, "", 0, 0);
+    return c.errors == 0;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     if argc > 3 { return 2; }
+    if !report_grid(grid_limits()) || !report_grid(repeat_case(RepeatCase.Outside)) ||
+        !report_grid(repeat_case(RepeatCase.Fit)) { return 1; }
+    if argc == 2 && strcmp(argv[1], "--repeat") == 0 { return 0; }
+    if !report_grid(grid_spans()) { return 1; }
     var first: u32 = argc > 1 ? seed_value(argv[1]) : 1;
     var last: u32 = argc > 2 ? seed_value(argv[2]) : (argc == 2 ? first : 8192);
     if last < first { return 2; }
-    var limits = grid_limits();
-    printf("%s visits=%zu errors=%zu\n", limits.name, limits.visits, limits.errors, 0, "", 0, 0);
-    if limits.errors != 0 { return 1; }
     var count: usize = 0;
     var visits: usize = 0;
     var failed: usize = 0;

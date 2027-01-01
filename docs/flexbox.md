@@ -3230,9 +3230,23 @@ in the owner suite. `open` has no credited equivalent.
   x64 modes. With a conflicting 40-point minimum, a 24-point tile
   yields a wrapped panel height of 40. A 25-point tile yields 24.
   Without wrapping, the line and panel are bounded separately.
-- [ ] Extend the height comparison to multiple inner lines and
-  reverse wrapping. Compare full layout and visit order on a borrowed
-  group before and after its first clone callback.
+- [x] Compare multiple lines in both wrapping directions with
+  `margin_heights --lines`. The two tiles occupy 84 points at first.
+  A narrower second tile rejoins the first line before the gap changes.
+  All 74,880 layouts matched per x64 mode, including 299,520 node
+  observations and 219,624 visits. On 2a8608eb, 6,578 layouts differed.
+  The control alters one visit on a clean repeat.
+- [x] Compare a borrowed panel before and after its clone callback
+  with `clone_visits --rebind`. The source changes independently of
+  the copy. All 32 histories matched through 224 layouts and 216
+  callbacks per mode. A deliberate change of clone policy fails one
+  history. A separate portable test checks a replacement label that
+  grows from 30 to 50 while the original stays 30 high.
+- [x] Exercise the public repeat setters on both engines in
+  [grid_cases](../scaffolding/tests/flexbox/grid_cases.tower) with
+  `--repeat`. Check the bounded column at 9,999, invalid repeat ranges
+  followed by a valid repeat, and an out-of-range auto-fit.
+  These are the same three grid registrations as before.
 - [x] Compare [nested height bounds](../scaffolding/tests/flexbox/margin_heights.tower).
   Across 72 histories, both x64 modes matched all 432 layouts, 1,296
   node observations and 924 visits. A minimum of 40 and maximum of
@@ -3258,8 +3272,12 @@ in the owner suite. `open` has no credited equivalent.
   When a minimum resolves, padding can leave negative inner space even
   though the border box stays nonnegative. Check callback arguments,
   cached visits and overflow as well as dimensions.
-- [ ] Check mixed per-node errata in percentage-height calculations and
-  combinations of hidden overflow, explicit bases and alignment.
+- [ ] Resolve mixed per-node percentage-height policies. On the
+  9,216-layout four-node comparison, the number of differing layouts
+  fell from 3,118 to 2,646. Equal point bounds now resolve the tile
+  height. The remaining cases include stale layout notifications,
+  overflow, height and visit differences. Include hidden overflow,
+  explicit bases and alignment in every replay.
 - [ ] Extend baseline readers to other nested lines. Check
   child-list changes and callbacks with overlapping ownership. Proving
   the absence of external readers and discovering
@@ -3437,23 +3455,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 350 library tests, the 281 checks in the
+Run the 352 library tests, the 282 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-93 lifecycle tests, 38 distribution tests, 96 event tests, 49 style tests
+94 lifecycle tests, 38 distribution tests, 96 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 715 declarations with one and
+compiler's semantic memory budget. CTest runs these 718 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 125 layout checks
-  and 295 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+  and 297 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 153 style, configuration and event checks
-  and 142 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 143 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -3647,6 +3665,7 @@ for shape in --large --wide; do
   "$out/irregular" "$shape" --minimums 1 4096 || exit 1
 done
 "$out/clone_visits" --live || exit 1
+"$out/clone_visits" --rebind || exit 1
 "$out/clone_visits" --live --late || exit 1
 "$out/clone_visits" --live --silent || exit 1
 "$out/clone_visits" --absolute-contents || exit 1
@@ -4173,6 +4192,14 @@ for mode in 0 1; do
       FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "$sweep" --wrong > "$log" || rc=$?
       test "$rc" = 1 && grep -Fxq "$expected pairs failures=1 wrong=1" "$log" || exit 1
     fi
+    if [ "$name" = margin_heights ]; then
+      expected='TOTAL lines layouts=74880 nodes=299520 visits=219624'
+      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --lines > "$out/lines-$mode.log" || exit 1
+      grep -Fxq "$expected pairs failures=0 wrong=0" "$out/lines-$mode.log" || exit 1
+      rc=0
+      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --lines --wrong > "$out/lines-bad-$mode.log" || rc=$?
+      test "$rc" = 1 && grep -Fxq "$expected pairs failures=1 wrong=1" "$out/lines-bad-$mode.log" || exit 1
+    fi
   done
   clang++-19 -fuse-ld=lld "${flags[@]}" "$out"/{shared_writes,precision-host}.o "$lib" -o "$out/shared_writes-$mode" || exit 1
   FLEXBOX_FUSED_SIZES=$mode "$out/shared_writes-$mode" || exit 1
@@ -4427,6 +4454,10 @@ for mode in 0 1; do
     grep -F "failed=16384" "$out/lifetime-bad-$mode.log" || exit 1
     "$out/resize_axes-$mode" || exit 1
     "$out/clone_visits-$mode" --live || exit 1
+    "$out/clone_visits-$mode" --rebind || exit 1
+    rc=0
+    "$out/clone_visits-$mode" --rebind --wrong-clone > "$out/rebind-bad-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -q '^TOTAL rebind .* failures=1$' "$out/rebind-bad-$mode.log" || exit 1
     "$out/clone_visits-$mode" --live --late || exit 1
     "$out/clone_visits-$mode" --live --silent || exit 1
     rc=0

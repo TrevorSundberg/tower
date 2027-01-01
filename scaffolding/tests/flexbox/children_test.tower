@@ -3836,3 +3836,48 @@ fn check_column_widths(order: usize): void {
 test() {
     for (var order: usize = 0; order < 4; order++) { check_column_widths(order); }
 }
+
+
+fn branch_text_height(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return { width: 80, height: convert(f32, context) };
+}
+
+fn branch_rebind_text(context: usize, old: usize, owner: usize, index: usize): usize {
+    var tree = &bits(Branch*, context).tree;
+    var copy = branch_callback(context, old, owner, index);
+    if flex_node(tree, old).style.contents { flex_set_display(tree, copy, FlexDisplay.Flex); }
+    if flex_node(tree, old).measure != null {
+        flex_set_measure(tree, copy, 50, branch_text_height);
+        assert(flex_mark_dirty(tree, copy));
+    }
+    return copy;
+}
+
+// The fit width changes even though both columns still occupy 80 points.
+// Publish the replacement's measured height and keep the source unchanged.
+test() {
+    var b: Branch = { supply: true, ..default };
+    branch_start(&b);
+    b.config.clone = branch_rebind_text;
+    flex_config_errata(&b.config, FlexLegacyMinimum);
+    flex_config_web_basis(&b.config, true);
+    var tree = &b.tree;
+    var root = branch_box(&b, 0, 184, FlexUndefined);
+    flex_edit(tree, root).items = FlexAlign.Start;
+    var wrapper = branch_add(&b, root);
+    flex_set_display(tree, wrapper, FlexDisplay.Contents);
+    var panel = branch_flexible(&b, wrapper, 80);
+    var label = branch_add(&b, panel);
+    flex_set_measure(tree, label, 30, branch_text_height);
+    branch_layout(&b, root);
+    branch_consume(tree, root);
+    var copy = flex_clone(tree, root);
+    flex_set_dimension(tree, copy, FlexDimension.Width, flex_points(90));
+    branch_layout(&b, copy);
+    assert(b.calls == 3 && b.old[0] == wrapper && b.old[1] == panel && b.old[2] == label);
+    var text = b.copies[2].id;
+    branch_result(&b, text, 0, 80, 50);
+    assert(!flex_node(tree, text).dirty && flex_has_new_layout(tree, text));
+    branch_result(&b, label, 0, 80, 30);
+    assert(!flex_has_new_layout(tree, label));
+}

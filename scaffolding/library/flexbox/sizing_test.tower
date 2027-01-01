@@ -5792,6 +5792,7 @@ test() {
     var group = flex_add(&tree, source);
     flex_set_display(&tree, group, FlexDisplay.Contents);
     column_rectangle(&tree, group, 0, 0);
+    var leaf = flex_child_at(&tree, group, 0);
     var copy = flex_clone(&tree, source);
     assert(flex_insert_child(&tree, row, copy, 0));
     var panel = flex_add(&tree, 0);
@@ -5799,6 +5800,13 @@ test() {
     flex_edit(&tree, panel).grow = 1;
     flex_add(&tree, panel);
     assert(flex_insert_child(&tree, copy, panel, 1));
+    var reader: FlexBoxReader;
+    for (var i = 0; i < 2; i++) {
+        var parent = flex_node(&tree, i == 0 ? copy : row);
+        assert(flex_read_box(&tree, parent, &reader, 0) == leaf);
+        assert(flex_read_box(&tree, parent, &reader, leaf) == panel);
+        assert(flex_read_box(&tree, parent, &reader, panel) == 0);
+    }
     var owner = flex_node(&tree, row);
     assert(!flex_offer_items(&tree, owner, false, true, false));
     assert(flex_offer_items(&tree, owner, false, true, true));
@@ -5806,4 +5814,51 @@ test() {
     assert(!flex_offer_items(&tree, owner, false, true, true));
     assert(tree.count == 7 && flex_node(&tree, group).parent == source);
     assert(flex_child_at(&tree, copy, 0) == group && flex_child_at(&tree, copy, 1) == panel);
+}
+
+// Two 42-point items need separate lines at width 80. The row gap uses
+// the available height of 40 even though the final box is only 24 high.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var t: LabelTrial;
+        var root = label_begin(&t, 80, FlexUndefined);
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        var panel = flex_edit(&t.tree, flex_add(&t.tree, 1));
+        panel.axis = FlexAxis.Row;
+        panel.wrap = i == 0 ? FlexWrap.Wrap : FlexWrap.Reverse;
+        panel.basis = flex_points(80);
+        panel.min_height = flex_points(40);
+        panel.max_height = flex_points(24);
+        panel.row_gap = flex_percent(10);
+        column_rectangle(&t.tree, 2, 42, 10);
+        column_rectangle(&t.tree, 2, 42, 12);
+        label_run(&t);
+        label_rect(&t, 2, 0, 0, 80, 24);
+        label_rect(&t, 3, 0, i == 0 ? 0 : 14, 42, 10);
+        label_rect(&t, 4, 0, i == 0 ? 14 : -2, 42, 12);
+        flex_set_gap(&t.tree, 2, FlexGutter.Row, flex_percent(5));
+        label_run(&t);
+        label_rect(&t, 2, 0, 0, 80, 40);
+        label_rect(&t, 4, 0, i == 0 ? 12 : 16, 42, 12);
+    }
+}
+
+// Matching point bounds establish a definite height even when the
+// column sizes itself to its contents. A clean repeat reuses the root.
+test() {
+    var t: LabelTrial;
+    label_begin(&t, 100, FlexUndefined);
+    t.tree.errata &= ~FlexIndefinitePercentHeight;
+    var panel = flex_edit(&t.tree, flex_add(&t.tree, 1));
+    panel.min_height = flex_points(48);
+    panel.max_height = flex_points(48);
+    var tile = flex_edit(&t.tree, flex_add(&t.tree, 2));
+    tile.width = flex_points(20);
+    tile.height = flex_percent(50);
+    column_rectangle(&t.tree, 3, 8, 10);
+    label_run(&t);
+    label_rect(&t, 3, 0, 0, 20, 24);
+    label_run(&t);
+    label_rect(&t, 3, 0, 0, 20, 24);
 }

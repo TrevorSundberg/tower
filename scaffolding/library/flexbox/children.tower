@@ -460,7 +460,12 @@ fn flex_read_shared_box(tree: FlexTree*, parent: FlexNode*, reader: FlexBoxReade
 }
 
 fn flex_read_box(tree: FlexTree*, parent: FlexNode*, reader: FlexBoxReader*, previous: usize): usize {
-    if previous == 0 { reader.shared = flex_unflattened(tree, parent) || tree.repeated_lists; }
+    // A borrowed group can have a private suffix even when every ID
+    // occurs only once. An outer list can reach it through contents.
+    if previous == 0 {
+        flex_finish_display_edit(tree);
+        reader.shared = tree.link_count != 0;
+    }
     if reader.shared {
         return flex_read_shared_box(tree, parent, reader, previous == 0);
     }
