@@ -10,6 +10,7 @@ import input;
 import oracle;
 import styles;
 import text;
+import text_calls;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 import ..library.libc;
@@ -17,7 +18,7 @@ import ..library.libc;
 struct BindingNode { label: u8*; children: usize; grid: FixtureGrid; text: FixtureText; original: FixtureText;
     width_set: bool; height_set: bool; basis_set: bool;
 }
-struct BindingCounts { cases: usize; passed: usize; skips: usize; visits: usize; assertions: usize; raw_gaps: bool; change: FixtureChange; }
+struct BindingCounts { cases: usize; passed: usize; skips: usize; visits: usize; assertions: usize; raw_gaps: bool; change: FixtureChange; wrong_call: bool; }
 
 fn binding_config(src: BindingInput*, tree: FlexTree*): void {
     require_field(src, src.java ? "YogaConfig config = YogaConfigFactory.create();" : "const config = Yoga.Config.create();");
@@ -312,6 +313,9 @@ fn binding_case(src: BindingInput*, totals: BindingCounts*, disabled: bool, cpp:
     var c: Comparison = { name: name, verbose: getenv("FLEXBOX_TRACE") != null, ..default };
     binding_setup(&tree, &records[0], &c, cpp, src.java, disabled, totals);
     var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    var calls: TextCalls = default;
+    watch_text(&calls, &tree, config, &refs[0]);
+    defer unwatch_text(&calls, &tree, config);
     var directions: FlexDirection[2] = {FlexDirection.Ltr, FlexDirection.Rtl};
     foreach (var dir in &directions) {
         var ltr = dir == FlexDirection.Ltr;
@@ -326,6 +330,7 @@ fn binding_case(src: BindingInput*, totals: BindingCounts*, disabled: bool, cpp:
             require_field(src, ltr ? "LTR);" : "RTL);");
         }
         compare_tree(&tree, &refs[0], &c, owner, dir);
+        compare_text_calls(&calls, &c, totals.wrong_call);
         for (var i: usize = 0; i < tree.count; i++) {
             c.node = i + 1;
             var box = &flex_node(&tree, c.node).layout;
@@ -377,6 +382,7 @@ fn binding_file(path: u8*, java: bool, totals: BindingCounts*): void {
 export fn main(argc: i32, argv: u8**): i32 {
     if argc < 3 || (!same_text(argv[1], "java") && !same_text(argv[1], "js")) { return 2; }
     var totals: BindingCounts = default;
+    totals.wrong_call = same_text(argv[2], "--wrong-text-call");
     totals.raw_gaps = same_text(argv[2], "--raw-gaps");
     if same_text(argv[2], "--drop-spans") { totals.change = FixtureChange.Spans; }
     if same_text(argv[2], "--wrong-normal") { totals.change = FixtureChange.Normal; }
@@ -384,7 +390,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if same_text(argv[2], "--wrong-edges") { totals.change = FixtureChange.Edges; }
     if same_text(argv[2], "--wrong-position") { totals.change = FixtureChange.Position; }
     if same_text(argv[2], "--wrong-number") { totals.change = FixtureChange.Number; }
-    var first = totals.raw_gaps || totals.change != FixtureChange.None ? 3 : 2;
+    var first = totals.wrong_call || totals.raw_gaps || totals.change != FixtureChange.None ? 3 : 2;
     if first >= argc || starts(argv[first], "--") { return 2; }
     for (var i = first; i < argc; i++) {
         printf("FILE %s\n", argv[i], 0, 0, 0, "", 0, 0);

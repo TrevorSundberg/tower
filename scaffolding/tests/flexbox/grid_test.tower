@@ -2344,3 +2344,145 @@ test() {
         }
     }
 }
+
+// Only a definite offer resolves percentages under the inner-size erratum.
+// Opposite insets still span the grid's actual padding box.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], 3);
+    tree.errata |= FlexAbsoluteInnerSize;
+    var grid: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    root.items = FlexAlign.Start;
+    flex_set(&root.margin, FlexEdge.All, flex_points(2));
+    flex_set(&root.padding, FlexEdge.All, flex_points(4));
+    flex_set(&root.border, FlexEdge.All, flex_points(2));
+    var item = flex_edit(&tree, flex_add(&tree, 1));
+    item.width = flex_points(80);
+    item.height = flex_points(40);
+    var overlay = flex_edit(&tree, flex_add(&tree, 1));
+    overlay.position = FlexPosition.Absolute;
+    overlay.width = flex_percent(50);
+    overlay.height = flex_percent(50);
+    var box = &nodes[2].layout;
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(box.raw.width == 0 && box.raw.height == 0);
+    flex_set_edge(&tree, 3, FlexEdgeProperty.Inset, FlexEdge.Start, flex_percent(25));
+    flex_set_edge(&tree, 3, FlexEdgeProperty.Inset, FlexEdge.End, flex_points(12));
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Rtl);
+    assert(box.position.left == 14 && box.raw.width == 76);
+    flex_set_dimension(&tree, 1, FlexDimension.MaxWidth, flex_points(160));
+    flex_set_dimension(&tree, 1, FlexDimension.MaxHeight, flex_points(96));
+    flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[0].layout.raw.width == 92 && nodes[0].layout.raw.height == 52);
+    assert(box.position.left == 38 && box.raw.width == 72 && box.raw.height == 40);
+}
+
+// Start alignment leaves the grid at its natural size. The containing
+// grid offers both axes, but a flex parent offers only its cross axis.
+test() {
+    var column = flex_test_track(160);
+    var row = flex_test_track(96);
+    var outer: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+    outer.columns.tracks = { data: &column, count: 1 };
+    outer.rows.tracks = { data: &row, count: 1 };
+    var inner: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+    for (var i = 0; i < 5; i++) {
+        var nodes: FlexNode[5];
+        var tree = flex_tree(&nodes[0], 5);
+        tree.errata |= FlexAbsoluteInnerSize;
+        var host = flex_edit(&tree, flex_add(&tree, 0));
+        host.items = FlexAlign.Start;
+        if i == 0 {
+            host.display_grid = true;
+            host.grid = &outer;
+        } else if i == 2 || i == 4 { host.axis = FlexAxis.Row; }
+        if i >= 3 {
+            host.items = FlexAlign.Stretch;
+            host.wrap = FlexWrap.Wrap;
+            host.content = FlexAlign.Start;
+        }
+        var grid = flex_edit(&tree, flex_add(&tree, 1));
+        grid.items = FlexAlign.Start;
+        grid.display_grid = true;
+        grid.grid = &inner;
+        var item = flex_edit(&tree, flex_add(&tree, 2));
+        item.width = flex_points(80);
+        item.height = flex_points(40);
+        var overlay = flex_edit(&tree, flex_add(&tree, 2));
+        overlay.position = FlexPosition.Absolute;
+        overlay.width = flex_percent(50);
+        overlay.height = flex_percent(50);
+        if i >= 3 {
+            var sibling = flex_edit(&tree, flex_add(&tree, 1));
+            sibling.width = flex_points(130);
+            sibling.height = flex_points(80);
+        }
+        flex_layout(&tree, 1, 160, 96, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.width == 80 && nodes[1].layout.raw.height == 40);
+        assert(nodes[3].layout.raw.width == (i < 2 ? 80 : 40));
+        assert(nodes[3].layout.raw.height == (i == 0 || i == 2 ? 48 : 20));
+    }
+}
+
+// The grid track supplies a fit limit, but the row distributes its
+// own minimum. In the reverse nesting an unbounded column leaves the
+// grid's percentage margin and its absolute child's width unresolved.
+fn grid_minimum_resize(grid_parent: bool, capped: bool): void {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    var grid: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+    var host = flex_edit(&tree, flex_add(&tree, 0));
+    host.items = FlexAlign.Start;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.min_width = flex_points(200);
+    if grid_parent {
+        host.display_grid = true;
+        host.grid = &grid;
+        grid.columns.tracks = { data: &track, count: 1 };
+        panel.axis = FlexAxis.Row;
+        panel.justify = FlexAlign.Between;
+    } else {
+        tree.errata |= FlexAbsoluteInnerSize;
+        panel.display_grid = true;
+        panel.grid = &grid;
+        panel.items = FlexAlign.Start;
+        if capped {
+            panel.max_width = flex_points(240);
+            flex_set(&panel.margin, FlexEdge.Start, flex_percent(5));
+            flex_set(&panel.margin, FlexEdge.End, flex_points(5));
+        }
+    }
+    for (var i = 0; i < 2; i++) {
+        var item = flex_edit(&tree, flex_add(&tree, 2));
+        item.width = flex_points(50);
+        item.height = flex_points(50);
+    }
+    var overlay = flex_edit(&tree, flex_add(&tree, 2));
+    overlay.position = FlexPosition.Absolute;
+    overlay.width = flex_percent(50);
+    overlay.height = flex_points(10);
+    var widths: f32[4] = { 300, 260, FlexUndefined, 300 };
+    var margins: f32[4] = { 15, 13, 0, 15 };
+    var halves: f32[4] = { 150, 130, 0, 150 };
+    for (var step = 0; step < 4; step++) {
+        flex_layout(&tree, 1, widths[step], FlexUndefined, FlexDirection.Ltr);
+        assert(nodes[1].layout.size.width == 200);
+        if grid_parent {
+            assert(nodes[2].layout.position.left == 0 && nodes[3].layout.position.left == 150);
+            assert(nodes[4].layout.raw.width == 100);
+        } else {
+            if capped { assert(nodes[1].layout.margin.left == margins[step]); }
+            assert(nodes[4].layout.raw.width == (capped ? 120 : halves[step]));
+        }
+    }
+}
+
+test() {
+    grid_minimum_resize(true, false);
+    grid_minimum_resize(false, false);
+    grid_minimum_resize(false, true);
+}

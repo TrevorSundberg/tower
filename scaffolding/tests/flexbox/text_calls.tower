@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: MIT
+// Record every invocation in tree order of execution, including repeated
+// calls to one leaf. Keep the native node context for TestUtil's text.
+import tower;
+import oracle;
+import text;
+import ..library.flexbox.model;
+
+struct TextCall { id: usize; width: FlexConstraint; height: FlexConstraint; result: FlexSize; }
+struct TextTrace { count: usize; calls: TextCall[256]; }
+struct TextLeaf { id: usize; context: usize; trace: TextTrace*; }
+struct TextCalls {
+    actual: TextTrace; reference: TextTrace;
+    refs: ReferenceNode**; count: usize; leaves: TextLeaf[257]; measured: usize; changed: bool;
+}
+
+extern fn YGNodeGetConfig(node: ReferenceNode*): ReferenceConfig*;
+extern fn YGConfigGetContext(config: ReferenceConfig*): TextCalls*;
+extern fn YGConfigSetContext(config: ReferenceConfig*, context: TextCalls*): void;
+
+fn record_text(trace: TextTrace*, id: usize, width: FlexConstraint, height: FlexConstraint, result: FlexSize): void {
+    if trace.count >= countof(trace.calls) { trap("Too many fixture text measurements", 0); }
+    trace.calls[trace.count] = { id: id, width: width, height: height, result: result };
+    trace.count++;
+}
+
+fn measured_text(context: usize, width: FlexConstraint, height: FlexConstraint): FlexSize {
+    var leaf = bits(TextLeaf*, context);
+    var result = text_measure(leaf.context, width, height);
+    record_text(leaf.trace, leaf.id, width, height, result);
+    return result;
+}
+
+// The pinned SysV x64 test utility returns YGSize in the low 64 bits of
+// XMM0. Preserve both words. On Linux Arm64 link text_measure_arm64.
+fn measured_reference_text(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var log = YGConfigGetContext(YGNodeGetConfig(node));
+    var id: usize = 1;
+    while id <= log.count && log.refs[id] != node { id++; }
+    if id > log.count { trap("Unknown text measurement node", 0); }
+    var result = _ZN8facebook4yoga4test20IntrinsicSizeMeasureEPK6YGNodef13YGMeasureModefS5_(node, w, wm, h, hm);
+    var raw = bits(u64, result);
+    record_text(&log.reference, id, { mode: convert(FlexMode, wm), value: w },
+        { mode: convert(FlexMode, hm), value: h },
+        { width: bits(f32, convert(u32, raw & 4294967295)), height: bits(f32, convert(u32, raw >> 32)) });
+    return result;
+}
+
+// Install only after the setup checks have examined the original context
+// and callback. Each fixture owns a fresh reference configuration.
+fn watch_text(log: TextCalls*, tree: FlexTree*, config: ReferenceConfig*, refs: ReferenceNode**): void {
+    if tree.count >= countof(log.leaves) { trap("Too many fixture nodes", 0); }
+    log.refs = refs;
+    log.count = tree.count;
+    for (var id: usize = 1; id <= tree.count; id++) {
+        var node = flex_node(tree, id);
+        if node.measure != text_measure { continue; }
+        if log.measured == 0 {
+            if YGConfigGetContext(config) != null { trap("Fixture configuration already in use", 0); }
+            YGConfigSetContext(config, log);
+        }
+        log.leaves[id] = { id: id, context: node.context, trace: &log.actual };
+        node.context = bits(usize, &log.leaves[id]);
+        node.measure = measured_text;
+        YGNodeSetMeasureFunc(refs[id], measured_reference_text);
+        log.measured++;
+    }
+}
+
+fn unwatch_text(log: TextCalls*, tree: FlexTree*, config: ReferenceConfig*): void {
+    if log.measured == 0 { return; }
+    for (var id: usize = 1; id <= log.count; id++) {
+        if log.leaves[id].id == 0 { continue; }
+        var node = flex_node(tree, id);
+        node.context = log.leaves[id].context;
+        node.measure = text_measure;
+    }
+    YGConfigSetContext(config, null);
+}
+
+fn print_text_calls(label: u8*, trace: TextTrace*): void {
+    for (var i: usize = 0; i < trace.count; i++) {
+        var a = &trace.calls[i];
+        var modes = convert(usize, a.width.mode) * 10 + convert(usize, a.height.mode);
+        printf("CALL %s ordinal=%zu node=%zu modes=%02zu %s %08x %08x\n",
+            label, i, a.id, modes, "offer", bits(u32, a.width.value), bits(u32, a.height.value));
+        printf("CALL %s ordinal=%zu node=%zu modes=%02zu %s %08x %08x\n",
+            label, i, a.id, modes, "reply", bits(u32, a.result.width), bits(u32, a.result.height));
+    }
+}
+
+fn compare_text_calls(log: TextCalls*, c: Comparison*, wrong: bool): void {
+    if log.measured == 0 { return; }
+    var a = &log.actual;
+    var b = &log.reference;
+    var before = c.errors;
+    // Corrupt only one recording per case, after both layouts have finished.
+    if wrong && !log.changed && a.count != 0 {
+        a.calls[0].result.width += 1;
+        log.changed = true;
+    }
+    if a.count != b.count {
+        c.node = a.count > b.count ? a.calls[b.count].id : b.calls[a.count].id;
+        compare_flag(c, "text-count", false);
+    }
+    for (var i: usize = 0; i < a.count && i < b.count; i++) {
+        var x = &a.calls[i];
+        var y = &b.calls[i];
+        c.node = x.id;
+        compare_flag(c, "text-node-order", x.id == y.id);
+        compare_flag(c, "text-width-mode", x.width.mode == y.width.mode);
+        compare_flag(c, "text-height-mode", x.height.mode == y.height.mode);
+        compare_number(c, "text-width", x.width.value, y.width.value);
+        compare_number(c, "text-height", x.height.value, y.height.value);
+        compare_number(c, "reply-width", x.result.width, y.result.width);
+        compare_number(c, "reply-height", x.result.height, y.result.height);
+    }
+    if c.verbose || c.errors != before {
+        printf("TRACE %s pass=%zu leaves=%zu tower=%zu %s=%u errors=%u\n", c.name, c.pass,
+            log.measured, a.count, "cpp", convert(u32, b.count), convert(u32, c.errors - before));
+        print_text_calls("tower", a);
+        print_text_calls("cpp", b);
+    }
+    a.count = 0;
+    b.count = 0;
+}

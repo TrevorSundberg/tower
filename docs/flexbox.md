@@ -2296,6 +2296,13 @@ in the owner suite. `open` has no credited equivalent.
   [grid settings](../scaffolding/tests/flexbox/node_grid.tower),
   change the destination row and copy a plain style to reset the grid.
   Compare 12 getters and check that the source remains independent.
+- [x] Compare [text measurement calls](../scaffolding/tests/flexbox/text_calls.tower)
+  in all three generated readers. They share the same 49 text cases.
+  In each reader, 57 measured leaves produce 202 calls across the two
+  directions. One case fixes both dimensions and needs no calls. Check
+  the node, order, modes, offered sizes and both returned dimensions.
+  Compare zero counts too. The traces match in both sizing modes on
+  Linux x64 and emulated Arm64. Keep the setup and rectangle checks.
 - [ ] Verify the remaining host contracts. Some companions read a Tower
   style or layout field directly. Exercise more wrapper conversions,
   clone policies, host error transport and platform logging.
@@ -3107,7 +3114,7 @@ in the owner suite. `open` has no credited equivalent.
   the physical margins.
 - [x] Give a [measured grid item](../scaffolding/tests/flexbox/grid_test.tower)
   width 20 and height 10. The ratio has no missing size to supply.
-  With the right and start margins above, the RTL track stays at
+  With the right and start margins above, the RTL item's track stays at
   36 and the item stays at 27. Moving the seven points to the left
   gives 15 and 13. Neither change calls the measure function.
 - [x] Compare [absolute insets across a static parent](../scaffolding/library/flexbox/sizing_test.tower).
@@ -3122,7 +3129,66 @@ in the owner suite. `open` has no credited equivalent.
   A flex row still projects a definite height into the basis before
   resolving its [directional margins](../scaffolding/library/flexbox/sizing_test.tower)
   at the final size.
-- [ ] Extend baseline readers to more deeply nested lines. Check
+- [x] Compare [5,120 absolute-position histories](../scaffolding/tests/flexbox/absolute_offers.tower).
+  With the inner-size erratum, a 96-point cap and 52 points of content
+  give a 50% child width 48. An indefinite height leaves its percentage
+  unresolved. A specified percentage inset still selects its edge.
+  Check static ancestors, opposing insets, resizes, cache hits, both
+  writing directions and all four flex directions. Each x64 mode
+  checks 30,720 layouts and 116,736 node observations.
+- [x] Compare [446 grid, lane and resize histories](../scaffolding/tests/flexbox/absolute_grid.tower)
+  across 3,354 layouts and 14,844 node observations per x64 mode. A fitted
+  80 by 40 grid in a 160 by 96 area gives a 50% absolute child 80 by 48.
+  The same grid in a flex column gives 80 by 20 and in a row gives
+  40 by 48. Check a loose stretch against its actual wrapped line.
+- [x] Check [when a baseline reader sees a later sibling](../scaffolding/library/flexbox/baseline_test.tower).
+  A six-node nested row calls the reader nine times. On the first four
+  calls the peer still inherits its direction. A repeat hits the cache.
+  Compare a height edit on stretched and start-aligned panels with
+  automatic or definite width.
+- [x] Check [cached rows and callback positions](../scaffolding/library/flexbox/sizing_test.tower).
+  A transparent wrapper supplies no line constraint. Changing a sibling
+  width leaves the cached row's label alone. A stretch callback sees
+  its panel's leading offset before the parent finishes placement.
+- [x] Add a 50% overlay to a 200-point minimum-width row inside a
+  300-point column. Both rules place the second 50-point item at 150
+  in LTR. The overlay alone changes width from 100 to 150. With the
+  inner-size erratum, resizing the parent to 260, unbounded and 300
+  yields 130, zero and 150. An identical repeat reuses the descendants.
+  Seeds 151–270 exercise minimum widths, track limits, logical margins
+  and both writing directions. At seed 269, the unbounded RTL row
+  starts five points from the left. Its percentage margin resolves to zero.
+  Seeds 251–270 check all five dirty flags after each of nine width
+  writes, including two repeated values, before recalculating layout.
+- [x] Measure an [automatic row](../scaffolding/library/flexbox/sizing_test.tower)
+  with minimum width 80 and maximum width 40 in a start-aligned column.
+  A 40-point child leaves both ancestors at 80. With a 60-point child
+  both measure 40. Compare both directions and check the row origin.
+- [x] Match fractional growth inside [minimum-width rows](../scaffolding/tests/flexbox/absolute_grid.tower).
+  Seeds 271–414 compare 144 resize histories. With a 120-point
+  minimum and children of width 32 and 24 growing in a 1 to 2 ratio,
+  Yoga can publish the next float above 120 and report overflow.
+  At 60% of 140 the positive remainder rounds away before justification.
+  Seeds 415–446 compare fixed and fitted widths, centered and
+  space-between alignment, padding, borders and fractional growth.
+  Centering the first example gives width 120 and still reports overflow.
+- [x] Fit a [wrapped pair](../scaffolding/library/flexbox/sizing_test.tower)
+  inside a column capped at 100. The first child has width 110 and
+  basis 70. The row grows to its minimum-content width of 110 before
+  choosing line breaks. The 20-point gap and 20-point peer then fit
+  alongside the first child. The peer starts at 90 on the same line.
+- [x] Measure a [growing label](../scaffolding/library/flexbox/sizing_test.tower)
+  with a zero point basis, 50% width and a fixed 20-point sibling.
+  With web flex basis enabled, a row with a 70-point minimum offers
+  up to 200 before resolving the percentage. Changing the measured
+  width from 20 to 80 moves the row from 70 to 100 and the label
+  from 50 to 80. Wrapping adds a minimum-content measurement.
+  An unchanged repeat calls neither measurement.
+- [x] Keep a wrapping row at 90 when a 70-point flexible basis
+  contributes 90 and an absolute sibling follows. No 20-point gap
+  separates these items in the intrinsic width. The generated case
+  is `flex_basis_length_flexes_in_wrapping_row_within_max_width`.
+- [ ] Extend baseline readers to other nested lines. Check
   child-list changes and callbacks with overlapping ownership. Proving
   the absence of external readers and discovering
   unreachable groups automatically remain outside the group operation.
@@ -3299,21 +3365,21 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 315 library tests, the 279 checks in the
+Run the 326 library tests, the 279 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 63 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 93 lifecycle tests, 38 distribution tests, 94 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 671 declarations with one and
+compiler's semantic memory budget. CTest runs these 689 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 122 layout checks
-  and 256 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 125 layout checks
+  and 271 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 151 style, configuration and event checks
   and 142 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
@@ -3649,6 +3715,21 @@ order. A two-value gap and equal longhands can represent the same
 effective axis values. The checks cover the pinned syntax. They do
 not establish browser acceptance of arbitrary CSS.
 
+The readers attach a trace after checking the inputs. A row can
+assign a height for stretching without using it to resolve percentages.
+The last width query can then have an exact height, even when earlier
+queries had no height constraint. Conversely, repeating a fitted row
+at the width it just selected can add a spurious query to a nested
+label. Both mistakes can leave every rectangle unchanged.
+
+Set `FLEXBOX_TRACE=1` to print the calls and replies for both engines.
+Each side allows 256 calls per layout. The reference configuration
+context must be free. A full run with `--wrong-text-call` before the
+file arguments in each reader changes one recorded reply per case
+after layout. Each reader must report 48 failures. In `bindings`,
+place the flag after `java` or `js`. The separate `--wrong-text` control
+below checks the text itself, including the case with no calls.
+
 In `grid_content_alignment_normal` the old parser selected Stretch
 for both content properties. Yoga's generator emits Auto on both.
 The child still filled the 120 × 100 grid in both directions. Check
@@ -3961,7 +4042,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -3980,12 +4061,14 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in nested_layout absolute_margins; do
+  for name in nested_layout absolute_margins absolute_offers absolute_grid; do
     wrap=()
     check='^TOTAL mixed histories=4608 failures=1$'
     if [ "$name" = nested_layout ]; then
       wrap=(-Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE)
       check='^TOTAL nested .*failed=1 events stats=1 order=0$'
+    elif [ "$name" = absolute_offers ] || [ "$name" = absolute_grid ]; then
+      check='^TOTAL .* fields=1 failures=1$'
     fi
     clang++-19 -fuse-ld=lld "${flags[@]}" "${wrap[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
     FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" || exit 1
@@ -4624,6 +4707,37 @@ done
 
 The grid placement probe uses libffi directly to receive native structs.
 Use the measurement adapter only for the packed callback.
-The fixture and binding readers install a native C++ callback and must
-omit this adapter and its three wrappers. The event wrapper is separate
-and only applies to programs that import the reference event trace.
+The fixture and binding readers also call the native text helper while
+recording its result. Link [text_measure_arm64.tower](../scaffolding/tests/flexbox/text_measure_arm64.tower)
+in place of the ordinary adapter. It imports the adapter and wraps the
+helper in both directions. The event wrapper is separate and only
+applies to programs that import the reference event trace.
+
+```bash
+symbol=_ZN8facebook4yoga4test20IntrinsicSizeMeasureEPK6YGNodef13YGMeasureModefS5_
+for name in fixtures bindings text_measure_arm64; do
+  "$tc" "$src/$name.tower" --target "$target" --library --emit object --jobs 2 \
+    -o "$out/arm-$name.o" || exit 1
+done
+for mode in 0 1; do
+  lib="$arm/no-contract/libyogacore.a"
+  if [ "$mode" = 1 ]; then lib="$arm/build/libyogacore.a"; fi
+  for name in fixtures bindings; do
+    clang++-19 --target="$target" -fuse-ld=lld -L"$arm/lib" \
+      "$out/arm-$name.o" "$out/arm-text_measure_arm64.o" "$arm/host.o" "$arm/test-util.o" \
+      -Wl,--wrap=main,--wrap=YGNodeSetMeasureFunc,--wrap=YGNodeSetMinContentMeasureFunc,--wrap="$symbol" \
+      "$lib" "$ffi" -o "$out/arm-$mode-$name" || exit 1
+  done
+  (
+    set -e
+    export FLEXBOX_FUSED_SIZES="$mode"
+    out=$(realpath "$out")
+    cd ../yoga
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$out/arm-$mode-fixtures" \
+      gentest/fixtures/*.html gentest/fixtures/grid/*.html gentest/fixtures/grid/taffy/*.html
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$out/arm-$mode-bindings" java \
+      java/tests/generated/com/facebook/yoga/*.java
+    qemu-aarch64 -L /usr/aarch64-linux-gnu "$out/arm-$mode-bindings" js javascript/tests/generated/*.test.ts
+  )
+done
+```

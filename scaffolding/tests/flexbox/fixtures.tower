@@ -5,6 +5,7 @@ import tower;
 import input;
 import fixture_setup;
 import text;
+import text_calls;
 import ..library.flexbox;
 import oracle;
 import styles;
@@ -12,7 +13,7 @@ import ..library.libc;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 
-struct FixtureCounts { cases: usize; passed: usize; failed: usize; missing: usize; visits: usize; skipped: usize; change: FixtureChange; }
+struct FixtureCounts { cases: usize; passed: usize; failed: usize; missing: usize; visits: usize; skipped: usize; change: FixtureChange; wrong_call: bool; }
 
 fn generated_results(path: u8*): u8* {
     var file: u8[512] = default;
@@ -81,9 +82,13 @@ fn run_fixture(tree: FlexTree*, name: u8*, data: u8*, disabled: bool, totals: Fi
         compare_flag(&c, "style-setup", fixture_styles(tree, cursor, &c, totals.change, self_auto));
     }
     var owner: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    var calls: TextCalls = default;
+    watch_text(&calls, tree, config, &refs[0]);
+    defer unwatch_text(&calls, tree, config);
     var directions: FlexDirection[2] = {FlexDirection.Ltr, FlexDirection.Rtl};
     foreach (var dir in &directions) {
         compare_tree(tree, &refs[0], &c, owner, dir);
+        compare_text_calls(&calls, &c, totals.wrong_call);
         // The disabled registration has unreachable browser assertions.
         // Its additional live C++ comparison can fail but earns no pass.
         if disabled { continue; }
@@ -189,6 +194,7 @@ fn read_html(path: u8*, totals: FixtureCounts*): void {
 export fn main(argc: i32, argv: u8**): i32 {
     if argc < 2 { return 2; }
     var totals: FixtureCounts = default;
+    totals.wrong_call = same_text(argv[1], "--wrong-text-call");
     if same_text(argv[1], "--swap-repeat") { totals.change = FixtureChange.Repeat; }
     if same_text(argv[1], "--drop-spans") { totals.change = FixtureChange.Spans; }
     if same_text(argv[1], "--wrong-area") { totals.change = FixtureChange.Areas; }
@@ -206,7 +212,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     if same_text(argv[1], "--wrong-number") { totals.change = FixtureChange.Number; }
     if same_text(argv[1], "--wrong-dimension") { totals.change = FixtureChange.Dimension; }
     if same_text(argv[1], "--wrong-edges") { totals.change = FixtureChange.Edges; }
-    for (var i = totals.change != FixtureChange.None ? 2 : 1; i < argc; i++) {
+    for (var i = totals.wrong_call || totals.change != FixtureChange.None ? 2 : 1; i < argc; i++) {
         printf("FILE %s\n", argv[i], 0, 0, 0, "", 0, 0);
         read_html(argv[i], &totals);
     }

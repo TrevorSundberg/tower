@@ -396,3 +396,71 @@ test() {
     line_at(&c, 2, 54, 10, 10, 10);
     line_at(&c, 3, 30, 0, 24, 20);
 }
+
+// The inner row inherits its baseline through an auto-width panel.
+// Its first line can read a later sibling before that sibling is laid out.
+struct WrappedLineReader { peer: FlexNode*; calls: usize; pending: usize; }
+
+fn wrapped_line_read(context: usize, width: f32, height: f32): f32 {
+    var r = bits(WrappedLineReader*, context);
+    r.calls++;
+    if r.peer.layout.direction == FlexDirection.Inherit {
+        r.pending++;
+        return 4;
+    }
+    return 9;
+}
+
+test() {
+    var c: LineCase = default;
+    line_begin(&c, 16, 52).wrap = FlexWrap.Wrap;
+    c.tree.scale = 0;
+    line_box(&c, 1, 2, 6);
+    var panel = line_box(&c, 1, FlexUndefined, 30);
+    panel.axis = FlexAxis.Row;
+    panel.items = FlexAlign.Start;
+    panel.wrap = FlexWrap.Wrap;
+    var inner = line_box(&c, 3, 10, FlexUndefined);
+    inner.axis = FlexAxis.Row;
+    inner.wrap = FlexWrap.Wrap;
+    inner.align = FlexAlign.Baseline;
+    inner.items = FlexAlign.Baseline;
+    line_box(&c, 4, 9, 14);
+    line_box(&c, 3, 9, 9);
+    var read: WrappedLineReader = { peer: &c.nodes[5], ..default };
+    c.nodes[4].context = bits(usize, &read);
+    c.nodes[4].baseline = wrapped_line_read;
+    line_run(&c);
+    assert(read.calls == 9 && read.pending == 4);
+    line_run(&c);
+    assert(read.calls == 9 && read.pending == 4);
+    flex_layout(&c.tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Rtl);
+    assert(read.calls == 18 && read.pending == 4);
+    assert(c.nodes[5].layout.direction == FlexDirection.Rtl);
+}
+
+// Stretch gives the width query an exact height. A start-aligned
+// row with automatic width also asks once for its natural baseline.
+test() {
+    for (var variant = 0; variant < 3; variant++) {
+        var c: LineCase = default;
+        line_begin(&c, FlexUndefined, FlexUndefined).items = variant == 0 ? FlexAlign.Stretch : FlexAlign.Start;
+        c.tree.scale = 0;
+        var panel = line_box(&c, 1, variant == 2 ? 31 : FlexUndefined, FlexUndefined);
+        panel.axis = FlexAxis.Row;
+        panel.items = FlexAlign.Baseline;
+        line_box(&c, 2, 17, 11);
+        var trace: LineTrace = { value: 5.5, ..default };
+        c.nodes[2].context = bits(usize, &trace);
+        c.nodes[2].baseline = line_trace;
+        var calls: usize = variant == 1 ? 4 : 3;
+        flex_layout(&c.tree, 1, 110, 70, FlexDirection.Ltr);
+        assert(trace.calls == calls && trace.width == 17 && trace.height == 11);
+        c.nodes[2].new_layout = false;
+        flex_layout(&c.tree, 1, 110, 70, FlexDirection.Ltr);
+        assert(trace.calls == calls && !c.nodes[2].new_layout);
+        flex_layout(&c.tree, 1, 110, 96, FlexDirection.Ltr);
+        assert(trace.calls == 2 * calls && c.nodes[2].new_layout);
+        assert(c.nodes[1].layout.size.height == (variant == 0 ? 96 : 11));
+    }
+}

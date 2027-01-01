@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: MIT
+// The inner-size erratum uses the offer before intrinsic sizing. Compare
+// unbounded, bounded and definite layouts with the ordinary padding box.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+var GridDirect: usize = 60;
+var GridAreas: usize = 6;
+var FlexOffset: usize = 2 * GridDirect + GridAreas;
+var ResizeOffset: usize = FlexOffset + 4 * GridAreas;
+var GrowthOffset: usize = ResizeOffset + 6 * 5 * 2 * 2;
+var AlignmentOffset: usize = GrowthOffset + 3 * 3 * 4 * 2 * 2;
+var GridTotal: usize = AlignmentOffset + 32;
+
+fn grid_overlay(style: FlexStyle*, shape: usize): void {
+    style.position = FlexPosition.Absolute;
+    if shape < 2 {
+        style.width = flex_percent(50);
+        style.height = flex_percent(50);
+    }
+    if shape == 1 || shape == 2 || shape == 4 {
+        flex_set(&style.inset, FlexEdge.Start, flex_percent(25));
+        flex_set(&style.inset, FlexEdge.Top, flex_percent(25));
+    }
+    if shape >= 2 {
+        flex_set(&style.inset, FlexEdge.End, shape == 4 ? flex_points(12) : flex_percent(25));
+        flex_set(&style.inset, FlexEdge.Bottom, shape == 4 ? flex_points(8) : flex_percent(25));
+    }
+    if shape == 3 {
+        style.width = flex_points(20);
+        style.height = flex_points(10);
+    }
+}
+
+fn grid_case(c: Comparison*, wrong: bool): void {
+    // 1–60 direct, 61–66 grid area, 67–126 direct lanes, 127–150 flex item.
+    // A second line replaces the full cross-axis offer with the line size.
+    var code = c.seed - 1;
+    var area = code >= GridDirect && code < GridDirect + GridAreas;
+    var lanes = code >= GridDirect + GridAreas && code < FlexOffset;
+    var nested = area || code >= FlexOffset;
+    var wrapped = code >= FlexOffset + 2 * GridAreas;
+    if wrapped { code -= 2 * GridAreas; }
+    if lanes { code -= GridDirect + GridAreas; }
+    var profile = nested ? code % 3 : code % 6;
+    var shape = nested ? 0 : code / 6 % 5;
+    var erratum = nested ? code % GridAreas >= GridAreas / 2 : code >= GridDirect / 2;
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6] = default;
+    var tree = flex_tree(&nodes[0], 5);
+    if erratum { tree.errata |= FlexAbsoluteInnerSize; }
+    tree.grid_lanes = lanes;
+    var outer: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+    var column: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 160 }, ..default };
+    var row: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 96 }, ..default };
+    if nested {
+        var host = flex_edit(&tree, flex_add(&tree, 0));
+        host.items = FlexAlign.Start;
+        if wrapped {
+            host.items = FlexAlign.Stretch;
+            host.content = FlexAlign.Start;
+            host.wrap = FlexWrap.Wrap;
+        }
+        if area {
+            outer.columns.tracks = { data: &column, count: 1 };
+            outer.rows.tracks = { data: &row, count: 1 };
+            host.display_grid = true;
+            host.grid = &outer;
+        } else if code >= FlexOffset + GridAreas { host.axis = FlexAxis.Row; }
+    }
+    var grid: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+    var id = flex_add(&tree, tree.count);
+    var root = flex_edit(&tree, id);
+    root.display_grid = !lanes;
+    root.display_lanes = lanes;
+    root.grid = &grid;
+    root.items = FlexAlign.Start;
+    if profile != 0 {
+        flex_set(&root.padding, FlexEdge.All, flex_points(4));
+        flex_set(&root.border, FlexEdge.All, flex_points(2));
+    }
+    if (nested && profile != 0) || profile == 3 || profile == 4 {
+        flex_set(&root.margin, FlexEdge.All, flex_points(2));
+    }
+    if profile == 2 {
+        if nested {
+            root.max_width = flex_points(128);
+            root.max_height = flex_points(84);
+        } else {
+            root.min_width = flex_points(120);
+            root.min_height = flex_points(64);
+        }
+    }
+    if profile == 3 || profile == 4 {
+        root.max_width = flex_points(profile == 3 ? 160 : 72);
+        root.max_height = flex_points(profile == 3 ? 96 : 36);
+    }
+    if profile == 5 {
+        root.width = flex_points(132);
+        root.height = flex_points(92);
+    }
+    var item = flex_edit(&tree, flex_add(&tree, id));
+    item.width = flex_points(80);
+    item.height = flex_points(40);
+    var last = flex_add(&tree, id);
+    grid_overlay(flex_edit(&tree, last), shape);
+    if wrapped {
+        var sibling = flex_edit(&tree, flex_add(&tree, 1));
+        sibling.width = flex_points(130);
+        sibling.height = flex_points(80);
+    }
+    var cfg = oracle_open(&tree, &refs[0], 6);
+    defer oracle_close(cfg, &refs[0]);
+    var passes = nested ? 3 : 7;
+    for (var step = 0; step < passes; step++) {
+        var offer: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+        if step == 1 || step == 2 { offer.width = 132; }
+        if step == 2 || step == 3 { offer.height = 92; }
+        var rtl = step == 2 || step == 4 || step == 5;
+        if nested {
+            offer = { width: 160, height: 96 };
+            rtl = step != 0;
+        }
+        compare_tree(&tree, &refs[0], c, offer, rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+        if c.verbose {
+            for (var n = id; n <= tree.count; n++) {
+                printf("READ %s seed=%zu step=%zu node=%zu %s tower=%08x yoga=%08x\n", c.name, c.seed, c.pass - 1, n,
+                    "width", bits(u32, nodes[n - 1].layout.raw.width), bits(u32, YGNodeLayoutGetRawWidth(refs[n])));
+                printf("READ %s seed=%zu step=%zu node=%zu %s tower=%08x yoga=%08x\n", c.name, c.seed, c.pass - 1, n,
+                    "height", bits(u32, nodes[n - 1].layout.raw.height), bits(u32, YGNodeLayoutGetRawHeight(refs[n])));
+            }
+        }
+        if wrong && step == 0 {
+            compare_number(c, "control", nodes[last - 1].layout.raw.width + 1, YGNodeLayoutGetRawWidth(refs[last]));
+        }
+    }
+}
+
+// A minimum can fix the row width while its percentage child sees
+// changing limits. Compare direct grids, nested grids, rows in grid
+// areas, a stretched wrapper, and both kinds of panel in a column.
+fn resize_case(c: Comparison*): void {
+    var code = c.seed - ResizeOffset - 1;
+    var rtl = (code & 2) != 0;
+    var shape = code / 20;
+    var profile = code / 4 % 5;
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7] = default;
+    var tree = flex_tree(&nodes[0], 6);
+    if (code & 1) != 0 { tree.errata |= FlexAbsoluteInnerSize; }
+    var column: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+    var outer: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+    var grid: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+    if shape != 0 {
+        var host = flex_edit(&tree, flex_add(&tree, 0));
+        host.items = FlexAlign.Start;
+        if shape < 4 {
+            outer.columns.tracks = { data: &column, count: 1 };
+            host.grid = &outer;
+            host.display_grid = true;
+        }
+        if shape == 5 {
+            host.items = FlexAlign.Center;
+            host.width = flex_points(300);
+        }
+        if shape == 3 {
+            outer.justify_items = FlexAlign.Stretch;
+            flex_edit(&tree, flex_add(&tree, 1)).items = FlexAlign.Center;
+        }
+    }
+    var id = flex_add(&tree, tree.count);
+    var panel = flex_edit(&tree, id);
+    if shape == 2 || shape == 3 || shape == 5 {
+        panel.axis = FlexAxis.Row;
+        panel.justify = FlexAlign.Between;
+    } else {
+        panel.display_grid = true;
+        panel.grid = &grid;
+        panel.items = FlexAlign.Start;
+    }
+    panel.min_width = flex_points(200);
+    if profile >= 2 { panel.max_width = flex_points(240); }
+    if profile == 1 || profile == 3 { flex_set(&panel.margin, FlexEdge.Horizontal, flex_points(8)); }
+    if profile == 4 {
+        flex_set(&panel.margin, FlexEdge.Start, flex_percent(5));
+        flex_set(&panel.margin, FlexEdge.End, flex_points(5));
+    }
+    for (var i = 0; i < 2; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, id));
+        child.width = flex_points(50);
+        child.height = flex_points(50);
+    }
+    var overlay = flex_add(&tree, id);
+    var label = flex_edit(&tree, overlay);
+    label.position = FlexPosition.Absolute;
+    label.width = flex_percent(50);
+    label.height = flex_points(10);
+    var cfg = oracle_open(&tree, &refs[0], 7);
+    defer oracle_close(cfg, &refs[0]);
+    var widths: f32[9] = { 300, 260, FlexUndefined, 300, 300, 200, FlexUndefined, 200, 200 };
+    for (var step: usize = 0; step < countof(widths); step++) {
+        var width = widths[step];
+        if shape == 5 {
+            flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(width));
+            YGNodeStyleSetWidth(refs[1], width);
+            for (var n: usize = 1; n <= tree.count; n++) {
+                c.node = n;
+                compare_flag(c, "dirty-after-width", nodes[n - 1].dirty == YGNodeIsDirty(refs[n]));
+            }
+            width = FlexUndefined;
+        }
+        compare_tree(&tree, &refs[0], c, { width: width, height: FlexUndefined },
+            rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+        if c.verbose {
+            for (var j: usize = 1; j <= overlay; j++) {
+                printf("READ %s seed=%zu pass=%zu node=%zu %s tower=%08x yoga=%08x\n", c.name, c.seed,
+                    step, j, "width", bits(u32, nodes[j - 1].layout.raw.width), bits(u32, YGNodeLayoutGetRawWidth(refs[j])));
+            }
+        }
+    }
+}
+
+// A growing row can overflow its minimum by one float. Compare
+// unrounded widths and positions before and after the owner resizes.
+fn growth_case(c: Comparison*): void {
+    var code = c.seed - GrowthOffset - 1;
+    var rtl = (code & 1) != 0;
+    var percent = (code & 2) != 0;
+    var profile = code / 4 % 4;
+    var growth = code / 16 % 3;
+    var shape = code / 48;
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var host = flex_edit(&tree, flex_add(&tree, 0));
+    host.items = FlexAlign.Start;
+    var column: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+    var grid: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+    if shape != 0 {
+        grid.columns.tracks = { data: &column, count: 1 };
+        host.grid = &grid;
+        host.display_grid = true;
+        if shape == 2 {
+            grid.justify_items = FlexAlign.Stretch;
+            flex_edit(&tree, flex_add(&tree, 1)).items = FlexAlign.Center;
+        }
+    }
+    var id = flex_add(&tree, tree.count);
+    var panel = flex_edit(&tree, id);
+    panel.axis = FlexAxis.Row;
+    panel.justify = FlexAlign.Between;
+    panel.items = FlexAlign.Start;
+    panel.min_width = percent ? flex_percent(60) : flex_points(120);
+    if profile != 0 { panel.wrap = profile == 3 ? FlexWrap.Reverse : FlexWrap.Wrap; }
+    if growth == 2 { panel.grow = 1; }
+    var pair: f32[2] = { 32, 24 };
+    var triple: f32[3] = { 56, 40, 80 };
+    var count = profile < 2 ? countof(pair) : countof(triple);
+    for (var i: usize = 0; i < count; i++) {
+        var child = flex_edit(&tree, flex_add(&tree, id));
+        child.width = flex_points(profile < 2 ? pair[i] : triple[i]);
+        child.height = flex_points(12 + 4 * convert(f32, i));
+        if growth == 1 {
+            if i != 1 { child.grow = 0.5; }
+        } else { child.grow = i == 1 ? 2 : 1; }
+    }
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    var widths: f32[8] = { 240, 180, 140, 80, FlexUndefined, 140, 240, 240 };
+    for (var step: usize = 0; step < countof(widths); step++) {
+        compare_tree(&tree, &refs[0], c, { width: widths[step], height: FlexUndefined },
+            rtl ? FlexDirection.Rtl : FlexDirection.Ltr);
+    }
+}
+
+// Exact and fitted widths can be numerically equal. Compare
+// fractional growth and alignment in both cases, with and without a frame.
+fn alignment_case(c: Comparison*): void {
+    var code = c.seed - AlignmentOffset - 1;
+    var dir = (code & 1) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var exact = (code & 2) != 0;
+    var partial = (code & 4) != 0;
+    var frame = (code & 8) != 0;
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+    var grid: FlexGrid = { justify_items: FlexAlign.Stretch, ..default };
+    grid.columns.tracks = { data: &track, count: 1 };
+    var host = flex_edit(&tree, flex_add(&tree, 0));
+    host.items = FlexAlign.Start;
+    host.display_grid = true;
+    host.grid = &grid;
+    flex_edit(&tree, flex_add(&tree, 1)).items = FlexAlign.Center;
+    var row = flex_edit(&tree, flex_add(&tree, 2));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    row.justify = (code & 16) == 0 ? FlexAlign.Center : FlexAlign.Between;
+    row.min_width = flex_points(120);
+    if exact { row.width = flex_points(120); }
+    if frame {
+        flex_set(&row.padding, FlexEdge.Horizontal, flex_points(3.25));
+        flex_set(&row.border, FlexEdge.Horizontal, flex_points(0.5));
+    }
+    for (var i = 0; i < 2; i++) {
+        var item = flex_edit(&tree, flex_add(&tree, 3));
+        item.width = flex_points(i == 0 ? 32 : 24);
+        item.height = flex_points(i == 0 ? 12 : 16);
+        item.grow = partial ? (i == 0 ? 0.1 : 0.3) : (i == 0 ? 1 : 2);
+    }
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    var widths: f32[6] = { 240, 120, 80, FlexUndefined, 240, 240 };
+    for (var step: usize = 0; step < countof(widths); step++) {
+        compare_tree(&tree, &refs[0], c, { width: widths[step], height: FlexUndefined }, dir);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc > 2 { return 2; }
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var first: usize = argc == 1 ? 1 : (wrong ? 31 : convert(usize, atoi(argv[1])));
+    if first < 1 || first > GridTotal { return 2; }
+    var last = argc == 1 ? GridTotal : first;
+    var failed: u32 = 0;
+    var errors: u32 = 0;
+    var visits: usize = 0;
+    var layouts: usize = 0;
+    for (var seed = first; seed <= last; seed++) {
+        var c: Comparison = { name: "absolute-grid", seed: seed, verbose: argc == 2 && !wrong, ..default };
+        if seed > AlignmentOffset { alignment_case(&c); }
+        else if seed > GrowthOffset { growth_case(&c); }
+        else if seed > ResizeOffset { resize_case(&c); }
+        else { grid_case(&c, wrong); }
+        if c.errors != 0 { failed++; }
+        errors += convert(u32, c.errors);
+        visits += c.visits;
+        layouts += c.pass;
+    }
+    printf("TOTAL %s histories=%zu layouts=%zu visits=%zu %s=%u failures=%u\n",
+        "absolute-grid", last + 1 - first, layouts, visits, "fields", errors, failed);
+    return errors == 0 ? 0 : 1;
+}

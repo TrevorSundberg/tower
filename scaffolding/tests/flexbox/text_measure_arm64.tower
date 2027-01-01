@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MIT
+// Linux AArch64 fixture and binding readers. Link this in place of
+// measure_arm64.o and wrap the native test utility as well. Both its
+// initial installation and calls from the trace use the packed ABI.
+import tower;
+import measure_arm64;
+
+extern fn __real__ZN8facebook4yoga4test20IntrinsicSizeMeasureEPK6YGNodef13YGMeasureModefS5_(): void;
+extern fn ffi_call(cif: Interface*, address: function(void), result: u32*, arguments: void**): void;
+
+export fn __wrap__ZN8facebook4yoga4test20IntrinsicSizeMeasureEPK6YGNodef13YGMeasureModefS5_(
+    node: void*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var run = shared_run();
+    if !run.ready { trap("Text measurement outside the Arm64 test", 0); }
+    // TestUtil uses the same 32-bit C modes as the callback itself.
+    var values: void*[5] = { &node, &w, &wm, &h, &hm };
+    var words: u32[2];
+    ffi_call(&run.cif, __real__ZN8facebook4yoga4test20IntrinsicSizeMeasureEPK6YGNodef13YGMeasureModefS5_,
+        &words[0], &values[0]);
+    return bits(f64, convert(u64, words[0]) | (convert(u64, words[1]) << 32));
+}
