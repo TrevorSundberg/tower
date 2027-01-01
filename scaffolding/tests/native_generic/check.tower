@@ -1641,10 +1641,58 @@ fn check_first_signal(): i32 {
     return 0;
 }
 
+// Scalar bounds only. Even if the pool cannot settle, moving it could
+// make a cheaper pass eligible at exactly its threshold.
+fn check_sparse_trim_gates(): void {
+    var s: GenSession = default;
+    var span = 2*gen_page_width(&s)*sizeof(u32);
+    var e: GenExcess = {total:3*span, limit:2*span, pool:span, ..default};
+    require(!gen_trim_forces_dense(&s, &e), "Excluded a pool move at equality");
+    e.pool = span/2;
+    require(gen_trim_forces_dense(&s, &e), "Missed an unavoidable dense move");
+    s.stack_tail = true;
+    s.allocs.length = 32;
+    s.allocs.capacity = 32;
+    s.free_allocs.length = 32;
+    require(!gen_trim_forces_dense(&s, &e), "Excluded allocation fitting");
+    s.stack_tail = false;
+    s.seq_cost = span/2;
+    require(!gen_trim_forces_dense(&s, &e), "Excluded set fitting at equality");
+    s.seq_cost = 0;
+    e.payload = span-1;
+    require(gen_trim_forces_dense(&s, &e), "Ignored the payload headroom");
+    e.edges = 1;
+    require(!gen_trim_forces_dense(&s, &e), "Excluded the edge that enables payload fitting");
+    e.payload = 0;
+    e.edges = 0;
+    s.pages.length = 2;
+    require(!gen_trim_forces_dense(&s, &e), "Excluded byte fitting at equality");
+}
+
+// Fill the remaining allowance and strand exactly one byte more in an
+// empty input buffer. No amount of pool relocation can reclaim that byte.
+// Release the buffer before testing the original one-page success.
+fn check_sparse_trim_buffer(s: GenSession*, storage: GenExcess*): void {
+    var fixed = storage.total-storage.pool;
+    require(fixed <= storage.limit && storage.pool != 0 && s.input.capacity == 0, "Missing the one-page trim margin");
+    var size = storage.limit-fixed+1;
+    s.input.data = alloc(u8, size);
+    require(s.input.data != null, "Cannot hold spare input capacity");
+    s.input.capacity = size;
+    defer bytes_dispose(&s.input);
+    var with_buffer = gen_excess(s);
+    var epoch = s.pool.epoch;
+    require(with_buffer.total == with_buffer.limit+with_buffer.pool+1
+        && 2*with_buffer.pool >= with_buffer.total-with_buffer.limit, "Wrong one-byte trim pressure");
+    require(!gen_trim_pool(s, &with_buffer) && s.pool.epoch == epoch && s.costs.pages_relocated == 0,
+        "Moved pages before an unavoidable dense compaction");
+}
+
 // Keep the last page of a partially empty group. Relocating it alone
 // can settle the first table. With two more live pages the row storage
 // itself exceeds the budget. Exercise a pooled table on both word sizes.
 fn check_sparse_trim(): void {
+    check_sparse_trim_gates();
     for (var keep: usize = 1; keep <= 3; keep += 2) {
         var s: GenSession = default;
         s.rows.pool = &s.pool;
@@ -1661,6 +1709,7 @@ fn check_sparse_trim(): void {
         s.live = keep;
         var storage = gen_excess(&s);
         require(storage.total > storage.limit && 2*storage.pool >= storage.total-storage.limit, "Missing pool pressure");
+        if keep == 1 { check_sparse_trim_buffer(&s, &storage); }
         require(gen_trim_pool(&s, &storage) == (keep == 1) && s.costs.pages_relocated == (keep == 1 ? 1 : 0)
             && s.rows.pages.data[last][0].serial == 3, "Relocated rows without room to settle the table");
     }
@@ -6504,6 +6553,49 @@ fn check_fit_sets(): void {
     require(gen_seq_end(q, pos), "Packing duplicated an entry");
 }
 
+// The only move is on the first page. Both obsolete names are on
+// the second, including one that points into the packed prefix.
+fn check_byte_pack_tail(deny: bool): void {
+    var s: GenSession = default;
+    defer gen_session_close(&s);
+    var page = convert(u64, GenPageSize);
+    for (var id: u32 = 1; id <= 3; id++) {
+        require(gen_table_push(&s.rows, init(GenRow){label:convert(u64, id), ..default}, GenRowPageBits),
+            "Cannot record writers for a short byte history");
+    }
+    require(gen_write_range(&s, 1, 0, 1, "a") && gen_write_range(&s, 1, page, 1, "b")
+        && gen_write_range(&s, 2, page, 1, "x") && gen_write_range(&s, 1, page+1, 1, "c")
+        && gen_write_range(&s, 1, 1, 1, "d") && gen_read_range(&s, 3, 1, 1)
+        && gen_write_range(&s, 1, page+2, 1, "e"), "Cannot interleave two byte pages");
+    gen_unwrite_range(&s, 2, page, 1);
+    gen_unwrite_range(&s, 1, page+1, 1);
+    gen_unwrite_range(&s, 1, page+2, 1);
+    require(s.bytes_live == 3 && s.byte_count == 5 && gen_byte(&s, page, false).writes.flat.capacity > 1
+        && s.seq_cost > 0, "Expected a singleton that owns a flat allocation");
+    if deny {
+        require(payload.active && refuse_at == 0 && vector_reserve(&s.byte_chunks, 16),
+            "Cannot arrange a directory shrink after packing");
+        refuse_at = 1;
+    }
+    var ok = gen_pack_bytes(&s, null, 1);
+    require(ok != deny && refuse_at == 0 && s.byte_count == 3 && s.bytes_live == 3,
+        "Unexpected result after packing the last live byte");
+    require(check_byte_index(&s) == 0 && gen_byte(&s, page+1, false) == null && gen_byte(&s, page+2, false) == null,
+        "Packing left a name for an empty byte");
+    var moved = gen_byte(&s, 1, false);
+    require(moved == gen_byte_at(&s, 2) && moved.writes.flat.data == &moved.writes.one
+        && moved.reads.flat.data == &moved.reads.one && gen_value_at(&s, 1, GenNoValue) == b'd',
+        "Packing did not rebind the inline writer and reader");
+    require(gen_byte(&s, page, false).writes.flat.capacity == 1 && gen_value_at(&s, page, GenNoValue) == b'b'
+        && s.seq_cost == 0 && s.seq_canon == 0, "Packing retained an allocated singleton");
+    if deny { return; }
+    require(gen_write_range(&s, 3, page+1, 1, "y"), "Cannot reuse a moved slot");
+    var spare = gen_byte(&s, page+2, true);
+    require(spare != null && spare.writes.flat.capacity == 0 && spare.writes.one == 0
+        && gen_read_range(&s, 3, page+2, 1) && check_byte_index(&s) == 0 && s.byte_count == 5,
+        "Reusing a discarded slot kept an inline writer");
+}
+
 // The page between two others dies and leaves its slots in the middle of
 // the chunks. Only the live bytes past the count of live ones move into
 // them, with the storage of their sets. Two dead slots still own storage:
@@ -11061,6 +11153,8 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_retiring_heap(convert(u32, GenRebuildRows/2));
         check_retired_release(true);
         check_retired_release(false);
+        check_byte_pack_tail(false);
+        if check_peak { check_byte_pack_tail(true); }
         check_byte_pack(true);
         check_byte_pack(false);
         require(payload.live == 0, "Byte page lookup or packing leaked storage");

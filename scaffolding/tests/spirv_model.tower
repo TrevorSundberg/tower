@@ -277,18 +277,26 @@ fn spirv_instruction(s: SpirvModel*, step: SpirvStep, words: u32*): void {
         SpirvStep.Level => { spirv_sample(s, words, spirv_lane(s, words[6]), result); }
         SpirvStep.Fetch => {
             var at = &s.ids.data[words[4]].lanes[0]; var level = spirv_lane(s, words[6]);
-            if at[0] >= m.size[0] >> level || at[1] >= m.size[1] >> level { spirv_wrong(s, "A texel outside of its texture"); }
+            var size = model_extent(m, spirv_lane(s, words[3]), StageResourceKind.Texture);
+            if at[0] >= size[0] >> level || at[1] >= size[1] >> level { spirv_wrong(s, "A texel outside of its texture"); }
             model_color(at[0], at[1], result);
         }
         SpirvStep.Write => {
             var at = &s.ids.data[words[2]].lanes[0]; var color = &s.ids.data[words[3]].lanes[0];
-            if at[0] >= m.size[0] || at[1] >= m.size[1] { spirv_wrong(s, "A texel outside of its image"); }
+            var size = model_extent(m, spirv_lane(s, words[1]), StageResourceKind.Image);
+            if at[0] >= size[0] || at[1] >= size[1] { spirv_wrong(s, "A texel outside of its image"); }
             for (var i: u32 = 0 .. 2) { m.texel[i] = at[i]; }
             for (var i: u32 = 0 .. 4) { m.texel[i + 2] = color[i]; }
             m.texels++;
         }
-        SpirvStep.Size => { result[0] = m.size[0]; result[1] = m.size[1]; }
-        SpirvStep.LevelSize => { for (var i: u32 = 0 .. 2) { result[i] = m.size[i] >> spirv_lane(s, words[4]); } }
+        SpirvStep.Size => {
+            var size = model_extent(m, spirv_lane(s, words[3]), StageResourceKind.Image);
+            result[0] = size[0]; result[1] = size[1];
+        }
+        SpirvStep.LevelSize => {
+            var size = model_extent(m, spirv_lane(s, words[3]), StageResourceKind.Texture);
+            for (var i: u32 = 0 .. 2) { result[i] = size[i] >> spirv_lane(s, words[4]); }
+        }
         _ => { spirv_compute(s, s.meanings[words[0] & 65535], &words[3], (words[0] >> 16) - 3, result); }
     }
 }

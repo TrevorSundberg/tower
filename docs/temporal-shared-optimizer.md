@@ -224,6 +224,9 @@ The following are proposed uses of existing facilities.
   space, ordering, alias group and shader resource. Keep a zero group
   unknown. Two copies of one row can still be different executions.
   A resource number alone cannot say which bytes a visit observed.
+  In [build_load and build_store](../scaffolding/compiler/operation_build.tower)
+  ordinary accesses currently use index zero. Treat that as unknown.
+  Let a proof supply a more precise range when one is available.
 - [BodyCopy](../scaffolding/compiler/operation_body.tower) already
   remaps sources and values. Try emitting a separate, optional relation
   from logical operations to transformed rows as it copies, replaces,
@@ -263,6 +266,51 @@ both producers in turn. Make one copy exit early and make its neighbor
 trap. Check the charge, the trap offset and the entry result separately.
 That tests information the optimizer needs to preserve even before
 it changes a single byte of the recorder.
+
+In that test, keep a caller's local byte live across both calls.
+Give the helper a local at the same original frame offset. When
+combining the bodies, assign distinct storage wherever lifetimes
+overlap. The copier preserves plain offsets and interns access
+descriptions. Recheck alias groups in the combined body or mark them
+unknown. A copied source chain says where a load came from. It cannot
+prove the load still reaches the right byte.
+
+For scratch, start with `build_address_leaves` and the shader writer's
+[width check](../scaffolding/backend/device_fit.tower). A field address
+or a fill can set the local's address-use flag even if the storage
+stays private. Follow derived addresses. Prove which bytes are written
+before any read, including padding where observable. An uninitialized
+array or struct can retain previous contents. Reusing a worker's buffer
+must never turn those contents into an untracked input.
+
+**A small test for the inliner.** We built a caller and helper with
+[Tower's instruction writer](../scaffolding/compiler/operation_body.tower)
+and ran the [execution model](../scaffolding/compiler/operation_meaning.tower)
+at both pointer widths. The caller stores 7 in a local, calls the helper
+with 11 and 13, then adds both results to the local. The helper stores
+its argument in its own local and reads it back. Each local is a
+four-byte word at offset zero in its original frame.
+
+| Arrangement | Result at both widths |
+| --- | ---: |
+| Ordinary calls with separate frames | 31 |
+| Copy both bodies without moving their locals | 37 |
+| Keep the caller at 0 and use 4 for each completed helper in turn | 31 |
+| Keep the caller at 0 and give the helpers 4 and 8 | 31 |
+
+The deliberately wrong copy passed the row checker. Every access fit
+the frame, but the last store of 13 replaced the caller's 7. The two
+helpers could safely share one slot here because the first result had
+already been loaded and its address never escaped.
+
+Even the copy that returned 31 needed more work. Ordinary calls took
+19 model steps. The copy took 13. With 14 steps available the ordinary
+program ran out and the copy returned 31. With room for only one
+aligned frame or one more call, the ordinary program trapped at the
+first call and the copy finished. Preserve the logical charges and
+the point of failure when eliminating a physical call. These are
+[private probes](journal/2027-01-01.md#copying-two-helpers-into-one-frame)
+of possible transformations. They do not establish a production compiler bug.
 
 ### Two tests for the shared optimizer
 
@@ -322,6 +370,16 @@ links, values at possible convergence points, effects and terminal
 state. Use a lossless representation. If an intermediate is needed
 for inspection or repair, retain it or split there. Do not reconstruct
 it later by rerunning a prefix.
+
+One place to keep that information is the proposed
+[`memory_add` operation](optimizer.md). When a redundant store emits
+no row, tell clients what happened to its logical write. Suppose the
+caller writes 7, a branch conditionally writes another 7, and then
+the caller reads the word. A physical store can disappear while the
+conditional write still supplies the read. Turn the branch on, edit
+each producer separately and check which one wakes the reader. Cancel
+and undo the change. Put a step limit immediately before that write
+and check the last visible operation too.
 
 The attractive special case is a chain in which each next operation
 is known to be affected and ready. Execute through it directly. If a
@@ -393,6 +451,18 @@ alone. A consumer that reads the entire record still needs to see
 the edit. Change the helper to write the name length and the
 previous proof no longer applies.
 
+A first shared test can use Stronghold's
+[packet initializer](../scaffolding/examples/stronghold_initialize.tower).
+Its `prepare` reads byte 1, always initializes byte 2 and sometimes
+writes byte 3. Byte 0 can stay borrowed across the call. Start at
+serial 40, then change it to 255. The next number changes from 41 to
+1 and the flag from 0 to 1. Change 255 to 0. The helper takes a
+different branch but still produces 1 and 1. Now change the caller's
+initial flag. Its reader should stay asleep until a later serial
+makes the conditional store disappear. Stronghold establishes the
+[byte guarantees](research/stronghold-safety-goal.md#initialization-through-a-byte-helper).
+Temporal needs the writer that supplied each byte on this visit.
+
 Keep explicit policy at the smallest boundary the compiler cannot
 inspect. Tower already has [foreign access declarations](../scaffolding/library/foreign_access.tower)
 for guest memory. A proposed additional attribute could name a Tower
@@ -434,6 +504,31 @@ A reader of either destination must see the correct writer.
 The fitted rows and the SPIR-V model agree on all four fresh
 executions. Removing work across edits is the next test.
 
+**Change only the destination extent.** In the same test the
+texture and image now use binding 0 in different descriptor sets.
+Keep the source, x = 7, y = 1 and the value 13.0 fixed. Give the
+destination a width of 7, then 8, then 7 at the same height of 4.
+The two models agree that there is no store, one store, then no
+store. Each resolves the resource it actually uses. A deliberate change that gave all
+resources the same size caused an out-of-bounds store. The new
+check caught it.
+
+The [fitted store](../scaffolding/backend/device_fit.tower) tests
+the coordinates against `ImageSize`. A pass looking only for
+`OpReads` would miss the dependency on the extent. Resource queries
+can observe a description without reading any texel. Keep the
+descriptor and allocation lifetimes distinct if resizing replaces
+the backing storage.
+
+In a [separate CPU experiment](journal/2027-01-01.md#which-writer-supplies-a-pixel)
+both writers initially supplied A. Widening the destination made
+the conditional writer take over. Its reader saw exactly the same
+A. Editing the displaced writer left the pixel read asleep. Editing
+the conditional writer woke it. Shrinking the destination switched
+the subscription back. Graph and Fast passed with 4- and 8-byte
+pointers. The CPU test used ordinary Tower stores. The device tests
+run each case fresh. Incremental GPU execution remains a proposal.
+
 Keep the logical byte range separate from the physical access.
 [Tower's device lowering](../scaffolding/backend/device_memory.tower)
 can read a byte by loading a word and shifting. It can write a
@@ -459,6 +554,20 @@ triangle and do the reverse. Select the other entry without touching
 the source. Compare each product and diagnostic with a fresh build.
 This would test the compiler's dependencies before attempting to
 repair a live GPU submission.
+
+**Include an entry the module never calls.** Today
+[operation_program](../scaffolding/compiler/operation_program.tower)
+starts with the module root and discovers further functions through
+references in the rows it builds. A shader chosen by name from
+outside that call graph can be absent. Seed the selected checked
+entry explicitly and let the same discovery find its callees. Supply
+the resulting bodies to `DeviceFit.find` while the checked world is
+live. The [row fixture](../scaffolding/tests/device_rows.tower)
+currently provides its own `hand_find`. Exercise the named entry
+through the actual lookup as well. Select a different entry in
+the same module, then edit a callee shared by both. Check that
+both users see the new callee and that switching entries alone
+never changes which function a cached call refers to.
 
 For a possible Vulkan provider, model an allocation with a lifetime
 and versioned subresources. A handle can stay equal while the contents

@@ -490,8 +490,8 @@ test() {
     h.stage.inputs[1] = {class: OpClass.U32, lanes: 4, offset: 16, flat: true, ..default};
     h.stage.outputs[0] = {class: OpClass.F32, lanes: 1, ..default};
     h.stage.resources[0] = {symbol: hand_symbol(&h, 16), kind: StageResourceKind.Texture, ..default};
-    h.stage.resources[1] = {symbol: hand_symbol(&h, 17), kind: StageResourceKind.Image, detail: 1, ..default};
-    h.stage.resources[2] = {symbol: hand_symbol(&h, 18), kind: StageResourceKind.Sampler, ..default};
+    h.stage.resources[1] = {symbol: hand_symbol(&h, 17), kind: StageResourceKind.Image, detail: 1, group: 1, ..default};
+    h.stage.resources[2] = {symbol: hand_symbol(&h, 18), kind: StageResourceKind.Sampler, binding: 2, ..default};
     begin(&h);
     var input = takes(&h, 0, pointer(&h, OpClass.Struct, 32)); var texture = takes(&h, 1, pointer(&h, OpClass.Struct, 0));
     var image = takes(&h, 2, pointer(&h, OpClass.Struct, 0)); var sampler = takes(&h, 3, pointer(&h, OpClass.Struct, 0));
@@ -536,6 +536,20 @@ test() {
                 && h.model.texel[1] == 1 && h.model.texel[5] == float(13.0), "store at this destination");
         }
     }
+    // Resize just the image. The same sampled value and coordinates
+    // give a store only while column 7 is in bounds.
+    var widths: u32[3] = {7, 8, 7};
+    inputs[0] = 7;
+    for (var i: usize = 0 .. countof(widths)) {
+        h.model.extents[1].size[0] = widths[i];
+        runs(&h, &inputs[0], 2);
+        assert(h.model.results[0] == convert(u64, float(13.0)), "image width changed the sampled color");
+        if widths[i] == 8 {
+            assert(h.model.texels == 1 && h.model.texel[0] == 7 && h.model.texel[1] == 1
+                && h.model.texel[5] == float(13.0), "missing store after image growth");
+        } else { assert(h.model.texels == 0, "store past the current image width"); }
+    }
+    h.model.extents[1].size[0] = 8;
     inputs[0] = 7; inputs[1] = 1000;
     runs(&h, &inputs[0], 2);
     assert(h.model.results[0] == convert(u64, float(13.0)) && h.model.texels == 0, "the edge of the texture, and nothing outside of the image");

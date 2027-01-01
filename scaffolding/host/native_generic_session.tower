@@ -10756,6 +10756,7 @@ fn gen_pack_bytes(s: GenSession*, map: GenRowMap*, chunks: usize): bool {
     s.byte_key = 0;
     if s.pages_live != s.pages.length && !gen_drop_pages(s) { return gen_fail(s, no_space); }
     // Every name of a byte without history goes before its slot is reused.
+    var moves: usize = 0;
     var live: usize = 0;
     var width = gen_page_width(s);
     foreach (var slots in &s.pages) {
@@ -10764,12 +10765,16 @@ fn gen_pack_bytes(s: GenSession*, map: GenRowMap*, chunks: usize): bool {
             var b = gen_byte_at(s, convert(usize, slots[slot])-1);
             if gen_byte_empty(b) { slots[slot] = 0; continue; }
             if map == null ? !gen_fit_byte(s, b) : !gen_rename_byte(s, map, b) { return false; }
+            if convert(usize, slots[slot]) > s.bytes_live { moves++; }
             live++;
         }
     }
     if live != s.bytes_live { return gen_fail(s, "Temporal compaction found bytes outside the history"); }
+    // No remaining slot can point outside the packed prefix once
+    // every live name counted above has moved.
     var empty: usize = 0;
     foreach (var slots in &s.pages) {
+        if moves == 0 { break; }
         for (var slot: usize = 0 .. width) {
             var from = convert(usize, slots[slot]);
             if from <= s.bytes_live { continue; }
@@ -10778,6 +10783,7 @@ fn gen_pack_bytes(s: GenSession*, map: GenRowMap*, chunks: usize): bool {
             gen_byte_move(s, gen_byte_at(s, from-1), gen_byte_at(s, empty), map == null);
             empty++;
             slots[slot] = convert(u32, empty);
+            moves--;
         }
     }
     // An empty record after the live ones can still own storage.
@@ -10790,7 +10796,12 @@ fn gen_pack_bytes(s: GenSession*, map: GenRowMap*, chunks: usize): bool {
 
 fn gen_byte_at(s: GenSession*, at: usize): GenByte* { return s.byte_chunks.data[at/GenByteChunk]+at%GenByteChunk; }
 
+// Each caller overwrites this slot, drops it past byte_count or frees
+// its chunk. Inline entries have no storage or charge. An empty set
+// can still own both a flat allocation and a chunk directory.
 fn gen_byte_dispose(s: GenSession*, b: GenByte*, charged: bool): void {
+    if b.writes.flat.capacity <= 1 && b.writes.chunks.capacity == 0
+        && b.reads.flat.capacity <= 1 && b.reads.chunks.capacity == 0 { return; }
     if charged { s.seq_cost -= gen_seq_cost(&b.writes)+gen_seq_cost(&b.reads); }
     gen_seq_dispose(gen_seq_pool(s), &b.writes);
     gen_seq_dispose(gen_seq_pool(s), &b.reads);
@@ -11398,7 +11409,10 @@ fn gen_relocate_pages(s: GenSession*): usize {
 // appending its entries would: merge partial chunks, drop spare capacity
 // and keep a single entry inline.
 fn gen_fit_seq(s: GenSession*, q: GenSeq*): bool {
-    if q.flat.capacity <= 1 && q.chunks.capacity == 0 { return true; }
+    // The first heap allocation already fits two or more entries.
+    // A single remaining entry can still move back inline.
+    if q.chunks.capacity == 0 && (q.flat.capacity <= 1
+        || (q.flat.length > 1 && q.flat.capacity <= gen_pushed_capacity(2))) { return true; }
     var cost = gen_seq_cost(q);
     // A nearly full chunk between two small ones can prevent either
     // pair merging whole. Fill the holes above the recording lower
@@ -11477,6 +11491,30 @@ fn gen_settle_storage(s: GenSession*): bool {
     return true;
 }
 
+// The room the byte pass can recover without moving rows.
+fn gen_trim_spare(s: GenSession*): usize {
+    var chunks = (s.bytes_live+GenByteChunk-1)/GenByteChunk;
+    return gen_over(s.seq_cost, s.seq_canon)
+        +gen_over(s.byte_chunks.length, chunks)*GenByteChunk*sizeof(GenByte)
+        +gen_over(s.pages.length, s.pages_live)*gen_page_width(s)*sizeof(u32);
+}
+
+// Relocation changes group slack and records. The held slots, size
+// classes and capacities stay fixed, so even returning all the pool
+// excess leaves at least need bytes over the same limit. Skip the move
+// only when every remaining fit in gen_trim would still be ineligible.
+// Use the whole allocation vector and both payload tables as upper bounds.
+fn gen_trim_forces_dense(s: GenSession*, storage: GenExcess*): bool {
+    var need = gen_over(storage.total, storage.limit);
+    if storage.pool >= need { return false; }
+    need -= storage.pool;
+    if s.stack_tail && s.allocs.capacity*sizeof(GenAlloc) >= need { return false; }
+    if gen_over(s.seq_cost, s.seq_canon) >= need { return false; }
+    var saving = storage.payload+storage.edges;
+    if saving >= need && saving >= storage.limit/2 { return false; }
+    return gen_trim_spare(s) < need+storage.limit/4;
+}
+
 // Moving the held pages returns the unused slots of their groups. Only do
 // so if those make up most of what is over the budget.
 fn gen_trim_pool(s: GenSession*, storage: GenExcess*): bool {
@@ -11488,6 +11526,7 @@ fn gen_trim_pool(s: GenSession*, storage: GenExcess*): bool {
     if s.rows.pool != null && gen_sparse_rows(s.live, s.rows.length) {
         var rows = gen_table_canon(s.rows.used, GenRowPageBits, sizeof(GenRow));
         if gen_over(gen_table_bytes(&s.rows, GenRowPageBits), rows) > storage.limit { return false; }
+        if gen_trim_forces_dense(s, storage) { return false; }
     }
     if gen_relocate_pages(s) != 0 { *storage = gen_excess(s); }
     return storage.total <= storage.limit;
@@ -11556,10 +11595,7 @@ fn gen_trim(s: GenSession*): bool {
     }
     // A pass over the byte history costs less than one over the rows too.
     // It has to leave a quarter of the limit for the next edits.
-    var chunks = (s.bytes_live+GenByteChunk-1)/GenByteChunk;
-    var spare = gen_over(s.seq_cost, s.seq_canon)
-        +gen_over(s.byte_chunks.length, chunks)*GenByteChunk*sizeof(GenByte)
-        +gen_over(s.pages.length, s.pages_live)*gen_page_width(s)*sizeof(u32);
+    var spare = gen_trim_spare(s);
     if spare >= over+storage.limit/4 {
         if !gen_fit_sets(s) { return false; }
         s.costs.byte_fits++;

@@ -1,5 +1,6 @@
 import tower;
 import .backend.device_numbers;
+import .backend.shader_stage;
 import .compiler.operation_body;
 import .compiler.operation_types;
 
@@ -9,7 +10,7 @@ import .compiler.operation_types;
 struct DeviceModel {
     fit: DeviceFit*;
     memory: ModelMemory[ModelResources];   // By the number of the resource.
-    size: u32[2];           // Of each texture and image. The level halves it.
+    extents: ModelExtent[ModelResources];  // By the same resource number.
     results: u64[ModelValues]; result_count: u32;   // Of the last call.
     texels: u32; texel: u32[6];   // How many were written, and the last one: column, row and color.
     barriers: u32; discarded: bool;
@@ -18,13 +19,22 @@ struct DeviceModel {
     stack: u32[ModelStack]; top: u32;
 }
 struct ModelMemory { words: u32*; count: u32; }
-var ModelResources: usize = 16;
+struct ModelExtent { size: u32[2]; }
+var ModelResources: usize = StageResourceLimit;
 var ModelValues: usize = 4096;
 var ModelStack: usize = 16384;
 var ModelUnset: u32 = 2779096485;   // What stands in new variables.
 
 // An address is a word of a memory. The upper half says which: 0 for the stack, then the resources.
 fn model_address(memory: u32, word: u32): u64 { return convert(u64, memory) << 32 | convert(u64, word); }
+fn model_extent(m: DeviceModel*, resource: u32, kind: StageResourceKind): u32* {
+    if resource == 0 || resource > m.fit.stage.resource_count || convert(usize, resource) > countof(m.extents)
+        || m.fit.stage.resources[resource - 1].kind != kind {
+        model_fault(m, "Wrong resource for a texture or image");
+        return &m.extents[0].size[0];
+    }
+    return &m.extents[resource - 1].size[0];
+}
 fn model_word(m: DeviceModel*, address: u64): u32* {
     var memory = convert(u32, address >> 32); var word = convert(u32, address & 4294967295);
     if memory == 0 { return &m.stack[word]; }
@@ -96,14 +106,15 @@ fn model_row(m: DeviceModel*, body: Body*, values: u64*, row: u32, frame: u32): 
     else if code == OpCode.Discard { m.discarded = true; }
     else if code == OpCode.Barrier { m.barriers++; }
     else if code == OpCode.Length { values[row] = convert(u64, m.memory[convert(u32, a >> 32) - 1].count); }
-    else if code == OpCode.TextureSize { values[row] = convert(u64, m.size[op.c] >> convert(u32, b)); }
-    else if code == OpCode.ImageSize { values[row] = convert(u64, m.size[op.b]); }
-    else if code == OpCode.LoadTexel { model_load_texel(m, body, values, row); }
+    else if code == OpCode.TextureSize { values[row] = convert(u64, model_extent(m, convert(u32, a >> 32), StageResourceKind.Texture)[op.c] >> convert(u32, b)); }
+    else if code == OpCode.ImageSize { values[row] = convert(u64, model_extent(m, convert(u32, a >> 32), StageResourceKind.Image)[op.b]); }
+    else if code == OpCode.LoadTexel { model_load_texel(m, body, values, row, convert(u32, a >> 32)); }
     else if code == OpCode.Sample || code == OpCode.SampleLevel { model_run_sample(m, body, values, row); }
     else if code == OpCode.StoreTexel {
         model_take(m, body, values, op.b, op.c);
         for (var i: u32 = 0 .. 6) { m.texel[i] = convert(u32, m.results[i]); }
-        if m.texel[0] >= m.size[0] || m.texel[1] >= m.size[1] { model_fault(m, "A texel outside of its image"); }
+        var size = model_extent(m, convert(u32, a >> 32), StageResourceKind.Image);
+        if m.texel[0] >= size[0] || m.texel[1] >= size[1] { model_fault(m, "A texel outside of its image"); }
         m.texels++;
     } else if code != OpCode.Param && code != OpCode.Result && code != OpCode.Block && code != OpCode.End && code != OpCode.None {
         var fault: u8* = null;
@@ -153,11 +164,12 @@ fn model_run_call(m: DeviceModel*, body: Body*, values: u64*, row: u32): void {
     if m.result_count != 1 { model_fault(m, "The function has another number of results than the call"); }
     values[row] = m.results[0];
 }
-fn model_load_texel(m: DeviceModel*, body: Body*, values: u64*, row: u32): void {
+fn model_load_texel(m: DeviceModel*, body: Body*, values: u64*, row: u32, resource: u32): void {
+    var size = model_extent(m, resource, StageResourceKind.Texture);
     var op = body.ops[row];
     model_take(m, body, values, op.b, op.c);
     var level = convert(u32, m.results[2]);
-    for (var i: u32 = 0 .. 2) { if m.results[i] >= convert(u64, m.size[i] >> level) { model_fault(m, "A texel outside of its texture"); } }
+    for (var i: u32 = 0 .. 2) { if m.results[i] >= convert(u64, size[i] >> level) { model_fault(m, "A texel outside of its texture"); } }
     var color: u32[4];
     model_color(convert(u32, m.results[0]), convert(u32, m.results[1]), &color[0]);
     for (var i: u32 = 0 .. 4) { values[row + 1 + i] = convert(u64, color[i]); }

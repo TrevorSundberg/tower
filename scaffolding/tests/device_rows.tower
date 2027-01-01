@@ -53,7 +53,7 @@ fn hand_open(h: Hand*): void {
     h.stage.resources[0] = {symbol: hand_symbol(h, HandParameters), kind: StageResourceKind.Storage, stride: 4, ..default};
     h.stage.resources[1] = {symbol: hand_symbol(h, HandParameters + 1), kind: StageResourceKind.StorageMut, stride: 4, binding: 1, ..default};
     h.model.memory[0] = {&h.input[0], 64}; h.model.memory[1] = {&h.output[0], 256};
-    h.model.size[0] = 8; h.model.size[1] = 4;
+    foreach (var &extent in &h.model.extents) { extent.size[0] = 8; extent.size[1] = 4; }
 }
 fn hand_close(h: Hand*): void {
     device_fit_dispose(&h.fit);
