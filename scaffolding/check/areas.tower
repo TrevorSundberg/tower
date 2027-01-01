@@ -44,6 +44,7 @@ import steps;
 fn areas(check: Check*): void {
     area_check(check);
     area_compiler(check);
+    area_generations(check);
     area_targets(check);
     area_linkers(check);
     area_instructions(check);
@@ -76,7 +77,6 @@ fn areas(check: Check*): void {
     area_operations(check);
     area_generic(check);
     area_dynamic(check);
-    area_generations(check);
     area_download(check);
     area_release(check);
     area_storage(check);

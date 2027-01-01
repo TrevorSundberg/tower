@@ -443,6 +443,9 @@ fn bi_module(c: BackendImport*, program: FoundationNode*): void {
     }
 }
 
+// Asks for it before backend_lower, when backend_import_foundation takes LLVM's result back.
+export fn backend_keep_bodies(b: Backend*): void { b.tower_bodies = true; }
+
 export fn backend_optimize_interpreter(b: Backend*, optimize: bool): bool {
     if optimize {
         // LLVM 19/20's default<O2> parser resets vectorizer tuning options.

@@ -100,6 +100,7 @@ struct Backend {
     failed: bool;
     execution_profile: BackendExecutionProfile;
     map_import_source: bool;
+    tower_bodies: bool; // Call Tower's own functions in place of LLVM's, which Foundation lacks.
     resource_error: WorkBudgetError;
     uses_constrained_float: bool;
     has_checked_signed_narrowing: bool;

@@ -270,10 +270,12 @@ fn check_edits(tester: Tester*): void {
     tester.git("git update-index --chmod=+x run.sh");
     tester.run("t/b", null, 0, "Passed: 0 steps ran, 1 result was still valid");
     assert(tester.has_tree(tester.git("git write-tree")), "the tree that a commit would have");
-    // A second worktree shares all of this, but has an index of its own.
+    // A second worktree shares all of this, but has an index of its own. Its path is as long as the
+    // first one, so that mixing them up shows.
     var clone = tester.clone;
-    tester.git("git worktree add --quiet --detach ../two");
-    tester.clone = plain_text(tester.base, "/two");
+    tester.git("git worktree add --quiet --detach ../second-tree");
+    tester.clone = plain_text(tester.base, "/second-tree");
+    assert(text_length(tester.clone) == text_length(clone), "two paths of the same length");
     tester.put("/ignored.txt", "x");
     tester.git("git add --force ignored.txt");
     tester.run("t/b", null, 0, "Passed: 0 steps ran, 1 result was still valid");

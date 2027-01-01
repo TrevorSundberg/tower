@@ -90,18 +90,18 @@ step(check, {name: "a.lib", run: "{llvm}/bin/lld-link{exe} /lib /out:a.lib a/one
 
 ## When the compiler writes other code
 
-The rows `generations/...` compile seven modules of the compiler twice, with the checked-in compiler and with the one of this tree, for Linux, Windows, macOS and WebAssembly. Both have to write the same objects and the same LLVM text. If you change the generated code by accident, such a step fails and names the functions that differ.
+The compiler of this tree compiles itself: `generations/the compiler compiles itself`. All of its modules have to be what the checked-in compiler has made of them. The rows `generations/MODULE for TARGET` compare seven of them for the other systems and for WebAssembly, with LLVM's text. If you change the generated code by accident, such a step fails and names what differs.
 
-A change that you want goes into `changed_code` in [area_generations.tower](../../scaffolding/check/area_generations.tower), in the same commit, for each module and target that it reaches:
+A change that you want goes into `changed_code` in [area_generations.tower](../../scaffolding/check/area_generations.tower), in the same commit, for each module and target that it reaches. The module "compiler" stands for the whole compiler, on the system that runs the check:
 
 ```tower
-if unit == "semantics" && target == "wasm32" { return "copies of 9 to 16 bytes are two loads and two stores"; }
+if (unit == "compiler" || unit == "semantics") && target == "linux-x64" { return "copies of 9 to 16 bytes are two loads and two stores"; }
 ```
 
-All others must still be the same. For the ones that you name, the check asks two other things:
+All others must still be the same. For those that you name, the check asks two other things:
 
 - The code really is different.
-- A second compiler writes the same code as the new one. The new compiler has compiled its seven modules, so the new code is good enough to be a compiler.
+- The compiler that the new one has made of itself writes the same code as the new one.
 
 New checked-in compilers have the change in them. Then the first of the two fails and tells you to take the line out.
 
@@ -129,6 +129,12 @@ We made one of them ourselves. `{llvm-wasm}` is LLVM as libraries for WebAssembl
 - Made by `TOWER_BROWSER_CROSS=ON playground/scripts/build-llvm.sh --reactors-only` in Tower `d9eec2ad215981b8ccb387fd3d052c25579b784e`. Its objects were published with that revision as `compiler/support-cross-0.a.gz` to `support-cross-4.a.gz`. The file has those of LLVM, collected by [archive_wasm.tower](../../scaffolding/tools/archive_wasm.tower).
 
 A new version gets a new file and a new address.
+
+## How long it may take
+
+All steps together may take 150 minutes of processor time in a run that reuses nothing. `check --times` adds up what they took. On 1 January 2027 that was still about 430 minutes, 94 of them in seven steps.
+
+No test goes or gets smaller for that. Compile once and use the result in several steps, put many cases into one program, and run in the native compiler what does not test a browser.
 
 ## Slow computers
 
