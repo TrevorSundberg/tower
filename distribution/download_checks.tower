@@ -280,16 +280,19 @@ fn options(): void {
     has("data.ll", "wasm32-unknown-unknown");
     has("data.ll", ", 40");
     has("data.ll", "no-builtins");
+    has("data.ll", "\"wasm-export-name\"=\"sample\"");
     // --emit wins over --library in any order, also with the whole name of a target.
-    compiles("checks/data.tower --project-root . --emit llvm-optimized --library --define offset=37 --embed-text 'note=some text' --target wasm32-wasip1 -o data.ll");
+    compiles("checks/data.tower --project-root . --emit llvm-optimized --library --define offset=37 --embed-text 'note=some text' --target wasm32-wasip1 --wasm-linker-exports -o data.ll");
     has("data.ll", "wasm32-wasip1");
     has("data.ll", ", 39");
+    has("data.ll", "@sample(");
+    assert(!span_contains(text_of("data.ll"), "wasm-export-name"), "leave export selection to the Wasm linker");
     compiles(joined(data, "--target linux --emit llvm -o data.ll --array-bounds checked --sanitize address").data);
     has("data.ll", "sanitize_address");
     compiles(joined(data, "--target {host} --emit object -o data.o").data);
     compiles("checks/library.tower --link data.o -o 'program{exe}'");
     prints("'./program{exe}'", "42\n");
-    compiles("checks/library.tower --unit checks/data.tower --embed-text 'note=some text' -o 'program{exe}'");
+    compiles("checks/library.tower --unit checks/data.tower --optimize size --slp-vectorization off --embed-text 'note=some text' -o 'program{exe}'");
     prints("'./program{exe}'", "5\n");
     program_print("Compiled libraries, WebAssembly, WASI and native objects, and linked them");
 }

@@ -41,6 +41,7 @@ extern fn backend_units_one_shot(batch: void*): bool;
 extern fn backend_units_retain_ir(batch: void*, retain: bool): bool;
 extern fn backend_units_library(batch: void*, ordinal: usize, library: bool): bool;
 extern fn backend_units_set_cpu(batch: void*, cpu: u8*): bool;
+extern fn backend_units_set_size_optimization(batch: void*, enabled: bool): bool;
 extern fn frontend_units_observer(frontend: void*, context: void*,
     event: function(void, void*, CompilerQuery, usize, bool)): bool;
 extern fn frontend_units_peak(frontend: void*): usize;
@@ -219,6 +220,8 @@ var BackendFixtureUnits: usize = 4;
 var BackendFixtureRevision: u64 = 75;
 var BackendFixtureProfile: u64 = 19;
 
+enum UnitOptimization: u32 { Speed, Size, None }
+
 export fn backend_units_ir_tests(root: u8*): void {
     var bedrock: vector(u8) = default; var foundation: vector(u8) = default;
     var references: vector(u8) = default;
@@ -226,9 +229,9 @@ export fn backend_units_ir_tests(root: u8*): void {
     units_read(root, "/bedrock.tower", &bedrock); units_read(root, "/foundation.tower", &foundation);
     units_read(root, "/tests/backend_execution_roots.tower", &references);
     var sources: u8*[3];
-    sources[0] = "import tower; export fn answer():i32{return 42;}";
+    sources[0] = "import tower; struct Pair{left:i32;right:i32;} fn use(value:i32):i32{var pair:Pair;pair.left=value;pair.right=2;return pair.left+pair.right;} export fn answer():i32{return use(40);}";
     sources[1] = references.data;
-    sources[2] = "import tower; struct Pair{left:i32;right:i32;} fn use(value:i32):i32{var pair:Pair;pair.left=value;pair.right=2;return pair.left+pair.right;} export fn answer():i32{return use(40);}";
+    sources[2] = "import tower; import library.optimization; [optimize(OptimizeSpeed)] export fn answer():i32{return 42;}";
     var count = sizeof(decltype(sources)) / sizeof(u8*);
     var frontend = frontend_units_create(count, 1, 8, BackendFixtureRevision, BackendFixtureProfile, bedrock.data, foundation.data, root);
     units_check(frontend != null, "IR policy frontend");
@@ -238,23 +241,27 @@ export fn backend_units_ir_tests(root: u8*): void {
     }
     while !frontend_units_step(frontend, true) {}
     units_check(frontend_units_failed(frontend) == 0 && !frontend_units_cancelled(frontend), "IR policy checked Foundation");
-    var policies: bool[2]; policies[0] = true; policies[1] = false;
-    var variants = sizeof(decltype(policies)) / sizeof(bool);
-    for(var optimize: usize = 0; optimize < variants; optimize++) {
+    var goals: UnitOptimization[3] = { UnitOptimization.Speed, UnitOptimization.Size, UnitOptimization.None };
+    var policies: bool[2] = { true, false };
+    foreach (var goal in &goals) {
+        var size = goal == UnitOptimization.Size;
         var reference_bytes: vector(u8) = default;
         defer vector_dispose(&reference_bytes);
-        for(var policy: usize = 0; policy < variants; policy++) {
-            var retain = policies[policy];
+        foreach (var retain in &policies) {
             var batch = backend_units_create(frontend, count, retain ? 1 : count,
-                "x86_64-pc-linux-gnu", true, policies[optimize]);
+                "x86_64-pc-linux-gnu", true, goal != UnitOptimization.None);
             units_check(batch != null && backend_units_library(batch, 2, false), "IR policy backend/global entry");
             defer backend_units_close(batch);
+            if goal != UnitOptimization.Speed {
+                units_check(backend_units_set_size_optimization(batch, true) == size, "size requires the optimizer");
+            }
             // Default is deliberately tested too: existing consumers still own
             // both text snapshots without opting in to the new policy.
             if !retain { units_check(backend_units_retain_ir(batch, false), "IR policy before dispatch"); }
             while !backend_units_step(batch, true) {}
             units_check(!backend_units_cancelled(batch) && backend_units_failed(batch) == 0, "IR policy backend success");
             units_check(!backend_units_retain_ir(batch, true), "IR policy frozen after dispatch");
+            units_check(!backend_units_set_size_optimization(batch, !size), "size policy frozen after dispatch");
             var compared: usize = 0;
             for(var ordinal: usize = 1; ordinal <= count; ordinal++) {
                 var result = backend_units_result(batch, ordinal);
@@ -262,6 +269,13 @@ export fn backend_units_ir_tests(root: u8*): void {
                 var raw = backend_raw(result); var optimized = backend_optimized(result);
                 units_check(retain ? (raw != null && raw[0] != 0 && optimized != null && optimized[0] != 0)
                     : (raw == null && optimized == null), "IR views match explicit/default retention policy");
+                if retain {
+                    // Unit 2 is the entry. Only the last library asks for speed.
+                    units_check(strstr(raw, ordinal == 2 ? "@tower_main(" : "@answer(") != null, "IR policy definition retained");
+                    var shrink = size && ordinal != 3;
+                    units_check((strstr(raw, "minsize") != null) == shrink && (strstr(raw, "optsize") != null) == shrink,
+                        "size attributes reach the entry and library and respect OptimizeSpeed");
+                }
                 var bytes = backend_bytes(result);
                 for(var i: usize = 0; i < backend_size(result); i++) {
                     if retain { units_check(vector_push(&reference_bytes, bytes[i]), "IR policy reference object"); }

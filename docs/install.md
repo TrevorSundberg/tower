@@ -91,7 +91,7 @@ only needed to work on the compiler itself.
 tower tools/build.tower --project-root . --process -o build
 tower math.tower --library --emit object -o math.o
 tower main.tower --link math.o -o app
-tower main.tower --unit math.tower -o app
+tower main.tower --unit math.tower --optimize size --slp-vectorization off -o app
 tower kernels.tower --library --target wasm --target-features +simd128 --emit llvm-optimized -o kernels.ll
 tower tools/command.tower --target wasip1 --emit object -o command.o
 tower shaders.tower --emit wgsl-module --one-module -o gpu.tower
@@ -124,7 +124,9 @@ tower shaders.tower --emit glsl-module --entry triangle -o triangle.tower
   The same names apply to `--emit object`. Use `-o` to choose another path.
 - When building a program, repeat `--unit` for additional Tower files or
   `--link` for existing object files. Units compile separately with the same
-  target and compiler switches. Pass `--link` when building the executable,
+  target. For an ordinary executable, `--optimize size` favors smaller code
+  and `--slp-vectorization off` disables LLVM's SLP vectorizer. Each switch
+  applies to the entry and every unit. Pass `--link` when building the executable,
   as in `tower main.tower --link math.o -o app`. Object and LLVM output
   stop before linking, so they reject `--link`.
 - `--emit llvm` writes IR before optimization and `--emit llvm-optimized`

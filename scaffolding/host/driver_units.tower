@@ -51,6 +51,7 @@ extern fn backend_link_symbol(backend: void*, index: usize, external: bool*, exp
 extern fn backend_symbol_start(backend: void*, index: usize): usize;
 extern fn backend_units_link_only(batch: void*): bool;
 extern fn backend_units_set_numeric_semantics(batch: void*, mode: NumericSemantics): bool;
+extern fn backend_units_set_size_optimization(batch: void*, enabled: bool): bool;
 extern fn backend_units_set_cpu(batch: void*, cpu: u8*): bool;
 extern fn backend_units_set_target_features(batch: void*, features: u8*): bool;
 extern fn backend_units_step(batch: void*, wait: bool): bool;
@@ -304,9 +305,12 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     if options.stronghold && !backend_units_enable_stronghold_symbols(batch.backend) {
         driver_error("Stronghold cannot isolate unit symbols before dispatch.", ""); return 1;
     }
+    // LLVM reads the SLP switch for the entire process. Set it once before dispatch.
     if !backend_units_set_cpu(batch.backend, options.cpu)
         || !backend_units_set_target_features(batch.backend, options.target_features)
-        || !backend_units_set_numeric_semantics(batch.backend, options.numeric_semantics) {
+        || !backend_units_set_numeric_semantics(batch.backend, options.numeric_semantics)
+        || !backend_units_set_size_optimization(batch.backend, options.optimize_size)
+        || (options.no_slp_vectorization && !backend_disable_slp_vectorization(target)) {
         driver_error("Cannot configure backend code-generation options for compilation units", ""); return 1;
     }
     while !backend_units_step(batch.backend, true) { }
