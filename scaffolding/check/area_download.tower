@@ -2,6 +2,7 @@ import tower;
 import library.text_builder;
 import library.vector;
 import build;
+import downloads;
 import steps;
 import {tool_targets} from values;
 
@@ -37,6 +38,8 @@ fn area_download(check: Check*): void {
         "{repo}/distribution/release_rules_test.tower", "--embed-text version_file={repo}/distribution/VERSION", 3, "");
 
     tool(check, "download/checks", "../distribution/download_checks.tower");
+    // These checks start the compiler and the programs it builds on this computer.
+    set(check, "release-host", own_system(check));
     download_check(check, "launcher", "The launcher works from any folder");
     download_check(check, "programs", "Compiled and ran a program of two files\nRounding works here\nPrograms that start others work here");
     download_check(check, "browser", "Ran a module for pages without a network");
@@ -119,4 +122,7 @@ fn download_check(check: Check*, what: u8*, shows: u8*): void {
     set(check, "what", what);
     step(check, {name: "download/{what} works", run: "{build}/download/checks{exe} {build}/{download} {repo}/distribution {what} {node}",
         reads: "{build}/{download} {repo}/distribution/checks {repo}/distribution/example", shows: shows, memory: 900, ..default});
+    step(check, {name: "release/download/{what} works",
+        run: "{build}/download/checks{exe} {build}/release/{release-host}/tower {repo}/distribution {what} {node}",
+        reads: "{build}/release/{release-host}/tower {repo}/distribution/checks {repo}/distribution/example", shows: shows, memory: 900, ..default});
 }

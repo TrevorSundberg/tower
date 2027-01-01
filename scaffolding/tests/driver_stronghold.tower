@@ -860,10 +860,34 @@ fn profile_byte_readers(compiler: u8*): void {
         && driver_text(&source, "    var out = first_byte(&value, saved);\n    print(out);\n    print(n);\n}\n")
         && driver_text(&source, "fn repeat(): void {\n    var value: u8 = 88;\n    var x: usize = 0;\n")
         && driver_text(&source, "    while x < 2 { var next = first_byte(&value, 1 & x); print(next); x += 1; }\n}\n")
+        // Keep the old value across a conditional write, and check the bound anew on each trip.
+        && driver_text(&source, "fn checked(size: usize): void {\n")
+        && driver_text(&source, "    var byte: u8 = 93;\n")
+        && driver_text(&source, "    var allowed = size <= 1;\n")
+        && driver_text(&source, "    if allowed {\n")
+        && driver_text(&source, "        var copy = size;\n")
+        && driver_text(&source, "        var ptr = &size;\n")
+        && driver_text(&source, "        if size == 0 { *ptr = 2; } else { var live = first_byte(&byte, size); print(live); }\n")
+        && driver_text(&source, "        var frozen = first_byte(&byte, copy);\n")
+        && driver_text(&source, "        print(frozen);\n")
+        && driver_text(&source, "    } else { print(99); }\n")
+        && driver_text(&source, "}\n")
+        && driver_text(&source, "fn reverse(n: usize): void {\n")
+        && driver_text(&source, "    var byte: u8 = 94;\n")
+        && driver_text(&source, "    if !(2 > n) { print(98); } else { var read = first_byte(&byte, n); print(read); }\n")
+        && driver_text(&source, "}\n")
+        && driver_text(&source, "fn equal(n: usize): void {\n    var byte: u8 = 96;\n")
+        && driver_text(&source, "    if 1 == n { var one = first_byte(&byte, n); print(one); if n <= 1 { n = 2; } else { print(88); } }\n")
+        && driver_text(&source, "    else { print(97); }\n}\n")
+        && driver_text(&source, "fn scan(n: usize): void {\n")
+        && driver_text(&source, "    var byte: u8 = 95;\n")
+        && driver_text(&source, "    while n < 2 { var item = first_byte(&byte, n); print(item); n += 1; }\n")
+        && driver_text(&source, "}\n")
         && driver_text(&source, "display();\nshow(2);\nshow(3);\nrepeat();\n")
+        && driver_text(&source, "checked(0);\nchecked(1);\nchecked(2);\nchecked(~convert(usize, 0));\nreverse(0);\nreverse(1);\nreverse(2);\nscan(0);\nequal(1);\nequal(2);\n")
         && host_text_terminate(&source), "Prepare guarded byte reader");
     driver_units_fixture("byte_reader.tower", source.data);
-    inventory_program(compiler, "byte_reader", "byte_reader.tower", "0\n65\n65\n0\n0\n0\n77\n2\n0\n88\n", null);
+    inventory_program(compiler, "byte_reader", "byte_reader.tower", "0\n65\n65\n0\n0\n0\n77\n2\n0\n88\n0\n93\n93\n99\n99\n0\n94\n98\n0\n95\n96\n97\n", null);
 
     var count = "Stronghold cannot prove this byte count is 0 or 1";
     var reader = "Stronghold needs a private byte reader";
@@ -876,6 +900,21 @@ fn profile_byte_readers(compiler: u8*): void {
     profile_byte_edit(compiler, "byte_changed", "var out = first_byte(&value, saved);", "var out = first_byte(&value, n);", count);
     profile_byte_edit(compiler, "byte_next_trip", "while x < 2 { var next = first_byte(&value, 1 & x);",
         "var n: usize = 1; while x < 2 { var next = first_byte(&value, n); n = 2;", count);
+    // The branch must test the same word, in the right direction,
+    // with no intervening write to the word or the saved comparison.
+    profile_byte_edit(compiler, "byte_limit", "size <= 1", "size <= 2", count);
+    profile_byte_edit(compiler, "byte_reversed", "!(2 > n)", "2 > n", count);
+    profile_byte_edit(compiler, "byte_flag_store", "if allowed", "allowed = true; if allowed", count);
+    profile_byte_edit(compiler, "byte_stale_test", "if allowed", "size = 2; if allowed", count);
+    profile_byte_edit(compiler, "byte_saved_alias", "var ptr = &size;", "var ptr = &copy;", count);
+    profile_byte_edit(compiler, "byte_guard_join", "first_byte(&byte, copy)", "first_byte(&byte, size)", count);
+    profile_byte_edit(compiler, "byte_guard_escape", "else { print(99); }",
+        "else { var bad = first_byte(&byte, size); print(bad); }", count);
+    // Restoring the inner test must never grant its fact to the outer else.
+    profile_byte_edit(compiler, "byte_nested_guard", "else { print(97); }",
+        "else { var bad = first_byte(&byte, n); print(bad); }", count);
+    profile_byte_edit(compiler, "byte_guard_loop", "while n < 2 { var item = first_byte(&byte, n); print(item); n += 1; }",
+        "if n < 2 { while n < 3 { var item = first_byte(&byte, n); print(item); n += 1; } }", count);
     profile_byte_edit(compiler, "byte_early", "if length == 0 { return 0; }\n    return data[0];",
         "var early = data[0]; if length == 0 { return 0; } return early;", reader);
     profile_byte_edit(compiler, "byte_inverted", "length == 0", "length != 0", reader);

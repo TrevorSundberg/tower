@@ -100,10 +100,12 @@ zero on the other path. A helper cannot write or retain the address.
 
 The [caller analysis](../journal/2027-01-01.md#stronghold--follow-a-byte-count-through-copies-and-writes)
 recognizes a literal, a live copy of a checked local and either ordering
-of a typed bitwise AND with 1. A store clears the fact for the actual
+of a typed bitwise AND with 1. The [branch check](../journal/2027-01-01.md#stronghold--check-a-requested-length-in-the-branch-that-uses-it)
+can also establish this fact from an unsigned comparison like `n <= 1`.
+Only the selected arm can use it. A store clears the fact for the actual
 destination, including through an alias. A loop needs a fresh derivation
-inside it. General slices, joins that recover a bound from assignments
-and permission to pass an unchecked count remain outside this rule.
+on each iteration. General slices, joins that recover a bound from
+assignments and unchecked counts remain outside this rule.
 
 The [January 1 checks](../journal/2027-01-01.md#stronghold--lend-one-byte-to-a-private-reader)
 compare a separate model with typed inputs and observations of Foundation.

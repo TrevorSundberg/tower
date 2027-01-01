@@ -119,6 +119,10 @@ fn smoke_build(): void {
     shader[8] = "--one-module";
     reject_shader(&shader[0], "--one-module requires wgsl-module", previous);
     shader[5] = "wgsl-module";
+    shader[9] = "--entry";
+    shader[10] = "triangle";
+    reject_shader(&shader[0], "--one-module requires wgsl-module without --entry", previous);
+    shader[10] = null;
     shader[8] = "--entries-per-module";
     shader[9] = "0";
     reject_shader(&shader[0], "--entries-per-module", previous);
@@ -132,6 +136,17 @@ fn smoke_build(): void {
     shader[10] = null;
     shader[5] = "glsl-module";
     reject_shader(&shader[0], "--entries-per-module requires --emit wgsl-module", previous);
+    // Select just one of the two entries that the complete module above exported.
+    shader[3] = "checks/feedback.tower";
+    shader[8] = "--entry";
+    shader[9] = "points";
+    command(&shader[0]);
+    var selected = read_text("vertex.tower");
+    defer free(selected);
+    check(strstr(selected, "fn shader_points()") != null && strstr(selected, "fn shader_triangle()") == null, "selected GLSL entry");
+    shader[9] = "absent";
+    reject_shader(&shader[0], "checks/feedback.tower:1:1: Entry not found or not marked as a shader entry", selected);
+    shader[3] = "checks/vertex.tower";
     shader[7] = "generated.ToWeR"; shader[8] = null;
     var fd = open("diagnostic", 577, 420);
     check(fd >= 0, "diagnostic");

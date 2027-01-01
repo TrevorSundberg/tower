@@ -18,7 +18,7 @@ fn dylib_names(): i32 {
     var file: ByteBuffer = default; var out: TextBuilder = default;
     if file_read_all(words[0].data, 1 << 30, &file) != 0 { program_print("Cannot read the library"); return 1; }
     var data = file.data;
-    if file.length < 32 || load_u32(data) != 0xfeedfacf || load_u32(data + 12) != 6 { program_print("This is no library for macOS"); return 1; }
+    if file.length < 32 || load_u32(data) != 4277009103 || load_u32(data + 12) != 6 { program_print("This is no library for macOS"); return 1; }
     var target = load_u32(data + 4) == 0x01000007 ? "x86_64-macos" : "arm64-macos";
     out.format("--- !tapi-tbd\ntbd-version: 4\ntargets: [ {} ]\ninstall-name: '{}'\n").value(target).value(words[2].data);
     var symbols: usize = 0; var count: usize = 0; var texts: usize = 0;

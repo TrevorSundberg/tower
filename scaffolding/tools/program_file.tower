@@ -14,8 +14,9 @@ fn program_file(data: ByteSpan): ProgramFile {
     var start = load_u32(data.data);
     // ELF. Of its kinds, 1 is an object, 2 a program at a fixed address, 3 any other program or a library.
     if start == 0x464c457f { return data.data[16] == 2 || data.data[16] == 3 ? ProgramFile.Linux : ProgramFile.None; }
-    // Mach-O. Here 1 is an object, 2 a program, 6 a library.
-    if start == 0xfeedfacf {
+    // Mach-O (0xfeedfacf). The bootstrap reads hex digits E and e as exponents.
+    // Here 1 is an object, 2 a program, 6 a library.
+    if start == 4277009103 {
         var kind = load_u32(data.data + 12);
         return kind == 2 || kind == 6 ? ProgramFile.MacOS : ProgramFile.None;
     }

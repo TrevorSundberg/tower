@@ -17,8 +17,9 @@ import "../scaffolding/tools/tool_words.tower";
 
 // Uses the download as a person does who has unpacked it, in the current folder:
 //     download_checks DOWNLOAD SOURCES CHECK [NODE]
-// DOWNLOAD is the unpacked folder, with the compiler for Node or with the native one. Both have
-// to do and say the same. SOURCES is distribution/ of the repository, whose folders checks and
+// DOWNLOAD is the unpacked folder, with the compiler for Node or the native one. The portable
+// host prefixes diagnostics with "tower: ". The native compiler gives absolute input paths.
+// SOURCES is distribution/ of the repository, whose folders checks and
 // example have the programs to compile. The current folder has to be empty. NODE runs what
 // CHECK "browser" makes. scaffolding/check/area_download.tower has a step for each check.
 //
@@ -66,14 +67,15 @@ fn stop_with(what: u8*, command: ByteSpan, output: ByteSpan): void {
     program_exit(1);
 }
 // Runs a command and puts what it prints into the file said.txt.
-fn run(command: ByteSpan): i32 {
+fn run(command: ByteSpan): i32 { return run_with_errors(command, null); }
+fn run_with_errors(command: ByteSpan, errors: u8*): i32 {
     var words: vector(ByteBuffer) = default; defer tool_words_close(&words);
     var arguments: vector(u8*) = default; defer vector_dispose(&arguments);
     assert(tool_shell_words(command.data, command.length, &words), "reads a command");
     foreach (var &word in &words) { assert(vector_push(&arguments, word.data), "memory"); }
     assert(vector_push(&arguments, null), "memory");
     var process: ChildProcess = default;
-    var options: ProcessOptions = {environment: own.environment.list(), output: "said.txt", ..default};
+    var options: ProcessOptions = {environment: own.environment.list(), output: "said.txt", errors: errors, ..default};
     if !process_open(&process, arguments.data, &options) || !process_wait(&process) { stop_with("Cannot start this:", command, ""); }
     return process.status;
 }
@@ -120,17 +122,45 @@ fn compiles(arguments: u8*): void {
     var said = text_of("said.txt");
     if status != 0 || said.length != 0 { stop_with("The compiler refused this, or said something:", line, said); }
 }
-// The complete message, or its beginning if `starts` is set.
-fn refused(arguments: u8*, message: u8*, starts: bool): void {
-    var line = tower(arguments);
-    var status = run(line);
-    var said = text_of("said.txt");
-    var wanted = joined(filled(message), starts ? "" : "\n");
-    if status == 1 && (starts ? span_contains(said, wanted) : span_equal(said, wanted)) { return; }
-    stop_with("The compiler did not refuse this as it should:", line, said);
-}
-fn refuses(arguments: u8*, message: u8*): void { refused(arguments, message, false); }
 fn native(): bool { return own.driver.length == 0; }
+
+fn refusal(line: ByteSpan): ByteSpan {
+    var status = run_with_errors(line, "error.txt");
+    var said = text_of("said.txt");
+    var error = text_of("error.txt");
+    if status != 1 { stop_with("Expected exit 1:", line, error); }
+    if said.length != 0 { stop_with("A refused command wrote to standard output:", line, said); }
+    return error;
+}
+fn refuses(arguments: u8*, message: u8*): void {
+    var line = tower(arguments);
+    var error = refusal(line);
+    if !span_equal(error, joined(filled(message), "\n")) { stop_with("Unexpected diagnostic:", line, error); }
+}
+
+// Only the absolute directory of the test varies. Match the entire message on
+// either side, including the input name, source position and final line end.
+fn refuses_file(arguments: u8*, portable: u8*, prefix: ByteSpan, file: u8*): void {
+    if !native() { refuses(arguments, portable); return; }
+    var line = tower(arguments);
+    var error = refusal(line);
+    var path = span_slice(error, prefix.length, error.length);
+    if own.exe[0] != 0 {
+        for (var i: usize = 0 .. path.length) { if path.data[i] == b'\\' { path.data[i] = b'/'; } }
+    }
+    var suffix = joined(file, "\n");
+    var absolute = span_starts_with(path, "/") || (own.exe[0] != 0 && path.length >= 3 && path.data[1] == b':' && path.data[2] == b'/');
+    if span_starts_with(error, prefix) && absolute && span_ends_with(path, suffix) {
+        var directory = span_slice(path, 0, path.length - suffix.length);
+        // Check the directory as well. Only create and remove the probe by its local name.
+        var probe = joined(directory, "/diagnostic-folder");
+        assert(directory_make("diagnostic-folder") == 0, "creates a directory here");
+        var found = directory_exists(probe.data);
+        assert(directory_remove("diagnostic-folder") == 0, "removes the directory");
+        if found && !directory_exists(probe.data) && !span_contains(directory, "\n") && !span_contains(directory, "\r") { return; }
+    }
+    stop_with("Unexpected file diagnostic:", line, error);
+}
 
 fn has(path: u8*, part: u8*): void {
     if span_contains(text_of(path), part) { return; }
@@ -176,12 +206,16 @@ fn links_for(arguments: u8*, but: u8*): void {
 fn programs(): void {
     compiles("example/hello.tower -o 'hello world{exe}'");
     prints("'./hello world{exe}'", "42\n");
+    var previous = text_of("hello world{exe}");
     // A character of two UTF-16 units in an imported file counts as one column. A mistake
     // leaves the last program as it was.
-    refuses("checks/main.tower -o 'hello world{exe}'", "tower: checks{/}point.tower:4:20: Unknown local 'missing'");
+    refuses_file("checks/main.tower -o 'hello world{exe}'", "tower: checks{/}point.tower:4:20: Unknown local 'missing'",
+        "", "/checks/point.tower:4:20: Unknown local 'missing'");
+    unchanged("hello world{exe}", previous);
     if !native() {
         refuses("example/dynamic.tower -o 'hello world{exe}'",
             "tower: The portable compiler cannot reload example{/}answer.tower. Use the Playground or the native compiler for import dynamic.");
+        unchanged("hello world{exe}", previous);
     }
     prints("'./hello world{exe}'", "42\n");
     program_print("Compiled and ran a program of two files, and kept it after a mistake");
@@ -208,8 +242,11 @@ fn programs(): void {
 fn browser(): void {
     compiles("checks/browser.tower --target browser --emit esm --entry begin -o 'browser output.mjs' --wasm-memory-bytes 4294967296");
     // Its machine code has the same signature. The last module has to stay.
+    var before = text_of("browser output.mjs");
+    var message = "Browser --entry expects zero or one u32 parameter and a u32 or void result: signed_input";
     refuses("checks/browser.tower --target browser --emit esm --entry signed_input -o 'browser output.mjs' --wasm-memory-bytes 4294967296",
-        "tower: Browser --entry expects zero or one u32 parameter and a u32 or void result: signed_input");
+        native() ? message : joined("tower: ", message).data);
+    unchanged("browser output.mjs", before);
     write_file("load.mjs", "import {load} from './browser output.mjs';\nconsole.log(await load({answer:41}));\n");
     prints(joined(joined("'", {data: own.node.data, length: own.node.length}), "' load.mjs").data, "42\n");
     program_print("Ran a module for pages without a network, and refused a signed entry");
@@ -241,7 +278,23 @@ fn options(): void {
     program_print("Compiled libraries, WebAssembly, WASI and native objects, and linked them");
 }
 
+fn refused_shader(options: u8*, message: u8*, before: ByteSpan): void {
+    refuses(joined("checks/vertex.tower -o vertex.tower --emit ", options).data, message);
+    unchanged("vertex.tower", before);
+}
+
 fn shaders(): void {
+    // Both entries exist. Ignoring --entry would include points as well.
+    compiles("checks/feedback.tower --entry triangle --emit glsl-module -o vertex.tower");
+    has("vertex.tower", "fn shader_triangle()");
+    assert(!span_contains(text_of("vertex.tower"), "fn shader_points()"), "selected just the named entry");
+    compiles("checks/vertex.tower --emit wgsl-module --entry triangle -o vertex.tower");
+    has("vertex.tower", "@vertex");
+    var selected = text_of("vertex.tower");
+    refuses_file("checks/vertex.tower --emit wgsl-module --entry absent -o vertex.tower",
+        "tower: checks{/}vertex.tower:1:1: Entry not found or not marked as a shader entry",
+        "", "/checks/vertex.tower:1:1: Entry not found or not marked as a shader entry");
+    unchanged("vertex.tower", selected);
     compiles("checks/vertex.tower --emit wgsl-module -o vertex.tower --one-module");
     has("vertex.tower", "@vertex");
     has("vertex.tower", "fn shader_shared_code()");
@@ -251,14 +304,19 @@ fn shaders(): void {
     compiles("checks/vertex.tower --emit glsl-module -o vertex.tower");
     has("vertex.tower", "#version 300 es");
     var before = text_of("vertex.tower");
-    var grouped = "tower: --entries-per-module requires --emit wgsl-module";
-    refused("checks/vertex.tower --emit glsl-module -o vertex.tower --one-module", "--one-module requires wgsl-module", true);
-    refused("checks/vertex.tower --emit wgsl-module -o vertex.tower --entries-per-module 0", "--entries-per-module", true);
-    refused("checks/vertex.tower --emit wgsl-module -o vertex.tower --entries-per-module 2 --entry vertex", grouped, true);
-    refused("checks/vertex.tower --emit wgsl-module -o vertex.tower --entries-per-module 2 --one-module", grouped, true);
-    refused("checks/vertex.tower --emit glsl-module -o vertex.tower --entries-per-module 2", grouped, true);
-    unchanged("vertex.tower", before);
-    refused("checks/vertex.tower --emit glsl-module -o generated.ToWeR", "Use lowercase .tower", true);
+    var location = native() ? "" : "tower: checks{/}vertex.tower:1:1: ";
+    var one = joined(location, "--one-module requires wgsl-module without --entry").data;
+    refused_shader("glsl-module --one-module", one, before);
+    refused_shader("wgsl-module --one-module --entry triangle", one, before);
+    var count = "Use --entries-per-module once with a count from 1 to 4294967295";
+    refused_shader("wgsl-module --entries-per-module 0", native() ? joined(count, ", got: 0").data : joined(location, count).data, before);
+    var grouped = joined(native() ? "" : "tower: ", "--entries-per-module requires --emit wgsl-module and -o NAME.tower without --entry or --one-module").data;
+    refused_shader("wgsl-module --entries-per-module 2 --entry vertex", grouped, before);
+    refused_shader("wgsl-module --entries-per-module 2 --one-module", grouped, before);
+    refused_shader("glsl-module --entries-per-module 2", grouped, before);
+    var lowercase = "Use lowercase .tower for shader source output or .json for a manifest";
+    refuses("checks/vertex.tower --emit glsl-module -o generated.ToWeR",
+        native() ? joined(lowercase, ": generated.ToWeR").data : joined(location, lowercase).data);
     assert(!file_exists("generated.ToWeR"), "a refused name gets no file");
     program_print("Wrote shader modules, and kept the last one after a mistake");
 }
@@ -269,16 +327,19 @@ fn sources(): void {
     write_file("answer.src", answer);
     assert(file_link("answer.src", "answer.tower") == 0, "gives the module a second name");
     write_file("hello.tower", "import tower; import answer; print(answer());\n");
-    refuses("hello.tower -o answer.src --target windows", "tower: Refusing to replace a Tower source file");
+    var source = "tower: Refusing to replace a Tower source file";
+    var input = "Choose an output path different from the input: ";
+    refuses_file("hello.tower -o answer.src --target windows", source, input, "/answer.tower");
     unchanged("answer.src", answer);
     write_file("-part.tower", "import tower; import answer; export fn part(): i32 { return answer(); }\n");
     write_file("plain.tower", "import tower; print(42);\n");
-    refuses("plain.tower --unit -part.tower --project-root . -o answer.src", "tower: Refusing to replace a Tower source file");
+    refuses_file("plain.tower --unit -part.tower --project-root . -o answer.src", source, input, "/answer.tower");
     unchanged("answer.src", answer);
     // A mistake here must not reach the download itself.
     copy_folder({data: own.folder.data, length: own.folder.length}, "own copy");
     assert(bytes_assign_text(&own.folder, "own copy", 8), "uses the copy");
     var kept = "tower: Refusing to replace the Tower compiler";
+    var compiler = "Rename the source or choose a path with -o that does not overwrite the Tower compiler: ";
     var library = native() ? "share/tower/targets/kernel32.lib" : "lib/targets/kernel32.lib";
     var parts: u8*[5] = {own.executable.data, library, "toolchain.json", "lib/version.txt", native() ? "tower.cmd" : "lib/host.mjs"};
     foreach (var name in &parts) {
@@ -291,16 +352,23 @@ fn sources(): void {
             compiles("hello.tower -o output --target windows");
         } else {
             // The library is an input of this program.
-            if native() && name == library { refused("hello.tower -o output --target windows", "tower: Choose an output path different from the input: ", true); }
-            else { refuses("hello.tower -o output --target windows", kept); }
+            var command = "hello.tower -o output --target windows";
+            if name == library { refuses_file(command, kept, input, joined("/own copy/", library).data); }
+            else { refuses(command, native() ? joined(compiler, "output").data : kept); }
             unchanged("output", before);
         }
         unchanged(part, before);
         assert(file_remove("output") == 0, "removes the second name");
     }
     var before = text_of(in_download(library).data);
-    refuses(joined(joined("hello.tower --target windows -o 'own copy/", library), "'").data, kept);
-    unchanged(in_download(library).data, before);
+    var destination = in_download(library);
+    refuses(joined(joined("hello.tower --target windows -o '", destination), "'").data,
+        native() ? joined(compiler, destination).data : kept);
+    unchanged(destination.data, before);
+    var version = text_of("own copy/lib/version.txt");
+    refuses("hello.tower --target windows -o 'own copy/lib/version.txt'",
+        native() ? "Choose an output path that does not overwrite the Tower compiler version: own copy/lib/version.txt" : kept);
+    unchanged("own copy/lib/version.txt", version);
     assert(file_replace("hello.tower", "-demo.tower") == 0, "renames the program");
     prints(tower("--run --no-optimize -- -demo.tower").data, "42\n");
     program_print("Kept an imported module, the compiler and a library, and ran a file whose name begins with a dash");

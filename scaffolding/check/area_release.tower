@@ -233,6 +233,8 @@ fn folder_runs(check: Check*, place: RunPlace): void {
     reads.text("{build}/release/{other}/tower");
     if place.library != null { reads.text(" ").text(place.library); }
     set(check, "there", "{build}/release/{other}/tower/tower{other-exe}");
+    step(check, {name: "{to}/folder reports its version", run: "{there} --version",
+        machine: place.machine, with: place.environment, reads: line_text(&reads), prints_file: "{repo}/distribution/VERSION", silent: true, ..default});
     step(check, {name: "{to}/folder runs a program", run: "{there} {scaffolding}/tests/driver_inputs/statement.tower --interpret",
         machine: place.machine, with: place.environment, reads: line_text(&reads), prints: "42", ..default});
     // And without LLVM's code.

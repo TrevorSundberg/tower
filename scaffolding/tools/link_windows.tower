@@ -17,6 +17,19 @@ import .backend.linker_tower_pe;
 // linker_tower_pe such as /export:NAME.
 export fn tower_entity_finalize(lifecycle: usize, component: EntityComponent*, data: u8*): void { program_exit(3); }
 
+// On Unix the build passes absolute paths as well as /stack:SIZE and /export:NAME.
+// Only a colon before the next separator begins an option value. The PE linker
+// checks the option name. Its only option without a value is /dll.
+fn windows_link_option(word: ByteBuffer*): bool {
+    if word.data[0] != b'/' { return false; }
+    for (var i: usize = 1; i < word.length; i++) {
+        var c = word.data[i];
+        if c == b':' { return true; }
+        if c == b'/' || c == b'\\' { return false; }
+    }
+    return word.data == "/dll";
+}
+
 fn link_windows(): i32 {
     var link: BackendLink = default;
     var output: ByteBuffer = default;
@@ -27,7 +40,7 @@ fn link_windows(): i32 {
         var word: ByteBuffer = default; var bytes: ByteBuffer = default;
         if !program_argument(index, &word) { break; }
         vector_push(&link.arguments, word.data);
-        if word.data[0] == b'/' { continue; }
+        if windows_link_option(&word) { continue; }
         var limit: usize = 1073741824;
         if file_read_all(word.data, limit, &bytes) != FileError.None
             || !backend_link_input_store(&link.inputs, word.data, bytes.data, bytes.length) {

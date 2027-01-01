@@ -3568,3 +3568,50 @@ test() {
     assert(check_grid_peer(2), "reverse column position during stretch");
     assert(check_grid_peer(3), "growing grid position during stretch");
 }
+
+// Repeating the grid across a column break leaves the intervening
+// sibling at its natural width. Repeating the sibling on one line
+// instead stretches it twice, each time with its horizontal margin.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var nodes: FlexNode[4];
+        var links: FlexLink[8];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        flex_share_storage(&tree, &links[0], countof(links));
+        var column = flex_add(&tree, 0);
+        flex_set_wrap(&tree, column, FlexWrap.Wrap);
+        var grid = flex_add(&tree, column);
+        flex_edit(&tree, grid).display_grid = true;
+        flex_edit(&tree, grid).height = flex_points(40);
+        var label = flex_add(&tree, grid);
+        var next = flex_add(&tree, column);
+        if mode == 1 {
+            var style = flex_edit(&tree, next);
+            flex_set(&style.margin, FlexEdge.Start, flex_points(2));
+            flex_set(&style.padding, FlexEdge.End, flex_points(1));
+        }
+        var sample: MeasurePeer = { sibling: flex_node(&tree, next), column: true, ..default };
+        flex_set_measure(&tree, label, bits(usize, &sample), measure_peer);
+        var ids: usize[3] = { grid, next, mode == 0 ? grid : next };
+        assert(flex_set_children(&tree, column, &ids[0], countof(ids)));
+        flex_layout(&tree, column, FlexUndefined, 64, FlexDirection.Ltr);
+        var box = &sample.sibling.layout;
+        assert(sample.calls == 2 && sample.seen[0] == FlexDirection.Ltr && sample.seen[1] == FlexDirection.Ltr);
+        if mode == 1 {
+            assert(nodes[0].layout.size.width == 24 && box.raw.height == 4 && box.size.height == 4);
+            continue;
+        }
+        assert(nodes[0].layout.size.width == 48 && box.raw.width == 0 && box.size.width == 0);
+        sample.calls = 0;
+        flex_layout(&tree, column, FlexUndefined, 64, FlexDirection.Rtl);
+        assert(sample.calls == 2 && sample.seen[0] == FlexDirection.Rtl && sample.seen[1] == FlexDirection.Rtl);
+        assert(box.position.left == 48 && box.raw.width == 0 && box.size.width == 0);
+
+        // Moving the sibling onto its own line reuses the label's layout.
+        flex_mark_layout_seen(&tree, label);
+        sample.calls = 0;
+        flex_set_dimension(&tree, next, FlexDimension.Height, flex_points(12));
+        flex_layout(&tree, column, FlexUndefined, 47.5, FlexDirection.Rtl);
+        assert(sample.calls == 0 && !flex_has_new_layout(&tree, label));
+    }
+}

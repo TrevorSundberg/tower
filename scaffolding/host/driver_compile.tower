@@ -766,7 +766,8 @@ fn driver_shader_module_output(state: DriverCompilation*): i32 {
     var tower_module = driver_tower_source_output(output);
     var text: ByteBuffer = default;
     defer bytes_dispose(&text);
-    var offset: usize = 0;
+    // A missing shader entry has no declaration. Start in the input file, after its imports.
+    var offset = frontend_modules_entry_base(request.modules);
     var error = driver_emit_shader_module(&state.execution.program, request.modules, options.entry, driver_same(options.emit, "glsl-module"),
         (tower_module ? 1 : 0) | (options.one_module ? 2 : 0), options.entries_per_module, options.source, &text, &offset);
     if error != null {
