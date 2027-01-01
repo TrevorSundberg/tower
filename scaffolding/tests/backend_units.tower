@@ -41,6 +41,7 @@ extern fn backend_units_one_shot(batch: void*): bool;
 extern fn backend_units_retain_ir(batch: void*, retain: bool): bool;
 extern fn backend_units_library(batch: void*, ordinal: usize, library: bool): bool;
 extern fn backend_units_set_cpu(batch: void*, cpu: u8*): bool;
+extern fn backend_units_set_checked_indexing(batch: void*, enabled: bool): bool;
 extern fn backend_units_set_size_optimization(batch: void*, enabled: bool): bool;
 extern fn frontend_units_observer(frontend: void*, context: void*,
     event: function(void, void*, CompilerQuery, usize, bool)): bool;
@@ -255,6 +256,7 @@ export fn backend_units_ir_tests(root: u8*): void {
             if goal != UnitOptimization.Speed {
                 units_check(backend_units_set_size_optimization(batch, true) == size, "size requires the optimizer");
             }
+            units_check(backend_units_set_checked_indexing(batch, true), "checked indexing before dispatch");
             // Default is deliberately tested too: existing consumers still own
             // both text snapshots without opting in to the new policy.
             if !retain { units_check(backend_units_retain_ir(batch, false), "IR policy before dispatch"); }
@@ -262,6 +264,7 @@ export fn backend_units_ir_tests(root: u8*): void {
             units_check(!backend_units_cancelled(batch) && backend_units_failed(batch) == 0, "IR policy backend success");
             units_check(!backend_units_retain_ir(batch, true), "IR policy frozen after dispatch");
             units_check(!backend_units_set_size_optimization(batch, !size), "size policy frozen after dispatch");
+            units_check(!backend_units_set_checked_indexing(batch, false), "checked indexing frozen after dispatch");
             var compared: usize = 0;
             for(var ordinal: usize = 1; ordinal <= count; ordinal++) {
                 var result = backend_units_result(batch, ordinal);

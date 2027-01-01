@@ -88,6 +88,7 @@ struct BackendUnits {
     library: bool;
     optimize: bool;
     optimize_size: bool;
+    checked_indexing: bool;
     started: bool;
     finished: bool;
     cancelled: bool;
@@ -161,6 +162,7 @@ fn backend_unit_execute(payload: void*): void {
     }
     if !backend_set_float_lowering(job.backend, batch.float_lowering) { return; }
     if batch.features != null && !backend_set_target_features(job.backend, batch.features) { return; }
+    if batch.checked_indexing && !backend_set_checked_indexing(job.backend) { return; }
     if batch.optimize_size && !backend_set_size_optimization(job.backend, true) {
         job.resource_error = "Cannot configure size optimization for compilation unit"; return;
     }
@@ -388,6 +390,12 @@ export fn backend_units_set_numeric_semantics(batch: BackendUnits*, semantics: N
 export fn backend_units_set_float_lowering(batch: BackendUnits*, mode: FloatLowering): bool {
     if batch == null || batch.started || batch.finished { return false; }
     batch.float_lowering = mode;
+    return true;
+}
+
+export fn backend_units_set_checked_indexing(batch: BackendUnits*, enabled: bool): bool {
+    if batch == null || batch.started || batch.finished { return false; }
+    batch.checked_indexing = enabled;
     return true;
 }
 

@@ -307,6 +307,11 @@ unpinning, and a cancelled graph cannot be reused. Linking remains a separate
 exclusive stage. Browser LLVM compilation continues to use isolated reactors;
 the native callback selection API is not a browser shared-memory LLVM backend.
 
+Call `backend_units_set_checked_indexing(batch, true)` before dispatch to
+check fixed-array indices in the entry and each library unit. Each worker
+applies this policy before lowering, independently of optimization. The
+default is unchecked. The setter rejects changes once dispatch starts.
+
 `backend_units_retain_ir(batch, retain)` configures the same text policy before
 dispatch. `backend_units_observer(batch, context, event)` optionally observes
 phase entry/exit with a source ordinal and `BackendPhase` from

@@ -124,7 +124,7 @@ fn driver_backend_valid(options: DriverOptions*): bool {
 }
 
 // Checked fixed-array indexing applies where an index is executed: LLVM,
-// object and executable output of one source, and both interpreters. LLVM
+// object and executable output for each source, and both interpreters. LLVM
 // gives back addresses in the place of indices, so no program may come from there.
 fn driver_array_bounds_valid(options: DriverOptions*): bool {
     if !options.checked_indexing { return true; }
@@ -134,9 +134,9 @@ fn driver_array_bounds_valid(options: DriverOptions*): bool {
         driver_error("--array-bounds checked needs the program as it was written. Use --interpret, or --interpret-fast --backend tower --no-optimize.", "");
         return false;
     }
-    if !compiled || options.test_mode != DriverTestMode.None || options.unit_count != 0 || options.link_executable
+    if !compiled || options.test_mode != DriverTestMode.None || options.link_executable
         || options.check_format || options.stronghold || options.execution_profile != null {
-        driver_error("--array-bounds checked applies to LLVM, object and executable output of one source and to --interpret; remove it from this request", "");
+        driver_error("--array-bounds checked requires ordinary LLVM, object or executable output, --interpret or --interpret-fast --backend tower --no-optimize", "");
         return false;
     }
     return true;

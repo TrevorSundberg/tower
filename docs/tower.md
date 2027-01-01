@@ -1794,16 +1794,21 @@ Here `&digits[2]` forms the end pointer. Reading or assigning `digits[2]`
 during evaluation reports `Compile-time array index is out of bounds`.
 Raw pointers carry no array length.
 
-Run-time indexing is unchecked by default. `tower --array-bounds checked`
-applies the same rule to run-time fixed-array indexing, in LLVM, object and
-executable output, with `--interpret` and with
-`--interpret-fast --backend tower --no-optimize`: an index past the last
-element, or a negative one, traps with `Array index is out of bounds`, and an
-explicit address may still point just past the last element. Indexing
-through a raw pointer stays unchecked. Test and sanitizer builds can use it
-to find index errors that stay inside a larger object, such as a write past
-one array field into the next field. The default `--array-bounds unchecked`
-keeps the existing code.
+Run-time indexing defaults to `--array-bounds unchecked`. Pass
+`--array-bounds checked` to check fixed-array indices in LLVM, object or
+executable output. The same option works with `--interpret` and with
+`--interpret-fast --backend tower --no-optimize`. The native driver rejects
+checked indexing in `--test` mode.
+
+With checks enabled, an index outside the array traps with
+`Array index is out of bounds`, even if the access lands in the next field
+of the same record. An explicit address may still point just past the last
+element. Indexing through a raw pointer stays unchecked.
+
+For example, `tower main.tower --unit math.tower --array-bounds checked`
+checks fixed-array accesses in both files. The setting applies to every
+`--unit` even with `--no-optimize`. Objects supplied with `--link` keep the
+checks they were compiled with.
 
 Inside an explicit stage, ordinary `alloc`, `realloc` and `free` operate on
 the invocation's heap. A helper can build a graph, follow its shared or cyclic

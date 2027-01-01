@@ -134,8 +134,9 @@ tower shaders.tower --emit glsl-module --entry triangle -o triangle.tower
 - When building a program, repeat `--unit` for additional Tower files or
   `--link` for existing object files. Units compile separately with the same
   target. For an ordinary executable, `--optimize size` favors smaller code
-  and `--slp-vectorization off` disables LLVM's SLP vectorizer. Each switch
-  applies to the entry and every unit. Pass `--link` when building the executable,
+  and `--slp-vectorization off` disables LLVM's SLP vectorizer. Like
+  `--array-bounds checked`, both switches apply to the entry and every
+  source unit. Pass `--link` when building the executable,
   as in `tower main.tower --link math.o -o app`. Object and LLVM output
   stop before linking, so they reject `--link`.
 - `--emit llvm` writes IR before optimization and `--emit llvm-optimized`

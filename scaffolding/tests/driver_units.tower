@@ -1,5 +1,6 @@
 import tower;
 import driver;
+import driver_codegen_policies;
 import driver_platform_api;
 import .host.driver_support;
 import .host.driver_platform;
@@ -223,11 +224,29 @@ fn driver_test_units(compiler: u8*): void {
 
     // Only the second additional unit imports the selected module.
     // Both units read the same embedded file. Its ordinary import must still supply identity().
+    // Choose a bad index in just one unit at a time, without rebuilding the program.
     driver_units_fixture("driver units notice.txt", "OK");
-    driver_units_fixture("driver units main.tower",
-        "import tower; import embedded.note as note; import embedded.tower as notice; extern fn unit_first():i32; extern fn unit_second():i32; if note.data()[0]==b'i' && notice.length()==2{print(unit_first()+unit_second());}");
-    driver_units_fixture("driver units second.tower",
-        "import tower; import \"driver units dependency.tower\"; import embedded.note as note; import selected_provider; var samples:i32[3]={1,2,3}; export fn unit_second():i32{var value:i32=identity(samples[1]); if value==unit_constant() && note.length()!=0 && note.data()[note.length()-1]==b'}'{return value;} return 0;}");
+    var main_lines: u8*[8] = {
+        "import tower; import embedded.note as note; import embedded.tower as notice;",
+        "extern fn unit_first(): i32; extern fn unit_second(index: usize): i32;",
+        "extern fn platform_read(stream: u32, bytes: u8*, count: usize): i64;",
+        "var choice: u8 = 0; var read = platform_read(0, &choice, 1);",
+        "var values: i32[1] = default; values[0] = unit_first();",
+        "if choice == b'm' { print(1); }",
+        "var value = values[choice == b'm' ? 1 : 0];",
+        "if note.data()[0] == b'i' && notice.length() == 2 { print(value + unit_second(choice == b'u' ? 3 : 1)); }"
+    };
+    driver_policies_fixture("driver units main.tower", &main_lines[0], countof(main_lines));
+    var second_lines: u8*[7] = {
+        "import tower; import \"driver units dependency.tower\"; import embedded.note as note; import selected_provider;",
+        "var samples: i32[3] = {1, 2, 3};",
+        "export fn unit_second(index: usize): i32 {",
+        "    if index == 3 { print(2); }",
+        "    var value = identity(samples[index]);",
+        "    if value == unit_constant() && note.length() != 0 && note.data()[note.length()-1] == b'}' { return value; }",
+        "    return 0; }"
+    };
+    driver_policies_fixture("driver units second.tower", &second_lines[0], countof(second_lines));
     driver_units_fixture("driver units extra.tower", "import tower; fn unused():i32{return 7;}");
     driver_platform_remove("driver units.d");
     driver_check(driver_test_hard_link("driver units extra.tower", "driver units.d"), "unrelated source shares the old depfile");
@@ -241,8 +260,9 @@ fn driver_test_units(compiler: u8*): void {
         driver_argument(&args, "", "--embed-text"); driver_argument(&args, "", "tower=driver units notice.txt");
         if trial != 0 {
             driver_argument(&args, "", "--unit"); driver_argument(&args, "", "driver units extra.tower");
+            driver_argument(&args, "", "--array-bounds"); driver_argument(&args, "", "checked");
         }
-        driver_check(driver_test_capture(&args) == 0, "units compile and link with size optimization and SLP disabled");
+        driver_check(driver_test_capture(&args) == 0, "link units with size optimization, SLP disabled and the selected array bounds policy");
         // The same catalog imported by a later unit is outside the checked
         // link. The ordinary executable and dependency rules must survive.
         driver_argument(&args, "", "--profile"); driver_argument(&args, "", "stronghold");
@@ -258,9 +278,17 @@ fn driver_test_units(compiler: u8*): void {
         driver_units_provider_rules();
         driver_arguments_init(&args);
         driver_argument(&args, "", "./driver units executable.exe");
-        driver_check(driver_test_capture(&args) == 0, "multi-unit executable runs");
-        driver_arguments_dispose(&args);
+        driver_check(driver_test_capture_input(&args, "x") == 0, "multi-unit executable runs");
         driver_test_read("driver stdout.txt", "42\n", true);
+        if trial != 0 {
+            driver_check(driver_test_capture_input(&args, "m") == 1, "checked index traps in the entry");
+            driver_test_read("driver stdout.txt", "1\n", true);
+            driver_test_read("driver stderr.txt", "Array index is out of bounds\n", true);
+            driver_check(driver_test_capture_input(&args, "u") == 1, "checked index traps in an additional unit");
+            driver_test_read("driver stdout.txt", "2\n", true);
+            driver_test_read("driver stderr.txt", "Array index is out of bounds\n", true);
+        }
+        driver_arguments_dispose(&args);
     }
     driver_units_fixture("driver units main.tower", entry);
     driver_units_fixture("driver units first.tower", "import tower; export fn unit_first():i32{return unknownFirstUnit;}");
