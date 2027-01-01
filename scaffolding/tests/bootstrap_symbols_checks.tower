@@ -182,11 +182,12 @@ export fn main(): i32 {
     symbol_case(BootstrapUnit.Bytes, false, " U first_bad\n U second_bad\n", "first_bad");
     symbol_case(BootstrapUnit.Bytes, false, " U memcpy", null);
     symbol_case(BootstrapUnit.Bytes, false, " U tower_allocate", "tower_allocate");
-    symbol_case(BootstrapUnit.Host, false, " U _fread\n U opendir\n", null);
+    symbol_case(BootstrapUnit.Host, false, " U _fread\n U opendir\n U access\n", null);
     symbol_case(BootstrapUnit.Host, true, " U _findfirst64\n U _findclose\n", null);
     symbol_case(BootstrapUnit.Host, true, " U opendir\n", "opendir");
     symbol_case(BootstrapUnit.Host, true, " U readdir\n", "readdir");
     symbol_case(BootstrapUnit.Host, true, " U closedir\n", "closedir");
+    symbol_case(BootstrapUnit.Host, true, " U access\n", "access");
     symbol_case(BootstrapUnit.Host, false, " U _findfirst64\n", "_findfirst64");
     symbol_case(BootstrapUnit.Host, false, " U _findclose\n", "_findclose");
     symbol_case(BootstrapUnit.Interpreter, true, " U _findclose\n", "_findclose");
@@ -196,7 +197,7 @@ export fn main(): i32 {
     symbol_case(BootstrapUnit.Host, true, " U __findfirst64\n", "__findfirst64");
     symbol_case(BootstrapUnit.Host, true, " U findclose\n", "findclose");
     var intel = "x86_64-apple-macos11";
-    var modern = " U _opendir$INODE64\n U _readdir$INODE64\n U _closedir\n";
+    var modern = " U _opendir$INODE64\n U _readdir$INODE64\n U _closedir\n U _access\n";
     symbol_target_case(BootstrapUnit.Host, intel, modern, null);
     symbol_target_case(BootstrapUnit.Host, intel, " U __opendir$INODE64\n", "__opendir$INODE64");
     symbol_target_case(BootstrapUnit.Host, intel, " U readdir$INODE64\n", "readdir$INODE64");
