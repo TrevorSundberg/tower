@@ -76,7 +76,8 @@ struct BlockHeap {
     kept: u32;    // units in them that still had memory after that, because their spans are too short
     fill: u32;    // For a test: what the bytes of a new block and of a returned one get, or 0.
     free: u32[256];
-    apart: u32[24];
+    single_group: bool; // The image writer allocates in one group at every call depth.
+    apart: u32[23];
     groups: BlockGroup[32];
 }
 
@@ -148,6 +149,13 @@ export fn block_heap_open(limit: usize, filling: u32): usize {
     heap.ready = first;
     heap.limit = first + convert(u32, limit);
     heap.fill = filling;
+    return region;
+}
+// A language image is built on one thread. Its layout must be independent
+// of whether that thread crosses a megabyte boundary on its stack.
+fn block_heap_for_image(filling: u32): usize {
+    var region = block_heap_open(maxof(usize), filling);
+    if region != 0 { heap_of(region).single_group = true; }
     return region;
 }
 export fn block_heap_close(region: usize): void { memory_region_leave(bits(void*, region), RegionUnits << UnitBits); }
@@ -374,7 +382,7 @@ fn group_room(region: usize, group: BlockGroup*, number: u32, kind: u32): u32 {
 
 // Null when there is no memory. The bytes of a block have no defined value, and its address is a multiple of 16.
 export fn block_heap_allocate(region: usize, bytes: usize): void* {
-    var block = bytes > LargestSmall ? block_large(region, bytes) : block_small(region, kind_of(bytes));
+    var block = bytes > LargestSmall ? block_large(region, bytes) : block_small(region, kind_of(bytes), group_number());
     if block == 0 { return null; }
     var filling = heap_of(region).fill;
     if filling != 0 { fill(bits(u8*, block), filling, block_heap_size(region, bits(void*, block))); }
@@ -390,9 +398,9 @@ fn group_number(): u32 {
     var here: u32 = 0;
     return (convert(u32, (bits(usize, &here) >> 20) & maxof(u32)) * 2654435769) >> 27;
 }
-fn block_small(region: usize, kind: u32): usize {
+fn block_small(region: usize, kind: u32, preferred: u32): usize {
     var heap = heap_of(region);
-    var number = group_number();
+    var number = heap.single_group ? 0 : preferred;
     for (var tries: u32 = 1; !word_try(&heap.groups[number].busy); tries++) {
         number = (number + 1) % GroupCount;
         if tries % 64 == 0 { memory_region_pause(); }

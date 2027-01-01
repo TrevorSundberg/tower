@@ -55,7 +55,7 @@ fn language_reader(context: void*, path: u8*, text: vector(u8)*): u32 {
 
 // Fills a new heap with the language, or returns 0.
 fn language_read(image: LanguageImage*, filling: u32): usize {
-    var heap = block_heap_open(maxof(usize), filling);
+    var heap = block_heap_for_image(filling);
     if heap == 0 { language_problem(image, "this system has no room for another heap", ""); return 0; }
     var own = compiler_heap();
     compiler_heap_use(heap);

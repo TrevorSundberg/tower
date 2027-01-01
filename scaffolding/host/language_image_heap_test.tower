@@ -34,7 +34,7 @@ fn small_text(heap: usize, text: u8*, more: usize): vector(u8) {
     return {data: data, length: length, capacity: length + 1 + more};
 }
 fn small_heap(image: LanguageImage*, filling: u32, fault: SmallFault): usize {
-    var heap = block_heap_open(maxof(usize), filling);
+    var heap = block_heap_for_image(filling);
     var language = bits(SmallLanguage*, small_bytes(heap, sizeof(SmallLanguage)));
     language.number = 1234567890123;
     for (var i: usize = 0 .. LanguageFiles) { language.texts[i] = small_text(heap, image.texts[i].data, i * 1000); }
@@ -77,6 +77,17 @@ fn small_close(image: LanguageImage*): void {
     language_image_dispose(image);
 }
 
+// Simulate two stack addresses that prefer different allocator groups.
+// Two fresh 64-byte blocks share a span only when the preference is ignored.
+fn small_same_span(heap: usize): bool {
+    var first = block_small(heap, kind_of(64), 0);
+    var second = block_small(heap, kind_of(64), GroupCount - 1);
+    assert(first != 0 && second != 0, "Room for two small blocks");
+    block_heap_free(heap, bits(void*, second));
+    block_heap_free(heap, bits(void*, first));
+    return first >> UnitBits == second >> UnitBits;
+}
+
 // The same blocks in another heap, as the loader gets them.
 test() {
     var image: LanguageImage; var texts: ByteBuffer[5];
@@ -116,6 +127,8 @@ test() {
     foreach (var &text in &language.texts) { block_heap_free(heap, text.data); }
     foreach (var &name in &language.names) { block_heap_free(heap, name.data); }
     block_heap_free(heap, large); block_heap_free(heap, language); block_heap_free(heap, before);
+    assert(small_same_span(image.first) && small_same_span(image.second), "Stack positions must not change the image");
+    assert(!small_same_span(heap), "The receiving heap still uses different groups");
     assert(heap_sound(heap) == 0, "Every block has come back");
     block_heap_close(heap);
     small_close(&image);

@@ -304,6 +304,10 @@ them, as [`host/language_image_heap.tower`](../scaffolding/host/language_image_h
 the same both times and isn't a pointer, such as a number that comes from an address, ends this with a message that
 names the size of its block and the place in it.
 
+The image writer reads the language on one thread. Both heaps use one group of small blocks, so changing the
+stack address between calls cannot change the layout of the saved image. When a compiler loads the image,
+its workers can allocate from separate groups as usual.
+
 ## Values from the command line
 
 `tower --define NAME=value` replaces the initializer of a module variable
