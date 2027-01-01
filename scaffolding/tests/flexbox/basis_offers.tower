@@ -8,12 +8,14 @@ import ..library.libc;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 
-fn stale_basis(key: u32, detail: bool, wrong: bool): Comparison {
+fn stale_basis(index: u32, detail: bool, wrong: bool): Comparison {
+    var key = index % 6144;
     var set_main = key >= 3072;
     var pool: FlexNode[4];
     var native: ReferenceNode*[5] = default;
     var tree = flex_tree(&pool[0], countof(pool));
     tree.scale = 0;
+    if index >= 6144 { tree.errata |= FlexStretchBasis; }
     tree.web_basis = (key & 4) != 0;
     if (key & 8) != 0 { tree.errata &= ~FlexIndefinitePercentHeight; }
     var host = flex_edit(&tree, flex_add(&tree, 0));
@@ -48,7 +50,7 @@ fn stale_basis(key: u32, detail: bool, wrong: bool): Comparison {
     tail.height = flex_points(7);
     var cfg = oracle_open(&tree, &native[0], countof(native));
     defer oracle_close(cfg, &native[0]);
-    var c: Comparison = {name: "basis-offer", seed: convert(usize, key + 1), verbose: detail, ..default};
+    var c: Comparison = {name: "basis-offer", seed: convert(usize, index + 1), verbose: detail, ..default};
     for (var step: usize = 0; step < 7; step++) {
         var length: f32 = step == 0 || step == 5 ? FlexUndefined : step == 3 ? 19 : 76;
         var offer: FlexSize = {width: row ? length : 100, height: row ? 100 : length};
@@ -82,8 +84,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
     var detail = argc == 2 && !wrong;
     var first: u32 = detail ? seed_value(argv[1]) : 1;
-    var last: u32 = detail ? first : 6144;
-    if argc > 2 || first == 0 || last > 6144 { return 2; }
+    var last: u32 = detail ? first : 12288;
+    if argc > 2 || first == 0 || last > 12288 { return 2; }
     var failed: usize = 0;
     var observations: usize = 0;
     for (var i = first; i <= last; i++) {

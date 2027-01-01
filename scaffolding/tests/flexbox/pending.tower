@@ -1,0 +1,197 @@
+// SPDX-License-Identifier: MIT
+// Keep one leaf pending while acknowledging its identical neighbor.
+// Repeats on either side of an edit distinguish an old flag from a fresh visit.
+import tower;
+import oracle;
+import trees;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+
+struct Totals {
+    layouts: usize; nodes: usize; visits: usize; calls: usize;
+    retained: usize; measured_retained: usize; resized_retained: usize;
+    states: usize; events: usize; bad_calls: usize; failed: usize;
+}
+
+fn state(tree: FlexTree*, refs: ReferenceNode**, c: Comparison*, name: u8*, pass: usize): void {
+    c.name = name;
+    c.pass = pass;
+    compare_nodes(tree, refs, c, false);
+}
+
+fn pending(seed: usize, detail: bool, wrong: bool, total: Totals*): void {
+    var key = seed - 1;
+    var measured = (key & 1) != 0;
+    var wrapped = (key & 2) != 0;
+    var vertical = (key & 4) != 0;
+    var wider = (key & 8) != 0;
+    var taller = (key & 16) != 0;
+    var fixed = (key & 32) != 0;
+    var first = (key & 64) != 0;
+    var direction = (key & 128) != 0 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var cells: FlexNode[6];
+    var refs: ReferenceNode*[7] = default;
+    var tree = flex_tree(&cells[0], countof(cells));
+    tree.scale = 0;
+    var root = flex_add(&tree, 0);
+    var item = flex_edit(&tree, flex_add(&tree, root));
+    item.width = flex_points(17);
+    item.height = flex_points(11);
+    var parent = root;
+    if wrapped {
+        parent = flex_add(&tree, root);
+        flex_edit(&tree, parent).contents = true;
+    }
+    var row = flex_add(&tree, parent);
+    var panel = flex_edit(&tree, row);
+    panel.axis = FlexAxis.Row;
+    panel.items = FlexAlign.Start;
+    if fixed { panel.width = flex_points(64); }
+    var keep = row + (first ? 1 : 2);
+    var a: Trace[2] = default;
+    var b: Trace[2] = default;
+    var local_order: u32 = 0;
+    var native_order: u32 = 0;
+    for (var i: usize = 0; i < 2; i++) {
+        var id = flex_add(&tree, row);
+        if measured {
+            a[i].intrinsic = {width: 10, height: 10};
+            a[i].response = Response.Fixed;
+            b[i] = a[i];
+            a[i].sequence = &local_order;
+            b[i].sequence = &native_order;
+            flex_set_measure(&tree, id, bits(usize, &a[i]), trace_measure);
+        } else {
+            var label = flex_edit(&tree, id);
+            label.width = flex_points(10);
+            label.height = flex_points(10);
+        }
+    }
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    if measured {
+        for (var i: usize = 0; i < 2; i++) {
+            YGNodeSetContext(refs[row + 1 + i], &b[i]);
+            YGNodeSetMeasureFunc(refs[row + 1 + i], reference_measure);
+        }
+    }
+    var own: Observed = default;
+    var other: Observed = default;
+    var hook: VisitHook = {log: &other, ..default};
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var listener: FlexListener = default;
+    var stream = flex_events(&listener, 1);
+    if !flex_listen(&stream, bits(usize, &own), capture) { trap("listener", 0); }
+    tree.events = &stream;
+
+    var c: Comparison = {name: "state", seed: seed, verbose: detail, ..default};
+    var events = c;
+    var calls = c;
+    var failures: VisitFailures = default;
+    var width: f32 = 110;
+    var height: f32 = 70;
+    for (var step: usize = 0; step < 5; step++) {
+        if step == 2 {
+            if vertical {
+                flex_set_dimension(&tree, 2, FlexDimension.Height, flex_points(20));
+                YGNodeStyleSetHeight(refs[2], 20);
+            } else {
+                flex_set_dimension(&tree, 2, FlexDimension.Width, flex_points(23));
+                YGNodeStyleSetWidth(refs[2], 23);
+            }
+            if wider { width = 128; }
+            if taller { height = 80; }
+            state(&tree, &refs[0], &c, "after-edit", step);
+        }
+        own = default;
+        other = {refs: &refs[0], nodes: tree.count, ..default};
+        events.pass = step;
+        calls.pass = step;
+        for (var i: usize = 0; i < 2; i++) {
+            a[i].count = 0;
+            b[i].count = 0;
+        }
+        flex_layout(&tree, 1, width, height, direction);
+        YGNodeCalculateLayout(refs[1], width, height, convert(u32, direction));
+        inspect_events(&events, &own, &other, &failures, detail);
+        if own.count == 0 || other.count == 0 { trap("empty visits", 0); }
+        for (var i: usize = 0; i < 2; i++) {
+            calls.node = row + i + 1;
+            compare_calls(&calls, &a[i], &b[i]);
+        }
+        if wrong && step == 3 { flex_mark_layout_seen(&tree, keep); }
+        state(&tree, &refs[0], &c, "before-ack", step);
+        var leaves: usize = 0;
+        var ml: u32 = 0;
+        var mr: u32 = 0;
+        for (var i: usize = 0; i < other.count; i++) {
+            if other.visits[i] / 10 > row { leaves++; }
+        }
+        for (var i: usize = 0; i < 2; i++) {
+            var id = row + i + 1;
+            if flex_has_new_layout(&tree, id) { ml |= 1 << i; }
+            if YGNodeGetHasNewLayout(refs[id]) { mr |= 1 << i; }
+        }
+        if detail || step == 2 {
+            printf("LEAVES %s seed=%zu pass=%zu visits=%zu %s local=%u native=%u\n",
+                "before", seed, step, leaves, "flags", ml, mr);
+        }
+        var retained: u32 = first ? 1 : 2;
+        if step == 0 && mr != 3 { trap("missing initial publication", 0); }
+        if (step == 1 || step == 3) && mr != retained { trap("pending lost on repeat", 0); }
+        if step == 4 && mr != 0 { trap("reissued on clean call", 0); }
+        if step == 2 && leaves == 0 {
+            if mr != retained { trap("untouched leaves changed", 0); }
+            total.retained++;
+            if measured { total.measured_retained++; }
+            if wider && taller { total.resized_retained++; }
+        }
+        for (var id: usize = 1; id <= tree.count; id++) {
+            if step < 3 && id == keep { continue; }
+            flex_mark_layout_seen(&tree, id);
+            YGNodeSetHasNewLayout(refs[id], false);
+        }
+        state(&tree, &refs[0], &c, "after-ack", step);
+        if detail {
+            printf("ACK %s seed=%zu pass=%zu kept=%zu %s local=%u native=%u\n",
+                "after", seed, step, keep, "pending", convert(u32, flex_has_new_layout(&tree, keep)),
+                convert(u32, YGNodeGetHasNewLayout(refs[keep])));
+        }
+        total.layouts++;
+        total.visits += other.count;
+        total.calls += other.samples;
+    }
+    if measured && native_order < 2 { trap("unobserved labels", 0); }
+    if c.visits != tree.count * 11 { trap("missing checkpoint", 0); }
+    total.nodes += c.visits;
+    total.states += c.errors;
+    total.events += events.errors;
+    total.bad_calls += calls.errors;
+    if c.errors != 0 || events.errors != 0 || calls.errors != 0 { total.failed++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var detail = argc == 2 && !wrong;
+    var first: usize = detail ? convert(usize, seed_value(argv[1])) : 1;
+    var last: usize = detail ? first : 256;
+    if argc > 2 || first > 256 { return 2; }
+    var total: Totals = default;
+    for (var seed = first; seed <= last; seed++) {
+        pending(seed, detail, wrong && seed == 64, &total);
+    }
+    printf("COUNT %s layouts=%zu nodes=%zu visits=%zu %s=%u\n",
+        "pending", total.layouts, total.nodes, total.visits, "calls", convert(u32, total.calls), 0);
+    printf("CACHED %s histories=%zu measured=%zu both-resized=%zu %s=%u\n",
+        "pending", total.retained, total.measured_retained, total.resized_retained,
+        "tested", convert(u32, last - first + 1), 0);
+    printf("TOTAL %s states=%zu events=%zu calls=%zu %s=%u\n",
+        "pending", total.states, total.events, total.bad_calls, "failures", convert(u32, total.failed), 0);
+    return total.failed == 0 ? 0 : 1;
+}

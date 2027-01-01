@@ -327,6 +327,7 @@ fn flex_empty_query(tree: FlexTree*, node: FlexNode*, owner: FlexSize, available
     var slots = convert(u32, history.count) + 1;
     if history.count == 8 { history.count = 0; }
     flex_record_sample(history, owner, limit, result, modes);
+    history.edge_width = owner.width;
     flex_observe(tree, id, FlexVisit.Measure, slots);
     return result;
 }
@@ -550,6 +551,15 @@ fn flex_margin_span(node: FlexNode*, row: bool, width: f32): f32 {
     return flex_margin_span_at(node, node.layout.margin, row, width);
 }
 
+// A cached label can report margins from a previous measurement.
+// The line uses the current offer for its own extent and wrapping.
+fn flex_line_margin(child: FlexNode*, row: bool, width: f32): f32 {
+    if child.measure != null && flex_depends_on_width(&child.style.margin) {
+        return flex_span(flex_sides(&child.style.margin, width, false, true), row);
+    }
+    return flex_margin_span(child, row, width);
+}
+
 fn flex_margin_span_at(node: FlexNode*, margin: FlexSides, row: bool, width: f32): f32 {
     if row && node.layout.direction == FlexDirection.Rtl {
         var m = &node.style.margin;
@@ -637,8 +647,7 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
         // break decision. Keep the resolved margins private until fit.
         var pending = flex_pending_edges(flow, child);
         var budget = pending ? flex_sides(margins, width, false, true) : child.layout.margin;
-        var span = pending ? flex_span(budget, flow.row) :
-            flex_margin_span(child, flow.row, flow.inner.width);
+        var span = pending ? flex_span(budget, flow.row) : flex_line_margin(child, flow.row, width);
         var total = child.item.hypothetical + span;
         if line.count > 0 {
             if tree.order == null || flex_order_id(tree, line.end) != flex_order_id(tree, start) { total += flow.gap; }

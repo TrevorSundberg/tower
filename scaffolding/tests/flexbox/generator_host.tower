@@ -1,7 +1,4 @@
 // SPDX-License-Identifier: MIT
-// Additional standalone evidence. Exercise the test-only emitter through
-// Node-API and let V8 itself compare strings and evaluate the pinned
-// JavaScript exception patterns.
 import tower;
 import input;
 import generator;
@@ -56,16 +53,70 @@ fn emit(env: void*, info: void*): void* {
     return value;
 }
 
-fn check_raised(env: void*, regexp: void*): void {
-    var yes: bool;
+// Call the same public entry points as the pinned fixture generator.
+// Node resolves the original TypeScript modules from the Yoga checkout.
+extern fn printf(format: u8*, first: usize, second: usize, third: usize): i32;
+extern fn napi_get_boolean(env: void*, yes: bool, value: void**): i32;
+extern fn napi_get_element(env: void*, obj: void*, index: u32, value: void**): i32;
+extern fn napi_set_named_property(env: void*, obj: void*, key: u8*, value: void*): i32;
+extern fn napi_create_int32(env: void*, value: i32, out: void**): i32;
+
+fn call_one(env: void*, target: void*, method: u8*, arg: void*): void* {
+    var value: void*;
+    assert(napi_call_function(env, target, member(env, target, method), 1, &arg, &value) == 0, method);
+    return value;
+}
+
+fn same(env: void*, a: void*, b: void*): bool {
+    var identical: bool;
+    assert(napi_strict_equals(env, a, b, &identical) == 0);
+    return identical;
+}
+
+struct GeneratorReference { css: void*; emitter: void*; }
+
+fn reference(env: void*, host: void*): GeneratorReference {
+    var path = call_one(env, host, "getBuiltinModule", js_string(env, "path"));
+    var module = call_one(env, host, "getBuiltinModule", js_string(env, "module"));
+    var entry = call_one(env, path, "resolve", js_string(env, "gentest/src/CssToYoga.test.ts"));
+    var load = call_one(env, module, "createRequire", entry);
+    var source = js_string(env, "./CssToYoga.ts");
+    var css: void*;
+    assert(napi_call_function(env, host, load, 1, &source, &css) == 0);
+    var name = js_string(env, "./emitters/CppEmitter.ts");
+    var cpp: void*;
+    assert(napi_call_function(env, host, load, 1, &name, &cpp) == 0);
+    return {css: css, emitter: member(env, cpp, "CppEmitter")};
+}
+
+fn reference_emit(env: void*, ref: GeneratorReference, input: void*, result: void**): i32 {
+    var emitter: void*;
+    assert(napi_new_instance(env, ref.emitter, 0, null, &emitter) == 0);
+    var styles: void*;
+    var status = napi_call_function(env, ref.css, member(env, ref.css, "parseStyleAttribute"), 1, &input, &styles);
+    if status != 0 { return status; }
+    var root: void*;
+    assert(napi_get_boolean(env, false, &root) == 0);
+    var args: void*[4] = {emitter, js_string(env, "item"), styles, root};
+    var ignored: void*;
+    status = napi_call_function(env, ref.css, member(env, ref.css, "applyStyles"), 4, &args[0], &ignored);
+    if status != 0 { return status; }
+    return napi_call_function(env, emitter, member(env, emitter, "getOutput"), 0, null, result);
+}
+
+fn raised(env: void*): void* {
+    var pending: bool;
     var caught: void*;
-    assert(napi_is_exception_pending(env, &yes) == 0 && yes);
+    assert(napi_is_exception_pending(env, &pending) == 0 && pending);
     assert(napi_get_and_clear_last_exception(env, &caught) == 0);
-    assert(napi_is_error(env, caught, &yes) == 0 && yes);
-    var message = member(env, caught, "message");
-    var answer: void*;
-    assert(napi_call_function(env, regexp, member(env, regexp, "test"), 1, &message, &answer) == 0);
-    assert(napi_get_value_bool(env, answer, &yes) == 0 && yes);
+    assert(napi_is_error(env, caught, &pending) == 0 && pending);
+    return member(env, caught, "message");
+}
+
+fn matches(env: void*, pattern: void*, message: void*): bool {
+    var yes: bool;
+    assert(napi_get_value_bool(env, call_one(env, pattern, "test", message), &yes) == 0);
+    return yes;
 }
 
 export fn napi_register_module_v1(env: void*, exports: void*): void* {
@@ -73,14 +124,24 @@ export fn napi_register_module_v1(env: void*, exports: void*): void* {
     var callable: void*;
     assert(napi_get_global(env, &global) == 0);
     assert(napi_create_function(env, "emit", 4, emit, null, &callable) == 0);
+    var host = member(env, global, "process");
+    var ref = reference(env, host);
+    var option: void*;
+    assert(napi_get_element(env, member(env, host, "argv"), 2, &option) == 0);
+    var wrong = same(env, option, js_string(env, "--wrong"));
+    var wrong_error = same(env, option, js_string(env, "--wrong-error"));
+    var report = same(env, option, js_string(env, "--report")) || wrong || wrong_error;
     var source = fixture_file("gentest/src/CssToYoga.test.ts");
     defer free(source);
     var cursor = source;
     var group = 0;
     var successes = 0;
     var errors = 0;
+    var failures = 0;
+    var message_differences = 0;
     while strstr(cursor, "\ntest('") != null {
         var section = after_text(cursor, "\ntest('");
+        var title = take(&section, 39);
         var end = strstr(section, "\n});");
         assert(end != null);
         *end = 0;
@@ -92,33 +153,53 @@ export fn napi_register_module_v1(env: void*, exports: void*): void* {
             assert(napi_new_instance(env, member(env, global, "RegExp"), 1, &string, &regexp) == 0);
         }
         var sample = 0;
+        var before = failures;
         while strstr(section, "'grid-") != null {
             section = strstr(section, "'grid-");
             var rule: GeneratorText = default;
             generator_literal(&section, &rule);
             var arg = js_string(env, &rule.bytes[0]);
+            // A control changes only the reference argument. Either
+            // failure must be visible even if Tower matches the literal.
+            var changed = sample == 0 && ((group == 0 && wrong) || (group == 1 && wrong_error));
+            var remote: void*;
+            var code = reference_emit(env, ref, changed ? js_string(env, "grid-column-start: -1") : arg, &remote);
+            if code == 10 { remote = raised(env); }
             var value: void*;
             var status = napi_call_function(env, exports, callable, 1, &arg, &value);
+            if status == 10 { value = raised(env); }
+            var ok = false;
             if group == 0 || (group == 2 && sample == 0) {
-                assert(status == 0);
                 if group == 2 { require_text(&section, ")"); }
                 require_text(&section, ",");
                 var want: GeneratorText = default;
                 generator_literal(&section, &want);
                 while *section == 43 { section++; generator_literal(&section, &want); }
-                var identical: bool;
-                assert(napi_strict_equals(env, value, js_string(env, &want.bytes[0]), &identical) == 0 && identical);
+                ok = status == 0 && code == 0 && same(env, value, remote) &&
+                    same(env, value, js_string(env, &want.bytes[0]));
                 successes++;
             } else {
-                assert(status == 10);
-                check_raised(env, regexp);
+                ok = status == 10 && code == 10 && matches(env, regexp, value) && matches(env, regexp, remote);
+                if ok && !same(env, value, remote) { message_differences++; }
                 errors++;
+            }
+            if !ok {
+                printf("mismatch %s tower=%zu yoga=%zu\n", bits(usize, &rule.bytes[0]), convert(usize, status), convert(usize, code));
+                failures++;
             }
             sample++;
         }
+        assert(sample == (group == 0 ? 15 : group == 1 ? 21 : 5));
+        if report { printf("%s\t%s\t%zu\n", bits(usize, failures == before ? "PASS" : "FAIL"), bits(usize, title), convert(usize, sample)); }
         group++;
     }
     assert(group == 3 && successes == 16 && errors == 25);
-    puts("generator JS cases=3 strings=16 caught_errors=25 mismatches=0");
+    if report { printf("live inputs=41 error_messages_differ=%zu\n", convert(usize, message_differences), 0, 0); }
+    printf("generator JS cases=3 strings=16 caught_errors=25 mismatches=%zu\n", convert(usize, failures), 0, 0);
+    if failures != 0 {
+        var exit_code: void*;
+        assert(napi_create_int32(env, 1, &exit_code) == 0);
+        assert(napi_set_named_property(env, host, "exitCode", exit_code) == 0);
+    }
     return exports;
 }

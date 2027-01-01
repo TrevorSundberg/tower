@@ -1033,6 +1033,10 @@ in the owner suite. `open` has no credited equivalent.
   against the original input and Node TAP report. Compare 16 emitted
   strings including setter order and empty output. Catch 25 errors
   and test the source patterns in V8. The serializer is test-only.
+  The [live generator check](../scaffolding/tests/flexbox/generator_host.tower)
+  compares the original CSS parser and emitter on every declaration.
+  All 25 rejected inputs match the source patterns. Their full error
+  text differs.
 - [x] Check the shared default, logger selection, copied arguments and
   benign config replacement in [config tests](../scaffolding/library/flexbox/config_test.tower)
   and [logging tests](../scaffolding/library/flexbox/logging_test.tower).
@@ -1064,6 +1068,8 @@ in the owner suite. `open` has no credited equivalent.
   ordinary failures and 2,359,294 minimum failures.
 - [x] Exercise five JNI cases, four Kotlin exception cases and two logger
   cases through [OpenJDK](../scaffolding/tests/flexbox/java_errors.tower).
+  The [native comparison](../scaffolding/tests/flexbox/jni_contracts.tower)
+  checks all five JNI contracts against the original objects on Linux x64.
   [Node-API](../scaffolding/tests/flexbox/node_errors.tower) catches a
   JavaScript Error for either nested minmax side, preserves the
   previously published track and accepts the next valid replacement.
@@ -1227,6 +1233,10 @@ in the owner suite. `open` has no credited equivalent.
   with a 25.6-point maximum, 8 points of padding and a repeated 12.8-point
   column. Adding the padding and subtracting it again in single precision
   leaves room for one column. The final cell stays at 8 after auto-fill.
+- [x] Reuse the measured item in a 100% grid lane when its width
+  changes from 100 to 99.99994. Its published top margin stays at
+  12.5, but both positions use the new track width. Check both
+  directions and a repeat in the [lane tests](../scaffolding/tests/flexbox/lane_test.tower).
 - [x] Resolve [near ties across lanes](../scaffolding/tests/flexbox/lane_ties.tower).
   Three positions can each be close to the next while the first and
   last are too far apart to tie. Select in cursor order relative to
@@ -1276,6 +1286,11 @@ in the owner suite. `open` has no credited equivalent.
   The three single-axis variants and their `--cross` counterparts on
   both axes cover 36,864 histories and 294,912 layouts per x64 mode.
   The two-axis cases originally failed in 438 histories.
+  In seed 75 at step 3 a measured item retained earlier margins.
+  Place it using margins resolved against the current area, preserving
+  the published cache entry. This fixed 32 histories with `--edges`
+  and 25 with `--cross --edges` in each mode. All six profiles now
+  match 3,391,488 node checks and 13,243,928 visits per mode.
 - [x] Compare [fractional spans](../scaffolding/tests/flexbox/weighted_spans.tower)
   across both axes, three scales, reversed ranges, changes of direction
   and two definite sizes. A 40-point item spanning auto and 0fr gives
@@ -3280,12 +3295,12 @@ in the owner suite. `open` has no credited equivalent.
   visits. The previous library differed on 2,646 layouts.
 - [x] Resize the main axis, then edit an item's basis with
   [basis_offers](../scaffolding/tests/flexbox/basis_offers.tower).
-  Each x64 mode matches 6,144 histories, 43,008 layouts and 172,032
+  Each x64 mode matches 12,288 histories, 86,016 layouts and 344,064
   node checks including the state before relayout after the edit.
   Keep the initial contribution for a non-web item when the main
   size becomes definite. A positive width cap can supply an earlier
   limit, including on the first pass through a nested row. The
-  second half sets the root size explicitly. A capped column can
+  second half repeats the edits with StretchFlexBasis enabled. A capped column can
   constrain measurement without resolving the percentage basis.
   With both WebFlexBasis and FlexIndefinitePercentHeight off the
   10-point child stays at 10 as the column changes from automatic
@@ -3301,10 +3316,44 @@ in the owner suite. `open` has no credited equivalent.
 - [x] Resize a 50% maximum against 120 then 60 points under a 40-point
   minimum. The first row measures 56 and the next one measures 30.
   Its children still use the 40-point line budget in the second layout.
-- [ ] Extend the intrinsic row histories to simultaneous axis changes,
-  percentage margins, wrap changes and measured children. Replay the
-  previously matched absolute-grid histories when changing how a row
-  uses its minimum during a measurement.
+- [x] Run `intrinsic_rows --resize` with simultaneous axis changes,
+  percentage margins, wrap changes and measured children. Both x64
+  modes matched 12,288 histories, 86,016 layouts, 473,088 node
+  observations, 740,124 visits and 28,187 measurement calls each.
+  In seed 11528 the label retains height 16.3 and top 2.2 after
+  reverse wrapping. Its published top margin changes to 3.8.
+  All 446 absolute-grid histories match after changing edge reuse.
+- [x] Run `intrinsic_rows --scaled` in both directions at scale 1 and
+  with changing scales. Seed 5779 reuses a measurement at width 6 for
+  an offer of 6.32 at scale 1. Repeating the query added a cache event.
+  Each mode matched 49,152 histories, 344,064 layouts, 1,892,352 node
+  observations, 3,069,000 visits and 166,490 calls.
+- [x] Leave a measured label's 10% Start margin unresolved in an
+  automatic row with FlexLegacyPercentWidth. A single 10-point label
+  fits without overflow. Removing that flag resolves the margin to 1
+  on the second pass. After a resize to 44 both policies use 4.4.
+  Exercise both directions for the label and its owner.
+- [x] Wrap a measured item with mixed logical and physical point margins.
+  With Left 3, Right 9 and Start 8 the line counts 17 in either text
+  direction. A 10-point label and its 20-point sibling wrap at width 44.
+  Exchanging the physical margins leaves both on the first line. Test
+  both parent directions and both label directions.
+- [x] Compare [wrapped contributions](../scaffolding/tests/flexbox/signed_wrap.tower)
+  with a trailing negative margin in both directions. A row of width
+  90 still fits a 100-point offer even when the first two contributions
+  sum to 120. Floors at 70 and 85 leave the width at 90. A floor at
+  95 raises it to 95. All eight layouts match in each mode.
+- [x] Change the height of a [capped column](../scaffolding/tests/flexbox/stretch_column.tower)
+  and its owner. Exercise both column directions, percentage and
+  point bases, caps and a sibling. Stretching can supply a line budget
+  while leaving percentage heights unresolved. Both modes matched
+  2,048 histories, 14,336 layouts and 79,872 node observations.
+- [x] Keep one [pending label](../scaffolding/tests/flexbox/pending.tower)
+  while acknowledging its neighbor. Check placement, dirty state,
+  pending flags, callbacks and visit order. Both modes matched 256
+  histories, 1,280 layouts, 15,488 node checks, 5,280 visits and
+  416 calls. In seed 64 a taller offer remeasures both labels but
+  only the previously pending label stays flagged.
 - [ ] Extend baseline readers to other nested lines. Check
   child-list changes and callbacks with overlapping ownership. Proving
   the absence of external readers and discovering
@@ -3482,22 +3531,22 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 362 library tests, the 282 checks in the
+Run the 373 library tests, the 282 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
-eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
+nine [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 94 lifecycle tests, 38 distribution tests, 96 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 728 declarations with one and
+compiler's semantic memory budget. CTest runs these 736 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 125 layout checks
-  and 307 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 153 style, configuration and event checks
+  and 314 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 154 style, configuration and event checks
   and 143 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
@@ -4160,7 +4209,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -4179,22 +4228,23 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in mixed_heights basis_offers intrinsic_rows; do
+  for name in mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
     wrap=()
-    if [ "$name" != basis_offers ]; then
+    if [[ "$name" != basis_offers && "$name" != stretch_column && "$name" != signed_wrap ]]; then
       wrap=(-Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE)
     fi
     clang++-19 -fuse-ld=lld "${flags[@]}" "${wrap[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
     cases=(default)
-    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed); fi
+    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed --resize --scaled); fi
     for selection in "${cases[@]}"; do
       args=()
       if [ "$selection" != default ]; then args=("$selection"); fi
       FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "${args[@]}" || exit 1
       rc=0
+      if [ "$name" = signed_wrap ]; then continue; fi
       log="$out/$name-$selection-negative-$mode.log"
       FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "${args[@]}" --wrong > "$log" || rc=$?
-      test "$rc" = 1 && grep -Eq '^TOTAL .* failures=1( |$)' "$log" || exit 1
+      test "$rc" = 1 && grep -Eq '^TOTAL .* (failures|failed)=1( |$)' "$log" || exit 1
     done
   done
   for name in nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights; do

@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import oracle;
+import ..library.flexbox.pixels;
+import ..library.flexbox.model;
+
+fn box(tree: FlexTree*, id: usize, width: f32): FlexStyle* {
+    var style = flex_edit(tree, flex_add(tree, id));
+    style.width = flex_points(width);
+    style.height = flex_points(10);
+    return style;
+}
+
+fn history(seed: usize): Comparison {
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7];
+    var t = flex_tree(&nodes[0], 6);
+    t.web_basis = true;
+    var root = flex_edit(&t, flex_add(&t, 0));
+    root.width = flex_points(100);
+    root.items = FlexAlign.Start;
+    var row = flex_edit(&t, flex_add(&t, 1));
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    var floors: f32[4] = {0,70,85,95};
+    if seed != 1 { row.min_width = flex_points(floors[seed-1]); }
+    box(&t, 2, 60);
+    var item = flex_edit(&t, flex_add(&t, 2));
+    item.grow = 1;
+    item.basis = flex_points(20);
+    item.min_width = flex_points(0);
+    box(&t, 4, 60);
+    var end = box(&t, 2, 20);
+    end.margin.values[convert(usize, FlexEdge.Left)] = flex_points(-50);
+    var cfg = oracle_open(&t, &refs[0], 7);
+    defer oracle_close(cfg, &refs[0]);
+    var c: Comparison = { name: "signed-wrap", seed: seed, ..default };
+    var size: FlexSize = { width: FlexUndefined, height: FlexUndefined };
+    for (var i: usize = 0; i < 2; i++) {
+        compare_tree(&t, &refs[0], &c, size, i == 0 ? FlexDirection.Ltr : FlexDirection.Rtl);
+        printf("%s seed=%zu pass=%zu min=%zu %s Tower=%u Yoga=%u\n", c.name, seed, i,
+            convert(usize, floors[seed-1]), "row-width", convert(u32, nodes[1].layout.raw.width), convert(u32, YGNodeLayoutGetRawWidth(refs[2])));
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var failed: usize = 0;
+    for (var i: usize = 1; i <= 4; i++) {
+        var c = history(i);
+        if c.errors != 0 { failed++; }
+    }
+    printf("%s histories=%zu layouts=%zu failures=%zu%s%u directions=%u\n", "signed-wrap", 4, 8, failed, " mode=", oracle_fused_sizes() ? 1 : 0, 2);
+    return failed == 0 ? 0 : 1;
+}

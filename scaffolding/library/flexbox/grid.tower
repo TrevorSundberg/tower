@@ -1418,9 +1418,13 @@ fn flex_grid_request(node: FlexNode*, horizontal: bool, span: f32, align: FlexAl
 }
 
 fn flex_grid_offset(node: FlexNode*, strip: FlexStrip*, lane: FlexRange, span: f32, align: FlexAlign, rtl: bool): f32 {
+    return flex_grid_item_offset(node, node.layout.margin, strip, lane, span, align, rtl);
+}
+
+fn flex_grid_item_offset(node: FlexNode*, margins: FlexSides, strip: FlexStrip*, lane: FlexRange,
+    span: f32, align: FlexAlign, rtl: bool): f32 {
     var axis = strip.horizontal;
     var reverse = axis && rtl;
-    var margins = node.layout.margin;
     if axis && (node.layout.direction == FlexDirection.Rtl) != rtl {
         margins = flex_sides(&node.style.margin, span, rtl, true);
     }

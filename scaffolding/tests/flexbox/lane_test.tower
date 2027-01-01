@@ -319,3 +319,36 @@ test() {
         assert(flex_node(&tree, id).layout.position.left == 8192);
     }
 }
+
+// A smaller column can reuse the label's layout and its published
+// margins. Position the label using the current column width.
+test() {
+    for (var side = 0; side < 2; side++) {
+        var direction = side == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.grid_lanes = true;
+        tree.scale = 0;
+        var track: FlexTrack = { min: { unit: FlexTrackUnit.Percent, value: 100 }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &track, count: 1 };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.grid = &grid;
+        root.display_lanes = true;
+        var label = flex_edit(&tree, flex_add(&tree, 1));
+        flex_set(&label.margin, FlexEdge.Start, flex_percent(12.5));
+        flex_set(&label.margin, FlexEdge.Left, flex_percent(3));
+        flex_set(&label.margin, FlexEdge.Top, flex_percent(12.5));
+        var visits: LaneVisits = { tree: &tree, ..default };
+        flex_set_measure(&tree, 2, bits(usize, &visits), lane_text);
+        for (var pass = 0; pass < 3; pass++) {
+            var width: f32 = pass == 0 ? 100 : 99.99994;
+            flex_layout(&tree, 1, width, pass == 0 ? 40 : 41, direction);
+            var box = &nodes[1].layout;
+            assert(visits.count == 1 && box.margin.top == 12.5);
+            assert(box.size.width == (side == 0 ? 87.5 : 84.5));
+            assert(box.position.left == (side == 0 ? width / 8 : width - 84.5 - width / 8));
+            assert(box.position.top == width / 8);
+        }
+    }
+}

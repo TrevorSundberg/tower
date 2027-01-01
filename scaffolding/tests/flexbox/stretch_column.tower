@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+import tower;
+import oracle;
+import trees;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+extern fn YGNodeStyleSetHeightAuto(node: ReferenceNode*): void;
+
+// A column has a 100-point ceiling. Its owner either assigns the
+// column's own height or gives it the stretched height of a row.
+fn history(seed: u32, detail: bool, wrong: bool): Comparison {
+    var key = seed - 1;
+    var shape = key % 4;
+    var kind = key / 128 % 4;
+    var nodes: FlexNode[4];
+    var refs: ReferenceNode*[5] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    if (key & 4) == 0 { tree.errata |= FlexStretchBasis; }
+    if (key & 8) == 0 { tree.errata &= ~FlexIndefinitePercentHeight; }
+    tree.web_basis = (key & 16) != 0;
+    var outer: usize = 0;
+    if shape != 0 {
+        outer = flex_add(&tree, 0);
+        var parent = flex_edit(&tree, outer);
+        parent.width = flex_points(100);
+        if (key & 1024) != 0 { parent.max_height = flex_points(68); }
+        if shape >= 2 { parent.axis = FlexAxis.Row; }
+        if shape == 2 { parent.items = FlexAlign.Start; }
+    }
+    var panel = flex_add(&tree, outer);
+    var host = flex_edit(&tree, panel);
+    host.axis = (key & 32) == 0 ? FlexAxis.Column : FlexAxis.ColumnReverse;
+    if (key & 512) == 0 { host.width = flex_points(100); }
+    host.max_height = flex_points((key & 1024) != 0 ? 56 : 100);
+    var item = flex_add(&tree, panel);
+    var node = flex_edit(&tree, item);
+    node.width = flex_points(20);
+    node.height = flex_points(10);
+    node.basis = flex_percent(50);
+    if kind == 1 { node.basis = flex_points(35); }
+    if kind == 2 { node.basis = flex_auto(); }
+    if kind == 3 { node.height = flex_percent(20); }
+    if (key & 64) != 0 {
+        var tail = flex_edit(&tree, flex_add(&tree, panel));
+        tail.width = flex_points(12);
+        tail.height = flex_points(7);
+    }
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    var changed = shape == 3 ? outer : panel;
+    var c: Comparison = {name: "column", seed: convert(usize, seed), verbose: detail, ..default};
+    var room: FlexSize = {width: FlexUndefined, height: FlexUndefined};
+    for (var step: usize = 0; step < 7; step++) {
+        if step == 1 || step == 3 || step == 6 {
+            var h: f32 = step == 3 ? 36 : 80;
+            flex_set_dimension(&tree, changed, FlexDimension.Height, flex_points(h));
+            YGNodeStyleSetHeight(refs[changed], h);
+        }
+        if step == 4 {
+            flex_set_dimension(&tree, item, FlexDimension.Height, flex_points(11));
+            YGNodeStyleSetHeight(refs[item], 11);
+        }
+        if step == 5 {
+            flex_set_dimension(&tree, changed, FlexDimension.Height, flex_auto());
+            YGNodeStyleSetHeightAuto(refs[changed]);
+        }
+        if step != 0 && step != 2 {
+            var was = nodes[item - 1].dirty;
+            if wrong && step == 4 { nodes[item - 1].dirty = !was; }
+            compare_nodes(&tree, &refs[0], &c, false);
+            nodes[item - 1].dirty = was;
+        }
+        compare_tree(&tree, &refs[0], &c, room, FlexDirection.Ltr);
+        if detail {
+            for (var i: usize = 1; i <= tree.count; i++) {
+                printf("TRACE %s seed=%zu step=%zu node=%zu %s got=%08x ref=%08x\n",
+                    c.name, c.seed, step, i, "height", bits(u32, nodes[i - 1].layout.raw.height),
+                    bits(u32, YGNodeLayoutGetRawHeight(refs[i])));
+            }
+        }
+    }
+    if c.visits != 12 * tree.count { trap("incomplete comparison", 0); }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var detail = argc == 2 && !wrong;
+    var start: u32 = detail ? seed_value(argv[1]) : 1;
+    var stop: u32 = detail || wrong ? start : 2048;
+    if start == 0 || start > 2048 || argc > 2 { return 2; }
+    var visits: usize = 0;
+    var mismatches: usize = 0;
+    var failed: u32 = 0;
+    for (var i = start; i <= stop; i++) {
+        var c = history(i, detail, wrong);
+        visits += c.visits;
+        mismatches += c.errors;
+        if c.errors > 0 { failed++; }
+    }
+    var total = convert(usize, stop - start + 1);
+    printf("%s histories=%zu layouts=%zu nodes=%zu %s=%u fields=%u\n",
+        "TOTAL", total, total * 7, visits, "failed", failed, convert(u32, mismatches));
+    return failed == 0 ? 0 : 1;
+}

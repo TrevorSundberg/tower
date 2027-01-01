@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: MIT
+// Linux x64 paired check for Yoga's five CoreFunctionsTest contracts.
+// In the native child, inspect the actual exception type at termination.
+// JNI objects remain opaque. Each callback receives a distinct test token.
+import tower;
+import ..library.flexbox.jvm;
+import ..library.libc;
+
+extern fn _ZN8facebook4yoga10vanillajni17ensureInitializedEPP7JNIEnv_P7JavaVM_(out: FlexJavaEnv**, vm: FlexJavaVM*): i32;
+extern fn _ZN8facebook4yoga10vanillajni27assertNoPendingJniExceptionEP7JNIEnv_(env: FlexJavaEnv*): void;
+extern fn _ZN8facebook4yoga10vanillajni29assertNoPendingJniExceptionIfEP7JNIEnv_b(env: FlexJavaEnv*, failed: bool): void;
+extern fn _ZSt13set_terminatePFvvE(handler: function(void)): function(void);
+extern fn __cxa_current_exception_type(): void*;
+extern fn dlsym(handle: void*, name: u8*): void*;
+extern fn fork(): i32;
+extern fn waitpid(child: i32, status: i32*, options: i32): i32;
+extern fn _exit(status: i32): void;
+extern fn printf(format: u8*, state: u8*, name: u8*, tower: i32, yoga: i32): i32;
+extern fn strcmp(a: u8*, b: u8*): i32;
+
+struct Adapter { vm: FlexJavaVM; env: FlexJavaEnv*; }
+struct Sample {
+    env: FlexJavaEnv;
+    runtime: Adapter;
+    jni: usize[229];
+    invocation: usize[7];
+    pending: bool;
+    checks: i32;
+    clears: i32;
+    saved: void*;
+    original: u8;
+    generated: u8;
+    klass: u8;
+    method: u8;
+}
+
+extern fn _ZN8facebook4yoga10vanillajni13getCurrentEnvEv(): FlexJavaEnv*;
+
+fn get_env(vm: FlexJavaVM*, result: FlexJavaEnv**, version: i32): i32 {
+    if version != 0x00010006 { return -1; }
+    *result = bits(Adapter*, vm).env;
+    return 0;
+}
+fn pending(env: FlexJavaEnv*): u8 {
+    var sample = bits(Sample*, env);
+    sample.checks++;
+    return sample.pending ? 1 : 0;
+}
+fn occurred(env: FlexJavaEnv*): void* { var sample = bits(Sample*, env); return sample.pending ? &sample.original : null; }
+fn clear_pending(env: FlexJavaEnv*): void { var sample = bits(Sample*, env); sample.clears++; sample.pending = false; }
+fn keep(env: FlexJavaEnv*, value: void*): void* { var sample = bits(Sample*, env); sample.saved = value; return value; }
+fn forget(env: FlexJavaEnv*, value: void*): void {}
+fn find(env: FlexJavaEnv*, name: u8*): void* {
+    var sample = bits(Sample*, env);
+    return strcmp(name, "java/lang/RuntimeException") == 0 ? &sample.klass : null;
+}
+fn method(env: FlexJavaEnv*, klass: void*, name: u8*, signature: u8*): void* {
+    var sample = bits(Sample*, env);
+    if klass != &sample.klass || strcmp(name, "<init>") != 0 || strcmp(signature, "()V") != 0 { return null; }
+    return &sample.method;
+}
+fn make(env: FlexJavaEnv*, klass: void*, ctor: void*, unused: void*): void* {
+    var sample = bits(Sample*, env);
+    return klass == &sample.klass && ctor == &sample.method ? &sample.generated : null;
+}
+
+enum Case: u8 { Version, Clean, Pending, Skip, Missing }
+
+fn setup(which: Case, sample: Sample*): void {
+    sample.runtime.env = &sample.env;
+    sample.pending = which == Case.Pending || which == Case.Skip;
+    sample.runtime.vm.slots = &sample.invocation[0];
+    sample.invocation[6] = bits(usize, get_env);
+    sample.env.slots = &sample.jni[0];
+    sample.jni[6] = bits(usize, find);
+    sample.jni[15] = bits(usize, occurred);
+    sample.jni[17] = bits(usize, clear_pending);
+    sample.jni[21] = bits(usize, keep);
+    sample.jni[22] = bits(usize, forget);
+    sample.jni[23] = bits(usize, forget);
+    // Native uses NewObjectV, Tower uses NewObjectA with no arguments.
+    sample.jni[29] = bits(usize, make);
+    sample.jni[30] = bits(usize, make);
+    sample.jni[33] = bits(usize, method);
+    sample.jni[228] = bits(usize, pending);
+}
+
+// Encode the observed state in the child's exit byte. Extra probes while
+// constructing a fresh exception are irrelevant to the five assertions.
+fn result(sample: Sample*, caught: bool): i32 {
+    if sample.clears > 1 { return 90; }
+    var state = sample.clears + (sample.checks == 0 ? 0 : 2) + (sample.pending ? 4 : 0);
+    if caught { state += 8; }
+    if sample.saved == &sample.original { state += 16; }
+    else if sample.saved == &sample.generated { state += 32; }
+    else if sample.saved != null { return 91; }
+    return state;
+}
+
+fn thrown(): void {
+    var target = dlsym(null, "oracle_jni_type");
+    if target == null || __cxa_current_exception_type() != target { _exit(92); }
+    _exit(result(bits(Sample*, _ZN8facebook4yoga10vanillajni13getCurrentEnvEv()), true));
+}
+
+fn reference(which: Case): i32 {
+    var child = fork();
+    if child < 0 { trap("fork", 0); }
+    if child == 0 {
+        var sample: Sample = default;
+        setup(which, &sample);
+        var env: FlexJavaEnv* = null;
+        var version = _ZN8facebook4yoga10vanillajni17ensureInitializedEPP7JNIEnv_P7JavaVM_(&env, &sample.runtime.vm);
+        if version != 0x00010006 || env != &sample.env { _exit(93); }
+        _ZSt13set_terminatePFvvE(thrown);
+        if which == Case.Clean || which == Case.Pending {
+            _ZN8facebook4yoga10vanillajni27assertNoPendingJniExceptionEP7JNIEnv_(env);
+        } else if which == Case.Skip || which == Case.Missing {
+            _ZN8facebook4yoga10vanillajni29assertNoPendingJniExceptionIfEP7JNIEnv_b(env, which == Case.Missing);
+        }
+        _exit(result(&sample, false));
+    }
+    var status: i32 = 0;
+    if waitpid(child, &status, 0) != child || (status & 255) != 0 { return 94; }
+    return status >> 8;
+}
+
+fn actual(which: Case, wrong: bool): i32 {
+    var sample: Sample = default;
+    setup(which, &sample);
+    var env: FlexJavaEnv* = null;
+    var version = flex_java_env(&sample.runtime.vm, &env);
+    if version != 0x00010006 || env != &sample.env { return 95; }
+    var error: FlexJavaException = default;
+    if which == Case.Clean || which == Case.Pending { error = flex_java_check(env); }
+    if which == Case.Skip || which == Case.Missing {
+        error = flex_java_check_if(env, which == Case.Missing || wrong);
+    }
+    defer flex_java_release(env, &error);
+    if error.state == FlexJavaState.Error || error.object != sample.saved { return 96; }
+    return result(&sample, error.state == FlexJavaState.Captured);
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    if argc != 1 && !wrong { return 2; }
+    var names: u8*[5] = {
+        "ensureInitializedReturnsVersionAndPopulatesEnv",
+        "assertNoPendingJniExceptionReturnsWhenNoException",
+        "assertNoPendingJniExceptionClearsAndWrapsPending",
+        "assertNoPendingJniExceptionIfSkipsCheckWhenConditionFalse",
+        "assertNoPendingJniExceptionIfThrowsWhenConditionTrueWithoutPending"
+    };
+    var target: i32[5] = {0, 2, 1 + 2 + 8 + 16, 4, 2 + 8 + 32};
+    var failed = false;
+    for (var i: usize = 0; i < countof(names); i++) {
+        var which = convert(Case, i);
+        var remote = reference(which);
+        var local = actual(which, wrong);
+        var pass = remote == target[i] && local == remote;
+        printf("%s\t%s\tTower=%d Yoga=%d\n", pass ? "PASS" : "FAIL", names[i], local, remote);
+        if !pass { failed = true; }
+    }
+    return failed ? 1 : 0;
+}

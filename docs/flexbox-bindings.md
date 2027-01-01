@@ -135,11 +135,12 @@ ln -s "$out/reference-js/node_modules" "$out/generator/node_modules"
 ## Tower host checks
 
 Run in Bash from the Yoga checkout with the same `out`, `tc` and host
-object used for the comparison programs. Five Tower programs
-run independently of the reference library. Four load the original
-Kotlin classes from the preceding JVM build. Use Linux x64 with OpenJDK
-17 and Node 22. The error check uses Node-API to create JavaScript
-arrays, call a track setter and catch both nested minmax errors.
+object used for the comparison programs. The checked error, logger,
+Node error and Java error tests run independently of the reference
+library. Four load Kotlin classes from the preceding JVM build. The
+generator calls the original TypeScript parser and emitter. Use Linux
+x64 with OpenJDK 17 and Node 22.23.5. The Node-API error check creates
+JavaScript arrays, calls a track setter and catches nested minmax errors.
 The layout comparison loads Yoga's TypeScript wrapper and WebAssembly
 binary from the Jest build in the same Node process. Pass the
 original website helper too. The comparison compiles it in memory
@@ -751,6 +752,52 @@ Detach before changing, copying or releasing the config. Release any
 independently captured throwable with `flex_java_release`. These adapters
 cover specific host interactions. A full Java or JavaScript framework
 binding is outside this test.
+
+### Generator and JNI contracts
+
+Use the existing Linux x64 setup, Tower compiler, `host.o`, Node 22.23.5 and pinned Yoga `d2023f775376c1e8bf7895983a0f2d34052d22c1`. From Tower's root, set `tc` and `out` to absolute paths. The generator reads the checkout's original TypeScript tests, CSS parser and C++ emitter. The CMake JVM build above creates the three JNI objects under `$out/reference-jvm/native/CMakeFiles/yoga.dir/jni`. To obtain just those objects for a standalone run, use the same JDK 17 headers and CMake configuration.
+
+```bash
+(
+  set -euo pipefail
+  yoga=$(cd ../yoga && pwd -P)
+  test "$(git -C "$yoga" rev-parse HEAD)" = d2023f775376c1e8bf7895983a0f2d34052d22c1
+  native="$out/reference-jvm/native"
+  jni="$native/CMakeFiles/yoga.dir/jni"
+  objects=("$jni"/{corefunctions,YogaJniException,common}.cpp.o)
+  if [ ! -f "${objects[0]}" ] || [ ! -f "${objects[1]}" ] || [ ! -f "${objects[2]}" ]; then
+    jdk=/usr/lib/jvm/java-17-openjdk-amd64/include
+    cmake -S "$yoga/java" -B "$native" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_COMPILER=/usr/bin/gcc -DCMAKE_CXX_COMPILER=/usr/bin/g++ -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+      -DCMAKE_CXX_FLAGS="-include cstdint -I$jdk -I$jdk/linux -DJNINativeInterface=JNINativeInterface_ -DJNIInvokeInterface=JNIInvokeInterface_ -Wno-error=write-strings"
+    ninja -C "$native" CMakeFiles/yoga.dir/jni/{corefunctions,YogaJniException,common}.cpp.o
+  fi
+  for name in generator_host jni_contracts; do
+    "$tc" "scaffolding/tests/flexbox/$name.tower" --library --emit object --jobs 1 -o "$out/$name.o"
+  done
+  clang-19 -shared -fuse-ld=lld "$out/generator_host.o" "$out/host.o" -o "$out/generator_host.node"
+  clang++-19 -fuse-ld=lld "$out/jni_contracts.o" "$out/host.o" "${objects[@]}" \
+    -Wl,--defsym=oracle_jni_type=_ZTIN8facebook4yoga10vanillajni16YogaJniExceptionE \
+    -Wl,--export-dynamic-symbol=oracle_jni_type -ldl -o "$out/jni_contracts"
+  cd "$yoga"
+  node "$out/generator_host.node" --report > "$out/generator-host.log"
+  grep -Fx 'generator JS cases=3 strings=16 caught_errors=25 mismatches=0' "$out/generator-host.log"
+  "$out/jni_contracts" > "$out/jni-contracts.log"
+  test "$(grep -c '^PASS' "$out/jni-contracts.log")" = 5
+  for mode in wrong wrong-error; do
+    rc=0
+    node "$out/generator_host.node" "--$mode" > "$out/generator-$mode.log" || rc=$?
+    test "$rc" = 1
+    test "$(grep -c '^FAIL' "$out/generator-$mode.log")" = 1
+  done
+  rc=0
+  "$out/jni_contracts" --wrong > "$out/jni-wrong.log" || rc=$?
+  test "$rc" = 1
+  grep '^FAIL.*assertNoPendingJniExceptionIfSkipsCheckWhenConditionFalse' "$out/jni-wrong.log"
+)
+```
+
+All 16 successful strings match exactly. The 25 rejections match the original regular expressions. Full error message wording differs in all 25. The JNI driver uses controlled function tables and a separate process for each native result. The Linux C++ ABI alias identifies `YogaJniException` by its runtime type. The five checks cover initialization, pending and clean exceptions, a skipped check and a forced error without a pending exception. These outcomes supplement the existing registration counts. The standalone checks have no layout arithmetic mode.
 
 ### Packed measurements
 

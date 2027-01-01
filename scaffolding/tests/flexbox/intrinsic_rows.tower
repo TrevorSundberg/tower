@@ -1,21 +1,30 @@
 // SPDX-License-Identifier: MIT
-// Isolate exact-width refits on intrinsic, unwrapped, nested rows.
+// Refit nested rows as the owner size and child constraints change.
 import tower;
 import oracle;
 import visit_trace;
+import measure_trace;
 import ..library.libc;
 import ..library.flexbox;
 import ..library.flexbox.model;
 import ..library.flexbox.events;
 import ..library.flexbox.pixels;
 
-struct Totals { layouts: usize; nodes: usize; visits: usize; state: usize; events: usize; missed: usize; }
+struct Totals { calls: usize; layouts: usize; nodes: usize; visits: usize; state: usize; events: usize; missed: usize; }
 
-fn nested(fixed: bool, key: usize, totals: Totals*, detail: bool, wrong: bool): void {
+fn nested(fixed: bool, resize: bool, scaled: bool, seed: usize, totals: Totals*, detail: bool, wrong: bool): void {
+    var key = seed % 1536;
+    var options = seed / 1536 % 8;
+    var profile = seed / 12288;
+    var direction = profile % 2 == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var scales: f32[7] = {1, 2.5, 2.5, 1.5, 3, 1, 2};
+    var margins = (options & 1) != 0;
+    var measured = (options & 2) != 0;
+    var wrapping = (options & 4) != 0;
     var pool: FlexNode[6];
     var refs: ReferenceNode*[7] = default;
     var tree = flex_tree(&pool[0], countof(pool));
-    tree.scale = 0;
+    if !scaled { tree.scale = 0; }
     tree.web_basis = (key & 1) == 0;
     var root = flex_edit(&tree, flex_add(&tree, 0));
     if (key & 2) != 0 { root.axis = FlexAxis.Row; }
@@ -45,14 +54,19 @@ fn nested(fixed: bool, key: usize, totals: Totals*, detail: bool, wrong: bool): 
     item.basis = flex_points(choice < 2 ? 6 : 36);
     if choice != 2 { item.grow = 1; }
     if choice != 0 { item.shrink = 1; }
-    if (key & 128) == 0 {
+    if margins {
+        flex_set(&item.margin, FlexEdge.Start, flex_percent(10));
+        flex_set(&item.margin, FlexEdge.Top, flex_percent(5));
+    }
+    if (key & 128) == 0 && !measured {
         item.width = flex_points(content);
         item.height = flex_points(11);
-    } else {
+    } else if (key & 128) != 0 && !measured {
         var label = flex_edit(&tree, flex_add(&tree, 3));
         label.width = flex_points(content);
         label.height = flex_points(11);
     }
+    if measured && (key & 128) != 0 { flex_add(&tree, 3); }
     var right = flex_edit(&tree, flex_add(&tree, 2));
     right.width = flex_points(7);
     right.height = flex_points(7);
@@ -61,6 +75,14 @@ fn nested(fixed: bool, key: usize, totals: Totals*, detail: bool, wrong: bool): 
     tail.height = flex_points(5);
     var cfg = oracle_open(&tree, &refs[0], countof(refs));
     defer oracle_close(cfg, &refs[0]);
+    var target: usize = (key & 128) != 0 ? 4 : 3;
+    var sample: Trace = {intrinsic: {width: content, height: 11}, response: Response.FromWidth, ..default};
+    var reference = sample;
+    if measured {
+        flex_set_measure(&tree, target, bits(usize, &sample), trace_measure);
+        YGNodeSetContext(refs[target], &reference);
+        YGNodeSetMeasureFunc(refs[target], reference_measure);
+    }
     var own: Observed = default;
     var remote: Observed = default;
     var hook: VisitHook = {log: &remote, ..default};
@@ -71,30 +93,51 @@ fn nested(fixed: bool, key: usize, totals: Totals*, detail: bool, wrong: bool): 
     if !flex_listen(&events, bits(usize, &own), capture) { trap("listener", 0); }
     tree.events = &events;
     for (var step: usize = 0; step < 7; step++) {
+        // Repeat each history at default scale in both directions,
+        // then with a scale change on each distinct resize.
+        if profile >= 2 {
+            tree.scale = scales[step];
+            YGConfigSetPointScaleFactor(cfg, tree.scale);
+        }
         var width: f32 = step == 0 || step == 5 ? FlexUndefined : step == 3 ? 19 : 76;
+        if resize {
+            height = step == 0 || step == 5 ? FlexUndefined : step == 3 ? 17 : 63;
+            if wrapping {
+                var wrap = step == 3 ? FlexWrap.Wrap : step == 4 ? FlexWrap.Reverse : FlexWrap.NoWrap;
+                flex_set_wrap(&tree, 2, wrap);
+                YGNodeStyleSetFlexWrap(refs[2], convert(u32, wrap));
+            }
+        }
         if step == 6 {
             flex_set_dimension(&tree, 3, FlexDimension.Basis, flex_points(31));
             YGNodeStyleSetFlexBasis(refs[3], 31);
         }
+        sample.count = 0;
+        reference.count = 0;
         own = default;
         remote = {refs: &refs[0], nodes: tree.count, ..default};
-        var c: Comparison = {name: fixed ? "fixed-cross" : "nested", seed: key, pass: step, verbose: true, ..default};
+        var c: Comparison = {name: scaled ? "scaled" : resize ? "resize" : fixed ? "fixed-cross" : "nested", seed: seed, pass: step, verbose: true, ..default};
         var ev = c;
         var failures: VisitFailures = default;
-        flex_layout(&tree, 1, width, height, FlexDirection.Ltr);
-        YGNodeCalculateLayout(refs[1], width, height, 1);
-        if wrong && key == 0 && step == 2 { own.visits[0] ^= 1; }
+        flex_layout(&tree, 1, width, height, direction);
+        YGNodeCalculateLayout(refs[1], width, height, convert(u32, direction));
+        if wrong && seed == 0 && step == 2 { own.visits[0] ^= 1; }
+        if measured {
+            c.node = target;
+            compare_calls(&c, &sample, &reference);
+            totals.calls += reference.count;
+        }
         compare_nodes(&tree, &refs[0], &c, true);
         inspect_events(&ev, &own, &remote, &failures, detail);
         if detail {
             for (var i: usize = 1; i <= tree.count; i++) {
                 printf("WIDTH %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n",
-                    c.name, key, step, i, "raw", bits(u32, pool[i-1].layout.raw.width), bits(u32, YGNodeLayoutGetRawWidth(refs[i])));
+                    c.name, seed, step, i, "raw", bits(u32, pool[i-1].layout.raw.width), bits(u32, YGNodeLayoutGetRawWidth(refs[i])));
             }
         }
         if c.visits != tree.count || own.count == 0 || remote.count == 0 { trap("missing observation", 0); }
         if detail || c.errors != 0 || ev.errors != 0 {
-            printf("PAIR %s %zu %zu %zu %s %u %u\n", c.name, key, step, c.errors,
+            printf("PAIR %s %zu %zu %zu %s %u %u\n", c.name, seed, step, c.errors,
                 "events", convert(u32, ev.errors), convert(u32, remote.count));
         }
         totals.layouts++;
@@ -110,7 +153,10 @@ fn nested(fixed: bool, key: usize, totals: Totals*, detail: bool, wrong: bool): 
 export fn main(argc: i32, argv: u8**): i32 {
     if argc < 2 || argc > 3 { return 2; }
     var fixed = strcmp(argv[1], "--fixed") == 0;
-    if !fixed && strcmp(argv[1], "--auto") != 0 { return 2; }
+    var scaled = strcmp(argv[1], "--scaled") == 0;
+    var resize = scaled || strcmp(argv[1], "--resize") == 0;
+    if !fixed && !resize && strcmp(argv[1], "--auto") != 0 { return 2; }
+    var limit: usize = scaled ? 49152 : resize ? 12288 : 1536;
     var wrong = argc == 3 && strcmp(argv[2], "--wrong") == 0;
     var detail = argc == 3 && !wrong;
     var first: usize = 0;
@@ -120,16 +166,17 @@ export fn main(argc: i32, argv: u8**): i32 {
         while *digit != 0 {
             if *digit < 48 || *digit > 57 { return 2; }
             first = first * 10 + convert(usize, *digit - 48);
-            if first >= 1536 { return 2; }
+            if first >= limit { return 2; }
             digit++;
         }
     }
-    var end: usize = detail ? first + 1 : 1536;
+    var end: usize = detail ? first + 1 : limit;
     var counts: Totals = default;
-    for (var key = first; key < end; key++) { nested(fixed, key, &counts, detail, wrong); }
-    var name = fixed ? "fixed-cross" : "nested";
+    for (var key = first; key < end; key++) { nested(fixed, resize, scaled, key, &counts, detail, wrong); }
+    var name = scaled ? "scaled" : resize ? "resize" : fixed ? "fixed-cross" : "nested";
     printf("TOTAL %s layouts=%zu nodes=%zu visits=%zu %s state=%u events=%u\n",
         name, counts.layouts, counts.nodes, counts.visits, "pairs", convert(u32, counts.state), convert(u32, counts.events));
+    if resize { printf("CALLS %s measures=%zu\n", name, counts.calls, 0, 0, "", 0, 0); }
     printf("TOTAL %s failures=%zu\n", name, counts.missed, 0, 0, "", 0, 0);
     return counts.missed == 0 ? 0 : 1;
 }
