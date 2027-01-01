@@ -1,15 +1,17 @@
 import tower;
 import library.byte_span;
 import library.text_builder;
+import library.vector;
 import build;
 import steps;
 
-// The compiler of this tree writes the same code as the one that is checked in. Both compile
-// seven of the compiler's own modules, for every kind of target, and the objects and LLVM's text
-// have to be the same. So nobody changes the generated code without noticing.
+// The compiler of this tree writes the same code as the one that is checked in. So it compiles
+// itself, for this computer, and all of its modules have to be what they are already. The two
+// also compile seven of these modules for every other kind of target. So nobody changes the
+// generated code without noticing.
 //
-// Who wants to change it says so in changed_code, in the same commit. Then the step for that
-// module and target asks something else: a compiler whose modules the new one has compiled has to
+// Who wants to change it says so in changed_code, in the same commit. Then the steps ask something
+// else: a second compiler, linked from the modules that the new one has made of itself, has to
 // write the same code as the new one. The line goes again when new compilers are checked in,
 // because both write the same then, and a step says so.
 //
@@ -31,9 +33,11 @@ struct CodeTarget {
     all: bool;      // every module, and not only that one
 }
 
-// Why the new compiler writes other code for a module and a target than the checked-in one.
+// Why the new compiler writes other code for a module and a target than the checked-in one. The
+// module "compiler" stands for the whole compiler.
 // Null: it must not. "Copies of 9 to 16 bytes are two loads and two stores" is an example.
 fn changed_code(unit: u8*, target: u8*): u8* {
+    if unit == "compiler" { return "the optimizer got more passes since the checked-in compilers"; }
     return null;
 }
 
@@ -54,7 +58,8 @@ fn area_generations(check: Check*): void {
     };
     tool(check, "generations/compare", "tools/compiler_generations.tower");
     set(check, "own-target", check.arm64 ? "{os}-arm64" : "{os}-x64");
-    var second = false;
+    var other = changed_code("compiler", value_of(check, "own-target"));
+    var second = other != null;
     foreach (var &target in &targets) {
         foreach (var &unit in &units) {
             if !target.all && unit.name != "host" { continue; }
@@ -62,7 +67,7 @@ fn area_generations(check: Check*): void {
             same_code(check, unit, target);
         }
     }
-    if second { second_compiler(check, &units[0], countof(units)); }
+    compiles_itself(check, other, second);
     given_language(check);
     unit(check, "generations/name-rules", "tests/bootstrap_symbols_checks.tower");
     program(check, "generations/name-rules", "generations/name-rules core/runtime");
@@ -77,28 +82,23 @@ fn same_code(check: Check*, code: CodeUnit*, target: CodeTarget*): void {
     set(check, "code-host", target.host);
     set(check, "code-source", code.source);
     set(check, "code", "{code-unit}-{code-target}");
-    // The checked-in compiler has made the object for this computer already.
+    // Both compilers make the object for this computer anyway.
+    set(check, "code-part", code.part);
     var own = target.all && span_equal(target.name, value_of(check, "own-target"));
-    set(check, "old-code", own ? code.part : "generations/old/{code}");
-    if own { unit_by_tower(check, "generations/new/{code}", code.source); }
-    else { listed_code(check, "old", "{first}", code.memory); listed_code(check, "new", "{tower}", code.memory); }
+    set(check, "old-code", own ? "{code-part}" : "generations/old/{code}");
+    set(check, "new-code", own ? "generations/second/{code-part}" : "generations/new/{code}");
+    if !own { listed_code(check, "old", "{first}", code.memory); listed_code(check, "new", "{tower}", code.memory); }
     var reason = changed_code(code.name, target.name);
     if reason == null {
-        compare_code(check, "generations/{code-unit} for {code-target}", "same", "{old-code}", "generations/new/{code}", !own);
+        compare_code(check, "generations/{code-unit} for {code-target}", "same", "{old-code}", "{new-code}", !own);
     } else {
         set(check, "reason", reason);
-        compare_code(check, "generations/{code-unit} for {code-target} is new: {reason}", "differs", "{old-code}", "generations/new/{code}", !own);
-        listed_code(check, "again", "{build}/generations/second{exe}", code.memory);
-        compare_code(check, "generations/{code-unit} for {code-target}", "same", "generations/new/{code}", "generations/again/{code}", !own);
+        compare_code(check, "generations/{code-unit} for {code-target} is new: {reason}", "differs", "{old-code}", "{new-code}", !own);
+        listed_code(check, "again", "{build}/generations/second/tower{exe}", code.memory);
+        compare_code(check, "generations/{code-unit} for {code-target}", "same", "{new-code}", "generations/again/{code}", !own);
     }
     step(check, {name: "generations/{code-unit} for {code-target}: functions from elsewhere", shows: "all allowed",
-        run: "{build}/generations/compare{exe} names {code-unit} {code-triple} -- {llvm}/bin/llvm-nm{exe} --undefined-only {build}/generations/new/{code}.o", ..default});
-}
-fn unit_by_tower(check: Check*, name: u8*, source: u8*): void {
-    var first = value_of(check, "first");
-    set(check, "first", "{tower}");
-    unit(check, name, source);
-    set(check, "first", first);
+        run: "{build}/generations/compare{exe} names {code-unit} {code-triple} -- {llvm}/bin/llvm-nm{exe} --undefined-only {build}/{new-code}.o", ..default});
 }
 // {build}/generations/PLACE/{code}.o, and beside it a list of what is in LLVM's text. The new
 // compiler has 4 threads for it and the others have 1, because the number must not change the code.
@@ -123,17 +123,59 @@ fn compare_code(check: Check*, name: u8*, mode: u8*, old: u8*, new: u8*, lists: 
     step(check, {name: name, run: line_text(&line), shows: mode == "same" ? "both compilers write the same" : "the two compilers write different code", ..default});
 }
 
-// A compiler for this computer with the seven modules as the new one compiles them.
-fn second_compiler(check: Check*, units: CodeUnit*, count: usize): void {
+// Every module of the compiler as {build}/generations/second/NAME.o, made by the compiler that
+// {first} has made. If all are the same, then a compiler linked from them would be the same one.
+// Otherwise it is linked, and what it makes of the biggest modules has to be the same.
+fn compiles_itself(check: Check*, reason: u8*, second: bool): void {
+    var name = "generations/the compiler compiles itself";
+    var modules: vector(BuildPart) = default; defer vector_dispose(&modules);
+    listed_modules(check, name, "{compiler-parts}", &modules);
+    foreach (var &part in &modules) { compile_again(check, *part, "second", "{tower}"); }
+    if reason != null { set(check, "reason", reason); }
+    compare_modules(check, reason == null ? name : "generations/the compiler is new: {reason}", reason == null ? "same" : "differs", "", "generations/second/", &modules);
+    if !second { return; }
     var parts: TextBuilder = default; defer parts.dispose();
-    set(check, "code-host", "{os}");
-    for (var i: usize = 0 .. count) {
-        set(check, "code-unit", units[i].name);
-        var name = filled(check, null, "generations/new/{code-unit}-{own-target}");
-        if !has_part(check, name) { unit_by_tower(check, name, units[i].source); }
-        parts.text(name).text(" ");
+    foreach (var &part in &modules) { parts.text("generations/second/").text(part.name).text(" "); }
+    // These name LLVM and the functions that a program looks up. All of their modules are there already.
+    program(check, "generations/second/tower", line_text(parts.text("core/compiler core/threads")));
+    if reason == null { return; }
+    var biggest: vector(BuildPart) = default; defer vector_dispose(&biggest);
+    listed_modules(check, name, "core/semantics core/parser core/backend-native", &biggest);
+    foreach (var &part in &biggest) { compile_again(check, *part, "third", "{build}/generations/second/tower{exe}"); }
+    compare_modules(check, name, "same", "generations/second/", "generations/third/", &biggest);
+}
+// {build}/generations/GENERATION/NAME.o. The second generation also writes the text from which the
+// checkers for races and memory start, so that unit_text in build.tower need not compile it.
+fn compile_again(check: Check*, part: BuildPart, generation: u8*, compiler: u8*): void {
+    set(check, "module", part.name);
+    set(check, "module-source", part.source);
+    set(check, "again", generation);
+    part.name = "generations/{again}/{module}"; part.source = "{module-source}";
+    if part.names != null {
+        var first = value_of(check, "first");
+        set(check, "first", compiler);
+        module_unit(check, part);
+        set(check, "first", first);
+        return;
     }
-    program(check, "generations/second", line_text(parts.text("core/driver core/compiler core/memory core/threads")));
+    set(check, "again-file", part.name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(compiler).text(" {module-source} --jobs 1 --target {triple} --library --emit object --bedrock {scaffolding}/bedrock.tower");
+    line.text(" --foundation {scaffolding}/foundation.tower -o {build}/{again-file}.o --depfile {build}/{again-file}.d");
+    var text = generation == "second";
+    if text { line.text(" --raw-ir {build}/text/{module}.ll"); }
+    step(check, {name: "{again-file}.o", run: line_text(&line), makes: text ? "{again-file}.o text/{module}.ll" : "{again-file}.o",
+        depfile: "{build}/{again-file}.d", memory: 900, ..default});
+    add_part(check, part);
+    if text { part.name = "text/{module}"; add_part(check, part); }
+}
+fn compare_modules(check: Check*, name: u8*, mode: u8*, old: u8*, new: u8*, modules: vector(BuildPart)*): void {
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{build}/generations/compare{exe} modules ").text(mode).text(" {own-target}");
+    foreach (var &part in modules) {
+        line.text(" {build}/").text(old).text(part.name).text(".o {build}/").text(new).text(part.name).text(".o");
+    }
+    step(check, {name: name, run: line_text(&line), shows: mode == "same" ? "both compilers write the same" : "write different code", ..default});
 }
 
 // The compiler takes its language from the file that it gets, and not from its own copy.

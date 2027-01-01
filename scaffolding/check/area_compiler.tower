@@ -39,9 +39,9 @@ fn area_compiler(check: Check*): void {
     language_files(check);
     dynamic_runtime(check);
     unit(check, "core/driver", "compiler/units/driver_{os-cpu}.tower");
-    var parts = "core/driver core/compiler core/interpreter core/memory core/threads";
-    program(check, "compiler/tower", parts);
-    first_archive(check, parts);
+    set(check, "compiler-parts", "core/driver core/compiler core/interpreter core/memory core/threads");
+    program(check, "compiler/tower", "{compiler-parts}");
+    first_archive(check, "{compiler-parts}");
     native_tests(check, "core/names of POSIX functions", "tests/posix_names.tower", 1, "");
     native_tests(check, "core/names that a program looks up", "tests/link_exports_test.tower", 1, "core/threads core/frontend core/evaluation");
     folder_checks(check);
