@@ -5513,3 +5513,169 @@ test() {
         }
     }
 }
+
+// Wrapping the siblings changes the row's height. The panel still fits
+// its 80 by 24 layout, so neither resize should revisit its label.
+test() {
+    for (var trial = 0; trial < 2; trial++) {
+        var t: LabelTrial = default;
+        label_begin(&t, 185, FlexUndefined).items = FlexAlign.Start;
+        t.tree.errata = FlexLegacyMinimum;
+        var row = label_box(&t, 1);
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.items = FlexAlign.Start;
+        if trial == 1 { row.max_width = flex_percent(100); }
+        flex_set(&row.padding, FlexEdge.All, flex_points(4));
+        var panel = label_box(&t, 2);
+        panel.axis = FlexAxis.Row;
+        panel.overflow = FlexOverflow.Hidden;
+        panel.basis = flex_points(80);
+        panel.max_height = flex_points(24);
+        label_add(&t, 3);
+        t.response = { width: 80, height: 24 };
+        column_rectangle(&t.tree, 2, 17, 10);
+        column_rectangle(&t.tree, 2, 20, 10);
+        var trace: WrappedLabelVisits = default;
+        var listener: FlexListener = default;
+        var stream = flex_events(&listener, 1);
+        assert(flex_listen(&stream, bits(usize, &trace), wrapped_label_visit));
+        t.tree.events = &stream;
+        var widths: f32[5] = { 185, 184, 184, 90, 185 };
+        var visits: usize[5] = { 14, 9, 1, 9, 6 };
+        for (var step: usize = 0; step < countof(widths); step++) {
+            if step != 0 && step != 2 { flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(widths[step])); }
+            trace.visits = 0;
+            label_run(&t);
+            label_rect(&t, 3, 4, 4, 80, 24);
+            assert(t.calls == 1);
+            if step == 1 || step >= 3 {
+                assert(stream.current.cached_measures == (step == 4 ? 1 : 3));
+                assert(stream.current.cached_layouts == 3 && stream.current.layouts == 2);
+            }
+            assert(trace.visits == visits[step]);
+        }
+    }
+}
+
+// The wrapping row first asks for a contribution, then assigns the panel
+// its share. Only the cold layout also probes the minimum width at zero.
+fn web_panel_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var t = bits(LabelTrial*, context);
+    var widths: f32[5] = { 177, 0, 140, 176, 139 };
+    assert(t.calls < countof(widths) && x.value == widths[t.calls], "web panel width offer");
+    assert(x.mode == (t.calls == 2 || t.calls == 4 ? FlexMode.Exactly : FlexMode.AtMost));
+    assert(y.mode == FlexMode.Undefined);
+    t.calls++;
+    return { width: x.value, height: x.value < 90 ? 30 : (x.value < 140 ? 20 : 10) };
+}
+
+test() {
+    for (var trial = 0; trial < 2; trial++) {
+        var t: LabelTrial = default;
+        label_begin(&t, 185, FlexUndefined).items = FlexAlign.Start;
+        t.tree.errata = FlexLegacyMinimum;
+        t.tree.web_basis = true;
+        var row = label_box(&t, 1);
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.items = FlexAlign.Start;
+        if trial == 1 { row.max_width = flex_percent(100); }
+        flex_set(&row.padding, FlexEdge.All, flex_points(4));
+        var panel = label_box(&t, 2);
+        panel.overflow = FlexOverflow.Hidden;
+        panel.basis = flex_points(80);
+        panel.grow = 1;
+        flex_set_measure(&t.tree, flex_add(&t.tree, 3), bits(usize, &t), web_panel_label);
+        column_rectangle(&t.tree, 2, 17, 10);
+        column_rectangle(&t.tree, 2, 20, 10);
+        var trace: WrappedLabelVisits = default;
+        var listener: FlexListener = default;
+        var stream = flex_events(&listener, 1);
+        assert(flex_listen(&stream, bits(usize, &trace), wrapped_label_visit));
+        t.tree.events = &stream;
+        for (var step = 0; step < 3; step++) {
+            if step == 1 { flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(184)); }
+            trace.visits = 0;
+            label_run(&t);
+            var width: f32 = step == 0 ? 140 : 139;
+            var height: f32 = step == 0 ? 10 : 20;
+            label_rect(&t, 2, 0, 0, step == 0 ? 185 : 184, height + 8);
+            label_rect(&t, 3, 4, 4, width, height);
+            label_rect(&t, 4, 0, 0, width, height);
+            assert(t.calls == (step == 0 ? 3 : 5));
+            assert(trace.visits == (step == 2 ? 1 : 19));
+            assert(stream.current.cached_measures == (step == 0 ? 5 : (step == 1 ? 7 : 0)));
+        }
+    }
+}
+
+// A wrapping row containing a point-basis panel and a fixed-height tile.
+fn capped_height_row(t: LabelTrial*): FlexStyle* {
+    var row = label_begin(t, 185, FlexUndefined);
+    t.tree.errata = FlexLegacyMinimum;
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    row.wrap = FlexWrap.Wrap;
+    row.max_height = flex_points(20);
+    var panel = label_box(t, 1);
+    panel.axis = FlexAxis.Row;
+    panel.overflow = FlexOverflow.Hidden;
+    panel.basis = flex_points(80);
+    panel.max_height = flex_points(24);
+    column_rectangle(&t.tree, 2, 10, 10);
+    return panel;
+}
+
+// The minimum raises the 10-point line to 40. Bounding that line
+// again gives the nested row a height of 24.
+test() {
+    var t: LabelTrial = default;
+    var panel = capped_height_row(&t);
+    panel.min_height = flex_points(40);
+    flex_set(&panel.margin, FlexEdge.Top, flex_points(3));
+    flex_set(&panel.margin, FlexEdge.Bottom, flex_points(4));
+    label_run(&t);
+    assert(t.nodes[1].layout.raw.height == 24);
+    label_rect(&t, 1, 0, 0, 185, 20);
+    label_rect(&t, 2, 0, 3, 80, 24);
+    label_rect(&t, 3, 0, 0, 10, 10);
+}
+
+// The automatic height and an exact 20 both offer the panel 20 points.
+// An intervening one-point resize must revisit the tile.
+test() {
+    var t: LabelTrial = default;
+    capped_height_row(&t);
+    var first: FlexEvent = default;
+    var listener: FlexListener = default;
+    var stream = flex_events(&listener, 1);
+    assert(flex_listen(&stream, bits(usize, &first), first_viewport_visit));
+    t.tree.events = &stream;
+    label_run(&t);
+    assert(t.nodes[0].layout.raw.height == 10 && stream.current.layouts == 3);
+    var heights: FlexLength[4] = { flex_points(20), flex_points(19), flex_points(20), flex_auto() };
+    for (var step: usize = 0; step < countof(heights); step++) {
+        flex_set_dimension(&t.tree, 1, FlexDimension.Height, heights[step]);
+        first = default;
+        label_run(&t);
+        assert(t.nodes[0].layout.raw.height == (step == 3 ? 10 : heights[step].value));
+        assert(t.nodes[1].layout.raw.height == 10 && t.nodes[2].layout.raw.height == 10);
+        var same_offer = step == 0 || step == 3;
+        assert(first.id == (same_offer ? 2 : 3) && first.visit == FlexVisit.CachedLayout);
+        assert(stream.current.layouts == (same_offer ? 1 : 2) && stream.current.cached_layouts == 1);
+    }
+}
+
+// A percentage minimum still needs the new definite owner height.
+test() {
+    var t: LabelTrial = default;
+    var panel = capped_height_row(&t);
+    panel.min_height = flex_percent(60);
+    label_run(&t);
+    label_rect(&t, 2, 0, 0, 80, 10);
+    flex_set_dimension(&t.tree, 1, FlexDimension.Height, flex_points(20));
+    label_run(&t);
+    label_rect(&t, 2, 0, 0, 80, 12);
+    label_rect(&t, 3, 0, 0, 10, 10);
+}
