@@ -1,0 +1,21 @@
+// Append after the generic rules and the nonempty-store recognizer.
+// The client emits import Proof once, before the rules, in its private module.
+import tower;
+import output;
+
+fn emit_saved_claim(): void {
+    line("namespace Returned.Static.Loans.Series");
+    line("set_option maxRecDepth 35000");
+    line("set_option maxHeartbeats 8000000");
+    line("theorem checkedSave :");
+    line("    Saved Narrow.input 4 Narrow.printed ∧ Saved Printed.Narrow.input 4 Printed.Narrow.printed ∧");
+    line("    Saved Wide.input 8 Wide.printed ∧ Saved Printed.Wide.input 8 Printed.Wide.printed ∧");
+    line("    SameEntry Narrow.input Printed.Narrow.input Wide.input Printed.Wide.input ∧");
+    line("    Narrow.printed = Printed.Narrow.printed ∧ Narrow.printed = Wide.printed ∧");
+    line("    Narrow.printed = Printed.Wide.printed ∧ Literal.JoinLaw := by");
+    line("  obtain ⟨a,b,c,d,rest⟩ := Returned.verified");
+    line("  exact ⟨Series.proveSaved a (by decide +kernel),Series.proveSaved b (by decide +kernel),");
+    line("    Series.proveSaved c (by decide +kernel),Series.proveSaved d (by decide +kernel),rest⟩");
+    line("end Returned.Static.Loans.Series");
+    line("#print axioms Returned.Static.Loans.Series.checkedSave");
+}

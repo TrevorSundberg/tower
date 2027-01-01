@@ -78,8 +78,11 @@ copy with the same value still passes the profile and falls outside
 this rule. The [immediate](../journal/2026-12-31.md#stronghold--prove-an-immediate-read-for-all-inputs),
 [single-local](../journal/2026-12-31.md#stronghold--prove-the-saved-value-reaches-the-print)
 and [successive-copy checks](../journal/2026-12-31.md#stronghold--prove-successive-copies-of-a-borrowed-word)
-have separate evidence. General data flow, writes across calls and
-the full admission theorem remain open.
+have separate evidence. The [saved-number rule](../journal/2027-01-01.md#stronghold--keep-a-saved-number-across-owner-writes)
+follows a number copied from a shared borrow across direct writes
+through its owner's pointer. It checks the saved slot and the loan
+after every prefix of those writes. General data flow, writes across
+calls and the full admission theorem remain open.
 
 ## Acceptance order
 

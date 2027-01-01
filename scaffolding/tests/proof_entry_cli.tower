@@ -381,6 +381,74 @@ fn returned_read_input(text: u8*, view: usize, end: u8**): u8* {
     return start;
 }
 
+// Bypass and NoWrites are admitted, but the saved read proof must refuse both.
+enum StoreExample: u8 { Sequence, Self, Bypass, NoWrites }
+
+// These raw Foundation fixtures keep the same IDs after reload. Pin the
+// complete program, including the helper and both layouts, before its samples.
+fn store_record(b: ByteBuffer*, example: StoreExample, wide: bool, bare_return: bool): bool {
+    var sequence = example == StoreExample.Sequence;
+    var bypass = example == StoreExample.Bypass;
+    var self_store = sequence || example == StoreExample.Self || bypass;
+    if !proof_text(b, "⟨⟨⟨0,[],0,[],2,[.invoke 2 (.literal 320),]⟩,[⟨1,[98,111,114,114,111,119,95,112,97,103,101,115,],")
+        || !proof_text(b, wide ? "16,[⟨0,1⟩,⟨8,1⟩,]" : "8,[⟨0,1⟩,⟨4,1⟩,]")
+        || !proof_text(b, ",1,[.bind 1 (.value (.local 0)),.give (.local 1),]⟩,⟨2,[115,104,111,119,95,112,97,103,101,115,],")
+        || !proof_text(b, wide ? "28,[⟨0,0⟩,⟨8,1⟩,⟨16,1⟩,⟨24,0⟩,]" : "16,[⟨0,0⟩,⟨4,1⟩,⟨8,1⟩,⟨12,0⟩,]")
+        || !proof_text(b, ",2,[.bind 1 (.address 0),.bind 2 (.call 1 (.local 1)),.bind 3 (.load 2),") { return false; }
+    if self_store && !proof_text(b, ".store 1 (.local 0),") { return false; }
+    if sequence && !proof_text(b, ".store 1 (.literal 2147483647),.store 1 (.literal 0),") { return false; }
+    if !proof_text(b, bypass ? ".output (.local 0)," : ".output (.local 3),")
+        || (bare_return && !proof_text(b, ".finish,")) || !proof_text(b, "]⟩,]⟩,[") { return false; }
+
+    // Enter the caller, pass &pages, forward it, load and save the number.
+    if !proof_text(b, wide
+        ? "(8,16,4,320),(0,24,8,0),(4,24,8,16),(0,32,8,0),(1,24,8,16),(7,48,8,16),(0,56,8,0),(1,48,8,16),(4,56,8,16),(1,56,8,16),(4,32,8,16),(0,40,4,0),(1,32,8,16),(5,16,4,320),(4,40,4,320),"
+        : "(8,16,4,320),(0,20,4,0),(4,20,4,16),(0,24,4,0),(1,20,4,16),(7,32,4,16),(0,36,4,0),(1,32,4,16),(4,36,4,16),(1,36,4,16),(4,24,4,16),(0,28,4,0),(1,24,4,16),(5,16,4,320),(4,28,4,320),") { return false; }
+    // The self-store reads the owner before writing those same bits.
+    var address_read = wide ? "(1,24,8,16)," : "(1,20,4,16),";
+    if self_store && (!proof_text(b, address_read) || !proof_text(b, "(1,16,4,320),(2,16,4,320),")) { return false; }
+    if sequence && (!proof_text(b, address_read) || !proof_text(b, "(2,16,4,2147483647),")
+        || !proof_text(b, address_read) || !proof_text(b, "(2,16,4,0),")) { return false; }
+    var saved_read = wide ? "(1,40,4,320)," : "(1,28,4,320),";
+    return proof_text(b, bypass ? "(1,16,4,320)," : saved_read) && proof_text(b, "(3,0,0,320),]⟩");
+}
+
+fn store_read_views(text: u8*, example: StoreExample, bare_return: bool): bool {
+    var wanted: ByteBuffer = default; defer bytes_dispose(&wanted);
+    for (var view: usize = 0 .. 4) {
+        var end: u8* = null;
+        var start = returned_read_input(text, view, &end);
+        wanted.length = 0;
+        if start == null || !store_record(&wanted, example, view >= 2, bare_return)
+            || bits(usize, end) - bits(usize, start) != wanted.length
+            || memcmp(start, wanted.data, wanted.length) != 0 { return false; }
+    }
+    return true;
+}
+
+// Alter only Printed.Wide, leaving all four print samples equal. The other
+// three views cannot supply a missing operand, store or event in this one.
+fn checked_store_records(text: u8*, example: StoreExample, bare_return: bool): bool {
+    if !store_read_views(text, example, bare_return) || store_read_views(text, example, !bare_return) { return false; }
+    var bypass = example == StoreExample.Bypass;
+    var end: u8* = null;
+    var last = returned_read_input(text, 3, &end);
+    if last == null { return false; }
+    var from: u8*[3] = {bypass ? ".output (.local 0)," : ".output (.local 3),",
+        bypass ? "(1,16,4,320),(3,0,0,320)" : "(1,40,4,320),(3,0,0,320)", "(2,16,4,320),"};
+    var to: u8*[3] = {bypass ? ".output (.local 3)," : ".output (.local 0),",
+        bypass ? "(1,40,4,320),(3,0,0,320)" : "(1,16,4,320),(3,0,0,320)", ""};
+    var changed: ByteBuffer = default; defer bytes_dispose(&changed);
+    for (var i: usize = 0 .. countof(from)) {
+        if i == 2 && example == StoreExample.NoWrites { continue; }
+        changed.length = 0;
+        if !bytes_append(&changed, text, bits(usize, last) - bits(usize, text))
+            || !edited_program(&changed, last, from[i], to[i]) || !host_text_terminate(&changed)
+            || store_read_views(changed.data, example, bare_return) { return false; }
+    }
+    return true;
+}
+
 // The same load and print occur in both programs. Check the intervening
 // scalar read that supplies local 5. Reloading Foundation renumbers copy.
 fn saved_read_views(text: u8*, saved: bool): bool {
@@ -505,10 +573,16 @@ fn returned_read_receipt(args: u8**, work: u8*, confirmation: u8*, load: u8*, en
         || !proof_file(folder, "Read.lean", &source) || !read_receipt_edits(&source, &report) {
         return false;
     }
+    return returned_replay(folder, "\"str\":\"checkedRead\"");
+}
+
+fn returned_replay(folder: u8*, root: u8*): bool {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var report: ByteBuffer = default; defer bytes_dispose(&report);
     // A closed-entry export alone must not pass the stronger test.
     var path: ByteBuffer = default; defer bytes_dispose(&path);
     if !tool_join(&path, folder, "Proof.ndjson") || !tool_read_file(path.data, 67108864, &source)
-        || !host_text_terminate(&source) || strstr(source.data, "\"str\":\"checkedRead\"") == null { return false; }
+        || !host_text_terminate(&source) || strstr(source.data, root) == null { return false; }
     return proof_file(folder, "Proof.kernel.log", &report)
         && strcmp(report.data, "Lean default kernel accepts the solution\n") == 0
         && proof_file(folder, "Proof.1.log", &report) && proof_file(folder, "Proof.4.log", &source)
@@ -519,35 +593,41 @@ fn returned_read_receipt(args: u8**, work: u8*, confirmation: u8*, load: u8*, en
 }
 
 // tool_capture publishes only on success. Inspect stdout even on exit 1.
-fn returned_read_refused(args: u8**, work: u8*): bool {
+// The returned path points into the caller's text buffer.
+fn refused_folder(args: u8**, work: u8*, text: ByteBuffer*, marker: u8*, stop: u8*): u8* {
     var out = tmpfile();
-    if out == null { return false; }
+    if out == null { return null; }
     defer fclose(out);
     var err = tmpfile();
-    if err == null { return false; }
+    if err == null { return null; }
     defer fclose(err);
-    if fileno(out) < 0 || fileno(err) < 0 { return false; }
+    if fileno(out) < 0 || fileno(err) < 0 { return null; }
     var result = tool_process_streams(args[0], args, fileno(out), fileno(err));
-    var text: ByteBuffer = default; defer bytes_dispose(&text);
-    var stop = "\nCould not prove the read for every input. Use one i32 literal. Return the loaded value directly or print it. If you copy the value, read the previous local each time and print the last one. Only a bare return may follow. See Read.log.\nProof incomplete.\n";
     var header = "Proof evidence\n";
     if result.kind != ToolProcessKind.Exited || result.exit_code != 1
-        || fseek(out, 0, 0) != 0 || !tool_read_stream(out, 8192, &text)
-        || !host_text_terminate(&text) || strlen(text.data) != text.length
-        || strncmp(text.data, header, strlen(header)) != 0 || strstr(text.data, "\nRead.log\n") == null
+        || fseek(out, 0, 0) != 0 || !tool_read_stream(out, 8192, text)
+        || !host_text_terminate(text) || strlen(text.data) != text.length
+        || strncmp(text.data, header, strlen(header)) != 0 || strstr(text.data, marker) == null
         || strstr(text.data, "\nProof.ndjson\n") != null || strstr(text.data, "Both kernels verified") != null
-        || text.length < strlen(stop) || strcmp(text.data + (text.length - strlen(stop)), stop) != 0 { return false; }
+        || text.length < strlen(stop) || strcmp(text.data + (text.length - strlen(stop)), stop) != 0 { return null; }
     var folder = text.data + strlen(header);
     var end = strstr(folder, "\n");
-    if end == null { return false; }
+    if end == null { return null; }
     *end = 0;
-    if strncmp(folder, work, strlen(work)) != 0 || strstr(folder + strlen(work), "/proof.") != folder + strlen(work) { return false; }
-    // Require rejection of this particular shape, even if another Lean error
-    // or a missing tool would also have resulted in a nonzero status.
+    if strncmp(folder, work, strlen(work)) != 0 || strstr(folder + strlen(work), "/proof.") != folder + strlen(work) { return null; }
     var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !tool_join(&path, folder, "Proof.ndjson") || tool_file_kind(path.data, false) != ToolFileKind.Missing { return null; }
+    return folder;
+}
+
+// Require rejection of this particular shape, even if another Lean error
+// or a missing tool would also have resulted in a nonzero status.
+fn returned_read_refused(args: u8**, work: u8*): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var stop = "\nCould not prove the read for every input. Use one i32 literal. Return the loaded value directly or print it. If you copy the value, read the previous local each time and print the last one. Only a bare return may follow. See Read.log.\nProof incomplete.\n";
+    var folder = refused_folder(args, work, &text, "\nRead.log\n", stop);
     var log: ByteBuffer = default; defer bytes_dispose(&log);
-    if !tool_join(&path, folder, "Proof.ndjson") || tool_file_kind(path.data, false) != ToolFileKind.Missing
-        || !proof_file(folder, "Proof.lean", &log) || !saved_read_views(log.data, false)
+    if folder == null || !proof_file(folder, "Proof.lean", &log) || !saved_read_views(log.data, false)
         || !proof_file(folder, "Read.log", &log) { return false; }
     var declined: u8*[4] = {"Named.accepts Narrow.input.code 4 = true\nis false",
         "Named.accepts Printed.Narrow.input.code 4 = true\nis false",
@@ -593,6 +673,138 @@ fn returned_read_request(args: u8**, work: u8*, confirmation: u8*): bool {
     if !returned_receipt(args, work, "\ndef printed : List Nat := [320,]\n", &events[0], countof(events)) { return false; }
     args[2] = mode;
     return returned_read_refused(args, work);
+}
+
+// Check the closed certificate and all observed operands for each admitted caller.
+fn save_projection(folder: u8*, example: StoreExample): bool {
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var report: ByteBuffer = default; defer bytes_dispose(&report);
+    var names: vector(u8*) = default; defer tool_paths_dispose(&names);
+    return proof_file(folder, "Proof.lean", &source) && proof_file(folder, "Proof.log", &report)
+        && requested_returned(&source, &names) && audited_report(&source, &report, &names)
+        && checked_store_records(source.data, example, example != StoreExample.Sequence);
+}
+
+// Repeating Wide would silently omit the fourth view.
+fn save_receipt_edits(source: ByteBuffer*, report: ByteBuffer*): bool {
+    var roots: vector(u8*) = default; defer tool_paths_dispose(&roots);
+    if !audit_save(source, report, &roots) || roots.length != 1
+        || strcmp(roots.data[0], "Returned.Static.Loans.Series.checkedSave") != 0
+        || !require_save_support(&roots) || roots.length != 29 { return false; }
+    var from: u8*[12] = {"Saved Printed.Wide.input 8 Printed.Wide.printed",
+        "containsStore p.code e = true ∧ Observed p w out e",
+        "observe trace = p.observed ∧ out = [x] ∧",
+        "Authorized n.token n.target (priorMarks cut []) ↔ xs.isEmpty = true",
+        "Cuts.EverySplit l h j off xs explicit x trace ∧",
+        "PrefixFacts l h j off pre y mid early\n",
+        "(Authorized n.token n.target (priorMarks cut []) ↔ pre = [])",
+        "\n  localCell a last j = some saved ∧",
+        "∀ y, y < 4294967296 → ∃ ys, Cuts.EverySplit l h j off xs explicit y ys\n",
+        "[readCell c, .plain (.print 0 y)]",
+        "\n    (Bound.beyond c ++ Bound.ending p w .direct c.world.next Value.unit.bits)\n\nend Returned.Static.Immediate.Named.Many\n",
+        "def jump (explicit : Bool) : Jump := if explicit then .ret .unit else .fall"};
+    var to: u8*[12] = {"Saved Wide.input 8 Wide.printed", "Observed p w out e",
+        "out = [x] ∧", "True", "Traced l h j off xs explicit x trace ∧",
+        "PrefixFacts l h j off pre y last marks\n", "True", "\n  localCell a last l.g = some saved ∧",
+        "∀ y, y < 321 → ∃ ys, Cuts.EverySplit l h j off xs explicit y ys\n",
+        "[.plain (.print 0 y)]",
+        "\n    Bound.ending p w .direct c.world.next Value.unit.bits\n\nend Returned.Static.Immediate.Named.Many\n",
+        "def jump (explicit : Bool) : Jump := .fall"};
+    var edited: ByteBuffer = default; defer bytes_dispose(&edited);
+    var unused: vector(u8*) = default; defer tool_paths_dispose(&unused);
+    for (var i: usize = 0 .. countof(from)) {
+        edited.length = 0;
+        if !edited_program(&edited, source.data, from[i], to[i]) || !host_text_terminate(&edited)
+            || audit_save(&edited, report, &unused) || unused.length != 0 { return false; }
+    }
+    edited.length = 0;
+    return proof_text(&edited, "'Returned.verified' does not depend on any axioms\n")
+        && !audit_save(source, &edited, &unused) && unused.length == 0;
+}
+
+fn returned_save_refused(args: u8**, work: u8*, example: StoreExample): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var stop = "\nIn stronghold_returned_save.tower, print(saved) uses the copy. print(pages) bypasses it even when both hold 320.\nFor a read without any writes, try --returned-read with stronghold_returned_read.tower.\nCould not prove the saved read for every input. Save the load, write through the original pointer at least once and print the saved local. Only a bare return may follow. See Save.log.\nProof incomplete.\n";
+    var folder = refused_folder(args, work, &text, "\nSave.log\n", stop);
+    var log: ByteBuffer = default; defer bytes_dispose(&log);
+    if folder == null || !save_projection(folder, example) || !proof_file(folder, "Save.log", &log)
+        || occurrences(log.data, ": error:") != 4 { return false; }
+    var declined: u8*[4] = {"handles Narrow.input.code 4 = true\nis false",
+        "handles Printed.Narrow.input.code 4 = true\nis false",
+        "handles Wide.input.code 8 = true\nis false",
+        "handles Printed.Wide.input.code 8 = true\nis false"};
+    foreach (var verdict in &declined) { if occurrences(log.data, verdict) != 1 { return false; } }
+    return true;
+}
+
+fn returned_save_receipt(args: u8**, work: u8*, example: StoreExample): bool {
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    var confirmation = "\nBoth kernels verified the saved read across owner writes for every 32-bit input word on 32-bit and 64-bit layouts.\nOnly the supplied call was observed in source and printed Foundation. The proof covers its modeled input replacements.\nStronghold build admission, I/O formatting and the runtime remain outside the proof.\n";
+    var folder = proof_folder(args, work, &text, confirmation);
+    var source: ByteBuffer = default; defer bytes_dispose(&source);
+    var report: ByteBuffer = default; defer bytes_dispose(&report);
+    return folder != null && save_projection(folder, example)
+        && proof_file(folder, "Save.lean", &source) && proof_file(folder, "Save.log", &report)
+        && save_receipt_edits(&source, &report) && returned_replay(folder, "\"str\":\"checkedSave\"");
+}
+
+fn returned_save_options(args: u8**, work: u8*): bool {
+    var example = "Give one source file followed by --returned-save. Omit the export name.\n  build/proofs/tower-prove scaffolding/examples/proofs/stronghold_returned_save.tower --returned-save --lean-bin \"$LEAN_BIN\"\n";
+    var help: u8*[3] = {args[0], "--help", null};
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    if tool_capture(args[0], &help[0], 8192, &text) != 0 || !host_text_terminate(&text)
+        || strlen(text.data) != text.length || occurrences(text.data, example) != 1
+        || strstr(text.data, "Proof evidence") != null || strstr(text.data, "Lean.version") != null { return false; }
+
+    // All three errors must leave the shared output directory empty.
+    var output: ByteBuffer = default; defer bytes_dispose(&output);
+    var absent: ByteBuffer = default; defer bytes_dispose(&absent);
+    if !tool_join(&output, work, "options.XXXXXX") || mkdtemp(output.data) == null
+        || !tool_join(&absent, work, "missing pages.foundation") { return false; }
+    var bad: u8*[12] = {args[0], args[2], args[1], "--root", args[4], "--tools", args[6],
+        "--lean-bin", args[8], "--out", output.data, null};
+    if !preflight_failure(&bad[0], example, null) { return false; }
+    bad[1] = args[1]; bad[2] = "--returned-svae";
+    if !preflight_failure(&bad[0], "After the source file, choose --returned-entry, --returned-read or --returned-save.\n", null) { return false; }
+    bad[1] = absent.data; bad[2] = args[2];
+    var missing: ByteBuffer = default; defer bytes_dispose(&missing);
+    return proof_text(&missing, "Supply a readable Tower source file.\n") && proof_text(&missing, absent.data)
+        && proof_text(&missing, "\n") && proof_text(&missing, example) && host_text_terminate(&missing)
+        && preflight_failure(&bad[0], missing.data, null) && rmdir(output.data) == 0;
+}
+
+fn returned_save_request(args: u8**, work: u8*): bool {
+    if !returned_save_options(args, work) || !returned_save_receipt(args, work, StoreExample.Sequence) { return false; }
+
+    // Edit the one raw Foundation example in the temporary directory.
+    var input: ByteBuffer = default; defer bytes_dispose(&input);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !tool_read_file(args[1], 65536, &input) || !host_text_terminate(&input)
+        || !tool_join(&path, work, "saved pages.foundation") { return false; }
+    var original = args[1];
+    defer { args[1] = original; }
+    args[1] = path.data;
+    var diagnostic = "Stronghold found a variable changed before the last use of this returned address. Finish reading before writing or borrow the updated variable again.\n";
+    if !saved_edit_rejected(args, input.data, "var saved: i32 = *loan;\n    *original = pages;",
+        "*original = pages;\n    var saved: i32 = *loan;", diagnostic) { return false; }
+
+    // Exercise an explicit return in all three edits. Self writes 320 back
+    // once, so both print operands produce 320 even after the substitution.
+    var single: ByteBuffer = default; defer bytes_dispose(&single);
+    var literals = "    *original = 2147483647;\n    *original = 0;\n    print(saved);";
+    if !edited_program(&single, input.data, literals, "    print(saved);\n    return;") || !host_text_terminate(&single)
+        || !driver_write_file(args[1], single.data, single.length)
+        || !returned_save_receipt(args, work, StoreExample.Self) { return false; }
+
+    // Change only Self's print operand, then independently remove its one write.
+    var edited: ByteBuffer = default; defer bytes_dispose(&edited);
+    if !edited_program(&edited, single.data, "print(saved);", "print(pages);")
+        || !driver_write_file(args[1], edited.data, edited.length)
+        || !returned_save_refused(args, work, StoreExample.Bypass) { return false; }
+    edited.length = 0;
+    return edited_program(&edited, single.data, "    *original = pages;\n", "")
+        && driver_write_file(args[1], edited.data, edited.length)
+        && returned_save_refused(args, work, StoreExample.NoWrites);
 }
 
 fn returned_request(args: u8**, root: u8*, work: u8*, lean_bin: u8*): bool {
@@ -926,10 +1138,11 @@ fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
     var literal = argv[1] == "--held-literal";
     var returned = argv[1] == "--returned-entry";
     var read = argv[1] == "--returned-read";
-    var known = read || returned || held || literal || heap || reuse || shelves || active_entry || argv[1] == "--missing-symbol" || argv[1] == "--unsupported-caller"
+    var save = argv[1] == "--returned-save";
+    var known = save || read || returned || held || literal || heap || reuse || shelves || active_entry || argv[1] == "--missing-symbol" || argv[1] == "--unsupported-caller"
         || argv[1] == "--library-caller" || argv[1] == "--missing-library" || argv[1] == "--unsupported-prefix";
     if !known || (!wrong_print && argc != 5) {
-        puts("Usage: tower-proof-lean-entry-checks (--five-shelves | --held-entry | --held-literal | --returned-entry | --returned-read | --heap-reuse | --heap-conflict | --missing-symbol | --unsupported-caller | --library-caller | --missing-library | --unsupported-prefix) ROOT TOOLS LEAN_BIN");
+        puts("Usage: tower-proof-lean-entry-checks (--five-shelves | --held-entry | --held-literal | --returned-entry | --returned-read | --returned-save | --heap-reuse | --heap-conflict | --missing-symbol | --unsupported-caller | --library-caller | --missing-library | --unsupported-prefix) ROOT TOOLS LEAN_BIN");
         puts("       tower-proof-lean-entry-checks (--missing-startup | --stale-copy | --redirected-copy | --reversed-print | --extra-print | --missing-print) ROOT TOOLS LEAN_BIN");
         puts("       tower-proof-lean-entry-checks --wrong-print ROOT TOOLS LEAN_BIN COMPILER");
         return 2;
@@ -947,6 +1160,9 @@ fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
     } else if read {
         file = "examples/proofs/stronghold_returned_read.tower";
         symbol = "--returned-read";
+    } else if save {
+        file = "examples/proofs/stronghold_returned_save.tower";
+        symbol = "--returned-save";
     } else if returned {
         file = "examples/stronghold_apples.tower";
         symbol = "--returned-entry";
@@ -1041,6 +1257,7 @@ fn proof_entry_cli_check(argc: i32, argv: u8**): i32 {
         else if read {
             passed = returned_read_request(&args[0], work.data, "\nBoth kernels verified the returned read for every 32-bit input word on 32-bit and 64-bit layouts.\nOnly the supplied call was observed in source and printed Foundation. The proof covers its modeled input replacements.\nStronghold build admission, I/O formatting and the runtime remain outside the proof.\n");
         }
+        else if save { passed = returned_save_request(&args[0], work.data); }
         else if returned { passed = returned_request(&args[0], argv[2], work.data, argv[4]); }
         else if shelves { passed = five_shelves_request(argv, runner.data, source.data, work.data); }
         else if reuse { passed = heap_reuse_request(&args[0], work.data); }

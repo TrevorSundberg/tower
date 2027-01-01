@@ -1,0 +1,58 @@
+// Emit after owner_boundaries(), inside Returned.Static.Loans.Series.
+// Keep the same caller and helper for the supplied observation and replacements.
+import tower;
+import output;
+
+fn owner_observe(): void {
+    line("def Observed (p : Program) (w : Nat) (out : List Nat) (explicit : Bool) : Prop :=");
+    line("  Certified p w out ∧ check p.code w explicit = true ∧");
+    line("  ∃ (x : Nat) (l : Locals (site p.code w)) (h : Plan (helper p.code)) (op : Op)");
+    line("      (j off : Nat) (xs : List Row) (trace : List Mark),");
+    line("    Root.Form p.code (caller p.code) x .direct ∧");
+    line("    tailOf (caller p.code) explicit = some (j,xs) ∧ writes l.i 0 xs = true ∧ xs.length ≤ 19996 ∧");
+    line("    (caller p.code).rows = two l (helper p.code).id (body l.g j xs explicit) ∧");
+    line("    lowerProgram p.code = some (key l,op) ∧");
+    line("    rows (key l) (env l) none (body l.g j xs explicit) [l.g,l.i,0] = some op ∧");
+    line("    declaration (caller p.code).slots j = some ⟨off,0⟩ ∧");
+    line("    Many.fitsChain (site p.code w) 5 (grantStack l) [j] = true ∧ canPlace l j off = true ∧");
+    line("    Cuts.EverySplit l h j off xs explicit x trace ∧");
+    line("    execute p.code w = some trace ∧ observe trace = p.observed ∧ out = [x] ∧");
+    line("    ∀ y, y < 4294967296 → ∃ ys, Cuts.EverySplit l h j off xs explicit y ys");
+    line("");
+    line("theorem observed {p : Program} {w : Nat} {out : List Nat} {explicit : Bool}");
+    line("    (cert : Certified p w out) (pass : check p.code w explicit = true) : Observed p w out explicit := by");
+    line("  obtain ⟨_,_,_,words⟩ := Series.accepted pass");
+    line("  obtain ⟨ok,test⟩ := bothTrue pass");
+    line("  obtain ⟨j,xs,hit,short,placed⟩ : ∃ j xs,");
+    line("      tailOf (caller p.code) explicit = some (j,xs) ∧ decide (xs.length ≤ 19996) = true ∧");
+    line("      Many.layout p.code w [j] = true := by");
+    line("    cases found : tailOf (caller p.code) explicit with");
+    line("    | none => rw [found] at test; contradiction");
+    line("    | some d =>");
+    line("      obtain ⟨j,xs⟩ := d");
+    line("      rw [found] at test");
+    line("      exact ⟨j,xs,rfl,bothTrue test⟩");
+    line("  obtain ⟨width,fit,x,mode,l,h,rs,op,form,same,head,low,scan,all⟩ := Bound.joined ok");
+    line("  obtain ⟨rfl,rfl,written⟩ := chosen form head hit");
+    line("  have layout := Many.placement head placed");
+    line("  obtain ⟨off,decl,placedAt,_⟩ := Many.firstFit l layout");
+    line("  have issued (y : Nat) (price : y < 4294967296) :");
+    line("      Grant.Good l Root.zero y h (invoke p.code w 126) := (all y price).2.2.1");
+    line("  have free := (loadHead (j:=j) (rs:=xs ++ .output (.local j) :: Terminal.ending explicit)");
+    line("    (issued x form.range) scan).1");
+    line("  have bounded := of_decide_eq_true short");
+    line("  have runs : ∀ y, y < 4294967296 → ∃ ys, Cuts.EverySplit l h j off xs explicit y ys := by");
+    line("    intro y price");
+    line("    have good := issued y price");
+    line("    obtain ⟨ys,ran⟩ := traceAt form width fit head low scan decl written bounded price good (words y price)");
+    line("    exact ⟨ys,Cuts.everySplit good free decl ran⟩");
+    line("  obtain ⟨trace,run⟩ := runs x form.range");
+    line("  have actual := run.1.1");
+    line("  rw [same] at actual");
+    line("  have ⟨ys,ran,data,shown,_⟩ := cert");
+    line("  rw [actual] at ran");
+    line("  cases Option.some.inj ran");
+    line("  exact ⟨cert,pass,x,l,h,op,j,off,xs,trace,form,hit,written,bounded,head,low,scan,decl,layout,placedAt,");
+    line("    run,actual,data,shown.symm.trans run.1.2.1,runs⟩");
+    line("");
+}

@@ -1,0 +1,25 @@
+// Prove that an initialized local survives writes through the original pointer.
+import tower;
+import output;
+import read_prelude;
+import owner_stores;
+import owner_names;
+import owner_progress;
+import owner_output;
+import owner_history;
+import owner_trace;
+import claim;
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc != 1 { return 2; }
+    open_read_trace();
+    line("end Returned.Static.Immediate.Named.Many");
+    owner_stores();
+    owner_names();
+    owner_progress();
+    owner_output();
+    owner_history();
+    owner_trace();
+    emit_saved_claim();
+    return 0;
+}

@@ -1,51 +1,12 @@
 // Emit the rules only for a requested proof about all input words.
 import tower;
 import output;
-import machine_rules;
-import prefix_rules;
-import reflection_rules;
-import static_rules;
-import read_identity;
-import read_access;
-import read_grant;
-import read_entry;
-import read_root;
-import read_retire;
-import read_layout;
-import read_helper;
-import read_caller;
-import read_destination;
-import read_result;
-import read_fallthrough;
-import read_saved;
-import read_saved_result;
+import read_prelude;
 import read_saved_trace;
 
 export fn main(argc: i32, argv: u8**): i32 {
     if argc != 1 { return 2; }
-    line("import Proof");
-    return_machine_rules(false);
-    line("end ReturnFlow.Machine");
-    return_prefix_rules();
-    line("end Returned.Prefix");
-    return_reflection_rules();
-    line("end ReturnFlow.Reflection");
-    return_static_rules();
-    line("end Returned.Static");
-    read_identity();
-    read_access();
-    read_grant();
-    read_entry();
-    read_root();
-    read_retire();
-    read_layout();
-    read_helper();
-    read_caller();
-    read_destination();
-    read_result();
-    read_fallthrough();
-    read_saved();
-    read_saved_result();
+    open_read_trace();
     read_saved_trace();
     line("namespace Returned.Static.Immediate");
     line("open Grant");

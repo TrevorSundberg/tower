@@ -157,6 +157,7 @@ fn playground_examples(root: u8*, source: u8*): bool {
     var returned_loop: u8*[1] = {"stronghold_returned_loop.tower"};
     var returned_break: u8*[1] = {"stronghold_returned_break.tower"};
     var returned_read: u8*[1] = {"stronghold_returned_read.tower"};
+    var returned_save: u8*[1] = {"stronghold_returned_save.tower"};
     var owner_files: u8*[2] = {"owned.tower", "can_transfer.tower"};
     var forward_files: u8*[2] = {"forward.tower", "can_transfer.tower"};
     var assign_result_files: u8*[2] = {"assign_result.tower", "can_transfer.tower"};
@@ -297,6 +298,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
             &returned_break[0], countof(returned_break), false, null)
         && playground_project(&json, source, "proofs", "stronghold_returned_read", "Stronghold borrow a page count", "program", "",
             &returned_read[0], countof(returned_read), false, null)
+        && playground_project(&json, source, "proofs", "stronghold_returned_save", "Stronghold save a page count before writing", "program", "",
+            &returned_save[0], countof(returned_save), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_array", "Stronghold copy array elements", "program", "",
             &owner_files[0], countof(owner_files), false, null)
         && playground_project(&json, source, "proofs/stronghold_access", "stronghold_forward", "Stronghold choose array indices", "program", "",

@@ -347,6 +347,28 @@ reads that word with permission, prints it once and releases every
 stack slot. Only the original call has compiler observations.
 This command is separate from profile admission.
 
+### Keep the number after a write
+
+In [the saved page count](../examples/proofs/stronghold_returned_save.tower),
+`var saved: i32 = *loan;` copies the number 320. The next line writes
+that same number back through the original pointer. This revokes
+permission to read through `loan`. The copy stays readable even when
+the caller sets `pages` to zero. Moving the read below the first write
+makes Stronghold reject the program.
+
+After [building the proof tools](../examples/proofs/README.md#check-an-array-program-with-one-command),
+run this command in the same Bash shell from the repository root.
+
+```bash
+build/proofs/tower-prove scaffolding/examples/proofs/stronghold_returned_save.tower \
+  --returned-save --lean-bin "$LEAN_BIN"
+```
+
+For every 32-bit input word in the model, the saved number survives
+each write and the caller prints it once. Only the call with 320 has
+recorded observations. [Try printing the original variable](../examples/proofs/README.md#keep-a-page-count-after-changing-it)
+to see how a program can pass Stronghold and still fail this proof.
+
 ## Link two checked source files
 
 On Linux, Windows or macOS, build the [caller](../examples/stronghold_units/main.tower)
