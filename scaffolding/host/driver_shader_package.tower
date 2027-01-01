@@ -267,8 +267,9 @@ fn driver_package_shader(request: DriverRequest*, program: SemanticProgram*): i3
     defer { if deps.data != null { driver_platform_remove(deps.data); } }
     if options.depfile[0] != 0 {
         if !driver_spirv_stage(options.depfile, &deps) { return 1; }
-        var inputs = &request.provider_inputs.values;
-        if !frontend_modules_depfile_inputs(request.modules, options.output, deps.data, false, inputs.data, inputs.length) {
+        var inputs = &request.provider_inputs;
+        foreach (var name in &request.provider_missing.values) { driver_argument(inputs, "", name); }
+        if !inputs.ok || !frontend_modules_depfile_inputs(request.modules, options.output, deps.data, false, inputs.values.data, inputs.values.length) {
             driver_error("Cannot write shader depfile: ", options.depfile); return 1;
         }
     }

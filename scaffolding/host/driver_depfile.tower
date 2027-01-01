@@ -65,6 +65,7 @@ fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, ru
     driver_arguments_init(&inputs);
     defer driver_arguments_dispose(&inputs);
     foreach (var input in &request.provider_inputs.values) { driver_argument(&inputs, "", input); }
+    foreach (var name in &request.provider_missing.values) { driver_argument(&inputs, "", name); }
     if options.execution_profile != null { driver_argument(&inputs, "", options.execution_profile); }
     if extra != null { foreach (var input in &extra.values) { driver_argument(&inputs, "", input); } }
     // With another Foundation but no other Bedrock, the seed is still the compiler's own.

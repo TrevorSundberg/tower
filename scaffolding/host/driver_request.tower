@@ -63,6 +63,7 @@ struct DriverRequest {
     canonical: bool;
     tests: TestFileSelection;
     provider_inputs: DriverArguments;
+    provider_missing: DriverArguments; // for the depfile only: no output can be compared with a file that isn't there
     provider_path: ByteBuffer;
     shader_accessor: void*; // Borrowed from the checked program for shader-object lowering.
     own_system: bool; // the program is for this computer, and nobody has named other files of a system for it
@@ -326,6 +327,7 @@ export fn driver_request_close(request: DriverRequest*): void {
     }
     test_file_selection_dispose(&request.tests);
     driver_arguments_dispose(&request.provider_inputs);
+    driver_arguments_dispose(&request.provider_missing);
     bytes_dispose(&request.provider_path);
     driver_project_close(&request.project);
     bytes_dispose(&request.source_path);

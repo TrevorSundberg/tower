@@ -1,5 +1,6 @@
 import tower;
 import driver;
+import driver_platform_api;
 import .host.driver_support;
 import .host.driver_platform;
 
@@ -21,7 +22,28 @@ fn provider_trial(compiler: u8*, target: u8*, api: u8*, webidl: bool, diagnostic
     if diagnostic != null { driver_test_read("driver stderr.txt", diagnostic, false); }
 }
 
+// The depfile of a shader also names where the imports of the catalog looked in vain. There is no
+// file that its outputs could be compared with.
+fn provider_shader_trial(compiler: u8*): void {
+    driver_check(driver_test_directory("provider_folder"), "a folder for a catalog");
+    provider_fixture("provider_folder/catalog.tower", "import library.provider_constraint; [provider_for(ProviderBrowserWebIDL)] struct webgpu_browser {}");
+    provider_fixture("provider_folder/webgpu_browser.tower", "import tower;");
+    provider_fixture("provider_shader.tower", "import tower; export fn mix_word(x: u32): u32 { return x ^ 51; }");
+    for (var i: usize = 0 .. 2) {
+        var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+        var words: u8*[20] = {compiler, "provider_shader.tower", "--providers", "provider_folder/catalog.tower", "--target", "wasm32-unknown-unknown",
+            "--webidl", "--emit", "shader", "--shader-stage", "compute", "--shader-asset", "mix", "--entry", "mix_word", "-o", "provider.wgsl",
+            "--depfile", "provider.d", "--depfile-missing"};
+        for (var word: usize = 0 .. i == 0 ? countof(words) - 1 : countof(words)) { driver_argument(&args, "", words[word]); }
+        driver_check(driver_test_capture(&args) == 0, "a shader package with a depfile");
+        driver_check(driver_test_depends("provider.d", "provider_folder/catalog.tower"), "the depfile names the catalog");
+        driver_check(driver_test_depends("provider.d", "provider_folder/library/provider_constraint.tower") == (i == 1),
+            "it names the place beside the catalog only if asked to");
+    }
+}
+
 fn driver_test_provider_selection(compiler: u8*): void {
+    provider_shader_trial(compiler);
     var linux = "x86_64-pc-linux-gnu";
     var windows = "x86_64-pc-windows-msvc";
     var wasm = "wasm32-unknown-unknown";

@@ -135,10 +135,11 @@ fn driver_bind_provider(request: DriverRequest*, width: u32): bool {
     for (var i: usize = 0; i < frontend_modules_used_count(catalog.modules); i++) {
         driver_argument(&request.provider_inputs, "", frontend_modules_used_name(catalog.modules, i));
     }
+    driver_arguments_init(&request.provider_missing);
     for (var i: usize = 0; frontend_modules_missing_name(catalog.modules, i) != null; i++) {
-        driver_argument(&request.provider_inputs, "", frontend_modules_missing_name(catalog.modules, i));
+        driver_argument(&request.provider_missing, "", frontend_modules_missing_name(catalog.modules, i));
     }
-    if !request.provider_inputs.ok { driver_error("Cannot retain provider dependencies", ""); return false; }
+    if !request.provider_inputs.ok || !request.provider_missing.ok { driver_error("Cannot retain provider dependencies", ""); return false; }
     return true;
 }
 
