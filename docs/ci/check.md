@@ -130,6 +130,12 @@ We made one of them ourselves. `{llvm-wasm}` is LLVM as libraries for WebAssembl
 
 A new version gets a new file and a new address.
 
+## How long it may take
+
+All steps together may take 150 minutes of processor time in a run that reuses nothing. `check --times` adds up what they took. On 1 January 2027 that was still about 430 minutes, 94 of them in seven steps.
+
+No test goes or gets smaller for that. Compile once and use the result in several steps, put many cases into one program, and run in the native compiler what does not test a browser.
+
 ## Slow computers
 
 There are no time limits. A step hangs if it uses far more processor time than its row allows (`limit`, scaled to the speed of the computer), or if it neither computes nor writes anything for five minutes.
