@@ -21,7 +21,10 @@ test() {
 }
 
 test() {
-    assert(is_utf8("a.o: C:/Users/Zoë/b.c 山田/c.c \n") && is_utf8("") && is_utf8("\xef\xbf\xbd"));
+    assert(is_utf8("a.o: C:/Users/Zoë/b.c 山田/c.c \n") && is_utf8(""));
+    // The sign that stands for broken letters is a letter itself.
+    var sign: u8[3] = {239, 191, 189};
+    assert(is_utf8({data: &sign[0], length: countof(sign)}));
     // The first name in Windows' code page 1252, and one that ends in the middle of a letter.
     var page: u8[7] = {b'Z', b'o', 235, b'/', b'b', b'.', b'c'};
     assert(!is_utf8({data: &page[0], length: countof(page)}) && !is_utf8({data: "Zoë", length: 3}));

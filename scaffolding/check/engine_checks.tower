@@ -652,6 +652,9 @@ fn check_results(tester: Tester*, base: u8*): void {
     tester.put("/source.txt", "value 1");
     tester.run("killed", null, 0, "Passed: 1 step ran, 1 result was still valid");
     assert(get_file(tester.path("/build/s.txt"), &tester.text) && span_equal(tester.text.data, "value 1"), "what belongs to these files");
+    // A file that is there but that nobody can read just now is no missing one, and never the same as before.
+    var missing = no_file(FileError.NotFound); var unread = no_file(FileError.Denied); var again = no_file(FileError.Denied);
+    assert(no_digest(&missing) && !no_digest(&unread) && !same_digest(&unread, &again), "a file that nobody can read");
 }
 // Steps that are left out of an ordinary check, and steps that belong to every one.
 fn check_marks(tester: Tester*, base: u8*): void {
