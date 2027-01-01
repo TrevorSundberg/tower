@@ -2020,8 +2020,6 @@ fn flex_absolute_axis(node: FlexNode*, row: bool, span: f32, padding_box: f32): 
         // between opposite insets still spans the entire padding box.
         size = flex_bound(node, row, padding_box - (a + b), span) - margin;
     }
-    // A measurement callback receives the authored offer before limits.
-    if node.measure == null { size = flex_bound(node, row, size, span); }
     return { start: a, end: b, size: size };
 }
 
@@ -2166,12 +2164,25 @@ fn flex_absolutes(tree: FlexTree*, block: FlexNode*, parent: FlexNode*, flow: Fl
         var x = flex_absolute_axis(node, true, owner.width, padding_box.width);
         var y = flex_absolute_axis(node, false, owner.height, padding_box.height);
         var request: FlexSize = { width: x.size, height: y.size };
-        // An absolute panel is outside its parent's line. Its own
-        // in-flow children can still need a measurement before layout.
+        // A declared length transfers to the other axis before the
+        // min/max clamps. An inset pair has already limited its span.
+        var ratio = node.style.ratio;
         var missing_x = request.width != request.width;
         var missing_y = request.height != request.height;
-        if (missing_x || missing_y) && !(node.style.ratio > 0 && missing_x != missing_y) &&
-            !flex_grid_enabled(tree, node) {
+        if ratio > 0 && missing_x != missing_y {
+            if missing_x {
+                request.width = flex_root_span(request.height * ratio, flex_span(node.layout.margin, true));
+            } else {
+                request.height = flex_root_span(request.width / ratio, flex_span(node.layout.margin, false));
+            }
+        }
+        // A measurement callback receives the authored offer before limits.
+        if node.measure == null {
+            request.width = flex_bound(node, true, request.width, owner.width);
+            request.height = flex_bound(node, false, request.height, owner.height);
+        }
+        if request.width != request.width || request.height != request.height {
+            var grid_child = flex_grid_enabled(tree, node);
             // Only a column with a known width offers a wrapping
             // constraint. The containing block still resolves lengths.
             var wraps = missing_x && !flow.row && !flex_grid_enabled(tree, parent) && owner.width > 0;
@@ -2179,7 +2190,7 @@ fn flex_absolutes(tree: FlexTree*, block: FlexNode*, parent: FlexNode*, flow: Fl
             // its height is known. Measure that height before placement.
             var inset_width = request.width >= 0 && missing_y && node.first != 0 &&
                 x.start == x.start && x.end == x.end && !flex_grid_enabled(tree, parent);
-            if inset_width || flex_leaf_line(tree, node) || flex_plain_measure(tree, node) ||
+            if grid_child || inset_width || flex_leaf_line(tree, node) || flex_plain_measure(tree, node) ||
                 (wraps && block == parent && block.last_request.width >= 0 &&
                     (missing_y || (node.style.height.unit == FlexUnit.Points && node.style.width.unit == FlexUnit.Auto &&
                         node.style.wrap == FlexWrap.NoWrap && (node.style.axis == FlexAxis.Column ||
@@ -2189,7 +2200,7 @@ fn flex_absolutes(tree: FlexTree*, block: FlexNode*, parent: FlexNode*, flow: Fl
                     flex_resolve(block.style.max_width, block.last_owner.width) >= 0) {
                     limit.width = owner.width;
                 }
-                if node.first == 0 {
+                if !grid_child && node.first == 0 {
                     request = flex_measure_leaf(tree, node, owner, limit, request, false, FlexReason.AbsoluteChild);
                 } else {
                     var pass = limit.width >= 0 ? FlexPass.AbsoluteWrap : FlexPass.Absolute;
@@ -2832,7 +2843,7 @@ fn flex_preview_contents(tree: FlexTree*, id: usize, owner: FlexSize, offer: Fle
     var baseline = node.baseline_child;
     flex_prepare(node, owner.width, direction);
     node.layout.overflow = false;
-    if flex_grid_enabled(tree, node) { flex_grid_container(tree, node, owner, size, offer.width, true); }
+    if flex_grid_enabled(tree, node) { flex_grid_container(tree, node, owner, size, offer.width, pass); }
     else { flex_container(tree, id, owner, offer, size, pass); }
     if flex_invalid_offer(tree) {
         node.layout = old;
@@ -4197,7 +4208,8 @@ fn flex_grid_finish_tracks(tree: FlexTree*, node: FlexNode*, grid: FlexGrid*, he
 }
 
 fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, request: FlexSize,
-    available_width: f32, preview: bool): void {
+    available_width: f32, pass: FlexPass): void {
+    var preview = pass != FlexPass.Layout;
     var empty: FlexGrid = default;
     var grid = node.style.grid == null ? &empty : node.style.grid;
     var columns = flex_strip(node, grid, true);
@@ -4208,7 +4220,10 @@ fn flex_grid_container(tree: FlexTree*, node: FlexNode*, owner: FlexSize, reques
     var natural_cross = !preview && node.item.loose;
     var fit_width = !natural_cross && node.style.width.unit != FlexUnit.MaxContent;
     rows.maximize_rows = request.height != request.height;
-    rows.intrinsic_offer = rows.maximize_rows && (natural_cross ||
+    // Absolute measurement supplies a percentage basis, but leaves
+    // an auto height unconstrained for intrinsic row queries.
+    var absolute = pass == FlexPass.Absolute || pass == FlexPass.AbsoluteWrap;
+    rows.intrinsic_offer = rows.maximize_rows && (natural_cross || absolute ||
         (!(flex_maximum(node, false, owner.height) >= 0) &&
             (owner.height != owner.height || node.style.height.unit == FlexUnit.MaxContent)));
     columns.intrinsic_offer = request.width != request.width && (!fit_width || available_width != available_width);
@@ -4565,7 +4580,7 @@ fn flex_compute_request(tree: FlexTree*, id: usize, owner: FlexSize, request: Fl
             request.width = flex_bound(node, true, request.width, owner.width);
             request.height = flex_bound(node, false, request.height, owner.height);
         }
-        flex_grid_container(tree, node, owner, request, owner.width, false);
+        flex_grid_container(tree, node, owner, request, owner.width, FlexPass.Layout);
         // A childless grid can acquire a measure callback without
         // invalidating this layout. Its cached percentage edges still
         // belong to the width used for the grid.

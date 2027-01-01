@@ -1522,6 +1522,12 @@ in the owner suite. `open` has no credited equivalent.
   and stale measurements. Each x64 mode matched 8,960 passes. Check
   node state and callbacks throughout, then compare ordered visits,
   counts, cache use and measurement reasons when listening.
+- [x] Use `--boxes` to check absolute aspect ratios and automatic grid sizes
+  at initial layout, cache hits and resizes. A 100-point width with a
+  60-point maximum and an aspect ratio of two gives a 60 by 50 box.
+  A grid can need a measurement visit even if both of its tracks have
+  fixed sizes. Each x64 mode matched 8,960 layouts, 19,712 node
+  observations, 256 native callback calls and 12,592 observed visits.
 - [x] Run the same program with `--empty`, `--flow` and `--sibling`,
   with and without `--stretch`. Run all seven matrices again with
   `--late` to attach the listener on the third pass. Each history has
@@ -2035,7 +2041,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 634 unit tests.
+  run separately from the 637 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2820,6 +2826,10 @@ in the owner suite. `open` has no credited equivalent.
   Equal operands keep the first. All 5,898,240 edge queries across
   2,048 edit histories matched, including negative percentages
   resolved against zero.
+- [x] Return exact integral coordinates directly at unit scale. Check
+  both zero signs, all three policies and the last integers before the
+  binary64 cutoff. Recheck the 33 rounding cases and 4,096 retained
+  pixel histories in both x64 arithmetic modes.
 - [ ] Model repeated slots referencing a single child in the native list
   setter. Account for cumulative positioning, removal of the first slot
   and cloning a remaining occurrence after removal.
@@ -2989,22 +2999,22 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 307 library tests, the 257 checks in the
+Run the 308 library tests, the 259 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 56 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-75 lifecycle tests, 38 distribution tests, 90 event tests, 49 style tests
+75 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 634 declarations with one and
+compiler's semantic memory budget. CI runs these 637 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 114 layout checks
   and 251 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 145 style, configuration and event checks
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 148 style, configuration and event checks
   and 124 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
@@ -3958,6 +3968,7 @@ for mode in 0 1; do
     for delay in "" --late; do
       for direction in "" --ltr --rtl; do
         "$out/absolute_events-$mode" --absolute $delay $direction || exit 1
+        "$out/absolute_events-$mode" --boxes $delay $direction || exit 1
         for family in --empty --flow --sibling; do
           for stretch in "" --stretch; do
             "$out/absolute_events-$mode" "$family" $stretch $delay $direction || exit 1
