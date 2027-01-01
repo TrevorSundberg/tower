@@ -19,7 +19,8 @@ struct HeightCounts {
 
 // Six margin pairs, four lower bounds and three parent height caps.
 // The panel always has a 24-point maximum, even when its minimum is 40.
-fn panel_heights(seed: usize, counts: HeightCounts*, wrong: bool, detail: bool): void {
+fn panel_heights(seed: usize, height: usize, wrapped: bool,
+    counts: HeightCounts*, wrong: bool, detail: bool): void {
     var margin = (seed - 1) % 6;
     var bound = (seed - 1) / 6 % 4;
     var limits: f32[3] = {20, 24, 31};
@@ -39,6 +40,7 @@ fn panel_heights(seed: usize, counts: HeightCounts*, wrong: bool, detail: bool):
     root.max_height = flex_points(ceiling);
     var panel = flex_edit(&tree, flex_add(&tree, 1));
     panel.axis = FlexAxis.Row;
+    if wrapped { panel.wrap = FlexWrap.Wrap; }
     panel.overflow = FlexOverflow.Hidden;
     panel.basis = flex_points(80);
     if bound < countof(low) { panel.min_height = flex_points(low[bound]); }
@@ -47,7 +49,7 @@ fn panel_heights(seed: usize, counts: HeightCounts*, wrong: bool, detail: bool):
     if bottom[margin] != 0 { flex_set(&panel.margin, FlexEdge.Bottom, flex_points(bottom[margin])); }
     var tile = flex_edit(&tree, flex_add(&tree, 2));
     tile.width = flex_points(10);
-    tile.height = flex_points(10);
+    tile.height = flex_points(convert(f32, height));
     var cfg = oracle_open(&tree, &refs[0], 4);
     defer oracle_close(cfg, &refs[0]);
     var own: Observed = default;
@@ -77,11 +79,16 @@ fn panel_heights(seed: usize, counts: HeightCounts*, wrong: bool, detail: bool):
         var failures: VisitFailures = default;
         flex_layout(&tree, 1, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
         YGNodeCalculateLayout(refs[1], FlexUndefined, FlexUndefined, 1);
-        if wrong && seed == 67 && pass == 0 { own.visits[0] ^= 1; }
+        if wrong && pass == (wrapped ? 2 : 0) { own.visits[0] ^= 1; }
         compare_nodes(&tree, &refs[0], &c, false);
         inspect_events(&ev, &own, &remote, &failures, detail);
         if c.visits != 3 || remote.count == 0 || own.count == 0 { trap("missing observation", 0); }
         var different = c.errors != 0 || ev.errors != 0;
+        if different && height != 10 {
+            printf("PANEL %s seed=%zu pass=%zu tile=%zu %s tower=%08x yoga=%08x\n",
+                wrapped ? "wrap" : "nowrap", seed, pass, height, "raw-height-bits",
+                bits(u32, nodes[1].layout.raw.height), bits(u32, YGNodeLayoutGetRawHeight(refs[2])));
+        }
         if detail || different {
             printf("PAIR %s %zu %zu %zu %s %u %u\n",
                 "height", seed, pass, c.errors, "events", convert(u32, ev.errors), convert(u32, remote.count));
@@ -95,11 +102,27 @@ fn panel_heights(seed: usize, counts: HeightCounts*, wrong: bool, detail: bool):
 
 export fn main(argc: i32, argv: u8**): i32 {
     var counts: HeightCounts = default;
+    var sweep = argc > 1 && strcmp(argv[1], "--wrap") == 0;
+    if sweep { argc--; argv++; }
     var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
-    var detail = argc == 2 && strcmp(argv[1], "--detail") == 0;
+    var detail = !sweep && argc == 2 && strcmp(argv[1], "--detail") == 0;
     if argc != 1 && !wrong && !detail { return 2; }
-    for (var seed: usize = 1; seed <= 72; seed++) { panel_heights(seed, &counts, wrong, detail); }
-    printf("TOTAL %s layouts=%zu nodes=%zu visits=%zu %s failures=%u wrong=%u\n", "height",
-        counts.layouts, counts.nodes, counts.visits, "pairs", convert(u32, counts.failed), wrong ? 1 : 0);
+    // A wrapped row bounds its lines once, even with one tile. Cross
+    // the 24-point maximum with the same margins and parent changes.
+    var heights: usize[4] = {23, 24, 25, 30};
+    for (var seed: usize = 1; seed <= 72; seed++) {
+        if !sweep {
+            panel_heights(seed, 10, false, &counts, wrong && seed == 67, detail);
+            continue;
+        }
+        for (var i: usize = 0; i < countof(heights); i++) {
+            var height = heights[i];
+            panel_heights(seed, height, true, &counts, wrong && seed == 1 && height == 24, false);
+            panel_heights(seed, height, false, &counts, false, false);
+        }
+    }
+    printf("TOTAL %s layouts=%zu nodes=%zu visits=%zu %s failures=%u wrong=%u\n",
+        sweep ? "wrap" : "height", counts.layouts, counts.nodes, counts.visits,
+        "pairs", convert(u32, counts.failed), wrong ? 1 : 0);
     return counts.failed == 0 ? 0 : 1;
 }

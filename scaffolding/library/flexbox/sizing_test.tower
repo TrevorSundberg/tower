@@ -5679,3 +5679,131 @@ test() {
     label_rect(&t, 2, 0, 0, 80, 12);
     label_rect(&t, 3, 0, 0, 10, 10);
 }
+
+struct ContentsVisits {
+    count: usize;
+    order: FlexEvent[9];
+}
+
+fn contents_resize_visit(context: usize, event: FlexEvent): void {
+    if event.kind != FlexEventKind.Visit { return; }
+    var trace = bits(ContentsVisits*, context);
+    assert(trace.count < countof(trace.order));
+    trace.order[trace.count] = event;
+    trace.count++;
+}
+
+// Through display:contents the panel stays 80 points wide. On resize
+// the row measures again and must reuse the panel before placing it.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, 185, FlexUndefined).items = FlexAlign.Start;
+    t.tree.errata = FlexLegacyMinimum;
+    t.tree.web_basis = true;
+    var row = label_box(&t, 1);
+    row.axis = FlexAxis.Row;
+    row.wrap = FlexWrap.Wrap;
+    row.items = FlexAlign.Start;
+    flex_set(&row.padding, FlexEdge.All, flex_points(4));
+    flex_set_display(&t.tree, flex_add(&t.tree, 2), FlexDisplay.Contents);
+    var panel = label_box(&t, 3);
+    panel.basis = flex_points(80);
+    panel.grow = 1;
+    label_add(&t, 4);
+    t.response = { width: 80, height: 30 };
+    var trace: ContentsVisits = default;
+    var listener: FlexListener = default;
+    var stream = flex_events(&listener, 1);
+    assert(flex_listen(&stream, bits(usize, &trace), contents_resize_visit));
+    t.tree.events = &stream;
+    label_run(&t);
+    assert(t.calls == 1 && t.first_width.mode == FlexMode.Exactly && t.first_width.value == 80);
+    label_rect(&t, 2, 0, 0, 88, 38);
+    var cold: usize[9] = { 5, 4, 2, 5, 5, 5, 4, 2, 1 };
+    assert(trace.count == countof(cold));
+    for (var i: usize = 0; i < trace.count; i++) {
+        var kind = i < 3 ? FlexVisit.Measure : (i < 5 ? FlexVisit.CachedMeasure : FlexVisit.Layout);
+        assert(trace.order[i].id == cold[i] && trace.order[i].visit == kind, "cold visit order");
+    }
+    assert(stream.current.layouts == 3 && stream.current.cached_layouts == 1);
+    assert(stream.current.measures == 3 && stream.current.cached_measures == 2);
+    assert(stream.current.max_cache == 2 && stream.current.callbacks == 1);
+
+    trace.count = 0;
+    flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(184));
+    label_run(&t);
+    label_rect(&t, 2, 0, 0, 88, 38);
+    assert(t.calls == 1);
+    var order = &trace.order[0];
+    assert(order[0].id == 4 && order[0].visit == FlexVisit.CachedMeasure);
+    assert(order[1].id == 2 && order[1].visit == FlexVisit.Measure);
+    assert(order[2].id == 4 && order[2].visit == FlexVisit.CachedLayout, "third visit must reuse panel 4");
+    assert(order[3].id == 2 && order[3].visit == FlexVisit.Layout);
+    assert(order[4].id == 1 && order[4].visit == FlexVisit.Layout);
+    assert(trace.count == 5 && stream.current.max_cache == 3);
+    assert(stream.current.layouts == 2 && stream.current.cached_layouts == 1);
+    assert(stream.current.measures == 1 && stream.current.cached_measures == 1);
+    assert(stream.current.callbacks == 0);
+
+    trace.count = 0;
+    label_run(&t);
+    label_rect(&t, 2, 0, 0, 88, 38);
+    assert(t.calls == 1 && stream.current.callbacks == 0);
+    assert(trace.count == 1 && order[0].id == 1 && order[0].visit == FlexVisit.CachedLayout);
+    assert(stream.current.layouts == 0 && stream.current.cached_layouts == 1);
+    assert(stream.current.measures == 0 && stream.current.cached_measures == 0);
+    assert(stream.current.max_cache == 0);
+}
+
+// A wrapping panel bounds its line total once. At exactly the maximum
+// the minimum applies. One point above it the maximum wins, including
+// in the height the parent receives from the panel.
+test() {
+    for (var trial = 0; trial < 2; trial++) {
+        var t: LabelTrial = default;
+        var panel = capped_height_row(&t);
+        panel.min_height = flex_points(40);
+        panel.wrap = FlexWrap.Wrap;
+        flex_edit(&t.tree, 1).max_height = flex_points(31);
+        var height: f32 = trial == 0 ? 24 : 25;
+        flex_set_dimension(&t.tree, 3, FlexDimension.Height, flex_points(height));
+        label_run(&t);
+        label_rect(&t, 1, 0, 0, 185, trial == 0 ? 31 : 24);
+        label_rect(&t, 2, 0, 0, 80, trial == 0 ? 40 : 24);
+        label_rect(&t, 3, 0, 0, 10, height);
+    }
+}
+
+// The nested group still belongs to the source. Its physical sibling
+// links cannot reveal the panel appended only to the clone.
+test() {
+    var nodes: FlexNode[9];
+    var links: FlexLink[8];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    flex_share_storage(&tree, &links[0], countof(links));
+    tree.web_basis = true;
+    var row = flex_add(&tree, 0);
+    var style = flex_edit(&tree, row);
+    style.axis = FlexAxis.Row;
+    style.items = FlexAlign.Start;
+    style.wrap = FlexWrap.Wrap;
+    var source = flex_add(&tree, 0);
+    flex_set_display(&tree, source, FlexDisplay.Contents);
+    var group = flex_add(&tree, source);
+    flex_set_display(&tree, group, FlexDisplay.Contents);
+    column_rectangle(&tree, group, 0, 0);
+    var copy = flex_clone(&tree, source);
+    assert(flex_insert_child(&tree, row, copy, 0));
+    var panel = flex_add(&tree, 0);
+    flex_edit(&tree, panel).basis = flex_points(80);
+    flex_edit(&tree, panel).grow = 1;
+    flex_add(&tree, panel);
+    assert(flex_insert_child(&tree, copy, panel, 1));
+    var owner = flex_node(&tree, row);
+    assert(!flex_offer_items(&tree, owner, false, true, false));
+    assert(flex_offer_items(&tree, owner, false, true, true));
+    flex_edit(&tree, row).items = FlexAlign.Stretch;
+    assert(!flex_offer_items(&tree, owner, false, true, true));
+    assert(tree.count == 7 && flex_node(&tree, group).parent == source);
+    assert(flex_child_at(&tree, copy, 0) == group && flex_child_at(&tree, copy, 1) == panel);
+}

@@ -1571,7 +1571,7 @@ fn flex_offer_items(tree: FlexTree*, child: FlexNode*, capped: bool, in_flow: bo
     for (; pos.id != 0; pos = flex_next(tree, pos)) {
         var node = flex_node(tree, pos.id);
         // A hidden or absolute sibling cannot affect a row's intrinsic width.
-        if in_flow && (node.style.hidden || node.style.position == FlexPosition.Absolute) { continue; }
+        if in_flow && (node.style.hidden || (!node.style.contents && node.style.position == FlexPosition.Absolute)) { continue; }
         if node.style.contents {
             if !flex_leaf_items(tree, node, capped, in_flow) { break; }
         } else if node.measure == null {
@@ -1587,15 +1587,23 @@ fn flex_offer_items(tree: FlexTree*, child: FlexNode*, capped: bool, in_flow: bo
         }
     }
     if pos.id == 0 { return true; }
-    if !loose { return false; }
-    // Only a non-leaf can still require the offer. Start with the
-    // first rejected item, keeping shared and repeated slots in order.
-    for (; pos.id != 0; pos = flex_next(tree, pos)) {
+    return loose && flex_panel_offer(tree, child, pos);
+}
+
+// Only a non-leaf can still require the offer. Continue from the
+// first rejected slot. A contents group may borrow a child but
+// have its own next slot, so stay on the group's list until done.
+fn flex_panel_offer(tree: FlexTree*, row: FlexNode*, start: FlexCursor): bool {
+    for (var pos = start; pos.id != 0; pos = flex_next(tree, pos)) {
         var panel = flex_node(tree, pos.id);
         var s = &panel.style;
-        if panel.first != 0 && !s.hidden && !s.contents && s.position != FlexPosition.Absolute &&
-            flex_web_basis(tree, panel) && flex_basis_length(panel).unit == FlexUnit.Points &&
-            flex_alignment(child, panel) != FlexAlign.Stretch { return true; }
+        if panel.first == 0 || s.hidden { continue; }
+        if s.contents {
+            if flex_panel_offer(tree, row, flex_front(panel)) { return true; }
+        } else if s.position != FlexPosition.Absolute && flex_web_basis(tree, panel) &&
+            flex_basis_length(panel).unit == FlexUnit.Points && flex_alignment(row, panel) != FlexAlign.Stretch {
+            return true;
+        }
     }
     return false;
 }
@@ -4499,6 +4507,13 @@ fn flex_container(tree: FlexTree*, container: usize, owner: FlexSize, offer: Fle
     var box_size: FlexSize;
     box_size.width = flex_bound(node, true, flex_or(size.width, outer.width), owner.width);
     box_size.height = flex_bound(node, false, flex_or(size.height, outer.height), owner.height);
+    // A wrapping row bounds the sum of its lines once. If the sum
+    // exceeds the maximum, that cap wins over a larger minimum.
+    if flow.row && flow.wrap != FlexWrap.NoWrap && size.height != size.height &&
+        flex_root_conflict(node, false, owner.height) {
+        var cap = flex_maximum(node, false, owner.height);
+        if outer.height > cap { box_size.height = flex_max(cap, flex_frame(node, false)); }
+    }
     // A measured child may report more width than the fit offer.
     // Keep the viewport inside that offer even when its contents exceed it.
     // A loose percentage without a maximum still sizes to its content.

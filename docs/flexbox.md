@@ -3214,11 +3214,25 @@ in the owner suite. `open` has no credited equivalent.
   node observations, 656 measurement callbacks and 13,912 visits.
   Use `--detail` to print the pairs. The `--wrong` control changes one
   visit on the clean repeat and must report exactly one failure.
-- [ ] Check the visit order when a web point-basis panel sits under
-  a display-contents wrapper in an uncapped row. Resizing the root
-  from 185 to 184 can reuse the row where Yoga reuses the panel.
-  Eight of 160 wrapped layouts differed in events. All 160 direct
-  layouts matched. Node state and measurement calls matched in both.
+- [x] Check visit order across transparent wrappers. With
+  `clip_histories --wrappers`, all 8,640 layouts matched in both
+  x64 modes. This includes the 1,440 direct cases above, one and
+  two wrappers, both depths with a leading sibling and an absolute
+  wrapper. The previous build differed on visits or counters in 480
+  layouts. Node state and measurement calls already matched.
+- [x] On a resize from 185 to 184 through a transparent wrapper,
+  reuse the 80-point panel and lay out the row. The direct regression
+  observes 9, 5 and 1 visits over the initial layout, resize and
+  repeat. Check a cloned group with a borrowed first child and a
+  private panel at the end. A width query must leave ownership intact.
+- [x] Compare inner wrapping on either side of a 24-point maximum
+  with `margin_heights --wrap`. All 3,456 layouts matched in both
+  x64 modes. With a conflicting 40-point minimum, a 24-point tile
+  yields a wrapped panel height of 40. A 25-point tile yields 24.
+  Without wrapping, the line and panel are bounded separately.
+- [ ] Extend the height comparison to multiple inner lines and
+  reverse wrapping. Compare full layout and visit order on a borrowed
+  group before and after its first clone callback.
 - [x] Compare [nested height bounds](../scaffolding/tests/flexbox/margin_heights.tower).
   Across 72 histories, both x64 modes matched all 432 layouts, 1,296
   node observations and 924 visits. A minimum of 40 and maximum of
@@ -3423,7 +3437,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 347 library tests, the 281 checks in the
+Run the 350 library tests, the 281 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
@@ -3431,13 +3445,13 @@ eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 93 lifecycle tests, 38 distribution tests, 96 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 712 declarations with one and
+compiler's semantic memory budget. CTest runs these 715 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 125 layout checks
-  and 292 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+  and 295 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 153 style, configuration and event checks
   and 142 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
@@ -4143,6 +4157,22 @@ for mode in 0 1; do
     log="$out/$name-negative-$mode.log"
     FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --wrong > "$log" || rc=$?
     test "$rc" = 1 && grep -q "$check" "$log" || exit 1
+    if [ "$name" = clip_histories ] || [ "$name" = margin_heights ]; then
+      if [ "$name" = clip_histories ]; then
+        sweep=--wrappers
+        expected='COUNTS wrappers layouts=8640 visits=75016 callbacks=2736'
+      else
+        sweep=--wrap
+        expected='TOTAL wrap layouts=3456 nodes=10368 visits=7392'
+      fi
+      log="$out/$name-sweep-$mode.log"
+      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "$sweep" > "$log" || exit 1
+      grep -Fxq "$expected pairs failures=0 wrong=0" "$log" || exit 1
+      rc=0
+      log="$out/$name-sweep-negative-$mode.log"
+      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "$sweep" --wrong > "$log" || rc=$?
+      test "$rc" = 1 && grep -Fxq "$expected pairs failures=1 wrong=1" "$log" || exit 1
+    fi
   done
   clang++-19 -fuse-ld=lld "${flags[@]}" "$out"/{shared_writes,precision-host}.o "$lib" -o "$out/shared_writes-$mode" || exit 1
   FLEXBOX_FUSED_SIZES=$mode "$out/shared_writes-$mode" || exit 1
