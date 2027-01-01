@@ -157,10 +157,14 @@ fn driver_test_inventory(request: DriverRequest*): i32 {
     }
     if options.depfile[0] != 0 {
         if !driver_output_safe(options.output, options.depfile) { return 1; }
-        if !frontend_modules_depfile_discovery(request.modules, options.output, options.depfile,
+        var deps: DriverOutput = default; defer driver_close_output(&deps);
+        var problem = "Cannot write test dependency file: ";
+        if !driver_begin_output(&deps, options.depfile, problem) { return 1; }
+        if !frontend_modules_depfile_discovery(request.modules, options.output, deps.path,
             directories.values.data, directories.values.length, ordinary_count) {
-            driver_error("Cannot write test dependency file: ", options.depfile); return 1;
+            driver_error(problem, options.depfile); return 1;
         }
+        if !driver_finish_output(&deps, problem) { return 1; }
     }
     if options.output[0] != 0 { return driver_write_output(options.output, list.data, list.length, false, "Cannot write companion file list: ") ? 0 : 1; }
     if !driver_platform_write_result(1, list.data, list.length) { driver_error("Cannot write companion file list", ""); return 1; }

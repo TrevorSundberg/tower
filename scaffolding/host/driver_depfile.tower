@@ -89,10 +89,15 @@ fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, ru
         }
     }
     if path[0] == 0 { return true; }
-    if inputs.ok && frontend_modules_depfile_inputs(modules, output, path, rule == DriverDepfileRule.AdditionalUnit,
+    // A script package or unit batch already owns its temporary path. Keep checking the
+    // requested name above so staging cannot hide an alias of an imported source.
+    var file: DriverOutput = {path: path, ..default}; defer driver_close_output(&file);
+    var problem = "Cannot write dependency file: ";
+    if path == options.depfile && !driver_begin_output(&file, path, problem) { return false; }
+    if !inputs.ok || !frontend_modules_depfile_inputs(modules, output, file.path, rule == DriverDepfileRule.AdditionalUnit,
         inputs.values.data, inputs.values.length) {
-        return true;
+        driver_error(problem, options.depfile);
+        return false;
     }
-    driver_error("Cannot write dependency file: ", options.depfile);
-    return false;
+    return driver_finish_output(&file, problem);
 }

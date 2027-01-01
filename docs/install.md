@@ -118,10 +118,15 @@ tower shaders.tower --emit glsl-module -o gl.tower
   exported function with the name `main`, because nothing would call it.
 - Use `--library` to compile exported functions and static data without a
   program entry point. The default output for a library is an object.
+  For example, `tower src/math.tower --library` writes `math.obj` for a
+  Windows target and `math.o` for other targets in the current directory.
+  The same names apply to `--emit object`. Use `-o` to choose another path.
   Repeat `--unit` for source units or `--link` for object files. Units
   compile separately with the same target and compiler switches.
 - `--emit llvm` writes IR before optimization and `--emit llvm-optimized`
   writes optimized IR. Use a compatible LLVM when processing that output.
+  Both modes write `math.ll` for `src/math.tower`. Give them different
+  paths with `-o` to keep both versions.
   `wasip1` supports object and LLVM output for an external WASI link.
   The full target names `wasm32-unknown-unknown` and `wasm32-wasip1` work too.
   Use `--wasm-linker-exports` on a single Wasm source with LLVM or object

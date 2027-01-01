@@ -204,26 +204,61 @@ fn driver_output_pair(left: u8*, right: u8*): bool {
 
 // Makes an empty file in the folder of a finished one, which can then take its name.
 fn driver_stage_beside(path: u8*, stage: ByteBuffer*): bool {
-    if !driver_text(stage, path) || !driver_text(stage, ".") || !host_json_unsigned(stage, driver_clock())
-        || !driver_text(stage, ".tmp") || !host_text_terminate(stage) { return false; }
-    var file = fopen(stage.data, "wbx"); // x: fails if there is one
-    return file != null && fclose(file) == 0;
+    // A valid destination name may already fill the system's filename limit.
+    var folder = driver_basename(path);
+    if folder == 0 && driver_platform_separator(b'\\') && path[0] != 0 && path[1] == b':' { folder = 2; }
+    if !bytes_append(stage, path, folder) || !driver_text(stage, ".tower-") { return false; }
+    var prefix = stage.length;
+    for (var attempt: u64 = 0 .. 4) {
+        stage.length = prefix;
+        if !host_json_unsigned(stage, driver_clock() + attempt) || !driver_text(stage, ".tmp") || !host_text_terminate(stage) { return false; }
+        var file = fopen(stage.data, "wbx");
+        if file == null { continue; }
+        if fclose(file) == 0 { return true; }
+        driver_platform_remove(stage.data);
+        return false;
+    }
+    return false;
 }
 
-// Writes what the compiler was asked for. It gets its name when it is complete, so the last one
-// stays after a failure. A file of which this was a second name keeps its contents. So does a
-// program that still runs: Linux refuses to write into it, and macOS would not start it again.
-fn driver_write_output(path: u8*, data: u8*, length: usize, program: bool, problem: u8*): bool {
-    var stage: ByteBuffer = default; defer bytes_dispose(&stage);
-    // A device or a pipe stays what it is, and some folders accept no new files.
-    if driver_platform_file_kind(path) == DriverFileKind.Unavailable || !driver_stage_beside(path, &stage) {
-        if driver_write_file(path, data, length) && (!program || driver_platform_make_executable(path)) { return true; }
+// Stage ordinary outputs in the destination directory. Publishing by name preserves the
+// contents of a file with other names, including a source hard-linked to an old depfile.
+struct DriverOutput {
+    destination: u8*;
+    path: u8*;
+    stage: ByteBuffer;
+}
+
+fn driver_begin_output(file: DriverOutput*, path: u8*, problem: u8*): bool {
+    file.path = path;
+    if path[0] == 0 || driver_platform_file_kind(path) == DriverFileKind.Unavailable { return true; }
+    if !driver_stage_beside(path, &file.stage) {
         driver_error(problem, path);
         return false;
     }
-    if driver_write_file(stage.data, data, length) && (!program || driver_platform_make_executable(stage.data)) {
-        if driver_publish(stage.data, path, problem) { return true; }
-    } else { driver_error(problem, path); }
-    driver_platform_remove(stage.data);
-    return false;
+    file.destination = path;
+    file.path = file.stage.data;
+    return true;
+}
+
+fn driver_finish_output(file: DriverOutput*, problem: u8*): bool {
+    if file.destination == null { return true; }
+    if !driver_publish(file.path, file.destination, problem) { return false; }
+    file.destination = null;
+    return true;
+}
+
+fn driver_close_output(file: DriverOutput*): void {
+    if file.destination != null { driver_platform_remove(file.path); }
+    bytes_dispose(&file.stage);
+}
+
+fn driver_write_output(path: u8*, data: u8*, length: usize, program: bool, problem: u8*): bool {
+    var file: DriverOutput = default; defer driver_close_output(&file);
+    if !driver_begin_output(&file, path, problem) { return false; }
+    if !driver_write_file(file.path, data, length) || (program && !driver_platform_make_executable(file.path)) {
+        driver_error(problem, path);
+        return false;
+    }
+    return driver_finish_output(&file, problem);
 }
