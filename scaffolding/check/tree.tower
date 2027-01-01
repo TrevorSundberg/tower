@@ -601,14 +601,22 @@ fn know_files(state: u8*, tree: u8*): bool {
     if !bytes_assign_text(&wanted, tree, strlen(tree)) { no_memory(); }
     return bring_back(state) && prepare_files(&place, null, &wanted);
 }
-// check --times. The newest result of each step counts, whatever has changed since.
-fn say_times(engine: Engine*, names: vector(u8*)*): i32 {
-    // As in run_steps.
+// As in run_steps, which starts nothing if the table has a fault. False if it has one.
+fn table_holds(engine: Engine*): bool {
     read_machines(engine.check);
     engine.order.check = engine.check;
     engine.order.files = engine.files;
     order_steps(&engine.order);
-    if engine.check.faults.length != 0 { say_bytes(engine.check.faults.data, engine.check.faults.length); return 2; }
+    say_bytes(engine.check.faults.data, engine.check.faults.length);
+    return engine.check.faults.length == 0;
+}
+// check --list
+fn say_names(check: Check*): i32 {
+    foreach (var &item in &check.steps) { say_line(item.row.name, runs_when_asked(item.row.name) ? "  (only when asked)" : "", ""); }
+    return 0;
+}
+// check --times. The newest result of each step counts, whatever has changed since.
+fn say_times(engine: Engine*, names: vector(u8*)*): i32 {
     prepare_work(engine);
     if !want_steps(engine, names) { return 2; }
     var steps: vector(StepTime) = default; var out: TextBuilder = default;
@@ -647,13 +655,9 @@ fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32
     if !know_files(state, tree) { return 2; }
     var status = fill(&opened.check, state, tree);
     if status != 0 { return status; }
-    if list {
-        foreach (var &item in &opened.check.steps) { say_line(item.row.name, runs_when_asked(item.row.name) ? "  (only when asked)" : "", ""); }
-        return 0;
-    }
     if !open_engine(&opened, state, tree) { return 2; }
-    if times {
-        status = say_times(&opened.engine, &names);
+    if list || times {
+        status = !table_holds(&opened.engine) ? 2 : list ? say_names(&opened.check) : say_times(&opened.engine, &names);
         return results_close(&opened.results) ? status : 2;
     }
     status = run_steps(&opened.engine, &names);

@@ -18,7 +18,7 @@ bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe --fou
 | `check` | checks the files as they are now, also new ones that Git does not ignore |
 | `check NAME...` | only the steps whose names begin so, and what they need |
 | `check release`, `check compare` | what a release needs, and comparisons with tools of others, see [Steps that run only when asked](#steps-that-run-only-when-asked) |
-| `check --list` | the names of all steps |
+| `check --list` | the names of all steps, or what is wrong with the table |
 | `check --times [NAME...]` | how long each step took when it last passed, the sums of the areas, and the longest chain of steps that wait for each other |
 | `check --fresh` | the same without results of earlier runs |
 | `check --strict` | then once more, where each step sees only the files that its row names |

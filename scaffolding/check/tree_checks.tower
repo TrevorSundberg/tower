@@ -335,6 +335,7 @@ fn check_edits(tester: Tester*): void {
     // A mistyped name in a row would never change, whatever happens to the file that it means.
     tester.put("/table.txt", "missing");
     tester.run(null, null, 2, "t/missing: there is no \n/files/sub/bb.txt");
+    tester.run("--list", null, 2, "t/missing: there is no \n/files/sub/bb.txt");
     // What the steps have made, for whoever started the check. Nothing of an older folder stays.
     var out = plain_text(tester.clone, "/ignored site");
     tester.put("/table.txt", "site");
