@@ -168,7 +168,7 @@ Outside of Linux that is a whole small machine. There is one for each system, an
 
 ## Graphics, sound and windows
 
-No step shows a window, plays a sound or touches your clipboard. The programs under test get a window, a sound device and a clipboard that only the test sees, and the browser runs without a window.
+No step shows a window, plays a sound or touches your clipboard. The programs under test get a window, a sound device and a clipboard that only the test sees, and the browser runs without a window. Windows' own ones are tested on Windows, without showing them. [What a system leaves out](platform-checks.md#what-a-system-leaves-out) lists what has no test on Linux, on a Mac and on Arm.
 
 What draws has two steps:
 

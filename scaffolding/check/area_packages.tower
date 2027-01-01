@@ -224,8 +224,7 @@ fn refused_scene(check: Check*, name: u8*, problem: u8*): void {
 // Shaders that the compiler itself hands to DXC, with a manifest that says what they promise.
 struct PackagedShader { name: u8*; source: u8*; options: u8*; }
 fn packaged_shaders(check: Check*): void {
-    // Microsoft has no DXC for other systems.
-    if check.system == CheckSystem.MacOS || check.arm64 { return; }
+    if !has_dxc(check) { return; }
     var shaders: PackagedShader[7] = {
         {"mix_word", "examples/shader_compute/transforms", "compute --shader-asset transforms --entry mix_word"},
         {"again", "examples/shader_compute/transforms", "compute --shader-asset transforms --entry mix_word"},

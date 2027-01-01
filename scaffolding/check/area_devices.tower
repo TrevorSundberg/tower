@@ -38,7 +38,11 @@ fn area_devices(check: Check*): void {
         // All private window stations of a login share one clipboard.
         own_check(check, "desktop-programs", "messages", {name: "devices/messages of Windows",
             shows: "uses: a scripted clipboard\nPASS Windows messages", alone: "clipboard", ..default});
+    } else {
+        left_out(check, check.system == CheckSystem.MacOS ? "the window, sound and message box of macOS, which the library doesn't have yet"
+            : "the window, sound and message box of Linux, which the library doesn't have yet");
     }
+    if check.system == CheckSystem.MacOS { left_out(check, "the graphics card of a Mac, because the library draws with Vulkan and macOS has none"); }
     vulkan_tests(check);
     graphics(check);
     // The backends of the other systems. Windows's come with the programs that need a person.

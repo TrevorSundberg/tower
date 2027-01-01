@@ -118,6 +118,14 @@ test() {
     for (var i: usize = 0 .. countof(makes)) { assert(span_equal(planned.makes.data[i], makes[i]), makes[i]); }
 }
 
+// Two areas can lack the same.
+test() {
+    var check: Check = default;
+    left_out(&check, "a window"); left_out(&check, "a compiler"); left_out(&check, "a window");
+    assert(check.missing.length == 2 && span_equal(check.missing.data[0], "a window") && span_equal(check.missing.data[1], "a compiler"));
+    assert(check.steps.length == 0 && check.faults.length == 0);
+}
+
 // A row has to say how one sees that the step ran.
 test() {
     var check = check_with_build();
