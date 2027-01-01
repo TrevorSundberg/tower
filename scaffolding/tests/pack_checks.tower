@@ -158,6 +158,8 @@ fn mistakes(): void {
     refused("tower= made/share -library -library_notes -targets", "There is nothing to pack");
     refused("tower= made other=gz out/tower.gz", "No file gets this name: other=gz");
     refused("tower= made tower/install=gz out/tower.gz", "This has not the contents of made/install: out/tower.gz");
+    // Both files have 80 bytes, so only the checksum tells them apart.
+    refused("tower= made tower/share/targets/macos=gz out/tower.gz", "This has not the contents of made/share/targets/macos: out/tower.gz");
     refused("tower= made tower/install=gz LICENSE", "This has not the contents of made/install: LICENSE");
     refused("tower= made tower/install=gz nowhere", "Cannot read nowhere: not found");
     assert(pack("out/two.gz", "= made", false) != null && span_starts_with(said.span(), "Only one file fits into a .gz, and there is also "), said.c_text());
