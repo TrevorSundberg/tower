@@ -108,6 +108,8 @@ Tower's module name across build directories.
 
 ## Run the post-build publisher
 
+[The native download](../docs/native-download.md) describes what comes after this one, and the program for it.
+
 Jenkins archives `site.tar.gz` and `site.sha256`. A single trusted Linux x64
 publisher polls that job once a minute outside the build executors. The
 publisher needs read access to the Tower job and Git repository, and

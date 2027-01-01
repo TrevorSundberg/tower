@@ -1,0 +1,97 @@
+import tower;
+import library.archive_entry;
+import library.byte_span;
+import library.byte_stream;
+import library.bytes;
+import library.bytes_types;
+import library.format_error;
+import library.gzip;
+import library.gzip_decode;
+import library.tar_read;
+import library.tar_write;
+import library.unaligned;
+import library.zip_archive;
+import library.zip_read;
+
+// Puts tower/lib/version.txt into a finished download. Jenkins makes and tests the archives before
+// anybody knows which version they get, so all their other bytes stay as they are.
+
+fn version_path(): u8* { return "tower/lib/version.txt"; }
+
+// For Linux and macOS. A gzip file may have several parts, whose contents belong together. The
+// new one comes first, because every tar stops at the mark for the end in the other one.
+fn add_version_to_tar(archive: ByteBuffer*, text: ByteSpan): bool {
+    var entry: ByteBuffer = default; var out: ByteBuffer = default;
+    defer { bytes_dispose(&entry); bytes_dispose(&out); }
+    if !tar_add(&entry, {path: version_path(), size: convert(u64, text.length), ..default}, text.data)
+        || !gzip_compress(entry.data, entry.length, &out) || !bytes_append(&out, archive.data, archive.length) { return false; }
+    bytes_dispose(archive);
+    *archive = out;
+    out = default;
+    return true;
+}
+
+// For Windows. The file goes behind the others, where the list of all files was. False also for an
+// archive that zip_archive.tower doesn't write, with a comment or more than 4 GB.
+fn add_version_to_zip(archive: ByteBuffer*, text: ByteSpan): bool {
+    var added: ByteBuffer = default; var out: ByteBuffer = default;
+    defer { bytes_dispose(&added); bytes_dispose(&out); }
+    // 1 January 1980, the first day that a ZIP file knows.
+    var entry: ZipEntry = {name: version_path(), name_length: text_length(version_path()), content: text.data, length: text.length, dos_date: 33, ..default};
+    if zip32_write(&entry, 1, maxof(usize), &added) != ZipResult.Ok || archive.length < ZipEndBytes { return false; }
+    var list = archive.length - ZipEndBytes;
+    var end = archive.data + list;
+    if load_u32(end) != convert(u32, ZipSignature.End) || convert(usize, load_u32(end + 12)) > list { return false; }
+    list -= convert(usize, load_u32(end + 12));
+    var count = zip_short(end + 10);
+    var file = convert(usize, load_u32(added.data + added.length - ZipEndBytes + 16));
+    if convert(usize, load_u32(end + 16)) != list || count >= ZipShortMax || convert(u64, list) + convert(u64, file) > convert(u64, maxof(u32)) { return false; }
+    // The other list has only this file, whose offset is the last number in front of its name.
+    store_u32(added.data + file + ZipCentralBytes - 4, convert(u32, list));
+    var start = list + file;
+    var good = bytes_append(&out, archive.data, list) && bytes_append(&out, added.data, file)
+        && bytes_append(&out, archive.data + list, archive.length - ZipEndBytes - list)
+        && bytes_append(&out, added.data + file, added.length - ZipEndBytes - file);
+    var size = out.length - start;
+    good &&= zip_u32(&out, convert(u32, ZipSignature.End)) && zip_u32(&out, 0) && zip_u16(&out, count + 1) && zip_u16(&out, count + 1)
+        && zip_u32(&out, convert(u32, size)) && zip_u32(&out, convert(u32, start)) && zip_u16(&out, 0);
+    if !good { return false; }
+    bytes_dispose(archive);
+    *archive = out;
+    out = default;
+    return true;
+}
+
+// Reads the whole archive and collects every version.txt in it, so two of them give a wrong text.
+fn read_version(archive: ByteBuffer*, zip: bool, version: ByteBuffer*): FormatError {
+    var look: VersionLook = {version: version, ..default};
+    var visitor: ArchiveVisitor = {context: &look, entry: version_entry, data: version_data};
+    if !zip {
+        var input = byte_input(archive.data, archive.length);
+        var tar: TarReader = {visitor: visitor, ..default}; defer tar.dispose();
+        try gzip_decode(&input, tar.sink());
+        return tar.finish();
+    }
+    var storage: ByteStorage = {context: archive, size: convert(u64, archive.length), read: version_load};
+    var reader: ZipReader = default; defer reader.dispose();
+    try reader.open(&storage);
+    while reader.left != 0 {
+        try reader.next();
+        try version_entry(&look, &reader.entry);
+        try reader.read({context: &look, write: version_data});
+    }
+    return FormatError.None;
+}
+struct VersionLook { version: ByteBuffer*; here: bool; }
+fn version_entry(context: void*, entry: ArchiveEntry*): FormatError {
+    bits(VersionLook*, context).here = span_equal(entry.path, version_path());
+    return FormatError.None;
+}
+fn version_data(context: void*, data: u8*, length: usize): FormatError {
+    var look = bits(VersionLook*, context);
+    return !look.here || bytes_append(look.version, data, length) ? FormatError.None : FormatError.OutOfMemory;
+}
+fn version_load(context: void*, at: u64, out: u8*, count: usize): FormatError {
+    copy(out, bits(ByteBuffer*, context).data + convert(usize, at), count);
+    return FormatError.None;
+}

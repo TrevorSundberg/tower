@@ -1,0 +1,656 @@
+import tower;
+import publisher as way;
+import release_version as archives;
+import version as versions;
+import .scaffolding.check.git;
+import library.archive_entry;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.computer;
+import library.file_system;
+import library.file_tree;
+import library.gzip;
+import library.libc;
+import library.process_environment;
+import library.program;
+import library.tar_write;
+import library.text_builder;
+import library.vector;
+import library.zip_archive;
+
+// Tests the publisher. This program plays GitHub and Jenkins, so nothing leaves this computer. Git
+// is the real one, with a project of its own, but it answers each question only once: after that
+// this program repeats the answer. So it can also interrupt a publication at every single command.
+
+var test: Test = default;
+struct Test {
+    name: u8*;
+    count: usize;
+    folder: u8*;                // that of the case
+    said: TextBuilder;          // by the publisher
+    environment: Environment;   // for Git
+    answers: vector(Answer);    // of Git
+    archives: vector(Asset);    // those of Jenkins
+    real: bool;                 // Git also answers which tags there are
+    base: u8*; next: u8*; wrong: u8*; side: u8*;   // commits
+}
+struct Answer { command: u8*; text: u8*; good: bool; }
+
+struct Asset { id: i32; name: u8*; data: ByteSpan; state: u8*; by: i32; }
+struct Release { id: i32; tag: u8*; commit: u8*; notes: u8*; draft: bool; moment: i32; by: i32; assets: vector(Asset); }
+struct World {
+    releases: vector(Release);   // the oldest first
+    user: i32;                   // whose login it is
+    quiet: i32;                  // so often the list does not show the newest release
+    digest: u8*;                 // what GitHub says about a file that it did not take as it is
+    late: u8*;                   // the same, but only from when the release is published
+    loses: u8*;                  // a file that it does not keep, but it says nothing
+    older: bool;                 // it does not show a published release as the newest one
+    moment: i32;                 // how many were published. The last one is the newest
+    taken: u8*;                  // a tag that somebody has made without a release
+    other: i32;                  // before this command somebody else publishes a release, or
+    other_tag: bool;             // only makes the tag
+    made: i32;                   // the command that has made our draft
+    done: i32;                   // and the one that has published it
+    looks: u64;                  // a bit for each command that asks GitHub
+    changes: u64;                // and for each that changes something there
+    newest: i32;                 // build of Jenkins
+    build: u8*;                  // what Jenkins says about build 42
+    later: u8*;                  // and about build 43
+    sums: u8*;                   // of its files
+    commands: i32;               // since the publisher was started
+    fails: i32;                  // the one that doesn't work. -1: the upload
+    how: Failure;
+    half: bool;                  // this upload breaks in the middle
+    uploads: bool;               // what has failed was the upload
+    changed: i32;                // commands that changed something at GitHub
+}
+enum Failure: i32 { Before, After, Half }   // it did nothing, everything, or a part
+var world: World = default;
+
+fn fail(what: u8*): void {
+    var line: TextBuilder = default;
+    line.text("FAILED ").text(test.name).text(": ").text(what).text("\nThe publisher said:\n").text(test.said.span());
+    program_print(line.c_text());
+    program_exit(1);
+}
+fn fact(good: bool, what: u8*): void { if !good { fail(what); } }
+fn same(left: ByteSpan, right: ByteSpan, what: u8*): void {
+    if span_equal(left, right) { return; }
+    var line: TextBuilder = default;
+    line.text(what).text("\nis       ").text(left).text("\nit should ").text(right);
+    fail(line.c_text());
+}
+fn join(folder: u8*, name: u8*): u8* { return way.joined(way.joined(folder, "/"), name); }
+fn read_text(name: u8*): u8* {
+    var text: ByteBuffer = default;
+    return file_read_all(join(test.folder, name), 1 << 30, &text) == 0 ? text.data : "";
+}
+fn write_text(name: u8*, text: ByteSpan): void { fact(file_write_atomic(join(test.folder, name), text.data, text.length) == 0, "a file can't be written"); }
+
+// ---- the programs that the publisher starts
+
+fn play(git: Git*): bool {
+    var line: TextBuilder = default; defer line.dispose();
+    foreach (var word in &git.next) { line.text(word).text(" "); }
+    world.commands++;
+    if world.commands == world.other {
+        if world.other_tag { world.taken = "v0.2.1"; }
+        else { add_asset(add_release("v0.3.0", test.wrong, "", false, 1), "releases.txt", list_after("43", "v0.3.0", test.wrong), "uploaded"); }
+    }
+    var github = git.program == "gh" || word(git, 3) == "ls-remote"; var changed = world.changed;
+    var fails = world.fails < 0 ? word(git, 2) == "upload" : world.commands == world.fails;
+    world.half = fails && world.how == Failure.Half;
+    git.said.length = 0; git.errors.length = 0;
+    var good = false;
+    if !fails || world.how != Failure.Before {
+        var words = way.kept(line.span());
+        good = git.program == "git" ? play_git(git, words) : git.program == "gh" ? play_github(git, words) : git.program == "kinmen-team" && play_jenkins(git, words);
+    }
+    if github && world.commands < 64 { world.looks |= convert(u64, 1) << convert(u64, world.commands); }
+    if world.changed != changed && world.commands < 64 { world.changes |= convert(u64, 1) << convert(u64, world.commands); }
+    if fails { good = false; git.said.length = 0; say(&git.errors, "the connection is gone\n"); world.uploads = word(git, 2) == "upload"; }
+    git_forget(git);
+    git.status = good ? 0 : 1;
+    return good;
+}
+fn say(out: ByteBuffer*, text: ByteSpan): void { fact(bytes_append(out, text.data, text.length), "no memory"); }
+
+fn play_git(git: Git*, command: u8*): bool {
+    var tags = span_contains(command, " ls-remote ");
+    if tags && !test.real {
+        var name = last_word(git);
+        if world.taken != null && span_ends_with(name, world.taken) { say(&git.said, way.joined(way.joined(test.side, "\t"), way.joined(name, "\n"))); return true; }
+        foreach (var &release in &world.releases) {
+            if !release.draft && span_ends_with(name, join("", release.tag)) { say(&git.said, way.joined(way.joined(release.commit, "\t"), way.joined(name, "\n"))); }
+        }
+        return true;
+    }
+    if !tags {
+        foreach (var &answer in &test.answers) {
+            if span_equal(answer.command, command) { say(&git.said, answer.text); return answer.good; }
+        }
+    }
+    git.environment = test.environment.list();
+    var good = git.run();
+    if !tags { fact(vector_push(&test.answers, {command: command, text: way.kept(git.text()), good: good}), "no memory"); }
+    return good;
+}
+fn last_word(git: Git*): u8* { return git.next.data[git.next.length - 1]; }
+fn word(git: Git*, at: usize): u8* { return at < git.next.length ? git.next.data[at] : ""; }
+
+fn play_jenkins(git: Git*, command: u8*): bool {
+    var files = "kinmen-team jenkins-admin /job/tower/42/artifact/some/folder/";
+    if text_starts_with(command, files) || (world.later != null && text_starts_with(command, "kinmen-team jenkins-admin /job/tower/43/artifact/some/folder/")) {
+        var name = last_word(git) + (text_length(files) - text_length("kinmen-team jenkins-admin "));
+        say(&git.said, name == "SHA256SUMS" ? world.sums : built(name));
+        return true;
+    }
+    var out: TextBuilder = default; defer out.dispose();
+    if world.newest < 43 && span_contains(command, "/job/tower/43/") { say(&git.errors, "HTTP 404\n"); return false; }
+    if command == "kinmen-team jenkins /job/tower/api/json?tree=lastBuild[number] " { out.format("{\"lastBuild\":{\"number\":{}}}").value(world.newest); }
+    else if text_starts_with(command, "kinmen-team jenkins /job/tower/42/api/json?tree=number,result,building,") { out.text(world.build); }
+    else if text_starts_with(command, "kinmen-team jenkins /job/tower/43/api/json?tree=number,result,building,") { out.text(world.later == null ? "{\"actions\":[{}],\"artifacts\":[],\"building\":true,\"number\":43,\"result\":null}" : world.later); }
+    else { fail(way.joined("Jenkins was asked ", command)); }
+    say(&git.said, out.span());
+    return true;
+}
+
+fn play_github(git: Git*, command: u8*): bool {
+    var out: TextBuilder = default; defer out.dispose();
+    var tag = word(git, 3);
+    if text_starts_with(command, "gh api ") {
+        var project = "repos/TrevorSundberg/tower/";
+        if command == "gh api user " { out.format("{\"login\":\"x\",\"id\":{}}").value(world.user); say(&git.said, out.span()); return true; }
+        fact(text_starts_with(word(git, 2), project), way.joined("GitHub was asked ", command));
+        return play_api(git, word(git, 2) + text_length(project), &git.said);
+    }
+    fact(word(git, 4) == "-R" && word(git, 5) == "TrevorSundberg/tower", "not the project");
+    var found = find_release(tag);
+    if word(git, 2) == "download" {
+        fact(word(git, 6) == "-O" && word(git, 7) == "-" && word(git, 8) == "-p", "another download");
+        if found == null { say(&git.errors, "release not found\n"); return false; }
+        foreach (var &asset in &found.assets) { if span_equal(asset.name, word(git, 9)) { say(&git.said, asset.data); return true; } }
+        say(&git.errors, "no assets match the file pattern\n");
+        return false;
+    }
+    world.changed++;
+    if word(git, 2) == "create" {
+        fact(found == null && word(git, 6) == "--draft" && word(git, 7) == "--target" && word(git, 9) == "--title" && span_equal(word(git, 10), way.joined("Tower ", tag)) && word(git, 11) == "--notes-file", "another new release");
+        var notes: ByteBuffer = default;
+        fact(file_read_all(word(git, 12), 1 << 20, &notes) == 0, "no notes");
+        world.made = world.commands;
+        add_release(tag, word(git, 8), notes.data, true, world.user);
+        world.quiet = 2;
+        return true;
+    }
+    fact(word(git, 2) == "upload" && found != null && found.draft, "another command for releases");
+    for (var i: usize = 6; i < git.next.length; i++) {
+        var data: ByteBuffer = default; var path = word(git, i); var name = path;
+        for (var p = path; *p != 0; p++) { if *p == b'/' { name = p + 1; } }
+        fact(file_read_all(path, 1 << 30, &data) == 0, "no such file");
+        foreach (var &asset in &found.assets) { fact(!span_equal(asset.name, name), "this name is taken"); }
+        if world.loses != null && span_equal(name, world.loses) { continue; }
+        var half = world.half && i == 9;
+        add_asset(found, way.kept(name), {data: data.data, length: half ? 0 : data.length}, half ? "starter" : "uploaded");
+        if half { return false; }
+    }
+    return true;
+}
+fn play_api(git: Git*, path: u8*, said: ByteBuffer*): bool {
+    var out: TextBuilder = default; defer out.dispose();
+    var found: Release* = null;
+    if path == "releases?per_page=100" {
+        out.text("[");
+        for (var i = world.releases.length; i > 0; i--) {
+            if i == world.releases.length && world.quiet > 0 { world.quiet--; continue; }
+            if out.span().length > 1 { out.text(","); }
+            write_release(&out, &world.releases.data[i - 1]);
+        }
+        say(said, out.text("]").span());
+        return true;
+    }
+    if path == "releases/latest" { foreach (var &release in &world.releases) { if !release.draft && (found == null || release.moment > found.moment) { found = release; } } }
+    if text_starts_with(path, "commits/") || text_starts_with(path, "releases/tags/") {
+        found = find_release(path + text_length(text_starts_with(path, "commits/") ? "commits/" : "releases/tags/"));
+        if found != null && found.draft { found = null; }
+        if found != null && text_starts_with(path, "commits/") { say(said, out.format("{\"sha\":\"{}\"}").text(found.commit).span()); return true; }
+    }
+    foreach (var &release in &world.releases) {
+        var number: TextBuilder = default; defer number.dispose();
+        if span_equal(path, number.text("releases/").value(release.id).span()) { found = release; }
+        for (var i: usize = 0; i < release.assets.length; i++) {
+            number.clear();
+            if !span_equal(path, number.text("releases/assets/").value(release.assets.data[i].id).span()) { continue; }
+            fact(word(git, 3) == "--method" && word(git, 4) == "DELETE" && word(git, 5) == "--silent", "another command for a file");
+            world.changed++;
+            for (var next = i + 1; next < release.assets.length; next++) { release.assets.data[next - 1] = release.assets.data[next]; }
+            release.assets.length--;
+            return true;
+        }
+    }
+    if found == null { say(&git.errors, "gh: Not Found (HTTP 404)\n"); return false; }
+    if git.next.length == 3 { write_release(&out, found); say(said, out.span()); return true; }
+    fact(span_contains(command_of(git), "--method PATCH -F draft=false -f make_latest=true --silent"), "another change of a release");
+    world.changed++;
+    world.done = world.commands;
+    found.draft = false;
+    if world.late != null { world.digest = world.late; }
+    if !world.older { world.moment++; found.moment = world.moment; }
+    if test.real { fact(file_write_atomic(join("cases/project/refs/tags", found.tag), found.commit, 40) == 0, "no tag"); }
+    return true;
+}
+fn command_of(git: Git*): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    foreach (var word in &git.next) { line.text(word).text(" "); }
+    return way.kept(line.span());
+}
+fn write_release(out: TextBuilder*, release: Release*): void {
+    out.format("{\"id\":{},\"tag_name\":\"{}\",\"target_commitish\":\"{}\",\"draft\":{},\"author\":{\"id\":{}},\"assets\":[").value(release.id).text(release.tag).text(release.commit)
+        .value(release.draft).value(release.by);
+    var first = true;
+    foreach (var &asset in &release.assets) {
+        if !first { out.text(","); }
+        first = false;
+        out.format("{\"id\":{},\"name\":\"{}\",\"state\":\"{}\",\"size\":{},\"digest\":\"sha256:{}\",\"uploader\":{\"id\":{}}}").value(asset.id).text(asset.name).text(asset.state)
+            .value(asset.data.length).text(world.digest == null || asset.name != "install.sh" ? way.digest_of(asset.data) : world.digest).value(asset.by);
+    }
+    out.text("],\"body\":\"");
+    for (var p = release.notes; *p != 0; p++) {
+        if *p == b'\n' { out.text("\\n"); } else { out.byte(*p); }
+    }
+    out.text("\"}");
+}
+fn find_release(tag: u8*): Release* {
+    foreach (var &release in &world.releases) { if span_equal(release.tag, tag) { return release; } }
+    return null;
+}
+fn add_release(tag: u8*, commit: u8*, notes: u8*, draft: bool, by: i32): Release* {
+    fact(vector_push(&world.releases, {id: 700 + convert(i32, world.releases.length), tag: way.kept(tag), commit: way.kept(commit), notes: notes, draft: draft, by: by, moment: draft ? 0 : world.moment + 1, ..default}), "no memory");
+    if !draft { world.moment++; }
+    return &world.releases.data[world.releases.length - 1];
+}
+var next_id: i32 = 9000;
+fn add_asset(release: Release*, name: u8*, data: ByteSpan, state: u8*): void {
+    next_id++;
+    fact(vector_push(&release.assets, {id: next_id, name: name, data: data, state: state, by: world.user}), "no memory");
+}
+
+// ---- what there is before
+
+// An archive as Jenkins has it.
+fn built(name: u8*): ByteSpan {
+    foreach (var &one in &test.archives) { if span_equal(one.name, name) { return one.data; } }
+    fact(vector_push(&test.archives, {name: way.kept(name), data: build_archive(name), ..default}), "no memory");
+    return test.archives.data[test.archives.length - 1].data;
+}
+fn build_archive(name: u8*): ByteSpan {
+    var archive: ByteBuffer = default; var out: ByteBuffer = default; defer bytes_dispose(&archive);
+    var program = way.joined("a program of ", name);
+    if path_ends_with(name, ".zip") {
+        var files: ZipEntry[2] = default;
+        files[0] = {name: "tower/tower.exe", name_length: 15, content: program, length: text_length(program), dos_date: 33, ..default};
+        files[1] = {name: "tower/lib/a", name_length: 11, content: "a", length: 1, dos_date: 33, ..default};
+        fact(zip32_write(&files[0], 2, 1 << 20, &out) == ZipResult.Ok, "no zip");
+        return {data: out.data, length: out.length};
+    }
+    fact(tar_add(&archive, {path: "tower", kind: ArchiveKind.Folder, ..default}, null) && tar_add(&archive, {path: "tower/lib", kind: ArchiveKind.Folder, ..default}, null)
+        && tar_add(&archive, {path: "tower/tower", size: convert(u64, text_length(program)), executable: true, ..default}, program)
+        && tar_end(&archive) && gzip_best(archive.data, archive.length, &out), "no tar");
+    return {data: out.data, length: out.length};
+}
+// What Jenkins says about a build.
+fn build_text(number: i32, revision: u8*, result: u8*, files: u8*): u8* {
+    var out: TextBuilder = default;
+    out.format("{\"actions\":[{},{\"parameters\":[{\"name\":\"REVISION\",\"value\":\"{}\"}]}],\"artifacts\":[").text("{}").text(revision);
+    var names = span_split(files, " "); var first = true;
+    foreach (var &name in &names) {
+        out.format("{}{\"fileName\":\"{}\",\"relativePath\":\"some/folder/{}\"}").text(first ? "" : ",").text(name).text(name);
+        first = false;
+    }
+    return out.format("],\"building\":false,\"number\":{},\"result\":\"{}\"}").value(number).text(result).c_text();
+}
+fn jenkins_files(): u8* { return "SHA256SUMS tower-linux-x64.tar.gz tower-linux-arm64.tar.gz tower-macos-x64.tar.gz tower-macos-arm64.tar.gz tower-windows-x64.zip"; }
+
+// A release of build 41, and a good build 42 after it.
+fn begin(name: u8*): void {
+    test.name = name;
+    test.count++;
+    var folder: TextBuilder = default;
+    test.folder = folder.text("cases/").value(test.count).c_text();
+    fact(directory_create(test.folder) == 0, "no folder");
+    test.said.clear();
+    world = {user: 5, newest: 43, build: build_text(42, test.next, "SUCCESS", jenkins_files()), ..default};
+    var sums: TextBuilder = default;
+    var names = span_split(jenkins_files(), " ");
+    foreach (var &file in &names) { if way.is_archive(file) { sums.text(way.digest_of(built(way.kept(file)))).text("  ").text(file).text("\n"); } }
+    world.sums = way.kept(sums.span());
+    var old = add_release("v0.2.0", test.base, "", false, 1);
+    var index: TextBuilder = default;
+    index.format("v0.1.0 {}\n#jenkins 41 v0.2.0 {}\nv0.2.0 {}\n").text(test.side).text(test.base).text(test.base);
+    var record = way.joined(way.joined("v0.2.0 ", test.base), "\n");
+    add_asset(old, "releases.txt", index.span(), "uploaded");
+    add_asset(old, "release.txt", record, "uploaded");
+    sums.clear();
+    sums.text(way.digest_of(index.span())).text("  releases.txt\n").text(way.digest_of(record)).text("  release.txt\n");
+    add_asset(old, "SHA256SUMS", sums.span(), "uploaded");
+    write_text("cursor", "41\n");
+}
+fn end(): void { fact(tree_remove(test.folder) == 0, "its folder stays"); }
+
+// Starts the publisher like its owner. Returns its exit status.
+fn run(first: u8*, second: u8*, third: u8*): i32 {
+    var words: vector(u8*) = default; defer vector_dispose(&words);
+    fact(vector_push(&words, first) && (second == null || vector_push(&words, second)) && (third == null || vector_push(&words, third)), "no memory");
+    world.commands = 0;
+    world.quiet = 0;   // the last start was a minute ago
+    test.said.clear();
+    var p: way.Publisher = {run: play, folder: test.folder, log: &test.said, pause: 1, ..default};
+    return way.publisher(&p, &words);
+}
+fn poll(): i32 { return run("--poll", "cases/clone", null); }
+fn says(text: u8*): void { fact(span_contains(test.said.span(), text), way.joined("it does not say: ", text)); }
+
+// ---- what has to be there afterwards
+
+fn expected_index(): u8* {
+    var index: TextBuilder = default;
+    return index.format("v0.1.0 {}\n#jenkins 41 v0.2.0 {}\nv0.2.0 {}\n#jenkins 42 v0.2.1 {}\nv0.2.1 {}\n").text(test.side).text(test.base).text(test.base).text(test.next).text(test.next).c_text();
+}
+// Everything about a complete release of build 42, once.
+fn published(): void {
+    same(read_text("cursor"), "42\n", "The cursor");
+    fact(!directory_exists(join(test.folder, "working")), "the folder working is still there");
+    fact(world.releases.length == 2, "there are more releases");
+    var release = &world.releases.data[1];
+    fact(!release.draft && span_equal(release.tag, "v0.2.1") && span_equal(release.commit, test.next), "another release");
+    fact(span_starts_with(release.notes, "Tower compiler from Jenkins build 42 at `") && span_contains(release.notes, "compare/v0.2.0...v0.2.1)"), "other notes");
+    var version = way.joined(way.joined("Tower v0.2.1 (", test.next), ")\n");
+    var sums: TextBuilder = default; defer sums.dispose(); var list: ByteSpan = default;
+    var names = span_split(way.release_files(), " "); var count: usize = 0;
+    foreach (var &name in &names) {
+        var file: ByteSpan = default;
+        foreach (var &asset in &release.assets) { if span_equal(asset.name, name) { file = asset.data; count++; } }
+        if span_equal(name, "SHA256SUMS") { list = file; continue; }
+        sums.text(way.digest_of(file)).text("  ").text(name).text("\n");
+        if span_equal(name, "install.sh") { same(file, "sh 2\n", "install.sh"); }
+        if span_equal(name, "install.ps1") { same(file, "ps1 2\r\n", "install.ps1"); }
+        if span_equal(name, "release.txt") { same(file, way.joined(way.joined("v0.2.1 ", test.next), "\n"), "release.txt"); }
+        if span_equal(name, "releases.txt") { same(file, expected_index(), "releases.txt"); }
+        if way.is_archive(name) { has_version(way.kept(name), file, version); }
+    }
+    fact(count == 10 && release.assets.length == 10, "not ten files");
+    same(list, sums.span(), "SHA256SUMS");
+    same(read_text("42/SHA256SUMS"), list, "The receipt");
+    same(read_text("42/built"), world.sums, "The digests from Jenkins");
+}
+// The archive of Jenkins is still in it, and the version is one more file.
+fn has_version(name: u8*, file: ByteSpan, version: u8*): void {
+    var before = built(name);
+    if path_ends_with(name, ".zip") {
+        fact(span_starts_with(file, span_slice(before, 0, 60)) && span_contains(file, way.joined("tower/lib/version.txt", version)), "the version is not in the zip");
+    } else { fact(span_ends_with(file, before) && file.length > before.length, "the archive of Jenkins has changed"); }
+    var found: ByteBuffer = default; defer bytes_dispose(&found);
+    var copy: ByteBuffer = {data: file.data, length: file.length, ..default};
+    fact(convert(i32, archives.read_version(&copy, path_ends_with(name, ".zip"), &found)) == 0, "the archive can't be read");
+    same({data: found.data, length: found.length}, version, "version.txt");
+}
+// The programs that people use to unpack them find the version, too, and have nothing to say about it.
+fn unpack_here(): void {
+    var computer: Computer = default;
+    computer_look(&computer);
+    var windows = computer.system == ComputerSystem.Windows;
+    foreach (var &asset in &world.releases.data[1].assets) {
+        var zip = path_ends_with(asset.name, ".zip");
+        if !way.is_archive(asset.name) || (zip && computer.system == ComputerSystem.Linux) { continue; }
+        write_text("archive", asset.data);
+        var git: Git = {program: windows ? join(getenv_or("SystemRoot", "C:/Windows"), "System32/tar.exe") : "tar", ..default};
+        fact(git_open(&git, test.folder), "no folder");
+        fact(git.words("-xvf").word(join(test.folder, "archive")).words("-C").word(test.folder).run(), "tar does not unpack it");
+        var lines: usize = 0;
+        for (var i: usize = 0 .. git.said.length) { if git.said.data[i] == b'\n' { lines++; } }
+        for (var i: usize = 0 .. git.errors.length) { if git.errors.data[i] == b'\n' { lines++; } }
+        fact(lines == (zip ? 3 : 4), "tar says something else");
+        git_close(&git);
+        same(read_text("tower/lib/version.txt"), way.joined(way.joined("Tower v0.2.1 (", test.next), ")\n"), "version.txt");
+        same(read_text(zip ? "tower/tower.exe" : "tower/tower"), way.joined("a program of ", asset.name), "The program");
+        fact(tree_remove(join(test.folder, "tower")) == 0, "it stays");
+    }
+}
+// Nothing has happened at GitHub, and the next start begins with the same build.
+fn refused(words: u8*): void {
+    var status = poll();
+    fact(status == 1, "it did not stop");
+    says(words);
+    fact(world.releases.data[world.releases.length - 1].draft || world.releases.length == 1, "it published something");
+    same(read_text("cursor"), "41\n", "The cursor");
+}
+
+// ---- the cases
+
+fn publishes(): void {
+    begin("a good build");
+    test.real = true;
+    fact(poll() == 0, "it should publish this");
+    test.real = false;
+    says("v0.2.1 is published from build 42");
+    published();
+    unpack_here();
+    // The next build still runs, and then there is none.
+    fact(poll() == 0 && test.said.span().length == 0, "build 43 still runs");
+    world.newest = 42;
+    fact(poll() == 0 && test.said.span().length == 0, "there is no build 43");
+    fact(run("--verify", test.next, null) == 0, "it is there");
+    says("v0.2.1 is published and complete");
+    fact(run("--verify", test.wrong, null) == 1, "it is not there");
+    says("There is no release of this commit");
+    world.digest = way.digest_of("x");
+    fact(run("--verify", test.next, null) == 1, "a file has changed");
+    says("GitHub has another file with the name install.sh");
+    end();
+}
+// After every interruption the next start ends with the same release.
+fn goes_on(): void {
+    begin("a count");
+    fact(poll() == 0, "it should publish this");
+    var all = world.commands; var changes = world.changes;
+    end();
+    fact(all > 25 && all < 64, "these are not all commands");
+    for (var command = 1 .. all + 1) {
+        var ways: Failure[3] = {Failure.Before, Failure.After, Failure.Half};
+        foreach (var how in &ways) {
+            // A question has no effect, whether its answer arrives or not.
+            if how != Failure.Before && (changes >> convert(u64, command) & 1) == 0 { break; }
+            var name: TextBuilder = default;
+            begin(name.format("interrupted at command {} of {}, way {}").value(command).value(all).value(convert(i32, how)).c_text());
+            world.fails = command;
+            world.how = how;
+            fact(poll() == 1, "it should stop");
+            says("the connection is gone");
+            world.fails = 0;
+            fact(poll() == 0, "it should go on");
+            published();
+            end();
+            test.count--;
+            // Only the upload can be done by half.
+            if how == Failure.After && !world.uploads { break; }
+        }
+    }
+}
+
+// What is wrong with a build, or at GitHub, before anything is made there.
+fn refuses(): void {
+    begin("no cursor"); write_text("cursor", "x\n");
+    fact(poll() == 1, "it did not stop"); says("The file cursor needs the number");
+    fact(run("--poll", null, null) == 1, "it did not stop"); says("Usage:"); end();
+    begin("a build that failed"); world.build = build_text(42, test.next, "FAILURE", "");
+    fact(poll() == 0, "it should go on"); says("Build 42 did not pass, so it gets no release");
+    same(read_text("cursor"), "42\n", "The cursor"); fact(world.changed == 0, "it published something"); end();
+
+    begin("no commit"); world.build = build_text(42, "main", "SUCCESS", jenkins_files()); refused("Jenkins does not say which commit it has built"); end();
+    begin("a missing file"); world.build = build_text(42, test.next, "SUCCESS", "SHA256SUMS tower-linux-x64.tar.gz"); refused("Jenkins has not kept tower-linux-arm64.tar.gz"); end();
+    begin("a damaged file"); world.sums[3] = world.sums[3] == b'0' ? b'1' : b'0'; refused("This file is not the one that Jenkins has built: tower-linux-x64.tar.gz"); end();
+    begin("one more file"); world.sums = way.joined(world.sums, way.joined(way.digest_of(""), "  tower-other.tar.gz\n")); refused("Jenkins has built other files than a release has"); end();
+    begin("a commit beside main"); world.build = build_text(42, test.side, "SUCCESS", jenkins_files()); refused("This commit is not on main"); end();
+    begin("an unknown commit"); world.build = build_text(42, "0123456789012345678901234567890123456789", "SUCCESS", jenkins_files()); refused("This commit is not on main"); end();
+    begin("a wrong VERSION"); world.build = build_text(42, test.wrong, "SUCCESS", jenkins_files()); refused("After v0.2.0 no release can come from distribution/VERSION with v0.5.0"); end();
+    begin("another latest release"); add_release("v0.2.1", test.side, "", false, 1); add_asset(&world.releases.data[1], "releases.txt", world.releases.data[0].assets.data[0].data, "uploaded");
+    fact(poll() == 1, "it did not stop"); says("The list of releases does not fit to this build or to v0.2.1"); end();
+    begin("a release that is not ours"); add_release("nightly", test.side, "", false, 1);
+    fact(poll() == 1, "it did not stop"); says("The newest release on GitHub is not one of Tower: nightly"); end();
+    begin("a later build"); add_release("v0.2.1", test.wrong, "", false, 1);
+    add_asset(&world.releases.data[1], "releases.txt", list_after("43", "v0.2.1", test.wrong), "uploaded");
+    fact(poll() == 1, "it did not stop"); says("There is a release of a later build already"); end();
+    begin("a tag without a release"); world.taken = "v0.2.1"; refused("Somebody has made this tag already: v0.2.1"); end();
+    begin("a foreign draft"); add_release("v0.2.1", test.next, "mine", true, 1); refused("GitHub has another release or draft with the tag v0.2.1"); end();
+    begin("a changed upload"); world.digest = way.digest_of("x"); refused("GitHub has another file with the name install.sh"); end();
+    begin("a lost upload"); world.loses = "release.txt"; refused("GitHub does not have all files of releases/701"); end();
+    begin("a file that changes at the end"); world.late = way.digest_of("x");
+    fact(poll() == 1, "it did not stop"); says("GitHub has another file with the name install.sh"); same(read_text("cursor"), "41\n", "The cursor"); end();
+    begin("not the newest"); world.older = true;
+    fact(poll() == 1, "it did not stop"); says("The newest release on GitHub is not v0.2.1"); same(read_text("cursor"), "41\n", "The cursor"); end();
+}
+// The list of releases with one more.
+fn list_after(build: u8*, tag: u8*, commit: u8*): u8* {
+    var index: TextBuilder = default;
+    return index.text(world.releases.data[0].assets.data[0].data).format("#jenkins {} {} {}\n{} {}\n").text(build).text(tag).text(commit).text(tag).text(commit).c_text();
+}
+// Whatever somebody else publishes meanwhile: if the last look before our own release can see it, ours stays a draft.
+fn meets_others(): void {
+    begin("the command that publishes");
+    fact(poll() == 0, "it should publish this");
+    var ours = world.done; var made = world.made; var looks = world.looks;
+    end();
+    for (var command = 1 .. ours + 1) {
+        // What happens before another command is first seen by the next one that looks.
+        if (looks >> convert(u64, command) & 1) == 0 { continue; }
+        for (var what = 0 .. 2) {
+            var name: TextBuilder = default;
+            begin(name.format("somebody else at command {} of {}, way {}").value(command).value(ours).value(what).c_text());
+            world.other = command;
+            world.other_tag = what == 1;
+            // First it looks for other releases, and then for the tag.
+            var seen = command < ours - (world.other_tag ? 0 : 1);
+            fact(poll() == (seen || world.other_tag ? 1 : 0), "another end");
+            var release = find_release("v0.2.1");
+            fact((release == null || release.draft) == seen, seen ? "it published something" : "it is not published");
+            // Before it makes the draft, it also looks for both, and then for an older draft.
+            fact(release == null || command >= made - (world.other_tag ? 1 : 2), "it made a draft");
+            same(read_text("cursor"), seen || world.other_tag ? "41\n" : "42\n", "The cursor");
+            end();
+            test.count--;
+        }
+    }
+}
+// What changes between an interrupted upload and the next start.
+fn refuses_later(): void {
+    interrupted("a changed file"); write_text("working/out/install.sh", "x"); refused("This file has changed since it was made: install.sh"); end();
+    interrupted("another release meanwhile");
+    add_release("v0.2.1", test.wrong, "", false, 1);
+    world.releases.data[1] = world.releases.data[2]; world.releases.length--;
+    add_asset(&world.releases.data[1], "releases.txt", list_after("42", "v0.2.1", test.wrong), "uploaded");
+    fact(poll() == 1, "it did not stop"); says("GitHub's list of releases has changed"); end();
+    interrupted("a file that does not belong here"); add_asset(&world.releases.data[1], "x", "x", "uploaded"); refused("The draft has a file that does not belong to it: x"); end();
+    interrupted("another login"); world.user = 6; refused("Somebody else has made the draft of v0.2.1"); end();
+    interrupted("somebody else's file"); world.releases.data[1].assets.data[3].by = 6; refused("The draft has a broken file from somebody else"); end();
+    interrupted("an unfinished upload");
+    fact(run("--rehearse", "cases/clone", "42") == 1, "it did not stop"); says("An upload is not finished here"); end();
+    interrupted("another cursor"); write_text("cursor", "39\n");
+    fact(poll() == 1, "it did not stop"); says("cursor and working/prepared are from other builds: 42"); end();
+}
+// An upload that stopped in the middle, with a broken file.
+fn interrupted(name: u8*): void {
+    begin(name);
+    world.fails = -1;
+    world.how = Failure.Half;
+    fact(poll() == 1, "it should stop");
+    world.fails = 0;
+    fact(world.releases.data[1].assets.length == 4 && world.releases.data[1].assets.data[3].state == "starter", "not in the middle");
+}
+fn rehearses(): void {
+    begin("a rehearsal"); write_text("cursor", "7\n");
+    fact(run("--rehearse", "cases/clone", "42") == 0, "it should do this");
+    says("Nothing is published. The files are in ");
+    fact(world.changed == 0 && world.releases.length == 1, "it published something");
+    same(read_text("working/out/releases.txt"), expected_index(), "releases.txt");
+    same(read_text("cursor"), "7\n", "The cursor");
+    // It can do so again, and a real start does not take its files.
+    fact(run("--rehearse", "cases/clone", "42") == 0, "it should do this again");
+    write_text("cursor", "41\n");
+    fact(poll() == 0, "it should publish this");
+    published();
+    // The same commit built once more gets a new number, but not a second row for the installers.
+    world.later = build_text(43, test.next, "SUCCESS", jenkins_files());
+    fact(poll() == 0, "it should publish this, too");
+    says("v0.2.2 is published from build 43");
+    fact(world.releases.length == 3, "another number of releases");
+    foreach (var &asset in &world.releases.data[2].assets) {
+        if asset.name == "releases.txt" { same(asset.data, way.joined(expected_index(), way.joined(way.joined("#jenkins 43 v0.2.2 ", test.next), "\n")), "releases.txt"); }
+    }
+    end();
+
+    begin("two publishers"); var lock: void* = null;
+    fact(file_lock(join(test.folder, "publisher.lock"), false, &lock) == 0, "no lock");
+    refused("Another publisher works in this folder");
+    file_unlock(lock);
+    end();
+}
+
+// ---- the project
+
+fn make_project(): void {
+    test.name = "the project";
+    fact(tree_remove("cases") == 0 && directory_create("cases") == 0 && test.environment.inherit(), "no folder to work in");
+    var changes: u8*[5] = {"GIT_*", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=cases/none", "GIT_DEFAULT_REF_FORMAT=files", "LC_ALL=C"};
+    foreach (var change in &changes) { fact(test.environment.change(change), "no memory"); }
+    var git: Git = {environment: test.environment.list(), ..default};
+    fact(git_open(&git, "cases"), "no folder");
+    fact(git.words("init -q --template= --bare -b main cases/project").run() && git.words("init -q --template= cases/clone").run(), "no repositories");
+    var data: TextBuilder = default; defer data.dispose();
+    commit(&data, "main", 1, null, "v0.2.0\n", "1");
+    commit(&data, "main", 2, ":1", "v0.2.0\n", "2");
+    commit(&data, "main", 3, ":2", "v0.5.0\n", "3");
+    commit(&data, "side", 4, ":1", "v0.2.0\n", "4");
+    fact(git.words("--git-dir=cases/project fast-import --quiet --export-marks=cases/marks").with_input(data.span()).run(), "no commits");
+    var marks: ByteBuffer = default;
+    fact(file_read_all("cases/marks", 1000, &marks) == 0, "no marks");
+    var lines = span_lines({data: marks.data, length: marks.length});
+    foreach (var &line in &lines) {
+        var id = way.kept(span_slice(line, 3, line.length));
+        if line.data[1] == b'1' { test.base = id; } else if line.data[1] == b'2' { test.next = id; } else if line.data[1] == b'3' { test.wrong = id; } else { test.side = id; }
+    }
+    fact(test.base != null && test.next != null && test.wrong != null && test.side != null && versions.is_revision(test.side), "not four commits");
+    var config: ByteBuffer = default;
+    fact(file_read_all("cases/clone/.git/config", 1 << 20, &config) == 0, "no settings");
+    var text: TextBuilder = default; defer text.dispose();
+    text.text({data: config.data, length: config.length}).text("[core]\n\tautocrlf = true\n[remote \"origin\"]\n\turl = ../project\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n");
+    fact(file_write_atomic("cases/clone/.git/config", text.span().data, text.span().length) == 0, "no settings");
+    fact(directory_create("cases/project/refs/tags") == 0, "no tags");
+    // The clone knows a commit that is not on main.
+    fact(git.words("-C cases/clone fetch -q --no-write-fetch-head origin side").run(), "no commit beside main");
+    git_close(&git);
+}
+fn commit(data: TextBuilder*, branch: u8*, mark: i32, parent: u8*, version: u8*, number: u8*): void {
+    data.format("commit refs/heads/{}\nmark :{}\ncommitter Tester <tester@example.invalid> 1600000000 +0000\ndata 1\nx\n").text(branch).value(mark);
+    if parent != null { data.format("from {}\n").text(parent); }
+    file(data, "VERSION", version);
+    file(data, "install.sh", way.joined(way.joined("sh ", number), "\n"));
+    file(data, "install.ps1", way.joined(way.joined("ps1 ", number), "\r\n"));
+}
+fn file(data: TextBuilder*, name: u8*, text: u8*): void { data.format("M 100644 inline distribution/{}\ndata {}\n{}\n").text(name).value(text_length(text)).text(text); }
+
+fn test_main(): i32 {
+    make_project();
+    publishes();
+    goes_on();
+    refuses();
+    refuses_later();
+    meets_others();
+    rehearses();
+    fact(tree_remove("cases") == 0, "the folder of all cases stays");
+    var line: TextBuilder = default;
+    program_print(line.value(test.count).text(" cases passed").c_text());
+    return 0;
+}
+program_exit(test_main());

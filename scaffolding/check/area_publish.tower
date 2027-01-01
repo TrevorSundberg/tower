@@ -1,0 +1,12 @@
+import tower;
+import build;
+import steps;
+
+// The program that publishes releases.
+fn area_publish(check: Check*): void {
+    tool(check, "publish/publisher", "../distribution/publisher_main.tower");
+    step(check, {name: "publish/command line", run: "{build}/publish/publisher{exe} --poll", status: 1, shows: "Usage: publisher --poll CLONE", ..default});
+    tool(check, "publish/test", "../distribution/publisher_test.tower");
+    step(check, {name: "publish/cases", run: "{build}/publish/test{exe}", reads: "{git}/git{exe}",
+        with: check.system == CheckSystem.Windows ? "PATH={git}" : null, shows: "30 cases passed", ..default});
+}

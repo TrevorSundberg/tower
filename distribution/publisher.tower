@@ -1,0 +1,523 @@
+import tower;
+import .scaffolding.check.git;
+import release_rules;
+import release_version;
+import version;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.clock;
+import library.file_system;
+import library.file_tree;
+import library.json;
+import library.json_types;
+import library.program_types;
+import library.sha256;
+import library.text_builder;
+import library.threads;
+import library.vector;
+
+// Publishes what Jenkins has built and tested: each build of main that has passed becomes a release
+// on GitHub. It runs on the one computer that may do that (distribution/README.md):
+//
+//     publisher --poll CLONE                 the build after the last one, if it has ended
+//     publisher --rehearse CLONE NUMBER      puts the files of a build together, but publishes nothing
+//     publisher --verify COMMIT              compares the published files of a commit with their digests
+//
+// The current folder belongs to it:
+//
+//     cursor      the number of the last build that is done
+//     working/    the build after that one. When it has a file "prepared", the files in out/ are
+//                 complete. They stay so until all of them are published, however many starts that takes
+//     NUMBER/     what was published for a build
+//
+// It starts "gh" for GitHub, "kinmen-team" for Jenkins, and Git. It stops at the first thing that is
+// not as it should be, and says what that is. The cursor stays then, so the next start tries again.
+
+struct Publisher {
+    run: function(bool, Git*);   // starts a program: Git_run, or what the tests have in place of the network
+    pause: u64;                  // nanoseconds before it looks again whether GitHub shows a new draft
+    log: TextBuilder*;           // gets what it says. Null prints that
+    folder: u8*;                 // the one that belongs to it
+    git: Git;                    // starts all three programs
+    clone: u8*;                  // has the files that a release takes from Git
+    live: bool;                  // publishes
+    build: i32;
+    job: JsonValue;              // what Jenkins says about the build
+    revision: u8*;               // its commit
+    latest: u8*;                 // the newest release on GitHub
+    index: u8*;                  // and its list of all releases
+}
+// The files of a release. The first five come from Jenkins, and SHA256SUMS lists all others.
+fn release_files(): u8* {
+    return "tower-linux-x64.tar.gz tower-linux-arm64.tar.gz tower-macos-x64.tar.gz tower-macos-arm64.tar.gz tower-windows-x64.zip install.sh install.ps1 release.txt releases.txt SHA256SUMS";
+}
+fn is_archive(name: ByteSpan): bool { return span_starts_with(name, "tower-"); }
+
+fn publisher(p: Publisher*, words: vector(u8*)*): i32 {
+    if !git_open(&p.git, p.folder) { say(p, "Can't write into this folder"); return 1; }
+    defer git_close(&p.git);
+    var word = words.length == 0 ? "" : words.data[0];
+    if word == "--verify" && words.length == 2 && is_revision(words.data[1]) { return verify_commit(p, words.data[1]) ? 0 : 1; }
+    p.live = word == "--poll" && words.length == 2;
+    if !p.live && !(word == "--rehearse" && words.length == 3) {
+        say(p, "Usage: publisher --poll CLONE, publisher --rehearse CLONE NUMBER, publisher --verify COMMIT");
+        return 1;
+    }
+    p.clone = words.data[1];
+    if !p.live { p.build = build_number(words.data[2]); }
+    var lock: void* = null;
+    if file_lock(at(p, "publisher.lock"), false, &lock) != 0 { say(p, "Another publisher works in this folder"); return 1; }
+    defer file_unlock(lock);
+    return next_build(p) ? 0 : 1;
+}
+
+// ---- small things
+
+// Copies that live until the program ends.
+fn kept(text: ByteSpan): u8* {
+    var copy = text_copy(text);
+    if copy == null { trap("No memory left", 0); }
+    return copy;
+}
+fn joined(first: ByteSpan, second: ByteSpan): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    return kept(line.text(first).text(second).span());
+}
+fn at(p: Publisher*, name: u8*): u8* { return joined(joined(p.folder, "/"), name); }
+fn say(p: Publisher*, text: u8*): void {
+    if p.log == null { program_print(text); return; }
+    p.log.text(text).text("\n");
+}
+// Says why it stops. Always false.
+fn no(p: Publisher*, what: ByteSpan, detail: ByteSpan): bool {
+    say(p, joined(what, detail));
+    return false;
+}
+// Zero for anything else than the number of a build.
+fn build_number(text: u8*): i32 {
+    var number: i32 = 0;
+    return version_field(&text, 0, &number) ? number : 0;
+}
+fn number_text(number: i32): u8* {
+    var text: TextBuilder = default; defer text.dispose();
+    return kept(text.value(number).span());
+}
+// Null if there is no such file.
+fn read(p: Publisher*, name: u8*): u8* {
+    var text: ByteBuffer = default;
+    return file_read_all(at(p, name), 1 << 30, &text) == 0 ? text.data : null;
+}
+fn write(p: Publisher*, name: u8*, text: ByteSpan): bool {
+    var error = file_write_atomic(at(p, name), text.data, text.length);
+    return error == 0 || no(p, joined("Can't write ", joined(name, ": ")), file_error_text(error));
+}
+// A file with one line.
+fn read_line(p: Publisher*, name: u8*): u8* {
+    var text = read(p, name);
+    return text == null ? null : kept(only_line(text));
+}
+fn only_line(text: ByteSpan): ByteSpan {
+    if span_ends_with(text, "\n") { text.length--; }
+    return text;
+}
+
+fn digest_of(text: ByteSpan): u8* {
+    var state: Sha256 = default; var hex: u8[65] = default;
+    sha256_init(&state);
+    sha256_update(&state, text.data, text.length);
+    var digest = sha256_finish(&state);
+    sha256_hex(&digest, &hex[0]);
+    return kept(&hex[0]);
+}
+// The digest of a file in a list as sha256sum writes it. Null unless the list has the file once.
+fn listed(sums: ByteSpan, name: ByteSpan): u8* {
+    var found: u8* = null;
+    var lines = span_lines(sums);
+    foreach (var &line in &lines) {
+        if line.length < 66 || !span_equal(span_slice(line, 64, 66), "  ") || !span_equal(span_slice(line, 66, line.length), name) { continue; }
+        if found != null { return null; }
+        found = kept(span_slice(line, 0, 64));
+    }
+    return found;
+}
+fn count_lines(text: ByteSpan): usize {
+    var count: usize = 0;
+    var lines = span_lines(text);
+    foreach (var &line in &lines) { count++; }
+    return count;
+}
+
+// ---- other programs
+
+fn start(p: Publisher*, program: u8*, words: u8*): Git* {
+    p.git.program = program;
+    return p.git.words(words);
+}
+// Runs what was started. What it printed is in p.git.text().
+fn works(p: Publisher*): bool {
+    var line: TextBuilder = default; defer line.dispose();
+    foreach (var word in &p.git.next) { line.text(line.span().length == 0 ? "" : " ").text(word); }
+    if p.run(&p.git) { return true; }
+    line.text(p.git.status == 127 ? " could not be started" : " failed: ").text({data: p.git.errors.data, length: p.git.errors.length});
+    return no(p, only_line(line.span()), "");
+}
+fn answer(p: Publisher*, out: JsonValue*): bool {
+    if !works(p) { return false; }
+    var text = p.git.text();
+    var document = alloc(JsonDocument, 1);
+    if document == null { trap("No memory left", 0); }
+    *document = default;
+    if !json_read(document, kept(text), text.length) { return no(p, "This is no JSON: ", text); }
+    *out = json_root(document);
+    return true;
+}
+// A text or a number in it. Empty for anything else.
+fn word_in(object: JsonValue, name: u8*): ByteSpan {
+    var value = json_member(object, name);
+    if json_kind(value) != JsonKind.String && json_kind(value) != JsonKind.Number { return default; }
+    var text = json_text(value);
+    return {data: text.data, length: text.length};
+}
+fn is_true(object: JsonValue, name: u8*): bool {
+    var value = false;
+    return json_get(json_member(object, name), &value) && value;
+}
+
+fn github(p: Publisher*, path: ByteSpan): Git* { return start(p, "gh", "api").word(joined("repos/TrevorSundberg/tower/", path)); }
+fn ask_github(p: Publisher*, path: ByteSpan, out: JsonValue*): bool { github(p, path); return answer(p, out); }
+fn release(p: Publisher*, what: u8*, tag: u8*): Git* { return start(p, "gh", "release").word(what).word(tag).words("-R TrevorSundberg/tower"); }
+fn download(p: Publisher*, tag: u8*, file: u8*, out: u8**): bool {
+    release(p, "download", tag).words("-O - -p").word(file);
+    if !works(p) { return false; }
+    *out = kept(p.git.text());
+    return true;
+}
+fn in_clone(p: Publisher*, words: u8*): Git* { return start(p, "git", "-C").word(p.clone).words(words); }
+
+// ---- which build is next
+
+fn next_build(p: Publisher*): bool {
+    if p.live {
+        var last = read_line(p, "cursor");
+        if last == null || build_number(last) == 0 { return no(p, "The file cursor needs the number of the last build that is done", ""); }
+        p.build = build_number(last) + 1;
+    }
+    if p.build <= 0 { return no(p, "This is no number of a build", ""); }
+    var prepared = read_line(p, "working/prepared");
+    if prepared != null {
+        if !p.live { return no(p, "An upload is not finished here. Rehearse in another folder", ""); }
+        var number = build_number(prepared);
+        // The last start may have ended between the cursor and the end.
+        if number != p.build && number != p.build - 1 { return no(p, "cursor and working/prepared are from other builds: ", prepared); }
+        if number == p.build {
+            p.revision = read_line(p, "working/decision");
+            if p.revision == null || !is_revision(p.revision) { return no(p, "working/decision has no commit", ""); }
+            return publish(p, true) && finish(p);
+        }
+    }
+    match look_at_build(p) {
+        BuildState.Missing => { return true; }
+        BuildState.Runs => { return true; }
+        BuildState.Failed => {
+            say(p, joined(joined("Build ", number_text(p.build)), " did not pass, so it gets no release"));
+            return !p.live || move_cursor(p);
+        }
+        BuildState.Passed => {}
+        _ => { return false; }
+    }
+    if !read_latest(p) { return false; }
+    var history: History = default;
+    if !read_history(p.index, p.revision, p.build, &history) || !equal_text(&history.latest[0], p.latest) {
+        return no(p, joined("The list of releases does not fit to this build or to ", p.latest), "");
+    }
+    if history.build_tag[0] != 0 { return verify_release(p, &history.build_tag[0], p.revision) && (!p.live || finish(p)); }
+    if p.build <= history.last_build { return no(p, "There is a release of a later build already", ""); }
+    if !prepare(p, &history) { return false; }
+    if p.live { return publish(p, false) && finish(p); }
+    say(p, joined("Nothing is published. The files are in ", at(p, "working/out")));
+    return true;
+}
+fn move_cursor(p: Publisher*): bool { return write(p, "cursor", joined(number_text(p.build), "\n")); }
+fn finish(p: Publisher*): bool {
+    if !move_cursor(p) { return false; }
+    var error = tree_remove(at(p, "working"));
+    return error == 0 || no(p, "Can't remove the folder working: ", file_error_text(error));
+}
+
+enum BuildState: i32 { Unclear, Missing, Runs, Failed, Passed }
+fn look_at_build(p: Publisher*): BuildState {
+    if p.live {
+        var all: JsonValue = default; var newest: i32 = 0;
+        start(p, "kinmen-team", "jenkins /job/tower/api/json?tree=lastBuild[number]");
+        if !answer(p, &all) { return BuildState.Unclear; }
+        if !json_get(json_member(json_member(all, "lastBuild"), "number"), &newest) { no(p, "Jenkins does not say which build is the newest", ""); return BuildState.Unclear; }
+        if p.build > newest { return BuildState.Missing; }
+    }
+    var number: i32 = 0; var running = false;
+    start(p, "kinmen-team", "jenkins").word(job_path(p, "/api/json?tree=number,result,building,actions[parameters[name,value]],artifacts[fileName,relativePath]"));
+    if !answer(p, &p.job) { return BuildState.Unclear; }
+    var result = json_member(p.job, "result");
+    if !json_get(json_member(p.job, "number"), &number) || number != p.build || !json_get(json_member(p.job, "building"), &running) || !json_exists(result) {
+        no(p, "Jenkins does not say what became of the build", "");
+        return BuildState.Unclear;
+    }
+    if running || json_kind(result) == JsonKind.Null { return BuildState.Runs; }
+    if !json_is(result, "SUCCESS") { return BuildState.Failed; }
+    var count = 0;
+    var actions = json_member(p.job, "actions");
+    foreach (var &action in &actions) {
+        var parameters = json_member(*action, "parameters");
+        foreach (var &parameter in &parameters) {
+            if !json_is(json_member(*parameter, "name"), "REVISION") { continue; }
+            p.revision = kept(word_in(*parameter, "value"));
+            count++;
+        }
+    }
+    if count != 1 || !is_revision(p.revision) { no(p, "Jenkins does not say which commit it has built", ""); return BuildState.Unclear; }
+    return BuildState.Passed;
+}
+fn job_path(p: Publisher*, rest: ByteSpan): u8* { return joined(joined("/job/tower/", number_text(p.build)), rest); }
+// A file that Jenkins has kept, in p.git.text().
+fn take_artifact(p: Publisher*, name: ByteSpan): bool {
+    var path: u8* = null;
+    var artifacts = json_member(p.job, "artifacts");
+    foreach (var &artifact in &artifacts) { if span_equal(word_in(*artifact, "fileName"), name) { path = kept(word_in(*artifact, "relativePath")); } }
+    if path == null { return no(p, "Jenkins has not kept ", name); }
+    start(p, "kinmen-team", "jenkins-admin").word(job_path(p, joined("/artifact/", path)));
+    return works(p);
+}
+
+// ---- what is published already
+
+fn read_latest(p: Publisher*): bool {
+    var newest: JsonValue = default; var version: ReleaseVersion = default;
+    if !ask_github(p, "releases/latest", &newest) { return false; }
+    p.latest = kept(word_in(newest, "tag_name"));
+    return parse_tag(p.latest, &version) ? download(p, p.latest, "releases.txt", &p.index) : no(p, "The newest release on GitHub is not one of Tower: ", p.latest);
+}
+fn verify_commit(p: Publisher*, revision: u8*): bool {
+    var history: History = default;
+    if !read_latest(p) { return false; }
+    if !read_history(p.index, revision, 0, &history) || !equal_text(&history.latest[0], p.latest) { return no(p, "The list of releases does not fit to ", p.latest); }
+    return history.first_tag[0] != 0 ? verify_release(p, &history.first_tag[0], revision) : no(p, "There is no release of this commit", "");
+}
+fn verify_release(p: Publisher*, tag: u8*, revision: u8*): bool {
+    var commit: JsonValue = default; var record: u8* = null; var sums: u8* = null;
+    if !ask_github(p, joined("commits/", tag), &commit) || !download(p, tag, "release.txt", &record) || !download(p, tag, "SHA256SUMS", &sums) { return false; }
+    if !span_equal(word_in(commit, "sha"), revision) || !equal_text(record, release_record(tag, revision)) { return no(p, "This tag belongs to another commit: ", tag); }
+    if !same_files(p, joined("releases/tags/", tag), sums) { return false; }
+    say(p, joined(tag, " is published and complete"));
+    return true;
+}
+// Whether GitHub has exactly the files that are listed, and the list itself.
+fn same_files(p: Publisher*, place: u8*, sums: ByteSpan): bool {
+    var found: JsonValue = default;
+    if !ask_github(p, place, &found) { return false; }
+    var assets = json_member(found, "assets"); var count: usize = 0;
+    foreach (var &asset in &assets) {
+        var name = word_in(*asset, "name");
+        var wanted = span_equal(name, "SHA256SUMS") ? digest_of(sums) : listed(sums, name);
+        if wanted == null || !json_is(json_member(*asset, "state"), "uploaded") || !span_equal(word_in(*asset, "digest"), joined("sha256:", wanted)) { return no(p, "GitHub has another file with the name ", name); }
+        count++;
+    }
+    return count == count_lines(sums) + 1 || no(p, "GitHub does not have all files of ", place);
+}
+
+// ---- the files of a new release
+
+fn prepare(p: Publisher*, history: History*): bool {
+    var error = tree_remove(at(p, "working"));
+    if error == 0 { error = directory_create(at(p, "working/out")); }
+    if error != 0 { return no(p, "Can't make the folder working anew: ", file_error_text(error)); }
+    in_clone(p, "fetch -q --no-tags --no-recurse-submodules --no-write-fetch-head origin main");
+    if !works(p) { return false; }
+    in_clone(p, "merge-base").word(p.revision).word("origin/main");
+    // Git does not even know a commit that nobody has fetched.
+    if !works(p) || !span_equal(p.git.line(), p.revision) { return no(p, "This commit is not on main: ", p.revision); }
+    var line: u8* = null; var tag: u8[32] = default;
+    if !from_commit(p, "VERSION", &line) { return false; }
+    if !allocate_tag(history, p.build, kept(only_line(line)), &tag[0]) { return no(p, joined("After ", p.latest), joined(" no release can come from distribution/VERSION with ", only_line(line))); }
+
+    var version = joined(joined("Tower ", &tag[0]), joined(joined(" (", p.revision), ")\n"));
+    var record = release_record(&tag[0], p.revision);
+    if !take_artifact(p, "SHA256SUMS") { return false; }
+    var built = kept(p.git.text()); var archives: usize = 0;
+    var sums: TextBuilder = default; defer sums.dispose();
+    var files = span_split(release_files(), " ");
+    foreach (var &file in &files) {
+        var name = kept(file); var text: u8* = null;
+        if is_archive(file) {
+            archives++;
+            if !take_artifact(p, file) { return false; }
+            var archive = p.git.said; p.git.said = default;
+            defer bytes_dispose(&archive);
+            var digest = listed(built, file);
+            if digest == null || !equal_text(digest, digest_of({data: archive.data, length: archive.length})) { return no(p, "This file is not the one that Jenkins has built: ", name); }
+            if !with_version(p, name, &archive, version) || !add_file(p, name, {data: archive.data, length: archive.length}, &sums) { return false; }
+            continue;
+        }
+        if name == "SHA256SUMS" { text = kept(sums.span()); }
+        else if name == "release.txt" { text = record; }
+        else if name == "releases.txt" { text = append_release(p.index, number_text(p.build), record, history.first_tag[0] == 0); }
+        else if !from_commit(p, name, &text) { return false; }
+        if !add_file(p, name, text, &sums) { return false; }
+    }
+    if count_lines(built) != archives { return no(p, "Jenkins has built other files than a release has: ", built); }
+    return write(p, "working/built", built) && write(p, "working/previous", p.index) && write(p, "working/decision", joined(p.revision, "\n"))
+        && (!p.live || write(p, "working/prepared", joined(number_text(p.build), "\n")));
+}
+fn from_commit(p: Publisher*, name: u8*, out: u8**): bool {
+    in_clone(p, "show").word(joined(joined(p.revision, ":distribution/"), name));
+    if !works(p) { return false; }
+    *out = kept(p.git.text());
+    return true;
+}
+fn with_version(p: Publisher*, name: u8*, archive: ByteBuffer*, version: u8*): bool {
+    var zip = path_ends_with(name, ".zip"); var found: ByteBuffer = default; defer bytes_dispose(&found);
+    var good = zip ? add_version_to_zip(archive, version) : add_version_to_tar(archive, version);
+    good = good && convert(i32, read_version(archive, zip, &found)) == 0 && span_equal({data: found.data, length: found.length}, version);
+    return good || no(p, "The version can't be put into ", name);
+}
+fn add_file(p: Publisher*, name: u8*, data: ByteSpan, sums: TextBuilder*): bool {
+    sums.text(digest_of(data)).text("  ").text(name).text("\n");
+    return write(p, joined("working/out/", name), data);
+}
+
+// ---- publishing
+
+// again: an earlier start has begun with it.
+fn publish(p: Publisher*, again: bool): bool {
+    var before = read(p, "working/previous"); var index = read(p, "working/out/releases.txt");
+    var record = read(p, "working/out/release.txt"); var sums = read(p, "working/out/SHA256SUMS"); var built = read(p, "working/built");
+    if before == null || index == null || record == null || sums == null || built == null { return no(p, "Files are missing in working", ""); }
+    var files = span_split(release_files(), " ");
+    foreach (var &file in &files) {
+        var data: ByteBuffer = default; defer bytes_dispose(&data);
+        if span_equal(file, "SHA256SUMS") { continue; }
+        var wanted = listed(sums, file);
+        if wanted == null || file_read_all(at(p, joined("working/out/", file)), 1 << 30, &data) != 0 || !equal_text(wanted, digest_of({data: data.data, length: data.length})) {
+            return no(p, "This file has changed since it was made: ", file);
+        }
+    }
+    if again && !read_latest(p) { return false; }
+    var history: History = default;
+    var action = release_action(before, p.index, index, record, number_text(p.build), p.revision, again, &history);
+    if action == ReleaseAction.Conflict { return no(p, "GitHub's list of releases has changed. The files in working/out don't come after ", p.latest); }
+    var tag = kept(&history.latest[0]);
+    if action == ReleaseAction.Upload && !upload(p, tag, sums) { return false; }
+    // Perhaps the last start did not hear that it was published.
+    if action == ReleaseAction.Verify && (!tag_is(p, tag, p.revision) || !same_files(p, joined("releases/tags/", tag), sums)) { return false; }
+    say(p, joined(joined(tag, " is published from build "), number_text(p.build)));
+    var receipt = number_text(p.build);
+    return directory_create(at(p, receipt)) == 0 && write(p, joined(receipt, "/release.txt"), record) && write(p, joined(receipt, "/SHA256SUMS"), sums)
+        && write(p, joined(receipt, "/built"), built);
+}
+// The commit that a tag stands for. Null: there must not be such a tag.
+fn tag_is(p: Publisher*, tag: u8*, revision: u8*): bool {
+    var name = joined("refs/tags/", tag);
+    in_clone(p, "ls-remote --refs origin").word(name);
+    if !works(p) { return false; }
+    var wanted = revision == null ? "" : joined(joined(revision, "\t"), joined(name, "\n"));
+    return span_equal(p.git.text(), wanted) || no(p, revision == null ? "Somebody has made this tag already: " : "This tag does not belong to the commit of the build: ", tag);
+}
+fn still_latest(p: Publisher*, tag: u8*): bool {
+    var newest: JsonValue = default;
+    return ask_github(p, "releases/latest", &newest) && (span_equal(word_in(newest, "tag_name"), tag) || no(p, "The newest release on GitHub is not ", tag));
+}
+
+fn upload(p: Publisher*, tag: u8*, sums: u8*): bool {
+    if !still_latest(p, p.latest) || !tag_is(p, tag, null) { return false; }
+    var draft: Draft = {tag: tag, header: header_text(p), ..default};
+    if !find_draft(p, &draft) { return false; }
+    if draft.id == null {
+        if !write(p, "working/notes.md", notes_text(p, &draft)) { return false; }
+        release(p, "create", tag).words("--draft --target").word(p.revision).word("--title").word(joined("Tower ", tag)).word("--notes-file").word(at(p, "working/notes.md"));
+        if !works(p) { return false; }
+        // GitHub can need some seconds until its list has the new draft.
+        for (var wait = p.pause; draft.id == null; wait *= 2) {
+            if !find_draft(p, &draft) { return false; }
+            if draft.id != null { break; }
+            if wait > p.pause * 8 { return no(p, "GitHub does not show the new draft of ", tag); }
+            thread_sleep_until(clock_now() + wait);
+        }
+    }
+    var place = joined("releases/", draft.id); var assets: JsonValue = default;
+    if !clean_draft(p, &draft, place, &assets) { return false; }
+    // Files that are there stay, also after an interrupted upload. Their digests are compared below.
+    var files = span_split(release_files(), " "); var missing = 0;
+    var words = release(p, "upload", tag);
+    foreach (var &file in &files) {
+        if count_named(assets, file) != 0 { continue; }
+        words.word(at(p, joined("working/out/", file)));
+        missing++;
+    }
+    if missing == 0 { git_forget(&p.git); }
+    if (missing != 0 && !works(p)) || !same_files(p, place, sums) { return false; }
+    // Nothing may have happened meanwhile.
+    var id = draft.id;
+    if !find_draft(p, &draft) { return false; }
+    if draft.id == null || !equal_text(draft.id, id) { return no(p, "The draft has changed during the upload: ", tag); }
+    if !still_latest(p, p.latest) || !tag_is(p, tag, null) { return false; }
+    github(p, place).words("--method PATCH -F draft=false -f make_latest=true --silent");
+    return works(p) && tag_is(p, tag, p.revision) && same_files(p, place, sums) && still_latest(p, tag);
+}
+
+struct Draft { tag: u8*; header: u8*; id: u8*; }
+fn header_text(p: Publisher*): u8* { return joined(joined("Tower compiler from Jenkins build ", number_text(p.build)), joined(joined(" at `", p.revision), "`.")); }
+fn notes_text(p: Publisher*, draft: Draft*): u8* {
+    var text: TextBuilder = default; defer text.dispose();
+    text.text(draft.header).text("\n\n[Install Tower](https://github.com/TrevorSundberg/tower/blob/main/docs/install.md) · ");
+    text.format("[Changes since {}](https://github.com/TrevorSundberg/tower/compare/{}...{})\n\n").text(p.latest).text(p.latest).text(draft.tag);
+    text.text("Download the archive for your platform or use the installers below. SHA256SUMS covers all nine files.\n");
+    return kept(text.span());
+}
+// A draft of this very build. Another release with the same tag is an error, and none leaves id null.
+fn find_draft(p: Publisher*, draft: Draft*): bool {
+    var all: JsonValue = default;
+    if !ask_github(p, "releases?per_page=100", &all) { return false; }
+    draft.id = null;
+    foreach (var &one in &all) {
+        if !span_equal(word_in(*one, "tag_name"), draft.tag) { continue; }
+        if draft.id != null || !is_draft_of(p, draft, *one) { return no(p, "GitHub has another release or draft with the tag ", draft.tag); }
+        draft.id = kept(word_in(*one, "id"));
+    }
+    return true;
+}
+fn is_draft_of(p: Publisher*, draft: Draft*, found: JsonValue): bool {
+    return is_true(found, "draft") && span_equal(word_in(found, "tag_name"), draft.tag) && span_equal(word_in(found, "target_commitish"), p.revision)
+        && span_starts_with(word_in(found, "body"), draft.header) && word_in(found, "id").length != 0;
+}
+fn count_named(assets: JsonValue, name: ByteSpan): usize {
+    var count: usize = 0;
+    foreach (var &asset in &assets) { if span_equal(word_in(*asset, "name"), name) { count++; } }
+    return count;
+}
+// An upload that breaks can leave an empty file, whose name is taken then. Each of those goes, if
+// this account has begun it. Any other file that does not belong here is an error.
+fn clean_draft(p: Publisher*, draft: Draft*, place: u8*, assets: JsonValue*): bool {
+    loop {
+        var found: JsonValue = default; var broken: u8* = null;
+        if !ask_github(p, place, &found) { return false; }
+        if !is_draft_of(p, draft, found) || !span_equal(word_in(found, "id"), draft.id) { return no(p, "The draft has changed: ", draft.tag); }
+        *assets = json_member(found, "assets");
+        var owner = word_in(json_member(found, "author"), "id");
+        foreach (var &asset in assets) {
+            var name = word_in(*asset, "name"); var files = span_split(release_files(), " "); var known = false;
+            foreach (var &file in &files) { known = known || span_equal(file, name); }
+            if !known || count_named(*assets, name) != 1 { return no(p, "The draft has a file that does not belong to it: ", name); }
+            if json_is(json_member(*asset, "state"), "uploaded") { continue; }
+            if !json_is(json_member(*asset, "state"), "starter") || !span_equal(word_in(*asset, "size"), "0") || !span_equal(word_in(json_member(*asset, "uploader"), "id"), owner) {
+                return no(p, "The draft has a broken file from somebody else: ", name);
+            }
+            broken = kept(word_in(*asset, "id"));
+        }
+        if broken == null { return true; }
+        var user: JsonValue = default;
+        start(p, "gh", "api user");
+        if !answer(p, &user) { return false; }
+        if owner.length == 0 || !span_equal(word_in(user, "id"), owner) { return no(p, "Somebody else has made the draft of ", draft.tag); }
+        github(p, joined("releases/assets/", broken)).words("--method DELETE --silent");
+        if !works(p) { return false; }
+    }
+}

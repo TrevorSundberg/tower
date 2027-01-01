@@ -37,6 +37,7 @@ import area_dynamic;
 import area_generations;
 import area_release;
 import area_download;
+import area_publish;
 import area_linking;
 import steps;
 
@@ -79,6 +80,7 @@ fn areas(check: Check*): void {
     area_dynamic(check);
     area_download(check);
     area_release(check);
+    area_publish(check);
     area_storage(check);
     area_memory(check);
     area_linking(check);

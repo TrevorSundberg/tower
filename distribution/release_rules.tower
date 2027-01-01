@@ -1,5 +1,4 @@
 import tower;
-import library.inferred_arrays;
 import "version.tower";
 
 // What may become of a release: whether the list of releases accepts one more, and what a second
@@ -21,17 +20,17 @@ fn assemble(parts: u8**): u8* {
 }
 
 fn concat(a: u8*, b: u8*): u8* {
-    var parts: u8*[_] = {a, b, null};
+    var parts: u8*[3] = {a, b, null};
     return assemble(&parts[0]);
 }
 
 fn release_record(tag: u8*, revision: u8*): u8* {
-    var parts: u8*[_] = {tag, " ", revision, "\n", null};
+    var parts: u8*[5] = {tag, " ", revision, "\n", null};
     return assemble(&parts[0]);
 }
 
 fn append_release(previous: u8*, build: u8*, record: u8*, first: bool): u8* {
-    var parts: u8*[_] = {previous, "#jenkins ", build, " ", record, first ? record : "", null};
+    var parts: u8*[7] = {previous, "#jenkins ", build, " ", record, first ? record : "", null};
     return assemble(&parts[0]);
 }
 
@@ -44,22 +43,14 @@ fn release_action(before: u8*, observed: u8*, text: u8*, record: u8*, build: u8*
     var prior: History;
     var digits = build;
     var number: i32 = 0;
-    if !version_field(&digits, 0, &number) || !read_history(before, revision, number, &prior) || number <= prior.last_build
+    if !version_field(&digits, 0, &number) || !read_history(before, revision, number, &prior)
         || !read_history(text, revision, number, result) { return ReleaseAction.Conflict; }
     var wanted = release_record(&result.latest[0], revision);
     defer free(wanted);
     if !equal_text(wanted, record) { return ReleaseAction.Conflict; }
-    if result.last_build == 0 {
-        // A draft prepared before the upgrade cannot change its uploaded bytes.
-        if !resume || prior.first_tag[0] != 0 { return ReleaseAction.Conflict; }
-        var legacy = concat(before, record);
-        defer free(legacy);
-        if !equal_text(legacy, text) { return ReleaseAction.Conflict; }
-    } else {
-        var combined = append_release(before, build, record, prior.first_tag[0] == 0);
-        defer free(combined);
-        if !equal_text(combined, text) { return ReleaseAction.Conflict; }
-    }
+    var combined = append_release(before, build, record, prior.first_tag[0] == 0);
+    defer free(combined);
+    if !equal_text(combined, text) { return ReleaseAction.Conflict; }
     if equal_text(observed, before) { return ReleaseAction.Upload; }
     if resume && equal_text(observed, text) { return ReleaseAction.Verify; }
     return ReleaseAction.Conflict;
@@ -95,14 +86,9 @@ fn publisher_tests(): bool {
     defer free(duplicate);
     var reused = append_release(one, "41", second, false);
     defer free(reused);
-    var legacy = concat(seed, first);
-    defer free(legacy);
     return !read_history(missing, sha, 41, &history) && !read_history(duplicate, sha, 44, &history)
         && !read_history(reused, sha, 41, &history)
         && release_action(one, seed, two, second, "44", sha, true, &history) == ReleaseAction.Conflict
         && release_action(one, two, two, second, "45", sha, true, &history) == ReleaseAction.Conflict
-        && release_action(one, two, two, first, "44", sha, true, &history) == ReleaseAction.Conflict
-        && release_action(seed, seed, legacy, first, "41", sha, false, &history) == ReleaseAction.Conflict
-        && release_action(seed, seed, legacy, first, "41", sha, true, &history) == ReleaseAction.Upload
-        && release_action(seed, legacy, legacy, first, "41", sha, true, &history) == ReleaseAction.Verify;
+        && release_action(one, two, two, first, "44", sha, true, &history) == ReleaseAction.Conflict;
 }

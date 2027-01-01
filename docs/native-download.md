@@ -47,7 +47,7 @@ Jenkins runs the check for each commit on `main` and keeps six files of it: the 
 their digests. `sh .githooks/check --copy release/downloads=FOLDER` copies exactly these. Results count until an input
 changes, so most builds take the archives from before.
 
-Every build that passes becomes a release. A program in Tower, `distribution/publisher.tower`, does that on the one
+Every build that passes becomes a release. [publisher.tower](../distribution/publisher.tower) does that on the one
 computer that has the login for it. It compares the archives with their digests and adds the one file that nobody can
 make before the number of the release is known: `tower/lib/version.txt`. All bytes from Jenkins stay as they are:
 
@@ -59,7 +59,19 @@ GNU tar and the tar of Windows, which macOS has as well, unpack both without a w
 with ten files, compares the digests that GitHub shows, and publishes it. It can be interrupted at any point and goes
 on with the next start. It needs `git`, `gh` and `kinmen-team`, but no compiler, no Node and no `jq`.
 
-Exists: nothing yet. Until then [package.tower](../distribution/package.tower) publishes as before.
+Exists: the program and its [tests](../distribution/publisher_test.tower), which run on every computer and play GitHub
+and Jenkins themselves. They interrupt a publication at each of its commands. Not yet: the archives in Jenkins. Until
+then [package.tower](../distribution/package.tower) publishes as before.
+
+Changing from one to the other takes the owner of that computer a few minutes:
+
+1. Let the old publisher finish the last build before the change and pause it. It refuses a build that has other files
+   than `site.tar.gz` and `site.sha256`.
+2. Let Jenkins keep the six files, too. It can do that as soon as `internal.sh` starts the new check.
+3. `sh .githooks/check publish/` compiles and tests the new program. Copy it from
+   `~/.cache/tower/check/CLONE/build/publish/publisher` to its place. Try it in an empty folder with
+   `publisher --rehearse CLONE NUMBER`, which puts the files of a build together and publishes nothing.
+4. Start `publisher --poll CLONE` once a minute where the old one ran, in the same folder with its `cursor`.
 
 ## Tests on GitHub's computers
 

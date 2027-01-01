@@ -1,0 +1,19 @@
+import tower;
+import publisher;
+import .scaffolding.check.git;
+import library.byte_span;
+import library.bytes_types;
+import library.program;
+import library.text_builder;
+import library.vector;
+
+// Publishes releases, see publisher.tower. The current folder belongs to it.
+fn publisher_main(): i32 {
+    var words: vector(u8*) = default; var word: ByteBuffer = default;
+    for (var i: usize = 0; program_argument(i, &word); i++) {
+        if !vector_push(&words, text_copy({data: word.data, length: word.length})) { trap("No memory left", 0); }
+    }
+    var p: Publisher = {run: Git_run, pause: 2000000000, folder: ".", ..default};
+    return publisher(&p, &words);
+}
+program_exit(publisher_main());

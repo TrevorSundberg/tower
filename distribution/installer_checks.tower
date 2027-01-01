@@ -15,6 +15,7 @@ import library.text_builder;
 import library.vector;
 import library.zip_archive;
 import release_archive;
+import release_version;
 
 // Uses the installers as people do, with releases that it makes itself:
 //     installer-checks DISTRIBUTION CASE SHELL [ARGUMENT...]
@@ -135,9 +136,12 @@ fn web(tag: u8*, name: u8*): u8* { return joined(joined("web/", tag), joined("/"
 fn release(tag: u8*, revision: u8*, native: bool, first: bool): void {
     var program: ByteBuffer = default; var archive: ByteBuffer = default; defer { bytes_dispose(&program); bytes_dispose(&archive); }
     read_file(own.program.data, &program);
-    var files: PackedFile[8] = default;
-    var count = packed_files(native, joined(version_of(tag, revision), "\n"), {data: program.data, length: program.length}, &files[0]);
-    pack(&files[0], count, &archive);
+    var files: PackedFile[8] = default; var version = joined(version_of(tag, revision), "\n");
+    var count = packed_files(native, version, {data: program.data, length: program.length}, &files[0]);
+    // An archive with the native compiler is finished before anybody knows its version. See publisher.tower.
+    var later: usize = native ? 1 : 0;
+    pack(&files[later], count - later, &archive);
+    if native && !(own.windows ? add_version_to_zip(&archive, version) : add_version_to_tar(&archive, version)) { stop("Cannot add the version", "tower"); }
     var state: Sha256; sha256_init(&state);
     sha256_update(&state, archive.data, archive.length);
     var digest = sha256_finish(&state);
