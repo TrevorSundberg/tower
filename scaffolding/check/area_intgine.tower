@@ -233,7 +233,8 @@ fn recordings(check: Check*): void {
 
     // The tool that makes such a program of the whole game after it was linked. Nobody but its
     // owner has the matches that this one plays, so here the tool gets the small program.
-    unit(check, "intgine/instrument", "benchmarks/intgine/crude_port/instrument_recovery.tower");
+    // It imports modules of the backend, so without this it would export their functions a second time.
+    bound_unit(check, "intgine/instrument", "benchmarks/intgine/crude_port/instrument_recovery.tower", "--entry-only main");
     program(check, "intgine/instrument-recovery", "intgine/instrument core/compiler core/interpreter core/memory core/threads");
     step(check, {name: "intgine/linked.ll", makes: "intgine/linked.ll", depfile: "{build}/intgine/linked.d",
         run: "{tower} {intgine}/fixed_point/coordinates.tower --target x86_64-unknown-linux-gnu --emit llvm --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/intgine/linked.ll --depfile {build}/intgine/linked.d", ..default});
