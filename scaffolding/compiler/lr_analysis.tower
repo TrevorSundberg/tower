@@ -1,6 +1,5 @@
 import tower;
 import lr_types;
-import lexer_table;
 import .library.vector;
 import .library.work_vector;
 import .library.work_vector_types;
@@ -72,23 +71,6 @@ fn lr_items_fail(value: LRItems*, error: WorkBudgetError): bool {
     value.failed = true;
     if value.resource_error == WorkBudgetError.None { value.resource_error = error; }
     return false;
-}
-
-fn lr_none(): usize {
-    return maxof(usize);
-}
-
-fn lr_append(T: type, values: vector(T)*, value: T*): bool {
-    var count = values.length + 1;
-    if count == 0 {
-        return false;
-    }
-    var ok = values.reserve(count);
-    if ok {
-        copy(&values.data[values.length], value, sizeof(T));
-        values.length = count;
-    }
-    return ok;
 }
 
 // Disposable indexes use the same transactional physical owner as other compiler

@@ -5,7 +5,7 @@ import .compiler.frontend_bedrock;
 import .compiler.frontend_cache;
 import .compiler.frontend_revision_types;
 import .compiler.grammar_types;
-import .compiler.lr_analysis;
+import .compiler.lr_types;
 import .compiler.parser_nodes;
 import .compiler.syntax_validation;
 

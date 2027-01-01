@@ -12,7 +12,6 @@ import .compiler.frontend_table;
 import .compiler.grammar_builder;
 import .compiler.grammar_types;
 import .compiler.lexer_table;
-import .compiler.lr_analysis;
 import .compiler.lr_parser;
 import .compiler.syntax_nodes;
 import .compiler.syntax_reader;

@@ -158,14 +158,16 @@ build_pages() {
     cp -R 'build/check/programs/programs-requests/request content' build/pages/
 }
 js_bridge() {
-  local name tests=scaffolding/tests/js_bridge out=build/check/js_bridge
+  local name suspend='' tests=scaffolding/tests/js_bridge out=build/check/js_bridge
   mkdir -p "$out"
+  # Node 24 suspends WebAssembly only with this option. Newer ones always can, and refuse it.
+  node --experimental-wasm-jspi -e '' 2>/dev/null && suspend=--experimental-wasm-jspi
   for name in bridge_checks fiber_checks await_checks mixed_checks; do
     compile_windows_fixture "tests/js_bridge/$name" --target wasm32-unknown-unknown -o "$out/$name.wasm" || return
   done
   node "$tests/run.mjs" "$out/bridge_checks.wasm" && node "$tests/run.cjs" "$out/bridge_checks.wasm" &&
     node "$tests/await_run.mjs" "$out/await_checks.wasm" "$out/mixed_checks.wasm" &&
-    node "$tests/fiber_run.mjs" "$out/fiber_checks.wasm" &&
+    node $suspend "$tests/fiber_run.mjs" "$out/fiber_checks.wasm" &&
     node "$tests/browsers.mjs" "$out/bridge_checks.wasm" "${TOWER_BROWSER_CHANNEL:-chromium}"
 }
 packages() {

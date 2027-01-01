@@ -1,7 +1,6 @@
 import tower;
 import worker_policy;
 import compiler_kernel;
-import lexer_table;
 import lr_analysis;
 import lr_types;
 import lr_work;

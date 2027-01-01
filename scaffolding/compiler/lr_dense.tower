@@ -1,8 +1,8 @@
 import tower;
 import frontend_diagnostic_types;
 import lr_analysis;
-import lr_grammar;
 import lr_runtime;
+import lr_runtime_types;
 import lr_types;
 import parser_table_types;
 import .library.integer_bits;
@@ -15,6 +15,13 @@ import .library.work_buffer;
 import .library.work_buffer_types;
 import .library.work_vector;
 import .library.work_vector_types;
+
+extern fn lr_grammar_rule_data(grammar: void*): LRProduction*;
+extern fn lr_grammar_rule_count(grammar: void*): usize;
+extern fn lr_grammar_symbol_data(grammar: void*): LRSymbol*;
+extern fn lr_grammar_symbol_count(grammar: void*): usize;
+extern fn lr_grammar_name_count(grammar: void*): usize;
+extern fn lr_grammar_name_order(grammar: void*, index: usize): usize;
 
 // LALR(1) tables for a grammar whose terminals never overlap, which is every grammar of tokens.
 // Terminals and nonterminals get dense numbers, so a set of terminals is a few words and one
@@ -152,7 +159,7 @@ fn dense_close(value: LRDense*): void {
 // overlap, because an item can then follow the edge of a smaller range, for names without a rule
 // or without an end, whose rules it leaves out of the lookahead, and for clients that build their
 // own columns.
-fn dense_open(value: LRDense*, grammar: LRGrammar*, budget: WorkBudget*): bool {
+fn dense_open(value: LRDense*, grammar: void*, budget: WorkBudget*): bool {
     *value = {budget: budget, rules: lr_grammar_rule_data(grammar), rule_count: lr_grammar_rule_count(grammar),
         symbols: lr_grammar_symbol_data(grammar), symbol_count: lr_grammar_symbol_count(grammar),
         names: lr_grammar_name_count(grammar), ..default};
@@ -169,7 +176,7 @@ fn dense_open(value: LRDense*, grammar: LRGrammar*, budget: WorkBudget*): bool {
     return dense_numbers(value, grammar) && dense_sets(value) && dense_scratch(value);
 }
 
-fn dense_numbers(value: LRDense*, grammar: LRGrammar*): bool {
+fn dense_numbers(value: LRDense*, grammar: void*): bool {
     var keys: u64* = null;
     var spare: u64* = null;
     var taken: u8* = null; // names by their order
@@ -869,7 +876,7 @@ fn dense_contexts(value: LRDense*, states: work_vector(ParserHostState)*, storag
 }
 
 // Null with fits: the error says why. Null without: lr_analysis and the others have to build it.
-export fn lr_dense_create_result(grammar: LRGrammar*, constructs: bool, budget: WorkBudget*, fits: bool*,
+export fn lr_dense_create_result(grammar: void*, constructs: bool, budget: WorkBudget*, fits: bool*,
     states: work_vector(ParserHostState)*, contexts: WorkBuffer*, error: WorkBudgetError*): LRRuntime* {
     var value: LRDense;
     var table: LRDenseTable = default;

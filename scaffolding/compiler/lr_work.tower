@@ -5,7 +5,6 @@ import lr_analysis;
 import lr_lalr;
 import lr_states;
 import lr_types;
-import lexer_table;
 import parser_workers;
 import grammar_observer;
 import .library.vector;

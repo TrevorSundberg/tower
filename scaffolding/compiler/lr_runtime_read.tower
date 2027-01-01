@@ -1,0 +1,112 @@
+import tower;
+import lr_runtime_types;
+import lr_types;
+
+// What a parser asks its tables while it reads. It is in the unit of the parser, because these
+// calls are in its innermost loop. lr_runtime and lr_dense make the tables in another unit.
+export fn lr_runtime_conflict(value: LRRuntime*, result: LRConflict*): bool {
+    copy(result, &value.conflict, sizeof(LRConflict));
+    var present = value.conflict.state != lr_none();
+    return present;
+}
+
+export fn lr_runtime_action_count(value: LRRuntime*, state: usize): usize {
+    return value.states.data[state].row.actions.length;
+}
+
+export fn lr_runtime_actions(value: LRRuntime*, state: usize): LRAction* {
+    return value.states.data[state].row.actions.data;
+}
+
+export fn lr_runtime_default(value: LRRuntime*, state: usize): usize {
+    return value.states.data[state].row.reduction;
+}
+
+export fn lr_runtime_row_count(value: LRRuntime*): usize {
+    return value.rows.length;
+}
+
+export fn lr_runtime_goto_count(value: LRRuntime*, state: usize): usize {
+    return value.states.data[state].gotos.length;
+}
+
+export fn lr_runtime_goto_data(value: LRRuntime*, state: usize): LRGoto* {
+    return value.states.data[state].gotos.data;
+}
+
+export fn lr_runtime_goto(value: LRRuntime*, state: usize, nonterminal: usize): usize {
+    var gotos = &value.states.data[state].gotos;
+    var low: usize = 0;
+    var high = gotos.length;
+    loop {
+        if low == high {
+            break;
+        }
+        var middle = high -low;
+        middle = middle / 2;
+        middle = middle + low;
+        if gotos.data[middle].nonterminal < nonterminal {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    var present = low < gotos.length;
+    if present {
+        present = gotos.data[low].nonterminal == nonterminal;
+        if present {
+            return gotos.data[low].state;
+        }
+    }
+    return lr_none();
+}
+
+export fn lr_runtime_action(value: LRRuntime*, state: usize, id: u32, result: LRAction*): bool {
+    var row = value.states.data[state].row;
+    var mask = row.direct.length -1;
+    var bucket = convert(usize, id);
+    bucket = bucket * 16777619;
+    bucket = bucket & mask;
+    loop {
+        var index = row.direct.data[bucket];
+        if index == lr_none() {
+            break;
+        }
+        var action = &row.actions.data[index];
+        if action.first == id {
+            copy(result, action, sizeof(LRAction));
+            return true;
+        }
+        bucket++;
+        bucket = bucket & mask;
+    }
+    var low: usize = 0;
+    var high = row.actions.length;
+    loop {
+        if low == high {
+            break;
+        }
+        var middle = high -low;
+        middle = middle / 2;
+        middle = middle + low;
+        if row.actions.data[middle].last < id {
+            low = middle + 1;
+        } else {
+            high = middle;
+        }
+    }
+    var present = low < row.actions.length;
+    if present {
+        var action = &row.actions.data[low];
+        present = action.first <= id;
+        if present {
+            copy(result, action, sizeof(LRAction));
+            return true;
+        }
+    }
+    return false;
+}
+
+export fn lr_runtime_sequence(value: LRRuntime*): usize {
+    return value.sequence_rule;
+}

@@ -69,8 +69,13 @@ export fn main(): i32 {
     symbol_admission_cases(BootstrapUnit.Interpreter, BootstrapUnit.Utf8, "sem_match", "sem_match_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "ix_bytes", "ix_bytes_extra");
     symbol_admission_cases(BootstrapUnit.Semantics, BootstrapUnit.Host, "ix_state_bytes", "ix_state_bytes_extra");
-    symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.Semantics, "graph_components_result", "graph_components_result_extra");
-    symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.Semantics, "graph_components_dispose", "graph_components_dispose_extra");
+    symbol_admission_cases(BootstrapUnit.TemplateBuild, BootstrapUnit.ParserNodes, "graph_components_result", "graph_components_result_extra");
+    symbol_admission_cases(BootstrapUnit.TemplateBuild, BootstrapUnit.Semantics, "graph_components_dispose", "graph_components_dispose_extra");
+    // The parser's two units: one reads with the tables that the other makes.
+    symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.TemplateBuild, "lr_analysis_create_budget_result", "lr_analysis_create_budget_result_extra");
+    symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.TemplateBuild, "lr_runtime_destroy", "lr_runtime_destroy_extra");
+    symbol_admission_cases(BootstrapUnit.TemplateBuild, BootstrapUnit.ParserNodes, "lr_grammar_rule_data", "lr_grammar_rule_data_extra");
+    symbol_admission_cases(BootstrapUnit.TemplateBuild, BootstrapUnit.ParserNodes, "symbol_sequence_set", "symbol_sequence_set_extra");
     symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.GraphComponents, "fflush", "fflush_extra");
     symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.GraphComponents, "puts", "puts_extra");
     symbol_admission_cases(BootstrapUnit.ParserNodes, BootstrapUnit.GraphComponents, "strlen", "strlen_extra");
@@ -186,6 +191,8 @@ export fn main(): i32 {
     symbol_case(BootstrapUnit.Host, false, " U ___chkstk\n", "___chkstk");
     symbol_case(BootstrapUnit.ParserNodes, true, " U __chkstk\n", null);
     symbol_case(BootstrapUnit.ParserNodes, false, " U __chkstk\n", "__chkstk");
+    symbol_case(BootstrapUnit.TemplateBuild, true, " U __chkstk\n", null);
+    symbol_case(BootstrapUnit.TemplateBuild, false, " U __chkstk\n", "__chkstk");
     symbol_case(BootstrapUnit.Semantics, true, " U __chkstk\n", null);
     symbol_case(BootstrapUnit.Semantics, false, " U __chkstk\n", "__chkstk");
     symbol_case(BootstrapUnit.Entities, true, " U __chkstk\n", "__chkstk");

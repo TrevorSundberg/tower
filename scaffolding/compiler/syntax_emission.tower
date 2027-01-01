@@ -3,7 +3,7 @@ import syntax_emission_types;
 import syntax_emission_lexical;
 import syntax_pending;
 import tower;
-import lr_analysis;
+import lr_types;
 import lr_grammar;
 import lr_tree;
 import parser_nodes;
@@ -392,7 +392,7 @@ fn emission_provenance(value: SyntaxEmission*, name: usize, source: void*, captu
     }
     var item: SyntaxEmissionHelper = { name: emission_text(value, name), source: source, capture: capture };
     value.names.data[name].provenance = value.helpers.length;
-    if !lr_append(SyntaxEmissionHelper, &value.helpers, &item) {
+    if !value.helpers.push(item) {
         value.failed = true;
     }
 }
@@ -551,7 +551,7 @@ fn emission_sequence(value: SyntaxEmission*, name: usize, entity: void*, alterna
     var entry: SyntaxEmissionProduction = {
         name: emission_text(value, name), alternative: alternative, index: entity_child_count(value.input.root)
     };
-    if !lr_append(SyntaxEmissionProduction, &value.productions, &entry) {
+    if !value.productions.push(entry) {
         value.failed = true;
         return;
     }
@@ -1016,7 +1016,7 @@ fn emission_index_helpers(value: SyntaxEmission*): bool {
         if row.capture {
             captures = captures + 1;
         } else {
-            var ok = lr_append(SyntaxEmissionHelper, &value.repetitions, row);
+            var ok = value.repetitions.push(*row);
             if !ok {
                 return false;
             }

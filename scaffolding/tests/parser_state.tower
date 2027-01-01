@@ -8,7 +8,6 @@ import .compiler.parser_state;
 import .compiler.format;
 import .compiler.frontend_table;
 import .compiler.grammar_types;
-import .compiler.lr_analysis;
 import .compiler.lr_parser;
 import .compiler.lr_tree;
 import .compiler.parser_stream;

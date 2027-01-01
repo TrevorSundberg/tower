@@ -1,9 +1,8 @@
 import tower;
 import frontend_diagnostic_types;
 import lexer_table;
-import lr_analysis;
 import lr_parser;
-import lr_runtime;
+import lr_runtime_types;
 import lr_types;
 import parser_markers;
 import parser_table_types;

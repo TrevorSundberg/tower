@@ -1,9 +1,9 @@
 import tower;
 import lr_types;
 import frontend_diagnostic_types;
-import lr_analysis;
 import lr_parser;
-import lr_runtime;
+import lr_runtime_read;
+import lr_runtime_types;
 import .library.vector;
 import .library.work_vector;
 import .library.work_vector_types;

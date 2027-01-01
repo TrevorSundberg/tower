@@ -1624,8 +1624,8 @@ index case. Owner discovery also runs five work-budget declarations.
 For full native module/cache/session regressions, configure the existing native
 work/backend test build with `-DTOWER_MODULE_TESTS=ON`, build
 `tower-module-cache-tests`, then run it with `scaffolding` as the working directory
-or select CTest `tower-module-cache-regressions`. This uses the existing
-`parser_modules_work` composition and `module_cache_checks.tower` entry with
+or select CTest `tower-module-cache-regressions`. This uses the existing units
+`parser_modules` and `template_build_work` and the `module_cache_checks.tower` entry with
 production transport. The separate cache profile's invalidation check does not
 replace these malformed-input, cycle, resolution and session regressions.
 

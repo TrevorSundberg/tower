@@ -1,5 +1,6 @@
 import tower;
 import tests.syntax_scan;
+import tests.syntax_scan_choice;
 import tests.frontend_bedrock;
 import tests.parser_state;
 import tests.frontend_cache;

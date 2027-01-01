@@ -9,15 +9,6 @@ import .library.work_budget_types;
 
 // Derived lexer tables only: token declarations remain on shared syntax entities.
 // Flat transition rows and maximal-prefix matching are owned and executed by Tower.
-// A finite-state chain over arbitrary integer symbols. State n accepts; each
-// earlier state has one range transition to its successor. No parse stack.
-struct SymbolSequence {
-    storage: WorkBuffer;
-    symbol_storage: WorkBuffer;
-    symbols: SymbolRange*;
-    count: usize;
-}
-
 export fn symbol_sequence_create(count: usize): SymbolSequence* {
     return symbol_sequence_create_owned(count, null);
 }

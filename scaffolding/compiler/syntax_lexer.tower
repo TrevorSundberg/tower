@@ -1,8 +1,7 @@
 import tower;
 import lexer_table;
-import lr_analysis;
-import lr_runtime;
-import lr_states;
+import lr_runtime_read;
+import lr_runtime_types;
 import syntax_types;
 import syntax_emission_types;
 import .library.vector;
@@ -108,19 +107,19 @@ export fn lexicon_token(value: SyntaxLexicon*, table: LexerTable*, id: u32, styl
     var entry: LexiconToken = {
         table: table, id: id, style: style, skipped: skipped, contextual: contextual, identifier: identifier, before_identifier: false
     };
-    return lr_append(LexiconToken, &value.tokens, &entry);
+    return value.tokens.push(entry);
 }
 
 export fn lexicon_literal(value: SyntaxLexicon*, text: u8*, length: usize, id: u32, declaration: bool): bool {
     var literal: LexiconLiteral = { text: text, length: length, id: id, word: lexicon_word(text, length), declaration: declaration };
-    return lr_append(LexiconLiteral, &value.literals, &literal);
+    return value.literals.push(literal);
 }
 
 export fn lexicon_start(value: SyntaxLexicon*, text: u8*, length: usize): bool {
     var literal: LexiconLiteral = default;
     literal.text = text;
     literal.length = length;
-    return lr_append(LexiconLiteral, &value.starts, &literal);
+    return value.starts.push(literal);
 }
 
 fn lexicon_choice_init(choice: LexiconChoice*): void {

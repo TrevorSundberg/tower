@@ -261,9 +261,8 @@ fn compiled_tests(check: Check*): void {
 
 // The compiler as a library, in programs that let it work with several threads.
 fn compiler_programs(check: Check*): void {
-    // The parser with functions that only tests call. It replaces the one in core/frontend.
-    unit(check, "workers/parser-work", "compiler/units/parser_work.tower");
-    set(check, "test-compiler", "workers/parser-work core/query-checks core/frontend core/backend-checks core/evaluation");
+    // core/template-build-checks has functions that only tests call. It replaces the ordinary one in core/frontend.
+    set(check, "test-compiler", "core/template-build-checks core/query-checks core/frontend core/backend-checks core/evaluation");
     set(check, "test-compiler", "{test-compiler} core/memory core/clock workers/threads");
     unit(check, "workers/backend", "tests/backend_main.tower");
     program(check, "workers/backend", "workers/backend {test-compiler}");

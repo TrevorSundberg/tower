@@ -1,6 +1,6 @@
 import syntax_view;
 import tower;
-import lr_analysis;
+import lr_types;
 import regex_lowering;
 import syntax_nodes;
 import syntax_reader;

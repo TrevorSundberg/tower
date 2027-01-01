@@ -1,8 +1,9 @@
 import library.testing;
-// The whole parser, because the library with the other parts of the compiler has it in one piece.
-import .compiler.units.parser;
+// The whole unit, because the library with the other parts of the compiler has it in one piece.
+import .compiler.units.template_build;
 import .compiler.lr_work;
 import .compiler.lr_runtime;
+import .compiler.lr_runtime_types;
 import .compiler.lr_types;
 import .compiler.lr_analysis;
 import .compiler.lr_states;

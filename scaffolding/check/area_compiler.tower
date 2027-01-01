@@ -163,10 +163,10 @@ fn compiler_libraries(check: Check*): void {
     unit(check, "core/frontend-units", "compiler/frontend_units.tower");
     unit(check, "core/interpreter", "compiler/units/interpreter.tower");
     unit(check, "core/evaluation", "compiler/units/evaluation.tower");
-    set(check, "frontend", "core/parser-format core/parser-integration core/template-build core/syntax-baseline core/graph-components");
+    set(check, "frontend", "core/parser-format core/parser-integration core/syntax-baseline core/graph-components");
     set(check, "frontend", "{frontend} core/semantics core/frontend-units core/entity-store core/entity-lifecycle core/legacy");
     set(check, "frontend", "{frontend} core/utf8 core/bytes");
-    archive(check, "core/frontend", "core/parser core/legacy-storage {frontend}");
+    archive(check, "core/frontend", "core/parser core/template-build core/legacy-storage {frontend}");
 
     // LLVM's lists of targets become a module. It has to lie beside the one that imports it.
     unit(check, "core/foreign", "compiler/units/foreign.tower");
@@ -200,7 +200,8 @@ fn registry_unit(check: Check*, name: u8*, source: u8*): void {
 }
 
 fn compiler_checks(check: Check*): void {
-    unit(check, "core/parser-checks", "compiler/units/parser_modules_work_checks.tower");
+    unit(check, "core/parser-checks", "compiler/units/parser_modules_checks.tower");
+    unit(check, "core/template-build-checks", "compiler/units/template_build_work.tower");
     unit(check, "core/frontend-world-checks", "tests/frontend_world.tower");
     unit(check, "core/syntax-oracle", "tests/syntax_emission_oracle.tower");
     unit(check, "core/syntax-emission-checks", "tests/syntax_emission.tower");
@@ -208,7 +209,7 @@ fn compiler_checks(check: Check*): void {
     unit(check, "core/shared-checks", "compiler/units/shared_checks.tower");
     unit(check, "core/host-checks", "compiler/units/{host-unit}_checks.tower");
     bound_unit(check, "core/legacy-storage-checks", "host/legacy_storage.tower", "--state compiler-host-debug");
-    set(check, "checks", "core/parser-checks core/frontend-world-checks core/syntax-oracle core/syntax-emission-checks");
+    set(check, "checks", "core/parser-checks core/template-build-checks core/frontend-world-checks core/syntax-oracle core/syntax-emission-checks");
     set(check, "checks", "{checks} core/query-checks core/shared-checks core/host-checks core/legacy-storage-checks");
     archive(check, "core/frontend-checks", "{checks} {frontend}");
     unit(check, "core/interpreter-checks", "compiler/units/interpreter_checks.tower");
@@ -233,7 +234,7 @@ fn dynamic_runtime(check: Check*): void {
         shows: "2 tests passed", ..default});
     set(check, "own-linker", windows ? "core/link-pe" : check.system == CheckSystem.Linux ? "core/link-hosted-elf" : "core/link-macho");
     set(check, "session", "core/dynamic-session core/dynamic-frame core/host core/work core/backend-native {own-linker} core/backend-once");
-    archive(check, "core/dynamic", "{session} core/parser core/legacy-storage {frontend} core/interpreter");
+    archive(check, "core/dynamic", "{session} core/parser core/template-build core/legacy-storage {frontend} core/interpreter");
     set(check, "dynamic", check.arm64 ? "dynamic-{os}-arm64" : "dynamic-{os}-x64");
     set(check, "ending", windows ? ".lib" : ".a");
     step(check, {name: "compiler/{dynamic}", makes: "compiler/share/tower/{dynamic}{ending}",

@@ -1,5 +1,4 @@
 import tower;
-import syntax_scan_choice;
 import .library.vector;
 import .library.work_vector;
 import .library.work_buffer;
@@ -11,6 +10,7 @@ import .compiler.lr_work;
 import lr_action_rows;
 import .compiler.lr_state_work;
 import .compiler.lr_runtime;
+import .compiler.lr_runtime_types;
 import .compiler.lr_runtime_work;
 import .compiler.lr_analysis;
 import .compiler.lr_first_work;
@@ -43,6 +43,7 @@ extern fn entity_store_count(store: void*): usize;
 extern fn entity_store_component_count(store: void*): usize;
 
 extern fn frontend_world_clear(world: void*): bool;
+extern fn lr_runtime_conflict(value: LRRuntime*, result: LRConflict*): bool;
 
 // Deny new physical storage while leaving the already retained pool intact.
 // Snapshot comparisons cover graph cleanup without guessing allocation sizes.

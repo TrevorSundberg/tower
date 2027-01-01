@@ -2,6 +2,7 @@ import tower;
 import worker_policy;
 import compiler_kernel;
 import lr_runtime;
+import lr_runtime_types;
 import lr_states;
 import lr_analysis;
 import lr_types;
