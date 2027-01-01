@@ -208,7 +208,7 @@ struct PageTests {
     memory: u32;    // 0 is 2000
     threads: u32;   // 0 is 2
     limit: u32;     // as in Step
-    cards: bool;    // the tests with the tag @every-card run once more on every graphics card
+    cards: bool;    // the test with the tag @every-card runs once more on every graphics card
     whole: bool;    // opens the site's files itself
 }
 
@@ -229,7 +229,7 @@ fn website(check: Check*): void {
         uses: "scaffolding/bedrock.tower scaffolding/foundation.tower scaffolding/tower.tower scaffolding/library/platform.tower scaffolding/tests/whole_program_bulk_expression_fixture.tower scaffolding/tests/whole_program_dynamic_fixture.tower scaffolding/tests/whole_program_dynamic/", ..default});
     website_tests(check, {name: "landing", files: "landing", ..default});
     website_tests(check, {name: "deployment", files: "deployment", whole: true, ..default});
-    website_tests(check, {name: "graphics", files: "gpu-timestamps graphics-projects graphics_refusal script-compute temporal_receipt", cards: true, memory: 4000, limit: 3000,
+    website_tests(check, {name: "graphics", files: "graphics-projects graphics_refusal script-compute temporal_receipt", cards: true, memory: 4000, limit: 3000,
         uses: "scaffolding/examples/playground_indirect/ scaffolding/examples/playground_vertex_color/ scaffolding/examples/temporal_receipt/", ..default});
     website_tests(check, {name: "compiler-project", files: "compiler-project", memory: 3800, ..default});
     website_tests(check, {name: "compiler-first-edit", files: "compiler-first-edit", memory: 5000, threads: 3,

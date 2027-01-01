@@ -3,6 +3,7 @@ import {test, expect} from './failure-diagnostics.mjs';
 import png from 'pngjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
+import {isDeepStrictEqual} from 'node:util';
 import {loadPerspectiveReference} from './perspective-reference.mjs';
 import {observeFareReplies} from './pending-fare-reply.mjs';
 import {expectRows, openTemporalFixture} from './temporal-rows.mjs';
@@ -15,10 +16,6 @@ import {newProject} from '../../src/projects.mjs';
 import {pictureDifference, softwareAdapter} from './gpu-browser.mjs';
 import {revealDiagnostics, saveExamples, savedProject} from './project-helpers.mjs';
 
-// The tests with this tag show what a graphics card does with each kind of shader, draw, copy and
-// readback. They run on every card of the computer. The others show what the page does, which is
-// the same with every card, so they run on SwiftShader only.
-const onEveryCard = '@every-card';
 registerPongTest();
 
 test.beforeEach(async ({page}) => {
@@ -98,19 +95,135 @@ async function checkPresentedDevice(canvas) {
   expect(adapter, "completed draw requires a configured canvas device of the run's adapter").toMatchObject({isFallbackAdapter:softwareAdapter()});
 }
 
+// The canvas shows a finished picture within a few frames. So a wrong one fails after twenty looks. A browser that takes
+// one screenshot after the other never comes to rest, and the test would wait until the end of its step.
+async function expectPicture(look, wanted) {
+  let seen;
+  for (let looks = 0; looks < 20 && !isDeepStrictEqual(seen, wanted); ++looks) seen = await look();
+  expect(seen).toEqual(wanted);
+}
+
 async function checkPixels(canvas, points, colors, path) {
   await checkPresentedDevice(canvas);
   let pixels;
-  await expect.poll(async () => {
+  await expectPicture(async () => {
     const {width, height, data} = png.PNG.sync.read(await canvas.screenshot({scale:'css', path}));
     pixels = data;
     return points.map(([x,y]) => {
       const offset = 4 * (Math.floor(y * height) * width + Math.floor(x * width));
       return data.subarray(offset, offset + 4).toString('hex');
     });
-  }).toEqual(colors);
+  }, colors);
   return pixels;
 }
+
+// What a graphics card does, once for each kind of shader, draw, copy and readback. This is the only test of
+// the editor that runs on every card of the computer. The others show what the page does when somebody edits,
+// saves, reopens or stops, or when something is refused. That is the same with every card.
+// One runner is enough here. All three make the same calls of WebGPU, and the tests below compare them.
+test('each kind of shader, draw, copy and readback gives its known picture or bytes', {tag:['@desktop-only', '@every-card']}, async ({page}, info) => {
+  const canvas = page.locator('#graphics-canvas'), output = page.locator('#project-output');
+  const clear = '112233ff', read = (path, encoding) => readFile(new URL(path, import.meta.url), encoding);
+  const digest = data => createHash('sha256').update(data).digest('hex');
+  const referenceFrame = await loadPerspectiveReference();
+  await observeFrameWorker(page);
+  await openManualExample(page, 'gpu_indirect');
+  async function useRunner(name) {
+    await page.locator('#build-targets summary').click();
+    for (const id of ['interpreter','fast','wasm']) await page.locator('#target-' + id).setChecked(id === name);
+    await page.locator('#record-script').uncheck();
+    await page.locator('#build-targets summary').click();
+  }
+  await useRunner('wasm');
+  // Returns what the worker reported: its calls of WebGPU in their order and the bytes that it read.
+  async function run(label, summary) {
+    await page.evaluate(() => { window.frameReplies = []; window.importPixels = {}; window.captureImportPixels = window.traceShaderImports = true; });
+    await page.locator('#execute').click();
+    await expect(page.locator('#execution-panel')).toHaveAttribute('aria-busy', 'false');
+    await expect(output).toHaveText(summary);
+    const replies = await page.evaluate(() => window.frameReplies);
+    await info.attach(label + '.json', {body:JSON.stringify(replies), contentType:'application/json'});
+    expect(replies).toHaveLength(1);
+    return {...replies[0], packets:replies[0].events.filter(event => event.op === 'read').map(event => event.value)};
+  }
+  const replace = async source => changeSource(page, await outputText(page, 'editor'), source);
+
+  await test.step('a shader computes the vertex count of an indirect draw, which begins at vertex 4', async () => {
+    await changeSource(page, 'first_vertex: u32 = 0', 'first_vertex: u32 = 4');
+    await run('indirect', '3 vertices · 720 × 450');
+    await checkPixels(canvas, [[0.25,0.25],[0.75,0.75]], ['c1f6c6ff', clear]);
+  });
+  await test.step('the place of each pixel and a uniform buffer give the colors', async () => {
+    await changeSource(page, 'flat_color = true', 'flat_color = false');
+    await run('uniform', '3 vertices · 720 × 450');
+    await checkPixels(canvas, [[0.25,0.25],[0.1,0.4],[0.75,0.75]], ['e15428ff', '1464b4ff', clear]);
+  });
+  await test.step('a pass of the browser clips a shared draw', async () => {
+    await replace(await read('../../../scaffolding/examples/playground_webgpu/scissor.tower', 'utf8'));
+    await run('scissor', /^\d+ vertices · /);
+    await checkPixels(canvas, [[0.125,0.25],[0.375,0.25]], ['f59136ff', clear]);
+  });
+  await test.step('two frames, each with a copy that is read back', async () => {
+    await replace(await read('../../../scaffolding/examples/playground_webgpu/frame_readbacks.tower', 'utf8'));
+    checkFrameResources(await run('frames', '0 vertices · 64 × 32'), 2, [firstPacket,lastPacket], true);
+    await checkPixels(canvas, [[0.25,0.25],[0.75,0.75]], [clear, clear]);
+  });
+  await test.step('timestamps around a compute and a render pass', async () => {
+    const timestamps = await page.evaluate(async () => (await navigator.gpu.requestAdapter()).features.has('timestamp-query'));
+    await replace(await read('../../../scaffolding/tests/gpu_timestamps/timed_indirect.tower', 'utf8') + '\nrecord_timed_indirect();\n');
+    // Without them the provider says so and measures nothing.
+    await useRunner('interpreter');
+    await run('timestamps', timestamps ? /^3 vertices · 720 × 450 · 4 timestamps (\d+ ){4}ns/ : /WebGPU device lacks timestamp-query/);
+    if (!timestamps) return;
+    const ticks = (await output.innerText()).match(/timestamps (.*) ns/)[1].split(' ').map(BigInt);
+    for (let i = 1; i < ticks.length; ++i) expect(ticks[i] >= ticks[i - 1], 'timestamp ' + i + ' follows ' + (i - 1)).toBe(true);
+    expect(ticks[3] > 0n, 'the render pass ended at a nonzero time').toBe(true);
+    info.annotations.push({type:'timestamps-ns', description:ticks.join(' ')});
+  });
+  await test.step('vertices and colors in bound buffers, after copies of single colors', async () => {
+    await useRunner('wasm');
+    await select(page, 'gpu_vertex_color');
+    await changeSource(page, 'swap_colors = false', 'swap_colors = true');
+    await run('bound', '6 vertices · 64 × 32');
+    await checkPresentedDevice(canvas);
+    const frame = await captureFrame(canvas, info.outputPath('bound.png'));
+    expect(digest(frame.data)).toBe(swappedBoundDigest);
+    expect(digest(Uint8Array.from((await page.evaluate(() => window.importPixels)).llvm)), 'the frame before the page showed it').toBe(swappedBoundDigest);
+  });
+  await test.step('colors with perspective', async () => {
+    await select(page, 'gpu_perspective');
+    await run('perspective', '3 vertices · 64 × 32');
+    await checkPresentedDevice(canvas);
+    const shot = await comparePerspectiveFrame(canvas, info, 'perspective', referenceFrame, false);
+    expect(pictureDifference(shot.data, await read('../fixtures/perspective/perspective.rgba'))).toBe('');
+  });
+  await test.step('a compute shader without a picture', async () => {
+    await page.locator('#project-kind').selectOption('example:gpu_compute');
+    await expect(page.locator('#filename')).toContainText('guarded.tower');
+    const {packets, adapter} = await run('compute', /Compute submission complete/);
+    expect(packets).toEqual([[...await read('../../../scaffolding/examples/shader_compute/webgpu/expected.bin')]]);
+    expect(adapter.isFallbackAdapter).toBe(softwareAdapter());
+  });
+  await test.step('sixteen dispatches with two groups of bindings', async () => {
+    await page.locator('#project-kind').selectOption('example:editable_compute');
+    await expect(page.locator('#file-tree button[data-path="controls.tower"]')).toBeVisible();
+    const {packets} = await run('dispatches', /4608 mapped bytes/);
+    expect(Buffer.concat(packets.map(bytes => Buffer.from(bytes)))).toEqual(await read('../fixtures/script_compute/original.bin'));
+  });
+  await test.step('a game whose compute shader writes its draws', async () => {
+    await page.locator('#project-kind').selectOption('example:pong');
+    await page.locator('#execute').click();
+    await expect(page.locator('#frame-controls output')).toContainText('Recompiled script');
+    await page.waitForFunction(() => Number(document.querySelector('#graphics-canvas').dataset.frames) > 2);
+    // The court has green on the color behind it, and no pixel is transparent.
+    await expectPicture(() => canvas.evaluate(canvas => {
+      const copy = new OffscreenCanvas(canvas.width, canvas.height).getContext('2d');
+      copy.drawImage(canvas, 0, 0);
+      const pixels = new Uint32Array(copy.getImageData(0, 0, canvas.width, canvas.height).data.buffer);
+      return {opaque:pixels.every(pixel => pixel >>> 24 === 255), court:pixels.some(pixel => pixel !== 0xff332211 && pixel >> 8 & 255)};
+    }), {opaque:true, court:true});
+  });
+});
 
 test('the stock bound-color draw keeps its selected result panes through refusal and cancel', {tag:'@mobile-only'}, async ({page}, info) => {
   await openManualExample(page, 'gpu_vertex_color');
@@ -175,7 +288,7 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   }
 });
 
-test('edited Tower draws appear on the shared canvas', {tag:['@desktop-only', onEveryCard]}, async ({page}) => {
+test('edited Tower draws appear on the shared canvas', {tag:'@desktop-only'}, async ({page}) => {
   await openManualExample(page, 'gpu_indirect');
   const canvas = page.locator('#graphics-canvas');
   const execute = page.locator('#execute');
@@ -226,7 +339,7 @@ test('edited Tower draws appear on the shared canvas', {tag:['@desktop-only', on
 // SHA-256 of the CPU fixture's complete swapped 64 × 32 RGBA8 frame.
 const swappedBoundDigest = '7f2612ae3fee4edad654a581446daece2988e6a118bf4ee0f1e84016bbf05233';
 
-test('bound vertex colors executes imported stages on the editor canvas', {tag:['@desktop-only', onEveryCard]}, async ({page}, info) => {
+test('bound vertex colors executes imported stages on the editor canvas', {tag:'@desktop-only'}, async ({page}, info) => {
   await page.addInitScript(() => {
     localStorage.setItem('tower-project-selected-v1', 'example:gpu_vertex_color');
     localStorage.setItem('tower-auto-execute-v1', 'false');
@@ -252,10 +365,10 @@ test('bound vertex colors executes imported stages on the editor canvas', {tag:[
     await expect(page.locator('#execution-status')).toContainText('Finished · backends match');
     await checkPresentedDevice(canvas);
     let frame;
-    await expect.poll(async () => {
+    await expectPicture(async () => {
       frame = await captureFrame(canvas, info.outputPath(label + '.png'));
       return createHash('sha256').update(frame.data).digest('hex');
-    }).toBe(reference);
+    }, reference);
     expect([frame.width,frame.height]).toEqual([64,32]);
     await info.attach(label + '.rgba', {body:frame.data, contentType:'application/octet-stream'});
     const traces = await page.evaluate(() => window.importTraces);
@@ -342,7 +455,7 @@ test('bound vertex colors executes imported stages on the editor canvas', {tag:[
   await expect(page.locator('#project-kind option:checked')).toHaveText(packed.name);
   await execute.click();
   await checkPresentedDevice(canvas);
-  await expect.poll(async () => createHash('sha256').update((await captureFrame(canvas)).data).digest('hex')).toBe(frames.magenta);
+  await expectPicture(async () => createHash('sha256').update((await captureFrame(canvas)).data).digest('hex'), frames.magenta);
 });
 
 // Playwright encloses fractional CSS bounds. Chromium snaps the presented
@@ -367,7 +480,7 @@ async function comparePerspectiveFrame(canvas, info, name, referenceFrame, edite
   return shot;
 }
 
-test('perspective edit reproduces the reference frames on the editor canvas', {tag:['@desktop-only', onEveryCard]}, async ({page}, info) => {
+test('perspective edit reproduces the reference frames on the editor canvas', {tag:'@desktop-only'}, async ({page}, info) => {
   const referenceFrame = await loadPerspectiveReference();
   const requests = [];
   const otherPages = [];
@@ -764,7 +877,7 @@ test('reload migrates stock shaders and keeps an edited archive available for ex
   await info.attach('shader-execution.json', {body:JSON.stringify(receipts), contentType:'application/json'});
 });
 
-test('an ordinary saved graphics program executes in Graph, Fast and Wasm', {tag:['@desktop-only', onEveryCard]}, async ({page}) => {
+test('an ordinary saved graphics program executes in Graph, Fast and Wasm', {tag:'@desktop-only'}, async ({page}) => {
   await page.addInitScript(() => {
     window.comparedPixels = {};
     window.Worker = class extends Worker {
@@ -828,7 +941,7 @@ test('frozen WebGPU modules survive ZIP Open and both workers recompile stale or
     await page.evaluate(() => { window.shaderCompiles = {}; window.shaderCalls = {}; window.presentedAdapter = null; });
     await page.locator('#execute').click();
     await checkPresentedDevice(canvas);
-    await expect.poll(async () => pictureDifference((await captureFrame(canvas)).data, reference)).toBe('');
+    await expectPicture(async () => pictureDifference((await captureFrame(canvas)).data, reference), '');
     await expect.poll(() => page.evaluate(() => window.shaderCompiles)).toEqual(expected);
     receipts[label] = await page.evaluate(() => ({
       shaderCompiles:window.shaderCompiles, webgpu:window.shaderCalls, adapter:window.presentedAdapter,
@@ -936,7 +1049,7 @@ async function boundResults(page, info, label, output, colors) {
   return state;
 }
 
-test('Guarded word transform executes its checked import and reopens its saved packet', {tag:['@desktop-only', onEveryCard]}, async ({page}, info) => {
+test('Guarded word transform executes its checked import and reopens its saved packet', {tag:'@desktop-only'}, async ({page}, info) => {
   await openManualFrameEditor(page, 'gpu_compute');
   await expect(page.locator('#status')).toContainText('Complete');
   await expect(page.locator('#auto-execute')).not.toBeChecked();
@@ -1210,7 +1323,7 @@ for (const {dedicated, variants} of [
   {dedicated:false, variants:['one frame', 'two frames', 'first mismatch', 'second mismatch', 'unfinished frame']},
   {dedicated:true, variants:['two frames', 'first mismatch']},
 ]) {
-  test('frame readbacks · ' + (dedicated ? 'dedicated graphics' : 'execution backends'), {tag:dedicated ? '@desktop-only' : ['@desktop-only', onEveryCard]}, async ({page}, info) => {
+  test('frame readbacks · ' + (dedicated ? 'dedicated graphics' : 'execution backends'), {tag:'@desktop-only'}, async ({page}, info) => {
     const fixture = await openFrameFixture(page, dedicated);
     const stockSource = await outputText(page,'editor');
     const stock = await savedProject(page);

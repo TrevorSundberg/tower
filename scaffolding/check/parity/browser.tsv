@@ -62,10 +62,10 @@ execution.spec.mjs: *	website/programs	on the narrow page only where that page i
 export.spec.mjs: *	website/outputs	on the narrow page only where that page is different
 foundation.spec.mjs: *	website/languages	on the narrow page only where that page is different
 foundation-upgrade.spec.mjs: *	website/languages
-gpu-timestamps.spec.mjs: *	website/graphics on SwiftShader	once more on every graphics card
+gpu-timestamps.spec.mjs: *	website/graphics on SwiftShader	a part of "each kind of shader, draw, copy and readback", once more on every graphics card
 graph_opcode_worker.spec.mjs: *	website/temporal
-graphics-projects.spec.mjs: *	website/graphics on SwiftShader	the ones that draw with a card once more on every graphics card
-archived-graphics.mjs: desktop > Pong retains its checked script and recompiles its ordinary fragment	website/graphics on SwiftShader	once more on every graphics card
+graphics-projects.spec.mjs: *	website/graphics on SwiftShader	each kind of shader, draw, copy and readback once more on every graphics card
+archived-graphics.mjs: desktop > Pong retains its checked script and recompiles its ordinary fragment	website/graphics on SwiftShader	its shaders once more on every graphics card
 graphics_refusal.spec.mjs: *	website/graphics on SwiftShader
 hover.spec.mjs: *	website/editor	on the narrow page only where that page is different
 interaction.spec.mjs: *	website/editor	on the narrow page only where that page is different
@@ -79,7 +79,7 @@ projects.spec.mjs: *	website/projects	on the narrow page only where that page is
 recording-coexistence.spec.mjs: *	website/projects	on the narrow page only where that page is different
 retained-execution.spec.mjs: *	website/programs	on the narrow page only where that page is different
 roku.spec.mjs: *	website/outputs
-script-compute.spec.mjs: *	website/graphics on SwiftShader	once more on every graphics card
+script-compute.spec.mjs: *	website/graphics on SwiftShader	its shader once more on every graphics card
 script-module-imports.spec.mjs: *	website/languages
 source-trace.spec.mjs: *	website/temporal
 stdout-edits.spec.mjs: *	website/temporal
