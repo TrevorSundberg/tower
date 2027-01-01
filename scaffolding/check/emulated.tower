@@ -9,6 +9,7 @@ import library.text_builder;
 import library.vector;
 import emulator;
 import machines;
+import order;
 import steps;
 
 // Steps with a `machine` that this computer is not. Each runs in an emulator, which boots
@@ -93,6 +94,19 @@ fn listed(list: vector(u8*)*, out: vector(u8*)*): void {
     if !vector_push(out, null) { no_memory(); }
 }
 
+// QEMU and its kernel are inputs of every step that runs in a machine. The program in there has no
+// use for them, and with them it would get 250 MB more each time.
+fn without_own_files(check: Check*, job: MachineJob*): void {
+    var own: vector(u8*) = default; defer vector_dispose(&own);
+    filled_words(check, job.system, machine_files(check, job.system), "", &own);
+    foreach (var word in &own) {
+        var path = plain_path(word); defer free(path);
+        for (var i: usize = 0; i < job.reads.length;) {
+            if span_equal(job.reads.data[i], path) { job.reads.data[i] = job.reads.data[--job.reads.length]; } else { i++; }
+        }
+    }
+}
+
 // Runs a step. `state` is the folder of the check. Null if there is no emulator for it.
 fn Machines_start(machines: Machines*, check: Check*, state: u8*, job: MachineJob*, words: vector(u8*)*, environment: vector(u8*)*, options: ProcessOptions*): Machine* {
     var machine: Machine* = null;
@@ -111,6 +125,7 @@ fn Machines_start(machines: Machines*, check: Check*, state: u8*, job: MachineJo
         if directory_create(emulator.folder) != 0 || !emulator_open(&machine.emulator, &emulator) { return null; }
     }
     machine.busy = true;
+    without_own_files(check, job);
     // All of this has to stay until the step has ended.
     listed(words, &job.arguments);
     listed(environment, &job.environment);

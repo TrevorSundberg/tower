@@ -57,6 +57,7 @@ fn probe(): void {
     if same(what, "environment") { show("/proc/self/environ", b'\n'); quit(0); }
     if same(what, "folder") { call(SysFolder, address(&text[0]), 4096, 0); say(1, &text[0]); quit(0); }
     if same(what, "show") { show(words[2], 0); quit(0); }
+    if same(what, "put") { store(words[2], "put"); quit(0); }
     if same(what, "store") {
         store("made.txt", words[2]);
         call(SysMakeFolderAt, Here, address("tree"), 493); call(SysMakeFolderAt, Here, address("tree/inner"), 493);

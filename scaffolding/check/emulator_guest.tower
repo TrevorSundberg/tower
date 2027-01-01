@@ -95,13 +95,14 @@ fn receive_path(path: GuestPath*, count: usize): void {
     receive(&path.text[4], count);
     path.text[count + 4] = 0;
 }
-fn make_parents(path: GuestPath*): void {
-    for (var i: usize = 5; path.text[i] != 0; i++) {
-        if path.text[i] != b'/' { continue; }
-        path.text[i] = 0;
-        var error = make_folder(&path.text[0]);
-        if error < 0 && error != ErrorExists { fault("Cannot create the folder", &path.text[4], error); }
-        path.text[i] = b'/';
+// The folders above this path, which begins with the root.
+fn make_parents(path: u8*): void {
+    for (var i: usize = 5; path[i] != 0; i++) {
+        if path[i] != b'/' { continue; }
+        path[i] = 0;
+        var error = make_folder(path);
+        if error < 0 && error != ErrorExists { fault("Cannot create the folder", path + 4, error); }
+        path[i] = b'/';
     }
 }
 
@@ -135,7 +136,7 @@ fn receive_file(count: usize): void {
     var path: GuestPath;
     receive_path(&path, count);
     close_file();
-    make_parents(&path);
+    make_parents(&path.text[0]);
     open_file = system_call(SysOpenAt, Here, address(&path.text[0]), CreateNew | CloseOnStart, 493, 0, 0);
     if open_file < 0 { fault("Cannot create the file", &path.text[4], open_file); }
 }
@@ -304,12 +305,16 @@ fn serve(): void {
             EmulatorOrder.Folder => {
                 var path: GuestPath;
                 receive_path(&path, count);
-                make_parents(&path); make_folder(&path.text[0]);
+                make_parents(&path.text[0]); make_folder(&path.text[0]);
             }
             EmulatorOrder.Argument => { add_string(&arguments[0], &argument_count, receive_string(count, "")); }
             EmulatorOrder.Environment => { add_string(&environment[0], &environment_count, receive_string(count, "")); }
-            EmulatorOrder.Enter => { receive_path(&folder, count); make_parents(&folder); make_folder(&folder.text[0]); }
-            EmulatorOrder.Fetch => { add_string(&fetches[0], &fetch_count, receive_string(count, root())); }
+            EmulatorOrder.Enter => { receive_path(&folder, count); make_parents(&folder.text[0]); make_folder(&folder.text[0]); }
+            EmulatorOrder.Fetch => {
+                var path = receive_string(count, root());
+                add_string(&fetches[0], &fetch_count, path);
+                make_parents(path);
+            }
             EmulatorOrder.Run => {
                 var run: EmulatorRun;
                 receive(bits(u8*, &run), sizeof(EmulatorRun));

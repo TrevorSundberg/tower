@@ -147,6 +147,14 @@ fn input_and_files(): void {
     expect_file("some/folder/tree/inner/second.txt", "second");
     if !directory_exists(at("some/folder/tree/empty")) { fail("an empty folder", "did not come back"); }
     if file_exists(at("some/folder/missing.txt")) { fail("a missing file", "came back"); }
+
+    // The check makes the folder for what a step makes. The program finds it wherever it runs.
+    if directory_create(at("other/folder")) != 0 { fail("cannot create", at("other")); }
+    var puts: u8*[2] = {at("other/folder/put.txt"), null};
+    var put: u8*[4] = {probe, "put", puts[0], null};
+    trial.job.makes = &puts[0];
+    run_words(&put[0]); expect("a file in a folder that only the check has made", 0, "");
+    expect_file("other/folder/put.txt", "put");
 }
 fn trouble(): void {
     write("no program", "just text");

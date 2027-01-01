@@ -17,7 +17,7 @@ enum EmulatorOrder: u32 {
     Argument,      // one more argument. The first is the program's path
     Environment,   // NAME=value
     Enter,         // the folder that the program starts in. Created if it is missing
-    Fetch,         // a file or folder to send back after the program ended: its path
+    Fetch,         // a file or folder to send back after the program ended: its path. The folders above it are made
     Run,           // EmulatorRun
     Stop           // switch the machine off
 }

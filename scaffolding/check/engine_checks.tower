@@ -782,6 +782,13 @@ fn check_machines(engine: Engine*, step: Work*, me: u8*): void {
     engine.machines.tidy();
     assert(!machine.emulator.running, "no step needs it any more");
     assert(sooner(engine, &other, step) && !sooner(engine, step, &other), "the longest chain first");
+
+    set(&check, "qemu", "C:\\t\\qemu-1"); set(&check, "linux-kernels", "C:/t/kernels"); set(&check, "build", "C:/b");
+    var job: MachineJob = {system: "linux-x64", ..default};
+    var reads: u8*[4] = {"C:/t/qemu-1", "C:/b/program", "C:/t/kernels", "C:/b/check/emulator-linux-x64"};
+    foreach (var path in &reads) { add_text(&job.reads, path); }
+    without_own_files(&check, &job);
+    assert(job.reads.length == 1 && span_equal(job.reads.data[0], "C:/b/program"), "a program gets nothing of its machine");
 }
 fn check_surroundings(tester: Tester*, base: u8*): void {
     tester.open(base, "/surroundings");
