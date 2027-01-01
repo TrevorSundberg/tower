@@ -287,12 +287,13 @@ fn java_weak_test(env: FlexJavaEnv*): void {
     require_jvm(!flex_java_pending(env) && !same_object(env, probe, null), "Live logger was collected");
     require_jvm(flex_log(&config, 1, FlexLogLevel.Info, { format: "active", ..default }) == 1, "Wrong logger target");
     flex_java_detach_logger(&registration);
-    flex_java_detach_logger(&registration);
     require_jvm(config.context == 0 && config.logger == null && registration.target == null, "Logger still attached");
     for (var i = 0; i < 50; i++) {
         invoke(env, system, collect, null);
         require_jvm(!flex_java_pending(env), "Collection failed");
         if same_object(env, probe, null) {
+            flex_java_detach_logger(&registration);
+            require_jvm(config.context == 0 && config.logger == null && registration.target == null, "Second detach changed state");
             puts("PASS\tYogaLoggerTest\ttestLoggerLeak");
             return;
         }

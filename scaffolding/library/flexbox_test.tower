@@ -1870,3 +1870,28 @@ test() {
         assert(nodes[0].layout.size.width == 20 && nodes[0].layout.size.height == 5);
     }
 }
+
+// Cached leaves keep their published size when the ancestor moves.
+// Recompute fractional endpoints and normalize negative zero even here.
+test() {
+    var node: FlexNode;
+    var tree = flex_tree(&node, 1);
+    var leaf = flex_square(&tree, 10);
+    flex_layout(&tree, leaf, 10, 10, FlexDirection.Ltr);
+    assert(node.cached && !node.dirty && !node.visited && !node.text && tree.scale == 1);
+    flex_publish(&tree, leaf, 16777216, -16777216);
+    assert(node.layout.size.width == 10 && node.layout.size.height == 10);
+    node.layout.position.left = bits(f32, 0x80000000);
+    node.layout.position.top = 0.25;
+    node.layout.size.height = 10.25;
+    flex_publish(&tree, leaf, 0, 0);
+    assert(bits(u32, node.layout.position.left) == 0 && node.layout.position.top == 0);
+    assert(node.layout.size.height == 11 && node.layout.raw.height == 10);
+    node.layout.position.left = bits(f32, 0x80000000);
+    flex_publish(&tree, leaf, 0, 0);
+    assert(bits(u32, node.layout.position.left) == 0);
+    // A one-point width can disappear beyond the precision of f64.
+    node.layout.size.width = 1;
+    flex_publish(&tree, leaf, 9007199254740992.0, 0);
+    assert(node.layout.size.width == 0 && node.layout.raw.width == 10);
+}

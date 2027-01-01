@@ -29,7 +29,7 @@ fn flex_insert_child(tree: FlexTree*, parent: usize, child: usize, index: usize)
     if owner.measure != null || node.parent != 0 || flex_component(tree, parent) == child { return false; }
     if tree.link_count != 0 && flex_contains(tree, node, parent) { return false; }
     if owner.links != null {
-        if flex_listed(tree, owner, child) { return false; }
+        if !flex_links_available(tree, 1) || flex_listed(tree, owner, child) { return false; }
         if !flex_insert_link(tree, owner, child, index) { return false; }
         node.parent = parent;
         flex_note_insertion(owner, node);
@@ -786,7 +786,10 @@ fn flex_insert_shared(tree: FlexTree*, parent: usize, child: usize, index: usize
         if pos.id == child { return false; }
         pos = flex_next(tree, pos);
     }
-    if index > pos.index { return false; }
+    // Reserve the inserted slot and any snapshot of existing siblings
+    // before consuming links or changing the owner's representation.
+    var needed: usize = owner.links == null ? pos.index + 1 : 1;
+    if index > pos.index || !flex_links_available(tree, needed) { return false; }
     if owner.links == null { owner.links = flex_snapshot(tree, owner, owner); }
     if !flex_insert_link(tree, owner, child, index) { return false; }
     if node.parent == parent { node.displaced = false; }

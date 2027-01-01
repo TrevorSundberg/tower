@@ -71,7 +71,8 @@ export fn main(argc: i32, argv: u8**): i32 {
     if state.bad_read || state.bad_write || state.writes != state.steps ||
         state.reads[0] + state.reads[1] + state.reads[2] != state.steps { return 9; }
     if flex_owner_get(&state.access) != 2 || !flex_owner_set(&state.access, 0) ||
-        flex_owner_get(&state.access) != 0 || !flex_owner_set(&state.access, 1) { return 10; }
+        flex_owner_get(&state.access) != 0 || !flex_owner_set(&state.access, 1) ||
+        flex_owner_get(&state.access) != 1 { return 10; }
     flex_owner_close(&state.access);
     if nodes[2].parent != 0 || flex_owner_set(&state.access, 2) { return 11; }
     return 0;
