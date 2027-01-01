@@ -1,0 +1,37 @@
+import tower;
+import library.testing;
+import coff_import;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.coff_import_object;
+import .library.sha256;
+import .library.vector;
+
+test() {
+    // The archive with the check of the stack has had the same bytes since it was first tried with LLD.
+    var archive: vector(u8) = default; defer vector_dispose(&archive);
+    assert(coff_import_archive(&archive, CoffMachineAmd64, "__chkstk", "kernelbase.dll"));
+    var hash: Sha256 = default; sha256_init(&hash);
+    assert(sha256_update(&hash, archive.data, archive.length));
+    var digest = sha256_finish(&hash);
+    var hex: u8[65]; sha256_hex(&digest, &hex[0]);
+    assert(span_equal(&hex[0], "525fa98f299a2fcf66b3fecd630647b495d2c318d3843dd742cca0cb20e03a95"));
+}
+
+test() {
+    // A refused import leaves the output as it was. One that is accepted may take its name from there.
+    var object: ByteBuffer = default; defer bytes_dispose(&object);
+    assert(bytes_assign_text(&object, "unchanged", 9));
+    assert(!coff_import_object(&object, CoffMaximumMachine + 1, "First", "test.dll") && !coff_import_object(&object, CoffMachineAmd64, "", "test.dll"));
+    assert(!coff_import_object(&object, CoffMachineAmd64, null, "test.dll") && !coff_import_object(&object, CoffMachineAmd64, "First", ""));
+    assert(!coff_import_object_as(&object, CoffMachineAmd64, "open", "test.dll", ""));
+    assert(span_equal(object.data, "unchanged"));
+    assert(coff_import_object(&object, CoffMachineAmd64, object.data, "test.dll"));
+    assert(span_equal(object.data + CoffShortImportHeaderBytes, "unchanged"));
+    assert(coff_import_object_as(&object, CoffMachineAmd64, "open", "test.dll", "_open"));
+    // A zero ends each text, so here it ends a line.
+    for (var at = CoffShortImportHeaderBytes .. object.length) { if object.data[at] == 0 { object.data[at] = b'\n'; } }
+    var names: ByteSpan = {data: object.data + CoffShortImportHeaderBytes, length: object.length - CoffShortImportHeaderBytes};
+    assert(span_equal(names, "open\ntest.dll\n_open\n"), "the name in the DLL comes last");
+}

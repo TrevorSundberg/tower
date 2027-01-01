@@ -1,5 +1,6 @@
-// Options of the command line, edits of a program that runs, and storage that jobs share.
+// Options of the command line, names for Windows, edits of a program that runs, and storage that jobs share.
 // One program for many short tests, so that the shared library compiles once.
+import ..backend.coff_import_test;
 import ..check.parity_test;
 import ..host.driver_options_native_test;
 import ..library.temporal_source_diff_test;

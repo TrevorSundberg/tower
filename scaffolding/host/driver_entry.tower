@@ -7,6 +7,7 @@ import driver_paths;
 import driver_support;
 import driver_request;
 import driver_compile;
+import driver_link;
 import driver_link_objects;
 import .backend.codegen_types;
 import .library.bytes_types;
@@ -90,35 +91,23 @@ fn driver_cli_output_safe(options: DriverOptions*, compiler: u8*, resources: u8*
     return true;
 }
 
-// Append packaged libraries after explicit inputs. Both executable paths
+// Append the packaged provider after explicit inputs. Both executable paths
 // use this list for output protection, dependencies and linking.
-fn driver_packaged_links(links: DriverArguments*, options: DriverOptions*, root: u8*): bool {
-    for (var i = 0 .. options.link_count) { driver_argument(links, "", options.links[i]); }
+fn driver_process_links(links: DriverArguments*, options: DriverOptions*, root: u8*): bool {
+    var triple = driver_desktop_triple(options.target);
     var file: ByteBuffer = default;
     defer bytes_dispose(&file);
-    var kernel = "/targets/kernel32.lib";
-    if !options.process {
-        // Older kits have only the PE linker's built-in runtime imports.
-        if !driver_text(&file, root) || !driver_text(&file, kernel) || !host_text_terminate(&file) { return false; }
-        var kind = driver_platform_file_kind(file.data);
-        if kind == DriverFileKind.Missing { return links.ok; }
-        if kind == DriverFileKind.Regular {
-            foreach (var input in &links.values) {
-                if driver_platform_regular(input) && !driver_platform_spirv_distinct(input, file.data) { return links.ok; }
-            }
-        }
-        driver_argument(links, "", file.data);
-        return links.ok;
-    }
-    var triple = driver_desktop_triple(options.target);
     if !driver_text(&file, "/targets/") || !driver_text(&file, triple) || !driver_text(&file, "-process.o")
         || !host_text_terminate(&file) { return false; }
+    for (var i = 0 .. options.link_count) { driver_argument(links, "", options.links[i]); }
     driver_argument(links, root, file.data);
-    if strstr(triple, "windows") != null {
-        driver_argument(links, root, "/targets/bytes.lib");
-        driver_argument(links, root, kernel);
+    var windows = strstr(triple, "windows") != null;
+    if windows { driver_argument(links, root, "/targets/bytes.lib"); }
+    // Tower's own linker has the names of the system's functions anyway.
+    if !driver_links_itself(triple, options.linker, options.sysroot) {
+        if windows { driver_argument(links, root, "/targets/kernel32.lib"); }
+        if strstr(triple, "apple") != null { driver_argument(links, root, "/targets/libSystem.tbd"); }
     }
-    if strstr(triple, "apple") != null { driver_argument(links, root, "/targets/libSystem.tbd"); }
     return links.ok;
 }
 
@@ -144,16 +133,13 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
     }
     var program = driver_same(options.emit, "exe") && !options.interpret && !options.library && options.test_mode == DriverTestMode.None;
     var bytecode = driver_same(options.source + driver_extension(options.source), ".towerbc");
-    var cross_windows = program && !bytecode && !options.link_executable && !options.stronghold
-        && driver_same(options.target, "x86_64-pc-windows-msvc") && strstr(host_target, "windows") == null
-        && (options.linker[0] == 0 || driver_same(options.linker, "tower-pe-link"));
-    if located && (options.process || cross_windows) {
-        if !driver_packaged_links(&links, options, resources.data) {
-            driver_error("Cannot allocate packaged link inputs", ""); return 1;
+    if located && options.process {
+        if !driver_process_links(&links, options, resources.data) {
+            driver_error("Cannot allocate --process link inputs", ""); return 1;
         }
         for (var i = caller_link_count .. links.values.length) {
             if !driver_platform_regular(links.values.data[i]) {
-                driver_error(options.process ? "Missing --process input: " : "Cannot read Windows import library: ", links.values.data[i]); return 1;
+                driver_error("Missing --process input: ", links.values.data[i]); return 1;
             }
         }
         options.links = links.values.data;
@@ -235,15 +221,12 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
         }
         if driver_platform_exists(sdk.data) { options.sysroot = sdk.data; }
     }
-    if options.link_executable { return driver_link_objects(options); }
+    if options.link_executable { return driver_link_objects(options, located ? resources.data : ""); }
     var result: i32 = 1;
     if located {
         var request: DriverRequest;
         if driver_request_open(&request, options, resources.data) {
             request.own_system = own_system;
-            if !options.process && options.link_count > caller_link_count {
-                request.pe_fallback = options.links[caller_link_count];
-            }
             result = driver_compile(options, resources.data, timing, &request);
         } else {
             driver_error("", driver_request_error(&request));

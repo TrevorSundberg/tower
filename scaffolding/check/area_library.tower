@@ -44,7 +44,7 @@ fn native_libraries(check: Check*): void {
     var suite = "--test-suffix _ci_test.tower";
     unit(check, "library/narrow-foreign", "tests/narrow_foreign_library.tower");
     unit(check, "library/work-owner", "tests/compiler_work_owner_provider.tower");
-    var files: NativeFile[42] = {
+    var files: NativeFile[43] = {
         {"library/stack", null, "{texts}"},
         {"library/queue", null, "{texts}"},
         {"library/sha256", null, null},
@@ -84,6 +84,7 @@ fn native_libraries(check: Check*): void {
         {"tests/compiler_buffer_owner", null, "{counted-parts}"},
         {"tests/compiler_work_owner", null, "library/work-owner {counted-parts}"},
         {"tests/work_arena_fault_fixture", null, "core/allocate-counted {texts}"},
+        {"tools/target_pack_imports_test", null, null},
         {"tests/entity_views", null, null},
         {"tests/generic_registry", null, null},
         {"tests/entity_store", null, "core/allocate-counted"}

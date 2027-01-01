@@ -95,7 +95,7 @@ fn linux_machine(check: Check*): void {
 // Runs programs for Windows on any computer. They call its functions like those of Windows.
 fn windows_loader(check: Check*): void {
     set(check, "triple", "x86_64-unknown-linux-gnu");
-    var functions = span_split("ExitProcess GetLastError GetProcessHeap GetStdHandle HeapAlloc HeapFree HeapReAlloc ReadFile WriteFile windows_check_stack windows_malloc windows_realloc windows_free windows_abort windows_nothing CreateThread GetCurrentThreadId SetThreadPriority WaitForSingleObject CloseHandle CreateEventA SetEvent InitializeSRWLock AcquireSRWLockExclusive ReleaseSRWLockExclusive InitializeConditionVariable WakeConditionVariable SleepConditionVariableSRW CreateThreadpoolWork SubmitThreadpoolWork WaitForThreadpoolWorkCallbacks CloseThreadpoolWork GetActiveProcessorCount GetActiveProcessorGroupCount GetCurrentProcess GetProcessAffinityMask QueryPerformanceFrequency QueryPerformanceCounter GetSystemTimeAsFileTime", " ");
+    var functions = span_split("ExitProcess GetLastError GetProcessHeap GetStdHandle HeapAlloc HeapFree HeapReAlloc ReadFile WriteFile windows_check_stack windows_malloc windows_realloc windows_free windows_abort windows_getpid windows_atoi windows_nothing CreateThread GetCurrentThreadId SetThreadPriority WaitForSingleObject CloseHandle CreateEventA SetEvent InitializeSRWLock AcquireSRWLockExclusive ReleaseSRWLockExclusive InitializeConditionVariable WakeConditionVariable SleepConditionVariableSRW CreateThreadpoolWork SubmitThreadpoolWork WaitForThreadpoolWorkCallbacks CloseThreadpoolWork GetActiveProcessorCount GetActiveProcessorGroupCount GetCurrentProcess GetProcessAffinityMask QueryPerformanceFrequency QueryPerformanceCounter GetSystemTimeAsFileTime", " ");
     var line: TextBuilder = default; defer line.dispose();
     foreach (var &function in &functions) { line.text(" --windows ").text(*function); }
     // Not bound_unit, because it is a program and no library.
@@ -271,6 +271,8 @@ fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void
     target_unit(check, "tests/address_table_library", "linkers/{target-system}/address-table", true);
     var table: SmallProgram = {"table", "tests/address_table", "{build}/linkers/{target-system}/address-table.o", "17\n42\n-14"};
     small_program(check, &table, linux, span_equal(os, "windows"));
+    var functions: SmallProgram = {"functions", "tests/system_functions", null, "42\ntrue"};
+    small_program(check, &functions, linux, span_equal(os, "windows"));
 }
 fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bool): void {
     set(check, "small", program.name);
@@ -286,7 +288,7 @@ fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bo
     // An object with floating point numbers asks for _fltused, a name in Visual C++'s library. No
     // code uses it, so only LLD needs an answer.
     line.text(linux ? "{llvm}/bin/ld.lld{exe} -static --build-id=none -e _start -o {build}/linkers/{target-system}-lld/{small-file}"
-        : windows ? "{llvm}/bin/lld-link{exe} /nologo /entry:mainCRTStartup /subsystem:console /machine:x64 /timestamp:0 /alternatename:_fltused=mainCRTStartup /out:{build}/linkers/{target-system}-lld/{small-file} {build}/targets/kernel32.lib"
+        : windows ? "{llvm}/bin/lld-link{exe} /nologo /entry:mainCRTStartup /subsystem:console /machine:x64 /timestamp:0 /alternatename:_fltused=mainCRTStartup /out:{build}/linkers/{target-system}-lld/{small-file} {build}/targets/kernel32.lib {build}/compiler/share/tower/targets/ucrtbase.lib"
         : "{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -e _main -o {build}/linkers/{target-system}-lld/{small-file} {build}/targets/libSystem.tbd");
     line.text(" {build}/linkers/{target-system}-lld/{small}.o {build}/targets/{triple}-runtime.o");
     if program.links != null { line.text(" ").text(program.links); }

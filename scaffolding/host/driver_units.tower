@@ -335,7 +335,6 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     link.wasm_memory_bytes = options.wasm_memory_bytes;
     link.wasm_link = backend_link_tower_wasm;
     link.native_link = backend_link_tower_native;
-    link.pe_fallback = request.pe_fallback;
     defer driver_link_close(link);
     for (var i: usize = 0; i < count; i++) {
         var ordinal = i + 1;

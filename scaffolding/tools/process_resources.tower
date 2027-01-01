@@ -27,7 +27,8 @@ fn process_bytes_archive(object: ByteBuffer*, archive: ByteBuffer*): bool {
     return object.length != 0 && ar32_write(&member, 1, &symbols[0], countof(symbols), 67108864, archive) == ArResult.Ok;
 }
 
-fn process_kernel_archive(definition: ByteBuffer*, archive: ByteBuffer*): bool {
+// An import library with the names of a DEF file.
+fn process_names_archive(definition: ByteBuffer*, archive: ByteBuffer*): bool {
     var imports: TargetImports = default;
     defer target_imports_close(&imports);
     return target_imports_read(definition, &imports) && target_imports_archive(&imports, archive);

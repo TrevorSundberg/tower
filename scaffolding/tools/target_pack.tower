@@ -110,7 +110,7 @@ fn target_pack_descriptions(pack: TargetPack*): bool {
     defer bytes_dispose(&path); defer bytes_dispose(&definition); defer bytes_dispose(&archive);
     defer bytes_dispose(&tbd);
     if !tool_join(&path, pack.descriptions, "kernel32_exports.def") || !tool_read_file(path.data, TargetPackDefinitionBytes, &definition)
-        || !process_kernel_archive(&definition, &archive) {
+        || !process_names_archive(&definition, &archive) {
         puts("Unsupported or unreadable Windows import definition"); return false;
     }
     return target_pack_write(pack, "kernel32.lib", &archive) && tool_join(&path, pack.descriptions, "libSystem.tbd")

@@ -129,14 +129,19 @@ bounded native build flags `-ldl`, `-lm`, `-lpthread`,
 `-Wl,--export-dynamic[-symbol=NAME]` and `-Wl,-rpath,PATH`. Unknown flags fail.
 This command can link the complete Tower compiler against the LLVM DSO.
 
-For `x86_64-pc-windows-msvc` the same command links COFF objects and libraries on Windows.
+For `x86_64-pc-windows-msvc` the same command links COFF objects and libraries.
 The objects have to define `mainCRTStartup`. DLLs are inputs like shared objects on Linux:
 the linker reads the names that a DLL exports and imports the ones that the program uses. It looks
 into libraries first, wherever they stand, and then into DLLs.
-`ucrtbase.dll`, `kernel32.dll` and `kernelbase.dll` from the system folder are always added last, so no
-import library or SDK is needed. `/export:NAME` names a function that the program looks up in itself.
+The functions of Windows are always added last, so no import library or SDK is needed. The compiler has
+their names beside its runtimes in `share/tower/targets`, for this command and for the programs that it
+compiles: all of `kernel32.dll` and of the C library `ucrtbase.dll`, and three of `kernelbase.dll` for
+waiting on a value. So Windows programs can be linked on every computer. Like link.exe, the linker
+looks into a library that is named with `/defaultlib:` only after all other inputs.
+`/export:NAME` names a function that the program looks up in itself.
 The C library of Windows calls the functions of POSIX `_open`, `_unlink` and so on. A program finds
-them under their usual names too, as with Visual C++.
+them under their usual names too, as with Visual C++. Their lines in
+[ucrtbase_exports.def](../scaffolding/targets/ucrtbase_exports.def) say `open == _open`.
 
 A linked program carries a manifest in which it asks Windows for UTF-8, so that names of files and
 arguments may have letters of every script. Windows before version 1903 ignores that. An object with

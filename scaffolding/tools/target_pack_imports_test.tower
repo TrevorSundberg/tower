@@ -1,0 +1,64 @@
+import tower;
+import library.testing;
+import target_pack_imports;
+import .compiler.host_text;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.coff_import_object;
+
+struct ImportDefinition { text: u8*; accepted: bool; }
+fn import_definition(text: u8*, imports: TargetImports*): bool {
+    var source: ByteBuffer = {data: text, length: text_length(text), ..default};
+    return target_imports_read(&source, imports);
+}
+
+test() {
+    // What a definition of a DLL may say. Everything else is refused, because it would mean another function.
+    var definitions: ImportDefinition[18] = {
+        {"LIBRARY KERNEL32.dll\nEXPORTS\n  ExitProcess\n", true},
+        {"\r\n LIBRARY test.dll \r\nEXPORTS\r\nFirst\r\nSecond\r\n", true},
+        {"LIBRARY test.dll\nEXPORTS\nopen == _open\n_open\n", true},
+        {"", false},
+        {"EXPORTS\nFirst\n", false},
+        {"LIBRARY test.dll\nEXPORTS\n", false},
+        {"LIBRARY test.dll\nEXPORTS\nFirst\nFirst\n", false},
+        {"LIBRARY test.dll\nEXPORTS\nFirst DATA\n", false},
+        {"LIBRARY test.dll\nEXPORTS\nFirst PRIVATE\n", false},
+        {"LIBRARY test.dll\nEXPORTS\nFirst=Other\n", false},
+        {"LIBRARY test.dll\nEXPORTS\nFirst @1\n", false},
+        {"LIBRARY ../test.dll\nEXPORTS\nFirst\n", false},
+        {"LIBRARY test.dll\nEXPORTS\n1First\n", false},
+        {"LIBRARY test.dll\nEXPORTS\nopen == _open\nopen\n", false},
+        {"LIBRARY test.dll\nEXPORTS\nopen = _open\n", false},
+        {"LIBRARY test.dll\nEXPORTS\nopen ==\n", false},
+        {"LIBRARY test.dll\nEXPORTS\nopen == 1open\n", false},
+        {"LIBRARY test.dll\nEXPORTS == _open\nopen\n", false}
+    };
+    var imports: TargetImports = default; defer target_imports_close(&imports);
+    foreach (var &definition in &definitions) { assert(import_definition(definition.text, &imports) == definition.accepted, definition.text); }
+}
+
+test() {
+    // As many names as allowed, and one more, which leaves the result before as it was.
+    var text: ByteBuffer = default; var imports: TargetImports = default;
+    defer { bytes_dispose(&text); target_imports_close(&imports); }
+    var heading = "LIBRARY test.dll\nEXPORTS\n";
+    assert(bytes_append(&text, heading, text_length(heading)));
+    for (var at: usize = 0 .. TargetImportLimit) {
+        assert(bytes_append(&text, "Symbol", 6) && host_json_unsigned(&text, convert(u64, at)) && bytes_push(&text, b'\n'));
+    }
+    assert(target_imports_read(&text, &imports) && imports.symbols.length == TargetImportLimit);
+    assert(bytes_append(&text, "Extra\n", 6) && !target_imports_read(&text, &imports) && imports.symbols.length == TargetImportLimit);
+}
+
+test() {
+    // The library says the name in the DLL only where it differs: after the symbol and the DLL.
+    var imports: TargetImports = default; var library: ByteBuffer = default;
+    defer { target_imports_close(&imports); bytes_dispose(&library); }
+    assert(import_definition("LIBRARY test.dll\nEXPORTS\nopen == _open\nclose\n", &imports) && target_imports_archive(&imports, &library));
+    // A zero ends each text, so here it ends a line.
+    for (var at: usize = 0 .. library.length) { if library.data[at] == 0 { library.data[at] = b'\n'; } }
+    var text: ByteSpan = {data: library.data, length: library.length};
+    assert(span_contains(text, "open\ntest.dll\n_open\n") && span_contains(text, "close\ntest.dll\n") && !span_contains(text, "\n_close\n"));
+}

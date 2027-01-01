@@ -61,7 +61,7 @@ fn driver_test_linux_folders(): void {
     var target = "aarch64-unknown-linux-gnu";
     var inputs: DriverArguments = default; driver_arguments_init(&inputs); defer driver_arguments_dispose(&inputs);
     var path: ByteBuffer = default; defer bytes_dispose(&path);
-    driver_check(driver_system_inputs(&inputs, target, root, "") && inputs.values.length == 1 && driver_same(inputs.values.data[0], libc),
+    driver_check(driver_system_inputs(&inputs, "", target, root, "") && inputs.values.length == 1 && driver_same(inputs.values.data[0], libc),
         "the C library of the other processor");
     driver_check(driver_linux_package_library(target, root, "libLLVM.so.19.1", &path) && driver_same(path.data, llvm),
         "LLVM comes from no folder of a cross compiler");

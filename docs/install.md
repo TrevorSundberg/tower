@@ -112,12 +112,12 @@ tower shaders.tower --emit glsl-module -o gl.tower
 - A program for Linux that needs no function of the C library stands alone.
   Every computer can link it, and it runs on every Linux, with any C library
   or none.
-- For Windows x64, Tower bundles imports for Kernel32 functions such as
-  `CreateEventA` and `CloseHandle`. You can build the [event example](../distribution/checks/windows.tower)
-  with `tower windows.tower --target windows`. When cross-compiling calls
-  to the C runtime or other DLLs, supply their import libraries with `--link`.
-  On Windows the native linker can read `ucrtbase.dll` and `kernel32.dll`
-  from the system directory.
+- A program that declares C functions with `extern fn` is linked with the C
+  library of its system. For Windows and macOS the compiler has the names
+  of these functions, and also those of Windows' `kernel32.dll`. So every
+  computer can build such a program, for example the
+  [event example](../distribution/checks/windows.tower) with
+  `tower windows.tower --target windows`. Name other libraries with `--link`.
 - An executable runs its top-level statements. The compiler refuses an
   exported function with the name `main`, because nothing would call it.
 - Use `--library` to compile exported functions and static data without a
@@ -212,12 +212,10 @@ through unchanged. On a matching GNU/Linux host, a short name keeps the
 host triple so Tower can find the SDK packaged beside the compiler.
 Omit `--target` when using `--run`.
 
-When cross-compiling a program from source with `--target windows`
-(`x86_64-pc-windows-msvc`), the native compiler's built-in PE
-linker tries your explicit inputs and its runtime imports first. If a
-symbol is still undefined, it retries with `share/tower/targets/kernel32.lib`.
-Keep this archive with the compiler when moving it.
-If you select an external linker, provide its import libraries explicitly.
+The names of Windows' and macOS' functions lie in `share/tower/targets`.
+Keep this folder with the compiler when you move it. Your own inputs and
+libraries come first, so they can also define a function with such a name.
+If you select an external linker, name its import libraries yourself.
 
 If a program for Linux misses a function when it stands alone, the native
 compiler links it with the C library. It looks for that library in

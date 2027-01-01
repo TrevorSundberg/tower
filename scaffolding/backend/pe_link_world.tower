@@ -37,12 +37,12 @@ fn pe_link_close(link: PeLink*): bool {
 }
 // Gives an object what it takes from a DLL: the address of a function or variable, and for a
 // function also a jump to it.
-fn pe_link_import(link: PeLink*, object: PeObject*, name: WasmBytes, dll: WasmBytes, code: bool): bool {
+fn pe_link_import(link: PeLink*, object: PeObject*, name: WasmBytes, exported: WasmBytes, dll: WasmBytes, code: bool): bool {
     var node = entity_create(link.store);
     if node == null { return false; }
     var component = entity_component_add(node, link.import_type);
     if component == null { entity_release(node); return false; }
-    var value = bits(PeImport*, entity_component_data(component)); *value = init(PeImport) { name: name, dll: dll, code: code, ..default };
+    var value = bits(PeImport*, entity_component_data(component)); *value = init(PeImport) { name: exported, dll: dll, code: code, ..default };
     var entry: PeImportEntry = { node: node, value: value };
     if !vector_push(&link.imports, entry) { entity_release(node); return false; }
     var prefix = wasm_text_bytes(pe_import_prefix());
@@ -62,16 +62,19 @@ fn pe_link_short_import(link: PeLink*, object: PeObject*): bool {
     if !elf_span(bytes, 0, PeObjectHeaderBytes) || elf_uint(bytes, version_at, PeHalf) != 0
         || elf_uint(bytes, machine_at, PeHalf) != PeMachineX64 { return pe_fail(&link.error, PeError.Unsupported, object.name, 0); }
     var size = elf_uint(bytes, size_at, PeWord); var flags = elf_uint(bytes, flags_at, PeHalf);
-    if size != convert(u64, bytes.length) - PeObjectHeaderBytes || (flags != PeImportCodeName && flags != PeImportDataName) {
+    if size != convert(u64, bytes.length) - PeObjectHeaderBytes || (flags != PeImportCodeName && flags != PeImportDataName && flags != PeImportCodeExportAs) {
         return pe_fail(&link.error, PeError.Unsupported, object.name, flags_at);
     }
-    var name: WasmBytes = default; var dll: WasmBytes = default;
+    var name: WasmBytes = default; var dll: WasmBytes = default; var exported: WasmBytes = default;
     if !elf_text(bytes, PeObjectHeaderBytes, &name) || !elf_text(bytes, PeObjectHeaderBytes + convert(u64, name.length) + 1, &dll)
-        || name.length == 0 || dll.length == 0
-        || PeObjectHeaderBytes + convert(u64, name.length + dll.length) + 2 != convert(u64, bytes.length) {
-        return pe_fail(&link.error, PeError.Input, object.name, PeObjectHeaderBytes);
-    }
-    return pe_link_import(link, object, name, dll, flags == PeImportCodeName);
+        || name.length == 0 || dll.length == 0 { return pe_fail(&link.error, PeError.Input, object.name, PeObjectHeaderBytes); }
+    var end = PeObjectHeaderBytes + convert(u64, name.length + dll.length) + 2;
+    if flags == PeImportCodeExportAs {
+        if !elf_text(bytes, end, &exported) || exported.length == 0 { return pe_fail(&link.error, PeError.Input, object.name, end); }
+        end += convert(u64, exported.length) + 1;
+    } else { exported = name; }
+    if end != convert(u64, bytes.length) { return pe_fail(&link.error, PeError.Input, object.name, PeObjectHeaderBytes); }
+    return pe_link_import(link, object, name, exported, dll, flags != PeImportDataName);
 }
 fn pe_link_object_add(link: PeLink*, name: WasmBytes, bytes: WasmBytes): PeObject* {
     if link.error.kind != PeError.None || link.store == null || link.store.views != 0 { return null; }
@@ -97,9 +100,9 @@ fn pe_link_object(link: PeLink*, name: WasmBytes, bytes: WasmBytes): bool {
 }
 // Takes one export of a DLL.
 fn pe_link_dll_export(link: PeLink*, library: PeArchive*, exported: PeDllExport*): bool {
-    var object = pe_link_object_add(link, library.dll, default(WasmBytes));
-    if object == null || !pe_link_import(link, object, exported.name, library.dll, exported.code) { return false; }
-    if exported.posix { link.imports.data[link.imports.length - 1].value.name = init(WasmBytes) { data: exported.name.data - 1, length: exported.name.length + 1 }; }
+    var object = pe_link_object_add(link, library.dll, default(WasmBytes)); var real = exported.name;
+    if exported.posix { real.data = real.data - 1; real.length++; }
+    if object == null || !pe_link_import(link, object, exported.name, real, library.dll, exported.code) { return false; }
     pe_link_own_symbols(link, object);
     return true;
 }

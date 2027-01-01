@@ -286,11 +286,13 @@ fn sources(): void {
         if !file_exists(part) { continue; }
         var before = text_of(part);
         assert(file_link(part, "output") == 0, "gives a part of the compiler a second name");
-        if native() && name != own.executable.data {
+        if native() && name != own.executable.data && name != library {
             // It writes every output as a new file, which only takes the name.
             compiles("hello.tower -o output --target windows");
         } else {
-            refuses("hello.tower -o output --target windows", kept);
+            // The library is an input of this program.
+            if native() && name == library { refused("hello.tower -o output --target windows", "tower: Choose an output path different from the input: ", true); }
+            else { refuses("hello.tower -o output --target windows", kept); }
             unchanged("output", before);
         }
         unchanged(part, before);

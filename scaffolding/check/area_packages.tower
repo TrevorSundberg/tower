@@ -45,9 +45,6 @@ fn starting_program(check: Check*, os: u8*, processor: u8*, triple: u8*): void {
     line.text("{tower} {repo}/distribution/checks/process.tower --target {triple} --jobs 1 --link {build}/targets/{triple}-process.o -o {folder}/process{ending} --depfile {folder}/process.d");
     if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
     if windows { line.text(" --link {build}/targets/bytes.lib"); }
-    // Only a compiler on Windows can look into Windows' own libraries. Elsewhere it knows just the few
-    // functions that Tower's runtime calls, and so it does for macOS.
-    if !linux { line.text(windows ? " --link {build}/targets/kernel32.lib" : " --link {build}/targets/libSystem.tbd"); }
     step(check, {name: "packages/{place}/process", run: line_text(&line), reads: linux ? "{linux-libc}/{processor}" : null,
         makes: "packages/{place}/process{ending}", depfile: "{folder}/process.d", ..default});
     starts_another(check, "process");
@@ -301,9 +298,10 @@ fn moved_compiler(check: Check*): void {
     var modules = builtin_module_sources(); var resources = guest_resources();
     line.text("{check} do copy-files {build}/compiler '{moved}' tower{exe}");
     makes.text("'{moved}/tower{exe}'");
-    if check.system == CheckSystem.Windows { moved_file(&line, &makes, "lib/", "kernel32.lib"); }
     foreach (var name in &modules.paths) { moved_file(&line, &makes, "share/tower/", name); }
     foreach (var &resource in &resources.entries) { moved_file(&line, &makes, "share/tower/", resource.object); }
+    var names: u8*[4] = {"ucrtbase.lib", "kernel32.lib", "kernelbase.lib", "libSystem.tbd"};
+    foreach (var name in &names) { moved_file(&line, &makes, "share/tower/targets/", name); }
     step(check, {name: "packages/moved compiler", run: line_text(&line), makes: line_text(&makes), ..default});
     if linux {
         step(check, {name: "packages/moved compiler/share/tower/host-sysroot", run: "{check} do copy {linux-libc}/{own-processor} '{moved}/share/tower/host-sysroot'",
@@ -319,7 +317,7 @@ fn moved_compiler(check: Check*): void {
         ? "{check} do lines {build}/packages/moved.d '+*/share/tower/foundation.tower*' '+*/share/tower/host-sysroot/lib/libc.so.6*'"
         : "{check} do lines {build}/packages/moved.d '+*/packages/moved*compiler/share/tower/foundation.tower*'", ..default});
     // The files of the C library may be newer than those of this computer.
-    step(check, {name: "packages/moved compiler's program runs", prints: "42", reads: linux ? "{linux-libc}/{own-processor}" : null, run: linux
+    step(check, {name: "packages/moved compiler's program runs", prints: "42\ntrue", reads: linux ? "{linux-libc}/{own-processor}" : null, run: linux
         ? "{linux-libc}/{own-processor}/{own-loader} --library-path {linux-libc}/{own-processor}/lib {build}/packages/moved{exe}" : "{build}/packages/moved{exe}", ..default});
 }
 fn moved_file(line: TextBuilder*, makes: TextBuilder*, folder: u8*, name: u8*): void {

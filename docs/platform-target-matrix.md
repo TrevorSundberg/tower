@@ -260,7 +260,9 @@ Both print `34 32 0A`, as do the program built with `--target wasm32-wasi` under
 `--target wasm32-unknown-unknown` module in Node. Tower programs that call kernel32 functions beyond
 the runtime's ten imports link with `--link bootstrap\windows-x64\lib\kernel32.lib`. The library lists
 the 1,697 export names of Windows 11's `kernel32.dll` from `scaffolding/targets/kernel32_exports.def`,
-so no Windows SDK is needed. The SDK's own import libraries also work with `--link`.
+so no Windows SDK is needed. The SDK's own import libraries also work with `--link`. A compiler built
+since January 2027 needs no `--link` for these functions and those of the C library, see
+[the linkers](tower-linkers.md#cli-and-build-boundaries).
 
 To rebuild the compiler natively, start its part of [the check](ci/check.md) in Git Bash:
 

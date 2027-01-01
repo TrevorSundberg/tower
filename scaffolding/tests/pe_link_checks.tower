@@ -20,6 +20,7 @@ import .library.vector;
 import .library.entity_api;
 import .library.work_pool;
 import .library.ar_archive;
+import .library.coff_import_object;
 
 fn pe_check_load(link: PeLink*, inputs: vector(ByteBuffer)*, probe: WasmBytes): void {
     utility_check(pe_link_open(link), "PE check world opens");
@@ -200,6 +201,26 @@ fn pe_check_dll(inputs: vector(ByteBuffer)*, probe: WasmBytes): void {
     elf_put(image.data, exported.output + convert(u64, PeExportAt.AddressTable), PeWord, exported.rva + convert(u64, image.length));
     var behind: PeArchive = default; defer vector_dispose(&behind.exports);
     utility_check(pe_dll_read(&behind, image) == PeError.Input, "PE table behind the end of the DLL");
+}
+
+// A function that its DLL calls otherwise, as Windows' C library has _open for `open`.
+fn pe_check_renamed(inputs: vector(ByteBuffer)*): void {
+    var object: ByteBuffer = default; var damaged: ByteBuffer = default; defer bytes_dispose(&object); defer bytes_dispose(&damaged);
+    utility_check(coff_import_object_as(&object, convert(u32, PeMachineX64), "__chkstk", "tower.dll", "probe_of_tower"), "PE renamed import");
+    var link: PeLink = default; defer pe_link_close(&link);
+    pe_check_load(&link, inputs, init(WasmBytes) { data: object.data, length: object.length });
+    utility_check(pe_link_run(&link), "PE renamed import links");
+    var symbol = pe_link_lookup(&link, wasm_text_bytes("__chkstk"));
+    utility_check(symbol != null && wasm_bytes_text(link.imports.data[symbol.import_index].value.name, "probe_of_tower"), "PE program asks for the name in the DLL");
+    // Cut off anywhere, or with a byte too many.
+    utility_check(bytes_append(&damaged, object.data, object.length) && bytes_push(&damaged, 0), "PE damaged import");
+    for (var length = CoffShortImportHeaderBytes; length <= damaged.length; length++) {
+        if length == object.length { continue; }
+        elf_put(damaged.data, convert(u64, CoffImportPayloadOffset), PeWord, convert(u64, length - CoffShortImportHeaderBytes));
+        var other: PeLink = default; defer pe_link_close(&other);
+        utility_check(pe_link_open(&other) && !pe_link_input(&other, wasm_text_bytes("import.obj"), init(WasmBytes) { data: damaged.data, length: length })
+            && other.error.kind == PeError.Input, "PE damaged import is refused");
+    }
 }
 
 // Where the image says that its resources are.

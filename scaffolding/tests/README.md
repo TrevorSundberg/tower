@@ -65,9 +65,9 @@ writes by linked providers. With `--test-affected DIR`, linked suites run on
 every invocation because a provider may read files outside the recorded input
 set. Interpreted suites keep their ordinary affected-test selection.
 
-On Windows the program needs neither Visual Studio nor the Windows SDK. Tower's linker
-takes `ucrtbase.dll`, `kernel32.dll` and `kernelbase.dll` from the system folder in place of import libraries,
-as it takes `libc.so.6` on Linux. `--link` accepts other DLLs too, `/export:NAME` for a
+On Windows the program needs neither Visual Studio nor the Windows SDK. The compiler has the
+names of the functions of `ucrtbase.dll`, `kernel32.dll` and `kernelbase.dll`. On Linux its linker
+takes them from `libc.so.6`. `--link` accepts DLLs too, `/export:NAME` for a
 function that the program looks up in itself, and objects and static libraries.
 On macOS the program finds every name when it starts, so it needs no Xcode. Nobody has run
 such tests on a Mac yet.
@@ -751,13 +751,10 @@ installer layer in favor of directly runnable checked-in files. Reader/installer
 experiments are preserved in Git history; they are not required build tooling.
 
 The same runtime/parser now also runs in the [static WASM playground](../../playground/README.md).
-`target_pack_import_checks.tower` checks the minimal import-definition grammar,
-duplicate/unsupported declarations, the 2,048-symbol limit and atomic COFF output
-ownership. Build/link it like the POSIX utility checks above. The portable
-`coff_import_checks.tower` fingerprints the original stack-probe import archive;
-run it with `run-guest-runtime.mjs COMPILER SOURCE EXPECTED_OUTPUT_FILE`, where
-the expected file contains `true` followed by a newline, to cover 32/64-bit
-interpretation and native/Wasm execution.
+[`target_pack_imports_test.tower`](../tools/target_pack_imports_test.tower) checks what a
+definition of a DLL may say, its limit of 2,048 names, and the names in the import
+library. [`coff_import_test.tower`](../backend/coff_import_test.tower) checks single
+imports and the known bytes of the archive for the check of the stack.
 
 `compiler_support_checks.tower` exercises deterministic indexed GNU ar output,
 archive symbol closure, duplicate member names, seed exclusion, chunk bounds and

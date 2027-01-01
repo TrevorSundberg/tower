@@ -10,5 +10,4 @@ struct BackendLink {
     generated: vector(BackendLinkInput);
     error: vector(u8);
     output: vector(u8);
-    pe_fallback: u8*; // Borrowed input name to search only after an undefined COFF symbol.
 }

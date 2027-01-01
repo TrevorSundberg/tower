@@ -48,7 +48,7 @@ fn driver_native_tests(request: DriverRequest*, data: u8*, length: usize, oracle
     var options = *request.options;
     options.source = object.data;
     options.output = executable.data;
-    if driver_link_objects(&options) != 0 { return 1; }
+    if driver_link_objects(&options, request.root) != 0 { return 1; }
     var args: u8*[3] = default;
     args[0] = executable.data; args[1] = report.data;
     var status = driver_native_test_run(&args[0], oracle);
