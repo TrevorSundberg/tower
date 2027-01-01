@@ -37,8 +37,8 @@ fn area_check(check: Check*): void {
     step(check, {name: "check/unpacking and downloads", run: "{build}/check/fetch-checks{exe} {build}/check/fetch-checks{exe}", shows: "PASS downloads", ..default});
     // What a system does by itself is in host/. All of that compiles on every computer. The
     // checked-in compiler does not know atomic words on arm64-apple-macos11.
-    var systems = span_split("linux windows macos", " ");
-    var triples: u8*[3] = {"x86_64-pc-linux-gnu", "x86_64-pc-windows-msvc", "arm64-apple-macos11"};
+    var systems = span_split("linux windows macos macos_x64", " ");
+    var triples: u8*[4] = {"x86_64-pc-linux-gnu", "x86_64-pc-windows-msvc", "arm64-apple-macos11", "x86_64-apple-macos11"};
     var index: usize = 0;
     foreach (var &system in &systems) {
         set(check, "host", check_copy(*system));
@@ -47,7 +47,7 @@ fn area_check(check: Check*): void {
             makes: "check/host_modules_{host}.o", depfile: "{build}/check/host_modules_{host}.d", ..default});
         // The check program itself runs here, and for macOS it is also linked. That is all that a
         // system can do differently: the rows are in another program, and need no more than it does.
-        if span_equal(*system, "macos") || span_equal(value_of(check, "for"), value_of(check, "own-triple")) { continue; }
+        if span_starts_with(*system, "macos") || span_equal(value_of(check, "for"), value_of(check, "own-triple")) { continue; }
         step(check, {name: "check/compiles for {for}", run: "{tower} {scaffolding}/check/check.tower --target {for} --emit object --no-optimize -o {build}/check/{for}.o --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower --depfile {build}/check/{for}.d",
             makes: "check/{for}.o", depfile: "{build}/check/{for}.d", ..default});
     }

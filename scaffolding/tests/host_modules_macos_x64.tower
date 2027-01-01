@@ -1,0 +1,11 @@
+import tower;
+import .host.tool_macos_x64;
+import .host.driver_stat_macos_x64;
+import .host.driver_map_posix;
+import .host.driver_paths_posix;
+import .host.file_watch_kqueue;
+import .host.module_path_macos_x64;
+import .host.script_files_macos;
+
+// See host_modules_linux.tower.
+export fn main(): i32 { return 0; }

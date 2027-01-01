@@ -71,7 +71,7 @@ fn judges_on(system: CheckSystem): u8* {
     match system {
         CheckSystem.Windows => { return "host/files_windows host/process_windows"; }
         CheckSystem.Linux => { return "host/files_linux host/files_posix host/process_linux host/process_posix"; }
-        _ => { return "host/files_macos host/files_posix host/process_macos host/process_posix"; }
+        _ => { return "host/files_macos host/files_macos_arm64 host/files_macos_x64 host/files_posix host/process_macos host/process_posix"; }
     }
 }
 

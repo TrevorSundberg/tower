@@ -31,6 +31,7 @@ fn area_compiler(check: Check*): void {
     set(check, "os-cpu", check.arm64 ? "{os}_arm64" : "{os}_x64");
     // The two kinds of Macs have different functions for files.
     set(check, "host-unit", check.system == CheckSystem.MacOS && !check.arm64 ? "host_macos_x64" : "host_{os}");
+    set(check, "host-files", check.system == CheckSystem.MacOS ? "files_{os-cpu}" : "files_{os}");
     runtime_libraries(check);
     compiler_libraries(check);
     compiler_checks(check);

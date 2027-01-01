@@ -1,0 +1,19 @@
+import tower;
+import files_macos;
+
+// The functions of macOS for files, as x64 names them. See files_macos.tower. Those without
+// "$INODE64" fill older structs.
+
+extern fn openat(directory: i32, path: u8*, flags: i32, mode: i32): i32;
+extern fn `stat$INODE64`(path: u8*, file: void*): i32;
+extern fn `fstat$INODE64`(fd: i32, file: void*): i32;
+extern fn `opendir$INODE64`(path: u8*): void*;
+extern fn `readdir$INODE64`(directory: void*): void*;
+extern fn `statfs$INODE64`(path: u8*, disk: void*): i32;
+
+export fn macos_create(directory: i32, path: u8*, flags: i32, mode: i32): i32 { return openat(directory, path, flags, mode); }
+export fn macos_stat(path: u8*, file: void*): i32 { return `stat$INODE64`(path, file); }
+export fn macos_fstat(fd: i32, file: void*): i32 { return `fstat$INODE64`(fd, file); }
+export fn macos_statfs(path: u8*, disk: void*): i32 { return `statfs$INODE64`(path, disk); }
+export fn posix_folder(path: u8*): void* { return `opendir$INODE64`(path); }
+export fn macos_readdir(directory: void*): void* { return `readdir$INODE64`(directory); }

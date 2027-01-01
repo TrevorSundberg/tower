@@ -5,7 +5,7 @@ import library.libc;
 import library.file_system;
 
 // Implements library/file_system.tower on Linux and macOS, x64 and arm64. What differs
-// between them comes from files_linux.tower and files_macos.tower.
+// between them comes from files_linux.tower, files_macos_arm64.tower and files_macos_x64.tower.
 
 struct PosixFile { size: u64; modified: i64; mode: u32; }
 enum PosixOpen: u32 {
@@ -18,6 +18,7 @@ extern fn posix_errno(): i32*;
 extern fn posix_look(path: u8*, file: PosixFile*): bool;
 extern fn posix_look_at(fd: i32, file: PosixFile*): bool;
 extern fn posix_open(path: u8*, how: PosixOpen): i32;
+extern fn posix_folder(path: u8*): void*;       // or null
 // The name of the next entry. The byte before it is its kind. Null at the end.
 extern fn posix_next(directory: void*): u8*;
 extern fn posix_set_modified(path: u8*, seconds: i64, nanos: i64): bool;
@@ -37,7 +38,6 @@ extern fn mkdir(path: u8*, mode: u32): i32;
 extern fn link(from: u8*, to: u8*): i32;
 extern fn chmod(path: u8*, mode: u32): i32;
 extern fn flock(fd: i32, operation: i32): i32;
-extern fn opendir(path: u8*): void*;
 extern fn closedir(directory: void*): i32;
 extern fn readlink(path: u8*, data: u8*, count: usize): i64;
 var PosixNotFound: i32 = 2;
@@ -84,7 +84,7 @@ fn posix_match_case(path: u8*): void {
         if end > start && !posix_look(path, &status) {
             var first = path[start];
             path[start] = 0;
-            var directory = opendir(start == 0 ? "." : path);
+            var directory = posix_folder(start == 0 ? "." : path);
             path[start] = first;
             if directory != null {
                 loop {
@@ -301,7 +301,7 @@ export fn disk_space(path: u8*, free_bytes: u64*): u32 {
 export fn directory_scan(path: u8*, context: void*, visit: function(void, void*, u8*, FileStatus*)): u32 {
     var name: u8[4096];
     if !posix_path(path, &name[0], true) { return FileError.BadPath; }
-    var directory = opendir(&name[0]);
+    var directory = posix_folder(&name[0]);
     if directory == null { return posix_error(); }
     defer closedir(directory);
     var length = strlen(&name[0]);

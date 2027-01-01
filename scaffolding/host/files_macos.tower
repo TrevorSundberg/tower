@@ -2,8 +2,8 @@ import tower;
 import library.libc;
 import files_posix;
 
-// macOS on arm64. See files_posix.tower. On x64 stat, fstat, statfs and readdir end in
-// "$INODE64" and openat takes its arguments as usual.
+// macOS. See files_posix.tower. Its own functions have other names on x64 than on arm64:
+// files_macos_x64.tower and files_macos_arm64.tower call them.
 
 struct MacosTime { seconds: i64; nanos: i64; }
 struct MacosFile {
@@ -14,14 +14,12 @@ struct MacosDisk { block: u32; transfer: i32; blocks: u64; unused: u64; availabl
 
 extern fn __error(): i32*;
 extern fn open(path: u8*, flags: i32): i32;
-// What follows "..." in C has its place on the stack here, so five words that nobody reads
-// fill the registers.
-extern fn openat(directory: i32, path: u8*, flags: i32, r3: i64, r4: i64, r5: i64, r6: i64, r7: i64, mode: i64): i32;
-extern fn stat(path: u8*, file: void*): i32;
-extern fn fstat(fd: i32, file: void*): i32;
-extern fn readdir(directory: void*): void*;
+extern fn macos_create(directory: i32, path: u8*, flags: i32, mode: i32): i32;
+extern fn macos_stat(path: u8*, file: void*): i32;
+extern fn macos_fstat(fd: i32, file: void*): i32;
+extern fn macos_readdir(directory: void*): void*;
+extern fn macos_statfs(path: u8*, disk: void*): i32;
 extern fn utimensat(directory: i32, path: u8*, times: MacosTime*, flags: i32): i32;
-extern fn statfs(path: u8*, disk: MacosDisk*): i32;
 extern fn _NSGetExecutablePath(out: u8*, size: u32*): i32;
 extern fn realpath(path: u8*, out: u8*): u8*;
 var MacosFolder: i32 = -2;              // AT_FDCWD
@@ -32,17 +30,17 @@ fn macos_file(file: MacosFile*, out: PosixFile*): bool {
     *out = {size: convert(u64, file.size), modified: file.modified.seconds * 1000000000 + file.modified.nanos, mode: convert(u32, file.mode)};
     return true;
 }
-export fn posix_look(path: u8*, out: PosixFile*): bool { var file: MacosFile = default; return stat(path, bits(void*, &file)) == 0 && macos_file(&file, out); }
-export fn posix_look_at(fd: i32, out: PosixFile*): bool { var file: MacosFile = default; return fstat(fd, bits(void*, &file)) == 0 && macos_file(&file, out); }
+export fn posix_look(path: u8*, out: PosixFile*): bool { var file: MacosFile = default; return macos_stat(path, bits(void*, &file)) == 0 && macos_file(&file, out); }
+export fn posix_look_at(fd: i32, out: PosixFile*): bool { var file: MacosFile = default; return macos_fstat(fd, bits(void*, &file)) == 0 && macos_file(&file, out); }
 export fn posix_open(path: u8*, how: PosixOpen): i32 {
     var no_wait: i32 = 4;               // O_NONBLOCK
     if how == PosixOpen.Read { return open(path, no_wait | MacosCloseOnExec); }
     // O_WRONLY | O_CREAT | O_TRUNC, O_WRONLY | O_CREAT | O_EXCL, O_RDONLY | O_CREAT
     var flags: i32[4] = {0, 1537, 2561, 512};
-    return openat(MacosFolder, path, flags[convert(usize, convert(u32, how))] | MacosCloseOnExec, 0, 0, 0, 0, 0, 420);
+    return macos_create(MacosFolder, path, flags[convert(usize, convert(u32, how))] | MacosCloseOnExec, 420);
 }
 export fn posix_next(directory: void*): u8* {
-    var entry = bits(u8*, readdir(directory));
+    var entry = bits(u8*, macos_readdir(directory));
     return entry == null ? null : entry + 21;
 }
 export fn posix_set_modified(path: u8*, seconds: i64, nanos: i64): bool {
@@ -51,7 +49,7 @@ export fn posix_set_modified(path: u8*, seconds: i64, nanos: i64): bool {
 }
 export fn posix_free_bytes(path: u8*, free_bytes: u64*): bool {
     var disk: MacosDisk = default;
-    if statfs(path, &disk) != 0 { return false; }
+    if macos_statfs(path, bits(void*, &disk)) != 0 { return false; }
     *free_bytes = disk.available * convert(u64, disk.block);
     return true;
 }

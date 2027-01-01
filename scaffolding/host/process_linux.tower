@@ -29,7 +29,9 @@ extern fn sigfillset(set: SignalSet*): i32;
 extern fn sigprocmask(how: i32, set: SignalSet*, before: SignalSet*): i32;
 extern fn sigwaitinfo(set: SignalSet*, info: void*): i32;
 extern fn waitid(kind: i32, id: i32, info: u64*, options: i32): i32;
-extern fn getdents64(fd: i32, entries: u8*, count: usize): i64;
+extern fn opendir(path: u8*): void*;
+extern fn readdir(directory: void*): void*;
+extern fn closedir(directory: void*): i32;
 extern fn __errno_location(): i32*;
 
 struct SignalSet { bits: u64[16]; }
@@ -173,26 +175,24 @@ fn linux_written(id: i32): u64 {
 }
 struct LinuxTree { ids: i32[256]; count: usize; }
 fn linux_add_children(tree: LinuxTree*, id: i32): void {
-    var path: u8[80]; var entries: u8[2048]; var text: u8[2048];
+    var path: u8[80]; var text: u8[2048];
     linux_process_path(id, 0, "/task", &path[0]);
-    var folder = openat(LinuxHere, &path[0], LinuxReading, 0);
-    if folder < 0 { return; }
+    var folder = opendir(&path[0]);
+    if folder == null { return; }
     loop {
-        var got = getdents64(folder, &entries[0], 2048);
-        if got <= 0 { break; }
         // Its number (8 bytes), a position (8), the length of the entry (2), its kind (1), its name.
-        for (var at: usize = 0; at < convert(usize, got); at += convert(usize, entries[at + 16]) + convert(usize, entries[at + 17]) * 256) {
-            if entries[at + 19] == b'.' { continue; }
-            var thread = convert(i32, linux_field(&entries[at + 19], 0));
-            if !linux_process_text(id, thread, "/children", &text[0], 2048) { continue; }
-            for (var i: usize = 0; text[i] != 0;) {
-                if tree.count < countof(tree.ids) { tree.ids[tree.count++] = convert(i32, linux_field(&text[i], 0)); }
-                while text[i] != 0 && text[i] != b' ' { i++; }
-                if text[i] == b' ' { i++; }
-            }
+        var entry = bits(u8*, readdir(folder));
+        if entry == null { break; }
+        if entry[19] == b'.' { continue; }
+        var thread = convert(i32, linux_field(entry + 19, 0));
+        if !linux_process_text(id, thread, "/children", &text[0], 2048) { continue; }
+        for (var i: usize = 0; text[i] != 0;) {
+            if tree.count < countof(tree.ids) { tree.ids[tree.count++] = convert(i32, linux_field(&text[i], 0)); }
+            while text[i] != 0 && text[i] != b' ' { i++; }
+            if text[i] == b' ' { i++; }
         }
     }
-    close(folder);
+    closedir(folder);
 }
 export fn process_usage(process: ChildProcess*, usage: ProcessUsage*): bool {
     if process.ended { *usage = process.used; return true; }

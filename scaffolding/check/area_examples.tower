@@ -32,7 +32,7 @@ fn area_examples(check: Check*): void {
 // that this computer doesn't have.
 fn every_example(check: Check*): void {
     step(check, {name: "examples/sources source", makes: "examples/sources.tower",
-        run: "{check} do write {build}/examples/sources.tower '{driver} import host.files_{os}; import host.invocation_execution; import tests.example_sources;'", ..default});
+        run: "{check} do write {build}/examples/sources.tower '{driver} import host.{host-files}; import host.invocation_execution; import tests.example_sources;'", ..default});
     unit(check, "examples/sources", "{build}/examples/sources.tower");
     program(check, "examples/sources", "examples/sources core/files-read core/frontend core/interpreter core/memory core/threads core/clock");
     // A tool fills in the first four, the next three import a module that a build makes first,

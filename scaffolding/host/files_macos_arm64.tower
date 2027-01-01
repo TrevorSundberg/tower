@@ -1,0 +1,20 @@
+import tower;
+import files_macos;
+
+// The functions of macOS for files, as arm64 names them. See files_macos.tower.
+
+// What follows "..." in C has its place on the stack here, so five words that nobody reads
+// fill the registers.
+extern fn openat(directory: i32, path: u8*, flags: i32, r3: i64, r4: i64, r5: i64, r6: i64, r7: i64, mode: i64): i32;
+extern fn stat(path: u8*, file: void*): i32;
+extern fn fstat(fd: i32, file: void*): i32;
+extern fn opendir(path: u8*): void*;
+extern fn readdir(directory: void*): void*;
+extern fn statfs(path: u8*, disk: void*): i32;
+
+export fn macos_create(directory: i32, path: u8*, flags: i32, mode: i32): i32 { return openat(directory, path, flags, 0, 0, 0, 0, 0, convert(i64, mode)); }
+export fn macos_stat(path: u8*, file: void*): i32 { return stat(path, file); }
+export fn macos_fstat(fd: i32, file: void*): i32 { return fstat(fd, file); }
+export fn macos_statfs(path: u8*, disk: void*): i32 { return statfs(path, disk); }
+export fn posix_folder(path: u8*): void* { return opendir(path); }
+export fn macos_readdir(directory: void*): void* { return readdir(directory); }

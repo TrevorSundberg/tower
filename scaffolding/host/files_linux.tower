@@ -16,6 +16,7 @@ struct LinuxDisk { block: u64; fragment: u64; blocks: u64; unused: u64; availabl
 extern fn __errno_location(): i32*;
 extern fn openat(directory: i32, path: u8*, flags: i32, mode: u32): i32;
 extern fn statx(directory: i32, path: u8*, flags: i32, mask: u32, file: void*): i32;
+extern fn opendir(path: u8*): void*;
 extern fn readdir(directory: void*): void*;
 extern fn utimensat(directory: i32, path: u8*, times: LinuxTime*, flags: i32): i32;
 extern fn statvfs(path: u8*, disk: LinuxDisk*): i32;
@@ -38,6 +39,7 @@ export fn posix_open(path: u8*, how: PosixOpen): i32 {
     var flags: i32[4] = {2048, 577, 193, 64};
     return openat(LinuxFolder, path, flags[convert(usize, convert(u32, how))] | LinuxCloseOnExec, 420);
 }
+export fn posix_folder(path: u8*): void* { return opendir(path); }
 export fn posix_next(directory: void*): u8* {
     var entry = bits(u8*, readdir(directory));
     return entry == null ? null : entry + 19;

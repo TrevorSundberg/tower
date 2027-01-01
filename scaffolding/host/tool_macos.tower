@@ -1,9 +1,9 @@
 import tower;
-// macOS for a program without a window. See tool_targets.tower.
+// macOS on arm64 for a program without a window. See tool_targets.tower.
 import program_macos;
 import alert_headless;
 import clock_macos;
-import files_macos;
+import files_macos_arm64;
 import process_macos;
 import computer_macos;
 import loopback_macos;

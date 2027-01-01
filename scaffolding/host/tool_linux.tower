@@ -1,5 +1,5 @@
 import tower;
-// Linux x64 for a program without a window. See tool_targets.tower.
+// Linux on x64 and arm64 for a program without a window. See tool_targets.tower.
 import program_linux;
 import alert_headless;
 import clock_linux;

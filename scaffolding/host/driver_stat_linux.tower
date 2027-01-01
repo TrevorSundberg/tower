@@ -1,0 +1,15 @@
+import tower;
+
+// What a file is, through statx. Unlike stat it is in every glibc since 2.28, and its answer
+// looks the same on every processor.
+extern fn statx(directory: i32, path: u8*, flags: i32, mask: u32, output: void*): i32;
+var StatWorkingFolder: i32 = -100;      // AT_FDCWD
+var StatFileItself: i32 = 4096;         // AT_EMPTY_PATH
+var StatKindAndRights: u32 = 3;         // STATX_TYPE | STATX_MODE
+
+export fn driver_stat(path: u8*, data: void*): i32 { return statx(StatWorkingFolder, path, 0, StatKindAndRights, data); }
+export fn driver_fstat(fd: i32, data: void*): i32 { return statx(fd, "", StatFileItself, StatKindAndRights, data); }
+export fn driver_stat_mode(data: u8*): u32 {
+    var mode_offset: usize = 28;
+    return convert(u32, *bits(u16*, data + mode_offset));
+}
