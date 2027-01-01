@@ -359,7 +359,7 @@ fn has_room(engine: Engine*, work: Work*): bool {
     if work.job.system != null && !engine.machines.is_free(engine.check, &engine.computer, work.job.system) { return false; }
     var threads: u32 = work.threads;
     var memory = work.memory + spare_memory(engine);
-    if engine.running.length == 0 { return !work.again || memory <= engine.computer.free_memory || clock_now() - work.ended > MemoryPatience; }
+    if engine.running.length == 0 { return !work.again || memory <= engine.computer.free_memory || clock_now() - work.ended >= MemoryPatience; }
     var alone = work.plan.row.alone;
     foreach (var index in &engine.running) {
         var other = &engine.work.data[index];

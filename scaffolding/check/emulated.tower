@@ -70,7 +70,7 @@ fn Machines_is_free(machines: Machines*, check: Check*, computer: Computer*, sys
     var room = computer.memory / 4 < MachineRoom ? computer.memory / 4 : MachineRoom;
     if computer.free_memory >= room { machines.short = 0; return true; }
     if machines.short == 0 { machines.short = clock_now(); }
-    return clock_now() - machines.short > MachinePatience;
+    return clock_now() - machines.short >= MachinePatience;
 }
 // Whether a machine for this system is there and has nothing to do.
 fn Machines_waits(machines: Machines*, system: u8*): bool {
