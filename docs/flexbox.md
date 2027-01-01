@@ -3016,9 +3016,14 @@ in the owner suite. `open` has no credited equivalent.
   Check each callback's view before the next stretch, including the
   9.75-point leading edge of a centered earlier sibling. In RTL,
   overlapping left and start margins leave the grid at 24 points.
-  Each x64 mode compares 16,464 histories, 131,712 layouts, 160,904
-  measurements and 1,697,312 node observations. Fractional peer
-  margins and distributed align-content need further checks.
+  With a 4.2-point end margin, the third measurement sees the
+  end-aligned peer at `0x4174cccc` before rounding. In a column
+  widening from 100 to 120, the sibling between two occurrences of
+  the same grid stays at 24 points. Between distinct grids or ahead
+  of the repeated grid it grows from 50 to 60. Each x64 mode
+  compares 16,544 histories, 132,352 layouts, 161,936 measurements
+  and 1,706,560 node observations. Distributed gaps, deeper shared
+  branches and automatic margins still need broader checks.
 - [x] Check [grid overflow on resize](../scaffolding/tests/flexbox/grid_test.tower).
   An automatic row height, a tight height of 18, then the original
   automatic height make the parent and grid overflow flags change from
@@ -3205,15 +3210,15 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 310 library tests, the 274 checks in the
+Run the 310 library tests, the 275 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 60 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-90 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
+91 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 658 declarations with one and
+compiler's semantic memory budget. CI runs these 659 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
@@ -3221,7 +3226,7 @@ Add each new companion to exactly one group.
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 119 layout checks
   and 251 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 149 style, configuration and event checks
-  and 139 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 140 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the

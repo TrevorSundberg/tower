@@ -1938,9 +1938,13 @@ fn flex_place_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Fl
         var aligned_column = flow.align_column_slots && loose && node.item.auto_cross;
         if aligned_column && track { measured_overflow = false; }
         node.item.loose = aligned_column && node.item.next != key;
-        // A cache hit can retain an older request within float tolerance.
-        // Do not submit it a second time with the new request's exact bits.
-        var fitted = aligned_column || (ratio_stretch && tree.order != null && tree.order.split) ||
+        // A repeated child can move the alignment walk past a sibling.
+        // Keep its first stretch if the walk never reached that slot.
+        var skipped = early_stretch && !row && parent.style.content == FlexAlign.Stretch &&
+            tree.order != null && tree.order.split && !tree.order.entries[node.item.next - 1].aligned;
+        // A cache hit may retain an older request within float tolerance.
+        // Avoid resubmitting it with the new request's exact bits.
+        var fitted = aligned_column || skipped || (ratio_stretch && tree.order != null && tree.order.split) ||
             (node.item.fitted && !expanded) || (node.item.align == FlexAlign.Baseline &&
             node.visited && node.first == 0 && flex_same_size(requested, node.last_request));
         // An automatic margin defers stretch while fitting a line. A
@@ -3006,12 +3010,15 @@ fn flex_align_column_slot(tree: FlexTree*, flow: FlexFlow*, id: usize, child: Fl
     var edges = child.layout.direction == flow.direction ? margin :
         flex_sides(&child.style.margin, flow.inner.width, flow.cross_reverse, true);
     var leading = flex_side(edges, flex_lead(true, flow.cross_reverse), false);
-    var edge = start + flex_offset_in(child, true, flow.cross, flow.cross_reverse) + leading;
+    var origin = start + flex_offset_in(child, true, flow.cross, flow.cross_reverse);
+    var edge = origin + leading;
     var align = child.item.align;
     if align == FlexAlign.Center || align == FlexAlign.End {
         var size = child.item.fitted ? child.layout.raw.width : child.item.cross;
-        var room = width - (leading + flex_side(edges, flex_lead(true, !flow.cross_reverse), false) + size);
-        edge += align == FlexAlign.Center ? room / 2 : room;
+        var trailing = flex_side(edges, flex_lead(true, !flow.cross_reverse), false);
+        // Intermediate rounding is visible to the next measurement.
+        if align == FlexAlign.End { edge = origin + width - trailing - size; }
+        else { edge += (width - (leading + trailing + size)) / 2; }
     } else if align != FlexAlign.Start && align != FlexAlign.Stretch { return; }
     if flow.cross_reverse { child.layout.position.right = edge; }
     else { child.layout.position.left = edge; }
