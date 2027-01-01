@@ -143,7 +143,6 @@ install(FILES scaffolding/host/memory.tower scaffolding/host/memory_libc.tower s
 install(FILES scaffolding/compiler/generic_registry.tower scaffolding/compiler/generic_registry_types.tower
   scaffolding/compiler/entity_require.tower DESTINATION scc-suite/share/tower/compiler ${scc_install})
 install(FILES scaffolding/tests/entities.tower scaffolding/tests/entities_test.tower scaffolding/tests/entities.expected
-  scaffolding/tests/entity_plain_finalizer.tower
   scaffolding/tests/entity_views.tower scaffolding/tests/entity_views_test.tower scaffolding/tests/entity_views.expected
   scaffolding/tests/generic_registry.tower scaffolding/tests/generic_registry_test.tower scaffolding/tests/generic_registry.expected
   scaffolding/tests/generic_body_budget.tower scaffolding/tests/entity_store.tower scaffolding/tests/entity_store_test.tower

@@ -99,15 +99,17 @@ fn compiler_tests(tests: NodeTests*): void {
         sources: "playground/tests/fixtures/c_source/ examples/increment", ..default});
     node_test(tests, {name: "compiler-bytes", count: 3, images: "tower llvm", threads: 2,
         sources: "library/bytes_cases/ library/bytes", ..default});
-    sources(tests, "tests: entities entities.expected entity_engine_outputs entity_store_test entity_views");
-    sources(tests, "entity_views.expected generic_registry generic_registry.expected");
-    node_test(tests, {name: "compiler-entities", count: 3, images: "tower llvm", threads: 2, memory: 2600, limit: 1800, ..default});
-    sources(tests, "tests/semantic_invalid/ tests: backend_import_constants backend_popcount backend_stack compiler_batch");
-    sources(tests, "language_collections language_control language_enums layout_depth_source semantics work_schedule_matrix");
+    node_test(tests, {name: "compiler-entities", count: 1, images: "tower", sources: "tests/entity_store_test", ..default});
+    // execution/every form of language, 4 and 8 byte pointers, runs more of these in the compiler for this computer.
+    sources(tests, "tests/semantic_invalid/ tests: language_control language_control.expected layout_depth_source semantics");
     sources(tests, "tests/syntax_invalid: match_default match_default.expected while_braces while_braces.expected");
-    node_test(tests, {name: "compiler-semantics", count: 12, images: "tower llvm", threads: 2, memory: 3300, limit: 3000, ..default});
-    node_test(tests, {name: "compiler-entity-matrix", count: 1, images: "tower llvm", sources: "tests/entity_storage_matrix",
-        threads: 2, memory: 3300, limit: 3000, ..default});
+    node_test(tests, {name: "compiler-semantics", count: 5, images: "tower llvm", threads: 2, memory: 1100, limit: 1200, ..default});
+    // The compiler for this computer makes this program from all that run in "execution/every form of ...".
+    sources(tests, "tests: array_copies.expected byte_literals.expected entities.expected entity_storage_matrix.expected");
+    sources(tests, "entity_views.expected generic_registry.expected implicit_conversions.expected language_control.expected");
+    sources(tests, "method_calls.expected null_operators.expected number_literals.expected operators.expected");
+    sources(tests, "statement_forms.expected text_equality.expected work_schedule_matrix.expected");
+    node_test(tests, {name: "compiled-programs", count: 1, images: "programs", ..default});
     node_test(tests, {name: "compiler-utf8", count: 3, images: "tower llvm", threads: 2,
         sources: "tests: utf8_roundtrip utf8_roundtrip.expected utf8_wasm_cases", ..default});
     sources(tests, "tests/stress/ tests/semantic_invalid/ tests/generic_body_browser/ tests/compiletime_browser/ tests:");
@@ -147,12 +149,9 @@ fn compiler_tests(tests: NodeTests*): void {
     node_test(tests, {name: "llvm-execution", count: 54, images: "tower llvm", memory: 1000, ..default});
     node_test(tests, {name: "module-scopes", count: 23, images: "tower llvm", memory: 550, ..default});
     sources(tests, "tests/operator_inputs/ tests/default_inputs/invalid/compound_reset tests/increment/literal_place");
-    sources(tests, "tests/syntax_invalid/operator_arrow library: syntax_selectors vector_bits tests: compound_operators_test");
-    sources(tests, "array_copies array_copies.expected byte_literals byte_literals.expected implicit_conversions");
-    sources(tests, "implicit_conversions.expected method_calls method_calls.expected null_operators");
-    sources(tests, "null_operators.expected number_literals number_literals.expected operators operators.expected");
-    sources(tests, "statement_forms statement_forms.expected text_equality text_equality.expected");
-    node_test(tests, {name: "operators", count: 20, images: "tower llvm", threads: 2, memory: 1100, ..default});
+    sources(tests, "tests/syntax_invalid/operator_arrow library: syntax_selectors vector_bits");
+    sources(tests, "tests: compound_operators_test operators operators.expected");
+    node_test(tests, {name: "operators", count: 4, images: "tower llvm", threads: 2, ..default});
     sources(tests, "tests: platform_abort platform_abort_parameter platform_abort_result platform_abort_staged");
     sources(tests, "platform_abort_unused platform_calls platform_reads platform_twice_consumer platform_twice_provider");
     sources(tests, "platform_unknown_external platform_worker_io platform_writes platform_writes.expected playground/src: platform_abort_test");
@@ -229,6 +228,10 @@ fn other_tests(check: Check*): void {
     // What the compiler for this computer makes for a page. raw-memory runs it.
     step(check, {name: "node/native-compiled", run: "{tower} {scaffolding}/tests/linking.tower -o {build}/node/native-compiled.wasm --target wasm32-unknown-unknown --link {build}/wasm/foreign-fixture.a --foundation {scaffolding}/foundation.tower --depfile {build}/node/native-compiled.d",
         makes: "node/native-compiled.wasm", depfile: "{build}/node/native-compiled.d", ..default});
+    step(check, {name: "node/programs.tower", makes: "node/programs.tower",
+        run: "{check} do join {build}/node/programs.tower {build}/execution/forms-language.tower {build}/execution/forms-statement_forms.tower {build}/execution/forms-storage.tower {build}/execution/forms-entities.tower", ..default});
+    step(check, {name: "node/programs.wasm", run: "{tower} {build}/node/programs.tower -o {build}/node/programs.wasm --target wasm32-unknown-unknown --jobs 1 --foundation {scaffolding}/foundation.tower --depfile {build}/node/programs.d",
+        makes: "node/programs.wasm", depfile: "{build}/node/programs.d", memory: 900, ..default});
     // Looks at the imports of every Tower file that the project has.
     step(check, {name: "node/module-path-names", run: "{node} --test-reporter=tap {repo}/playground/tests/module-path-names.test.mjs",
         reads: "{scaffolding} {repo}/playground/src {repo}/playground/tests", makes: "tested/node/module-path-names",
@@ -251,7 +254,7 @@ fn sources(tests: NodeTests*, names: u8*): void { tests.more.text(names).byte(b'
 // A file that the build makes, and the variable by which playground/tests/build_files.mjs finds it.
 struct NodeImage { name: u8*; variable: u8*; path: u8*; }
 fn node_image(tests: NodeTests*, test: NodeTest*, name: u8*): NodeImage {
-    var images: NodeImage[11] = {
+    var images: NodeImage[12] = {
         {"tower", "TOWER_TEST_WASM", "wasm/tower.wasm"},
         {"tower-checks", "TOWER_TEST_WASM", "wasm/tower-ide-checks.wasm"},
         {"threads", "TOWER_TEST_THREADS_WASM", "wasm/tower-threads.wasm"},
@@ -262,6 +265,7 @@ fn node_image(tests: NodeTests*, test: NodeTest*, name: u8*): NodeImage {
         {"dynamic", "TOWER_TEST_DYNAMIC_RUNTIME", "wasm/dynamic-wasm32.a"},
         {"foreign", "TOWER_TEST_FOREIGN_ARCHIVE", "wasm/foreign-fixture.a"},
         {"native", "TOWER_TEST_NATIVE_WASM", "node/native-compiled.wasm"},
+        {"programs", "TOWER_TEST_PROGRAMS_WASM", "node/programs.wasm"},
         {"project", "TOWER_TEST_COMPILER_PROJECT", "site-parts/project/compiler/"}
     };
     foreach (var &image in &images) { if span_equal(image.name, name) { return *image; } }

@@ -1,0 +1,149 @@
+import tower;
+import execution_support;
+import execution_fixture_input;
+import .backend.codegen_types;
+import .compiler.execution_session;
+import .compiler.format_types;
+import .compiler.foundation_types;
+import .compiler.interpreter_types;
+import .compiler.semantic_program_types;
+import .host.driver_api;
+import .host.driver_request;
+import .host.driver_support;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.work_budget_types;
+
+// Runs a program in each form that the compiler has for it, and every form has to print the same. One
+// interpreter runs its source. Its Foundation text compiles again to the same text, and the other, fast
+// interpreter runs that. The fast one also runs the Foundation text that comes back from LLVM, with and
+// without the optimizer.
+// `agreement BYTES SOURCE WANTED FORMS` takes the size of a pointer, a program and a file with what it prints.
+// FORMS is `all`, `interpreters` without LLVM, or `optimized` without what LLVM makes when it doesn't optimize,
+// because that text is long.
+// playground/tests/compiler-semantics.test.mjs does the same in the compiler that a page loads.
+
+extern fn compiler_world_store(world: void*): void*;
+extern fn entity_create_result(store: void*, error: WorkBudgetError*): void*;
+extern fn parser_match_get_type(): void*;
+extern fn exit(status: i32): void;
+extern fn type_object_program_result(root: void*, budget: WorkBudget*, contains: bool*): WorkBudgetError;
+
+// A program may stop after any step. So the first ones run in very short slices.
+var AgreementShortSlice: usize = 7;
+var AgreementShortSteps: usize = 700000;
+var AgreementSlice: usize = 100000;
+var AgreementSteps: usize = 4000000000;
+
+struct Agreement {
+    request: DriverRequest*;
+    width: u32;
+    wanted: ByteBuffer;
+}
+
+fn agreement_check(run: Agreement*, ok: bool, form: u8*, problem: u8*): void {
+    if ok { return; }
+    puts(run.width == 4 ? "4 byte pointers" : "8 byte pointers"); puts(form);
+    execution_check(false, problem);
+}
+
+// Compiles `text` and lets it run to its end. The caller closes the session.
+fn agreement_run(run: Agreement*, form: u8*, text: ByteBuffer*, fast: bool, session: ExecutionSession*): void {
+    var input: GraphCleanInput = default;
+    var ok = execution_session_compile(session, text.data, text.length, run.width, run.request.modules);
+    if !ok { puts(session.error.data ?? "no message"); }
+    agreement_check(run, ok, form, "does not compile");
+    session.foreign_call = graph_clean_platform;
+    session.output_context = bits(void*, &input);
+    if fast { agreement_check(run, execution_session_fast(session), form, "has no fast program"); }
+    execution_drive(session, AgreementShortSlice, AgreementShortSteps);
+    execution_drive(session, AgreementSlice, AgreementSteps);
+    if session.machine.failed { puts(session.error.data ?? "no message"); }
+    agreement_check(run, session.machine.done && !session.machine.failed && !session.machine.output_truncated, form, "does not run to its end");
+    var same = execution_bytes_equal(session.output.data, session.output.length, run.wanted.data, run.wanted.length);
+    if !same { puts("Wanted:"); puts(run.wanted.data); execution_error("It printed:", session.output.data ?? ""); }
+    agreement_check(run, same, form, "prints something else");
+    session.output_context = null;
+}
+fn agreement_text(run: Agreement*, form: u8*, root: void*, match_kind: void*, out: ByteBuffer*): void {
+    var formatted: FormatResult = default;
+    format_entity(&formatted, root, match_kind == null ? null : syntax_component_type(), null, match_kind);
+    agreement_check(run, !formatted.failed && formatted.text.length != 0
+        && bytes_assign_text(out, formatted.text.data, formatted.text.length), form, "has no Foundation text");
+    format_dispose(&formatted);
+}
+
+// The Foundation text that LLVM's form of a checked program becomes. A type is no value for LLVM, so a
+// program that holds types while it runs has to be refused, and false is the answer.
+fn agreement_rebuild(run: Agreement*, form: u8*, program: SemanticProgram*, optimize: bool, out: ByteBuffer*): bool {
+    var backend = backend_open_codegen_cpu(run.width == 4 ? "wasm32-unknown-unknown" : "wasm64-unknown-unknown", BackendCodegen.Default, "generic");
+    agreement_check(run, backend != null, form, "has no backend");
+    defer backend_close(backend);
+    var error: WorkBudgetError;
+    var root = entity_create_result(compiler_world_store(compiler_host_world()), &error);
+    agreement_check(run, root != null, form, "has no root");
+    var types = false;
+    agreement_check(run, type_object_program_result(program.root, null, &types) == WorkBudgetError.None, form, "has no list of its types");
+    var ok = backend_lower(backend, program.root, program.functions.data, program.functions.length, run.width, false)
+        && backend_optimize_interpreter(backend, optimize) && backend_import_foundation(backend, root);
+    if !ok { puts(backend_error(backend)); }
+    if types {
+        entity_release(root);
+        agreement_check(run, !ok && strstr(backend_error(backend), "cannot preserve type values") != null, form, "has to be refused, because it holds types");
+        return false;
+    }
+    agreement_check(run, ok, form, "does not come back from LLVM");
+    agreement_text(run, form, root, null, out);
+    entity_release(root);
+    return true;
+}
+
+fn agreement_same_text(run: Agreement*, form: u8*, text: ByteBuffer*, wanted: ByteBuffer*): void {
+    if execution_bytes_equal(text.data, text.length, wanted.data, wanted.length) { return; }
+    var line: usize = 0; var at: usize = 0;
+    while at < text.length && at < wanted.length && text.data[at] == wanted.data[at] {
+        if text.data[at++] == b'\n' { line = at; }
+    }
+    agreement_line("Wanted:", wanted, line);
+    agreement_line("Instead:", text, line);
+    agreement_check(run, false, form, "has another Foundation text");
+}
+fn agreement_line(title: u8*, text: ByteBuffer*, start: usize): void {
+    puts(title);
+    for (var i = start; i < text.length; i++) {
+        if text.data[i] == b'\n' { text.data[i] = 0; break; }
+    }
+    puts(text.data + start);
+}
+
+fn program_agreement(request: DriverRequest*, words: u8**, count: usize): void {
+    execution_check(count == 4 && (strcmp(words[0], "4") == 0 || strcmp(words[0], "8") == 0), "agreement BYTES SOURCE WANTED all|optimized|interpreters");
+    var interpreters = strcmp(words[3], "interpreters") == 0;
+    var short = strcmp(words[3], "optimized") == 0;
+    execution_check(interpreters || short || strcmp(words[3], "all") == 0, words[3]);
+    var run: Agreement = {request: request, width: words[0][0] == b'4' ? 4 : 8, ..default};
+    var source: ByteBuffer = default; var canonical: ByteBuffer = default; var text: ByteBuffer = default;
+    execution_check(driver_read_file(words[1], &source), words[1]);
+    execution_check(driver_read_file(words[2], &run.wanted) && host_text_terminate(&run.wanted), words[2]);
+    frontend_modules_configure(request.modules, words[1], request.root);
+    var session: ExecutionSession = default;
+    agreement_run(&run, "source, every step", &source, false, &session);
+    agreement_text(&run, "source, every step", session.program.root, parser_match_get_type(), &canonical);
+    agreement_run(&run, "Foundation text, fast", &canonical, true, &session);
+    agreement_text(&run, "Foundation text, fast", session.program.root, parser_match_get_type(), &text);
+    agreement_same_text(&run, "Foundation text, fast", &text, &canonical);
+    if interpreters { agreement_end("The program prints the same in both interpreters"); }
+    var plain: ByteBuffer = default; var optimized: ByteBuffer = default;
+    var whole = agreement_rebuild(&run, "back from LLVM, optimized", &session.program, true, &optimized);
+    if !short {
+        agreement_check(&run, agreement_rebuild(&run, "back from LLVM", &session.program, false, &plain) == whole, "back from LLVM", "depends on the optimizer");
+    }
+    if whole {
+        if !short { agreement_run(&run, "back from LLVM", &plain, true, &session); }
+        agreement_run(&run, "back from LLVM, optimized", &optimized, true, &session);
+    }
+    agreement_end(!whole ? "The program prints the same in every form but LLVM's, because it holds types"
+        : short ? "The program prints the same in every form, also back from LLVM's optimizer" : "The program prints the same in every form, also back from LLVM");
+}
+// The system gives all of the memory back at once. Taking millions of entities apart would take ten seconds.
+fn agreement_end(result: u8*): void { puts(result); exit(0); }

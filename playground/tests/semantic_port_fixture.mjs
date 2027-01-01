@@ -42,7 +42,8 @@ const imports = {
       bytes = readFileSync(records.diagnostic);
     } else if (route === 'expected') {
       if (!/^[a-z0-9_]+$/.test(field)) throw new Error('Invalid expected file ' + field);
-      bytes = readFileSync(new URL(field + '.expected', expectedFiles));
+      // The program of a matrix has its file beside it.
+      bytes = readFileSync(new URL((field === records[0]?.case.subject ? '../' : '') + field + '.expected', expectedFiles));
     } else {
       const value = records[width]?.[route]?.[field];
       if (typeof value !== 'string') throw new Error(`Missing ${width}/${route}/${field}`);
@@ -154,7 +155,6 @@ export function testMatrixSubject(name) {
         row[mode] = portable(rebuilt.foundation, width, true, false,
           () => phase(`LLVM Foundation execute ${bits}-bit optimize=${optimize}`), undefined,
           () => phase(`LLVM Foundation Fast select ${bits}-bit optimize=${optimize}`));
-        if (optimize) row[mode].ir = rebuilt.after;
       }
     }
     runs[4]['source wasm'] = await executable(source, save, 'source', phase);

@@ -1,11 +1,12 @@
 import tower;
 
+extern fn access(path: u8*, mode: i32): i32;
 extern fn closedir(directory: void*): i32;
-
-extern fn strcmp(a: u8*, b: u8*): i32;
-
 extern fn module_dirent_name(entry: void*): u8*;
 
+// Only a folder that lists the name with other capital letters shows that it is wrong. Some folders can't
+// be listed, such as /home on many servers. Others don't list everything that they have, such as snapshots
+// of a file system, and / in QEMU with a folder for the C library. There the name is right if it opens the file.
 fn directory_component_matches(path: u8*, start: usize, open_directory: function(void*, u8*), read_entry: function(void*, void*)): bool {
     var directory: u8* = ".";
     var cut: usize = 0;
@@ -23,20 +24,47 @@ fn directory_component_matches(path: u8*, start: usize, open_directory: function
     if cut != 0 {
         path[cut] = 47;
     }
-    if handle == null {
-        return false;
-    }
     var found: bool = false;
-    loop {
+    var other: bool = false;
+    while handle != null && !found {
         var entry = read_entry(handle);
         if entry == null {
             break;
         }
-        if strcmp(module_dirent_name(entry), path + start) == 0 {
-            found = true;
-            break;
-        }
+        var name = module_dirent_name(entry);
+        found = same_name(name, path + start, true);
+        other ||= same_name(name, path + start, false);
     }
-    closedir(handle);
-    return found;
+    if handle != null {
+        closedir(handle);
+    }
+    return found || !other && access(path, 0) == 0;
+}
+
+// Without `exact`, capital letters are the same as small ones. A file system can know more letters than
+// those of ASCII. So the first byte of another one says that the names may be the same.
+fn same_name(left: u8*, right: u8*, exact: bool): bool {
+    var i: usize = 0;
+    loop {
+        var a = left[i];
+        var b = right[i];
+        if !exact {
+            if a >= 128 || b >= 128 {
+                return true;
+            }
+            a = small_letter(a);
+            b = small_letter(b);
+        }
+        if a != b {
+            return false;
+        }
+        if a == 0 {
+            return true;
+        }
+        i++;
+    }
+}
+
+fn small_letter(byte: u8): u8 {
+    return byte >= 65 && byte <= 90 ? byte + 32 : byte;
 }

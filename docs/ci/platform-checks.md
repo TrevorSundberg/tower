@@ -95,6 +95,23 @@ had no matching artifacts. Only the complete recipe supplies the Linux
 sanitizer, ELF, bootstrap, reactor, opcode and release packaging evidence.
 Real macOS and arm64 hosts still need verification.
 
+One part of the recipe needs more than Docker allows by default: the lane
+`playground/scripts/check-core-lane.sh thread`. Where the kernel uses 32
+random bits for addresses (`/proc/sys/vm/mmap_rnd_bits`, as in Docker
+Desktop), LLVM's checker for threads starts its process again without them.
+Docker's own seccomp profile refuses that call, and the lane ends with
+`CHECK failed: tsan_platform_linux.cpp ... personality`. For this one
+container, take Docker's
+[default profile](https://github.com/moby/profiles/blob/main/seccomp/default.json),
+add the rule below to its `syscalls`, and start with
+`docker run --security-opt seccomp=FILE`:
+
+```json
+{"names": ["personality"], "action": "SCMP_ACT_ALLOW", "args": [{"index": 0, "value": 262144, "op": "SCMP_CMP_EQ"}]}
+```
+
+The new check doesn't need this.
+
 When Docker is unavailable on Windows, the hook uses the Python launcher
 or Python on PATH to check the Jenkins receipt before the host checks.
 
@@ -108,6 +125,7 @@ The [complete check](check.md) tests what Tower has on the system that it runs o
 | Linux, macOS | The system's own window, sound and message box | The library has none for them yet. The tests get some that need no display. |
 | macOS | Drawing on the graphics card | The library draws with Vulkan, and macOS has none. The tests draw with SwiftShader. |
 | macOS, Linux on Arm | Shaders for Direct3D 12 | Microsoft has its compiler only for Windows and for Linux on x64. |
+| Linux | How a program for the other processor ends everything that it has started | QEMU translates a single program there and refuses what this needs (`PR_SET_CHILD_SUBREAPER`). Programs for the computer's own processor are tested. |
 
 Programs for Direct3D 12 run only on Windows, and those for macOS only on a Mac. Every other system compiles and links
 them.

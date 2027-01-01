@@ -2,11 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {fixtureSource, guestString, llvmOutput, openLLVM, openTower, runSelectedTest} from './compiler_test_host.mjs';
-const traces = await Promise.all(['operators', 'null_operators', 'byte_literals', 'implicit_conversions', 'statement_forms', 'text_equality', 'method_calls', 'number_literals', 'array_copies'].map(async fixture => {
-  const path = new URL('../../scaffolding/tests/' + fixture + '.expected', import.meta.url);
-  const expected = (await readFile(path, 'utf8')).replaceAll('\r\n', '\n');
-  return {fixture, expected, source:fixtureSource('.tower/tests/' + fixture + '.tower')};
-}));
+// scaffolding/tests/program_agreement.tower runs eight more such programs, in the compiler for this computer.
+const source = fixtureSource('.tower/tests/operators.tower');
+const expected = (await readFile(new URL('../../scaffolding/tests/operators.expected', import.meta.url), 'utf8')).replaceAll('\r\n', '\n');
 const tower = await openTower();
 function execute(handle) {
   let output = '', result;
@@ -17,26 +15,24 @@ function execute(handle) {
   assert.equal(result.status, 'done', result.error);
   return output;
 }
-for (const {fixture, source, expected} of traces) {
-  test(fixture + ' preserve values, grouping and effects through Foundation', () => {
-    for (const pointerBytes of [4,8]) for (const fast of [false,true]) {
-      const handle = tower.compile(source, {pointerBytes});
+test('operators preserve values, grouping and effects through Foundation', () => {
+  for (const pointerBytes of [4,8]) for (const fast of [false,true]) {
+    const handle = tower.compile(source, {pointerBytes});
+    try {
+      if (fast) tower.useFast(handle);
+      assert.equal(execute(handle), expected);
+      const canonical = tower.foundation(handle).source;
+      const rebuilt = tower.compileFoundation(canonical);
       try {
-        if (fast) tower.useFast(handle);
-        assert.equal(execute(handle), expected);
-        const canonical = tower.foundation(handle).source;
-        const rebuilt = tower.compileFoundation(canonical);
-        try {
-          assert.equal(execute(rebuilt), expected);
-          assert.equal(tower.foundation(rebuilt).source, canonical);
-        } finally { tower.destroyExecution(rebuilt); }
-      } finally { tower.destroyExecution(handle); }
-    }
-  });
-  test(fixture + ' agree with LLVM/Wasm', {skip: !!process.env.TOWER_INTERPRETER_ONLY}, async () => {
-    assert.equal(await llvmOutput(await openLLVM(), source), expected);
-  });
-}
+        assert.equal(execute(rebuilt), expected);
+        assert.equal(tower.foundation(rebuilt).source, canonical);
+      } finally { tower.destroyExecution(rebuilt); }
+    } finally { tower.destroyExecution(handle); }
+  }
+});
+test('operators agree with LLVM/Wasm', {skip: !!process.env.TOWER_INTERPRETER_ONLY}, async () => {
+  assert.equal(await llvmOutput(await openLLVM(), source), expected);
+});
 
 test('every compound operator reuses its binary operation semantics', () => {
   tower.configureModules({entry:'.tower/tests/compound_operators.tower'});

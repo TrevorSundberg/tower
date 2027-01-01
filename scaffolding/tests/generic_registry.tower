@@ -1,5 +1,5 @@
 import tower;
-import entity_plain_finalizer;
+import entity_storage_finalizer;
 import .compiler.generic_registry;
 import .library.entities;
 import .library.entity_types;

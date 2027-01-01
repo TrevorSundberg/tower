@@ -1,0 +1,56 @@
+import tower;
+import module_path_directory;
+import .library.testing;
+
+// Stands in for a disk. `listed` is what opening a folder shows, and null is a folder that can't be listed.
+var listed: u8** = null;
+var next: usize = 0;
+var opened: u8 = 0;
+var closed = true;
+
+fn open_folder(path: u8*): void* {
+    // "/home/me" looks into "/home", and its slash is back before anybody reads the path again.
+    opened = path[1];
+    next = 0;
+    closed = listed == null;
+    return bits(void*, listed);
+}
+fn read_folder(folder: void*): void* { return bits(void*, listed[next++]); }
+export fn closedir(folder: void*): i32 { closed = true; return 0; }
+export fn module_dirent_name(entry: void*): u8* { return bits(u8*, entry); }
+// On this disk only files whose name has an e are there.
+export fn access(path: u8*, mode: i32): i32 {
+    for (var i: usize = 0; path[i] != 0; i++) { if path[i] == b'e' || path[i] >= 128 { return 0; } }
+    return -1;
+}
+
+fn matches(path: u8*, start: usize, names: u8**): bool {
+    listed = names;
+    var result = directory_component_matches(path, start, open_folder, read_folder);
+    assert(closed, "Close the folder");
+    return result;
+}
+
+test() {
+    var names: u8*[5] = {".", "..", "Helper.tower", "Äpfel.tower", null};
+    var path: u8[32] = default;
+    assert(matches(text(&path[0], "/a/Helper.tower"), 3, &names[0]) && opened == b'a' && path[2] == b'/');
+    assert(!matches(text(&path[0], "/a/helper.tower"), 3, &names[0]), "Another system would not find it");
+    assert(!matches(text(&path[0], "/a/HELPER.tower"), 3, &names[0]));
+    assert(!matches(text(&path[0], "/a/Hxlpxr.txwxr"), 3, &names[0]), "No such file");
+    assert(!matches(text(&path[0], "/a/äpfel.tower"), 3, &names[0]), "Nobody knows here which letters this disk takes for the same");
+}
+
+test() {
+    var names: u8*[2] = {"tree", null};
+    var path: u8[32] = default;
+    assert(matches(text(&path[0], "/home"), 1, &names[0]) && opened == 0, "/ doesn't list it, and it is there");
+    assert(!matches(text(&path[0], "/work"), 1, &names[0]), "Not listed, and not there");
+    assert(matches(text(&path[0], "/home/me"), 6, null) && opened == b'h', "A folder that can't be listed");
+    assert(!matches(text(&path[0], "/Tree"), 1, &names[0]), "Listed in other letters");
+}
+
+fn text(path: u8*, value: u8*): u8* {
+    var i: usize = 0;
+    loop { path[i] = value[i]; if value[i] == 0 { return path; } i++; }
+}

@@ -1,0 +1,43 @@
+import tower;
+import library.bytes;
+import library.bytes_types;
+import library.file_system;
+import library.file_tree;
+import library.libc;
+import library.program;
+import library.testing;
+import library.vector;
+
+// QEMU's user mode runs a program for another processor, but not the programs that this one starts: the system
+// gets their names and can't run them. So a test that starts itself gets the path of this program instead. It
+// becomes QEMU ($TOWER_TRANSLATOR) with the real one ($TOWER_TRANSLATED), and all words go on to it.
+
+extern fn execv(path: u8*, arguments: u8**): i32;
+
+// platform/own_copy.tower has put this program into the current folder as program.exe, and the test there looks
+// for its own folder. So the real one has to be there too.
+fn own_copy(program: u8*): u8* {
+    if !file_exists("program.exe") { return program; }
+    if file_link(program, "program") != 0 && !file_exists("program") {
+        var data: ByteBuffer = default;
+        assert(file_read_all(program, 1 << 30, &data) == 0 && file_write_new("program.new", data.data, data.length) == 0
+            && file_set_executable("program.new") == 0 && file_replace("program.new", "program") == 0, "copies the real program");
+    }
+    return "./program";
+}
+fn start_translated(): void {
+    var words: vector(u8*) = default;
+    var translator = getenv("TOWER_TRANSLATOR"); var program = getenv("TOWER_TRANSLATED");
+    assert(translator != null && program != null, "TOWER_TRANSLATOR and TOWER_TRANSLATED name QEMU and the program");
+    assert(words.push(translator) && words.push(own_copy(program)));
+    for (var i: usize = 0; ; i++) {
+        var text: ByteBuffer = default;
+        if !program_argument(i, &text) { break; }
+        assert(words.push(text.data));
+    }
+    assert(words.push(null));
+    execv(translator, words.data);
+    assert(false, "the system starts QEMU");
+}
+start_translated();
+program_exit(1);
