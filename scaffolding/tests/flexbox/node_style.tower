@@ -168,16 +168,16 @@ fn basis_auto(env: void*, yoga: void*): void {
     defer end_style(&c);
     add_box(&c, 0, FlexUndefined, FlexUndefined);
     var style = &c.nodes[0].style;
-    check_value(&c, style.basis, no_args(env, c.refs[1], "getFlexBasis"));
+    check_getter(&c, flex_js_get_dimension(&c.host, &c.styles[1], FlexDimension.Basis), no_args(env, c.refs[1], "getFlexBasis"));
     assert(style.basis.unit == FlexUnit.Auto);
     var ten = number(env, 10);
     assert(flex_js_set_dimension(&c.host, &c.styles[1], FlexDimension.Basis, ten));
     one(env, c.refs[1], "setFlexBasis", ten);
-    check_value(&c, style.basis, no_args(env, c.refs[1], "getFlexBasis"));
+    check_getter(&c, flex_js_get_dimension(&c.host, &c.styles[1], FlexDimension.Basis), no_args(env, c.refs[1], "getFlexBasis"));
     assert(style.basis.unit == FlexUnit.Points && style.basis.value == 10);
     flex_set_dimension(&c.tree, 1, FlexDimension.Basis, flex_auto());
     no_args(env, c.refs[1], "setFlexBasisAuto");
-    check_value(&c, style.basis, no_args(env, c.refs[1], "getFlexBasis"));
+    check_getter(&c, flex_js_get_dimension(&c.host, &c.styles[1], FlexDimension.Basis), no_args(env, c.refs[1], "getFlexBasis"));
     assert(style.basis.unit == FlexUnit.Auto);
 }
 

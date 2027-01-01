@@ -25,3 +25,14 @@ fn flex_visible_words(used: u32, extra: u32): u32 {
     if used <= 4 || used - 4 <= extra { return used; }
     return extra + 4;
 }
+
+// The first group already occupies part of the declared axis. Even on
+// 32-bit targets compute the extra tracks before narrowing to an index.
+// Both factors are bounded by positive i32 counts. A negative result
+// means the repeated grid cannot fit.
+fn flex_repeat_extra(used: usize, repeated: usize, groups: i32, limit: i32): i32 {
+    if groups < 1 || limit < 1 || used > convert(usize, limit) || repeated == 0 || repeated > used { return -1; }
+    var extra = convert(u64, groups - 1) * convert(u64, repeated);
+    if extra > convert(u64, limit) - convert(u64, used) { return -1; }
+    return convert(i32, extra);
+}

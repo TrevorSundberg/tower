@@ -626,6 +626,10 @@ Grid track bands use a local array for up to 16 total tracks and one
 temporary allocation per larger grid pass. Repeated child slots can
 use additional order storage. The current implementation caps each
 axis at 1,048,576 tracks and auto-repetition at 10,000 groups.
+Count only the groups after the first as additional tracks. The
+[repeat check](../scaffolding/library/flexbox/slots.tower) computes
+this count in 64 bits before comparing it with the unused capacity,
+including on 32-bit targets.
 Resize and replacement reject a larger list before reading any entry,
 dirtying the node or changing its grid. The checked replacement returns
 `FlexErrorKind.Argument`. Keep the expanded grid within the same limit.
@@ -2267,6 +2271,11 @@ in the owner suite. `open` has no credited equivalent.
   on a childless grid. The [callback regression](../scaffolding/tests/flexbox/events_test.tower)
   also removes the callback, doubles the owner width, then restores
   both. Grid and flex report 10, 20 and 10 with no callback calls.
+- [x] Exercise the [JS flex basis getter](../scaffolding/tests/flexbox/node_style.tower)
+  for Auto, 10 points and Auto again. Compare the host unit and value
+  independently of the node's stored fields. The four assertions reject
+  a wrong initial unit, the width in place of the basis, a changed
+  point count and a wrong unit after reset.
 - [x] Compare [JS style copies](../scaffolding/tests/flexbox/node_style.tower)
   after assigning a fractional basis. Four copies verify the sign of
   a subsequent zero and whether the destination needs layout. Copy
@@ -3463,9 +3472,11 @@ clang++-19 -fuse-ld=lld "$out"/{numeric_layout,host,original}.o -Wl,--wrap=YGNod
 "$out/rollback" 1 65536
 "$out/workloads" > "$out/workloads.log" || exit 1
 "$out/ui_changes" 65536
-for mode in --interpret --interpret-fast; do
-  "$tc" "$src/slots_profile.tower" --profile stronghold "$mode" > "$out/$mode.log" || exit 1
-  grep -Fxq '1' "$out/$mode.log" || exit 1
+for target in wasm32-unknown-unknown x86_64-unknown-linux-gnu; do
+  for mode in --interpret --interpret-fast; do
+    "$tc" "$src/slots_profile.tower" --profile stronghold --target "$target" "$mode" --jobs 1 > "$out/$target$mode.log" || exit 1
+    grep -Fxq '1' "$out/$target$mode.log" || exit 1
+  done
 done
 "$tc" "$src/rejections.tower" --library --emit object --jobs 2 -o "$out/rejections.o" || exit 1
 clang-19 "$out/rejections.o" "$out/host.o" -o "$out/rejections" || exit 1
