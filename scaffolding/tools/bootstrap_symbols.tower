@@ -123,6 +123,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
         // The parser asks the unit of TemplateBuild for the tables of a grammar.
         if bootstrap_symbol_in("lr_analysis_create_budget_result lr_analysis_order lr_analysis_compute_parallel_result lr_analysis_destroy", symbol, length) { return true; }
         if bootstrap_symbol_in("lr_states_create_parallel_result lr_states_lalr_parallel_result lr_states_destroy lr_runtime_create_parallel_result lr_runtime_specialize lr_runtime_destroy", symbol, length) { return true; }
+        // What a grammar keeps of its replacements is made there, too, and the parser gives it back.
+        if bootstrap_symbol_in("syntax_template_cache_dispose", symbol, length) { return true; }
         // Companion file discovery compares filename suffixes. Scanner fixtures
         // also use the string length and the fail-fast reporter.
         if bootstrap_symbol_in("fflush puts strcmp strlen", symbol, length) { return true; }
@@ -187,7 +189,8 @@ fn bootstrap_symbol_allowed(unit: BootstrapUnit, windows: bool, wasm: bool, maco
         if bootstrap_symbol_in("compiler_world_grammar compiler_world_work_budget compiler_world_worker_limit entity_attach_result entity_component_add_result entity_create_related_result", symbol, length) { return true; }
         if bootstrap_symbol_in("entity_register_stage_result entity_view_close entity_view_open_result", symbol, length) { return true; }
         // Templates bind the names of the lexer and keep what a replacement can begin with.
-        if bootstrap_symbol_in("lexicon_bind_identifier syntax_replacement_witness syntax_witness_template", symbol, length) { return true; }
+        if bootstrap_symbol_in("lexicon_bind_identifier syntax_replacement_witness syntax_witness_create syntax_witness_destroy syntax_witness_replacement syntax_witness_template", symbol, length) { return true; }
+        if bootstrap_symbol_in("parser_recognizer_select syntax_version_seed_categories_result tower_allocate", symbol, length) { return true; }
         return bootstrap_symbol_in("bytes_append bytes_assign_text strcmp strlen compiler_buffer_free compiler_node_world tower_trap", symbol, length)
             || bootstrap_symbol_in("entity_attach entity_child_at entity_component_data entity_component_get entity_member_index entity_release entity_retain", symbol, length)
             || bootstrap_symbol_in("format_dispose format_entity frontend_revision_release frontend_revision_retain", symbol, length)
