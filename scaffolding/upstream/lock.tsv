@@ -132,6 +132,8 @@ llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64AddressingModes.h	processLogica
 llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64InstPrinter.cpp	AArch64InstPrinter::printArithExtend	23.1.8	b1b0934689a95c59
 llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64InstPrinter.cpp	AArch64InstPrinter::printInst	23.1.8	929d676d4f3d80e0
 llvm	llvm/lib/Target/AArch64/MCTargetDesc/AArch64InstPrinter.cpp	AArch64InstPrinter::printShifter	23.1.8	69fca6ec03d8feb6
+llvm	llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp	WebAssemblyFixIrreducibleControlFlow::makeSingleEntryLoop	23.1.8	c8393e5add203959
+llvm	llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp	WebAssemblyFixIrreducibleControlFlow::processRegion	23.1.8	993ecc2abde292a6
 llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	readModRM	23.1.8	daa4b6b9823945ae
 llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	readSIB	23.1.8	b29f5df1d3f532f3
 llvm	llvm/lib/Target/X86/Disassembler/X86Disassembler.cpp	translateDstIndex	23.1.8	0c7e3140e3bcc8ec

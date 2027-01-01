@@ -4,6 +4,7 @@ import .compiler.foundation_meaning;
 import .compiler.foundation_memory;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
+import .compiler.operation_blocks;
 import .compiler.operation_body;
 import .compiler.operation_build;
 import .compiler.operation_check;
@@ -132,13 +133,31 @@ export fn check_row_transcript(root: void*, width: usize, fuel: usize, graph: Ex
         operation_program_dispose(&other);
     }
     if !p.failed { foreach (var &function in &p.program.functions) { rows_look(&p, function); } }
-    if !p.failed { rows_compare(&p, root, fuel, graph, foreign); }
+    if !p.failed { rows_compare(&p, "rows: ", root, fuel, graph, foreign); }
+    if !p.failed && rows_without_labels(&p, &budget) { rows_compare(&p, "rows without labels: ", root, fuel, graph, foreign); }
     operation_program_dispose(&p.program); operation_checker_dispose(&p.checker);
     p.entries.dispose(); p.kinds.dispose(); p.types.dispose();
     if !work_budget_dispose(&budget) { rows_failed(&p, null, "Memory was not given back", 0); }
     if p.failed { exit(1); }
 }
-fn rows_compare(p: RowTrial*, root: void*, fuel: usize, graph: ExecutionTranscript*, foreign: function(u64, Meaning*, FoundationNode*, u64*, usize, usize)): void {
+// Writes the functions that have labels again with blocks and loops. False if the program has none.
+fn rows_without_labels(t: RowTrial*, budget: WorkBudget*): bool {
+    var blocks: OpBlocks = {pointer_bytes: convert(u32, t.width), ..default}; defer operation_blocks_dispose(&blocks);
+    blocks.writer.budget = budget;
+    var found = false;
+    foreach (var &function in &t.program.functions) {
+        if !operation_has_labels(&function.body) { continue; }
+        found = true;
+        var body: Body = default;
+        if !operation_blocks(&blocks, &function.body, &body) { rows_failed(t, function, "The labels are still there", convert(u32, blocks.writer.error)); return false; }
+        body_dispose(&function.body);
+        function.body = body;
+        if operation_has_labels(&body) { rows_failed(t, function, "A label is left", 0); }
+        rows_look(t, function);
+    }
+    return found && !t.failed;
+}
+fn rows_compare(p: RowTrial*, name: u8*, root: void*, fuel: usize, graph: ExecutionTranscript*, foreign: function(u64, Meaning*, FoundationNode*, u64*, usize, usize)): void {
     var row_count: usize = 0;
     foreach (var &function in &p.program.functions) { row_count += function.body.op_count; }
     var a: Meaning = {foreign: foreign, input: graph.input, input_length: graph.input_length, context: bits(void*, graph.files), ..default}; defer meaning_close(&a);
@@ -165,7 +184,7 @@ fn rows_compare(p: RowTrial*, root: void*, fuel: usize, graph: ExecutionTranscri
         }
     }
     var line: ByteBuffer = default; defer bytes_dispose(&line);
-    rows_text(&line, "rows: "); rows_number(&line, p.program.functions.length); rows_text(&line, " functions, ");
+    rows_text(&line, name); rows_number(&line, p.program.functions.length); rows_text(&line, " functions, ");
     rows_number(&line, row_count); rows_text(&line, " rows, "); rows_text(&line, state);
     bytes_append(&line, "", 1);
     puts(line.data);

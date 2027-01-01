@@ -1,0 +1,477 @@
+import tower;
+import .library.byte_span;
+import .library.random;
+import .library.testing;
+import .library.vector;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import .tests.operation_random;
+import foundation_memory;
+import foundation_tags;
+import foundation_types;
+import operation_blocks;
+import operation_body;
+import operation_check;
+import operation_meaning;
+import operation_program;
+import operation_types;
+
+// Only numbers and pointers appear here, so these replace the checker's own ones.
+export fn sem_get(node: void*): FoundationNode* { return bits(FoundationNode*, node); }
+export fn semantic_float(t: FoundationType*): bool { return false; }
+export fn semantic_signed(t: FoundationType*): bool { return false; }
+export fn semantic_width(t: FoundationType*): u32 { return t.pointers != 0 ? 64 : t.scalar == SBool ? 1 : 32; }
+export fn semantic_size(t: FoundationType*): usize { return t.pointers != 0 ? 8 : t.scalar == SBool ? 1 : 4; }
+export fn semantic_alignment(t: FoundationType*): usize { return semantic_size(t); }
+export fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool { return a.scalar == b.scalar && a.pointers == b.pointers; }
+
+struct Trials {
+    writer: BodyWriter; before: Body; after: Body;
+    blocks: OpBlocks; checker: OpChecker; meaning: Meaning; node: FoundationNode;
+    random: Random;
+}
+fn open_trials(): Trials* {
+    var t = alloc(Trials, 1);
+    *t = default;
+    t.blocks.pointer_bytes = 8;
+    t.meaning.width = 8; t.meaning.stack = MeaningBase;
+    meaning_extend(&t.meaning, 65536);
+    t.random.seed(1, 1);
+    return t;
+}
+fn close_trials(t: Trials*): void {
+    body_writer_dispose(&t.writer); body_dispose(&t.before); body_dispose(&t.after);
+    operation_blocks_dispose(&t.blocks); operation_checker_dispose(&t.checker); meaning_close(&t.meaning);
+    free(t);
+}
+// Takes the function from the writer as `before`, and writes it without labels as `after`.
+fn change(t: Trials*): void {
+    body_dispose(&t.before);
+    assert(body_finish(&t.writer, &t.before) == WorkBudgetError.None, "a function with labels");
+    take_labels(t);
+}
+fn take_labels(t: Trials*): void {
+    body_dispose(&t.after);
+    check_rows(t, &t.before);
+    assert(operation_blocks(&t.blocks, &t.before, &t.after), "every function gets blocks");
+    check_rows(t, &t.after);
+    assert(!operation_has_labels(&t.after), "no label is left");
+}
+fn check_rows(t: Trials*, body: Body*): void {
+    var fault = operation_check(&t.checker, body, t.blocks.pointer_bytes);
+    assert(t.checker.error == WorkBudgetError.None, "memory");
+    assert(fault.rule == null, fault.rule ?? "");
+}
+// How many { } are in each other at most.
+fn deepest(body: Body*): u32 {
+    var most: u32 = 0; var open: u32 = 0;
+    for (var i: u32 = 0 .. body.op_count) {
+        var code = body.ops[i].code;
+        if begins(code) { open++; }
+        if code == OpCode.End { open--; }
+        if open > most { most = open; }
+    }
+    return most;
+}
+fn begins(code: OpCode): bool { return code == OpCode.Block || code == OpCode.Loop || code == OpCode.If || code == OpCode.Switch; }
+
+// ---- Small functions in words ----
+//
+// A capital letter with a colon is a label. `A2:` takes two values. `>A` jumps there, a small letter
+// is a step, and `if` looks at the parameter of the function. `let` computes a value and `use`
+// needs the last one. `next` begins another round of the last `loop`. `switch` looks at the same
+// parameter, and `case1` runs if it is true.
+//
+// In what comes out, `leave2` leaves the second block or loop around it, and `next1` begins the next
+// round of the innermost loop. The number behind a dot says how many values go along.
+var Capital: u8 = b'A';
+fn read_words(t: Trials*, text: u8*): void {
+    var w = &t.writer;
+    var words = span_split(text, " ");
+    var takes: u32[26] = default; var labels: u32[26] = default; var known: u32 = 0; var rounds: u32 = 0;
+    foreach (var &word in &words) { if word.length == 3 && word.data[2] == b':' { takes[word.data[0] - Capital] = convert(u32, word.data[1] - b'0'); } }
+    body_begin(w, 64);
+    var asked = body_add(w, {code: OpCode.Param, type: convert(u16, OpClass.Bool), ..default}, 0);
+    var jumps: vector(BodyJump) = default; defer jumps.dispose();
+    foreach (var &word in &words) {
+        var first = word.data[0];
+        var simple = span_equal(*word, "if") ? OpCode.If : span_equal(*word, "else") ? OpCode.Else : span_equal(*word, "end") ? OpCode.End
+            : span_equal(*word, "switch") ? OpCode.Switch : span_equal(*word, "case") ? OpCode.Case : span_equal(*word, "return") ? OpCode.Return : OpCode.None;
+        if simple != OpCode.None { body_add(w, {code: simple, a: simple == OpCode.If || simple == OpCode.Switch ? asked : 0, ..default}, 0); }
+        else if span_starts_with(*word, "case") {
+            var value = body_constant(w, {bits: convert(u64, word.data[4] - b'0'), type: convert(u16, OpClass.Bool), kind: OpConstantKind.Number, ..default});
+            body_add(w, {code: OpCode.Case, a: body_list(w, &value, 1), b: 1, ..default}, 0);
+        }
+        else if span_equal(*word, "let") { known = body_add(w, {code: OpCode.Eq, type: convert(u16, OpClass.Bool), a: asked, b: asked, ..default}, 0); }
+        else if span_equal(*word, "loop") { rounds = body_add(w, {code: OpCode.Loop, ..default}, 0); }
+        else if span_equal(*word, "next") { body_add(w, {code: OpCode.Next, c: rounds, ..default}, 0); }
+        else if span_equal(*word, "use") { body_add(w, {code: OpCode.Print, a: known, ..default}, 0); }
+        else if first == b'>' {
+            var to = convert(u32, word.data[1] - Capital);
+            var values: u32[2] = {letter(w, b'1'), letter(w, b'2')};
+            var row = body_add(w, {code: OpCode.Jump, a: body_list(w, &values[0], takes[to]), b: takes[to], ..default}, 0);
+            jumps.push({row: row, label: to});
+        } else if word.data[word.length - 1] == b':' {
+            var count = takes[first - Capital];
+            var label = body_add(w, {code: OpCode.Label, a: count, ..default}, 0);
+            labels[first - Capital] = label;
+            for (var i: u32 = 0 .. count) { body_add(w, {code: OpCode.Param, type: convert(u16, OpClass.U32), a: i, ..default}, 0); }
+            for (var i: u32 = 0 .. count) { body_add(w, {code: OpCode.Print, a: label + 1 + i, ..default}, 0); }
+        } else { body_add(w, {code: OpCode.Print, a: letter(w, first), ..default}, 0); }
+    }
+    foreach (var &jump in &jumps) { body_target(w, jump.row, labels[jump.label]); }
+}
+fn letter(w: BodyWriter*, value: u8): u32 {
+    return body_constant(w, {bits: convert(u64, value), type: convert(u16, OpClass.U32), kind: OpConstantKind.Number, ..default});
+}
+
+struct Words { data: u8[1024]; length: usize; }
+fn add(out: Words*, text: ByteSpan): void {
+    for (var i: usize = 0 .. text.length) { out.data[out.length++] = text.data[i]; }
+    out.data[out.length] = 0;
+}
+fn add_number(out: Words*, value: u32): void {
+    assert(value < 10, "one digit");
+    var digit = b'0' + convert(u8, value);
+    add(out, {data: &digit, length: 1});
+}
+fn write_words(body: Body*, out: Words*): void {
+    out.length = 0;
+    var open: u32[64]; var depth: u32 = 0;
+    for (var row: u32 = 2; row < body.op_count; row++) {
+        var op = body.ops[row];
+        var facts = operation_facts(op.code);
+        var step = op.code == OpCode.Print && (op.a & OpConstantBit) != 0;
+        if !step && (facts.effects & (OpRegion | OpLeaves)) == 0 { continue; }
+        if out.length != 0 { add(out, " "); }
+        if step {
+            var name = convert(u8, body.constants[op.a & ~OpConstantBit].bits);
+            add(out, {data: &name, length: 1});
+            continue;
+        }
+        add(out, op.code == OpCode.Leave ? "leave" : op.code == OpCode.Next ? "next" : facts.name);
+        if op.code == OpCode.Leave || op.code == OpCode.Next {
+            var levels: u32 = 1;
+            for (var i = depth; i-- != 0 && open[i] != op.c; ) { if body.ops[open[i]].code == OpCode.Block || body.ops[open[i]].code == OpCode.Loop { levels++; } }
+            add_number(out, levels);
+        }
+        if op.code == OpCode.Case && op.b != 0 { add_number(out, convert(u32, body.constants[body.list[op.a] & ~OpConstantBit].bits)); }
+        if (op.code == OpCode.Loop || op.code == OpCode.End || op.code == OpCode.Leave || op.code == OpCode.Next) && op.b != 0 { add(out, "."); add_number(out, op.b); }
+        if begins(op.code) { open[depth++] = row; }
+        if op.code == OpCode.End { depth--; }
+    }
+}
+
+struct Example { labels: u8*; blocks: u8*; }
+test() {
+    var t = open_trials(); defer close_trials(t);
+    var examples: Example[24] = {
+        // Without labels nothing changes.
+        {"a if b else c end return", "a if b else c end return"},
+        // A jump over some steps leaves a block. What only one jump leads to stands in its place.
+        {"if >A end a A: b return", "block if leave1 end a end b return"},
+        {"if >A end a return A: b return", "if b return end a return"},
+        {"if >A else >B end A: a >C B: b >C C: c return", "block if a leave1 else b leave1 end end c return"},
+        // But { } do not get deeper with each part.
+        {"if >A end a return A: if >B end b return B: c return", "block if leave1 end a return end if c return end b return"},
+        // Only the first part of a switch goes on behind it, or only the last one.
+        {"switch case0 a case1 return case return end A: b return", "switch case0 a case1 return case return end b return"},
+        {"switch case0 return case1 return case a end A: b return", "switch case0 return case1 return case a end b return"},
+        // A loop, and what comes after it, with and without a label of its own.
+        {"A: if >B end a >A B: b return", "loop if leave1 end a next1 end b return"},
+        {"A: a if >A end b return", "loop a if next1 end leave1 end b return"},
+        {"A: let if >A end b use return", "loop if next1 end b return end"},
+        {"A: a >A", "loop a next1 end"},
+        // What comes after a loop that the function had before stands behind it too.
+        {"loop if >A end a next end A: b return", "block loop if leave2 end a next1 end end b return"},
+        {"A: loop if >B end a next end B: if >A end b return", "loop block loop if leave2 end a next1 end end if next1 end leave1 end b return"},
+        // Two ways out of a loop, to different places.
+        {"A: if >B end a if >C end b >A B: c return C: d return", "block loop if leave1 end a if leave2 end b next1 end c return end d return"},
+        // Loops in each other.
+        {"A: B: if >C end a if >A end b >B C: c return", "loop loop if leave2 end a if next2 end b next1 end end c return"},
+        {"A: a B: b if >B end c if >A end d return", "loop a loop b if next1 end leave1 end c if next1 end leave1 end d return"},
+        // Jumps with values.
+        {"if >A1 end a >A1 A1: b return", "block if leave1.1 end a leave1.1 end.1 b return"},
+        {"if >A end a >A A2: b return", "block if leave1.2 end a leave1.2 end.2 b return"},
+        {"a >A A2: if >A end b return", "a loop.2 if next1.2 end leave1 end b return"},
+        {"A: if >B end a >A B2: b return", "loop if leave1.2 end a next1 end.2 b return"},
+        // Circles with two entries.
+        {"if >B end A: a if >C end >B B: b if >C end >A C: c return",
+            "block if leave1.1 end leave1.1 end.1 loop.1 switch case0 a if leave1 end next1.1 case b if leave1 end next1.1 end end c return"},
+        {"if >B end >A A2: a if >C end >B B1: b if >C end >A C: c return",
+            "block if leave1.1 end leave1.1 end.1 loop.1 switch case0 a if leave1 end next1.1 case b if leave1 end next1.1 end end c return"},
+        // A loop that begins with an entry of a circle stays a loop.
+        {"if >B end A: a if >A end if >C end >B B: b if >C end >A C: c return",
+            "block if leave1.1 end leave1.1 end.1 loop.1 switch case0 loop a if next1 end leave1 end if leave1 end next1.1 case b if leave1 end next1.1 end end c return"},
+        // Nothing leads here.
+        {"return A: a >A", "return"}
+    };
+    foreach (var &example in &examples) {
+        var words: Words = default;
+        read_words(t, example.labels);
+        change(t);
+        write_words(&t.after, &words);
+        assert(span_equal({data: &words.data[0], length: words.length}, example.blocks), &words.data[0]);
+    }
+}
+
+// ---- Any function ----
+//
+// Jumps from everywhere to everywhere, with values that go along. Each function computes a number
+// that depends on every step it takes, and ends after some steps.
+var MostParts: u32 = 400;
+struct Maker {
+    w: BodyWriter*; random: Random*;
+    values: u8[MostParts]; labels: u32[MostParts]; jumps: vector(BodyJump);
+    word: u16; truth: u16; pointer: u16;
+    seed: u32; trace: u32; state: u32; steps: u32;   // The parameter and the addresses of three variables.
+    known: u32[4]; known_count: u32;                 // Numbers of this part.
+}
+fn put(m: Maker*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return body_add(m.w, {code: code, type: type, a: a, b: b, c: c}, 0); }
+fn number(m: Maker*, value: u32): u32 { return body_constant(m.w, {bits: convert(u64, value), type: m.word, kind: OpConstantKind.Number, ..default}); }
+fn load(m: Maker*, address: u32): u32 { return put(m, OpCode.Load, m.word, address, 0, 0); }
+fn store(m: Maker*, address: u32, value: u32): void { put(m, OpCode.Store, 0, address, value, 0); }
+fn note(m: Maker*, value: u32): void {
+    var next = put(m, OpCode.Mul, m.word, load(m, m.trace), number(m, 31), 0);
+    store(m, m.trace, put(m, OpCode.Add, m.word, next, value, 0));
+}
+// A number below `bound` that looks random but always is the same in the same place of a run.
+fn ask(m: Maker*, bound: u32): u32 {
+    var next = put(m, OpCode.Add, m.word, put(m, OpCode.Mul, m.word, load(m, m.state), number(m, 1103515245), 0), number(m, 12345), 0);
+    store(m, m.state, next);
+    return put(m, OpCode.Rem, m.word, put(m, OpCode.Div, m.word, next, number(m, 65536), 0), number(m, bound), 0);
+}
+fn begin_if(m: Maker*, value: u32, other: u32): void { put(m, OpCode.If, 0, put(m, OpCode.Eq, m.truth, value, number(m, other), 0), 0, 0); }
+fn end(m: Maker*): void { put(m, OpCode.End, 0, 0, 0, 0); }
+fn give_back(m: Maker*): void {
+    var result = load(m, m.trace);
+    put(m, OpCode.Return, 0, body_list(m.w, &result, 1), 1, 0);
+}
+// Every third value is a pointer to the trace.
+fn is_pointer(i: u32): bool { return i % 3 == 2; }
+fn jump_to(m: Maker*, to: u32): void {
+    var values: u32[8];
+    var count = convert(u32, m.values[to]);
+    for (var i: u32 = 0 .. count) {
+        var kind = m.random.below(3);
+        values[i] = is_pointer(i) ? m.trace : kind == 0 ? number(m, m.random.below(9)) : kind == 1 ? m.seed : m.known[m.random.below(m.known_count)];
+    }
+    var row = put(m, OpCode.Jump, 0, body_list(m.w, &values[0], count), count, 0);
+    assert(m.jumps.push({row: row, label: to}), "memory");
+}
+fn somewhere(m: Maker*, parts: u32): u32 { return 1 + m.random.below(parts - 1); }
+
+fn make(t: Trials*, m: Maker*, parts: u32): void {
+    m.w = &t.writer; m.random = &t.random; m.jumps.length = 0;
+    body_begin(m.w, convert(usize, parts * 40));
+    m.w.frame_bytes = 12;
+    m.word = convert(u16, OpClass.U32); m.truth = convert(u16, OpClass.Bool);
+    m.pointer = body_type(m.w, {class: OpClass.Pointer, scalar: OpClass.U32, pointers: 1, bytes: 4, alignment: 4, ..default});
+    m.seed = put(m, OpCode.Param, m.word, 0, 0, 0);
+    m.trace = put(m, OpCode.Local, m.pointer, 0, 1, 0);
+    m.state = put(m, OpCode.Local, m.pointer, 4, 0, 0);
+    m.steps = put(m, OpCode.Local, m.pointer, 8, 0, 0);
+    store(m, m.trace, number(m, 7)); store(m, m.state, m.seed); store(m, m.steps, number(m, 60));
+    for (var i: u32 = 0 .. parts) { m.values[i] = i == 0 || m.random.below(2) == 0 ? 0 : convert(u8, m.random.below(5)); }
+    for (var i: u32 = 0 .. parts) {
+        m.known[0] = m.seed; m.known_count = 1;
+        var count = convert(u32, m.values[i]);
+        if i != 0 { m.labels[i] = put(m, OpCode.Label, 0, count, 0, 0); }
+        for (var k: u32 = 0 .. count) {
+            var value = put(m, OpCode.Param, is_pointer(k) ? m.pointer : m.word, k, 0, 0);
+            if !is_pointer(k) { m.known[m.known_count++] = value; }
+        }
+        if count > 2 { note(m, load(m, m.labels[i] + 3)); }
+        write_part(m, i, parts);
+    }
+    foreach (var &jump in &m.jumps) { body_target(m.w, jump.row, m.labels[jump.label]); }
+}
+fn write_part(m: Maker*, i: u32, parts: u32): void {
+    var left = load(m, m.steps);
+    begin_if(m, left, 0); give_back(m); end(m);
+    store(m, m.steps, put(m, OpCode.Sub, m.word, left, number(m, 1), 0));
+    note(m, number(m, i));
+    for (var k: u32 = 0 .. m.known_count) { note(m, m.known[k]); }
+    for (var times = m.random.below(3); times != 0; times--) {
+        var kind = m.random.below(4);
+        if kind == 0 { begin_if(m, ask(m, 2), 0); note(m, number(m, 100)); put(m, OpCode.Else, 0, 0, 0, 0); note(m, number(m, 200)); end(m); }
+        else if kind == 1 { begin_if(m, ask(m, 3), 0); jump_to(m, somewhere(m, parts)); end(m); }
+        else if kind == 2 {
+            // A loop of its own that can also be left by a jump.
+            var rounds = put(m, OpCode.Loop, 0, 0, 0, 0);
+            begin_if(m, ask(m, 2), 0); put(m, OpCode.Leave, 0, 0, 0, rounds); end(m);
+            begin_if(m, ask(m, 4), 0); jump_to(m, somewhere(m, parts)); end(m);
+            note(m, number(m, 300));
+            put(m, OpCode.Next, 0, 0, 0, rounds);
+            end(m);
+        } else {
+            var choice = ask(m, 3); var one = number(m, 1);
+            put(m, OpCode.Switch, 0, choice, 0, 0);
+            put(m, OpCode.Case, 0, body_list(m.w, &one, 1), 1, 0); jump_to(m, somewhere(m, parts));
+            put(m, OpCode.Case, 0, 0, 0, 0); note(m, choice);
+            end(m);
+        }
+    }
+    var last = m.random.below(i + 1 < parts && m.values[i + 1] == 0 ? 6 : 4);
+    if last == 0 { give_back(m); }
+    else if last < 3 { jump_to(m, somewhere(m, parts)); }
+    else if last == 3 { begin_if(m, ask(m, 2), 0); jump_to(m, somewhere(m, parts)); put(m, OpCode.Else, 0, 0, 0, 0); jump_to(m, somewhere(m, parts)); end(m); }
+}
+
+fn run(t: Trials*, body: Body, seed: u32): u64 {
+    var m = &t.meaning;
+    var program: OpProgram = default; defer program.functions.dispose();
+    assert(program.functions.push_result(null, init(OpFunction) {entity: bits(void*, &t.node), body: body}) == WorkBudgetError.None, "memory");
+    var model: OpModel = {m: m, program: &program, ..default}; defer model.results.dispose();
+    var arguments: vector(u64) = default; defer arguments.dispose();
+    arguments.push(convert(u64, seed));
+    m.fuel = 1000000;
+    model_call(&model, &program.functions.data[0], &arguments, 0);
+    assert(m.outcome == MeaningOutcome.Running && m.fuel != 0 && model.results.length == 1, m.error ?? "it ended with a number");
+    return model.results.data[0];
+}
+// What each variable holds fits to what is read and written there.
+fn check_variables(t: Trials*): void {
+    var body = &t.after;
+    for (var i: u32 = 1; i < body.op_count; i++) {
+        var op = body.ops[i];
+        if op.code != OpCode.Load && op.code != OpCode.Store || (op.a & OpConstantBit) != 0 || body.ops[op.a].code != OpCode.Local { continue; }
+        var type = op.code == OpCode.Load ? op.type : (op.b & OpConstantBit) != 0 ? body.constants[op.b & ~OpConstantBit].type : body.ops[op.b].type;
+        var address = body.types[body.ops[op.a].type - OpTypeFirst];
+        var value: OpType = {scalar: convert(OpClass, type), ..default};
+        if type >= OpTypeFirst { value = body.types[type - OpTypeFirst]; }
+        assert(address.scalar == value.scalar && address.pointers == value.pointers + 1, "the type of a variable");
+    }
+}
+// Nothing is left over from the functions before.
+fn compare_fresh(t: Trials*): void {
+    var fresh: OpBlocks = {pointer_bytes: 8, ..default}; defer operation_blocks_dispose(&fresh);
+    var other: Body = default; defer body_dispose(&other);
+    assert(operation_blocks(&fresh, &t.before, &other) && body_equal(&other, &t.after), "the same bytes");
+}
+test() {
+    var t = open_trials(); defer close_trials(t);
+    var m = alloc(Maker, 1); *m = default; defer { m.jumps.dispose(); free(m); }
+    var several: u32 = 0; var most: u32 = 0;
+    for (var round: u32 = 0 .. 2020) {
+        make(t, m, round < 2000 ? 2 + t.random.below(9) : MostParts);
+        t.blocks.circles.length = 0;
+        change(t);
+        if t.blocks.circles.length != 0 { several++; }
+        if round % 50 == 0 { compare_fresh(t); }
+        check_variables(t);
+        for (var seed: u32 = 1 .. 4) { assert(run(t, t.before, seed) == run(t, t.after, seed), "it does the same"); }
+        // Nothing is written twice. There are only the blocks, and the way to the entries of circles.
+        var percent = t.after.op_count * 100 / t.before.op_count;
+        if percent > most { most = percent; }
+    }
+    assert(several > 400, "many of them have circles with several entries");
+    assert(most < 130, "a third more rows at most");
+}
+
+// Whatever memory the budget refuses, the step says so and gives everything back.
+test() {
+    var t = open_trials(); defer close_trials(t);
+    var m = alloc(Maker, 1); *m = default; defer { m.jumps.dispose(); free(m); }
+    // A function with every list in use: one with a circle whose entries take values.
+    while t.blocks.slots.length == 0 { make(t, m, 8); change(t); }
+    var refused: u32 = 0;
+    for (var bytes: usize = 64;; bytes += 64) {
+        var budget: WorkBudget = default;
+        assert(work_budget_init(&budget, 1, bytes, 1), "a budget");
+        var blocks: OpBlocks = {pointer_bytes: 8, ..default};
+        blocks.writer.budget = &budget;
+        var body: Body = default;
+        var finished = operation_blocks(&blocks, &t.before, &body);
+        if finished { assert(body_equal(&body, &t.after), "the same as without a budget"); }
+        else { assert(blocks.writer.error == WorkBudgetError.Capacity && body.block.data == null, "the reason"); refused++; }
+        body_dispose(&body);
+        operation_blocks_dispose(&blocks);
+        assert(budget.used_bytes == 0 && work_budget_dispose(&budget), "everything comes back");
+        if finished { break; }
+    }
+    assert(refused > 100, "many places");
+}
+
+// ---- Every kind of row ----
+//
+// Nobody can run these functions. But they follow all rules, and have to do so afterwards too.
+test() {
+    var t = open_trials(); defer close_trials(t);
+    var r: RandomRows = default; defer random_rows_dispose(&r);
+    r.random.seed(1, 1);
+    var labeled: u32 = 0;
+    for (var round: u32 = 0 .. 3000) {
+        body_dispose(&t.before);
+        t.blocks.pointer_bytes = round % 2 == 0 ? 4 : 8;
+        random_rows(&r, 20 + r.random.below(200), t.blocks.pointer_bytes, &t.before);
+        take_labels(t);
+        if t.blocks.parts.length > 1 { labeled++; }
+    }
+    assert(labeled > 2000, "most of them have labels");
+}
+
+// ---- Large functions ----
+
+struct Large { w: BodyWriter*; labels: work_vector(u32); jumps: work_vector(BodyJump); asked: u32; }
+fn step(l: Large*, code: OpCode, value: u32): u32 { return body_add(l.w, {code: code, a: value, ..default}, 0); }
+fn place(l: Large*): void { l.labels.push(null, step(l, OpCode.Label, 0)); }
+fn go(l: Large*, to: u32): void { l.jumps.push(null, {row: step(l, OpCode.Jump, 0), label: to}); }
+fn maybe(l: Large*, to: u32): void { step(l, OpCode.If, l.asked); go(l, to); step(l, OpCode.End, 0); }
+fn begin_large(t: Trials*, l: Large*, labels: u32): void {
+    l.w = &t.writer; l.labels.length = 0; l.jumps.length = 0;
+    body_begin(l.w, convert(usize, labels) * 6);
+    l.asked = body_add(l.w, {code: OpCode.Param, type: convert(u16, OpClass.Bool), ..default}, 0);
+}
+fn end_large(t: Trials*, l: Large*): void {
+    foreach (var &jump in &l.jumps) { body_target(l.w, jump.row, l.labels.data[jump.label]); }
+    change(t);
+}
+// How many steps blocks_climb takes from the innermost loop to the one halfway up.
+fn steps_to_middle(m: OpBlocks*): u32 {
+    var depth = m.loops.depth.data; var block: u32 = 0; var steps: u32 = 0;
+    foreach (var other in &m.graph.order) { if depth[other] > depth[block] { block = other; } }
+    var middle = depth[block] / 2;
+    while depth[block] > middle {
+        var far = m.loops.far.data[block];
+        block = depth[far] >= middle ? far : m.graph.outer.data[block];
+        steps++;
+    }
+    return steps;
+}
+// A way that takes a step for each label at each label would not come to an end here.
+test() {
+    var t = open_trials(); defer close_trials(t);
+    var l: Large = default; defer { l.labels.dispose(); l.jumps.dispose(); }
+    var count: u32 = 100000;
+
+    // Each part leads to the next one and to a part of its own.
+    begin_large(t, &l, count);
+    for (var i: u32 = 0 .. count) { maybe(&l, i); step(&l, OpCode.Return, 0); place(&l); }
+    step(&l, OpCode.Return, 0);
+    end_large(t, &l);
+    assert(deepest(&t.after) < 40, "{ } inside of { } for each part");
+
+    // Loops in each other, and ways out of the innermost one to the next round of each of them.
+    begin_large(t, &l, count);
+    for (var i: u32 = 0 .. count) { place(&l); }
+    for (var i: u32 = 0 .. count) { maybe(&l, count + i); }
+    step(&l, OpCode.Return, 0);
+    for (var i: u32 = 0 .. count) { place(&l); go(&l, i); }
+    end_large(t, &l);
+    assert(t.after.op_count < t.before.op_count * 2, "only blocks");
+    assert(steps_to_middle(&t.blocks) < 60, "a short way over 50,000 loops");
+
+    // Ways from everywhere to everywhere.
+    begin_large(t, &l, count);
+    for (var i: u32 = 0 .. count) {
+        maybe(&l, t.random.below(count));
+        if t.random.below(2) == 0 { go(&l, t.random.below(count)); }
+        place(&l);
+    }
+    step(&l, OpCode.Return, 0);
+    end_large(t, &l);
+    assert(t.blocks.circles.length != 0 && t.after.op_count < t.before.op_count * 3, "a few more rows for each part");
+}

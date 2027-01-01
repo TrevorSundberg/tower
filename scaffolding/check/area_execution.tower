@@ -37,7 +37,7 @@ fn area_execution(check: Check*): void {
     both_sizes(check, "aggregate-stages", "Staged aggregates: nested fields, arrays, exact bits, typed callbacks, relocated storage, Foundation and workers pass.");
     both_sizes(check, "known", "Known bindings: separate immutability/staging, effects, Foundation and worker determinism pass.");
     suite(check, "attributes", "Declaration attributes: typed constructors, callbacks, arrays, diagnostics, Foundation and workers pass.");
-    suite(check, "functions", "Function values: typed calls, nullability, staging, cache, round trips and worker determinism pass.");
+    suite(check, "functions", "Function values: typed calls, nullability, async functions, staging, cache, round trips and worker determinism pass.");
     suite(check, "narrow", "Narrow integers: widths, signedness, layout, staging, cache, round trips and worker determinism pass.");
     suite(check, "negation", "Integer negation: zero, signed minima, unsigned wrapping, staging and Foundation pass.");
     suite(check, "named-initialization", "Named initialization: execution, Foundation round trips, worker counts and diagnostics pass.");

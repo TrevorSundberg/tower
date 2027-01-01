@@ -12,6 +12,7 @@ fn area_operations(check: Check*): void {
     native_tests(check, "operations/operation_body", "compiler/operation_body_test.tower", 13, "{texts}");
     native_tests(check, "operations/operation_uses", "compiler/operation_uses_test.tower", 2, null);
     native_tests(check, "operations/operation_check", "compiler/operation_check_test.tower", 9, "{texts}");
+    native_tests(check, "operations/operation_blocks", "compiler/operation_blocks_test.tower", 5, "{texts}");
     // Makes a function of a shader one that a graphics card can run.
     native_tests(check, "operations/device_fit", "backend/device_fit_test.tower", 13, "core/utf8");
     // Whatever stands in the columns of a function, the checker of rows must not look beside them.

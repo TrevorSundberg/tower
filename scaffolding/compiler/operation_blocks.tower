@@ -1,0 +1,502 @@
+import tower;
+import .library.flow_graph;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_types;
+
+// Writes a function with labels again with blocks and loops, because WebAssembly and shaders accept
+// nothing else. It goes by parts: a label with all rows up to the next one, and part 0 in front of
+// the first label. What has { } inside of a part stays as it is. Behind a `}` with a jump in front
+// of it begins another part, unless that one would need a value from before.
+//
+// A part that only one jump leads to is written in place of the jump, but not inside of a loop that
+// was there before. Every other part stands behind a block, and the jumps to it leave that block.
+// The block begins in the last part that all ways to it go through. If that one is in a loop from
+// which no way leads back, the part stands behind the loop. So a loop has only parts in it that
+// lead back to its start.
+//
+// The number of steps grows with n log n, and nothing here calls itself.
+//
+//     var m: OpBlocks = {pointer_bytes: 8, ..default}; defer operation_blocks_dispose(&m);
+//     m.writer.budget = budget;
+//     if operation_has_labels(&body) && !operation_blocks(&m, &body, &without_labels) { report(m.writer.error); }
+//
+// Upstream: ramsey-beyond-relooper@2022 "Translating reducible control flow" idea
+//   Differs: it needs no recursion, and code that runs once after a loop doesn't stay inside of it
+struct OpBlocks {
+    writer: BodyWriter;
+    pointer_bytes: u32;             // Of the program that is being compiled.
+    from: BodyCopy;
+    graph: FlowGraph;               // The parts and the ways between them.
+    loops: OpHeights; tree: OpHeights;
+    starts: work_vector(u32);       // The rows where parts begin, without part 0.
+    parts: work_vector(OpPart);
+    // By the row of a case or end: whether a way leads there that is not the row in front. By the row
+    // of a label: whether a jump in a loop that is inside of a part leads there.
+    reached: work_vector(u8);
+    steps: work_vector(OpStep);
+    values: work_vector(u32);
+    circles: work_vector(OpCircle); entries: work_vector(u32); waiting: work_vector(u32);
+    jumps: work_vector(BodyJump);
+    variables: work_vector(u32)[OpClassCount]; slots: work_vector(u32);
+}
+struct OpPart {
+    label: u32;             // Its row, or the first row of a part without one. 0 for part 0.
+    first: u32; end: u32;   // Its rows without the label and its parameters.
+    values: u32;            // How many parameters the label has.
+    then: u32;              // The label to which its end leads. 0 if there is none.
+    here: bool;             // It is written in place of the only jump to it.
+    // Otherwise it is in one of these lists of another part: those that stand behind a block which
+    // that part begins, or behind its loop. A list begins with the last of them.
+    inside: u32; behind: u32; before: u32;
+    place: u32;             // The new row that a jump to this part leaves.
+    loop_row: u32;          // The new row of its loop.
+    group: u32; circle: u32; entry: u32; slots: u32;   // See OpCircle.
+}
+// What is still to be written, the last one first: a part, the rest of one from a row on, or the end
+// of the block or loop in front of a part.
+enum OpStepKind: u8 { Part, Rest, End }
+struct OpStep { kind: OpStepKind; part: u32; row: u32; }
+
+fn operation_blocks_dispose(m: OpBlocks*): void {
+    body_writer_dispose(&m.writer); body_copy_dispose(&m.from); flow_dispose(&m.graph);
+    m.loops.depth.dispose(); m.loops.far.dispose(); m.tree.depth.dispose(); m.tree.far.dispose();
+    m.starts.dispose(); m.parts.dispose(); m.reached.dispose(); m.steps.dispose(); m.values.dispose();
+    m.circles.dispose(); m.entries.dispose(); m.waiting.dispose(); m.jumps.dispose(); m.slots.dispose();
+    foreach (var &variables in &m.variables) { variables.dispose(); }
+}
+
+fn operation_has_labels(body: Body*): bool {
+    for (var row: u32 = 1; row < body.op_count; row++) { if body.ops[row].code == OpCode.Label || body.ops[row].code == OpCode.Jump { return true; } }
+    return false;
+}
+
+// Whether `output` has the function without labels now. If not, writer.error says why.
+fn operation_blocks(m: OpBlocks*, body: Body*, output: Body*): bool {
+    var single: Body = default; defer body_dispose(&single);
+    body_begin(&m.writer, 0);   // It knows what the fields of each row hold.
+    blocks_read(m, body);
+    if blocks_fine(m) && m.graph.odd.length != 0 {
+        blocks_enter_once(m, body, &single);
+        body = &single;
+        if blocks_fine(m) { blocks_read(m, body); }
+    }
+    if blocks_fine(m) { blocks_arrange(m); }
+    if blocks_fine(m) { blocks_write(m, body, output); }
+    return blocks_fine(m);
+}
+fn blocks_fine(m: OpBlocks*): bool { return m.writer.error == WorkBudgetError.None; }
+fn blocks_push(T: type, m: OpBlocks*, column: work_vector(T)*, element: T): void {
+    if blocks_fine(m) { m.writer.error = column.push_result(m.writer.budget, element); }
+}
+
+// Finds the rows where parts begin.
+fn blocks_divide(m: OpBlocks*, body: Body*): void {
+    m.starts.length = 0;
+    var open: u32 = 0; var jumps = false;
+    for (var row = 1 + body.parameter_count; row < body.op_count && blocks_fine(m); row++) {
+        var op = body.ops[row];
+        if op.code == OpCode.Label { blocks_push(m, &m.starts, row); jumps = false; continue; }
+        var traits = body_code_traits(&m.writer, op.code);
+        blocks_use(m, body, traits.a, op.a, op.b); blocks_use(m, body, traits.b, op.b, op.c); blocks_use(m, body, traits.c, op.c, 0);
+        if (traits.flags & BodyBegins) != 0 { open++; }
+        if op.code == OpCode.Jump { jumps = true; }
+        if op.code != OpCode.End { continue; }
+        open--;
+        var rest = row + 1 + (op.b > 1 ? op.b : 0);
+        if open == 0 && jumps && rest < body.op_count && body.ops[rest].code != OpCode.Label { blocks_push(m, &m.starts, rest); jumps = false; }
+    }
+}
+// No part begins between a value and the row that needs it. Variables can be used everywhere.
+fn blocks_use(m: OpBlocks*, body: Body*, holds: OpHolds, field: u32, count: u32): void {
+    var values = &field;
+    if holds == OpHolds.List { values = body.list + field; }
+    else if holds == OpHolds.Value || holds == OpHolds.From || holds == OpHolds.To { count = 1; }
+    else { return; }
+    for (var i: u32 = 0 .. count) {
+        var value = values[i];
+        if (value & OpConstantBit) != 0 || value <= body.parameter_count || body.ops[value].code == OpCode.Local { continue; }
+        while m.starts.length != 0 && m.starts.data[m.starts.length - 1] > value { m.starts.length--; }
+    }
+}
+
+// Finds the ways between the parts. At first a way leads to a label, later to its part.
+fn blocks_read(m: OpBlocks*, body: Body*): void {
+    blocks_divide(m, body);
+    if !blocks_fine(m) { return; }
+    var ops = body.ops;
+    m.writer.error = m.reached.reserve_result(m.writer.budget, body.op_count);
+    if !blocks_fine(m) { return; }
+    var reached = m.reached.data;
+    fill(reached, 0, body.op_count);
+    flow_begin(&m.graph, 0);
+    m.parts.length = 0;
+    blocks_begin_part(m, {first: 1 + body.parameter_count, ..default});
+    var left = false;     // Nothing can reach the next row.
+    var until: u32 = 0;   // Where the outermost loop around this row ends.
+    var next: usize = 0;
+    for (var row = 1 + body.parameter_count; row < body.op_count && blocks_fine(m); row++) {
+        var op = ops[row];
+        if next < m.starts.length && m.starts.data[next] == row {
+            next++;
+            blocks_end_part(m, ops, row, left);
+            var values = op.code == OpCode.Label ? op.a : 0;
+            blocks_begin_part(m, {label: row, values: values, first: op.code == OpCode.Label ? row + 1 + values : row, ..default});
+            left = false;
+        }
+        if op.code == OpCode.Label { continue; }
+        if op.code == OpCode.Loop && row > until { until = op.c; }
+        if op.code == OpCode.Jump { blocks_way(m, op.c); if row < until { reached[op.c] = 1; } }
+        if op.code == OpCode.Case && reached[row] != 0 { left = false; }
+        // What runs into an else or a case goes on behind the end.
+        if (op.code == OpCode.Else || op.code == OpCode.Case) && !left || op.code == OpCode.If && op.b == 0 { reached[op.c] = 1; }
+        if op.code == OpCode.Leave { reached[ops[op.c].c] = 1; }
+        left = op.code == OpCode.End ? left && reached[row] == 0
+            : op.code == OpCode.Switch || (body_code_traits(&m.writer, op.code).flags & BodyLeaves) != 0;
+    }
+    if !blocks_fine(m) { return; }
+    blocks_end_part(m, ops, body.op_count, true);
+    m.graph.blocks = convert(u32, m.parts.length);
+    // The last way of a part is followed first. So parts that do not lead to each other stand in
+    // the order in which the program names them.
+    var ways = m.graph.edges.data; var count = m.graph.edges.length;
+    for (var i: usize = 0 .. count / 2) { var other = ways[count - 1 - i]; ways[count - 1 - i] = ways[i]; ways[i] = other; }
+    foreach (var &way in &m.graph.edges) { way.to = blocks_part(m, way.to); }
+    m.writer.error = flow_solve(&m.graph, m.writer.budget);
+}
+fn blocks_begin_part(m: OpBlocks*, part: OpPart): void {
+    part.inside = NoBlock; part.behind = NoBlock; part.before = NoBlock;
+    blocks_push(m, &m.parts, part);
+}
+fn blocks_end_part(m: OpBlocks*, ops: Op*, row: u32, left: bool): void {
+    var part = &m.parts.data[m.parts.length - 1];
+    part.end = row;
+    if !left { part.then = row; blocks_way(m, row); }
+    else if ops[row - 1].code == OpCode.Jump { part.then = ops[row - 1].c; }
+}
+fn blocks_way(m: OpBlocks*, label: u32): void {
+    if blocks_fine(m) { m.writer.error = flow_edge(&m.graph, m.writer.budget, convert(u32, m.parts.length - 1), label); }
+}
+// Whether the part runs into the next one.
+fn blocks_falls(ops: Op*, part: OpPart*): bool { return part.then != 0 && ops[part.end - 1].code != OpCode.Jump; }
+// The part of a label. They stand in the order of their rows.
+fn blocks_part(m: OpBlocks*, label: u32): u32 {
+    var low: u32 = 0; var high = convert(u32, m.parts.length);
+    while high - low > 1 {
+        var middle = low + (high - low) / 2;
+        if m.parts.data[middle].label <= label { low = middle; } else { high = middle; }
+    }
+    return low;
+}
+
+// Decides where each part stands.
+fn blocks_arrange(m: OpBlocks*): void {
+    var graph = &m.graph; var parts = m.parts.data; var previous = &graph.previous;
+    blocks_measure(m, &m.loops, graph.outer.data);
+    if !blocks_fine(m) { return; }
+    foreach (var number in &graph.order) {
+        if number == 0 { continue; }
+        var part = &parts[number];
+        var above = graph.dominator.data[number];
+        // All loops around this part are also around the one above, except for its own.
+        var around = graph.loop_start.data[number] == number ? graph.outer.data[number] : graph.loop_start.data[number];
+        var depth = around == NoBlock ? 0 : m.loops.depth.data[around];
+        // The outermost loop that the way to this part leaves.
+        var leaves = graph.loop_start.data[above];
+        if leaves != NoBlock { leaves = m.loops.depth.data[leaves] == depth ? NoBlock : blocks_climb(&m.loops, graph.outer.data, leaves, depth + 1); }
+        var ways: u32 = 0;
+        for (var i = previous.first.data[number] .. previous.first.data[number + 1]) {
+            var from = previous.blocks.data[i];
+            if graph.place.data[from] != NoBlock && !flow_dominates(graph, number, from) { ways++; }
+        }
+        // Inside of { } it stands deeper than the part above. So that is only for small ones, and
+        // this adds at most log n levels.
+        part.here = ways == 1 && leaves == NoBlock && m.reached.data[part.label] == 0 && (parts[above].then == part.label || graph.size.data[number] * 2 <= graph.size.data[above]);
+        if part.here { continue; }
+        var list = leaves == NoBlock ? &parts[above].inside : &parts[leaves].behind;
+        part.before = *list;
+        *list = number;
+    }
+}
+
+// In a forest where `up` names the block above each one: how far a block is from the top, and
+// another block above it from which a walk goes on. So a long way up takes log n steps.
+//
+// Upstream: myers-random-access-stack@1983 "jump pointers" idea
+struct OpHeights { depth: work_vector(u32); far: work_vector(u32); }
+fn blocks_measure(m: OpBlocks*, heights: OpHeights*, up: u32*): void {
+    var both: work_vector(u32)*[2] = {&heights.depth, &heights.far};
+    foreach (var column in &both) { if blocks_fine(m) { m.writer.error = column.reserve_result(m.writer.budget, m.parts.length); } }
+    if !blocks_fine(m) { return; }
+    var depth = heights.depth.data; var far = heights.far.data;
+    foreach (var block in &m.graph.order) {
+        var above = up[block];
+        if above == NoBlock { depth[block] = 1; far[block] = block; continue; }
+        var other = far[above];
+        depth[block] = depth[above] + 1;
+        far[block] = depth[above] + depth[far[other]] == depth[other] * 2 ? far[other] : above;
+    }
+}
+fn blocks_climb(heights: OpHeights*, up: u32*, block: u32, depth: u32): u32 {
+    while heights.depth.data[block] > depth {
+        var far = heights.far.data[block];
+        block = heights.depth.data[far] >= depth ? far : up[block];
+    }
+    return block;
+}
+
+fn blocks_write(m: OpBlocks*, body: Body*, output: Body*): void {
+    blocks_begin(m, body);
+    m.steps.length = 0;
+    blocks_step(m, {kind: OpStepKind.Part, part: 0, row: 0});
+    while m.steps.length != 0 && blocks_fine(m) {
+        m.steps.length--;
+        var step = m.steps.data[m.steps.length];
+        if step.kind == OpStepKind.End { blocks_close(m, body, step.part); continue; }
+        if step.kind == OpStepKind.Part { blocks_open(m, body, step.part); step.row = m.parts.data[step.part].first; }
+        blocks_write_rows(m, body, step.part, step.row);
+    }
+    body_copy_end(&m.from);
+    if blocks_fine(m) { m.writer.error = body_finish(&m.writer, output); }
+}
+fn blocks_step(m: OpBlocks*, step: OpStep): void { blocks_push(m, &m.steps, step); }
+// First come the parameters and all variables, because every part can use them.
+fn blocks_begin(m: OpBlocks*, body: Body*): void {
+    body_begin(&m.writer, body.op_count);
+    m.writer.frame_bytes = body.frame_bytes;
+    body_copy_begin(&m.from, &m.writer, body);
+    for (var row: u32 = 1; row < body.op_count && blocks_fine(m); row++) {
+        if row <= body.parameter_count || body.ops[row].code == OpCode.Local { body_copy_row(&m.from, row); }
+    }
+}
+
+// The beginning of a part: its loop, and blocks for the parts that stand behind it.
+fn blocks_open(m: OpBlocks*, body: Body*, number: u32): void {
+    var part = &m.parts.data[number];
+    var origin = body_copy_source(&m.from, body.origins[part.label]);
+    if m.graph.loop_start.data[number] == number {
+        // The first part behind the loop needs no block, because jumps can leave the loop itself.
+        var first = part.behind;
+        while first != NoBlock && m.parts.data[first].before != NoBlock { first = blocks_open_block(m, first, origin); }
+        var list = body_list(&m.writer, m.from.rows.data + part.label + 1, part.values);
+        part.loop_row = body_add(&m.writer, {code: OpCode.Loop, a: list, b: part.values, ..default}, origin);
+        for (var i: u32 = 1 .. part.values + 1) { body_copy_row(&m.from, part.label + i); }
+        if first != NoBlock { m.parts.data[first].place = part.loop_row; blocks_step(m, {kind: OpStepKind.Part, part: first, row: 0}); }
+        blocks_step(m, {kind: OpStepKind.End, part: first, row: 0});
+    }
+    var next = part.inside;
+    while next != NoBlock { next = blocks_open_block(m, next, origin); }
+}
+// Begins the block in front of a part. Gives the part that comes before that one.
+fn blocks_open_block(m: OpBlocks*, number: u32, origin: u32): u32 {
+    var part = &m.parts.data[number];
+    part.place = body_add(&m.writer, {code: OpCode.Block, ..default}, origin);
+    blocks_step(m, {kind: OpStepKind.Part, part: number, row: 0});
+    blocks_step(m, {kind: OpStepKind.End, part: number, row: 0});
+    return part.before;
+}
+// The end of a block or loop. What the jumps hand over are the parameters of the part behind it.
+fn blocks_close(m: OpBlocks*, body: Body*, number: u32): void {
+    var from = &m.from; var writer = &m.writer;
+    if number == NoBlock { body_add(writer, {code: OpCode.End, ..default}, 0); return; }
+    var part = &m.parts.data[number];
+    var origin = body_copy_source(from, body.origins[part.label]);
+    var first = part.label + 1;
+    var type = part.values == 1 ? body_copy_type(from, body.ops[first].type) : 0;
+    var end = body_add(writer, {code: OpCode.End, type: type, b: part.values, ..default}, origin);
+    if part.values == 1 { from.rows.data[first] = end; return; }
+    for (var i: u32 = 0 .. part.values) {
+        from.rows.data[first + i] = body_add(writer, {code: OpCode.Result, type: body_copy_type(from, body.ops[first + i].type), a: i, ..default}, origin);
+    }
+}
+
+fn blocks_write_rows(m: OpBlocks*, body: Body*, number: u32, row: u32): void {
+    var part = &m.parts.data[number];
+    for (; row < part.end && blocks_fine(m); row++) {
+        var op = body.ops[row];
+        if op.code == OpCode.Local { continue; }
+        if op.code != OpCode.Jump { body_copy_row(&m.from, row); }
+        else if blocks_go(m, body, number, row, op.c) { return; }
+    }
+    if blocks_falls(body.ops, part) { blocks_go(m, body, number, 0, part.then); }
+}
+// Leads from a part to that of a label. `row` is the jump, or 0 where the part runs into the next
+// one. True if the other part comes here, and the rest of this one later.
+fn blocks_go(m: OpBlocks*, body: Body*, number: u32, row: u32, label: u32): bool {
+    var from = &m.from; var writer = &m.writer;
+    var to = blocks_part(m, label);
+    var target = &m.parts.data[to];
+    var at_end = row == 0 || row + 1 == m.parts.data[number].end;
+    m.values.length = 0;
+    for (var i: u32 = 0 .. target.values) { blocks_push(m, &m.values, body_copy_value(from, body.list[body.ops[row].a + i])); }
+    if !blocks_fine(m) { return false; }
+    var back = flow_dominates(&m.graph, to, number);
+    if !back && target.here {
+        for (var i: u32 = 0 .. target.values) { from.rows.data[label + 1 + i] = m.values.data[i]; }
+        if !at_end { blocks_step(m, {kind: OpStepKind.Rest, part: number, row: row + 1}); }
+        blocks_step(m, {kind: OpStepKind.Part, part: to, row: 0});
+        return true;
+    }
+    // Without values, a part can just run into the end of the block.
+    if !back && at_end && target.values == 0 && m.steps.length != 0 && writer.ops.data[target.place].code == OpCode.Block {
+        var next = m.steps.data[m.steps.length - 1];
+        if next.kind == OpStepKind.End && next.part == to { return false; }
+    }
+    var origin = body_copy_source(from, body.origins[row != 0 ? row : label]);
+    var list = body_list(writer, m.values.data, target.values);
+    body_add(writer, {code: back ? OpCode.Next : OpCode.Leave, a: list, b: target.values, c: back ? target.loop_row : target.place, ..default}, origin);
+    return false;
+}
+
+// A circle of parts that can be entered in more than one place is no loop. It gets one more label,
+// with the number of an entry as its parameter and a switch that leads there. All jumps to the
+// entries go to that label, except for those back to the start of a loop. Their values wait in
+// variables, because otherwise every jump would have to name the values of all entries.
+//
+// Take the parts that stand directly below one part in the tree of dominators. A way that is not
+// back to the start of a loop leads from one of them, or from below it, to another one, or down from
+// the part above them. A circle with several entries is a circle of these ways. Its entries are the
+// parts that are reached from outside of the circle, and those that a way leads back to. Without the
+// jumps to them, no circle is left, and nothing below them has changed. So all circles in
+// a function, also those inside of each other, are done in one go.
+//
+// Upstream: tarjan-path-problems@1981 "derived graph", "dominator strong components" idea
+// Upstream: sharir-strong-connectivity@1981 "second pass over the reversed graph" idea
+// Upstream: llvm@23.1.8 llvm/lib/Target/WebAssembly/WebAssemblyFixIrreducibleControlFlow.cpp WebAssemblyFixIrreducibleControlFlow::processRegion, WebAssemblyFixIrreducibleControlFlow::makeSingleEntryLoop idea
+struct OpCircle { first: u32; end: u32; label: u32; }   // Its places in `entries`, and the new row of its label.
+
+fn blocks_find_circles(m: OpBlocks*): void {
+    var graph = &m.graph; var parts = m.parts.data; var previous = &graph.previous; var place = graph.place.data;
+    m.circles.length = 0; m.entries.length = 0; m.waiting.length = 0;
+    blocks_measure(m, &m.tree, graph.dominator.data);
+    var group: u32 = 0;
+    foreach (var start in &graph.order) {
+        if parts[start].group != 0 { continue; }
+        // All that lead to this one have come before, or they belong to its circle.
+        group++;
+        parts[start].group = group;
+        blocks_push(m, &m.waiting, start);
+        var first = convert(u32, m.entries.length);
+        var circle = false;
+        while m.waiting.length != 0 && blocks_fine(m) {
+            m.waiting.length--;
+            var number = m.waiting.data[m.waiting.length];
+            var above = graph.dominator.data[number];
+            var entry = false;
+            for (var i = previous.first.data[number] .. previous.first.data[number + 1]) {
+                var from = previous.blocks.data[i];
+                if place[from] == NoBlock || flow_dominates(graph, number, from) { continue; }
+                if from == above { entry = true; continue; }
+                if place[from] > place[number] { entry = true; circle = true; }
+                from = blocks_climb(&m.tree, graph.dominator.data, from, m.tree.depth.data[above] + 1);
+                if parts[from].group == 0 { parts[from].group = group; blocks_push(m, &m.waiting, from); }
+                else if parts[from].group != group { entry = true; }
+            }
+            if entry { blocks_push(m, &m.entries, number); }
+        }
+        if !blocks_fine(m) { return; }
+        if !circle { m.entries.length = first; continue; }
+        blocks_push(m, &m.circles, init(OpCircle) {first: first, end: convert(u32, m.entries.length), label: 0});
+        for (var i = first .. convert(u32, m.entries.length)) {
+            parts[m.entries.data[i]].circle = convert(u32, m.circles.length);
+            parts[m.entries.data[i]].entry = i - first;
+        }
+    }
+}
+
+fn blocks_enter_once(m: OpBlocks*, body: Body*, output: Body*): void {
+    blocks_find_circles(m);
+    if !blocks_fine(m) { return; }
+    var from = &m.from; var writer = &m.writer;
+    blocks_begin(m, body);
+    blocks_add_variables(m, body);
+    m.jumps.length = 0;
+    for (var i: u32 = 0; i < m.parts.length && blocks_fine(m); i++) {
+        var part = &m.parts.data[i];
+        if m.graph.place.data[i] == NoBlock { continue; }
+        for (var row = i == 0 ? part.first : part.label; row < part.end && blocks_fine(m); row++) {
+            var op = body.ops[row];
+            if op.code != OpCode.Local && (op.code != OpCode.Jump || !blocks_enter(m, body, i, row, op.c)) { body_copy_row(from, row); }
+        }
+        if blocks_falls(body.ops, part) { blocks_enter(m, body, i, 0, part.then); }
+    }
+    foreach (var &circle in &m.circles) { blocks_write_entries(m, body, circle); }
+    foreach (var &jump in &m.jumps) { body_target(writer, jump.row, m.circles.data[jump.label].label); }
+    body_copy_end(from);
+    if blocks_fine(m) { writer.error = body_finish(writer, output); }
+}
+// Leads to an entry of a circle through its label. False if the jump can stay as it is.
+fn blocks_enter(m: OpBlocks*, body: Body*, number: u32, row: u32, label: u32): bool {
+    var from = &m.from; var writer = &m.writer;
+    var to = blocks_part(m, label);
+    var target = &m.parts.data[to];
+    if target.circle == 0 || flow_dominates(&m.graph, to, number) { return false; }
+    var origin = body_copy_source(from, body.origins[row != 0 ? row : label]);
+    for (var i: u32 = 0 .. target.values) {
+        var value = body_copy_value(from, body.list[body.ops[row].a + i]);
+        body_add(writer, {code: OpCode.Store, a: m.slots.data[target.slots + i], b: value, ..default}, origin);
+    }
+    var entry = blocks_number(writer, target.entry);
+    var jump = body_add(writer, {code: OpCode.Jump, a: body_list(writer, &entry, 1), b: 1, ..default}, origin);
+    blocks_push(m, &m.jumps, init(BodyJump) {row: jump, label: target.circle - 1});
+    return true;
+}
+fn blocks_number(writer: BodyWriter*, value: u32): u32 {
+    return body_constant(writer, {bits: convert(u64, value), type: convert(u16, OpClass.U32), kind: OpConstantKind.Number, ..default});
+}
+fn blocks_write_entries(m: OpBlocks*, body: Body*, circle: OpCircle*): void {
+    var from = &m.from; var writer = &m.writer;
+    var origin = body_copy_source(from, body.origins[m.parts.data[m.entries.data[circle.first]].label]);
+    circle.label = body_add(writer, {code: OpCode.Label, a: 1, ..default}, origin);
+    var chosen = body_add(writer, {code: OpCode.Param, type: convert(u16, OpClass.U32), ..default}, origin);
+    body_add(writer, {code: OpCode.Switch, a: chosen, ..default}, origin);
+    for (var i = circle.first; i < circle.end && blocks_fine(m); i++) {
+        var entry = &m.parts.data[m.entries.data[i]];
+        var number = blocks_number(writer, entry.entry);
+        var last = i + 1 == circle.end;
+        body_add(writer, {code: OpCode.Case, a: last ? 0 : body_list(writer, &number, 1), b: last ? 0 : 1, ..default}, origin);
+        m.values.length = 0;
+        for (var k: u32 = 0 .. entry.values) {
+            var type = body_copy_type(from, body.ops[entry.label + 1 + k].type);
+            blocks_push(m, &m.values, body_add(writer, {code: OpCode.Load, type: type, a: m.slots.data[entry.slots + k], ..default}, origin));
+        }
+        if !blocks_fine(m) { return; }
+        body_add(writer, {code: OpCode.Jump, a: body_list(writer, m.values.data, entry.values), b: entry.values, c: from.rows.data[entry.label], ..default}, origin);
+    }
+    body_add(writer, {code: OpCode.End, ..default}, origin);
+}
+
+// The variables for the values of these jumps. Only one jump at a time has values in them, so all
+// labels share them. The third pointer of a label is always in the third variable for pointers.
+fn blocks_add_variables(m: OpBlocks*, body: Body*): void {
+    m.slots.length = 0;
+    foreach (var &variables in &m.variables) { variables.length = 0; }
+    foreach (var number in &m.entries) {
+        var part = &m.parts.data[number];
+        part.slots = convert(u32, m.slots.length);
+        var used: usize[OpClassCount] = default;
+        for (var i: u32 = 1; i <= part.values && blocks_fine(m); i++) {
+            var type = body_copy_type(&m.from, body.ops[part.label + i].type);
+            var class = convert(usize, operation_class(m.writer.types.data, type));
+            var variables = &m.variables[class];
+            if used[class] == variables.length { blocks_push(m, variables, blocks_variable(m, type)); }
+            if blocks_fine(m) { blocks_push(m, &m.slots, variables.data[used[class]++]); }
+        }
+    }
+}
+// Adds a variable for a value of this type behind those that the function has.
+fn blocks_variable(m: OpBlocks*, type: u16): u32 {
+    var writer = &m.writer;
+    var class = operation_class(writer.types.data, type);
+    var bytes = convert(u64, operation_bytes(class, m.pointer_bytes));
+    var address: OpType = {scalar: class, ..default};
+    if class == OpClass.Pointer { address.scalar = OpClass.None; address.pointers = 1; }
+    if type >= OpTypeFirst { address = writer.types.data[type - OpTypeFirst]; }
+    address.class = OpClass.Pointer; address.pointers++; address.bytes = bytes; address.alignment = convert(u32, bytes);
+    var place = (writer.frame_bytes + bytes - 1) & ~(bytes - 1);
+    if place > convert(u64, maxof(u32)) { writer.error = WorkBudgetError.Capacity; }
+    writer.frame_bytes = place + bytes;
+    return body_add(writer, {code: OpCode.Local, type: body_type(writer, address), a: convert(u32, place), ..default}, 0);
+}

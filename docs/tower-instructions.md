@@ -295,13 +295,17 @@ These are the rows of level 0. Bytecode without optimization is written directly
 
 WebAssembly and shaders accept only blocks and loops. Code with `label` and `jump` exists where somebody wrote it, and `async` functions produce it. One step on the rows turns it into named blocks and loops, once, after `async` functions have been split. It touches only functions that have labels.
 
-1. A node is a label with all rows up to the next one. Loops inside of it stay whole.
-2. Find for every node the node that must run before it. `library/flow_graph.tower` computes this.
-3. A jump back to such a node is a loop. The place where paths meet again stands behind a named block.
-4. A loop with two entries gets one more value, the number of the entry, and a `switch` at its start.
-5. The published algorithm leaves some code that follows a loop inside of it. We move that code behind the loop, because a shader can't have a barrier inside. A barrier in a loop with two entries is an error.
+1. A part is a label with all rows up to the next one. Loops and conditions inside of it stay whole. Behind the end of one that has a jump in it begins another part, unless the rest needs a value from before.
+2. Find for every part the last part that all ways to it go through. `library/flow_graph.tower` computes this.
+3. A part that only one jump leads to is written in place of the jump. Every other one stands behind a named block, which begins in the part that step 2 has found. A jump back to a part that all ways go through makes a loop.
+4. A circle of parts that can be entered in several places gets one more label in front, with the number of the entry as its value and a `switch` that leads there. This happens once for the whole function, before the other steps, also for circles inside of each other. What a jump hands to an entry waits in variables.
+5. The published algorithm leaves some code that follows a loop inside of it. Here it stands behind the loop. Otherwise a shader would have a barrier in a round that not every invocation runs, and WebGPU refuses that.
 
-The time grows with n log n for ordinary loops. Loops with several entries inside of each other cost one more round for each level. No function of this step calls itself, so a deep program can't fill the stack.
+Barriers need no rule of their own. Whether every invocation reaches one together is a question to the finished blocks, and the number of an entry is an ordinary value there.
+
+Shaders refuse `label` and `jump` so far. What comes out of this step can leave several blocks at once, and a [graphics card](shader-rows.md) can't. So labels in a shader would need one more step.
+
+The time grows with n log n. Blocks can become as deep as there are labels that several jumps lead to, but not `if` and `switch`. They stand in each other at most log n times more often than before. No function of this step calls itself, so a deep program can't fill the stack.
 
 ## What the old readers see
 
@@ -343,13 +347,13 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | How often and how long a value is used | `compiler/operation_uses.tower` | temporal | done |
 | Checker of rows, and random functions for the tests | `compiler/operation_check.tower`, `tests/operation_random.tower` | proofs | done |
 | Checked program to rows | `compiler/operation_build.tower`, and `operation_program.tower` for a whole program and many threads | wasm | done for everything that programs can say today. The new forms follow with the grammar |
-| A model that runs rows for the tests | `compiler/operation_meaning.tower` | wasm | done, without blocks that have results |
+| A model that runs rows for the tests | `compiler/operation_meaning.tower` | wasm | done |
 | Bytecode of level 0 from rows | | temporal | being written |
 | The optimizer, [the design](optimizer.md) | its table of modules names them | optimizer, later several | designed and tried |
 | Rows that a graphics card can run, [Rows for graphics cards](shader-rows.md) | `backend/device_fit.tower` | threads | being written |
 | SPIR-V from rows | `backend/spirv_writer.tower` | threads | after that. Its table of instructions and its validator are done |
 | WebAssembly from rows, [the design](webassembly-rows.md) | `backend/wasm_places.tower`, `wasm_code.tower`, `wasm_rules.tower`, `wasm_object_write.tower` | wasm | designed |
-| Labels to blocks | | site | a draft of wasm has passed 2,000 random functions, 602 of them with loops that have several entries |
+| Labels to blocks | `compiler/operation_blocks.tower` | site | done |
 | The new forms in Foundation | `foundation_syntax.tower` and the checker | wasm | after the tables of the language are saved on disk |
 | Printing and reading back | | proofs | |
 | Machine code from rows, [the design](machine-code-rows.md) | `backend/machine_look.tower`, `machine_code.tower`, `x64_code.tower`, `arm64_code.tower`, `machine_object.tower` | linkers | designed |
@@ -372,6 +376,6 @@ Each line is one or more small commits. The new files change no output until a w
 
 ## Sources
 
-- Labels to blocks: N. Ramsey, "Beyond Relooper: recursive translation of unstructured control flow to structured control flow", ICFP 2022, doi 10.1145/3547621. GHC at `2cf1a6b4b5e67d2e8aa4b484fab71e4528b170be`, `compiler/GHC/Wasm/ControlFlow/FromCmm.hs`, `structuredControl`. LLVM 19.1.7, `WebAssemblyCFGSort.cpp` and `WebAssemblyFixIrreducibleControlFlow.cpp`.
+- Labels to blocks: N. Ramsey, "Beyond Relooper: recursive translation of unstructured control flow to structured control flow", ICFP 2022, doi 10.1145/3547621. Circles with several entries: R. Tarjan, "Fast algorithms for solving path problems", 1981, and LLVM's `WebAssemblyFixIrreducibleControlFlow.cpp`.
 - One table for every fact about an operation: MLIR's operation definitions.
 - Values that a loop, `if` or block hands on, in place of `phi`: MLIR's `scf` dialect and WebAssembly's blocks with results.

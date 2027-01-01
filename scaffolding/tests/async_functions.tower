@@ -1,0 +1,98 @@
+import tower;
+
+// Async functions of a library that knows no JavaScript. A call that waits goes into a list, and the
+// program goes through this list until every call is through. The compiler makes a function with
+// labels of each, and its first rows jump into the middle of the loops.
+struct Number { value: i32; }
+struct Waiting { step: function(Number, usize, Number); frame: usize; value: i32; }
+struct AsyncFunction { start: function(Number, function(Number, usize, Number), usize); argument: function(void, Number*); }
+struct Suspension { kind: u32; }
+extern fn tower_async_function_v1(value: AsyncFunction*): void;
+extern fn tower_suspension_v1(value: Suspension*): void;
+fn async_mark(): AsyncFunction { return {start: begin, argument: keep}; }
+fn wait_mark(): Suspension { return {kind: 1}; }
+
+var list: Waiting[8];
+var length: u32 = 0;
+var waits = false;
+var value: i32 = 0;   // What a call waits for, and later what it gets.
+fn go_on(call: Waiting): void {
+    waits = false;
+    value = call.value;
+    call.step(call.frame, {value: value});
+    if waits { call.value = value; list[length] = call; length++; }
+}
+fn begin(step: function(Number, usize, Number), frame: usize): Number {
+    go_on({step: step, frame: frame, value: 0});
+    return {value: 0};
+}
+fn keep(argument: Number*): void {}
+[wait_mark()] fn wait_begin(number: Number): void { waits = true; value = number.value; }
+fn wait_end(): Number { return {value: value}; }
+
+parse Statement |= 'async' 'fn' $name:Identifier '(' $params:CoreParameters? ')' ':' $type:CoreType $body:CoreBlock
+    => replace { [async_mark()] fn $name($params): $type $body };
+[precedence(140, right)] parse TowerExpression |= 'await' $value:TowerExpression
+    => replace { (wait_begin({value: $value}), wait_end().value) };
+
+var results: i32[6];
+
+// Waits in a loop and in one inside of it, and leaves the outer one.
+async fn sum(id: u32, limit: i32): Number {
+    var total: i32 = 0;
+    for (var i: i32 = 0; i < limit; i++) {
+        if i == 3 { continue; }
+        var item = await i;
+        if item > 6 { break; }
+        total += item;
+        for (var k: i32 = 0; k < 2; k++) { total += await k * 10; }
+    }
+    results[id] = total;
+    return {value: 0};
+}
+// Returns from two loops at once. The array stays over the waits, and the defer runs once.
+async fn search(id: u32, wanted: i32): Number {
+    var seen: i32[3] = default;
+    defer { results[id] += 1000; }
+    for (var row: i32 = 0; row < 3; row++) {
+        for (var column: i32 = 0; column < 3; column++) {
+            var at = await row * 3 + column;
+            seen[row] += at;
+            if at == wanted { results[id] = seen[0] * 100 + seen[1] * 10 + seen[2]; return {value: 0}; }
+        }
+    }
+    results[id] = -1;
+    return {value: 0};
+}
+// Waits on one way or twice on the other one.
+async fn choose(id: u32, choices: u32): Number {
+    var total: i32 = 1;
+    while choices != 0 {
+        if choices % 2 != 0 { total = total * 3 + await 1; }
+        else { total += await 2; total -= await 0; }
+        choices /= 2;
+    }
+    results[id] = total;
+    return {value: 0};
+}
+
+// The tests compare the whole memory of both interpreters. The fast one has the variables of a
+// function with labels in registers, so this overwrites what the other one left on the stack.
+fn clear_stack(): u8 { var bytes: u8[4096] = default; return bytes[0]; }
+
+sum(0, 5); sum(1, 2); sum(2, 9); search(3, 4); search(4, 9); choose(5, 13);
+var failures: i32 = 0;
+if length != 6 { failures++; }
+var rounds: u32 = 0;
+while length != 0 {
+    var next = list[0];
+    for (var i: u32 = 1; i < length; i++) { list[i - 1] = list[i]; }
+    length--;
+    go_on(next);
+    rounds++;
+}
+if rounds != 12 + 6 + 19 + 5 + 9 + 5 { failures++; }
+var correct: i32[6] = {47, 21, 78, 1370, 999, 58};
+for (var i: u32 = 0; i < 6; i++) { if results[i] != correct[i] { failures++; } }
+clear_stack();
+print(failures);

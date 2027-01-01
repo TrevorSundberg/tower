@@ -9,16 +9,10 @@ import struct_value_checks;
 import .compiler.execution_session;
 import .library.vector;
 
-fn function_tests(modules: void*, root: u8*): void {
-    var source: vector(u8) = default;
-    var bedrock: vector(u8) = default;
-    var foundation: vector(u8) = default;
-    defer vector_dispose(&source);
-    defer vector_dispose(&bedrock);
-    defer vector_dispose(&foundation);
-    units_read(root, "/tests/function_values.tower", &source);
-    units_read(root, "/bedrock.tower", &bedrock);
-    units_read(root, "/foundation.tower", &foundation);
+// A program that prints 0 if all it computes is right.
+fn function_program(modules: void*, root: u8*, path: u8*, bedrock: u8*, foundation: u8*): void {
+    var source: vector(u8) = default; defer vector_dispose(&source);
+    units_read(root, path, &source);
     for(var width: u32 = 4; width <= 8; width += 4) {
         var graph: ExecutionSession = default;
         var fast: ExecutionSession = default;
@@ -30,15 +24,26 @@ fn function_tests(modules: void*, root: u8*): void {
         execution_run(&graph, 1000, 100000);
         execution_run(&fast, 1000, 100000);
         execution_same(&graph, &fast);
-        execution_check(graph.machine.done && graph.error.length == 0 && execution_text(&graph.output, "0\n"), "Typed function values execute");
+        execution_check(graph.machine.done && graph.error.length == 0 && execution_text(&graph.output, "0\n"), path);
         floating_package(&graph, modules);
         execution_roundtrip(&graph, modules, false);
         var canonical: vector(u8) = default;
         defer vector_dispose(&canonical);
         for(var workers: usize = 1; workers <= 8; workers *= 2) {
-            body_runs_trial(source.data, workers, width, bedrock.data, foundation.data, root, &canonical);
+            body_runs_trial(source.data, workers, width, bedrock, foundation, root, &canonical);
         }
     }
+}
+
+fn function_tests(modules: void*, root: u8*): void {
+    var bedrock: vector(u8) = default;
+    var foundation: vector(u8) = default;
+    defer vector_dispose(&bedrock);
+    defer vector_dispose(&foundation);
+    units_read(root, "/bedrock.tower", &bedrock);
+    units_read(root, "/foundation.tower", &foundation);
+    function_program(modules, root, "/tests/function_values.tower", bedrock.data, foundation.data);
+    function_program(modules, root, "/tests/async_functions.tower", bedrock.data, foundation.data);
     narrow_trap(modules, "import tower;var callback:function(i32)=null;print(callback());", "Cannot call a null function");
     struct_value_reject(modules, "import tower;fn f(x:i32):i32{return x;}var p:function(i32,u32)=f;", "Expected function");
     struct_value_reject(modules, "import tower;fn f(x:i32):i32{return x;}var p=f;print(p());", "Wrong argument count");
@@ -51,5 +56,5 @@ fn function_tests(modules: void*, root: u8*): void {
     struct_value_reject(modules, "import tower;fn real():i32{return 42;}fn forged():function(i32){var value:function(i32)=real;var p=bits(usize*,&value);*p=999;return value;}var value=comptime(forged());", "invalid function reference");
     struct_value_reject(modules, "import tower;fn real(x:i32):i32{return x;}fn forged():function(i32){var value=real;var p=bits(function(i32)*,&value);return *p;}var value=comptime(forged());", "function reference signature mismatch");
     struct_value_reject(modules, "import tower;fn real(x:u32):u32{return x;}fn forged():function(i32,i32){var value=real;var p=bits(function(i32,i32)*,&value);return *p;}var value=comptime(forged());", "function reference signature mismatch");
-    puts("Function values: typed calls, nullability, staging, cache, round trips and worker determinism pass.");
+    puts("Function values: typed calls, nullability, async functions, staging, cache, round trips and worker determinism pass.");
 }

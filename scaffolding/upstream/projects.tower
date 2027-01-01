@@ -10,7 +10,7 @@ struct Project {
     address: u8*;   // its files are at ADDRESS/COMMIT/PATH. Null for a document
     current: u8*;   // the version that Tower's code should be compared with
 }
-var projects: Project[25] = {
+var projects: Project[29] = {
     {"llvm", "https://raw.githubusercontent.com/llvm/llvm-project", "23.1.8"},
     {"spirv-tools", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Tools", "2026.5"},
     {"spirv-headers", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers", "vulkan-sdk-1.4.370.0"},
@@ -41,12 +41,20 @@ var projects: Project[25] = {
     {"tarjan-reducibility", null, "1974"},
     // K. Cooper, T. Harvey, K. Kennedy, "A Simple, Fast Dominance Algorithm"
     {"cooper-dominance", null, "2001"},
+    // N. Ramsey, "Beyond Relooper: Recursive Translation of Unstructured Control Flow to Structured Control Flow"
+    {"ramsey-beyond-relooper", null, "2022"},
+    // R. Tarjan, "Fast Algorithms for Solving Path Problems"
+    {"tarjan-path-problems", null, "1981"},
+    // M. Sharir, "A Strong-Connectivity Algorithm and Its Applications in Data Flow Analysis"
+    {"sharir-strong-connectivity", null, "1981"},
+    // E. Myers, "An Applicative Random-Access Stack"
+    {"myers-random-access-stack", null, "1983"},
 };
 
 // A name of a version, and the commit with its files. A document has no commit. A project without
 // releases has dates instead.
 struct Version { project: u8*; name: u8*; commit: u8*; }
-var versions: Version[28] = {
+var versions: Version[32] = {
     {"llvm", "19.1.1", "d401987fe349a87c53fe25829215b080b70c0c1a"},
     {"llvm", "20.1.8", "87f0227cb60147a26a1eeb4fb06e3b505e9c7261"},
     {"llvm", "21.1.0", "3623fe661ae35c6c80ac221f14d85be76aa870f1"},
@@ -75,6 +83,10 @@ var versions: Version[28] = {
     {"lengauer-tarjan-dominators", "1979", null},
     {"tarjan-reducibility", "1974", null},
     {"cooper-dominance", "2001", null},
+    {"ramsey-beyond-relooper", "2022", null},
+    {"tarjan-path-problems", "1981", null},
+    {"sharir-strong-connectivity", "1981", null},
+    {"myers-random-access-stack", "1983", null},
 };
 
 // The license of the files below a folder, and of the whole project if that is "". The last row
