@@ -107,7 +107,7 @@ Somebody starts it by hand. `release` names the release whose compilers it takes
 ```sh
 gh workflow run other_systems.yml -f release=first-70a4c9447                        # both jobs, on all four
 gh workflow run other_systems.yml -f release=first-70a4c9447 -f system=linux-arm64 -f steps='library/;execution/'
-gh workflow run other_systems.yml -f release=v0.2.60                                # only its download
+gh workflow run other_systems.yml -f release=v0.3.0                                 # only its download, which has to be native
 ```
 
 It may only read the repository. It has no secrets, and other people's actions are pinned to a commit. What the steps
