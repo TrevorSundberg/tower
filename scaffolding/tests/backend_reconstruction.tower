@@ -1,0 +1,108 @@
+import tower;
+import .backend.source_session;
+import .library.bytes_types;
+import .compiler.grammar_types;
+import .compiler.semantic_program_types;
+import .backend.import_bindings;
+import .library.text_builder;
+import .library.work_budget_types;
+
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
+extern fn driver_write_file(path: u8*, data: u8*, length: usize): bool;
+extern fn compiler_world_create_result(workers: usize, budget: WorkBudget*, world: void**): WorkBudgetError;
+extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
+extern fn compiler_world_store(world: void*): void*;
+extern fn compiler_world_type_existing(world: void*, kind: u32): void*;
+extern fn compiler_buffer_allocation_size(bytes: usize): usize;
+extern fn fflush(stream: void*): i32;
+extern fn puts(text: u8*): i32;
+
+// A line of numbers for the reader. Writes it at once, so it stays if the test stops.
+fn reconstruction_print(line: TextBuilder*): void {
+    puts(line.c_text() ?? "No memory for a line of numbers");
+    fflush(null);
+    line.dispose();
+}
+
+struct ReconstructionProbe {
+    world: void*; budget: WorkBudget*; source: BackendSource*; output: u8*;
+    parses: usize; deny: bool; census: bool; occupied: WorkReservation;
+}
+
+struct ReconstructionRule { id: u32; label: u8*; count: usize; leaves: usize; wrappers: usize; bytes: usize; }
+struct ReconstructionUsage {
+    user_seconds: i64; user_micros: i64; system_seconds: i64; system_micros: i64;
+    peak_rss: i64; shared: i64; data: i64; stack: i64; minor: i64; major: i64;
+    swaps: i64; reads: i64; writes: i64; sent: i64; received: i64; signals: i64;
+    voluntary: i64; involuntary: i64;
+}
+extern fn getrusage(who: i32, usage: ReconstructionUsage*): i32;
+
+fn reconstruction_buffer(data: u8*): usize {
+    if data == null { return 0; }
+    var header = bits(EntityBufferAllocation*, data - sizeof(EntityBufferAllocation));
+    return compiler_buffer_allocation_size(header.allocation.capacity);
+}
+
+// Capacity survives publication; used is the high-water slot count, while live
+// excludes removed rows. Multiple never-filled pages cannot come solely from
+// the coordinator's fill-first pool: private stages publish their own pages.
+fn reconstruction_foundation_pages(store: EntityStore*, kind: Entity*): void {
+    var maximum: usize = 0;
+    var page = store.storage.owned;
+    while page != null {
+        if page.type_id == kind.id && page.capacity > maximum { maximum = page.capacity; }
+        page = page.owned_next;
+    }
+    for(var capacity: usize = 2; capacity <= maximum; capacity++) {
+        var pages: usize = 0; var live: usize = 0; var used: usize = 0;
+        var bytes: usize = 0; var never_full: usize = 0; var never_full_live: usize = 0;
+        page = store.storage.owned;
+        while page != null {
+            if page.type_id == kind.id && page.capacity == capacity {
+                pages++; live += page.live; used += page.used;
+                bytes += compiler_buffer_allocation_size(page.allocation.capacity);
+                if page.used < page.capacity { never_full++; never_full_live += page.live; }
+            }
+            page = page.owned_next;
+        }
+        if pages != 0 {
+            var line: TextBuilder = default;
+            line.format("foundation_capacity={} pages={} live={} used={} physical={} never_full={} never_full_live={}")
+                .value(capacity).value(pages).value(live).value(used).value(bytes).value(never_full).value(never_full_live);
+            reconstruction_print(&line);
+        }
+    }
+}
+
+fn reconstruction_ir(probe: ReconstructionProbe*): void {
+    var functions: usize = 0; var declarations: usize = 0; var blocks: usize = 0; var instructions: usize = 0;
+    var function = LLVMGetFirstFunction(probe.source.backend.backend.module);
+    while function != null {
+        functions++;
+        var block = LLVMGetFirstBasicBlock(function);
+        if block == null { declarations++; }
+        while block != null {
+            blocks++;
+            var instruction = LLVMGetFirstInstruction(block);
+            while instruction != null { instructions++; instruction = LLVMGetNextInstruction(instruction); }
+            block = LLVMGetNextBasicBlock(block);
+        }
+        function = LLVMGetNextFunction(function);
+    }
+    var line: TextBuilder = default;
+    line.format("llvm_functions={} declarations={} blocks={} instructions={}")
+        .value(functions).value(declarations).value(blocks).value(instructions);
+    reconstruction_print(&line);
+}
+
+// Read-only debugger entry uses the actual Tower layout, not guessed offsets.
+export fn backend_reconstruction_error(payload: void*): usize {
+    var program = bits(SemanticProgram*, payload);
+    var line: TextBuilder = default;
+    line.format("frontend_resource={} offset={} functions={} types={} diagnostic_bytes={}")
+        .value(convert(usize, program.resource.error)).value(program.resource.offset).value(program.functions.length)
+        .value(program.types.length).value(program.error.length);
+    reconstruction_print(&line);
+    return convert(usize, program.resource.error);
+}

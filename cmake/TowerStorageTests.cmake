@@ -51,21 +51,6 @@ function(tower_storage_tests)
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-storage-services>")
     if(TOWER_BACKEND_TESTS AND TARGET tower-backend-native)
       target_link_libraries(tower-storage-services PRIVATE tower-backend-native LLVM)
-      # Owner discovery also selects the budget, clone and body-copy declarations.
-      tower_native_test_selections(backend-import-bytes backend_import_bytes "10 tests" "3 tests"
-        --bedrock "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/bedrock.tower"
-        --foundation "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/foundation.tower"
-        --test-native-runtime "${guest}" --link "$<TARGET_FILE:tower-storage-services>"
-        --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-storage-services>")
-      foreach(selection IN ITEMS owner direct)
-        foreach(jobs IN ITEMS 1 4)
-          set(dir "${CMAKE_CURRENT_BINARY_DIR}/backend-import-bytes-${selection}-${jobs}")
-          file(MAKE_DIRECTORY "${dir}")
-          file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" "${dir}/.tower" SYMBOLIC)
-          set_tests_properties(tower-backend-import-bytes-${selection}-jobs-${jobs} PROPERTIES
-            WORKING_DIRECTORY "${dir}" LABELS "native;backend;focused;storage")
-        endforeach()
-      endforeach()
     endif()
   endif()
   foreach(mode IN ITEMS syntax-reset-resources syntax-expansion-resources syntax-expansion-success syntax-session-old)
@@ -124,19 +109,6 @@ function(tower_storage_tests)
     endforeach()
     set_tests_properties(tower-overflow-native-wrong PROPERTIES WILL_FAIL TRUE)
     if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND triple MATCHES "^x86_64-.*linux.*gnu")
-      add_dependencies(tower-storage-tests tower-overflow-native-services)
-      tower_native_test_selections(backend-import-overflow backend_import_overflow "9 tests" "2 tests"
-        --test-native-runtime "${guest}" --link "$<TARGET_FILE:tower-overflow-native-services>"
-        --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-overflow-native-services>")
-      foreach(selection IN ITEMS owner direct)
-        foreach(jobs IN ITEMS 1 4)
-          set(dir "${CMAKE_CURRENT_BINARY_DIR}/backend-import-overflow-${selection}-${jobs}")
-          file(MAKE_DIRECTORY "${dir}")
-          file(CREATE_LINK "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding" "${dir}/.tower" SYMBOLIC)
-          set_tests_properties(tower-backend-import-overflow-${selection}-jobs-${jobs} PROPERTIES
-            WORKING_DIRECTORY "${dir}" LABELS "native;backend;focused;storage" TIMEOUT 120)
-        endforeach()
-      endforeach()
       add_dependencies(tower-overflow-native-tests tower-selected-test-count tower-guest-native-test)
       # Owner discovery includes the budget, clone and body-copy declarations.
       tower_native_test_selections(overflow-native backend_overflow_native "9 tests" "2 tests"

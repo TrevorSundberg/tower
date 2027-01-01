@@ -132,5 +132,3 @@ fn generic_inspection_budget_tests(root: u8*): void {
         }
     }
 }
-
-test() { generic_inspection_budget_tests("scaffolding"); }

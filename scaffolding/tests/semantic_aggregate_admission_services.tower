@@ -3,6 +3,9 @@ import .compiler.semantic_aggregates;
 import .compiler.semantic_support;
 import .compiler.semantic_context_types;
 import .compiler.foundation_types;
+import semantic_executable_admission_cases;
+import semantic_executable_admission_checks;
+import semantic_admission_result;
 
 // These two non-exported operations belong to the production semantic unit.
 export fn admission_aggregate_prepare(c: SemanticContext*): void {
@@ -11,4 +14,8 @@ export fn admission_aggregate_prepare(c: SemanticContext*): void {
 
 export fn admission_type_new(c: SemanticContext*, scalar: u32, pointers: u32, record: void*): FoundationType* {
     return sem_type_new(c, scalar, pointers, record);
+}
+
+export fn admission_executable_case(mode: ExecutableAdmissionMode, outcome: SemanticAdmissionResult*): void {
+    *outcome = executable_admission_case(mode);
 }

@@ -1,17 +1,7 @@
 import tower;
-import backend_response_checks_test;
-import .backend.session;
-import .library.text_builder;
-import utility_checks;
 
-export fn backend_response_checks(healthy: bool, buffers: function(usize), allocations: function(usize),
-    deny: function(void, usize)): void {
-    var initial = check_backend_response(healthy, buffers, allocations, deny);
-    // The line itself takes memory, so the count comes first.
-    var after = buffers();
-    var line: TextBuilder = default; defer line.dispose();
-    line.format("buffers_before={} buffers_after={} reserved_response_bytes={}")
-        .value(initial).value(after).value(backend_session_failure_capacity());
-    puts(line.c_text());
-    puts(healthy ? "Backend healthy response profile passed" : "Backend response denial checks passed");
-}
+// The functions are in a unit with the back end, backend_response_cases.tower.
+extern fn tower_test_buffer_count(): usize;
+extern fn tower_test_buffer_allocations(): usize;
+extern fn tower_test_buffer_fail_after(count: usize): void;
+extern fn backend_response_checks(healthy: bool, buffers: function(usize), allocations: function(usize), deny: function(void, usize)): void;

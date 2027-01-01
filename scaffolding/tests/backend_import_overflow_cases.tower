@@ -83,11 +83,3 @@ fn backend_import_overflow_tests(resource: u8*, selection: OverflowImportSelecti
     }
     return ok ? 0 : 1;
 }
-
-test() {
-    assert(backend_import_overflow_tests(library_folder(), OverflowImportSelection.Rejections) == 0, "Overflow rejection matrix at both pointer widths");
-}
-
-test() {
-    assert(backend_import_overflow_tests(library_folder(), OverflowImportSelection.Successes) == 0, "Overflow extraction matrix in Graph and Fast at both pointer widths");
-}

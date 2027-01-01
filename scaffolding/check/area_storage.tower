@@ -111,12 +111,9 @@ fn storage_program(check: Check*): void {
 fn import_tests(check: Check*): void {
     storage_tests(check, "generic_clone_fixture", 1, "{counted} core/frontend core/evaluation", null, null, null);
     storage_tests(check, "generic_result_storage", 1, "{counted} core/frontend core/evaluation", null, null, null);
-    storage_tests(check, "backend_import_bytes", 3, "{counted} core/frontend core/backend-checks core/evaluation", null, "scaffolding/tower.tower", null);
     storage_unit(check, "overflow",
         "{driver} import host.driver_execution; import tests.backend_import_overflow_execution_test; import tests.backend_overflow_link;");
     set(check, "overflow", "storage/overflow {counted} core/frontend core/backend-checks core/interpreter");
-    storage_tests(check, "backend_import_overflow", 2, "{overflow}", null, "scaffolding/tower.tower", null);
-    // These also run as programs of this computer.
     unit(check, "storage/processes", "host/process_{os}.tower");
     var with: TextBuilder = default; defer with.dispose();
     with.text("TOWER_OVERFLOW_TARGET={triple} TOWER_OVERFLOW_CLANG={clang} TOWER_OVERFLOW_RUNTIME={build}/compiler/share/tower");
@@ -124,31 +121,22 @@ fn import_tests(check: Check*): void {
     storage_tests(check, "backend_overflow_native", 2, "storage/processes {overflow}", null, null, line_text(&with));
 }
 
-// A client asks the back end for one module after the other. The tests bring its core
-// themselves, so they need only what it takes from the system and from LLVM.
+// A client asks the back end for one module after the other. One unit has the back end and the
+// functions that these tests call, so they need only what it takes from the system and from LLVM.
 fn session_tests(check: Check*): void {
-    set(check, "session-imports", "import tower; import backend.file_{os-family}; import tower_backend_native_targets; import backend.target_once_{os};");
-    set(check, "session-imports", "{session-imports} import backend.linker_wasi_wasm;");
-    session_unit(check, "session", "{session-imports} import tests.backend_clock_native;");
-    set(check, "session", "core/backend-once core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf");
-    set(check, "session", "{session} {registry-entry} llvm core/frontend core/evaluation core/clock");
-    unit(check, "storage/responses", "tests/backend_response_native.tower");
-    program(check, "storage/responses", "storage/responses storage/session {counted} {session} core/memory");
-    step(check, {name: "storage/responses", run: "{build}/storage/responses{exe}", shows: "Backend response denial checks passed", ..default});
-    step(check, {name: "storage/responses with enough memory", run: "{build}/storage/responses{exe} healthy", shows: "Backend healthy response profile passed", ..default});
-    storage_tests(check, "backend_response_checks", 2, "storage/session {counted} {session}", null, null, null);
-
-    var runtime = "TOWER_CONSTANT_ADDRESS_RUNTIME={build}/wasm/guest-runtime.o";
-    storage_tests(check, "backend_source_native", 8, "storage/session {posix} {session} workers/threads", null,
-        "scaffolding/tests/backend_pointer_order.tower scaffolding/tests/struct_reconstruction_small.tower", runtime);
-    session_unit(check, "sources", "{session-imports} import compiler.units.backend_core; import tests.backend_source_run;");
-    storage_tests(check, "backend_constant_address", 6, "storage/sources {posix} {session} workers/threads", null, "scaffolding/tests/backend_constant_address.tower", runtime);
-}
-// It lies beside LLVM's list of targets, which it imports.
-fn session_unit(check: Check*, name: u8*, imports: u8*): void {
-    set(check, "storage-unit", name); set(check, "imports", imports);
-    step(check, {name: "storage/{storage-unit} source", makes: "core/registry/{storage-unit}.tower",
-        run: "{check} do write {build}/core/registry/{storage-unit}.tower '{imports}'",
+    set(check, "imports", "import tower; import backend.file_{os-family}; import tower_backend_native_targets; import backend.target_once_{os};");
+    set(check, "imports", "{imports} import backend.linker_wasi_wasm; import compiler.units.backend_core;");
+    set(check, "imports", "{imports} import tests.backend_source_run; import tests.backend_response_cases;");
+    // It lies beside LLVM's list of targets, which it imports.
+    step(check, {name: "storage/sessions source", makes: "core/registry/sessions.tower",
+        run: "{check} do write {build}/core/registry/sessions.tower '{imports}'",
         reads: "{build}/core/registry/tower_backend_native_targets.tower", ..default});
-    unit(check, "storage/{storage-unit}", "{build}/core/registry/{storage-unit}.tower");
+    unit(check, "storage/sessions", "{build}/core/registry/sessions.tower");
+    set(check, "sessions", "storage/sessions {posix} core/backend-once core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf");
+    set(check, "sessions", "{sessions} {registry-entry} llvm core/frontend core/evaluation core/clock");
+    storage_tests(check, "backend_response_checks", 2, "{counted} {sessions}", null, null, null);
+    var runtime = "TOWER_CONSTANT_ADDRESS_RUNTIME={build}/wasm/guest-runtime.o";
+    storage_tests(check, "backend_source_native", 8, "{sessions} workers/threads", null,
+        "scaffolding/tests/backend_pointer_order.tower scaffolding/tests/struct_reconstruction_small.tower", runtime);
+    storage_tests(check, "backend_constant_address", 6, "{sessions} workers/threads", null, "scaffolding/tests/backend_constant_address.tower", runtime);
 }

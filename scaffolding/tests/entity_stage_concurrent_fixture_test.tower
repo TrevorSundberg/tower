@@ -310,4 +310,10 @@ fn stage_worker_trials(): usize {
 }
 
 test() { stage_transitions(); }
-test() { stage_worker_trials(); }
+// The test has at least four threads, so there are trials with 2 and 4 lanes. Four of the five
+// outcomes admit all lanes and the last one all but one, and each of them holds a reference for its
+// owner and for every child.
+test() {
+    var admitted = 4 * 2 + 1 + 4 * 4 + 3;
+    assert(stage_worker_trials() == convert(usize, 16 * admitted) * (StageChildren + 1), "Every reference is finalized once");
+}
