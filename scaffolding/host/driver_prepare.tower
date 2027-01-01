@@ -338,11 +338,8 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         return 1;
     }
     // Reject an invalid output before the module writer can update the depfile.
-    if options.entries_per_module != 0 && (!driver_same(options.emit, "wgsl-module") || options.entry != null
-        || options.one_module || !driver_tower_source_output(options.output)) {
-        driver_error("--entries-per-module requires --emit wgsl-module and -o NAME.tower without --entry or --one-module", "");
-        return 1;
-    }
+    var group_error = driver_shader_group_error(options, driver_same(options.emit, "wgsl-module"));
+    if group_error != null { driver_error(group_error, ""); return 1; }
     if options.run {
         if options.output[0] != 0 || options.target_explicit {
             driver_error("--run uses the host target and a temporary output. Remove --target and -o", "");
@@ -501,15 +498,13 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
     if module_shader && (options.source[0] == 0 || options.output[0] == 0 || options.providers != null || options.shader_stage != null
         || options.workgroup_size != null || options.unit_count != 0 || options.link_count != 0 || options.link_executable
         || options.interpret || options.library || options.test_mode != DriverTestMode.None || options.symbol != null
-        || options.execution_profile != null || (options.entry != null && options.entry[0] == 0)
-        || (options.one_module && (options.entry != null || !driver_same(options.emit, "wgsl-module")))) {
+        || options.execution_profile != null || (options.entry != null && options.entry[0] == 0)) {
         driver_error("--emit wgsl-module and --emit glsl-module take one Tower source and -o, and optionally --entry, or --one-module with wgsl-module", "");
         return 1;
     }
     if module_shader && driver_mixed_tower_suffix(options.output) {
         driver_error("Use lowercase .tower for shader source output or .json for a manifest: ", options.output); return 1;
     }
-    if options.one_module && !module_shader { driver_error("--one-module requires --emit wgsl-module", ""); return 1; }
     var webgpu = driver_same(options.target, "webgpu-spirv");
     var wgsl = driver_same(options.target, "webgpu-wgsl");
     if options.workgroup_size != null {

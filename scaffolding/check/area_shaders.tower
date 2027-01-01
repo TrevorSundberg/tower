@@ -195,7 +195,7 @@ fn module_shaders(check: Check*): void {
     refused_options(check, "group-json", "out.json", group, "--emit wgsl-module --entries-per-module 2");
     refused_options(check, "group-case", "out.ToWeR", group, "--emit wgsl-module --entries-per-module 2");
     refused_options(check, "group-object", "out.o", group, "--emit object --entries-per-module 2");
-    refused_options(check, "one-entry", "out.json", "or --one-module with wgsl-module", "--emit wgsl-module --one-module --entry blocks");
+    refused_options(check, "one-entry", "out.json", "--one-module requires wgsl-module without --entry", "--emit wgsl-module --one-module --entry blocks");
 }
 fn refused_module(check: Check*, dialect: u8*, entry: u8*, message: u8*): void {
     set(check, "dialect", dialect); set(check, "entry", entry);

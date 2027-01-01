@@ -22,6 +22,7 @@ extern fn llvm_driver_configure(backend: void*, options: DriverOptions*, ir: boo
 extern fn llvm_driver_shader(program: SemanticProgram*, modules: void*, options: DriverOptions*, output: ByteBuffer*, offset: usize*): u8*;
 extern fn frontend_modules_set_target_simd128(environment: void*, value: bool): void;
 extern fn frontend_modules_target_simd128(environment: void*): bool;
+extern fn frontend_modules_entry_base(environment: void*): usize;
 
 export fn llvm_worker_driver_request(text: u8*, length: usize, environment: void*, options: DriverOptions*, problem: u8*): u8* {
     var state = llvm_worker();
@@ -62,7 +63,8 @@ export fn llvm_worker_driver_request(text: u8*, length: usize, environment: void
     if shader {
         var output: ByteBuffer = default;
         defer bytes_dispose(&output);
-        var offset: usize = 0;
+        // The writer replaces this offset when a declaration caused the error.
+        var offset = frontend_modules_entry_base(environment);
         var error = llvm_driver_shader(&program, environment, options, &output, &offset);
         if error != null { return backend_session_failure(session, error, offset); }
         if !backend_text_append(&session.linker.output, output.data, output.length)

@@ -69,7 +69,7 @@ fn unpacked(archive: u8*, list: TextBuilder*): u8* {
 fn make_files(): void {
     var linux: u8[80] = default; var macos: u8[80] = default; var windows: u8[80] = default;
     store_u32(&linux[0], 0x464c457f); linux[16] = 3;
-    store_u32(&macos[0], 0xfeedfacf); macos[12] = 2;
+    store_u32(&macos[0], 4277009103); macos[12] = 2; // 0xfeedfacf
     windows[0] = b'M'; windows[1] = b'Z'; windows[60] = 64; store_u32(&windows[64], 0x4550);
     write("made/tower", {data: &linux[0], length: 80});
     write("made/share/targets/macos", {data: &macos[0], length: 80});

@@ -65,10 +65,8 @@ fn llvm_driver_options(o: DriverOptions*): u8* {
         return "--wasm-memory-bytes requires a wasm32 target";
     }
     if !shader && !ir && !exe && !driver_equal(o.emit, "object") { return "Unsupported portable compiler output"; }
-    if o.one_module && (!wgsl || o.entry != null) { return "--one-module requires wgsl-module without --entry"; }
-    if o.entries_per_module != 0 && (!wgsl || o.entry != null || o.one_module || !driver_tower_source_output(o.output)) {
-        return "--entries-per-module requires --emit wgsl-module and -o NAME.tower without --entry or --one-module";
-    }
+    var group_error = driver_shader_group_error(o, wgsl);
+    if group_error != null { return group_error; }
     if o.entry != null && !shader { return "--entry requires a module shader"; }
     if o.library && (exe || shader) { return "--library requires LLVM or object output"; }
     if o.unit_count != 0 || o.link_count != 0 || o.link_executable || o.execution_profile != null

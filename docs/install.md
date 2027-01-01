@@ -96,6 +96,7 @@ tower kernels.tower --library --target wasm --target-features +simd128 --emit ll
 tower tools/command.tower --target wasip1 --emit object -o command.o
 tower shaders.tower --emit wgsl-module --one-module -o gpu.tower
 tower shaders.tower --emit glsl-module -o gl.tower
+tower shaders.tower --emit glsl-module --entry triangle -o triangle.tower
 ```
 
 - `--project-root DIR` sets the [project boundary](modules.md#project-root)
@@ -151,8 +152,12 @@ tower shaders.tower --emit glsl-module -o gl.tower
   sanitizer pass and link its runtime. For fixed arrays,
   `--array-bounds checked` emits index checks.
 - A shader module can generate Tower source for a later compilation.
-  `--one-module` combines the WGSL passes. Use a dedicated generated
-  output path, separate from handwritten files.
+  Use `--entry NAME` with GLSL or WGSL to select one shader function.
+  Omit `--entry` to include all of them. WGSL also supports combining
+  passes with `--one-module` or grouping them with `--entries-per-module N`.
+  Use at most one of these three options. Grouping requires a positive
+  count and a lowercase `.tower` output path. Keep generated files
+  separate from handwritten sources.
 
 Run `tower --help` for the remaining code generation controls. For a
 custom link or host, the matching runtime IR and JavaScript resources
@@ -160,7 +165,7 @@ are in the folder that `sdk` names in `toolchain.json`, as described below.
 
 ## Calling Tower from a build tool
 
-Read `toolchain.json` in the extracted release directory. For schema 1,
+Look for `toolchain.json` in the extracted release directory. For schema 1,
 resolve `executable`, `driver` and `sdk` relative to that directory.
 The `platform` field names the bundled runtime, one of `win-x64`,
 `darwin-x64`, `darwin-arm64`, `linux-x64` or `linux-arm64`.
@@ -168,6 +173,12 @@ Start `executable` with the resolved driver as the first argument when
 present, followed by the regular Tower arguments. Use separate arguments
 so project names with spaces work without a shell. The SDK contains the
 Wasm runtime IR files and `library/js`. Reject unknown schemas.
+
+Some portable archives, including v0.2.80, have no manifest. If the file
+is absent and the bundled files exist, start `lib/node` (`lib/node.exe`
+on Windows) with the path to `lib/host.mjs` as its first argument. The
+SDK in these archives is `lib/targets/sdk`. The regular `tower` command
+works without this discovery step.
 
 [Packaging JavaScript libraries](javascript-packaging.md) describes the
 library writers for bundlers, scripts, ES modules and CommonJS.
