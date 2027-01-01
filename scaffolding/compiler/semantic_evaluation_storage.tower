@@ -17,13 +17,11 @@ import interpreter_types;
 import interpreter_context_types;
 import .library.vector;
 import .library.work_vector_types;
+import .library.work_vector;
 import .library.work_budget_types;
 
 extern fn ix_bytes(m: IMExecution*, address: u64, count: usize, offset: usize): u8*;
 extern fn ix_state_bytes(m: IMExecution*, address: u64, size: usize): u8*;
-
-// Matches the interpreter's byte state for an address written by a typed store.
-var StagedReferenceByte: u8 = 2;
 
 // An object of at least this many bytes starts from its bytes in the fill
 // table instead of one store per initialized scalar.
@@ -317,7 +315,7 @@ fn sem_staged_slot(c: SemanticContext*, result: SemanticEvaluation*, origin: usi
 fn sem_staged_reference_bytes(state: u8*, size: usize): usize {
     var references: usize = 0;
     for (var i: usize = 0; state != null && i < size; i++) {
-        if state[i] == StagedReferenceByte { references++; }
+        if state[i] == IMByteReference { references++; }
     }
     return references;
 }
@@ -457,6 +455,14 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
     return leaf;
 }
 
+fn sem_staged_syntax(state: u8*, remaining: usize): bool {
+    if remaining < sizeof(u64) { return false; }
+    for (var i: usize = 1 .. sizeof(u64)) {
+        if state[i] != IMByteSyntax + convert(u8, i) { return false; }
+    }
+    return true;
+}
+
 // The bytes a later stage copies. Uninitialized bytes and stored references
 // are zero, so the copy never describes this evaluator's layout.
 fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: usize): void {
@@ -468,13 +474,19 @@ fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: 
     var state = ix_state_bytes(&execution, entry.address, size);
     sem_require(data != null && !result.invocation.state.failed);
     if !entry.data.reserve(size) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
-    // Byte runs omit ordinary leaves. Every marked byte must still belong
+    // Byte runs omit ordinary leaves. Every reference byte must still belong
     // to one of the disjoint typed leaves visited above, including nulls
     // that have no relocation slot.
     var references: usize = 0;
     for (var i = 0 .. size) {
         entry.data.data[i] = state == null || state[i] != 0 ? data[i] : 0;
-        if state != null && state[i] == StagedReferenceByte { references++; }
+        if state == null { continue; }
+        if state[i] == IMByteReference { references++; }
+        // Keep only complete identities, even in unaligned byte storage.
+        if state[i] == IMByteSyntax && !entry.source && sem_staged_syntax(state + i, size - i) {
+            var error = entry.syntax_offsets.push_result(result.invocation.state.budget, i);
+            if error != WorkBudgetError.None { sem_type_resource(c, result.subject, error); return; }
+        }
     }
     // Optional module initializers check their own leaves in sem_staged_source_slots.
     if !entry.source && references != entry.reference_bytes {
@@ -629,7 +641,8 @@ fn sem_staged_publish(c: SemanticContext*, result: SemanticEvaluation*): void {
         var storage = bits(IMStagedStorage*, entity_component_data(entity_component_add_result(entry.declaration, c.evaluation_staged, &error)));
         if storage == null { sem_type_resource(c, result.subject, error); return; }
         *storage = { target: entry.target, offset: entry.offset, data: entry.data.data, bytes: entry.data.length,
-            slots: entry.slots.data, slot_count: entry.slots.length };
+            slots: entry.slots.data, slot_count: entry.slots.length,
+            syntax_offsets: entry.syntax_offsets.data, syntax_count: entry.syntax_offsets.length };
     }
 }
 

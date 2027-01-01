@@ -820,6 +820,7 @@ fn sem_evaluation_dispose_jobs(jobs: vector(void*)*): void {
         foreach(var &entry in &result.storage) {
             entry.data.dispose();
             entry.slots.dispose();
+            entry.syntax_offsets.dispose();
         }
         result.storage.dispose();
         result.error.dispose();

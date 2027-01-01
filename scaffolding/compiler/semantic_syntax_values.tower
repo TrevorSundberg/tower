@@ -1502,6 +1502,12 @@ fn sem_syntax_materialized_handles(c: SemanticContext*, kind: void*, runtime: ve
             var type = &sem_get(entity_component_owner(component)).type;
             // A zero-length allocation can have a one-element declaration.
             if semantic_size(type) <= storage.bytes { sem_syntax_storage_handles(c, type, storage.data, handles); }
+            // A byte-backed container can also hold typed values outside
+            // the declared syntax fields. The sort below merges shared roots.
+            for (var j: usize = 0; j < storage.syntax_count && sem_ok(c); j++) {
+                var data = storage.data + storage.syntax_offsets[j];
+                sem_syntax_keep_handle(c, handles, sem_staged_bits(data, null, sizeof(u64)));
+            }
         }
     }
     sem_syntax_records_sort(handles);

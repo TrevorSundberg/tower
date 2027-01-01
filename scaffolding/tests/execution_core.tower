@@ -255,6 +255,10 @@ fn execution_staged_rejections(modules: void*, width: u32): void {
     execution_reject_staged(modules, width,
         "import tower; struct R { raw: usize; next: R*; } fn f(): R* { var bytes: usize = 256; var n = bytes / sizeof(R); var p = alloc(R, n); p[n - 1].next = p; *bits(R**, &p[n - 1].raw) = p; return p; } var p = comptime(f());",
         "address in non-pointer data");
+    // A self-copy must not turn a hidden address into ordinary data.
+    execution_reject_staged(modules, width,
+        "import tower; fn f(): u8* { var p = alloc(u8, sizeof(u8*)); *bits(u8**, p) = p; copy(p, p, sizeof(u8*)); return p; } var p = comptime(f());",
+        "address in non-pointer data");
     // At 16 KiB the invalid address reaches relocation through a patch inside the returned allocation.
     execution_reject_staged(modules, width,
         "import tower; fn f(): u8** { var p = alloc(i32, 4096); var h = alloc(u8*, 1); h[0] = bits(u8*, p) + 1; return h; } var p = comptime(f());",
@@ -264,11 +268,25 @@ fn execution_staged_rejections(modules: void*, width: u32): void {
         "padding in relocated storage");
 }
 
+// The two halves have the same bits as a real child. Neither copy moved
+// a whole handle into the byte buffer, so no lookup should expose that child.
+fn execution_staged_fragments(modules: void*): void {
+    var source = "import tower; parse Label = '{' $word:Identifier '}'; fn pack(source: syntax(Label)): u8* { var item: syntax() = source.word; var p = alloc(u8, 8); copy(p, bits(u8*, &item), 4); copy(p + 4, bits(u8*, &item) + 4, 4); return p; } var saved = comptime(pack(syntax(Label, {beta}))); var restored: syntax(); copy(bits(u8*, &restored), saved, 8); print(syntax_info(restored).text[0]);";
+    var graph: ExecutionSession = default;
+    defer execution_session_close(&graph);
+    execution_compile(&graph, source, 4, modules);
+    execution_check(execution_session_start(&graph), "Split syntax copy starts");
+    execution_run(&graph, 1000, 100000);
+    execution_check(graph.machine.failed && execution_text(&graph.error, "Requested property is unavailable on the captured syntax"),
+        "Split copies in byte storage do not publish a syntax child");
+}
+
 // Storage reached from staged results: shared and cyclic edges, literals,
 // callbacks and interior addresses on both engines and pointer widths. Later
 // stages read that storage and keep its identity; large objects use byte runs.
 fn execution_staged_storage_tests(modules: void*): void {
     execution_staged_rejections(modules, 4);
+    execution_staged_fragments(modules);
     var sources: u8*[4] = { "import tower; import tests.comptime_storage;", "import tower; import tests.comptime_storage_stages;",
         "import tower; import tests.comptime_storage_runs;", "import tower; import tests.comptime_storage_syntax;" };
     for (var i: usize = 0; i < countof(sources); i++) {

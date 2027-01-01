@@ -1855,6 +1855,35 @@ A `comptime` inside a function body yields the same storage on every call.
 Function values and captured syntax handles inside the storage keep their
 bindings.
 
+A staged `vector` can retain a child selected by capture name even though it
+allocates its elements as bytes. This example prints the first letter of
+the saved name as a byte value (97).
+
+```tower
+import tower;
+import library.vector;
+parse Label = '{' $word:Identifier '}';
+struct Slot { item: syntax(); }
+
+fn save(label: syntax(Label)): vector(Slot)* {
+    var slots = alloc(vector(Slot), 1);
+    vector_init(Slot, slots);
+    var slot: Slot = { item: label.word };
+    if !vector_push(Slot, slots, slot) { trap("Cannot save name", 1); }
+    return slots;
+}
+
+var saved = comptime(save(syntax(Label, {apple})));
+print(syntax_info(saved.data[0].item).text[0]);
+```
+
+A typed store into byte storage records the syntax handle. A `copy` that
+moves the whole handle preserves it, even at an unaligned byte offset.
+A scalar byte overwrite or assembling separate fragments loses that record.
+An integer with the same bits does not by itself make a child available for
+run-time queries. Declared syntax fields retain their existing layout rules.
+Pointers still require typed pointer fields for relocation.
+
 A library built from Tower source can keep this storage in its object
 file. For example, use the `Node` and `graph` definitions above and put
 the stage inside the exported function.

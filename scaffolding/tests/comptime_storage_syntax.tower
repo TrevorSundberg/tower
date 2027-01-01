@@ -1,8 +1,9 @@
 import tower;
 import library.syntax_snapshot;
+import library.vector;
 
-// Keep both projections inside the stage. A run-time walk would make every
-// descendant reachable and hide a lost handle in either storage path.
+// Keep projections inside the stage. A run-time walk would make every
+// descendant reachable and hide a lost handle in any storage path.
 parse JsonText = String | Number;
 parse JsonEntry = '{' $key:JsonText ':' $value:JsonText '}' | '{' '}';
 
@@ -30,4 +31,44 @@ if syntax_info(field).source_start != syntax_info(key_token).source_start
 if !syntax_snapshot_same(syntax_info(field).name, "key") || !syntax_snapshot_same(syntax_info(field).rule, "JsonText")
     || !syntax_snapshot_same(syntax_info(key_token).rule, "String") || !syntax_snapshot_same(syntax_info(key_token).text, "\"ab\"")
     || !syntax_snapshot_same(syntax_info(number).rule, "Number") || syntax_info(number).text[0] != b'1' { failures++; }
+
+struct Slot { item: syntax(); }
+
+fn copy_slot(source: u8*): u8* {
+    var bytes = alloc(u8, sizeof(Slot) + 1);
+    copy(bytes, source, sizeof(Slot));
+    // The destination overlaps the source by all but one byte.
+    copy(bytes + 1, bytes, sizeof(Slot));
+    return bytes;
+}
+
+fn pack_slot(source: syntax(JsonEntry)): u8* {
+    var slot: Slot = { item: source.key[0] };
+    return copy_slot(bits(u8*, &slot));
+}
+
+fn save_slots(source: syntax(JsonEntry)): vector(Slot)* {
+    var slots = alloc(vector(Slot), 1);
+    vector_init(Slot, slots);
+    var slot: Slot = { item: source.key[0] };
+    if !vector_push(Slot, slots, slot) || !vector_reserve(Slot, slots, slots.capacity + 1) {
+        trap("Cannot grow staged syntax vector", 1);
+    }
+    return slots;
+}
+
+fn slot_text(bytes: u8*): u8* {
+    var slot: Slot;
+    copy(bits(u8*, &slot), bytes, sizeof(Slot));
+    return syntax_info(slot.item).text;
+}
+
+// A lookup for one child must not supply the answer for another.
+var grown = comptime(save_slots(syntax(JsonEntry, {"grown": 2})));
+var first = comptime(save_slots(syntax(JsonEntry, {"copy": 3})));
+var twice = comptime(copy_slot(bits(u8*, first.data)));
+var packed = comptime(pack_slot(syntax(JsonEntry, {"move": 4})));
+if !syntax_snapshot_same(syntax_info(grown.data[0].item).text, "\"grown\"") { failures++; }
+if !syntax_snapshot_same(slot_text(twice + 1), "\"copy\"") { failures++; }
+if !syntax_snapshot_same(slot_text(packed + 1), "\"move\"") { failures++; }
 print(failures);

@@ -25,6 +25,23 @@ fn invocation_test_run(invocation: IMInvocation*, budget: usize): void {
     }
 }
 
+// The producing stage can keep the same child reachable on its own.
+// Check the imported bytes directly before a later stage copies them.
+fn invocation_restores_syntax(invocation: IMInvocation*, declaration: void*): bool {
+    var execution: IMExecution = { state: &invocation.state, context: &invocation.context };
+    var bytes: u8[9] = default;
+    var at: usize = 1;
+    var object: IMStagedStorage = { data: &bytes[0], bytes: countof(bytes), syntax_offsets: &at, syntax_count: 1, ..default };
+    var start = invocation.context.literal_bytes.length;
+    if !ix_staged_append(&execution, declaration, &object, 0) { return false; }
+    var tags = invocation.context.literal_states.data + start;
+    if tags[0] != IMByteData || tags[countof(bytes)] != IMByteData { return false; }
+    for (var i: usize = 0 .. sizeof(u64)) {
+        if tags[at + i] != IMByteSyntax + convert(u8, i) { return false; }
+    }
+    return true;
+}
+
 // These are ordinary Foundation entities, with the same checked components the
 // frontend produces. The harness deliberately changes one condition at a time
 // between completed invocations; no worker observes a mutable input graph.
@@ -74,6 +91,7 @@ export fn interpreter_invocation_tests(width: u32): u32 {
     if b.state.failed || !b.context.returned || b.context.result != 0 {
         failures++;
     }
+    if !invocation_restores_syntax(&a, parameter) { failures++; }
     interpreter_invocation_dispose(&a);
     interpreter_invocation_dispose(&b);
 

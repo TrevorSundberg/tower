@@ -353,7 +353,7 @@ fn ix_load_bytes(m: IMExecution*, address: u64, size: usize, offset: usize): u64
     if missing {
         return 0;
     }
-    if m.context != null && !ix_initialized(m, address, size, false, offset) {
+    if m.context != null && !ix_initialized(m, address, size, IMAccess.Read, offset) {
         return 0;
     }
     if m.state.temporal != null && !temporal_record(m.state.temporal, TemporalAccess.Load,
@@ -394,12 +394,20 @@ fn ix_load_bytes(m: IMExecution*, address: u64, size: usize, offset: usize): u64
     return result;
 }
 
+fn ix_mark_syntax(state: u8*): void {
+    for (var i: usize = 0 .. sizeof(u64)) { state[i] = IMByteSyntax + convert(u8, i); }
+}
+
 export fn ix_write(m: IMExecution*, address: u64, value: u64, type: FoundationType*, offset: usize): void {
     var size = im_type_size(type);
     ix_write_size(m, address, value, size, offset);
-    if ix_strict(m) && (type.pointers != 0 || type.scalar == SFunction || type.scalar == SType) && ix_ok(m) {
+    if !ix_strict(m) || !ix_ok(m) { return; }
+    if type.pointers != 0 || type.scalar == SFunction || type.scalar == SType {
         var state = ix_state_bytes(m, address, size);
         if state != null { fill(state, IMByteReference, size); }
+    } else if type.scalar == SSyntax {
+        var state = ix_state_bytes(m, address, size);
+        if state != null { ix_mark_syntax(state); }
     }
 }
 
@@ -418,7 +426,7 @@ fn ix_write_bytes(m: IMExecution*, address: u64, value: u64, size: usize, offset
     if missing {
         return;
     }
-    if m.context != null && !ix_initialized(m, address, size, true, offset) {
+    if m.context != null && !ix_initialized(m, address, size, IMAccess.Write, offset) {
         return;
     }
     if m.state.temporal != null && !temporal_record(m.state.temporal, TemporalAccess.Store,
@@ -735,6 +743,9 @@ fn ix_staged_append(m: IMExecution*, declaration: void*, storage: IMStagedStorag
     if storage.bytes != 0 { copy(pool.data + pool.length, storage.data, storage.bytes); }
     pool.data[pool.length + storage.bytes] = 0;
     fill(states.data + pool.length, IMByteData, storage.bytes + 1);
+    for (var i: usize = 0 .. storage.syntax_count) {
+        ix_mark_syntax(states.data + pool.length + storage.syntax_offsets[i]);
+    }
     pool.length = needed;
     states.length = needed;
     return true;
@@ -1004,7 +1015,7 @@ fn ix_checked_report(m: IMExecution*, site_offset: usize, message: u64, offset: 
             ix_fail(m, "Unterminated report message", offset);
             return;
         }
-        if ix_strict(m) && !ix_initialized(m, message + convert(u64, i), 1, false, offset) { return; }
+        if ix_strict(m) && !ix_initialized(m, message + convert(u64, i), 1, IMAccess.Read, offset) { return; }
         if bytes[i] == 0 { break; }
         i++;
     }
@@ -1266,7 +1277,7 @@ fn ix_input_storage(m: IMExecution*, n: FoundationNode*, producer: void*, offset
     }
     m.state.stack = end;
     var target = ix_bytes(m, convert(u64, base), bytes, offset);
-    if target == null || !ix_initialized(m, convert(u64, base), bytes, true, offset) { return 0; }
+    if target == null || !ix_initialized(m, convert(u64, base), bytes, IMAccess.Write, offset) { return 0; }
     // Padding has no public value. Initialize this private copy so ordinary
     // aggregate copy operations can read its full target-layout extent.
     fill(target, 0, bytes);
@@ -2961,7 +2972,7 @@ fn ix_string(m: IMExecution*, message: u64, offset: usize, length: usize*, unter
     var sparse = ix_sparse(m, message);
     for (var i: usize = 0 .. available) {
         var address = message+convert(u64, i);
-        if ix_strict(m) && !ix_initialized(m, address, 1, false, offset) { return null; }
+        if ix_strict(m) && !ix_initialized(m, address, 1, IMAccess.Read, offset) { return null; }
         if sparse {
             var byte = ix_bytes(m, address, 1, offset);
             if byte == null { return null; }
@@ -2988,6 +2999,19 @@ fn ix_raise(m: IMExecution*, message: u64, offset: u64): void {
     ix_fail(m, text, at);
 }
 
+fn ix_copy_states(to: u8*, from: u8*, count: usize): void {
+    if to == null || to == from || count == 0 { return; }
+    if from == null { fill(to, IMByteData, count); return; }
+    copy(to, from, count);
+    // An identity assembled from fragments must not become a lookup root.
+    // Break any sequence that would straddle either edge of this transfer.
+    if to[0] > IMByteSyntax { to[0] = IMByteData; }
+    var last = count - 1;
+    if to[last] >= IMByteSyntax && to[last] < IMByteSyntax + convert(u8, sizeof(u64) - 1) {
+        to[last] = IMByteData;
+    }
+}
+
 fn ix_copy_values(m: IMExecution*, dest: u64, source: u64, size: u64, copying: bool, offset: usize): void {
     if m.state.selective != null { ix_fail(m, "Unsupported historical entry effect", offset); return; }
     var limit = convert(u64, im_host_max());
@@ -3010,8 +3034,8 @@ fn ix_copy_values(m: IMExecution*, dest: u64, source: u64, size: u64, copying: b
     // A graph observer that accepted a range fault keeps the machine
     // running: the faulting transfer writes nothing.
     if p == null || copying && q == null { return; }
-    if !ix_ok(m) || copying && !ix_initialized(m, source, count, false, offset)
-        || !ix_initialized(m, dest, count, true, offset) { return; }
+    if !ix_ok(m) || copying && !ix_initialized(m, source, count, IMAccess.Read, offset)
+        || !ix_initialized(m, dest, count, copying ? IMAccess.CopyDestination : IMAccess.Write, offset) { return; }
     if m.state.temporal != null && !temporal_record(m.state.temporal,
         copying ? TemporalAccess.Copy : TemporalAccess.Fill, dest, p, source, q, source, count) {
         ix_fail(m, "Temporal region event buffer exhausted", offset);
@@ -3019,9 +3043,9 @@ fn ix_copy_values(m: IMExecution*, dest: u64, source: u64, size: u64, copying: b
     }
     if q != null {
         copy(p, q, count);
-        var to = ix_state_bytes(m, dest, count);
-        var from = ix_state_bytes(m, source, count);
-        if to != null && from != null { copy(to, from, count); }
+        if ix_strict(m) {
+            ix_copy_states(ix_state_bytes(m, dest, count), ix_state_bytes(m, source, count), count);
+        }
     } else {
         fill(p, im_byte(source), count);
     }

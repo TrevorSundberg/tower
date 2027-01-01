@@ -5,6 +5,13 @@ import .library.vector;
 import .library.work_vector_types;
 import .library.work_budget_types;
 
+// Strict evaluation tracks typed writes even when an allocation's element
+// type is u8. Zero means uninitialized. Addresses, functions and type values
+// need relocation. Each syntax byte records its position in the u64 identity.
+var IMByteData: u8 = 1;
+var IMByteReference: u8 = 2;
+var IMByteSyntax: u8 = 3;
+
 // One reached constructor retains evaluated operands until the coordinator
 // publishes a descriptor. Owner and sequence distinguish recursion/loop visits;
 // private type-value indexes never cross this invocation boundary.
@@ -51,6 +58,9 @@ struct IMStagedStorage {
     bytes: usize;
     slots: FoundationStorageSlot*;
     slot_count: usize;
+    // Syntax stays in the target bytes. These offsets belong to the evaluation.
+    syntax_offsets: usize*;
+    syntax_count: usize;
 }
 
 // A later stage's private copy of one relocated object, in its read-only

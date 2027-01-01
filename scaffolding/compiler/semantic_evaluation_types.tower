@@ -5,6 +5,7 @@ import interpreter_context_types;
 import semantic_context_types;
 import .library.vector;
 import .library.work_graph;
+import .library.work_vector_types;
 import .library.work_budget_types;
 
 // A module declaration generated for an explicit stage's result. An object
@@ -26,6 +27,7 @@ struct SemanticStagedStorage {
     // which later stages copy. A reference names its object and byte offset.
     data: vector(u8);
     slots: vector(FoundationStorageSlot);
+    syntax_offsets: work_vector(usize);
     reference_bytes: usize; // Marked bytes accounted for by typed leaves, including nulls.
     target: void*;
     offset: u64;
