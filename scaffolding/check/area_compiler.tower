@@ -37,7 +37,15 @@ fn area_compiler(check: Check*): void {
     language_runtimes(check);
     process_libraries(check);
     language_files(check);
-    dynamic_runtime(check);
+    if dynamic_runtime(check, "compiler/share/tower") { set(check, "host-dynamic", "{dynamic}"); }
+    if check.system == CheckSystem.Windows {
+        step(check, {name: "compiler/lib/kernel32.lib", makes: "compiler/lib/kernel32.lib",
+            run: "{check} do copy {build}/compiler/share/tower/targets/kernel32.lib {build}/compiler/lib/kernel32.lib", ..default});
+    }
+    step(check, {name: "core/objects with many relocations",
+        run: "{first} --test {scaffolding}/backend/coff_object_test.tower --foundation {scaffolding}/foundation.tower",
+        reads: "{scaffolding}/backend {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower",
+        shows: "2 tests passed", ..default});
     set(check, "compiler-parts", "core/driver core/compiler core/interpreter core/memory core/threads");
     program(check, "compiler/tower", "{compiler-parts}");
     native_tests(check, "core/names of POSIX functions", "tests/posix_names.tower", 1, "");
@@ -232,30 +240,35 @@ fn compiler_checks(check: Check*): void {
 }
 
 // What a program links that loads its imports again while it runs: the compiler's modules, the
-// linker of this system, and the functions that both take from the system.
-fn dynamic_runtime(check: Check*): void {
-    var windows = check.system == CheckSystem.Windows;
-    // The compiler has none for Windows on arm64 and for Macs with an Intel processor.
-    if windows ? check.arm64 : check.system == CheckSystem.MacOS && !check.arm64 { return; }
+// linker of the target system, and the functions that both take from the system. Use the
+// backend of this compiler so the runtime registers exactly the targets its LLVM supplies.
+fn dynamic_runtime(check: Check*, folder: u8*): bool {
+    var system = target_system(check); var arm64 = target_arm64(check);
+    var windows = system == CheckSystem.Windows;
+    if windows ? arm64 : system == CheckSystem.MacOS && !arm64 { return false; }
     bound_unit(check, "core/dynamic-session", "compiler/units/dynamic_{os-cpu}.tower", "--imports temporal-frame-v1");
     unit(check, "core/dynamic-frame", "library/temporal_history.tower");
     if windows { unit(check, "core/link-pe", "backend/linker_tower_pe.tower"); }
-    step(check, {name: "core/objects with many relocations",
-        run: "{first} --test {scaffolding}/backend/coff_object_test.tower --foundation {scaffolding}/foundation.tower",
-        reads: "{scaffolding}/backend {scaffolding}/library {scaffolding}/tower.tower {scaffolding}/bedrock.tower {scaffolding}/foundation_syntax.tower {scaffolding}/types.tower",
-        shows: "2 tests passed", ..default});
-    set(check, "own-linker", windows ? "core/link-pe" : check.system == CheckSystem.Linux ? "core/link-hosted-elf" : "core/link-macho");
+    set(check, "own-linker", windows ? "core/link-pe" : system == CheckSystem.Linux ? "core/link-hosted-elf" : "core/link-macho");
     set(check, "session", "core/dynamic-session core/dynamic-frame core/host core/work core/backend-native {own-linker} core/backend-once");
     archive(check, "core/dynamic", "{session} core/parser core/template-build core/legacy-storage {frontend} core/interpreter");
-    set(check, "dynamic", check.arm64 ? "dynamic-{os}-arm64" : "dynamic-{os}-x64");
+    set(check, "dynamic", arm64 ? "dynamic-{os}-arm64" : "dynamic-{os}-x64");
+    set(check, "runtime-folder", folder);
+    set(check, "runtime-file", "{runtime-folder}/{dynamic}");
     set(check, "ending", windows ? ".lib" : ".a");
-    step(check, {name: "compiler/{dynamic}", makes: "compiler/share/tower/{dynamic}{ending}",
-        run: "{check} do copy {build}/core/dynamic.a {build}/compiler/share/tower/{dynamic}{ending}", ..default});
-    if !windows { return; }
-    step(check, {name: "compiler/lib/kernel32.lib", makes: "compiler/lib/kernel32.lib",
-        run: "{check} do copy {build}/compiler/share/tower/targets/kernel32.lib {build}/compiler/lib/kernel32.lib", ..default});
-    import_library(check, "dynamic_windows_kernel32", "compiler/share/tower/{dynamic}-kernel32.lib");
-    import_library(check, "dynamic_windows_ucrtbase", "compiler/share/tower/{dynamic}-ucrtbase.lib");
+    set(check, "runtime-step", is_elsewhere(check) ? "{unit-place}{dynamic}" : "compiler/{dynamic}");
+    step(check, {name: "{runtime-step}", makes: "{runtime-file}{ending}",
+        run: "{check} do copy {build}/{unit-place}core/dynamic.a {build}/{runtime-file}{ending}", ..default});
+    if windows {
+        import_library(check, "dynamic_windows_kernel32", "{runtime-file}-kernel32.lib");
+        import_library(check, "dynamic_windows_ucrtbase", "{runtime-file}-ucrtbase.lib");
+    } else if system == CheckSystem.MacOS {
+        step(check, {name: "{runtime-file}-libsystem.tbd", makes: "{runtime-file}-libsystem.tbd",
+            run: "{check} do copy {scaffolding}/targets/dynamic_macos_libsystem.tbd {build}/{runtime-file}-libsystem.tbd", ..default});
+        step(check, {name: "{runtime-file}-llvm.tbd", makes: "{runtime-file}-llvm.tbd",
+            run: "{check} do copy {scaffolding}/targets/dynamic_macos_llvm.tbd {build}/{runtime-file}-llvm.tbd", ..default});
+    }
+    return true;
 }
 fn import_library(check: Check*, functions: u8*, makes: u8*): void {
     set(check, "functions", functions);

@@ -26,6 +26,12 @@ The names of the files stay as they are, because the installers of every version
 | `lib/built-from.txt` | The SHA-256 of the compiler in it, and the address and SHA-256 of LLVM |
 | `share/tower/` | The language, the library, and `targets/` with the objects of the runtimes |
 
+For [dynamic imports](modules.md#dynamic-imports), the native compiler on Linux x64, Linux Arm64, Windows x64
+and Apple silicon also has its own reload runtime in `share/tower/`. From the repository's `distribution/` folder, create a `live/`
+directory and run `tower example/dynamic.tower -o live/program`. Edit the copy of `answer.tower` beside the
+program and run it. The program uses a copy of the installed compiler's LLVM libraries. Intel Macs do not support reload.
+The small bootstrap archives leave out the runtime on every system.
+
 An installer also installs older versions, so it takes both forms.
 
 One computer builds all five. The compiler of the tree compiles itself for each system, and Tower's own linkers link

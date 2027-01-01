@@ -9,6 +9,7 @@ import .library.work_budget_types;
 // A new borrow starts clean even when an earlier name is no longer usable.
 struct ReturnPaths {
     changed: bool;
+    call: usize; // Diagnostic site of a helper write on this path, if known.
     read: bool;
     on_break: bool;
     on_continue: bool;
@@ -19,6 +20,10 @@ struct ReturnPaths {
 struct ReturnedAddress {
     slot: void*;
     cell: void*;
+    // A field loan also names the member and the address it copied.
+    // A write through that copy may resume its parent after the write.
+    field: void*;
+    via: void*;
     position: usize;
     paths: ReturnPaths;
 }
@@ -46,6 +51,10 @@ fn returned_write(loans: ReturnedAddresses*, cell: void*): void {
 
 fn returned_conflict(): u8* {
     return "Stronghold found a variable changed before the last use of this returned address. Finish reading before writing or borrow the updated variable again.";
+}
+
+fn field_conflict(): u8* {
+    return "Stronghold found a write to this field before the last use of its address. Finish reading before the write or borrow the field again.";
 }
 
 fn returned_read_only(): u8* {
@@ -94,20 +103,24 @@ fn returned_join(loans: ReturnedAddresses*, count: usize, mode: ReturnJoin): u8*
         var saved = loans.saved.data[--loans.saved.length];
         // Both arms have already been checked. Otherwise saved the true
         // arm and restored the entry state for a possibly absent else.
-        // Select all six flags together, including exits and loop reads.
+        // Select the flags and diagnostic site together, including exits and loop reads.
         if mode == ReturnJoin.TrueArm { *state = saved; continue; }
         if mode == ReturnJoin.FalseArm { continue; }
         if mode == ReturnJoin.Loop {
             var repeated = state.changed || state.on_continue;
-            if state.read && repeated { return returned_conflict(); }
+            if state.read && repeated {
+                return loans.names.data[i].field == null ? returned_conflict() : field_conflict();
+            }
             // A write can also flow through a later iteration's clean
             // break. Without a reachable break nothing flows out.
             state.changed = state.on_break || repeated && state.can_break;
+            state.call = 0;
             state.ended = !state.can_break;
             state.can_break = saved.can_break;
             state.on_break = saved.on_break;
             state.on_continue = saved.on_continue;
         } else {
+            if !state.changed { state.call = saved.call; }
             state.changed ||= saved.changed;
             state.can_break ||= saved.can_break;
             state.ended &&= saved.ended;
@@ -130,5 +143,6 @@ fn returned_exit(loans: ReturnedAddresses*, kind: u32): void {
         }
         state.ended = true;
         state.changed = false;
+        state.call = 0;
     }
 }

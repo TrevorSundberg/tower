@@ -114,6 +114,28 @@ caller decoder covers fewer forms than the build. The profile still
 trusts the translation and the checker implementation. A new call
 gets no independent proof from these examples.
 
+## Borrowing one field
+
+The [local game](../../scaffolding/examples/stronghold_fields.tower)
+retains the address of one integer across a call that writes another.
+The [build rule](../../scaffolding/stronghold/record_access.tower)
+checks flat layouts, completed stores, copies of addresses and private
+helper effects. It uses owner and member declaration identity through
+the expanded body. A call can invalidate a caller's address even when
+the written bits are unchanged. The [journal](../journal/2027-01-01.md#stronghold--keep-a-field-borrow-across-a-call)
+records the comparison with Blood, tests and remaining assumptions.
+
+The [field proof exporter](../../scaffolding/tests/proof_lean_fields.tower)
+checks that a model of the initialization log retains exactly the
+intersection at a branch. `FieldJoin.readable` requires each fact on
+the executed arm to imply readiness. `FieldJoin.captured` compares
+512 results from the implemented join against the list model over
+three keys. Correct enumeration, translation, layout, liveness and
+the completeness of inferred writes for arbitrary helpers remain
+obligations. Existing scalar and array proof projections refuse this
+new kind of record. A successful profile build alone supplies no
+kernel certificate for it.
+
 ## Acceptance order
 
 1. **Enforce the profile from the build.** Check the final expanded

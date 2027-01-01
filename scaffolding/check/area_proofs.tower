@@ -87,7 +87,8 @@ fn case_group(check: Check*, tool: u8*, group: u8*, cases: u8**, count: usize): 
 
 // Laws and theorems in grammars of their own, without a Tower program.
 fn proofs_of_grammars(check: Check*): void {
-    var cases: u8*[4] = {
+    var cases: u8*[5] = {
+        "field-joins --field-joins",
         "swap --mutations examples/proofs/swap.tower",
         "triangle --mutations examples/proofs/hol.tower examples/proofs/triangle.tower",
         "temporal --mutations examples/proofs/temporal.tower",
@@ -261,7 +262,7 @@ fn proofs_of_functions(check: Check*): void {
 // refuses an array whose owner it cannot follow, and "fields" one of the message about a
 // variable with a struct.
 fn examples_run(check: Check*): void {
-    var cases: u8*[49] = {
+    var cases: u8*[50] = {
         "admission examples/stronghold_admission.tower 24 6",
         "aliases examples/stronghold_aliases.tower 42",
         "apples examples/stronghold_apples.tower 12 9",
@@ -276,6 +277,7 @@ fn examples_run(check: Check*): void {
         "counter examples/stronghold_counter.tower 42",
         "exports examples/stronghold_exports.tower 42",
         "fees examples/stronghold_fees.tower 18",
+        "fields examples/stronghold_fields.tower 4 8",
         "first-byte examples/stronghold_first_byte.tower 0 0 128",
         "heap examples/stronghold_heap.tower refused owns 42",
         "increment examples/stronghold_increment.tower 57",

@@ -843,6 +843,49 @@ fn profile_byte_edit(compiler: u8*, name: u8*, before: u8*, after: u8*, reason: 
     held_rejection(compiler, name, &text, reason);
 }
 
+fn profile_field_edit(compiler: u8*, name: u8*, before: u8*, after: u8*, reason: u8*): void {
+    var text: ByteBuffer = default;
+    defer bytes_dispose(&text);
+    driver_check(driver_read_file("fields.tower", &text), name);
+    held_edit(&text, before, after);
+    held_rejection(compiler, name, &text, reason);
+}
+
+// A single lowering exercises the same helper on two owners, repeated
+// calls through a copied formal, different alignments, a branch join,
+// a copied field address and a write after its last use.
+fn profile_fields(compiler: u8*): void {
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    driver_check(driver_text(&source, "import tower;\nstruct Game { ready: bool; score: usize; points: i32; }\n")
+        && driver_text(&source, "fn add(g: Game*): void { var q = &g.points; var r = q; *r += 1; }\n")
+        && driver_text(&source, "fn update(g: Game*): void { var p = g; add(p); add(g); }\n")
+        && driver_text(&source, "fn play(flag: bool): void {\n    var first: Game = {points: 3, ready: true, score: 4};\n")
+        && driver_text(&source, "    var second: Game;\n    if flag { second.score = 11; } else { second.score = 12; }\n")
+        && driver_text(&source, "    second.points = 7;\n    second.ready = false;\n")
+        && driver_text(&source, "    var loan = &second.score;\n    var saved = loan;\n")
+        && driver_text(&source, "    update(&first);\n    update(&second);\n    print(*saved);\n")
+        && driver_text(&source, "    second.score = 20;\n    print(first.points);\n    print(second.points);\n")
+        && driver_text(&source, "    print(second.score);\n}\nplay(true);\nplay(false);\n")
+        && host_text_terminate(&source), "Prepare field borrows");
+    driver_units_fixture("fields.tower", source.data);
+    inventory_program(compiler, "fields", "fields.tower", "11\n5\n9\n20\n12\n5\n9\n20\n", null);
+
+    var call = "Stronghold found a call that can write a field";
+    profile_field_edit(compiler, "field_nested_write", "&g.points", "&g.score", call);
+    profile_field_edit(compiler, "field_same_value", "*r += 1;", "*r += 1; g.score = g.score;", call);
+    profile_field_edit(compiler, "field_other_arm", "second.score = 12;", "first.score = 12;",
+        "Stronghold needs every field initialized");
+    profile_field_edit(compiler, "field_read_early", "second.points = 7;", "second.points = second.points + 7;",
+        "Stronghold cannot prove this field is initialized");
+    profile_field_edit(compiler, "field_alias", "print(*saved);", "*loan = 8; print(*saved);",
+        "Stronghold found a write to this field");
+    profile_field_edit(compiler, "field_loop", "print(*saved);",
+        "for (var i = 0; i < 2; i++) { print(*saved); second.score = 8; }", "Stronghold found a write to this field");
+    profile_field_edit(compiler, "field_cycle", "add(g);", "update(g);",
+        "Stronghold needs a completed field check");
+}
+
 fn profile_byte_readers(compiler: u8*): void {
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
@@ -1204,6 +1247,7 @@ fn driver_test_stronghold(compiler: u8*, split_copies: bool): void {
     profile_reject(compiler, "import tower; parse Statement |= 'allow' $code:CoreBlock => run { replace { $code }; } check { }; allow { var x:i32; print(x); }", initial);
     profile_reject(compiler, "import tower; fn read():i32{return x;} print(read()); var x:i32=17;", "Initialize it before this use");
     profile_byte_readers(compiler);
+    profile_fields(compiler);
     profile_local_values(compiler);
     var conflict = "while the second reads the same local";
     profile_reject(compiler, "import tower; fn put(d:i32*,s:i32*):void {*d=*s;} fn use(n:i32):i32 {var a=&n;var b=a;put(b,a);return n;} print(use(21));", conflict);

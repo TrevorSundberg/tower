@@ -2275,7 +2275,11 @@ in the owner suite. `open` has no credited equivalent.
   for Auto, 10 points and Auto again. Compare the host unit and value
   independently of the node's stored fields. The four assertions reject
   a wrong initial unit, the width in place of the basis, a changed
-  point count and a wrong unit after reset.
+  point count and a wrong unit after reset. Also check the public
+  getters for signed basis values, gaps and width after a rejected
+  write. After laying out Start margins, borders and padding in both
+  directions, read all nine authored edges on each property. A
+  computed fallback must leave the authored longhand unset.
 - [x] Compare [JS style copies](../scaffolding/tests/flexbox/node_style.tower)
   after assigning a fractional basis. Four copies verify the sign of
   a subsequent zero and whether the destination needs layout. Copy
@@ -3022,8 +3026,20 @@ in the owner suite. `open` has no credited equivalent.
   the same grid stays at 24 points. Between distinct grids or ahead
   of the repeated grid it grows from 50 to 60. Each x64 mode
   compares 16,544 histories, 132,352 layouts, 161,936 measurements
-  and 1,706,560 node observations. Distributed gaps, deeper shared
-  branches and automatic margins still need broader checks.
+  and 1,706,560 node observations.
+- [x] Run `callback_columns --lines` with six line alignments, both
+  directions, reversed wrapping, fractional gaps and repeated boxes.
+  A label can read its sibling before the lines are redistributed.
+  In case 546 that sibling is at 90 points, so the label and grid
+  finish at 29 points. Each x64 mode checks 12,288 histories, 98,304
+  layouts, 158,848 measurements and 1,421,824 node observations.
+- [x] Run `callback_columns --margins` with automatic start, end
+  or both margins on the grid or its sibling. A 40-point grid with
+  one automatic margin and a one-point end margin stretches to 41
+  when its two slots straddle a line break. A skipped sibling with
+  an automatic start margin retains zero width. Each x64 mode checks
+  99,264 histories, 794,112 layouts, 957,856 measurements and
+  10,184,320 node observations.
 - [x] Check [grid overflow on resize](../scaffolding/tests/flexbox/grid_test.tower).
   An automatic row height, a tight height of 18, then the original
   automatic height make the parent and grid overflow flags change from
@@ -3033,9 +3049,15 @@ in the owner suite. `open` has no credited equivalent.
   with measured leaves. In each mode, 14,400 histories covered 86,400
   writes. All 43,200 equal writes stayed silent, including 29,280
   targeting shared nodes or roots with shared children.
+- [x] Compare [writes inside a clone callback](../scaffolding/tests/flexbox/shared_writes.tower)
+  on a measured leaf four edges below two shallow copies. A changed
+  width dirties the original ownership chain. A copy taken just
+  before that write retains 17 points while the original and the
+  later copy reach 31. Each x64 mode checks 256 histories, 2,048
+  layouts, 40,576 node observations and 896 silent equal writes.
 - [ ] Extend baseline readers to more deeply nested lines. Check
-  reentrant edits during cloning and equal writes on deeper shared
-  branches. Proving the absence of external readers and discovering
+  child-list changes and nested layouts during cloning. Proving
+  the absence of external readers and discovering
   unreachable groups automatically remain outside the group operation.
 - [ ] Extend generated work to arbitrary edits, invalid inputs and
   extreme layout dimensions. Verify dirty propagation and
@@ -3872,7 +3894,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -3891,6 +3913,14 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
+  clang++-19 -fuse-ld=lld "${flags[@]}" "$out"/{shared_writes,precision-host}.o "$lib" -o "$out/shared_writes-$mode" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/shared_writes-$mode" || exit 1
+  for control in wrong late; do
+    rc=0
+    log="$out/shared-writes-$control-$mode.log"
+    FLEXBOX_FUSED_SIZES=$mode "$out/shared_writes-$mode" "--$control" > "$log" || rc=$?
+    test "$rc" = 1 && grep -q '^DIFF shared ' "$log" && grep -q 'retained=0 failed=1$' "$log" || exit 1
+  done
   for name in occurrences callback_rows callback_columns baseline_edits; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
     FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" || exit 1
@@ -3898,10 +3928,13 @@ for mode in 0 1; do
     FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --wrong > "$out/$name-negative-$mode.log" || rc=$?
     test "$rc" = 1 || exit 1
     if [ "$name" = callback_columns ]; then
-      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --repeat || exit 1
-      rc=0
-      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --repeat --wrong > "$out/$name-repeat-negative-$mode.log" || rc=$?
-      test "$rc" = 1 && grep -Fxq 'TOTAL errors before=0 during=0 after=0 fields offers=1 widths=0' "$out/$name-repeat-negative-$mode.log" || exit 1
+      for variant in repeat lines margins; do
+        FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "--$variant" || exit 1
+        rc=0
+        log="$out/$name-$variant-negative-$mode.log"
+        FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "--$variant" --wrong > "$log" || rc=$?
+        test "$rc" = 1 && grep -Fxq 'TOTAL errors before=0 during=0 after=0 fields offers=1 widths=0' "$log" || exit 1
+      done
       grep -Fxq 'TOTAL errors before=0 during=0 after=0 fields offers=1 widths=0' "$out/$name-negative-$mode.log" || exit 1
     else
       grep -Eq '^(TEST|TOTAL) .*errors=1( |$)' "$out/$name-negative-$mode.log" || exit 1

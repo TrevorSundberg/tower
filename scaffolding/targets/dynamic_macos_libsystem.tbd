@@ -9,12 +9,14 @@ current-version: 1
 compatibility-version: 1
 exports:
   - targets: [ arm64-macos ]
-    symbols: [ __NSGetEnviron, __NSGetExecutablePath, ___cxa_atexit, ___error, _abort, _access, _bzero, _chmod,
+    symbols: [ __NSGetEnviron, __NSGetExecutablePath, ___cxa_atexit, ___error, __dyld_get_image_name,
+               __dyld_image_count, _abort, _access, _bzero, _chmod,
                _clock_gettime, _close, _closedir, _dispatch_once_f, _dispatch_release, _dispatch_semaphore_create,
                _dispatch_semaphore_signal, _dispatch_semaphore_wait, _dlerror, _dlopen, _dlsym, _fclose, _fdopen, _feof,
-               _ferror, _fflush, _fileno, _fopen, _fread, _free, _fseeko, _fstat, _ftello, _fwrite, _getcwd, _getenv,
+               _ferror, _fflush, _fileno, _flock, _fopen, _fread, _free, _fseeko, _fstat, _ftello, _fwrite, _getcwd, _getenv,
                _kevent, _kqueue, _malloc, _memcmp, _memcpy, _memmove, _memset, _mkdtemp, _mkstemp, _mmap, _munmap, _open,
-               _opendir, _os_unfair_lock_lock, _os_unfair_lock_unlock, _posix_spawn, _pthread_create, _pthread_join,
+               _opendir, _os_unfair_lock_lock, _os_unfair_lock_unlock, _posix_spawn, _posix_spawn_file_actions_adddup2,
+               _posix_spawn_file_actions_destroy, _posix_spawn_file_actions_init, _pthread_create, _pthread_join,
                _pthread_self, _putchar, _puts, _read, _readdir, _readlink, _realloc, _realpath, _rename, _rmdir, _stat,
                _strcmp, _strerror, _strlen, _strncmp, _sysctlbyname, _unlink, _usleep, _waitpid, _write ]
 ...

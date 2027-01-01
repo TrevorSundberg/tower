@@ -1,0 +1,25 @@
+import tower;
+
+struct Game {
+    name_length: i32;
+    score: i32;
+}
+
+fn award_point(game: Game*): void {
+    game.score += 1;
+}
+
+fn play(): void {
+    var game: Game = {name_length: 4, score: 7};
+    var length = &game.name_length;
+
+    // The helper can update the score while we keep the name length.
+    award_point(&game);
+    print(*length);
+    print(game.score);
+}
+
+// The Playground runs ordinary Tower. With --profile stronghold,
+// change the helper to increment name_length to see a conflict.
+// Borrow the field after the call to read its new value instead.
+play();

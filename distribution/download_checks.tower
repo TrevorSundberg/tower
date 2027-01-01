@@ -215,8 +215,11 @@ fn programs(): void {
     if !native() {
         refuses("example/dynamic.tower -o 'hello world{exe}'",
             "tower: The portable compiler cannot reload example{/}answer.tower. Use the Playground or the native compiler for import dynamic.");
-        unchanged("hello world{exe}", previous);
+    } else {
+        refuses("example/dynamic.tower --target mac -o 'hello world{exe}'",
+            "Dynamic imports require the Linux x64, Linux arm64, Windows x64 or macOS arm64 target: x86_64-apple-macos11");
     }
+    unchanged("hello world{exe}", previous);
     prints("'./hello world{exe}'", "42\n");
     program_print("Compiled and ran a program of two files, and kept it after a mistake");
 
@@ -237,6 +240,19 @@ fn programs(): void {
     compiles("checks/windows.tower --target windows -o event.exe");
     if own.host == "windows" { prints("./event.exe", "42\n"); }
     program_print("Programs that start others work here and link for Windows and macOS");
+
+    if native() && own.host != "mac" {
+        // Only a reload can return 43. The program was compiled with the answer 42.
+        assert(directory_create("live") == 0, "makes a folder for a program and its modules");
+        compiles("example/dynamic.tower -o live/program{exe}");
+        unchanged("live/answer.tower", text_of("example/answer.tower"));
+        write_file("live/answer.tower", "import tower; fn answer(): i32 { return 43; }\n");
+        assert(own.environment.change("TOWER_DYNAMIC=quiet"), "memory");
+        assert(own.environment.change("TOWER_DYNAMIC_WATCH=poll"), "memory");
+        assert(own.environment.change("TOWER_DYNAMIC_TIER=fast"), "memory");
+        prints("./live/program{exe}", "43\n");
+        program_print("A program recompiled its installed module before the first call");
+    }
 }
 
 fn browser(): void {
