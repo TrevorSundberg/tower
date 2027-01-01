@@ -200,8 +200,9 @@ repository root with the `hello.tower` example above. Use a fresh output directo
 The native compiler accepts the same short target names as the download.
 `linux`, `windows` and `mac` select x64. Use `linux-arm` or `mac-arm` for
 Arm64, `wasm` for the playground host and `wasip1` for WASI Preview 1.
-The last command writes a Windows object without linking it. A program that
-calls functions of the other system can require a target SDK.
+The last command writes a Windows object without linking it. The compiler has
+the names of the functions of Windows, macOS and glibc. Functions of other
+libraries need these libraries with `--link`.
 
 The native compiler also accepts explicit LLVM triples and passes them
 through unchanged. On a matching GNU/Linux host, a short name keeps the

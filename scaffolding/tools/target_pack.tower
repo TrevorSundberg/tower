@@ -16,7 +16,7 @@ extern fn rename(source: u8*, destination: u8*): i32;
 extern fn strcmp(left: u8*, right: u8*): i32;
 
 var TargetPackFileBytes: usize = 67108864;
-var TargetPackDefinitionBytes: usize = 65536;
+var TargetPackDefinitionBytes: usize = 262144;
 struct TargetPack {
     resources: u8*; descriptions: u8*; clang: u8*; compiler: u8*; output: u8*;
     stage: ByteBuffer; products: vector(ByteBuffer); failure_status: i32;

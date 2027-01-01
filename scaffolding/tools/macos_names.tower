@@ -1,0 +1,122 @@
+import tower;
+import .backend.macho_tbd;
+import .backend.wasm_bytes;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.file_tree;
+import .library.program;
+import .library.stable_sort;
+import .library.text_builder;
+import .library.vector;
+
+// macos-names SDK.tbd NAMES.tbd writes down what macOS offers to every program, for links on
+// computers without Apple's SDK. SDK.tbd has a part for each library behind libSystem. Ours is the
+// one that comes with Zig, see check/downloads.tower, and has made targets/libSystem.tbd.
+
+// No header of the SDK has a function of these.
+var PrivateLibraries: u8* = "libcorecrypto libkeymgr libquarantine libsystem_collections libsystem_configuration libsystem_containermanager libsystem_darwin libsystem_darwindirectory libsystem_eligibility libsystem_featureflags libsystem_networkextension libsystem_sanitizers libsystem_secinit libsystem_symptoms";
+
+// Its processors are a sum of these.
+var NameX64: u32 = 1;
+var NameArm64: u32 = 2;
+struct SystemName { name: ByteSpan; processors: u32; }
+fn SystemName_compare(left: SystemName, right: SystemName): i32 {
+    return bytes_compare(left.name.data, left.name.length, right.name.data, right.name.length);
+}
+
+fn tbd_text(part: WasmBytes): ByteSpan { return {data: part.data, length: part.length}; }
+fn private_library(path: ByteSpan): bool {
+    var libraries = span_split(PrivateLibraries, " ");
+    foreach (var &library in &libraries) {
+        var file: TextBuilder = default; defer file.dispose();
+        if span_ends_with(path, file.text("/").text(*library).text(".dylib").span()) { return true; }
+    }
+    return false;
+}
+// A name with this end is the newer form of a function for x64, whose structs have larger numbers of files.
+var NewerForm: u8* = "$INODE64";
+
+fn system_names_read(text: ByteSpan, names: vector(SystemName)*): bool {
+    var reader: MachoTbdReader = {bytes: {data: text.data, length: text.length}, ..default};
+    var exporting = false; var hidden = false; var processors: u32 = 0;
+    loop {
+        var key = tbd_text(macho_tbd_token(&reader));
+        if key.length == 0 { return !reader.failed; }
+        if span_equal(key, "---") { exporting = false; hidden = false; continue; }
+        if span_equal(key, "!tapi-tbd") || span_equal(key, "...") || span_equal(key, "-") { continue; }
+        if !wasm_bytes_text(macho_tbd_token(&reader), ":") { return false; }
+        var value = tbd_text(macho_tbd_token(&reader));
+        if span_equal(value, "-") { exporting = span_equal(key, "exports") || span_equal(key, "reexports"); continue; }
+        if span_equal(key, "install-name") { hidden = private_library(value); }
+        if !span_equal(value, "[") { continue; }
+        var targets = span_equal(key, "targets"); var symbols = span_equal(key, "symbols") || span_equal(key, "weak-symbols");
+        if targets { processors = 0; }
+        loop {
+            var item = tbd_text(macho_tbd_token(&reader));
+            if item.length == 0 { return false; }
+            if span_equal(item, "]") { break; }
+            if span_equal(item, ",") { continue; }
+            if targets { processors |= span_equal(item, "x86_64-macos") ? NameX64 : span_equal(item, "arm64-macos") ? NameArm64 : 0; }
+            // Without its one underscore in front a name belongs to the linker.
+            var wanted = symbols && exporting && !hidden && processors != 0 && (item.data[0] == b'_' || span_equal(item, "dyld_stub_binder"));
+            if wanted && (!span_contains(item, "$") || span_ends_with(item, NewerForm)) && !vector_push(names, {name: item, processors: processors}) { return false; }
+        }
+    }
+}
+
+// Once each, in order. Without the older form there is no program for x64 with the wrong structs.
+fn system_names_sort(names: vector(SystemName)*): bool {
+    var scratch = alloc(SystemName, names.length); defer free(scratch);
+    if scratch == null { return false; }
+    stable_sort(names.data, scratch, names.length);
+    var count: usize = 0;
+    foreach (var &name in names) {
+        var last = count == 0 ? null : &names.data[count - 1];
+        if last != null && span_equal(last.name, name.name) { last.processors |= name.processors; continue; }
+        if last != null && span_ends_with(name.name, NewerForm) && span_equal(last.name, span_slice(name.name, 0, name.name.length - text_length(NewerForm))) {
+            last.processors &= ~name.processors;
+        }
+        names.data[count++] = *name;
+    }
+    names.length = count;
+    return true;
+}
+
+var NameLineLength: usize = 120;
+fn system_names_block(names: vector(SystemName)*, processors: u32, targets: u8*, out: TextBuilder*): void {
+    out.text("  - targets: [ ").text(targets).text(" ]\n    symbols: [");
+    var width: usize = NameLineLength; var first = true;
+    foreach (var &name in names) {
+        if name.processors != processors { continue; }
+        var quote = span_contains(name.name, "$") ? "'" : "";
+        if !first { out.text(","); }
+        if width + name.name.length >= NameLineLength { out.text("\n     "); width = 5; }
+        out.text(" ").text(quote).text(name.name).text(quote);
+        width += name.name.length + 4; first = false;
+    }
+    out.text(" ]\n");
+}
+
+fn macos_names(): i32 {
+    var source: ByteBuffer = default; var output: ByteBuffer = default; var file: ByteBuffer = default;
+    var names: vector(SystemName) = default; var out: TextBuilder = default;
+    defer { bytes_dispose(&source); bytes_dispose(&output); bytes_dispose(&file); vector_dispose(&names); out.dispose(); }
+    if !program_argument(0, &source) || !program_argument(1, &output) { program_print("Usage: macos-names SDK.tbd NAMES.tbd"); return 2; }
+    var failed = file_read_all(source.data, maxof(usize) - 1, &file);
+    if failed != 0 { program_print(source.data); program_print(file_error_text(failed)); return 1; }
+    if !system_names_read({data: file.data, length: file.length}, &names) || !system_names_sort(&names) || names.length == 0 {
+        program_print(source.data); program_print("is no list of libraries that this program knows"); return 1;
+    }
+    out.text("--- !tapi-tbd\n# Made by tools/macos_names.tower. Names of functions and data, for links without Apple's SDK.\n");
+    out.text("tbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\n");
+    out.text("current-version: 1\ncompatibility-version: 1\nexports:\n");
+    system_names_block(&names, NameX64 | NameArm64, "x86_64-macos, arm64-macos", &out);
+    system_names_block(&names, NameX64, "x86_64-macos", &out);
+    system_names_block(&names, NameArm64, "arm64-macos", &out);
+    out.text("...\n");
+    if !out.ok() || file_write_atomic(output.data, out.span().data, out.span().length) != 0 { program_print("Cannot write the names"); return 1; }
+    return 0;
+}
+program_exit(macos_names());

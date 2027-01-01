@@ -161,6 +161,10 @@ resources of its own (`.rsrc`) replaces the manifest. `/manifest:no` leaves it o
 For `x86_64-apple-macos11` and `arm64-apple-macos11` it links Mach-O objects that define `_main`.
 The program loads libSystem and the libraries whose `.tbd` files are among the inputs, and finds the
 names that it needs when it starts. No SDK is read. A `.tbd` file needs only an `install-name`.
+The compiler has all public names of libSystem, C's library included, in `share/tower/targets/libSystem.tbd`.
+[macos_names.tower](../scaffolding/tools/macos_names.tower) makes this list. On Intel Macs `stat`, `opendir`
+and others of that kind have a second form for large file numbers, and the list has only that one. A program
+writes its name in backquotes: ``extern fn `stat$INODE64`(path: u8*, data: void*): i32;``.
 
 The [check](../scaffolding/check/build.tower) links all of its Windows programs like that, the compiler
 included. `scaffolding/tools/link_windows.tower` is the linker as a program of its own, and

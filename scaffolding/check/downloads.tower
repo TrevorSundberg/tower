@@ -23,6 +23,7 @@ import steps;
 //                         SPIRV-Cross is also there as a C library, in bin or lib
 //     {spirv-grammar}     Khronos' lists of what SPIR-V has: core.json and glsl.json, both from
 //                         the version {spirv-headers} of its project SPIRV-Headers
+//     {macos-libraries}   libSystem.tbd, what the libraries of macOS offer to programs
 //     {asmjit}            asmjit's lists of the processors' instructions: isa_x86.json and
 //                         isa_aarch64.json
 //     {vulkan-layers}     Vulkan's validation layer, for VK_LAYER_PATH
@@ -113,6 +114,7 @@ fn tools(check: Check*): void {
     chromium(check);
     spirv(check);
     spirv_grammar(check);
+    macos_libraries(check);
     instruction_lists(check);
     vulkan_layers(check);
     wasi(check);
@@ -574,6 +576,12 @@ fn spirv_grammar(check: Check*): void {
         {"{khronos}/extinst.glsl.std.450.grammar.json", "5d72e48247569f9b77a17a849db624350abc9d26f7f72b153bbcf15c37238239", "=glsl.json"}
     };
     download(check, "spirv-grammar", &files[0], countof(files));
+}
+
+// Zig made this list from Apple's SDK, for its own links on other systems.
+fn macos_libraries(check: Check*): void {
+    var files: Archive[1] = {{"https://raw.githubusercontent.com/ziglang/zig/0.14.1/lib/libc/darwin/libSystem.tbd", "cdb2217019505764ef1c0ede11f4702e5cbc8900aae7759bd08aed08ba5e6b33", "=libSystem.tbd"}};
+    download(check, "macos-libraries", &files[0], countof(files));
 }
 
 // asmjit has no releases. This is its state of 30 December 2026, as in upstream/projects.tower.

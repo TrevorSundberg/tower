@@ -1,6 +1,6 @@
 import tower;
 
-// Functions from both parts of C's library for Linux: libc.so.6 and libm.so.6.
+// Functions from both parts of C's library for Linux, libc.so.6 and libm.so.6. macOS has one library.
 extern fn getpid(): i32;
 extern fn hypot(x: f64, y: f64): f64;
 
