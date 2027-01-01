@@ -82,13 +82,14 @@ if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND policy_triple MATCHES "^
       endforeach()
     endforeach()
   endfunction()
-  # Both owners discover five budget tests. The constructor also discovers eight graph tests.
-  tower_work_fault_selections(work_constructor_faults "15 tests" "2 tests")
+  # Both owners discover five budget tests. The constructor also discovers nine graph tests.
+  tower_work_fault_selections(work_constructor_faults "16 tests" "2 tests")
   tower_work_fault_selections(work_buffer_faults "6 tests" "1 test")
   tower_work_fault_selections(work_budget_allocation "6 tests" "1 test")
-  # Separate guests bind the lifecycle callback to their own fixture.
-  tower_work_fault_selections(entity_component_faults "12 tests" "7 tests")
-  tower_work_fault_selections(entity_stage_result_faults "9 tests" "4 tests")
+  # Separate guests bind the lifecycle callback to their own fixture. Their owners also reach the tests of
+  # the libraries that read and write JSON.
+  tower_work_fault_selections(entity_component_faults "67 tests" "7 tests")
+  tower_work_fault_selections(entity_stage_result_faults "64 tests" "4 tests")
 endif()
 
 include("${CMAKE_CURRENT_LIST_DIR}/TowerMutationResultTests.cmake")
@@ -139,8 +140,8 @@ function(tower_lr_work_policy_test)
     target_link_options(tower-lr-row-services PRIVATE "LINKER:-z,defs")
     get_property(row_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     add_dependencies(tower-lr-work-tests tower-lr-row-services tower-guest-native-test tower-selected-test-count)
-    # These three owners also run five budget tests and two Temporal region tests.
-    tower_native_test_selections(dependency-permutations compiler_dependency_permutations "8 tests" "1 test"
+    # These three owners also run five budget tests and two Temporal region tests, and the first one a test of the clock.
+    tower_native_test_selections(dependency-permutations compiler_dependency_permutations "9 tests" "1 test"
       --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
     foreach(unit IN ITEMS alias_type_query_checks module_loop_query_checks)
@@ -182,7 +183,7 @@ function(tower_lr_work_policy_test)
   if(TARGET tower-response-services)
     get_property(query_guest GLOBAL PROPERTY TOWER_GUEST_native-test_OBJECT)
     add_dependencies(tower-lr-work-tests tower-response-services tower-guest-native-test tower-selected-test-count)
-    tower_native_test_selections(input-query interpreter_call_query "9 tests" "4 tests"
+    tower_native_test_selections(input-query interpreter_call_query "11 tests" "4 tests"
       --test-native-runtime "${query_guest}" --link "$<TARGET_FILE:tower-response-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-response-services>")
   endif()
@@ -250,7 +251,7 @@ function(tower_lr_work_policy_test)
       foreach(target IN ITEMS tower-completion-alias-tests tower-generic-inspection-types-tests)
         add_dependencies("${target}" tower-lr-row-services tower-selected-test-count tower-guest-native-test)
       endforeach()
-      # The owners also discover five budget, eight graph, two temporal region and two stack tests.
+      # The owners also discover five budget, nine graph, two temporal region and two stack tests.
       tower_inspection_selections(completion-alias completion_alias_checks 22 "4 tests")
       tower_inspection_selections(generic-inspection-types generic_inspection_types_checks 22 "4 tests")
     endif()
@@ -299,8 +300,8 @@ function(tower_lr_work_policy_test)
         list(LENGTH ${family}_modes cases)
         foreach(selection IN ITEMS owner direct)
           set(path "${entry}_checks.tower")
-          # The semantic context reaches work_budget (5), work_graph (8), stack (2) and temporal_region (2).
-          math(EXPR count "${cases} + 5 + 8 + 2 + 2")
+          # The semantic context reaches work_budget (5), work_graph (9), stack (2) and temporal_region (2).
+          math(EXPR count "${cases} + 5 + 9 + 2 + 2")
           if(selection STREQUAL "direct")
             set(path "${entry}_checks_test.tower")
             set(count "${cases}")
@@ -341,8 +342,8 @@ function(tower_lr_work_policy_test)
         else()
           set(trials 20)
         endif()
-        # Owner discovery adds five budget, eight graph, two stack and two Temporal region tests.
-        math(EXPR owner_tests "${trials} + 17")
+        # Owner discovery adds five budget, nine graph, two stack and two Temporal region tests.
+        math(EXPR owner_tests "${trials} + 18")
         tower_native_test_selections(${name} semantic_${suite}_checks "${owner_tests} tests" "${trials} tests"
           --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
           --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
@@ -377,7 +378,7 @@ function(tower_lr_work_policy_test)
       endforeach()
       if(suite STREQUAL "source_proof" AND TARGET tower-semantic-admission-services)
         add_dependencies(tower-${name}-tests tower-semantic-admission-services tower-selected-test-count tower-guest-native-test)
-        tower_native_test_selections(${name} semantic_source_proof_admission_checks "23 tests" "6 tests"
+        tower_native_test_selections(${name} semantic_source_proof_admission_checks "24 tests" "6 tests"
           --test-native-runtime "${admission_guest}" --link "$<TARGET_FILE:tower-semantic-admission-services>"
           --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-semantic-admission-services>")
       endif()
@@ -400,7 +401,7 @@ function(tower_lr_work_policy_test)
           --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
           --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
       endfunction()
-      tower_semantic_test_selections(semantic-pool-budget semantic_pool_budget_checks 23 4)
+      tower_semantic_test_selections(semantic-pool-budget semantic_pool_budget_checks 24 4)
     endif()
 
     tower_runtime_object(semantic-query-failure-checks
@@ -415,7 +416,7 @@ function(tower_lr_work_policy_test)
     endforeach()
 
     if(TARGET tower-lr-row-services)
-      tower_semantic_test_selections(semantic-query-failure semantic_query_failure_checks 22 3)
+      tower_semantic_test_selections(semantic-query-failure semantic_query_failure_checks 23 3)
     endif()
 
     # This entry owns wrapper initialization and the real compiler providers.
@@ -443,8 +444,8 @@ function(tower_lr_work_policy_test)
         --test-native-runtime "${row_guest}" --link "$<TARGET_FILE:tower-lr-row-services>"
         --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-lr-row-services>")
       add_dependencies(tower-semantic-dispatch-tests tower-lr-row-services tower-selected-test-count tower-guest-native-test)
-      # Owner discovery also reaches 17 library tests.
-      tower_native_test_selections(semantic-dispatch semantic_dispatch_checks "22 tests" "5 tests"
+      # Owner discovery also reaches 18 library tests.
+      tower_native_test_selections(semantic-dispatch semantic_dispatch_checks "23 tests" "5 tests"
         ${semantic_selection_args} --link "${work-dispatch-transport_OBJECT}" --link "${host_work_dispatch_OBJECT}")
     endif()
 

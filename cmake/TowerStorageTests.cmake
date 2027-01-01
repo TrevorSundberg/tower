@@ -46,7 +46,7 @@ function(tower_storage_tests)
     tower_native_test_selections(generic-clone-fixture generic_clone_fixture "2 tests" "1 test"
       --test-native-runtime "${guest}" --link "$<TARGET_FILE:tower-storage-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-storage-services>")
-    tower_native_test_selections(generic-result-storage generic_result_storage "20 tests" "1 test"
+    tower_native_test_selections(generic-result-storage generic_result_storage "21 tests" "1 test"
       --test-native-runtime "${guest}" --link "$<TARGET_FILE:tower-storage-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-storage-services>")
     if(TOWER_BACKEND_TESTS AND TARGET tower-backend-native)
@@ -110,8 +110,9 @@ function(tower_storage_tests)
     set_tests_properties(tower-overflow-native-wrong PROPERTIES WILL_FAIL TRUE)
     if(NOT CMAKE_CROSSCOMPILING AND NOT TOWER_SANITIZER AND triple MATCHES "^x86_64-.*linux.*gnu")
       add_dependencies(tower-overflow-native-tests tower-selected-test-count tower-guest-native-test)
-      # Owner discovery includes the budget, clone and body-copy declarations.
-      tower_native_test_selections(overflow-native backend_overflow_native "9 tests" "2 tests"
+      # Owner discovery includes the budget, clone and body-copy declarations, and those of the libraries
+      # that read and write JSON.
+      tower_native_test_selections(overflow-native backend_overflow_native "65 tests" "2 tests"
         --test-native-runtime "${guest}" --link "$<TARGET_FILE:tower-overflow-native-services>"
         --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-overflow-native-services>")
       foreach(selection IN ITEMS owner direct)

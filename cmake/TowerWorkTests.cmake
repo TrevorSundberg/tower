@@ -212,7 +212,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_native_test_selections(work-pool work_pool_fixture "8 tests" "3 tests"
       ${work_guest_args} --link "${work_allocator}" --link "${host_work_linux_OBJECT}"
       --link "${host_work_dispatch_OBJECT}" --link "-Wl,--export-dynamic-symbol=work_thread_entry")
-    tower_native_test_selections(work-order work_order "14 tests" "1 test"
+    tower_native_test_selections(work-order work_order "15 tests" "1 test"
       ${work_guest_args} --link "${work_allocator}")
     tower_work_native_selections(entity-component-layout entity_component_layout "9 tests" "4 tests" ${work_guest_args})
     # The component-budget owner also selects the five work-budget declarations.
@@ -222,7 +222,7 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_work_native_selections(work-arena work_arena "7 tests" "2 tests" ${work_guest_args})
     tower_work_native_selections(work-arena-linkage work_arena_linkage "6 tests" "1 test"
       ${work_guest_args} --link "${work-arena-link-provider_OBJECT}")
-    tower_work_native_selections(entity-stage-concurrent entity_stage_concurrent_fixture "15 tests" "2 tests"
+    tower_work_native_selections(entity-stage-concurrent entity_stage_concurrent_fixture "16 tests" "2 tests"
       ${work_guest_args} ${work_transport} --link "-Wl,--export-dynamic-symbol=work_thread_entry")
     tower_work_native_selections(entity-stage-reentrant entity_stage_reentrant_fixture "6 tests" "1 test" ${work_guest_args})
     tower_work_native_selections(entity-stage-result entity_stage_result_fixture "11 tests" "6 tests" ${work_guest_args})
@@ -233,17 +233,17 @@ if(TOWER_WORK_TESTS AND TOWER_NATIVE AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     tower_work_native_selections(work-buffer work_buffer "8 tests" "3 tests" ${work_guest_args})
     tower_work_native_selections(work-signal-observe work_signal_observe "7 tests" "2 tests"
       ${work_guest_args} ${work_transport} --link "-Wl,--export-dynamic-symbol=work_thread_entry" --link "-Wl,--export-dynamic-symbol=signal_observer_entry")
-    # Ready owner discovery includes eight graph and five budget declarations.
-    tower_work_native_selections(work-ready work_ready "18 tests" "5 tests" ${work_guest_args})
+    # Ready owner discovery includes nine graph and five budget declarations.
+    tower_work_native_selections(work-ready work_ready "19 tests" "5 tests" ${work_guest_args})
     tower_work_native_selections(work-kernel-admission work_kernel_admission_fixture "6 tests" "1 test"
       ${work_guest_args} ${work_transport} --link "${host_work_barrier_linux_OBJECT}" --link "-Wl,--export-dynamic-symbol=work_thread_entry"
       --link "-Wl,--export-dynamic-symbol=admission_named_entry")
-    tower_work_native_selections(work-constructor-budget work_constructor_budget_fixture "15 tests" "2 tests" ${work_guest_args})
+    tower_work_native_selections(work-constructor-budget work_constructor_budget_fixture "16 tests" "2 tests" ${work_guest_args})
     # Separate native guests each export their own default pool callback.
     tower_work_native_selections(work-budget-shared work_budget_shared_fixture "8 tests" "3 tests"
       ${work_guest_args} ${work_transport})
     tower_work_native_selections(work-buffer-shared work_buffer_shared_fixture "8 tests" "3 tests" ${work_guest_args} ${work_transport})
-    tower_work_native_selections(work-schedule-budget work_schedule_budget_fixture "19 tests" "6 tests" ${work_guest_args} ${work_transport})
+    tower_work_native_selections(work-schedule-budget work_schedule_budget_fixture "20 tests" "6 tests" ${work_guest_args} ${work_transport})
     # The attachment owner also discovers the five work-budget tests.
     tower_work_native_selections(entity-attach-leases entity_attach_leases "7 tests" "2 tests" ${work_guest_args})
     set(affinity_oracle "${CMAKE_CURRENT_BINARY_DIR}/work_linux_affinity_faults.stdout")
@@ -311,10 +311,10 @@ if(TARGET tower)
     foreach(entry IN ITEMS owner direct)
       if(entry STREQUAL "owner")
         set(fixture work_graph)
-        set(count 13) # Eight graph tests plus five budget tests.
+        set(count 14) # Nine graph tests plus five budget tests.
       else()
         set(fixture work_graph_test)
-        set(count 8)
+        set(count 9)
       endif()
       set(input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/library/${fixture}.tower")
       add_test(NAME tower-work-resume-${entry}-${workers}
