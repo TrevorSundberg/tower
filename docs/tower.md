@@ -1884,6 +1884,35 @@ An integer with the same bits does not by itself make a child available for
 run-time queries. Declared syntax fields retain their existing layout rules.
 Pointers still require typed pointer fields for relocation.
 
+A fixed array of `u8` also preserves a whole handle when a function returns
+its containing struct by value. This example prints 98, the first byte of
+`berry`. The child is selected only during compilation.
+
+```tower
+import tower;
+parse Label = '{' $word:Identifier '}';
+struct Slot { item: syntax(); }
+struct Packet { bytes: u8[sizeof(Slot)]; }
+
+fn pack(label: syntax(Label)): Packet {
+    var slot: Slot = { item: label.word };
+    var packet: Packet;
+    copy(&packet.bytes[0], bits(u8*, &slot), sizeof(Slot));
+    return packet;
+}
+
+var saved = comptime(pack(syntax(Label, {berry})));
+var slot: Slot;
+copy(bits(u8*, &slot), &saved.bytes[0], sizeof(Slot));
+print(syntax_info(slot.item).text[0]);
+```
+
+Staging just the array with
+`comptime(pack(syntax(Label, {berry})).bytes)` preserves the same child.
+The handle must fit inside one array. Two adjacent fields cannot each
+carry half of it. Passing the result into another stage or reading it
+in a `defer` block keeps the original capture and source location.
+
 A library built from Tower source can keep this storage in its object
 file. For example, use the `Node` and `graph` definitions above and put
 the stage inside the exported function.

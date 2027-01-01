@@ -20,6 +20,8 @@ import syntax_reflection;
 import checked_reflection;
 import interpreter_context_types;
 import semantic_evaluation_storage;
+import semantic_evaluation_types;
+import semantic_evaluation;
 import semantic_check_builtins;
 import .library.work_budget_types;
 import semantic_expression_lowering;
@@ -1486,7 +1488,37 @@ fn sem_syntax_materialized_children(c: SemanticContext*, root: CapturedSyntax*, 
     }
 }
 
+// An aggregate initializer lowers to individual stores. Only a live set of
+// all eight marked leaves (including deferred clones) publishes its handle.
+fn sem_syntax_byte_handles(c: SemanticContext*, runtime: vector(u64)*, handles: vector(SyntaxLookupRecord)*): void {
+    var cloned: vector(u64) = default;
+    defer cloned.dispose();
+    foreach (var job in &c.evaluation_jobs) {
+        var result = bits(SemanticEvaluation*, job);
+        if !result.has_syntax_bytes || !result.ready.ready || result.ready.failed { continue; }
+        for (var i = result.aliases.length; i != 0; i--) {
+            var alias = &result.aliases.data[i - 1];
+            if sem_node_set_has(runtime, alias.clone) || sem_node_set_has(&cloned, alias.clone) {
+                if !sem_node_set_add(c, &cloned, alias.original) { return; }
+            }
+        }
+        for (var i: usize = 0 .. result.leaves.length) {
+            var node = result.leaves.data[i].subject;
+            if node == null || sem_evaluation_link(c, node).syntax_byte != IMByteSyntax { continue; }
+            var bytes: u8[sizeof(u64)];
+            var live = true;
+            for (var j: usize = 0 .. sizeof(u64)) {
+                var leaf = result.leaves.data[i + j].subject;
+                if !sem_node_set_has(runtime, leaf) && !sem_node_set_has(&cloned, leaf) { live = false; break; }
+                bytes[j] = convert(u8, sem_get(leaf).bits);
+            }
+            if live { sem_syntax_keep_handle(c, handles, sem_staged_bits(&bytes[0], null, sizeof(u64))); }
+        }
+    }
+}
+
 fn sem_syntax_materialized_handles(c: SemanticContext*, kind: void*, runtime: vector(u64)*, handles: vector(SyntaxLookupRecord)*): void {
+    sem_syntax_byte_handles(c, runtime, handles);
     for (var i: usize = 0; i < entity_query_count(kind) && sem_ok(c); i++) {
         var component = entity_query_at(kind, i);
         var value = bits(FoundationNode*, entity_component_data(component));

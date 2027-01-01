@@ -394,6 +394,33 @@ fn ix_load_bytes(m: IMExecution*, address: u64, size: usize, offset: usize): u64
     return result;
 }
 
+// The loop has already performed the data movement. Restore only complete
+// syntax slots from its independent source snapshot, never adjacent fragments.
+fn ix_transfer_syntax(m: IMExecution*, node: void*, offset: usize): void {
+    if m.context.transfer_kind == null { return; }
+    var transfer = bits(IMByteTransfer*, entity_component_data(entity_component_get(node, m.context.transfer_kind)));
+    if transfer == null { return; }
+    var source = ix_read(m, transfer.source, offset);
+    var destination = ix_read(m, transfer.destination, offset);
+    if !ix_ok(m) { return; }
+    var from = ix_state_bytes(m, source, transfer.length);
+    var to = ix_state_bytes(m, destination, transfer.length);
+    if from == null || to == null { return; }
+    for (var i: usize = 0 .. transfer.length) {
+        if ix_syntax_slot(from + i, transfer.length - i) { ix_mark_syntax(to + i); }
+    }
+}
+
+// Only compiler-produced aggregate initializer leaves carry these marks.
+// Ordinary reads and assignments of the same byte remain scalar operations.
+fn ix_projection_byte(m: IMExecution*, address: u64, node: void*): void {
+    if !ix_ok(m) || node == null || m.context.dependency_kind == null { return; }
+    var link = bits(IMDependency*, entity_component_data(entity_component_get(node, m.context.dependency_kind)));
+    if link == null || link.syntax_byte == 0 { return; }
+    var state = ix_state_bytes(m, address, 1);
+    if state != null { state[0] = link.syntax_byte; }
+}
+
 fn ix_mark_syntax(state: u8*): void {
     for (var i: usize = 0 .. sizeof(u64)) { state[i] = IMByteSyntax + convert(u8, i); }
 }
@@ -1303,7 +1330,9 @@ fn ix_input_storage(m: IMExecution*, n: FoundationNode*, producer: void*, offset
             ix_fail(m, "Compile-time aggregate input contains a non-relocatable pointer", offset);
             return 0;
         }
-        ix_write(m, convert(u64, base + leaf.byte_offset), bits_value, &leaf.type, offset);
+        var address = convert(u64, base + leaf.byte_offset);
+        ix_write(m, address, bits_value, &leaf.type, offset);
+        if leaf.type.scalar == SU8 && leaf.type.pointers == 0 { ix_projection_byte(m, address, leaf.subject); }
         if !ix_ok(m) { return 0; }
     }
     var storage: IMValueStorage = { producer: producer, address: base, bytes: bytes, frame: m.state.frame_count };
@@ -1823,7 +1852,7 @@ fn ix_binary_scalar(m: IMExecution*, op: u32, x: u64, y: u64, mask: u64, signed:
     return convert(u64, result);
 }
 
-fn ix_store(m: IMExecution*, target: void*, value: u64, offset: usize): void {
+fn ix_store(m: IMExecution*, target: void*, value: u64, offset: usize, projection: void*): void {
     if ix_ok(m) == false {
         return;
     }
@@ -1831,6 +1860,7 @@ fn ix_store(m: IMExecution*, target: void*, value: u64, offset: usize): void {
     var n = im_cached_node(m.state, target);
     if ix_ok(m) {
         ix_write(m, at, value, &n.type, offset);
+        if ix_strict(m) && n.type.scalar == SU8 && n.type.pointers == 0 { ix_projection_byte(m, at, projection); }
     }
 }
 
@@ -2788,12 +2818,12 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
             return;
         }
         if n.value != null {
-            ix_store(m, task.node, ix_evaluate(m, n.value, n.start), n.start);
+            ix_store(m, task.node, ix_evaluate(m, n.value, n.start), n.start, null);
         }
         return;
     }
     if n.kind == KAssign {
-        ix_store(m, n.target, ix_evaluate(m, n.value, n.start), n.start);
+        ix_store(m, n.target, ix_evaluate(m, n.value, n.start), n.start, n.value);
         return;
     }
     if n.kind == KFree {
@@ -2877,7 +2907,7 @@ fn ix_statement(m: IMExecution*, task: IMTask*, n: FoundationNode*): void {
                             && opcode_continue_arm(sem_get(decision.node)) != 0 { history.control = at.control; }
                     }
                     ix_schedule(m, at.node, true, at.phase, at.offset);
-                }
+                } else if ix_strict(m) { ix_transfer_syntax(m, at.node, n.start); }
                 break;
             }
         }
@@ -3336,7 +3366,7 @@ fn im_store(m: IMState*, target: void*, value: u64, offset: usize): void {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
-    ix_store(&execution, target, value, offset);
+    ix_store(&execution, target, value, offset, null);
 }
 
 fn im_enter(m: IMState*, node: void*): void {

@@ -11,6 +11,8 @@ import semantic_expressions;
 import semantic_expression_lowering;
 import semantic_lowering_work;
 import semantic_work_ids;
+import interpreter_context_types;
+import .library.work_budget_types;
 import .library.work_graph;
 
 // Source signature metadata stays on the function entity. The executable
@@ -178,6 +180,17 @@ fn sem_aggregate_element(c: SemanticContext*, block: void*, pointer: void*, inde
     return sem_lift_address(c, block, place);
 }
 
+// Keep the same counted loop, including its checked reads, writes and fuel.
+// Only a compiler-generated transfer of an entire byte array carries this fact.
+fn sem_byte_transfer(c: SemanticContext*, node: void*, destination: void*, source: void*, length: usize): void {
+    if !sem_ok(c) || c.evaluation_transfers == null { return; }
+    var error: WorkBudgetError;
+    var component = entity_component_add_result(node, c.evaluation_transfers, &error);
+    if component == null { sem_scratch_error(c, node, error); return; }
+    var transfer = bits(IMByteTransfer*, entity_component_data(component));
+    *transfer = { destination: destination, source: source, length: length };
+}
+
 // Copy field values, not padding or pointed-to storage. The caller supplies an
 // independent source snapshot whenever destination/source might overlap. Array
 // fields use ordinary counted loops rather than expanding one node per element.
@@ -214,6 +227,9 @@ fn sem_aggregate_transfer(c: SemanticContext*, block: void*, destination: void*,
     var body = sem_control_node(c, loop_node, KBlock);
     if body == null { return; }
     sem_get(loop_node).body = body;
+    if record.element.scalar == SU8 && record.element.pointers == 0 && record.element.record == null && record.length >= sizeof(u64) {
+        sem_byte_transfer(c, loop_node, destination, source, record.length);
+    }
     sem_lift_append(c, block, loop_node);
     if !sem_ok(c) { return; }
     var current = sem_control_read(c, body, index);

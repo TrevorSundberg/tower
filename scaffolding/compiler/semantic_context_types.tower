@@ -250,6 +250,7 @@ struct SemanticContext {
     evaluation_results: void*;
     evaluation_ready: void*;
     evaluation_staged: void*;
+    evaluation_transfers: void*;
     evaluation_jobs: vector(void*);
     evaluation_preparations: void*;
     evaluation_clones: void*;

@@ -455,14 +455,6 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
     return leaf;
 }
 
-fn sem_staged_syntax(state: u8*, remaining: usize): bool {
-    if remaining < sizeof(u64) { return false; }
-    for (var i: usize = 1 .. sizeof(u64)) {
-        if state[i] != IMByteSyntax + convert(u8, i) { return false; }
-    }
-    return true;
-}
-
 // The bytes a later stage copies. Uninitialized bytes and stored references
 // are zero, so the copy never describes this evaluator's layout.
 fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: usize): void {
@@ -483,7 +475,7 @@ fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: 
         if state == null { continue; }
         if state[i] == IMByteReference { references++; }
         // Keep only complete identities, even in unaligned byte storage.
-        if state[i] == IMByteSyntax && !entry.source && sem_staged_syntax(state + i, size - i) {
+        if !entry.source && ix_syntax_slot(state + i, size - i) {
             var error = entry.syntax_offsets.push_result(result.invocation.state.budget, i);
             if error != WorkBudgetError.None { sem_type_resource(c, result.subject, error); return; }
         }

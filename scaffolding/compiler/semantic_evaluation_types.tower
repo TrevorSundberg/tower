@@ -60,6 +60,7 @@ struct SemanticEvaluation {
     leaves: vector(IMValueProjection);
     aggregate_type: FoundationType;
     aggregate: bool;
+    has_syntax_bytes: bool; // Complete syntax slots among the u8 leaves.
     // Discovery order from the result's leaves, before invocation disposal.
     storage: vector(SemanticStagedStorage);
     // Whether relocation writes this result's storage from tables, decided

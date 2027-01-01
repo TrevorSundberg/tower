@@ -33,6 +33,7 @@ if !syntax_snapshot_same(syntax_info(field).name, "key") || !syntax_snapshot_sam
     || !syntax_snapshot_same(syntax_info(number).rule, "Number") || syntax_info(number).text[0] != b'1' { failures++; }
 
 struct Slot { item: syntax(); }
+struct Packet { count: u8; bytes: u8[sizeof(Slot)]; }
 
 fn copy_slot(source: u8*): u8* {
     var bytes = alloc(u8, sizeof(Slot) + 1);
@@ -57,10 +58,41 @@ fn save_slots(source: syntax(JsonEntry)): vector(Slot)* {
     return slots;
 }
 
+fn save_packet(source: syntax(JsonEntry)): Packet {
+    var slot: Slot = { item: source.key[0] };
+    var packet: Packet;
+    packet.count = 1;
+    copy(&packet.bytes[0], bits(u8*, &slot), sizeof(Slot));
+    return packet;
+}
+
 fn slot_text(bytes: u8*): u8* {
     var slot: Slot;
     copy(bits(u8*, &slot), bytes, sizeof(Slot));
     return syntax_info(slot.item).text;
+}
+
+// Both exits clone the staged initializer and its syntax property query.
+fn read_on_exit(early: bool, visits: i32*): void {
+    defer {
+        var saved = comptime(save_packet(syntax(JsonEntry, {"deferred": 7})));
+        var slot: Slot;
+        copy(bits(u8*, &slot), &saved.bytes[0], sizeof(Slot));
+        if syntax_snapshot_same(syntax_info(slot.item).text, "\"deferred\"") { *visits += 1; }
+    }
+    if early { return; }
+}
+
+// Preparing this helper after the inner stage finishes clones published bytes.
+fn deliver(out: Packet*): void {
+    var saved = comptime(save_packet(syntax(JsonEntry, {"relay": 9})));
+    *out = saved;
+}
+
+fn relay(): Packet {
+    var result: Packet;
+    deliver(&result);
+    return result;
 }
 
 // A lookup for one child must not supply the answer for another.
@@ -68,7 +100,20 @@ var grown = comptime(save_slots(syntax(JsonEntry, {"grown": 2})));
 var first = comptime(save_slots(syntax(JsonEntry, {"copy": 3})));
 var twice = comptime(copy_slot(bits(u8*, first.data)));
 var packed = comptime(pack_slot(syntax(JsonEntry, {"move": 4})));
+// The projected array starts at offset zero. The whole packet stores it at offset one.
+var projected: u8[sizeof(Slot)] = comptime(save_packet(syntax(JsonEntry, {"array": 5})).bytes);
+var packet = comptime(save_packet(syntax(JsonEntry, {"packet": 6})));
+var nested = comptime(comptime(save_packet(syntax(JsonEntry, {"nested": 8}))));
 if !syntax_snapshot_same(syntax_info(grown.data[0].item).text, "\"grown\"") { failures++; }
 if !syntax_snapshot_same(slot_text(twice + 1), "\"copy\"") { failures++; }
 if !syntax_snapshot_same(slot_text(packed + 1), "\"move\"") { failures++; }
+if !syntax_snapshot_same(slot_text(&projected[0]), "\"array\"") { failures++; }
+if packet.count != 1 || !syntax_snapshot_same(slot_text(&packet.bytes[0]), "\"packet\"") { failures++; }
+if !syntax_snapshot_same(slot_text(&nested.bytes[0]), "\"nested\"") { failures++; }
+var relayed = comptime(relay());
+if !syntax_snapshot_same(slot_text(&relayed.bytes[0]), "\"relay\"") { failures++; }
+var visits: i32 = 0;
+read_on_exit(true, &visits);
+read_on_exit(false, &visits);
+if visits != 2 { failures++; }
 print(failures);

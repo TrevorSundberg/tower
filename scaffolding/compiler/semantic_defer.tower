@@ -4,6 +4,8 @@ import foundation_tags;
 import foundation_types;
 import semantic_context;
 import semantic_control;
+import semantic_aggregates;
+import interpreter_context_types;
 import semantic_evaluation;
 import semantic_statements;
 import semantic_support;
@@ -85,6 +87,15 @@ export fn sem_defer_clone(c: SemanticContext*, parent: void*, original: void*, c
     value.value = sem_defer_clone(c, entity, source.value, clones, to);
     value.target = sem_defer_clone(c, entity, source.target, clones, to);
     value.body = sem_defer_clone(c, entity, source.body, clones, to);
+    if sem_ok(c) && source.kind == KLoop && c.evaluation_transfers != null {
+        var transfer = bits(IMByteTransfer*, entity_component_data(entity_component_get(original, c.evaluation_transfers)));
+        if transfer != null {
+            // Both saved pointer operands are also used in the loop body.
+            var destination = sem_defer_clone(c, entity, transfer.destination, clones, to);
+            var input = sem_defer_clone(c, entity, transfer.source, clones, to);
+            sem_byte_transfer(c, entity, destination, input, transfer.length);
+        }
+    }
     value.otherwise = sem_defer_clone(c, entity, source.otherwise, clones, to);
     foreach(var & item in &source.items) {
         if !sem_push_checked(c, &value.items, sem_defer_clone(c, entity, *item, clones, to)) { return default; }
@@ -117,7 +128,8 @@ fn sem_defer_emit(c: SemanticContext*, block: void*, stop: void*, loops: usize):
         if !sem_ok(c) { return FlowStop; }
         foreach(var & to_item in to) {
             var value = sem_get(*to_item);
-            if value.binding != null {
+            // Syntax properties bind to the capture registry, which has no local declaration.
+            if value.binding != null && value.kind != KSyntaxProperty {
                 var local = sem_find(clones, null, value.binding);
                 if local != null {
                     value.binding = local.value;

@@ -32,6 +32,19 @@ struct IMTypeConstruction {
     failed: bool;
 }
 
+// A rewrite or a fragmented copy breaks the ordered byte marks.
+fn ix_syntax_slot(state: u8*, remaining: usize): bool {
+    if remaining < sizeof(u64) || state[0] != IMByteSyntax { return false; }
+    for (var i: usize = 1 .. sizeof(u64)) {
+        if state[i] != IMByteSyntax + convert(u8, i) { return false; }
+    }
+    return true;
+}
+
+// A generated loop transfers one plain byte array between saved addresses.
+// Its exit restores complete syntax marks after the checked scalar stores.
+struct IMByteTransfer { destination: void*; source: void*; length: usize; }
+
 // Derived projections of an already-published aggregate value. The owning
 // evaluation retains this array; consumers borrow its frozen canonical leaves.
 struct IMValueProjection {
@@ -121,6 +134,7 @@ struct IMContext {
     // in address order. The index maps each copied declaration to its address.
     // Literal states exist once a copy does; string literal bytes are data.
     staged_kind: void*;
+    transfer_kind: void*;
     staged: work_vector(IMStagedCopy);
     staged_index: work_vector(IMEntry);
     literal_states: work_vector(u8);
@@ -151,6 +165,7 @@ struct IMContext {
 struct IMDependency {
     ready: bool;
     failed: bool;
+    syntax_byte: u8; // Position mark on one published u8 projection, zero otherwise.
     subject: void*;
     source: IMDependency*;
 }

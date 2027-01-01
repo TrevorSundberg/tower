@@ -5,6 +5,7 @@ import foundation_tags;
 import foundation_types;
 import semantic_context;
 import semantic_evaluation;
+import semantic_evaluation_storage;
 import semantic_control;
 import semantic_types;
 import semantic_support;
@@ -94,6 +95,31 @@ fn sem_evaluation_aggregate_prepare(c: SemanticContext*, result: SemanticEvaluat
     sem_lift_append(c, definition.body, returned);
 }
 
+// The producer owns the projections until every reader has drained. Keep
+// marks on their existing dependencies, without retaining a frame address.
+fn sem_evaluation_byte_slots(c: SemanticContext*, result: SemanticEvaluation*, execution: IMExecution*): void {
+    var size = semantic_size(&result.aggregate_type);
+    if size < sizeof(u64) { return; }
+    var state = ix_state_bytes(execution, execution.context.result, size);
+    if state == null { return; }
+    for (var i: usize = 0 .. result.leaves.length) {
+        var leaf = &result.leaves.data[i];
+        if leaf.subject == null || leaf.type.scalar != SU8 || leaf.type.pointers != 0 || leaf.type.record != null { continue; }
+        var at = leaf.byte_offset;
+        if at >= size || !ix_syntax_slot(state + at, size - at) { continue; }
+        // Require one array. Adjacent fields, short arrays and padding cannot
+        // combine into a slot even when a whole copy spans their boundary.
+        var type = leaf.parent == EvaluationRootProjection ? &result.aggregate_type : &result.leaves.data[leaf.parent].type;
+        if type.scalar != SArray { continue; }
+        var count = sem_get(type.record).length;
+        if leaf.index >= count || count - leaf.index < sizeof(u64) { continue; }
+        for (var j: usize = 0 .. sizeof(u64)) {
+            sem_evaluation_link(c, result.leaves.data[i + j].subject).syntax_byte = state[at + j];
+        }
+        result.has_syntax_bytes = true;
+    }
+}
+
 fn sem_evaluation_aggregate_publish(c: SemanticContext*, result: SemanticEvaluation*): void {
     var invocation = &result.invocation;
     var execution: IMExecution = { state: &invocation.state, context: &invocation.context };
@@ -108,4 +134,5 @@ fn sem_evaluation_aggregate_publish(c: SemanticContext*, result: SemanticEvaluat
         if !sem_ok(c) { return; }
         if invocation.state.failed { sem_evaluation_failed(c, result); return; }
     }
+    sem_evaluation_byte_slots(c, result, &execution);
 }

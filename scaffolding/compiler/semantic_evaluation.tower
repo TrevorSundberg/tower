@@ -47,9 +47,13 @@ var EvaluationFuel: u64 = 1000000;
 var EvaluationResourceDiagnosticBytes: usize = 128;
 
 
-fn sem_evaluation_dependency(c: SemanticContext*, node: void*): IMDependency* {
+fn sem_evaluation_link(c: SemanticContext*, node: void*): IMDependency* {
     if c.evaluation_ready == null { return null; }
-    var dependency = bits(IMDependency*, entity_component_data(entity_component_get(node, c.evaluation_ready)));
+    return bits(IMDependency*, entity_component_data(entity_component_get(node, c.evaluation_ready)));
+}
+
+fn sem_evaluation_dependency(c: SemanticContext*, node: void*): IMDependency* {
+    var dependency = sem_evaluation_link(c, node);
     if dependency != null && dependency.source != null { return dependency.source; }
     return dependency;
 }
@@ -77,6 +81,8 @@ fn sem_evaluation_clone(c: SemanticContext*, original: void*, clone: void*): voi
     fill(link, 0, sizeof(IMDependency));
     link.subject = clone;
     link.source = dependency;
+    // A late clone sees the published mark. Pending clones receive it when the producer finishes.
+    link.syntax_byte = sem_evaluation_link(c, original).syntax_byte;
     aliases.data[aliases.length++] = alias;
 }
 
@@ -229,6 +235,15 @@ fn sem_evaluation_begin_at(c: SemanticContext*, subject: void*): void {
         sem_type_resource(c, subject, error);
         return;
     }
+    var transfers = sem_kind_result(c.program.root, sizeof(IMByteTransfer), alignof(IMByteTransfer), &error);
+    if transfers == null {
+        sem_require(entity_attach_result(results, null, null) == WorkBudgetError.None);
+        sem_require(entity_attach_result(ready, null, null) == WorkBudgetError.None);
+        sem_require(entity_attach_result(staged, null, null) == WorkBudgetError.None);
+        sem_type_resource(c, subject, error);
+        return;
+    }
+    c.evaluation_transfers = transfers;
     c.evaluation_results = results;
     c.evaluation_ready = ready;
     c.evaluation_staged = staged;
@@ -472,6 +487,7 @@ export fn sem_evaluation_start(c: SemanticContext*, result: SemanticEvaluation*,
     result.invocation.context.dependency_kind = c.evaluation_ready;
     result.invocation.context.target_simd128 = c.program.target_simd128;
     result.invocation.context.value_inputs = c.value_inputs;
+    result.invocation.context.transfer_kind = c.evaluation_transfers;
     result.invocation.context.staged_kind = c.evaluation_staged;
     result.invocation.context.require_relocatable = require_relocatable;
     result.invocation.context.type_arguments = !result.inferred;
@@ -701,6 +717,9 @@ fn sem_evaluation_pump_inputs(c: SemanticContext*, demand_roots: bool): Semantic
                         target.element = original.element;
                         target.kind = original.kind;
                         target.constant = original.constant;
+                        if result.has_syntax_bytes {
+                            sem_evaluation_link(c, alias.clone).syntax_byte = sem_evaluation_link(c, alias.original).syntax_byte;
+                        }
                     }
                 }
                 if success && sem_ok(c) && !invocation.state.failed { sem_staged_publish(c, result); }

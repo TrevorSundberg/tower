@@ -268,17 +268,24 @@ fn execution_staged_rejections(modules: void*, width: u32): void {
         "padding in relocated storage");
 }
 
-// The two halves have the same bits as a real child. Neither copy moved
-// a whole handle into the byte buffer, so no lookup should expose that child.
-fn execution_staged_fragments(modules: void*): void {
-    var source = "import tower; parse Label = '{' $word:Identifier '}'; fn pack(source: syntax(Label)): u8* { var item: syntax() = source.word; var p = alloc(u8, 8); copy(p, bits(u8*, &item), 4); copy(p + 4, bits(u8*, &item) + 4, 4); return p; } var saved = comptime(pack(syntax(Label, {beta}))); var restored: syntax(); copy(bits(u8*, &restored), saved, 8); print(syntax_info(restored).text[0]);";
+fn execution_missing_syntax(modules: void*, source: u8*, message: u8*): void {
     var graph: ExecutionSession = default;
     defer execution_session_close(&graph);
     execution_compile(&graph, source, 4, modules);
     execution_check(execution_session_start(&graph), "Split syntax copy starts");
     execution_run(&graph, 1000, 100000);
-    execution_check(graph.machine.failed && execution_text(&graph.error, "Requested property is unavailable on the captured syntax"),
+    execution_check(graph.machine.failed && execution_text(&graph.error, "Requested property is unavailable on the captured syntax"), message);
+}
+
+// Both programs retain the bits of a real child. Only a whole slot in one
+// byte array or allocation can carry a mark across the stage.
+fn execution_staged_fragments(modules: void*): void {
+    execution_missing_syntax(modules,
+        "import tower; parse Label = '{' $word:Identifier '}'; fn pack(source: syntax(Label)): u8* { var item: syntax() = source.word; var p = alloc(u8, 8); copy(p, bits(u8*, &item), 4); copy(p + 4, bits(u8*, &item) + 4, 4); return p; } var saved = comptime(pack(syntax(Label, {beta}))); var restored: syntax(); copy(bits(u8*, &restored), saved, 8); print(syntax_info(restored).text[0]);",
         "Split copies in byte storage do not publish a syntax child");
+    execution_missing_syntax(modules,
+        "import tower; parse Label = '{' $word:Identifier '}'; struct Pair { a: u8[8]; b: u8[8]; } fn pack(source: syntax(Label)): Pair { var item: syntax() = source.word; var p: Pair = default; copy(&p.a[4], bits(u8*, &item), 8); return p; } var saved = comptime(pack(syntax(Label, {beta}))); var restored: syntax(); copy(bits(u8*, &restored), &saved.a[4], 8); print(syntax_info(restored).text[0]);",
+        "A copied handle spanning two array fields does not publish a syntax child");
 }
 
 // Storage reached from staged results: shared and cyclic edges, literals,

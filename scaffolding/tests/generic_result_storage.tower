@@ -150,6 +150,7 @@ fn generic_result_storage_tests(result_sweep: function(void)): void {
             semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.Capacity, false);
             if operation == SemanticAdmissionOperation.Begin {
                 semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.None, true);
+                semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.Exhausted, true);
             }
             semantic_admission_storage_trial(width, operation, unlimited, WorkBudgetError.Busy, false);
             if operation != SemanticAdmissionOperation.Expression {
@@ -320,11 +321,11 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
     var occupied: WorkReservation = default;
     var view: void* = null;
     var next_id = store.next_id;
-    // Begin attaches three kinds. The third spills the root's child index
+    // Begin attaches four kinds. The third spills the root's child index
     // unless the room is already paid for before the budget is exhausted.
     var owner = bits(Entity*, root);
     if precharge {
-        while convert(usize, owner.child_capacity) - owner.child_count < 3 {
+        while convert(usize, owner.child_capacity) - owner.child_count < 4 {
             utility_check(sem_create_result(root, &error) != null, "Reserve space for evaluation kinds");
         }
     }
@@ -344,7 +345,10 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
             == WorkBudgetError.None, "Admission page pressure");
     }
     if wanted == WorkBudgetError.Busy { view = entity_view_open(root); utility_check(view != null, "Admission lifetime pin"); }
-    if wanted == WorkBudgetError.Exhausted { store.next_id = ~convert(usize, 0); }
+    if wanted == WorkBudgetError.Exhausted {
+        // The precharged case admits three kinds and refuses the byte transfer kind.
+        store.next_id = precharge ? maxof(usize) - 3 : maxof(usize);
+    }
     var unlimited = ~convert(usize, 0);
     var calls = tower_test_buffer_allocations();
     tower_test_buffer_fail_after(allowed);
@@ -374,7 +378,7 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
                 && context.declaration_jobs.length == jobs, "Constructor admission reuses its retained query identity");
         } else {
             utility_check(context.evaluation_results != null && context.evaluation_ready != null
-                && context.evaluation_staged != null, "Evaluation kinds publish together");
+                && context.evaluation_staged != null && context.evaluation_transfers != null, "Evaluation kinds publish together");
             if preparing {
                 utility_check(kind != null && (operation == SemanticAdmissionOperation.Clone ? context.evaluation_clone_registered
                     : context.evaluation_registered) == context.evaluation_jobs.length, "Preparation registration advances only its complete frontier");
@@ -391,8 +395,8 @@ fn semantic_admission_storage_trial(width: u32, operation: SemanticAdmissionOper
             && value.bits == 0, "Admission failure cannot publish a constructor or evaluated value");
         if operation == SemanticAdmissionOperation.Begin {
             utility_check(context.evaluation_results == null && context.evaluation_ready == null
-                && context.evaluation_staged == null && owner.child_count == children,
-                "Failed evaluation retires all three kinds before publication");
+                && context.evaluation_staged == null && context.evaluation_transfers == null && owner.child_count == children,
+                "Failed evaluation retires all four kinds before publication");
         }
         var allocations = tower_test_buffer_allocations();
         var tasks = context.queries.tasks.length;
