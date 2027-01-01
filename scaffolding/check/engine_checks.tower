@@ -139,7 +139,14 @@ fn child(me: u8*, words: vector(u8*)*): i32 {
         if strlen(two) == 0 { print_text(names.c_text()); return 0; }
         return put_file(two, names.c_text()) && put_file(three, line.text("\n").c_text()) ? 0 : 3;
     }
-    if word == "names" { get_file(one, &text); print_text("wrote"); return put_file(two, text.data) ? 0 : 3; }
+    if word == "names" {
+        // "t/good" makes the file that the depfile names, at the same time. If the engine looked for it
+        // before it is there, it would say of "t/good" that it did not make it.
+        var folder: ByteBuffer = default; var good: ByteBuffer = default; defer { bytes_dispose(&folder); bytes_dispose(&good); }
+        if !bytes_assign_text(&folder, two, strlen(two)) || !path_parent(&folder) || !path_join(&good, folder.data, "good.txt") { return 3; }
+        while !file_exists(good.data) { pause(10); }
+        get_file(one, &text); print_text("wrote"); return put_file(two, text.data) ? 0 : 3;
+    }
     if word == "unpack" {
         // Like a download. The file that it finds there stays.
         var names: FileList = default;
@@ -275,7 +282,7 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         add(check, {name: "t/both", run: "{me} child warn", prints: "hello\na warning", together: true, ..default});
         add(check, {name: "t/no-file", run: "{me} child hello", makes: "no.txt", ..default});
         add(check, {name: "t/no-program", run: "{state}/no-program", shows: "x", ..default});
-        // By chance good.txt is there already, or it is not.
+        engine.threads = 4;                              // both of these wait for good.txt
         add(check, {name: "t/unnamed", run: "{me} child names {state}/more.d {build}/unnamed.d", shows: "wrote", depfile: "{build}/unnamed.d", ..default});
         add(check, {name: "t/code-page", run: "{me} child names {state}/page.d {build}/page.d", shows: "wrote", depfile: "{build}/page.d", ..default});
         return true;
