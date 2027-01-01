@@ -284,8 +284,10 @@ struct StrongholdVisit {
     address_copy: bool;
     statement: bool;
     alternative: bool;
+    split_counts: bool;
     mark: usize;
     initializer: void*;
+    count_mark: usize; // Caller/loop boundary or first changed slot for an if.
     loan_mark: usize; // Suspended caller boundary or number of names on branch entry.
 }
 
@@ -475,12 +477,96 @@ fn stronghold_plain(n: FoundationNode*, depth: u32, width: u32): bool {
         && n.type.record == null && n.type.denied_arithmetic == 0;
 }
 
+// The live stack, not the frame layout, determines which declaration
+// initialized a word. A parameter can supply a mask input but starts
+// with no bound. Only the checked local declarations below add facts.
+struct StrongholdCounts {
+    occupied: work_vector(usize);
+    bounded: work_vector(u8);
+    first: usize;
+    changed: work_vector(usize);
+    branches: usize;
+}
+
+// Only a plain operand lets us start the second arm from the pre-guard
+// facts. For any other guard keep all invalidations in visitation order.
+fn stronghold_count_split(n: FoundationNode*): bool {
+    return n.otherwise != null && array_edges_with_else(n, KIf, false, 0, true)
+        && byte_node(sem_get(n.value), KOperand);
+}
+
+// Log only changes to proven bounds. At the else, reinstate entry
+// facts for the other arm. At the join, exclude writes from either
+// arm. Keep nested writes for the enclosing branch, ignoring locals
+// that did not exist at its entry.
+fn stronghold_count_arm(counts: StrongholdCounts*, visit: StrongholdVisit*, other: bool): bool {
+    if counts.branches == 0 || counts.bounded.length != visit.mark || counts.changed.length < visit.count_mark {
+        return false;
+    }
+    for (var i = visit.count_mark .. counts.changed.length) {
+        var position = counts.changed.data[i];
+        if position < visit.mark { counts.bounded.data[position] = other ? 1 : 0; }
+    }
+    if !other && --counts.branches == 0 { counts.changed.length = 0; }
+    return true;
+}
+
+fn stronghold_word_position(frame: FoundationNode*, item: void*, width: u32, live: work_vector(void*)*): usize {
+    var use = sem_get(item);
+    if !byte_node(use, KOperand) || use.constant || !owned_element_type(&use.type, width, SUSize, 0)
+        || !stronghold_local(frame, use.binding) { return live.length; }
+    var slot = sem_get(use.binding);
+    if !(byte_node(slot, KDeclare) || byte_node(slot, KParameter))
+        || !owned_element_type(&slot.type, width, SUSize, 0) { return live.length; }
+    return stronghold_live(live, use.binding);
+}
+
+fn stronghold_byte_count(frame: FoundationNode*, item: void*, width: u32, live: work_vector(void*)*,
+                         counts: StrongholdCounts*): bool {
+    if byte_literal(item, width, SUSize) { return true; }
+    var position = stronghold_word_position(frame, item, width, live);
+    return position >= counts.first && position < live.length && counts.bounded.data[position] != 0;
+}
+
+// Only recognize a mask the caller actually wrote. Never truncate a
+// supplied count to fit the loan. The other operand can be any live word.
+fn stronghold_count_initializer(frame: FoundationNode*, item: void*, width: u32, live: work_vector(void*)*,
+                                counts: StrongholdCounts*): bool {
+    var value = sem_get(item);
+    if value.kind == KOperand { return stronghold_byte_count(frame, item, width, live, counts); }
+    if !byte_node(value, KBinary) || value.op != OAnd || !owned_element_type(&value.type, width, SUSize, 0) {
+        return false;
+    }
+    if byte_literal(value.right, width, SUSize) && sem_get(value.right).bits == 1 {
+        return stronghold_word_position(frame, value.left, width, live) < live.length;
+    }
+    return byte_literal(value.left, width, SUSize) && sem_get(value.left).bits == 1
+        && stronghold_word_position(frame, value.right, width, live) < live.length;
+}
+
+// A lifted operand often inherits the enclosing block's position.
+// Prefer the user's expression inside this call. Never follow a
+// declaration to a different statement to diagnose the argument.
+fn stronghold_count_position(frame: FoundationNode*, call: FoundationNode*, count: FoundationNode*): usize {
+    if count.start >= call.start && count.start < count.end && count.end <= call.end { return count.start; }
+    if count.kind == KOperand && !count.constant && stronghold_local(frame, count.binding) {
+        var declaration = sem_get(count.binding);
+        if declaration.kind == KDeclare && declaration.value != null {
+            var value = sem_get(declaration.value);
+            if value != null && value.start >= call.start && value.start < value.end && value.end <= call.end {
+                return value.start;
+            }
+        }
+    }
+    return call.start;
+}
+
 // A private byte reader takes a temporary shared loan. Resolve the
 // address and its referent separately on each call, even when the
 // function has already been reached through another call site.
 fn stronghold_byte_call(program: SemanticProgram*, frame: FoundationNode*, call: FoundationNode*,
                         result: void*, live: work_vector(void*)*, targets: work_vector(void*)*,
-                        slots: work_vector(u8)*, budget: WorkBudget*, at: usize*): u8* {
+                        counts: StrongholdCounts*, slots: work_vector(u8)*, budget: WorkBudget*, at: usize*): u8* {
     var width = program.pointer_bytes;
     var denied = "Stronghold needs a private byte reader. Return 0 when the length is zero, then return data[0] without writing or keeping the address.";
     if !byte_node(call, KCall) || call.binding == null || !owned_element_type(&call.type, width, SU8, 0)
@@ -488,9 +574,9 @@ fn stronghold_byte_call(program: SemanticProgram*, frame: FoundationNode*, call:
         || !byte_node(sem_get(result), KDeclare) || sem_get(sem_get(result).value) != call
         || !owned_element_type(&sem_get(result).type, width, SU8, 0) { return denied; }
     var count = sem_get(call.items.data[1]);
-    if !byte_literal(call.items.data[1], width, SUSize) {
-        if count.start != 0 { *at = count.start; }
-        return "Stronghold needs a literal byte count of 0 or 1 here. This local can supply only one byte.";
+    if !stronghold_byte_count(frame, call.items.data[1], width, live, counts) {
+        *at = stronghold_count_position(frame, call, count);
+        return "Stronghold cannot prove this byte count is 0 or 1. This local provides one byte. Pass 0 or 1, or initialize a fresh count and leave it unchanged.";
     }
     var local = "Stronghold needs the address of an initialized local byte here. Store the byte in a local u8 and pass its address.";
     var arg = sem_get(call.items.data[0]);
@@ -953,6 +1039,10 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
     defer loans.saved.dispose();
     var targets: work_vector(void*) = default;
     defer targets.dispose();
+    var counts: StrongholdCounts = default;
+    defer counts.occupied.dispose();
+    defer counts.bounded.dispose();
+    defer counts.changed.dispose();
     var visited: work_vector(u8) = default;
     var reader_slots: work_vector(u8) = default;
     defer reader_slots.dispose();
@@ -994,7 +1084,8 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
         var n = sem_get(node);
         if n == null { return missing; }
         if visit.alternative {
-            if !returned_otherwise(&loans, visit.loan_mark) { return missing; }
+            if visit.split_counts && !stronghold_count_arm(&counts, &visit, true) { return missing; }
+            if visit.loan_mark != 0 && !returned_otherwise(&loans, visit.loan_mark) { return missing; }
             continue;
         }
         if visit.leave {
@@ -1013,7 +1104,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
                     return "Stronghold needs a value of the variable's type. Convert the value before storing it.";
                 }
             }
-            if n.kind == KAssign && loans.names.length > loans.base {
+            if n.kind == KAssign && (loans.names.length > loans.base || sem_get(n.target).type.scalar == SUSize) {
                 // All RHS reads precede this write, even if its destination
                 // was lifted to a temporary before the value was computed.
                 var dest = sem_get(n.target);
@@ -1023,10 +1114,21 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
                     if via == live.length { return missing; }
                     cell = targets.data[via];
                 }
-                returned_write(&loans, cell);
+                // Both arms can invalidate pre-existing facts. Never undo a
+                // kill at a join, even for an outer slot written in a loop.
+                // A copy of the word has its own slot and stays independent.
+                if dest.type.scalar == SUSize {
+                    var position = stronghold_live(&live, cell);
+                    if position == live.length { return missing; }
+                    if counts.bounded.data[position] != 0 && counts.branches != 0
+                        && !counts.changed.push(budget, position) { return full; }
+                    counts.bounded.data[position] = 0;
+                }
+                if loans.names.length > loans.base { returned_write(&loans, cell); }
             }
             if n.kind == KReturn { returned_exit(&loans, KReturn); }
             in_loop = visit.in_loop;
+            if n.kind == KFunction || n.kind == KLoop { counts.first = visit.count_mark; }
             if n.kind == KFunction {
                 if n.type.scalar != SVoid {
                     var exits = stronghold_exits(n.body, 0);
@@ -1050,12 +1152,22 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             while loans.names.length > loans.base && loans.names.data[loans.names.length - 1].position >= visit.mark {
                 loans.names.length--;
             }
+            if visit.split_counts && !stronghold_count_arm(&counts, &visit, false) { return missing; }
             if n.kind == KLoop || n.kind == KIf {
                 var issue = returned_join(&loans, visit.loan_mark, stronghold_return_join(n, width));
                 if issue != null { *at = n.start; return issue; }
             }
+            if counts.occupied.length != 0 {
+                for (var i = live.length; i > visit.mark; i--) {
+                    var slot = sem_get(live.data[i - 1]);
+                    if slot.kind == KDeclare && owned_element_type(&slot.type, width, SUSize, 0) {
+                        counts.occupied.data[slot.index]--;
+                    }
+                }
+            }
             live.length = visit.mark;
             targets.length = visit.mark;
+            counts.bounded.length = visit.mark;
             if n.kind == KDeclare {
                 var referent: void* = null;
                 if n.type.pointers == 1 {
@@ -1075,7 +1187,23 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
                     }
                     if referent == null || stronghold_live(&live, referent) == live.length { return missing; }
                 }
-                if !live.push(budget, node) || !targets.push(budget, referent) { return full; }
+                var bounded: u8 = 0;
+                if owned_element_type(&n.type, width, SUSize, 0) {
+                    // Frame indices can coincide across calls. An empty
+                    // index proves freshness in constant amortized time.
+                    // On collision, compare the declarations themselves.
+                    while counts.occupied.length <= n.index {
+                        if !counts.occupied.push(budget, 0) { return full; }
+                    }
+                    if frame.kind == KFunction && counts.occupied.data[n.index] != 0
+                        && stronghold_live(&live, node) != live.length {
+                        return "Stronghold needs a fresh local for this declaration.";
+                    }
+                    counts.occupied.data[n.index]++;
+                    if frame.kind == KFunction && visit.statement && byte_node(n, KDeclare)
+                        && stronghold_count_initializer(frame, n.value, width, &live, &counts) { bounded = 1; }
+                }
+                if !live.push(budget, node) || !targets.push(budget, referent) || !counts.bounded.push(budget, bounded) { return full; }
             }
             continue;
         }
@@ -1199,7 +1327,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
         }
         if trace != null && trace.entered != null && !trace.entered(trace.context, budget, frame, node) { return full; }
         if n.kind == KParameter {
-            if !live.push(budget, node) || !targets.push(budget, null) { return full; }
+            if !live.push(budget, node) || !targets.push(budget, null) || !counts.bounded.push(budget, 0) { return full; }
             if trace != null {
                 var param_event: StrongholdEvent = {action:StrongholdAction.Initialize, binding:node, type:n.type, ..default};
                 if !trace.record(trace.context, budget, &param_event) { return full; }
@@ -1252,11 +1380,23 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
         if n.kind == KIf || n.kind == KLoop {
             visit.loan_mark = loans.names.length - loans.base;
             if !returned_enter(&loans, budget, n.kind == KLoop) { return full; }
+            if n.kind == KIf && frame.kind == KFunction && stronghold_count_split(n) {
+                visit.split_counts = true;
+                visit.count_mark = counts.changed.length;
+                counts.branches++;
+            }
         }
         if n.kind == KBlock || n.kind == KFunction || n.kind == KDeclare || n.kind == KProgram || n.kind == KLoop || n.kind == KAssign
             || n.kind == KIf || n.kind == KReturn
             || n.kind == KBinary || n.kind == KConvert || n.kind == KPrint {
             visit.in_loop = in_loop;
+            // A loop back edge may change an outer word before the next
+            // iteration. Require a local derivation inside the loop. A
+            // newly entered function cannot inherit its caller's facts.
+            if n.kind == KLoop || n.kind == KFunction {
+                visit.count_mark = counts.first;
+                counts.first = live.length;
+            }
             if n.kind == KLoop { in_loop = true; }
             if n.kind == KFunction { in_loop = false; }
             visit.leave = true;
@@ -1274,7 +1414,7 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
             if trace != null || array != null || held != null {
                 return "Stronghold needs a proof projection that includes the guarded byte read.";
             }
-            var issue = stronghold_byte_call(program, frame, n, visit.initializer, &live, &targets, &reader_slots, budget, at);
+            var issue = stronghold_byte_call(program, frame, n, visit.initializer, &live, &targets, &counts, &reader_slots, budget, at);
             if issue != null { return issue; }
             reference = null;
         }
@@ -1360,8 +1500,9 @@ fn stronghold_admit_with_held(program: SemanticProgram*, width: u32, budget: Wor
         }
         if reference != null && !stronghold_visit(&pending, budget, reference) { return full; }
         if n.otherwise != null && !stronghold_visit(&pending, budget, n.otherwise) { return full; }
-        if n.kind == KIf && visit.loan_mark != 0 {
-            var alternate: StrongholdVisit = {node:node, alternative:true, loan_mark:visit.loan_mark, ..default};
+        if n.kind == KIf && (visit.loan_mark != 0 || visit.split_counts) {
+            var alternate = visit;
+            alternate.alternative = true;
             if !pending.push(budget, alternate) { return full; }
         }
         if n.body != null && !stronghold_visit(&pending, budget, n.body) { return full; }

@@ -271,13 +271,29 @@ Run the example with
 `"$BUILD/tower" scaffolding/examples/stronghold_first_byte.tower --profile stronghold --interpret`.
 It prints 0, 0 and 128. Try `first_byte(&high, 2)` for the last call.
 Stronghold refuses it because one local provides at most one byte.
+The byte count can be a literal, a local or a copy. For example, if
+bit zero of a flag says whether a byte is present, write
+
+```tower
+var present = flags & 1;
+var saved = present;
+present = 2;
+var top_bit = first_byte(&high, saved);
+```
+
+The saved value is still 0 or 1. Passing `present` on the last line
+would fail. Stronghold also notices writes through a pointer to the
+count. A write in either branch invalidates the bound after the join.
+Inside a loop, derive the count again from the current inputs. A mask
+is appropriate only when the protocol uses that bit. Stronghold never
+silently adjusts a requested length.
 
 The [rule](byte_reader.tower) follows the resolved private function,
 including copies of the parameters. It checks the zero test, the early
 return, the single read at index zero and the value returned. Both
 paths must pass even if you call the function only with 1. The caller
-must supply an initialized local, a literal 0 or 1 and a fresh local
-for the result. The address may be saved in a local first. The helper
+must supply an initialized local byte, a `usize` proven to be 0 or 1
+and a fresh local for the result. The address may be saved in a local first. The helper
 cannot store it, pass it on or write through it. There is no general
 slice rule yet. This build check has a [separate model and limited proof
 coverage](../../docs/research/stronghold-safety-goal.md#guarded-byte-reads).
