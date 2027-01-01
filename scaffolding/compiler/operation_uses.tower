@@ -1,0 +1,48 @@
+import tower;
+import operation_types;
+
+// How many operands name a row, and the last row that needs its value.
+struct OpUse { count: u32; last: u32; }
+
+// Fills an entry for every row, in one walk from the last row to the first.
+//
+// The next round of a loop reads a value from outside of the loop again, so that value is needed until the loop's
+// end. Behind a label, only the parameters of the function and its `local` rows are left of what came before it. If
+// something jumps back, they are needed until the function's end, and the variables also before their row.
+//
+// A loop's row has no value. While the walk is inside of that loop, its entry holds the loop's last row, and in
+// `count` the row of the loop around it. 0 means none.
+fn operation_uses(rows: Op*, count: u32, list: u32*, shapes: OpShape*, uses: OpUse*): void {
+    fill(uses, 0, convert(usize, count) * sizeof(OpUse));
+    var loops: u32 = 0;
+    var again = false;
+    for (var i = count; i > 1;) {
+        i--;
+        var row = &rows[i];
+        if i == loops {
+            loops = uses[i].count;
+            uses[i] = default;
+        } else if row.code == OpCode.End && rows[row.a].code == OpCode.Loop {
+            uses[row.a] = {count: loops, last: i};
+            loops = row.a;
+        }
+        if row.code == OpCode.Jump && row.c < i { again = true; }
+        var shape = &shapes[convert(u32, row.code)];
+        for (var j: u32 = 0; j < operation_operands(shape, row); j++) {
+            var value = *operation_operand(shape, row, list, j);
+            if value >= OpConstantBit { continue; }
+            var use = &uses[value];
+            if use.count == 0 {
+                use.last = i;
+                for (var outer = loops; outer > value; outer = uses[outer].count) { use.last = uses[outer].last; }
+            }
+            use.count++;
+        }
+    }
+    if !again { return; }
+    var parameter = true;
+    for (var i: u32 = 1; i < count; i++) {
+        parameter &&= rows[i].code == OpCode.Param;
+        if (parameter || rows[i].code == OpCode.Local) && uses[i].count != 0 { uses[i].last = count - 1; }
+    }
+}

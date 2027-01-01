@@ -10,4 +10,5 @@ fn area_operations(check: Check*): void {
     step(check, {name: "operations/page has every operation", run: "{build}/operations/page{exe} {repo}/docs/tower-instructions.md", shows: "operations stand in the page as in the table", ..default});
     // These need memory from the system, so they run as machine code.
     native_tests(check, "operations/operation_body", "compiler/operation_body_test.tower", 13, "{texts}");
+    native_tests(check, "operations/operation_uses", "compiler/operation_uses_test.tower", 2, null);
 }

@@ -1,0 +1,203 @@
+import library.testing;
+import operation_types;
+import operation_uses;
+
+var RowLimit: u32 = 64;
+var ListLimit: u32 = 256;
+var LoopLimit: u32 = 5;
+
+// One function. `next` and `other` are the rows that can run after a row, RowLimit for none.
+struct Trial {
+    rows: Op[64]; count: u32;
+    list: u32[256]; listed: u32;
+    next: u32[64]; other: u32[64];
+    // The values that a row may use now.
+    known: u32[64]; knows: u32;
+    variables: u32[64]; variable_count: u32;
+    state: u32;
+}
+
+fn pick(trial: Trial*, limit: u32): u32 {
+    trial.state = trial.state * 1664525 + 1013904223;
+    return (trial.state >> 16) % limit;
+}
+
+fn row(trial: Trial*, code: OpCode, a: u32, b: u32, c: u32): u32 {
+    trial.rows[trial.count] = {code: code, type: 0, a: a, b: b, c: c};
+    return trial.count++;
+}
+
+fn value(trial: Trial*, code: OpCode, a: u32, b: u32): void {
+    trial.known[trial.knows++] = row(trial, code, a, b, 0);
+}
+
+fn any(trial: Trial*): u32 { return pick(trial, 8) == 0 ? OpConstantBit : trial.known[pick(trial, trial.knows)]; }
+
+// Puts some values into the list and says where they begin.
+fn some(trial: Trial*, count: u32): u32 {
+    var first = trial.listed;
+    for (var i: u32 = 0; i < count; i++) { trial.list[trial.listed++] = any(trial); }
+    return first;
+}
+
+// A row that goes to another place, behind a condition.
+fn maybe(trial: Trial*, code: OpCode, count: u32, target: u32): void {
+    var condition = row(trial, OpCode.If, any(trial), 0, 0);
+    row(trial, code, some(trial, count), count, target);
+    trial.rows[condition].c = row(trial, OpCode.End, condition, 0, 0);
+}
+
+test() {
+    var shapes: OpShape[OpCodeCount];
+    operation_shapes(&shapes[0]);
+    // The right side of the example in docs/tower-instructions.md.
+    var trial: Trial = default;
+    var list: u32[6] = {OpConstantBit, OpConstantBit + 1, 4, 12, 13, 15};
+    row(&trial, OpCode.None, 0, 0, 0);
+    row(&trial, OpCode.Param, 0, 0, 0);
+    row(&trial, OpCode.Param, 1, 0, 0);
+    row(&trial, OpCode.Loop, 0, 2, 15);
+    row(&trial, OpCode.Param, 0, 0, 0);
+    row(&trial, OpCode.Param, 1, 0, 0);
+    row(&trial, OpCode.Ge, 5, 2, 0);
+    row(&trial, OpCode.If, 6, 0, 9);
+    row(&trial, OpCode.Leave, 2, 1, 3);
+    row(&trial, OpCode.End, 7, 0, 0);
+    row(&trial, OpCode.Index, 1, 5, 0);
+    row(&trial, OpCode.Load, 10, 0, 0);
+    row(&trial, OpCode.Add, 4, 11, 0);
+    row(&trial, OpCode.Add, 5, OpConstantBit + 2, 0);
+    row(&trial, OpCode.Next, 3, 2, 3);
+    row(&trial, OpCode.End, 3, 1, 0);
+    row(&trial, OpCode.Return, 5, 1, 0);
+    var uses: OpUse[17];
+    operation_uses(&trial.rows[0], trial.count, &list[0], &shapes[0], &uses[0]);
+    var counts: u32[17] = {0, 1, 1, 0, 2, 3, 1, 0, 0, 0, 1, 1, 1, 1, 0, 1, 0};
+    var lasts: u32[17] = {0, 15, 15, 0, 12, 13, 7, 0, 0, 0, 11, 12, 14, 14, 0, 16, 0};
+    for (var i: u32 = 0; i < trial.count; i++) {
+        assert(uses[i].count == counts[i], "How often each value of the example is used");
+        assert(uses[i].last == lasts[i], "How long each value of the example is needed");
+    }
+}
+
+// Makes a random function that keeps the rules of docs/tower-instructions.md. With jumps, labels stand between its
+// loops, and any place can jump to any label.
+fn fill_trial(trial: Trial*, jumps: bool): void {
+    trial.count = 0; trial.listed = 0; trial.knows = 0; trial.variable_count = 0;
+    var loops: u32[5]; var before: u32[5];
+    var depth: u32 = 0;
+    row(trial, OpCode.None, 0, 0, 0);
+    value(trial, OpCode.Param, 0, 0);
+    value(trial, OpCode.Param, 1, 0);
+    while trial.count < RowLimit - 4 * LoopLimit - 5 {
+        var choice = pick(trial, 12);
+        if choice == 0 && depth < LoopLimit {
+            loops[depth] = row(trial, OpCode.Loop, some(trial, 1), 1, 0);
+            before[depth] = trial.knows;
+            depth++;
+            value(trial, OpCode.Param, 0, 0);
+        } else if choice < 3 && depth != 0 { maybe(trial, OpCode.Leave, 1, loops[pick(trial, depth)]); }
+        else if choice == 3 && depth != 0 { depth--; close(trial, loops[depth], before[depth]); }
+        else if choice == 4 && jumps { maybe(trial, OpCode.Jump, 0, RowLimit); }
+        else if choice == 5 && jumps && depth == 0 { add_label(trial); }
+        else if choice == 6 {
+            value(trial, OpCode.Local, trial.variable_count, 0);
+            trial.variables[trial.variable_count++] = trial.count - 1;
+        }
+        else { value(trial, OpCode.Add, any(trial), any(trial)); }
+    }
+    while depth != 0 { depth--; close(trial, loops[depth], before[depth]); }
+    add_label(trial);
+    row(trial, OpCode.Return, some(trial, 1), 1, 0);
+}
+
+// Only the two parameters and the variables are left of what came before it.
+fn add_label(trial: Trial*): void {
+    row(trial, OpCode.Label, 0, 0, 0);
+    trial.knows = 2;
+    for (var i: u32 = 0; i < trial.variable_count; i++) { trial.known[trial.knows++] = trial.variables[i]; }
+}
+
+// The end of a loop. Its row is the loop's value.
+fn close(trial: Trial*, first: u32, before: u32): void {
+    row(trial, OpCode.Next, some(trial, 1), 1, first);
+    trial.knows = before;
+    trial.rows[first].c = trial.count;
+    value(trial, OpCode.End, first, 1);
+}
+
+// Jumps get their labels, and every row the rows that can follow it. A loop without a way out gets one here, so that
+// every row is reached.
+fn connect(trial: Trial*): void {
+    for (var i: u32 = 0; i < trial.count; i++) {
+        var row = &trial.rows[i];
+        if row.code == OpCode.Jump {
+            row.c = pick(trial, trial.count);
+            while trial.rows[row.c].code != OpCode.Label { row.c = (row.c + 1) % trial.count; }
+        }
+        var leaves = row.code == OpCode.Leave || row.code == OpCode.Jump || row.code == OpCode.Return;
+        trial.next[i] = leaves ? RowLimit : i + 1;
+        trial.other[i] = row.code == OpCode.If || row.code == OpCode.Jump ? row.c
+            : row.code == OpCode.Next ? row.c + 1 : row.code == OpCode.Leave ? trial.rows[row.c].c : RowLimit;
+    }
+}
+
+test() {
+    var shapes: OpShape[OpCodeCount];
+    operation_shapes(&shapes[0]);
+    var trial: Trial = default;
+    trial.state = 1;
+    var needed: u64[64];
+    var uses: OpUse[64];
+    var values: u32 = 0;
+    var longer: u32 = 0;
+    for (var round: u32 = 0; round < 200; round++) {
+        var jumps = round % 2 != 0;
+        fill_trial(&trial, jumps);
+        connect(&trial);
+        assert(trial.count <= RowLimit && trial.listed <= ListLimit, "The trial has room");
+        operation_uses(&trial.rows[0], trial.count, &trial.list[0], &shapes[0], &uses[0]);
+        // The slow way: a value is needed at a row that reads it, and at every row from which one goes to such a row.
+        fill(&needed[0], 0, sizeof(decltype(needed)));
+        var changed = true;
+        while changed {
+            changed = false;
+            for (var i = trial.count; i != 0;) {
+                i--;
+                var row = &trial.rows[i];
+                var now: u64 = trial.next[i] == RowLimit ? 0 : needed[trial.next[i]];
+                if trial.other[i] != RowLimit { now |= needed[trial.other[i]]; }
+                now &= ~(convert(u64, 1) << i);
+                var shape = &shapes[convert(u32, row.code)];
+                for (var j: u32 = 0; j < operation_operands(shape, row); j++) {
+                    var read = *operation_operand(shape, row, &trial.list[0], j);
+                    if read < OpConstantBit { now |= convert(u64, 1) << read; }
+                }
+                if now != needed[i] { needed[i] = now; changed = true; }
+            }
+        }
+        for (var v: u32 = 0; v < trial.count; v++) {
+            var last: u32 = 0;
+            var count: u32 = 0;
+            for (var i: u32 = 0; i < trial.count; i++) {
+                if (needed[i] >> v & 1) != 0 { last = i; }
+                var shape = &shapes[convert(u32, trial.rows[i].code)];
+                for (var j: u32 = 0; j < operation_operands(shape, &trial.rows[i]); j++) {
+                    if *operation_operand(shape, &trial.rows[i], &trial.list[0], j) == v { count++; }
+                }
+            }
+            assert(uses[v].count == count, "Every use is counted");
+            if count == 0 { assert(uses[v].last == 0, "Nothing is left of the loops"); continue; }
+            values++;
+            assert(uses[v].last >= last, "A value stays as long as a row can still read it");
+            if uses[v].last == last { continue; }
+            // Not longer either: the last round of a loop ends right before the loop's end.
+            longer++;
+            var end = &trial.rows[uses[v].last];
+            assert(end.code == OpCode.End && trial.rows[end.a].code == OpCode.Loop && uses[v].last == last + 1
+                || jumps && (v <= 2 || trial.rows[v].code == OpCode.Local) && uses[v].last == trial.count - 1,
+                "It ends with a loop or with the function");
+        }
+    }
+    assert(values > 2000 && longer > 200, "The trials had many values and loops");
+}
