@@ -78,6 +78,13 @@ setters treat a non-finite numeric length as absent. The ratio setter
 clears zero and non-finite ratios. Zero and infinity can invalidate
 an already clean node whose stored ratio is absent.
 
+Use the typed setters to reproduce the sign of zero in Yoga's style
+storage. A small integer stored inline loses the sign. A field that
+has held a fraction or a large number can retain negative zero.
+Copying a changed style carries its storage history. Resetting the node
+clears it. Direct assignments through a raw pointer store the supplied
+bits and cannot track intermediate assignments.
+
 Use `flex_set_gap(tree, id, key, length)` with `FlexGutter.Column`,
 `Row` or `All`. The three authored lengths are independent. Calling
 `flex_gap(style, key)` reads that declaration. Layout uses the
@@ -154,7 +161,10 @@ clean node. Use `flex_mark_dirty` to request another measurement.
 It returns false for a node without a measure callback. Use `flex_dirty`
 for general invalidation. When a clean node becomes dirty, its optional
 `dirtied` callback receives the node's context and ID before propagation
-to its parent. The callbacks share one context per node. Keep the tree
+to its parent. A listener that calls
+`flex_clone` on its own node sees the new style and the previous
+computed flex basis. The owner listener sees the child's cleared basis.
+The callbacks share one context per node. Keep the tree
 stable during measurement. The callback can read `tree.measuring` to
 identify the leaf. Node storage includes line scratch, a layout record
 and space for eight measurements. Cache lookup uses outer constraints.
@@ -272,7 +282,14 @@ logger takes priority. The warning contains the original values.
 A measurement end event reports the corrected size.
 
 `flexbox.checked` provides recoverable forms of assertions, scale,
-insertion, measurement and grid track edits. Check `FlexError.kind` for
+insertion, measurement and grid edits. Use `flex_try_mark_dirty` for
+a measured leaf and `flex_try_reset` for a detached node without
+children. Use `flex_try_layout_edge` for one computed margin, border
+or padding value. A shorthand leaves the output untouched.
+`flex_try_set_template_area` distinguishes a missing name or index
+outside the declared count from insufficient Tower storage. The
+first two errors log a fatal diagnostic on the node's configuration.
+A short buffer returns an argument error. Check `FlexError.kind` for
 `None`, `Logic` or `Argument` and read the borrowed message on failure.
 `flex_try_read32` and `flex_try_read64` in `flexbox.values` leave the
 destination unchanged on an invalid handle. Live node and pointer
@@ -347,7 +364,9 @@ detached subtree with parent 0 and attach its root at a zero-based
 index with `flex_insert_child`. Use `flex_remove_child` for one child
 or `flex_remove_children` for all. Direct removals invalidate detached
 layouts and silently dirty those children. Use `flex_set_children`
-with a separate array of IDs and a count to replace or reorder a list.
+with a separate array of distinct IDs and a count to replace or reorder
+a list. The raw Yoga setter also accepts repeated IDs. Tower currently
+rejects that case because the layout stores a single successor per node.
 Retained nodes keep their layout. Excluded nodes lose their layout
 and keep their dirty flag. Changing a list dirties its owner. Even an
 identical nonempty replacement does this. A rejected insertion or
@@ -483,6 +502,15 @@ then recycles its links and retires the IDs. Keep external references
 and other readers out of the group. Release listeners may inspect the
 graph and must leave it unchanged.
 
+For individual finalizer calls in any order, start a default
+`FlexFinalization` with `flex_begin_finalization(&session, tree, ids, count)`.
+It checks the same boundary for a nonempty group. Call
+`flex_finalize(&session, id)` once per member. The last call releases
+the group and clears the session. A repeated ID, an outsider or a
+recursive finalization fails. Give the session exclusive access to the
+tree, keep its ID array immutable, and finish every member. Do not copy
+the session. The caller determines reachability outside the arena.
+
 The default computes the flexible size with a separately rounded
 multiply and add. For a reference built with contraction at this step,
 set `tree.fused_sizes = true`. This rounds the product plus the starting
@@ -614,7 +642,9 @@ registrations map to a Tower check. Registration coverage alone
 does not establish behavioral parity. The native companions for throws
 test recoverable Tower errors, diagnostics and state after failure.
 The stale buffer handle also checks C++ type identity on Linux with
-libstdc++. Portable unwinding, catching and resuming in Tower, and
+libstdc++. The [node diagnostic comparison](../scaffolding/tests/flexbox/node_diagnostics.tower)
+checks the exact type and message of native logic errors in isolated
+children on Linux x64. Portable unwinding, catching and resuming in Tower, and
 implementation-specific container messages remain outside the comparison.
 
 For 603 of the 673 companions the ledger cites both a Tower unit test
@@ -2005,7 +2035,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 628 unit tests.
+  run separately from the 634 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2737,7 +2767,8 @@ in the owner suite. `open` has no credited equivalent.
 - [x] Compare [three release orders](../scaffolding/tests/flexbox/finalize_group.tower)
   for a group with an owner, a borrower and a branch with two children.
   Check 15 release events, 48 node observations and zero dirty callbacks.
-  Tower also refuses a partial group while a live copy points into it.
+  Repeat in individual mode. Tower also refuses a partial group while
+  a live copy points into it.
 - [x] Edit a private child of a [copied list](../scaffolding/tests/flexbox/children_test.tower),
   release the copy and child separately, then resize the surviving
   original. Finish the pending display edit before detaching children.
@@ -2762,6 +2793,36 @@ in the owner suite. `open` has no credited equivalent.
   Check another 24 cases around cancellation of signed shrink factors.
   With two 8-point bases in a 15.5-point row, factors −1.0625 and 1
   produce widths 16.5 and 0 when both minima are zero.
+- [x] Take a [copy during a dirty callback](../scaffolding/tests/flexbox/dirty_clone.tower)
+  and another after propagation. Vary the listening node, axis, direction,
+  original basis, edit, subsequent writes and web basis configuration.
+  Both x64 modes matched 256 histories with 15,360 node observations.
+  Moving the copy after propagation breaks 56 histories.
+- [x] Verify [86 node and configuration errors](../scaffolding/tests/flexbox/node_diagnostics.tower)
+  in both modes. Compare the C++ exception type and message, custom
+  logger calls, valid edge reads and node state on recovery. A wrong
+  log and a wrong message each fail four histories independently.
+- [x] Exercise [49 numeric style slots](../scaffolding/tests/flexbox/signed_values.tower)
+  through fractional values, small integers and signed zeros. Resolve
+  negative percentage padding against zero width. The native comparison
+  now checks zero signs and accepts different NaN payloads.
+- [x] Resize a [nested grid in a wrapping flex container](../scaffolding/tests/flexbox/grid_visits.tower)
+  across 2,048 retained histories. Each x64 mode checked 32,768 layouts,
+  163,840 node observations, 36,031 callbacks and 549,695 visits.
+  An unstretched wrapped line can take a 27-point natural width under
+  a 24-point offer. The 50% column then occupies 13.5 points.
+- [x] In the same driver, use `--sibling` to move a taller sibling
+  onto its own line. The capped grid keeps its height but a measured
+  label reports new layout. Each mode checked eight histories, 96
+  layouts, 384 node observations, 54 callbacks and 1,052 visits.
+- [x] Check both signs of zero in the [optional maximum](../scaffolding/tests/flexbox/internal_values.tower)
+  and [gap queries](../scaffolding/tests/flexbox/native_edges.tower).
+  Equal operands keep the first. All 5,898,240 edge queries across
+  2,048 edit histories matched, including negative percentages
+  resolved against zero.
+- [ ] Model repeated slots referencing a single child in the native list
+  setter. Account for cumulative positioning, removal of the first slot
+  and cloning a remaining occurrence after removal.
 - [ ] Compare equal writes across more shared branches. Proving the
   absence of external readers and discovering unreachable groups
   automatically remain outside the explicit group operation.
@@ -2928,23 +2989,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 306 library tests, the 254 checks in the
+Run the 307 library tests, the 257 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 54 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 56 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-73 lifecycle tests, 38 distribution tests, 90 event tests, 48 style tests
+75 lifecycle tests, 38 distribution tests, 90 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 628 declarations with one and
+compiler's semantic memory budget. CI runs these 634 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 112 layout checks
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 114 layout checks
   and 251 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 144 style, configuration and event checks
-  and 121 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 145 style, configuration and event checks
+  and 124 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -3584,10 +3645,13 @@ or toolchain, check the layout with Clang's `-Xclang -fdump-record-layouts`.
 On both Linux targets the two float optionals occupy four bytes each
 and the owner width array begins at byte 20 of `LayoutResults`.
 
-```sh
+```bash
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
-"$tc" "$src/keyword_edits.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/keyword_edits.o" || exit 1
+"$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits; do
+  "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
+done
 for numeric in native deterministic; do
   "$tc" "$src/fused_cases.tower" --numeric-semantics "$numeric" --library --emit object --jobs 4 -o "$out/fused_cases.o" || exit 1
   clang-19 "$out"/{fused_cases,precision-host}.o -lm -o "$out/fused_cases" || exit 1
@@ -3604,7 +3668,24 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  clang++-19 -fuse-ld=lld "$out"/{keyword_edits,precision-host}.o "$lib" -o "$out/keyword_edits-$mode" || exit 1
+  for name in keyword_edits dirty_clone node_diagnostics signed_values; do
+    clang++-19 -fuse-ld=lld "$out/$name.o" "$out"/{precision-host,guest-writer}.o "$lib" -o "$out/$name-$mode" || exit 1
+  done
+  (
+    export FLEXBOX_FUSED_SIZES=$mode
+    "$out/dirty_clone-$mode" && "$out/node_diagnostics-$mode" && "$out/signed_values-$mode" || exit 1
+    rc=0
+    "$out/dirty_clone-$mode" --late > "$out/late-clone-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -q 'failed=56 errors=1452' "$out/late-clone-$mode.log" || exit 1
+    for field in log message; do
+      rc=0
+      "$out/node_diagnostics-$mode" --wrong-$field > "$out/wrong-$field-$mode.log" || rc=$?
+      test "$rc" = 1 && grep -q 'errors=4 control=' "$out/wrong-$field-$mode.log" || exit 1
+    done
+    rc=0
+    "$out/signed_values-$mode" --wrong > "$out/wrong-zero-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -q 'failures=1' "$out/wrong-zero-$mode.log" || exit 1
+  ) || exit 1
   FLEXBOX_FUSED_SIZES=$mode "$out/keyword_edits-$mode" || exit 1
   rc=0
   FLEXBOX_FUSED_SIZES=$mode "$out/keyword_edits-$mode" --early > "$out/early-$mode.log" || rc=$?
@@ -3786,6 +3867,10 @@ for mode in 0 1; do
     grep -Fx "clone-edges histories=6 snapshots=18 errors=6" "$out/owner-bad-$mode.log" || exit 1
     "$out/shared_order-$mode" || exit 1
     "$out/shared_order-$mode" --peers || exit 1
+    "$out/finalize_group-$mode" --individual || exit 1
+    rc=0
+    "$out/finalize_group-$mode" --individual --wrong-owner > "$out/individual-bad-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -Fxq 'TOTAL individual errors=1' "$out/individual-bad-$mode.log" || exit 1
     "$out/finalize_group-$mode" || exit 1
     rc=0
     "$out/finalize_group-$mode" --wrong-owner > "$out/group-bad-$mode.log" || rc=$?
@@ -3892,6 +3977,8 @@ for mode in 0 1; do
     "$out/grid_visits-$mode" --silent || exit 1
     for delay in "" --late --silent; do
       "$out/clone_visits-$mode" $delay || exit 1
+      "$out/grid_visits-$mode" --retained $delay || exit 1
+      "$out/grid_visits-$mode" --sibling $delay || exit 1
       "$out/grid_visits-$mode" --interleaved $delay || exit 1
       for group in "" --hidden --minimum --sized; do
         "$out/grid_visits-$mode" --spans $group $delay || exit 1

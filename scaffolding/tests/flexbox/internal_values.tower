@@ -67,7 +67,7 @@ fn optionals(r: Run*): void {
             var a = inputs[i];
             var first = native[i];
             if id == 1 || id == 14 {
-                check(r, flex_same(a, _ZNK8facebook4yoga13FloatOptional6unwrapEv(&native[i])), "value");
+                check(r, oracle_same_result(a, _ZNK8facebook4yoga13FloatOptional6unwrapEv(&native[i])), "value");
                 if id == 1 {
                     check(r, (a != a) == _ZNK8facebook4yoga13FloatOptional11isUndefinedEv(&native[i]), "missing");
                 }
@@ -91,9 +91,9 @@ fn optionals(r: Run*): void {
                     else if id <= 9 { check(r, flex_at_most(b, a) == _ZN8facebook4yogageENS0_13FloatOptionalES1_(first, second), "ge"); }
                     else { check(r, flex_at_most(a, b) == _ZN8facebook4yogaleENS0_13FloatOptionalES1_(first, second), "le"); }
                 } else if id == 12 {
-                    check(r, flex_same(a + b, _ZN8facebook4yogaplENS0_13FloatOptionalES1_(first, second)), "sum");
+                    check(r, oracle_same_result(a + b, _ZN8facebook4yogaplENS0_13FloatOptionalES1_(first, second)), "sum");
                 } else {
-                    check(r, flex_same(flex_defined_max(a, b),
+                    check(r, oracle_same_result(flex_defined_max(a, b),
                         _ZN8facebook4yoga12maxOrDefinedENS0_13FloatOptionalES1_(first, second)), "maximum");
                 }
             }
@@ -400,7 +400,7 @@ fn number(r: Run*, p: Samples*, i: usize, n: f32): void {
     }
     var remote = _ZNK8facebook4yoga14StyleValuePool9getNumberENS0_16StyleValueHandleE(&p.native, p.remote[i]);
     var local = flex_unpack_number(&p.pool, p.local[i]);
-    check(r, flex_same(local, n) && flex_same(local, remote), "number");
+    check(r, flex_same(local, n) && oracle_same_result(local, remote), "number");
 }
 
 fn styles(r: Run*): void {

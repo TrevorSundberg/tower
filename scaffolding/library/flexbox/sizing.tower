@@ -490,8 +490,8 @@ fn flex_flow(node: FlexNode*, inner: FlexSize): FlexFlow {
     var row = axis == FlexAxis.Row || axis == FlexAxis.RowReverse;
     var flipped = axis == FlexAxis.RowReverse || axis == FlexAxis.ColumnReverse;
     var rtl = node.layout.direction == FlexDirection.Rtl;
-    var x = flex_max(flex_resolve(flex_layout_gap(&node.style, true), inner.width), 0);
-    var y = flex_max(flex_resolve(flex_layout_gap(&node.style, false), inner.height), 0);
+    var x = flex_resolve_gap(flex_layout_gap(&node.style, true), inner.width);
+    var y = flex_resolve_gap(flex_layout_gap(&node.style, false), inner.height);
     return { row: row, direction: node.layout.direction, owner_direction: node.owner_direction,
         reverse: flipped != (row && rtl), cross_reverse: !row && rtl,
         wrap: node.style.wrap, inner: inner, main: flex_along(inner, row), cross: flex_along(inner, !row),

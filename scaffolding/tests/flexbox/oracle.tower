@@ -268,8 +268,14 @@ struct Comparison {
 extern fn printf(fmt: u8*, name: u8*, seed: usize, pass: usize, node: usize,
     field: u8*, got: u32, want: u32): i32;
 
+// The public getters expose signed zeros. NaN payloads can differ
+// across native implementations, independently of style equality.
+fn oracle_same_result(actual: f32, want: f32): bool {
+    return bits(u32, actual) == bits(u32, want) || (actual != actual && want != want);
+}
+
 fn compare_number(c: Comparison*, field: u8*, actual: f32, want: f32): void {
-    if flex_same(actual, want) { return; }
+    if oracle_same_result(actual, want) { return; }
     if c.errors == 0 || c.verbose {
         printf("DIFF %s seed=%zu pass=%zu node=%zu %s got=%08x ref=%08x\n",
             c.name, c.seed, c.pass, c.node, field, bits(u32, actual), bits(u32, want));

@@ -69,7 +69,7 @@ fn group_copy(t: FlexTree*, refs: ReferenceNode**, id: usize): usize {
     return copy;
 }
 
-fn retire(seed: usize, ids: usize*, wrong: bool): usize {
+fn retire(seed: usize, ids: usize*, individual: bool, wrong: bool): usize {
     var nodes: FlexNode[9];
     var links: FlexLink[6];
     var refs: ReferenceNode*[10] = default;
@@ -123,9 +123,19 @@ fn retire(seed: usize, ids: usize*, wrong: bool): usize {
     compare_flag(&c, "atomic", g.local == 0 && t.released == 0);
     compare_nodes(&t, &refs[0], &c, false);
 
-    if !flex_finalize_group(&t, ids, 5) { trap("Closed group rejected", 0); }
-    if wrong && seed == 1 { g.entries[1].owner = 0; }
+    // Register the same membership independently of finalizer order.
+    var members: usize[5] = {5, 6, 7, 8, 9};
+    var session: FlexFinalization = default;
+    if individual {
+        if !flex_begin_finalization(&session, &t, &members[0], 5) { trap("Cannot begin finalization", 0); }
+    } else if !flex_finalize_group(&t, ids, 5) { trap("Closed group rejected", 0); }
     for (var i: usize = 0; i < 5; i++) {
+        if individual {
+            if !flex_finalize(&session, ids[i]) { trap("Member rejected", 0); }
+            compare_flag(&c, "delivery", g.local == i + 1 && g.native == i);
+            compare_flag(&c, "storage", t.released == (i == 4 ? 5 : 0));
+        }
+        if wrong && seed == 1 && i == 1 { g.entries[i].owner = 0; }
         YGNodeFinalize(refs[ids[i]]);
         refs[ids[i]] = null;
     }
@@ -142,14 +152,16 @@ fn retire(seed: usize, ids: usize*, wrong: bool): usize {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    var wrong = argc == 2 && strcmp(argv[1], "--wrong-owner") == 0;
-    if !wrong && argc != 1 { return 2; }
+    var individual = argc > 1 && strcmp(argv[1], "--individual") == 0;
+    var next = individual ? 2 : 1;
+    var wrong = argc > next && strcmp(argv[next], "--wrong-owner") == 0;
+    if argc != next + (wrong ? 1 : 0) { return 2; }
     var first: usize[5] = {8, 5, 6, 7, 9};
     var last: usize[5] = {9, 7, 6, 5, 8};
     var mixed: usize[5] = {6, 8, 7, 9, 5};
-    var errors = retire(1, &first[0], wrong);
-    errors += retire(2, &last[0], wrong);
-    errors += retire(3, &mixed[0], wrong);
-    printf("TOTAL %s errors=%zu\n", "group", errors, 0, 0, "", 0, 0);
+    var errors = retire(1, &first[0], individual, wrong);
+    errors += retire(2, &last[0], individual, wrong);
+    errors += retire(3, &mixed[0], individual, wrong);
+    printf("TOTAL %s errors=%zu\n", individual ? "individual" : "group", errors, 0, 0, "", 0, 0);
     return errors == 0 ? 0 : 1;
 }

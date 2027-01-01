@@ -1719,3 +1719,42 @@ test() {
     property_run(&c, FlexUndefined, FlexUndefined);
     assert(box.size.width == 0 && box.position.left == 0);
 }
+
+// Integer style slots drop the sign of zero. A fractional write keeps
+// the slot floating even after switching to a keyword or a small integer.
+test() {
+    var c: PropertyCase = default;
+    var source = property_tree(&c, 0);
+    var zero = flex_points(bits(f32, 0x80000000));
+    assert(bits(u32, flex_defined_max(zero.value, 0)) == 0x80000000);
+    assert(bits(u32, flex_defined_max(0, zero.value)) == 0);
+    flex_set_gap(&c.tree, 1, FlexGutter.Column, flex_percent(-1));
+    var flow = flex_flow(&c.nodes[0], default);
+    assert(bits(u32, flow.line_gap) == 0x80000000 && bits(u32, flow.gap) == 0);
+    flex_set_edge(&c.tree, 1, FlexEdgeProperty.Margin, FlexEdge.Start, zero);
+    flex_set_edge(&c.tree, 1, FlexEdgeProperty.Padding, FlexEdge.Top, flex_percent(-25));
+    flex_set_edge(&c.tree, 1, FlexEdgeProperty.Border, FlexEdge.End, flex_points(0.5));
+    flex_set_edge(&c.tree, 1, FlexEdgeProperty.Border, FlexEdge.End, flex_points(3));
+    flex_set_edge(&c.tree, 1, FlexEdgeProperty.Border, FlexEdge.End, zero);
+    property_run(&c, 0, 40);
+    var layout = &c.nodes[0].layout;
+    assert(bits(u32, layout.margin.left) == 0);
+    assert(bits(u32, layout.padding.top) == 0x80000000);
+    assert(bits(u32, layout.border.right) == 0x80000000);
+    flex_set_edge(&c.tree, 1, FlexEdgeProperty.Border, FlexEdge.End, flex_points(0));
+    assert(!c.nodes[0].dirty && bits(u32, flex_get(&source.border, FlexEdge.End).value) == 0x80000000);
+
+    flex_edit(&c.tree, 1).height = flex_points(0.5);
+    flex_set_dimension(&c.tree, 1, FlexDimension.Height, default);
+    flex_set_dimension(&c.tree, 1, FlexDimension.Height, zero);
+    assert(bits(u32, source.height.value) == 0x80000000);
+    flex_set_dimension(&c.tree, 1, FlexDimension.Width, flex_points(-2048));
+    flex_set_dimension(&c.tree, 1, FlexDimension.Width, flex_auto());
+    var copy = flex_add(&c.tree, 0);
+    assert(flex_copy_style(&c.tree, copy, source, null));
+    flex_set_dimension(&c.tree, copy, FlexDimension.Width, zero);
+    assert(bits(u32, c.nodes[1].style.width.value) == 0x80000000);
+    assert(flex_reset(&c.tree, copy));
+    flex_set_dimension(&c.tree, copy, FlexDimension.Width, zero);
+    assert(bits(u32, c.nodes[1].style.width.value) == 0);
+}

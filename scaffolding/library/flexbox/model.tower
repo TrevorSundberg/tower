@@ -157,6 +157,8 @@ struct FlexStyle {
     position: FlexPosition; hidden: bool; contents: bool; content_box: bool; overflow: FlexOverflow;
     display_grid: bool; display_lanes: bool;
     grow_set: bool; shrink_set: bool; web_shrink: bool;
+    // Storage history affects zero signs, independently of style equality.
+    float_slots: u64;
     grid: FlexGrid*;
 }
 
@@ -285,6 +287,8 @@ struct FlexTree {
     // Keep completed child positions recoverable between alignment steps.
     retain_completed: bool;
     prior_contents: bool;
+    // A pending group or singleton notification owns retirement.
+    finalizing: bool;
     // A layout restores this status when it returns.
     offer_status: FlexOfferStatus;
     inspection: FlexInspection*;
@@ -440,7 +444,6 @@ fn flex_dirty(tree: FlexTree*, id: usize): void {
         // While a dirty leaf is being measured, a callback may update
         // its direction. This pass still owns the earlier measurements.
         if tree.measuring == node && node.dirty { break; }
-        node.has_basis = false;
         if node.measurement.valid { node.history.retained = node.history.count + 1; }
         node.measurement.valid = false;
         node.history.probe = 0;
@@ -448,6 +451,10 @@ fn flex_dirty(tree: FlexTree*, id: usize): void {
         if node.dirty { break; }
         node.dirty = true;
         if node.dirtied != null { node.dirtied(node.context, id); }
+        // A listener can clone the newly dirty node with its previous
+        // computed basis. A later write to that dirty copy retains it.
+        // The parent listener sees this child's basis invalidated.
+        node.has_basis = false;
         id = node.parent;
     }
 }
@@ -747,6 +754,50 @@ fn flex_gap(style: FlexStyle*, key: FlexGutter): FlexLength {
     return *flex_gap_slot(style, key);
 }
 
+// Dimensions, edges, gaps and factors occupy consecutive slots.
+enum FlexFactor: u8 { Flex, Grow, Shrink }
+
+fn flex_edge_offset(property: usize): usize {
+    return convert(usize, FlexDimension.Basis) + 1 + (convert(usize, FlexEdge.All) + 1) * property;
+}
+
+fn flex_gap_offset(): usize {
+    return flex_edge_offset(convert(usize, FlexEdgeProperty.Inset) + 1);
+}
+
+fn flex_factor_slot(key: FlexFactor): usize {
+    return flex_gap_offset() + convert(usize, FlexGutter.All) + 1 + convert(usize, key);
+}
+
+fn flex_needs_float_slot(n: f32): bool {
+    return n == n && (n < -2047 || n > 2047 || convert(f32, convert(i32, n)) != n);
+}
+
+// Inline style integers have no negative zero. Once a property needs
+// floating storage it keeps that storage across integer and keyword
+// assignments. Raw FlexLength values still preserve the supplied bits.
+fn flex_stored_number(flags: u64*, index: usize, old: f32, n: f32): f32 {
+    var mask = convert(u64, 1) << convert(u32, index);
+    if (*flags & mask) != 0 { return n; }
+    // The previous value may have been written directly through flex_edit.
+    if flex_needs_float_slot(n) || flex_needs_float_slot(old) {
+        *flags |= mask;
+        return n;
+    }
+    return n == 0 ? 0 : n;
+}
+
+fn flex_write_length(tree: FlexTree*, id: usize, slot: FlexLength*, index: usize, value: FlexLength): void {
+    if !flex_finite(value.value) { value = default; }
+    if flex_same_length(*slot, value) { return; }
+    var old: f32 = slot.unit == FlexUnit.Points || slot.unit == FlexUnit.Percent ? slot.value : 0;
+    var numeric = value.unit == FlexUnit.Points || value.unit == FlexUnit.Percent;
+    var stored = flex_stored_number(&flex_node(tree, id).style.float_slots, index, old, numeric ? value.value : 0);
+    if numeric { value.value = stored; }
+    *slot = value;
+    flex_dirty(tree, id);
+}
+
 // A declaration for one axis takes precedence even if the shorthand
 // was changed later. Only layout reads through an unset axis.
 fn flex_layout_gap(style: FlexStyle*, column: bool): FlexLength {
@@ -756,10 +807,7 @@ fn flex_layout_gap(style: FlexStyle*, column: bool): FlexLength {
 
 fn flex_set_gap(tree: FlexTree*, id: usize, key: FlexGutter, value: FlexLength): void {
     var slot = flex_gap_slot(&flex_node(tree, id).style, key);
-    if !flex_finite(value.value) { value = default; }
-    if flex_same_length(*slot, value) { return; }
-    *slot = value;
-    flex_dirty(tree, id);
+    flex_write_length(tree, id, slot, flex_gap_offset() + convert(usize, key), value);
 }
 
 fn flex_dimension_slot(style: FlexStyle*, key: FlexDimension): FlexLength* {
@@ -790,10 +838,7 @@ fn flex_finite(value: f32): bool {
 
 fn flex_set_dimension(tree: FlexTree*, id: usize, key: FlexDimension, value: FlexLength): void {
     var slot = flex_dimension_slot(&flex_node(tree, id).style, key);
-    if !flex_finite(value.value) { value = default; }
-    if flex_same_length(*slot, value) { return; }
-    *slot = value;
-    flex_dirty(tree, id);
+    flex_write_length(tree, id, slot, convert(usize, key), value);
 }
 
 fn flex_points(value: f32): FlexLength {
@@ -817,7 +862,14 @@ fn flex_same(a: f32, b: f32): bool { return a == b || (a != a && b != b); }
 // In optional comparisons two absent values are equal. One absent
 // operand and a number remain unordered in either direction.
 fn flex_at_most(a: f32, b: f32): bool { return a < b || flex_same(a, b); }
-fn flex_defined_max(a: f32, b: f32): f32 { return b != b ? a : flex_max(a, b); }
+// An optional maximum keeps the first defined value on a tie. A
+// negative percentage resolved at zero can therefore retain its sign.
+fn flex_defined_max(a: f32, b: f32): f32 { return a != a || b > a ? b : a; }
+
+fn flex_resolve_gap(length: FlexLength, owner: f32): f32 {
+    return flex_defined_max(flex_resolve(length, owner), 0);
+}
+
 fn flex_same_size(a: FlexSize, b: FlexSize): bool {
     return flex_same(a.width, b.width) && flex_same(a.height, b.height);
 }
@@ -832,10 +884,8 @@ fn flex_edges(style: FlexStyle*, property: FlexEdgeProperty): FlexEdges* {
 fn flex_set_edge(tree: FlexTree*, id: usize, property: FlexEdgeProperty,
     side: FlexEdge, value: FlexLength): void {
     var list = flex_edges(&flex_node(tree, id).style, property);
-    if !flex_finite(value.value) { value = default; }
-    if flex_same_length(flex_get(list, side), value) { return; }
-    list.values[convert(usize, side)] = value;
-    flex_dirty(tree, id);
+    var index = convert(usize, side);
+    flex_write_length(tree, id, &list.values[index], flex_edge_offset(convert(usize, property)) + index, value);
 }
 
 fn flex_set(edges: FlexEdges*, edge: FlexEdge, value: FlexLength): void {
@@ -853,7 +903,7 @@ fn flex_get(edges: FlexEdges*, edge: FlexEdge): FlexLength {
 fn flex_set_flex(tree: FlexTree*, id: usize, value: f32): void {
     var node = flex_node(tree, id);
     if flex_same(value, node.style.flex) { return; }
-    node.style.flex = value;
+    node.style.flex = flex_stored_number(&node.style.float_slots, flex_factor_slot(FlexFactor.Flex), node.style.flex, value);
     flex_dirty(tree, id);
 }
 
@@ -884,7 +934,7 @@ fn flex_set_grow(tree: FlexTree*, id: usize, value: f32): void {
     value = flex_or(value, 0);
     if present == supplied && node.style.grow == value { return; }
     node.style.grow_set = supplied;
-    node.style.grow = value;
+    node.style.grow = flex_stored_number(&node.style.float_slots, flex_factor_slot(FlexFactor.Grow), node.style.grow, value);
     flex_dirty(tree, id);
 }
 
@@ -896,7 +946,7 @@ fn flex_set_shrink(tree: FlexTree*, id: usize, value: f32): void {
     value = flex_or(value, initial);
     if present == supplied && node.style.shrink == value { return; }
     node.style.shrink_set = supplied;
-    node.style.shrink = value;
+    node.style.shrink = flex_stored_number(&node.style.float_slots, flex_factor_slot(FlexFactor.Shrink), node.style.shrink, value);
     flex_dirty(tree, id);
 }
 
@@ -953,8 +1003,9 @@ fn flex_sides(edges: FlexEdges*, width: f32, rtl: bool, signed: bool): FlexSides
     var right = flex_or(flex_resolve(flex_edge(edges, FlexEdge.Right, rtl), width), 0);
     var bottom = flex_or(flex_resolve(flex_edge(edges, FlexEdge.Bottom, rtl), width), 0);
     if signed { return { left: left, top: top, right: right, bottom: bottom }; }
-    return { left: flex_max(left, 0), top: flex_max(top, 0),
-        right: flex_max(right, 0), bottom: flex_max(bottom, 0) };
+    // Clamp negatives but keep the resolved sign on a zero tie.
+    return { left: flex_max(0, left), top: flex_max(0, top),
+        right: flex_max(0, right), bottom: flex_max(0, bottom) };
 }
 
 fn flex_side(sides: FlexSides, edge: FlexEdge, rtl: bool): f32 {

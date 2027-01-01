@@ -64,6 +64,53 @@ fn flex_try_set_measure(tree: FlexTree*, id: usize, context: usize,
         "Cannot set measure function: Nodes with measure functions cannot have children.");
 }
 
+// Only measured leaves can invalidate their own content. A second
+// valid request on a dirty leaf succeeds without a second notification.
+fn flex_try_mark_dirty(tree: FlexTree*, id: usize): FlexError {
+    return flex_require_node(tree, id, flex_mark_dirty(tree, id),
+        "Only leaf nodes with custom measure functions should manually mark themselves as dirty");
+}
+
+fn flex_try_reset(tree: FlexTree*, id: usize): FlexError {
+    if flex_reset(tree, id) { return default; }
+    var node = flex_node(tree, id);
+    if node.first != 0 {
+        return flex_require_node(tree, id, false, "Cannot reset a node which still has children attached");
+    }
+    if node.parent != 0 {
+        return flex_require_node(tree, id, false, "Cannot reset a node still attached to a owner");
+    }
+    return { kind: FlexErrorKind.Argument, message: "Reset would leave a displaced child" };
+}
+
+// Read the computed edge in the published direction. Shorthands only
+// make sense on authored declarations. Keep the destination on failure.
+fn flex_try_layout_edge(tree: FlexTree*, id: usize, property: FlexEdgeProperty,
+    edge: FlexEdge, output: f32*): FlexError {
+    if property == FlexEdgeProperty.Inset || output == null {
+        return { kind: FlexErrorKind.Argument, message: "Expected a margin, padding or border destination" };
+    }
+    if convert(u32, edge) > convert(u32, FlexEdge.End) {
+        return flex_require_node(tree, id, false, "Cannot get layout properties of multi-edge shorthands");
+    }
+    var box = &flex_node(tree, id).layout;
+    var sides = property == FlexEdgeProperty.Margin ? box.margin :
+        (property == FlexEdgeProperty.Padding ? box.padding : box.border);
+    *output = flex_side(sides, edge, box.direction == FlexDirection.Rtl);
+    return default;
+}
+
+fn flex_try_set_template_area(tree: FlexTree*, id: usize, storage: FlexGrid*, slots: FlexArea*,
+    capacity: usize, index: usize, area: FlexArea): FlexError {
+    if flex_set_template_area(tree, id, storage, slots, capacity, index, area) { return default; }
+    var grid = flex_node(tree, id).style.grid;
+    if area.name == null || grid == null || index >= grid.areas.count {
+        return flex_require_node(tree, id, false,
+            "Grid template area needs a name and an index below the count set with YGNodeStyleSetGridTemplateAreasCount");
+    }
+    return { kind: FlexErrorKind.Argument, message: "Insufficient grid area storage" };
+}
+
 // The ordinary setter validates the whole list before editing the node.
 // Inspect a rejected list only on the failure path.
 fn flex_try_replace_tracks(tree: FlexTree*, id: usize, storage: FlexGrid*, columns: bool,

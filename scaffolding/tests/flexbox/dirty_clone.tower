@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+// Take one copy from inside a dirty notification and another after
+// propagation. Give them different offers from their previous owner.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.children;
+import ..library.flexbox.model;
+
+extern fn YGNodeClone(source: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeSetDirtiedFunc(node: ReferenceNode*, callback: function(void, ReferenceNode*)): void;
+extern fn YGNodeSetContext(node: ReferenceNode*, context: Copies*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): Copies*;
+
+struct Copies {
+    tree: FlexTree*; refs: ReferenceNode**; listener: usize;
+    local: usize; remote: ReferenceNode*; late: bool;
+}
+
+fn on_change(context: usize, id: usize): void {
+    var p = bits(Copies*, context);
+    if id != p.listener || p.local != 0 || !flex_node(p.tree, id).dirty { trap("Unexpected dirty callback", 0); }
+    if !p.late { p.local = flex_clone(p.tree, 2); }
+}
+
+fn native_change(node: ReferenceNode*): void {
+    var p = YGNodeGetContext(node);
+    if node != p.refs[p.listener] || p.remote != null || !YGNodeIsDirty(node) { trap("Unexpected native callback", 0); }
+    p.remote = YGNodeClone(p.refs[2]);
+}
+
+fn layout(p: Copies*, c: Comparison*, id: usize, extent: f32, dir: FlexDirection): void {
+    flex_layout(p.tree, id, extent, extent, dir);
+    YGNodeCalculateLayout(p.refs[id], extent, extent, convert(u32, dir));
+    compare_nodes(p.tree, p.refs, c, true);
+}
+
+fn history(seed: usize, late: bool): Comparison {
+    var nodes: FlexNode[6];
+    var refs: ReferenceNode*[7];
+    var tree = flex_tree(&nodes[0], 6);
+    tree.scale = 0;
+    tree.web_basis = (seed & 1) != 0;
+    var axis = convert(FlexAxis, (seed >> 1) & 3);
+    var dir = (seed & 8) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var listener: usize = (seed & 16) == 0 ? 2 : 1;
+    var root = flex_add(&tree, 0);
+    var leaf = flex_add(&tree, root);
+    flex_set_axis(&tree, root, axis);
+    var basis = (seed & 32) == 0 ? flex_percent(25) : flex_points(19);
+    flex_set_dimension(&tree, leaf, FlexDimension.Basis, basis);
+    var config = oracle_open(&tree, &refs[0], 7);
+    defer oracle_close(config, &refs[0]);
+    var p: Copies = { tree: &tree, refs: &refs[0], listener: listener, late: late, ..default };
+    var c: Comparison = { name: "dirty-clone", seed: seed, ..default };
+    layout(&p, &c, root, 100, dir);
+    var watched = flex_node(&tree, listener);
+    watched.context = bits(usize, &p);
+    watched.dirtied = on_change;
+    YGNodeSetContext(refs[listener], &p);
+    YGNodeSetDirtiedFunc(refs[listener], native_change);
+    if (seed & 64) == 0 {
+        flex_set_dimension(&tree, leaf, FlexDimension.Basis, flex_percent(40));
+        YGNodeStyleSetFlexBasisPercent(refs[leaf], 40);
+    } else {
+        flex_set_order(&tree, leaf, 7);
+        YGNodeStyleSetOrder(refs[leaf], 7);
+    }
+    if late { p.local = flex_clone(&tree, leaf); }
+    if p.local != 3 || p.remote == null { trap("Expected one copy at notification", 0); }
+    refs[3] = p.remote;
+    var second = flex_clone(&tree, leaf);
+    refs[second] = YGNodeClone(refs[leaf]);
+    for (var id: usize = 1; id <= tree.count; id++) {
+        flex_node(&tree, id).dirtied = null;
+        YGNodeSetDirtiedFunc(refs[id], null);
+    }
+    compare_nodes(&tree, &refs[0], &c, false);
+    for (var id = p.local; id <= second; id++) {
+        if (seed & 128) != 0 {
+            flex_set_dimension(&tree, id, FlexDimension.Basis, flex_percent(60));
+            YGNodeStyleSetFlexBasisPercent(refs[id], 60);
+        }
+        var parent = flex_add(&tree, 0);
+        refs[parent] = YGNodeNewWithConfig(config);
+        flex_set_axis(&tree, parent, axis);
+        YGNodeStyleSetFlexDirection(refs[parent], convert(u32, axis));
+        if !flex_insert_child(&tree, parent, id, 0) { trap("Cannot attach a copy", 0); }
+        YGNodeInsertChild(refs[parent], refs[id], 0);
+    }
+    defer YGNodeFreeRecursive(refs[5]);
+    defer YGNodeFreeRecursive(refs[6]);
+    for (var pass = 0; pass < 3; pass++) {
+        var extent: f32 = pass == 0 ? 200 : 80;
+        layout(&p, &c, 5, extent, dir);
+        layout(&p, &c, 6, extent, dir);
+        layout(&p, &c, root, extent, dir);
+    }
+    return c;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var late = argc == 2 && strcmp(argv[1], "--late") == 0;
+    if argc != (late ? 2 : 1) { return 2; }
+    var total: Comparison = default;
+    var failed: u32 = 0;
+    for (var seed: usize = 0; seed < 256; seed++) {
+        var c = history(seed, late);
+        if c.errors != 0 { failed++; }
+        total.errors += c.errors;
+        total.visits += c.visits;
+        total.pass += c.pass;
+    }
+    printf("%s histories=%zu observations=%zu nodes=%zu %s=%u errors=%u\n",
+        "dirty-clone", 256, total.pass, total.visits, "failed", failed, convert(u32, total.errors));
+    return failed == 0 ? 0 : 1;
+}
