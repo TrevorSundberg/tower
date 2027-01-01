@@ -13,6 +13,7 @@ struct AffectedSuite {
     suffix: u8*;
     jobs: u8*;
     numeric_semantics: u8*;
+    full: ByteBuffer; // what the last complete run has said
 }
 
 fn affected_fixture(path: u8*, contents: u8*): void {
@@ -40,13 +41,13 @@ fn affected_check_skipped(full: ByteBuffer*): void {
     driver_test_read("driver stderr.txt", result.data, true);
 }
 
-// Every decision has an independent execution, including cache hits. Guest
-// marker lines identify entered declarations even when a later assertion traps.
+// Every decision to run has a complete run beside it. A decision to skip says that nothing has
+// changed since the last one, so it is compared with that. Guest marker lines identify entered
+// declarations even when a later assertion traps.
 fn affected_compare(suite: AffectedSuite*, label: u8*, reuse: bool, status: i32, stdout_text: u8*, detail: u8*): void {
     driver_message(1, label, suite.owner, true);
-    var reference: ByteBuffer = default;
-    defer bytes_dispose(&reference);
-    for (var mode = 0; mode < 2; mode++) {
+    var reference = &suite.full;
+    for (var mode = reuse ? 1 : 0; mode < 2; mode++) {
         var args: DriverArguments;
         driver_arguments_init(&args);
         defer driver_arguments_dispose(&args);
@@ -68,15 +69,13 @@ fn affected_compare(suite: AffectedSuite*, label: u8*, reuse: bool, status: i32,
         driver_test_read("driver stdout.txt", mode != 0 && reuse ? "" : stdout_text, true);
         if mode == 0 {
             driver_test_read("driver stderr.txt", detail, false);
-            driver_check(driver_read_file("driver stderr.txt", &reference), "full transcript");
+            driver_check(driver_read_file("driver stderr.txt", reference), "full transcript");
             if status != 0 {
                 driver_check(strstr(reference.data, "test passed") == null && strstr(reference.data, "tests passed") == null,
                     "failed selection must not report pass");
             }
         } else {
-            if reuse {
-                affected_check_skipped(&reference);
-            } else { driver_test_read("driver stderr.txt", reference.data, status != 0); }
+            if reuse { affected_check_skipped(reference); } else { driver_test_read("driver stderr.txt", reference.data, status != 0); }
         }
     }
 }
@@ -85,6 +84,7 @@ fn driver_test_affected_suites(compiler: u8*): void {
     var a: AffectedSuite = {compiler: compiler, owner: "a.tower", oracle: "a.out", suffix: "_test.tower", jobs: "1", ..default};
     var b = a;
     b.owner = "b.tower"; b.oracle = "b.out";
+    defer bytes_dispose(&a.full); defer bytes_dispose(&b.full);
     var success = "2 tests passed for ";
     var a_source = "import tower; import shared as helper;\nfn value():i32 { return helper.base()+10; }\ntest() { print(value()); }\n";
     var b_source = "import tower; import shared as helper;\nfn value():i32 { return helper.base()+20; }\ntest() { print(value()); }\n";
@@ -156,6 +156,7 @@ fn driver_test_affected_suites(compiler: u8*): void {
 
 fn affected_silent_suite(compiler: u8*): void {
     var suite: AffectedSuite = {compiler: compiler, owner: "silent.tower", oracle: null, suffix: "_test.tower", jobs: "1", ..default};
+    defer bytes_dispose(&suite.full);
     var success = "1 test passed for ";
     var good = "import library.testing;\ntest() { assert(true); }";
     var wrong = "import library.testing;\ntest() { assert(false, \"silent assertion\"); }";

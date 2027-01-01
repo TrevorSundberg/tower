@@ -36,6 +36,3 @@ extern fn driver_platform_error_text(error: u32, out: ByteBuffer*): bool;
 extern fn driver_platform_exists(path: u8*): bool;
 
 extern fn driver_platform_separator(byte: u8): bool;
-
-// The path of a DLL that every Windows has. False on other systems.
-extern fn driver_platform_system_library(name: u8*, out: ByteBuffer*): bool;

@@ -1,0 +1,59 @@
+import tower;
+import wasm_bytes;
+
+// What shared libraries offer, written down as a text, so that a program can be linked with them on
+// a computer that does not have them. tools/shared_names.tower makes the texts in targets:
+//
+//     library libc.so.6
+//     functions GLIBC_2.2.5 abort abs accept
+//      access acct
+//     data GLIBC_2.2.5 environ
+//
+// A line that starts with a space goes on with the one before.
+struct ElfNames {
+    bytes: WasmBytes;
+    at: usize;
+    library: WasmBytes; // of the last name, and so are the version and its kind
+    version: WasmBytes;
+    data: bool;
+    failed: bool;       // this is no such text. `at` is the place
+}
+
+fn elf_names_text(bytes: WasmBytes): bool {
+    var start = wasm_text_bytes("library ");
+    return bytes.length > start.length && wasm_bytes_equal(init(WasmBytes) { data: bytes.data, length: start.length }, start);
+}
+
+// The next word of the line, or nothing at its end.
+fn elf_names_word(names: ElfNames*): WasmBytes {
+    var bytes = names.bytes;
+    while names.at < bytes.length && bytes.data[names.at] == *" " { names.at++; }
+    var start = names.at;
+    while names.at < bytes.length && bytes.data[names.at] > *" " { names.at++; }
+    return init(WasmBytes) { data: bytes.data + start, length: names.at - start };
+}
+
+// The name after the last one. False at the end of the text, or if it has failed.
+fn elf_names_next(names: ElfNames*, name: WasmBytes*): bool {
+    while !names.failed && names.at < names.bytes.length {
+        var starts = names.at == 0 || names.bytes.data[names.at - 1] == *"\n";
+        if starts && names.bytes.data[names.at] != *" " {
+            var kind = elf_names_word(names); var value = elf_names_word(names);
+            var library = wasm_bytes_text(kind, "library");
+            names.data = wasm_bytes_text(kind, "data");
+            names.version = library ? default(WasmBytes) : value;
+            if library { names.library = value; }
+            names.failed = value.length == 0 || (!library && !names.data && !wasm_bytes_text(kind, "functions"));
+            continue;
+        }
+        *name = elf_names_word(names);
+        if name.length != 0 {
+            names.failed = names.version.length == 0 || names.library.length == 0;
+            return !names.failed;
+        }
+        // Only the end of a line can be here.
+        names.failed = names.at == names.bytes.length || names.bytes.data[names.at] != *"\n";
+        if !names.failed { names.at++; }
+    }
+    return false;
+}

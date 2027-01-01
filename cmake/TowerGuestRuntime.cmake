@@ -186,7 +186,9 @@ function(tower_guest_native_resources triple)
   execute_process(COMMAND "${CMAKE_COMMAND}" -E env TOWER_PROCESS_UNITS=1 "${builtin_host}"
     OUTPUT_FILE "${builtin_inventory}.process" COMMAND_ERROR_IS_FATAL ANY)
   file(STRINGS "${builtin_inventory}.process" process_units)
-  configure_file(scaffolding/targets/libSystem.tbd share/tower/targets/libSystem.tbd COPYONLY)
+  foreach(names IN ITEMS libSystem.tbd glibc_x86_64.txt glibc_aarch64.txt)
+    configure_file(scaffolding/targets/${names} share/tower/targets/${names} COPYONLY)
+  endforeach()
   foreach(spec IN LISTS process_units)
     string(REPLACE "|" ";" fields "${spec}")
     list(GET fields 0 object)
@@ -202,10 +204,12 @@ function(tower_guest_native_resources triple)
       DEPFILE "process-${target}-${source_name}.d" DEPENDS "scaffolding/${source}" "${TOWER_BOOTSTRAP_COMPILER}" VERBATIM)
     list(APPEND process_objects "${object}")
   endforeach()
-  set(definition "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/targets/kernel32_exports.def")
-  add_custom_command(OUTPUT share/tower/targets/bytes.lib share/tower/targets/kernel32.lib
-    COMMAND "${CMAKE_COMMAND}" -E env "TOWER_PROCESS_ARCHIVES=${definition}" "${builtin_host}"
-    DEPENDS "${definition}" "${builtin_host}" bytes.obj VERBATIM)
-  add_custom_target(tower-process-resources DEPENDS ${process_objects} share/tower/targets/bytes.lib share/tower/targets/kernel32.lib)
+  set(definitions "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/targets")
+  set(archives share/tower/targets/bytes.lib share/tower/targets/ucrtbase.lib share/tower/targets/kernel32.lib share/tower/targets/kernelbase.lib)
+  add_custom_command(OUTPUT ${archives}
+    COMMAND "${CMAKE_COMMAND}" -E env "TOWER_PROCESS_ARCHIVES=${definitions}" "${builtin_host}"
+    DEPENDS "${definitions}/ucrtbase_exports.def" "${definitions}/kernel32_exports.def" "${definitions}/kernelbase_exports.def"
+      "${builtin_host}" bytes.obj VERBATIM)
+  add_custom_target(tower-process-resources DEPENDS ${process_objects} ${archives})
   add_dependencies(tower tower-process-resources)
 endfunction()

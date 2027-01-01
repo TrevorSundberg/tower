@@ -101,6 +101,7 @@ struct ElfLink {
     dylib_type: Entity*; dylibs: vector(ElfDylibEntry); imports: vector(ElfSymbol*);
     export_names: vector(WasmBytes);
     interpreter: WasmBytes; runpath: WasmBytes; dynamic: bool; export_all: bool;
+    as_needed: bool; // the program asks for the libraries that follow only if it takes something from them
     base: u64; got_address: u64;
     start: ByteBuffer; // the code that calls main, if no input has it
     // A shared library output: no interpreter or entry. What it does not define

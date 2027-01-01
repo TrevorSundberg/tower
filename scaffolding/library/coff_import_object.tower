@@ -6,9 +6,11 @@ import bytes_types;
 // This is metadata only: the platform linker provides the thunk and Windows the
 // function. Preserve the original by-name/code import contract; no data/ordinal
 // import, decoration rewriting or native machine-code implementation is implied.
+// A third text is the function's name in the DLL if that differs from the symbol.
 var CoffShortImportHeaderBytes: usize = 20;
 var CoffMachineAmd64: u32 = 34404;
 var CoffImportCodeByName: u32 = 4;
+var CoffImportCodeExportAs: u32 = 16;
 var CoffMaximumMachine: u32 = convert(u32, ~convert(u16, 0));
 var CoffImportNameLimit: usize = 65536;
 var CoffImportSignatureOffset: usize = 2;
@@ -37,18 +39,24 @@ fn coff_import_name_size(name: u8*): usize {
 // Inputs borrow readable NUL-terminated strings until return. Publication is
 // atomic, including when an input borrows out's previous storage.
 fn coff_import_object(out: ByteBuffer*, machine: u32, symbol: u8*, dll: u8*): bool {
+    return coff_import_object_as(out, machine, symbol, dll, null);
+}
+// The same for a function that the DLL has under the name `exported`, null for the symbol's own.
+fn coff_import_object_as(out: ByteBuffer*, machine: u32, symbol: u8*, dll: u8*, exported: u8*): bool {
     var symbol_size = coff_import_name_size(symbol); var dll_size = coff_import_name_size(dll);
-    if symbol_size == 0 || dll_size == 0 || machine > CoffMaximumMachine { return false; }
-    var payload = symbol_size + dll_size; var total = CoffShortImportHeaderBytes + payload;
+    var exported_size = coff_import_name_size(exported);
+    if symbol_size == 0 || dll_size == 0 || (exported != null && exported_size == 0) || machine > CoffMaximumMachine { return false; }
+    var payload = symbol_size + dll_size + exported_size; var total = CoffShortImportHeaderBytes + payload;
     var next: ByteBuffer = default; defer bytes_dispose(&next);
     if !bytes_reserve(&next, total) { return false; }
     next.length = total; fill(next.data, 0, total);
     coff_unsigned(next.data + CoffImportSignatureOffset, CoffMaximumMachine, CoffHalfBytes, false);
     coff_unsigned(next.data + CoffImportMachineOffset, machine, CoffHalfBytes, false);
     coff_unsigned(next.data + CoffImportPayloadOffset, convert(u32, payload), CoffWordBytes, false);
-    coff_unsigned(next.data + CoffImportFlagsOffset, CoffImportCodeByName, CoffHalfBytes, false);
+    coff_unsigned(next.data + CoffImportFlagsOffset, exported == null ? CoffImportCodeByName : CoffImportCodeExportAs, CoffHalfBytes, false);
     copy(next.data + CoffShortImportHeaderBytes, symbol, symbol_size);
     copy(next.data + CoffShortImportHeaderBytes + symbol_size, dll, dll_size);
+    if exported != null { copy(next.data + CoffShortImportHeaderBytes + symbol_size + dll_size, exported, exported_size); }
     bytes_dispose(out); *out = next; next = default;
     return true;
 }

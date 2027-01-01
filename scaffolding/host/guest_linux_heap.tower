@@ -1,0 +1,16 @@
+import tower;
+import guest_memory;
+
+// What a program for Linux without a C library knows about its memory, see guest_linux.tower. The
+// runtime has storage for it that starts as zeros, see runtime_platform.tower. That counts in
+// pointers, so each field is as large as one.
+struct GuestLinuxHeap {
+    heap: GuestHeap;
+    begin: usize; // where the arena starts. Zero before the first block
+    peak: usize;  // where it has ended at most. A block below that is one of the arena's
+    large: usize; // from this size on a block has pages of its own
+    used: usize;  // bytes in the arena's blocks that the program has
+    total: usize; // and in those that wait for the next one of their size
+    least: usize; // if the program has less than this, nothing waits any more
+    waiting: GuestBlock*[65]; // free blocks of 16, 32, ... 1024 bytes. Each has the next one in `left`
+}

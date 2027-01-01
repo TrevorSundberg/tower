@@ -10,7 +10,7 @@ struct Project {
     address: u8*;   // its files are at ADDRESS/COMMIT/PATH. Null for a document
     current: u8*;   // the version that Tower's code should be compared with
 }
-var projects: Project[29] = {
+var projects: Project[30] = {
     {"llvm", "https://raw.githubusercontent.com/llvm/llvm-project", "23.1.8"},
     {"spirv-tools", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Tools", "2026.5"},
     {"spirv-headers", "https://raw.githubusercontent.com/KhronosGroup/SPIRV-Headers", "vulkan-sdk-1.4.370.0"},
@@ -49,12 +49,14 @@ var projects: Project[29] = {
     {"sharir-strong-connectivity", null, "1981"},
     // E. Myers, "An Applicative Random-Access Stack"
     {"myers-random-access-stack", null, "1983"},
+    // The manual page mallopt(3) of the Linux man-pages project
+    {"mallopt", null, "6.20"},
 };
 
 // A name of a version, and the commit with its files. A document has no commit. A project without
 // releases has dates instead.
 struct Version { project: u8*; name: u8*; commit: u8*; }
-var versions: Version[32] = {
+var versions: Version[33] = {
     {"llvm", "19.1.1", "d401987fe349a87c53fe25829215b080b70c0c1a"},
     {"llvm", "20.1.8", "87f0227cb60147a26a1eeb4fb06e3b505e9c7261"},
     {"llvm", "21.1.0", "3623fe661ae35c6c80ac221f14d85be76aa870f1"},
@@ -87,6 +89,7 @@ var versions: Version[32] = {
     {"tarjan-path-problems", "1981", null},
     {"sharir-strong-connectivity", "1981", null},
     {"myers-random-access-stack", "1983", null},
+    {"mallopt", "6.20", null},
 };
 
 // The license of the files below a folder, and of the whole project if that is "". The last row

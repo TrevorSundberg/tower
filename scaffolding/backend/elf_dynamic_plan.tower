@@ -181,6 +181,7 @@ fn elf_dynamic_prepare(link: ElfLink*, image: ElfDynamicImage*): bool {
     }
     foreach (var & input in &link.dylibs) {
         var library = input.library;
+        if !library.needed { continue; }
         var name = elf_emit_name(&image.strings, library.soname);
         if name == ElfImageLimit || !elf_dynamic_tag(image, ElfDynamicTag.Needed, name) { return false; }
         var count: u64 = 0;

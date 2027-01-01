@@ -1,5 +1,6 @@
 import tower;
 import elf_types;
+import elf_names;
 import elf_object;
 import elf_shared;
 import wasm_bytes;
@@ -41,25 +42,62 @@ fn elf_link_close(link: ElfLink*): bool {
     *link = default; return true;
 }
 
-fn elf_link_shared(link: ElfLink*, name: WasmBytes, bytes: WasmBytes): bool {
-    if !link.dynamic { return elf_fail(&link.error, ElfError.Unsupported, name, 0); }
-    if link.error.kind != ElfError.None || link.store == null || link.store.views != 0 { return false; }
+// A shared library without names, the last one of the link. Null if that fails.
+fn elf_link_library(link: ElfLink*, name: WasmBytes, bytes: WasmBytes): ElfDylib* {
+    if !link.dynamic { elf_fail(&link.error, ElfError.Unsupported, name, 0); return null; }
+    if link.error.kind != ElfError.None || link.store == null || link.store.views != 0 { return null; }
     if link.dylib_type == null {
         link.dylib_type = entity_create(link.store);
-        if link.dylib_type == null || !entity_register(link.dylib_type, sizeof(ElfDylib), alignof(ElfDylib), 0) { return elf_fail(&link.error, ElfError.Allocation, name, 0); }
+        if link.dylib_type == null || !entity_register(link.dylib_type, sizeof(ElfDylib), alignof(ElfDylib), 0) { elf_fail(&link.error, ElfError.Allocation, name, 0); return null; }
     }
-    var node = entity_create(link.store); if node == null { return elf_fail(&link.error, ElfError.Allocation, name, 0); }
-    var component = entity_component_add(node, link.dylib_type);
-    if component == null { entity_release(node); return elf_fail(&link.error, ElfError.Allocation, name, 0); }
+    var node = entity_create(link.store);
+    var component = node != null ? entity_component_add(node, link.dylib_type) : null;
+    if component == null {
+        if node != null { entity_release(node); }
+        elf_fail(&link.error, ElfError.Allocation, name, 0); return null;
+    }
     var library = bits(ElfDylib*, entity_component_data(component));
-    *library = init(ElfDylib) { name: name, bytes: bytes, needed: true, ..default };
+    *library = init(ElfDylib) { name: name, bytes: bytes, needed: !link.as_needed, ..default };
     var entry: ElfDylibEntry = { node: node, library: library };
-    if !vector_push(&link.dylibs, entry) { entity_release(node); return elf_fail(&link.error, ElfError.Allocation, name, 0); }
-    if !elf_shared_read(library, link.machine, &link.error) { return false; }
-    foreach (var & prior in &link.dylibs) {
-        if prior.library != library && wasm_bytes_equal(prior.library.soname, library.soname) { return elf_fail(&link.error, ElfError.Duplicate, library.soname, 0); }
-    }
+    if !vector_push(&link.dylibs, entry) { entity_release(node); elf_fail(&link.error, ElfError.Allocation, name, 0); return null; }
+    return library;
+}
+// The first library with this name counts, as the loader also takes only one.
+fn elf_link_has(link: ElfLink*, soname: WasmBytes, last: ElfDylib*): bool {
+    foreach (var & prior in &link.dylibs) { if prior.library != last && wasm_bytes_equal(prior.library.soname, soname) { return true; } }
+    return false;
+}
+fn elf_link_shared(link: ElfLink*, name: WasmBytes, bytes: WasmBytes): bool {
+    var library = elf_link_library(link, name, bytes);
+    if library == null || !elf_shared_read(library, link.machine, &link.error) { return false; }
+    if !elf_link_has(link, library.soname, library) { return true; }
+    var second = link.dylibs.data[--link.dylibs.length];
+    elf_shared_dispose(second.library); entity_release(second.node);
     return true;
+}
+
+// Libraries whose names alone are here.
+fn elf_link_names(link: ElfLink*, file: WasmBytes, bytes: WasmBytes): bool {
+    var names: ElfNames = { bytes: bytes, ..default }; var name: WasmBytes = default;
+    var soname: WasmBytes = default; var library: ElfDylib* = null;
+    while elf_names_next(&names, &name) {
+        if names.library.data != soname.data {
+            soname = names.library; library = null;
+            if !elf_link_has(link, soname, null) {
+                library = elf_link_library(link, file, bytes);
+                if library == null { return false; }
+                library.soname = soname;
+            }
+        }
+        if library == null { continue; }
+        var symbol: ElfSymbol = { name: name, binding: ElfBinding.Global, kind: names.data ? ElfTypeObject : ElfTypeFunction, section: ElfAbsolute,
+            library: library, version: names.version, ..default };
+        if library.symbols.length >= convert(usize, ElfNoIndex) || wasm_names_get(&library.names, name) != ElfNoIndex { return elf_fail(&link.error, ElfError.Duplicate, name, 0); }
+        if !wasm_names_set(&library.names, name, convert(u32, library.symbols.length)) || !vector_push(&library.symbols, symbol) {
+            return elf_fail(&link.error, ElfError.Allocation, file, 0);
+        }
+    }
+    return !names.failed || elf_fail(&link.error, ElfError.Input, file, convert(u64, names.at));
 }
 
 // An object without contents, the last one of the link. Null if that fails.
@@ -115,5 +153,6 @@ fn elf_link_input(link: ElfLink*, name: WasmBytes, bytes: WasmBytes): bool {
     }
     if elf_span(bytes, 0, ElfHeaderBytes) && elf_header(bytes, ElfHeaderAt.Magic, ElfWordBytes) == ElfMagic
         && elf_header(bytes, ElfHeaderAt.Type, ElfHalfBytes) == ElfShared { return elf_link_shared(link, name, bytes); }
+    if elf_names_text(bytes) { return elf_link_names(link, name, bytes); }
     return elf_link_object(link, name, bytes);
 }

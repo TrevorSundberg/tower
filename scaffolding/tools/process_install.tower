@@ -5,17 +5,29 @@ import .library.bytes;
 import .library.bytes_types;
 
 extern fn strcmp(left: u8*, right: u8*): i32;
+extern fn strlen(text: u8*): usize;
 extern fn remove(path: u8*): i32;
 
-// Both native builders and the bootstrap host use these archives. Keep
+fn process_path(out: ByteBuffer*, folder: u8*, name: u8*, end: u8*): bool {
+    out.length = 0;
+    return bytes_append(out, folder, strlen(folder)) && bytes_push(out, *"/") && bytes_append(out, name, strlen(name))
+        && bytes_append(out, end, strlen(end)) && bytes_push(out, 0);
+}
+
+// Both native builders and the bootstrap host make these archives from the folder `names`: what a
+// program for Windows can call there, whichever computer makes it, and library.bytes. Keep
 // bytes.obj outside the kit so only the lazy member can reach a link.
-fn install_process_archives(definition: u8*, kernel: u8*, bytes: u8*): bool {
-    var input: ByteBuffer = default; var archive: ByteBuffer = default;
-    defer bytes_dispose(&input); defer bytes_dispose(&archive);
-    return driver_read_file(definition, &input) && process_kernel_archive(&input, &archive)
-        && driver_write_file(kernel, archive.data, archive.length)
-        && driver_read_file("bytes.obj", &input) && process_bytes_archive(&input, &archive)
-        && driver_write_file(bytes, archive.data, archive.length);
+fn install_process_archives(names: u8*, targets: u8*): bool {
+    var path: ByteBuffer = default; var input: ByteBuffer = default; var archive: ByteBuffer = default;
+    defer bytes_dispose(&path); defer bytes_dispose(&input); defer bytes_dispose(&archive);
+    var libraries: u8*[3] = {"ucrtbase", "kernel32", "kernelbase"};
+    foreach (var name in &libraries) {
+        if !process_path(&path, names, name, "_exports.def") || !driver_read_file(path.data, &input)
+            || !process_names_archive(&input, &archive)
+            || !process_path(&path, targets, name, ".lib") || !driver_write_file(path.data, archive.data, archive.length) { return false; }
+    }
+    return driver_read_file("bytes.obj", &input) && process_bytes_archive(&input, &archive)
+        && process_path(&path, targets, "bytes", ".lib") && driver_write_file(path.data, archive.data, archive.length);
 }
 
 // The host compiler commands return a process ID on Linux and a handle on
@@ -33,9 +45,10 @@ fn install_process_resources(Builder: type, Status: type, build: Builder*, root:
         var output = strcmp(resource.file, "bytes.obj") == 0 ? resource.file : path.data;
         if compile(&target, resource.source, output, "object", false) != 0 { return false; }
     }
-    var kernel: ByteBuffer = default; var bytes: ByteBuffer = default;
-    defer bytes_dispose(&kernel); defer bytes_dispose(&bytes);
-    return join(&path, build.src, "targets/kernel32_exports.def")
-        && join(&kernel, directory.data, "kernel32.lib") && join(&bytes, directory.data, "bytes.lib")
-        && install_process_archives(path.data, kernel.data, bytes.data) && remove("bytes.obj") == 0;
+    var names = system_names(); var text: ByteBuffer = default; defer bytes_dispose(&text);
+    foreach (var name in &names.files) {
+        if !join(&path, build.src, name) || !driver_read_file(path.data, &text)
+            || !join(&path, root, name) || !driver_write_file(path.data, text.data, text.length) { return false; }
+    }
+    return join(&path, build.src, "targets") && install_process_archives(path.data, directory.data) && remove("bytes.obj") == 0;
 }

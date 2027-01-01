@@ -104,17 +104,16 @@ tower shaders.tower --emit glsl-module -o gl.tower
   resolve from the importing file. Explicit file arguments resolve
   from the current working directory.
 - `--process` links the [child process provider](platform-modules.md).
-  For a Linux program the linker reads the target's `libc.so.6`, which
-  every Linux with glibc has. For `--target linux-arm` on an x64 Debian,
-  the package `libc6-dev-arm64-cross` brings it, and Tower finds it under
-  `/usr/aarch64-linux-gnu/lib`. Other Linux commands still use the
-  freestanding runtime. The Windows and macOS import files are bundled.
-- For Windows x64, Tower bundles imports for Kernel32 functions such as
-  `CreateEventA` and `CloseHandle`. You can build the [event example](../distribution/checks/windows.tower)
-  with `tower windows.tower --target windows`. When cross-compiling calls
-  to the C runtime or other DLLs, supply their import libraries with `--link`.
-  On Windows the native linker can read `ucrtbase.dll` and `kernel32.dll`
-  from the system directory.
+- A program that declares C functions with `extern fn` is linked with the C
+  library of its system. The compiler has the names of these functions, and
+  also those of Windows' `kernel32.dll`. So every computer can build such a
+  program for every system, for example the
+  [event example](../distribution/checks/windows.tower) with
+  `tower windows.tower --target windows`. Name other libraries with `--link`.
+- A program for Linux that needs no function of the C library stands alone.
+  It runs on every Linux, with any C library or none. One that needs the
+  library runs where glibc 2.34 or newer is. A function that came later,
+  like `arc4random`, needs the glibc that brought it.
 - An executable runs its top-level statements. The compiler refuses an
   exported function with the name `main`, because nothing would call it.
 - Use `--library` to compile exported functions and static data without a
@@ -201,27 +200,28 @@ repository root with the `hello.tower` example above. Use a fresh output directo
 The native compiler accepts the same short target names as the download.
 `linux`, `windows` and `mac` select x64. Use `linux-arm` or `mac-arm` for
 Arm64, `wasm` for the playground host and `wasip1` for WASI Preview 1.
-The last command writes a Windows object without linking it. Linking a
-cross-target executable can require a target SDK.
+The last command writes a Windows object without linking it. A program that
+calls functions of the other system can require a target SDK.
 
 The native compiler also accepts explicit LLVM triples and passes them
 through unchanged. On a matching GNU/Linux host, a short name keeps the
-host triple so Tower can find the SDK packaged beside the compiler.
+host triple.
 Omit `--target` when using `--run`.
 
-When cross-compiling a program from source with `--target windows`
-(`x86_64-pc-windows-msvc`), the native compiler's built-in PE
-linker tries your explicit inputs and its runtime imports first. If a
-symbol is still undefined, it retries with `share/tower/targets/kernel32.lib`.
-Keep this archive with the compiler when moving it.
-If you select an external linker, provide its import libraries explicitly.
+The names of the systems' functions lie in `share/tower/targets`.
+Keep this folder with the compiler when you move it. Your own inputs and
+libraries come first, so they can also define a function with such a name.
+If you select an external linker, name its import libraries yourself.
 
-For a hosted GNU/Linux link, the native compiler checks each runtime
-file in `/usr/lib/<triplet>`, `/lib/<triplet>` and `/usr/<triplet>/lib`
-before the generic library directories. The triplet is `aarch64-linux-gnu`
-or `x86_64-linux-gnu`. Use `--sysroot DIR` to search only inside that
-SDK. For example, `--sysroot /usr/aarch64-linux-gnu` finds `libc.so.6`
-in `lib` under the SDK root.
+If a program for Linux misses a function when it stands alone, the native
+compiler links it with the C library. The names are those of glibc 2.36. For
+a newer function, or for another library, use `--sysroot DIR`. Then the
+compiler takes `libc.so.6` and its companions from that folder, and with
+`--sysroot /` from this computer. It looks in `usr/lib/<triplet>`,
+`lib/<triplet>` and `usr/<triplet>/lib` there, before the generic library
+directories. The triplet is `aarch64-linux-gnu` or `x86_64-linux-gnu`. For
+example, `--sysroot /usr/aarch64-linux-gnu` finds `libc.so.6` in `lib` under
+that folder.
 
 For a local build tool that runs other programs, both commands accept
 `tower --run tools/build.tower --project-root . --process`. Add

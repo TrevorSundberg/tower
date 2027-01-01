@@ -4,28 +4,18 @@ import text;
 import elf_types;
 import elf_dynamic_link;
 import elf_link_world;
+import linker_tower_elf;
 import wasm_bytes;
 import .library.vector;
 import .library.work_pool;
-
-fn backend_hosted_elf_input(backend: BackendLink*, link: ElfLink*, name: u8*): bool {
-    var found: BackendLinkInput* = null;
-    foreach (var & input in &backend.inputs) {
-        if backend_equal(input.name.data, name) { if found != null { return elf_fail(&link.error, ElfError.Input, wasm_text_bytes(name), 0); } found = input; }
-    }
-    foreach (var & input in &backend.generated) {
-        if backend_equal(input.name.data, name) { if found != null { return elf_fail(&link.error, ElfError.Input, wasm_text_bytes(name), 0); } found = input; }
-    }
-    if found == null { return elf_fail(&link.error, ElfError.Input, wasm_text_bytes(name), 0); }
-    var bytes: WasmBytes = { data: found.bytes.data, length: found.bytes.length };
-    return elf_link_input(link, wasm_text_bytes(name), bytes);
-}
 
 // Transport-independent hosted ELF service. The caller supplies shared libraries, loader path
 // and optional runpath explicitly as request data. A startup object is used if there is one.
 export fn backend_link_tower_hosted_elf(backend: BackendLink*, triple: u8*): bool {
     backend.output.length = 0;
     if backend.error.length != 0 { return false; }
+    // A program that stands alone has no loader and no shared library.
+    if backend.arguments.length > 1 && backend_equal(backend.arguments.data[1], "-static") { return backend_link_tower_elf(backend, triple); }
     var link: ElfLink = default; defer elf_link_close(&link);
     var machine = backend_prefix(triple, "aarch64-") ? ElfMachine.Arm64 : ElfMachine.X64;
     var ok = elf_dynamic_link_open(&link, machine, default(WasmBytes));
@@ -38,6 +28,7 @@ export fn backend_link_tower_hosted_elf(backend: BackendLink*, triple: u8*): boo
         if backend_equal(arg, "-pie") || backend_equal(arg, "--build-id=none") { continue; }
         if backend_equal(arg, "--export-dynamic") { link.export_all = true; continue; }
         if backend_equal(arg, "-shared") { link.library = true; continue; }
+        if backend_equal(arg, "--as-needed") { link.as_needed = true; continue; }
         if backend_prefix(arg, "--export-dynamic-symbol=") {
             ok = vector_push(&link.export_names, wasm_text_bytes(arg + backend_length("--export-dynamic-symbol="))); continue;
         }
@@ -60,7 +51,7 @@ export fn backend_link_tower_hosted_elf(backend: BackendLink*, triple: u8*): boo
             link.workers = count; continue;
         }
         if *arg == *"-" { ok = elf_fail(&link.error, ElfError.Unsupported, wasm_text_bytes(arg), 0); break; }
-        ok = backend_hosted_elf_input(backend, &link, arg);
+        ok = backend_elf_input(backend, &link, arg);
     }
     ok &&= elf_dynamic_link_run(&link);
     if !ok {

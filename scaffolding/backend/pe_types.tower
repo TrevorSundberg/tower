@@ -49,6 +49,7 @@ var PeSectionLimit: usize = 96;
 var PeDefaultAlign: u64 = 16;
 var PeMaxAlignCode: u32 = 14;
 var PeImportCodeName: u64 = 4;
+var PeImportCodeExportAs: u64 = 16; // the name in the DLL follows as a third text
 var PeImportDataName: u64 = 5;
 var PeShortSignature: u64 = 65535;
 var PeThunkBytes: u64 = 6;

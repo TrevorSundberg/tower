@@ -5,6 +5,7 @@ import driver_platform;
 import driver_paths;
 import driver_prepare;
 import driver_linux_libraries;
+import driver_link;
 import driver_link_input;
 import driver_mapped_file;
 import .backend.link_types;
@@ -26,28 +27,19 @@ struct DriverObjectLink {
     arguments: DriverArguments;
     views: vector(DriverMappedFile);
     backend: BackendLink;
-    path: ByteBuffer;
 }
 fn driver_object_link_close(link: DriverObjectLink*): void {
+    backend_link_inputs_release(&link.backend.inputs); vector_dispose(&link.backend.inputs);
     backend_link_inputs_release(&link.backend.generated); vector_dispose(&link.backend.generated);
     vector_dispose(&link.backend.output); vector_dispose(&link.backend.error);
-    driver_arguments_dispose(&link.arguments); driver_link_files_close(&link.views); bytes_dispose(&link.path);
+    driver_arguments_dispose(&link.arguments); driver_link_files_close(&link.views);
 }
 
 fn driver_object_link_word(link: DriverObjectLink*, word: u8*): void { driver_argument(&link.arguments, "", word); }
-fn driver_object_link_input(link: DriverObjectLink*, name: u8*): bool {
+fn driver_object_link_input(link: DriverObjectLink*, option: u8*, name: u8*): bool {
     if driver_platform_regular(link.options.output) && !driver_cli_input_safe(name, link.options.output) { return false; }
     if !driver_link_file(&link.backend, &link.views, name) { driver_error("Cannot read linker input: ", name); return false; }
-    driver_object_link_word(link, name); return link.arguments.ok;
-}
-fn driver_object_link_library(link: DriverObjectLink*, name: u8*): bool {
-    if !link.windows { return driver_linux_library(link.options.target, link.options.sysroot, name, &link.path); }
-    link.path.length = 0;
-    if driver_platform_system_library(name, &link.path) { return true; }
-    driver_error("Only Windows has the library ", name); return false;
-}
-fn driver_object_link_system(link: DriverObjectLink*, name: u8*): bool {
-    return driver_object_link_library(link, name) && driver_object_link_input(link, link.path.data);
+    driver_argument(&link.arguments, option, name); return link.arguments.ok;
 }
 
 fn driver_object_link_start(link: DriverObjectLink*): bool {
@@ -80,29 +72,25 @@ fn driver_object_link_start(link: DriverObjectLink*): bool {
 
 fn driver_object_link_inputs(link: DriverObjectLink*): bool {
     var options = link.options;
-    if options.source[0] != 0 && (!driver_output_safe(options.source, options.output) || !driver_object_link_input(link, options.source)) { return false; }
-    if options.test_runtime != null && !driver_object_link_input(link, options.test_runtime) { return false; }
+    if options.source[0] != 0 && (!driver_output_safe(options.source, options.output) || !driver_object_link_input(link, "", options.source)) { return false; }
+    if options.test_runtime != null && !driver_object_link_input(link, "", options.test_runtime) { return false; }
     var runpath: ByteBuffer = default; defer bytes_dispose(&runpath);
     for (var index: usize = 0; index < options.link_count; index++) {
         var input = options.links[index];
         if link.windows {
             if text_starts_with(input, "/export:") || driver_same(input, "/manifest:no") { driver_object_link_word(link, input); continue; }
         }
-        // libSystem is always there, and every function of a program can be found by its name.
-        if link.macos && (driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread")
-            || text_starts_with(input, "-Wl,--export-dynamic")) { continue; }
+        // What these bring is always there. On macOS every function of a program can be found by its name.
+        if driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread")
+            || (link.macos && text_starts_with(input, "-Wl,--export-dynamic")) { continue; }
         if !link.windows && !link.macos {
             if text_starts_with(input, "-Wl,-rpath,") || text_starts_with(input, "-Wl,-rpath=") {
                 if runpath.length != 0 && !driver_text(&runpath, ":") { return false; }
                 if !driver_text(&runpath, input + strlen("-Wl,-rpath,")) { return false; } continue;
             }
             if text_starts_with(input, "-Wl,--export-dynamic") { driver_object_link_word(link, input + strlen("-Wl,")); continue; }
-            if driver_same(input, "-ldl") || driver_same(input, "-lm") || driver_same(input, "-lpthread") {
-                var name = driver_same(input, "-ldl") ? "libdl.so.2" : (driver_same(input, "-lm") ? "libm.so.6" : "libpthread.so.0");
-                if !driver_object_link_library(link, name) { return false; } input = link.path.data;
-            }
         }
-        if !driver_output_safe(input, options.output) || !driver_object_link_input(link, input) { return false; }
+        if !driver_output_safe(input, options.output) || !driver_object_link_input(link, "", input) { return false; }
     }
     if runpath.length != 0 {
         if !host_text_terminate(&runpath) { return false; }
@@ -111,7 +99,7 @@ fn driver_object_link_inputs(link: DriverObjectLink*): bool {
     return true;
 }
 
-fn driver_link_objects(options: DriverOptions*): i32 {
+fn driver_link_objects(options: DriverOptions*, root: u8*): i32 {
     if !driver_object_link_target(options.target) {
         driver_error("Direct hosted object linking requires a Linux GNU, Windows x64 or macOS target: ", options.target); return 1;
     }
@@ -119,9 +107,11 @@ fn driver_link_objects(options: DriverOptions*): i32 {
     driver_arguments_init(&link.arguments); defer driver_object_link_close(&link);
     if !driver_object_link_start(&link) || !driver_object_link_inputs(&link) { return 1; }
     // What is still missing comes from the system: C's library, and on Windows the system itself.
-    var windows: u8*[3] = {"ucrtbase.dll", "kernel32.dll", "kernelbase.dll"}; // the last one has WaitOnAddress
-    if link.windows { foreach (var name in &windows) { if !driver_object_link_system(&link, name) { return 1; } } }
-    if !link.windows && !link.macos && !driver_object_link_system(&link, "libc.so.6") { return 1; }
+    var system: DriverArguments = default; driver_arguments_init(&system); defer driver_arguments_dispose(&system);
+    if !link.macos && !driver_system_inputs(&system, root, options.target, options.sysroot, "") { return 1; }
+    if !link.macos && system.values.length == 0 { driver_linux_missing("libc.so.6", null); return 1; }
+    if !link.macos && !link.windows { driver_object_link_word(&link, "--as-needed"); }
+    foreach (var input in &system.values) { if !driver_object_link_input(&link, link.windows ? "/defaultlib:" : "", input) { return 1; } }
     link.backend.arguments = link.arguments.values;
     if !link.arguments.ok || !backend_link_tower_native(&link.backend, options.target) {
         driver_error("", link.backend.error.data ?? "Cannot allocate linker request"); return 1;

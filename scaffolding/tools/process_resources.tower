@@ -19,6 +19,10 @@ fn process_resources(): ProcessResources {
     }};
 }
 
+// What a program for macOS or Linux can call there, as texts that lie beside these objects.
+struct SystemNames { files: u8*[3]; }
+fn system_names(): SystemNames { return {{"targets/libSystem.tbd", "targets/glibc_x86_64.txt", "targets/glibc_aarch64.txt"}}; }
+
 // Offer bytes as a lazy member. Programs importing library.bytes already
 // define these symbols. Programs importing only child_process need them.
 fn process_bytes_archive(object: ByteBuffer*, archive: ByteBuffer*): bool {
@@ -27,7 +31,8 @@ fn process_bytes_archive(object: ByteBuffer*, archive: ByteBuffer*): bool {
     return object.length != 0 && ar32_write(&member, 1, &symbols[0], countof(symbols), 67108864, archive) == ArResult.Ok;
 }
 
-fn process_kernel_archive(definition: ByteBuffer*, archive: ByteBuffer*): bool {
+// An import library with the names of a DEF file.
+fn process_names_archive(definition: ByteBuffer*, archive: ByteBuffer*): bool {
     var imports: TargetImports = default;
     defer target_imports_close(&imports);
     return target_imports_read(definition, &imports) && target_imports_archive(&imports, archive);

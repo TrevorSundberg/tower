@@ -18,6 +18,7 @@ fn area_linkers(check: Check*): void {
     tool(check, "linkers/elf-arrays", "tests/elf_hosted_arrays.tower");
     tool(check, "linkers/pe-link", "tests/pe_link_driver.tower");
     tool(check, "linkers/macho-link", "tests/macho_link_driver.tower");
+    tool(check, "linkers/shared-names", "tools/shared_names.tower");
     step(check, {name: "linkers/imports.tbd", run: "{build}/linkers/macho-link{exe} {build}/linkers/imports.tbd --imports", makes: "linkers/imports.tbd", ..default});
     tool(check, "check/loopback", "tests/loopback_conformance.tower");
     step(check, {name: "check/streams between programs", run: "{build}/check/loopback{exe}", shows: "PASS streams between programs", ..default});
@@ -95,7 +96,7 @@ fn linux_machine(check: Check*): void {
 // Runs programs for Windows on any computer. They call its functions like those of Windows.
 fn windows_loader(check: Check*): void {
     set(check, "triple", "x86_64-unknown-linux-gnu");
-    var functions = span_split("ExitProcess GetLastError GetProcessHeap GetStdHandle HeapAlloc HeapFree HeapReAlloc ReadFile WriteFile windows_check_stack windows_malloc windows_realloc windows_free windows_abort windows_nothing CreateThread GetCurrentThreadId SetThreadPriority WaitForSingleObject CloseHandle CreateEventA SetEvent InitializeSRWLock AcquireSRWLockExclusive ReleaseSRWLockExclusive InitializeConditionVariable WakeConditionVariable SleepConditionVariableSRW CreateThreadpoolWork SubmitThreadpoolWork WaitForThreadpoolWorkCallbacks CloseThreadpoolWork GetActiveProcessorCount GetActiveProcessorGroupCount GetCurrentProcess GetProcessAffinityMask QueryPerformanceFrequency QueryPerformanceCounter GetSystemTimeAsFileTime", " ");
+    var functions = span_split("ExitProcess GetLastError GetProcessHeap GetStdHandle HeapAlloc HeapFree HeapReAlloc ReadFile WriteFile windows_check_stack windows_malloc windows_realloc windows_free windows_abort windows_getpid windows_atoi windows_nothing CreateThread GetCurrentThreadId SetThreadPriority WaitForSingleObject CloseHandle CreateEventA SetEvent InitializeSRWLock AcquireSRWLockExclusive ReleaseSRWLockExclusive InitializeConditionVariable WakeConditionVariable SleepConditionVariableSRW CreateThreadpoolWork SubmitThreadpoolWork WaitForThreadpoolWorkCallbacks CloseThreadpoolWork GetActiveProcessorCount GetActiveProcessorGroupCount GetCurrentProcess GetProcessAffinityMask QueryPerformanceFrequency QueryPerformanceCounter GetSystemTimeAsFileTime", " ");
     var line: TextBuilder = default; defer line.dispose();
     foreach (var &function in &functions) { line.text(" --windows ").text(*function); }
     // Not bound_unit, because it is a program and no library.
@@ -242,11 +243,12 @@ fn small_programs(check: Check*): void {
     small_programs_for(check, "windows", "x64", "x86_64-pc-windows-msvc");
 }
 fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void {
-    var programs: SmallProgram[4] = {
+    var programs: SmallProgram[5] = {
         // It and an archive call each other.
         {"foreign", "tests/linking", "{build}/linkers/{target-system}/foreign.a", "33\ntrue\ntrue\n42\n42\n18446744073709551615\n0\ntrue\n5\n42"},
         {"memory", "examples/memory", null, "5\n84\n42"},
         {"collections", "examples/collections", null, "30\n20\n10\n10\n20\n30"},
+        {"blocks", "tests/many_blocks", null, "199990000\n100663296\n42"},
         // Without instructions that round, no function of a library may be missing.
         {"rounding", "../distribution/checks/rounding", null, "42"}
     };
@@ -260,7 +262,7 @@ fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void
         makes: "linkers/{target-system}/foreign.a", ..default});
     var linux = span_equal(os, "linux");
     foreach (var &program in &programs) { small_program(check, program, linux, span_equal(os, "windows")); }
-    if linux { return; }
+    if linux { library_functions(check); return; }
     if span_equal(os, "windows") {
         // It calls functions of Windows that no runtime needs. On another system the package has their names.
         var event: SmallProgram = {"event", "../distribution/checks/windows", null, "42"};
@@ -270,6 +272,33 @@ fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void
     target_unit(check, "tests/address_table_library", "linkers/{target-system}/address-table", true);
     var table: SmallProgram = {"table", "tests/address_table", "{build}/linkers/{target-system}/address-table.o", "17\n42\n-14"};
     small_program(check, &table, linux, span_equal(os, "windows"));
+    var functions: SmallProgram = {"functions", "tests/system_functions", null, "42\ntrue"};
+    small_program(check, &functions, linux, span_equal(os, "windows"));
+}
+// A program for Linux that calls C's library. The compiler has the names of its functions, so that
+// no computer needs the library itself, and with the library the program is the same.
+fn library_functions(check: Check*): void {
+    set(check, "libc", "{linux-libc}/{processor}");
+    set(check, "cpu", span_equal(value_of(check, "processor"), "arm64") ? "aarch64" : "x86_64");
+    step(check, {name: "linkers/glibc_{cpu}.txt", makes: "linkers/glibc_{cpu}.txt",
+        run: "{build}/linkers/shared-names{exe} {processor} {build}/linkers/glibc_{cpu}.txt {libc}/lib/libc.so.6 {libc}/lib/libm.so.6", ..default});
+    step(check, {name: "linkers/glibc_{cpu}.txt is what the compiler has", silent: true,
+        run: "{check} do same {build}/linkers/glibc_{cpu}.txt {build}/compiler/share/tower/targets/glibc_{cpu}.txt", ..default});
+    library_program(check, "functions", "");
+    step(check, {name: "linkers/{target-system}/functions runs", run: "{build}/linkers/{target-system}/functions", machine: "{target-system}",
+        with: "QEMU_LD_PREFIX={libc}", reads: "{libc}", prints: "true\n5.0", ..default});
+    library_program(check, "functions-with-sysroot", " --sysroot {libc}");
+    library_program(check, "functions-with-libc", " --link {libc}/lib/libc.so.6");
+    step(check, {name: "linkers/{target-system}/functions are the same with the library", silent: true,
+        run: "{check} do same {build}/linkers/{target-system}/functions {build}/linkers/{target-system}/functions-with-sysroot", ..default});
+    step(check, {name: "linkers/{target-system}/functions are the same with libc.so.6 alone", silent: true,
+        run: "{check} do same {build}/linkers/{target-system}/functions {build}/linkers/{target-system}/functions-with-libc", ..default});
+}
+fn library_program(check: Check*, name: u8*, options: u8*): void {
+    set(check, "small", name);
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {scaffolding}/tests/linux_library_functions.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small} --depfile {build}/linkers/{target-system}/{small}.d").text(options);
+    step(check, {name: "linkers/{target-system}/{small}", run: line_text(&line), makes: "linkers/{target-system}/{small}", depfile: "{build}/linkers/{target-system}/{small}.d", ..default});
 }
 fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bool): void {
     set(check, "small", program.name);
@@ -278,17 +307,14 @@ fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bo
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {scaffolding}/{small-source}.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small-file} --depfile {build}/linkers/{target-system}/{small}.d");
     if program.links != null { line.text(" --link ").text(program.links); }
-    // Otherwise the compiler takes the C library of this computer, if it has one.
-    if linux { line.text(" --sysroot {linux-libc}/{processor}"); }
-    step(check, {name: "linkers/{target-system}/{small-file}", run: line_text(&line), makes: "linkers/{target-system}/{small-file}", depfile: "{build}/linkers/{target-system}/{small}.d",
-        reads: linux ? "{linux-libc}/{processor}" : null, ..default});
+    step(check, {name: "linkers/{target-system}/{small-file}", run: line_text(&line), makes: "linkers/{target-system}/{small-file}", depfile: "{build}/linkers/{target-system}/{small}.d", ..default});
     runs_there(check, "linkers/{target-system}/{small-file}", program.prints);
     target_unit(check, program.source, "linkers/{target-system}-lld/{small}", false);
     line.clear();
     // An object with floating point numbers asks for _fltused, a name in Visual C++'s library. No
     // code uses it, so only LLD needs an answer.
     line.text(linux ? "{llvm}/bin/ld.lld{exe} -static --build-id=none -e _start -o {build}/linkers/{target-system}-lld/{small-file}"
-        : windows ? "{llvm}/bin/lld-link{exe} /nologo /entry:mainCRTStartup /subsystem:console /machine:x64 /timestamp:0 /alternatename:_fltused=mainCRTStartup /out:{build}/linkers/{target-system}-lld/{small-file} {build}/targets/kernel32.lib"
+        : windows ? "{llvm}/bin/lld-link{exe} /nologo /entry:mainCRTStartup /subsystem:console /machine:x64 /timestamp:0 /alternatename:_fltused=mainCRTStartup /out:{build}/linkers/{target-system}-lld/{small-file} {build}/targets/kernel32.lib {build}/compiler/share/tower/targets/ucrtbase.lib"
         : "{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -e _main -o {build}/linkers/{target-system}-lld/{small-file} {build}/targets/libSystem.tbd");
     line.text(" {build}/linkers/{target-system}-lld/{small}.o {build}/targets/{triple}-runtime.o");
     if program.links != null { line.text(" ").text(program.links); }
@@ -296,12 +322,11 @@ fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bo
     runs_there(check, "linkers/{target-system}-lld/{small-file}", program.prints);
 }
 // Runs a program for {target-system}. Those for Linux and Windows run on every computer, those for
-// macOS on a Mac.
+// macOS on a Mac. The ones for Linux need no C library, and there is none.
 fn runs_there(check: Check*, program: u8*, prints: u8*): void {
     set(check, "there", program);
     if span_starts_with(value_of(check, "target-system"), "linux-") {
-        step(check, {name: "{there} runs", run: "{build}/{there}", machine: "{target-system}", prints: prints,
-            with: "QEMU_LD_PREFIX={linux-libc}/{processor}", reads: "{linux-libc}/{processor}", ..default});
+        step(check, {name: "{there} runs", run: "{build}/{there}", machine: "{target-system}", prints: prints, ..default});
     } else if span_starts_with(value_of(check, "target-system"), "windows-") {
         windows_program(check, "{there} runs", "{build}/{there}", prints);
     } else if span_equal(value_of(check, "target-system"), value_of(check, "here")) {

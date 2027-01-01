@@ -130,7 +130,7 @@ fn relocate(table: usize, bytes: usize, distance: i64): void {
 
 struct Function { name: u8*; code: function(void); }
 fn bind_imports(table: usize): void {
-    var functions: Function[42] = {
+    var functions: Function[44] = {
         {"__chkstk", bits(function(void), windows_check_stack)}, {"ExitProcess", bits(function(void), ExitProcess)},
         {"GetLastError", bits(function(void), GetLastError)}, {"GetProcessHeap", bits(function(void), GetProcessHeap)},
         {"GetStdHandle", bits(function(void), GetStdHandle)}, {"HeapAlloc", bits(function(void), HeapAlloc)},
@@ -151,7 +151,8 @@ fn bind_imports(table: usize): void {
         {"QueryPerformanceCounter", bits(function(void), QueryPerformanceCounter)}, {"GetSystemTimeAsFileTime", bits(function(void), GetSystemTimeAsFileTime)},
         {"CreateWaitableTimerExW", bits(function(void), windows_nothing)}, {"GetModuleHandleW", bits(function(void), windows_nothing)},
         {"SetWaitableTimer", bits(function(void), windows_nothing)}, {"GetProcAddress", bits(function(void), windows_nothing)},
-        {"CreateEventA", bits(function(void), CreateEventA)}, {"SetEvent", bits(function(void), SetEvent)}
+        {"CreateEventA", bits(function(void), CreateEventA)}, {"SetEvent", bits(function(void), SetEvent)},
+        {"_getpid", bits(function(void), windows_getpid)}, {"atoi", bits(function(void), windows_atoi)}
     };
     for (var at = table; ; at += 20) {
         var dll = number(in_image(at + 12, 4), 4);
@@ -249,6 +250,12 @@ fn transfer(number: i64, handle: usize, data: u8*, count: u32, done: u32*): i32 
 export fn windows_check_stack(): void {}
 
 // Those of the C library.
+export fn windows_getpid(): i32 { return convert(i32, call(SysProcess, 0, 0, 0)); }
+export fn windows_atoi(text: u8*): i32 {
+    var value: i32 = 0;
+    while *text >= *"0" && *text <= *"9" { value = value * 10 + convert(i32, *text++ - *"0"); }
+    return value;
+}
 export fn windows_malloc(bytes: usize): u8* { return HeapAlloc(1, 0, bytes); }
 export fn windows_realloc(data: u8*, bytes: usize): u8* { return data == null ? HeapAlloc(1, 0, bytes) : HeapReAlloc(1, 0, data, bytes); }
 export fn windows_free(data: u8*): void { HeapFree(1, 0, data); }

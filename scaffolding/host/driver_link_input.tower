@@ -8,7 +8,7 @@ fn driver_link_file(backend: BackendLink*, views: vector(DriverMappedFile)*, nam
     var file: DriverMappedFile = default;
     if !driver_platform_map(name, &file) { return false; }
     if !vector_push(views, file) { driver_platform_unmap(&file); return false; }
-    return backend_link_input_borrow(&backend.generated, name, file.data, file.length);
+    return backend_link_input_borrow(&backend.inputs, name, file.data, file.length);
 }
 fn driver_link_files_close(views: vector(DriverMappedFile)*): void {
     foreach (var & file in views) { driver_platform_unmap(file); } vector_dispose(views);

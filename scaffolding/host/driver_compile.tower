@@ -713,7 +713,6 @@ fn driver_compile_object(state: DriverCompilation*, started: u64, oracle: Driver
     }
     link.wasm_link = backend_link_tower_wasm;
     link.native_link = backend_link_tower_native;
-    link.pe_fallback = state.request.pe_fallback;
     i = 1;
     while i < program.functions.length {
         var function = sem_get(program.functions.data[i]);

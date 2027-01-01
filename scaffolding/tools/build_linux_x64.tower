@@ -104,8 +104,7 @@ fn install(b: Build*): bool {
     var assets: vector(u8*) = default; defer vector_dispose(&assets);
     if !builtin_assets(&assets) { message("Invalid built-in library assets\n"); return false; }
     foreach (var name in &assets) { if !copy_member(b.src, output, name) { return false; } }
-    return build_guest_resources(b, output) && copy_member(b.src, output, "targets/libSystem.tbd")
-        && install_process_resources(Build, i32, b, output, compile, tool_join);
+    return build_guest_resources(b, output) && install_process_resources(Build, i32, b, output, compile, tool_join);
 }
 
 fn build(edit_status: i32*): bool {

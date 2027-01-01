@@ -9,37 +9,38 @@ import steps;
 //
 //     TRIPLE-runtime.o         memory, output and the start of a program that stands alone
 //     TRIPLE-host-runtime.o    the same for programs that use the C library of Linux
-//                              (the compiler has both: tools/guest_resource_plan.tower)
-//     TRIPLE-process.o         library.child_process
-//     bytes.lib                library.bytes, if a program for Windows has only its process.o
 //     kernel32.lib             the names of Windows' own functions
 //     libSystem.tbd            the names of macOS' own functions
+//     TRIPLE-process.o         library.child_process
+//     bytes.lib                library.bytes, if a program for Windows has only its process.o
+//
+// The first four are in the compiler's own folder too, see area_compiler.tower.
 
 fn area_targets(check: Check*): void {
     target_pack(check, "x86_64-unknown-linux-gnu", "linux");
-    target_runtime(check, "{triple}-host-runtime");
+    target_file(check, "{triple}-host-runtime.o");
     target_pack(check, "aarch64-unknown-linux-gnu", "linux");
-    target_runtime(check, "{triple}-host-runtime");
+    target_file(check, "{triple}-host-runtime.o");
     target_pack(check, "x86_64-apple-macos11", "macos");
     target_pack(check, "arm64-apple-macos11", "macos");
     target_pack(check, "x86_64-pc-windows-msvc", "windows");
     target_unit(check, "library/bytes", "packages/bytes", true);
     step(check, {name: "targets/bytes.lib", run: "{llvm}/bin/llvm-ar{exe} rcsD {build}/targets/bytes.lib {build}/packages/bytes.o", makes: "targets/bytes.lib", ..default});
     set(check, "triple", "{own-triple}");
-    tool(check, "core/import-library", "tools/import_library.tower");
-    import_library(check, "kernel32_exports", "targets/kernel32.lib");
-    step(check, {name: "targets/libSystem.tbd", run: "{check} do copy {scaffolding}/targets/libSystem.tbd {build}/targets/libSystem.tbd", makes: "targets/libSystem.tbd", ..default});
+    target_file(check, "kernel32.lib");
+    target_file(check, "libSystem.tbd");
 }
 fn target_pack(check: Check*, triple: u8*, system: u8*): void {
     set(check, "triple", triple);
     set(check, "target-system", system);
-    target_runtime(check, "{triple}-runtime");
+    target_file(check, "{triple}-runtime.o");
     target_unit(check, "host/process_{target-system}", "targets/{triple}-process", true);
 }
-fn target_runtime(check: Check*, object: u8*): void {
-    set(check, "object", object);
-    step(check, {name: "targets/{object}.o", run: "{check} do copy {build}/compiler/share/tower/targets/{object}.o {build}/targets/{object}.o",
-        makes: "targets/{object}.o", ..default});
+// A file that the compiler has too.
+fn target_file(check: Check*, name: u8*): void {
+    set(check, "target-file", name);
+    step(check, {name: "targets/{target-file}", run: "{check} do copy {build}/compiler/share/tower/targets/{target-file} {build}/targets/{target-file}",
+        makes: "targets/{target-file}", ..default});
 }
 // A module as {build}/OBJECT.o for {triple}. Unlike those of build.tower the new compiler makes
 // it. `library` is false for one with statements outside of functions.

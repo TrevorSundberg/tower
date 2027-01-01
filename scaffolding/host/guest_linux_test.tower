@@ -1,0 +1,275 @@
+import tower;
+import guest_memory;
+import guest_linux;
+import guest_linux_heap;
+import guest_linux_x64;
+import .library.testing;
+
+// The memory of programs for Linux that have no C library, on every computer: this Linux moves the
+// end of the data, hands out pages and takes them back in memory that the test owns. What it takes
+// back it overwrites, so a block that still lies there loses its marks.
+struct Machine {
+    memory: u8*;
+    pages: u8*;    // for each page: 0 free, 1 the first of a mapping, 2 another one of it
+    data: usize;   // number of pages that the data segment may have. Mappings follow
+    end: usize;    // of the data segment, in bytes from `memory`
+    mappings: usize;
+    refuses: bool; // no new pages
+}
+var MachinePages: usize = 8192;
+var MachinePageBytes: usize = 4096;
+var Linux: Machine;
+var LinuxHeap: GuestLinuxHeap;
+
+export fn guest_linux_context(): GuestLinuxHeap* { return &LinuxHeap; }
+
+fn machine_start(data: usize): void {
+    free(Linux.pages); free(Linux.memory);
+    Linux = {memory: alloc(u8, MachinePages * MachinePageBytes + MachinePageBytes), pages: alloc(u8, MachinePages), data: data, ..default};
+    assert(Linux.memory != null && Linux.pages != null, "memory for the test");
+    fill(Linux.pages, 0, MachinePages);
+    LinuxHeap = default;
+}
+fn machine_first(): usize { return (bits(usize, Linux.memory) + MachinePageBytes - 1) / MachinePageBytes * MachinePageBytes; }
+fn machine_place(page: usize): u8* { return bits(u8*, machine_first() + page * MachinePageBytes); }
+fn machine_count(bytes: usize): usize { return (bytes + MachinePageBytes - 1) / MachinePageBytes; }
+
+fn machine_map(bytes: usize): i64 {
+    var count = machine_count(bytes);
+    var free_pages: usize = 0;
+    for (var page = Linux.data .. MachinePages) {
+        free_pages = Linux.pages[page] == 0 ? free_pages + 1 : 0;
+        if free_pages != count || Linux.refuses { continue; }
+        var start = page + 1 - count;
+        fill(&Linux.pages[start], 2, count);
+        Linux.pages[start] = 1;
+        fill(machine_place(start), 0, count * MachinePageBytes);
+        Linux.mappings++;
+        return bits(i64, machine_place(start));
+    }
+    return -12;
+}
+fn machine_unmap(base: usize, bytes: usize): i64 {
+    var start = (base - machine_first()) / MachinePageBytes; var count = machine_count(bytes);
+    assert(base % MachinePageBytes == 0 && start >= Linux.data && start + count <= MachinePages, "the pages of a mapping");
+    for (var page = start .. start + count) { assert(Linux.pages[page] == (page == start ? 1 : 2), "a whole mapping"); }
+    assert(start + count == MachinePages || Linux.pages[start + count] != 2, "to its end");
+    fill(&Linux.pages[start], 0, count);
+    fill(machine_place(start), 221, count * MachinePageBytes);
+    Linux.mappings--;
+    return 0;
+}
+fn machine_break(end: usize): i64 {
+    var first = machine_first();
+    if end >= first && end <= first + Linux.data * MachinePageBytes && !(Linux.refuses && end > first + Linux.end) {
+        var next = end - first;
+        if next > Linux.end { fill(bits(u8*, first + Linux.end), 0, next - Linux.end); }
+        else { fill(bits(u8*, end), 221, Linux.end - next); }
+        Linux.end = next;
+    }
+    return bits(i64, first + Linux.end);
+}
+
+export fn system_call(number: i64, a: i64, b: i64, c: i64, d: i64, e: i64, f: i64): i64 {
+    if number == guest_linux_break_number() { return machine_break(bits(usize, a)); }
+    if number == guest_linux_map_number() { return machine_map(bits(usize, b)); }
+    if number == guest_linux_unmap_number() { return machine_unmap(bits(usize, a), bits(usize, b)); }
+    assert(number == guest_linux_remap_number(), "a call that the allocator needs");
+    // A mapping always moves here.
+    var moved = machine_map(bits(usize, c));
+    if moved < 0 { return moved; }
+    copy(bits(void*, moved), bits(void*, a), b < c ? bits(usize, b) : bits(usize, c));
+    machine_unmap(bits(usize, a), bits(usize, b));
+    return moved;
+}
+
+// A block has marks at both ends and every 256 bytes between them.
+struct Block { data: u8*; bytes: usize; mark: u8; }
+fn block_mark(block: Block): void {
+    for (var at: usize = 0; at < block.bytes; at += 256) { block.data[at] = block.mark; }
+    if block.bytes != 0 { block.data[block.bytes - 1] = block.mark; }
+}
+fn block_marked(data: u8*, bytes: usize, mark: u8): bool {
+    for (var at: usize = 0; at < bytes; at += 256) { if data[at] != mark { return false; } }
+    return true;
+}
+
+// Linux has given the program the memory of a block.
+fn block_there(data: void*, bytes: usize): bool {
+    var start = bits(usize, data) - machine_first();
+    if start < Linux.data * MachinePageBytes { return start + bytes <= Linux.end; }
+    return Linux.pages[start / MachinePageBytes] != 0 && (bytes == 0 || Linux.pages[(start + bytes - 1) / MachinePageBytes] != 0);
+}
+
+struct Numbers { state: u32; }
+fn numbers_next(numbers: Numbers*, below: u32): u32 {
+    numbers.state = numbers.state * 1664525 + 1013904223;
+    return (numbers.state >> 8) % below;
+}
+// Mostly small blocks, and one in ten with pages of its own.
+fn numbers_size(numbers: Numbers*): usize {
+    var kind = numbers_next(numbers, 100);
+    return convert(usize, numbers_next(numbers, kind < 60 ? 300 : kind < 90 ? 20000 : 400000));
+}
+
+fn blocks_come_and_go(seed: u32, steps: usize): void {
+    var blocks: Block[48]; fill(&blocks[0], 0, sizeof(decltype(blocks)));
+    var numbers: Numbers = {state: seed};
+    for (var step: usize = 0 .. steps) {
+        if step % 50 == 0 { assert(waiting_is_right(), "what waits"); }
+        var block = &blocks[convert(usize, numbers_next(&numbers, 48))];
+        var size = numbers_size(&numbers);
+        var mark = convert(u8, 1 + step % 200);
+        if block.data == null {
+            var data = guest_host_allocate(size);
+            assert(data != null && bits(usize, data) % 16 == 0 && block_there(data, size), "a new block");
+            *block = {data: bits(u8*, data), bytes: size, mark: mark};
+            block_mark(*block);
+            continue;
+        }
+        assert(block_marked(block.data, block.bytes, block.mark) && (block.bytes == 0 || block.data[block.bytes - 1] == block.mark), "a block that nobody else wrote into");
+        if numbers_next(&numbers, 3) != 0 { guest_host_free(block.data); *block = default; continue; }
+        if size == 0 { size = 1; }
+        var data = bits(u8*, guest_host_reallocate(block.data, size));
+        assert(data != null && block_there(data, size) && block_marked(data, size < block.bytes ? size : block.bytes, block.mark),
+            "a block with another size keeps what it holds");
+        *block = {data: data, bytes: size, mark: mark};
+        block_mark(*block);
+    }
+    foreach (var &block in &blocks) { guest_host_free(block.data); }
+}
+
+// The bytes that wait are those of the lists, no more than allowed, and each list has its own size.
+fn waiting_is_right(): bool {
+    var bytes: usize = 0;
+    for (var size: usize = 0 .. countof(LinuxHeap.waiting)) {
+        for (var block = LinuxHeap.waiting[size]; block != null; block = block.left) {
+            if block.size != size * 16 { return false; }
+            bytes += block.size;
+        }
+    }
+    return LinuxHeap.total - LinuxHeap.used == bytes && bytes <= LinuxHeap.total / 8 + 262144;
+}
+
+fn everything_is_free(): bool {
+    if LinuxHeap.used != 0 || !waiting_is_right() { return false; }
+    guest_linux_collect(&LinuxHeap);
+    return Linux.mappings == 0 && LinuxHeap.heap.available == null && LinuxHeap.heap.cursor == LinuxHeap.begin;
+}
+
+// Blocks of all sizes come and go.
+test() {
+    for (var seed: u32 = 1 .. 4) {
+        machine_start(4096);
+        blocks_come_and_go(seed, 2500);
+        assert(everything_is_free(), "nothing is left");
+    }
+}
+
+// A large block has pages of its own until a program needs it again.
+test() {
+    machine_start(4096);
+    var first = guest_host_allocate(200000);
+    assert(Linux.mappings == 1 && Linux.end == 0, "pages of its own");
+    first = guest_host_reallocate(first, 2000000);
+    assert(first != null && Linux.mappings == 1 && Linux.end == 0, "still, when it has grown");
+    guest_host_free(first);
+    assert(Linux.mappings == 0, "back to Linux");
+    var second = guest_host_allocate(200000);
+    assert(Linux.mappings == 0 && second != null, "now from the arena");
+    guest_host_free(second);
+    assert(everything_is_free(), "nothing is left");
+}
+
+// A small block waits for the next one of its size.
+test() {
+    machine_start(4096);
+    var first = guest_host_allocate(100); var second = guest_host_allocate(112); var third = guest_host_allocate(113);
+    guest_host_free(first); guest_host_free(second); guest_host_free(third);
+    assert(guest_host_allocate(97) == second && guest_host_allocate(112) == first, "the last one of the size comes first");
+    assert(guest_host_allocate(100) != third && guest_host_allocate(128) == third, "another size stays where it is");
+}
+
+// Before the arena asks Linux for more, it takes what waits.
+test() {
+    machine_start(4096);
+    var blocks: u8*[12000]; var count: usize = 0;
+    var full = false;
+    while !full {
+        blocks[count++] = bits(u8*, guest_host_allocate(64));
+        full = LinuxHeap.heap.limit - LinuxHeap.heap.cursor < 400;
+    }
+    var end = Linux.end;
+    for (var at: usize = 0 .. count) { if at % 16 < 4 { guest_host_free(blocks[at]); } }
+    assert(LinuxHeap.total != LinuxHeap.used, "they wait");
+    assert(guest_host_allocate(330) != null && Linux.end == end, "four neighbours are one block again");
+}
+
+// The last block grows where it is.
+test() {
+    machine_start(4096);
+    var before = guest_host_allocate(100);
+    var list = guest_host_allocate(16);
+    for (var bytes: usize = 32; bytes < 100000; bytes = bytes * 2) {
+        assert(guest_host_reallocate(list, bytes) == list, "the same place");
+    }
+    var after = guest_host_allocate(100);
+    assert(guest_host_reallocate(list, 120000) != list, "another one is behind it now");
+    guest_host_free(before); guest_host_free(after);
+}
+
+// The end of the arena goes back to Linux.
+test() {
+    machine_start(6000);
+    var blocks: void*[200];
+    foreach (var &block in &blocks) { block[0] = guest_host_allocate(100000); }
+    var most = Linux.end;
+    foreach (var block in &blocks) { guest_host_free(block); }
+    assert(most >= 20000000 && Linux.end <= 5000000, "most of it is free for others");
+    assert(everything_is_free(), "nothing is left");
+    foreach (var &block in &blocks) { block[0] = guest_host_allocate(100000); assert(block_there(block[0], 100000), "Linux gives it again"); }
+}
+
+// Nor do small blocks keep it, whether the program frees them first or last.
+test() {
+    for (var first: usize = 0 .. 2) {
+        machine_start(6000);
+        var blocks: void*[400];
+        for (var at: usize = 0 .. countof(blocks)) { blocks[at] = guest_host_allocate(at % 2 == 0 ? 100000 : 50); }
+        for (var at: usize = 0 .. countof(blocks)) { if at % 2 == first { guest_host_free(blocks[at]); } }
+        for (var at: usize = 0 .. countof(blocks)) { if at % 2 != first { guest_host_free(blocks[at]); } }
+        assert(Linux.end <= 5000000, "most of it is free for others");
+        assert(everything_is_free(), "nothing is left");
+    }
+}
+
+// A block that is freed twice.
+test() {
+    machine_start(4096);
+    var first = guest_host_allocate(100); var second = guest_host_allocate(100);
+    guest_host_free(first); guest_host_free(first);
+    guest_host_free(second); guest_host_free(second); guest_host_free(first);
+    assert(everything_is_free(), "the second time changes nothing");
+    guest_host_free(second);
+    assert(everything_is_free(), "nor when it waits no longer");
+    first = guest_host_allocate(5000); second = guest_host_allocate(5000); var third = guest_host_allocate(5000);
+    guest_host_free(first); guest_host_free(second); guest_host_free(second); guest_host_free(first);
+    guest_host_free(third);
+    assert(everything_is_free(), "nor with larger ones");
+}
+
+// No memory is left.
+test() {
+    machine_start(64);
+    // The data segment is full after 256 KiB. Small blocks then get pages of their own.
+    var blocks: void*[100];
+    foreach (var &block in &blocks) { block[0] = guest_host_allocate(5000); assert(block[0] != null, "a block"); }
+    assert(Linux.mappings > 0, "beside the data segment");
+    Linux.refuses = true;
+    assert(guest_host_allocate(5000) == null && guest_host_allocate(5000000) == null, "no block");
+    var most = ~convert(usize, 0);
+    assert(guest_host_allocate(most) == null && guest_host_allocate(most - 15) == null, "no block of that size");
+    assert(guest_host_reallocate(blocks[99], most) == null && guest_host_reallocate(blocks[0], most) == null, "nor a larger one");
+    foreach (var block in &blocks) { guest_host_free(block); }
+    assert(everything_is_free(), "nothing is left");
+}

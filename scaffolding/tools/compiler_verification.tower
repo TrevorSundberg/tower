@@ -214,8 +214,8 @@ fn verification_dynamic(v: Verification*, compiler_directory: u8*): bool {
     var success = convert(i32, VerificationExit.Success);
     var path: ByteBuffer = default; var search: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&search);
-    // Even a caller naming this exact SDK explicitly must stay within it.
-    if !tool_join(&path, compiler_directory, "share/tower/host-sysroot")
+    // A caller who names a folder gets LLVM from there or not at all.
+    if !tool_join(&path, compiler_directory, "share/tower")
         || !verification_run(v, "dynamic_explicit_sdk", null, "dynamic.tower", "--sysroot", path.data, "-o", "explicit",
             convert(i32, VerificationExit.Failure), null, "Cannot find Linux target SDK input: libLLVM.so.19.1")
         || !verification_run(v, "dynamic_link", null, "dynamic.tower", "--depfile", "dynamic.d", "-o", "live", success, null, null) { return false; }
@@ -289,13 +289,10 @@ fn verification_checks(v: Verification*, mode: VerificationMode, compiler_direct
         || !verification_run(v, "foreign_link", null, "foreign_calls.tower", "--link", "foreign.o", "-o", "foreign", success, null, null)
         || !verification_run(v, "foreign_execution", "./foreign", null, null, null, null, null, success, "42\n", null) { return false; }
     if mode == VerificationMode.OfflineDebian12 {
-        // A cross-target spelling of the host triple can link against system
-        // files and still print 42. Require the relocated package's own SDK.
-        var sdk: ByteBuffer = default; var path: ByteBuffer = default;
-        defer bytes_dispose(&sdk); defer bytes_dispose(&path);
+        // The names of C's library come from the package and not from the system.
+        var path: ByteBuffer = default; defer bytes_dispose(&path);
         if !verification_run(v, "compile_executable", null, "program.tower", "--target", "linux", "--depfile", "program.d", success, null, null)
-            || !tool_join(&sdk, compiler_directory, "share/tower/host-sysroot/usr/lib/x86_64-linux-gnu")
-            || !tool_join(&path, sdk.data, "libc.so.6") || !verification_dependency(v, "program.d", "host_libc", path.data)
+            || !tool_join(&path, compiler_directory, "share/tower/targets/glibc_x86_64.txt") || !verification_dependency(v, "program.d", "host_libc", path.data)
             || !verification_host_runtime(v, compiler_directory) { return false; }
     } else if !verification_run(v, "compile_executable", null, "program.tower", "-o", "program", null, null, success, null, null) { return false; }
     for (var at: usize = 0; at < VerificationRepeatCount; at++) {

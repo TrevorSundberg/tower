@@ -6,17 +6,39 @@ import .host.driver_support;
 import .host.driver_platform;
 import .library.bytes_types;
 import .library.bytes_interface;
+import .library.vector;
 
 extern fn memcmp(left: u8*, right: u8*, count: usize): i32;
 
-// Without a filter and a target all cases run, packages for both targets.
-struct DriverDifferentials { compiler: u8*; grammar: u8*; filter: u8*; target: u8*; native: bool; checks: usize; }
+// A program has to do the same in every engine, as a package and as the Foundation text of a package.
+// Nearly all of the time goes into starting the compiler, so the cases are modules of one program.
+// A trap ends a program. Those cases are in a second one, which reads from its input which one to run.
+
+struct DriverCase {
+    name: ByteBuffer;
+    before: ByteBuffer; // statements that always run
+    traps: ByteBuffer;  // and those that trap
+    wanted: ByteBuffer; // what it prints, or the message of the trap. Empty if nobody has written it down
+    native: bool; fails32: bool; fails64: bool;
+}
+// A filter is the name of a case, and only that one runs. Without a target packages are for both.
+struct DriverDifferentials { compiler: u8*; grammar: u8*; filter: u8*; target: u8*; native: bool; cases: vector(DriverCase); checks: usize; }
 struct DriverExecutionResult { code: i64; output: ByteBuffer; error: ByteBuffer; }
+// A program of the tests, and what the interpreter of the graph has made of it: one result for each run.
+struct DriverProgram {
+    source: u8*; target: u8*;
+    traps: bool;                 // run number 0 reads the letter A, number 1 reads B
+    status: i64;                 // what the compiler ends with
+    modules: vector(ByteBuffer); // the files that it imports
+    members: vector(usize);      // and the cases in them
+    runs: vector(DriverExecutionResult);
+}
 var DriverExecutionSuccess: i64 = 0;
 var DriverExecutionFailure: i64 = 1;
 var DriverOptimizationVariants: usize = 2;
-var DriverFailureVariants: usize = 2;
 var DriverDifferentialStdout: i32 = 1;
+// A module prints this and its number before anything else.
+var DriverCaseMark: u64 = 1000000;
 
 fn driver_execution_close(result: DriverExecutionResult*): void {
     bytes_dispose(&result.output); bytes_dispose(&result.error);
@@ -26,11 +48,13 @@ fn driver_execution_equal(left: ByteBuffer*, right: ByteBuffer*): bool {
     return left.length == right.length && (left.length == 0 || memcmp(left.data, right.data, left.length) == 0);
 }
 
-fn driver_execution_capture(args: DriverArguments*): DriverExecutionResult {
+fn driver_execution_capture(args: DriverArguments*): DriverExecutionResult { return driver_execution_capture_input(args, null); }
+
+fn driver_execution_capture_input(args: DriverArguments*, input: u8*): DriverExecutionResult {
     var result: DriverExecutionResult = default;
-    result.code = driver_test_capture_status(args);
-    driver_check(driver_read_file("driver stdout.txt", &result.output)
-        && driver_read_file("driver stderr.txt", &result.error), "read differential logs");
+    result.code = input == null ? driver_test_capture_status(args) : driver_test_capture_input(args, input);
+    driver_check(driver_read_file("driver stdout.txt", &result.output) && host_text_terminate(&result.output)
+        && driver_read_file("driver stderr.txt", &result.error) && host_text_terminate(&result.error), "read differential logs");
     return result;
 }
 
@@ -55,24 +79,156 @@ fn driver_execution_command(context: DriverDifferentials*, source: u8*, target: 
     return driver_execution_capture(&args);
 }
 
-fn driver_execution_same(actual: DriverExecutionResult*, reference: DriverExecutionResult*, diagnostics: bool): void {
-    driver_check(actual.code == reference.code, "exact differential exit status");
-    driver_check(driver_execution_equal(&actual.output, &reference.output), "differential stdout bytes");
-    if diagnostics { driver_check(driver_execution_equal(&actual.error, &reference.error), "differential diagnostic bytes"); }
+// ---- The cases ----
+
+// A module without traps.
+fn driver_execution_case(context: DriverDifferentials*, name: u8*, source: u8*, native: bool): void {
+    driver_execution_add(context, name, source, null, null, native, false);
+}
+// The statements in `traps` end a program for wasm32, and mostly also one for wasm64.
+fn driver_execution_trap(context: DriverDifferentials*, name: u8*, source: u8*, traps: u8*, message: u8*, fails64: bool): void {
+    driver_execution_add(context, name, source, traps, message, false, fails64);
+}
+fn driver_execution_add(context: DriverDifferentials*, name: u8*, source: u8*, traps: u8*, wanted: u8*, native: bool, fails64: bool): void {
+    if (context.native && !native) || (context.filter != null && !driver_same(context.filter, name)) { return; }
+    var start = "import foundation;";
+    driver_check(strstr(source, start) == source, "a case imports Foundation");
+    var item: DriverCase = {native: native, fails32: traps != null, fails64: fails64, ..default};
+    driver_check(driver_text(&item.name, name) && host_text_terminate(&item.name)
+        && driver_text(&item.before, source + strlen(start)) && host_text_terminate(&item.before)
+        && driver_text(&item.traps, traps ?? "") && host_text_terminate(&item.traps)
+        && driver_text(&item.wanted, wanted ?? "") && host_text_terminate(&item.wanted)
+        && vector_push(&context.cases, item), "keep a case");
+}
+fn driver_case_fails(item: DriverCase*, target: u8*): bool {
+    return target != null && (strstr(target, "wasm64") == target ? item.fails64 : item.fails32);
 }
 
-fn driver_execution_native(context: DriverDifferentials*, wanted: u8*): void {
-    var source = "execution_case.tower"; var executable = "./execution_program.exe";
-    var reference = driver_execution_command(context, source, null, "--interpret", null, null, true, null);
-    defer driver_execution_close(&reference);
-    driver_check(reference.code == DriverExecutionSuccess, "native reference execution");
-    if wanted != null {
-        driver_check(reference.output.length == strlen(wanted)
-            && memcmp(reference.output.data, wanted, reference.output.length) == 0, "native independent expected output");
+// Several cases export a function of this name, and a program may have each name once.
+fn driver_case_text(out: ByteBuffer*, text: u8*, number: usize): bool {
+    var word = "operation";
+    for (var at: usize = 0; text[at] != 0; at++) {
+        if !bytes_push(out, text[at]) { return false; }
+        if at + 1 < strlen(word) || memcmp(text + at + 1 - strlen(word), word, strlen(word)) != 0 { continue; }
+        if !host_json_unsigned(out, convert(u64, number)) { return false; }
     }
-    for(var option: usize = 0; option < DriverOptimizationVariants; option++) {
+    return true;
+}
+fn driver_case_mark(out: ByteBuffer*, number: usize): bool { return host_json_unsigned(out, DriverCaseMark + convert(u64, number)); }
+
+// Writes the modules, and the program that imports them. The last case is in the program itself.
+fn driver_program_write(context: DriverDifferentials*, program: DriverProgram*): void {
+    var entry: ByteBuffer = default; var text: ByteBuffer = default; defer bytes_dispose(&entry); defer bytes_dispose(&text);
+    for (var number: usize = 0 .. context.cases.length) {
+        var item = &context.cases.data[number];
+        if driver_case_fails(item, program.target) != program.traps { continue; }
+        if text.length != 0 { driver_program_module(program, &entry, &text); text.length = 0; }
+        var ok = driver_text(&text, "import foundation;");
+        if program.traps {
+            ok &&= driver_text(&text, " import \"choice.tower\";") && driver_case_text(&text, item.before.data, number)
+                && driver_text(&text, " var chosen = selected == ") && host_json_unsigned(&text, convert(u64, b'A') + convert(u64, program.members.length))
+                && driver_text(&text, "; if chosen { ") && driver_text(&text, item.traps.data) && driver_text(&text, " }");
+        } else {
+            ok &&= driver_text(&text, " print(") && driver_case_mark(&text, number) && driver_text(&text, ");")
+                && driver_case_text(&text, item.before.data, number) && driver_text(&text, item.traps.data);
+        }
+        driver_check(ok && vector_push(&program.members, number), "write a case");
+    }
+    if program.traps {
+        var choice = "import foundation;\nextern fn platform_read(stream: u32, bytes: u8*, count: usize): i64;\nfn read_choice(): u8 { var byte: u8[1]; byte[0] = 0; var count = platform_read(0, &byte[0], 1); return byte[0]; }\nvar selected = read_choice();\n";
+        driver_check(driver_write_file("choice.tower", choice, strlen(choice)), "write the choice of a case");
+    }
+    driver_check(bytes_append(&entry, text.data, text.length) && driver_write_file(program.source, entry.data, entry.length), "write the program of the cases");
+}
+// The module has the number of its case.
+fn driver_program_module(program: DriverProgram*, entry: ByteBuffer*, text: ByteBuffer*): void {
+    var file: ByteBuffer = default; var number = program.members.data[program.members.length - 1];
+    driver_check(driver_text(&file, "case_") && host_json_unsigned(&file, convert(u64, number)) && driver_text(&file, ".tower") && host_text_terminate(&file)
+        && driver_text(entry, "import \"") && driver_text(entry, file.data) && driver_text(entry, "\" as case_") && host_json_unsigned(entry, convert(u64, number)) && driver_text(entry, ";\n")
+        && vector_push(&program.modules, file) && driver_write_file(file.data, text.data, text.length), "write the module of a case");
+}
+fn driver_program_close(program: DriverProgram*): void {
+    foreach (var & file in &program.modules) { bytes_dispose(file); }
+    foreach (var & run in &program.runs) { driver_execution_close(run); }
+    vector_dispose(&program.modules); vector_dispose(&program.members); vector_dispose(&program.runs);
+}
+
+// ---- The runs ----
+
+fn driver_program_run(context: DriverDifferentials*, program: DriverProgram*, number: usize, file: u8*, target: u8*, mode: u8*, optimize: bool): DriverExecutionResult {
+    var args: DriverArguments = default; driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    driver_execution_arguments(&args, context, file, target, mode, null, null, optimize, null);
+    var letter: u8[2] = default; letter[0] = b'A' + convert(u8, number);
+    return driver_execution_capture_input(&args, program.traps ? &letter[0] : null);
+}
+
+// What all others are compared with.
+fn driver_program_references(context: DriverDifferentials*, program: DriverProgram*): void {
+    var count = program.traps ? program.members.length : 1;
+    for (var number: usize = 0 .. count) {
+        var run = driver_program_run(context, program, number, program.source, program.target, "--interpret", true);
+        driver_check(vector_push(&program.runs, run), "keep a reference");
+        if run.code != program.status { driver_error("The interpreter of the graph says: ", run.error.data); }
+        driver_check(run.code == program.status, "expected reference exit status");
+    }
+    for (var place: usize = 0 .. program.members.length) {
+        var member = program.members.data[place]; var item = &context.cases.data[member];
+        if item.wanted.length == 0 || program.traps != (item.traps.length != 0) { continue; }
+        var text: ByteBuffer = default; defer bytes_dispose(&text);
+        // The message follows the place. What a case prints follows its mark.
+        driver_check(program.traps ? driver_text(&text, ": ") : driver_case_mark(&text, member) && driver_text(&text, "\n"), "what a case does");
+        driver_check(driver_text(&text, item.wanted.data) && host_text_terminate(&text), "what a case does");
+        var run = &program.runs.data[program.traps ? place : 0];
+        driver_check(strstr(program.traps ? run.error.data : run.output.data, text.data) != null, item.name.data);
+    }
+}
+
+// The part of a message after the place. A package names other places than the source.
+fn driver_execution_reason(error: ByteBuffer*): u8* {
+    var start: usize = 0;
+    for (var at: usize = 1; at < error.length; at++) { if error.data[at - 1] == b':' && error.data[at] == b' ' { start = at + 1; } }
+    return error.data + start;
+}
+fn driver_program_compare(context: DriverDifferentials*, program: DriverProgram*, file: u8*, target: u8*, mode: u8*, optimize: bool): void {
+    for (var number: usize = 0 .. program.runs.length) {
+        var reference = &program.runs.data[number];
+        var actual = driver_program_run(context, program, number, file, target, mode, optimize);
+        defer driver_execution_close(&actual);
+        driver_program_same(context, program, number, &actual, driver_same(file, program.source)
+            ? driver_execution_equal(&actual.error, &reference.error) : driver_same(driver_execution_reason(&actual.error), driver_execution_reason(&reference.error)));
+    }
+}
+fn driver_program_same(context: DriverDifferentials*, program: DriverProgram*, number: usize, actual: DriverExecutionResult*, same_message: bool): void {
+    var reference = &program.runs.data[number];
+    if actual.code == reference.code && same_message && driver_execution_equal(&actual.output, &reference.output) { return; }
+    // The last mark before the first difference says which case it is.
+    var same: usize = 0; var name = program.source;
+    while same < actual.output.length && same < reference.output.length && actual.output.data[same] == reference.output.data[same] { same++; }
+    for (var place: usize = 0 .. program.members.length) {
+        var mark: ByteBuffer = default; defer bytes_dispose(&mark);
+        driver_check(driver_case_mark(&mark, program.members.data[place]) && host_text_terminate(&mark), "the mark of a case");
+        var found = strstr(reference.output.data, mark.data);
+        if program.traps ? place == number : found != null && bits(usize, found) - bits(usize, reference.output.data) <= same { name = context.cases.data[program.members.data[place]].name.data; }
+    }
+    driver_error("This case differs: ", name);
+    driver_error("The interpreter of the graph: ", reference.output.data); driver_error("", reference.error.data);
+    driver_error("This way: ", actual.output.data); driver_error("", actual.error.data);
+    driver_check(false, "every way of running a program does the same");
+}
+fn driver_program_way(program: DriverProgram*, way: u8*, optimize: bool): void {
+    driver_message(DriverDifferentialStdout, program.source, program.target == null ? "" : ", ", false);
+    driver_message(DriverDifferentialStdout, program.target ?? "", ", ", false);
+    driver_message(DriverDifferentialStdout, way, optimize ? ", optimized" : "", true);
+}
+
+fn driver_program_native(context: DriverDifferentials*, program: DriverProgram*): void {
+    var executable = "./execution_program.exe";
+    driver_program_references(context, program);
+    for (var option: usize = 0 .. DriverOptimizationVariants) {
+        driver_program_way(program, "program", option != 0);
         driver_platform_remove(executable);
-        var compiled = driver_execution_command(context, source, null, null, null, executable, option != 0, null);
+        var compiled = driver_execution_command(context, program.source, null, null, null, executable, option != 0, null);
         defer driver_execution_close(&compiled);
         driver_check(compiled.code == DriverExecutionSuccess, "native differential compilation");
         var args: DriverArguments = default; driver_arguments_init(&args);
@@ -80,7 +236,7 @@ fn driver_execution_native(context: DriverDifferentials*, wanted: u8*): void {
         driver_argument(&args, "", executable);
         var actual = driver_execution_capture(&args);
         defer driver_execution_close(&actual);
-        driver_execution_same(&actual, &reference, false);
+        driver_program_same(context, program, 0, &actual, true);
         context.checks++;
     }
 }
@@ -95,81 +251,61 @@ fn driver_package_profile(bytes: ByteBuffer*, optimize: bool): void {
     }
 }
 
-fn driver_execution_package(context: DriverDifferentials*, source: u8*, target: u8*, fails: bool, dependency: u8*): void {
-    if context.target != null && !driver_same(context.target, target) { return; }
-    var package = "execution_case.towerbc"; var reconstructed = "execution_reconstructed.tower";
-    var depfile: u8* = dependency == null ? null : "execution_dependencies.d";
-    var reference = driver_execution_command(context, source, target, "--interpret", null, null, true, null);
-    defer driver_execution_close(&reference);
-    driver_check(reference.code == (fails ? DriverExecutionFailure : DriverExecutionSuccess), "expected reference exit status");
-    for(var option: usize = 0; option < DriverOptimizationVariants; option++) {
+fn driver_program_package(context: DriverDifferentials*, program: DriverProgram*): void {
+    var package = "execution_case.towerbc"; var reconstructed = "execution_reconstructed.tower"; var depfile = "execution_dependencies.d";
+    driver_program_references(context, program);
+    for (var option: usize = 0 .. DriverOptimizationVariants) {
         var optimize = option != 0;
-        var actual = driver_execution_command(context, source, target, "--interpret-fast", null, null, optimize, null);
-        defer driver_execution_close(&actual);
-        driver_execution_same(&actual, &reference, fails || dependency != null);
-        driver_platform_remove(package);
-        var encoded = driver_execution_command(context, source, target, "--emit", "bytecode", package, optimize, depfile);
+        driver_program_way(program, "fast interpreter and package", optimize);
+        driver_program_compare(context, program, program.source, program.target, "--interpret-fast", optimize);
+        driver_platform_remove(package); driver_platform_remove(depfile);
+        var encoded = driver_execution_command(context, program.source, program.target, "--emit", "bytecode", package, optimize, depfile);
         defer driver_execution_close(&encoded);
-        if encoded.code != DriverExecutionSuccess {
-            driver_error("Package emission target: ", target == null ? "host default" : target);
-            driver_error("Package emission optimization: ", optimize ? "on" : "off");
-            var status: ByteBuffer = default;
-            defer bytes_dispose(&status);
-            if driver_text(&status, "Package emission subprocess status: ")
-                && driver_text(&status, encoded.code < 0 ? "-" : "")
-                && host_json_unsigned(&status, convert(u64, encoded.code < 0 ? -encoded.code : encoded.code))
-                && host_text_terminate(&status) {
-                driver_error(status.data, encoded.code < 0 ? " (signal or transport failure)" : "");
-            } else {
-                driver_error("Package emission failed", " (status formatting failed)");
-            }
-        }
+        if encoded.code < 0 { driver_error("Package emission: ", "signal or transport failure"); }
+        if encoded.code != DriverExecutionSuccess { driver_error("Package emission: ", encoded.error.data); }
         driver_check(encoded.code == DriverExecutionSuccess, "package emission");
         var bytes: ByteBuffer = default; var repeated: ByteBuffer = default;
         defer bytes_dispose(&bytes); defer bytes_dispose(&repeated);
         driver_check(driver_read_file(package, &bytes), "read emitted package");
         driver_package_profile(&bytes, optimize);
-        if dependency != null { driver_test_read(depfile, dependency, false); }
-        var loaded = driver_execution_command(context, package, null, null, null, null, true, null);
-        defer driver_execution_close(&loaded);
-        driver_execution_same(&loaded, &reference, false);
+        foreach (var & file in &program.modules) { driver_test_read(depfile, file.data, false); }
+        driver_program_compare(context, program, package, null, null, true);
         driver_platform_remove(reconstructed);
         var formatted = driver_execution_command(context, package, null, "--emit", "foundation", reconstructed, true, null);
         defer driver_execution_close(&formatted);
         driver_check(formatted.code == DriverExecutionSuccess, "package Foundation reconstruction");
-        var graph = driver_execution_command(context, reconstructed, target, "--interpret", null, null, true, null);
-        defer driver_execution_close(&graph);
-        driver_execution_same(&graph, &reference, false);
+        driver_program_compare(context, program, reconstructed, program.target, "--interpret", true);
         driver_platform_remove(package);
-        var again = driver_execution_command(context, source, target, "--emit", "bytecode", package, optimize, null);
+        var again = driver_execution_command(context, program.source, program.target, "--emit", "bytecode", package, optimize, null);
         defer driver_execution_close(&again);
         driver_check(again.code == DriverExecutionSuccess && driver_read_file(package, &repeated), "repeat package emission");
         driver_check(driver_execution_equal(&bytes, &repeated), "byte-identical repeated package");
-        context.checks++;
+        context.checks += program.runs.length;
     }
 }
 
-fn driver_execution_case(context: DriverDifferentials*, name: u8*, source: u8*, native: bool, fails32: bool, fails64: bool): void {
-    if (context.native && !native) || (context.filter != null && !driver_same(context.filter, name)) { return; }
-    driver_message(DriverDifferentialStdout, "Differential case: ", name, true);
-    driver_check(driver_write_file("execution_case.tower", source, strlen(source)), "write differential source");
-    if context.native { driver_execution_native(context, null); }
-    else {
-        driver_execution_package(context, "execution_case.tower", "wasm32-unknown-unknown", fails32, null);
-        driver_execution_package(context, "execution_case.tower", "wasm64-unknown-unknown", fails64, null);
-    }
+// The cases that trap, or the others.
+fn driver_execution_members(context: DriverDifferentials*, target: u8*, traps: bool): void {
+    var program: DriverProgram = {source: traps ? "traps.tower" : "cases.tower", target: target, traps: traps,
+        status: traps ? DriverExecutionFailure : DriverExecutionSuccess, ..default};
+    defer driver_program_close(&program);
+    driver_program_write(context, &program);
+    if program.members.length == 0 { return; }
+    if target == null { driver_program_native(context, &program); } else { driver_program_package(context, &program); }
 }
 
+// A program that is meant to be one: what the compiler keeps of a file depends on what it is the start of.
 fn driver_execution_file(context: DriverDifferentials*, name: u8*, wanted: u8*): void {
-    if !context.native || (context.filter != null && !driver_same(context.filter, name)) { return; }
+    if context.filter != null && !driver_same(context.filter, name) { return; }
     var path: ByteBuffer = default; var source: ByteBuffer = default;
     defer bytes_dispose(&path); defer bytes_dispose(&source);
     driver_check(driver_text(&path, context.grammar) && driver_text(&path, "/tests/")
         && driver_text(&path, name) && driver_text(&path, ".tower") && host_text_terminate(&path)
         && driver_read_file(path.data, &source), "read native differential fixture");
-    driver_message(DriverDifferentialStdout, "Differential case: ", name, true);
     driver_check(driver_write_file("execution_case.tower", source.data, source.length), "snapshot native differential fixture");
-    driver_execution_native(context, wanted);
+    var program: DriverProgram = {source: "execution_case.tower", ..default}; defer driver_program_close(&program);
+    driver_program_native(context, &program);
+    driver_check(driver_same(program.runs.data[0].output.data, wanted), name);
 }
 
 fn driver_execution_idioms(context: DriverDifferentials*): void {
@@ -189,38 +325,46 @@ fn driver_execution_idioms(context: DriverDifferentials*): void {
             && fixture_json_take(&input, ",")
             && (fixture_json_null(&input) || fixture_json_string(&input, &intrinsic))
             && fixture_json_take(&input, "]"), "complete scalar fixture row");
-        driver_execution_case(context, name.data, source.data, false, false, false);
+        driver_execution_add(context, name.data, source.data, null, output.data, false, false);
         if fixture_json_take(&input, "]") { break; }
         driver_check(fixture_json_take(&input, ","), "fixture row delimiter");
     }
     driver_check(fixture_json_end(&input), "fixture table consumes complete input");
 }
 
-fn driver_execution_modules(context: DriverDifferentials*): void {
+// A program without an import of a language has the one of its modules. It always traps, in a function of the module.
+fn driver_execution_module(context: DriverDifferentials*, target: u8*): void {
     if context.filter != null && !driver_same(context.filter, "modules") { return; }
-    var source = "import \"module_helper.tower\"; print(answer());";
-    driver_check(driver_write_file("module_main.tower", source, strlen(source)), "write module entry");
-    for(var failing: usize = 0; failing < DriverFailureVariants; failing++) {
-        var helper = failing != 0 ? "import foundation;\nfn answer(): i32 {\nvar zero = 0;\nvar result = 42 / zero;\nreturn result;\n}"
-            : "import foundation;\nfn answer(): i32 { return 42; }";
-        driver_check(driver_write_file("module_helper.tower", helper, strlen(helper)), "write module dependency");
-        driver_execution_package(context, "module_main.tower", "wasm32-unknown-unknown", failing != 0, "module_helper.tower");
-        driver_execution_package(context, "module_main.tower", "wasm64-unknown-unknown", failing != 0, "module_helper.tower");
-    }
+    var source = "import \"module_helper.tower\"; print(answer()); print(broken());";
+    var helper = "import foundation;\nfn answer(): i32 { return 42; }\nfn broken(): i32 {\nvar zero = 0;\nvar result = 42 / zero;\nreturn result;\n}";
+    driver_check(driver_write_file("module_main.tower", source, strlen(source)) && driver_write_file("module_helper.tower", helper, strlen(helper)), "write a program and its module");
+    var program: DriverProgram = {source: "module_main.tower", target: target, status: DriverExecutionFailure, ..default};
+    defer driver_program_close(&program);
+    var file: ByteBuffer = default;
+    driver_check(driver_text(&file, "module_helper.tower") && host_text_terminate(&file) && vector_push(&program.modules, file), "name the module");
+    driver_program_package(context, &program);
+    driver_check(driver_same(program.runs.data[0].output.data, "42\n")
+        && strstr(program.runs.data[0].error.data, "module_helper.tower:5:1: Division by zero") != null, "what a module does, and the place of its trap");
 }
 
 // `filter` is the name of a case, or of a target for packages.
 fn driver_test_differentials(compiler: u8*, grammar: u8*, filter: u8*, native: bool): i32 {
     var context: DriverDifferentials = { compiler: compiler, grammar: grammar, filter: filter, native: native, ..default };
-    if !native && filter != null && (driver_same(filter, "wasm32-unknown-unknown") || driver_same(filter, "wasm64-unknown-unknown")) {
-        context.target = filter; context.filter = null;
-    }
+    var targets: u8*[2] = {"wasm32-unknown-unknown", "wasm64-unknown-unknown"};
+    foreach (var target in &targets) { if !native && filter != null && driver_same(filter, target) { context.target = target; context.filter = null; } }
     driver_execution_cases(&context);
-    driver_execution_file(&context, "backend_execution_roots", "45\n2\n");
-    driver_execution_file(&context, "backend_void_returns", "0\n");
-    if !native {
+    if native {
+        driver_execution_members(&context, null, false);
+        driver_execution_file(&context, "backend_execution_roots", "45\n2\n");
+        driver_execution_file(&context, "backend_void_returns", "0\n");
+    } else {
         driver_check(fixture_json_checks(), "fixture string decoder bounds and escapes");
-        driver_execution_idioms(&context); driver_execution_modules(&context);
+        driver_execution_idioms(&context);
+        foreach (var target in &targets) {
+            if context.target != null && !driver_same(context.target, target) { continue; }
+            driver_execution_members(&context, target, false); driver_execution_members(&context, target, true);
+            driver_execution_module(&context, target);
+        }
     }
     driver_check(context.checks != 0, "differential filter selects a case");
     print(context.checks);

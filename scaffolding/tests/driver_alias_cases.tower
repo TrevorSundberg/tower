@@ -30,10 +30,24 @@ fn driver_test_alias(target: u8*, path: u8*): void {
     driver_check(driver_test_symlink(target, path) || driver_test_hard_link(target, path), path);
 }
 
+// Only a compiler from a release has a file that says which one it is.
+fn driver_test_version(): void {
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", driver_test_relocated()); driver_argument(&args, "", "--version");
+    driver_check(driver_test_capture(&args) == 0, "version without a release");
+    driver_test_read("driver stdout.txt", "Tower development (", false);
+    var release = "Tower v1.2.3 (0123456789abcdef)\n";
+    driver_test_directory("driver relocated/lib");
+    driver_check(driver_write_file("driver relocated/lib/version.txt", release, strlen(release))
+        && driver_test_capture(&args) == 0, "version of a release");
+    driver_test_read("driver stdout.txt", release, true);
+}
+
 fn driver_test_aliases(compiler: u8*): void {
     var source = "driver fixture with spaces.tower";
     var alias = "./driver alias.exe";
     driver_test_relocate_compiler(compiler);
+    driver_test_version();
     var relocated = driver_test_relocated();
     var depfile = "driver relocated/result.d";
     driver_check(driver_test_compile(relocated, source, "object", "driver relocated/result.o", "--depfile", depfile) == 0,
@@ -74,31 +88,30 @@ fn driver_test_aliases(compiler: u8*): void {
     driver_test_windows_imports(relocated, source, alias);
 }
 
-// On another system a program for Windows gets the names of Windows' functions from the package. That
-// file is an input then, so no output may replace it. Windows has the names in its own library.
+// A program for Windows gets the names of Windows' functions from the package, whichever system makes
+// it. These files are inputs, so no output may replace them.
 fn driver_test_windows_imports(relocated: u8*, source: u8*, alias: u8*): void {
-    var windows = driver_platform_separator(b'\\');
     var imports = "driver relocated/share/tower/targets/kernel32.lib";
     var depfile = "driver relocated/windows.d";
     var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
     var words: u8*[8] = {relocated, source, "--target", "windows", "-o", "driver relocated/windows.exe", "--depfile", depfile};
     foreach (var word in &words) { driver_argument(&args, "", word); }
     driver_check(driver_test_capture(&args) == 0
-        && driver_test_depends(depfile, "driver\\ relocated/share/tower/targets/kernel32.lib") == !windows
+        && driver_test_depends(depfile, "driver\\ relocated/share/tower/targets/kernel32.lib")
         && !driver_test_depends(depfile, "/targets/bytes.lib") && !driver_test_depends(depfile, "-process.o"),
         "a program for Windows depends on the names of its functions, but on nothing for child processes");
 
     var before: ByteBuffer = default; defer bytes_dispose(&before);
     var after: ByteBuffer = default; defer bytes_dispose(&after);
     driver_check(driver_read_file(imports, &before) && before.length != 0 && driver_test_hard_link(imports, alias), "second name of the import library");
-    driver_check(driver_test_compile(relocated, source, "exe", alias, "--target", "windows") == (windows ? 0 : 1),
+    driver_check(driver_test_compile(relocated, source, "exe", alias, "--target", "windows") == 1,
         "executable output cannot overwrite the import library that it is made with");
-    if !windows { driver_test_read("driver stderr.txt", "/targets/kernel32.lib", false); }
+    driver_test_read("driver stderr.txt", "/targets/kernel32.lib", false);
     driver_check(driver_read_file(imports, &after) && driver_execution_equal(&before, &after), "preserve the import library");
 
     // Bytecode runs without a link, so it does not matter what is wrong with the library.
     driver_platform_remove(imports);
-    driver_check(driver_test_symlink("missing.lib", imports) || windows, "dangling import library");
+    driver_check(driver_test_symlink("missing.lib", imports) || driver_platform_separator(b'\\'), "dangling import library");
     args.values.length = 0;
     var run: u8*[4] = {relocated, "driver program.towerbc", "--target", "windows"};
     foreach (var word in &run) { driver_argument(&args, "", word); }

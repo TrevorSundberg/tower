@@ -300,7 +300,10 @@ fn process_libraries(check: Check*): void {
     var windows = check.system == CheckSystem.Windows;
     set(check, "import-library", windows ? "devices/import-library" : "core/import-library");
     if !windows { tool(check, "core/import-library", "tools/import_library.tower"); }
+    // What a program for Windows can call there, whichever system makes the program.
+    import_library(check, "ucrtbase_exports", "compiler/share/tower/targets/ucrtbase.lib");
     import_library(check, "kernel32_exports", "compiler/share/tower/targets/kernel32.lib");
+    import_library(check, "kernelbase_exports", "compiler/share/tower/targets/kernelbase.lib");
     step(check, {name: "compiler/bytes.lib", makes: "compiler/share/tower/targets/bytes.lib",
         run: "{build}/{import-library}{exe} --bytes {build}/core/bytes.obj {build}/compiler/share/tower/targets/bytes.lib", ..default});
 }
@@ -312,6 +315,7 @@ fn language_files(check: Check*): void {
     foreach (var name in &modules.paths) { if !vector_push(&files, name) { no_memory(); } }
     var assets = builtin_library_assets();
     foreach (var name in &assets.paths) { if !vector_push(&files, name) { no_memory(); } }
-    if !vector_push(&files, "targets/libSystem.tbd") { no_memory(); }
+    var names = system_names();
+    foreach (var name in &names.files) { if !vector_push(&files, name) { no_memory(); } }
     copied_files(check, "compiler/share/tower", &files);
 }

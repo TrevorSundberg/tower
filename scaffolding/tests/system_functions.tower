@@ -1,0 +1,9 @@
+import tower;
+
+// A program calls the C library of its system without naming a library, whichever computer makes
+// it. In Windows' library the second function has the name _getpid.
+extern fn atoi(text: u8*): i32;
+extern fn getpid(): i32;
+
+print(atoi("42"));
+print(getpid() > 0);

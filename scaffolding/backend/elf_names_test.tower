@@ -1,0 +1,55 @@
+import tower;
+import library.testing;
+import elf_names;
+import wasm_bytes;
+import .library.byte_span;
+import .library.bytes;
+import .library.text_builder;
+
+fn names_span(bytes: WasmBytes): ByteSpan { return {data: bytes.data, length: bytes.length}; }
+
+// What a reader finds in the first `length` bytes of a text, one line for each name.
+fn names_read(text: u8*, length: usize, out: TextBuilder*): bool {
+    var names: ElfNames = {bytes: {data: text, length: length}, ..default}; var name: WasmBytes = default;
+    while elf_names_next(&names, &name) {
+        out.text(names_span(names.library)).text(names.data ? " data " : " ").text(names_span(name)).text("@").text(names_span(names.version)).text("\n");
+    }
+    return !names.failed;
+}
+fn names_are(text: u8*, wanted: u8*): bool {
+    var out: TextBuilder = default; defer out.dispose();
+    return names_read(text, text_length(text), &out) && span_equal(out.span(), wanted);
+}
+fn names_fail(text: u8*): bool {
+    var out: TextBuilder = default; defer out.dispose();
+    return !names_read(text, text_length(text), &out);
+}
+
+test() {
+    assert(names_are("library one.so\nfunctions V1 a bc\n d\nfunctions V2 e\ndata V1 f\nlibrary two.so\nfunctions W1 g\n",
+        "one.so a@V1\none.so bc@V1\none.so d@V1\none.so e@V2\none.so data f@V1\ntwo.so g@W1\n"), "lines that go on, versions, data and a second library");
+    assert(names_are("library one.so\nfunctions V1 a\nlibrary two.so\nlibrary three.so\nfunctions V1\n b", "one.so a@V1\nthree.so b@V1\n"), "a library and a version may have no names");
+    assert(elf_names_text(wasm_text_bytes("library one.so\n")) && !elf_names_text(wasm_text_bytes("library ")) && !elf_names_text(wasm_text_bytes("!<arch>\nlibrary one.so")), "how such a text begins");
+}
+
+test() {
+    var bad: u8*[7] = {"functions V1 a\n", "library one.so\n a\n", "library one.so\nfunctions\n", "library\nfunctions V1 a\n",
+        "library one.so\nsymbols V1 a\n", "library one.so\nfunctions V1 a\n\nfunctions V2 b\n", "library one.so\nfunctions V1 a\tb\n"};
+    foreach (var text in &bad) { assert(names_fail(text), text); }
+}
+
+test() {
+    // A text that ends too early gives only names that the whole text has too, but for the last one.
+    var text = "library one.so\nfunctions V1 abc d\n ef\ndata V2 ghi\n"; var whole = "one.so abc@V1\none.so d@V1\none.so ef@V1\none.so data ghi@V2\n";
+    for (var length: usize = 0 .. text_length(text)) {
+        var out: TextBuilder = default; defer out.dispose();
+        names_read(text, length, &out);
+        var lines = span_split(out.span(), "\n"); var at: usize = 0; var last: ByteSpan = default;
+        foreach (var &line in &lines) {
+            if line.length == 0 { continue; }
+            assert(last.length == 0 || span_starts_with(span_slice(whole, at, text_length(whole)), last), "a name that is there");
+            if last.length != 0 { at += last.length + 1; }
+            last = *line;
+        }
+    }
+}
