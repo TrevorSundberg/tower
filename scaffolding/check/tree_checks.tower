@@ -30,7 +30,7 @@ import values;
 //     ... files [OPTIONS]                      what a user starts in the repository
 //     ... .../check/NAME.tower -o PROGRAM      its compiler, which only copies itself
 //     ... --inside STATE TREE                  so this is its check program too
-//     ... STATE                                and the program with its rows, small_table
+//     ... STATE [--no-cards]                   and the program with its rows, small_table
 //     ... child WORD                           the steps of that table
 //
 // It writes only into the folder for temporary files. Git has to be in PATH.
@@ -69,6 +69,12 @@ fn child(words: vector(u8*)*): i32 {
         if !get_file(plain_text(path, "/a.txt"), &text) || !put_file(words.data[3], line.c_text()) { return 3; }
         platform_write(1, text.data, text.length);
         return 0;
+    }
+    if word == "cards" {
+        // Lists the graphics cards of the computer, which are a file here. A check without them gives "none".
+        var none = path == "none";
+        print_text(none ? "missing: the graphics cards, because of --no-cards" : "listed");
+        return none ? put_file(words.data[3], "no card") ? 0 : 3 : get_file(path, &text) && put_file(words.data[3], text.data) ? 0 : 3;
     }
     if word == "write" { print_text("wrote"); return put_file(path, "x") ? 0 : 3; }
     if word == "wait" {
@@ -117,6 +123,11 @@ fn small_table(check: Check*, state: u8*): bool {
     if text.data == "missing" { step(check, {name: "t/missing", run: "{first} child read {repo}/a.txt", reads: "{repo}/sub/bb.txt", shows: "text", ..default}); }
     if text.data == "folder" { step(check, {name: "t/folder", run: "{first} child folder {state} files/extra/folder {build}/x", shows: "made", makes: "x", ..default}); }
     if text.data == "held" { step(check, {name: "t/held", run: "{first} child there {repo}/sub held.exe", shows: "there", ..default}); }
+    if text.data == "cards" {
+        step(check, {name: "t/cards", run: check.no_cards ? "{first} child cards none {build}/cards.txt" : "{first} child cards {state}/../cards.txt {build}/cards.txt",
+            makes: "cards.txt", always: true, ..default});
+        step(check, {name: "t/draws", run: "{first} child read {build}/cards.txt", with: check.no_cards ? "CARDS=none" : null, shows: check.no_cards ? "no card" : "card 1", ..default});
+    }
     if text.data == "site" { step(check, {name: "t/site", run: "{first} child write {build}/site/page.html", makes: "site", ..default}); }
     if text.data == "wait" { step(check, {name: "t/wait", run: "{first} child wait {state}/../go", shows: "waited", ..default}); }
     if text.data == "stop" {
@@ -126,8 +137,8 @@ fn small_table(check: Check*, state: u8*): bool {
     return true;
 }
 
-fn print_small_table(state: u8*): i32 {
-    var check: Check = default; var rows: Rows = default;
+fn print_small_table(state: u8*, no_cards: bool): i32 {
+    var check: Check = {no_cards: no_cards, ..default}; var rows: Rows = default;
     if !small_table(&check, state) { print_text("no table"); return 2; }
     rows.table(&check);
     say_bytes(rows.bytes.data, rows.bytes.length);
@@ -307,6 +318,15 @@ fn check_edits(tester: Tester*): void {
     tester.run("--times", "t/c", 2, "No step has a name that begins with t/c");
     tester.run("t/c", null, 2, "No step has a name that begins with t/c");
     tester.run("--strict", null, 0, "Strictly passed: 2 steps ran");
+    // As on a computer without a graphics card. What passed with the cards counts again afterwards.
+    assert(put_file(plain_text(tester.base, "/checks/cards.txt"), "card 1"), "the cards of this computer");
+    tester.put("/table.txt", "cards");
+    tester.run(null, null, 0, "Passed: 2 steps ran, 2 results were still valid");
+    tester.run("--no-cards", null, 0, "missing: the graphics cards, because of --no-cards\nPassed: 2 steps ran, 2 results were still valid");
+    tester.run(null, null, 0, "Passed: 1 step ran, 3 results were still valid");
+    assert(!span_contains({data: tester.text.data, length: tester.text.length}, "missing:"), "nothing was left out");
+    tester.run("--no-cards", "t/draws", 0, "missing: the graphics cards, because of --no-cards\nPassed: 1 step ran, 1 result was still valid");
+    assert(file_remove(plain_text(tester.clone, "/table.txt")) == 0, "remove a file");
     // What runs and judges the steps is a part of every result. For the check program of these files
     // that is the program which somebody has started, and for all others these files say it.
     // Files of another system have no part in results that count only here.
@@ -499,7 +519,7 @@ fn tree_checks(): i32 {
         return check_inside(&words, own_table);
     }
     if span_ends_with(group, ".tower") { return compile(&words); }
-    if words.length == 1 && group != "files" { return print_small_table(group); }
+    if group != "files" && (words.length == 1 || words.length == 2 && words.data[1] == "--no-cards") { return print_small_table(group, words.length == 2); }
     var tester: Tester = {base: plain_text(getenv_or("TMPDIR", getenv_or("TEMP", "/tmp")), "/tree"), ..default};
     if group == "files" {
         for (var i: usize = 1 .. words.length) { words.data[i - 1] = words.data[i]; }

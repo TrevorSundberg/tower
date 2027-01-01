@@ -18,7 +18,7 @@ import values;
 // The rows of all areas. They are a program of their own, because they change more often than the
 // rest of the check, and take less time to compile without it. tree.tower starts it:
 //
-//     table STATE                 writes the whole table, in the form of rows.tower
+//     table STATE [--no-cards]    writes the whole table, in the form of rows.tower
 //
 // A row can start it too, as {table}:
 //
@@ -46,6 +46,10 @@ import values;
 //     {table} do left-out
 //
 // What has no steps on this system? The areas say it with left_out of steps.tower.
+//
+//     {table} do no-cards
+//
+// Does "check --no-cards" change every step that uses a graphics card, and no other one?
 
 // The whole table for this computer. `state` is the folder of this check.
 fn fill_table(check: Check*, state: u8*): bool {
@@ -114,8 +118,30 @@ fn say_left_out(): i32 {
     program_print("Said what this system leaves out");
     return 0;
 }
+// A result of the steps that stay the same counts in both kinds of check.
+fn compare_without_cards(): i32 {
+    var usual: Check = default; var without: Check = {no_cards: true, ..default};
+    if !fill_table(&usual, "") || !fill_table(&without, "") { return 2; }
+    if usual.steps.length != without.steps.length { program_print("--no-cards changes which steps there are"); return 1; }
+    var cards = filled(&usual, null, "{build}/devices/cards.txt"); var using: usize = 0;
+    for (var i: usize = 0 .. usual.steps.length) {
+        var step = &usual.steps.data[i]; var same = &without.steps.data[i]; var uses = false;
+        foreach (var path in &step.reads) { if span_equal(path, cards) { uses = true; } }
+        foreach (var path in &step.makes) { if span_equal(path, cards) { uses = true; } }
+        var one: Rows = default; var other: Rows = default; defer { bytes_dispose(&one.bytes); bytes_dispose(&other.bytes); }
+        one.step(step); other.step(same);
+        if uses { using++; }
+        if uses && !step.row.always && span_equal(step.row.name, same.row.name) { check_fault(&usual, step.row.name, "it needs another name with --no-cards", null); continue; }
+        if uses == (bytes_compare(one.bytes.data, one.bytes.length, other.bytes.data, other.bytes.length) != 0) { continue; }
+        check_fault(&usual, step.row.name, uses ? "it uses the graphics cards also with --no-cards" : "it uses no graphics card, but --no-cards changes it", null);
+    }
+    if usual.faults.length != 0 { say_bytes(usual.faults.data, usual.faults.length); return 1; }
+    var line: TextBuilder = default; defer line.dispose();
+    program_print(line.format("--no-cards changes the {} steps that use a graphics card, and no other one").value(using).c_text());
+    return 0;
+}
 fn table_usage(): i32 {
-    program_print("Usage: table STATE, table do parity FOLDER [--all] [--unfinished], table do tested STATE INPUT..., table do tested-lists LISTS SOURCES INPUT..., table do systems STATE FILES FOLDER, table do odd-folders FILES, or table do left-out");
+    program_print("Usage: table STATE [--no-cards], table do parity FOLDER [--all] [--unfinished], table do tested STATE INPUT..., table do tested-lists LISTS SOURCES INPUT..., table do systems STATE FILES FOLDER, table do odd-folders FILES, table do left-out, or table do no-cards");
     return 2;
 }
 fn table_main(): i32 {
@@ -130,8 +156,10 @@ fn table_main(): i32 {
     if words.length == 5 && words.data[0] == "do" && words.data[1] == "systems" { return look_at_every_system(&words); }
     if words.length == 3 && words.data[0] == "do" && words.data[1] == "odd-folders" { return try_odd_folders(words.data[2]); }
     if words.length == 2 && words.data[0] == "do" && words.data[1] == "left-out" { return say_left_out(); }
-    if words.length != 1 { return table_usage(); }
+    if words.length == 2 && words.data[0] == "do" && words.data[1] == "no-cards" { return compare_without_cards(); }
     var check: Check = default; var rows: Rows = default;
+    check.no_cards = words.length == 2 && words.data[1] == "--no-cards";
+    if words.length != 1 && !check.no_cards { return table_usage(); }
     if !fill_table(&check, words.data[0]) { return 2; }
     rows.table(&check);
     say_bytes(rows.bytes.data, rows.bytes.length);

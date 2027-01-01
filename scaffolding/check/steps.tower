@@ -112,6 +112,8 @@ enum CheckSystem: u8 { Windows, Linux, MacOS }
 struct Check {
     system: CheckSystem;
     arm64: bool;                // otherwise x64
+    no_cards: bool;             // check --no-cards: every row that uses a graphics card finds none, and has
+                                // another name, because it takes less time and memory
     values: vector(CheckValue);
     steps: vector(PlannedStep);
     names: TextMap;             // the name of a step that step() has added, to its place in steps

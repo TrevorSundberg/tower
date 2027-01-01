@@ -4,6 +4,7 @@
 //   TOWER_BROWSER_CHANNEL=chrome  an installed browser instead of the locked Chromium
 //   TOWER_BROWSER_ADAPTER=software  SwiftShader, which draws on the processor of every computer
 //   TOWER_BROWSER_ADAPTER=low-power or high-performance  one of the graphics cards, or an error
+//   TOWER_BROWSER_ADAPTER=none    as on a computer without a graphics card, so a list has none
 //   TOWER_REQUIRE_GPU=1           a software adapter is an error
 // "node gpu-browser.mjs" lists the graphics cards that the browser can use, each with the
 // value for TOWER_BROWSER_ADAPTER. scaffolding/tests/platform/browser_cards.tower runs a check on each.
@@ -25,6 +26,8 @@ const flags = {
   hardware: card,
   'low-power': [...card, '--force_low_power_gpu', '--use-webgpu-power-preference=force-low-power'],
   'high-performance': [...card, '--force_high_performance_gpu', '--use-webgpu-power-preference=force-high-performance'],
+  // Chromium then draws on SwiftShader, also on a computer with cards.
+  none: [...card, '--disable-gpu'],
   // Chromium's own SwiftShader for WebGPU and WebGL. The page itself is drawn without it, because that would take
   // half of the time of a test. Without --use-vulkan a page on Linux loses its device.
   software: ['--use-webgpu-adapter=swiftshader', '--use-angle=swiftshader', '--disable-gpu-compositing',
@@ -72,7 +75,7 @@ export async function chooseAdapter({chromium, channel, hardwareArgs, adapter = 
   chromium ??= (await browsers()).chromium;
   const found = software ? undefined : await adapterInfo(chromium, channel, adapter, hardwareArgs);
   if (found?.software === false) return {...found, adapter};
-  if (required || !software && adapter !== 'hardware')
+  if (required || !software && adapter !== 'hardware' && adapter !== 'none')
     throw Error((required ? 'TOWER_REQUIRE_GPU=1' : 'TOWER_BROWSER_ADAPTER=' + adapter) + ', but the browser offers ' +
       (found ? 'only ' + found.name : 'no WebGPU adapter'));
   const info = await adapterInfo(chromium, channel, 'software');
@@ -90,7 +93,7 @@ export async function selectAdapter() {
 // The browser can only be asked for the card that saves power and for the fast one.
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const {chromium} = await browsers(), names = new Set();
-  for (const adapter of ['low-power', 'high-performance']) {
+  for (const adapter of kind() === 'none' ? ['none'] : ['low-power', 'high-performance']) {
     const found = await adapterInfo(chromium, process.env.TOWER_BROWSER_CHANNEL, adapter);
     if (found?.software !== false || names.has(found.name)) continue;
     names.add(found.name);

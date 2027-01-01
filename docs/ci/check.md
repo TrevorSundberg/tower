@@ -22,6 +22,7 @@ bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe --fou
 | `check --times [NAME...]` | how long each step took when it last passed, the sums of the areas, and the longest chain of steps that wait for each other |
 | `check --fresh` | the same without results of earlier runs |
 | `check --strict` | then once more, where each step sees only the files that its row names |
+| `check --no-cards` | as on a computer without a graphics card, see [Graphics, sound and windows](#graphics-sound-and-windows) |
 | `check --tree ID` | a tree that Git has, whatever the files are |
 | `check --copy site=FOLDER` | then replaces a folder with one that the steps have made, if all of them passed. It has to be missing, empty or ignored by Git |
 | `check --land` | brings the commits of this clone into `main`, see [Landing with one command](platform-checks.md#landing-with-one-command) |
@@ -178,6 +179,8 @@ What draws has two steps:
 Each of them prints `uses:` and the name of the device. If a program then draws on another one, the step fails.
 
 The step `devices/graphics cards of this computer` runs in every check. It writes the cards and their drivers into `{build}/devices/cards.txt`, and the steps on every graphics card read that file. So they run again after a new driver or on another card. If the system has a card that Vulkan does not list, the end of the check says so, because nothing was tested on it.
+
+`check --no-cards` shows on a computer with a graphics card that the check also passes on one without. Vulkan then finds no driver and the browser no card, so these steps do what they do there, and the end of the check says that the cards were left out. The names of these steps end with `(none)` then, because they take less time and memory than the real ones. What passed with the cards stays valid for the next check without this option. Git's hooks never use it.
 
 Drivers forgive a lot. So the programs that use Vulkan run with [Khronos' validation layer](https://github.com/KhronosGroup/Vulkan-ValidationLayers), which the check downloads. It looks at every call, and a step fails if one of them breaks a rule of Vulkan.
 

@@ -52,6 +52,7 @@ struct Place {
     lock: void*;
     fresh: bool;
     strict: bool;
+    no_cards: bool;
     list: bool;
     times: bool;
     names: vector(u8*);
@@ -483,7 +484,7 @@ fn own_table(check: Check*, state: u8*, tree: u8*): i32 {
     this_system(check);
     var program = plain_text(state, check.system == CheckSystem.Windows ? "/table/table.exe" : "/table/table"); defer free(program);
     var output = plain_text(state, "/git/rows"); defer free(output);
-    var words: u8*[3] = {program, state, null};
+    var words: u8*[4] = {program, state, check.no_cards ? "--no-cards" : null, null};
     var options: ProcessOptions = default;
     var rows: Rows = {reading: true, ..default};
     status = run_captured(&words[0], &options, output, &rows.bytes);
@@ -541,6 +542,7 @@ fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool,
     add_text(&words, program); add_text(&words, "--inside"); add_text(&words, place.state); add_text(&words, tree.data);
     if place.fresh { add_text(&words, "--fresh"); }
     if place.strict { add_text(&words, "--strict"); }
+    if place.no_cards { add_text(&words, "--no-cards"); }
     if place.list { add_text(&words, "--list"); }
     if place.times { add_text(&words, "--times"); }
     if place.copy != null { add_text(&words, "--take"); add_text(&words, place.copy); }
@@ -638,7 +640,7 @@ fn say_times(engine: Engine*, names: vector(u8*)*): i32 {
     return 0;
 }
 // The part that the check program of the files under test does, started by run_check:
-// --inside STATE TREE [--fresh] [--strict] [--list] [--times] [--take MADE] [NAME...]
+// --inside STATE TREE [--fresh] [--strict] [--no-cards] [--list] [--times] [--take MADE] [NAME...]
 fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32 {
     var opened: Opened = default;
     var state = words.data[1]; var tree = words.data[2];
@@ -647,6 +649,7 @@ fn check_inside(words: vector(u8*)*, fill: function(i32, Check*, u8*, u8*)): i32
     for (var i: usize = 3 .. words.length) {
         if words.data[i] == "--fresh" { opened.engine.fresh = true; }
         else if words.data[i] == "--strict" { strictly = true; }
+        else if words.data[i] == "--no-cards" { opened.check.no_cards = true; }
         else if words.data[i] == "--list" { list = true; }
         else if words.data[i] == "--times" { times = true; }
         else if words.data[i] == "--take" && i + 1 < words.length { i++; opened.engine.taken = words.data[i]; }
@@ -713,6 +716,7 @@ fn check_files(words: vector(u8*)*): i32 {
         var word = words.data[i];
         if word == "--fresh" { place.fresh = true; }
         else if word == "--strict" { place.strict = true; }
+        else if word == "--no-cards" { place.no_cards = true; }
         else if word == "--list" { place.list = true; }
         else if word == "--times" { place.times = true; }
         else if word == "--tree" && i + 1 < words.length {
@@ -723,7 +727,7 @@ fn check_files(words: vector(u8*)*): i32 {
             i++;
             place.copy = words.data[i];
         } else if word[0] == b'-' {
-            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--list] [--times] [--tree ID] [--copy MADE=FOLDER] [NAME...]");
+            say_line("Unknown option ", word, ". Usage: check [--fresh] [--strict] [--no-cards] [--list] [--times] [--tree ID] [--copy MADE=FOLDER] [NAME...]");
             return 2;
         } else { add_text(&place.names, word); }
     }

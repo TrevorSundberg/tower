@@ -18,6 +18,7 @@ import tree;
 //     check --list          the names of all steps
 //     check --fresh ...     without results of earlier runs
 //     check --strict ...    then once more, where each step sees only what its row names
+//     check --no-cards ...  as on a computer without a graphics card
 //     check --tree ID ...   a tree that Git has, instead of the files
 //     check --times [NAME...]    how long they took when they last passed
 //     check --copy site=FOLDER    a folder that the steps have made in {build}, if all passed

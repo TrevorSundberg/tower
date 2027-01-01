@@ -75,11 +75,11 @@ fn on_every_device(check: Check*, row: Step): void {
     on_every_card(check, row);
 }
 fn on_every_card(check: Check*, row: Step): void {
-    row.name = line_of(row.name, " on every graphics card", "");
+    row.name = line_of(row.name, " on every graphics card", check.no_cards ? " (none)" : "");
     row.reads = line_of(row.reads, " {chromium} {state}/node_modules {build}/devices/cards.txt", "");
-    row.with = line_of("TOWER_BROWSER={browser} ", row.with ?? "", "");
+    row.with = line_of(check.no_cards ? "TOWER_BROWSER={browser} TOWER_BROWSER_ADAPTER=none " : "TOWER_BROWSER={browser} ", row.with ?? "", "");
     row.run = line_of("{build}/browser/cards{exe} {node} {pages}/gpu-browser.mjs -- ", row.run, "");
-    row.shows = "uses: \nPassed on every graphics card that the browser finds: ";
+    row.shows = check.no_cards ? "uses: no graphics card\nPassed on every graphics card that the browser finds: 0" : "uses: \nPassed on every graphics card that the browser finds: ";
     set(check, "drawn-on", "cards");
     step(check, row);
 }

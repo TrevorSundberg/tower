@@ -25,6 +25,8 @@ import system_cards;
 // writes down which cards and drivers the computer has now, once as its system knows them and once
 // as Vulkan does. A step that uses them reads that file, so it runs again when they change. It names
 // each card that Vulkan does not list, for example because its driver is missing.
+//     graphics_cards list FILE none
+// writes an empty list, for "check --no-cards". The row hides the cards from Vulkan.
 
 var words: vector(u8*) = default;     // the command, with a place for the name before its end
 var name_place: usize = 0;
@@ -61,7 +63,7 @@ fn run_on(card: u8*): bool {
 
 struct CardLine { text: u8*; }
 fn CardLine_compare(left: CardLine, right: CardLine): i32 { return strcmp(left.text, right.text); }
-fn write_list(path: u8*): i32 {
+fn write_list(path: u8*, none: bool): i32 {
     var device: VulkanDevice = default; var options: GpuDeviceOptions = default;
     var count: u32 = 64;
     var cards: VkPhysicalDeviceHandle*[64]; var numbers: u32[64];       // which PCI cards they are. 0 is none
@@ -79,7 +81,10 @@ fn write_list(path: u8*): i32 {
         assert(vector_push(&lines, {text: line.c_text()}), "memory");
     }
     var known: vector(SystemCard) = default;
-    assert(system_cards(&known), "the system lists its graphics cards");
+    if none {
+        if count != 0 { program_print("Vulkan still finds a graphics card"); return 1; }
+        program_print("missing: the graphics cards of this computer, because of --no-cards");
+    } else { assert(system_cards(&known), "the system lists its graphics cards"); }
     foreach (var &card in &known) {
         var line: TextBuilder = default; var number = pci_card(card.vendor, card.device);
         line.text("System: ").text(card.name).text(", number ").hex(convert(u64, number), 8).text(", driver ").text(card.driver);
@@ -105,8 +110,9 @@ fn write_list(path: u8*): i32 {
 fn pci_card(vendor: u32, device: u32): u32 { return (vendor << 16) | (device & 65535); }
 
 fn graphics_cards(): i32 {
-    if !read_arguments() { program_print("Usage: graphics_cards PROGRAM [ARGUMENT...], or graphics_cards list FILE"); return 2; }
-    if name_place == 3 && strcmp(words.data[0], "list") == 0 { return write_list(words.data[1]); }
+    if !read_arguments() { program_print("Usage: graphics_cards PROGRAM [ARGUMENT...], or graphics_cards list FILE [none]"); return 2; }
+    if name_place == 3 && strcmp(words.data[0], "list") == 0 { return write_list(words.data[1], false); }
+    if name_place == 4 && strcmp(words.data[0], "list") == 0 && strcmp(words.data[2], "none") == 0 { return write_list(words.data[1], true); }
     var device: VulkanDevice = default; var options: GpuDeviceOptions = default;
     if !vulkan_open_instance(&device, &options) {
         program_print(&device.detail[0]);

@@ -1284,7 +1284,8 @@ error. Set it on machines that have a GPU. A Linux build account then needs a
 Vulkan driver and GPU that Chromium accepts for WebGPU.
 `TOWER_BROWSER_CHANNEL=chrome` uses an installed browser, and `TOWER_BROWSER` names
 the program of any other one. `TOWER_BROWSER_ADAPTER=software` draws on SwiftShader,
-`low-power` and `high-performance` on one of the graphics cards.
+`low-power` and `high-performance` on one of the graphics cards. With `none` the
+browser finds no card, as on a computer that has none.
 `node playground/tests/browser/gpu-browser.mjs` lists the cards that the browser
 can use. The [complete check](../docs/ci/check.md#graphics-sound-and-windows) draws
 on SwiftShader and on each of them.

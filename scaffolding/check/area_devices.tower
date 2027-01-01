@@ -125,11 +125,11 @@ fn graphics(check: Check*): void {
     device_shader(check, "library/graphics/sprite_shader.tower", "sprite_vertex");
     device_shader(check, "library/graphics/sprite_shader.tower", "sprite_pixel");
     linked_program(check, "graphics-cards", "tests/platform/graphics_cards.tower", "tests/platform/card_targets.tower", windows ? "{windows}/System32/cfgmgr32.dll" : "");
-    step(check, {name: "devices/graphics cards of this computer", run: "{build}/devices/graphics-cards{exe} list {build}/devices/cards.txt",
-        reads: vulkan_files(check), with: joined("VK_IMPLICIT_LAYER_PATH=none", vulkan_folders(check)),
+    var list = "{build}/devices/graphics-cards{exe} list {build}/devices/cards.txt";
+    step(check, {name: "devices/graphics cards of this computer", run: check.no_cards ? joined(list, " none") : list,
+        reads: vulkan_files(check), with: joined(check.no_cards ? no_driver(" ") : "", joined("VK_IMPLICIT_LAYER_PATH=none", vulkan_folders(check))),
         shows: "Listed the graphics cards of this computer", makes: "devices/cards.txt", always: true, memory: 300, ..default});
-    drawing_step(check, {name: "devices/screen without a driver", run: "{build}/devices/programs{exe} screen", shows: "PASS screen", ..default},
-        "VK_DRIVER_FILES=none.json VK_ICD_FILENAMES=none.json");
+    drawing_step(check, {name: "devices/screen without a driver", run: "{build}/devices/programs{exe} screen", shows: "PASS screen", ..default}, no_driver(""));
     set(check, "platform", "programs"); set(check, "window", "");
     drawing(check, "gpu-device", "PASS GPU device");
     drawing(check, "gpu-screen", "PASS GPU screen");
@@ -145,6 +145,8 @@ fn graphics(check: Check*): void {
     // The shader of the other example with images, as a function for the processor.
     native_tests(check, "devices/array-mip", "examples/shader_compute/array_mip/reduce_test.tower", 2, "");
 }
+// Vulkan then finds no graphics card. `more` ends the text.
+fn no_driver(more: u8*): u8* { return joined("VK_DRIVER_FILES=none.json VK_ICD_FILENAMES=none.json", more); }
 // The loader of Vulkan and SwiftShader, and where the system looks for them.
 fn vulkan_files(check: Check*): u8* {
     match check.system {
@@ -246,7 +248,8 @@ fn drawing_with(check: Check*, what: u8*, argument: u8*, pass: u8*): void {
     drawing_step(check, {name: "devices/{what}{window} on SwiftShader", run: "{build}/devices/{platform}{exe} {argument}",
         shows: "uses: SwiftShader\nCPU (software)\nchecked by Vulkan's validation layer\n{pass}", threads: 4, ..default},
         "VK_DRIVER_FILES={swiftshader} VK_ICD_FILENAMES={swiftshader}");
-    drawing_step(check, {name: "devices/{what}{window} on every graphics card",
+    drawing_step(check, {name: check.no_cards ? "devices/{what}{window} on every graphics card (none)" : "devices/{what}{window} on every graphics card",
         run: "{build}/devices/graphics-cards{exe} {build}/devices/{platform}{exe} {argument}", reads: "{build}/devices/cards.txt",
-        shows: "uses: \nPassed on every graphics card of this computer", ..default}, "");
+        shows: check.no_cards ? "uses: no graphics card\nPassed on every graphics card of this computer: 0" : "uses: \nPassed on every graphics card of this computer", ..default},
+        check.no_cards ? no_driver("") : "");
 }
