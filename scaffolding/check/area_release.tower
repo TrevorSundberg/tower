@@ -7,6 +7,7 @@ import area_targets;
 import build;
 import downloads;
 import steps;
+import {tool_targets} from values;
 
 // What people get who download Tower, and the compilers that a check starts with. The compiler of
 // this tree compiles itself for all five systems, and it does that in the same way on every
@@ -147,9 +148,8 @@ fn system_program(check: Check*, name: u8*, source: u8*, options: u8*): void {
     var system = target_system(check); var linux = system == CheckSystem.Linux;
     var line: TextBuilder = default; defer line.dispose();
     set(check, "other-program", name); set(check, "other-source", source);
-    // The checked-in compiler knows providers for tools on Linux x64 and on Macs with arm64.
-    set(check, "tool-targets", system != CheckSystem.Windows && linux == target_arm64(check) ? "tool_targets_next" : "tool_targets");
-    line.text("{tower} {scaffolding}/{other-source} --jobs 1 --target {triple}").text(options).text(" --providers {scaffolding}/host/{tool-targets}.tower");
+    set(check, "other-targets", tool_targets(system, target_arm64(check)));
+    line.text("{tower} {scaffolding}/{other-source} --jobs 1 --target {triple}").text(options).text(" --providers {scaffolding}/host/{other-targets}.tower");
     line.text(of_this_tree());
     // In the C library of 2018 threads are in a library of their own.
     line.text(linux ? " --sysroot {old-libc} --link {old-libc}/lib/libpthread.so.0" : system == CheckSystem.Windows ? " --link {build}/compiler/share/tower/targets/kernel32.lib" : " --link {scaffolding}/targets/libSystem.tbd");

@@ -19,6 +19,7 @@ fn check_for(system: CheckSystem): Check {
     set(&check, "repo", "/r");
     set(&check, "windows", "/w");
     set(&check, "check", "/check");
+    set(&check, "tool-targets", "tool_targets");
     return check;
 }
 fn planned(check: Check*, name: u8*): PlannedStep* {

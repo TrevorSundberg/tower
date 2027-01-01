@@ -138,7 +138,7 @@ fn graphics(check: Check*): void {
 // A program that calls Vulkan itself. So it needs only what a tool does: with the modules for
 // programs with a window, gpu_draw would come from two places.
 fn vulkan_program(check: Check*, name: u8*, source: u8*): void {
-    linked_program(check, name, source, "host/tool_targets.tower",
+    linked_program(check, name, source, "host/{tool-targets}.tower",
         check.system == CheckSystem.Windows ? "{chromium}/vulkan-1.dll" : "{chromium}/libvulkan.so.1");
 }
 // A shader with two images of several layers, on the device and beside it in plain Tower.

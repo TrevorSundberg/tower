@@ -3,6 +3,7 @@ import library.text_builder;
 import library.vector;
 import build;
 import steps;
+import {tool_targets} from values;
 
 // The download: the command line for people who only want to use Tower. It has the compiler of
 // the website, which Node runs, and works without LLVM. These rows assemble it for this
@@ -53,10 +54,11 @@ fn installers(check: Check*): void {
     // The small machine of the other systems has either one.
     var arm64 = check.arm64 && check.system == CheckSystem.Linux;
     set(check, "processor", arm64 ? "arm64" : "x64");
+    set(check, "installer-targets", tool_targets(CheckSystem.Linux, arm64));
     set(check, "installer-target", arm64 ? "aarch64-unknown-linux-gnu" : "x86_64-unknown-linux-gnu");
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {repo}/distribution/installer_checks.tower --target {installer-target} --sysroot {linux-libc}/{processor} --cc {clang} --jobs 1");
-    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower");
+    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/{installer-targets}.tower");
     line.text(" -o {build}/download/linux/installer-checks --depfile {build}/download/linux/installer-checks.d");
     step(check, {name: "download/linux/installer-checks (program)", run: line_text(&line), makes: "download/linux/installer-checks",
         depfile: "{build}/download/linux/installer-checks.d", reads: "{linux-libc}/{processor}", ..default});

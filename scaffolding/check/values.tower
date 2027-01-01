@@ -45,6 +45,11 @@ fn git_folder(check: Check*): u8* {
     }
     return windows ? "C:/Program Files/Git/cmd" : "/usr/bin";
 }
+// The list of modules for a tool on a system. The checked-in compiler reads the first one, so that
+// one lacks the systems that it does not know. No check starts with that compiler there.
+fn tool_targets(system: CheckSystem, arm64: bool): u8* {
+    return system != CheckSystem.Windows && (system == CheckSystem.Linux) == arm64 ? "tool_targets_next" : "tool_targets";
+}
 fn this_system(check: Check*): void {
     var computer: Computer = default;
     computer_look(&computer);
@@ -78,6 +83,7 @@ fn system_values(check: Check*, state: u8*, cache: u8*): void {
         : check.system == CheckSystem.Linux ? (check.arm64 ? "aarch64-unknown-linux-gnu" : "x86_64-unknown-linux-gnu")
         : (check.arm64 ? "arm64-apple-macos11" : "x86_64-apple-macos11"));
     set(check, "own-triple", "{triple}"); // a row may set {triple} to another target
+    set(check, "tool-targets", tool_targets(check.system, check.arm64));
     set(check, "system", windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos");
     set(check, "tower", "{build}/compiler/tower{exe}");
     set(check, "check", "{build}/check/helpers{exe}");

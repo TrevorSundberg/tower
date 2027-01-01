@@ -242,7 +242,7 @@ fn watched(check: Check*, name: u8*, module: u8*, shows: u8*): void {
     step(check, {name: "temporal/{watched} source", makes: "temporal/{watched}.tower",
         run: "{check} do write {build}/temporal/{watched}.tower 'import host.file_watch_{watcher}; import compiler.host_text; import tests.open_handles_{os-family}; import tests.{module};'", ..default});
     step(check, {name: "temporal/{watched} (program)", makes: "temporal/{watched}{exe}", depfile: "{build}/temporal/{watched}.d",
-        run: "{tower} {build}/temporal/{watched}.tower --target {triple} --jobs 1 --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower -o {build}/temporal/{watched}{exe} --depfile {build}/temporal/{watched}.d", ..default});
+        run: "{tower} {build}/temporal/{watched}.tower --target {triple} --jobs 1 --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/{tool-targets}.tower -o {build}/temporal/{watched}{exe} --depfile {build}/temporal/{watched}.d", ..default});
     step(check, {name: "temporal/{watched}", run: "{build}/temporal/{watched}{exe} {build}/temporal/{watched}{exe}", shows: shows, ..default});
 }
 

@@ -267,7 +267,7 @@ fn tool(check: Check*, name: u8*, source: u8*): void {
     set(check, "tool-source", source);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{first} {scaffolding}/{tool-source} -o {build}/{tool}{exe} --foundation {scaffolding}/foundation.tower");
-    line.text(" --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/{tool}.d");
+    line.text(" --providers {scaffolding}/host/{tool-targets}.tower --cc {clang} --depfile {build}/{tool}.d");
     if check.system == CheckSystem.Windows { line.text(" --link {first-folder}/lib/kernel32.lib"); }
     step(check, {name: "{tool} (program)", run: line_text(&line), makes: "{tool}{exe}", depfile: "{build}/{tool}.d", ..default});
 }
