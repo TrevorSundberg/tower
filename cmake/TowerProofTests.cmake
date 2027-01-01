@@ -299,12 +299,10 @@ set(TOWER_LEAN_MATHLIB "" CACHE FILEPATH "Pinned complete Mathlib.ndjson for off
 if(NOT (TOWER_LEAN_KERNEL AND TOWER_LEAN_EXECUTABLE))
   add_test(NAME tower-proof-returned-export COMMAND tower-proof-check
     "${proof_root}" --returned-entry "${proof_root}/examples/stronghold_apples.tower")
-  foreach(caller IN ITEMS sale loop break read)
+  foreach(caller IN ITEMS sale loop break read save ticket)
     add_test(NAME tower-proof-returned-${caller}-export COMMAND tower-proof-check
       "${proof_root}" --returned-entry "${proof_examples}/stronghold_returned_${caller}.tower")
   endforeach()
-  add_test(NAME tower-proof-returned-save-export COMMAND tower-proof-check
-    "${proof_root}" --returned-entry "${proof_examples}/stronghold_returned_save.tower")
   add_test(NAME tower-proof-heap-reuse COMMAND tower-proof-check
     "${proof_root}" --infer-heap "${proof_examples}/reuse_heap.tower")
 endif()

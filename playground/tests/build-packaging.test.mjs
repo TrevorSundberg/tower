@@ -179,6 +179,7 @@ test('deployment bundles remove stale backends, require complete packs and check
       assert.equal(script.files.find(file => file.path === name)?.text, expected);
     }
     const projectSources = {
+      stronghold_returned_ticket:['proofs/stronghold_returned_ticket.tower'],
       stdin:['stdin/main.tower'],
       base64:['base64/main.tower'],
       gpu_perspective:['main','perspective_vertex','perspective_fragment','smooth_vertex','smooth_fragment']

@@ -1,0 +1,25 @@
+import foundation_syntax;
+
+var i32: type = integer_type(32, 1);
+var void: type = empty_type();
+
+fn borrow_pages(pages: i32*): i32* {
+    var copy: i32* = pages;
+    return copy;
+}
+
+fn print_receipt(pages: i32): void {
+    var queue: i32* = &pages;
+    var loan: i32* = borrow_pages(queue);
+    var saved: i32 = *loan;
+    var billed: i32 = saved;
+
+    // The next job takes the same counter before the receipt is printed.
+    *queue = 73;
+    var receipt: i32 = billed;
+    *queue = 0;
+    print(receipt);
+    return;
+}
+
+print_receipt(19);

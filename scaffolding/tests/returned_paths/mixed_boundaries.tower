@@ -1,0 +1,50 @@
+// Check all copy and write boundaries in the same execution.
+import tower;
+import output;
+
+fn mixed_boundaries(): void {
+    line("namespace Returned.Static.Loans.Mixed");
+    line("open Grant Entry Entry.Placement Entry.Placement.Forward Combine Immediate Immediate.Named Returned.Identity");
+    line("set_option backward.match.sparseCases false");
+    line("set_option maxRecDepth 35000");
+    line("set_option maxHeartbeats 7500000");
+    line("");
+    line("variable {p : Code} {w x y j off o : Nat} {l : Locals (site p w)}");
+    line("    {h : Plan (helper p)} {xs : List Row} {explicit : Bool} {trace : List Mark}");
+    line("");
+    line("-- The same execution fixes the owner, operand and every permission boundary.");
+    line("def EveryCut (l : Locals (site p w)) (h : Plan (helper p)) (j off : Nat)");
+    line("    (xs : List Row) (o : Nat) (explicit : Bool) (y : Nat) (trace : List Mark) : Prop :=");
+    line("  Traced l h j off xs o explicit y trace ∧");
+    line("  ∃ out last marks c,");
+    line("    let a := site p w");
+    line("    let e : Env := (j,.num)::env l");
+    line("    let sub := invoke p w 126");
+    line("    let start := after l y j off");
+    line("    let report := called l y j off explicit last marks c");
+    line("    course l y (body l.g j xs o explicit) = some report ∧");
+    line("    trace = Many.whole l h y report ∧");
+    line("    Moves a sub l.i y e start j xs out last o marks ∧");
+    line("    localCell a last o = some c ∧ c.value = .number y ∧");
+    line("    ∀ pre post, xs = pre ++ post →");
+    line("      ∃ names mid source early late, marks = early ++ late ∧");
+    line("        Moves a sub l.i y e start j pre names mid source early ∧");
+    line("        Moves a sub l.i y names mid source post out last o late ∧");
+    line("        Current a mid source y ∧ AccessAt l h y j off pre names mid early");
+    line("");
+    line("theorem everyCut (good : Grant.Good l Root.zero y h (invoke p w 126))");
+    line("    (free : find j (env l) = none)");
+    line("    (decl : declaration (caller p).slots j = some ⟨off,0⟩)");
+    line("    (run : Traced l h j off xs o explicit y trace) :");
+    line("    EveryCut l h j off xs o explicit y trace := by");
+    line("  refine ⟨run,?_⟩");
+    line("  obtain ⟨_,_,_,_,_,out,last,marks,c,act,eq,moved,found,value,_,cuts⟩ := run");
+    line("  refine ⟨out,last,marks,c,act,eq,moved,found,value,?_⟩");
+    line("  intro pre post split");
+    line("  obtain ⟨names,mid,source,early,late,link,left,right,_⟩ := cuts pre post split");
+    line("  exact ⟨names,mid,source,early,late,link,left,right,left.final,");
+    line("    mixedRights good free decl left⟩");
+    line("");
+    line("end Returned.Static.Loans.Mixed");
+    line("");
+}

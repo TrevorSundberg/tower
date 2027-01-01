@@ -51,10 +51,10 @@ test('keyboard completion for typing, call arguments and inferred members', {tag
     const editor = await towerSource(page, '');
     await expect(page.getByRole('listbox')).toHaveCount(0);
     await page.keyboard.type('pri');
-    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+    await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option').filter({hasText:'print'})).toBeVisible();
     await page.keyboard.press('Escape'); await expect(page.getByRole('listbox')).toHaveCount(0);
     await page.keyboard.press('Control+Space');
-    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+    await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option').filter({hasText:'print'})).toBeVisible();
     await page.keyboard.press('Tab'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'print']);
     await page.keyboard.press('ControlOrMeta+z'); await expect(editor.locator('.cm-line')).toHaveText(['import tower;', 'pri']);
   });
@@ -137,7 +137,7 @@ test('completion rejects superseded replies, comments and stale document results
   await expect.poll(() => comment.evaluate(state => state.answer)).toEqual([]);
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await towerSource(page, ''); await page.keyboard.type('pri');
-  await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+  await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option').filter({hasText:'print'})).toBeVisible();
   await selectDocument(page, 'foundation.tower');
   await expect(page.locator('#filename')).toHaveText('foundation.tower');
   await expect(page.getByRole('listbox')).toHaveCount(0);
@@ -215,7 +215,7 @@ test('a slow first worker load does not let speculation discard the visible comp
   } finally {
     release();
   }
-  const print = page.getByRole('option').filter({hasText:'print'});
+  const print = page.locator('.cm-tooltip-autocomplete').getByRole('option').filter({hasText:'print'});
   await expect(print).toBeVisible();
   await expect(print).toHaveAttribute('aria-selected','true');
   await page.keyboard.press('Tab');
@@ -230,9 +230,9 @@ test('a slow first worker load does not let speculation discard the visible comp
     await page.keyboard.type('p');
     await expect.poll(() => first.evaluate(state => state.answer)).toContain('print');
     await page.keyboard.type('ri');
-    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+    await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option').filter({hasText:'print'})).toBeVisible();
     await first.evaluate(state => state.release());
-    await expect(page.getByRole('option').filter({hasText:'print'})).toBeVisible();
+    await expect(page.locator('.cm-tooltip-autocomplete').getByRole('option').filter({hasText:'print'})).toBeVisible();
   });
 });
 

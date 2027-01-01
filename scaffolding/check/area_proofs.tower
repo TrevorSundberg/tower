@@ -116,7 +116,7 @@ fn refused_proof(check: Check*, name: u8*, message: u8*, files: u8*): void {
 
 // Control flow, calls, integer ranges and output.
 fn proofs_of_programs(check: Check*): void {
-    var cases: u8*[44] = {
+    var cases: u8*[45] = {
         "slots --mutations --slots examples/stronghold_counter.tower counter",
         "control-slots --mutations --slots examples/stronghold_control.tower control",
         "void-progress --mutations --progress examples/stronghold_void.tower",
@@ -160,7 +160,8 @@ fn proofs_of_programs(check: Check*): void {
         "returned-loop-export --returned-entry examples/proofs/stronghold_returned_loop.tower",
         "returned-break-export --returned-entry examples/proofs/stronghold_returned_break.tower",
         "returned-read-export --returned-entry examples/proofs/stronghold_returned_read.tower",
-        "returned-save-export --returned-entry examples/proofs/stronghold_returned_save.tower"};
+        "returned-save-export --returned-entry examples/proofs/stronghold_returned_save.tower",
+        "returned-ticket-export --returned-entry examples/proofs/stronghold_returned_ticket.tower"};
     proof_group(check, "programs", &cases[0], countof(cases));
 }
 
@@ -260,7 +261,7 @@ fn proofs_of_functions(check: Check*): void {
 // refuses an array whose owner it cannot follow, and "fields" one of the message about a
 // variable with a struct.
 fn examples_run(check: Check*): void {
-    var cases: u8*[47] = {
+    var cases: u8*[48] = {
         "admission examples/stronghold_admission.tower 24 6",
         "aliases examples/stronghold_aliases.tower 42",
         "apples examples/stronghold_apples.tower 12 9",
@@ -305,6 +306,7 @@ fn examples_run(check: Check*): void {
         "returned-break examples/proofs/stronghold_returned_break.tower 29",
         "returned-read examples/proofs/stronghold_returned_read.tower 320",
         "returned-save examples/proofs/stronghold_returned_save.tower 320",
+        "returned-ticket examples/proofs/stronghold_returned_ticket.tower 19",
         "generated examples/proofs/stronghold_generated/generated.tower 42",
         "checked-capacity examples/checked_capacity.tower refused fields 1 2",
         "checked-successor examples/checked_successor.tower 2 255"};
