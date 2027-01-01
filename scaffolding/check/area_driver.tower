@@ -60,8 +60,8 @@ fn system_functions(check: Check*): void {
 fn names_of_files(check: Check*): void {
     var name = "driver/names with letters of every script";
     tool(check, "driver/names", "tests/driver_names.tower");
-    step(check, {name: name, run: "{build}/driver/names{exe} {tower} {scaffolding}",
-        reads: with_used(check, name, "scaffolding/host/tool_targets.tower scaffolding/foundation.tower scaffolding/library/program.tower scaffolding/library/bytes_types.tower"),
+    step(check, {name: name, run: "{build}/driver/names{exe} {tower} {scaffolding} {scaffolding}/host/{tool-targets}.tower",
+        reads: with_used(check, name, "scaffolding/host/{tool-targets}.tower scaffolding/foundation.tower scaffolding/library/program.tower scaffolding/library/bytes_types.tower"),
         shows: "Names, arguments and texts with letters of every script are right.", ..default});
 }
 

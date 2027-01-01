@@ -463,7 +463,7 @@ fn make_program(state: u8*, tree: u8*, name: u8*, folder: u8*, self: u8*): i32 {
     first_compiler(check);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{first} {scaffolding}/check/{program}.tower -o {build}/{program}{exe} --foundation {scaffolding}/foundation.tower");
-    line.text(" --providers {scaffolding}/host/tool_targets.tower --cc {clang} --depfile {build}/{program}.d");
+    line.text(" --providers {scaffolding}/host/{tool-targets}.tower --cc {clang} --depfile {build}/{program}.d");
     if check.system == CheckSystem.Windows { line.text(" --link {first-folder}/lib/kernel32.lib"); }
     step(check, {name: "{program} program", run: check_copy(line.span()), makes: "{program}{exe}", depfile: "{build}/{program}.d", ..default});
     if !open_engine(&opened, state, tree) { return 2; }

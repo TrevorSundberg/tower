@@ -117,6 +117,7 @@ struct Check {
     names: TextMap;             // the name of a step that step() has added, to its place in steps
     parts: vector(BuildPart);
     used: void*;                // for used_files.tower
+    missing: vector(u8*);       // what left_out() was told
     faults: ByteBuffer;         // what is wrong with the table, one line each. Must stay empty
 }
 
@@ -125,6 +126,13 @@ fn no_memory(): void { trap("The check has no memory for its table", 0); }
 fn check_fault(check: Check*, step: u8*, problem: u8*, detail: u8*): void {
     var parts: u8*[6] = {step == null ? "?" : step, ": ", problem, detail == null ? "" : " ", detail == null ? "" : detail, "\n"};
     foreach (var part in &parts) { if !bytes_append(&check.faults, part, text_length(part)) { no_memory(); } }
+}
+
+// Says what has no steps on this system, and why. A test that is only left out is one that nobody
+// misses, so the end of every check repeats it. "check/what this system leaves out" prints it.
+fn left_out(check: Check*, what: u8*): void {
+    foreach (var other in &check.missing) { if span_equal(other, what) { return; } }
+    if !vector_push(&check.missing, check_copy(what)) { no_memory(); }
 }
 
 fn check_copy(text: ByteSpan): u8* {

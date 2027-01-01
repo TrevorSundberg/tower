@@ -98,6 +98,20 @@ Real macOS and arm64 hosts still need verification.
 When Docker is unavailable on Windows, the hook uses the Python launcher
 or Python on PATH to check the Jenkins receipt before the host checks.
 
+## What a system leaves out
+
+The [complete check](check.md) tests what Tower has on the system that it runs on. What the system lacks, the step
+`check/what this system leaves out` says aloud, and the end of every check repeats its lines. They begin with `missing:`.
+
+| System | What has no test there | Why |
+| --- | --- | --- |
+| Linux, macOS | The system's own window, sound and message box | The library has none for them yet. The tests get some that need no display. |
+| macOS | Drawing on the graphics card | The library draws with Vulkan, and macOS has none. The tests draw with SwiftShader. |
+| macOS, Linux on Arm | Shaders for Direct3D 12 | Microsoft has its compiler only for Windows and for Linux on x64. |
+
+Programs for Direct3D 12 run only on Windows, and those for macOS only on a Mac. Every other system compiles and links
+them.
+
 ## Windows and software graphics
 
 Run from Git Bash with Node 22 or later. By default the native build uses

@@ -9,7 +9,8 @@ import library.program;
 import library.text_builder;
 import .check.depfile;
 
-// driver_names COMPILER SCAFFOLDING, in an empty folder. The second is that folder of the repository.
+// driver_names COMPILER SCAFFOLDING LIST, in an empty folder. The second is that folder of the
+// repository, and the last one has the modules for a tool on this system.
 //
 // Names of folders and files, arguments and texts may have letters of every script. No old code
 // page of Windows has all of those here. So there this needs the manifest that our linker writes
@@ -60,7 +61,7 @@ fn named_file(imports: void*, name: ByteSpan): void {
     if span_ends_with(name, within(imported)) { *bits(usize*, imports) += 1; }
 }
 
-fn check_names(compiler: u8*, scaffolding: u8*): void {
+fn check_names(compiler: u8*, scaffolding: u8*, targets: u8*): void {
     must(directory_make(place) == FileError.None, "Cannot make a folder:", place);
     write(imported, "import tower;\nfn greeting(): u8* { return \"ωμεγα ველი\"; }\n");
     var source = "γαμμα მთა.tower"; var program = within("δελτα ტყე.exe");
@@ -71,7 +72,7 @@ fn check_names(compiler: u8*, scaffolding: u8*): void {
     text.text("var file = fopen(name.data, \"wb\"); if file == null { program_exit(3); }\n");
     text.text("fputs(name.data, file); fputs(\" \", file); fputs(greeting(), file); fclose(file); program_exit(0);\n");
     write(source, text.span());
-    var compile: u8*[13] = {compiler, within(source), "--providers", part(scaffolding, "/host/tool_targets.tower"), "--bedrock", part(scaffolding, "/bedrock.tower"),
+    var compile: u8*[13] = {compiler, within(source), "--providers", targets, "--bedrock", part(scaffolding, "/bedrock.tower"),
         "--foundation", part(scaffolding, "/foundation.tower"), "-o", program, "--depfile", "depfile", null};
     must(run(null, &compile[0]) == 0, "The compiler says:", read("output").data);
     var depfile = read("depfile"); var imports: usize = 0;
@@ -89,7 +90,7 @@ fn check_names(compiler: u8*, scaffolding: u8*): void {
     program_print("Names, arguments and texts with letters of every script are right.");
 }
 
-var compiler: ByteBuffer = default; var scaffolding: ByteBuffer = default;
-must(program_argument(0, &compiler) && program_argument(1, &scaffolding), "Usage: driver_names COMPILER SCAFFOLDING", "");
-check_names(compiler.data, scaffolding.data);
+var compiler: ByteBuffer = default; var scaffolding: ByteBuffer = default; var targets: ByteBuffer = default;
+must(program_argument(0, &compiler) && program_argument(1, &scaffolding) && program_argument(2, &targets), "Usage: driver_names COMPILER SCAFFOLDING LIST", "");
+check_names(compiler.data, scaffolding.data, targets.data);
 program_exit(0);

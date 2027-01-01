@@ -2,6 +2,7 @@ import tower;
 import library.byte_span;
 import library.text_builder;
 import build;
+import {joined} from downloads;
 import steps;
 
 // Programs that use windows, sound, files, processes, requests and graphics cards.
@@ -37,12 +38,16 @@ fn area_devices(check: Check*): void {
         // All private window stations of a login share one clipboard.
         own_check(check, "desktop-programs", "messages", {name: "devices/messages of Windows",
             shows: "uses: a scripted clipboard\nPASS Windows messages", alone: "clipboard", ..default});
+    } else {
+        left_out(check, check.system == CheckSystem.MacOS ? "the window, sound and message box of macOS, which the library doesn't have yet"
+            : "the window, sound and message box of Linux, which the library doesn't have yet");
     }
+    if check.system == CheckSystem.MacOS { left_out(check, "the graphics card of a Mac, because the library draws with Vulkan and macOS has none"); }
     vulkan_tests(check);
     graphics(check);
     // The backends of the other systems. Windows's come with the programs that need a person.
     compiles_for(check, "windows", "x86_64-w64-windows-gnu", "tests/platform/windows_programs.tower", "host/targets.tower");
-    compiles_for(check, "macos", "arm64-apple-macos11", "tests/closing_conformance.tower", "host/targets.tower");
+    compiles_for(check, "macos", "arm64-apple-macos11", "tests/platform/programs.tower", "tests/platform/scripted_targets.tower");
     compiles_for(check, "linux", "x86_64-unknown-linux-gnu", "tests/platform/programs.tower", "tests/platform/scripted_targets.tower");
 }
 
@@ -106,6 +111,11 @@ fn graphics(check: Check*): void {
         step(check, {name: "devices/vulkan-1.dll", run: "{check} do copy {chromium}/vulkan-1.dll {build}/devices/vulkan-1.dll",
             makes: "devices/vulkan-1.dll", ..default});
     }
+    if check.system == CheckSystem.MacOS {
+        // Programs look for the name that the Vulkan SDK gives it.
+        step(check, {name: "devices/libvulkan.1.dylib", run: "{check} do copy {chromium}/libvulkan.dylib {build}/devices/libvulkan.1.dylib",
+            makes: "devices/libvulkan.1.dylib", ..default});
+    }
     device_shader(check, "tests/gpu_draw_shaders.tower", "check_vertex");
     device_shader(check, "tests/gpu_draw_shaders.tower", "check_fragment");
     device_shader(check, "tests/gpu_draw_shaders.tower", "check_words");
@@ -116,7 +126,7 @@ fn graphics(check: Check*): void {
     device_shader(check, "library/graphics/sprite_shader.tower", "sprite_pixel");
     linked_program(check, "graphics-cards", "tests/platform/graphics_cards.tower", "tests/platform/card_targets.tower", windows ? "{windows}/System32/cfgmgr32.dll" : "");
     step(check, {name: "devices/graphics cards of this computer", run: "{build}/devices/graphics-cards{exe} list {build}/devices/cards.txt",
-        reads: windows ? "{build}/devices/vulkan-1.dll" : "{chromium}/libvulkan.so.1", with: windows ? "VK_IMPLICIT_LAYER_PATH=none" : "VK_IMPLICIT_LAYER_PATH=none LD_LIBRARY_PATH={chromium}",
+        reads: vulkan_files(check), with: joined("VK_IMPLICIT_LAYER_PATH=none", vulkan_folders(check)),
         shows: "Listed the graphics cards of this computer", makes: "devices/cards.txt", always: true, memory: 300, ..default});
     drawing_step(check, {name: "devices/screen without a driver", run: "{build}/devices/programs{exe} screen", shows: "PASS screen", ..default},
         "VK_DRIVER_FILES=none.json VK_ICD_FILENAMES=none.json");
@@ -135,11 +145,33 @@ fn graphics(check: Check*): void {
     // The shader of the other example with images, as a function for the processor.
     native_tests(check, "devices/array-mip", "examples/shader_compute/array_mip/reduce_test.tower", 2, "");
 }
+// The loader of Vulkan and SwiftShader, and where the system looks for them.
+fn vulkan_files(check: Check*): u8* {
+    match check.system {
+        CheckSystem.Windows => { return " {build}/devices/vulkan-1.dll {chromium}/vk_swiftshader.dll"; }
+        CheckSystem.Linux => { return " {chromium}/libvulkan.so.1 {chromium}/libvk_swiftshader.so"; }
+        _ => { return " {build}/devices/libvulkan.1.dylib {chromium}/libvk_swiftshader.dylib"; }
+    }
+}
+fn vulkan_folders(check: Check*): u8* {
+    match check.system {
+        CheckSystem.Windows => { return ""; } // beside the program
+        CheckSystem.Linux => { return " LD_LIBRARY_PATH={chromium}:{vulkan-layers}"; }
+        _ => { return " DYLD_LIBRARY_PATH={build}/devices:{vulkan-layers}"; }
+    }
+}
 // A program that calls Vulkan itself. So it needs only what a tool does: with the modules for
 // programs with a window, gpu_draw would come from two places.
 fn vulkan_program(check: Check*, name: u8*, source: u8*): void {
-    linked_program(check, name, source, "host/tool_targets.tower",
-        check.system == CheckSystem.Windows ? "{chromium}/vulkan-1.dll" : "{chromium}/libvulkan.so.1");
+    var library = check.system == CheckSystem.Windows ? "{chromium}/vulkan-1.dll" : "{chromium}/libvulkan.so.1";
+    if check.system == CheckSystem.MacOS {
+        // For a Mac the linker takes a list of functions, not the library itself.
+        library = "{build}/devices/libvulkan.tbd";
+        tool(check, "core/dylib-names", "tools/dylib_names.tower");
+        step(check, {name: "devices/libvulkan.tbd", makes: "devices/libvulkan.tbd",
+            run: "{build}/core/dylib-names{exe} {build}/devices/libvulkan.1.dylib _vk @rpath/libvulkan.1.dylib {build}/devices/libvulkan.tbd", ..default});
+    }
+    linked_program(check, name, source, "host/{tool-targets}.tower", library);
 }
 // A shader with two images of several layers, on the device and beside it in plain Tower.
 fn atlas(check: Check*): void {
@@ -200,11 +232,10 @@ fn drawing_step(check: Check*, row: Step, environment: u8*): void {
     // installed stay out. The layer prints what it finds, and the program counts it.
     line.text(" VK_LAYER_PATH={layers} VK_IMPLICIT_LAYER_PATH=none TOWER_REQUIRE_VALIDATION=1 VK_KHRONOS_VALIDATION_VALIDATE_SYNC=true");
     line.text(" VK_KHRONOS_VALIDATION_DEBUG_ACTION=VK_DBG_LAYER_ACTION_LOG_MSG VK_KHRONOS_VALIDATION_CHECK_SHADERS_CACHING=false");
-    if check.system != CheckSystem.Windows { line.text(" LD_LIBRARY_PATH={chromium}:{vulkan-layers}"); }
+    line.text(vulkan_folders(check));
     row.with = check_copy(line.span());
     line.clear();
-    line.text(row.reads == null ? "" : row.reads).text(check.system == CheckSystem.Windows ? " {build}/devices/shaders {vulkan-layers} {build}/devices/vulkan-1.dll {chromium}/vk_swiftshader.dll"
-        : " {build}/devices/shaders {vulkan-layers} {chromium}/libvulkan.so.1 {chromium}/libvk_swiftshader.so");
+    line.text(row.reads == null ? "" : row.reads).text(" {build}/devices/shaders {vulkan-layers}").text(vulkan_files(check));
     row.reads = line_text(&line);
     step(check, row);
 }

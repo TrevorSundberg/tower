@@ -2,7 +2,6 @@ import tower;
 import library.libc;
 import library.text_builder;
 import library.vector;
-import ..host.target_portable;
 import system_cards;
 
 // On a Mac the model says which graphics it has, and the driver is a part of the system.

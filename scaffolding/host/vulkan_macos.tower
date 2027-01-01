@@ -1,0 +1,12 @@
+import tower;
+import library.graphics.vulkan.device.system;
+import library.graphics.vulkan.device.device;
+
+// Vulkan on macOS, which has none itself. The Vulkan SDK installs this loader.
+extern fn dlopen(path: u8*, flags: i32): void*;
+extern fn dlsym(library: void*, name: u8*): void*;
+extern fn dlclose(library: void*): i32;
+
+export fn vulkan_library_open(): void* { return dlopen("libvulkan.1.dylib", 2); }
+export fn vulkan_library_find(library: void*): void* { return dlsym(library, "vkGetInstanceProcAddr"); }
+export fn vulkan_library_close(library: void*): void { dlclose(library); }

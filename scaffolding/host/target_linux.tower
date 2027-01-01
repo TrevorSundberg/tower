@@ -1,5 +1,5 @@
 import tower;
-// Linux x64 without a display.
+// Linux on x64 and arm64 without a display.
 import program_desktop;
 import program_linux;
 import alert_headless;

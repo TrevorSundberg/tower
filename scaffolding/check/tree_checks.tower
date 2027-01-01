@@ -222,7 +222,7 @@ fn new_repository(tester: Tester*): u8* {
         .text(check.arm64 && check.system != CheckSystem.Windows ? "-arm64" : "-x64");
     tester.compiler(plain_text(tester.clone, compiler.c_text()));
     tester.put("/scaffolding/check/check.tower", ""); tester.put("/scaffolding/check/table.tower", "");
-    tester.put("/scaffolding/foundation.tower", ""); tester.put("/scaffolding/host/tool_targets.tower", "");
+    tester.put("/scaffolding/foundation.tower", ""); tester.put("/scaffolding/host/tool_targets.tower", ""); tester.put("/scaffolding/host/tool_targets_next.tower", "");
     tester.put(plain_text(compiler.c_text(), "/lib/kernel32.lib"), "");
     tester.put("/a.txt", "text a"); tester.put("/sub/b.txt", "text b"); tester.put("/.gitignore", "ignored*\n");
     tester.git("git init --quiet --initial-branch=main");

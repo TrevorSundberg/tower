@@ -233,8 +233,7 @@ fn shader_packages(check: Check*): void {
         "--target arm64-apple-macos11 --api metal --shader-tools {spirv}");
     refused_package(check, "a tool for Metal", "count.spv", "--metal-translator requires the Metal provider",
         "--target x86_64-pc-linux-gnu --api vulkan --shader-tools {spirv} --metal-translator {tower}");
-    // Microsoft has its compiler for D3D12's format only for Windows and for x64 Linux.
-    if check.system == CheckSystem.MacOS || check.arm64 { return; }
+    if !has_dxc(check) { return; }
     shader_package(check, "mix.dxil", "shader_compute/transforms", "--shader-asset transforms --entry mix_word",
         "--target x86_64-pc-windows-msvc --api d3d12 --shader-tools {spirv}");
     shader_package(check, "words.dxil", "shader_compute/indexed/static/select", "--shader-asset words --symbol selected_words --indexed-storage 3:23",
