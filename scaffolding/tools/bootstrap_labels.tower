@@ -1,0 +1,31 @@
+import tower;
+import .library.bytes;
+import .library.bytes_types;
+import .library.byte_span;
+import .library.text_builder;
+
+// Older pins spell a module as NAME@/checkout/scaffolding/library/file.tower.
+// Only remove that exact root in the old compiler's quoted function names
+// and inlined block labels. Leave constants, other folders and new IR alone.
+// An empty output means the caller can keep using the original bytes.
+fn bootstrap_relative_labels(text: ByteSpan, folder: u8*, output: ByteBuffer*): bool {
+    var name: TextBuilder = default; defer name.dispose();
+    var digits = "0123456789ABCDEF";
+    name.byte(b'@');
+    for (var i: usize = 0; folder[i] != 0; i++) {
+        var plain = folder[i] >= b' ' && folder[i] <= b'~' && folder[i] != b'"' && folder[i] != b'\\';
+        if plain { name.byte(folder[i]); } else { name.text("\\").byte(digits[folder[i] >> 4]).byte(digits[folder[i] & 15]); }
+    }
+    if !name.text("/").ok() { return false; }
+    var from: usize = 0; var cursor: usize = 0; var at: usize;
+    while span_find(text, name.span(), cursor, &at) {
+        cursor = at + name.buffer.length;
+        var start = at;
+        while start > 0 && text.data[start-1] != b'"' && text.data[start-1] != 10 { --start; }
+        if start == 0 || text.data[start-1] != b'"' || !span_starts_with(span_slice(text, start, at), "tower.fn.") { continue; }
+        if start > 1 && text.data[start-2] != b'%' && text.data[start-2] != b'@' && text.data[start-2] != 10 { continue; }
+        if !bytes_append(output, text.data + from, at + 1 - from) { return false; }
+        from = cursor;
+    }
+    return from == 0 || bytes_append(output, text.data + from, text.length - from);
+}

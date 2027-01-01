@@ -11,6 +11,7 @@ import library.text_builder;
 import library.text_map;
 import library.vector;
 import bootstrap_symbols;
+import bootstrap_labels;
 
 // Compares what two compilers make of the same module. check/area_generations.tower uses it.
 //
@@ -86,24 +87,6 @@ fn list_functions(text: ByteSpan, list: TextBuilder*): void {
         list.text({data: &hex[0], length: 16}).text(" ").text(name).text("\n");
     }
 }
-// Takes a folder out of the names of modules. LLVM writes a byte that is no plain letter or sign as \C3.
-fn without_folder(text: ByteBuffer*, folder: u8*): void {
-    var name: TextBuilder = default; defer name.dispose();
-    var digits = "0123456789ABCDEF";
-    for (var i: usize = 0; folder[i] != 0; i++) {
-        var plain = folder[i] >= b' ' && folder[i] <= b'~' && folder[i] != b'"' && folder[i] != b'\\';
-        if plain { name.byte(folder[i]); } else { name.text("\\").byte(digits[folder[i] >> 4]).byte(digits[folder[i] & 15]); }
-    }
-    if !name.text("/").ok() { no_memory(); }
-    var from: usize = 0; var to: usize = 0; var at: usize;
-    while span_find({data: text.data, length: text.length}, name.span(), from, &at) {
-        copy(text.data + to, text.data + from, at - from);
-        to += at - from;
-        from = at + name.buffer.length;
-    }
-    copy(text.data + to, text.data + from, text.length - from);
-    text.length = to + text.length - from;
-}
 fn listing(words: vector(u8*)*): i32 {
     var status = run_command(words, null);
     if status != 0 { return status; }
@@ -111,8 +94,11 @@ fn listing(words: vector(u8*)*): i32 {
     defer { bytes_dispose(&text); list.dispose(); }
     var error = file_read_all(words.data[1], maxof(usize) - 1, &text);
     if error != 0 { return say_about(file_error_text(error), words.data[1]); }
-    if words.data[3] != "--" { without_folder(&text, words.data[3]); }
-    list_functions({data: text.data, length: text.length}, &list);
+    var old: ByteBuffer = default; defer bytes_dispose(&old);
+    var view: ByteSpan = {data: text.data, length: text.length};
+    if words.data[3] != "--" && !bootstrap_relative_labels(view, words.data[3], &old) { no_memory(); }
+    if old.length != 0 { view = {data: old.data, length: old.length}; }
+    list_functions(view, &list);
     if !list.ok() { no_memory(); }
     if list.buffer.length == 0 { return say_about("There is nothing in", words.data[1]); }
     error = file_write_atomic(words.data[2], list.buffer.data, list.buffer.length);

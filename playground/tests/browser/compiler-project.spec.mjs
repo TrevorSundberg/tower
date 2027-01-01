@@ -1,7 +1,7 @@
 import {test, expect} from './failure-diagnostics.mjs';
 import {test as lifecycleTest} from './worker-lifecycle.mjs';
 import {createHash} from 'node:crypto';
-import {openCompilerProject, savedProject} from './project-helpers.mjs';
+import {openCompilerProject, savedProjectFile} from './project-helpers.mjs';
 import {outputText} from './output-text.mjs';
 async function edit(page,text) {
   const editor = page.getByRole('textbox',{name:'Tower source'});
@@ -76,9 +76,8 @@ lifecycleTest('browse compiler sources and tests, cancel a build and restore a s
   await cdp.detach();
   await expect(page.locator('#active-compiler')).toHaveText('Original compiler');
   await page.locator('#auto-rebuild-compiler').uncheck();
-  const project = await savedProject(page);
-  const file = project.files.find(f=>f.path===project.active);
-  expect(project.sourceBaseline[file.path]).toBe(file.text);
+  const file = await savedProjectFile(page);
+  expect(file.baseline).toBe(file.text);
   await edit(page,'// saved browser edit\n'+file.text);
   await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
   await page.reload();
@@ -99,11 +98,21 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await page.locator('details[data-path="compiler"] > summary').click();
   const valuesPath = 'compiler/semantic_values.tower';
   await page.locator(`button[data-path="${valuesPath}"]`).click();
-  const editDiagnostic = text => text.replace('null requires a pointer or function type','Workbench says: null requires a pointer or function type');
   const recipe = await (await page.request.get('/compiler/project.json')).json();
-  const expected = recipe.files.map(({path,text}) => ({path,text:path === valuesPath ? editDiagnostic(text) : text}));
-  const project = await savedProject(page);
-  await edit(page,editDiagnostic(project.files.find(f=>f.path===valuesPath).text));
+  const diagnostic = 'null requires a pointer or function type';
+  const prefix = 'Workbench says: ';
+  const expected = recipe.files.map(({path,text}) => ({path,text:path === valuesPath ? text.replace(diagnostic,prefix+diagnostic) : text}));
+  const values = await savedProjectFile(page, valuesPath);
+  const at = values.text.indexOf(diagnostic);
+  expect(at).toBeGreaterThanOrEqual(0);
+  expect(values.text.lastIndexOf(diagnostic)).toBe(at);
+  // Position the caret at the diagnostic and exercise the normal typing path.
+  await page.locator('#editor .cm-content').evaluate((element, anchor) => {
+    const view = element.cmView.rootView.view;
+    view.focus();
+    view.dispatch({selection:{anchor},scrollIntoView:true});
+  }, at);
+  await page.keyboard.insertText(prefix);
   // Observe only the next rebuild coordinator. Its ownership handshake and
   // transfer list pass through the same native postMessage as the build.
   await page.evaluate(() => {
@@ -126,16 +135,24 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   });
   await page.locator('#auto-rebuild-compiler').check();
   const submission = await page.waitForFunction(() => window.postedCompilerFiles);
-  const actual = await submission.jsonValue();
-  const digest = files => createHash('sha256').update(JSON.stringify(files)).digest('hex');
-  const summary = files => ({paths:files.length, sha256:digest(files)});
-  const receipt = {expected:summary(expected), actual:summary(actual)};
+  // Check the entire ordered submission. Transfer the sources only for a mismatch.
+  const receipt = {
+    expected:{paths:expected.length,sha256:createHash('sha256').update(JSON.stringify(expected)).digest('hex')},
+    actual:await submission.evaluate(async files => {
+      delete window.postedCompilerFiles;
+      const bytes = new TextEncoder().encode(JSON.stringify(files));
+      const digest = await crypto.subtle.digest('SHA-256',bytes);
+      return {paths:files.length,sha256:new Uint8Array(digest).toHex()};
+    }),
+  };
   if (receipt.expected.sha256 !== receipt.actual.sha256) {
+    const actual = await submission.jsonValue();
     const index = expected.findIndex((f,i) => f.path !== actual[i]?.path || f.text !== actual[i]?.text);
     const at = index === -1 ? expected.length : index;
     receipt.firstDifference = {index:at, expectedPath:expected[at]?.path, actualPath:actual[at]?.path,
       field:expected[at]?.path === actual[at]?.path ? 'text' : 'path'};
   }
+  await submission.dispose();
   await info.attach('compiler-build-submission',{body:JSON.stringify(receipt),contentType:'application/json'});
   expect(receipt.actual, `Posted compiler sources: ${JSON.stringify(receipt)}`).toEqual(receipt.expected);
   await expect(page.locator('#compiler-build-status')).toContainText(/generation 1 active|Build failed:/);
@@ -173,7 +190,7 @@ test('browser rebuild activates edited compiler behavior and reset recovers the 
   await expect(page.locator('#execution-error')).toContainText('Workbench says: null requires a pointer or function type');
   await page.locator('#project-kind').selectOption('tower:compiler');
   await page.locator('#auto-rebuild-compiler').uncheck();
-  expect((await savedProject(page)).files.find(f=>f.path==='compiler/semantic_values.tower').text).toContain('Workbench says');
+  expect((await savedProjectFile(page, valuesPath)).text).toContain('Workbench says');
   await page.locator('details[data-path="units"] > summary').click();
   // The scheduler publishes diagnostics in recipe order. Fail the first
   // unit so unrelated successful compilations cannot delay this assertion.

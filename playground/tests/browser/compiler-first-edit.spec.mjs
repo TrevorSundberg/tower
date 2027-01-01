@@ -208,8 +208,12 @@ async function observeBuilds(page) {
       }
       postMessage(data, transfer) {
         if (this.isBuild && data.files && !data.type) {
-          // postMessage clones the request. The editor mutates its own file objects on later edits.
-          window.buildInputs = structuredClone({files:data.files,generator:data.compiler?.llvm});
+          // Only the independent generation-two link needs the submitted workspace.
+          // Capture before transfer, since subsequent edits mutate the editor's files.
+          if (window.captureLinkInputs) {
+            window.captureLinkInputs = false;
+            window.buildInputs = structuredClone({files:data.files,generator:data.compiler?.llvm});
+          }
           window.buildPhases = [];
           window.offeredReads = data.retained?.receipts.filter(row => row?.lookupVersion === 1).length ?? 0;
           if (window.temporalBuild) data = {...data,wholeProgramTemporal:true};
@@ -404,6 +408,7 @@ async function checkPackagedLinks(page, request, {units, rows, manifest}, candid
   const reference = await page.evaluate(async objects => {
     const {linkCompiler,fetchBytes,loadCompilerWithBuiltins} = window.shaderHost;
     const {files,generator} = window.buildInputs;
+    delete window.buildInputs;
     const recipe = await (await fetch('./compiler/project.json')).json();
     const compiler = await loadCompilerWithBuiltins(generator ?? fetchBytes('./tower-llvm.wasm.gz'));
     const inputs = Object.fromEntries(objects.map(([name,text]) => [name,Uint8Array.fromBase64(text)]));
@@ -436,8 +441,8 @@ async function editShippedShaderEmitter(browser, entries) {
   } finally { await context.close(); }
 }
 
-async function editConvergedCompiler(page, request, info) {
-  const facts = await readCompilerFacts(request), {units, entries} = facts;
+async function editConvergedCompiler(page, request, info, facts) {
+  const {units, entries} = facts;
   const probe = await openCommentEdit(page);
   let previous = await rebuild(page, 1), sameGeneratorVerified = false, generation = 2;
   expect(previous.stats.timings.map(t => t.entry)).toEqual([interpreterReader]);
@@ -445,6 +450,7 @@ async function editConvergedCompiler(page, request, info) {
   // The receipt becomes eligible after the selected generator reproduces itself.
   for (;; generation++) {
     expect(generation).toBeLessThan(5);
+    if (generation === 2) await page.evaluate(() => { window.captureLinkInputs = true; });
     const start = performance.now();
     const warm = await rebuild(page, generation);
     await info.attach('unchanged-'+generation,{body:JSON.stringify({...warm,wallMs:performance.now()-start}),contentType:'application/json'});
@@ -476,10 +482,10 @@ async function editConvergedCompiler(page, request, info) {
 }
 
 test('compiler generations reproduce themselves and retain their objects until the shader emitter changes', {tag:'@desktop-only'}, async ({browser, page, request}, info) => {
-  const {entries} = await readCompilerFacts(request);
+  const facts = await readCompilerFacts(request);
   // One page after the other. Both at once need twice the memory, too much for a computer with 8 GB.
-  const shipped = await editShippedShaderEmitter(browser, entries);
-  const converged = await editConvergedCompiler(page, request, info);
+  const shipped = await editShippedShaderEmitter(browser, facts.entries);
+  const converged = await editConvergedCompiler(page, request, info, facts);
   expect(converged.shaders).toEqual(shipped.shaders);
   expect(converged.edited.hashes).toEqual(shipped.edited.hashes);
   expect(converged.edited.sizes).toEqual(shipped.edited.sizes);

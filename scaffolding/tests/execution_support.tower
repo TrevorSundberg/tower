@@ -53,7 +53,10 @@ extern fn getenv(name: u8*): u8*;
 // environment, because bootstrap/linux-x64/tower refuses a library with a variable that changes.
 fn execution_only_width(): u32 {
     var bytes = getenv("TOWER_POINTER_BYTES");
-    return bytes == null ? 0 : convert(u32, bytes[0]) - convert(u32, b'0');
+    if bytes == null { return 0; }
+    // A malformed selector must not silently cut the trial matrix in half.
+    if bytes[0] == 0 || bytes[1] != 0 { return maxof(u32); }
+    return convert(u32, bytes[0]) - convert(u32, b'0');
 }
 fn execution_covers(width: u32): bool { var only = execution_only_width(); return only == 0 || only == width; }
 

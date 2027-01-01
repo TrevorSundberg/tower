@@ -282,5 +282,122 @@ fn check_bounds(): void {
     if inputs.checksum != 3124846407 || trace.checksum != 430747576 { trap("static group diagnostics differ from standalone", 1); }
     if !inputs.write && !trace.write { print(1); }
 }
+
+struct PointOrder {
+    upcoming: SweptPointShape*[16]; owners: CrudeEntityHandle[16]; seen: usize;
+    moving: SweptPointShape*; last: CrudeTransform*;
+}
+fn move_later(order: PointOrder*, owner: CrudeEntityHandle, point: SweptPointShape*, filter: ShapeFilter*): i32 {
+    if order.seen >= countof(order.upcoming) || order.upcoming[order.seen] != point {
+        trap("swept callbacks left ECS order", 1);
+    }
+    var id = order.owners[order.seen];
+    if id.index != owner.index || id.generation != owner.generation { trap("point and owner differ", 1); }
+    if point == order.moving && point.previous.x.raw != fixed_q32_from_int(-77).raw {
+        trap("gather replaced a moving point's start", 1);
+    }
+    if order.seen == 0 { order.last.position.x.raw += fixed_q32_from_int(17).raw; }
+    ++order.seen;
+    *filter = default;
+    return -1;
+}
+
+// Freeze the last endpoint before the first policy can move it. Break up
+// the run with a parent, two kinds of disabled row and an archetype change.
+fn check_point_order(): void {
+    var scene: CircleScene = default;
+    open_scene(&scene, 24);
+    var poses = register_limited_switchable(CrudeTransform, scene.store, null, 24, 24);
+    var transforms = &scene.sim.world.transforms;
+    var entities = &scene.sim.entities;
+    transforms.rows = {nodes: &scene.sim.world.nodes, kind: poses.row,
+        layout: entity_enable_layout(poses), maximum: poses.maximum};
+    var kinds: PointColliderKinds = {circles: scene.sim.world.kinds,
+        rectangles: register_switchable(RectangleShape, scene.store, null),
+        static_rectangles: register_switchable(StaticRectangleShape, scene.store, null)};
+    var points = register_ordered_switchable(SweptPointShape, scene.store, null);
+    var parent = add_member(&scene, {position: position(0, 5), ..default});
+    var shots: Member[16];
+    var rows: SweptPointShape*[countof(shots)];
+    for (var i: usize = 0; i < countof(shots); ++i) {
+        var pose: CrudeTransform = {position: position(convert(i32, i) + 1, 0), ..default};
+        shots[i] = add_member(&scene, pose);
+        // The middle of a run can contain a recycled slot with a newer generation.
+        if i == 5 {
+            var retired = shots[i].id;
+            simulation_destroy(&scene.sim, retired);
+            shots[i] = add_member(&scene, pose);
+            if shots[i].id.index != retired.index || shots[i].id.generation == retired.generation {
+                trap("expected a recycled point owner", 1);
+            }
+        }
+        rows[i] = add_switchable(shots[i].node, points, default, true);
+    }
+    var table = shots[0].node.table;
+    if table != shots[15].node.table || poses.row.entity.id >= countof(table.early) {
+        trap("expected a shared published transform column", 1);
+    }
+    var world: SweepWorld = default;
+    var context: i32 = 0;
+    for (var round: i32 = 0; round < 3; ++round) {
+        if round == 1 {
+            crude_entity_store_set_parent(entities, shots[3].id, parent.id);
+            crude_entity_store_set_enabled(entities, shots[7].id, false);
+            if !set_component_enabled(shots[12].node, points, false) { trap("cannot disable point", 1); }
+            add_switchable(shots[10].node, kinds.circles.mobile, default, false);
+            enabled_component(shots[13].node, poses).position = position(-6, 0);
+        }
+        if round == 2 {
+            if !set_component_enabled(shots[12].node, points, true) { trap("cannot restore point", 1); }
+            crude_entity_store_set_enabled(entities, shots[7].id, true);
+        }
+        for (var i: usize = 0; i < countof(rows); ++i) { *rows[i] = default; }
+        var order: PointOrder = {moving: rows[2], last: enabled_component(shots[15].node, poses), ..default};
+        capture_sweep(order.moving, position(-77, 0));
+        var query: EntityQuery;
+        if !open_sweep_world(&world, kinds, entities, transforms, &context, null) ||
+            !entity_pin_query(&world.pin, points.row.entity, 0, entity_query_enabled_count(points.row.entity), &query) {
+            trap("cannot enumerate frozen points", 1);
+        }
+        var n: usize = 0;
+        for (var i: usize = 0; i < query.length; ++i) {
+            var p = &bits(SwitchableValue(SweptPointShape)*, entity_component_data(query.data[i])).value;
+            if round == 1 && p == rows[7] { continue; }
+            order.upcoming[n] = p;
+            for (var j: usize = 0; j < countof(rows); ++j) {
+                if rows[j] == p { order.owners[n] = shots[j].id; break; }
+            }
+            ++n;
+        }
+        var totals: SweepTotals;
+        if !update_world_swept_points(i32, PointOrder, &world, points, kinds.circles.identity, entities, transforms,
+            &order, move_later, null, &totals) || order.seen != n || totals.points != n || n != (round == 1 ? 14 : 16) {
+            trap("incorrect active swept point count", 1);
+        }
+        close_sweep_world(&world);
+        for (var i: usize = 0; i < countof(rows); ++i) {
+            if round == 1 && (i == 7 || i == 12) {
+                if rows[i].has_previous != 0 { trap("inactive point captured", 1); }
+                continue;
+            }
+            var x = convert(i32, i) + 1;
+            if i == 13 && round > 0 { x = -6; }
+            if i == 15 { x += 17 * round; }
+            var end = position(x, round > 0 && i == 3 ? 5 : 0);
+            if rows[i].has_previous == 0 || rows[i].previous.x.raw != end.x.raw || rows[i].previous.y.raw != end.y.raw {
+                trap("point endpoint or parent changed", 1);
+            }
+        }
+    }
+    dispose_sweep_world(&world);
+    retire_simulation_entities(&scene.sim);
+    transforms.rows = default;
+    release_switchable(&points);
+    release_switchable(&poses);
+    release_switchable(&kinds.rectangles);
+    release_switchable(&kinds.static_rectangles);
+    close_scene(&scene);
+}
+check_point_order();
 check_pose_columns();
 check_bounds();

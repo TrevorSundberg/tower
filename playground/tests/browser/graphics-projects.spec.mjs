@@ -120,7 +120,7 @@ test('the stock bound-color draw keeps its selected result panes through refusal
   async function instructions() {
     for (const id of ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly','linux-disassembly']) {
       await expect(page.locator('#'+id)).toBeVisible();
-      expect(await outputText(page,id),id).toMatch(/\S/);
+      expect(await outputText(page,id,'nonblank'),id).toBe(true);
     }
   }
   await execute.click();
@@ -282,12 +282,12 @@ test('bound vertex colors executes imported stages on the editor canvas', async 
   await draw('stock', frames.stock);
   for (const id of ['core-instructions','fast-disassembly','llvm-before','llvm-after','wasm-disassembly']) {
     await expect(page.locator('#'+id)).toBeVisible();
-    await expect.poll(() => outputText(page,id)).toMatch(/\S/);
+    await expect.poll(() => outputText(page,id,'nonblank')).toBe(true);
   }
   for (const target of ['linux','linux-arm','windows','windows-arm','mac','mac-arm']) {
     const option = page.locator('#target-'+target);
     if (await option.count() && await option.isChecked())
-      await expect.poll(() => outputText(page,target+'-disassembly')).toMatch(/\S/);
+      await expect.poll(() => outputText(page,target+'-disassembly','nonblank')).toBe(true);
   }
   for (const id of ['interpreter-column','fast-column','wasm-column'])
     await expect(page.locator('#'+id)).toBeVisible();
@@ -938,9 +938,8 @@ async function boundResults(page, info, label, output, colors) {
   const hashes = {};
   for (const id of boundDocuments) {
     await expect(page.locator('#' + id)).toBeVisible();
-    const contents = await outputText(page, id);
-    expect(contents, id).toMatch(/\S/);
-    hashes[id] = createHash('sha256').update(contents).digest('hex');
+    hashes[id] = await outputText(page, id, 'digest');
+    expect(hashes[id], id).toMatch(/^[0-9a-f]{64}$/);
   }
   const state = {panes, documents:hashes, pixels:createHash('sha256').update(frame).digest('hex')};
   await info.attach(label + '.json', {body:JSON.stringify(state), contentType:'application/json'});

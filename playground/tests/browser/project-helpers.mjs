@@ -25,16 +25,19 @@ export function expectGraphWork(receipt, mode) {
 }
 
 export async function expectBackendReceipts(page) {
-  const {revision} = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+  const graph = JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+  const receipts = {'#execution-output':graph};
   for (const backend of ['fast','llvm']) {
     const pane = page.locator('#'+backend+'-output');
     await expect(pane).toHaveAttribute('title', /^Whole-program temporal/);
     const receipt = JSON.parse(await pane.getAttribute('data-stream'));
-    expect(receipt).toMatchObject({mode:'wholeProgramTemporal',backend,version:2,revision});
+    expect(receipt).toMatchObject({mode:'wholeProgramTemporal',backend,version:2,revision:graph.revision});
+    receipts['#'+backend+'-output'] = receipt;
     const seen = await pane.locator('mark.stdout-change').evaluateAll(marks => marks.map(mark => Number(mark.dataset.occurrence)));
     const writes = backend === 'fast' ? receipt.effects : receipt.outputChanges;
     for (const occurrence of seen) expect(writes).toContainEqual(expect.objectContaining({stream:1,occurrence}));
   }
+  return receipts;
 }
 
 // The narrow layout stacks panes vertically. A user must be able to scroll
@@ -140,14 +143,37 @@ export async function selectDocument(page, name) {
   else await page.locator('#project-kind').selectOption('example:' + name.replace(/\.tower$/,''));
 }
 export async function savedProject(page, id) {
-  return page.evaluate(id => new Promise((resolve,reject) => {
-    const open = indexedDB.open('tower-projects',1);
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result, request = db.transaction('projects').objectStore('projects').get(id ?? localStorage.getItem('tower-project-selected-v1'));
-      request.onsuccess = () => {resolve(request.result); db.close();}; request.onerror = () => reject(request.error);
-    };
-  }), id);
+  return readSavedProject(page, {id});
+}
+// Read the current IndexedDB record on every call. Only the requested file
+// and its baseline need to cross the browser connection for a single edit.
+export async function savedProjectFile(page, path) {
+  return readSavedProject(page, {file:true, path});
+}
+// File operations check the saved order, active path, link inputs and Bedrock.
+// Leave the remaining builtins and their baselines in the browser.
+export function savedFileState(page) {
+  return readSavedProject(page, {files:true});
+}
+function readSavedProject(page, options) {
+  return page.evaluate(async ({id, file, files, path, firstSource}) => {
+    const project = await new Promise((resolve,reject) => {
+      const open = indexedDB.open('tower-projects',1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result, request = db.transaction('projects').objectStore('projects').get(id ?? localStorage.getItem('tower-project-selected-v1'));
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+        db.close();
+      };
+    });
+    if (firstSource) return project?.files[0].text;
+    if (files) return {id:project.id, active:project.active, files:project.files,
+      links:project.links, bedrock:project.builtins.bedrock};
+    if (!file) return project;
+    const source = project.files.find(f => f.path === (path ?? project.active));
+    return {text:source.text, baseline:project.sourceBaseline[source.path]};
+  }, options);
 }
 export async function savedProjectIds(page) {
   return page.evaluate(() => new Promise((resolve,reject) => {
@@ -168,7 +194,7 @@ export async function saveExamples(page, ...ids) {
   }
 }
 
-export async function savedSource(page) { return (await savedProject(page))?.files[0].text; }
+export function savedSource(page) { return readSavedProject(page, {firstSource:true}); }
 export async function downloadedProject(download) { return importProject(new Blob([await readFile(await download.path())])); }
 
 export function renameBedrockKeyword(bedrock) {
