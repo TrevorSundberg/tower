@@ -75,7 +75,7 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   scaffolding/library/file_requests_test.tower scaffolding/library/input_events_test.tower
   scaffolding/library/input_feed_test.tower scaffolding/library/input_state_test.tower
   scaffolding/library/key_codes_test.tower scaffolding/library/program_loop_test.tower
-  scaffolding/library/sound_bank_test.tower scaffolding/library/stream_feeder_test.tower scaffolding/library/temporal_stdin_test.tower
+  scaffolding/library/sound_bank_test.tower scaffolding/library/stream_feeder_test.tower
   scaffolding/library/window_test.tower scaffolding/library/race_report_test.tower
   DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES

@@ -127,7 +127,7 @@ if(driver_tests)
   register_language_tests(library-browser-output library/browser_output_test 4 INTERPRETED --test-suffix _ci_test.tower)
   register_language_tests(library-json tests/library_suites/json_suite 65 ${archive_links} --test-suffix _ci_test.tower)
   register_language_tests(library-scene tests/library_suites/scene_suite 58 ${compiler_memory_links} --test-suffix _ci_test.tower)
-  register_language_tests(library-platform tests/library_suites/platform_suite 54 ${archive_links} --test-suffix _ci_test.tower)
+  register_language_tests(library-platform tests/library_suites/platform_suite 53 ${archive_links} --test-suffix _ci_test.tower)
 endif()
 
 # Select the ownership companion that registers and verifies held references.

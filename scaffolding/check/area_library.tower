@@ -48,7 +48,7 @@ fn native_libraries(check: Check*): void {
     var suite = "--test-suffix _ci_test.tower";
     unit(check, "library/narrow-foreign", "tests/narrow_foreign_library.tower");
     unit(check, "library/work-owner", "tests/compiler_work_owner_provider.tower");
-    var files: NativeFile[43] = {
+    var files: NativeFile[44] = {
         {"library/stack", null, "{texts}"},
         {"library/queue", null, "{texts}"},
         {"library/sha256", null, null},
@@ -71,6 +71,8 @@ fn native_libraries(check: Check*): void {
         {"library/gzip", null, "core/utf8"},
         {"library/graph_components", null, "core/allocate-counted {texts}"},
         {"library/work_graph", null, null},
+        // In a suite its platform_read would meet the one of the old check's runtime.
+        {"library/temporal_stdin_test", null, null},
         {"library/work_budget", null, "{texts}"},
         {"library/entity_stage", "--test-suffix _ownership_test.tower", "{texts}"},
         {"tests/library_suites/formats_suite", suite, "core/utf8"},
