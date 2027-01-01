@@ -1,0 +1,99 @@
+# The native download
+
+A design of 1 January 2027. Each section says at its end what of it exists.
+
+Today's download has the compiler as WebAssembly and Node 22 to run it, 52 to 63 MB for each system. The native
+download has the native compiler of its system, LLVM's library and no Node. This page says how such an archive is
+made, how it gets into a release, and how it is tested on systems that none of our computers has.
+
+## The archives
+
+| File | System |
+| --- | --- |
+| `tower-linux-x64.tar.gz`, `tower-linux-arm64.tar.gz` | Linux with glibc 2.28 or newer |
+| `tower-macos-x64.tar.gz`, `tower-macos-arm64.tar.gz` | macOS 11 or newer |
+| `tower-windows-x64.zip` | Windows 10 or newer. Windows on Arm runs it, too |
+
+The names of the files stay as they are, because the installers of every version look for them. Each has one folder
+`tower/`:
+
+| In it | What |
+| --- | --- |
+| `tower`, `tower.exe` | The native compiler |
+| `tower.cmd` | Only on Windows, one line that starts `tower.exe`, for whoever still has the old installer |
+| `LLVM-C.dll` and its small DLLs beside `tower.exe`, elsewhere `lib/` | LLVM's library |
+| `lib/version.txt` | One line, `Tower TAG (REVISION)`. `--version` prints it and the installers compare it |
+| `lib/built-from.txt` | The SHA-256 of the compiler in it, and the address and SHA-256 of LLVM |
+| `share/tower/` | The language, the library, and `targets/` with the objects of the runtimes |
+
+An installer also installs older versions, so it takes both forms.
+
+One computer builds all five. The compiler of the tree compiles itself for each system, and Tower's own linkers link
+it. The archives have sorted entries, and no times, owners or commits. So the same inputs give the same bytes on
+every computer, and a Mac can prove that by building the archive once more.
+
+A commit check builds the compiler for its own computer, for Linux on arm64 and for Macs with arm64. The one for Linux
+runs in the emulator. For the one of a Mac, every function that it calls has to exist in macOS or in LLVM's library.
+The others, and all archives, are steps whose names begin with `release/`. They run only when somebody asks, with
+`sh .githooks/check release`, or when `--copy` wants a file that they make.
+
+Exists: the steps are being written in `scaffolding/check/area_release.tower`.
+
+## Releases
+
+Jenkins runs the check for each commit on `main` and keeps six files of it: the five archives and a `SHA256SUMS` with
+their digests. `sh .githooks/check --copy release/downloads=FOLDER` copies exactly these. Results count until an input
+changes, so most builds take the archives from before.
+
+Every build that passes becomes a release. A program in Tower, `distribution/publisher.tower`, does that on the one
+computer that has the login for it. It compares the archives with their digests and adds the one file that nobody can
+make before the number of the release is known: `tower/lib/version.txt`. All bytes from Jenkins stay as they are:
+
+- A gzip file may consist of several parts. So `version.txt` becomes a part of its own in front of the archive. It has
+  to be the first, because every `tar` stops at the mark for the end in the other one.
+- In the zip it comes behind the other files, and the list of all files at the end is written anew.
+
+GNU tar and the tar of Windows, which macOS has as well, unpack both without a word. Then the program uploads a draft
+with ten files, compares the digests that GitHub shows, and publishes it. It can be interrupted at any point and goes
+on with the next start. It needs `git`, `gh` and `kinmen-team`, but no compiler, no Node and no `jq`.
+
+Exists: nothing yet. Until then [package.tower](../distribution/package.tower) publishes as before.
+
+## Tests on GitHub's computers
+
+Jenkins has Linux x64. GitHub gives public projects computers of the other systems for free:
+
+| Name | Processors | Memory |
+| --- | --- | --- |
+| `ubuntu-24.04-arm` | 4 | 16 GB |
+| `macos-15` (Arm) | 3 | 7 GB |
+| `macos-15-intel` | 4 | 14 GB |
+| `windows-11-arm`, with the compiler for x64 | 4 | 16 GB |
+
+Each has 14 GB of room and six hours for one job. There may be 20 jobs at once, 5 of them on Macs.
+
+[One workflow](../.github/workflows/other_systems.yml) has two jobs for each system:
+
+- `download` unpacks the archive that people download and uses it as its owner would.
+- `check` starts the complete check, or the steps that somebody names. So everything that it finds can be repeated
+  elsewhere.
+
+Somebody starts it by hand and names the release whose compilers it takes:
+
+```sh
+gh workflow run other_systems.yml -f release=first-70a4c9447 -f system=linux-arm64 -f steps='library/;execution/'
+```
+
+It may only read the repository. It has no secrets, and other people's actions are pinned to a commit. What the steps
+printed can be downloaded from the page of the run for a week.
+
+Later it is to start itself every few hours with the newest `main`. It can't run for each commit: when the next one
+comes, GitHub cancels the run that still waits, and a cancelled run counts as failed. A result is a mark at the commit
+then, one for each system, and the last line of `sh .githooks/check --land` names the page with these marks. A red one
+means that `main` is broken there, and that gets repaired before anything else.
+
+The first compilers for these systems come from `bootstrap/first.txt`, as on every computer. Archives that are only for
+that are published as pre-releases, `first-REVISION`. A normal one would become the newest release, and the installers
+would take it.
+
+Exists: the workflow. It has not run yet, because the first pre-release is still missing.

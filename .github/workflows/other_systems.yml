@@ -1,0 +1,94 @@
+name: Other systems
+
+# For the systems that Jenkins does not have. It only starts when somebody asks for it, for example:
+#     gh workflow run other_systems.yml -f release=first-70a4c9447 -f system=linux-arm64 -f steps='library/;execution/'
+# docs/native-download.md says more.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: The release with the compilers, such as first-70a4c9447. Without it, those of bootstrap/first.txt
+        type: string
+      system:
+        type: choice
+        options: [all, linux-arm64, macos-arm64, macos-x64, windows-x64]
+      steps:
+        description: Steps of the check, with only a semicolon between two of them. Without any, the complete check
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  # What people download. A program of this repository uses it as its owner does, and it compiles that program itself.
+  download:
+    name: download, ${{ matrix.system }}
+    if: inputs.release != ''
+    strategy: &systems
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(inputs.system == 'all' && '["linux-arm64","macos-arm64","macos-x64","windows-x64"]' || format('["{0}"]', inputs.system)) }}
+    # There is no compiler for Windows on Arm. Windows runs the one for x64 there.
+    runs-on: &computer ${{ fromJSON('{"linux-arm64":"ubuntu-24.04-arm","macos-arm64":"macos-15","macos-x64":"macos-15-intel","windows-x64":"windows-11-arm"}')[matrix.system] }}
+    timeout-minutes: 30
+    env:
+      FILE: tower-${{ matrix.system }}.${{ matrix.system == 'windows-x64' && 'zip' || 'tar.gz' }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &archive
+        name: Download ${{ inputs.release }}
+        if: inputs.release != ''
+        shell: bash
+        env:
+          RELEASE: https://github.com/${{ github.repository }}/releases/download/${{ inputs.release }}
+        run: |
+          mkdir "$RUNNER_TEMP/archive" && cd "$RUNNER_TEMP/archive"
+          curl -fsSL --retry 5 --remote-name-all "$RELEASE/SHA256SUMS" "$RELEASE/$FILE"
+          grep " $FILE\$" SHA256SUMS > sum
+          shasum -a 256 -c sum || sha256sum -c sum
+          case $FILE in *.zip) unzip -q "$FILE" ;; *) tar -xzf "$FILE" ;; esac
+      - name: Use it
+        shell: bash
+        run: |
+          tower=$RUNNER_TEMP/archive/tower failed=0
+          "$tower/tower" --version
+          mkdir "$RUNNER_TEMP/uses" && cd "$RUNNER_TEMP/uses"
+          "$tower/tower" "$GITHUB_WORKSPACE/distribution/download_checks.tower" --process -o checks.exe
+          for what in launcher programs options shaders sources; do
+            mkdir "$what" && (cd "$what" && ../checks.exe "$tower" "$GITHUB_WORKSPACE/distribution" "$what") || failed=1
+          done
+          exit $failed
+
+  check:
+    name: check, ${{ matrix.system }}
+    strategy: *systems
+    runs-on: *computer
+    timeout-minutes: 350
+    env:
+      FILE: ${{ matrix.system }}.tar.gz
+    steps:
+      - *checkout
+      - *archive
+      - name: Check
+        shell: bash
+        env:
+          RELEASE: ${{ inputs.release }}
+          STEPS: ${{ inputs.steps }}
+        run: |
+          IFS=';' read -ra steps <<< "$STEPS"
+          if [ -z "$RELEASE" ]; then exec sh .githooks/check "${steps[@]}"; fi
+          export TOWER_FIRST_ROOT=$RUNNER_TEMP/archive
+          exec "$TOWER_FIRST_ROOT/check.exe" "${steps[@]}"
+      # What the steps printed, what those that failed left behind, and how long each of them took.
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: check, ${{ matrix.system }}
+          path: |
+            ~/.cache/tower/check/*/output
+            ~/.cache/tower/check/*/steps
+            ~/.cache/tower/check/*/results*.txt
+          retention-days: 7
