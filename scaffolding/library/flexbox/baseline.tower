@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) Meta Platforms, Inc. and affiliates
 import model;
 
 fn flex_reference(tree: FlexTree*, id: usize, selected: bool): void {
@@ -22,6 +23,7 @@ fn flex_baseline_participant(tree: FlexTree*, parent: FlexNode*): bool {
     return false;
 }
 
+// Upstream: yoga@2026-12-25 yoga/algorithm/Baseline.cpp isBaselineLayout adapted
 fn flex_baseline_layout(tree: FlexTree*, id: usize): bool {
     var node = flex_node(tree, id);
     if node.style.axis != FlexAxis.Row && node.style.axis != FlexAxis.RowReverse { return false; }

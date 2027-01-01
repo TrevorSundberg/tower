@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) Meta Platforms, Inc. and affiliates
 // A grid chains items in document order. Occupancy is a
 // set of placed rectangles. Empty cells need no backing storage.
 import model;
@@ -55,6 +56,7 @@ fn flex_strip(node: FlexNode*, grid: FlexGrid*, horizontal: bool): FlexStrip {
 
 // Keep repetitions virtual. Only the computed bands, never an expanded
 // copy of the declarations, need space proportional to the grid.
+// Upstream: yoga@2026-12-25 yoga/algorithm/grid/AutoRepeat.cpp expandAutoRepeat, autoRepeatTrackSize adapted
 fn flex_repeat(tree: FlexTree*, strip: FlexStrip*, node: FlexNode*, available: f32, owner: f32): void {
     var repeat = strip.axis.repeat;
     var input = strip.axis.tracks;

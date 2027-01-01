@@ -7,6 +7,8 @@ The [style overview](https://www.yogalayout.dev/docs/styling/),
 [flex factors](https://www.yogalayout.dev/docs/styling/flex-basis-grow-shrink)
 and [incremental layout guide](https://www.yogalayout.dev/docs/advanced/incremental-layout)
 describe the intended usage. Resolve differences against the pinned C++.
+Many routines follow Yoga's code, so the license names Yoga's owner too. A line above
+those that were compared with it names their source, see [ported code](ported-code.md).
 Only the hosted comparison programs link a separate reference archive.
 
 ## Using the library

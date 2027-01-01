@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) Meta Platforms, Inc. and affiliates
 import model;
 import children;
 import pixels;
@@ -20,6 +21,7 @@ fn flex_ratio(tree: FlexTree*, node: FlexNode*, row: bool, length: f32): f32 {
 
 // A width contribution never constrains wrapping. For height, use
 // the content width available to a stretched item in a column.
+// Upstream: yoga@2026-12-25 yoga/algorithm/MinContent.h contentWidthUnderOwner adapted
 fn flex_probe_width(view: FlexNode*, width: f32): f32 {
     var frame = flex_frame(view, true);
     var extra: f32 = view.style.content_box ? frame : 0;
@@ -34,6 +36,7 @@ fn flex_min_transfer(tree: FlexTree*, view: FlexNode*, row: bool, source: f32, o
     return flex_ratio(tree, view, !row, source);
 }
 
+// Upstream: yoga@2026-12-25 yoga/algorithm/MinContent.h readMinContentMainSize, leafMinContentSize adapted
 fn flex_read_min(tree: FlexTree*, node: FlexNode*, row: bool, width: f32, direction: FlexDirection): FlexIntrinsic {
     var value = flex_along(node.min_content, row);
     if value == value { return { value: value, valid: true, ..default }; }
@@ -62,6 +65,7 @@ struct FlexMinWalk {
 // The queried dimension has no percentage basis within its own
 // contribution. Percentage padding and margins still use the containing
 // width. A definite child size avoids descending into that subtree.
+// Upstream: yoga@2026-12-25 yoga/algorithm/MinContent.h computeChildMinContentContribution adapted
 fn flex_min_children(tree: FlexTree*, parent: usize, walk: FlexMinWalk*): void {
     var row = walk.row;
     for (var pos = flex_front(flex_node(tree, parent)); pos.id != 0; pos = flex_next(tree, pos)) {
@@ -135,6 +139,7 @@ fn flex_min_sample(tree: FlexTree*, node: FlexNode*, x: FlexConstraint, y: FlexC
     return value;
 }
 
+// Upstream: yoga@2026-12-25 yoga/algorithm/MinContent.h measureOrWalkMinContentMainSize adapted
 fn flex_probe_min(tree: FlexTree*, id: usize, row: bool, width: f32, direction: FlexDirection): FlexIntrinsic {
     var node = flex_node(tree, id);
     var view: FlexNode = { style: node.style, ..default };
@@ -175,6 +180,7 @@ fn flex_fit_width(tree: FlexTree*, id: usize, width: f32, direction: FlexDirecti
     return flex_intrinsic_size(tree, id, true, width, direction);
 }
 
+// Upstream: yoga@2026-12-25 yoga/algorithm/CalculateLayout.cpp computeAutoMinMainSize adapted
 fn flex_auto_min(tree: FlexTree*, id: usize, flow: FlexFlow*): f32 {
     var node = flex_node(tree, id);
     var row = flow.row;

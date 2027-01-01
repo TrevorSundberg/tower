@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) Meta Platforms, Inc. and affiliates
 import model;
 import pixels;
 import sizing;
@@ -39,6 +40,7 @@ fn flex_factor(node: FlexNode*, grow: bool): f32 {
 // If the remaining participants claim only part of the line, rebuild
 // their denominator from scratch. Subtracting large frozen weights can
 // erase the entire contribution of a small sibling.
+// Upstream: yoga@2026-12-25 yoga/algorithm/CalculateLayout.cpp limitFreeSpaceToFlexFactorSum adapted
 fn flex_partial_share(tree: FlexTree*, line: FlexLine, grow: bool, initial: f32, budget: FlexBudget*): void {
     var sum: f32 = 0;
     var scaled: f32 = 0;
@@ -73,6 +75,7 @@ fn flex_share_target(tree: FlexTree*, start: f32, part: f32, space: f32, weight:
 // For an unclamped line only violations in the net direction reserve
 // space. Most policies can reuse the estimates. Running totals change
 // the rate after each reservation, so those estimates must be refreshed.
+// Upstream: yoga@2026-12-25 yoga/algorithm/CalculateLayout.cpp distributeFreeSpaceFirstPass adapted
 fn flex_estimate(tree: FlexTree*, id: usize, flow: FlexFlow*, start: f32, owner: f32,
     space: f32, weight: f32, partial: bool): f32 {
     var node = flex_node(tree, id);
@@ -109,6 +112,7 @@ fn flex_final_share(tree: FlexTree*, id: usize, flow: FlexFlow*, start: f32, own
 // then distribute once more. Only fractional shares hold reservations
 // fixed. In a full distribution an item can hit a new limit on the last
 // pass, leaving the line with a surplus or deficit.
+// Upstream: yoga@2026-12-25 yoga/algorithm/CalculateLayout.cpp resolveFlexibleLength, distributeFreeSpaceFirstPass, startsFrozenWithFlexFactor adapted
 fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32): f32 {
     var initial = flow.main - line.used;
     if initial == 0 || initial != initial { return 0; }

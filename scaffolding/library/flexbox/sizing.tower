@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) Meta Platforms, Inc. and affiliates
 import model;
 import pixels;
 import events;
@@ -166,6 +167,7 @@ fn flex_owner_matches(node: FlexNode*, owner: FlexSize): bool {
 
 // Compare the two outer limits directly. Only subtract the current
 // margin when asking whether a previously measured border box fits.
+// Upstream: yoga@2026-12-25 yoga/algorithm/Cache.cpp isCompatibleSize adapted
 fn flex_reusable(old: FlexConstraint, next: FlexConstraint, result: f32, margin: f32, scale: f32): bool {
     if result < 0 { return false; }
     if old.mode == next.mode {
@@ -185,6 +187,7 @@ fn flex_reusable(old: FlexConstraint, next: FlexConstraint, result: f32, margin:
         (old.mode == FlexMode.AtMost && old.value > next.value && limit == limit);
 }
 
+// Upstream: yoga@2026-12-25 yoga/algorithm/Cache.cpp canUseCachedMeasurement adapted
 fn flex_cache_fits(entry: FlexMeasurement*, x: FlexConstraint, y: FlexConstraint, margins: FlexSize): bool {
     return entry.valid && flex_reusable(entry.x, x, entry.size.width, margins.width, entry.scale) &&
         flex_reusable(entry.y, y, entry.size.height, margins.height, entry.scale);
@@ -193,6 +196,7 @@ fn flex_cache_fits(entry: FlexMeasurement*, x: FlexConstraint, y: FlexConstraint
 // The last published constraint and up to eight measurements are
 // searched separately. A measurement hit does not replace the layout.
 // Four bits per entry encode both constraint modes.
+// Upstream: yoga@2026-12-25 yoga/algorithm/CalculateLayout.cpp isCachedForOwnerSize adapted
 fn flex_sample_owner(node: FlexNode*, old: FlexSize, owner: FlexSize): bool {
     var style = &node.style;
     if !flex_near(owner.width, old.width) && (style.width.unit == FlexUnit.Percent ||
@@ -563,6 +567,7 @@ fn flex_row_can_shrink(tree: FlexTree*, row: FlexNode*): bool {
     return false;
 }
 
+// Upstream: yoga@2026-12-25 yoga/algorithm/FlexBasis.h hasConflictingWidthBounds adapted
 fn flex_width_conflict(style: FlexStyle*, width: f32): bool {
     var cap = flex_resolve(style.max_width, width);
     return cap >= 0 && flex_resolve(style.min_width, width) > cap;
@@ -599,6 +604,7 @@ fn flex_row_bounds_agree(tree: FlexTree*, parent: FlexNode*, limit: f32, flatten
     return true;
 }
 
+// Upstream: yoga@2026-12-25 yoga/algorithm/FlexLine.cpp calculateFlexLine adapted
 fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
     var line: FlexLine = { first: start, end: start, ..default };
     while line.end != 0 {

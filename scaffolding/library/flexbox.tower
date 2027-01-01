@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+// Copyright (c) Meta Platforms, Inc. and affiliates
 // See flexbox/LICENSE. Import flexbox.model for style and node declarations.
 import tower;
 import flexbox.model;
@@ -34,6 +35,7 @@ fn flex_clear(tree: FlexTree*, id: usize): void {
     }
 }
 
+// Upstream: yoga@2026-12-25 yoga/algorithm/Align.h resolveChildAlignment adapted
 fn flex_alignment(parent: FlexNode*, node: FlexNode*): FlexAlign {
     var align = node.style.align;
     if align == FlexAlign.Auto { align = parent.style.items; }
@@ -47,6 +49,7 @@ fn flex_baseline(tree: FlexTree*, node: FlexNode*): f32 {
     return flex_sized_baseline(tree, node, node.layout.raw);
 }
 
+// Upstream: yoga@2026-12-25 yoga/algorithm/Baseline.cpp calculateBaseline adapted
 fn flex_sized_baseline(tree: FlexTree*, node: FlexNode*, size: FlexSize): f32 {
     if node.baseline != null {
         if flex_invalid_offer(tree) { return 0; }
@@ -4812,6 +4815,7 @@ fn flex_whole_origin(value: f64): bool {
     return value >= -16777216 && value <= 16777216 && convert(f64, convert(i32, value)) == value;
 }
 
+// Upstream: yoga@2026-12-25 yoga/algorithm/PixelGrid.cpp roundLayoutResults adapted
 fn flex_publish_branch(tree: FlexTree*, id: usize, left: f64, top: f64, descendants: bool): void {
     var node = flex_node(tree, id);
     // A preview below a cached ancestor can leave a changed box without

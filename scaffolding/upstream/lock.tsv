@@ -329,3 +329,38 @@ xxhash	xxhash.h	XXH_PRIME64_5	0.8.4	24ae3c2d7fde82d3
 xxhash	xxhash.h	XXH_readLE32	0.8.4	e96822ce4e7add95
 xxhash	xxhash.h	XXH_readLE64	0.8.4	b82a9f6837531df7
 xxhash	xxhash.h	XXH_rotl64	0.8.4	d57e05666c1afc51
+yoga	yoga/YGEnums.cpp	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/YGEnums.cpp	*	2026-12-25	b27137c68bd24d7d
+yoga	yoga/algorithm/Align.h	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/algorithm/Align.h	resolveChildAlignment	2026-12-25	d13e11f1b0c2918d
+yoga	yoga/algorithm/Baseline.cpp	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/algorithm/Baseline.cpp	calculateBaseline	2026-12-25	95d024b4fb3852e2
+yoga	yoga/algorithm/Baseline.cpp	isBaselineLayout	2026-12-25	fb99b60775c68e9d
+yoga	yoga/algorithm/Cache.cpp	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/algorithm/Cache.cpp	canUseCachedMeasurement	2026-12-25	535b9e57a8842078
+yoga	yoga/algorithm/Cache.cpp	isCompatibleSize	2026-12-25	028d5a448835a369
+yoga	yoga/algorithm/CalculateLayout.cpp	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/algorithm/CalculateLayout.cpp	computeAutoMinMainSize	2026-12-25	d6858a646f7d2a6d
+yoga	yoga/algorithm/CalculateLayout.cpp	distributeFreeSpaceFirstPass	2026-12-25	038243f520996693
+yoga	yoga/algorithm/CalculateLayout.cpp	isCachedForOwnerSize	2026-12-25	bf6cd5590a3f5742
+yoga	yoga/algorithm/CalculateLayout.cpp	limitFreeSpaceToFlexFactorSum	2026-12-25	563600f62dd85495
+yoga	yoga/algorithm/CalculateLayout.cpp	resolveFlexibleLength	2026-12-25	82ae5948743cf7aa
+yoga	yoga/algorithm/CalculateLayout.cpp	startsFrozenWithFlexFactor	2026-12-25	d903e564c01288ff
+yoga	yoga/algorithm/FlexBasis.h	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/algorithm/FlexBasis.h	hasConflictingWidthBounds	2026-12-25	de4941ad07c68fd9
+yoga	yoga/algorithm/FlexLine.cpp	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/algorithm/FlexLine.cpp	calculateFlexLine	2026-12-25	5253e8cda9b2c829
+yoga	yoga/algorithm/MinContent.h	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/algorithm/MinContent.h	computeChildMinContentContribution	2026-12-25	c31255c45c02a493
+yoga	yoga/algorithm/MinContent.h	contentWidthUnderOwner	2026-12-25	d8d7de3a2782b0cb
+yoga	yoga/algorithm/MinContent.h	leafMinContentSize	2026-12-25	b902f3484361c550
+yoga	yoga/algorithm/MinContent.h	measureOrWalkMinContentMainSize	2026-12-25	c2c79cfde33eb293
+yoga	yoga/algorithm/MinContent.h	readMinContentMainSize	2026-12-25	c1305b5eb9bc16ef
+yoga	yoga/algorithm/PixelGrid.cpp	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/algorithm/PixelGrid.cpp	roundLayoutResults	2026-12-25	ec3147ff9f2f82d6
+yoga	yoga/algorithm/PixelGrid.cpp	roundValueToPixelGridDouble	2026-12-25	3b28f2243136c7c3
+yoga	yoga/algorithm/grid/AutoRepeat.cpp	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/algorithm/grid/AutoRepeat.cpp	autoRepeatTrackSize	2026-12-25	31e473d38419c058
+yoga	yoga/algorithm/grid/AutoRepeat.cpp	expandAutoRepeat	2026-12-25	e6715f1ee411f54d
+yoga	yoga/event/event.cpp	(c)	2026-12-25	Meta Platforms, Inc. and affiliates
+yoga	yoga/event/event.cpp	LayoutPassReasonToString	2026-12-25	6d294e230456162b
