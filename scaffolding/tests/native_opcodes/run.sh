@@ -11,7 +11,7 @@ f=scaffolding/tests/native_opcodes
 source "$f/fixture_jobs.sh"
 mkdir -p "$work"
 case "$target" in
-    x86_64-pc-linux-gnu) suffix=linux-x64;;
+    x86_64-pc-linux-gnu) suffix=host-linux-x64;;
     wasm32-unknown-unknown) suffix=wasm32;;
     *) echo "Unsupported check target $target" >&2; exit 2;;
 esac
@@ -91,7 +91,7 @@ if [[ $suffix = wasm32 ]]; then
     members=(atoi.c.obj memcmp.c.obj strcmp.c.obj strlen.c.obj memcpy.c.obj memmove.c.obj memset.c.obj)
     (cd "$work/libc" && llvm-ar x "$archive" "${members[@]}")
 fi
-if [[ $suffix = linux-x64 ]]; then
+if [[ $suffix = host-linux-x64 ]]; then
     "$tc" scaffolding/host/work_linux.tower --library "${flags[@]}" -o "$work/frame-worker.o"
 fi
 timing=${5:-}
@@ -99,7 +99,7 @@ run_interval() {
     local out=$1 name=$2 host=$3 object
     local -a command
     shift 3
-    if [[ $suffix = linux-x64 ]]; then
+    if [[ $suffix = host-linux-x64 ]]; then
         local objects=()
         for object in "$@"; do objects+=(--link "$object"); done
         "$tc" --sysroot "$sdk" --link-executable "$host" "${objects[@]}" --link "$work/runtime.o" -o "$out"
@@ -140,7 +140,7 @@ run_case() {
         -e 's/@platform_write(/@fresh_write(/g' -e 's/@tower_print(/@fresh_print(/g' "$base.plain.ll" |
         opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
         llc -filetype=obj -relocation-model=pic -o "$base.fresh.o"
-    if [[ $suffix = linux-x64 ]]; then
+    if [[ $suffix = host-linux-x64 ]]; then
         "$tc" --sysroot "$sdk" --link-executable "$host" --link "$base.o" --link "$base.fresh.o" --link "$work/runtime.o" "${provider[@]}" -o "$base"
         run=("$base")
     else
@@ -189,7 +189,7 @@ for fixture in live_heap compiler_join source_scan import_scan literal_scan name
         advanced_release) args=(extension advanced-release);;
         local_release)
             args=(extension local-release)
-            if [[ $suffix = linux-x64 ]]; then
+            if [[ $suffix = host-linux-x64 ]]; then
                 source=scaffolding/tests/whole_program_local_release_worker_fixture.tower
                 provider=(--link "$work/frame-worker.o")
             fi;;
@@ -201,7 +201,7 @@ for fixture in live_heap compiler_join source_scan import_scan literal_scan name
         typed_blocks) args=(typed);;
         framed_stream)
             args=(extension framed-stream)
-            if [[ $suffix = linux-x64 ]]; then
+            if [[ $suffix = host-linux-x64 ]]; then
                 source=scaffolding/tests/whole_program_framed_worker_fixture.tower
                 provider=(--link "$work/frame-worker.o")
             fi;;
@@ -211,25 +211,25 @@ for fixture in live_heap compiler_join source_scan import_scan literal_scan name
         growing_write) args=(extension growing-write);;
         conditional_marker) args=(extension conditional-marker);;
         worker_select|worker_phi|worker_result|worker_quotient|worker_loop_exit|worker_parallel|worker_posts|worker_return|worker_nested_return)
-            if [[ $suffix != linux-x64 ]]; then continue; fi
+            if [[ $suffix != host-linux-x64 ]]; then continue; fi
             args=(worker "$fixture")
             provider=(--link "$work/frame-worker.o");;
         frame_task)
-            if [[ $suffix != linux-x64 ]]; then continue; fi
+            if [[ $suffix != host-linux-x64 ]]; then continue; fi
             args=(extension frame-task)
             provider=(--link "$work/frame-worker.o");;
         edited_pool)
-            if [[ $suffix != linux-x64 ]]; then continue; fi
+            if [[ $suffix != host-linux-x64 ]]; then continue; fi
             args=(extension edited-pool)
             provider=(--link "$work/frame-worker.o");;
         serial_frames) args=(extension framed-stream);;
         framed_worker_exit)
-            if [[ $suffix != linux-x64 ]]; then continue; fi
+            if [[ $suffix != host-linux-x64 ]]; then continue; fi
             args=(extension framed-stream)
             provider=(--link "$work/frame-worker.o");;
         fill_suffix)
             args=(extension fill-suffix)
-            if [[ $suffix = linux-x64 ]]; then
+            if [[ $suffix = host-linux-x64 ]]; then
                 source=scaffolding/tests/whole_program_fill_worker_fixture.tower
                 provider=(--link "$work/frame-worker.o")
             fi;;
@@ -246,24 +246,24 @@ for fixture in live_heap compiler_join source_scan import_scan literal_scan name
                 7ABCDEFGHI 3ABCDEFGHI 0ABCDEFGHI 4BCDEFGHIJ 1CDEFGHIJK 3DEFGHIJKL 7EFGHIJKLM);;
         last_visit) args=(revisions AAACEG ZZACEG BBACEG AAACEG ZZACEG ZZACEG ZAACEG AZACEG AAACEG GGACEG AAACEG);;
         last_phi)
-            if [[ $suffix != linux-x64 ]]; then continue; fi
+            if [[ $suffix != host-linux-x64 ]]; then continue; fi
             args=(revisions A4BDFHGDDEH G4BDFHGDDEH H4BDFHGDDEH A4BDFHGDDEH
                 E4BDFHGDDEH A4BDFHGDDEH G4BDFHGDDEH G4BEFHGDDEH H4BEFHGDDEH
                 A4BEFHGDDEH A4BEFHGDDEH A4BDFHGDDEH A4BDFHADDEH G4BDFHADDEH
                 A4BDFHADDEH G4BDFHADDEH G4BDFHADDEH G4BDFHGDDEH A4BDFHGDDEH)
             provider=(--link "$work/frame-worker.o");;
         stack_phi|wide_phi|scalar_after)
-            if [[ $suffix != linux-x64 ]]; then continue; fi
+            if [[ $suffix != host-linux-x64 ]]; then continue; fi
             args=(extension local-phi)
             provider=(--link "$work/frame-worker.o");;
         loop_cleanup)
-            if [[ $suffix != linux-x64 ]]; then continue; fi
+            if [[ $suffix != host-linux-x64 ]]; then continue; fi
             args=(revisions ABCDE AB ABCDE ABCDE A ABCDE BCDEF B BCDEF)
             provider=(--link "$work/frame-worker.o");;
         heap_move) args=(heap);;
         slot_growth)
             args=(extension slot-growth)
-            if [[ $suffix = linux-x64 ]]; then
+            if [[ $suffix = host-linux-x64 ]]; then
                 source=scaffolding/tests/whole_program_slot_worker_fixture.tower
                 provider=(--link "$work/frame-worker.o")
             fi;;
@@ -276,13 +276,13 @@ for fixture in live_heap compiler_join source_scan import_scan literal_scan name
         heap_branches) args=(extension heap-branches);;
         bypass) args=(extension bypass);;
         bypass_worker)
-            if [[ $suffix != linux-x64 ]]; then continue; fi
+            if [[ $suffix != host-linux-x64 ]]; then continue; fi
             args=(extension bypass-worker)
             provider=(--link "$work/frame-worker.o");;
         subtree) args=(extension subtree);;
         shifted_release) args=(extension shifted-release);;
         switch_release|conditional_release|null_loop|local_phi|scalar_arm|paired_phi|store_phi|direct_store|literal_store|store_exit|frame_guard|command_join|stream_exit)
-            if [[ $suffix != linux-x64 ]]; then continue; fi
+            if [[ $suffix != host-linux-x64 ]]; then continue; fi
             args=(extension "${fixture/_/-}")
             provider=(--link "$work/frame-worker.o");;
         rot13) args=(extension);;
@@ -329,7 +329,7 @@ sed -e 's/@tower_main(/@fresh_root(/g' -e 's/@platform_read(/@fresh_read(/g' \
     opt -passes='internalize,globaldce' -internalize-public-api-list=fresh_root |
     llc -filetype=obj -relocation-model=pic -o "$preview/fresh.o"
 run_interval "$work/serial_preview" serial_preview "$work/serial.o" "$preview/retained.o" "$preview/fresh.o"
-if [[ $suffix = linux-x64 ]]; then
+if [[ $suffix = host-linux-x64 ]]; then
     if "$work/bulk_expression" parser 83 41 1 > "$work/wrong-dispatch.log" 2>&1; then
         echo "Swapped LLVM dispatch sites unexpectedly passed" >&2; exit 1
     fi

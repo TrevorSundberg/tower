@@ -189,8 +189,13 @@ entry and its installation directory.
 
 The source build and the GitHub releases both provide `tower`. Run
 `tower --version` to see which one your terminal selected. A release
-identifies its version and commit. The native build identifies itself as
-`Tower development` and uses LLVM installed on your machine. It adds the
+identifies its version and commit. The native compiler reads
+`lib/version.txt` beside the executable, even through a symbolic link.
+It reserves that name for the installer. If the file is missing, the
+compiler reports `Tower development`. If the file is unreadable or
+contains more than one line, the error names the file.
+
+The source build uses LLVM installed on your machine. It adds the
 interpreter, compiler tests and live [dynamic imports](modules.md#dynamic-imports).
 To use that build when both are installed, invoke it by path.
 

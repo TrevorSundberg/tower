@@ -32,25 +32,95 @@ fn driver_test_alias(target: u8*, path: u8*): void {
     driver_check(driver_test_symlink(target, path) || driver_test_hard_link(target, path), path);
 }
 
-// Only a compiler from a release has a file that says which one it is.
-fn driver_test_version(): void {
-    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
-    driver_argument(&args, "", driver_test_relocated()); driver_argument(&args, "", "--version");
-    driver_check(driver_test_capture(&args) == 0, "version without a release");
-    driver_test_read("driver stdout.txt", "Tower development (", false);
-    var release = "Tower v1.2.3 (0123456789abcdef)\n";
+fn driver_test_version(compiler: u8*, status: i32, wanted: u8*): void {
+    var args: DriverArguments = default;
+    driver_arguments_init(&args);
+    defer driver_arguments_dispose(&args);
+    driver_argument(&args, "", compiler);
+    driver_argument(&args, "", "--version");
+    driver_check(driver_test_capture_status(&args) == status, "version exit status");
+    if status != 0 {
+        driver_test_read("driver stdout.txt", "", true);
+        driver_test_read("driver stderr.txt", wanted, false);
+    } else {
+        driver_test_read("driver stdout.txt", wanted, true);
+        driver_test_read("driver stderr.txt", "", true);
+    }
+}
+
+// The installation owns the version, even when a link and a different lib are in the caller's folder.
+fn driver_test_installed_version(compiler: u8*, source: u8*, alias: u8*): void {
+    var path = "driver relocated/lib/version.txt";
+    var decoy = "lib/version.txt";
+    driver_test_directory("lib");
+    driver_platform_remove(decoy);
+    defer driver_test_remove_directory("lib");
+    defer driver_platform_remove(decoy);
+    driver_platform_remove(path);
+    driver_test_remove_directory("driver relocated/lib");
+    driver_check(driver_write_file(decoy, "v0.9.0\n", 7), "working directory version");
+    driver_test_version(compiler, 0, "Tower development (Tower-built compiler; external LLVM; not a portable release)\n");
     driver_test_directory("driver relocated/lib");
-    driver_check(driver_write_file("driver relocated/lib/version.txt", release, strlen(release))
-        && driver_test_capture(&args) == 0, "version of a release");
-    driver_test_read("driver stdout.txt", release, true);
+    defer driver_test_remove_directory("driver relocated/lib");
+    defer driver_platform_remove(path);
+    driver_check(driver_test_compile(compiler, source, "object", path, "", null) == 1 && !driver_platform_exists(path),
+        "do not create compiler metadata with -o");
+    driver_test_directory(path);
+    driver_test_version(compiler, 1, "Cannot read Tower version file: ");
+    driver_test_remove_directory(path);
+    driver_check(driver_write_file(path, "v0.2.0\r\n", 8), "CRLF version");
+    driver_test_version(compiler, 0, "v0.2.0\n");
+    driver_check(driver_write_file(path, "v0.2.0", 6), "version without a newline");
+    driver_test_version(compiler, 0, "v0.2.0\n");
+    var labels: u8*[2] = {"Tower first-70a4c9447\n", "Tower v1.2.3 (0123456789abcdef)\n"};
+    foreach (var label in &labels) {
+        driver_check(driver_write_file(path, label, strlen(label)), "local or preview version");
+        driver_test_version(compiler, 0, label);
+    }
+    var release = "Tower v0.2.18 (0123456789abcdef0123456789abcdef01234567)\n";
+    driver_check(driver_write_file(path, release, strlen(release)), "released compiler version");
+    driver_test_version(compiler, 0, release);
+    driver_platform_remove(alias);
+    var linked = driver_test_symlink(compiler, alias);
+    driver_check(linked || driver_platform_separator(b'\\'), "version through a file link");
+    if linked {
+        driver_test_version(alias, 0, release);
+        driver_platform_remove(alias);
+    }
+    driver_check(driver_test_compile(compiler, source, "object", path, "", null) == 1, "protect installed version");
+    driver_test_read("driver stderr.txt", "overwrite the Tower compiler", false);
+    var folder = "driver version folder";
+    driver_check(driver_test_folder_link("driver relocated/lib", folder), "linked version directory");
+    var depfile = driver_platform_separator(b'\\') ? "driver version folder/VERSION.TXT. " : "driver version folder/version.txt";
+    driver_check(driver_test_compile(compiler, source, "object", "driver result.o", "--depfile", depfile) == 1,
+        "a dependency file cannot replace the version through a linked directory");
+    driver_test_read("driver stderr.txt", "overwrite the Tower compiler", false);
+    driver_test_remove_directory(folder);
+    driver_platform_remove(folder);
+    driver_check(driver_test_hard_link(path, alias) && driver_test_compile(compiler, source, "object", alias, "", null) == 0,
+        "a new object can take another name of the file");
+    driver_platform_remove(alias);
+    driver_test_read(path, release, true);
+    var large: u8[256];
+    for (var i = 0 .. countof(large)) { large[i] = b'x'; }
+    driver_check(driver_write_file(path, &large[0], countof(large)), "oversize version");
+    driver_test_version(compiler, 1, "Invalid Tower version file: ");
+    large[1] = 0;
+    driver_check(driver_write_file(path, &large[0], 3), "embedded zero in version");
+    driver_test_version(compiler, 1, "Invalid Tower version file: ");
+    var invalid: u8*[4] = {"", "  \n", "Tower v0.2.1\t\n", "v0.2.1\nv0.2.2\n"};
+    foreach (var text in &invalid) {
+        driver_check(driver_write_file(path, text, strlen(text)), "malformed version file");
+        driver_test_version(compiler, 1, "Invalid Tower version file: ");
+    }
 }
 
 fn driver_test_aliases(compiler: u8*): void {
     var source = "driver fixture with spaces.tower";
     var alias = "./driver alias.exe";
     driver_test_relocate_compiler(compiler);
-    driver_test_version();
     var relocated = driver_test_relocated();
+    driver_test_installed_version(relocated, source, alias);
     var depfile = "driver relocated/result.d";
     driver_check(driver_test_compile(relocated, source, "object", "driver relocated/result.o", "--depfile", depfile) == 0,
         "complete relocated compiler package");

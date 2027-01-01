@@ -54,7 +54,7 @@ source scaffolding/tests/native_opcodes/fixture_jobs.sh
 f=scaffolding/tests/native_generic
 mkdir -p "$work"
 case "$target" in
-    x86_64-pc-linux-gnu) suffix=linux-x64;;
+    x86_64-pc-linux-gnu) suffix=host-linux-x64;;
     wasm32-unknown-unknown) suffix=wasm32;;
     *) echo "Unsupported check target $target" >&2; exit 2;;
 esac
@@ -82,7 +82,7 @@ fi
 probe_source=$f/process_probe_none.tower
 if [[ $process = true ]]; then
     case "$suffix" in
-        linux-x64) probe_source=$f/process_probe_linux.tower;;
+        host-linux-x64) probe_source=$f/process_probe_linux.tower;;
         windows-x64) probe_source=$f/process_probe_windows.tower;;
         *) echo "--check-process has no process probe for $target" >&2; exit 2;;
     esac
@@ -251,7 +251,7 @@ if [[ $suffix = wasm32 ]]; then
 fi
 # The oracle of a threaded fixture runs real platform threads. The guest
 # itself never does: the host schedules its threads as fibers.
-if [[ $suffix = linux-x64 ]]; then
+if [[ $suffix = host-linux-x64 ]]; then
     "$tc" scaffolding/host/work_linux.tower --library "${flags[@]}" -o "$work/platform-worker.o"
     "$tc" scaffolding/host/memory.tower --library "${flags[@]}" -o "$work/platform-memory.o"
 fi
@@ -287,10 +287,10 @@ run_case() {
     if [[ $suffix = wasm32 ]] && grep -Eq '^declare .*@work_signal_' "$base.plain.ll"; then
         links+=("$work/signals.o" "$work"/signals/*.c.obj)
     fi
-    if [[ $suffix = linux-x64 && $name = callee ]]; then extra+=(--optimized-ir "$base.generic.ll"); fi
+    if [[ $suffix = host-linux-x64 && $name = callee ]]; then extra+=(--optimized-ir "$base.generic.ll"); fi
     "$tc" "$source" "${flags[@]}" "${numeric[@]}" --execution-profile "$work/profile" "${extra[@]}" -o "$base.o"
     build_generic_oracle "$base"
-    if [[ $suffix = linux-x64 ]]; then
+    if [[ $suffix = host-linux-x64 ]]; then
         local support=(--link "$base.fresh.o" --link "$work/runtime.o" --link "$work/platform-worker.o" --link "$work/platform-memory.o")
         "$tc" --sysroot "$sdk" --link-executable "$work/check.o" --link "$base.o" --link "$work/process-probe.o" "${support[@]}" "${link_args[@]}" -o "$base"
         if [[ $name = callee ]]; then
@@ -697,7 +697,7 @@ check_case signal_reader $t/whole_program_generic_signal_reader_fixture.tower ""
 # removing a worker runs the changed schedule from the first changed decision
 # until the old schedule rejoins. The first worker waits while it holds a gate,
 # so the others queue on it.
-if [[ $suffix = linux-x64 ]]; then
+if [[ $suffix = host-linux-x64 ]]; then
     check_case threads $t/whole_program_generic_threads_fixture.tower "" 123 124 1234 12 x12 '' 9 123 923 1203 123
     # Y2 and X2 deadlock on different visits to the same wait. X1 unblocks.
     check_case permit_wait $t/whole_program_generic_permit_wait_fixture.tower "" Y- X- Y- X+ Y- Y+ X- X+ X- Y+ Y2 X2 Y2 X1 Y-
@@ -852,7 +852,7 @@ finish_cases
 for guest in live_heap borrowed_span; do
     "$tc" "$t/whole_program_${guest}_fixture.tower" "${flags[@]}" "${numeric[@]}" --execution-profile "$work/profile" \
         -o "$work/$guest.interval.o"
-    if [[ $suffix = linux-x64 ]]; then
+    if [[ $suffix = host-linux-x64 ]]; then
         "$tc" --sysroot "$sdk" --link-executable "$work/intervals.o" --link "$work/$guest.interval.o" --link "$work/runtime.o" \
             --link "$work/platform-worker.o" --link "$work/platform-memory.o" -o "$work/$guest.intervals"
         "$work/$guest.intervals" "$guest"
