@@ -210,7 +210,7 @@ fn release(inputs: u8*, manifest: u8*): void {
     capture(&sums[0], "SHA256SUMS", 420);
 }
 
-// The commit hook puts the tested main revision directly under the candidate.
+// Jenkins packs a commit of main, so the version from before is in its first parent.
 // A depth-one Jenkins checkout may only have the candidate. Never fetch
 // history here. Publication checks the actual release index in either case.
 fn check_source_line(revision: u8*, line: u8*, out: u8*): void {

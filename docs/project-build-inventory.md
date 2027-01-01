@@ -195,14 +195,12 @@ The release and platform rows also cover external tool pins and reproduction rec
 
 | File | Choices and definition sites |
 | --- | --- |
-| [.githooks/pre-commit](../.githooks/pre-commit) | Runs `qualify.py`: directly on Linux x64, elsewhere in a container, followed there by [check.sh](../check.sh) on the same tree. |
-| [.githooks/qualify.py](../.githooks/qualify.py) | Selects the Linux release toolchain, pinned checkout, job count, local build directories, full recipe, archive verification and 15-minute limit. |
-| [.githooks/pre-applypatch](../.githooks/pre-applypatch) and [.githooks/pre-merge-commit](../.githooks/pre-merge-commit) | Run the same pre-commit checks on applied patches and merges. |
-| [.githooks/pre-push](../.githooks/pre-push) | Delegates validation to the tracked pre-commit gate. |
-| [.githooks/prepare-commit-msg](../.githooks/prepare-commit-msg) | Runs the pre-commit gate for a merge-backend rebase. |
+| [.githooks/pre-commit](../.githooks/pre-commit), [.githooks/pre-applypatch](../.githooks/pre-applypatch) and [.githooks/pre-merge-commit](../.githooks/pre-merge-commit) | Check what Git is about to commit. |
+| [.githooks/pre-push](../.githooks/pre-push) | Checks every commit that `main` does not have yet. |
+| [.githooks/prepare-commit-msg](../.githooks/prepare-commit-msg) | Checks the commits of a rebase that merges, for which Git starts no other hook. |
 | [.githooks/check](../.githooks/check) | Compiles [check.tower](../scaffolding/check/check.tower) with the checked-in compiler into a folder for this system in `.git/tower-check`, and starts it. The LLVM folder on Windows, and `clang-19` or `clang` on Linux. |
 | [.githooks/template/hooks](../.githooks/template/hooks) | `git init --template=.githooks/template` copies these into a clone's Git folder. Each starts the hook of the same name in `.githooks`. |
-| [scaffolding/check/landing.tower](../scaffolding/check/landing.tower) | What `sh .githooks/check --land` does, and what the hooks in `.githooks/next` will do. How often they ask for a newer `main`, how often a commit follows it, and how often a landing tries again. |
+| [scaffolding/check/landing.tower](../scaffolding/check/landing.tower) | What these hooks and `sh .githooks/check --land` do. How often they ask for a newer `main`, how often a commit follows it, and how often a landing tries again. |
 | [scaffolding/check/landing_rules.tower](../scaffolding/check/landing_rules.tower) | The largest file, the largest checkout, the file types that stay out of Git, and the names that not every system can have. |
 | [.github/workflows/macho_linker.yml](../.github/workflows/macho_linker.yml) | Runner, toolchain setup, stages and published artifacts. |
 | [.github/workflows/pages.yml](../.github/workflows/pages.yml) | Runner, toolchain setup, stages and published artifacts. Settings `BUILD_URL`, `GITHUB_REF_NAME`, `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`, `READER`, `REVISION` |
@@ -214,7 +212,7 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [.gitmodules](../.gitmodules) | Pinned LLVM and Binaryen repository locations. |
 | [bootstrap/development.json](../bootstrap/development.json) | Bootstrap distribution, target, entry executable, pinned executable and source inventory. |
 | [bootstrap/install.sh](../bootstrap/install.sh) | Inputs and local selections `host`, `revision`, `url`, `sums`, `dest`, `fetch`, `files`. Selected sources, tools and products `install.sh` |
-| [build.sh](../build.sh) | Settings `TOWER_BUILD_JOBS`, `TOWER_DOCKER_CACHE` |
+| [build.sh](../build.sh) | Starts the complete check in Docker. With `--old` the old recipe or another command. Settings `TOWER_BUILD_JOBS`, `TOWER_DOCKER_CACHE` |
 | [docker/Dockerfile](../docker/Dockerfile) | Build image, distributions, native/cross tools and browser dependencies. Settings `DEBIAN_FRONTEND` |
 | [editors/tower/package.json](../editors/tower/package.json) | VS Code engine range, .tower language and TextMate grammar registration, configuration path and grammar-test command.  |
 | [editors/tower/language_configuration.json](../editors/tower/language_configuration.json) | VS Code comment delimiters, bracket pairs and automatic-closing behavior for `.tower` files. |
@@ -244,7 +242,6 @@ The release and platform rows also cover external tool pins and reproduction rec
 | [playground/scripts/package-windows-tooling.sh](../playground/scripts/package-windows-tooling.sh) | Settings `LLVM_CONFIG`, `MAKEFLAGS`, `MAKELEVEL`, `MFLAGS`, `TOWER_BUILD_JOBS`, `TOWER_NATIVE_BUILD`, `TOWER_SHADER_COMPILER`, `XDG_CACHE_HOME`. Arguments `--emit`, `--foundation`, `--library`, `--target` |
 | [playground/scripts/receive-windows-ci.sh](../playground/scripts/receive-windows-ci.sh) | Settings `ARCHIVE_SHA256`, `ASSET_ID`, `GITHUB_REPOSITORY`, `REVISION` |
 | [playground/scripts/release-browser-skips.json](../playground/scripts/release-browser-skips.json) | Browser case exclusions. |
-| [playground/scripts/release-browser-spec.sha256](../playground/scripts/release-browser-spec.sha256) | Approved browser recipe digest. |
 | [playground/scripts/setup-wasi.sh](../playground/scripts/setup-wasi.sh) | Inputs and local selections `version`, `archive`, `destination`, `checksum`, `release` |
 | [playground/scripts/stage-spirv-tools.sh](../playground/scripts/stage-spirv-tools.sh) | Settings `SPIRV_SDK` |
 | [playground/tests/module_path_names_cases/project.json](../playground/tests/module_path_names_cases/project.json) | Saved project for the path-migration check. Opens `old-name.tower`, records the baseline of two files and supplies separate edited and custom sources. |

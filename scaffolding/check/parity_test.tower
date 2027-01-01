@@ -27,7 +27,7 @@ fn compare_on(system: CheckSystem, old: u8*, area: u8*, options: ParityOptions):
     var result: Compared = default;
     var file: ParityFile = {name: "site.tsv", text: area};
     assert(parity_compare(&result.parity, &check, old, &file, 1, options.all));
-    result.fine = parity_passes(&result.parity, options);
+    result.fine = parity_passes(&result.parity);
     return result;
 }
 fn says(result: Compared*, line: u8*): bool { return span_contains(result.parity.report.span(), line); }
@@ -56,19 +56,6 @@ test() {
     assert(!says(&some, "over: e (native)\n") && says(&some, "over: 3 (browser)\nand 1 more of native\n1 of 8 tests"));
     var every = compare(old, "a\tregex/suite runs\n");
     assert(says(&every, "over: e (native)\n") && !says(&every, " more of "));
-}
-
-// While the areas still move tests, forgotten ones can be only counted. Wrong lists fail even then.
-test() {
-    var options: ParityOptions = {unfinished: true, ..default};
-    var old = "a\tnative\t1\nb\tnative\t1\n";
-    var forgotten = compare_with(old, "a\tregex/suite runs\n", options);
-    assert(forgotten.fine && says(&forgotten, "nobody has taken over: b (native)\n1 of 2 tests"));
-    assert(!compare_with(old, "a\tregex/suite runs\n", default).fine);
-    assert(!compare_with(old, "a\tregex/gone\n", options).fine);
-    assert(!compare_with(old, "c\tregex/suite runs\n", options).fine);
-    assert(!compare_with("a\tnative\t1\na\tnative\t1\n", "a\tregex/suite runs\n", options).fine);
-    assert(!compare_with("", "", options).fine);
 }
 
 // A step that doesn't exist takes nothing over, and an unknown old name is a spelling mistake.

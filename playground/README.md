@@ -437,14 +437,21 @@ directly with `file://` does not provide the fetch/worker environment required.
 
 ## Build
 
-On Linux x86-64, initialize the checkout's submodules, then use Docker for the
-complete build and validation route:
+The [complete check](../docs/ci/check.md) builds the website with everything that belongs to it, and tests it on the
+computer that starts it. This also puts it into `playground/dist/`:
+
+```sh
+sh .githooks/check --copy site=playground/dist
+```
+
+`./build.sh` runs the check in Docker. Jenkins still uses the old recipe, which runs on Linux x86-64.
+Initialize the checkout's submodules, then use Docker for it:
 
 ```sh
 git submodule update --init --recursive
-./build.sh
+./build.sh --old
 # On a machine with more available memory:
-TOWER_BUILD_JOBS=4 ./build.sh
+TOWER_BUILD_JOBS=4 ./build.sh --old
 ```
 
 This builds the native compiler, core test commands, browser parser, LLVM/Wasm
@@ -456,9 +463,9 @@ builds reuse `~/.cache/tower-docker` (override with `TOWER_DOCKER_CACHE`). It do
 not need an interactive terminal or delete previous compiler builds. Artifacts
 are in `build/` and the complete deployable website is in `playground/dist/`.
 The native compiler currently depends on the container's LLVM libraries; run it
-in that environment with `./build.sh build/native/tower
-scaffolding/examples/memory.tower --interpret`. Arguments to `build.sh` select a
-command inside the same container instead of running the full pipeline.
+in that environment with `./build.sh --old build/native/tower
+scaffolding/examples/memory.tower --interpret`. A command after
+`--old` runs in the same container instead of the full pipeline.
 Windows executables are linked on Linux; running them requires WSL interop or
 Wine and is explicitly skipped otherwise. The container tests ARM64 Linux output
 with QEMU. macOS output requires a Mac for execution validation.
@@ -1136,7 +1143,7 @@ For the native language and sanitizer verdict on Linux, run the following from t
 bash internal.sh --core
 ```
 
-Use `./build.sh --core` for the same command in the documented Docker environment.
+Use `./build.sh --old bash internal.sh --core` for the same command in the documented Docker environment.
 The console records the exit status and elapsed time of the native, ASan and
 TSan lanes, then reports their combined wall time. The native lane builds the
 compiler and runs formatting, installed-compiler and core CTest checks.

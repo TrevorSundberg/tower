@@ -476,8 +476,8 @@ The standard build automatically verifies and uses the checked-in development
 bootstrap, including expression support and its complete grammar/library resources:
 
 ```sh
-./build.sh bash playground/scripts/build-native.sh
-./build.sh bash playground/scripts/build-wasm.sh
+./build.sh --old bash playground/scripts/build-native.sh
+./build.sh --old bash playground/scripts/build-wasm.sh
 ```
 
 See [bootstrap/README.md](../bootstrap/README.md) for Windows PowerShell commands,

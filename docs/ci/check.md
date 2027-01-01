@@ -25,7 +25,7 @@ bootstrap/windows-x64/tower.exe scaffolding/check/check.tower -o check.exe --fou
 | `check --no-cards` | as on a computer without a graphics card, see [Graphics, sound and windows](#graphics-sound-and-windows) |
 | `check --tree ID` | a tree that Git has, whatever the files are |
 | `check --copy site=FOLDER` | then replaces a folder with one that the steps have made, if all of them passed. It has to be missing, empty or ignored by Git |
-| `check --land` | brings the commits of this clone into `main`, see [Landing with one command](platform-checks.md#landing-with-one-command) |
+| `check --land` | brings the commits of this clone into `main`, see [How a commit gets into main](platform-checks.md#how-a-commit-gets-into-main) |
 
 It works on a copy of the files, so you can go on editing. A second check of the same clone waits for the first. At least every two minutes a line says how far it is, for example `383 of 4021 done, 118 of about 431 minutes of processor time`. What is left counts as much as it took the last time. Exit status 0 means that everything passed, 1 that a test failed, 2 that the check itself could not run, and 3 that it was told to stop.
 
@@ -124,11 +124,11 @@ New checked-in compilers have the change in them. Then the first of the two fail
 
 ## Downloads
 
-Nothing has to be installed, except for one library on Linux: the compiler in `bootstrap/linux-x64` starts only with the `libLLVM.so.19.1` of Ubuntu or Debian, in the package `libllvm19`. It uses a part of LLVM that the downloaded one does not have. That ends with the next first compiler. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already. For a commit, a push or `--land` they count only where a step looks at the version: LLVM, Node, the browser, the shader tools and QEMU. So nobody gets a commit into `main` that passes only with a compiler of their own.
+Nothing has to be installed, except on Linux: `sudo apt-get install clang-19`. The compiler in `bootstrap/linux-x64` starts only with the LLVM library of Ubuntu or Debian, which has a part that the downloaded one does not have, and Clang links the first program of the check. Both end with the next first compiler. LLVM, Node, the browser and everything else that comes from others is a step of its own, which downloads it. [downloads.tower](../../scaffolding/check/downloads.tower) has the address and the SHA-256 of each file, and the name that a row uses for it, such as `{llvm}`. They land in `~/.cache/tower/tools/`, once for all clones on a computer. `TOWER_TOOLS` names another folder, and variables such as `TOWER_LLVM_ROOT` name one program that is there already. For a commit, a push or `--land` they count only where a step looks at the version: LLVM, Node, the browser, the shader tools and QEMU. So nobody gets a commit into `main` that passes only with a compiler of their own.
 
 Linux has to have glibc 2.34 or later, so Ubuntu 22.04, Debian 12 or RHEL 9. The first compiler and Microsoft's shader compiler need that. The browser's folder also has the libraries and fonts of a desktop that it needs, so it runs on a server and in a container too. What the computer has itself comes first, because the driver of a graphics card needs that.
 
-In a container the check uses only the processors and the memory that the container may use, such as with `docker run --cpus 6 --memory 6g`. Keep the clone and `~/.cache` in a volume, not in a mounted folder of Windows or macOS, which is many times slower.
+In a container the check uses only the processors and the memory that the container may use, such as with `docker run --cpus 6 --memory 6g`. [build.sh](../../build.sh) starts it so in a small Debian. Keep `~/.cache` in a volume, not in a mounted folder of Windows or macOS, which is many times slower.
 
 Behind a proxy, set `HTTPS_PROXY` as for curl. The steps that download get it, and also `ALL_PROXY`, `NO_PROXY`, `CURL_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR` and `NODE_EXTRA_CA_CERTS`. Files in your home folder, such as `.curlrc` and `.npmrc`, don't count.
 

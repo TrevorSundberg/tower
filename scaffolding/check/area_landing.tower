@@ -13,7 +13,7 @@ fn area_landing(check: Check*): void {
     landing_cases(check, "pushes", "5");
     landing_cases(check, "landings", "5");
     landing_cases(check, "surprises", "4");
-    landing_cases(check, "starts", "3");
+    landing_cases(check, "starts", "4");
 }
 fn landing_cases(check: Check*, group: u8*, count: u8*): void {
     set(check, "group", group);

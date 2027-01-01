@@ -101,8 +101,16 @@ here, including metadata, a grammar and real-source sample candidates.
 
 ## Contributing
 
-Contributions follow the workflow in [AGENTS.md](AGENTS.md), including the
-full Jenkins check each change must pass before it is committed.
+Contributions follow the workflow in [AGENTS.md](AGENTS.md). Each change has to pass the
+[complete check](docs/ci/check.md) before it gets into `main`. That runs on your own computer.
+Let Git start it, once in each clone, in its top folder:
+
+```sh
+git config --unset core.hooksPath; git init --template=.githooks/template
+```
+
+`sh .githooks/check --land` then brings your commits into `main`.
+[Platform checks](docs/ci/platform-checks.md#how-a-commit-gets-into-main) explains both.
 
 ## Licensing
 

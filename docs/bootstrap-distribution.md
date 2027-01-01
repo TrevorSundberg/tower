@@ -319,7 +319,7 @@ symbol variants for `opendir` and `readdir`.
 [Apple's directory API](https://github.com/apple-oss-distributions/Libc/blob/main/include/dirent.h)
 
 1. **Produce.** Freeze source, submodules, build image, SDK and flags. For
-   Linux x64 run `./build.sh bash playground/scripts/build-native.sh` with an
+   Linux x64 run `./build.sh --old bash playground/scripts/build-native.sh` with an
    empty private cache and the default pin. Package `build/native/tower` and
    its adjacent `share` through the [existing packager](../bootstrap/README.md).
    To reproduce the public pin's runtime IR bytes, mount each fresh native
@@ -357,12 +357,12 @@ symbol variants for `opendir` and `readdir`.
 Run from the repository root:
 
 ```sh
-./build.sh bash playground/scripts/build-native.sh
-./build.sh bash playground/scripts/build-bootstrap.sh --tools verify_compiler
-./build.sh /tmp/tower-home/.cache/tower/tools/bin/verify_compiler --development-package "$PWD/build/native/tower" "$PWD/scaffolding/tests" "$PWD/build/distribution"
-./build.sh bash playground/scripts/build-bootstrap.sh --tools check_core
-./build.sh /tmp/tower-home/.cache/tower/tools/bin/check_core native "$PWD" /tmp/tower-home/.cache/tower/core "$PWD/bootstrap/linux-x64/tower"
-./build.sh /tmp/tower-home/.cache/tower/tools/bin/check_core wasi "$PWD" /tmp/tower-home/.cache/tower/host-wasi-tests "$PWD/bootstrap/linux-x64/tower" /tmp/tower-home/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux
+./build.sh --old bash playground/scripts/build-native.sh
+./build.sh --old bash playground/scripts/build-bootstrap.sh --tools verify_compiler
+./build.sh --old /tmp/tower-home/.cache/tower/tools/bin/verify_compiler --development-package "$PWD/build/native/tower" "$PWD/scaffolding/tests" "$PWD/build/distribution"
+./build.sh --old bash playground/scripts/build-bootstrap.sh --tools check_core
+./build.sh --old /tmp/tower-home/.cache/tower/tools/bin/check_core native "$PWD" /tmp/tower-home/.cache/tower/core "$PWD/bootstrap/linux-x64/tower"
+./build.sh --old /tmp/tower-home/.cache/tower/tools/bin/check_core wasi "$PWD" /tmp/tower-home/.cache/tower/host-wasi-tests "$PWD/bootstrap/linux-x64/tower" /tmp/tower-home/.cache/tower/wasi-sdk/wasi-sdk-34.0-x86_64-linux
 ```
 
 `check_core` is the Tower-owned configure/build/test entry point for the existing

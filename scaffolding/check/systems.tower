@@ -88,7 +88,7 @@ fn every_system(state: u8*, repo: u8*, lists: u8*, rows: function(void, Check*),
         forgotten(&check);
         here.used = check.used;
         var said: TextBuilder = default; defer said.dispose();
-        var listed = parity_check(&check, lists, {unfinished: true, ..default}, &said);
+        var listed = parity_check(&check, lists, default, &said);
         if check.faults.length != 0 || !listed { fine = false; }
         add_lines(report, *name, {data: check.faults.data, length: check.faults.length});
         if !listed { add_lines(report, *name, said.span()); }

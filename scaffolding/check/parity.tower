@@ -37,7 +37,6 @@ struct Parity {
 // The options of "do parity FOLDER".
 struct ParityOptions {
     all: bool;                  // --all: name every forgotten test, not only the first of each part
-    unfinished: bool;           // --unfinished: count forgotten tests, but accept them
 }
 var NamesOfPart: usize = 3;
 
@@ -152,8 +151,8 @@ fn parity_compare(parity: Parity*, check: Check*, old: ByteSpan, areas: ParityFi
     return parity.report.ok();
 }
 
-// A mistake in the lists always fails.
-fn parity_passes(parity: Parity*, options: ParityOptions): bool { return parity.problems == 0 && (parity.missing == 0 || options.unfinished); }
+// A forgotten test fails, and so does a mistake in the lists.
+fn parity_passes(parity: Parity*): bool { return parity.problems == 0 && parity.missing == 0; }
 
 // Reads the files in a folder and compares them with the table. The report then says what is
 // wrong, and the result is false if anything is.
@@ -185,7 +184,5 @@ fn parity_check(check: Check*, folder: u8*, options: ParityOptions, report: Text
         return false;
     }
     report.text(parity.report.span());
-    // The summary of the check repeats this line.
-    if options.unfinished && parity.missing != 0 { report.format("missing: {} tests of the old check have no step yet\n").value(parity.missing); }
-    return parity_passes(&parity, options);
+    return parity_passes(&parity);
 }

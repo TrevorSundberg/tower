@@ -569,7 +569,7 @@ a standalone native Windows/macOS/Linux release. `docker/Dockerfile` supplies th
 dependencies; use the explicit Linux container on other hosts:
 
 ```sh
-./build.sh bash playground/scripts/build-native.sh
+./build.sh --old bash playground/scripts/build-native.sh
 ```
 
 From Windows PowerShell with Docker Desktop, at the repository root:
@@ -746,7 +746,7 @@ for supported modes, sensitivity controls and coverage limits.
 
 Build children use CMake's `TOWER_COMPILER_JOBS` worker budget (default `1`),
 independently of outer `TOWER_BUILD_JOBS`/Ninja parallelism. For a two-worker
-single-object build, use `TOWER_BUILD_JOBS=1 ./build.sh bash
+single-object build, use `TOWER_BUILD_JOBS=1 ./build.sh --old bash
 playground/scripts/build-native.sh -DTOWER_COMPILER_JOBS=2`. Keep the product of
 outer processes and per-compiler workers within the host CPU/memory budget.
 The tools bridge passes its configured value to `build_tools` as the required

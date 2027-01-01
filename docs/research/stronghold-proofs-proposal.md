@@ -12910,7 +12910,7 @@ checks. Rebuild and run the entire recipe on the actual staged
 tree every time the base or tree changes.
 
 Reproduced with two disposable checkouts at the above commits and
-the [input comparison procedure](../../scaffolding/tools/qualification_inputs.tower)
+the input comparison procedure (`scaffolding/tools/qualification_inputs.tower` until 31 December 2026)
 compiled by the pinned Linux bootstrap with clang-19. The prior
 helper withheld all inputs. The new helper reproduced the complete
 candidate outside Git metadata and build outputs. All four edited
@@ -16856,7 +16856,7 @@ always the altered declaration. The mutations cover
 **Qualification inputs.** Editing a theorem list invalidated all
 compiler timestamps. All 41 invocations of `TowerLeanAudit.cmake`
 run the current file with `cmake -P`. The local
-[retention helper](../../scaffolding/tools/qualification_inputs.tower)
+retention helper (`scaffolding/tools/qualification_inputs.tower` until 31 December 2026)
 checks that file's name and mode, requires a clean prior tree and
 retains timestamps for byte-identical sources only. Both
 registration and build rules stay in the exact comparison.
@@ -24456,7 +24456,7 @@ commands, deadlines, outcomes, checksums and slowest checkpoints.
 
 **Decision.** A change solely to the test scheduler and journal
 from b47ac00b1 to eb00098f5 also discarded verified compiler inputs.
-The [helper](../../scaffolding/tools/qualification_inputs.tower)
+The helper (`scaffolding/tools/qualification_inputs.tower` until 31 December 2026)
 now accepts a content change to the existing regular
 `selected_test_count.tower` while checking names, modes, cleanliness,
 compiler, checker and build rules. Both

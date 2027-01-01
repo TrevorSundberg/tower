@@ -418,9 +418,8 @@ fn import_commits(data: TextBuilder*): void {
 
 fn our_commits(data: TextBuilder*): void {
     commit_as(data, "refs/heads/main", "base", null);
-    // The hooks wait in a folder of their own until the complete check can take over from the old ones.
-    var hooks: u8*[6] = {"check", "next/pre-commit", "next/pre-merge-commit", "next/pre-applypatch", "next/pre-push", "next/prepare-commit-msg"};
-    foreach (var hook in &hooks) { hook_file(data, hook, text_starts_with(hook, "next/") ? hook + 5 : hook); }
+    var hooks: u8*[6] = {"check", "pre-commit", "pre-merge-commit", "pre-applypatch", "pre-push", "prepare-commit-msg"};
+    foreach (var hook in &hooks) { hook_file(data, hook, hook); }
     var small: u8*[5] = {"pre-commit", "pre-merge-commit", "pre-applypatch", "pre-push", "prepare-commit-msg"};
     foreach (var hook in &small) { hook_file(data, join("template/hooks", hook), join("template/hooks", hook)); }
     has(data, "scaffolding/check/x", "x");
@@ -1025,6 +1024,7 @@ fn starts(): void {
     run_case("hooks", real_hooks);
     run_case("start", start);
     run_case("start elsewhere", start_elsewhere);
+    run_case("start on a Linux that lacks something", start_lacking);
 }
 // Git finds them in its own folder, wherever it runs.
 fn real_hooks(): void {
@@ -1121,6 +1121,38 @@ fn start_elsewhere(): void {
     surround("CDPATH=../elsewhere");
     fact(launch("--started"), "it should start");
     says("started");
+}
+// The first line says what somebody has to install.
+fn start_lacking(): void {
+    use_real_hooks();
+    file_remove(join(beside(), "check.exe"));
+    var tools = join(test.folder, "tools"); var compiler = join(test.clone, "bootstrap/linux-x64");
+    fact(directory_create(tools) == 0 && directory_create(compiler) == 0, "no folder");
+    script(tools, "uname", "echo Linux x86_64");
+    script(tools, "clang-19", "");
+    script(compiler, "tower", "exit 127");
+    var path: TextBuilder = default; defer path.dispose();
+    path.text("PATH=").text(tools).text(test.windows ? ";" : ":");
+    foreach (var text in &test.environment.texts) {
+        var value = text + text_length("PATH=");
+        if text_starts_with(text, "PATH=") { path.text(value); }
+    }
+    surround(path.span());
+    surround("OS");
+    lacks("echo glibc 2.31", "This needs glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. Here is glibc 2.31\n");
+    lacks("exit 1", "This needs glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. Here is another C library\n");
+    lacks("echo glibc 2.34", "This needs Clang 19 with its LLVM library: sudo apt-get install clang-19\n");
+}
+fn lacks(getconf: u8*, line: u8*): void {
+    script(join(test.folder, "tools"), "getconf", getconf);
+    fact(!launch("--started"), "it should not start");
+    if !text_starts_with(output(), line) { says(line); fail("something else comes first"); }
+    says("so nothing was checked");
+}
+fn script(folder: u8*, name: u8*, line: u8*): void {
+    var text: TextBuilder = default; defer text.dispose();
+    write_text(folder, name, text.text("#!/bin/sh\n").text(line).text("\n").span());
+    file_set_executable(join(folder, name));
 }
 fn started(count: usize): void {
     fact(launch("--started"), "it should start");

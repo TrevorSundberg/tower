@@ -501,15 +501,17 @@ fn say_first_check(place: Place*, whole: u8*): void {
     var check: Check = default; var computer: Computer = default; var parent: ByteBuffer = default;
     if !common_values(&check, place.state) || !bytes_assign_text(&parent, place.state, strlen(place.state)) || !path_parent(&parent) { return; }
     var run: FirstRun = {state: place.state, tools: value_of(&check, "tools"), ..default};
+    var costs = first_costs(check.system == CheckSystem.Windows);
     llvm(&check);
-    // LLVM is the first of them. The sizes are those of everything in downloads.tower.
-    if !directory_exists(value_of(&check, "llvm")) { run.download = check.system == CheckSystem.Windows ? "1.3 GB" : "0.6 GB"; }
+    run.have_tools = directory_exists(value_of(&check, "llvm"));       // It is the first of them
     run.others = directory_exists(plain_text(parent.data, "/common/results"));
-    disk_space(place.state, &run.free_bytes);
+    var free_bytes: u64 = 0;
+    disk_space(place.state, &free_bytes);
+    run.free = free_bytes / 1000000000;
     computer_look(&computer);
-    run.minutes = first_minutes(computer.threads, computer_pace(clock_now));
+    run.minutes = first_minutes(costs.minutes, computer.threads, computer_pace(clock_now));
     var out: TextBuilder = default; defer out.dispose();
-    first_lines(&run, &out);
+    first_lines(&run, &costs, &out);
     say_bytes(out.buffer.data, out.buffer.length);
 }
 fn run_check(place: Place*, clone: u8*, tree: ByteBuffer*, moved: function(bool, void*), context: void*): TreeVerdict {

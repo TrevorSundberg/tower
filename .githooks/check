@@ -17,7 +17,14 @@ program=$folder/check.exe new=$folder/new.$$
 
 compile() (
   case $system in
-  'Linux x86_64') set -- linux-x64/tower --cc "$(command -v clang-19 || command -v clang)" ;;
+  'Linux x86_64')
+    libc=$(getconf GNU_LIBC_VERSION 2>/dev/null) clang=$(command -v clang-19 || command -v clang)
+    [ "${libc#glibc 2.}" -ge 34 ] 2>/dev/null ||
+      { echo "This needs glibc 2.34 or later, as in Ubuntu 22.04, Debian 12 and RHEL 9. Here is ${libc:-another C library}"; exit 1; }
+    bootstrap/linux-x64/tower --version >/dev/null 2>&1
+    # The system ends a program with 127 when it can't find one of its libraries.
+    [ $? = 127 ] || [ -z "$clang" ] && { echo 'This needs Clang 19 with its LLVM library: sudo apt-get install clang-19'; exit 1; }
+    set -- linux-x64/tower --cc "$clang" ;;
   'Windows x86_64')
     llvm=$(cygpath -m "${TOWER_LLVM_ROOT:-$HOME/.cache/tower/llvm-19.1.1}")
     [ -d "$llvm" ] || powershell -NoProfile -ExecutionPolicy Bypass \

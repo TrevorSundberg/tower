@@ -43,7 +43,6 @@ Recipe set REDUCED, for hosts that emulate x64. Left out, 6 parts:
   deployment check: there is no site
 LEFT_OUT
   bash playground/scripts/check-core-lane.sh native-artifacts "${TOWER_BUILD_JOBS:-4}"
-  python3 tests/test-precommit-gate.py
   printf 'Recipe set REDUCED passed in %ds. The complete recipe has NOT run on this tree.\n' "$((SECONDS - started))"
   exit 0
 fi
@@ -177,9 +176,6 @@ install_playground_packages() {
 check_ide() {
   release_phase_boundary 'IDE reactor tests'
   TOWER_TEST_WASM="$core_state/ide.wasm" npm run test:ide --prefix playground -- "$core_state/ide.wasm"
-  # Hook fixtures have private Git repositories. Site packaging needs only the npm step here.
-  release_phase_boundary 'commit hook checks'
-  python3 tests/test-precommit-gate.py
   release_phase_boundary
 }
 prepare_reactors() {

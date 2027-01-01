@@ -6,18 +6,20 @@ import first_run;
 
 fn says(run: FirstRun, wanted: u8*): void {
     var out: TextBuilder = default; defer out.dispose();
-    first_lines(&run, &out);
+    var costs: FirstCosts = {minutes: 100, download: "1.3 GB"};
+    first_lines(&run, &costs, &out);
     assert(out.ok() && span_equal(out.span(), wanted), out.c_text());
 }
 
 test() {
-    says({state: "/check/a-1", free_bytes: 45999999999, tools: "/tools", download: "1.3 GB", others: false, minutes: 40},
-        "This is the first whole check of this clone. It can take 40 minutes on this computer, and longer if that is busy.\nFirst it downloads 1.3 GB into /tools, once for all clones.\nThe results go to /check/a-1, with 45 GB free.\nCtrl+C stops it at any time. What has passed by then still counts.\n");
-    says({state: "/check/b-1", free_bytes: 0, tools: "/tools", download: null, others: true, minutes: 40},
-        "This is the first whole check of this clone. Only steps that have not passed in another clone have to run.\nThe results go to /check/b-1, with 0 GB free.\nCtrl+C stops it at any time. What has passed by then still counts.\n");
+    says({state: "/check/a-1", free: 45, tools: "/tools", have_tools: false, others: false, minutes: 40},
+        "This is the first whole check of this clone. It can take 40 minutes on this computer, and longer if that is busy.\nNothing gets into main without one. After this, only steps run whose files have changed.\nFirst it downloads 1.3 GB into /tools, once for all clones.\nThe results go to /check/a-1. It takes about 6 GB, and 45 GB are free.\nCtrl+C stops it at any time. What has passed by then still counts. docs/ci/check.md says more.\n");
+    // What may be missing comes first.
+    says({state: "/check/b-1", free: 3, tools: "/tools", have_tools: true, others: true, minutes: 40},
+        "There may be too little room. This check takes about 4 GB, and 3 GB are free.\nThis is the first whole check of this clone. Only steps that have not passed in another clone have to run.\nNothing gets into main without one. After this, only steps run whose files have changed.\nThe results go to /check/b-1. It takes about 4 GB, and 3 GB are free.\nCtrl+C stops it at any time. What has passed by then still counts. docs/ci/check.md says more.\n");
 }
 // Half as many threads and half the speed each double it.
 test() {
-    var fast = first_minutes(20, 1.0) - 1;
-    assert(first_minutes(10, 1.0) - 1 == 2 * fast && first_minutes(20, 2.0) - 1 == 2 * fast && first_minutes(0, 1.0) == WholeMinutes + 1);
+    assert(first_minutes(100, 20, 1.0) == 6 && first_minutes(100, 10, 1.0) == 11 && first_minutes(100, 20, 2.0) == 11 && first_minutes(100, 0, 1.0) == 101);
+    assert(first_costs(true).minutes != 0 && first_costs(false).minutes != 0);
 }

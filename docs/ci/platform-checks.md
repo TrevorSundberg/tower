@@ -1,16 +1,41 @@
 # Tower platform checks
 
-## Landing with one command
+## How a commit gets into main
 
-`sh .githooks/check --land` brings the commits of a clone into `main`. It puts them on top of the newest `main`, runs the
-[complete check](check.md) on each of them, pushes, and starts again if somebody was faster. A result counts until
-something that its test reads changes, so after a change on `main` only the tests that it affects run again. The
-program is compiled with the checked-in compiler when it is missing or older than its sources. It runs on Windows x64
-and Linux x64.
+The [check program](../../scaffolding/check/check.tower) checks a commit on the computer that makes it.
+Let Git start it, once in each clone, in its top folder. The first part removes the setting that older clones have, and
+does nothing in others:
 
-It merges in memory. Files, index and branch stay as they are until the commits are on `main`, so until then it may be
-stopped at any time, and you can go on with the next commit. When you change one that it is checking, it stops. When
-`main` has changed the same lines, it names them and stops.
+```sh
+git config --unset core.hooksPath; git init --template=.githooks/template
+```
+
+This puts small files into the clone's Git folder that start the hooks in `.githooks`. Git finds them there from every
+folder and with every commit checked out. With the old setting it finds none inside of `.git`, with `--git-dir` from
+another folder, and while a commit from before the hooks is checked out, and then pushes without a word. A hook of your
+own stays, so start `.githooks/NAME` from it.
+
+The first start compiles it with the checked-in compiler, and so does the first one after its sources change.
+
+| Command | What has to pass |
+| --- | --- |
+| `git commit`, also for a merge, in a rebase and with `git am` | The files that Git is about to commit, together with what is new on `main`. If `main` moves during the check, it goes on with the newer one. After the third time it stays with that one and the commit is made. If `main` has moved again by then, the push is refused, and `--land` checks the rest. |
+| `git push` | Every commit that `main` does not have yet, each by itself, also for another branch or a tag. Deleting `main` or dropping commits from it is refused. |
+| `sh .githooks/check --land` | Every commit of the clone. It puts them on top of `main`, checks and pushes them, and starts again if somebody was faster. |
+
+A result counts until something that its test reads changes. A push right after a commit therefore takes
+seconds, and after a change on `main` only the tests that it affects run again.
+
+A commit that only passes together with the next one can't land. `git reset --soft COMMIT^` and `git commit` make one
+commit of it and of all that come after it. That also saves time when several of them change the compiler, because then
+nearly everything runs again for each.
+
+Only the first check on a computer runs every step. Before it begins, it says how long that takes, how much room it needs, what
+it downloads and where the results go. You can stop it with Ctrl+C and go on later.
+
+`--land` merges in memory. Files, index and branch stay as they are until the commits are on `main`, so until then it
+may be stopped at any time, and you can go on with the next commit. When you change one that it is checking, it stops.
+When `main` has changed the same lines, it names them and stops.
 
 At the end it brings the checkout to `main`, too. What is not committed stays. When something is staged, a merge is not
 finished, or an edited or ignored file is in the way, the whole checkout stays as it is, and the next landing brings it
@@ -31,89 +56,29 @@ through, for example that of GitHub's own tool:
 git -c credential.helper= -c credential.helper='!gh auth git-credential' land
 ```
 
-[Some rules](../../scaffolding/check/landing_rules.tower) keep clones small. A new or changed file may have 1 MiB, a
-Markdown file that was larger already 24 MiB, and all files together 180 MiB. Archives, packages and compiled files
-belong into a release. Every system has to be able to check `main` out. So links are refused, because Git makes text
-files of them on Windows, and so are names that Windows can't have and names that differ only in upper and lower case.
-A hook has to be executable. `todo.txt` only changes in the owner's clone, which has `git config tower.owner true`.
+[Some rules](../../scaffolding/check/landing_rules.tower) keep clones small and hold for every commit. A new or changed
+file may have 1 MiB, a Markdown file that was larger already 24 MiB, and all files together 180 MiB. Archives, packages
+and compiled files belong into a release. Every system has to be able to check `main` out. So links are refused, because
+Git makes text files of them on Windows, and so are names that Windows can't have and names that differ only in upper
+and lower case. A hook has to be executable. `todo.txt` only changes in the owner's clone, which has
+`git config tower.owner true`.
 
 In a fork, give the project's remote the name `kinmen`. Its `main` counts then, and what it has already is not checked
 again when you push to your fork.
 
-The last line names the system that it was checked on. The check program does not have every test of the recipe
-below yet, and Jenkins runs that recipe after the push. The tracked hooks stay as they are until it has them all. Where
-they are on, `--land` also has to pass them.
-
 ## What each computer runs
 
-| Computer | Complete recipe (`internal.sh`) | Its own checks (`bash check.sh`) |
-| --- | --- | --- |
-| Linux x64, with or without a graphics card | directly or in Docker | The complete recipe is its own check |
-| Windows x64 | in Docker | Build the native compiler from `bootstrap/windows-x64`, run the platform programs and Vulkan tests, check the JavaScript bridge and program pages, and run the full browser set |
-| macOS x64 and arm64 | on a Linux x64 Docker executor | Editor grammar, the full browser set and the Mach-O images linked on Linux |
-| Linux arm64 | on a Linux x64 Docker executor | Editor grammar, the full browser set and the arm64 ELF images linked on x64 |
+Every computer runs the [complete check](check.md) itself. That needs a compiler in `bootstrap/` for the computer, so
+for now it is Windows x64 and Linux x64. The one for Linux loads LLVM's library, which comes with
+`sudo apt-get install clang-19`. A check covers the system that it runs on, and the last line of a landing names it.
+A [workflow](../native-download.md#tests-on-githubs-computers) starts it on GitHub's computers for the other systems.
+`scaffolding/check/parity` says which step replaces which test of the old recipe.
 
-Switch the hooks on once per clone, in its top folder. The first part removes the setting that older clones have, and
-does nothing in others:
+`bash build.sh` starts the same check in Docker, also on Windows and macOS. What it finds out stays: on Windows in the
+volume `tower_cache`, elsewhere in `~/.cache/tower-docker`.
 
-```sh
-git config --unset core.hooksPath; git init --template=.githooks/template
-```
-
-This puts small files into the clone's Git folder that start the hooks in `.githooks`. Git finds them there from every
-folder and with every commit checked out. With the old setting it finds none inside of `.git`, with `--git-dir` from
-another folder, and while a commit from before the hooks is checked out, and then pushes without a word. A hook of your
-own stays, so start `.githooks/NAME` from it.
-
-The tracked pre-commit and pre-push hooks require the complete recipe on
-the exact tree and base. A valid signed Jenkins presubmit for that tree
-can supply this evidence. Without Docker, a host that cannot run the
-complete recipe needs Python 3 and that receipt. On arm64 use a Docker
-context connected to an x64 executor for the sanitizer lanes. A reduced
-run is useful for development and never qualifies a commit.
-
-The hook runs the independent host checks alongside the recipe. It then
-uses the site and test assets from the matching recipe for the remaining
-host checks. The local Linux recipe, including Docker on Windows, has a
-progress monitor. Five minutes of silence stops the process group. During
-the core build a passing CTest must appear within 595 seconds and at
-least that often until all the core lanes finish. The entire run must
-show a passing CTest or Playwright case, a successful core join or a
-completed release phase at least every 15 minutes. Printing unrelated lines cannot extend these
-progress windows. A busy loop also faces absolute limits of 40 minutes
-for the core and 60 minutes for the whole local recipe. The original
-test timeouts, the 20-minute Jenkins deadline and the separate 15 minutes
-for direct host checks still apply. The local monitor never supplies a
-passing result for a failed command or an incomplete core run.
-
-With
-`git config --local tower.reuseLocalQualification true` the push can
-reuse checks from the same tree, main, computer and hook. Run
-`bash .githooks/pre-commit` to check the staged tree without committing.
-A local `bash check.sh` without a site reports which integration checks
-had no matching artifacts. Only the complete recipe supplies the Linux
-sanitizer, ELF, bootstrap, reactor, opcode and release packaging evidence.
-Real macOS and arm64 hosts still need verification.
-
-One part of the recipe needs more than Docker allows by default: the lane
-`playground/scripts/check-core-lane.sh thread`. Where the kernel uses 32
-random bits for addresses (`/proc/sys/vm/mmap_rnd_bits`, as in Docker
-Desktop), LLVM's checker for threads starts its process again without them.
-Docker's own seccomp profile refuses that call, and the lane ends with
-`CHECK failed: tsan_platform_linux.cpp ... personality`. For this one
-container, take Docker's
-[default profile](https://github.com/moby/profiles/blob/main/seccomp/default.json),
-add the rule below to its `syscalls`, and start with
-`docker run --security-opt seccomp=FILE`:
-
-```json
-{"names": ["personality"], "action": "SCMP_ACT_ALLOW", "args": [{"index": 0, "value": 262144, "op": "SCMP_CMP_EQ"}]}
-```
-
-The new check doesn't need this.
-
-When Docker is unavailable on Windows, the hook uses the Python launcher
-or Python on PATH to check the Jenkins receipt before the host checks.
+Jenkins still runs the [old recipe](#the-old-recipe) for each commit on `main`. One of its builds may take 20 minutes,
+and the complete check needs longer than that when it begins with nothing. When it fits, Jenkins changes over, too.
 
 ## What a system leaves out
 
@@ -129,47 +94,37 @@ The [complete check](check.md) tests what Tower has on the system that it runs o
 Programs for Direct3D 12 run only on Windows, and those for macOS only on a Mac. Every other system compiles and links
 them.
 
-## Windows and software graphics
+## WASI Preview 1 file commands
 
-Run from Git Bash with Node 22 or later. By default the native build uses
-Visual Studio 2022 Build Tools and a Windows SDK. The first run installs
-the pinned LLVM and Playwright Chromium shell. `TOWER_LLVM_ROOT` selects
-a local LLVM installation.
+The driver tests link `scaffolding/tests/platform/wasi_files.tower` with
+the bundled linker. To exercise the filesystem, use a WASI host with
+`fd_readdir`, `fd_pwrite`, `fd_sync` and clock subscriptions. From a fresh
+working directory, set `ROOT` to this checkout and use the current compiler.
 
-Without Visual Studio or the SDK, download the
-[LLVM-MinGW x64 UCRT archive](https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-x86_64.zip)
-to the Downloads folder. Run these commands from the repository root
-in PowerShell with a new destination directory.
-
-```powershell
-$env:TOWER_LLVM_ROOT = "$HOME\.cache\tower\llvm-19.1.1-ucrt"
-.\playground\scripts\install_windows_llvm.ps1 $env:TOWER_LLVM_ROOT -UcrtArchive "$HOME\Downloads\llvm-mingw-20261215-ucrt-x86_64.zip"
-git hook run pre-commit
+```sh
+tower "$ROOT/scaffolding/tests/platform/wasi_files.tower" --target wasm32-wasip1 -o files.wasm
+wasmtime run files.wasm
+mkdir outer inner
+wasmtime run --dir outer::/data --dir inner::/data/nested files.wasm "two words"
 ```
 
-Keep the same `TOWER_LLVM_ROOT` for the commit and push. The installer
-checks the archive SHA-256 before extracting only the x64 startup,
-builtins and import libraries into `lib/llvm-mingw`. The Windows build
-still uses LLVM 19.1.1, the pinned predecessor, the
-`x86_64-pc-windows-msvc` target and Tower's kernel32 imports. Both
-configurations run the same native, Vulkan and browser checks.
+Both invocations print `PASS WASI files`. The first expects no mounted
+directory. The second checks overlapping guest paths, argument handling,
+sequential and positioned transfers, an atomic replacement, a sorted tree
+and a directory listing that spans more than one buffer.
+It removes its files before exiting. The preview 1 host decides which
+directory names and symlinks it will resolve. Windows Node WASI can report
+`ENOSYS` for `fd_readdir`, which the library maps to `FileError.Unavailable`.
 
-`TOWER_DOCKER_VOLUME` selects the cache volume (default `tower-precommit`).
-The checks prefer installed Chrome when available.
+For an uninstalled build add `--foundation "$ROOT/scaffolding/foundation.tower"`.
+For command source see [library.wasi](../../scaffolding/library/wasi.tower).
+It works without a provider catalog, a C runtime, or an import rewriting step.
 
-The Windows Vulkan launcher verifies the pinned loader and SwiftShader
-files. It reports the adapter used for each program and exercises software
-rendering even on machines with hardware. Drawing and sprite tests use the
-same six validated SPIR-V files that the Linux recipe runs on SwiftShader.
-Running `check.sh` directly without those outputs needs SPIRV-Tools on PATH
-to build them. The browser tests probe WebGPU and select SwiftShader when
-needed. Losing the selected device or failing a comparison is an error.
+# The old recipe
 
-For a standalone software run set `TOWER_VULKAN=software` and
-`TOWER_BROWSER_ADAPTER=software`. For hardware-only diagnostics set
-`TOWER_REQUIRE_GPU=1`. The commit hook clears caller overrides and tests
-its own selection. The [browser sets](../../playground/tests/browser/sets.json)
-remain available for focused local work.
+Jenkins starts it with `bash internal.sh`, on Linux x64. `bash build.sh --old` runs it in Docker. Nothing else needs it,
+so don't add steps to it. A commit can break it although the complete check has passed, and then the build in Jenkins
+fails. The rest of this page is about it, and about the workflows that use its packages.
 
 ## Producers and native execution
 
@@ -181,8 +136,8 @@ workflow continues to consume the successful Jenkins site archive.
 | --- | --- | --- |
 | Decimal parser and formatter, TextMate grammar | `internal.sh` invokes `check-language-ci.sh`, including all eight CTest registrations and the Node 22 editor tests | Linux x64 |
 | Atlas receiver | [receiver.tower](../../scaffolding/examples/shader_compute/atlas_mip/receiver.tower) computes the expected images on the processor and compares four fenced readbacks with them. | `devices/atlas` of the [new check](check.md#graphics-sound-and-windows) runs it on SwiftShader and on every graphics card. Jenkins runs it on Linux x64 with SwiftShader. |
-| Platform modules: program start, files, child processes, file requests, window, input and sound | CTest `tower-platform-*` in the native lane, with the backends that need no display and no sound device. See the [platform modules](../platform-modules.md#checks). | Linux x64. `check.sh` runs the same ones on Windows x64, and with `tests/platform/desktop_programs.tower` those of its own window, sound and clipboard. `check.sh` runs GPU device, screen, drawing and sprite conformance on Windows. The Linux recipe also runs drawing and sprites offscreen with SwiftShader. The steps `devices/` of the [new check](check.md#graphics-sound-and-windows) run all of this on every system. |
-| Programs as web pages | `internal.sh` builds the conformance programs with [build_pages.tower](../../scaffolding/tests/pages/build_pages.tower). The browser suite runs them in `program-pages.spec.mjs`. The steps `pages/` of the [new check](check.md#graphics-sound-and-windows) build and run them on every system | Linux x64, Chromium with a hardware or software WebGPU adapter (the run prints which) and no sound device. `check.sh` runs them on Windows |
+| Platform modules: program start, files, child processes, file requests, window, input and sound | CTest `tower-platform-*` in the native lane, with the backends that need no display and no sound device. See the [platform modules](../platform-modules.md#checks). | Linux x64. The recipe also runs drawing and sprites offscreen with SwiftShader. The steps `devices/` of the [new check](check.md#graphics-sound-and-windows) run all of this on every system. |
+| Programs as web pages | `internal.sh` builds the conformance programs with [build_pages.tower](../../scaffolding/tests/pages/build_pages.tower). The browser suite runs them in `program-pages.spec.mjs`. The steps `pages/` of the [new check](check.md#graphics-sound-and-windows) build and run them on every system | Linux x64, Chromium with a hardware or software WebGPU adapter (the run prints which) and no sound device |
 | Hosted ELF | `check-hosted-elf.sh` links the Tower and LLD images for both CPUs | Four x64 runs in Jenkins. The four AArch64 runs require a native arm64 Linux executor with the matching archive. |
 | Mach-O and CLI PE, raw and optimized | `check-linux-linkers.sh` uses the already built compiler | Windows CLI exception. Native signing and execution on both Mac architectures are pending. |
 | Published cross linker, standalone and library | The same Jenkins stage runs `check-published-linker.sh` using the pinned `f7545d65` resources | Windows execution exception. Native signing and execution on both Mac architectures are pending. |
@@ -309,32 +264,6 @@ producer's `sha256`. The runner's read-only repository token fetches that
 specific asset. The receiver checks ancestry, archive name, digest, embedded
 source revision and member manifest before using the matching checkout's
 test scripts. These handoffs are separate from the Pages archive.
-
-## WASI Preview 1 file commands
-
-The driver tests link `scaffolding/tests/platform/wasi_files.tower` with
-the bundled linker. To exercise the filesystem, use a WASI host with
-`fd_readdir`, `fd_pwrite`, `fd_sync` and clock subscriptions. From a fresh
-working directory, set `ROOT` to this checkout and use the current compiler.
-
-```sh
-tower "$ROOT/scaffolding/tests/platform/wasi_files.tower" --target wasm32-wasip1 -o files.wasm
-wasmtime run files.wasm
-mkdir outer inner
-wasmtime run --dir outer::/data --dir inner::/data/nested files.wasm "two words"
-```
-
-Both invocations print `PASS WASI files`. The first expects no mounted
-directory. The second checks overlapping guest paths, argument handling,
-sequential and positioned transfers, an atomic replacement, a sorted tree
-and a directory listing that spans more than one buffer.
-It removes its files before exiting. The preview 1 host decides which
-directory names and symlinks it will resolve. Windows Node WASI can report
-`ENOSYS` for `fd_readdir`, which the library maps to `FileError.Unavailable`.
-
-For an uninstalled build add `--foundation "$ROOT/scaffolding/foundation.tower"`.
-For command source see [library.wasi](../../scaffolding/library/wasi.tower).
-It works without a provider catalog, a C runtime, or an import rewriting step.
 
 ## Apple and arm64 Linux executors
 

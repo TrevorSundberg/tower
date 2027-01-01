@@ -1,6 +1,3 @@
 #!/bin/sh
-# The merge rebase sequencer can create a commit without invoking pre-commit.
-set -eu
-if test -d "$(git rev-parse --git-path rebase-merge)"; then
-    exec git hook run pre-commit
-fi
+# A rebase that merges starts no other hook.
+[ ! -d "${GIT_DIR:-.git}/rebase-merge" ] || exec sh .githooks/check --commit

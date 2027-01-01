@@ -33,47 +33,47 @@ Do NOT modify todo.txt.
   and repeat the checks. Resolve failures before publishing. Verify the
   remote `main` contains the commit before reporting completion.
 - Work directly on `main`. Start with `git pull --rebase` and preserve
-  unpublished work. Before **every commit**, including documentation, fetch
-  the target and reconcile concurrent changes in your own checkout. Stage the
-  intended files. Record the upstream commit and the tree from `git write-tree`.
+  unpublished work. Stage the intended files. `sh .githooks/check --land`
+  brings your commits into `main`. It puts them on top of the newest `main`,
+  runs the complete check on each of them, pushes, and starts again if somebody
+  was faster. Its last line begins with "Landed", or it says why not. If `main`
+  has changed the same lines, resolve that with `git pull --rebase`.
 - Every commit must pass the complete check on that exact tree, in a clean
-  workspace containing the staged content, including new files. Retain the
-  tree ID, toolchain, settings, commands, logs and results. A failed or
-  interrupted stage leaves the change uncommitted until it passes.
+  workspace containing the staged content, including new files. A failed or
+  interrupted stage leaves the change uncommitted until it passes. The hooks
+  see to all that. Never get around them with `--no-verify`, and never force
+  a push.
 - The complete check has to run natively on every computer: Windows, Linux
   and macOS, x64 and arm64, fast or slow, with or without a GPU. It never
   requires Docker, WSL, another computer or a Jenkins receipt. **"It needs
   Linux" is a fault in the check and never an answer.** Fix the test or its
   harness, and never skip or weaken it.
-- That native check is being built in `scaffolding/check`. The
-  [journal](docs/journal/2026-12-31.md) has its state. Until it is complete:
-  - Where the tracked hook passes (Linux x64, or Docker), keep it on. It runs
-    the recipe below.
-  - Where it can't pass, a commit may land without it once every check that
-    runs on that computer has passed on the exact tree. On Windows start
-    `bash check.sh`. Jenkins then checks the pushed commit. If Jenkins fails,
-    repair `main` before anything else.
+- That check is one Tower program, [scaffolding/check](docs/ci/check.md).
+  `sh .githooks/check` runs it on your files, and `sh .githooks/check NAME`
+  only the steps whose names begin so. `bash build.sh` runs it for Linux x64
+  in Docker. What has passed counts in every clone on that computer, and it gets
+  its tools by itself. On Linux it needs glibc 2.34 and `apt-get install clang-19`.
+  The first check on a computer takes 5 to 8 hours of processor time, divided
+  by its threads, and 6 GB of room. Start that one in the background. It can be
+  stopped at any time and goes on where it was. If Jenkins fails, repair `main`
+  before anything else.
 - A test's result counts until something it reads changes: its files, its
   command or its compiler. When `main` moves during a check, merge the new
   commits and repeat the tests they affect. Every test must have passed with
-  exactly the files that land. The old hook doesn't know this yet and starts over.
+  exactly the files that land.
 - Time limits only stop tests that hang, and they follow the speed of the
   computer. A slow computer takes longer and never fails for it. Jenkins keeps
   its limit of 20 minutes for the complete build.
-- Enable the tracked hooks before the first commit. In a clone with no custom
-  hooks, use `git config --local core.hooksPath .githooks`. With other
-  existing hooks, chain each corresponding tracked hook and propagate a
-  failure from either.
+- Enable the tracked hooks before the first commit, with
+  `git config --unset core.hooksPath; git init --template=.githooks/template`
+  in the top folder of the clone. The first part removes the setting that older
+  clones have. With other existing hooks, chain each corresponding tracked hook
+  and propagate a failure from either.
   The pre-commit hook reads Git's effective index for partial commits.
   The merge and apply hooks cover automatic commits, and
   `prepare-commit-msg` covers replay by the merge rebase sequencer.
-- Until the native check replaces it, the tracked hook runs the recipe on Linux
-  x64, and elsewhere in Docker followed by the computer's own checks. [What each
-  computer runs](docs/ci/platform-checks.md#what-each-computer-runs) lists both.
-  It also accepts Jenkins' signed success receipt from the common Git
-  directory under `tower-presubmit/<base>/<tree>.json` with its adjacent
-  `.sig` file. The pre-push hook rechecks the destination main and every
-  outgoing commit tree.
+- Only the owner changes `todo.txt`. The hooks refuse it, except in a clone with
+  `git config tower.owner true`. That is for the owner's own clone.
 - Target 10 minutes for the complete Jenkins build and keep the maximum at
   20 minutes, from executor start through required artifact packaging and
   verification. Record queue wait separately.
@@ -83,12 +83,6 @@ Do NOT modify todo.txt.
   end-to-end test. Preserve coverage of distinct failure modes, platforms and
   critical user behavior. Record what each removed test covered and verify
   that the retained check catches the regression.
-- Immediately before committing, verify that the candidate still matches
-  the passing tree. Before pushing, fetch again and verify that
-  `git rev-parse 'HEAD^{tree}'` matches the passing tree and that upstream
-  still points to the tested base. If either changed, reconcile and repeat
-  what the change affects. With both identifiers verified, use a normal
-  fast-forward `git push` to `main`.
 - Jenkins verifies the pushed revision and publishes only its successful
   matching site archive. Check the published revision and archive SHA-256
   against the [live receipt](https://tower-lang.org/kinmen-build.json).
@@ -142,13 +136,14 @@ Do NOT modify todo.txt.
 
 ## Tower Jenkins recipe
 
-This is the old form of the complete check, which runs only on Linux x64 or in
-Docker. `scaffolding/check` replaces it one part at a time. Don't add new Linux-only
-steps to it.
+Jenkins still runs this old form of the complete check, because the new one
+takes longer than 20 minutes when it begins with nothing. It runs only on Linux
+x64 or in Docker. A commit can break it although the complete check has passed.
+Don't add new steps to it.
 
 Run `bash ./internal.sh` from the repository root on Linux x64 with the
 Jenkins job's environment. The repository's Docker entry point is
-`bash ./build.sh` on a compatible machine. It builds the Linux amd64
+`bash ./build.sh --old` on a compatible machine. It builds the Linux amd64
 image, mounts the checkout, and invokes the same full script. Match the job's
 `TOWER_BUILD_JOBS` and browser configuration. For example, build 386 granted
 14 build jobs (5 native, 5 address sanitizer, 4 thread sanitizer) and ran
@@ -182,8 +177,6 @@ Jenkins API path. Use `/job/tower/NUMBER/api/json` for the selected
 revision, result and duration, and `/job/tower/NUMBER/consoleText` for the
 original output and stage timing. After success the archived site is under
 `/job/tower/NUMBER/artifact/`. A normal main build checks the published commit.
-For precommit validation, identify the actual candidate tree separately
-from any base commit recorded by a packaging script.
 
 ## Tower implementation and bootstrapping
 
@@ -225,7 +218,7 @@ from any base commit recorded by a packaging script.
   [bootstrap resources](bootstrap/README.md).
 - When the release recipe reuses verified runtime assets for a documentation
   change, retain their original build-source identity and publication receipts.
-  Run the full recipe on the documentation tree before committing.
+  Run the complete check on the documentation tree before committing.
 
 ## Own compiler toolchain
 
@@ -613,7 +606,7 @@ Read the relevant contracts before changing syntax or migrating callers:
 - Compile the smallest changed unit first. Run `tower-lr-work-tests RESOURCE_ROOT`
   with `type-smoke` for type/query changes, `control-smoke` for lexical control,
   or `query-smoke` for scheduler/staging continuations. Use these checks during
-  development. Run the full Jenkins recipe on each final candidate tree.
+  development. Run the complete check on each final candidate tree.
 - At final validation of code changes, run applicable supported memory/undefined-
   behavior and race/thread sanitization passes plus targeted concurrency stress.
   Fix findings; report unsupported instrumentation and remaining coverage gaps

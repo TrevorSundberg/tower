@@ -2,16 +2,15 @@
 # hash-pinned packages in bootstrap\windows-x64\llvm.json: no installer, no
 # administrator rights. Every archive and every extracted file is checked.
 #
-#   powershell -NoProfile -ExecutionPolicy Bypass -File playground\scripts\install_windows_llvm.ps1 NEW_DIRECTORY [-Cache DIRECTORY] [-UcrtArchive ZIP]
+#   powershell -NoProfile -ExecutionPolicy Bypass -File playground\scripts\install_windows_llvm.ps1 NEW_DIRECTORY [-Cache DIRECTORY]
 #
 # The result has bin\ (LLVM-C.dll for tower.exe, clang.exe for native Windows
 # programs, lld-link.exe and wasm-ld.exe, and their DLLs), lib\LLVM-C.lib and
-# include\llvm\Config. Put bin on PATH or beside tower.exe; pass the directory
-# as TOWER_LLVM_ROOT to build_windows_x64.ps1. -Cache keeps verified archives.
+# include\llvm\Config. Put bin on PATH or beside tower.exe. .githooks/check
+# installs it into ~/.cache/tower. -Cache keeps verified archives.
 param(
     [Parameter(Mandatory = $true, Position = 0)][string]$Destination,
-    [string]$Cache,
-    [string]$UcrtArchive
+    [string]$Cache
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -35,23 +34,6 @@ $stage = Join-Path $parent ('.llvm-install.' + [Guid]::NewGuid().ToString('N').S
 $tree = Join-Path $stage 'tree'
 New-Item -ItemType Directory -Path $tree | Out-Null
 try {
-    if ($UcrtArchive) {
-        # The optional LLVM-MinGW UCRT archive supplies only x64 link inputs.
-        # Keep the pinned LLVM 19 tools and their DLLs for both builds.
-        if ((Hash $UcrtArchive) -ne '3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797') {
-            Fail 'Expected llvm-mingw-20261215-ucrt-x86_64.zip. See docs/ci/platform-checks.md.'
-        }
-        $prefix = 'llvm-mingw-20261215-ucrt-x86_64'
-        $libs = Join-Path $tree 'lib\llvm-mingw'
-        New-Item -ItemType Directory -Path $libs -Force | Out-Null
-        $members = 'crt2.o','libmingw32.a','libmingwex.a','libucrt.a','libntdllcrt.a',
-            'libuser32.a','libgdi32.a','libole32.a','libshell32.a','libdwmapi.a' |
-            ForEach-Object { "$prefix/x86_64-w64-mingw32/lib/$_" }
-        & $tar -xf $UcrtArchive -C $libs --strip-components 3 @members
-        if ($LASTEXITCODE) { Fail 'Cannot extract the x64 UCRT inputs' }
-        & $tar -xf $UcrtArchive -C $libs --strip-components 6 "$prefix/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a"
-        if ($LASTEXITCODE) { Fail 'Cannot extract the x64 compiler builtins' }
-    }
     foreach ($package in $manifest.packages) {
         $name = Split-Path -Leaf ([Uri]$package.url).AbsolutePath
         $archive = Join-Path $stage $name

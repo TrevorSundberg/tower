@@ -22,7 +22,7 @@ import values;
 //
 // A row can start it too, as {table}:
 //
-//     {table} do parity FOLDER [--all] [--unfinished]
+//     {table} do parity FOLDER [--all]
 //
 // Does every test of the old check have a step in this table? parity.tower explains that.
 //
@@ -67,7 +67,6 @@ fn compare_with_old_check(words: vector(u8*)*): i32 {
     var report: TextBuilder = default; defer report.dispose();
     for (var i: usize = 3 .. words.length) {
         if words.data[i] == "--all" { options.all = true; }
-        else if words.data[i] == "--unfinished" { options.unfinished = true; }
         else { return table_usage(); }
     }
     if !fill_table(&check, "") { return 2; }
@@ -141,7 +140,7 @@ fn compare_without_cards(): i32 {
     return 0;
 }
 fn table_usage(): i32 {
-    program_print("Usage: table STATE [--no-cards], table do parity FOLDER [--all] [--unfinished], table do tested STATE INPUT..., table do tested-lists LISTS SOURCES INPUT..., table do systems STATE FILES FOLDER, table do odd-folders FILES, table do left-out, or table do no-cards");
+    program_print("Usage: table STATE [--no-cards], table do parity FOLDER [--all], table do tested STATE INPUT..., table do tested-lists LISTS SOURCES INPUT..., table do systems STATE FILES FOLDER, table do odd-folders FILES, table do left-out, or table do no-cards");
     return 2;
 }
 fn table_main(): i32 {
