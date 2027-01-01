@@ -94,8 +94,8 @@ LLVM writes the carried values as `phi` instructions, which say "this value depe
 1. A row has at most one value.
 2. A value is used behind the row that makes it, in the same `{ }` or in one inside of it. Whatever is needed after a `}` goes out through its `end` row.
 3. The parameters of a function are rows 1 to n. Those of a loop or a label stand directly behind its row.
-4. If a loop, `if`, `switch`, block or call has one result, its `end` or `call` row is that value. If it has several, `result` rows follow directly, and the row itself has no value.
-5. `leave`, `next`, `jump`, `return` and `trap` never go on with the next row. Behind them comes an `end`, `else`, `case` or `label`, or nothing. The same holds behind an `end` that no path reaches, such as that of a loop that is never left.
+4. If a loop, `if`, `switch`, block or call has one result, its `end` or `call` row is that value. If it has several, `result` rows follow directly, and the row itself has no value. The same holds for an operation of shaders that gives a color.
+5. `leave`, `next`, `jump`, `return`, `trap` and `discard` never go on with the next row. Behind them comes an `end`, `else`, `case` or `label`, or nothing. The same holds behind an `end` that no path reaches, such as that of a loop that is never left.
 6. Nothing runs into the end of a loop, of a function or of a part that has results, or into a label with parameters. A round of a loop ends with `next`, results leave with `leave`, and `jump` hands a label its values. So the last row of a function is one from rule 5.
 7. Where two operands may change places, the smaller number stands first. So a constant stands on the right, and equal work gives equal rows. Sums and products of floats are not among them: from two NaNs, a processor returns the bits of one.
 8. A struct or an array is never a value. `copy` moves it. `load` and `store` move single values.
@@ -184,10 +184,40 @@ What a pass wants to know besides, such as how often a value is used or which ro
 | `jump` | `jump(...)` | Goes to the label at `c` with the values in the list. |  |
 | `return` | `return ...` | Ends the call. The values in the list are the results of the function. |  |
 | `trap` | `trap(a, b)` | Ends the program with the text at `a`. `b` is the place in the source. | reads, traps |
+| `min` | `min(a, b)` | The smaller number. A number is taken before a NaN, and -0 before 0. |  |
+| `max` | `max(a, b)` | The larger number. A number is taken before a NaN, and 0 before -0. |  |
+| `abs` | `abs(a)` | The number without its sign. |  |
+| `sqrt` | `sqrt(a)` | The square root. |  |
+| `floor` | `floor(a)` | The next whole number downwards. |  |
+| `ceil` | `ceil(a)` | The next whole number upwards. |  |
+| `trunc` | `trunc(a)` | The number without its fraction. |  |
+| `nearest` | `nearest(a)` | The nearest whole number. A half goes to the even one. |  |
+| `inverse_sqrt` | `inverse_sqrt(a)` | 1 divided by the square root. |  |
+| `sin` | `sin(a)` | The sine of an angle in radians. |  |
+| `cos` | `cos(a)` | The cosine of an angle in radians. |  |
+| `tan` | `tan(a)` | The tangent of an angle in radians. |  |
+| `asin` | `asin(a)` | The angle with this sine, in radians. |  |
+| `acos` | `acos(a)` | The angle with this cosine, in radians. |  |
+| `atan` | `atan(a)` | The angle with this tangent, in radians. |  |
+| `atan2` | `atan2(a, b)` | The angle of the point with the height `a` and the width `b`, in radians. |  |
+| `exp` | `exp(a)` | e to the power of `a`. |  |
+| `exp2` | `exp2(a)` | 2 to the power of `a`. |  |
+| `log` | `log(a)` | The natural logarithm. |  |
+| `log2` | `log2(a)` | The logarithm to the base 2. |  |
+| `pow` | `pow(a, b)` | `a` to the power of `b`. |  |
+| `length` | `length(a)` | How many words the buffer at `a` has. |  |
+| `sample` | `sample(a, ...)` | The color of the texture `a`. The list holds a sampler and two coordinates from 0 to 1. The level follows from how the coordinates change between neighboring pixels. Four result rows follow. | reads, together |
+| `sample_level` | `sample_level(a, ...)` | The color of the texture `a`. The list holds a sampler, two coordinates from 0 to 1 and the level. Four result rows follow. | reads |
+| `load_texel` | `load_texel(a, ...)` | The color of one texel of the texture `a`. The list holds its column, its row and the level. Four result rows follow. | reads |
+| `store_texel` | `store_texel(a, ...)` | Writes one texel of the image `a`. The list holds its column, its row and the four parts of the color. | writes |
+| `texture_size` | `texture_size(a, b, c)` | How many texels the level `b` of the texture `a` has: its width if `c` is 0, its height if `c` is 1. |  |
+| `image_size` | `image_size(a, b)` | How many texels the image `a` has: its width if `b` is 0, its height if `b` is 1. |  |
+| `discard` | `discard()` | Ends the work on this pixel without a color. | seen outside |
+| `barrier` | `barrier()` | Waits until all invocations of the workgroup are here. Each then sees what the others wrote into the memory that they share. | reads, writes, seen outside, together |
 
-"Seen outside" means that somebody else can notice the work of the row, so it keeps its place in the order. Codes from 4096 on belong to one processor or output.
+"Seen outside" means that somebody else can notice the work of the row, so it keeps its place in the order. "Together" means that all invocations of a group have to reach the row under the same conditions, so it stays in its `{ }`. From `inverse_sqrt` to `pow`, only graphics cards have an instruction, and the last bits differ from card to card. So no pass computes them for constants. Codes from 4096 on belong to one processor or output.
 
-Operations that come later, each group with its tests in one commit: minimum and maximum, bit counts and byte swaps, rotation, carry and high half of a product, saturation, checked conversion, square root and rounding, atomic operations, vectors with masks, and those for shaders.
+Operations that come later, each group with its tests in one commit: bit counts and byte swaps, rotation, carry and high half of a product, saturation, checked conversion, atomic operations, and vectors with masks. [Rows for graphics cards](shader-rows.md) says who writes the rows for shaders, and what a card does where a processor traps.
 
 ### Details
 
@@ -284,6 +314,8 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | Checker of rows | | proofs | a draft of wasm finds a broken example for each rule |
 | Checked program to rows, and a model that runs rows for the tests | | wasm | a draft gives the results of the checked program for the first execution suites |
 | Bytecode of level 0 from rows | | temporal | being written |
+| Rows that a graphics card can run, [Rows for graphics cards](shader-rows.md) | `backend/device_fit.tower` | threads | being written |
+| SPIR-V from rows | `backend/spirv_writer.tower` | threads | after that. Its table of instructions and its validator are done |
 | Labels to blocks | | site | a draft of wasm has passed 2,000 random functions, 602 of them with loops that have several entries |
 | The new forms in Foundation | `foundation_syntax.tower` and the checker | wasm | after the tables of the language are saved on disk |
 | Printing and reading back | | proofs | |

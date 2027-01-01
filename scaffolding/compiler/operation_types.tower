@@ -15,9 +15,13 @@ enum OpCode: u16 {
     Field, Index, Back, Load, Store, Copy, Fill, Allocate, Reallocate, Free,
     Call, Print,
     Block, Loop, If, Else, Switch, Case, Label, End,
-    Leave, Next, Jump, Return, Trap
+    Leave, Next, Jump, Return, Trap,
+    Min, Max, Abs, Sqrt, Floor, Ceil, Trunc, Nearest,
+    // Those that only graphics cards compute.
+    InverseSqrt, Sin, Cos, Tan, Asin, Acos, Atan, Atan2, Exp, Exp2, Log, Log2, Pow,
+    Length, Sample, SampleLevel, LoadTexel, StoreTexel, TextureSize, ImageSize, Discard, Barrier
 }
-var OpCodeCount: u32 = convert(u32, OpCode.Trap) + 1;
+var OpCodeCount: u32 = convert(u32, OpCode.Barrier) + 1;
 var OpMachine: u32 = 4096;
 
 // One instruction. The facts of its code say what a, b and c hold.
@@ -54,7 +58,8 @@ enum OpConstantKind: u16 {
     Alignment,   // The same for its alignment.
     Text,        // The address of a text in the source, bits bytes behind its start.
     Variable,    // The address of a module variable, bits bytes behind its start.
-    // Functions are symbols alone, so that a new function elsewhere changes no rows. bits is 0.
+    // Functions are symbols alone, so that a new function elsewhere changes no rows. bits is 0. Only
+    // a step that writes a function several times uses it, to tell these copies apart.
     Function,    // One with a body in this program.
     Host,        // One from outside of this program.
     Slot,        // One behind `import dynamic`, which can be exchanged at any time.
@@ -125,6 +130,7 @@ var OpOutside: u8 = 8;      // Its work can be seen outside of the program.
 var OpTraps: u8 = 16;       // It can end the program with a message.
 var OpRegion: u8 = 32;      // It begins, divides or ends a stretch of rows.
 var OpLeaves: u8 = 64;      // It never goes on with the next row, so it is the last of its stretch.
+var OpTogether: u8 = 128;   // All invocations of a group have to reach it under the same conditions, so it stays in its { }.
 
 // Rules for the row checker and the optimizer.
 var OpAlike: u8 = 1;        // Its values have the same class. For Select, b and c.
@@ -140,6 +146,7 @@ struct OpFacts {
     a: OpField; b: OpField; c: OpField;
     gives: OpGives;
     result: u8;   // The classes that the value can have.
+    results: u8;  // How many Result rows follow, if that is always the same. Else 0.
     effects: u8;
     rules: u8;
 }
@@ -156,6 +163,10 @@ fn op_number(name: u8*, text: u8*, about: u8*, takes: u8, effects: u8, rules: u8
 fn op_compare(name: u8*, text: u8*, about: u8*, takes: u8, rules: u8): OpFacts {
     return {name: name, text: text, about: about, a: op_value(takes), b: op_value(takes), gives: OpGives.Bool,
         result: OpTakesBool, rules: rules | OpAlike, ..default};
+}
+// A function of one float.
+fn op_function(name: u8*, text: u8*, about: u8*): OpFacts {
+    return {name: name, text: text, about: about, a: op_value(OpTakesFloat), gives: OpGives.LikeA, result: OpTakesFloat, ..default};
 }
 
 // Every operation in one line. A code without a line has no name.
@@ -229,6 +240,39 @@ fn operation_facts(code: OpCode): OpFacts {
     if code == OpCode.Jump { return {name: "jump", text: "jump(...)", about: "Goes to the label at %c with the values in the list.", a: list, b: count, c: row, effects: OpLeaves, ..default}; }
     if code == OpCode.Return { return {name: "return", text: "return ...", about: "Ends the call. The values in the list are the results of the function.", a: list, b: count, effects: OpLeaves, ..default}; }
     if code == OpCode.Trap { return {name: "trap", text: "trap(%a, %b)", about: "Ends the program with the text at %a. %b is the place in the source.", a: pointer, b: integer, effects: OpLeaves | OpTraps | OpReads, ..default}; }
+
+    if code == OpCode.Min { return op_number("min", "min(%a, %b)", "The smaller number. A number is taken before a NaN, and -0 before 0.", OpTakesNumber, 0, OpSwaps); }
+    if code == OpCode.Max { return op_number("max", "max(%a, %b)", "The larger number. A number is taken before a NaN, and 0 before -0.", OpTakesNumber, 0, OpSwaps); }
+    if code == OpCode.Abs { return op_function("abs", "abs(%a)", "The number without its sign."); }
+    if code == OpCode.Sqrt { return op_function("sqrt", "sqrt(%a)", "The square root."); }
+    if code == OpCode.Floor { return op_function("floor", "floor(%a)", "The next whole number downwards."); }
+    if code == OpCode.Ceil { return op_function("ceil", "ceil(%a)", "The next whole number upwards."); }
+    if code == OpCode.Trunc { return op_function("trunc", "trunc(%a)", "The number without its fraction."); }
+    if code == OpCode.Nearest { return op_function("nearest", "nearest(%a)", "The nearest whole number. A half goes to the even one."); }
+
+    if code == OpCode.InverseSqrt { return op_function("inverse_sqrt", "inverse_sqrt(%a)", "1 divided by the square root."); }
+    if code == OpCode.Sin { return op_function("sin", "sin(%a)", "The sine of an angle in radians."); }
+    if code == OpCode.Cos { return op_function("cos", "cos(%a)", "The cosine of an angle in radians."); }
+    if code == OpCode.Tan { return op_function("tan", "tan(%a)", "The tangent of an angle in radians."); }
+    if code == OpCode.Asin { return op_function("asin", "asin(%a)", "The angle with this sine, in radians."); }
+    if code == OpCode.Acos { return op_function("acos", "acos(%a)", "The angle with this cosine, in radians."); }
+    if code == OpCode.Atan { return op_function("atan", "atan(%a)", "The angle with this tangent, in radians."); }
+    if code == OpCode.Atan2 { return op_number("atan2", "atan2(%a, %b)", "The angle of the point with the height %a and the width %b, in radians.", OpTakesFloat, 0, 0); }
+    if code == OpCode.Exp { return op_function("exp", "exp(%a)", "e to the power of %a."); }
+    if code == OpCode.Exp2 { return op_function("exp2", "exp2(%a)", "2 to the power of %a."); }
+    if code == OpCode.Log { return op_function("log", "log(%a)", "The natural logarithm."); }
+    if code == OpCode.Log2 { return op_function("log2", "log2(%a)", "The logarithm to the base 2."); }
+    if code == OpCode.Pow { return op_number("pow", "pow(%a, %b)", "%a to the power of %b.", OpTakesFloat, 0, 0); }
+
+    if code == OpCode.Length { return {name: "length", text: "length(%a)", about: "How many words the buffer at %a has.", a: pointer, gives: OpGives.Chosen, result: OpTakesInteger, ..default}; }
+    if code == OpCode.Sample { return {name: "sample", text: "sample(%a, ...)", about: "The color of the texture %a. The list holds a sampler and two coordinates from 0 to 1. The level follows from how the coordinates change between neighboring pixels. Four result rows follow.", a: op_at(OpHolds.From), b: list, c: count, gives: OpGives.Ending, result: OpTakesFloat, results: 4, effects: OpReads | OpTogether, ..default}; }
+    if code == OpCode.SampleLevel { return {name: "sample_level", text: "sample_level(%a, ...)", about: "The color of the texture %a. The list holds a sampler, two coordinates from 0 to 1 and the level. Four result rows follow.", a: op_at(OpHolds.From), b: list, c: count, gives: OpGives.Ending, result: OpTakesFloat, results: 4, effects: OpReads, ..default}; }
+    if code == OpCode.LoadTexel { return {name: "load_texel", text: "load_texel(%a, ...)", about: "The color of one texel of the texture %a. The list holds its column, its row and the level. Four result rows follow.", a: op_at(OpHolds.From), b: list, c: count, gives: OpGives.Ending, result: OpTakesFloat, results: 4, effects: OpReads, ..default}; }
+    if code == OpCode.StoreTexel { return {name: "store_texel", text: "store_texel(%a, ...)", about: "Writes one texel of the image %a. The list holds its column, its row and the four parts of the color.", a: op_at(OpHolds.To), b: list, c: count, effects: OpWrites, ..default}; }
+    if code == OpCode.TextureSize { return {name: "texture_size", text: "texture_size(%a, %b, %c)", about: "How many texels the level %b of the texture %a has: its width if %c is 0, its height if %c is 1.", a: pointer, b: integer, c: plain, gives: OpGives.Chosen, result: OpTakesInteger, ..default}; }
+    if code == OpCode.ImageSize { return {name: "image_size", text: "image_size(%a, %b)", about: "How many texels the image %a has: its width if %b is 0, its height if %b is 1.", a: pointer, b: plain, gives: OpGives.Chosen, result: OpTakesInteger, ..default}; }
+    if code == OpCode.Discard { return {name: "discard", text: "discard()", about: "Ends the work on this pixel without a color.", effects: OpLeaves | OpOutside, ..default}; }
+    if code == OpCode.Barrier { return {name: "barrier", text: "barrier()", about: "Waits until all invocations of the workgroup are here. Each then sees what the others wrote into the memory that they share.", effects: OpReads | OpWrites | OpOutside | OpTogether, ..default}; }
     return default;
 }
 

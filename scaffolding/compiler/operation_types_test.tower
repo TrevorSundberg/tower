@@ -62,6 +62,7 @@ test() {
         // Two operands that change places stand in a and b and take the same classes.
         if (facts.rules & (OpSwaps | OpSwapsFloats)) != 0 { assert(values == 2 && (facts.rules & OpAlike) != 0 && facts.effects == 0); }
         if (facts.effects & OpLeaves) != 0 { assert(facts.gives == OpGives.Nothing && (facts.effects & OpRegion) == 0); }
+        if facts.results != 0 { assert(facts.results > 1 && facts.gives == OpGives.Ending && (facts.effects & OpRegion) == 0); }
         if shows(facts.text, b't') { assert(facts.gives == OpGives.Chosen); }
 
         // A loop over the operands finds every value of a row, and only those.

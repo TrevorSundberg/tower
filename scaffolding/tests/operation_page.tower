@@ -1,0 +1,79 @@
+import tower;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.program;
+import .library.text_builder;
+
+// operation_page PAGE
+//
+// The page about Tower's instructions has a table with one line for each operation, in the order of
+// their numbers and with the words of operation_facts. Prints every line that should stand there
+// and doesn't, so that it can be copied into the page.
+
+// %a is the first operand. In the text of an operation its name is enough, a sentence marks it.
+// %t is the type of the row, and stands as T.
+fn page_words(line: TextBuilder*, words: u8*, sentence: bool): void {
+    for (var i: usize = 0; words != null && words[i] != 0; i++) {
+        if words[i] == b'%' && words[i + 1] >= b'a' && words[i + 1] <= b'c' {
+            i++;
+            line.text(sentence ? "`" : "").byte(words[i]).text(sentence ? "`" : "");
+        } else if words[i] == b'%' && words[i + 1] == b't' {
+            i++;
+            line.text("T");
+        } else { line.text(words[i] == b'|' ? "\\" : "").byte(words[i]); }
+    }
+}
+fn page_effect(line: TextBuilder*, effects: u8, effect: u8, name: u8*, count: u32*): void {
+    if (effects & effect) == 0 { return; }
+    line.text(*count == 0 ? "" : ", ").text(name);
+    (*count)++;
+}
+fn page_line(line: TextBuilder*, facts: OpFacts*): void {
+    line.clear();
+    line.text("| `").text(facts.name).text("` | ").text(facts.text == null ? "" : "`");
+    page_words(line, facts.text, false);
+    line.text(facts.text == null ? "" : "`").text(" | ");
+    page_words(line, facts.about, true);
+    line.text(" | ");
+    var count: u32 = 0;
+    page_effect(line, facts.effects, OpReads, "reads", &count);
+    page_effect(line, facts.effects, OpWrites, "writes", &count);
+    page_effect(line, facts.effects, OpAllocates, "allocates", &count);
+    page_effect(line, facts.effects, OpOutside, "seen outside", &count);
+    page_effect(line, facts.effects, OpTraps, "traps", &count);
+    page_effect(line, facts.effects, OpTogether, "together", &count);
+    line.text(" |");
+}
+
+fn page_check(): i32 {
+    var path: ByteBuffer = default; var page: ByteBuffer = default;
+    if !program_argument(0, &path) { program_print("Usage: operation_page PAGE"); return 2; }
+    if file_read_all(path.data, maxof(usize) - 1, &page) != 0 { program_print("Cannot read the page"); return 2; }
+    var lines = span_lines({data: page.data, length: page.length});
+    var inside = false; var code: u32 = 0; var wrong: u32 = 0;
+    var line: TextBuilder = default;
+    foreach (var &line_of_page in &lines) {
+        var found = *line_of_page;
+        if !inside { inside = span_equal(found, "| Name | Text | What it does | Besides its value |"); continue; }
+        if span_starts_with(found, "|---") { continue; }
+        if !span_starts_with(found, "|") { break; }
+        if code == OpCodeCount { program_print("The page has more lines than there are operations"); return 1; }
+        var facts = operation_facts(convert(OpCode, code));
+        page_line(&line, &facts);
+        if !span_equal(found, line.span()) { wrong++; program_print(line.c_text()); }
+        code++;
+    }
+    for (; code < OpCodeCount; code++) {
+        var facts = operation_facts(convert(OpCode, code));
+        page_line(&line, &facts);
+        wrong++; program_print(line.c_text());
+    }
+    line.clear();
+    if wrong != 0 { program_print(line.format("These {} lines are missing in {}").value(wrong).text(path.data).c_text()); return 1; }
+    program_print(line.format("{} operations stand in the page as in the table").value(code).c_text());
+    return 0;
+}
+program_exit(page_check());
