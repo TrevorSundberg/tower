@@ -271,8 +271,27 @@ Run the example with
 `"$BUILD/tower" scaffolding/examples/stronghold_first_byte.tower --profile stronghold --interpret`.
 It prints 0, 0 and 128. Try `first_byte(&high, 2)` for the last call.
 Stronghold refuses it because one local provides at most one byte.
-The byte count can be a literal, a local or a copy. For example, if
-bit zero of a flag says whether a byte is present, write
+If you get the length from a caller, test it where you use it.
+
+```tower
+if length <= 1 {
+    var requested = first_byte(&low, length);
+    print(requested);
+} else {
+    print(99);
+}
+```
+
+Try `display(3, 2)`. The middle result becomes 99 because the caller
+chose that response to a request for two bytes. Stronghold uses the
+test to check the call without changing the length. It also recognizes
+`length < 2`, or the `else` of `length >= 2`. Test the same `usize`
+that you pass. If you save a comparison in a Boolean, branch on it
+immediately. Moving other statements between the comparison and the
+branch can prevent Stronghold from following it.
+
+The byte count can also be a literal, a local or a copy. When bit zero
+of a flag says whether a byte is present, write
 
 ```tower
 var present = flags & 1;
@@ -284,9 +303,9 @@ var top_bit = first_byte(&high, saved);
 The saved value is still 0 or 1. Passing `present` on the last line
 would fail. Stronghold also notices writes through a pointer to the
 count. A write in either branch invalidates the bound after the join.
-Inside a loop, derive the count again from the current inputs. A mask
-is appropriate only when the protocol uses that bit. Stronghold never
-silently adjusts a requested length.
+The comparison applies only on the side that establishes the bound.
+In a loop, test the count on each trip, for example with `while n < 2`.
+Use a mask only when the protocol uses that bit.
 
 The [rule](byte_reader.tower) follows the resolved private function,
 including copies of the parameters. It checks the zero test, the early
