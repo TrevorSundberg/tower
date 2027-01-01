@@ -57,6 +57,13 @@ fn driver_test_aliases(compiler: u8*): void {
         "object output cannot overwrite the source under another name");
     driver_test_read("driver stderr.txt", "different from the input", false);
     driver_test_read(source, "import tower;\nprint(42);\n", true);
+    var inferred = "driver fixture with spaces.obj";
+    driver_test_alias(source, inferred);
+    driver_check(driver_test_compile(compiler, source, "object", null, "--target", "windows") == 1,
+        "inferred object cannot replace the source under another name");
+    driver_test_read("driver stderr.txt", "different from the input", false);
+    driver_test_read(source, "import tower;\nprint(42);\n", true);
+    driver_platform_remove(inferred);
     driver_test_double_suffix(compiler, source);
     driver_test_second_name(compiler, relocated, source, alias);
 
@@ -159,6 +166,15 @@ fn driver_test_double_suffix(compiler: u8*, source: u8*): void {
     driver_check(driver_test_capture(&args) == (windows ? 0 : 1), "implicit executable preserves another Tower file");
     if windows { driver_check(driver_platform_exists("driver other.tower.exe"), "name of the implicit executable"); }
     else { driver_test_read("driver stderr.txt", "Refusing to replace a Tower source file", false); }
+    driver_test_read(other, "keep", true);
+    var mixed = "driver handwritten.ToWeR";
+    driver_check(driver_write_file(mixed, "keep", 4), "mixed-case source fixture");
+    driver_check(driver_test_compile(compiler, source, "object", mixed, "", null) == 1, "object preserves another Tower file");
+    driver_test_read("driver stderr.txt", "Refusing to replace a Tower source file", false);
+    driver_test_read(mixed, "keep", true);
+    driver_platform_remove(mixed);
+    driver_check(driver_test_compile(compiler, source, "llvm", null, "--depfile", other) == 1, "depfile preserves another Tower file");
+    driver_test_read("driver stderr.txt", "Refusing to replace a Tower source file", false);
     driver_test_read(other, "keep", true);
     driver_platform_remove(twice);
     driver_platform_remove(other);

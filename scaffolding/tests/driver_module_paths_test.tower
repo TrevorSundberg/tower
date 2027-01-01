@@ -174,7 +174,24 @@ fn driver_import_companions(files: DriverImportFiles*, compiler: u8*): bool {
         || !driver_import_add(files, "/two_spec_spec.tower", "import missing_nested_test;") { return false; }
     driver_argument(&args, "", "--test-suffix"); driver_argument(&args, "", "_spec.tower");
     if !args.ok || driver_test_capture(&args) != 0 { return false; }
-    return driver_inventory_output(files, "/two_spec.tower\n");
+    if !driver_inventory_output(files, "/two_spec.tower\n") { return false; }
+
+    // Discovery also writes a depfile with rules for optional imports.
+    var deps = "driver inventory.d";
+    var list = "driver inventory.txt";
+    var keep = "driver original.tower";
+    driver_platform_remove(deps);
+    defer driver_platform_remove(keep);
+    defer driver_platform_remove(deps);
+    defer driver_platform_remove(list);
+    if !driver_write_file(keep, "keep", 4) || !driver_test_hard_link(keep, deps) { return false; }
+    driver_argument(&args, "", "-o"); driver_argument(&args, "", list);
+    driver_argument(&args, "", "--depfile"); driver_argument(&args, "", deps);
+    if !args.ok || driver_test_capture(&args) != 0 { return false; }
+    driver_test_read(keep, "keep", true);
+    driver_test_read(list, "/two_spec.tower\n", false);
+    driver_test_read(deps, "/only_in_test.tower:", false);
+    return true;
 }
 
 // Compare the complete mounted identity, including the directory and line count.

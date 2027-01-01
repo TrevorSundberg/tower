@@ -337,6 +337,10 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     link.native_link = backend_link_tower_native;
     link.pe_fallback = request.pe_fallback;
     defer driver_link_close(link);
+    // Append every unit to the same temporary file before replacing the previous depfile.
+    var deps: DriverOutput = default; defer driver_close_output(&deps);
+    var problem = "Cannot write dependency file: ";
+    if !driver_begin_output(&deps, options.depfile, problem) { return 1; }
     for (var i: usize = 0; i < count; i++) {
         var ordinal = i + 1;
         var environment = frontend_units_environment(batch.frontend, ordinal);
@@ -345,7 +349,7 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
             return 1;
         }
         var rule = i == 0 ? DriverDepfileRule.Executable : DriverDepfileRule.AdditionalUnit;
-        if !driver_depfile(request, frontend_units_environment(batch.frontend, ordinal), output, rule) { return 1; }
+        if !driver_depfile_extra(request, environment, output, rule, deps.path, null) { return 1; }
         var backend = backend_units_result(batch.backend, ordinal);
         for (var f: usize = 1; ; f++) {
             var external = false;
@@ -369,6 +373,7 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
             driver_link_input(link, path.data);
         }
     }
+    if !driver_finish_output(&deps, problem) { return 1; }
     for (var i: usize = 0; i < options.link_count; i++) { driver_link_input(link, options.links[i]); }
     var entry = backend_units_result(batch.backend, 1);
     if !driver_link_prepare(link, backend_bytes(entry), backend_size(entry)) { return 1; }

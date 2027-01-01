@@ -15,6 +15,10 @@ fn bootstrap_label_cases(): void {
     var other = "c\"tower.fn.push(T@/root/lib/x.tower)\" @\"tower.fn.push(T@/root2/lib/x.tower)\"";
     utility_check(bootstrap_relative_labels(other, "/root", &labels) && labels.length == 0,
         "Constants and names from other source trees stay byte exact");
+    var mixed = "call void @\"tower.fn.use(T@/root/lib/x.tower)\"()\n!1 = !{!\"tower.fn.use(T@/root/lib/x.tower)\"}";
+    var wanted = "call void @\"tower.fn.use(T@lib/x.tower)\"()\n!1 = !{!\"tower.fn.use(T@/root/lib/x.tower)\"}";
+    utility_check(bootstrap_relative_labels(mixed, "/root", &labels) && labels.length == strlen(wanted)
+        && memcmp(labels.data, wanted, labels.length) == 0, "A function name changes only outside metadata");
 }
 
 fn symbol_target_case(unit: BootstrapUnit, target: u8*, text: u8*, bad: u8*): void {

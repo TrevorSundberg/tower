@@ -317,8 +317,10 @@ fn driver_test_compile(compiler: u8*, source: u8*, kind: u8*, output: u8*, extra
     driver_argument(&args, "", source);
     driver_argument(&args, "", "--emit");
     driver_argument(&args, "", kind);
-    driver_argument(&args, "", "-o");
-    driver_argument(&args, "", output);
+    if output != null {
+        driver_argument(&args, "", "-o");
+        driver_argument(&args, "", output);
+    }
     if extra[0] != 0 {
         driver_argument(&args, "", extra);
         if value != null {
@@ -334,10 +336,12 @@ fn driver_test_outputs(compiler: u8*, source: u8*): void {
     var result = driver_test_compile(compiler, source, "object", "driver object.o", "", null);
     var ok = result == 0;
     driver_check(ok, "object output");
-    result = driver_test_compile(compiler, source, "llvm-optimized", "driver optimized-kind.ll", "", null);
+    var ir = "driver fixture with spaces.ll";
+    driver_platform_remove(ir);
+    result = driver_test_compile(compiler, source, "llvm-optimized", null, "", null);
     ok = result == 0;
     driver_check(ok, "optimized LLVM output");
-    driver_test_same_file("driver optimized-kind.ll", "driver optimized.ll");
+    driver_test_same_file(ir, "driver optimized.ll");
     result = driver_test_compile(compiler, source, "foundation", "driver foundation.tower", "--strip-comments", null);
     ok = result == 0;
     driver_check(ok, "canonical Foundation output");
@@ -384,10 +388,14 @@ fn driver_test_library_storage(compiler: u8*): void {
     driver_check(bytes_append(&program, externs, strlen(externs)) && bytes_append(&program, calls, strlen(calls))
         && bytes_append(&program, launch, strlen(launch) + 1), "table client text");
     driver_units_fixture("driver tables client.tower", program.data);
-    driver_check(driver_test_compile(compiler, "driver_tables.tower", "object", "driver tables.o", "--library", null) == 0,
+    var library_object = driver_platform_separator(b'\\') ? "driver_tables.obj" : "driver_tables.o";
+    driver_platform_remove(library_object);
+    driver_check(driver_test_compile(compiler, "driver_tables.tower", "object", null, "--library", null) == 0,
         "library module tables start from static bytes");
+    driver_test_alias("driver_tables.tower", "driver tables alias.ll");
     driver_check(driver_test_compile(compiler, "driver tables program.tower", "bytecode", "driver tables.towerbc",
-        "--raw-ir", "driver_tables.tower") == 1, "early IR output preserves the imported module");
+        "--raw-ir", "driver tables alias.ll") == 1, "early IR output preserves the imported module");
+    driver_platform_remove("driver tables alias.ll");
     driver_test_read("driver stderr.txt", "different from the input", false);
     driver_test_read("driver stderr.txt", "driver_tables.tower", false);
     var interpreted: DriverArguments = default;
@@ -410,7 +418,7 @@ fn driver_test_library_storage(compiler: u8*): void {
         driver_argument(&args, "", sources[i]);
         driver_argument(&args, "", "--jobs"); driver_argument(&args, "", "1");
         if i == 1 {
-            driver_argument(&args, "", "--link"); driver_argument(&args, "", "driver tables.o");
+            driver_argument(&args, "", "--link"); driver_argument(&args, "", library_object);
             driver_argument(&args, "", "--process");
         }
         driver_argument(&args, "", "-o"); driver_argument(&args, "", outputs[i]);
@@ -686,6 +694,23 @@ fn driver_test_cli_program(compiler: u8*): void {
     driver_test_read("driver stdout.txt", "42\n", true);
     driver_arguments_dispose(&args);
     driver_platform_remove(output);
+
+    // Derive the object name from the source, and its suffix from the target.
+    driver_units_fixture(source, "import tower;\nexport fn twice(x: i32): i32 { return x + x; }\n");
+    driver_platform_remove("short name.o");
+    driver_platform_remove("short name.obj");
+    driver_check(driver_test_compile(compiler, source, "object", null, "--target", "x86_64-unknown-linux-gnu") == 0
+        && driver_platform_exists("short name.o"), "Linux object in the current directory");
+    driver_arguments_init(&args);
+    driver_argument(&args, "", compiler);
+    driver_argument(&args, "", source);
+    driver_argument(&args, "", "--library");
+    driver_argument(&args, "", "--target");
+    driver_argument(&args, "", "windows");
+    driver_check(driver_test_capture(&args) == 0 && driver_platform_exists("short name.obj"), "Windows library object");
+    driver_arguments_dispose(&args);
+    driver_platform_remove("short name.o");
+    driver_platform_remove("short name.obj");
     driver_platform_remove(source);
     driver_test_remove_directory("driver cli");
 }
@@ -701,24 +726,29 @@ fn driver_test_cli(compiler: u8*): void {
     driver_argument(&args, "", source);
     driver_argument(&args, "", "--emit");
     driver_argument(&args, "", "llvm");
-    driver_argument(&args, "", "-o");
-    driver_argument(&args, "", "driver raw.ll");
+    var ir = "driver fixture with spaces.ll";
+    driver_platform_remove(ir);
     driver_argument(&args, "", "--raw-ir");
     driver_argument(&args, "", "driver duplicate.ll");
     driver_argument(&args, "", "--optimized-ir");
     driver_argument(&args, "", "driver optimized.ll");
+    driver_platform_remove("driver deps.d");
+    driver_units_fixture("driver untouched.tower", "keep");
+    driver_check(driver_test_hard_link("driver untouched.tower", "driver deps.d"), "old dependency file has a second name");
     driver_argument(&args, "", "--depfile");
     driver_argument(&args, "", "driver deps.d");
     driver_argument(&args, "", "--timings");
     var check10 = driver_test_capture(&args) == 0;
     driver_check(check10, "CLI LLVM and dependency outputs");
+    driver_test_read("driver untouched.tower", "keep", true);
+    driver_platform_remove("driver untouched.tower");
     driver_arguments_dispose(&args);
-    driver_test_read("driver raw.ll", "define", false);
+    driver_test_read(ir, "define", false);
     driver_test_read("driver duplicate.ll", "define", false);
     driver_test_read("driver optimized.ll", "define", false);
     driver_test_read("driver deps.d", "driver\\ fixture\\ with\\ spaces.tower", false);
     driver_test_read("driver stderr.txt", "Tower timings (ms): {", false);
-    driver_test_same_file("driver raw.ll", "driver duplicate.ll");
+    driver_test_same_file(ir, "driver duplicate.ll");
     var shared = "driver shared.o";
     driver_check(driver_write_file(shared, "keep", 4), "shared output sentinel");
     driver_check(driver_test_compile(compiler, source, "object", shared, "--depfile", "./driver shared.o") == 1,

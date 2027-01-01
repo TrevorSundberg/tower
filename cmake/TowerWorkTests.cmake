@@ -311,10 +311,10 @@ if(TARGET tower)
     foreach(entry IN ITEMS owner direct)
       if(entry STREQUAL "owner")
         set(fixture work_graph)
-        set(count 13) # Eight graph tests plus five budget tests.
+        set(count 14) # Nine graph tests plus five budget tests.
       else()
         set(fixture work_graph_test)
-        set(count 8)
+        set(count 9)
       endif()
       set(input "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding/library/${fixture}.tower")
       add_test(NAME tower-work-resume-${entry}-${workers}
