@@ -47,6 +47,16 @@ Jenkins runs the check for each commit on `main` and keeps six files of it: the 
 their digests. `sh .githooks/check --copy release/downloads=FOLDER` copies exactly these. Results count until an input
 changes, so most builds take the archives from before.
 
+LLVM's library is most of an archive. Compressing it takes 12 to 15 minutes on one processor, for each of the five
+systems, and a build of 20 minutes has no room for that. So it is a step of its own, `release/for/SYSTEM/llvm.gz`, and
+its result counts in all clones on the computer until LLVM, the packing program or the compiler of that program
+changes. Before a commit that changes one of them lands, and before the first build of all, run this on the computer
+that builds, with the same `~/.cache/tower`:
+
+```sh
+sh .githooks/check release/downloads/
+```
+
 Every build that passes becomes a release. [publisher.tower](../distribution/publisher.tower) does that on the one
 computer that has the login for it. It compares the archives with their digests and adds the one file that nobody can
 make before the number of the release is known: `tower/lib/version.txt`. All bytes from Jenkins stay as they are:
@@ -92,10 +102,12 @@ Each has 14 GB of room and six hours for one job. There may be 20 jobs at once, 
 - `check` starts the complete check, or the steps that somebody names. So everything that it finds can be repeated
   elsewhere.
 
-Somebody starts it by hand and names the release whose compilers it takes:
+Somebody starts it by hand. `release` names the release whose compilers it takes, and `system` one of the four:
 
 ```sh
+gh workflow run other_systems.yml -f release=first-70a4c9447                        # both jobs, on all four
 gh workflow run other_systems.yml -f release=first-70a4c9447 -f system=linux-arm64 -f steps='library/;execution/'
+gh workflow run other_systems.yml -f release=v0.2.60                                # only its download
 ```
 
 It may only read the repository. It has no secrets, and other people's actions are pinned to a commit. What the steps

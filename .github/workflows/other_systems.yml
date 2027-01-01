@@ -7,11 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: The release with the compilers, such as first-70a4c9447. Without it, those of bootstrap/first.txt
+        description: first-REVISION has compilers for the check, and v0.2.60 only a download. Without a name, the check takes those of the repository
         type: string
       system:
         type: choice
         options: [all, linux-arm64, macos-arm64, macos-x64, windows-x64]
+        default: all
       steps:
         description: Steps of the check, with only a semicolon between two of them. Without any, the complete check
         type: string
@@ -23,7 +24,7 @@ jobs:
   # What people download. A program of this repository uses it as its owner does, and it compiles that program itself.
   download:
     name: download, ${{ matrix.system }}
-    if: inputs.release != ''
+    if: inputs.release != '' && inputs.steps == ''
     strategy: &systems
       fail-fast: false
       matrix:
@@ -52,11 +53,16 @@ jobs:
           case $FILE in *.zip) unzip -q "$FILE" ;; *) tar -xzf "$FILE" ;; esac
       - name: Use it
         shell: bash
+        env:
+          RELEASE: ${{ inputs.release }}
         run: |
           tower=$RUNNER_TEMP/archive/tower failed=0
-          "$tower/tower" --version
+          [ "$RUNNER_OS" = Windows ] && start=$tower/tower.cmd || start=$tower/tower
+          # The publisher gives a download its version. The archives of first-REVISION come without one.
+          [ -f "$tower/lib/version.txt" ] || echo "Tower $RELEASE" > "$tower/lib/version.txt"
+          "$start" --version
           mkdir "$RUNNER_TEMP/uses" && cd "$RUNNER_TEMP/uses"
-          "$tower/tower" "$GITHUB_WORKSPACE/distribution/download_checks.tower" --process -o checks.exe
+          "$start" "$GITHUB_WORKSPACE/distribution/download_checks.tower" --process -o checks.exe
           for what in launcher programs options shaders sources; do
             mkdir "$what" && (cd "$what" && ../checks.exe "$tower" "$GITHUB_WORKSPACE/distribution" "$what") || failed=1
           done
@@ -64,6 +70,7 @@ jobs:
 
   check:
     name: check, ${{ matrix.system }}
+    if: inputs.release == '' || startsWith(inputs.release, 'first-')
     strategy: *systems
     runs-on: *computer
     timeout-minutes: 350
