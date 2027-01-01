@@ -52,23 +52,39 @@ test() {
     assert(!is_there(&used, "t") && !is_there(&used, "a.tower/") && !is_there(&used, "u/b.tower"));
 }
 
-// Follows files in both directions, also around a circle, and takes each one once.
+// The name alone is enough for a number. Nothing is read, and here are no files.
+test() {
+    var used: UsedFiles = {root: "/nowhere/", ..default};
+    used.names.put("", 0, ListedFolder); used.names.put("a.tower", 7, 0);
+    assert(used_file(&used, "a.tower") == 0 && used_file(&used, "a.tower") == 0 && used_file(&used, "b.tower") == NoFile);
+    assert(used.files.length == 1 && !used.files.data[0].read);
+}
+
+// Follows files in both directions, also around a circle, and takes each one once. Two ways lead to
+// c.tower.
 test() {
     var used: UsedFiles = default; var found: vector(u32) = default;
     var paths: u8*[5] = {"t/a.tower", "t/b.tower", "t/cases/", "t/cases/c.tower", "t/unused.tower"};
     foreach (var path in &paths) {
         var file = alloc(UsedFile, 1);
-        *file = {path: path, ..default};
+        *file = {path: path, read: true, ..default};
         vector_push(&used.files, file);
     }
-    add_number(&used.files.data[0].uses, 1);
+    add_number(&used.files.data[0].uses, 1); add_number(&used.files.data[0].uses, 3);
     add_number(&used.files.data[1].uses, 0); add_number(&used.files.data[1].uses, 2);
     add_number(&used.files.data[2].uses, 3);
     add_number(&found, 0);
     add_used(&used, &found);
     assert(found.length == 4);
     foreach (var number in &found) { assert(number != 4); }
-    assert(in_found_folder(&used, &found, "t/cases/c.tower") && !in_found_folder(&used, &found, "t/cases/") && !in_found_folder(&used, &found, "t/a.tower"));
+    var folders = folders_in(&used, &found);
+    assert(folders.length == 1 && folders.data[0] == 2);
+    assert(in_found_folder(&used, &folders, "t/cases/c.tower") && !in_found_folder(&used, &folders, "t/cases/") && !in_found_folder(&used, &folders, "t/a.tower"));
+    // The next search finds the same files again.
+    var next: vector(u32) = default;
+    add_number(&next, 2);
+    add_used(&used, &next);
+    assert(next.length == 2 && next.data[1] == 3);
 }
 
 // A step reads what its files use. A folder stands for its files, and the compiler of the test
@@ -80,7 +96,7 @@ test() {
         "playground/src/c.tower", "scaffolding/unused.tower"};
     for (var i: usize = 0 .. countof(paths)) {
         var file = alloc(UsedFile, 1);
-        *file = {path: paths[i], ..default};
+        *file = {path: paths[i], read: true, ..default};
         vector_push(&used.files, file);
         used.numbers.put(paths[i], text_length(paths[i]), convert(u32, i));
         if i != 0 && i + 1 != countof(paths) { add_number(&used.files.data[0].uses, convert(u32, i)); }

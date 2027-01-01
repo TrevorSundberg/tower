@@ -32,7 +32,7 @@ test() {
     var paths: u8*[5] = {"scaffolding/foundation.tower", "scaffolding/syntax.tower", "a_test.tower", "library/", "library/b.tower"};
     for (var i: usize = 0 .. countof(paths)) {
         var file = alloc(UsedFile, 1);
-        *file = {path: paths[i], ..default};
+        *file = {path: paths[i], read: true, ..default};
         vector_push(&used.files, file);
         used.numbers.put(paths[i], text_length(paths[i]), convert(u32, i));
     }

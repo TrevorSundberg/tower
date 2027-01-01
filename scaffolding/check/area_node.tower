@@ -33,13 +33,12 @@ struct NodeTest {
 }
 struct NodeTests {
     check: Check*;
-    used: UsedFiles;
+    used: UsedFiles*;
     more: TextBuilder;          // for the sources of the next test
 }
 
 fn area_node(check: Check*): void {
-    var tests: NodeTests = {check: check, ..default};
-    tests.used.root = filled(check, "node", "{repo}/");
+    var tests: NodeTests = {check: check, used: files_of(check), ..default};
     language_tests(&tests);
     compiler_tests(&tests);
     page_tests(&tests);
@@ -271,7 +270,7 @@ fn node_image(tests: NodeTests*, test: NodeTest*, name: u8*): NodeImage {
 }
 
 fn node_test(tests: NodeTests*, test: NodeTest): void {
-    var check = tests.check; var used = &tests.used;
+    var check = tests.check; var used = tests.used;
     set(check, "test", test.name);
     set(check, "part", test.only ?? "");
     set(check, "row", test.row ?? filled(check, null, test.only == null ? "{test}" : "{test}-{part}"));
@@ -298,10 +297,11 @@ fn node_test(tests: NodeTests*, test: NodeTest): void {
         if span_ends_with(word, ":") { folder = word; } else { add_source(tests, &test, folder, word, &found); }
     }
     add_used(used, &found);
+    var folders = folders_in(used, &found); defer vector_dispose(&folders);
     with.text(" TOWER_TEST_SOURCES='");
     foreach (var number in &found) {
         var path = used.files.data[number].path;
-        if in_found_folder(used, &found, path) { continue; }
+        if in_found_folder(used, &folders, path) { continue; }
         reads.text("{repo}/").text(path).byte(b' ');
         var modules = "scaffolding/";
         if !span_starts_with(path, modules) || (!span_ends_with(path, ".tower") && !span_ends_with(path, "/")) { continue; }
@@ -334,7 +334,7 @@ fn add_source(tests: NodeTests*, test: NodeTest*, folder: u8*, word: u8*, found:
     if !span_contains(word, "/") && folder[0] != 0 { path.text({data: folder, length: text_length(folder) - 1}).byte(b'/'); }
     path.text(word);
     if !span_ends_with(word, "/") && !span_contains(word, ".") { path.text(".tower"); }
-    var number = used_file(&tests.used, path.span());
+    var number = used_file(tests.used, path.span());
     if number != NoFile { add_number(found, number); }
     // Without a copy of the repository, only the names of the steps are wanted.
     else if directory_exists(tests.used.root) { check_fault(tests.check, test.name, "there is no", path.c_text()); }

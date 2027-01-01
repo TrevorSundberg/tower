@@ -61,9 +61,10 @@ fn unnamed_files(check: Check*): void {
         foreach (var word in &planned.words) { add_named(used, word, &here); add_named(used, word, &found); }
         foreach (var word in &planned.reads) { add_named(used, word, &here); }
         add_used(used, &found);
+        var folders = folders_in(used, &here); defer vector_dispose(&folders);
         foreach (var number in &found) {
             var path = used.files.data[number].path;
-            if has_number(&here, number) || in_found_folder(used, &here, path) || (same_text(program, tower) && has_text(&copies, path)) { continue; }
+            if in_found_folder(used, &folders, path) || has_number(&here, number) || (same_text(program, tower) && has_text(&copies, path)) { continue; }
             check_fault(check, planned.row.name, "it reads and does not name", path.data);
         }
     }

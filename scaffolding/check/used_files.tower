@@ -23,13 +23,16 @@ import steps;
 
 struct UsedFile {
     path: ByteSpan;             // below the repository. A folder ends with "/" and uses all its files
-    uses: vector(u32);          // numbers of others
+    uses: vector(u32);          // numbers of others, see uses_of
+    read: bool;
+    search: u32;                // the last search that has found it. See add_used
 }
 struct UsedFiles {
     root: u8*;                  // the repository, with "/" at the end
     files: vector(UsedFile*);
     numbers: TextMap;           // path to its index in files, or NoFile
     names: TextMap;             // what is in the folders that were listed. A folder ends with "/"
+    searches: u32;              // how many there were
 }
 var NoFile: u32 = 0xffffffff;
 var ListedFolder: u32 = 1;      // in `names`. All others are 0
@@ -38,9 +41,7 @@ var ListedFolder: u32 = 1;      // in `names`. All others are 0
 fn used_file(used: UsedFiles*, path: ByteSpan): u32 {
     var number: u32;
     if used.numbers.get(path.data, path.length, &number) { return number; }
-    var place: ByteBuffer = default; defer bytes_dispose(&place);
     var name = check_copy(path);
-    if !path_append(&place, used.root) || !path_append(&place, name) { no_memory(); }
     number = is_there(used, path) ? convert(u32, used.files.length) : NoFile;
     if !used.numbers.put(name, path.length, number) { no_memory(); }
     if number == NoFile { return number; }
@@ -48,10 +49,19 @@ fn used_file(used: UsedFiles*, path: ByteSpan): u32 {
     if file == null { no_memory(); }
     *file = {path: {data: name, length: path.length}, ..default};
     if !vector_push(&used.files, file) { no_memory(); }
-    if span_ends_with(path, "/") { use_folder(used, file, place.data); }
-    else if span_ends_with(path, "/builtin_modules.txt") { use_listed(used, file, place.data); }
-    else if span_ends_with(path, ".tower") || span_ends_with(path, ".mjs") || span_ends_with(path, ".js") { use_named(used, file, place.data); }
     return number;
+}
+// What a file uses itself. It is read when somebody asks for that: nobody asks for most of the files
+// in the folders that rows name.
+fn uses_of(used: UsedFiles*, file: UsedFile*): vector(u32)* {
+    if file.read { return &file.uses; }
+    file.read = true;
+    var place: ByteBuffer = default; defer bytes_dispose(&place);
+    if !path_append(&place, used.root) || !path_append(&place, file.path.data) { no_memory(); }
+    if span_ends_with(file.path, "/") { use_folder(used, file, place.data); }
+    else if span_ends_with(file.path, "/builtin_modules.txt") { use_listed(used, file, place.data); }
+    else if span_ends_with(file.path, ".tower") || span_ends_with(file.path, ".mjs") || span_ends_with(file.path, ".js") { use_named(used, file, place.data); }
+    return &file.uses;
 }
 
 // True if the repository has this file or folder with exactly this name. Windows and macOS would
@@ -88,7 +98,7 @@ fn use_folder(used: UsedFiles*, folder: UsedFile*, place: u8*): void {
         if list.entries[i].directory { continue; }
         path.length = 0;
         if !path_append(&path, folder.path.data) || !path_append(&path, file_list_name(&list, i)) { no_memory(); }
-        add_number(&folder.uses, used_file(used, path.data));
+        if !vector_push(&folder.uses, used_file(used, path.data)) { no_memory(); }
     }
 }
 
@@ -190,11 +200,25 @@ fn next_relative(text: ByteSpan, at: usize*, name: ByteBuffer*): bool {
     return false;
 }
 
-// Adds to a list of files everything that they use, directly or through others.
+// Adds to a list of files everything that they use, directly or through others. Every file knows the
+// last search that has found it: the list is too long to look through it for each name.
 fn add_used(used: UsedFiles*, found: vector(u32)*): void {
+    used.searches++;
+    foreach (var number in found) { used.files.data[number].search = used.searches; }
     for (var i: usize = 0; i < found.length; i++) {
-        foreach (var number in &used.files.data[found.data[i]].uses) { add_number(found, number); }
+        foreach (var number in uses_of(used, used.files.data[found.data[i]])) {
+            var file = used.files.data[number];
+            if file.search == used.searches { continue; }
+            file.search = used.searches;
+            if !vector_push(found, number) { no_memory(); }
+        }
     }
+}
+// The folders among these files, for in_found_folder. They are few.
+fn folders_in(used: UsedFiles*, files: vector(u32)*): vector(u32) {
+    var folders: vector(u32) = default;
+    foreach (var number in files) { if span_ends_with(used.files.data[number].path, "/") && !vector_push(&folders, number) { no_memory(); } }
+    return folders;
 }
 // True if a folder in the list holds this file.
 fn in_found_folder(used: UsedFiles*, found: vector(u32)*, path: ByteSpan): bool {
@@ -229,9 +253,10 @@ fn with_used(check: Check*, step: u8*, paths: u8*): u8* {
         else if directory_exists(used.root) { check_fault(check, step, "there is no", word); }
     }
     add_used(used, &found);
+    var folders = folders_in(used, &found); defer vector_dispose(&folders);
     foreach (var number in &found) {
         var path = used.files.data[number].path;
-        if !in_found_folder(used, &found, path) { reads.text("{repo}/").text(path).byte(b' '); }
+        if !in_found_folder(used, &folders, path) { reads.text("{repo}/").text(path).byte(b' '); }
     }
     return check_copy(reads.span());
 }

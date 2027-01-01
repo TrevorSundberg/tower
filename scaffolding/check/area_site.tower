@@ -27,11 +27,10 @@ struct SiteScript {
     threads: u32;
     memory: u32;
 }
-struct Site { check: Check*; used: UsedFiles; }
+struct Site { check: Check*; used: UsedFiles*; }
 
 fn area_site(check: Check*): void {
-    var site: Site = {check: check, ..default};
-    site.used.root = filled(check, "site", "{repo}/");
+    var site: Site = {check: check, used: files_of(check)};
     site_packages(check);
     tool(check, "site-parts/packager", "tools/package_playground_assets.tower");
     site_pages(&site);
@@ -141,7 +140,7 @@ fn linked_by(check: Check*, compiler: ByteSpan, out: TextBuilder*): void {
     check_fault(check, "site/editable compiler", "area_wasm has to come first, with a step", name);
 }
 fn site_script(site: Site*, script: SiteScript): void {
-    var check = site.check; var used = &site.used;
+    var check = site.check; var used = site.used;
     var run: TextBuilder = default; var reads: TextBuilder = default;
     var words: vector(u8*) = default; var found: vector(u32) = default;
     defer { run.dispose(); reads.dispose(); vector_dispose(&words); vector_dispose(&found); }
@@ -156,9 +155,10 @@ fn site_script(site: Site*, script: SiteScript): void {
         else if directory_exists(used.root) { check_fault(check, script.name, "there is no", word); }
     }
     add_used(used, &found);
+    var folders = folders_in(used, &found); defer vector_dispose(&folders);
     foreach (var number in &found) {
         var path = used.files.data[number].path;
-        if !in_found_folder(used, &found, path) { reads.text("{repo}/").text(path).byte(b' '); }
+        if !in_found_folder(used, &folders, path) { reads.text("{repo}/").text(path).byte(b' '); }
     }
     reads.text(script.reads == null ? "" : script.reads);
     step(check, {name: script.name, run: line_text(&run), reads: line_text(&reads), makes: script.makes, with: script.with,
