@@ -575,20 +575,20 @@ The [Windows x64 Vulkan shader kit](../scaffolding/examples/shader_compiler_wind
 packages the Tower frontend and Vulkan emitter with adjacent Windows SPIRV-Tools.
 Its source revision and payload hashes travel with the ZIP.
 
-The [fractional fire-atlas kit](../distributions/tower-vulkan-fire-win64.zip)
+The [fractional fire-atlas kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-vulkan-fire-win64.zip)
 uses Tower source `85ab219100a38a7909153c54695b54c7e50dd58a` and has ZIP
 SHA-256 `e969fed6690f136ec096e360fb56ecf68f62548e10754a2dbdc6136f3a2f6440`.
-The [integer kit](../distributions/tower-vulkan-compiler-win64.zip) targets
+The [integer kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-vulkan-compiler-win64.zip) targets
 the earlier source `58511c5f085723f8bdbced727d05dde490206594`.
 
-For Make builds, the [updated fractional kit](../distributions/tower-vulkan-fire-eb7ef074-win64.zip)
+For Make builds, the [updated fractional kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-vulkan-fire-eb7ef074-win64.zip)
 records the installed assembler and validator in raw shader depfiles. Its
 `SOURCE` is `eb7ef0746b9eb34d201cb6f0e7fe431a61c1ed04`. The ZIP SHA-256
 is `49e21f3fca9136ee9d82cadf9e7cf95cc20c13ba82d1e7bdf970a4ce18ccf34d`.
 The [installed-kit check](temporal-opcode-research-journal.md#windows-fractional-vulkan-kit-with-raw-shader-tool-prerequisites)
 includes the Make replay and the results under Wine.
 
-The [Windows x64 compute authoring ZIP](../distributions/tower-vulkan-compute-7b384742-win64.zip)
+The [Windows x64 compute authoring ZIP](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-vulkan-compute-7b384742-win64.zip)
 builds edited allocation and particle-command sources using Vulkan 1.1.
 It also includes the raster authoring fixtures. Its build source is
 `7b384742078cbfb047dde9858ddbae0a21b94a9b` and its ZIP SHA-256 is

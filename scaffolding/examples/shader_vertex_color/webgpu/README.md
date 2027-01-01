@@ -306,7 +306,7 @@ development package built from `c560df41` emits both entries for
 `0b63a33b5d5e388f92776920475d4567341cdd99c1e5f08684c8c5bf6a74e43e`.
 Extract it to a fresh directory, run `(cd linux-x64 && sha256sum -c SHA256SUMS)`
 there, and set `TOWERC` to the absolute path of its `linux-x64/towerc`.
-[Download the Linux compiler and its resources](../../../../distributions/c560df41-linux-x64.tar.gz?raw=1)
+[Download the Linux compiler and its resources](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/c560df41-linux-x64.tar.gz)
 
 ```bash
 set -euo pipefail

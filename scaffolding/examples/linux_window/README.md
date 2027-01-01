@@ -1,6 +1,6 @@
 # Tower Vulkan Window for Linux x86-64
 
-[Download the Linux x86-64 castle with the selected-display desktop fullscreen repair (1.3 MB)](../../../distributions/tower-vulkan-window-f1b0892a-linux-x64.tar.gz?raw=1)
+[Download the Linux x86-64 castle with the selected-display desktop fullscreen repair (1.3 MB)](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-vulkan-window-f1b0892a-linux-x64.tar.gz)
 
 Extract the archive, open a terminal in the extracted directory and run `./open`. A white castle appears in a resizable window. Its background changes color every 1.6 seconds. Close the window to quit. Use `./open --frames 120` for a bounded run.
 
@@ -50,6 +50,7 @@ The producer built the ordinary game at `f1b0892a` with the checked-in
 x86-64 bootstrap, LLVM 19 and SDL 3.2.24. The previous archive supplies the
 launcher, SDL, ABI notes and licenses. From the repository root, use Bash,
 GNU tar, gzip, findutils and coreutils, and supply a fresh output filename.
+[Recover the previous archive](../../../docs/archived-inputs.md#recover-a-single-file) first.
 [Game build and link commands](https://github.com/TrevorSundberg/tower/blob/f1b0892a07d806876cc478d816f89ec5e6181fa5/scaffolding/examples/tower_vulkan_window.md#build-and-open)
 
 ```sh

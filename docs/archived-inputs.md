@@ -23,6 +23,9 @@ git archive "$source_commit" -- "$path" | tar -xkf -
 awk -v p="$path" '$2 == p' docs/archived-inputs.sha256 | sha256sum -c -
 ```
 
+Some replay scripts of the examples need such an archive. Recover it when one of
+them says that it is missing.
+
 Keep recovered files out of commits. Each raw file link in the example
 guides also points to the pinned source revision. For a separate historical
 checkout, extract the two folders into an empty directory and check every
@@ -41,3 +44,23 @@ preserve the normalized compiler archive from `f7545d65` and the browser
 comparison site from `7248db2d`. Each consumer checks its download against
 a fixed digest. The linker test also supports a local Git mirror as its
 second argument. The general CLI release remains separate.
+
+## What can follow
+
+These archives are still in the working tree. The source commit above has the
+same bytes, so they can move in the same way.
+
+| File | MiB | Who reads it |
+| --- | --- | --- |
+| `docs/evidence/windows-display-modes.zip` | 1.28 | `windows_display_modes.yml` |
+| `docs/evidence/windows-display-placement.zip` | 0.07 | `windows_display_modes.yml` |
+| `docs/evidence/generated-draw-win64.zip` | 1.17 | `windows_transitions.yml`, `windows_window.yml` |
+| `docs/evidence/vertex-window-win64.zip` | 1.18 | `windows_transitions.yml` |
+| `docs/evidence/perspective-window-win64.zip` | 1.19 | `windows_transitions.yml` |
+| `docs/evidence/three-quarter-window-win64.zip` | 1.18 | `windows_transitions.yml` |
+| `docs/evidence/win64_window_probe.exe` | 0.06 | `windows_transitions.yml` |
+| `scaffolding/benchmarks/intgine/code_export/evidence/tower-burst-code-export-text.tar.gz` | 3.09 | Its README |
+| `scaffolding/benchmarks/intgine/spring_burst_windows/evidence/bounded/codegen.tar.gz` | 0.71 | Its README |
+
+The three workflows have to fetch their files before these can go. Each of them
+also starts when one of its files is deleted.

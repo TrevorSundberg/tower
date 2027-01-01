@@ -328,7 +328,7 @@ fragment modules for these entries. [WebGPU replay](webgpu/README.md#checked-fra
 
 The Linux x86-64 development compiler at `cbc2c6a0` supports this operation.
 Extract the package and verify its files with `sha256sum -c SHA256SUMS`.
-[Download the offset-capable compiler](../../../distributions/cbc2c6a0-linux-x64.tar.gz?raw=1)
+[Download the offset-capable compiler](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/cbc2c6a0-linux-x64.tar.gz)
 
 Set `TOWERC` to the extracted executable, or build the driver as shown below.
 The offscreen check requires LLVM, SPIRV-Tools and a Vulkan device with the
@@ -349,7 +349,7 @@ pass-through frames byte for byte. [Tower offset entries](literal_offsets.tower)
 
 ## Run the Linux vertex-color sample
 
-[Download the Linux x86-64 vertex-color sample (1.30 MB)](../../../distributions/tower-vertex-color-b4f16158-linux-x64.tar.gz?raw=1)
+[Download the Linux x86-64 vertex-color sample (1.30 MB)](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-vertex-color-b4f16158-linux-x64.tar.gz)
 
 From the download directory, verify and extract the archive, then launch a scene.
 The default draws two triangles. Press **C** to exchange their colors.
@@ -374,7 +374,8 @@ To reproduce the release, use the qualified Linux build of b4f16158 with the
 published bb8ff1d4 compiler (build command below). Pass its output directory
 or the extracted release directory to the packager. It checks the seven build
 files against [the release hashes](linux/window.sha256) and takes SDL and its
-notices from the pinned desktop archive. Supply a new output filename.
+notices from the pinned desktop archive. [Recover that archive](../../../docs/archived-inputs.md#recover-a-single-file)
+first and supply a new output filename.
 
 ```sh
 scaffolding/examples/shader_vertex_color/linux/package.sh \

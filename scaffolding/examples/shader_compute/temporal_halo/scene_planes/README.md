@@ -162,7 +162,7 @@ image alias accepts `r/g/b/a`. The two shorter generic vectors use
 
 ## Linux compiler pin
 
-The [Linux x86-64 development kit](../../../../../distributions/tower-scene-planes-d9ac76da-linux-x64.tar.gz) carries the compiler built from `d9ac76da9f6b4edae38d47bc425ac7731a4a7f62`, its installed resources, the compilable selector, modules and both adapters' receipts. From the repository root in the LLVM 19 and Vulkan SDK environment above, run
+The [Linux x86-64 development kit](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-scene-planes-d9ac76da-linux-x64.tar.gz) carries the compiler built from `d9ac76da9f6b4edae38d47bc425ac7731a4a7f62`, its installed resources, the compilable selector, modules and both adapters' receipts. [Recover it](../../../../../docs/archived-inputs.md#recover-a-single-file) at its original path. From the repository root in the LLVM 19 and Vulkan SDK environment above, run
 
 ```bash
 set -euo pipefail

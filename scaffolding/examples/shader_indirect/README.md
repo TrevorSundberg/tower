@@ -184,4 +184,4 @@ the verified deployment receipt.
 The [qualification record](../../../docs/temporal-opcode-research-journal.md#explicit-locations-on-the-checked-flat-u32-stage-interface)
 identifies the tested modules, adapter, readbacks and development toolchain.
 
-The [qualified Linux driver, browser reactor, and stage binaries](../../../distributions/tower-shader-tools-b1d8f215.tar.gz) reproduce this pair at compiler revision `b1d8f215`. The archive includes the authored Tower modules, generated device code, invocation and SHA-256 inventory.
+The [qualified Linux driver, browser reactor, and stage binaries](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/distributions/tower-shader-tools-b1d8f215.tar.gz) reproduce this pair at compiler revision `b1d8f215`. The archive includes the authored Tower modules, generated device code, invocation and SHA-256 inventory.

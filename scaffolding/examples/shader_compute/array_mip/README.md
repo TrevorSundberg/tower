@@ -31,7 +31,7 @@ and set `TOWERC` to the absolute path of `tower-linux-x64/towerc`.
 The current writer packs complete by-value lane copies. Build the compiler
 from this checkout for the current checks. The ordered mip emits 3,320 bytes
 of SPIR-V and 2,328 bytes of WGSL. The linked kit above reproduces the
-earlier 15,612-byte and 6,519-byte modules. [Modules and device checks](../../../../docs/evidence/packed_vector_copies_d570a57e.tar.gz)
+earlier 15,612-byte and 6,519-byte modules. [Modules and device checks](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/packed_vector_copies_d570a57e.tar.gz)
 
 The same `reduce.tower` also runs on the processor. [cpu_images.tower](cpu_images.tower)
 provides the three image operations and calls that entry for every output texel and
@@ -265,4 +265,4 @@ and manifest stay on the test runner's side. The discard run
 ends the recorded passes and submits copies on a fresh encoder. All mapped
 bytes must match the initial uploads. A colliding binding must still fail
 and preserve the last accepted Wasm and depfile. The restored Wasm and
-depfile must reproduce the quarter build. [Canonical fixture packet](../../../../docs/evidence/canonical_mip_webidl_6e15b176.tar.gz)
+depfile must reproduce the quarter build. [Canonical fixture packet](https://raw.githubusercontent.com/TrevorSundberg/tower/60a9ff6c5ad0f3977b0a59f6e3e266acf30c579a/docs/evidence/canonical_mip_webidl_6e15b176.tar.gz)
