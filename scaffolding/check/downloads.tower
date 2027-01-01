@@ -34,6 +34,7 @@ import steps;
 //                         qemu-aarch64 and qemu-i386, elsewhere qemu-system-x86_64{exe} and its
 //                         like, and share
 //     {linux-kernels}     vmlinuz-virt-x86_64 and vmlinuz-virt-aarch64 for it. Not on Linux
+//     {busybox}           the commands of a small Linux in one program that needs no C library
 //     {linux-libc}        Debian's C library for programs that run there: x64 and arm64, with lib
 //     {gcc}               GCC's two compilers for Linux x64, cc1 and cc1plus. They need lib and
 //                         {linux-libc}. include, headers and lib32 are for what they compile
@@ -117,6 +118,7 @@ fn tools(check: Check*): void {
     wasi(check);
     llvm_wasm(check);
     qemu(check);
+    busybox(check);
     linux_libc(check);
     gcc(check);
     var published: Archive = {"https://github.com/TrevorSundberg/tower/releases/download/linker_tower_production_8c51600f/f7545d65b019fdbb1e42d28da5b013f1abaceae8-prelude.tar",
@@ -688,6 +690,13 @@ fn qemu(check: Check*): void {
         {"{alpine}/aarch64/netboot-3.25.1/vmlinuz-virt", "76c75d9e2f489ff3616ab70108891d4a5966e5dd96065a4bd17f0738c213e85a", "kernel=vmlinuz-virt-aarch64"}
     };
     download(check, "linux-kernels", &kernels[0], countof(kernels));
+}
+
+// For arm64 only where a Linux on arm64 runs it by itself.
+fn busybox(check: Check*): void {
+    var x64: Archive = {"{debian}/b/busybox/busybox-static_1.35.0-4+b3_amd64.deb", "acc44c207295b86114da4895ef53aebf186bf3cdfdc269a5a1a09eafac6a60db", "bin/busybox=busybox"};
+    var arm64: Archive = {"{debian}/b/busybox/busybox-static_1.35.0-4+b3_arm64.deb", "0b4fb4ce2d3fd16a1cd750535f9775ba0c42d8639e13d6635246ba83a0d4bdcf", "bin/busybox=busybox"};
+    download(check, "busybox", check.arm64 && check.system == CheckSystem.Linux ? &arm64 : &x64, 1);
 }
 
 // The C library of Debian 12 for both processors, to link with and to run with. These packages

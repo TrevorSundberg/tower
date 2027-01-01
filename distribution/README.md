@@ -78,6 +78,14 @@ overwritten. It runs the programs that this computer can run and links the same 
 for the other systems. [release_archive_test.tower](release_archive_test.tower) checks
 which files anybody may run or read after unpacking an archive for Linux or macOS.
 
+[installer_checks.tower](installer_checks.tower) makes a few releases itself, some with Node
+and some with the native compiler, and installs them in an empty home folder. It asks for the
+latest one, for a version and for a commit, installs the same one again, and goes on to newer
+and older ones. It also breaks a release in every place that an installer looks at and takes
+the network away. Then the version from before must still be there and selected.
+A few lines in front of the installer take the place of the network and, on Windows, of the
+PATH in the settings, so nothing of the computer changes.
+
 ## What Jenkins checks
 
 Run the complete [Tower recipe](../AGENTS.md). Its CLI stage builds
@@ -184,8 +192,6 @@ bin/package --prepare "$REPO" "$WASI_SDK_PATH/bin/wasm-ld" NUMBER
 ```
 
 For a new revision the rehearsed downloads are in `working/out`. Test
-latest, tag and commit installs in disposable profiles. Check the
-archive checksum failure case and both `tower hello.tower` and
-`tower --run hello.tower`. To verify an existing release, run
+both `tower hello.tower` and `tower --run hello.tower` with them. To verify an existing release, run
 `"$STATE/bin/package" --verify COMMIT` from an empty directory, using the
 full lowercase commit ID. Neither command publishes a release.

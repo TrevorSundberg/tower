@@ -60,9 +60,16 @@
         & $launcher --version
         if ($LASTEXITCODE -ne 0) { throw 'Tower failed to start' }
         $pattern = '^' + [regex]::Escape($root) + '\\' + $tagPattern + '\z'
-        $userPath = [Environment]::GetEnvironmentVariable('Path','User')
+        # GetEnvironmentVariable would replace each %NAME% in the user's PATH by its value of today.
+        $settings = 'HKCU:\Environment'
+        $userPath = (Get-Item -LiteralPath $settings).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
         $keep = @($userPath -split ';' | Where-Object { $_ -and $_ -notmatch $pattern })
-        [Environment]::SetEnvironmentVariable('Path', (@($destination) + $keep -join ';'), 'User')
+        $path = @($destination) + $keep -join ';'
+        if ($path -cne $userPath) {
+            Set-ItemProperty -LiteralPath $settings -Name Path -Value $path -Type ExpandString
+            # Removing a variable that nobody has tells open programs to read the settings again.
+            [Environment]::SetEnvironmentVariable('TOWER_NOTHING', [NullString]::Value, 'User')
+        }
         $env:Path = (@($destination) + @($env:Path -split ';' | Where-Object { $_ -notmatch $pattern }) -join ';')
     } finally {
         Remove-Item -LiteralPath $tmp -Recurse -Force

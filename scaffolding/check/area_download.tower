@@ -42,6 +42,50 @@ fn area_download(check: Check*): void {
     download_check(check, "options", "Compiled libraries, WebAssembly, WASI and native objects");
     download_check(check, "shaders", "Wrote shader modules");
     download_check(check, "sources", "Kept an imported module, the compiler and a library");
+    installers(check);
+}
+
+// distribution/installer_checks.tower uses the installers. install.sh runs in a small Linux on
+// every computer, with busybox for its commands. A Mac runs it with its own programs as well,
+// and Windows runs install.ps1.
+fn installers(check: Check*): void {
+    // A program that starts others has to have the processor of a Linux that runs it by itself.
+    // The small machine of the other systems has either one.
+    var arm64 = check.arm64 && check.system == CheckSystem.Linux;
+    set(check, "processor", arm64 ? "arm64" : "x64");
+    set(check, "installer-target", arm64 ? "aarch64-unknown-linux-gnu" : "x86_64-unknown-linux-gnu");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {repo}/distribution/installer_checks.tower --target {installer-target} --sysroot {linux-libc}/{processor} --cc {clang} --jobs 1");
+    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/tool_targets.tower");
+    line.text(" -o {build}/download/linux/installer-checks --depfile {build}/download/linux/installer-checks.d");
+    step(check, {name: "download/linux/installer-checks (program)", run: line_text(&line), makes: "download/linux/installer-checks",
+        depfile: "{build}/download/linux/installer-checks.d", reads: "{linux-libc}/{processor}", ..default});
+    if check.system != CheckSystem.Linux { tool(check, "download/installer-checks", "../distribution/installer_checks.tower"); }
+
+    installer_check(check, "latest", "Installed the latest version, twice");
+    installer_check(check, "versions", "Installed versions and revisions, newer and older ones");
+    installer_check(check, "wrong", "Refused wrong versions and lost the network, and kept the version before");
+    installer_check(check, "damages", "Refused damaged releases, and kept the version before");
+    installer_check(check, "changed", "Kept a version with a changed file");
+    installer_check(check, "systems", "Chose the archive for every system and the file for every shell");
+}
+fn installer_check(check: Check*, what: u8*, shows: u8*): void {
+    set(check, "what", what);
+    var linux: TextBuilder = default; var own: TextBuilder = default; defer { linux.dispose(); own.dispose(); }
+    var launchers = " {repo}/distribution/tower {repo}/distribution/tower.cmd {repo}/distribution/native/tower.cmd";
+    linux.text("{linux-libc}/{processor} {repo}/distribution/install.sh").text(launchers);
+    step(check, {name: "download/install.sh, {what}", run: "{build}/download/linux/installer-checks {repo}/distribution {what} {busybox}/busybox sh",
+        machine: "linux-{processor}", with: "QEMU_LD_PREFIX={linux-libc}/{processor}", reads: line_text(&linux), shows: shows, ..default});
+    if check.system == CheckSystem.MacOS {
+        own.text("{repo}/distribution/install.sh").text(launchers);
+        step(check, {name: "download/install.sh on a Mac, {what}", run: "{build}/download/installer-checks {repo}/distribution {what} /bin/sh",
+            reads: line_text(&own), shows: shows, ..default});
+    }
+    if check.system == CheckSystem.Windows && what != "systems" {
+        own.text("{repo}/distribution/install.ps1").text(launchers);
+        step(check, {name: "download/install.ps1, {what}", reads: line_text(&own), shows: shows,
+            run: "{build}/download/installer-checks{exe} {repo}/distribution {what} {windows}/System32/WindowsPowerShell/v1.0/powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File", ..default});
+    }
 }
 
 // toolchain.json tells build tools how to start the compiler without a shell, see "Calling

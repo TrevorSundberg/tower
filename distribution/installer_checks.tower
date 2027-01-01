@@ -1,0 +1,527 @@
+import tower;
+import library.byte_span;
+import library.bytes;
+import library.bytes_types;
+import library.child_process;
+import library.computer;
+import library.file_system;
+import library.file_tree;
+import library.gzip;
+import library.process_environment;
+import library.program;
+import library.sha256;
+import library.tar_write;
+import library.text_builder;
+import library.vector;
+import library.zip_archive;
+import release_archive;
+
+// Uses the installers as people do, with releases that it makes itself:
+//     installer-checks DISTRIBUTION CASE SHELL [ARGUMENT...]
+// DISTRIBUTION is this folder of the repository. SHELL is PowerShell on Windows, and elsewhere
+// "sh" or "busybox sh". The current folder has to be empty. It gets the releases in web and the
+// home folder in "my home", and nothing outside of it changes, except that a Linux without
+// /bin/sh gets busybox there. scaffolding/check/area_download.tower has a step for each case.
+//
+// An installer loads files with curl or wget, or with Invoke-WebRequest and Invoke-RestMethod.
+// A few lines in front of it put this program in their place, which takes the files from web.
+// On Windows two more take the place of the registry, which has the PATH of the user.
+//
+// A copy of this program is the compiler in every package. It only knows its version.
+
+var OldTag: u8* = "v0.9.0"; var OldRevision: u8* = "00000000000000000000000000000000000000a9";
+var NewTag: u8* = "v0.10.0"; var NewRevision: u8* = "00000000000000000000000000000000000000b1";
+var OtherRevision: u8* = "00000000000000000000000000000000000000c3";
+var Archives: u8*[5] = {"tower-linux-x64.tar.gz", "tower-linux-arm64.tar.gz", "tower-macos-x64.tar.gz", "tower-macos-arm64.tar.gz", "tower-windows-x64.zip"};
+
+struct Installing {
+    windows: bool; mac: bool;
+    program: ByteBuffer;            // the file of this program
+    distribution: ByteBuffer;
+    shell: vector(ByteBuffer);      // its command
+    archive: u8*;                   // the one for this computer
+    history: TextBuilder;           // the list of all releases so far
+    builds: usize;
+    said: ByteBuffer; status: i32;  // of the last command
+}
+var own: Installing = default;
+
+// ---- Texts and files ----
+
+// The texts stay until the program ends.
+fn joined(first: ByteSpan, second: ByteSpan): u8* {
+    var line: TextBuilder = default;
+    line.text(first).text(second);
+    if line.c_text() == null { program_print("Out of memory"); program_exit(1); }
+    return line.c_text();
+}
+fn stop(what: u8*, detail: u8*): void {
+    program_print(joined(what, joined(": ", detail)));
+    program_exit(1);
+}
+fn read_file(path: u8*, out: ByteBuffer*): void {
+    var error = file_read_all(path, 1 << 28, out);
+    if error != 0 { stop(file_error_text(error), path); }
+}
+fn text_of(path: u8*): u8* {
+    var bytes: ByteBuffer = default; defer bytes_dispose(&bytes);
+    read_file(path, &bytes);
+    return joined({data: bytes.data, length: bytes.length}, "");
+}
+fn write_file(path: u8*, data: ByteSpan): void {
+    var folder: ByteBuffer = default; defer bytes_dispose(&folder);
+    if !bytes_assign_text(&folder, path, text_length(path)) { stop("Out of memory", path); }
+    if path_parent(&folder) && directory_create(folder.data) != 0 { stop("Cannot create the folder", folder.data); }
+    var error = file_write_atomic(path, data.data, data.length);
+    if error != 0 { stop(file_error_text(error), path); }
+}
+fn copy_file(from: u8*, to: u8*): void {
+    var bytes: ByteBuffer = default; defer bytes_dispose(&bytes);
+    read_file(from, &bytes);
+    write_file(to, {data: bytes.data, length: bytes.length});
+    if file_set_executable(to) != 0 { stop("Cannot make this a program", to); }
+}
+fn replace_text(path: u8*, before: u8*, after: u8*): void {
+    var bytes: ByteBuffer = default; defer bytes_dispose(&bytes);
+    var count: usize = 0;
+    read_file(path, &bytes);
+    if !bytes_replace_all(&bytes, before, after, &count) || count == 0 { stop("This text is missing in the file", path); }
+    write_file(path, {data: bytes.data, length: bytes.length});
+}
+// What is in a folder: "NAME NAME", in order. A missing folder is empty.
+fn names_in(folder: u8*): u8* {
+    var files: FileList = default; defer file_list_dispose(&files);
+    if directory_list(folder, false, &files) != 0 { return ""; }
+    var line: TextBuilder = default;
+    for (var i: usize = 0 .. files.count) { line.text(i == 0 ? "" : " ").text(file_list_name(&files, i)); }
+    return joined(line.span(), "");
+}
+
+// ---- Releases ----
+
+struct PackedFile { path: u8*; data: ByteSpan; }
+
+// The files of a package, as people get them today with Node, or with the native compiler.
+fn packed_files(native: bool, version: u8*, program: ByteSpan, files: PackedFile*): usize {
+    var count: usize = 0;
+    files[count++] = {"tower/lib/version.txt", version};
+    if own.windows { files[count++] = {"tower/tower.cmd", text_of(joined({data: own.distribution.data, length: own.distribution.length}, native ? "/native/tower.cmd" : "/tower.cmd"))}; }
+    if native { files[count++] = {own.windows ? "tower/tower.exe" : "tower/tower", program}; return count; }
+    if !own.windows { files[count++] = {"tower/tower", text_of(joined({data: own.distribution.data, length: own.distribution.length}, "/tower"))}; }
+    files[count++] = {own.windows ? "tower/lib/node.exe" : "tower/lib/node", program};
+    files[count++] = {"tower/lib/host.mjs", "// Node would run this.\n"};
+    return count;
+}
+fn pack(files: PackedFile*, count: usize, out: ByteBuffer*): void {
+    if own.windows {
+        var entries: ZipEntry[8] = default;
+        for (var i: usize = 0 .. count) {
+            entries[i] = {name: files[i].path, name_length: text_length(files[i].path), content: files[i].data.data, length: files[i].data.length,
+                method: ZipMethod.Stored, dos_date: 33, ..default}; // 1 January 1980
+        }
+        if zip32_write(&entries[0], count, 1 << 28, out) != ZipResult.Ok { stop("Cannot pack", "tower"); }
+        return;
+    }
+    var archive: ByteBuffer = default; defer bytes_dispose(&archive);
+    var ok = release_entry(&archive, "tower", true, null, 0) && release_entry(&archive, "tower/lib", true, null, 0);
+    for (var i: usize = 0 .. count) { ok &&= release_entry(&archive, files[i].path, false, files[i].data.data, files[i].data.length); }
+    if !ok || !tar_end(&archive) || !gzip_compress(archive.data, archive.length, out) { stop("Cannot pack", "tower"); }
+}
+fn name_and_revision(tag: u8*, revision: u8*): u8* { return joined(tag, joined(" ", revision)); }
+fn version_of(tag: u8*, revision: u8*): u8* { return joined(joined("Tower ", tag), joined(joined(" (", revision), ")")); }
+fn web(tag: u8*, name: u8*): u8* { return joined(joined("web/", tag), joined("/", name)); }
+
+// Publishes a release as package.tower does, and makes it the latest one.
+fn release(tag: u8*, revision: u8*, native: bool, first: bool): void {
+    var program: ByteBuffer = default; var archive: ByteBuffer = default; defer { bytes_dispose(&program); bytes_dispose(&archive); }
+    read_file(own.program.data, &program);
+    var files: PackedFile[8] = default;
+    var count = packed_files(native, joined(version_of(tag, revision), "\n"), {data: program.data, length: program.length}, &files[0]);
+    pack(&files[0], count, &archive);
+    var state: Sha256; sha256_init(&state);
+    sha256_update(&state, archive.data, archive.length);
+    var digest = sha256_finish(&state);
+    var hex: u8[64]; sha256_hex(&digest, &hex[0]);
+    var sums: TextBuilder = default; defer sums.dispose();
+    foreach (var name in &Archives) {
+        write_file(web(tag, name), {data: archive.data, length: archive.length});
+        sums.text({data: &hex[0], length: 64}).text("  ").text(name).text("\n");
+    }
+    write_file(web(tag, "SHA256SUMS"), sums.span());
+    var record = joined(name_and_revision(tag, revision), "\n");
+    write_file(web(tag, "release.txt"), record);
+    own.history.text("#jenkins ").value(++own.builds).text(" ").text(record).text(first ? record : "");
+    write_file(web(tag, "releases.txt"), own.history.span());
+    write_file("web/latest", tag);
+}
+// An old release as people have it today, the same revision built once more, and a new one with
+// the native compiler.
+fn releases(): void {
+    release(OldTag, OldRevision, false, true);
+    release("v0.9.1", OldRevision, false, false);
+    release(NewTag, NewRevision, true, true);
+}
+
+// ---- In the place of others ----
+
+fn argument(index: usize): u8* {
+    var text: ByteBuffer = default;
+    return program_argument(index, &text) ? text.data : null;
+}
+fn same(text: u8*, other: u8*): bool { return text != null && span_equal(text, other); }
+
+// curl and wget with exactly the options of the installers, for the addresses that GitHub has.
+fn load(): i32 {
+    var curl = same(argument(0), "curl");
+    var words: u8*[6] = {"-qfsSL", "--proto", "=https", null, "-o", null};
+    if !curl { words = {"-qO", null, null, null, null, null}; }
+    for (var i: usize = 0 .. countof(words)) {
+        if words[i] != null && !same(argument(i + 1), words[i]) { program_print("The installer uses other options"); return 2; }
+    }
+    var url = argument(curl ? 4 : 3); var file = argument(curl ? 6 : 2);
+    if url == null || file == null || argument(curl ? 7 : 4) != null { program_print("The installer uses other options"); return 2; }
+    var asked: ByteBuffer = default; defer bytes_dispose(&asked);
+    file_read_all("web/asked", 1 << 20, &asked);
+    write_file("web/asked", joined({data: asked.data, length: asked.length}, joined(url, "\n")));
+    if file_exists("web/offline") { program_print("curl: (6) Could not resolve host: github.com"); return 6; }
+    var rest: ByteSpan = url;
+    var releases: ByteSpan = "https://github.com/TrevorSundberg/tower/releases/";
+    if !span_starts_with(rest, releases) { program_print("The installer uses another address"); return 2; }
+    rest = span_slice(rest, releases.length, rest.length);
+    var latest: ByteSpan = "latest/download/"; var tagged: ByteSpan = "download/";
+    var path = span_starts_with(rest, latest) ? web(text_of("web/latest"), joined(span_slice(rest, latest.length, rest.length), ""))
+        : joined("web/", span_starts_with(rest, tagged) ? span_slice(rest, tagged.length, rest.length) : "none");
+    if !file_exists(path) { program_print("curl: (22) The requested URL returned error: 404"); return 22; }
+    var bytes: ByteBuffer = default; defer bytes_dispose(&bytes);
+    read_file(path, &bytes);
+    write_file(file, {data: bytes.data, length: bytes.length});
+    return 0;
+}
+// "tower --version" and, for a package with Node, "node host.mjs --version".
+fn compiler(): i32 {
+    var folder: ByteBuffer = default;
+    if !executable_directory(&folder) { return 1; }
+    var with_node = !same(argument(0), "--version");
+    if with_node && !same(argument(1), "--version") { program_print("This compiler knows only its version"); return 1; }
+    var line = text_of(joined({data: folder.data, length: folder.length}, with_node ? "/version.txt" : "/lib/version.txt"));
+    program_print(joined(span_slice(line, 0, text_length(line) - 1), ""));
+    return 0;
+}
+
+// ---- Using an installer ----
+
+// What stands in front of an installer, and of the terminal that somebody opens afterwards.
+var TerminalLines: u8*[3] = {
+    "HOME=\"$(pwd)/my home\" SHELL=/bin/bash",
+    "export HOME SHELL",
+    "[ ! -d tools ] || PATH=\"$(pwd)/tools:$PATH\""
+};
+var ShellLines: u8*[2] = {
+    "curl() { \"$CHECKS\" curl \"$@\"; }",
+    "wget() { \"$CHECKS\" wget \"$@\"; }"
+};
+var PowerShellLines: u8*[19] = {
+    "$env:LOCALAPPDATA = \"$pwd\\my home\"",
+    "function Invoke-WebRequest([switch]$UseBasicParsing, [string]$Uri, [string]$OutFile) {",
+    "    & $env:CHECKS curl -qfsSL --proto =https $Uri -o $OutFile",
+    "    if ($LASTEXITCODE -ne 0) { throw \"Cannot load $Uri\" }",
+    "}",
+    "function Invoke-RestMethod([string]$Uri) { Invoke-WebRequest $Uri -OutFile answer; [IO.File]::ReadAllText(\"$pwd\\answer\") }",
+    "function Get-Item([string]$LiteralPath) {",
+    "    if ($LiteralPath -cne 'HKCU:\\Environment') { throw 'The installer reads something else' }",
+    "    New-Object PSObject | Add-Member -PassThru ScriptMethod GetValue {",
+    "        param($Name, $Default, $Options)",
+    "        if ($Name -cne 'Path' -or $Options -cne 'DoNotExpandEnvironmentNames') { throw 'The installer replaces names in the PATH' }",
+    "        if (Test-Path 'user path') { [IO.File]::ReadAllText(\"$pwd\\user path\") } else { $Default }",
+    "    }",
+    "}",
+    "function Set-ItemProperty([string]$LiteralPath, [string]$Name, [string]$Value, [string]$Type) {",
+    "    if (\"$LiteralPath $Name $Type\" -cne 'HKCU:\\Environment Path ExpandString') { throw 'The installer writes something else' }",
+    "    [IO.File]::WriteAllText(\"$pwd\\user path\", $Value)",
+    "}",
+    "$installer = [IO.File]::ReadAllText(\"$pwd\\installer\")"
+};
+fn add_lines(out: TextBuilder*, lines: u8**, count: usize): void {
+    for (var i: usize = 0 .. count) { out.text(lines[i]).text("\n"); }
+}
+
+// Runs a command with these words behind it, each up to the next space. `input` can be null.
+fn run(words: u8*, input: u8*): void {
+    var arguments: vector(u8*) = default; defer vector_dispose(&arguments);
+    var ok = true;
+    foreach (var &word in &own.shell) { ok &&= vector_push(&arguments, word.data); }
+    var list = span_split(words, " ");
+    foreach (var &word in &list) { if word.length != 0 { ok &&= vector_push(&arguments, joined(*word, "")); } }
+    var environment: Environment = default; defer environment.dispose();
+    ok &&= vector_push(&arguments, null) && environment.inherit()
+        && environment.change(joined("CHECKS=", {data: own.program.data, length: own.program.length}));
+    if !ok { stop("Out of memory", words); }
+    var options: ProcessOptions = {environment: environment.list(), input: input, output: "said", ..default};
+    var process: ChildProcess = default;
+    if !process_open(&process, arguments.data, &options) || !process_wait(&process) { stop("Cannot start the shell", arguments.data[0]); }
+    own.status = process.status;
+    read_file("said", &own.said);
+}
+fn said(): ByteSpan { return {data: own.said.data, length: own.said.length}; }
+fn stop_with(what: u8*, wanted: u8*): void {
+    program_print(what);
+    program_print(joined("wanted: ", wanted));
+    var line: TextBuilder = default;
+    line.format("status {}, said: {}").value(own.status).text(said());
+    stop("The installer", joined(line.span(), ""));
+}
+
+// Runs the installer with these words behind it, or null for the one-line command of the README.
+// `before` are more lines of the shell in front of it.
+fn install(words: u8*, before: u8*): void {
+    file_remove("web/asked");
+    var script: TextBuilder = default; defer script.dispose();
+    var installer = text_of(joined({data: own.distribution.data, length: own.distribution.length}, own.windows ? "/install.ps1" : "/install.sh"));
+    if !own.windows {
+        add_lines(&script, &TerminalLines[0], countof(TerminalLines));
+        add_lines(&script, &ShellLines[0], countof(ShellLines));
+        script.text(before).text("\n").text(installer);
+        write_file("installer", script.span());
+        run(words == null ? "" : joined("-s -- ", words), "installer");
+        return;
+    }
+    write_file("installer", installer);
+    // It tells every open program that the PATH is new. Here it only writes that down.
+    file_remove("told");
+    replace_text("installer", "[Environment]::SetEnvironmentVariable('TOWER_NOTHING', [NullString]::Value, 'User')", "[IO.File]::WriteAllText(\"$pwd\\told\", '')");
+    add_lines(&script, &PowerShellLines[0], countof(PowerShellLines));
+    script.text(words == null ? "$installer | Invoke-Expression\n" : "& ([scriptblock]::Create($installer)) @args\n");
+    script.text("tower --version\n"); // what somebody does next in the same window
+    write_file("run.ps1", script.span());
+    run(joined("run.ps1 ", words == null ? "" : words), null);
+}
+
+// What is installed and selected, and the profiles of the shells or the PATH of the user.
+fn state(): u8* {
+    var line: TextBuilder = default;
+    if own.windows {
+        line.text(names_in("my home/Tower")).text("\n").text(file_exists("user path") ? text_of("user path") : "");
+        return joined(line.span(), "");
+    }
+    line.text(names_in("my home/.tower")).text("\n").text(names_in("my home/.tower/versions")).text("\n");
+    var profiles: u8*[6] = {".tower/bin/lib/version.txt", ".profile", ".bashrc", ".bash_profile", ".zshrc", "dots/.zshrc"};
+    foreach (var name in &profiles) {
+        var path = joined("my home/", name);
+        if file_exists(path) { line.text(name).text(": ").text(text_of(path)).text("\n"); }
+    }
+    return joined(line.span(), "");
+}
+var ShellHint: u8* = "Open a new terminal or run export PATH=\"$HOME/.tower/bin:$PATH\"\n";
+
+// The installer selects this release, and a new terminal finds it.
+fn installs(words: u8*, tag: u8*, revision: u8*, versions: u8*): void {
+    install(words, "");
+    var line = joined(version_of(tag, revision), "\n");
+    if own.windows {
+        // It prints the version, and so does the last line.
+        var both = joined(line, line);
+        if !bytes_replace_all(&own.said, "\r\n", "\n", null) { stop("Out of memory", tag); }
+        if own.status != 0 || !span_equal(said(), both) { stop_with("The installation failed", both); }
+        if !span_equal(names_in("my home/Tower"), versions) { stop_with("Other versions are there", versions); }
+        return;
+    }
+    if own.status != 0 || !span_equal(said(), joined(line, ShellHint)) { stop_with("The installation failed", joined(line, ShellHint)); }
+    if !span_equal(names_in("my home/.tower"), "bin versions") { stop_with("Something else is there", names_in("my home/.tower")); }
+    if !span_equal(names_in("my home/.tower/versions"), versions) { stop_with("Other versions are there", versions); }
+    var terminal: TextBuilder = default; defer terminal.dispose();
+    add_lines(&terminal, &TerminalLines[0], countof(TerminalLines));
+    write_file("terminal", terminal.text(". \"$HOME/.bashrc\"\ntower --version\n").span());
+    run("", "terminal");
+    if own.status != 0 || !span_equal(said(), line) { stop_with("A new terminal does not find this version", line); }
+}
+// The installer stops with this message, and leaves everything as it was.
+fn refuses(words: u8*, message: u8*): void {
+    var before = state();
+    install(words, "");
+    if own.status == 0 || !span_contains(said(), message) { stop_with("The installer did not refuse this", message); }
+    if !span_equal(state(), before) { stop_with("The installer changed something", before); }
+}
+
+// ---- The cases ----
+
+fn latest(): void {
+    releases();
+    if own.windows { write_file("user path", "%USERPROFILE%\\bin;C:\\Other Programs"); }
+    else { write_file("my home/.bashrc", "alias a=b"); }
+    installs(null, NewTag, NewRevision, NewTag);
+    var before = state();
+    if own.windows {
+        // A name in the PATH stays a name. The place of this version comes first.
+        var path = text_of("user path");
+        if !span_contains(path, "\\my home\\Tower\\v0.10.0;%USERPROFILE%\\bin;C:\\Other Programs") { stop("The PATH of the user is now", path); }
+        if !file_exists("told") { stop("The installer told nobody about the new PATH", path); }
+    } else {
+        var profile = text_of("my home/.bashrc");
+        if !span_equal(profile, "alias a=b\nexport PATH=\"$HOME/.tower/bin:$PATH\"\n") { stop("The profile is now", profile); }
+    }
+    installs(null, NewTag, NewRevision, NewTag);
+    if !span_equal(state(), before) || file_exists("told") { stop("The same version again changed something", state()); }
+    program_print("Installed the latest version, twice");
+}
+
+fn versions(): void {
+    releases();
+    installs(OldTag, OldTag, OldRevision, OldTag);
+    installs(NewTag, NewTag, NewRevision, "v0.10.0 v0.9.0");
+    // A revision that was built twice stands for its first release.
+    installs(OldRevision, OldTag, OldRevision, "v0.10.0 v0.9.0");
+    installs(NewRevision, NewTag, NewRevision, "v0.10.0 v0.9.0");
+    installs("v0.9.1", "v0.9.1", OldRevision, "v0.10.0 v0.9.0 v0.9.1");
+    if own.windows {
+        var path = text_of("user path");
+        if span_contains(path, "v0.10.0") || span_contains(path, "v0.9.0") || !span_contains(path, "v0.9.1") { stop("The PATH of the user is now", path); }
+    }
+    program_print("Installed versions and revisions, newer and older ones");
+}
+
+fn wrong(): void {
+    releases();
+    installs(OldTag, OldTag, OldRevision, OldTag);
+    var needed = "Expected latest, vX.Y.Z or a full released commit";
+    refuses("v0.10", needed);
+    refuses("V0.10.0", needed);
+    refuses("0000", needed);
+    refuses("v0.11.0", own.windows ? "Cannot load " : "No published release for v0.11.0");
+    refuses(OtherRevision, joined("No unique release for commit ", OtherRevision));
+    if !own.windows { refuses("latest v0.10.0", "Expected latest, vX.Y.Z or a released commit"); }
+    write_file("web/offline", "");
+    refuses("latest", own.windows ? "Cannot load " : "Could not resolve host: github.com");
+    if file_remove("web/offline") != 0 { stop("Cannot remove", "web/offline"); }
+    program_print("Refused wrong versions and lost the network, and kept the version before");
+}
+
+// `file` of the new release with one text in the place of another one.
+fn damaged(file: u8*, before: u8*, after: u8*, words: u8*, message: u8*): void {
+    var path = web(NewTag, file);
+    var good = text_of(path);
+    replace_text(path, before, after);
+    refuses(words, message);
+    write_file(path, good);
+}
+fn damages(): void {
+    releases();
+    installs(OldTag, OldTag, OldRevision, OldTag);
+    damaged("SHA256SUMS", own.archive, "another file", NewTag, joined("Missing checksum for ", own.archive));
+    damaged("release.txt", NewRevision, "", NewTag, "Invalid release metadata");
+    damaged("release.txt", NewTag, OldTag, NewTag, "Release tag mismatch");
+    // The archive says itself which version it has.
+    damaged("release.txt", NewRevision, OtherRevision, NewTag, "Compiler revision mismatch");
+    damaged("releases.txt", NewRevision, OtherRevision, OtherRevision, joined(joined("Commit ", OtherRevision), " has no published release"));
+    var archive = web(NewTag, own.archive);
+    var good: ByteBuffer = default; defer bytes_dispose(&good);
+    read_file(archive, &good);
+    good.data[good.length / 2] ^= 1;
+    write_file(archive, {data: good.data, length: good.length});
+    refuses(NewTag, joined("Checksum mismatch for ", own.archive));
+    good.data[good.length / 2] ^= 1;
+    write_file(archive, {data: good.data, length: good.length});
+    installs(NewTag, NewTag, NewRevision, "v0.10.0 v0.9.0");
+    program_print("Refused damaged releases, and kept the version before");
+}
+
+fn changed(): void {
+    releases();
+    installs(OldTag, OldTag, OldRevision, OldTag);
+    installs(NewTag, NewTag, NewRevision, "v0.10.0 v0.9.0");
+    var file = own.windows ? "my home/Tower/v0.9.0/lib/host.mjs" : "my home/.tower/versions/v0.9.0/lib/host.mjs";
+    write_file(file, "// Somebody has changed it.\n");
+    refuses(OldTag, "Existing installation differs at");
+    if own.windows { program_print("Kept a version with a changed file"); return; }
+    // The place of the link belongs to somebody else.
+    if file_remove("my home/.tower/bin") != 0 { stop("Cannot remove", "bin"); }
+    write_file("my home/.tower/bin/mine", "");
+    refuses(NewTag, "Existing directory at");
+    program_print("Kept a version with a changed file, and a folder of somebody else");
+}
+
+// Which archive belongs to which computer, and which file each shell reads when it starts.
+struct System {
+    name: u8*; processor: u8*;  // what uname says
+    shell: u8*;
+    folder: u8*;                // for the files of zsh, if it has one of its own
+    missing: u8*;               // a command that it doesn't have. There is another one for it
+    archive: u8*; profile: u8*;
+}
+fn systems(): void {
+    releases();
+    var all: System[6] = {
+        {"Linux", "x86_64", "/bin/bash", "", "", "linux-x64", ".bashrc"},
+        {"Linux", "aarch64", "/usr/bin/zsh", "", "curl", "linux-arm64", ".zshrc"},
+        {"Linux", "arm64", "/bin/dash", "", "", "linux-arm64", ".profile"},
+        {"Darwin", "x86_64", "/bin/bash", "", "sha256sum", "macos-x64", ".bash_profile"},
+        {"Darwin", "arm64", "/bin/zsh", "", "sha256sum", "macos-arm64", ".zshrc"},
+        {"Darwin", "arm64", "/bin/zsh", "dots", "", "macos-arm64", "dots/.zshrc"}
+    };
+    foreach (var &system in &all) {
+        if tree_remove("my home") != 0 || directory_create("my home/dots") != 0 { stop("Cannot empty", "my home"); }
+        var lines: TextBuilder = default; defer lines.dispose();
+        lines.text("uname() { case $1 in -s) echo ").text(system.name).text(" ;; *) echo ").text(system.processor).text(" ;; esac; }\n");
+        lines.text("command() { [ \"$2\" != '").text(system.missing).text("' ]; }\nSHELL=").text(system.shell).text("\n");
+        if system.folder[0] != 0 { lines.text("ZDOTDIR=\"$HOME/").text(system.folder).text("\"\n"); }
+        lines.text(own.mac ? "sha256sum() { shasum -a 256; }\n" : "shasum() { sha256sum; }\n");
+        install("latest", lines.c_text());
+        var line = joined(joined(version_of(NewTag, NewRevision), "\n"), ShellHint);
+        if own.status != 0 || !span_equal(said(), line) { stop_with("The installation failed", line); }
+        var asked = joined(joined("/download/v0.10.0/tower-", system.archive), ".tar.gz\n");
+        if !span_ends_with(text_of("web/asked"), asked) { stop("The installer loaded another archive", text_of("web/asked")); }
+        if !file_exists(joined("my home/", system.profile)) { stop("The PATH is not in this file", system.profile); }
+    }
+    var before = state();
+    install("latest", "uname() { echo FreeBSD; }");
+    if own.status == 0 || !span_equal(said(), "tower: Unsupported host. Use https://tower-lang.org/playground/\n") { stop_with("The installer did not refuse this", "Unsupported host"); }
+    if !span_equal(state(), before) { stop_with("The installer changed something", before); }
+    // Where the terminal already finds the compiler, there is nothing left to say.
+    install("latest", "PATH=\"$HOME/.tower/bin:$PATH\"");
+    if own.status != 0 || !span_equal(said(), joined(version_of(NewTag, NewRevision), "\n")) { stop_with("The installation failed", NewTag); }
+    program_print("Chose the archive for every system and the file for every shell");
+}
+
+// ---- The start ----
+
+// busybox has its programs under the names of links to it.
+fn open_tools(): void {
+    var busybox = own.shell.data[0].data;
+    if !path_ends_with(busybox, "busybox") { return; }
+    var names = span_split("awk cat diff dirname grep gunzip ln mkdir mktemp mv readlink rm sh sha256sum tar uname wc", " ");
+    copy_file(busybox, "tools/busybox");
+    foreach (var &name in &names) {
+        if file_link("tools/busybox", joined("tools/", *name)) != 0 { stop("Cannot make a link", "tools"); }
+    }
+    if !file_exists("/bin/sh") { copy_file(busybox, "/bin/sh"); }
+}
+fn installer_checks(): i32 {
+    var first = argument(0);
+    if same(first, "curl") || same(first, "wget") { return load(); }
+    if same(first, "--version") || (first != null && path_ends_with(first, "host.mjs")) { return compiler(); }
+    var name = argument(1);
+    if name == null || !program_argument(0, &own.distribution) || argument(2) == null {
+        program_print("Usage: installer-checks DISTRIBUTION CASE SHELL [ARGUMENT...]");
+        return 2;
+    }
+    for (var i: usize = 2; ; i++) {
+        var word: ByteBuffer = default;
+        if !program_argument(i, &word) { break; }
+        if !vector_push(&own.shell, word) { stop("Out of memory", name); }
+    }
+    var computer: Computer = default;
+    computer_look(&computer);
+    own.windows = computer.system == ComputerSystem.Windows;
+    own.mac = computer.system == ComputerSystem.MacOS;
+    own.archive = Archives[own.windows ? 4 : (own.mac ? 2 : 0) + (computer.arm64 ? 1 : 0)];
+    if !executable_directory(&own.program) || !path_append(&own.program, own.windows ? "/installer-checks.exe" : "/installer-checks") { stop("Where is this program?", name); }
+    if !own.windows { open_tools(); }
+    if name == "latest" { latest(); return 0; }
+    if name == "versions" { versions(); return 0; }
+    if name == "wrong" { wrong(); return 0; }
+    if name == "damages" { damages(); return 0; }
+    if name == "changed" { changed(); return 0; }
+    if name == "systems" { systems(); return 0; }
+    program_print("No case has this name");
+    return 2;
+}
+program_exit(installer_checks());

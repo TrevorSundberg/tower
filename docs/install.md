@@ -172,7 +172,8 @@ adds that line once to your Bash, Zsh or login profile if needed.
 To uninstall, remove that line, the `bin` link and the version directories you installed.
 
 On Windows, the installer selects a version under `%LOCALAPPDATA%\Tower` in
-your current and user PATH. To uninstall, remove the version's user PATH
+your current and user PATH. Everything else in your PATH stays as it is,
+also names such as `%USERPROFILE%`. To uninstall, remove the version's user PATH
 entry and its installation directory.
 
 ## Build from source
