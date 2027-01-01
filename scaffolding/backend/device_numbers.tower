@@ -1,0 +1,258 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import device_refusals;
+import shader_stage;
+import .library.entity_types;
+import .library.hash_index;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// The first part of device_fit.tower: what it keeps, and rows for numbers. A card has only bool,
+// i32, u32 and f32, and must never divide by 0 or convert a number that does not fit.
+
+struct DeviceFit {
+    // Set before. All of it outlives this.
+    budget: WorkBudget*;
+    stage: ShaderStage*;
+    pointer_bytes: u32;    // How much memory a usize takes, so that structs look the same as on the processor.
+    find: function(Body*, void*, Entity*); context: void*;   // The rows of a function of the program. Null if it has none.
+
+    // What a card needs of the program. `order` has callees before their callers, and the stage last.
+    functions: work_vector(FitFunction);
+    order: work_vector(u32);
+    // Which number each parameter of the stage is: 4 times its port, plus the lane.
+    inputs: u32[FitInputLimit]; input_count: u32;
+    // Why there is nothing, and where: `start` bytes behind the start of the function `place`.
+    // Without a text, `error` says why.
+    problem: u8*; place: Entity*; start: u32;
+    error: WorkBudgetError;
+
+    // For the function that is being written.
+    writer: BodyWriter;
+    from: BodyCopy;                // Its old rows. rows[n] is what row n is now. For an address, that is an entry of `places`.
+    places: work_vector(FitPlace);
+    row: u32; origin: u32;         // The old row, and its place in the source.
+    input: u32;                    // In the entry, the record with the inputs.
+    used: u64[2]; uses_all: bool;  // Which words of it are needed.
+    // For the call that is being written.
+    values: work_vector(u32);      // What it hands over.
+    key: work_vector(FitPointer);
+    memories: work_vector(u32);    // What each pointer of the key leads to.
+
+    pointers: work_vector(FitPointer);
+    index: HashIndex;              // Finds functions by where their pointers lead.
+    calls: work_vector(FitCall);
+    shapes: OpShape[OpCodeCount];
+}
+// The words of a record with sixteen locations and the position.
+var FitInputLimit: usize = 68;
+
+struct FitFunction {
+    symbol: Entity*;     // In the program. Null for the stage.
+    body: Body;
+    result: OpClass;     // None if it returns nothing. The stage can have several.
+    first_pointer: u32; pointer_count: u32;
+    first_call: u32; call_count: u32;
+    state: u8;           // For the order. 0 is new, 1 is open and 2 is done.
+}
+struct FitCall { function: u32; start: u32; }   // Where it stands in the source.
+
+// What the calls of one function have in common about a pointer. The rest of it is one number.
+struct FitPointer {
+    resource: u32;       // Which one of the stage it is, plus 1. 0 for a variable of a caller.
+    shared: u32;         // The earlier pointer, counted from 1, that leads to the same variable. 0 for none.
+    bytes: u32;          // The size of that memory.
+    stride: u32;         // As below. The next two as well, 1 for true.
+    whole: u32;
+    free: u32;
+    unit: u32;           // The number counts so many bytes each. 0 without one, for the start of the memory.
+}
+
+// Where an address leads. In the new function only its parts have rows.
+struct FitPlace {
+    memory: u32;         // The variable, parameter or resource as a value of the new function.
+    resource: u32;       // As above.
+    class: OpClass;      // Of a variable that stays a single number. All others consist of words.
+    bytes: u32;          // The size of that memory. FitOpen if only the card knows it.
+    at: FitSum;          // The address.
+    stride: u32;         // The size of what the pointer leads to.
+    whole: bool;         // All of the memory is an array of these, and this is element `index`.
+    index: u32;          // As the program computes it. `at` leads to the last element instead of one outside.
+}
+var FitOpen: u32 = 4294967295;
+// The distance from the start of the memory: a value of the new function, which counts `unit` bytes
+// each, and a number of bytes. 0 is no value. If it is free, it can lead out of the memory, so every
+// access has to take care. Else all of what the pointer leads to is inside.
+struct FitSum { value: u32; unit: u32; bytes: u32; free: bool; }
+var WordBytes: u32 = 4;
+
+fn fit_failed(f: DeviceFit*): bool { return f.problem != null || f.error != WorkBudgetError.None || f.writer.error != WorkBudgetError.None; }
+fn fit_problem(f: DeviceFit*, text: u8*): u32 {
+    if f.problem != null { return 0; }
+    f.problem = text;
+    var body = f.from.body;
+    var source = body.sources[body.origins[f.row]];
+    f.start = source.start;
+    if source.function != 0 { f.place = body.symbols[source.function]; }
+    return 0;
+}
+fn fit_push(T: type, f: DeviceFit*, column: work_vector(T)*, element: T): void {
+    if f.error == WorkBudgetError.None { f.error = column.push_result(f.budget, element); }
+}
+
+// ---- Rows and constants ----
+
+fn fit_typed(f: DeviceFit*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 {
+    return fit_failed(f) ? 0 : body_add(&f.writer, {code: code, type: type, a: a, b: b, c: c}, f.origin);
+}
+fn fit_add(f: DeviceFit*, code: OpCode, class: OpClass, a: u32, b: u32, c: u32): u32 { return fit_typed(f, code, convert(u16, class), a, b, c); }
+fn fit_constant(f: DeviceFit*, class: OpClass, number: u32): u32 {
+    return fit_failed(f) ? 0 : body_constant(&f.writer, {bits: convert(u64, number), type: convert(u16, class), kind: OpConstantKind.Number, ..default});
+}
+fn fit_u32(f: DeviceFit*, number: u32): u32 { return fit_constant(f, OpClass.U32, number); }
+fn fit_is_known(f: DeviceFit*, value: u32, number: u32*): bool {
+    if (value & OpConstantBit) == 0 || fit_failed(f) { return false; }
+    var constant = &f.writer.constants.data[value & ~OpConstantBit];
+    *number = convert(u32, constant.bits);
+    return constant.kind == OpConstantKind.Number;
+}
+// The class of a new value.
+fn fit_class(f: DeviceFit*, value: u32): OpClass {
+    if fit_failed(f) { return OpClass.None; }
+    var writer = &f.writer;
+    var constant = (value & OpConstantBit) != 0;
+    return operation_class(writer.types.data, constant ? writer.constants.data[value & ~OpConstantBit].type : writer.ops.data[value].type);
+}
+
+// ---- Arithmetic ----
+
+// A row for two whole numbers of one class. Addresses are full of numbers that are known already,
+// so those are computed here.
+fn fit_compute(f: DeviceFit*, code: OpCode, a: u32, b: u32): u32 {
+    var class = fit_class(f, a);
+    var x: u32 = 0; var y: u32 = 0; var result: u32 = 0;
+    var second = fit_is_known(f, b, &y);
+    if fit_is_known(f, a, &x) {
+        if second && class == OpClass.U32 && fit_number(code, x, y, &result) { return fit_u32(f, result); }
+        if x == 0 && code == OpCode.Add { return b; }
+    }
+    if second && y == 0 {
+        if code == OpCode.Add || code == OpCode.Sub || code == OpCode.Or || code == OpCode.ShiftLeft || code == OpCode.ShiftRight { return a; }
+        if code == OpCode.Mul || code == OpCode.And || code == OpCode.Min && class == OpClass.U32 { return b; }
+    }
+    if second && y == 1 && (code == OpCode.Mul || code == OpCode.Div) { return a; }
+    return fit_add(f, code, class, a, b, 0);
+}
+fn fit_number(code: OpCode, x: u32, y: u32, result: u32*): bool {
+    if code == OpCode.Add { *result = x + y; }
+    else if code == OpCode.Sub { *result = x - y; }
+    else if code == OpCode.Mul { *result = x * y; }
+    else if code == OpCode.And { *result = x & y; }
+    else if code == OpCode.Or { *result = x | y; }
+    else if code == OpCode.ShiftLeft && y < 32 { *result = x << y; }
+    else if code == OpCode.ShiftRight && y < 32 { *result = x >> y; }
+    else if code == OpCode.Min { *result = x < y ? x : y; }
+    else { return false; }
+    return true;
+}
+fn fit_select(f: DeviceFit*, condition: u32, yes: u32, no: u32): u32 { return fit_add(f, OpCode.Select, fit_class(f, yes), condition, yes, no); }
+fn fit_compare(f: DeviceFit*, code: OpCode, a: u32, b: u32): u32 { return fit_add(f, code, OpClass.Bool, a, b, 0); }
+
+// An old operation with two whole numbers. `class` is that of the old numbers.
+fn fit_whole(f: DeviceFit*, code: OpCode, class: OpClass, a: u32, b: u32): u32 {
+    var kept = device_class(class);
+    if code == OpCode.Div || code == OpCode.Rem { return fit_narrow(f, fit_divide(f, code, a, b), class); }
+    if code == OpCode.ShiftLeft || code == OpCode.ShiftRight { b = fit_shift_count(f, class, b); }
+    var result = fit_compute(f, code, a, b);
+    // The others can't leave the range of their numbers.
+    return code == OpCode.Add || code == OpCode.Sub || code == OpCode.Mul || code == OpCode.ShiftLeft ? fit_narrow(f, result, class) : result;
+}
+// A division by 0, and that of the smallest number by -1, divide by 1 instead.
+fn fit_divide(f: DeviceFit*, code: OpCode, a: u32, b: u32): u32 {
+    var class = fit_class(f, a);
+    var signed = class == OpClass.I32;
+    var number: u32 = 0;
+    if !fit_is_known(f, b, &number) || number == 0 || signed && number == maxof(u32) {
+        var refused = fit_compare(f, OpCode.Eq, b, fit_constant(f, class, 0));
+        if signed {
+            var smallest = fit_compare(f, OpCode.Eq, a, fit_constant(f, class, 2147483648));
+            var overflow = fit_add(f, OpCode.And, OpClass.Bool, smallest, fit_compare(f, OpCode.Eq, b, fit_constant(f, class, maxof(u32))), 0);
+            refused = fit_add(f, OpCode.Or, OpClass.Bool, refused, overflow, 0);
+        }
+        b = fit_select(f, refused, fit_constant(f, class, 1), b);
+    }
+    if code == OpCode.Div || !signed { return fit_add(f, code, class, a, b, 0); }
+    // Vulkan leaves the rest open for negative numbers.
+    var times = fit_add(f, OpCode.Div, class, a, b, 0);
+    return fit_add(f, OpCode.Sub, class, a, fit_add(f, OpCode.Mul, class, times, b, 0), 0);
+}
+// Counts go on from 0 at the width of the number.
+fn fit_shift_count(f: DeviceFit*, class: OpClass, count: u32): u32 {
+    var mask = operation_bytes(class, WordBytes) * 8 - 1;
+    var number: u32 = 0;
+    if fit_is_known(f, count, &number) { return fit_constant(f, device_class(class), number & mask); }
+    return fit_compute(f, OpCode.And, count, fit_constant(f, device_class(class), mask));
+}
+// Only the bits that a number of the old class has. All of its values stay as they are.
+fn fit_narrow(f: DeviceFit*, value: u32, class: OpClass): u32 {
+    var width = operation_bytes(class, WordBytes) * 8;
+    if class == OpClass.Bool || width >= 32 { return value; }
+    if !operation_signed(class) { return fit_compute(f, OpCode.And, value, fit_u32(f, maxof(u32) >> (32 - width))); }
+    var up = fit_constant(f, OpClass.I32, 32 - width);
+    return fit_compute(f, OpCode.ShiftRight, fit_compute(f, OpCode.ShiftLeft, value, up), up);
+}
+
+// ---- Conversions ----
+
+// The same bits for another class of a card. A bool becomes the number 0 or 1.
+fn fit_cast(f: DeviceFit*, value: u32, class: OpClass): u32 {
+    var from = fit_class(f, value);
+    var number: u32 = 0;
+    if from == class || fit_failed(f) { return value; }
+    var known = fit_is_known(f, value, &number);
+    if from == OpClass.Bool {
+        var yes = fit_constant(f, class, class == OpClass.F32 ? FitOne : 1); var no = fit_constant(f, class, 0);
+        return known ? number != 0 ? yes : no : fit_select(f, value, yes, no);
+    }
+    if known && from != OpClass.F32 && class == OpClass.Bool { return fit_constant(f, class, number != 0 ? 1 : 0); }
+    if class == OpClass.Bool { return fit_compare(f, OpCode.Ne, value, fit_constant(f, from, 0)); }
+    if known && class != OpClass.F32 { return fit_constant(f, class, number); }
+    return fit_add(f, OpCode.Bits, class, value, 0, 0);
+}
+var FitOne: u32 = 1065353216;   // 1 as an f32
+
+// The same bits as another old class. Both classes are old, the value is new.
+fn fit_bits(f: DeviceFit*, value: u32, from: OpClass, to: OpClass): u32 {
+    var result = fit_cast(f, value, device_class(to));
+    return from == to ? result : fit_narrow(f, result, to);
+}
+// The same number in another old class. Whole numbers keep their low bits.
+fn fit_convert(f: DeviceFit*, value: u32, from: OpClass, to: OpClass): u32 {
+    var class = device_class(to);
+    if from == to { return value; }
+    if to == OpClass.Bool || from == OpClass.Bool { return fit_cast(f, value, class); }
+    if from == OpClass.F32 { return fit_rounded(f, value, to); }
+    if to == OpClass.F32 { return fit_add(f, OpCode.Convert, class, value, 0, 0); }
+    var fits = !operation_signed(from) && operation_bytes(from, WordBytes) < operation_bytes(to, WordBytes);
+    return fits ? fit_cast(f, value, class) : fit_bits(f, value, from, to);
+}
+// The nearest whole number that the class has. A NaN gives the smallest one, because `max` prefers
+// a number.
+fn fit_rounded(f: DeviceFit*, value: u32, to: OpClass): u32 {
+    var class = device_class(to);
+    var signed = class == OpClass.I32;
+    var width = operation_bytes(to, WordBytes) * 8;
+    var limit: f32 = signed ? 2147483648.0 : 4294967296.0;   // the first number that is too large
+    for (var i = width; i < 32; i++) { limit /= 2.0; }
+    var least: f32 = signed ? -limit : 0.0;
+    // Near 32 bits not every whole number is an f32. This is the one below the limit.
+    var most: f32 = width < 32 ? limit - 1.0 : bits(f32, bits(u32, limit) - 1);
+    var inside = fit_add(f, OpCode.Max, OpClass.F32, value, fit_constant(f, OpClass.F32, bits(u32, least)), 0);
+    inside = fit_add(f, OpCode.Min, OpClass.F32, inside, fit_constant(f, OpClass.F32, bits(u32, most)), 0);
+    var result = fit_add(f, OpCode.Convert, class, inside, 0, 0);
+    if width < 32 { return result; }
+    var above = fit_compare(f, OpCode.Ge, value, fit_constant(f, OpClass.F32, bits(u32, limit)));
+    return fit_select(f, above, fit_constant(f, class, signed ? 2147483647 : maxof(u32)), result);
+}

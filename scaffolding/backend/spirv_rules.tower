@@ -27,7 +27,7 @@ import .library.vector;
 enum SpirvPart: u8 { Capability, Import, Memory, Entry, Mode, Decoration, Type, Function, Parameter, Label, Local, Phi, Body, Merge, Branch, End }
 
 struct SpirvRuleRow {
-    operation: u8*;        // its name in compiler/operation_types.tower, if this alone does it for these types
+    operation: u8*;        // its names in compiler/operation_types.tower, if this alone does it for these types
     name: u8*;
     part: SpirvPart;
     types: u8*;
@@ -76,7 +76,7 @@ fn spirv_rule_rows(out: vector(SpirvRuleRow)*): bool {
         {null, "OpSwitch", SpirvPart.Branch, "int1 label"},
         {"return", "OpReturn", SpirvPart.Branch, ""},
         {"return", "OpReturnValue", SpirvPart.Branch, "-"},
-        {null, "OpKill", SpirvPart.Branch, ""},
+        {"discard", "OpKill", SpirvPart.Branch, ""},
         {null, "OpUnreachable", SpirvPart.Branch, ""},
 
         {"add", "OpFAdd", SpirvPart.Body, "float = ="},
@@ -95,7 +95,7 @@ fn spirv_rule_rows(out: vector(SpirvRuleRow)*): bool {
         {"or", "OpBitwiseOr", SpirvPart.Body, "int = ="},
         {"or", "OpLogicalOr", SpirvPart.Body, "bool = ="},
         {"xor", "OpBitwiseXor", SpirvPart.Body, "int = ="},
-        {"xor", "OpLogicalNotEqual", SpirvPart.Body, "bool = ="},
+        {"xor ne", "OpLogicalNotEqual", SpirvPart.Body, "bool = ="},
         {"shift_left", "OpShiftLeftLogical", SpirvPart.Body, "int = int"},
         {"shift_right", "OpShiftRightLogical", SpirvPart.Body, "uint = int"},
         {"shift_right", "OpShiftRightArithmetic", SpirvPart.Body, "sint = int"},
@@ -134,7 +134,7 @@ fn spirv_rule_rows(out: vector(SpirvRuleRow)*): bool {
         {null, "OpCopyObject", SpirvPart.Body, "- ="},
         {"call", "OpFunctionCall", SpirvPart.Body, "- later -"},
         {null, "OpExtInst", SpirvPart.Body, "- -"},
-        {null, "OpControlBarrier", SpirvPart.Body, "int1"},
+        {"barrier", "OpControlBarrier", SpirvPart.Body, "int1"},
         {null, "OpSampledImage", SpirvPart.Body, "- -"},
         {null, "OpImage", SpirvPart.Body, "- -"},
         {null, "OpImageSampleImplicitLod", SpirvPart.Body, "- -"},
@@ -149,36 +149,35 @@ fn spirv_rule_rows(out: vector(SpirvRuleRow)*): bool {
     return true;
 }
 
-// The functions of GLSL.std.450. The types are for the result and for what a function takes. They
-// get the names of their operations as soon as compiler/operation_types.tower has those.
+// The functions of GLSL.std.450. The types are for the result and for what a function takes.
 fn spirv_function_rows(out: vector(SpirvRuleRow)*): bool {
     var rows: SpirvRuleRow[28] = {
-        {null, "Sqrt", SpirvPart.Body, "float ="},
-        {null, "InverseSqrt", SpirvPart.Body, "float ="},
-        {null, "Sin", SpirvPart.Body, "float ="},
-        {null, "Cos", SpirvPart.Body, "float ="},
-        {null, "Tan", SpirvPart.Body, "float ="},
-        {null, "Asin", SpirvPart.Body, "float ="},
-        {null, "Acos", SpirvPart.Body, "float ="},
-        {null, "Atan", SpirvPart.Body, "float ="},
-        {null, "Atan2", SpirvPart.Body, "float = ="},
-        {null, "Exp", SpirvPart.Body, "float ="},
-        {null, "Exp2", SpirvPart.Body, "float ="},
-        {null, "Log", SpirvPart.Body, "float ="},
-        {null, "Log2", SpirvPart.Body, "float ="},
-        {null, "Pow", SpirvPart.Body, "float = ="},
-        {null, "Floor", SpirvPart.Body, "float ="},
-        {null, "Ceil", SpirvPart.Body, "float ="},
-        {null, "Trunc", SpirvPart.Body, "float ="},
-        {null, "RoundEven", SpirvPart.Body, "float ="},
-        {null, "FAbs", SpirvPart.Body, "float ="},
+        {"sqrt", "Sqrt", SpirvPart.Body, "float ="},
+        {"inverse_sqrt", "InverseSqrt", SpirvPart.Body, "float ="},
+        {"sin", "Sin", SpirvPart.Body, "float ="},
+        {"cos", "Cos", SpirvPart.Body, "float ="},
+        {"tan", "Tan", SpirvPart.Body, "float ="},
+        {"asin", "Asin", SpirvPart.Body, "float ="},
+        {"acos", "Acos", SpirvPart.Body, "float ="},
+        {"atan", "Atan", SpirvPart.Body, "float ="},
+        {"atan2", "Atan2", SpirvPart.Body, "float = ="},
+        {"exp", "Exp", SpirvPart.Body, "float ="},
+        {"exp2", "Exp2", SpirvPart.Body, "float ="},
+        {"log", "Log", SpirvPart.Body, "float ="},
+        {"log2", "Log2", SpirvPart.Body, "float ="},
+        {"pow", "Pow", SpirvPart.Body, "float = ="},
+        {"floor", "Floor", SpirvPart.Body, "float ="},
+        {"ceil", "Ceil", SpirvPart.Body, "float ="},
+        {"trunc", "Trunc", SpirvPart.Body, "float ="},
+        {"nearest", "RoundEven", SpirvPart.Body, "float ="},
+        {"abs", "FAbs", SpirvPart.Body, "float ="},
         {null, "SAbs", SpirvPart.Body, "sint ="},
-        {null, "NMin", SpirvPart.Body, "float = ="},
-        {null, "SMin", SpirvPart.Body, "sint = ="},
-        {null, "UMin", SpirvPart.Body, "uint = ="},
-        {null, "NMax", SpirvPart.Body, "float = ="},
-        {null, "SMax", SpirvPart.Body, "sint = ="},
-        {null, "UMax", SpirvPart.Body, "uint = ="},
+        {"min", "NMin", SpirvPart.Body, "float = ="},
+        {"min", "SMin", SpirvPart.Body, "sint = ="},
+        {"min", "UMin", SpirvPart.Body, "uint = ="},
+        {"max", "NMax", SpirvPart.Body, "float = ="},
+        {"max", "SMax", SpirvPart.Body, "sint = ="},
+        {"max", "UMax", SpirvPart.Body, "uint = ="},
         {null, "NClamp", SpirvPart.Body, "float = = ="},
         {null, "UnpackUnorm4x8", SpirvPart.Body, "float4 uint1"}
     };

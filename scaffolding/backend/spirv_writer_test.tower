@@ -1,0 +1,276 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.bytes;
+import .library.testing;
+import .library.text_builder;
+import .library.work_budget;
+import .library.work_budget_types;
+import .tests.device_model;
+import .tests.device_nests;
+import .tests.device_rows;
+import shader_stage;
+import spirv_reader;
+import spirv_writer;
+
+// tests/device_rows.tower runs each of these functions as rows and as SPIR-V, and compares the two.
+// The tests in device_fit_test.tower do the same with other functions.
+
+fn float(number: f32): u32 { return bits(u32, number); }
+// How often the text of the last module has this word.
+fn count_of(h: Hand*, word: u8*): u32 {
+    var text: TextBuilder = default; defer text.dispose();
+    var at: usize = 0; var count: u32 = 0;
+    assert(spirv_disassemble(&h.spirv, &text, &at) == null, "the module has a text");
+    var words = span_split(text.span(), " ");
+    foreach (var &other in &words) { if span_starts_with(*other, word) { count++; } }
+    return count;
+}
+
+// ---- Operations ----
+
+// The input has three whole numbers and then three floats.
+fn number_of(h: Hand*, entry: Words*, class: OpClass, number: u32): u32 {
+    var word = take(h, entry, class == OpClass.F32 ? number + 3 : number);
+    if class == OpClass.U32 { return word; }
+    return class == OpClass.Bool ? row(h, OpCode.Ne, plain(class), word, known(h, OpClass.U32, 3), 0) : row(h, OpCode.Bits, plain(class), word, 0, 0);
+}
+fn has_row(facts: OpFacts*, code: OpCode, from: OpClass, to: OpClass): bool {
+    if facts.a.holds != OpHolds.Value || (facts.effects & ~OpTraps) != 0 || (facts.a.takes & operation_takes(code == OpCode.Select ? OpClass.Bool : from)) == 0 || (facts.result & operation_takes(to)) == 0 { return false; }
+    if code == OpCode.Bits { return (from == OpClass.Bool) == (to == OpClass.Bool); }
+    return facts.gives == OpGives.Chosen || facts.gives == OpGives.Bool || from == to;
+}
+// Every operation on numbers, for every class that it takes.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    var entry = begin_entry(&h);
+    var classes: OpClass[4] = {OpClass.Bool, OpClass.I32, OpClass.U32, OpClass.F32};
+    var count: u32 = 0;
+    for (var i: u32 = 0 .. OpCodeCount * 16) {
+        var code = convert(OpCode, i / 16); var from = classes[i / 4 % 4]; var to = classes[i % 4];
+        var facts = operation_facts(code);
+        if !has_row(&facts, code, from, to) { continue; }
+        var a = number_of(&h, &entry, code == OpCode.Select ? OpClass.Bool : from, 0);
+        var b = facts.b.takes == 0 ? 0 : number_of(&h, &entry, from, 1);
+        var c = facts.c.takes == 0 ? 0 : number_of(&h, &entry, from, 2);
+        var value = row(&h, code, plain(to), a, b, c);
+        if to == OpClass.Bool { value = row(&h, OpCode.Select, plain(OpClass.U32), value, word(&h, 1), word(&h, 0)); }
+        else if to != OpClass.U32 { value = row(&h, OpCode.Bits, plain(OpClass.U32), value, 0, 0); }
+        give(&h, &entry, count++, value);
+    }
+    give_back(&h);
+    finish(&h, 0);
+    assert(count == 102, "none is missing");
+    var input: u32[6] = {7, 3, 5, float(7.5), float(2.25), float(1.5)};
+    for (var i: usize = 0 .. 6) { h.input[i] = input[i]; }
+    runs(&h, null, 0);
+    gives(&h, 0, bits(u32, 10)); gives(&h, 2, float(9.75));
+    assert(count_of(&h, "OpExtInstImport") == 1, "all functions of GLSL.std.450 come from one import");
+}
+
+// ---- Memory ----
+
+// Buffers of four words each: an array of records, and a record that all invocations share.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    var quads: u32[16]; var uniform: u32[8]; var shared: u32[6];
+    for (var i: u32 = 0 .. 16) { quads[i] = 100 + i; }
+    for (var i: u32 = 0 .. 8) { uniform[i] = 200 + i; }
+    h.stage.resource_count = 5;
+    h.stage.resources[2] = {symbol: hand_symbol(&h, 18), kind: StageResourceKind.Storage, quads: true, stride: 16, binding: 2, ..default};
+    h.stage.resources[3] = {symbol: hand_symbol(&h, 19), kind: StageResourceKind.Uniform, stride: 32, group: 1, ..default};
+    h.stage.resources[4] = {symbol: hand_symbol(&h, 20), kind: StageResourceKind.Workgroup, stride: 8, detail: 3, ..default};
+    h.model.memory[2] = {&quads[0], 16}; h.model.memory[3] = {&uniform[0], 8}; h.model.memory[4] = {&shared[0], 6};
+    begin(&h);
+    var entry: Words = {input: takes(&h, 0, pointer(&h, OpClass.U32, 4)), output: takes(&h, 1, pointer(&h, OpClass.U32, 4))};
+    var buffer = takes(&h, 2, pointer(&h, OpClass.Struct, 16)); var record = takes(&h, 3, pointer(&h, OpClass.Struct, 32));
+    var group = takes(&h, 4, pointer(&h, OpClass.Struct, 8));
+    var index = take(&h, &entry, 0); var lane = take(&h, &entry, 1);
+    var element_at = element(&h, buffer, OpClass.Struct, 16, index, 0);
+    give(&h, &entry, 0, load(&h, OpClass.U32, field(&h, element_at, 16, OpClass.U32, 4, 8)));
+    give(&h, &entry, 1, load(&h, OpClass.U32, field(&h, record, 32, OpClass.U32, 4, 20)));
+    give_back(&h);
+    finish(&h, 0);
+    h.input[0] = 2; h.input[1] = 3;
+    runs(&h, null, 0);
+    gives(&h, 0, 110); gives(&h, 1, 205);
+    assert(count_of(&h, "OpBitwiseAnd") == 0, "a card reads a vector faster where the lane is known");
+
+    // The lane is known only to the card. The index leads out of the buffer, so it is the last record.
+    begin(&h);
+    entry = {input: takes(&h, 0, pointer(&h, OpClass.U32, 4)), output: takes(&h, 1, pointer(&h, OpClass.U32, 4))};
+    buffer = takes(&h, 2, pointer(&h, OpClass.Struct, 16)); record = takes(&h, 3, pointer(&h, OpClass.Struct, 32));
+    group = takes(&h, 4, pointer(&h, OpClass.Struct, 8));
+    index = take(&h, &entry, 0); lane = take(&h, &entry, 1);
+    var numbers = field(&h, element(&h, buffer, OpClass.Struct, 16, index, 0), 16, OpClass.Array, 16, 0);
+    give(&h, &entry, 0, load(&h, OpClass.U32, element(&h, numbers, OpClass.U32, 4, lane, 4)));
+    numbers = field(&h, record, 32, OpClass.Array, 16, 16);
+    give(&h, &entry, 1, load(&h, OpClass.U32, element(&h, numbers, OpClass.U32, 4, lane, 4)));
+    // Memory that a workgroup shares, before and behind a barrier.
+    var second = field(&h, element(&h, group, OpClass.Struct, 8, lane, 0), 8, OpClass.U32, 4, 4);
+    store(&h, second, index);
+    run(&h, OpCode.Barrier, 0, 0, 0);
+    give(&h, &entry, 2, load(&h, OpClass.U32, second));
+    give_back(&h);
+    finish(&h, 0);
+    h.input[0] = 77; h.input[1] = 2;
+    runs(&h, null, 0);
+    gives(&h, 0, 114); gives(&h, 1, 206); gives(&h, 2, 77);
+    assert(shared[5] == 77 && h.model.barriers == 1 && count_of(&h, "OpControlBarrier") == 1);
+}
+
+// ---- Textures ----
+
+// A compute shader with every operation for textures but `sample`.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    h.stage.resource_count = 5;
+    h.stage.resources[2] = {symbol: hand_symbol(&h, 18), kind: StageResourceKind.Texture, binding: 2, ..default};
+    h.stage.resources[3] = {symbol: hand_symbol(&h, 19), kind: StageResourceKind.Sampler, binding: 3, ..default};
+    h.stage.resources[4] = {symbol: hand_symbol(&h, 20), kind: StageResourceKind.Image, detail: 4, binding: 4, ..default};
+    begin(&h);
+    var entry: Words = {input: takes(&h, 0, pointer(&h, OpClass.U32, 4)), output: takes(&h, 1, pointer(&h, OpClass.U32, 4))};
+    var texture = takes(&h, 2, pointer(&h, OpClass.Struct, 0)); var sampler = takes(&h, 3, pointer(&h, OpClass.Struct, 0)); var image = takes(&h, 4, pointer(&h, OpClass.Struct, 0));
+    var place: u32[6] = {sampler, 0, 0, 0, 0, 0};
+    for (var i: u32 = 0 .. 3) { place[i + 1] = number_of(&h, &entry, OpClass.F32, i); }
+    run(&h, OpCode.SampleLevel, texture, body_list(&h.w, &place[0], 4), 4);
+    var color: u32[4];
+    take_color(&h, &color[0], 4);
+    for (var i: u32 = 0 .. 4) { give(&h, &entry, i, row(&h, OpCode.Bits, plain(OpClass.U32), color[i], 0, 0)); }
+    give(&h, &entry, 4, row(&h, OpCode.TextureSize, plain(OpClass.U32), texture, take(&h, &entry, 0), 0));
+    give(&h, &entry, 5, row(&h, OpCode.TextureSize, plain(OpClass.U32), texture, word(&h, 0), 1));
+    give(&h, &entry, 6, row(&h, OpCode.ImageSize, plain(OpClass.U32), image, 0, 0));
+    give(&h, &entry, 7, row(&h, OpCode.ImageSize, plain(OpClass.U32), image, 1, 0));
+    place[0] = word(&h, 5); place[1] = word(&h, 3);
+    for (var i: usize = 0 .. 4) { place[i + 2] = color[i]; }
+    run(&h, OpCode.StoreTexel, image, body_list(&h.w, &place[0], 6), 6);
+    give_back(&h);
+    finish(&h, 0);
+    var input: u32[6] = {1, 0, 0, float(0.25), float(0.5), float(2.0)};
+    for (var i: usize = 0 .. 6) { h.input[i] = input[i]; }
+    runs(&h, null, 0);
+    gives(&h, 0, float(0.25)); gives(&h, 1, float(0.5)); gives(&h, 2, float(2.0)); gives(&h, 3, float(convert(f32, 3 * 16 + 4)));
+    gives(&h, 4, 4); gives(&h, 5, 4); gives(&h, 6, 8); gives(&h, 7, 4);
+    assert(h.model.texels == 1 && h.model.texel[0] == 5 && h.model.texel[1] == 3 && h.model.texel[2] == float(0.25));
+    assert(count_of(&h, "R32f") == 1 && count_of(&h, "ImageQuery") == 1, "only a shader that asks for a size needs the capability");
+}
+// Only a fragment can leave the level to the card. Nobody needs the last two numbers of this color.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    h.stage = {kind: StageKind.Fragment, input_bytes: 8, input_count: 1, output_count: 1, resource_count: 2, ..default};
+    h.stage.inputs[0] = {class: OpClass.F32, lanes: 2, location: 3, ..default};
+    h.stage.outputs[0] = {class: OpClass.F32, lanes: 1, ..default};
+    h.stage.resources[0] = {symbol: hand_symbol(&h, 16), kind: StageResourceKind.Texture, ..default};
+    h.stage.resources[1] = {symbol: hand_symbol(&h, 17), kind: StageResourceKind.Sampler, binding: 1, ..default};
+    begin(&h);
+    var input = takes(&h, 0, pointer(&h, OpClass.Struct, 8)); var texture = takes(&h, 1, pointer(&h, OpClass.Struct, 0)); var sampler = takes(&h, 2, pointer(&h, OpClass.Struct, 0));
+    var place: u32[3] = {sampler, load(&h, OpClass.F32, field(&h, input, 8, OpClass.F32, 4, 0)), load(&h, OpClass.F32, field(&h, input, 8, OpClass.F32, 4, 4))};
+    run(&h, OpCode.Sample, texture, body_list(&h.w, &place[0], 3), 3);
+    var color: u32[4];
+    take_color(&h, &color[0], 2);
+    var sum = row(&h, OpCode.Sub, plain(OpClass.F32), color[0], color[1], 0);
+    run(&h, OpCode.Return, body_list(&h.w, &sum, 1), 1, 0);
+    finish(&h, 0);
+    var inputs: u64[2] = {convert(u64, float(0.75)), convert(u64, float(0.5))};
+    runs(&h, &inputs[0], 2);
+    assert(h.model.results[0] == convert(u64, float(0.25)));
+    assert(count_of(&h, "OpCompositeExtract") == 4, "two for the place and two for the color");
+    assert(count_of(&h, "ImageQuery") == 0 && count_of(&h, "OriginUpperLeft") == 1 && count_of(&h, "Location") == 2);
+}
+
+// ---- Control ----
+
+// Random functions with any nesting. Their modules and their rows do the same.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    var n: Nest = {h: &h, ..default}; defer nest_dispose(&n);
+    for (var i: u32 = 0 .. 64) { h.input[i] = i * i; }
+    var switches: u32 = 0; var unreachable: u32 = 0;
+    for (var seed: u64 = 0 .. 200) {
+        nest_function(&n, seed);
+        for (var i: u32 = 0 .. 256) { h.output[i] = i; }
+        runs(&h, null, 0);
+        switches += count_of(&h, "OpSwitch"); unreachable += count_of(&h, "OpUnreachable");
+    }
+    assert(switches > 1000 && unreachable > 10, "the functions have every kind of nesting");
+}
+
+// ---- What the writer refuses ----
+
+fn refuses(h: Hand*, says: u8*): void {
+    finish(h, 0);
+    assert(fits(h), "the step before takes it");
+    h.spirv.length = 0;
+    var problem = spirv_write(&h.fit, &h.spirv) ?? "nothing";
+    if !span_equal(problem, says) { trap(problem, 0); }
+    assert(h.spirv.length == 0, "no part of a module is left");
+}
+// No program can say this yet. The optimizer knows that it may not make it.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    for (var i: u32 = 0 .. 2) {
+        var entry = begin_entry(&h);
+        var code = i == 0 ? OpCode.Block : OpCode.Loop;
+        var outer = run(&h, code, 0, 0, 0); var inner = run(&h, code, 0, 0, 0);
+        for (var k: u32 = 0 .. 2) {
+            run(&h, OpCode.If, row(&h, OpCode.Eq, plain(OpClass.Bool), take(&h, &entry, k), word(&h, 1), 0), 0, 0);
+            run(&h, OpCode.Leave, 0, 0, k == 0 ? outer : inner);
+            run(&h, OpCode.End, 0, 0, 0);
+        }
+        if i == 1 { run(&h, OpCode.Next, 0, 0, inner); }
+        run(&h, OpCode.End, 0, 0, 0);
+        if i == 1 { run(&h, OpCode.Next, 0, 0, outer); }
+        run(&h, OpCode.End, 0, 0, 0);
+        give_back(&h);
+        refuses(&h, "SPIR-V cannot leave several loops or switches at once");
+    }
+}
+// An instruction has at most 65535 words, and each number of a switch takes two.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    var entry = begin_entry(&h);
+    run(&h, OpCode.Switch, take(&h, &entry, 0), 0, 0);
+    var numbers: u32[33000];
+    for (var i: u32 = 0 .. 33000) { numbers[i] = word(&h, i); }
+    run(&h, OpCode.Case, body_list(&h.w, &numbers[0], 33000), 33000, 0);
+    give(&h, &entry, 0, word(&h, 1));
+    run(&h, OpCode.Case, 0, 0, 0);
+    run(&h, OpCode.End, 0, 0, 0);
+    give_back(&h);
+    refuses(&h, "This switch has too many cases for SPIR-V");
+}
+fn writes(h: Hand*, budget: WorkBudget*): bool {
+    h.fit.budget = budget; h.spirv.length = 0;
+    var problem = spirv_write(&h.fit, &h.spirv);
+    h.fit.budget = &h.budget;
+    if problem != null { assert(span_equal(problem, "Out of memory") && h.spirv.length == 0, problem); }
+    return problem == null;
+}
+// With too little memory it says so, wherever that happens.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    var entry = begin_entry(&h);
+    var first = word(&h, 9);
+    var again = run(&h, OpCode.Loop, body_list(&h.w, &first, 1), 1, 0);
+    var round = row(&h, OpCode.Param, plain(OpClass.U32), 0, 0, 0);
+    run(&h, OpCode.If, row(&h, OpCode.Eq, plain(OpClass.Bool), round, word(&h, 0), 0), 0, 0);
+    run(&h, OpCode.Leave, 0, 0, again);
+    run(&h, OpCode.End, 0, 0, 0);
+    for (var i: u32 = 0 .. 40) { give(&h, &entry, i, row(&h, OpCode.Add, plain(OpClass.U32), round, word(&h, i + 100), 0)); }
+    var left = row(&h, OpCode.Sub, plain(OpClass.U32), round, word(&h, 1), 0);
+    run(&h, OpCode.Next, body_list(&h.w, &left, 1), 1, again);
+    run(&h, OpCode.End, 0, 0, 0);
+    give_back(&h);
+    finish(&h, 0);
+    runs(&h, null, 0);
+    assert(runs_short(&h, writes) > 40, "it has failed at many places");
+}

@@ -1,0 +1,241 @@
+import tower;
+import .backend.device_numbers;
+import .compiler.operation_body;
+import .compiler.operation_types;
+
+// Runs what backend/device_fit.tower has made, for one invocation, as simple as possible. Where a
+// graphics card could do anything, it stops with a text: for an address outside of its memory, a
+// division by 0, a number that does not fit, and for every row that no card knows.
+struct DeviceModel {
+    fit: DeviceFit*;
+    memory: ModelMemory[ModelResources];   // By the number of the resource.
+    size: u32[2];           // Of each texture and image. The level halves it.
+    results: u64[ModelValues]; result_count: u32;   // Of the last call.
+    texels: u32; texel: u32[6];   // How many were written, and the last one: column, row and color.
+    barriers: u32; discarded: bool;
+    steps: u32;             // That are still allowed.
+    fault: u8*; function: u32; row: u32;
+    stack: u32[ModelStack]; top: u32;
+}
+struct ModelMemory { words: u32*; count: u32; }
+var ModelResources: usize = 16;
+var ModelValues: usize = 4096;
+var ModelStack: usize = 16384;
+var ModelUnset: u32 = 2779096485;   // What stands in new variables.
+
+// An address is a word of a memory. The upper half says which: 0 for the stack, then the resources.
+fn model_address(memory: u32, word: u32): u64 { return convert(u64, memory) << 32 | convert(u64, word); }
+fn model_word(m: DeviceModel*, address: u64): u32* {
+    var memory = convert(u32, address >> 32); var word = convert(u32, address & 4294967295);
+    if memory == 0 { return &m.stack[word]; }
+    var resource = &m.memory[memory - 1];
+    if word >= resource.count { model_fault(m, "An address outside of a buffer"); return &m.stack[0]; }
+    return &resource.words[word];
+}
+fn model_fault(m: DeviceModel*, text: u8*): u64 {
+    if m.fault == null { m.fault = text; }
+    return 0;
+}
+
+// Calls one of the functions. Its results are in `results`.
+fn model_call(m: DeviceModel*, number: u32, arguments: u64*, count: u32): void {
+    var body = &m.fit.functions.data[number].body;
+    var values: u64[ModelValues];
+    if convert(usize, body.op_count) > ModelValues || convert(usize, m.top) + convert(usize, body.frame_bytes) / 4 > ModelStack { model_fault(m, "The model has too little memory"); return; }
+    if count != body.parameter_count { model_fault(m, "The call has another number of values than the function"); return; }
+    for (var i: u32 = 0 .. count) { values[i + 1] = arguments[i]; }
+    var frame = m.top;
+    m.top += convert(u32, body.frame_bytes) / 4;
+    for (var i = frame .. m.top) { m.stack[i] = ModelUnset; }
+    var row = count + 1;
+    while row != 0 && m.fault == null && !m.discarded {
+        if m.steps == 0 { model_fault(m, "The function does not end"); break; }
+        m.steps--;
+        m.function = number; m.row = row;
+        row = model_row(m, body, &values[0], row, frame);
+    }
+    m.top = frame;
+}
+
+// Runs one row and returns the next one. 0 when the call has ended.
+fn model_row(m: DeviceModel*, body: Body*, values: u64*, row: u32, frame: u32): u32 {
+    var ops = body.ops; var op = ops[row]; var code = op.code;
+    var facts = operation_facts(code);
+    var class = operation_class(body.types, op.type);
+    if device_class_is_wrong(class) { model_fault(m, "No card has this type"); return 0; }
+    var a = facts.a.takes == 0 ? 0 : model_value(m, body, values, op.a);
+    var b = facts.b.takes == 0 ? 0 : model_value(m, body, values, op.b);
+    var c = facts.c.takes == 0 ? 0 : model_value(m, body, values, op.c);
+    var next = row + 1;
+    if code == OpCode.Local { values[row] = model_address(0, frame + op.a / 4); }
+    else if code == OpCode.Index {
+        // The type of what the address comes from says how much memory there is.
+        var from = (op.a & OpConstantBit) != 0 ? 0 : body.types[ops[op.a].type - OpTypeFirst].bytes / 4;
+        if (op.a & OpConstantBit) == 0 && b >= from { model_fault(m, "An address outside of a variable"); }
+        if op.c != 0 || body.types[op.type - OpTypeFirst].scalar != OpClass.U32 { model_fault(m, "No card has this address"); }
+        values[row] = model_address(convert(u32, a >> 32), convert(u32, (a & 4294967295) + b));
+    } else if code == OpCode.Load || code == OpCode.Store {
+        var target = code == OpCode.Load ? class : model_class(body, op.b);
+        var word = model_word(m, a);
+        if m.fault != null { return 0; }
+        if code == OpCode.Store { *word = convert(u32, b); }
+        else if target == OpClass.Bool && *word > 1 { model_fault(m, "A bool that was never written"); }
+        else { values[row] = convert(u64, *word); }
+    } else if code == OpCode.Call { model_run_call(m, body, values, row); }
+    else if code == OpCode.Loop { model_hand_over(m, body, values, op.a, op.b, row + 1); }
+    else if code == OpCode.If { if a == 0 { next = op.b != 0 ? op.b + 1 : op.c; } }
+    else if code == OpCode.Else { next = op.c; }
+    else if code == OpCode.Switch { next = model_choose(m, body, values, row, a) + 1; }
+    else if code == OpCode.Case { next = op.c; while ops[next].code == OpCode.Case { next = ops[next].c; } }
+    else if code == OpCode.Leave {
+        next = ops[op.c].c;
+        model_hand_over(m, body, values, op.a, op.b, op.b == 1 ? next : next + 1);
+        next++;
+    } else if code == OpCode.Next { model_hand_over(m, body, values, op.a, op.b, op.c + 1); next = op.c + 1; }
+    else if code == OpCode.Return { model_take(m, body, values, op.a, op.b); return 0; }
+    else if code == OpCode.Discard { m.discarded = true; }
+    else if code == OpCode.Barrier { m.barriers++; }
+    else if code == OpCode.Length { values[row] = convert(u64, m.memory[convert(u32, a >> 32) - 1].count); }
+    else if code == OpCode.TextureSize { values[row] = convert(u64, m.size[op.c] >> convert(u32, b)); }
+    else if code == OpCode.ImageSize { values[row] = convert(u64, m.size[op.b]); }
+    else if code == OpCode.LoadTexel { model_load_texel(m, body, values, row); }
+    else if code == OpCode.Sample || code == OpCode.SampleLevel { model_run_sample(m, body, values, row); }
+    else if code == OpCode.StoreTexel {
+        model_take(m, body, values, op.b, op.c);
+        for (var i: u32 = 0 .. 6) { m.texel[i] = convert(u32, m.results[i]); }
+        if m.texel[0] >= m.size[0] || m.texel[1] >= m.size[1] { model_fault(m, "A texel outside of its image"); }
+        m.texels++;
+    } else if code != OpCode.Param && code != OpCode.Result && code != OpCode.Block && code != OpCode.End && code != OpCode.None {
+        var fault: u8* = null;
+        values[row] = convert(u64, device_value(code, model_class(body, op.a), class, convert(u32, a), convert(u32, b), convert(u32, c), &fault));
+        if fault != null { model_fault(m, fault); }
+    }
+    return next;
+}
+fn device_class_is_wrong(class: OpClass): bool {
+    return class != OpClass.None && class != OpClass.Bool && class != OpClass.I32 && class != OpClass.U32 && class != OpClass.F32 && class != OpClass.Pointer;
+}
+fn model_class(body: Body*, value: u32): OpClass {
+    return operation_class(body.types, (value & OpConstantBit) != 0 ? body.constants[value & ~OpConstantBit].type : body.ops[value].type);
+}
+fn model_value(m: DeviceModel*, body: Body*, values: u64*, value: u32): u64 {
+    if (value & OpConstantBit) == 0 { return values[value]; }
+    var constant = &body.constants[value & ~OpConstantBit];
+    if constant.kind != OpConstantKind.Variable { return constant.bits; }
+    for (var i: u32 = 0 .. m.fit.stage.resource_count) { if m.fit.stage.resources[i].symbol == body.symbols[constant.symbol] { return model_address(i + 1, 0); } }
+    return model_fault(m, "This is no resource of the stage");
+}
+// All values are read before the first one is written.
+fn model_take(m: DeviceModel*, body: Body*, values: u64*, list: u32, count: u32): void {
+    for (var i: u32 = 0 .. count) { m.results[i] = model_value(m, body, values, body.list[list + i]); }
+    m.result_count = count;
+}
+fn model_hand_over(m: DeviceModel*, body: Body*, values: u64*, list: u32, count: u32, to: u32): void {
+    model_take(m, body, values, list, count);
+    for (var i: u32 = 0 .. count) { values[to + i] = m.results[i]; }
+}
+fn model_choose(m: DeviceModel*, body: Body*, values: u64*, row: u32, value: u64): u32 {
+    var part = row + 1;
+    while body.ops[part].b != 0 {
+        for (var i: u32 = 0 .. body.ops[part].b) { if model_value(m, body, values, body.list[body.ops[part].a + i]) == value { return part; } }
+        part = body.ops[part].c;
+    }
+    return part;
+}
+fn model_run_call(m: DeviceModel*, body: Body*, values: u64*, row: u32): void {
+    var op = body.ops[row];
+    var arguments: u64[ModelResources * 4];
+    model_take(m, body, values, op.b, op.c);
+    for (var i: u32 = 0 .. op.c) { arguments[i] = m.results[i]; }
+    model_call(m, convert(u32, body.constants[op.a & ~OpConstantBit].bits), &arguments[0], op.c);
+    m.function = 0;
+    if op.type == 0 || m.fault != null || m.discarded { return; }
+    if m.result_count != 1 { model_fault(m, "The function has another number of results than the call"); }
+    values[row] = m.results[0];
+}
+fn model_load_texel(m: DeviceModel*, body: Body*, values: u64*, row: u32): void {
+    var op = body.ops[row];
+    model_take(m, body, values, op.b, op.c);
+    var level = convert(u32, m.results[2]);
+    for (var i: u32 = 0 .. 2) { if m.results[i] >= convert(u64, m.size[i] >> level) { model_fault(m, "A texel outside of its texture"); } }
+    var color: u32[4];
+    model_color(convert(u32, m.results[0]), convert(u32, m.results[1]), &color[0]);
+    for (var i: u32 = 0 .. 4) { values[row + 1 + i] = convert(u64, color[i]); }
+}
+fn model_run_sample(m: DeviceModel*, body: Body*, values: u64*, row: u32): void {
+    var op = body.ops[row];
+    model_take(m, body, values, op.b, op.c);
+    var level = op.code == OpCode.Sample ? 0 : convert(u32, m.results[3]);
+    var color: u32[4];
+    model_sample(convert(u32, model_value(m, body, values, op.a) >> 32), convert(u32, m.results[0] >> 32), convert(u32, m.results[1]), convert(u32, m.results[2]), level, &color[0]);
+    for (var i: u32 = 0 .. 4) { values[row + 1 + i] = convert(u64, color[i]); }
+}
+// Colors that say what was asked for: a texel its place, a sample its texture, sampler, place and level.
+fn model_color(x: u32, y: u32, color: u32*): void {
+    color[0] = bits(u32, convert(f32, x)); color[1] = bits(u32, convert(f32, y)); color[2] = 0; color[3] = 1065353216;
+}
+fn model_sample(texture: u32, sampler: u32, x: u32, y: u32, level: u32, color: u32*): void {
+    color[0] = x; color[1] = y; color[2] = level; color[3] = bits(u32, convert(f32, texture * 16 + sampler));
+}
+
+// What an operation on numbers gives. `class` is that of its first value and `to` that of its result.
+// Both interpreters of the tests use this.
+fn device_value(code: OpCode, class: OpClass, to: OpClass, a: u32, b: u32, c: u32, fault: u8**): u32 {
+    if code == OpCode.Select { return a != 0 ? b : c; }
+    if code == OpCode.Bits { return a; }
+    if class == OpClass.F32 { return device_float(code, to, bits(f32, a), bits(f32, b), fault); }
+    var signed = class == OpClass.I32;
+    // With the upper bit turned around, signed numbers have the order of others.
+    var turn: u32 = signed ? 2147483648 : 0;
+    var x = a ^ turn; var y = b ^ turn;
+    if code == OpCode.Add { return a + b; }
+    if code == OpCode.Sub { return a - b; }
+    if code == OpCode.Mul { return a * b; }
+    if code == OpCode.And { return a & b; }
+    if code == OpCode.Or { return a | b; }
+    if code == OpCode.Xor { return a ^ b; }
+    if code == OpCode.Eq { return a == b ? 1 : 0; }
+    if code == OpCode.Ne { return a != b ? 1 : 0; }
+    if code == OpCode.Lt { return x < y ? 1 : 0; }
+    if code == OpCode.Le { return x <= y ? 1 : 0; }
+    if code == OpCode.Gt { return x > y ? 1 : 0; }
+    if code == OpCode.Ge { return x >= y ? 1 : 0; }
+    if code == OpCode.Min { return x < y ? a : b; }
+    if code == OpCode.Max { return x > y ? a : b; }
+    if code == OpCode.Div || code == OpCode.Rem {
+        if b == 0 || signed && a == turn && b == maxof(u32) { *fault = "This division is undefined"; return 0; }
+        if code == OpCode.Rem && signed { *fault = "The rest is undefined for negative numbers"; return 0; }
+        if signed { return bits(u32, bits(i32, a) / bits(i32, b)); }
+        return code == OpCode.Div ? a / b : a % b;
+    }
+    if code == OpCode.ShiftLeft || code == OpCode.ShiftRight {
+        if b >= 32 { *fault = "This shift is undefined"; return 0; }
+        if code == OpCode.ShiftLeft { return a << b; }
+        return signed ? bits(u32, bits(i32, a) >> bits(i32, b)) : a >> b;
+    }
+    if code == OpCode.Convert && to == OpClass.F32 && class != OpClass.Bool { return bits(u32, signed ? convert(f32, bits(i32, a)) : convert(f32, a)); }
+    *fault = "No card knows this operation";
+    return 0;
+}
+fn device_float(code: OpCode, to: OpClass, x: f32, y: f32, fault: u8**): u32 {
+    if code == OpCode.Add { return bits(u32, x + y); }
+    if code == OpCode.Sub { return bits(u32, x - y); }
+    if code == OpCode.Mul { return bits(u32, x * y); }
+    if code == OpCode.Div { return bits(u32, x / y); }
+    if code == OpCode.Eq { return x == y ? 1 : 0; }
+    if code == OpCode.Ne { return x != y ? 1 : 0; }
+    if code == OpCode.Lt { return x < y ? 1 : 0; }
+    if code == OpCode.Le { return x <= y ? 1 : 0; }
+    if code == OpCode.Gt { return x > y ? 1 : 0; }
+    if code == OpCode.Ge { return x >= y ? 1 : 0; }
+    // A number is taken before a NaN.
+    if code == OpCode.Min { return bits(u32, x != x || y < x ? y : x); }
+    if code == OpCode.Max { return bits(u32, x != x || y > x ? y : x); }
+    if code == OpCode.Convert && to == OpClass.I32 && x >= -2147483648.0 && x < 2147483648.0 { return bits(u32, convert(i32, x)); }
+    if code == OpCode.Convert && to == OpClass.U32 && x > -1.0 && x < 4294967296.0 { return convert(u32, x); }
+    // No two cards agree on the last bits of these. So the result only says which function it was and
+    // for which numbers.
+    if convert(u32, code) >= convert(u32, OpCode.Abs) && convert(u32, code) <= convert(u32, OpCode.Pow) { return bits(u32, x) * 31 + bits(u32, y) + convert(u32, code); }
+    *fault = code == OpCode.Convert ? "This conversion is undefined" : "No card knows this operation";
+    return 0;
+}

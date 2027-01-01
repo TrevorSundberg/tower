@@ -1,0 +1,338 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import device_numbers;
+import device_refusals;
+import shader_stage;
+import .library.work_budget_types;
+import .library.work_vector_types;
+
+// The second part of device_fit.tower: addresses, and the words that they lead to. An address has no
+// row of its own in the new function. Each load and store names its memory and the number of a word.
+
+fn fit_add_place(f: DeviceFit*, place: FitPlace): u32 {
+    fit_push(f, &f.places, place);
+    return fit_failed(f) ? 0 : convert(u32, f.places.length - 1);
+}
+// Where an old address leads.
+fn fit_place(f: DeviceFit*, value: u32): FitPlace {
+    if fit_failed(f) || (value & OpConstantBit) != 0 { return default; }
+    return f.places.data[f.from.rows.data[value]];
+}
+
+// The type of an address of one word, and of memory that consists of words.
+fn fit_word_type(f: DeviceFit*): u16 {
+    return body_type(&f.writer, {class: OpClass.Pointer, scalar: OpClass.U32, pointers: 1, bytes: convert(u64, WordBytes), alignment: WordBytes, ..default});
+}
+fn fit_words_type(f: DeviceFit*, bytes: u32): u16 {
+    return body_type(&f.writer, {class: OpClass.Pointer, scalar: OpClass.Array, pointers: 1, bytes: convert(u64, bytes), alignment: WordBytes, ..default});
+}
+fn fit_resource(f: DeviceFit*, number: u32): u32 {
+    if fit_failed(f) { return 0; }
+    var resource = &f.stage.resources[number];
+    var type = stage_is_handle(resource.kind) ? convert(u16, OpClass.Pointer) : fit_word_type(f);
+    return body_constant(&f.writer, {kind: OpConstantKind.Variable, symbol: body_symbol(&f.writer, resource.symbol), type: type, ..default});
+}
+
+// ---- Variables ----
+
+var FitLocalBytes: u64 = 65536;
+// `mixed` if some load or store takes it for a number of another size.
+fn fit_local(f: DeviceFit*, op: Op*, mixed: bool): u32 {
+    var type = f.from.body.types[op.type - OpTypeFirst];
+    if type.bytes > FitLocalBytes { return fit_problem(f, "A local shader array is at most 64 KiB"); }
+    var bytes = convert(u32, type.bytes);
+    var place: FitPlace = {bytes: bytes, stride: bytes, whole: true, index: fit_u32(f, 0), ..default};
+    if op.b == 0 && !mixed && device_class(type.scalar) != OpClass.None {
+        var kept = device_class(type.scalar);
+        var size = kept == OpClass.Bool ? 1 : WordBytes;
+        place.class = type.scalar;
+        place.memory = fit_variable(f, body_type(&f.writer, {class: OpClass.Pointer, scalar: kept, pointers: 1, bytes: convert(u64, size), alignment: size, ..default}), WordBytes, 0);
+    } else {
+        place.bytes = bytes == 0 ? WordBytes : (bytes + WordBytes - 1) / WordBytes * WordBytes;
+        place.memory = fit_variable(f, fit_words_type(f, place.bytes), place.bytes, 1);
+    }
+    return fit_add_place(f, place);
+}
+fn fit_variable(f: DeviceFit*, type: u16, bytes: u32, leaves: u32): u32 {
+    var at = convert(u32, f.writer.frame_bytes);
+    f.writer.frame_bytes += convert(u64, bytes);
+    return fit_typed(f, OpCode.Local, type, at, leaves, 0);
+}
+
+// ---- Addresses ----
+
+// The largest number of bytes, up to a word, that divides the address.
+fn fit_unit(sum: FitSum): u32 {
+    var unit = sum.value == 0 ? WordBytes : sum.unit;
+    while sum.bytes % unit != 0 { unit /= 2; }
+    return unit;
+}
+// The address as one value that counts such units.
+fn fit_total(f: DeviceFit*, sum: FitSum, unit: u32): u32 {
+    var number = fit_u32(f, sum.bytes / unit);
+    return sum.value == 0 ? number : fit_compute(f, OpCode.Add, fit_compute(f, OpCode.Mul, sum.value, fit_u32(f, sum.unit / unit)), number);
+}
+fn fit_from_total(f: DeviceFit*, value: u32, unit: u32): FitSum {
+    var number: u32 = 0;
+    return fit_is_known(f, value, &number) ? {bytes: number * unit, ..default} : {value: value, unit: unit, ..default};
+}
+// `index` times `stride` bytes behind `sum`.
+fn fit_sum(f: DeviceFit*, sum: FitSum, index: u32, stride: u32): FitSum {
+    var number: u32 = 0;
+    if fit_is_known(f, index, &number) { sum.bytes += number * stride; return sum; }
+    var unit = fit_unit({bytes: stride, ..default});
+    if sum.value != 0 && sum.unit < unit { unit = sum.unit; }
+    var value = fit_compute(f, OpCode.Mul, index, fit_u32(f, stride / unit));
+    if sum.value != 0 { value = fit_compute(f, OpCode.Add, fit_compute(f, OpCode.Mul, sum.value, fit_u32(f, sum.unit / unit)), value); }
+    sum.value = value; sum.unit = unit;
+    return sum;
+}
+// The address of element `index` of the whole memory, or of the last one. There is at least one.
+fn fit_element(f: DeviceFit*, place: FitPlace*): FitSum {
+    var number: u32 = 0;
+    if fit_is_known(f, place.index, &number) && number == 0 { return default; }
+    var last: u32;
+    if place.bytes != FitOpen { last = fit_u32(f, place.bytes / place.stride - 1); }
+    else {
+        var unit = fit_unit({bytes: place.stride, ..default});
+        last = fit_compute(f, OpCode.Sub, fit_compute(f, OpCode.Div, fit_length(f, place, unit), fit_u32(f, place.stride / unit)), fit_u32(f, 1));
+    }
+    return fit_sum(f, default, fit_compute(f, OpCode.Min, place.index, last), place.stride);
+}
+// How many units a buffer has.
+fn fit_length(f: DeviceFit*, place: FitPlace*, unit: u32): u32 {
+    return fit_compute(f, OpCode.Mul, fit_add(f, OpCode.Length, OpClass.U32, place.memory, 0, 0), fit_u32(f, WordBytes / unit));
+}
+// The same address, or if so many bytes don't fit behind it, the last one where they do.
+fn fit_inside(f: DeviceFit*, place: FitPlace*, sum: FitSum, bytes: u32): FitSum {
+    if !sum.free || fit_failed(f) { return sum; }
+    if bytes > place.bytes { fit_problem(f, "This pointer leads to less memory than its type takes"); return sum; }
+    var unit = fit_unit(sum); var of_size = fit_unit({bytes: bytes, ..default});
+    if of_size < unit { unit = of_size; }
+    var last: u32;
+    if place.bytes != FitOpen { last = fit_u32(f, (place.bytes - bytes) / unit); }
+    else {
+        last = fit_length(f, place, unit);
+        // A buffer has one word at least.
+        if bytes > WordBytes { last = fit_compute(f, OpCode.Max, last, fit_u32(f, bytes / unit)); }
+        last = fit_compute(f, OpCode.Sub, last, fit_u32(f, bytes / unit));
+    }
+    return fit_from_total(f, fit_compute(f, OpCode.Min, fit_total(f, sum, unit), last), unit);
+}
+// The address for an access to so many bytes. If the pointer leads to less, the program has cast it.
+fn fit_reach(f: DeviceFit*, place: FitPlace*, bytes: u32): FitSum { return bytes <= place.stride ? place.at : fit_free(f, place); }
+// The address as the program computes it, without any limit.
+fn fit_free(f: DeviceFit*, place: FitPlace*): FitSum {
+    var at = place.whole ? fit_sum(f, default, place.index, place.stride) : place.at;
+    at.free = true;
+    return at;
+}
+
+// A field or an element. Returns its place.
+fn fit_step(f: DeviceFit*, op: Op*): u32 {
+    var types = f.from.body.types;
+    var place = fit_place(f, op.a);
+    var field = op.code == OpCode.Field;
+    if fit_failed(f) { return 0; }
+    if place.resource != 0 && stage_is_handle(f.stage.resources[place.resource - 1].kind) {
+        return fit_problem(f, field ? "Textures, samplers and images have no fields" : "Textures, samplers and images cannot be indexed");
+    }
+    var size = convert(u32, types[op.type - OpTypeFirst].bytes);
+    if field {
+        place.at = fit_reach(f, &place, convert(u32, types[(op.b >> 16) - OpTypeFirst].bytes));
+        place.at.bytes += op.c;
+        place.whole = false;
+    } else {
+        if size == 0 { return fit_problem(f, "This pointer has no elements to index"); }
+        var index = fit_cast(f, fit_old(f, op.b), OpClass.U32);
+        if op.code == OpCode.Back { index = fit_compute(f, OpCode.Sub, fit_u32(f, 0), index); }
+        if op.c != 0 { fit_choose(f, &place, index, size, op.c); } else { fit_move(f, &place, index, size); }
+    }
+    place.stride = size;
+    return fit_add_place(f, place);
+}
+// An element of an array of known length.
+fn fit_choose(f: DeviceFit*, place: FitPlace*, index: u32, size: u32, count: u32): void {
+    place.at = fit_sum(f, fit_reach(f, place, size * count), fit_compute(f, OpCode.Min, index, fit_u32(f, count - 1)), size);
+    place.whole = false;
+}
+// So many elements from here. In a buffer or variable that consists of such elements, the last one
+// is the limit. Else the address may lead anywhere.
+fn fit_move(f: DeviceFit*, place: FitPlace*, index: u32, size: u32): void {
+    var number: u32 = 0;
+    var first = fit_is_known(f, place.index, &number) && number == 0;
+    var stays = fit_is_known(f, index, &number) && number == 0 && size <= place.stride;
+    if place.whole && (size == place.stride || first && size < place.stride && place.stride % size == 0) {
+        place.index = fit_compute(f, OpCode.Add, place.index, index);
+        place.stride = size;
+        place.at = fit_element(f, place);
+        return;
+    }
+    if !stays { place.at = fit_sum(f, fit_free(f, place), index, size); }
+    place.whole = false;
+}
+// The new value of an old number.
+fn fit_old(f: DeviceFit*, value: u32): u32 {
+    if fit_failed(f) { return 0; }
+    if (value & OpConstantBit) == 0 { return f.from.rows.data[value]; }
+    var constant = &f.from.body.constants[value & ~OpConstantBit];
+    var class = operation_class(f.from.body.types, constant.type);
+    // Negative numbers of 8 and 16 bits are negative with 32 bits, too.
+    var shift = operation_signed(class) ? 32 - operation_bytes(class, WordBytes) * 8 : 0;
+    var number = bits(i32, convert(u32, constant.bits & 4294967295) << shift) >> bits(i32, shift);
+    return fit_constant(f, device_class(class), bits(u32, number));
+}
+fn fit_old_class(f: DeviceFit*, value: u32): OpClass {
+    var body = f.from.body;
+    return operation_class(body.types, (value & OpConstantBit) != 0 ? body.constants[value & ~OpConstantBit].type : body.ops[value].type);
+}
+
+// ---- Loads and stores ----
+
+// The number of the word at this address.
+fn fit_word(f: DeviceFit*, sum: FitSum): u32 { return fit_total(f, sum, WordBytes); }
+// A row with the address of this word.
+fn fit_address(f: DeviceFit*, place: FitPlace*, word: u32): u32 {
+    var number: u32 = 0;
+    if place.memory == f.input { if fit_is_known(f, word, &number) { fit_needs(f, number); } else { f.uses_all = true; } }
+    return fit_typed(f, OpCode.Index, fit_word_type(f), place.memory, word, 0);
+}
+// The entry needs this word of its inputs.
+fn fit_needs(f: DeviceFit*, word: u32): void {
+    if word >= 128 { f.uses_all = true; return; }
+    f.used[word / 64] |= convert(u64, 1) << convert(u64, word % 64);
+}
+
+// A number of an old class at this address.
+fn fit_read(f: DeviceFit*, place: FitPlace*, sum: FitSum, class: OpClass): u32 {
+    if fit_failed(f) { return 0; }
+    if place.class != OpClass.None { return fit_bits(f, fit_add(f, OpCode.Load, device_class(place.class), place.memory, 0, 0), place.class, class); }
+    if place.resource != 0 {
+        if stage_is_handle(f.stage.resources[place.resource - 1].kind) { return fit_problem(f, "Read a texture with load_texel or sample_level"); }
+        if class == OpClass.USize && f.pointer_bytes != WordBytes { return fit_problem(f, "usize has another width on the device; store u32 in shader buffers"); }
+    }
+    var bytes = operation_bytes(class, f.pointer_bytes);
+    sum = fit_aligned(f, place, sum, bytes);
+    if bytes >= WordBytes { return fit_cast(f, fit_load_word(f, place, fit_word(f, sum)), device_class(class)); }
+    var shift: u32 = 0;
+    var word = fit_load_word(f, place, fit_split(f, sum, &shift));
+    return fit_bits(f, fit_narrow(f, fit_compute(f, OpCode.ShiftRight, word, shift), fit_unsigned(class)), fit_unsigned(class), class);
+}
+// The address for a number of so many bytes, which never lies in two words.
+fn fit_aligned(f: DeviceFit*, place: FitPlace*, sum: FitSum, bytes: u32): FitSum {
+    sum = fit_inside(f, place, sum, bytes);
+    if fit_unit(sum) < (bytes > WordBytes ? WordBytes : bytes) { fit_problem(f, "A shader reaches numbers of 16 and 32 bits only at multiples of their size"); }
+    return sum;
+}
+fn fit_load_word(f: DeviceFit*, place: FitPlace*, word: u32): u32 { return fit_add(f, OpCode.Load, OpClass.U32, fit_address(f, place, word), 0, 0); }
+fn fit_store_word(f: DeviceFit*, place: FitPlace*, word: u32, value: u32): void { fit_typed(f, OpCode.Store, 0, fit_address(f, place, word), value, 0); }
+fn fit_unsigned(class: OpClass): OpClass { return operation_bytes(class, WordBytes) == 1 ? OpClass.U8 : OpClass.U16; }
+// The word that a byte lies in, and how many bits stand below it there.
+fn fit_split(f: DeviceFit*, sum: FitSum, shift: u32*): u32 {
+    if sum.value == 0 || sum.unit == WordBytes {
+        *shift = fit_u32(f, sum.bytes % WordBytes * 8);
+        sum.bytes -= sum.bytes % WordBytes;
+        return fit_word(f, sum);
+    }
+    var byte = fit_total(f, sum, 1);
+    *shift = fit_compute(f, OpCode.Mul, fit_compute(f, OpCode.And, byte, fit_u32(f, WordBytes - 1)), fit_u32(f, 8));
+    return fit_compute(f, OpCode.Div, byte, fit_u32(f, WordBytes));
+}
+fn fit_write(f: DeviceFit*, place: FitPlace*, sum: FitSum, class: OpClass, value: u32): void {
+    if fit_failed(f) { return; }
+    if place.class != OpClass.None { fit_typed(f, OpCode.Store, 0, place.memory, fit_bits(f, value, class, place.class), 0); return; }
+    var bytes = operation_bytes(class, f.pointer_bytes);
+    if place.resource != 0 {
+        var kind = f.stage.resources[place.resource - 1].kind;
+        if stage_is_handle(kind) { fit_problem(f, "Write an image with store_texel"); return; }
+        if kind != StageResourceKind.StorageMut && kind != StageResourceKind.Workgroup { fit_problem(f, "This buffer is read-only; declare its slot with storage_mut"); return; }
+        if bytes != WordBytes { fit_problem(f, "Two invocations can share a word, so a shader writes only 32-bit buffer fields"); return; }
+    }
+    sum = fit_aligned(f, place, sum, bytes);
+    var word = fit_cast(f, value, OpClass.U32);
+    if bytes >= WordBytes {
+        fit_store_word(f, place, fit_word(f, sum), word);
+        // A usize is small here, so its upper half is 0.
+        if bytes > WordBytes { sum.bytes += WordBytes; fit_store_word(f, place, fit_word(f, sum), fit_u32(f, 0)); }
+        return;
+    }
+    // The other bits of the word stay.
+    var shift: u32 = 0;
+    var at = fit_split(f, sum, &shift);
+    var mask = fit_compute(f, OpCode.ShiftLeft, fit_u32(f, maxof(u32) >> (32 - bytes * 8)), shift);
+    var others = fit_compute(f, OpCode.And, fit_load_word(f, place, at), fit_compute(f, OpCode.Xor, mask, fit_u32(f, maxof(u32))));
+    var own = fit_compute(f, OpCode.ShiftLeft, fit_narrow(f, word, fit_unsigned(class)), shift);
+    fit_store_word(f, place, at, fit_compute(f, OpCode.Or, others, own));
+}
+
+// ---- Copying and filling ----
+
+// Up to so many words get a row each. More of them need a loop.
+var FitRowLimit: u32 = 16;
+
+fn fit_copy(f: DeviceFit*, op: Op*): void {
+    var bytes: u32 = 0;
+    if !fit_is_known(f, fit_old(f, op.c), &bytes) { fit_problem(f, "A shader can only copy memory of a known size"); return; }
+    if bytes == 0 { return; }
+    var to = fit_place(f, op.a); var from = fit_place(f, op.b);
+    var into = fit_inside(f, &to, fit_reach(f, &to, bytes), bytes); var out = fit_inside(f, &from, fit_reach(f, &from, bytes), bytes);
+    var words = bytes % WordBytes == 0 && fit_unit(into) == WordBytes && fit_unit(out) == WordBytes;
+    var class = words ? OpClass.U32 : OpClass.U8;
+    var step = operation_bytes(class, WordBytes);
+    var count = bytes / step;
+    if count > FitRowLimit { fit_copy_loop(f, &to, into, &from, out, class, count); return; }
+    // The two may overlap, so everything is read before anything is written.
+    f.values.length = 0;
+    for (var i: u32 = 0 .. count) { var at = out; at.bytes += i * step; fit_push(f, &f.values, fit_read(f, &from, at, class)); }
+    for (var i: u32 = 0; i < count && !fit_failed(f); i++) { var at = into; at.bytes += i * step; fit_write(f, &to, at, class, f.values.data[i]); }
+}
+fn fit_copy_loop(f: DeviceFit*, to: FitPlace*, into: FitSum, from: FitPlace*, out: FitSum, class: OpClass, count: u32): void {
+    var step = operation_bytes(class, WordBytes);
+    // If the target lies behind the source in the same memory, the copy begins at the end.
+    var backward: u32 = 0;
+    if to.memory == from.memory { backward = fit_compare(f, OpCode.Gt, fit_total(f, into, 1), fit_total(f, out, 1)); }
+    var i = fit_begin_loop(f, count);
+    var at = i;
+    if backward != 0 { at = fit_select(f, backward, fit_compute(f, OpCode.Sub, fit_u32(f, count - 1), i), i); }
+    fit_write(f, to, fit_sum(f, into, at, step), class, fit_read(f, from, fit_sum(f, out, at, step), class));
+    fit_end_loop(f, i);
+}
+fn fit_fill(f: DeviceFit*, op: Op*): void {
+    var bytes: u32 = 0;
+    if !fit_is_known(f, fit_old(f, op.c), &bytes) { fit_problem(f, "A shader can only fill memory of a known size"); return; }
+    if bytes == 0 { return; }
+    var place = fit_place(f, op.a);
+    var at = fit_inside(f, &place, fit_reach(f, &place, bytes), bytes);
+    var byte = fit_narrow(f, fit_cast(f, fit_old(f, op.b), OpClass.U32), OpClass.U8);
+    // First whole words, and then what is left of the last one.
+    var whole = fit_unit(at) == WordBytes ? bytes - bytes % WordBytes : 0;
+    fit_fill_part(f, &place, at, OpClass.U32, fit_compute(f, OpCode.Mul, byte, fit_u32(f, 16843009)), whole / WordBytes);
+    at.bytes += whole;
+    fit_fill_part(f, &place, at, OpClass.U8, byte, bytes - whole);
+}
+fn fit_fill_part(f: DeviceFit*, place: FitPlace*, at: FitSum, class: OpClass, value: u32, count: u32): void {
+    var step = operation_bytes(class, WordBytes);
+    if count <= FitRowLimit {
+        for (var i: u32 = 0 .. count) { fit_write(f, place, at, class, value); at.bytes += step; }
+        return;
+    }
+    var i = fit_begin_loop(f, count);
+    fit_write(f, place, fit_sum(f, at, i, step), class, value);
+    fit_end_loop(f, i);
+}
+// A loop that counts from 0. Returns the number of the round.
+fn fit_begin_loop(f: DeviceFit*, count: u32): u32 {
+    var zero = fit_u32(f, 0);
+    var loop_row = fit_add(f, OpCode.Loop, OpClass.None, body_list(&f.writer, &zero, 1), 1, 0);
+    var i = fit_add(f, OpCode.Param, OpClass.U32, 0, 0, 0);
+    fit_add(f, OpCode.If, OpClass.None, fit_compare(f, OpCode.Ge, i, fit_u32(f, count)), 0, 0);
+    fit_add(f, OpCode.Leave, OpClass.None, 0, 0, loop_row);
+    fit_add(f, OpCode.End, OpClass.None, 0, 0, 0);
+    return i;
+}
+fn fit_end_loop(f: DeviceFit*, i: u32): void {
+    var next = fit_compute(f, OpCode.Add, i, fit_u32(f, 1));
+    fit_add(f, OpCode.Next, OpClass.None, body_list(&f.writer, &next, 1), 1, i - 1);   // The loop stands in front of its parameter.
+    fit_add(f, OpCode.End, OpClass.None, 0, 0, 0);
+}

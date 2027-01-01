@@ -1,0 +1,656 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.bytes;
+import .library.inferred_arrays;
+import .library.testing;
+import .library.text_builder;
+import .library.work_budget_types;
+import .tests.device_model;
+import .tests.device_rows;
+import device_fit;
+import device_numbers;
+import shader_stage;
+
+// Each function here is written by hand as rows for a processor. tests/device_rows.tower runs what the
+// step has made of them, as rows and as SPIR-V.
+
+// ---- Numbers ----
+
+struct Case { code: OpCode; from: OpClass; to: OpClass; a: u32; b: u32; gives: u32; }
+fn negative(number: u32): u32 { return 0 - number; }
+fn float(number: f32): u32 { return bits(u32, number); }
+
+// One operation on two numbers of the input, or on two that are known already.
+fn write_case(h: Hand*, entry: Words*, number: u32, it: Case, from_memory: bool): void {
+    var values: u32[2] = {it.a, it.b};
+    for (var i: u32 = 0 .. 2) {
+        var mask = operation_bytes(it.from, 8) >= 4 ? 4294967295 : (convert(u64, 1) << convert(u64, operation_bytes(it.from, 8) * 8)) - 1;
+        if !from_memory { values[i] = known(h, it.from, convert(u64, values[i]) & mask); continue; }
+        h.input[number * 2 + i] = values[i];
+        values[i] = take(h, entry, number * 2 + i);
+        if it.from == OpClass.F32 || it.from == OpClass.I32 { values[i] = row(h, OpCode.Bits, plain(it.from), values[i], 0, 0); }
+        else if it.from != OpClass.U32 { values[i] = row(h, OpCode.Convert, plain(it.from), values[i], 0, 0); }
+    }
+    var one = it.code == OpCode.Convert || it.code == OpCode.Bits;
+    var result = row(h, it.code, plain(it.to), values[0], one ? 0 : values[1], 0);
+    if it.to == OpClass.F32 || it.to == OpClass.I32 { result = row(h, OpCode.Bits, plain(OpClass.U32), result, 0, 0); }
+    else if it.to != OpClass.U32 { result = row(h, OpCode.Convert, plain(OpClass.U32), result, 0, 0); }
+    give(h, entry, number, result);
+}
+fn run_cases(cases: Case*, count: u32, from_memory: bool): void {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    for (var first: u32 = 0; first < count; first += 32) {
+        var entry = begin_entry(&h);
+        var many = count - first < 32 ? count - first : 32;
+        for (var i: u32 = 0 .. many) { write_case(&h, &entry, i, cases[first + i], from_memory); }
+        give_back(&h);
+        finish(&h, 0);
+        runs(&h, null, 0);
+        for (var i: u32 = 0 .. many) {
+            if h.output[i] == cases[first + i].gives { continue; }
+            var text: TextBuilder = default;
+            trap(text.format("case {} gives {}, not {}").value(first + i).value(h.output[i]).value(cases[first + i].gives).c_text(), 0);
+        }
+    }
+}
+
+test() {
+    var least: u32 = 2147483648; var all: u32 = 4294967295;
+    var u8s = OpClass.U8; var i8s = OpClass.I8; var u16s = OpClass.U16; var i16s = OpClass.I16; var u32s = OpClass.U32; var i32s = OpClass.I32;
+    var size = OpClass.USize; var f32s = OpClass.F32; var truth = OpClass.Bool;
+    var cases: Case[_] = {
+        {OpCode.Div, u32s, u32s, 7, 2, 3}, {OpCode.Div, u32s, u32s, 7, 0, 7}, {OpCode.Rem, u32s, u32s, 7, 4, 3}, {OpCode.Rem, u32s, u32s, 7, 0, 0},
+        {OpCode.Div, i32s, i32s, negative(7), 2, negative(3)}, {OpCode.Div, i32s, i32s, negative(7), 0, negative(7)}, {OpCode.Div, i32s, i32s, 9, all, negative(9)},
+        {OpCode.Div, i32s, i32s, least, all, least}, {OpCode.Rem, i32s, i32s, least, all, 0}, {OpCode.Rem, i32s, i32s, negative(7), 4, negative(3)}, {OpCode.Rem, i32s, i32s, 7, negative(4), 3},
+        {OpCode.Rem, i32s, i32s, negative(7), 0, 0}, {OpCode.Div, i8s, i8s, 128, 255, negative(128)}, {OpCode.Div, size, size, 100, 0, 100}, {OpCode.Div, f32s, f32s, float(3.0), float(2.0), float(1.5)},
+        {OpCode.Add, u32s, u32s, all, 2, 1}, {OpCode.Add, u8s, u8s, 200, 100, 44}, {OpCode.Add, i8s, i8s, 100, 100, negative(56)}, {OpCode.Sub, u16s, u16s, 0, 1, 65535},
+        {OpCode.Sub, i16s, i16s, 32768, 1, 32767}, {OpCode.Mul, u8s, u8s, 16, 17, 16}, {OpCode.Mul, i32s, i32s, negative(3), 5, negative(15)}, {OpCode.Mul, size, size, 65536, 65536, 0},
+        {OpCode.Add, f32s, f32s, float(0.5), float(0.25), float(0.75)}, {OpCode.Sub, f32s, f32s, float(0.5), float(0.75), float(-0.25)}, {OpCode.Mul, f32s, f32s, float(0.5), float(0.0), 0},
+        {OpCode.Add, f32s, f32s, 2147483648, 0, 0},
+        {OpCode.ShiftLeft, u32s, u32s, 5, 1, 10}, {OpCode.ShiftLeft, u32s, u32s, 5, 33, 10}, {OpCode.ShiftLeft, u8s, u8s, 129, 1, 2}, {OpCode.ShiftLeft, u8s, u8s, 1, 9, 2},
+        {OpCode.ShiftLeft, i16s, i16s, 1, 15, negative(32768)}, {OpCode.ShiftRight, i32s, i32s, negative(8), 1, negative(4)}, {OpCode.ShiftRight, i32s, i32s, negative(8), 33, negative(4)},
+        {OpCode.ShiftRight, i8s, i8s, 128, 1, negative(64)}, {OpCode.ShiftRight, u16s, u16s, 32768, 31, 1}, {OpCode.ShiftRight, u32s, u32s, all, 31, 1},
+        {OpCode.And, i8s, i8s, 240, 129, negative(128)}, {OpCode.Or, u8s, u8s, 240, 15, 255}, {OpCode.Xor, i32s, i32s, all, 1, negative(2)},
+        {OpCode.Lt, i32s, truth, all, 1, 1}, {OpCode.Lt, u32s, truth, all, 1, 0}, {OpCode.Ge, i8s, truth, 255, 1, 0}, {OpCode.Gt, u8s, truth, 255, 1, 1}, {OpCode.Le, f32s, truth, float(1.0), float(1.0), 1},
+        {OpCode.Eq, u8s, truth, 7, 7, 1}, {OpCode.Ne, size, truth, 7, 7, 0}, {OpCode.Eq, f32s, truth, 0, 2147483648, 1},
+        {OpCode.Min, i32s, i32s, all, 1, all}, {OpCode.Max, u32s, u32s, all, 1, all}, {OpCode.Min, f32s, f32s, float(2.0), float(-3.0), float(-3.0)}, {OpCode.Max, i8s, i8s, 255, 1, 1},
+        {OpCode.Convert, f32s, i32s, float(3.9), 0, 3}, {OpCode.Convert, f32s, i32s, float(-3.9), 0, negative(3)}, {OpCode.Convert, f32s, i32s, float(1.0e10), 0, 2147483647},
+        {OpCode.Convert, f32s, i32s, float(-1.0e10), 0, least}, {OpCode.Convert, f32s, i32s, float(2147483520.0), 0, 2147483520}, {OpCode.Convert, f32s, i32s, float(-2147483648.0), 0, least},
+        {OpCode.Convert, f32s, u32s, float(-5.0), 0, 0}, {OpCode.Convert, f32s, u32s, float(4294967040.0), 0, 4294967040}, {OpCode.Convert, f32s, u32s, float(1.0e10), 0, all}, {OpCode.Convert, f32s, size, float(4294967296.0), 0, all},
+        {OpCode.Convert, f32s, u8s, float(300.0), 0, 255}, {OpCode.Convert, f32s, u8s, float(-1.0), 0, 0}, {OpCode.Convert, f32s, u8s, float(254.9), 0, 254}, {OpCode.Convert, f32s, i8s, float(-200.0), 0, negative(128)},
+        {OpCode.Convert, f32s, i8s, float(127.5), 0, 127}, {OpCode.Convert, f32s, u16s, float(1.0e6), 0, 65535}, {OpCode.Convert, f32s, i16s, float(-1.0e6), 0, negative(32768)},
+        {OpCode.Convert, u32s, u8s, 4660, 0, 52}, {OpCode.Convert, u32s, i8s, 255, 0, all}, {OpCode.Convert, i8s, u16s, 255, 0, 65535}, {OpCode.Convert, i8s, u32s, 255, 0, all}, {OpCode.Convert, u8s, i16s, 200, 0, 200},
+        {OpCode.Convert, u8s, i8s, 200, 0, negative(56)}, {OpCode.Convert, i16s, i32s, 65535, 0, all}, {OpCode.Convert, size, u16s, 65537, 0, 1}, {OpCode.Convert, i32s, u32s, all, 0, all},
+        {OpCode.Convert, i32s, f32s, all, 0, float(-1.0)}, {OpCode.Convert, u32s, f32s, all, 0, float(4294967296.0)}, {OpCode.Convert, u8s, f32s, 255, 0, float(255.0)}, {OpCode.Convert, i8s, f32s, 255, 0, float(-1.0)},
+        {OpCode.Convert, u32s, truth, 256, 0, 1}, {OpCode.Convert, u32s, truth, 0, 0, 0}, {OpCode.Convert, f32s, truth, 2147483648, 0, 0}, {OpCode.Convert, f32s, truth, float(0.1), 0, 1},
+        {OpCode.Bits, u8s, i8s, 200, 0, negative(56)}, {OpCode.Bits, i8s, u8s, 200, 0, 200}, {OpCode.Bits, i16s, u16s, 65535, 0, 65535}, {OpCode.Bits, f32s, u32s, float(1.0), 0, 1065353216}, {OpCode.Bits, u32s, i32s, all, 0, all}};
+    run_cases(&cases[0], convert(u32, countof(cases)), true);
+    run_cases(&cases[0], convert(u32, countof(cases)), false);
+    // Those that no constant can hold.
+    var nan: u32 = 2143289344; var infinite: u32 = 2139095040;
+    var odd: Case[_] = {{OpCode.Convert, f32s, i32s, nan, 0, least}, {OpCode.Convert, f32s, u32s, nan, 0, 0}, {OpCode.Convert, f32s, u8s, nan, 0, 0}, {OpCode.Convert, f32s, i32s, infinite, 0, 2147483647},
+        {OpCode.Convert, f32s, u32s, infinite, 0, all}, {OpCode.Convert, f32s, u32s, infinite + least, 0, 0}, {OpCode.Convert, f32s, truth, nan, 0, 1}, {OpCode.Eq, f32s, truth, nan, nan, 0},
+        {OpCode.Ne, f32s, truth, nan, nan, 1}, {OpCode.Min, f32s, f32s, nan, float(2.0), float(2.0)}, {OpCode.Max, f32s, f32s, float(2.0), nan, float(2.0)}};
+    run_cases(&odd[0], convert(u32, countof(odd)), true);
+}
+
+// ---- Memory ----
+
+// struct Item { small: u8; half: i16; word: u32; size: usize; real: f32; truth: bool; }
+var ItemBytes: u32 = 24;
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    var entry = begin_entry(&h);
+    var items = variable(&h, OpClass.Array, 3 * ItemBytes, true);
+    var i = take(&h, &entry, 0);
+    var it = element(&h, items, OpClass.Struct, ItemBytes, i, 3);
+    run(&h, OpCode.Fill, items, known(&h, OpClass.U8, 255), word(&h, 3 * ItemBytes));
+    store(&h, field(&h, it, ItemBytes, OpClass.U8, 1, 0), known(&h, OpClass.U8, 200));
+    store(&h, field(&h, it, ItemBytes, OpClass.I16, 2, 2), known(&h, OpClass.I16, 65531));
+    store(&h, field(&h, it, ItemBytes, OpClass.U32, 4, 4), word(&h, 7));
+    store(&h, field(&h, it, ItemBytes, OpClass.USize, 8, 8), known(&h, OpClass.USize, 9));
+    store(&h, field(&h, it, ItemBytes, OpClass.F32, 4, 16), known(&h, OpClass.F32, 1069547520));
+    store(&h, field(&h, it, ItemBytes, OpClass.Bool, 1, 20), known(&h, OpClass.Bool, 0));
+    // The same item again, through a constant index and as a copy.
+    var other = element(&h, items, OpClass.Struct, ItemBytes, word(&h, 1), 3);
+    var mine = variable(&h, OpClass.Struct, ItemBytes, true);
+    run(&h, OpCode.Copy, mine, other, word(&h, ItemBytes));
+    give(&h, &entry, 0, row(&h, OpCode.Convert, plain(OpClass.U32), load(&h, OpClass.U8, field(&h, mine, ItemBytes, OpClass.U8, 1, 0)), 0, 0));
+    give(&h, &entry, 1, row(&h, OpCode.Convert, plain(OpClass.U32), load(&h, OpClass.I16, field(&h, mine, ItemBytes, OpClass.I16, 2, 2)), 0, 0));
+    give(&h, &entry, 2, load(&h, OpClass.U32, field(&h, other, ItemBytes, OpClass.U32, 4, 4)));
+    give(&h, &entry, 3, row(&h, OpCode.Convert, plain(OpClass.U32), load(&h, OpClass.USize, field(&h, mine, ItemBytes, OpClass.USize, 8, 8)), 0, 0));
+    give(&h, &entry, 4, row(&h, OpCode.Bits, plain(OpClass.U32), load(&h, OpClass.F32, field(&h, other, ItemBytes, OpClass.F32, 4, 16)), 0, 0));
+    give(&h, &entry, 5, row(&h, OpCode.Convert, plain(OpClass.U32), load(&h, OpClass.Bool, field(&h, mine, ItemBytes, OpClass.Bool, 1, 20)), 0, 0));
+    // The byte between the first two fields, and the ones behind the bool. Nobody has written them.
+    give(&h, &entry, 6, load(&h, OpClass.U32, element(&h, mine, OpClass.U32, 4, word(&h, 0), 0)));
+    give(&h, &entry, 7, load(&h, OpClass.U32, element(&h, mine, OpClass.U32, 4, word(&h, 5), 0)));
+    give(&h, &entry, 8, load(&h, OpClass.U32, element(&h, mine, OpClass.U32, 4, word(&h, 3), 0)));
+    give_back(&h);
+    finish(&h, 0);
+    h.input[0] = 1;
+    runs(&h, null, 0);
+    gives(&h, 0, 200); gives(&h, 1, negative(5)); gives(&h, 2, 7); gives(&h, 3, 9); gives(&h, 4, 1069547520); gives(&h, 5, 0);
+    gives(&h, 6, 4294705096); gives(&h, 7, 4294967040); gives(&h, 8, 0);
+    // An index outside of the array is the last element.
+    h.input[0] = 7;
+    runs(&h, null, 0);
+    gives(&h, 0, 255); gives(&h, 1, 4294967295); gives(&h, 2, 4294967295);
+}
+
+// Copies and fills of bytes and words, which may overlap, against those of this computer.
+struct Move { to: u32; from: u32; bytes: u32; }
+test() {
+    var moves: Move[_] = {{0, 64, 64}, {4, 0, 32}, {0, 4, 32}, {8, 0, 200}, {0, 8, 200}, {1, 0, 10}, {0, 3, 13}, {5, 2, 90}, {2, 5, 90}, {100, 100, 120}, {3, 0, 0}};
+    for (var dynamic: u32 = 0 .. 2) {
+        foreach (var &move in &moves) {
+            var h: Hand = default; defer hand_close(&h);
+            hand_open(&h);
+            var entry = begin_entry(&h);
+            var all = variable(&h, OpClass.Array, 256, true);
+            run(&h, OpCode.Copy, all, entry.input, word(&h, 256));
+            var to = element(&h, all, OpClass.U8, 1, dynamic != 0 ? load(&h, OpClass.U32, element(&h, entry.output, OpClass.U32, 4, word(&h, 0), 0)) : word(&h, move.to), 256);
+            var from = element(&h, all, OpClass.U8, 1, dynamic != 0 ? load(&h, OpClass.U32, element(&h, entry.output, OpClass.U32, 4, word(&h, 1), 0)) : word(&h, move.from), 256);
+            run(&h, OpCode.Copy, to, from, word(&h, move.bytes));
+            run(&h, OpCode.Fill, element(&h, all, OpClass.U8, 1, word(&h, 230), 256), known(&h, OpClass.U8, 171), word(&h, 21));
+            run(&h, OpCode.Fill, element(&h, all, OpClass.U8, 1, word(&h, 200), 256), known(&h, OpClass.U8, 90), word(&h, 7));
+            run(&h, OpCode.Fill, all, known(&h, OpClass.U8, 0), word(&h, 0));
+            // The bytes as records of 8 bytes, from a place that only the card may know.
+            var fourth = element(&h, from, OpClass.Struct, 8, load(&h, OpClass.U32, element(&h, entry.output, OpClass.U32, 4, word(&h, 2), 0)), 0);
+            store(&h, field(&h, fourth, 8, OpClass.U8, 1, 3), known(&h, OpClass.U8, 77));
+            run(&h, OpCode.Copy, entry.output, all, word(&h, 256));
+            give_back(&h);
+            finish(&h, 0);
+            var wanted: u32[64]; var random: u32 = 77;
+            for (var i: usize = 0 .. 64) { random = random * 1664525 + 1013904223; h.input[i] = random; wanted[i] = random; }
+            var bytes = bits(u8*, &wanted[0]);
+            copy(bytes + move.to, bytes + move.from, convert(usize, move.bytes));
+            fill(bytes + 230, 171, 21); fill(bytes + 200, 90, 7);
+            bytes[move.from + 4 * 8 + 3] = 77;
+            h.output[0] = move.to; h.output[1] = move.from; h.output[2] = 4;
+            runs(&h, null, 0);
+            for (var i: u32 = 0 .. 64) { gives(&h, i, wanted[i]); }
+        }
+    }
+}
+
+// A variable that holds one number keeps its class. If the program reaches it as one of another size,
+// it consists of words.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    var entry = begin_entry(&h);
+    var classes: OpClass[_] = {OpClass.Bool, OpClass.I8, OpClass.U16, OpClass.I32, OpClass.USize, OpClass.F32, OpClass.U32};
+    var places: u32[countof(classes)];
+    var n = take(&h, &entry, 0);
+    for (var i: u32 = 0 .. 7) {
+        places[i] = variable(&h, classes[i], operation_bytes(classes[i], 8), false);
+        store(&h, places[i], known(&h, classes[i], classes[i] == OpClass.F32 ? convert(u64, float(1.5)) : 1));
+    }
+    var unused = row(&h, OpCode.Add, plain(OpClass.U32), n, n, 0);
+    run(&h, OpCode.If, row(&h, OpCode.Ne, plain(OpClass.Bool), n, word(&h, 0), 0), 0, 0);
+    for (var i: u32 = 0 .. 7) { store(&h, places[i], classes[i] == OpClass.U32 ? n : row(&h, OpCode.Convert, plain(classes[i]), n, 0, 0)); }
+    run(&h, OpCode.End, 0, 0, 0);
+    for (var i: u32 = 0 .. 6) {
+        var value = load(&h, classes[i], places[i]);
+        give(&h, &entry, i, row(&h, classes[i] == OpClass.F32 ? OpCode.Bits : OpCode.Convert, plain(OpClass.U32), value, 0, 0));
+    }
+    give(&h, &entry, 6, row(&h, OpCode.Convert, plain(OpClass.U32), load(&h, OpClass.U8, places[6]), 0, 0));
+    give(&h, &entry, 7, row(&h, OpCode.Bits, plain(OpClass.U32), load(&h, OpClass.F32, places[3]), 0, 0));
+    var yes = known(&h, OpClass.Bool, 1);
+    give(&h, &entry, 8, row(&h, OpCode.Convert, plain(OpClass.U32), call(&h, 1, OpClass.Bool, &yes, 1), 0, 0));
+    give_back(&h);
+    finish(&h, 0);
+    // fn flipped(it: bool): bool { return it != true; }
+    begin(&h);
+    var no = row(&h, OpCode.Ne, plain(OpClass.Bool), takes(&h, 0, plain(OpClass.Bool)), known(&h, OpClass.Bool, 1), 0);
+    run(&h, OpCode.Return, body_list(&h.w, &no, 1), 1, 0);
+    finish(&h, 1);
+    // The optimizer leaves such a row behind when it takes one away.
+    h.bodies[0].ops[unused] = default;
+    runs(&h, null, 0);
+    for (var i: u32 = 0 .. 5) { gives(&h, i, 1); }
+    gives(&h, 5, float(1.5)); gives(&h, 6, 1); gives(&h, 7, 1); gives(&h, 8, 0);
+    h.input[0] = 65921;
+    runs(&h, null, 0);
+    gives(&h, 0, 1); gives(&h, 1, negative(127)); gives(&h, 2, 385); gives(&h, 3, 65921); gives(&h, 4, 65921); gives(&h, 5, float(65921.0)); gives(&h, 6, 129); gives(&h, 7, 65921);
+    var body = &h.fit.functions.data[0].body; var single: u32 = 0;
+    for (var i: u32 = 1 .. body.op_count) { if body.ops[i].code == OpCode.Local && body.types[body.ops[i].type - OpTypeFirst].scalar != OpClass.Array { single++; } }
+    assert(single == 6, "only the last one consists of words");
+}
+
+// Buffers of records. A pointer reaches all of its buffer, also when the program casts it.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    h.stage.resources[0].stride = 12;
+    begin(&h);
+    var entry: Words = {input: takes(&h, 0, pointer(&h, OpClass.Struct, 12)), output: takes(&h, 1, pointer(&h, OpClass.U32, 4))};
+    var i = load(&h, OpClass.U32, element(&h, entry.output, OpClass.U32, 4, word(&h, 0), 0));
+    var it = element(&h, entry.input, OpClass.Struct, 12, i, 0);
+    give(&h, &entry, 1, load(&h, OpClass.U32, field(&h, it, 12, OpClass.U32, 4, 4)));
+    // It goes on from an element. In front of the first one comes the last one.
+    give(&h, &entry, 2, load(&h, OpClass.U32, field(&h, element(&h, it, OpClass.Struct, 12, word(&h, 2), 0), 12, OpClass.U32, 4, 8)));
+    give(&h, &entry, 3, load(&h, OpClass.U32, row(&h, OpCode.Back, pointer(&h, OpClass.Struct, 12), entry.input, word(&h, 1), 0)));
+    give(&h, &entry, 4, load(&h, OpClass.U32, row(&h, OpCode.Back, pointer(&h, OpClass.Struct, 12), element(&h, it, OpClass.Struct, 12, word(&h, 1000), 0), word(&h, 1001), 0)));
+    // The record as words, also those behind it, and a byte of one.
+    give(&h, &entry, 5, load(&h, OpClass.U32, element(&h, it, OpClass.U32, 4, word(&h, 2), 0)));
+    give(&h, &entry, 6, load(&h, OpClass.U32, element(&h, it, OpClass.U32, 4, word(&h, 5), 0)));
+    give(&h, &entry, 7, row(&h, OpCode.Convert, plain(OpClass.U32), load(&h, OpClass.U8, element(&h, it, OpClass.U8, 1, word(&h, 5), 0)), 0, 0));
+    give(&h, &entry, 8, load(&h, OpClass.U32, element(&h, field(&h, it, 12, OpClass.U32, 4, 4), OpClass.U32, 4, i, 0)));
+    // The whole buffer as words, and words as records.
+    give(&h, &entry, 9, load(&h, OpClass.U32, element(&h, entry.input, OpClass.U32, 4, word(&h, 40), 0)));
+    give(&h, &entry, 10, load(&h, OpClass.U32, field(&h, element(&h, element(&h, entry.input, OpClass.U32, 4, word(&h, 20), 0), OpClass.Struct, 12, i, 0), 12, OpClass.U32, 4, 8)));
+    give(&h, &entry, 11, load(&h, OpClass.U32, field(&h, element(&h, entry.input, OpClass.U32, 4, word(&h, 62), 0), 12, OpClass.U32, 4, 8)));
+    give(&h, &entry, 12, load(&h, OpClass.U32, element(&h, field(&h, element(&h, entry.input, OpClass.U32, 4, i, 0), 400, OpClass.Array, 256, 16), OpClass.U32, 4, i, 64)));
+    give_back(&h);
+    finish(&h, 0);
+    for (var k: u32 = 0 .. 64) { h.input[k] = 1000 + k; }
+    h.output[0] = 3;
+    runs(&h, null, 0);
+    gives(&h, 1, 1010); gives(&h, 2, 1017); gives(&h, 3, 1060); gives(&h, 4, 1006); gives(&h, 5, 1011); gives(&h, 6, 1014); gives(&h, 7, 3);
+    gives(&h, 8, 1013); gives(&h, 9, 1040); gives(&h, 10, 1031); gives(&h, 11, 1063); gives(&h, 12, 1010);
+    h.output[0] = 4294967295;
+    runs(&h, null, 0);
+    gives(&h, 1, 1061); gives(&h, 2, 1005); gives(&h, 12, 1063);
+}
+
+// ---- Functions ----
+
+fn fits_into(h: Hand*, budget: WorkBudget*): bool {
+    var fit: DeviceFit = {budget: budget, stage: &h.stage, pointer_bytes: 8, find: hand_find, context: bits(void*, h), ..default};
+    var done = device_fit(&fit, hand_symbol(h, 0));
+    assert(done || fit.problem == null && (fit.error != WorkBudgetError.None || fit.writer.error != WorkBudgetError.None), "it says that the memory was too little");
+    device_fit_dispose(&fit);
+    return done;
+}
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    var entry = begin_entry(&h);
+    var words = pointer(&h, OpClass.U32, 4);
+    var all = variable(&h, OpClass.Array, 32, true);
+    for (var i: u32 = 0 .. 8) { store(&h, element(&h, all, OpClass.U32, 4, word(&h, i), 8), word(&h, 10 + i)); }
+    var i = take(&h, &entry, 0);
+    // To an element that is known, and to one that is not: one function for both.
+    var values: u32[3] = {element(&h, entry.output, OpClass.U32, 4, word(&h, 1), 0), word(&h, 5), 0};
+    give(&h, &entry, 0, call(&h, 1, OpClass.U32, &values[0], 2));
+    values[0] = element(&h, entry.output, OpClass.U32, 4, i, 0);
+    call(&h, 1, OpClass.U32, &values[0], 2);
+    // To a variable it is another one.
+    values[0] = element(&h, all, OpClass.U32, 4, word(&h, 3), 8);
+    give(&h, &entry, 9, call(&h, 1, OpClass.U32, &values[0], 2));
+    // Two addresses in one variable, and then one in a variable and one in a buffer.
+    values[0] = element(&h, all, OpClass.U32, 4, i, 8); values[1] = element(&h, all, OpClass.U32, 4, word(&h, 6), 8);
+    call(&h, 2, OpClass.None, &values[0], 2);
+    values[1] = element(&h, entry.output, OpClass.U32, 4, word(&h, 1), 0);
+    call(&h, 2, OpClass.None, &values[0], 2);
+    run(&h, OpCode.Copy, element(&h, entry.output, OpClass.U32, 4, word(&h, 20), 0), all, word(&h, 32));
+    give_back(&h);
+    finish(&h, 0);
+    // fn add(at: u32*, more: u32): u32 { *at = *at + more; return *at; }
+    begin(&h);
+    var at = takes(&h, 0, pointer(&h, OpClass.U32, 4)); var more = takes(&h, 1, plain(OpClass.U32));
+    store(&h, at, row(&h, OpCode.Add, plain(OpClass.U32), load(&h, OpClass.U32, at), more, 0));
+    var sum = load(&h, OpClass.U32, at);
+    run(&h, OpCode.Return, body_list(&h.w, &sum, 1), 1, 0);
+    finish(&h, 1);
+    // fn swap(a: u32*, b: u32*): void, which adds 1 to both on the way.
+    begin(&h);
+    var a = takes(&h, 0, pointer(&h, OpClass.U32, 4)); var b = takes(&h, 1, pointer(&h, OpClass.U32, 4));
+    var kept = load(&h, OpClass.U32, a);
+    store(&h, a, load(&h, OpClass.U32, b)); store(&h, b, kept);
+    var one: u32[2] = {a, word(&h, 1)}; call(&h, 1, OpClass.U32, &one[0], 2);
+    one[0] = b; one[1] = word(&h, 1); call(&h, 1, OpClass.U32, &one[0], 2);
+    give_back(&h);
+    finish(&h, 2);
+    h.input[0] = 2; h.output[1] = 100; h.output[2] = 200;
+    runs(&h, null, 0);
+    gives(&h, 0, 105); gives(&h, 2, 205); gives(&h, 9, 18);
+    // all: 10 11 12 18 14 15 16 17, then 2 and 6 changed places, then 2 and output 1.
+    gives(&h, 20, 10); gives(&h, 22, 106); gives(&h, 26, 13); gives(&h, 23, 18); gives(&h, 1, 18);
+    assert(h.fit.functions.length == 6, "the entry, add and swap twice each, and the stage");
+    assert(runs_short(&h, fits_into) > 40, "it has failed at many places");
+}
+
+// A record that a function takes and one that it returns. Both are addresses.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    var entry = begin_entry(&h);
+    var box = variable(&h, OpClass.Struct, 20, true);
+    for (var i: u32 = 0 .. 5) { store(&h, field(&h, box, 20, OpClass.U32, 4, i * 4), word(&h, i + 1)); }
+    var made = variable(&h, OpClass.Struct, 8, true);
+    var values: u32[2] = {field(&h, box, 20, OpClass.Struct, 8, 8), made};
+    call(&h, 1, OpClass.None, &values[0], 2);
+    give(&h, &entry, 0, load(&h, OpClass.U32, field(&h, made, 8, OpClass.U32, 4, 0)));
+    give(&h, &entry, 1, load(&h, OpClass.U32, field(&h, made, 8, OpClass.U32, 4, 4)));
+    give_back(&h);
+    finish(&h, 0);
+    // fn turned(it: Pair): Pair { return {it.y, it.x}; }
+    begin(&h);
+    var it = takes(&h, 0, pointer(&h, OpClass.Struct, 8)); var result = takes(&h, 1, pointer(&h, OpClass.Struct, 8));
+    store(&h, field(&h, result, 8, OpClass.U32, 4, 0), load(&h, OpClass.U32, field(&h, it, 8, OpClass.U32, 4, 4)));
+    store(&h, field(&h, result, 8, OpClass.U32, 4, 4), load(&h, OpClass.U32, field(&h, it, 8, OpClass.U32, 4, 0)));
+    give_back(&h);
+    finish(&h, 1);
+    runs(&h, null, 0);
+    gives(&h, 0, 4); gives(&h, 1, 3);
+}
+
+// ---- Control ----
+
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    var entry = begin_entry(&h);
+    var n = take(&h, &entry, 0);
+    // The sum of i * i for i below n, in values of 8 bits: a loop that hands them over.
+    var first: u32[2] = {word(&h, 0), known(&h, OpClass.U8, 0)};
+    var round = run(&h, OpCode.Loop, body_list(&h.w, &first[0], 2), 2, 0);
+    var i = row(&h, OpCode.Param, plain(OpClass.U32), 0, 0, 0); var sum = row(&h, OpCode.Param, plain(OpClass.U8), 1, 0, 0);
+    run(&h, OpCode.If, row(&h, OpCode.Ge, plain(OpClass.Bool), i, n, 0), 0, 0);
+    run(&h, OpCode.Leave, body_list(&h.w, &sum, 1), 1, round);
+    run(&h, OpCode.End, 0, 0, 0);
+    var small = row(&h, OpCode.Convert, plain(OpClass.U8), i, 0, 0);
+    var next: u32[2];
+    next[1] = row(&h, OpCode.Add, plain(OpClass.U8), sum, row(&h, OpCode.Mul, plain(OpClass.U8), small, small, 0), 0);
+    next[0] = row(&h, OpCode.Add, plain(OpClass.U32), i, word(&h, 1), 0);
+    run(&h, OpCode.Next, body_list(&h.w, &next[0], 2), 2, round);
+    var total = row(&h, OpCode.End, plain(OpClass.U8), 0, 1, 0);
+    give(&h, &entry, 0, row(&h, OpCode.Convert, plain(OpClass.U32), total, 0, 0));
+    // A switch with a result on a number of 8 bits.
+    var signed = row(&h, OpCode.Bits, plain(OpClass.I8), total, 0, 0);
+    var choice = run(&h, OpCode.Switch, signed, 0, 0);
+    var cases: u32[2] = {known(&h, OpClass.I8, 255), known(&h, OpClass.I8, 30)};
+    for (var k: u32 = 0 .. 3) {
+        run(&h, OpCode.Case, k == 2 ? 0 : body_list(&h.w, &cases[k], 1), k == 2 ? 0 : 1, 0);
+        var says = word(&h, 100 + k);
+        run(&h, OpCode.Leave, body_list(&h.w, &says, 1), 1, choice);
+    }
+    give(&h, &entry, 1, row(&h, OpCode.End, plain(OpClass.U32), 0, 1, 0));
+    // A block that is left early, and an if with two results.
+    var block = run(&h, OpCode.Block, 0, 0, 0);
+    run(&h, OpCode.If, row(&h, OpCode.Gt, plain(OpClass.Bool), n, word(&h, 4), 0), 0, 0);
+    run(&h, OpCode.Leave, 0, 0, block);
+    run(&h, OpCode.Else, 0, 0, 0);
+    give(&h, &entry, 2, word(&h, 1));
+    run(&h, OpCode.End, 0, 0, 0);
+    give(&h, &entry, 3, word(&h, 1));
+    run(&h, OpCode.End, 0, 0, 0);
+    var two = run(&h, OpCode.If, row(&h, OpCode.Lt, plain(OpClass.Bool), n, word(&h, 5), 0), 0, 0);
+    for (var k: u32 = 0 .. 2) {
+        if k == 1 { run(&h, OpCode.Else, 0, 0, 0); }
+        var pair: u32[2] = {word(&h, 20 + k), word(&h, 30 + k)};
+        run(&h, OpCode.Leave, body_list(&h.w, &pair[0], 2), 2, two);
+    }
+    run(&h, OpCode.End, 0, 2, 0);
+    var left = row(&h, OpCode.Result, plain(OpClass.U32), 0, 0, 0); var right = row(&h, OpCode.Result, plain(OpClass.U32), 1, 0, 0);
+    give(&h, &entry, 4, left); give(&h, &entry, 5, right);
+    give(&h, &entry, 6, row(&h, OpCode.Select, plain(OpClass.U32), row(&h, OpCode.Eq, plain(OpClass.Bool), left, word(&h, 20), 0), word(&h, 7), word(&h, 8)));
+    // One on a bool.
+    choice = run(&h, OpCode.Switch, row(&h, OpCode.Eq, plain(OpClass.Bool), n, word(&h, 5), 0), 0, 0);
+    var truth = known(&h, OpClass.Bool, 1);
+    run(&h, OpCode.Case, body_list(&h.w, &truth, 1), 1, 0);
+    give(&h, &entry, 7, word(&h, 1));
+    run(&h, OpCode.Case, 0, 0, 0);
+    give(&h, &entry, 7, word(&h, 2));
+    run(&h, OpCode.End, 0, 0, 0);
+    give_back(&h);
+    finish(&h, 0);
+    h.input[0] = 10;
+    runs(&h, null, 0);
+    gives(&h, 0, 29); gives(&h, 1, 102); gives(&h, 2, 0); gives(&h, 3, 0); gives(&h, 4, 21); gives(&h, 5, 31); gives(&h, 6, 8); gives(&h, 7, 2);
+    h.input[0] = 5;
+    runs(&h, null, 0);
+    gives(&h, 0, 30); gives(&h, 1, 101); gives(&h, 7, 1);
+    h.input[0] = 4;
+    runs(&h, null, 0);
+    gives(&h, 0, 14); gives(&h, 2, 1); gives(&h, 3, 1); gives(&h, 4, 20); gives(&h, 5, 30); gives(&h, 6, 7);
+}
+
+// ---- Stages ----
+
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    h.stage.kind = StageKind.Vertex;
+    h.stage.input_bytes = 8; h.stage.input_count = 2; h.stage.output_bytes = 24; h.stage.output_count = 2;
+    h.stage.inputs[0] = {kind: StagePortKind.Vertex, class: OpClass.U32, lanes: 1, ..default};
+    h.stage.inputs[1] = {kind: StagePortKind.Instance, class: OpClass.U32, lanes: 1, offset: 4, ..default};
+    h.stage.outputs[0] = {kind: StagePortKind.Position, class: OpClass.F32, lanes: 4, ..default};
+    h.stage.outputs[1] = {class: OpClass.I32, lanes: 2, offset: 16, ..default};
+    h.stage.resource_count = 1;
+    begin(&h);
+    var input = takes(&h, 0, pointer(&h, OpClass.Struct, 8)); takes(&h, 1, pointer(&h, OpClass.U32, 4));
+    var output = takes(&h, 2, pointer(&h, OpClass.Struct, 24));
+    var vertex = load(&h, OpClass.U32, field(&h, input, 8, OpClass.U32, 4, 0)); var instance = load(&h, OpClass.U32, field(&h, input, 8, OpClass.U32, 4, 4));
+    for (var i: u32 = 0 .. 4) { store(&h, field(&h, output, 24, OpClass.F32, 4, i * 4), row(&h, OpCode.Convert, plain(OpClass.F32), row(&h, OpCode.Add, plain(OpClass.U32), instance, word(&h, i), 0), 0, 0)); }
+    store(&h, field(&h, output, 24, OpClass.I32, 4, 16), known(&h, OpClass.I32, 4294967295));
+    store(&h, field(&h, output, 24, OpClass.I32, 4, 20), row(&h, OpCode.Bits, plain(OpClass.I32), vertex, 0, 0));
+    give_back(&h);
+    finish(&h, 0);
+    var numbers: u64[2] = {9, 5};
+    runs(&h, &numbers[0], 2);
+    assert(h.model.result_count == 6 && h.model.results[0] == convert(u64, float(5.0)) && h.model.results[3] == convert(u64, float(8.0)));
+    assert(h.model.results[4] == 4294967295 && h.model.results[5] == 9);
+}
+
+// Everything that a compute shader can ask about its place. Only what it needs comes in.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    h.stage.input_bytes = 52; h.stage.input_count = 5;
+    var kinds: StagePortKind[_] = {StagePortKind.Global, StagePortKind.Local, StagePortKind.Group, StagePortKind.Groups, StagePortKind.LocalIndex};
+    for (var i: u32 = 0 .. 5) { h.stage.inputs[i] = {kind: kinds[i], class: OpClass.U32, lanes: i == 4 ? 1 : 3, offset: i * 12, ..default}; }
+    for (var way: u32 = 0 .. 3) {
+        begin(&h);
+        var input = takes(&h, 0, pointer(&h, OpClass.Struct, 52));
+        var entry: Words = {input: takes(&h, 1, pointer(&h, OpClass.U32, 4)), output: takes(&h, 2, pointer(&h, OpClass.U32, 4))};
+        give(&h, &entry, 0, load(&h, OpClass.U32, field(&h, input, 52, OpClass.U32, 4, 4)));
+        give(&h, &entry, 1, load(&h, OpClass.U32, field(&h, input, 52, OpClass.U32, 4, 32)));
+        give(&h, &entry, 2, load(&h, OpClass.U32, field(&h, input, 52, OpClass.U32, 4, 48)));
+        // A lane that only the card knows, and a function that takes the whole record, need all of them.
+        if way == 1 { give(&h, &entry, 3, load(&h, OpClass.U32, element(&h, field(&h, input, 52, OpClass.Array, 12, 36), OpClass.U32, 4, take(&h, &entry, 0), 3))); }
+        if way == 2 { give(&h, &entry, 3, call(&h, 1, OpClass.U32, &input, 1)); }
+        give_back(&h);
+        finish(&h, 0);
+        begin(&h);
+        var middle = load(&h, OpClass.U32, field(&h, takes(&h, 0, pointer(&h, OpClass.Struct, 52)), 52, OpClass.U32, 4, 16));
+        run(&h, OpCode.Return, body_list(&h.w, &middle, 1), 1, 0);
+        finish(&h, 1);
+        var values: u64[13]; var three: u64[3] = {1, 32 / 4, 48 / 4};
+        for (var i: u32 = 0 .. 13) { values[i] = convert(u64, i); }
+        h.input[0] = 1; h.output[3] = 99;
+        runs(&h, way == 0 ? &three[0] : &values[0], way == 0 ? 3 : 13);
+        assert(h.fit.input_count == (way == 0 ? 3 : 13), "as many as it needs");
+        gives(&h, 0, 1); gives(&h, 1, 8); gives(&h, 2, 12); gives(&h, 3, way == 0 ? 99 : way == 1 ? 10 : 4);
+    }
+}
+
+// A fragment that returns one number, throws some pixels away and uses a texture and an image.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    h.stage = {kind: StageKind.Fragment, input_bytes: 32, input_count: 2, output_count: 1, resource_count: 3, ..default};
+    h.stage.inputs[0] = {kind: StagePortKind.Position, class: OpClass.F32, lanes: 4, ..default};
+    h.stage.inputs[1] = {class: OpClass.U32, lanes: 4, offset: 16, flat: true, ..default};
+    h.stage.outputs[0] = {class: OpClass.F32, lanes: 1, ..default};
+    h.stage.resources[0] = {symbol: hand_symbol(&h, 16), kind: StageResourceKind.Texture, ..default};
+    h.stage.resources[1] = {symbol: hand_symbol(&h, 17), kind: StageResourceKind.Image, detail: 1, ..default};
+    h.stage.resources[2] = {symbol: hand_symbol(&h, 18), kind: StageResourceKind.Sampler, ..default};
+    begin(&h);
+    var input = takes(&h, 0, pointer(&h, OpClass.Struct, 32)); var texture = takes(&h, 1, pointer(&h, OpClass.Struct, 0));
+    var image = takes(&h, 2, pointer(&h, OpClass.Struct, 0)); var sampler = takes(&h, 3, pointer(&h, OpClass.Struct, 0));
+    var box = field(&h, input, 32, OpClass.Array, 16, 16);
+    var x = load(&h, OpClass.U32, element(&h, box, OpClass.U32, 4, word(&h, 0), 4)); var y = load(&h, OpClass.U32, element(&h, box, OpClass.U32, 4, word(&h, 1), 4));
+    run(&h, OpCode.If, row(&h, OpCode.Eq, plain(OpClass.Bool), x, word(&h, 99), 0), 0, 0);
+    run(&h, OpCode.Discard, 0, 0, 0);
+    run(&h, OpCode.End, 0, 0, 0);
+    var at: u32[6] = {x, y, word(&h, 1), 0, 0, 0};
+    // A function gets the texture as any other address.
+    var values: u32[3] = {texture, x, y};
+    var sum = call(&h, 1, OpClass.F32, &values[0], 3);
+    for (var i: u32 = 2 .. 6) { at[i] = sum; }
+    run(&h, OpCode.StoreTexel, image, body_list(&h.w, &at[0], 6), 6);
+    run(&h, OpCode.Return, body_list(&h.w, &sum, 1), 1, 0);
+    finish(&h, 0);
+    begin(&h);
+    texture = takes(&h, 0, pointer(&h, OpClass.Struct, 0));
+    at[0] = takes(&h, 1, plain(OpClass.U32)); at[1] = takes(&h, 2, plain(OpClass.U32)); at[2] = known(&h, OpClass.U32, 1);
+    run(&h, OpCode.LoadTexel, texture, body_list(&h.w, &at[0], 3), 3);
+    var color: u32[4];
+    take_color(&h, &color[0], 4);
+    var tens = row(&h, OpCode.Mul, plain(OpClass.F32), color[1], known(&h, OpClass.F32, convert(u64, float(10.0))), 0);
+    var both = row(&h, OpCode.Add, plain(OpClass.F32), color[0], tens, 0);
+    run(&h, OpCode.Return, body_list(&h.w, &both, 1), 1, 0);
+    finish(&h, 1);
+    var inputs: u64[2] = {2, 1};
+    runs(&h, &inputs[0], 2);
+    assert(h.fit.input_count == 2 && h.fit.inputs[0] == 4 && h.fit.inputs[1] == 5, "the two words that the entry reads");
+    assert(h.model.results[0] == convert(u64, float(12.0)) && h.model.texels == 1 && h.model.texel[0] == 2 && h.model.texel[1] == 1 && h.model.texel[5] == float(12.0));
+    // Level 1 has 4 by 2 texels, and the image 8 by 4.
+    inputs[0] = 7; inputs[1] = 1000;
+    runs(&h, &inputs[0], 2);
+    assert(h.model.results[0] == convert(u64, float(13.0)) && h.model.texels == 0, "the edge of the texture, and nothing outside of the image");
+    inputs[0] = 99;
+    runs(&h, &inputs[0], 2);
+    assert(h.model.discarded);
+}
+
+// ---- What is refused ----
+
+enum Wrong: u32 {
+    Print, Heap, Text, Module, Null, Wide, Double, FunctionValue, External, Compare, FromNumber, ToNumber, Outside, PointerVariable, ReadOnly, SmallWrite, SizeInBuffer,
+    Trap, Statement, Barrier, WideParameter, OtherType, PointerStored, PointerReturned, PointerFromCall,
+    Recursion, Derivatives, Discard, Large, Infinite, LargeSize, UnknownCopy, UnknownFill, Less, Empty, Odd, NoRows, FewPointers, ManyPointers,
+    TextureElement, TextureField, TextureRead, ImageWrite, NoTexture
+}
+fn refusal(wrong: Wrong): u8* {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    if wrong == Wrong.TextureElement || wrong == Wrong.TextureField || wrong == Wrong.TextureRead { h.stage.resources[1].kind = StageResourceKind.Texture; }
+    if wrong == Wrong.ImageWrite { h.stage.resources[1].kind = StageResourceKind.Image; }
+    if wrong == Wrong.Barrier { h.stage.kind = StageKind.Fragment; }
+    var entry = begin_entry(&h);
+    if wrong == Wrong.WideParameter { takes(&h, 2, plain(OpClass.U64)); }
+    var n = take(&h, &entry, 0); var words = pointer(&h, OpClass.U32, 4);
+    var module = body_constant(&h.w, {kind: OpConstantKind.Variable, type: words, symbol: body_symbol(&h.w, hand_symbol(&h, 20)), ..default});
+    var outside = body_constant(&h.w, {kind: OpConstantKind.Host, type: plain(OpClass.Function), symbol: body_symbol(&h.w, hand_symbol(&h, 21)), ..default});
+    var text = body_constant(&h.w, {kind: OpConstantKind.Text, type: words, symbol: body_symbol(&h.w, hand_symbol(&h, 22)), ..default});
+    match wrong {
+        Wrong.Print => { run(&h, OpCode.Print, n, 0, 0); }
+        Wrong.Heap => { row(&h, OpCode.Allocate, words, n, 0, 0); }
+        Wrong.Text => { load(&h, OpClass.U32, text); }
+        Wrong.Module => { load(&h, OpClass.U32, module); }
+        Wrong.Null => { load(&h, OpClass.U32, body_constant(&h.w, {type: words, ..default})); }
+        Wrong.Wide => { row(&h, OpCode.Convert, plain(OpClass.U64), n, 0, 0); }
+        Wrong.Double => { row(&h, OpCode.Convert, plain(OpClass.U32), known(&h, OpClass.F64, 0), 0, 0); }
+        Wrong.FunctionValue => { give(&h, &entry, 0, outside); }
+        Wrong.External => { run(&h, OpCode.Call, outside, 0, 0); }
+        Wrong.Compare => { row(&h, OpCode.Eq, plain(OpClass.Bool), entry.input, entry.output, 0); }
+        Wrong.FromNumber => { row(&h, OpCode.Bits, words, known(&h, OpClass.USize, 4), 0, 0); }
+        Wrong.ToNumber => { row(&h, OpCode.Bits, plain(OpClass.USize), entry.input, 0, 0); }
+        Wrong.Outside => { element(&h, variable(&h, OpClass.Array, 16, true), OpClass.U32, 4, word(&h, 4), 4); }
+        Wrong.PointerVariable => { row(&h, OpCode.Local, body_type(&h.w, {class: OpClass.Pointer, scalar: OpClass.U32, pointers: 2, bytes: 8, alignment: 8, ..default}), 0, 0, 0); }
+        Wrong.ReadOnly => { store(&h, entry.input, n); }
+        Wrong.SmallWrite => { store(&h, element(&h, entry.output, OpClass.U8, 1, word(&h, 1), 0), known(&h, OpClass.U8, 1)); }
+        Wrong.SizeInBuffer => { load(&h, OpClass.USize, entry.input); }
+        Wrong.Trap => { run(&h, OpCode.Trap, text, known(&h, OpClass.USize, 0), 0); }
+        Wrong.Statement => { run(&h, OpCode.Label, 0, 0, 0); }
+        Wrong.Barrier => { run(&h, OpCode.Barrier, 0, 0, 0); }
+        Wrong.OtherType => { load(&h, OpClass.Type, entry.input); }
+        Wrong.PointerStored => { store(&h, element(&h, entry.output, OpClass.Pointer, 8, n, 0), entry.input); }
+        Wrong.PointerReturned => { run(&h, OpCode.Return, body_list(&h.w, &entry.input, 1), 1, 0); }
+        Wrong.PointerFromCall => {
+            var target = body_constant(&h.w, {kind: OpConstantKind.Function, type: plain(OpClass.Function), symbol: body_symbol(&h.w, hand_symbol(&h, 1)), ..default});
+            row(&h, OpCode.Call, words, target, body_list(&h.w, &n, 1), 1);
+        }
+        Wrong.Recursion => { call(&h, 1, OpClass.None, &n, 1); }
+        Wrong.Derivatives => {
+            var half = known(&h, OpClass.F32, convert(u64, float(0.5)));
+            var at: u32[3] = {entry.input, half, half};
+            run(&h, OpCode.Sample, entry.output, body_list(&h.w, &at[0], 3), 3);
+            take_color(&h, &at[0], 0);
+        }
+        Wrong.Discard => { run(&h, OpCode.Discard, 0, 0, 0); }
+        Wrong.Large => { variable(&h, OpClass.Array, 65540, true); }
+        Wrong.Infinite => { give(&h, &entry, 0, row(&h, OpCode.Bits, plain(OpClass.U32), known(&h, OpClass.F32, 4286578688), 0, 0)); }
+        Wrong.LargeSize => { row(&h, OpCode.Add, plain(OpClass.USize), known(&h, OpClass.USize, 4294967296), known(&h, OpClass.USize, 1), 0); }
+        Wrong.UnknownCopy => { run(&h, OpCode.Copy, entry.output, entry.input, n); }
+        Wrong.Less => { run(&h, OpCode.Copy, variable(&h, OpClass.Array, 16, true), variable(&h, OpClass.U32, 4, true), word(&h, 16)); }
+        Wrong.Empty => { element(&h, entry.input, OpClass.Struct, 0, n, 0); }
+        Wrong.UnknownFill => { run(&h, OpCode.Fill, entry.output, known(&h, OpClass.U8, 0), n); }
+        Wrong.Odd => { load(&h, OpClass.U32, element(&h, entry.input, OpClass.U8, 1, n, 0)); }
+        Wrong.NoRows => { call(&h, 5, OpClass.None, &n, 1); }
+        Wrong.FewPointers => { call(&h, 3, OpClass.None, &n, 1); }
+        Wrong.ManyPointers => { call(&h, 1, OpClass.None, &entry.output, 1); }
+        Wrong.TextureElement => { element(&h, entry.output, OpClass.U32, 4, n, 0); }
+        Wrong.TextureField => { field(&h, entry.output, 8, OpClass.U32, 4, 4); }
+        Wrong.TextureRead => { load(&h, OpClass.U32, entry.output); }
+        Wrong.ImageWrite => { store(&h, entry.output, n); }
+        Wrong.NoTexture => { var at: u32[3] = {n, n, n}; run(&h, OpCode.LoadTexel, entry.input, body_list(&h.w, &at[0], 3), 3); take_color(&h, &at[0], 0); }
+        _ => {}
+    }
+    if !h.w.left { give_back(&h); }
+    finish(&h, 0);
+    // Function 1 calls function 2, and that calls function 1.
+    for (var i: u32 = 1 .. 3) {
+        begin(&h);
+        var number = takes(&h, 0, plain(OpClass.U32));
+        call(&h, 3 - i, OpClass.None, &number, 1);
+        give_back(&h);
+        finish(&h, i);
+    }
+    // Function 3 takes a pointer.
+    begin(&h);
+    takes(&h, 0, pointer(&h, OpClass.U32, 4));
+    give_back(&h);
+    finish(&h, 3);
+    return fits(&h) ? "nothing" : h.fit.problem ?? "no memory";
+}
+struct Refused { wrong: Wrong; says: u8*; }
+test() {
+    var all: Refused[_] = {{Wrong.Print, "print is unavailable in a shader"}, {Wrong.Heap, "Heap memory is unavailable in a shader"}, {Wrong.Text, "Text is unavailable in a shader"},
+        {Wrong.Module, "A shader cannot read this module variable; pass it in a uniform or storage buffer"}, {Wrong.Null, "A null pointer is unavailable in a shader"},
+        {Wrong.Wide, "64-bit integers are unavailable in a shader; use u32 or i32"}, {Wrong.Double, "f64 is unavailable in a shader; use f32"},
+        {Wrong.FunctionValue, "Function values are unavailable in a shader; call the function by name"}, {Wrong.External, "This external function is unavailable in a shader"},
+        {Wrong.Compare, "Pointers cannot be compared in a shader"}, {Wrong.FromNumber, "A shader cannot make a pointer from an integer"}, {Wrong.ToNumber, "A pointer cannot become a number in a shader"},
+        {Wrong.Outside, "This constant index is outside the array"}, {Wrong.PointerVariable, "A shader pointer must name one buffer or local and cannot be reassigned"},
+        {Wrong.ReadOnly, "This buffer is read-only; declare its slot with storage_mut"}, {Wrong.SmallWrite, "Two invocations can share a word, so a shader writes only 32-bit buffer fields"},
+        {Wrong.SizeInBuffer, "usize has another width on the device; store u32 in shader buffers"}, {Wrong.Recursion, "A shader function cannot call itself, directly or through another function"},
+        {Wrong.Derivatives, "sample needs screen derivatives, which only a fragment stage has; use sample_level"}, {Wrong.Discard, "discard_fragment needs a fragment stage"},
+        {Wrong.Large, "A local shader array is at most 64 KiB"}, {Wrong.Infinite, "Infinity and NaN constants are unavailable in a shader"}, {Wrong.LargeSize, "A usize constant has 32 bits in a shader"},
+        {Wrong.UnknownCopy, "A shader can only copy memory of a known size"}, {Wrong.Less, "This pointer leads to less memory than its type takes"}, {Wrong.Empty, "This pointer has no elements to index"},
+        {Wrong.UnknownFill, "A shader can only fill memory of a known size"}, {Wrong.Odd, "A shader reaches numbers of 16 and 32 bits only at multiples of their size"},
+        {Wrong.NoRows, "A shader needs the rows of this function"}, {Wrong.FewPointers, "The function takes other pointers than its callers hand over"},
+        {Wrong.ManyPointers, "The function takes other pointers than its callers hand over"}, {Wrong.TextureElement, "Textures, samplers and images cannot be indexed"},
+        {Wrong.TextureField, "Textures, samplers and images have no fields"}, {Wrong.TextureRead, "Read a texture with load_texel or sample_level"},
+        {Wrong.ImageWrite, "Write an image with store_texel"}, {Wrong.NoTexture, "Expected a texture, sampler or image parameter of the entry"},
+        {Wrong.Trap, "trap is unavailable in a shader"}, {Wrong.Statement, "This statement is unavailable in a shader"}, {Wrong.Barrier, "workgroup_barrier needs a compute stage"},
+        {Wrong.WideParameter, "64-bit integers are unavailable in a shader; use u32 or i32"},
+        {Wrong.OtherType, "This type is unavailable in a shader"}, {Wrong.PointerStored, "A shader pointer cannot be reassigned"}, {Wrong.PointerReturned, "A shader function cannot return a pointer"},
+        {Wrong.PointerFromCall, "A shader function cannot return a pointer"}};
+    foreach (var &it in &all) {
+        var says = refusal(it.wrong);
+        if span_equal(says, it.says) { continue; }
+        var text: TextBuilder = default;
+        trap(text.format("{} instead of {}").text(says).text(it.says).c_text(), 0);
+    }
+}
+// It also says where that stands, in the function itself or in one that the optimizer has copied into it.
+test() {
+    var h: Hand = default; defer hand_close(&h);
+    hand_open(&h);
+    for (var i: u32 = 0 .. 2) {
+        begin_entry(&h);
+        var source: OpSource = {start: 1234, end: 1240, function: i == 0 ? 0 : body_symbol(&h.w, hand_symbol(&h, 9)), ..default};
+        body_add(&h.w, {code: OpCode.Print, a: word(&h, 1), ..default}, body_source(&h.w, source));
+        give_back(&h);
+        finish(&h, 0);
+        assert(!fits(&h) && h.fit.start == 1234 && h.fit.place == hand_symbol(&h, i * 9));
+    }
+}

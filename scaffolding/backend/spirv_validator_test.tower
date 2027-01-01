@@ -41,10 +41,9 @@ test() {
 }
 
 // The first column has the names of Tower's instructions, so nobody has to translate them.
-fn known(operation: u8*): void {
-    if operation == null { return; }
+fn known(operation: ByteSpan): void {
     for (var i: u32 = 0; i < OpCodeCount; i++) { if span_equal(operation_facts(convert(OpCode, i)).name, operation) { return; } }
-    trap(operation, 0);
+    trap("The table names an operation that Tower does not have", 0);
 }
 // Whoever adds a rule uses it in an example. Then the changes of compare/spirv/ reach it.
 fn used(words: TextMap*, name: ByteSpan): void {
@@ -57,7 +56,11 @@ test() {
     loop { word = spirv_word(text.span(), &at); if word.length == 0 { break; } words.put(word.data, word.length, 0); }
     var rules: vector(SpirvRuleRow) = default; var names: vector(SpirvNameRow) = default; var built_ins: vector(SpirvBuiltInRow) = default;
     assert(spirv_rule_rows(&rules) && spirv_function_rows(&rules) && spirv_name_rows(&names) && spirv_built_in_rows(&built_ins));
-    foreach (var &row in &rules) { used(&words, row.name); known(row.operation); }
+    foreach (var &row in &rules) {
+        used(&words, row.name);
+        var operations = span_split(row.operation ?? "", " ");
+        foreach (var &operation in &operations) { if operation.length != 0 { known(*operation); } }
+    }
     foreach (var &row in &built_ins) { used(&words, row.name); }
     foreach (var &row in &names) { var list = span_split(row.names, " "); foreach (var &name in &list) { used(&words, *name); } }
     text.dispose(); words.dispose(); vector_dispose(&rules); vector_dispose(&names); vector_dispose(&built_ins);
@@ -92,7 +95,7 @@ test() {
 
 // Blocks and the ways through them
 test() {
-    var faults: Fault[17] = {
+    var faults: Fault[19] = {
         {"%step  OpBranch %head", "%step  OpReturn", "The last part of a loop has to go back to its start"},
         {"%step  OpBranch %head", "%step  OpBranch %head  %other = OpLabel  OpBranch %head", "The loop that ends here needs one branch back to its start"},
         {"%step  OpBranch %head", "%step  OpUnreachable", "The last part of a loop has to go back to its start"},
@@ -102,6 +105,8 @@ test() {
         {"%first = OpLabel  OpBranch %cases_end", "%first = OpLabel  OpBranch %head", "Only the last part of a loop can go back, and only to its start"},
         {"%leave = OpLabel  OpBranch %after", "%leave = OpLabel  OpBranch %cases_end", "This branch leaves its loop or selection at a wrong place"},
         {"%first = OpLabel  OpBranch %cases_end", "%first = OpLabel  OpBranch %usual", "This branch goes into another case"},
+        {"%first = OpLabel", "%first = OpLabel  OpSelectionMerge %rest_end None  OpSwitch %turn %rest_end 1 %two  %two = OpLabel  OpBranch %cases_end  %rest_end = OpLabel", "This branch leaves its loop or selection at a wrong place"},
+        {"%early = OpLabel", "%early = OpLabel  OpSelectionMerge %rest_end None  OpBranchConditional %goes_on %two %rest_end  %two = OpLabel  OpBranch %third_end  %rest_end = OpLabel", "This branch leaves its loop or selection at a wrong place"},
         {"OpBranchConditional %goes_on %body %leave", "OpBranch %leave", "A selection needs a branch with a choice, and says where its ways meet"},
         {"OpSelectionMerge %cases_end None", "", "A selection needs a branch with a choice, and says where its ways meet"},
         {"OpSelectionMerge %body None", "", "A branch with a choice has to say where its ways meet"},

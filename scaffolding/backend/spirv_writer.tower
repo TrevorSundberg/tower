@@ -1,0 +1,810 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.hash_index;
+import .library.text_map;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import device_numbers;
+import shader_stage;
+import spirv_module;
+import spirv_rules;
+
+// Writes the rows that backend/device_fit.tower has made as a SPIR-V module for Vulkan 1.1, in one
+// walk over each function. docs/shader-rows.md describes the way of a shader.
+//
+//     var problem = spirv_write(&fit, &module);   // adds it to a ByteBuffer
+//
+// Each row with a value becomes one id, and each { } of the rows one construct of SPIR-V. For an
+// operation on numbers, the first fitting line of backend/spirv_rules.tower says which instruction
+// it is. Rows whose value nobody needs are left out.
+
+// The parts of a module, in the order in which they have to stand.
+enum WriterPart: u8 { Head, Decorations, Types, Code }
+struct WriterText {
+    budget: WorkBudget*; error: WorkBudgetError;
+    words: work_vector(u32);
+    start: usize;              // of the last instruction, whose length is still missing
+    long: bool;                // One has more words than SPIR-V allows.
+}
+var WriterParts: usize = 4;
+
+struct SpirvWriter {
+    fit: DeviceFit*;
+    budget: WorkBudget*;
+    error: WorkBudgetError; problem: u8*;
+    table: SpirvTable;
+    parts: WriterText[WriterParts];
+    next: u32;                                // the next free id
+    // By operation, class of the result and class of the first value: the instruction, or with
+    // FormFunction a function of GLSL.std.450.
+    forms: u32[OpCodeCount * WriterClasses * WriterClasses];
+    shared: work_vector(WriterShared); index: HashIndex; added: bool;
+    functions: u32;                           // the id of the first function. The others follow
+    math: u32;                                // the id of GLSL.std.450, or 0 if nobody needs it
+    sizes: bool;                              // Something asks for the size of a texture.
+    resources: u32[StageResourceLimit];       // the ids of the variables, or 0 as long as nobody needs them
+    inputs: u32[StagePortLimit]; outputs: u32[StagePortLimit];
+
+    // The function that is being written.
+    body: Body*;
+    stage: bool;                              // It is `main`, whose numbers come in and go out by variables.
+    rows: u32;                                // The id of row n is this + n.
+    block: u32;                               // the label of the current block
+    open: bool;                               // It has no end yet.
+    marks: work_vector(u8);                   // for each row, what follows from later ones
+    types: work_vector(u32);                  // of its parameters
+    constants: work_vector(u32);              // the ids of its constants, or 0
+    stretches: work_vector(WriterStretch);    // the { } that are open
+    ways: work_vector(WriterWay);
+}
+var WriterClasses: u32 = 4;
+var FormFunction: u32 = 65536;
+
+// A type or constant, which exists only once. `at` is its place among the words.
+struct WriterShared { at: usize; count: usize; id: u32; }
+
+var MarkNeeded: u8 = 1;     // Something uses the value.
+var MarkNamed: u8 = 2;      // A `leave` names this { }.
+var MarkDeep: u8 = 4;       // One does from inside of another { }.
+
+// Without one of the other effects, a row whose value nobody needs is left out. Nothing traps here.
+var WriterQuiet: u8 = OpReads | OpTogether | OpTraps;
+
+struct WriterStretch {
+    row: u32;
+    behind: u32;            // the label of the block behind it, or 0 if its rows are like any others
+    again: u32;             // for a loop, the block that leads into the next round
+    head: u32;              // for a loop, its first block
+    parts: u32;             // the label of the next else or case
+    params: usize;          // for a loop, where its parameters stand among the words
+    reached: bool;          // Something leads behind it.
+    switches: bool;         // It is an OpSwitch.
+    leaves: u32; nexts: u32;   // the last ones in `ways`, counted from 1
+}
+// A leave or next: its row, the block that it ends, and the one before it with the same target.
+struct WriterWay { row: u32; block: u32; before: u32; }
+
+fn spirv_write(fit: DeviceFit*, out: ByteBuffer*): u8* {
+    var w: SpirvWriter = {fit: fit, budget: fit.budget, next: 1, ..default};
+    defer spirv_writer_dispose(&w);
+    foreach (var &part in &w.parts) { part.budget = w.budget; }
+    w.error = w.index.reset(w.budget, 0);
+    if !spirv_table_read(&w.table) { return "Out of memory"; }
+    write_forms(&w);
+    w.functions = w.next;
+    w.next += convert(u32, fit.functions.length);
+    foreach (var number in &fit.order) { write_function(&w, number); }
+    write_head(&w);
+    return write_out(&w, out);
+}
+fn spirv_writer_dispose(w: SpirvWriter*): void {
+    vector_dispose(&w.table.rows); w.table.places.dispose();
+    foreach (var &part in &w.parts) { part.words.dispose(); }
+    w.shared.dispose(); w.index.dispose(); w.marks.dispose(); w.types.dispose(); w.constants.dispose(); w.stretches.dispose(); w.ways.dispose();
+}
+
+// ---- Words ----
+
+fn write_failed(w: SpirvWriter*): bool { return w.problem != null || w.error != WorkBudgetError.None; }
+fn write_problem(w: SpirvWriter*, text: u8*): u32 {
+    if w.problem == null { w.problem = text; }
+    return 0;
+}
+fn write_push(T: type, w: SpirvWriter*, column: work_vector(T)*, element: T): void {
+    if w.error == WorkBudgetError.None { w.error = column.push_result(w.budget, element); }
+}
+fn SpirvWriter_id(w: SpirvWriter*): u32 { return w.next++; }
+
+fn WriterText_word(text: WriterText*, word: u32): WriterText* {
+    if text.error == WorkBudgetError.None { text.error = text.words.push_result(text.budget, word); }
+    return text;
+}
+// The bytes of a text, a zero, and more zeros up to a whole word.
+fn WriterText_text(text: WriterText*, letters: u8*): WriterText* {
+    var word: u32 = 0;
+    for (var i: usize = 0 .. text_length(letters) + 1) {
+        word |= convert(u32, letters[i]) << convert(u32, i % 4 * 8);
+        if i % 4 == 3 || letters[i] == 0 { text.word(word); word = 0; }
+    }
+    return text;
+}
+// Gives the last instruction its length.
+fn WriterText_close(text: WriterText*): void {
+    var count = text.words.length - text.start;
+    if text.error != WorkBudgetError.None || count == 0 { return; }
+    text.long = text.long || count > 65535;
+    text.words.data[text.start] |= convert(u32, count) << 16;
+    text.start = text.words.length;
+}
+// Begins an instruction. Its words follow.
+fn write_begin(w: SpirvWriter*, part: WriterPart, opcode: u32): WriterText* {
+    var text = &w.parts[convert(u32, part)];
+    text.close();
+    return text.word(opcode);
+}
+fn SpirvWriter_op(w: SpirvWriter*, part: WriterPart, name: u8*): WriterText* { return write_begin(w, part, write_opcode(w, name)); }
+fn write_opcode(w: SpirvWriter*, name: u8*): u32 {
+    var row: u32 = 0;
+    if !w.table.places.get(name, text_length(name), &row) { return write_problem(w, "SPIR-V has no such instruction"); }
+    return w.table.rows.data[convert(usize, row)].value;
+}
+// The number of a name in one of the groups of spirv_table.tower.
+fn SpirvWriter_name(w: SpirvWriter*, group: u8*, name: u8*): u32 {
+    var row: u32 = 0;
+    if w.table.places.get(group, text_length(group), &row) {
+        var names = &w.table.rows.data[convert(usize, row)];
+        for (var i: u32 = 1; i <= names.value; i++) { if span_equal(names[i].name, name) { return names[i].value; } }
+    }
+    return write_problem(w, "SPIR-V has no such name");
+}
+
+// ---- Types and constants ----
+
+// The instruction that was just written becomes a type or constant, unless the same one exists
+// already. `at` is the place of its id, where a 0 stands. Returns the id.
+fn write_once(w: SpirvWriter*, at: usize): u32 {
+    var text = &w.parts[convert(u32, WriterPart.Types)];
+    var start = text.start;
+    text.close();
+    w.added = false;
+    if text.error != WorkBudgetError.None || write_failed(w) { return 0; }
+    var words = text.words.data + start;
+    var count = text.words.length - start;
+    var hash: u32 = 0;
+    for (var i: usize = 0 .. count) { hash = hash_pair(convert(u64, hash), convert(u64, words[i])); }
+    var search = w.index.find(hash);
+    loop {
+        var item = w.index.next(&search);
+        if item == 0 { break; }
+        var other = &w.shared.data[item - 1];
+        var same = other.count == count;
+        for (var i: usize = 0; i < count && same; i++) { same = i == at || text.words.data[other.at + i] == words[i]; }
+        if same { text.words.length = start; text.start = start; return other.id; }
+    }
+    words[at] = w.id();
+    write_push(w, &w.shared, init(WriterShared) {at: start, count: count, id: words[at]});
+    if !write_failed(w) { w.error = w.index.add(w.budget, search, convert(u32, w.shared.length)); }
+    w.added = true;
+    return words[at];
+}
+
+fn write_type(w: SpirvWriter*, class: OpClass, lanes: u32): u32 {
+    if lanes > 1 {
+        var one = write_type(w, class, 1);
+        w.op(WriterPart.Types, "OpTypeVector").word(0).word(one).word(lanes);
+    } else if class == OpClass.Bool { w.op(WriterPart.Types, "OpTypeBool").word(0); }
+    else if class == OpClass.F32 { w.op(WriterPart.Types, "OpTypeFloat").word(0).word(32); }
+    else if class == OpClass.None { w.op(WriterPart.Types, "OpTypeVoid").word(0); }
+    else { w.op(WriterPart.Types, "OpTypeInt").word(0).word(32).word(class == OpClass.I32 ? 1 : 0); }
+    return write_once(w, 1);
+}
+fn write_constant(w: SpirvWriter*, class: OpClass, number: u32): u32 {
+    var type = write_type(w, class, 1);
+    if class == OpClass.Bool { w.op(WriterPart.Types, number != 0 ? "OpConstantTrue" : "OpConstantFalse").word(type).word(0); }
+    else { w.op(WriterPart.Types, "OpConstant").word(type).word(0).word(number); }
+    return write_once(w, 2);
+}
+fn write_u32(w: SpirvWriter*, number: u32): u32 { return write_constant(w, OpClass.U32, number); }
+fn write_array(w: SpirvWriter*, element: u32, count: u32): u32 {
+    var length = write_u32(w, count);
+    w.op(WriterPart.Types, "OpTypeArray").word(0).word(element).word(length);
+    return write_once(w, 1);
+}
+fn write_pointer(w: SpirvWriter*, storage: u8*, type: u32): u32 {
+    w.op(WriterPart.Types, "OpTypePointer").word(0).word(w.name("StorageClass", storage)).word(type);
+    return write_once(w, 1);
+}
+fn write_variable(w: SpirvWriter*, storage: u8*, type: u32): u32 {
+    var pointer = write_pointer(w, storage, type);
+    var id = w.id();
+    w.op(WriterPart.Types, "OpVariable").word(pointer).word(id).word(w.name("StorageClass", storage));
+    return id;
+}
+fn write_decoration(w: SpirvWriter*, id: u32, name: u8*): WriterText* {
+    return w.op(WriterPart.Decorations, "OpDecorate").word(id).word(w.name("Decoration", name));
+}
+
+// The image type of a texture, or of an image that is only written.
+fn write_image(w: SpirvWriter*, resource: StageResource*): u32 {
+    var formats: u8*[5] = {"Unknown", "Rgba8", "Rgba16f", "Rgba32f", "R32f"};
+    var written = resource.kind == StageResourceKind.Image;
+    var float = write_type(w, OpClass.F32, 1);
+    w.op(WriterPart.Types, "OpTypeImage").word(0).word(float).word(w.name("Dim", "2D")).word(0).word(0).word(0).word(written ? 2 : 1)
+        .word(w.name("ImageFormat", formats[written ? resource.detail : 0]));
+    return write_once(w, 1);
+}
+fn write_sampler(w: SpirvWriter*): u32 { w.op(WriterPart.Types, "OpTypeSampler").word(0); return write_once(w, 1); }
+// A uniform buffer has no other arrays.
+fn write_quads(resource: StageResource*): bool { return resource.quads || resource.kind == StageResourceKind.Uniform; }
+// A struct with an array of words, or of four words each.
+fn write_block(w: SpirvWriter*, resource: StageResource*): u32 {
+    var lanes: u32 = write_quads(resource) ? 4 : 1;
+    var element = write_type(w, OpClass.U32, lanes);
+    var array: u32;
+    if resource.kind == StageResourceKind.Uniform { array = write_array(w, element, resource.stride / (lanes * WordBytes)); }
+    else { w.op(WriterPart.Types, "OpTypeRuntimeArray").word(0).word(element); array = write_once(w, 1); }
+    if w.added { write_decoration(w, array, "ArrayStride").word(lanes * WordBytes); }
+    w.op(WriterPart.Types, "OpTypeStruct").word(0).word(array);
+    var block = write_once(w, 1);
+    if w.added {
+        write_decoration(w, block, "Block");
+        w.op(WriterPart.Decorations, "OpMemberDecorate").word(block).word(0).word(w.name("Decoration", "Offset")).word(0);
+    }
+    return block;
+}
+fn write_storage(kind: StageResourceKind): u8* {
+    if kind == StageResourceKind.Uniform { return "Uniform"; }
+    if kind == StageResourceKind.Workgroup { return "Workgroup"; }
+    return stage_is_handle(kind) ? "UniformConstant" : "StorageBuffer";
+}
+// The variable of a resource. Those that no row names don't exist.
+fn write_resource(w: SpirvWriter*, number: u32): u32 {
+    if w.resources[number] != 0 { return w.resources[number]; }
+    var resource = &w.fit.stage.resources[number];
+    var kind = resource.kind;
+    var type = kind == StageResourceKind.Sampler ? write_sampler(w) : stage_is_handle(kind) ? write_image(w, resource)
+        : kind == StageResourceKind.Workgroup ? write_array(w, write_type(w, OpClass.U32, 1), resource.stride * resource.detail / WordBytes) : write_block(w, resource);
+    var id = write_variable(w, write_storage(kind), type);
+    w.resources[number] = id;
+    if kind != StageResourceKind.Workgroup {
+        write_decoration(w, id, "DescriptorSet").word(resource.group);
+        write_decoration(w, id, "Binding").word(resource.binding);
+    }
+    if kind == StageResourceKind.Storage { write_decoration(w, id, "NonWritable"); }
+    if kind == StageResourceKind.Image { write_decoration(w, id, "NonReadable"); }
+    return id;
+}
+// A number that comes into the stage or leaves it, with up to four lanes.
+fn write_port(w: SpirvWriter*, number: u32, input: bool): u32 {
+    var port = input ? &w.fit.stage.inputs[number] : &w.fit.stage.outputs[number];
+    var id = write_variable(w, input ? "Input" : "Output", write_type(w, port.class, convert(u32, port.lanes)));
+    if input { w.inputs[number] = id; } else { w.outputs[number] = id; }
+    if port.kind == StagePortKind.Location { write_decoration(w, id, "Location").word(port.location); }
+    else { write_decoration(w, id, "BuiltIn").word(w.name("BuiltIn", write_built_in(port.kind, input))); }
+    if port.flat { write_decoration(w, id, "Flat"); }
+    return id;
+}
+fn write_built_in(kind: StagePortKind, input: bool): u8* {
+    match kind {
+        StagePortKind.Position => { return input ? "FragCoord" : "Position"; }
+        StagePortKind.Vertex => { return "VertexIndex"; }
+        StagePortKind.Instance => { return "InstanceIndex"; }
+        StagePortKind.Global => { return "GlobalInvocationId"; }
+        StagePortKind.Local => { return "LocalInvocationId"; }
+        StagePortKind.Group => { return "WorkgroupId"; }
+        StagePortKind.Groups => { return "NumWorkgroups"; }
+        _ => { return "LocalInvocationIndex"; }
+    }
+}
+
+// ---- Operations ----
+
+// Which instruction an operation is for each class, from the lines of spirv_rules.tower.
+fn write_forms(w: SpirvWriter*): void {
+    var rules: vector(SpirvRuleRow) = default; var functions: vector(SpirvRuleRow) = default;
+    defer { vector_dispose(&rules); vector_dispose(&functions); }
+    if !spirv_rule_rows(&rules) || !spirv_function_rows(&functions) { w.error = WorkBudgetError.Memory; return; }
+    var names: u8*[OpCodeCount];
+    for (var i: u32 = 0 .. OpCodeCount) { names[i] = operation_facts(convert(OpCode, i)).name; }
+    foreach (var &rule in &rules) { if rule.operation != null { write_form(w, &names[0], rule, write_opcode(w, rule.name)); } }
+    foreach (var &rule in &functions) { if rule.operation != null { write_form(w, &names[0], rule, FormFunction | w.name("GLSL.std.450", rule.name)); } }
+}
+fn write_form(w: SpirvWriter*, names: u8**, rule: SpirvRuleRow*, form: u32): void {
+    var classes: OpClass[WriterClasses] = {OpClass.Bool, OpClass.I32, OpClass.U32, OpClass.F32};
+    var words = span_split(rule.types, " ");
+    var result: ByteSpan = default; var first: ByteSpan = default;
+    foreach (var &word in &words) { if result.length == 0 { result = *word; } else if first.length == 0 { first = *word; } }
+    var operations = span_split(rule.operation, " ");
+    foreach (var &operation in &operations) {
+        var code: u32 = 0;
+        while !span_equal(names[code], *operation) { code++; if code == OpCodeCount { write_problem(w, "Tower has no such operation"); return; } }
+        for (var i: u32 = 0 .. WriterClasses * WriterClasses) {
+            var to = classes[i / WriterClasses]; var from = classes[i % WriterClasses];
+            var fits = write_fits(result, to) && (span_equal(first, "=") ? from == to : write_fits(first, from));
+            if fits && w.forms[code * WriterClasses * WriterClasses + i] == 0 { w.forms[code * WriterClasses * WriterClasses + i] = form; }
+        }
+    }
+}
+fn write_fits(word: ByteSpan, class: OpClass): bool {
+    if span_equal(word, "value") { return true; }
+    if span_equal(word, "bool") { return class == OpClass.Bool; }
+    if span_equal(word, "float") { return class == OpClass.F32; }
+    if span_equal(word, "uint") { return class == OpClass.U32; }
+    if span_equal(word, "sint") { return class == OpClass.I32; }
+    if span_equal(word, "int") { return class == OpClass.I32 || class == OpClass.U32; }
+    return span_equal(word, "number") && class != OpClass.Bool;
+}
+fn write_class_number(class: OpClass): u32 { return class == OpClass.Bool ? 0 : class == OpClass.I32 ? 1 : class == OpClass.U32 ? 2 : 3; }
+
+fn write_operation(w: SpirvWriter*, row: u32, op: Op*, class: OpClass): void {
+    var form = w.forms[convert(u32, op.code) * WriterClasses * WriterClasses + write_class_number(class) * WriterClasses + write_class_number(write_class_of(w, op.a))];
+    if form == 0 { write_problem(w, "SPIR-V has no instruction for this operation"); return; }
+    var type = write_type(w, class, 1);
+    var text: WriterText*;
+    if form >= FormFunction {
+        if w.math == 0 { w.math = w.id(); }
+        text = w.op(WriterPart.Code, "OpExtInst").word(type).word(w.rows + row).word(w.math).word(form - FormFunction);
+    } else { text = write_begin(w, WriterPart.Code, form).word(type).word(w.rows + row); }
+    var fields = &op.a;
+    for (var i: u32 = 0 .. convert(u32, w.fit.shapes[convert(u32, op.code)].values)) { text.word(write_value(w, fields[i])); }
+}
+
+fn write_class_of(w: SpirvWriter*, value: u32): OpClass {
+    var body = w.body;
+    return operation_class(body.types, (value & OpConstantBit) != 0 ? body.constants[value & ~OpConstantBit].type : body.ops[value].type);
+}
+// The id of a value of the current function.
+fn write_value(w: SpirvWriter*, value: u32): u32 {
+    if (value & OpConstantBit) == 0 { return w.rows + value; }
+    if write_failed(w) { return 0; }
+    var number = value & ~OpConstantBit;
+    if w.constants.data[number] != 0 { return w.constants.data[number]; }
+    var constant = &w.body.constants[number];
+    var id: u32 = 0;
+    if constant.kind == OpConstantKind.Variable { id = write_resource(w, write_resource_number(w, value)); }
+    else if constant.kind == OpConstantKind.Function { id = w.functions + convert(u32, constant.bits); }
+    else { id = write_constant(w, operation_class(w.body.types, constant.type), convert(u32, constant.bits)); }
+    w.constants.data[number] = id;
+    return id;
+}
+// Which resource of the stage this is. WriterNone for a variable.
+var WriterNone: u32 = 4294967295;
+fn write_resource_number(w: SpirvWriter*, value: u32): u32 {
+    if (value & OpConstantBit) == 0 { return WriterNone; }
+    var symbol = w.body.symbols[w.body.constants[value & ~OpConstantBit].symbol];
+    var stage = w.fit.stage;
+    for (var i: u32 = 0 .. stage.resource_count) { if stage.resources[i].symbol == symbol { return i; } }
+    write_problem(w, "This is no resource of the shader");
+    return 0;
+}
+
+// ---- Functions ----
+
+fn write_function(w: SpirvWriter*, number: u32): void {
+    if write_failed(w) { return; }
+    var function = &w.fit.functions.data[number];
+    var body = &function.body;
+    w.body = body;
+    w.rows = w.next;
+    w.next += body.op_count;
+    write_marks(w);
+    write_empty(w, &w.constants, convert(usize, body.constant_count));
+    w.stage = convert(usize, number) + 1 == w.fit.functions.length;
+    w.types.length = 0;
+    if !w.stage { for (var row: u32 = 1 .. body.parameter_count + 1) { write_push(w, &w.types, write_parameter_type(w, row)); } }
+    var result = write_type(w, w.stage ? OpClass.None : function.result, 1);
+    var text = w.op(WriterPart.Types, "OpTypeFunction").word(0).word(result);
+    foreach (var parameter in &w.types) { text.word(parameter); }
+    var type = write_once(w, 1);
+    w.op(WriterPart.Code, "OpFunction").word(result).word(w.functions + number).word(w.name("FunctionControl", "None")).word(type);
+    var id = w.rows;
+    foreach (var parameter in &w.types) { w.op(WriterPart.Code, "OpFunctionParameter").word(parameter).word(++id); }
+    if write_failed(w) { return; }
+
+    write_label(w, w.id());
+    for (var row: u32 = 1 .. body.op_count) { if body.ops[row].code == OpCode.Local && w.marks.data[row] != 0 { write_local(w, row); } }
+    if w.stage { write_inputs(w); }
+    for (var row = body.parameter_count + 1; row < body.op_count && !write_failed(w); row++) { write_row(w, row); }
+    w.op(WriterPart.Code, "OpFunctionEnd");
+}
+fn write_empty(T: type, w: SpirvWriter*, column: work_vector(T)*, count: usize): void {
+    if w.error == WorkBudgetError.None { w.error = column.reserve_result(w.budget, count); }
+    if w.error != WorkBudgetError.None { return; }
+    column.length = count;
+    if count != 0 { fill(column.data, 0, count * sizeof(T)); }
+}
+// Goes from the last row to the first, so that whoever uses a value comes before it.
+fn write_marks(w: SpirvWriter*): void {
+    var body = w.body; var ops = body.ops;
+    write_empty(w, &w.marks, convert(usize, body.op_count));
+    w.stretches.length = 0;
+    if write_failed(w) { return; }
+    var marks = w.marks.data;
+    var around: u32 = 0;       // the innermost { } around the row
+    for (var row = body.op_count; row > 1;) {
+        row--;
+        var op = &ops[row];
+        var shape = &w.fit.shapes[convert(u32, op.code)];
+        if op.code == OpCode.End {
+            write_push(w, &w.stretches, init(WriterStretch) {row: around, ..default});
+            around = op.a;
+        } else if row == around && !write_failed(w) {
+            w.stretches.length--;
+            around = w.stretches.data[w.stretches.length].row;
+        }
+        if op.code == OpCode.Leave { marks[op.c] |= op.c == around ? MarkNamed : MarkNamed | MarkDeep; }
+        if op.code == OpCode.Result && marks[row] != 0 { marks[row - 1 - op.a] |= MarkNeeded; }
+        if (shape.effects & ~WriterQuiet) == 0 && marks[row] == 0 { continue; }
+        for (var i: u32 = 0 .. operation_operands(shape, op)) {
+            var value = *operation_operand(shape, op, body.list, i);
+            if (value & OpConstantBit) == 0 { marks[value] |= MarkNeeded; }
+        }
+    }
+}
+// What an address leads to: words, or a single number.
+fn write_memory_type(w: SpirvWriter*, row: u32): u32 {
+    var type = w.body.types[w.body.ops[row].type - OpTypeFirst];
+    return type.scalar != OpClass.Array ? write_type(w, type.scalar, 1) : write_array(w, write_type(w, OpClass.U32, 1), convert(u32, type.bytes) / WordBytes);
+}
+fn write_parameter_type(w: SpirvWriter*, row: u32): u32 {
+    var class = write_class_of(w, row);
+    return class == OpClass.Pointer ? write_pointer(w, "Function", write_memory_type(w, row)) : write_type(w, class, 1);
+}
+fn write_local(w: SpirvWriter*, row: u32): void {
+    var type = write_parameter_type(w, row);
+    w.op(WriterPart.Code, "OpVariable").word(type).word(w.rows + row).word(w.name("StorageClass", "Function"));
+}
+// Reads the inputs of the stage. Each of its parameters is one lane of them.
+fn write_inputs(w: SpirvWriter*): void {
+    var ports = &w.fit.stage.inputs[0];
+    var loaded: u32 = WriterNone; var lanes: u32 = 0;
+    for (var i: u32 = 0 .. w.fit.input_count) {
+        var number = w.fit.inputs[i] / 4;
+        var port = &ports[number];
+        var type = write_type(w, port.class, 1);
+        if port.lanes == 1 { w.op(WriterPart.Code, "OpLoad").word(type).word(w.rows + i + 1).word(write_port(w, number, true)); continue; }
+        if loaded != number {
+            var all = write_type(w, port.class, convert(u32, port.lanes)); var from = write_port(w, number, true);
+            loaded = number; lanes = w.id();
+            w.op(WriterPart.Code, "OpLoad").word(all).word(lanes).word(from);
+        }
+        w.op(WriterPart.Code, "OpCompositeExtract").word(type).word(w.rows + i + 1).word(lanes).word(w.fit.inputs[i] % 4);
+    }
+}
+fn write_outputs(w: SpirvWriter*, list: u32): void {
+    var stage = w.fit.stage;
+    for (var i: u32 = 0 .. stage.output_count) {
+        var port = &stage.outputs[i];
+        var to = write_port(w, i, false);
+        var value = write_value(w, w.body.list[list]);
+        if port.lanes > 1 { value = write_vector(w, port.class, list, convert(u32, port.lanes)); }
+        w.op(WriterPart.Code, "OpStore").word(to).word(value);
+        list += convert(u32, port.lanes);
+    }
+}
+// Values of a list that stand side by side as one vector.
+fn write_vector(w: SpirvWriter*, class: OpClass, list: u32, lanes: u32): u32 {
+    var values: u32[4];
+    for (var i: u32 = 0 .. lanes) { values[i] = write_value(w, w.body.list[list + i]); }
+    var type = write_type(w, class, lanes);
+    var id = w.id();
+    var text = w.op(WriterPart.Code, "OpCompositeConstruct").word(type).word(id);
+    for (var i: u32 = 0 .. lanes) { text.word(values[i]); }
+    return id;
+}
+
+// ---- Rows ----
+
+fn write_row(w: SpirvWriter*, row: u32): void {
+    var op = &w.body.ops[row]; var code = op.code;
+    var class = operation_class(w.body.types, op.type);
+    var effects = w.fit.shapes[convert(u32, code)].effects;
+    if code == OpCode.Param || code == OpCode.Result || code == OpCode.Local || code == OpCode.None { return; }
+    if (effects & (OpRegion | OpLeaves)) != 0 { write_control(w, row, op); return; }
+    if (effects & ~WriterQuiet) == 0 && w.marks.data[row] == 0 { return; }
+    if code == OpCode.Index { write_index(w, row, op); return; }
+    if code == OpCode.Load {
+        var type = write_type(w, class, 1);
+        w.op(WriterPart.Code, "OpLoad").word(type).word(w.rows + row).word(write_value(w, op.a));
+        return;
+    }
+    if code == OpCode.Store {
+        var value = write_value(w, op.b);
+        w.op(WriterPart.Code, "OpStore").word(write_value(w, op.a)).word(value);
+        return;
+    }
+    if code == OpCode.Call { write_call(w, row, op, class); return; }
+    if code == OpCode.Barrier { write_barrier(w); return; }
+    if code == OpCode.Length { write_length(w, row, op); return; }
+    if convert(u32, code) >= convert(u32, OpCode.Sample) && convert(u32, code) <= convert(u32, OpCode.ImageSize) { write_texture(w, row, op); return; }
+    write_operation(w, row, op, class);
+}
+
+// The address of a word.
+fn write_index(w: SpirvWriter*, row: u32, op: Op*): void {
+    var number = write_resource_number(w, op.a);
+    if write_failed(w) { return; }
+    var kind = number == WriterNone ? StageResourceKind.None : w.fit.stage.resources[number].kind;
+    var from = write_value(w, op.a);
+    var type = write_pointer(w, number == WriterNone ? "Function" : write_storage(kind), write_type(w, OpClass.U32, 1));
+    var places: u32[3]; var count: u32 = 0;
+    if kind != StageResourceKind.None && kind != StageResourceKind.Workgroup { places[count++] = write_u32(w, 0); }   // the array in the block
+    if number != WriterNone && write_quads(&w.fit.stage.resources[number]) {
+        places[count++] = write_part(w, op.b, OpCode.ShiftRight, 2);
+        var lane = write_rest(w, op.b, 0);
+        places[count++] = lane < 4 ? write_u32(w, lane) : write_part(w, op.b, OpCode.And, 3);
+    } else { places[count++] = write_value(w, op.b); }
+    var text = w.op(WriterPart.Code, "OpAccessChain").word(type).word(w.rows + row).word(from);
+    for (var i: u32 = 0 .. count) { text.word(places[i]); }
+}
+// `value >> by` or `value & by`.
+fn write_part(w: SpirvWriter*, value: u32, code: OpCode, by: u32): u32 {
+    if (value & OpConstantBit) != 0 {
+        var number = convert(u32, w.body.constants[value & ~OpConstantBit].bits);
+        return write_u32(w, code == OpCode.And ? number & by : number >> by);
+    }
+    var type = write_type(w, OpClass.U32, 1); var second = write_u32(w, by);
+    var id = w.id();
+    w.op(WriterPart.Code, code == OpCode.And ? "OpBitwiseAnd" : "OpShiftRightLogical").word(type).word(id).word(write_value(w, value)).word(second);
+    return id;
+}
+// The rest of a number divided by 4, or 4 if only the card knows it. Cards read a vector faster if
+// its lane is fixed, and with a step of 16 bytes it is.
+fn write_rest(w: SpirvWriter*, value: u32, depth: u32): u32 {
+    if (value & OpConstantBit) != 0 { return convert(u32, w.body.constants[value & ~OpConstantBit].bits) % 4; }
+    var op = &w.body.ops[value];
+    if depth == 8 || op.code != OpCode.Add && op.code != OpCode.Mul { return 4; }
+    var a = write_rest(w, op.a, depth + 1); var b = write_rest(w, op.b, depth + 1);
+    if op.code == OpCode.Mul && (a == 0 || b == 0) { return 0; }
+    return a == 4 || b == 4 ? 4 : (op.code == OpCode.Add ? a + b : a * b) % 4;
+}
+fn write_call(w: SpirvWriter*, row: u32, op: Op*, class: OpClass): void {
+    var target = write_value(w, op.a);
+    var type = write_type(w, class, 1);
+    var text = w.op(WriterPart.Code, "OpFunctionCall").word(type).word(w.rows + row).word(target);
+    for (var i: u32 = 0 .. op.c) { text.word(write_value(w, w.body.list[op.b + i])); }
+}
+fn write_barrier(w: SpirvWriter*): void {
+    var scope = write_u32(w, w.name("Scope", "Workgroup"));
+    var means = write_u32(w, w.name("MemorySemantics", "AcquireRelease") | w.name("MemorySemantics", "WorkgroupMemory"));
+    w.op(WriterPart.Code, "OpControlBarrier").word(scope).word(scope).word(means);
+}
+fn write_length(w: SpirvWriter*, row: u32, op: Op*): void {
+    var number = write_resource_number(w, op.a);
+    if write_failed(w) { return; }
+    var type = write_type(w, OpClass.U32, 1); var from = write_value(w, op.a);
+    var quads = write_quads(&w.fit.stage.resources[number]);
+    var id = quads ? w.id() : w.rows + row;
+    w.op(WriterPart.Code, "OpArrayLength").word(type).word(id).word(from).word(0);
+    if quads { var four = write_u32(w, 4); w.op(WriterPart.Code, "OpIMul").word(type).word(w.rows + row).word(id).word(four); }
+}
+
+// ---- Textures ----
+
+fn write_texture(w: SpirvWriter*, row: u32, op: Op*): void {
+    var resource = write_resource_number(w, op.a);
+    if write_failed(w) { return; }
+    var image_type = write_image(w, &w.fit.stage.resources[resource]);
+    var image = write_load(w, image_type, write_value(w, op.a));
+    if op.code == OpCode.TextureSize || op.code == OpCode.ImageSize {
+        var levels = op.code == OpCode.TextureSize;
+        var pair = write_type(w, OpClass.U32, 2); var one = write_type(w, OpClass.U32, 1);
+        var size = w.id(); var level = levels ? write_value(w, op.b) : 0;
+        var text = w.op(WriterPart.Code, levels ? "OpImageQuerySizeLod" : "OpImageQuerySize").word(pair).word(size).word(image);
+        if levels { text.word(level); }
+        w.op(WriterPart.Code, "OpCompositeExtract").word(one).word(w.rows + row).word(size).word(levels ? op.c : op.b);
+        w.sizes = true;
+        return;
+    }
+    if op.code == OpCode.StoreTexel {
+        var at = write_vector(w, OpClass.U32, op.b, 2); var written = write_vector(w, OpClass.F32, op.b + 2, 4);
+        w.op(WriterPart.Code, "OpImageWrite").word(image).word(at).word(written);
+        return;
+    }
+    var fetched = op.code == OpCode.LoadTexel;
+    var list = op.b;
+    if !fetched {
+        // A texture and its sampler as one.
+        var sampler = write_load(w, write_sampler(w), write_value(w, w.body.list[list++]));
+        w.op(WriterPart.Types, "OpTypeSampledImage").word(0).word(image_type);
+        var type = write_once(w, 1); var both = w.id();
+        w.op(WriterPart.Code, "OpSampledImage").word(type).word(both).word(image).word(sampler);
+        image = both;
+    }
+    var at = write_vector(w, fetched ? OpClass.U32 : OpClass.F32, list, 2);
+    var level = op.code == OpCode.Sample ? 0 : write_value(w, w.body.list[list + 2]);
+    var four = write_type(w, OpClass.F32, 4);
+    var color = w.id();
+    var text = w.op(WriterPart.Code, fetched ? "OpImageFetch" : level == 0 ? "OpImageSampleImplicitLod" : "OpImageSampleExplicitLod").word(four).word(color).word(image).word(at);
+    if level != 0 { text.word(w.name("ImageOperands", "Lod")).word(level); }
+    var float = write_type(w, OpClass.F32, 1);
+    for (var i: u32 = 0 .. 4) {
+        if w.marks.data[row + 1 + i] != 0 { w.op(WriterPart.Code, "OpCompositeExtract").word(float).word(w.rows + row + 1 + i).word(color).word(i); }
+    }
+}
+fn write_load(w: SpirvWriter*, type: u32, from: u32): u32 {
+    var id = w.id();
+    w.op(WriterPart.Code, "OpLoad").word(type).word(id).word(from);
+    return id;
+}
+
+// ---- Control ----
+
+fn write_label(w: SpirvWriter*, id: u32): void {
+    w.op(WriterPart.Code, "OpLabel").word(id);
+    w.block = id;
+    w.open = true;
+}
+fn write_branch(w: SpirvWriter*, id: u32): void {
+    w.op(WriterPart.Code, "OpBranch").word(id);
+    w.open = false;
+}
+fn write_control(w: SpirvWriter*, row: u32, op: Op*): void {
+    var code = op.code;
+    if code == OpCode.Return {
+        if w.stage { write_outputs(w, op.a); }
+        if w.stage || op.b == 0 { w.op(WriterPart.Code, "OpReturn"); }
+        else { w.op(WriterPart.Code, "OpReturnValue").word(write_value(w, w.body.list[op.a])); }
+        w.open = false;
+    } else if code == OpCode.Discard { w.op(WriterPart.Code, "OpKill"); w.open = false; }
+    else if code == OpCode.Leave || code == OpCode.Next { write_leave(w, row, op); }
+    else if code == OpCode.Loop { write_loop(w, row, op); }
+    else if code == OpCode.If || code == OpCode.Switch || code == OpCode.Block { write_choice(w, row, op); }
+    else if code == OpCode.Else || code == OpCode.Case || code == OpCode.End {
+        if w.stretches.length == 0 { write_problem(w, "Nothing is open here"); return; }
+        var stretch = &w.stretches.data[w.stretches.length - 1];
+        if code == OpCode.End { write_end(w, row, op, *stretch); return; }
+        if w.open { stretch.reached = true; write_branch(w, stretch.behind); }
+        write_label(w, stretch.parts++);
+    } else { write_problem(w, "SPIR-V has no instruction for this operation"); }
+}
+// An if, switch or block. What leaves it from inside of another { } needs a switch, because only
+// that and a loop can be left from there.
+fn write_choice(w: SpirvWriter*, row: u32, op: Op*): void {
+    var mark = w.marks.data[row];
+    var stretch: WriterStretch = {row: row, ..default};
+    var ops = w.body.ops;
+    // Nobody leaves it before its end, so its rows are like any others.
+    if op.code == OpCode.Block && (mark & MarkNamed) == 0 { write_push(w, &w.stretches, stretch); return; }
+    stretch.behind = w.id();
+    var parts: u32 = 1;
+    if op.code == OpCode.If { if op.b != 0 { parts = 2; } else { stretch.reached = true; } }
+    if op.code == OpCode.Switch { for (var part = row + 1; ops[part].b != 0; part = ops[part].c) { parts++; } }
+    var first = w.next;
+    w.next += parts;
+    stretch.parts = first + 1;
+    var other = parts == 2 ? first + 1 : stretch.behind;      // of an if
+    var value = op.code == OpCode.Block ? write_u32(w, 0) : write_value(w, op.a);
+    var deep = op.code == OpCode.If && (mark & MarkDeep) != 0;
+    if deep {
+        var type = write_type(w, OpClass.U32, 1); var yes = write_u32(w, 1); var no = write_u32(w, 0);
+        var number = w.id();
+        w.op(WriterPart.Code, "OpSelect").word(type).word(number).word(value).word(yes).word(no);
+        value = number;
+    }
+    w.op(WriterPart.Code, "OpSelectionMerge").word(stretch.behind).word(w.name("SelectionControl", "None"));
+    stretch.switches = deep || op.code != OpCode.If;
+    if deep { w.op(WriterPart.Code, "OpSwitch").word(value).word(other).word(1).word(first); }
+    else if op.code == OpCode.If { w.op(WriterPart.Code, "OpBranchConditional").word(value).word(first).word(other); }
+    else if op.code == OpCode.Block { w.op(WriterPart.Code, "OpSwitch").word(value).word(first); }
+    else {
+        // The last case stands for all other numbers.
+        var text = w.op(WriterPart.Code, "OpSwitch").word(value).word(first + parts - 1);
+        var part = row + 1;
+        for (var i: u32 = 0 .. parts) {
+            for (var k: u32 = 0 .. ops[part].b) { text.word(convert(u32, w.body.constants[w.body.list[ops[part].a + k] & ~OpConstantBit].bits)).word(first + i); }
+            part = ops[part].c;
+        }
+        stretch.parts = first;
+    }
+    w.open = false;
+    write_push(w, &w.stretches, stretch);
+    if op.code != OpCode.Switch { write_label(w, first); }
+}
+fn write_loop(w: SpirvWriter*, row: u32, op: Op*): void {
+    var stretch: WriterStretch = {row: row, behind: w.id(), again: w.id(), head: w.id(), ..default};
+    var before = w.block;
+    write_branch(w, stretch.head);
+    write_label(w, stretch.head);
+    stretch.params = w.parts[convert(u32, WriterPart.Code)].words.length;
+    for (var i: u32 = 0 .. op.b) {
+        var type = write_type(w, write_class_of(w, row + 1 + i), 1);
+        w.op(WriterPart.Code, "OpPhi").word(type).word(w.rows + row + 1 + i).word(write_value(w, w.body.list[op.a + i])).word(before).word(0).word(stretch.again);
+    }
+    w.op(WriterPart.Code, "OpLoopMerge").word(stretch.behind).word(stretch.again).word(w.name("LoopControl", "None"));
+    var inside = w.id();
+    write_branch(w, inside);
+    write_label(w, inside);
+    write_push(w, &w.stretches, stretch);
+}
+// A parameter of a loop is a phi with seven words. The sixth is its value for the next round.
+var PhiWords: usize = 7;
+var PhiNext: usize = 5;
+
+fn write_leave(w: SpirvWriter*, row: u32, op: Op*): void {
+    var i = w.stretches.length;
+    var to_loop = w.body.ops[op.c].code == OpCode.Loop;
+    while i != 0 && w.stretches.data[i - 1].row != op.c {
+        i--;
+        var inner = &w.stretches.data[i];
+        if inner.again != 0 || inner.switches && !to_loop { write_problem(w, "SPIR-V cannot leave several loops or switches at once"); return; }
+    }
+    if i == 0 { write_problem(w, "Nothing is open here"); return; }
+    var target = &w.stretches.data[i - 1];
+    var leaves = op.code == OpCode.Leave;
+    write_push(w, &w.ways, init(WriterWay) {row: row, block: w.block, before: leaves ? target.leaves : target.nexts});
+    var way = convert(u32, w.ways.length);
+    if leaves { target.leaves = way; target.reached = true; } else { target.nexts = way; }
+    write_branch(w, leaves ? target.behind : target.again);
+}
+// A value that depends on the way: number `number` in the list of each of them.
+fn write_phi(w: SpirvWriter*, class: OpClass, id: u32, last: u32, number: u32): void {
+    var ops = w.body.ops;
+    var type = write_type(w, class, 1);
+    var text = w.op(WriterPart.Code, "OpPhi").word(type).word(id);
+    for (var way = last; way != 0; way = w.ways.data[way - 1].before) {
+        text.word(write_value(w, w.body.list[ops[w.ways.data[way - 1].row].a + number])).word(w.ways.data[way - 1].block);
+    }
+}
+fn write_end(w: SpirvWriter*, row: u32, op: Op*, stretch: WriterStretch): void {
+    var ops = w.body.ops;
+    var begin = &ops[stretch.row];
+    w.stretches.length--;
+    if stretch.behind == 0 { return; }
+    if begin.code == OpCode.Loop {
+        write_label(w, stretch.again);
+        for (var i: u32 = 0; i < begin.b && !write_failed(w); i++) {
+            // With a single way, or none, its value is known without a phi.
+            var single = stretch.nexts == 0 || w.ways.data[stretch.nexts - 1].before == 0;
+            var value = stretch.nexts == 0 ? begin.a + i : ops[w.ways.data[stretch.nexts - 1].row].a + i;
+            var id = single ? write_value(w, w.body.list[value]) : w.id();
+            if !single { write_phi(w, write_class_of(w, stretch.row + 1 + i), id, stretch.nexts, i); }
+            var code = &w.parts[convert(u32, WriterPart.Code)];
+            if code.error == WorkBudgetError.None { code.words.data[stretch.params + convert(usize, i) * PhiWords + PhiNext] = id; }
+        }
+        write_branch(w, stretch.head);
+    } else if w.open { stretch.reached = true; write_branch(w, stretch.behind); }
+    write_label(w, stretch.behind);
+    if !stretch.reached { w.op(WriterPart.Code, "OpUnreachable"); w.open = false; return; }
+    for (var i: u32 = 0 .. op.b) {
+        var result = op.b == 1 ? row : row + 1 + i;
+        write_phi(w, write_class_of(w, result), w.rows + result, stretch.leaves, i);
+    }
+}
+
+// ---- The module ----
+
+fn write_head(w: SpirvWriter*): void {
+    var stage = w.fit.stage;
+    var main = w.functions + convert(u32, w.fit.functions.length) - 1;
+    w.op(WriterPart.Head, "OpCapability").word(w.name("Capability", "Shader"));
+    if w.sizes { w.op(WriterPart.Head, "OpCapability").word(w.name("Capability", "ImageQuery")); }
+    if w.math != 0 { w.op(WriterPart.Head, "OpExtInstImport").word(w.math).text("GLSL.std.450"); }
+    w.op(WriterPart.Head, "OpMemoryModel").word(w.name("AddressingModel", "Logical")).word(w.name("MemoryModel", "GLSL450"));
+    var model = stage.kind == StageKind.Vertex ? "Vertex" : stage.kind == StageKind.Fragment ? "Fragment" : "GLCompute";
+    var text = w.op(WriterPart.Head, "OpEntryPoint").word(w.name("ExecutionModel", model)).word(main).text("main");
+    foreach (var id in &w.inputs) { if id != 0 { text.word(id); } }
+    foreach (var id in &w.outputs) { if id != 0 { text.word(id); } }
+    if stage.kind == StageKind.Fragment { w.op(WriterPart.Head, "OpExecutionMode").word(main).word(w.name("ExecutionMode", "OriginUpperLeft")); }
+    if stage.kind == StageKind.Compute {
+        w.op(WriterPart.Head, "OpExecutionMode").word(main).word(w.name("ExecutionMode", "LocalSize")).word(stage.size[0]).word(stage.size[1]).word(stage.size[2]);
+    }
+}
+fn write_out(w: SpirvWriter*, out: ByteBuffer*): u8* {
+    foreach (var &part in &w.parts) {
+        part.close();
+        if part.error != WorkBudgetError.None { w.error = part.error; }
+        if part.long { write_problem(w, "This switch has too many cases for SPIR-V"); }
+    }
+    if w.problem != null { return w.problem; }
+    var head: u32[SpirvHeaderWords] = {SpirvMagic, SpirvVersion, 0, w.next, 0};
+    var fits = w.error == WorkBudgetError.None && bytes_append(out, bits(u8*, &head[0]), sizeof(head));
+    foreach (var &part in &w.parts) { fits = fits && bytes_append(out, bits(u8*, part.words.data), part.words.length * sizeof(u32)); }
+    return fits ? null : "Out of memory";
+}

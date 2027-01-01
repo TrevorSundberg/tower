@@ -19,6 +19,7 @@ import spirv_table;
 // number of its words above its opcode.
 
 var SpirvMagic: u32 = 0x07230203;
+var SpirvVersion: u32 = 0x00010300;       // that of Vulkan 1.1
 var SpirvBoundWord: usize = 3;            // one more than the largest id
 var SpirvHeaderWords: usize = 5;
 

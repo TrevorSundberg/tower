@@ -25,7 +25,6 @@ import spirv_module;
 // It refuses what it does not know: names of extensions, functions other than those of
 // GLSL.std.450, and constants of 16-bit floats. Whether the module makes sense is not its business.
 
-var SpirvVersion: u32 = 0x00010300;
 var SpirvGenerator: u32 = 0x00070000;     // spirv-as has it. Another one would change every digest
 var SpirvWordLimit: usize = 65535;        // of one instruction
 

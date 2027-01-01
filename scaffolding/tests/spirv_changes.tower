@@ -1,11 +1,13 @@
 import tower;
+import device_nests;
+import device_rows;
 import spirv_examples;
 import .backend.spirv_assembler;
 import .backend.spirv_module;
 import .backend.spirv_reader;
 import .backend.spirv_rules;
 import .backend.spirv_validator;
-import .host.driver_files;
+import .backend.spirv_writer;
 import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
@@ -20,6 +22,8 @@ import .library.vector;
 // ours about each. A change that both take stays there for the next ones, so a shader moves away
 // from where it began. Ours must not take what Khronos' refuses. It may refuse more, because it
 // knows only what Tower writes, and the last lines say how often it did.
+//
+// Both also have to take what backend/spirv_writer.tower makes from random functions.
 
 struct Diagnostic { line: usize; column: usize; index: usize; error: u8*; is_text: bool; }
 extern fn spvContextCreate(environment: i32): void*;
@@ -27,9 +31,11 @@ extern fn spvContextDestroy(context: void*): void;
 extern fn spvValidateBinary(context: void*, words: u32*, count: usize, diagnostic: Diagnostic**): i32;
 extern fn spvDiagnosticDestroy(diagnostic: Diagnostic*): void;
 extern fn puts(text: u8*): i32;
+extern fn driver_read_file(path: u8*, out: ByteBuffer*): bool;
 var Vulkan11: i32 = 18;                   // SPV_ENV_VULKAN_1_1
 var LongestWay: u32 = 24;                 // changes until a shader starts again from its beginning
 var Tries: u32 = 60;
+var Functions: u64 = 500;
 
 struct Place { start: usize; words: usize; row: SpirvRow*; operands: usize; count: usize; }
 struct Refusal { fault: ByteSpan; count: u32; example: TextBuilder; }
@@ -173,6 +179,21 @@ fn changes_of(c: Changes*, start: ByteBuffer*, rounds: u64): bool {
     return true;
 }
 
+fn written(c: Changes*): bool {
+    var h: Hand = default; var n: Nest = {h: &h, ..default}; var takes: bool; var at: usize;
+    hand_open(&h);
+    defer { nest_dispose(&n); hand_close(&h); }
+    for (var seed: u64 = 0 .. Functions) {
+        nest_function(&n, seed);
+        c.changed.length = 0;
+        var problem = fits(&h) ? spirv_write(&h.fit, &c.changed) : "No card can run this function";
+        if problem != null { puts(problem); return false; }
+        if !ask(c, &takes) { return false; }
+        if !takes { puts(spirv_validate(&c.changed, &at)); return false; }
+    }
+    return true;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     var c: Changes = default; var rounds: u64; var seed: u64; var message: TextBuilder = default;
     if argc < 3 || !spirv_digits(argv[1], &rounds) || !spirv_digits(argv[2], &seed) { return failed("Usage: changes ROUNDS SEED [MODULE...]"); }
@@ -187,6 +208,7 @@ export fn main(argc: i32, argv: u8**): i32 {
         if fault != null { return failed(fault); }
         if !changes_of(&c, &module, rounds) { return 1; }
     }
+    if !written(&c) { return failed("The writer has made a wrong module"); }
     for (var i: i32 = 3; i < argc; i++) {
         var module: ByteBuffer = default;
         if !driver_read_file(argv[i], &module) || !changes_of(&c, &module, rounds) { return failed(argv[i]); }

@@ -1,0 +1,131 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import .library.random;
+import .library.vector;
+import device_rows;
+
+// Random functions of rows with any nesting that SPIR-V can express. Every loop has an end, and
+// whatever runs leaves a trace in the output. The same seed gives the same function on every computer.
+//
+//     var n: Nest = {h: &h, ..default}; defer nest_dispose(&n);
+//     nest_function(&n, seed);            // becomes the entry of `h`, see device_rows.tower
+struct Nest {
+    h: Hand*; random: Random; entry: Words;
+    values: vector(u32);         // that the next row can use
+    open: vector(NestPart);
+    written: u32;                // words of the output so far
+    left: u32;                   // how many statements may still come
+}
+struct NestPart {
+    row: u32; code: OpCode;
+    named: bool;                 // an `if` that may be left from inside of others
+    results: u32;
+    rounds: u32;                 // For a loop, the value that says how many are left,
+    carried: u32;                // and how many others it hands on.
+}
+fn nest_pick(n: Nest*): u32 { return n.values.length == 0 || n.random.below(6) == 0 ? word(n.h, n.random.below(5)) : n.values.data[n.random.below(convert(u32, n.values.length))]; }
+fn nest_row(n: Nest*, code: OpCode, class: OpClass): u32 { var a = nest_pick(n); return row(n.h, code, plain(class), a, nest_pick(n), 0); }
+fn nest_compute(n: Nest*): void {
+    var codes: OpCode[7] = {OpCode.Add, OpCode.Sub, OpCode.Mul, OpCode.Xor, OpCode.Min, OpCode.Div, OpCode.ShiftLeft};
+    vector_push(&n.values, nest_row(n, codes[n.random.below(7)], OpClass.U32));
+}
+fn nest_write(n: Nest*): void {
+    var h = n.h;
+    var at = element(h, n.entry.output, OpClass.U32, 4, word(h, n.written++ % 256), 0);
+    store(h, at, row(h, OpCode.Add, plain(OpClass.U32), row(h, OpCode.Mul, plain(OpClass.U32), load(h, OpClass.U32, at), word(h, 3), 0), nest_pick(n), 0));
+}
+fn nest_list(n: Nest*, first: u32, count: u32): u32 {
+    var values: u32[4] = {first, 0, 0, 0};
+    for (var i: u32 = first == 0 ? 0 : 1 .. count) { values[i] = nest_pick(n); }
+    return body_list(&n.h.w, &values[0], count);
+}
+fn nest_leave(n: Nest*, part: NestPart*): void { run(n.h, OpCode.Leave, nest_list(n, 0, part.results), part.results, part.row); }
+fn nest_next(n: Nest*, part: NestPart*): void {
+    var rounds = row(n.h, OpCode.Sub, plain(OpClass.U32), part.rounds, word(n.h, 1), 0);
+    run(n.h, OpCode.Next, nest_list(n, rounds, part.carried + 1), part.carried + 1, part.row);
+}
+// Leaves something around, begins the next round of a loop or ends the function. SPIR-V can leave
+// the nearest loop from everywhere. Of all others it can leave the nearest switch, and everything
+// that is left from inside of others is a switch there. False if it does nothing.
+fn nest_jump(n: Nest*): bool {
+    if n.random.below(6) == 0 { give_back(n.h); return true; }
+    var loops = false;
+    for (var i = n.open.length; i != 0; i--) {
+        var part = &n.open.data[i - 1];
+        var plain_if = part.code == OpCode.If && !part.named;
+        if part.code == OpCode.Loop { if n.random.below(2) == 0 { nest_next(n, part); } else { nest_leave(n, part); } return true; }
+        if !loops && (!plain_if || i == n.open.length) && n.random.below(2) == 0 { nest_leave(n, part); return true; }
+        loops = loops || !plain_if;
+    }
+    return false;
+}
+// The rows of one part, up to its last one.
+fn nest_part(n: Nest*): void {
+    var before = n.values.length;
+    var part = n.open.data[n.open.length - 1];
+    for (var i = n.random.below(5); i != 0 && n.left != 0 && !n.h.w.left; i--) { nest_statement(n); }
+    if !n.h.w.left {
+        nest_write(n);
+        if n.random.below(4) != 0 || !nest_jump(n) { if part.code == OpCode.Loop { nest_next(n, &part); } else if part.results != 0 { nest_leave(n, &part); } }
+    }
+    n.values.length = before;
+}
+fn nest_statement(n: Nest*): void {
+    n.left--;
+    var h = n.h; var loops: u32 = 0;
+    foreach (var &part in &n.open) { if part.code == OpCode.Loop { loops++; } }
+    var kind = n.random.below(8);
+    if kind < 3 || n.open.length == 7 || kind == 4 && loops == 3 { nest_compute(n); return; }
+    if kind == 3 { nest_write(n); return; }
+    var part: NestPart = {results: n.random.below(4), ..default};
+    if kind == 4 {
+        part.code = OpCode.Loop; part.carried = n.random.below(3);
+        part.row = run(h, OpCode.Loop, nest_list(n, word(h, n.random.below(4)), part.carried + 1), part.carried + 1, 0);
+        part.rounds = row(h, OpCode.Param, plain(OpClass.U32), 0, 0, 0);
+        for (var i: u32 = 0 .. part.carried) { vector_push(&n.values, row(h, OpCode.Param, plain(OpClass.U32), i + 1, 0, 0)); }
+        vector_push(&n.open, part);
+        run(h, OpCode.If, row(h, OpCode.Eq, plain(OpClass.Bool), part.rounds, word(h, 0), 0), 0, 0);
+        nest_leave(n, &part);
+        run(h, OpCode.End, 0, 0, 0);
+        nest_part(n);
+        n.values.length -= convert(usize, part.carried);
+    } else if kind == 5 {
+        part.code = OpCode.Block;
+        part.row = run(h, OpCode.Block, 0, 0, 0);
+        vector_push(&n.open, part);
+        nest_part(n);
+    } else if kind == 6 {
+        part.code = OpCode.Switch;
+        part.row = run(h, OpCode.Switch, row(h, OpCode.And, plain(OpClass.U32), nest_pick(n), word(h, 3), 0), 0, 0);
+        vector_push(&n.open, part);
+        var numbers: u32[3] = {word(h, 2), word(h, 0), word(h, 3)};
+        run(h, OpCode.Case, body_list(&h.w, &numbers[0], 1), 1, 0); nest_part(n);
+        run(h, OpCode.Case, body_list(&h.w, &numbers[1], 2), 2, 0); nest_part(n);
+        run(h, OpCode.Case, 0, 0, 0); nest_part(n);
+    } else {
+        part.code = OpCode.If; part.named = n.random.below(2) == 0;
+        part.row = run(h, OpCode.If, nest_row(n, n.random.below(2) == 0 ? OpCode.Lt : OpCode.Ne, OpClass.Bool), 0, 0);
+        vector_push(&n.open, part);
+        nest_part(n);
+        if part.results != 0 || n.random.below(2) == 0 { run(h, OpCode.Else, 0, 0, 0); nest_part(n); }
+    }
+    n.open.length--;
+    // An end that nothing reaches has no results.
+    var count = h.w.left && !h.w.open.data[h.w.open.length - 1].reached ? 0 : part.results;
+    var end = row(h, OpCode.End, count == 1 ? plain(OpClass.U32) : 0, 0, count, 0);
+    if count == 1 { vector_push(&n.values, end); return; }
+    for (var i: u32 = 0 .. count) { vector_push(&n.values, row(h, OpCode.Result, plain(OpClass.U32), i, 0, 0)); }
+}
+
+fn nest_dispose(n: Nest*): void { vector_dispose(&n.values); vector_dispose(&n.open); }
+fn nest_function(n: Nest*, seed: u64): void {
+    var h = n.h;
+    n.random.seed(seed, 0);
+    n.values.length = 0; n.open.length = 0; n.written = 0; n.left = 50;
+    n.entry = begin_entry(h);
+    for (var i: u32 = 0 .. 3) { vector_push(&n.values, take(h, &n.entry, i + n.random.below(8))); }
+    while n.left != 0 && !h.w.left { nest_statement(n); }
+    if !h.w.left { nest_write(n); give_back(h); }
+    finish(h, 0);
+}

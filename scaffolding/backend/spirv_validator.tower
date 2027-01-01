@@ -51,6 +51,7 @@ struct SpirvConstruct {
     next: u32;             // where the last part of a loop begins, or 0 if this is no loop
     end: u32;
     returns: u32;          // branches back to the header
+    switches: bool;        // The header ends in an OpSwitch.
 }
 struct SpirvEdge { from: u32; to: u32; }
 struct SpirvDecoration { id: u32; member: u32; name: ByteSpan; value: u32; }
@@ -340,9 +341,11 @@ fn spirv_merges(v: SpirvValidator*): bool {
     for (var i = v.block + 1; i <= end; i++) {
         if v.blocks.data[convert(usize, i)].entries != 0 { return spirv_wrong(v, "Another way leads into these blocks"); }
     }
-    return vector_push(&v.constructs, {header: v.block, next: next, end: end, returns: 0}) || spirv_wrong(v, "Out of memory");
+    return vector_push(&v.constructs, {header: v.block, next: next, end: end, returns: 0, switches: false}) || spirv_wrong(v, "Out of memory");
 }
 // A branch from the current block. `leaves` tells whether it ends a loop, a turn of it, or a selection.
+//
+// Upstream: spirv-tools@2026.5 source/val/construct.cpp Construct::IsStructuredExit adapted
 fn spirv_branch(v: SpirvValidator*, target: u32, leaves: bool*): bool {
     var to = v.ids.data[convert(usize, target)].block;
     var block = &v.blocks.data[convert(usize, to)];
@@ -361,9 +364,15 @@ fn spirv_branch(v: SpirvValidator*, target: u32, leaves: bool*): bool {
         block.above = above;
     }
     block.entries++;
+    var switches = false;
     for (var i = v.constructs.length; i != 0; i--) {
         var construct = &v.constructs.data[i - 1];
-        if construct.next == 0 { if to == construct.end && i == v.constructs.length { return true; } continue; }
+        if construct.next == 0 {
+            // From inside of other selections only the nearest OpSwitch ends.
+            if to == construct.end && (i == v.constructs.length || construct.switches && !switches) { return true; }
+            switches = switches || construct.switches;
+            continue;
+        }
         // A loop ends and goes on from everywhere but its last part.
         if v.block < construct.next && (to == construct.end || to == construct.next) { return true; }
         break;
@@ -384,6 +393,7 @@ fn spirv_branches(v: SpirvValidator*): bool {
     var in_loop = selection && v.constructs.data[v.constructs.length - 1].next != 0;
     if selection && !in_loop && one || switches && (!selection || in_loop) { return spirv_wrong(v, "A selection needs a branch with a choice, and says where its ways meet"); }
     if switches {
+        v.constructs.data[v.constructs.length - 1].switches = true;
         for (var i: usize = 1; i < m.operands.length; i++) {
             if span_starts_with(m.operands.data[i].kind, "Id") { v.blocks.data[convert(usize, v.ids.data[convert(usize, spirv_written(m, m.operands.data[i].at))].block)].choice = v.block; }
         }

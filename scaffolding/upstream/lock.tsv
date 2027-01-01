@@ -210,6 +210,8 @@ spirv-tools	source/util/hex_float.h	operator>>	2026.5	52282259919d8b4e
 spirv-tools	source/util/parse_number.cpp	(c)	2026.5	2016 Google Inc
 spirv-tools	source/util/parse_number.cpp	ParseAndEncodeFloatingPointNumber	2026.5	a5cb1f2fa760e2b0
 spirv-tools	source/util/parse_number.cpp	ParseAndEncodeIntegerNumber	2026.5	139b8b4e06b862f5
+spirv-tools	source/val/construct.cpp	(c)	2026.5	2015-2016 The Khronos Group Inc
+spirv-tools	source/val/construct.cpp	Construct::IsStructuredExit	2026.5	2b2d53781f7208f0
 spirv-tools	source/val/validate_adjacency.cpp	(c)	2026.5	2018 LunarG Inc
 spirv-tools	source/val/validate_adjacency.cpp	ValidateAdjacency	2026.5	f5804c800baca8ad
 spirv-tools	source/val/validate_annotation.cpp	(c)	2026.5	2018 Google LLC

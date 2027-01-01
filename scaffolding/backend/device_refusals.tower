@@ -1,0 +1,95 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import shader_stage;
+
+// What no graphics card can do, whatever stands around it. The rows of level 0 are asked too, before
+// the optimizer, so that every level refuses the same programs.
+
+// How a card holds a value. None if it can't.
+fn device_class(class: OpClass): OpClass {
+    if class == OpClass.Bool || class == OpClass.F32 { return class; }
+    if class == OpClass.I8 || class == OpClass.I16 || class == OpClass.I32 { return OpClass.I32; }
+    if class == OpClass.U8 || class == OpClass.U16 || class == OpClass.U32 || class == OpClass.USize { return OpClass.U32; }
+    return OpClass.None;
+}
+
+// Why no card can run this row, or null. `shapes` is from operation_shapes.
+fn device_refusal(stage: ShaderStage*, body: Body*, shapes: OpShape*, row: u32): u8* {
+    var op = &body.ops[row];
+    var text = refusal_of_code(stage.kind, op.code) ?? refusal_of_result(body, row, op);
+    if text != null { return text; }
+    if op.code == OpCode.Index && op.c != 0 && refusal_outside(body, op.b, op.c) { return "This constant index is outside the array"; }
+    var shape = &shapes[convert(u32, op.code)];
+    for (var i: u32 = 0 .. operation_operands(shape, op)) {
+        text = refusal_of_value(body, op.code, i, *operation_operand(shape, op, body.list, i));
+        if text != null { return text; }
+    }
+    return null;
+}
+
+fn refusal_of_code(stage: StageKind, code: OpCode): u8* {
+    if code == OpCode.Print { return "print is unavailable in a shader"; }
+    if code == OpCode.Trap { return "trap is unavailable in a shader"; }
+    if code == OpCode.Allocate || code == OpCode.Reallocate || code == OpCode.Free { return "Heap memory is unavailable in a shader"; }
+    if code == OpCode.MakeType || code == OpCode.Label || code == OpCode.Jump { return "This statement is unavailable in a shader"; }
+    if code == OpCode.Sample && stage != StageKind.Fragment { return "sample needs screen derivatives, which only a fragment stage has; use sample_level"; }
+    if code == OpCode.Discard && stage != StageKind.Fragment { return "discard_fragment needs a fragment stage"; }
+    if code == OpCode.Barrier && stage != StageKind.Compute { return "workgroup_barrier needs a compute stage"; }
+    return null;
+}
+
+fn refusal_of_result(body: Body*, row: u32, op: Op*): u8* {
+    var class = operation_class(body.types, op.type);
+    if class != OpClass.Pointer { return refusal_of_class(class); }
+    if op.code == OpCode.Call { return "A shader function cannot return a pointer"; }
+    if op.code == OpCode.Bits || op.code == OpCode.Convert { return "A shader cannot make a pointer from an integer"; }
+    // A variable for a pointer, or one of two pointers.
+    if op.code == OpCode.Local ? body.types[op.type - OpTypeFirst].pointers > 1
+        : op.code != OpCode.Field && op.code != OpCode.Index && op.code != OpCode.Back && row > body.parameter_count {
+        return "A shader pointer must name one buffer or local and cannot be reassigned";
+    }
+    return null;
+}
+fn refusal_of_class(class: OpClass): u8* {
+    if class == OpClass.None || class == OpClass.Pointer || device_class(class) != OpClass.None { return null; }
+    if class == OpClass.F64 { return "f64 is unavailable in a shader; use f32"; }
+    if class == OpClass.I64 || class == OpClass.U64 { return "64-bit integers are unavailable in a shader; use u32 or i32"; }
+    if class == OpClass.Function { return "Function values are unavailable in a shader; call the function by name"; }
+    return "This type is unavailable in a shader";
+}
+
+// `number` counts the values of the row.
+fn refusal_of_value(body: Body*, code: OpCode, number: u32, value: u32): u8* {
+    // The row of a value has been asked before, so only a pointer can still be wrong here.
+    if (value & OpConstantBit) == 0 {
+        return operation_class(body.types, body.ops[value].type) == OpClass.Pointer ? refusal_of_address(code, number) : null;
+    }
+    var constant = &body.constants[value & ~OpConstantBit];
+    var kind = constant.kind;
+    var class = operation_class(body.types, constant.type);
+    if code == OpCode.Call && number == 0 { return kind == OpConstantKind.Function ? null : "This external function is unavailable in a shader"; }
+    if kind == OpConstantKind.Text { return "Text is unavailable in a shader"; }
+    if kind == OpConstantKind.Variable { return "A shader cannot read this module variable; pass it in a uniform or storage buffer"; }
+    if class == OpClass.Pointer { return "A null pointer is unavailable in a shader"; }
+    var text = refusal_of_class(class);
+    if text != null { return text; }
+    if class == OpClass.USize && constant.bits > 4294967295 { return "A usize constant has 32 bits in a shader"; }
+    var exponent: u64 = 2139095040;   // all ones
+    if class == OpClass.F32 && (constant.bits & exponent) == exponent { return "Infinity and NaN constants are unavailable in a shader"; }
+    return null;
+}
+fn refusal_of_address(code: OpCode, number: u32): u8* {
+    var number_of = convert(u32, code);
+    if number_of >= convert(u32, OpCode.Eq) && number_of <= convert(u32, OpCode.Ge) { return "Pointers cannot be compared in a shader"; }
+    if code == OpCode.Bits || code == OpCode.Convert { return "A pointer cannot become a number in a shader"; }
+    if code == OpCode.Return { return "A shader function cannot return a pointer"; }
+    if code == OpCode.Store && number != 0 || code == OpCode.Loop || code == OpCode.Next || code == OpCode.Leave { return "A shader pointer cannot be reassigned"; }
+    return null;
+}
+// Whether this is a constant that is not below the limit. Negative ones are large here.
+fn refusal_outside(body: Body*, index: u32, limit: u32): bool {
+    if (index & OpConstantBit) == 0 { return false; }
+    var constant = &body.constants[index & ~OpConstantBit];
+    return constant.kind == OpConstantKind.Number && constant.bits >= convert(u64, limit);
+}

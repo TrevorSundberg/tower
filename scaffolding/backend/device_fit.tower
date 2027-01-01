@@ -1,0 +1,357 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_types;
+import device_memory;
+import device_numbers;
+import device_refusals;
+import shader_stage;
+import .library.entity_types;
+import .library.hash_index;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// Rows that a graphics card can run, made from rows that a processor can run. docs/shader-rows.md
+// says what the writers can rely on behind this step, and what stands in the place of a trap.
+//
+//     var fit: DeviceFit = {budget: budget, stage: &stage, pointer_bytes: 8, find: find, context: program, ..default};
+//     if !device_fit(&fit, entry) { ... fit.problem ... }
+//     foreach (var number in &fit.order) { write(&fit.functions.data[number].body); }
+//
+// A card has no general addresses, so a function that takes some is written once for each kind of
+// memory that its callers hand over. A call names one of these by its number in `functions`.
+
+fn device_fit_dispose(f: DeviceFit*): void {
+    foreach (var &function in &f.functions) { body_dispose(&function.body); }
+    body_writer_dispose(&f.writer); body_copy_dispose(&f.from);
+    f.functions.dispose(); f.order.dispose(); f.places.dispose(); f.values.dispose(); f.key.dispose(); f.memories.dispose();
+    f.pointers.dispose(); f.index.dispose(); f.calls.dispose();
+}
+
+fn device_fit(f: DeviceFit*, entry: Entity*): bool {
+    operation_shapes(&f.shapes[0]);
+    f.writer.budget = f.budget;
+    f.error = f.index.reset(f.budget, 0);
+    fit_entry_key(f);
+    fit_function(f, entry);
+    for (var i: u32 = 0; convert(usize, i) < f.functions.length && !fit_failed(f); i++) { fit_write_function(f, i); }
+    fit_write_stage(f);
+    fit_find_order(f);
+    return !fit_failed(f);
+}
+
+// ---- Functions ----
+
+// Where the parameters of the entry lead: to the inputs, the resources and the place for the outputs.
+fn fit_entry_key(f: DeviceFit*): void {
+    var stage = f.stage;
+    if stage.input_bytes != 0 { fit_push(f, &f.key, init(FitPointer) {bytes: stage.input_bytes, stride: stage.input_bytes, whole: 1, ..default}); }
+    for (var i: u32 = 0 .. stage.resource_count) {
+        var resource = &stage.resources[i];
+        var pointer: FitPointer = {resource: i + 1, bytes: FitOpen, stride: resource.stride, whole: 1, ..default};
+        if stage_is_handle(resource.kind) { pointer.stride = 0; }
+        if resource.kind == StageResourceKind.Workgroup { pointer.bytes = resource.stride * resource.detail; }
+        if resource.kind == StageResourceKind.Uniform { pointer.bytes = resource.stride; }
+        fit_push(f, &f.key, pointer);
+    }
+    if stage.output_bytes != 0 { fit_push(f, &f.key, init(FitPointer) {bytes: stage.output_bytes, stride: stage.output_bytes, whole: 1, ..default}); }
+}
+
+// The number of this function for pointers that lead to what `key` says.
+fn fit_function(f: DeviceFit*, symbol: Entity*): u32 {
+    if fit_failed(f) { return 0; }
+    var hash = hash_word(convert(u64, bits(usize, symbol)));
+    foreach (var &pointer in &f.key) { hash = hash_pair(convert(u64, hash), convert(u64, body_hash(BodyEntry.None, pointer))); }
+    var search = f.index.find(hash);
+    loop {
+        var item = f.index.next(&search);
+        if item == 0 { break; }
+        if fit_has_key(f, &f.functions.data[item - 1], symbol) { return item - 1; }
+    }
+    var number = convert(u32, f.functions.length);
+    var function: FitFunction = {symbol: symbol, first_pointer: convert(u32, f.pointers.length), pointer_count: convert(u32, f.key.length), ..default};
+    foreach (var &pointer in &f.key) { fit_push(f, &f.pointers, *pointer); }
+    fit_push(f, &f.functions, function);
+    if !fit_failed(f) { f.error = f.index.add(f.budget, search, number + 1); }
+    return number;
+}
+fn fit_has_key(f: DeviceFit*, function: FitFunction*, symbol: Entity*): bool {
+    if function.symbol != symbol || convert(usize, function.pointer_count) != f.key.length { return false; }
+    for (var i: u32 = 0 .. function.pointer_count) { if !body_same(&f.pointers.data[function.first_pointer + i], &f.key.data[i]) { return false; } }
+    return true;
+}
+
+fn fit_write_function(f: DeviceFit*, number: u32): void {
+    var symbol = f.functions.data[number].symbol;
+    var body = f.find(f.context, symbol);
+    f.place = symbol; f.start = 0;
+    if body == null { f.problem = "A shader needs the rows of this function"; return; }
+    var first = convert(u32, f.calls.length);
+    body_begin(&f.writer, convert(usize, body.op_count));
+    body_copy_begin(&f.from, &f.writer, body);
+    f.places.length = 0;
+    fit_push(f, &f.places, init(FitPlace) {..default});
+    f.input = 0; f.origin = 0;
+    fit_find_mixed(f);
+    fit_write_parameters(f, number);
+    for (var row = body.parameter_count + 1; row < body.op_count && !fit_failed(f); row++) { fit_write_row(f, row); }
+    if fit_failed(f) { return; }
+    var function = &f.functions.data[number];
+    function.first_call = first; function.call_count = convert(u32, f.calls.length) - first;
+    f.error = body_finish(&f.writer, &function.body);
+}
+// Marks the variables that some load or store takes for a number of another size.
+fn fit_find_mixed(f: DeviceFit*): void {
+    var body = f.from.body;
+    for (var row = body.parameter_count + 1; row < body.op_count && !fit_failed(f); row++) {
+        var op = &body.ops[row];
+        if op.code != OpCode.Load && op.code != OpCode.Store || (op.a & OpConstantBit) != 0 || body.ops[op.a].code != OpCode.Local { continue; }
+        var class = op.code == OpCode.Load ? operation_class(body.types, op.type) : fit_old_class(f, op.b);
+        if convert(u64, operation_bytes(class, f.pointer_bytes)) != body.types[body.ops[op.a].type - OpTypeFirst].bytes { f.from.rows.data[op.a] = 1; }
+    }
+}
+
+// A number stays one parameter. A pointer has one for its memory, unless an earlier one leads there
+// or it is a resource, and maybe one number.
+fn fit_write_parameters(f: DeviceFit*, number: u32): void {
+    var body = f.from.body;
+    var pointer = fit_failed(f) ? 0 : f.functions.data[number].first_pointer;
+    var end = fit_failed(f) ? 0 : pointer + f.functions.data[number].pointer_count;
+    var next: u32 = 0;
+    for (var i: u32 = 1; i <= body.parameter_count && !fit_failed(f); i++) {
+        f.row = i;
+        var class = operation_class(body.types, body.ops[i].type);
+        var refusal = device_refusal(f.stage, body, &f.shapes[0], i);
+        if refusal != null { fit_problem(f, refusal); return; }
+        if class != OpClass.Pointer { f.from.rows.data[i] = fit_parameter(f, device_class(class), &next); continue; }
+        if pointer == end { fit_problem(f, "The function takes other pointers than its callers hand over"); return; }
+        var known = f.pointers.data[pointer++];
+        var place: FitPlace = {resource: known.resource, bytes: known.bytes, stride: known.stride, whole: known.whole != 0, index: fit_u32(f, 0), ..default};
+        if known.resource != 0 { place.memory = fit_resource(f, known.resource - 1); }
+        else if known.shared != 0 { place.memory = f.places.data[known.shared].memory; }
+        else { place.memory = fit_typed(f, OpCode.Param, fit_words_type(f, known.bytes), next++, 0, 0); }
+        place.at.free = known.free != 0;
+        var number = known.unit == 0 ? 0 : fit_parameter(f, OpClass.U32, &next);
+        if number != 0 && place.whole { place.index = number; } else { place.at.value = number; place.at.unit = known.unit; }
+        f.from.rows.data[i] = fit_add_place(f, place);
+    }
+    if fit_failed(f) { return; }
+    if pointer != end || number == 0 && convert(usize, body.parameter_count) != f.places.length - 1 { fit_problem(f, "The function takes other pointers than its callers hand over"); return; }
+    if number == 0 && f.stage.input_bytes != 0 { f.input = f.places.data[1].memory; }
+    // Nothing can stand between parameters, so the addresses come behind all of them.
+    for (var i: usize = 1; i < f.places.length && !fit_failed(f); i++) {
+        var place = f.places.data[i];
+        if place.whole { place.at = fit_element(f, &place); f.places.data[i] = place; }
+    }
+}
+fn fit_parameter(f: DeviceFit*, class: OpClass, next: u32*): u32 { return fit_add(f, OpCode.Param, class, (*next)++, 0, 0); }
+
+// ---- Rows ----
+
+fn fit_write_row(f: DeviceFit*, row: u32): void {
+    var body = f.from.body;
+    var op = body.ops[row];
+    f.row = row;
+    if op.code == OpCode.None { return; }
+    f.origin = body_copy_source(&f.from, body.origins[row]);
+    var refusal = device_refusal(f.stage, body, &f.shapes[0], row);
+    if refusal != null { fit_problem(f, refusal); return; }
+    var now = fit_row(f, &op, operation_class(body.types, op.type));
+    if !fit_failed(f) { f.from.rows.data[row] = now; }
+}
+// Returns what stands in the place of the row: a value, a row, or the entry of an address.
+fn fit_row(f: DeviceFit*, op: Op*, class: OpClass): u32 {
+    var code = op.code;
+    var number = convert(u32, code);
+    if code == OpCode.Local { return fit_local(f, op, f.from.rows.data[f.row] != 0); }
+    if code == OpCode.Field || code == OpCode.Index || code == OpCode.Back { return fit_step(f, op); }
+    if code == OpCode.Load || code == OpCode.Store {
+        var place = fit_place(f, op.a);
+        var from = code == OpCode.Load ? class : fit_old_class(f, op.b);
+        var at = fit_reach(f, &place, operation_bytes(from, f.pointer_bytes));
+        if code == OpCode.Load { return fit_read(f, &place, at, class); }
+        fit_write(f, &place, at, from, fit_old(f, op.b));
+        return 0;
+    }
+    if code == OpCode.Copy { fit_copy(f, op); return 0; }
+    if code == OpCode.Fill { fit_fill(f, op); return 0; }
+    if code == OpCode.Call { return fit_call(f, op, class); }
+    if number >= convert(u32, OpCode.Add) && number <= convert(u32, OpCode.ShiftRight) {
+        var from = fit_old_class(f, op.a);
+        var a = fit_old(f, op.a); var b = fit_old(f, op.b);
+        if from == OpClass.Bool || from == OpClass.F32 || class == OpClass.Bool { return fit_add(f, code, device_class(class), a, b, 0); }
+        return fit_whole(f, code, class, a, b);
+    }
+    if code == OpCode.Convert { return fit_convert(f, fit_old(f, op.a), fit_old_class(f, op.a), class); }
+    if code == OpCode.Bits { return fit_bits(f, fit_old(f, op.a), fit_old_class(f, op.a), class); }
+    if code == OpCode.LoadTexel { return fit_load_texel(f, op); }
+    if code == OpCode.StoreTexel { return fit_store_texel(f, op); }
+    return fit_same(f, op, class);
+}
+// The same operation with the new values. The writer links the parts of a { }.
+fn fit_same(f: DeviceFit*, op: Op*, class: OpClass): u32 {
+    var shape = &f.shapes[convert(u32, op.code)];
+    var now: Op = {code: op.code, type: convert(u16, device_class(class)), a: op.a, b: op.b, c: op.c};
+    var fields = &now.a;
+    for (var i: u32 = 0 .. convert(u32, shape.values)) { fields[i] = fit_operand(f, op.code, fields[i]); }
+    if shape.list {
+        var first = convert(u32, shape.values);
+        fields[first] = fit_list(f, op.code, fields[first], fields[first + 1]);
+    }
+    if fit_failed(f) { return 0; }
+    var traits = f.writer.traits[convert(u32, op.code)];
+    if traits.a == OpHolds.Row { now.a = 0; }
+    if traits.b == OpHolds.Row { now.b = 0; }
+    if traits.c == OpHolds.Row { now.c = op.code == OpCode.Leave || op.code == OpCode.Next ? f.from.rows.data[op.c] : 0; }
+    return body_add(&f.writer, now, f.origin);
+}
+// A number, or a texture, sampler or image.
+fn fit_operand(f: DeviceFit*, code: OpCode, value: u32): u32 {
+    if fit_failed(f) { return 0; }
+    if fit_old_class(f, value) != OpClass.Pointer {
+        // A switch never looks at a bool.
+        var now = fit_old(f, value);
+        return (code == OpCode.Switch || code == OpCode.Case) && fit_class(f, now) == OpClass.Bool ? fit_cast(f, now, OpClass.U32) : now;
+    }
+    var place = fit_place(f, value);
+    if place.resource == 0 || !stage_is_handle(f.stage.resources[place.resource - 1].kind) { return fit_problem(f, "Expected a texture, sampler or image parameter of the entry"); }
+    return place.memory;
+}
+fn fit_list(f: DeviceFit*, code: OpCode, first: u32, count: u32): u32 {
+    f.values.length = 0;
+    for (var i: u32 = 0 .. count) { fit_push(f, &f.values, fit_operand(f, code, f.from.body.list[first + i])); }
+    return fit_list_of_values(f);
+}
+fn fit_list_of_values(f: DeviceFit*): u32 { return fit_failed(f) ? 0 : body_list(&f.writer, f.values.data, convert(u32, f.values.length)); }
+
+// ---- Calls ----
+
+fn fit_call(f: DeviceFit*, op: Op*, class: OpClass): u32 {
+    var body = f.from.body;
+    var target = body.symbols[body.constants[op.a & ~OpConstantBit].symbol];
+    f.key.length = 0; f.values.length = 0; f.memories.length = 0;
+    for (var i: u32 = 0; i < op.c && !fit_failed(f); i++) {
+        var value = body.list[op.b + i];
+        if fit_old_class(f, value) == OpClass.Pointer { fit_hand_over(f, fit_place(f, value)); } else { fit_push(f, &f.values, fit_old(f, value)); }
+    }
+    return fit_write_call(f, target, fit_function(f, target), device_class(class));
+}
+fn fit_write_call(f: DeviceFit*, symbol: Entity*, number: u32, class: OpClass): u32 {
+    if fit_failed(f) { return 0; }
+    fit_push(f, &f.calls, init(FitCall) {function: number, start: f.writer.sources.data[f.origin].start});
+    f.functions.data[number].result = class;
+    var target = body_constant(&f.writer, {kind: OpConstantKind.Function, symbol: body_symbol(&f.writer, symbol), bits: convert(u64, number), type: convert(u16, OpClass.Function)});
+    return fit_add(f, OpCode.Call, class, target, fit_list_of_values(f), convert(u32, f.values.length));
+}
+// What the function has to know about a pointer goes into its key, and the rest is a number.
+fn fit_hand_over(f: DeviceFit*, place: FitPlace): void {
+    var pointer: FitPointer = {resource: place.resource, bytes: place.bytes, stride: place.stride, whole: place.whole ? 1 : 0, free: place.at.free ? 1 : 0, ..default};
+    if place.resource == 0 {
+        for (var i: u32 = 0; convert(usize, i) < f.memories.length && pointer.shared == 0; i++) { if f.memories.data[i] == place.memory { pointer.shared = i + 1; } }
+        if pointer.shared == 0 { fit_push(f, &f.values, place.memory); }
+    }
+    fit_push(f, &f.memories, place.memory);
+    var first: u32 = 0;
+    if !place.whole { pointer.unit = fit_unit(place.at); place.index = fit_total(f, place.at, pointer.unit); } else { pointer.unit = place.stride; }
+    if fit_is_known(f, place.index, &first) && first == 0 { pointer.unit = 0; } else { fit_push(f, &f.values, place.index); }
+    fit_push(f, &f.key, pointer);
+    // From one field the function can reach the others.
+    if place.memory == f.input { f.uses_all = true; }
+}
+
+// ---- Textures ----
+
+// Outside of the texture stands the texel at the edge.
+fn fit_load_texel(f: DeviceFit*, op: Op*): u32 {
+    var list = f.from.body.list;
+    var texture = fit_operand(f, op.code, op.a);
+    var level = fit_old(f, list[op.b + 2]);
+    var at: u32[3] = {fit_old(f, list[op.b]), fit_old(f, list[op.b + 1]), level};
+    for (var i: u32 = 0 .. 2) {
+        var size = fit_add(f, OpCode.TextureSize, OpClass.U32, texture, level, i);
+        at[i] = fit_compute(f, OpCode.Min, at[i], fit_compute(f, OpCode.Sub, size, fit_u32(f, 1)));
+    }
+    return fit_failed(f) ? 0 : fit_add(f, OpCode.LoadTexel, OpClass.None, texture, body_list(&f.writer, &at[0], op.c), op.c);
+}
+// Nothing is written outside of the image.
+fn fit_store_texel(f: DeviceFit*, op: Op*): u32 {
+    var image = fit_operand(f, op.code, op.a);
+    var list = fit_list(f, op.code, op.b, op.c);
+    if fit_failed(f) { return 0; }
+    var x = f.values.data[0]; var y = f.values.data[1];
+    var wide = fit_compare(f, OpCode.Lt, x, fit_add(f, OpCode.ImageSize, OpClass.U32, image, 0, 0));
+    var high = fit_compare(f, OpCode.Lt, y, fit_add(f, OpCode.ImageSize, OpClass.U32, image, 1, 0));
+    fit_add(f, OpCode.If, OpClass.None, fit_add(f, OpCode.And, OpClass.Bool, wide, high, 0), 0, 0);
+    fit_add(f, OpCode.StoreTexel, OpClass.None, image, list, op.c);
+    fit_add(f, OpCode.End, OpClass.None, 0, 0, 0);
+    return 0;
+}
+
+// ---- The stage ----
+
+// A function with a number for each input that the entry needs, which returns all outputs as numbers.
+fn fit_write_stage(f: DeviceFit*): void {
+    if fit_failed(f) { return; }
+    var stage = f.stage;
+    var symbol = f.functions.data[0].symbol;
+    var first = convert(u32, f.calls.length);
+    body_begin(&f.writer, FitInputLimit);
+    f.input = 0; f.origin = 0; f.input_count = 0;
+    var values: u32[FitInputLimit];
+    for (var i: u32 = 0 .. stage.input_count) {
+        for (var lane: u32 = 0 .. convert(u32, stage.inputs[i].lanes)) {
+            if !f.uses_all && !fit_is_needed(f, stage.inputs[i].offset / WordBytes + lane) { continue; }
+            values[f.input_count] = fit_add(f, OpCode.Param, stage.inputs[i].class, f.input_count, 0, 0);
+            f.inputs[f.input_count++] = i * 4 + lane;
+        }
+    }
+    var input: FitPlace = {bytes: stage.input_bytes, ..default}; var output: FitPlace = {bytes: stage.output_bytes, ..default};
+    f.values.length = 0;
+    if stage.input_bytes != 0 { input.memory = fit_variable(f, fit_words_type(f, input.bytes), input.bytes, 1); fit_push(f, &f.values, input.memory); }
+    if stage.output_bytes != 0 { output.memory = fit_variable(f, fit_words_type(f, output.bytes), output.bytes, 1); fit_push(f, &f.values, output.memory); }
+    for (var i: u32 = 0 .. f.input_count) {
+        var word = stage.inputs[f.inputs[i] / 4].offset / WordBytes + f.inputs[i] % 4;
+        fit_store_word(f, &input, fit_u32(f, word), fit_cast(f, values[i], OpClass.U32));
+    }
+    var direct = stage.output_bytes == 0 && stage.output_count != 0;
+    var result = fit_write_call(f, symbol, 0, direct ? stage.outputs[0].class : OpClass.None);
+    f.values.length = 0;
+    if direct { fit_push(f, &f.values, result); }
+    for (var i: u32 = 0; i < stage.output_count && !direct; i++) {
+        for (var lane: u32 = 0 .. convert(u32, stage.outputs[i].lanes)) {
+            var word = fit_load_word(f, &output, fit_u32(f, stage.outputs[i].offset / WordBytes + lane));
+            fit_push(f, &f.values, fit_cast(f, word, stage.outputs[i].class));
+        }
+    }
+    fit_add(f, OpCode.Return, OpClass.None, fit_list_of_values(f), convert(u32, f.values.length), 0);
+    var function: FitFunction = {first_call: first, call_count: 1, ..default};
+    if fit_failed(f) { return; }
+    f.error = body_finish(&f.writer, &function.body);
+    fit_push(f, &f.functions, function);
+    if f.error != WorkBudgetError.None { body_dispose(&function.body); }
+}
+fn fit_is_needed(f: DeviceFit*, word: u32): bool { return (f.used[word / 64] >> convert(u64, word % 64) & 1) != 0; }
+
+// Callees before their callers. No card can run a function that calls itself.
+struct FitVisit { function: u32; call: u32; }
+fn fit_find_order(f: DeviceFit*): void {
+    if fit_failed(f) { return; }
+    var open: work_vector(FitVisit) = default; defer open.dispose();
+    fit_push(f, &open, init(FitVisit) {function: convert(u32, f.functions.length - 1), call: 0});
+    while open.length != 0 && !fit_failed(f) {
+        var visit = &open.data[open.length - 1];
+        var function = &f.functions.data[visit.function];
+        function.state = 1;
+        if visit.call == function.call_count {
+            function.state = 2;
+            fit_push(f, &f.order, visit.function);
+            open.length--;
+            continue;
+        }
+        var call = f.calls.data[function.first_call + visit.call];
+        visit.call++;
+        var state = f.functions.data[call.function].state;
+        if state == 1 { f.problem = "A shader function cannot call itself, directly or through another function"; f.place = function.symbol; f.start = call.start; }
+        if state == 0 { fit_push(f, &open, init(FitVisit) {function: call.function, call: 0}); }
+    }
+}

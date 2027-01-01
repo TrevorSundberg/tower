@@ -5,7 +5,7 @@ import .library.text_builder;
 // checks of the validator change them in many ways.
 
 fn spirv_compute_example(out: TextBuilder*): TextBuilder* {
-    var lines: u8*[107] = {
+    var lines: u8*[108] = {
         "OpCapability Shader  OpCapability ImageQuery  %math = OpExtInstImport \"GLSL.std.450\"  OpMemoryModel Logical GLSL450",
         "OpEntryPoint GLCompute %main \"main\" %global %local %lane %group %groups  OpExecutionMode %main LocalSize 8 8 1",
         "OpDecorate %global BuiltIn GlobalInvocationId  OpDecorate %local BuiltIn LocalInvocationId  OpDecorate %lane BuiltIn LocalInvocationIndex",
@@ -103,10 +103,11 @@ fn spirv_compute_example(out: TextBuilder*): TextBuilder* {
         "OpBranch %test",
         "%test = OpLabel  %goes_on = OpULessThan %bool %turn %4u  OpSelectionMerge %body None  OpBranchConditional %goes_on %body %leave",
         "%leave = OpLabel  OpBranch %after",
-        "%body = OpLabel  OpSelectionMerge %cases_end None  OpSwitch %turn %usual 1 %first 2 %first",
+        "%body = OpLabel  OpSelectionMerge %cases_end None  OpSwitch %turn %usual 1 %first 2 %first 3 %third",
         "%first = OpLabel  OpBranch %cases_end",
         "%usual = OpLabel  OpBranch %cases_end",
-        "%cases_end = OpLabel  %step = OpPhi %float %0f %first %1f %usual  %shared_at = OpAccessChain %a_shared %shared %turn  OpStore %shared_at %turn",
+        "%third = OpLabel  OpSelectionMerge %third_end None  OpBranchConditional %goes_on %early %third_end  %early = OpLabel  OpBranch %cases_end  %third_end = OpLabel  OpBranch %cases_end",
+        "%cases_end = OpLabel  %step = OpPhi %float %0f %first %1f %usual %0f %early %1f %third_end  %shared_at = OpAccessChain %a_shared %shared %turn  OpStore %shared_at %turn",
         "OpBranch %next",
         "%next = OpLabel  %next_turn = OpIAdd %uint %turn %1u  %next_total = OpFAdd %float %total %step  OpBranch %head",
         "%after = OpLabel  OpControlBarrier %2u %2u %order  %shared_again = OpAccessChain %a_shared %shared %rest  %shared_value = OpLoad %uint %shared_again",

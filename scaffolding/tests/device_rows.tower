@@ -1,0 +1,202 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_check;
+import .compiler.operation_types;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.entity_types;
+import .library.testing;
+import .library.text_builder;
+import .library.work_budget;
+import .library.work_budget_types;
+import .backend.device_fit;
+import .backend.device_numbers;
+import .backend.shader_stage;
+import .backend.spirv_reader;
+import .backend.spirv_validator;
+import .backend.spirv_writer;
+import device_model;
+import spirv_model;
+
+// For tests that write functions by hand as rows for a processor. backend/device_fit.tower turns them
+// into rows for a graphics card, which a model of a card runs. backend/spirv_writer.tower makes
+// SPIR-V from the same rows. The validator has to accept it, and a second model has to get the same
+// from it. Both models stop where a card could do anything.
+
+struct Hand {
+    budget: WorkBudget;
+    w: BodyWriter;
+    marks: u64[HandSymbols];         // Their addresses are the symbols.
+    bodies: Body[HandSymbols];
+    stage: ShaderStage;
+    fit: DeviceFit;
+    model: DeviceModel;
+    spirv: ByteBuffer;
+    checker: OpChecker;
+    input: u32[64]; output: u32[256];
+}
+var HandSymbols: usize = 32;
+// The entry is symbol 0. Its parameters have the symbols from 16 on.
+var HandParameters: u32 = 16;
+
+fn hand_symbol(h: Hand*, number: u32): Entity* { return bits(Entity*, &h.marks[number]); }
+fn hand_find(context: void*, symbol: Entity*): Body* {
+    var h = bits(Hand*, context);
+    for (var i: u32 = 0 .. HandParameters) { if hand_symbol(h, i) == symbol && h.bodies[i].ops != null { return &h.bodies[i]; } }
+    return null;
+}
+// A compute shader that takes the words of `input`, to read, and of `output`, to write.
+fn hand_open(h: Hand*): void {
+    work_budget_init(&h.budget, 1, 1 << 24, 1);
+    h.w.budget = &h.budget; h.checker.budget = &h.budget;
+    h.stage = {kind: StageKind.Compute, size: {1, 1, 1}, resource_count: 2, ..default};
+    h.stage.resources[0] = {symbol: hand_symbol(h, HandParameters), kind: StageResourceKind.Storage, stride: 4, ..default};
+    h.stage.resources[1] = {symbol: hand_symbol(h, HandParameters + 1), kind: StageResourceKind.StorageMut, stride: 4, binding: 1, ..default};
+    h.model.memory[0] = {&h.input[0], 64}; h.model.memory[1] = {&h.output[0], 256};
+    h.model.size[0] = 8; h.model.size[1] = 4;
+}
+fn hand_close(h: Hand*): void {
+    device_fit_dispose(&h.fit);
+    bytes_dispose(&h.spirv);
+    foreach (var &body in &h.bodies) { body_dispose(body); }
+    body_writer_dispose(&h.w); operation_checker_dispose(&h.checker);
+    assert(h.budget.used_bytes == 0, "all memory is given back");
+    work_budget_dispose(&h.budget);
+}
+
+// ---- Writing rows ----
+
+fn plain(class: OpClass): u16 { return convert(u16, class); }
+fn row(h: Hand*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 { return body_add(&h.w, {code: code, type: type, a: a, b: b, c: c}, 0); }
+fn run(h: Hand*, code: OpCode, a: u32, b: u32, c: u32): u32 { return row(h, code, 0, a, b, c); }
+fn known(h: Hand*, class: OpClass, number: u64): u32 { return body_constant(&h.w, {bits: number, type: plain(class), ..default}); }
+fn word(h: Hand*, number: u32): u32 { return known(h, OpClass.U32, convert(u64, number)); }
+fn pointer(h: Hand*, scalar: OpClass, size: u32): u16 {
+    var symbol = scalar == OpClass.Struct || scalar == OpClass.Array ? body_symbol(&h.w, hand_symbol(h, 31)) : 0;
+    return body_type(&h.w, {class: OpClass.Pointer, scalar: scalar, pointers: 1, symbol: symbol, bytes: convert(u64, size), alignment: 1, ..default});
+}
+fn record(h: Hand*, size: u32): u32 {
+    return convert(u32, body_type(&h.w, {class: OpClass.Struct, scalar: OpClass.Struct, symbol: body_symbol(&h.w, hand_symbol(h, 31)), bytes: convert(u64, size), alignment: 1, ..default}));
+}
+fn variable(h: Hand*, scalar: OpClass, size: u32, leaves: bool): u32 { return row(h, OpCode.Local, pointer(h, scalar, size), 0, leaves ? 1 : 0, 0); }
+// An element of so many bytes, in an array of `count`. 0 behind a pointer.
+fn element(h: Hand*, at: u32, scalar: OpClass, size: u32, index: u32, count: u32): u32 { return row(h, OpCode.Index, pointer(h, scalar, size), at, index, count); }
+fn field(h: Hand*, at: u32, of: u32, scalar: OpClass, size: u32, offset: u32): u32 { return row(h, OpCode.Field, pointer(h, scalar, size), at, record(h, of) << 16, offset); }
+fn load(h: Hand*, class: OpClass, at: u32): u32 { return row(h, OpCode.Load, plain(class), at, 0, 0); }
+fn store(h: Hand*, at: u32, value: u32): void { run(h, OpCode.Store, at, value, 0); }
+fn call(h: Hand*, function: u32, class: OpClass, values: u32*, count: u32): u32 {
+    var target = body_constant(&h.w, {kind: OpConstantKind.Function, type: plain(OpClass.Function), symbol: body_symbol(&h.w, hand_symbol(h, function)), ..default});
+    return row(h, OpCode.Call, plain(class), target, body_list(&h.w, values, count), count);
+}
+fn give_back(h: Hand*): void { run(h, OpCode.Return, 0, 0, 0); }
+
+// The four results of a texture. The first `kept` of them are needed.
+fn take_color(h: Hand*, color: u32*, kept: u32): void {
+    for (var i: u32 = 0 .. 4) { var part = row(h, OpCode.Result, plain(OpClass.F32), i, 0, 0); if i < kept { color[i] = part; } }
+}
+
+// Starts a function that takes pointers to words, and ends it.
+fn begin(h: Hand*): void { body_begin(&h.w, 64); }
+fn finish(h: Hand*, number: u32): void {
+    h.w.frame_bytes = 131072;
+    body_dispose(&h.bodies[number]);
+    assert(body_finish(&h.w, &h.bodies[number]) == WorkBudgetError.None, "the rows by hand have an end");
+    follows_rules(h, &h.bodies[number]);
+}
+// Everything that docs/tower-instructions.md asks of a function.
+fn follows_rules(h: Hand*, body: Body*): void {
+    var fault = operation_check(&h.checker, body, 8);
+    if fault.rule == null { return; }
+    var text: TextBuilder = default;
+    trap(text.format("{} {}: {}").text(fault.what).value(fault.at).text(fault.rule).c_text(), 0);
+}
+fn takes(h: Hand*, number: u32, type: u16): u32 { return row(h, OpCode.Param, type, number, 0, 0); }
+struct Words { input: u32; output: u32; }
+fn begin_entry(h: Hand*): Words {
+    begin(h);
+    return {input: takes(h, 0, pointer(h, OpClass.U32, 4)), output: takes(h, 1, pointer(h, OpClass.U32, 4))};
+}
+fn give(h: Hand*, entry: Words*, number: u32, value: u32): void { store(h, element(h, entry.output, OpClass.U32, 4, word(h, number), 0), value); }
+fn take(h: Hand*, entry: Words*, number: u32): u32 { return load(h, OpClass.U32, element(h, entry.input, OpClass.U32, 4, word(h, number), 0)); }
+
+// ---- Running them ----
+
+fn fits(h: Hand*): bool {
+    device_fit_dispose(&h.fit);
+    h.fit = {budget: &h.budget, stage: &h.stage, pointer_bytes: 8, find: hand_find, context: bits(void*, h), ..default};
+    return device_fit(&h.fit, hand_symbol(h, 0));
+}
+fn runs(h: Hand*, arguments: u64*, count: u32): void {
+    if !fits(h) { trap(h.fit.problem ?? "no memory", 0); }
+    assert_fitted(h);
+    var before = h.output;
+    hand_reset(h);
+    var last = h.fit.order.data[h.fit.order.length - 1];
+    model_call(&h.model, last, arguments, count);
+    if h.model.fault != null { trap(h.model.fault, 0); }
+    var first = h.model; var written = h.output;
+    h.output = before;
+    hand_reset(h);
+    runs_as_spirv(h, arguments);
+    var second = &h.model;
+    assert(first.discarded == second.discarded && first.barriers == second.barriers && first.texels == second.texels, "SPIR-V does the same");
+    for (var i: usize = 0 .. countof(first.texel)) { assert(first.texels == 0 || first.texel[i] == second.texel[i], "SPIR-V writes the same texel"); }
+    for (var i: u32 = 0 .. convert(u32, countof(written))) { gives(h, i, written[i]); }
+}
+fn hand_reset(h: Hand*): void {
+    h.model.fit = &h.fit; h.model.steps = 100000; h.model.fault = null; h.model.discarded = false; h.model.texels = 0; h.model.barriers = 0;
+}
+// Writes the module, lets the validator read it, and runs it. Its outputs have to be those of the rows.
+fn runs_as_spirv(h: Hand*, arguments: u64*): void {
+    h.spirv.length = 0;
+    var at: usize = 0;
+    var fault = spirv_write(&h.fit, &h.spirv) ?? spirv_validate(&h.spirv, &at);
+    if fault != null { trap(fault, 0); }
+    var outputs = h.model.results; var count = h.model.result_count;
+    var s: SpirvModel = {m: &h.model, inputs: arguments, ..default};
+    spirv_run(&s, h.spirv.data, h.spirv.length);
+    if h.model.fault != null { trap(h.model.fault, 0); }
+    if h.model.discarded { return; }
+    assert(count == s.result_count, "SPIR-V has as many outputs");
+    for (var i: u32 = 0 .. count) { assert(convert(u64, s.results[i]) == outputs[i], "SPIR-V has the same outputs"); }
+}
+// Tries something with more and more memory, until there is enough. Whatever happens, it has to give
+// everything back. Returns how often there was too little.
+fn runs_short(h: Hand*, attempt: function(bool, Hand*, WorkBudget*)): u32 {
+    var failures: u32 = 0;
+    for (var bytes: usize = 0; bytes < 1 << 24; bytes += bytes / 16 + 64) {
+        var budget: WorkBudget = default;
+        assert(work_budget_init(&budget, 1, bytes, 1));
+        var enough = attempt(h, &budget);
+        assert(budget.used_bytes == 0 && work_budget_dispose(&budget), "everything is given back");
+        if enough { return failures; }
+        failures++;
+    }
+    trap("enough memory is enough", 0);
+}
+// What is left behind the step has only the rows that docs/shader-rows.md names.
+fn assert_fitted(h: Hand*): void {
+    assert(h.fit.order.length == h.fit.functions.length, "every function is needed");
+    var done: u32[64]; var position: u32 = 1;
+    for (var i: usize = 0 .. 64) { done[i] = 0; }
+    foreach (var number in &h.fit.order) {
+        var body = &h.fit.functions.data[number].body;
+        follows_rules(h, body);
+        for (var i: u32 = 1 .. body.op_count) {
+            var op = &body.ops[i]; var class = operation_class(body.types, op.type);
+            assert(!device_class_is_wrong(class), "only bool, i32, u32, f32 and addresses");
+            assert(op.code != OpCode.Field && op.code != OpCode.Back && op.code != OpCode.Copy && op.code != OpCode.Fill, "an address is an index of a word");
+            if class == OpClass.Pointer { assert(op.code == OpCode.Index && op.c == 0 || op.code == OpCode.Local || op.code == OpCode.Param, "where an address comes from"); }
+            if op.code == OpCode.Switch { assert(model_class(body, op.a) != OpClass.Bool, "a switch looks at a number"); }
+            if op.code == OpCode.Call { assert(done[convert(u32, body.constants[op.a & ~OpConstantBit].bits)] != 0, "callees stand before their callers"); }
+        }
+        done[number] = position++;
+    }
+}
+fn gives(h: Hand*, number: u32, wanted: u32): void {
+    if h.output[number] == wanted { return; }
+    var text: TextBuilder = default;
+    var at: usize = 0;
+    spirv_disassemble(&h.spirv, text.format("output {} is {}, not {}\n").value(number).value(h.output[number]).value(wanted), &at);
+    trap(text.c_text(), 0);
+}

@@ -3,8 +3,9 @@ import build;
 import steps;
 
 // SPIR-V, the form in which Vulkan takes shaders. backend/spirv_table.tower has its names and
-// numbers, spirv_assembler.tower makes a module from its text, spirv_reader.tower reads one, and
-// spirv_validator.tower looks for faults in one.
+// numbers, spirv_assembler.tower makes a module from its text, spirv_reader.tower reads one,
+// spirv_validator.tower looks for faults in one, and spirv_writer.tower makes one from Tower's
+// instructions. docs/shader-rows.md describes the last one.
 
 fn area_spirv(check: Check*): void {
     // For another version change its name in downloads.tower and in the assembler's comments. Then
@@ -18,6 +19,7 @@ fn area_spirv(check: Check*): void {
     native_tests(check, "spirv/assembler", "backend/spirv_assembler_test.tower", 3, "");
     native_tests(check, "spirv/reader", "backend/spirv_reader_test.tower", 2, "");
     native_tests(check, "spirv/validator", "backend/spirv_validator_test.tower", 9, "");
+    native_tests(check, "spirv/writer", "backend/spirv_writer_test.tower", 8, "core/utf8");
     tool(check, "spirv/every_name", "tests/spirv_every_name.tower");
     step(check, {name: "spirv/every name", makes: "spirv/every_name.spvasm spirv/every_name.spv", shows: "7afd880fe4f2f52a5c5f48366ad439a77c0a374d4a83d52dd154fe8956d49dff",
         run: "{build}/spirv/every_name{exe} {build}/spirv/every_name.spvasm {build}/spirv/every_name.spv", ..default});
@@ -54,9 +56,9 @@ fn spirv_referees(check: Check*): void {
 
     set(check, "triple", "{own-triple}");
     unit(check, "compare/spirv/changes", "tests/spirv_changes.tower");
-    program(check, "compare/spirv/changes", check.system == CheckSystem.Windows ? "compare/spirv/changes core/runtime file:{{spirv}/bin/SPIRV-Tools.dll"
-        : check.system == CheckSystem.Linux ? "compare/spirv/changes core/runtime file:{{spirv}/lib/libSPIRV-Tools.so"
-        : "compare/spirv/changes core/runtime file:{{spirv}/lib/libSPIRV-Tools.dylib");
+    program(check, "compare/spirv/changes", check.system == CheckSystem.Windows ? "compare/spirv/changes core/memory file:{{spirv}/bin/SPIRV-Tools.dll"
+        : check.system == CheckSystem.Linux ? "compare/spirv/changes core/memory file:{{spirv}/lib/libSPIRV-Tools.so"
+        : "compare/spirv/changes core/memory file:{{spirv}/lib/libSPIRV-Tools.dylib");
     // Start it by hand with other numbers behind the 10000 to see other changes.
     step(check, {name: "compare/spirv/changed shaders", run: "{build}/compare/spirv/changes{exe} 10000 1", shows: "shaders are right for both validators",
         with: check.system == CheckSystem.Windows ? "PATH={spirv}/bin" : check.system == CheckSystem.Linux ? "LD_LIBRARY_PATH={spirv}/lib" : "DYLD_LIBRARY_PATH={spirv}/lib", ..default});

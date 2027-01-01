@@ -1,0 +1,319 @@
+import tower;
+import device_model;
+import .backend.device_numbers;
+import .backend.shader_stage;
+import .backend.spirv_module;
+import .backend.spirv_rules;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.text_map;
+import .library.vector;
+
+// Runs a SPIR-V module for one invocation, with the memory of a DeviceModel. What an instruction on
+// numbers means stands in the first column of spirv_rules.tower, and device_value computes it. This
+// model knows only what backend/spirv_writer.tower writes. It stops with a text at everything else,
+// and wherever a graphics card could do anything.
+
+struct SpirvModel {
+    m: DeviceModel*;              // the memory of the resources, and what has happened
+    inputs: u64*;                 // The values of fit.inputs
+    words: u32*; count: usize;    // of the module
+    table: SpirvTable;
+    rules: vector(SpirvRuleRow); functions: vector(SpirvRuleRow);
+    steps: u8[SpirvOpcodes];      // by opcode: a SpirvStep
+    meanings: SpirvMeaning[SpirvOpcodes]; function_meanings: SpirvMeaning[SpirvOpcodes];
+    ids: vector(SpirvValue);
+    memory: vector(u32);          // for all variables that are no buffers
+    fault: u8*;
+    results: u32[StagePortLimit * 4]; result_count: u32;
+}
+var SpirvOpcodes: u32 = 1024;
+struct SpirvMeaning { code: OpCode; from: OpClass; to: OpClass; }
+// An id: where its instruction stands, its decorations and its value. An address is a memory, 0 for
+// that above or a resource counted from 1, and a word in it.
+struct SpirvValue {
+    at: usize;
+    group: u32; binding: u32; location: u32; built_in: u32;    // plus 1, or 0 without one
+    lanes: u32[4];
+}
+enum SpirvStep: u8 {
+    None, Variable, Label, Phi, Skip, Branch, Choice, Switch, Return, Give, Kill, Load, Store, Chain, Length, Construct, Extract, Call, Function, Barrier,
+    Join, Sample, Level, Fetch, Write, Size, LevelSize
+}
+
+fn spirv_run(s: SpirvModel*, words: u8*, bytes: usize): void {
+    defer { vector_dispose(&s.table.rows); s.table.places.dispose(); vector_dispose(&s.rules); vector_dispose(&s.functions); vector_dispose(&s.ids); vector_dispose(&s.memory); }
+    s.words = bits(u32*, words); s.count = bytes / sizeof(u32);
+    spirv_table_read(&s.table); spirv_rule_rows(&s.rules); spirv_function_rows(&s.functions);
+    var names: u8*[27] = {"", "OpVariable", "OpLabel", "OpPhi", "OpSelectionMerge", "OpBranch", "OpBranchConditional", "OpSwitch", "OpReturn", "OpReturnValue", "OpKill", "OpLoad", "OpStore",
+        "OpAccessChain", "OpArrayLength", "OpCompositeConstruct", "OpCompositeExtract", "OpFunctionCall", "OpExtInst", "OpControlBarrier", "OpSampledImage", "OpImageSampleImplicitLod",
+        "OpImageSampleExplicitLod", "OpImageFetch", "OpImageWrite", "OpImageQuerySize", "OpImageQuerySizeLod"};
+    for (var i: usize = 1 .. countof(names)) { s.steps[spirv_opcode(s, names[i])] = convert(u8, i); }
+    s.steps[spirv_opcode(s, "OpLoopMerge")] = convert(u8, SpirvStep.Skip);
+    foreach (var &rule in &s.rules) { if rule.operation != null { s.meanings[spirv_opcode(s, rule.name)] = spirv_meaning(s, rule); } }
+    foreach (var &rule in &s.functions) { if rule.operation != null { s.function_meanings[spirv_named(s, "GLSL.std.450", rule.name)] = spirv_meaning(s, rule); } }
+    for (var i: u32 = 0 .. s.words[SpirvBoundWord]) { vector_push(&s.ids, default); }
+    var main = spirv_look(s);
+    if s.fault == null { spirv_call(s, main, null); }
+    if s.fault != null { model_fault(s.m, s.fault); }
+}
+fn spirv_wrong(s: SpirvModel*, text: u8*): u32 { if s.fault == null { s.fault = text; } return 0; }
+fn spirv_opcode(s: SpirvModel*, name: u8*): u32 {
+    var row: u32 = 0;
+    s.table.places.get(name, text_length(name), &row);
+    return s.table.rows.data[row].value;
+}
+fn spirv_named(s: SpirvModel*, group: u8*, name: u8*): u32 {
+    var row: u32 = 0;
+    s.table.places.get(group, text_length(group), &row);
+    var names = &s.table.rows.data[row];
+    for (var i: u32 = 1; i <= names.value; i++) { if span_equal(names[i].name, name) { return names[i].value; } }
+    return spirv_wrong(s, "SPIR-V has no such name");
+}
+// The instruction itself says which kind of number it takes, and not its operands.
+fn spirv_meaning(s: SpirvModel*, rule: SpirvRuleRow*): SpirvMeaning {
+    var words = span_split(rule.types, " ");
+    var classes: OpClass[2] = {OpClass.None, OpClass.None}; var count: u32 = 0;
+    foreach (var &word in &words) { if count < 2 { classes[count] = span_equal(*word, "=") ? classes[0] : spirv_word_class(*word); } count++; }
+    for (var code: u32 = 0 .. OpCodeCount) {
+        // If an instruction does several operations, they mean the same.
+        var name = operation_facts(convert(OpCode, code)).name;
+        if name != null && span_starts_with(rule.operation, name) && (rule.operation[text_length(name)] == 0 || rule.operation[text_length(name)] == 32) { return {code: convert(OpCode, code), to: classes[0], from: classes[1]}; }
+    }
+    spirv_wrong(s, "The table names an operation that Tower does not have");
+    return default;
+}
+fn spirv_word_class(word: ByteSpan): OpClass {
+    if span_starts_with(word, "float") { return OpClass.F32; }
+    if span_starts_with(word, "sint") { return OpClass.I32; }
+    return span_starts_with(word, "bool") ? OpClass.Bool : OpClass.U32;
+}
+
+// ---- The module ----
+
+fn spirv_operand_of(s: SpirvModel*, id: u32, number: usize): u32 { return s.words[s.ids.data[id].at + number]; }
+fn spirv_is(s: SpirvModel*, id: u32, name: u8*): bool { return (spirv_operand_of(s, id, 0) & 65535) == spirv_opcode(s, name); }
+// Finds all ids and gives the variables of the module their memory. Returns the function `main`.
+fn spirv_look(s: SpirvModel*): u32 {
+    var main: u32 = 0;
+    var inside = false;
+    for (var at = SpirvHeaderWords; at < s.count; at += convert(usize, s.words[at] >> 16)) {
+        var opcode = s.words[at] & 65535;
+        var row = spirv_instruction_row(&s.table, opcode);
+        var typed = span_starts_with(row.operands, "IdResultType IdResult");
+        if typed || span_starts_with(row.operands, "IdResult") { s.ids.data[s.words[at + (typed ? 2 : 1)]].at = at; }
+        if opcode == spirv_opcode(s, "OpEntryPoint") { main = s.words[at + 2]; }
+        if opcode == spirv_opcode(s, "OpDecorate") {
+            var id = &s.ids.data[s.words[at + 1]]; var name = s.words[at + 2];
+            if name == spirv_named(s, "Decoration", "DescriptorSet") { id.group = s.words[at + 3] + 1; }
+            if name == spirv_named(s, "Decoration", "Binding") { id.binding = s.words[at + 3] + 1; }
+            if name == spirv_named(s, "Decoration", "Location") { id.location = s.words[at + 3] + 1; }
+            if name == spirv_named(s, "Decoration", "BuiltIn") { id.built_in = s.words[at + 3] + 1; }
+        }
+        if opcode == spirv_opcode(s, "OpConstant") || opcode == spirv_opcode(s, "OpConstantTrue") || opcode == spirv_opcode(s, "OpConstantFalse") {
+            s.ids.data[s.words[at + 2]].lanes[0] = opcode == spirv_opcode(s, "OpConstant") ? s.words[at + 3] : opcode == spirv_opcode(s, "OpConstantTrue") ? 1 : 0;
+        }
+        if opcode == spirv_opcode(s, "OpFunction") { inside = true; }
+        if !inside && opcode == spirv_opcode(s, "OpVariable") { spirv_place(s, s.words[at + 2]); }
+    }
+    return main;
+}
+// Gives a variable its memory: that of a resource, or new one.
+fn spirv_place(s: SpirvModel*, id: u32): void {
+    var value = &s.ids.data[id];
+    var stage = s.m.fit.stage;
+    value.lanes[0] = 0;
+    if value.group != 0 {
+        for (var i: u32 = 0 .. stage.resource_count) {
+            var resource = &stage.resources[i];
+            if resource.kind != StageResourceKind.Workgroup && resource.group + 1 == value.group && resource.binding + 1 == value.binding { value.lanes[0] = i + 1; }
+        }
+        if value.lanes[0] == 0 { spirv_wrong(s, "No resource has this binding"); }
+        return;
+    }
+    value.lanes[1] = convert(u32, s.memory.length);
+    var type = spirv_operand_of(s, spirv_operand_of(s, id, 1), 3);
+    for (var i: u32 = 0 .. spirv_size(s, type)) { vector_push(&s.memory, ModelUnset); }
+    if spirv_operand_of(s, id, 3) != spirv_named(s, "StorageClass", "Input") { return; }
+    var port = spirv_port(s, value, &stage.inputs[0], stage.input_count, true);
+    for (var i: u32 = 0 .. s.m.fit.input_count) {
+        if s.m.fit.inputs[i] / 4 == port { s.memory.data[value.lanes[1] + s.m.fit.inputs[i] % 4] = convert(u32, s.inputs[i]); }
+    }
+}
+fn spirv_port(s: SpirvModel*, value: SpirvValue*, ports: StagePort*, count: u32, input: bool): u32 {
+    var names: u8*[9] = {"", input ? "FragCoord" : "Position", "VertexIndex", "InstanceIndex", "GlobalInvocationId", "LocalInvocationId", "WorkgroupId", "NumWorkgroups", "LocalInvocationIndex"};
+    for (var i: u32 = 0 .. count) {
+        var here = ports[i].kind == StagePortKind.Location;
+        if here ? value.location == ports[i].location + 1 : value.built_in == spirv_named(s, "BuiltIn", names[convert(u32, ports[i].kind)]) + 1 { return i; }
+    }
+    return spirv_wrong(s, "The stage has no such input or output");
+}
+// How many words a type has.
+fn spirv_size(s: SpirvModel*, type: u32): u32 {
+    if spirv_is(s, type, "OpTypeVector") { return spirv_operand_of(s, type, 3); }
+    if spirv_is(s, type, "OpTypeArray") { return spirv_size(s, spirv_operand_of(s, type, 2)) * s.ids.data[spirv_operand_of(s, type, 3)].lanes[0]; }
+    return spirv_is(s, type, "OpTypeStruct") ? spirv_size(s, spirv_operand_of(s, type, 2)) : 1;
+}
+
+// ---- Running ----
+
+// Runs a function whose parameters are the values of the ids in `arguments`. Returns where its last
+// instruction stands.
+fn spirv_call(s: SpirvModel*, function: u32, arguments: u32*): usize {
+    var at = s.ids.data[function].at;
+    var stack = s.memory.length;
+    var block: u32 = 0; var before: u32 = 0;
+    loop {
+        at += convert(usize, s.words[at] >> 16);
+        if (s.words[at] & 65535) != spirv_opcode(s, "OpFunctionParameter") { break; }
+        s.ids.data[s.words[at + 2]].lanes = s.ids.data[*arguments].lanes;
+        arguments = arguments + 1;
+    }
+    while s.fault == null && s.m.fault == null && !s.m.discarded {
+        if s.m.steps == 0 { spirv_wrong(s, "The shader does not end"); break; }
+        s.m.steps--;
+        var words = &s.words[at];
+        var step = convert(SpirvStep, s.steps[words[0] & 65535]);
+        var next = at + convert(usize, words[0] >> 16);
+        var to: u32 = 0;
+        match step {
+            SpirvStep.Label => { before = block; block = words[1]; next = spirv_phis(s, next, before); }
+            SpirvStep.Skip => {}
+            SpirvStep.Branch => { to = words[1]; }
+            SpirvStep.Choice => { to = spirv_lane(s, words[1]) != 0 ? words[2] : words[3]; }
+            SpirvStep.Switch => {
+                to = words[2];
+                for (var i: u32 = 3; i < words[0] >> 16; i += 2) { if words[i] == spirv_lane(s, words[1]) { to = words[i + 1]; } }
+            }
+            SpirvStep.Return => { if arguments == null { spirv_finish(s); }   // the stage itself
+                s.memory.length = stack; return at; }
+            SpirvStep.Give => { s.memory.length = stack; return at; }
+            SpirvStep.Kill => { s.m.discarded = true; }
+            SpirvStep.Call => {
+                var end = spirv_call(s, words[3], &words[4]);
+                if convert(SpirvStep, s.steps[s.words[end] & 65535]) == SpirvStep.Give { s.ids.data[words[2]].lanes = s.ids.data[s.words[end + 1]].lanes; }
+            }
+            _ => { spirv_instruction(s, step, words); }
+        }
+        at = to != 0 ? s.ids.data[to].at : next;
+    }
+    s.memory.length = stack;
+    return at;
+}
+fn spirv_lane(s: SpirvModel*, id: u32): u32 { return s.ids.data[id].lanes[0]; }
+// All phis of a block take their values at the same time.
+fn spirv_phis(s: SpirvModel*, at: usize, before: u32): usize {
+    var values: u32[64]; var count: u32 = 0;
+    for (var pass: u32 = 0 .. 2) {
+        var here = at; count = 0;
+        while convert(SpirvStep, s.steps[s.words[here] & 65535]) == SpirvStep.Phi {
+            var words = &s.words[here]; var found = false;
+            for (var i: u32 = 3; i < words[0] >> 16 && pass == 0; i += 2) { if words[i + 1] == before { values[count] = spirv_lane(s, words[i]); found = true; } }
+            if pass == 0 && !found { spirv_wrong(s, "A phi does not know the block before"); }
+            if pass == 1 { s.ids.data[words[2]].lanes[0] = values[count]; }
+            count++;
+            here += convert(usize, words[0] >> 16);
+        }
+        if pass == 1 { return here; }
+    }
+    return at;
+}
+// The outputs of the stage, in the order of its ports.
+fn spirv_finish(s: SpirvModel*): void {
+    var stage = s.m.fit.stage;
+    for (var port: u32 = 0 .. stage.output_count) {
+        for (var i: u32 = 0 .. convert(u32, s.ids.length)) {
+            var value = &s.ids.data[i];
+            if value.at == 0 || !spirv_is(s, i, "OpVariable") || spirv_operand_of(s, i, 3) != spirv_named(s, "StorageClass", "Output") || spirv_port(s, value, &stage.outputs[0], stage.output_count, false) != port { continue; }
+            for (var lane: u32 = 0 .. convert(u32, stage.outputs[port].lanes)) { s.results[s.result_count++] = s.memory.data[value.lanes[1] + lane]; }
+        }
+    }
+}
+
+// An address of `count` words. The caller reads or writes them one by one.
+fn spirv_memory(s: SpirvModel*, address: u32*, count: u32): u32* {
+    var none = &s.ids.data[0].lanes[0];
+    if address[0] == 0 {
+        if convert(usize, address[1] + count) > s.memory.length { spirv_wrong(s, "An address outside of all variables"); return none; }
+        return &s.memory.data[address[1]];
+    }
+    var resource = &s.m.memory[address[0] - 1];
+    if address[1] + count > resource.count { spirv_wrong(s, "An address outside of a buffer"); return none; }
+    return &resource.words[address[1]];
+}
+fn spirv_instruction(s: SpirvModel*, step: SpirvStep, words: u32*): void {
+    var m = s.m;
+    // Only a few have no result, and they don't look at this.
+    var result = step == SpirvStep.Store || step == SpirvStep.Barrier || step == SpirvStep.Write ? null : &s.ids.data[words[2]].lanes[0];
+    match step {
+        SpirvStep.Variable => { spirv_place(s, words[2]); }
+        SpirvStep.Load => {
+            var address = s.ids.data[words[3]].lanes;
+            // The value of a texture or sampler is its number.
+            if spirv_is(s, words[1], "OpTypeImage") || spirv_is(s, words[1], "OpTypeSampler") { result[0] = address[0]; return; }
+            var count = spirv_size(s, words[1]);
+            var from = spirv_memory(s, &address[0], count);
+            for (var i: u32 = 0; i < count && s.fault == null; i++) { result[i] = from[i]; }
+            if spirv_is(s, words[1], "OpTypeBool") && result[0] > 1 { spirv_wrong(s, "A bool that was never written"); }
+        }
+        SpirvStep.Store => {
+            var type = spirv_operand_of(s, words[2], 1);
+            var count = spirv_size(s, type);
+            var to = spirv_memory(s, &s.ids.data[words[1]].lanes[0], count);
+            for (var i: u32 = 0; i < count && s.fault == null; i++) { to[i] = s.ids.data[words[2]].lanes[i]; }
+        }
+        SpirvStep.Chain => { spirv_chain(s, words, result); }
+        SpirvStep.Length => {
+            var resource = &m.memory[spirv_lane(s, words[3]) - 1];
+            var array = spirv_operand_of(s, spirv_operand_of(s, spirv_operand_of(s, spirv_operand_of(s, words[3], 1), 3), 2), 2);
+            result[0] = resource.count / spirv_size(s, array);
+        }
+        SpirvStep.Construct => { for (var i: u32 = 3 .. words[0] >> 16) { result[i - 3] = spirv_lane(s, words[i]); } }
+        SpirvStep.Extract => { result[0] = s.ids.data[words[3]].lanes[words[4]]; }
+        SpirvStep.Function => { spirv_compute(s, s.function_meanings[words[4]], &words[5], (words[0] >> 16) - 5, result); }
+        SpirvStep.Barrier => { m.barriers++; }
+        SpirvStep.Join => { result[0] = spirv_lane(s, words[3]); result[1] = spirv_lane(s, words[4]); }
+        SpirvStep.Sample => { spirv_sample(s, words, 0, result); }
+        SpirvStep.Level => { spirv_sample(s, words, spirv_lane(s, words[6]), result); }
+        SpirvStep.Fetch => {
+            var at = &s.ids.data[words[4]].lanes[0]; var level = spirv_lane(s, words[6]);
+            if at[0] >= m.size[0] >> level || at[1] >= m.size[1] >> level { spirv_wrong(s, "A texel outside of its texture"); }
+            model_color(at[0], at[1], result);
+        }
+        SpirvStep.Write => {
+            var at = &s.ids.data[words[2]].lanes[0]; var color = &s.ids.data[words[3]].lanes[0];
+            if at[0] >= m.size[0] || at[1] >= m.size[1] { spirv_wrong(s, "A texel outside of its image"); }
+            for (var i: u32 = 0 .. 2) { m.texel[i] = at[i]; }
+            for (var i: u32 = 0 .. 4) { m.texel[i + 2] = color[i]; }
+            m.texels++;
+        }
+        SpirvStep.Size => { result[0] = m.size[0]; result[1] = m.size[1]; }
+        SpirvStep.LevelSize => { for (var i: u32 = 0 .. 2) { result[i] = m.size[i] >> spirv_lane(s, words[4]); } }
+        _ => { spirv_compute(s, s.meanings[words[0] & 65535], &words[3], (words[0] >> 16) - 3, result); }
+    }
+}
+fn spirv_chain(s: SpirvModel*, words: u32*, result: u32*): void {
+    var type = spirv_operand_of(s, spirv_operand_of(s, words[3], 1), 3);
+    var address = s.ids.data[words[3]].lanes;
+    for (var i: u32 = 4 .. words[0] >> 16) {
+        var index = spirv_lane(s, words[i]);
+        var limit: u32 = 4294967295;
+        if spirv_is(s, type, "OpTypeStruct") { limit = 1; }
+        if spirv_is(s, type, "OpTypeVector") { limit = spirv_operand_of(s, type, 3); }
+        if spirv_is(s, type, "OpTypeArray") { limit = s.ids.data[spirv_operand_of(s, type, 3)].lanes[0]; }
+        if index >= limit { spirv_wrong(s, "An index outside of its array"); return; }
+        type = spirv_operand_of(s, type, 2);
+        address[1] += index * spirv_size(s, type);
+    }
+    result[0] = address[0]; result[1] = address[1];
+}
+fn spirv_compute(s: SpirvModel*, meaning: SpirvMeaning, operands: u32*, count: u32, result: u32*): void {
+    if meaning.code == OpCode.None { spirv_wrong(s, "The model does not know this instruction"); return; }
+    var fault: u8* = null;
+    result[0] = device_value(meaning.code, meaning.from, meaning.to, spirv_lane(s, operands[0]), count > 1 ? spirv_lane(s, operands[1]) : 0, count > 2 ? spirv_lane(s, operands[2]) : 0, &fault);
+    if fault != null { spirv_wrong(s, fault); }
+}
+fn spirv_sample(s: SpirvModel*, words: u32*, level: u32, result: u32*): void {
+    var at = &s.ids.data[words[4]].lanes[0];
+    model_sample(s.ids.data[words[3]].lanes[0], s.ids.data[words[3]].lanes[1], at[0], at[1], level, result);
+}

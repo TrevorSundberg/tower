@@ -1,0 +1,47 @@
+import tower;
+import .compiler.operation_types;
+import .library.entity_types;
+
+// What the attributes of a shader entry say: when it runs, which numbers come in and go out, and
+// which memory and textures it names.
+enum StageKind: u8 { None, Vertex, Fragment, Compute }
+
+// A field of the record that comes in or goes out: one to four numbers of 32 bits.
+enum StagePortKind: u8 { Location, Position, Vertex, Instance, Global, Local, Group, Groups, LocalIndex }
+struct StagePort {
+    kind: StagePortKind;
+    class: OpClass;     // F32, I32 or U32.
+    lanes: u8;
+    flat: bool;         // The pixels of a triangle all get the number of its first corner.
+    location: u32;
+    offset: u32;        // Of the field in its record, in bytes.
+}
+
+enum StageResourceKind: u8 { None, Uniform, Storage, StorageMut, Texture, Sampler, Image, Workgroup }
+struct StageResource {
+    symbol: Entity*;    // The parameter of the entry. The rows name the resource by it.
+    kind: StageResourceKind;
+    quads: bool;        // It consists of four words each. Every element starts with such four.
+    group: u32; binding: u32;
+    detail: u32;        // The format of an image, or how many elements workgroup memory has.
+    stride: u32;        // The size of an element, or of the whole uniform record.
+}
+
+// One more than the sixteen locations, for the position.
+var StagePortLimit: usize = 17;
+var StageResourceLimit: usize = 16;
+struct ShaderStage {
+    kind: StageKind;
+    size: u32[3];           // Of a workgroup.
+    input_bytes: u32;       // The size of the record that the entry takes first. 0 if it takes none.
+    output_bytes: u32;      // The size of the record that it returns. 0 if it returns a number or nothing.
+    input_count: u32; output_count: u32; resource_count: u32;
+    inputs: StagePort[StagePortLimit];
+    outputs: StagePort[StagePortLimit];
+    resources: StageResource[StageResourceLimit];
+}
+
+// Textures, samplers and images have no memory that a program could reach.
+fn stage_is_handle(kind: StageResourceKind): bool {
+    return kind == StageResourceKind.Texture || kind == StageResourceKind.Sampler || kind == StageResourceKind.Image;
+}
