@@ -1,0 +1,354 @@
+import tower;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+import operation_body;
+import operation_types;
+
+// Tells whether a finished function follows the rules of docs/tower-instructions.md, in one walk
+// over its rows. It knows nothing of the writer, so that a mistake in there shows here. The tests
+// call it for every function and after every pass.
+
+// The first rule that is broken, and where: `what` is "row" or the name of another column, and
+// `at` the number in there. Without a mistake, rule is null.
+struct OpFault { what: u8*; at: u32; rule: u8*; }
+
+// Keeps its memory from one function to the next.
+struct OpChecker {
+    budget: WorkBudget*;      // Set before the first function. It outlives the checker.
+    error: WorkBudgetError;   // Not enough memory for the check. Then its answer says nothing.
+    body: Body*;
+    pointer_bytes: u32;
+    row: u32;
+    fault: OpFault;
+    left: bool;               // Nothing can reach the next row.
+    returns: u32;             // The first return. All others hand over the same kinds of values.
+    values: work_vector(OpLife);   // For each row, whether later ones can use its value.
+    live: work_vector(u32);        // The rows whose values end with something that is open.
+    open: work_vector(OpOpen);
+    cases: work_vector(u32);       // For each constant, the last switch with a case for it.
+    facts: OpFacts[OpCodeCount];
+}
+enum OpLife: u8 { None, Live, Ended }
+// Something that has begun: its first row, its latest else or case, how many values were live
+// before it, and whether any way leads to its end.
+struct OpOpen { first: u32; part: u32; live: usize; reached: bool; }
+
+fn operation_checker_dispose(c: OpChecker*): void {
+    c.values.dispose(); c.live.dispose(); c.open.dispose(); c.cases.dispose();
+}
+
+fn operation_check(c: OpChecker*, body: Body*, pointer_bytes: u32): OpFault {
+    c.body = body; c.pointer_bytes = pointer_bytes;
+    c.row = 0; c.fault = default; c.left = false; c.returns = 0;
+    c.live.length = 0; c.open.length = 0;
+    if c.facts[0].name == null { for (var i: u32 = 0 .. OpCodeCount) { c.facts[i] = operation_facts(convert(OpCode, i)); } }
+    c.error = op_empty(&c.values, c.budget, body.op_count);
+    if c.error == WorkBudgetError.None { c.error = op_empty(&c.cases, c.budget, body.constant_count); }
+    if c.error != WorkBudgetError.None { return c.fault; }
+    op_check_columns(c);
+    if c.fault.rule == null { op_check_parameters(c, body.parameter_count, true); }
+    while c.fault.rule == null && c.error == WorkBudgetError.None && c.row + 1 < body.op_count {
+        c.row++;
+        op_check_row(c);
+    }
+    if c.fault.rule == null && c.open.length != 0 { c.row = c.open.data[c.open.length - 1].first; op_broken(c, "It has no end"); }
+    if !c.left { op_broken(c, "The last row has to leave the function"); }
+    return c.fault;
+}
+
+fn op_empty(T: type, column: work_vector(T)*, budget: WorkBudget*, count: usize): WorkBudgetError {
+    var error = column.reserve_result(budget, count);
+    if error != WorkBudgetError.None { return error; }
+    column.length = count;
+    if count != 0 { fill(column.data, 0, count * sizeof(T)); }
+    return error;
+}
+
+fn op_broken(c: OpChecker*, rule: u8*): void { op_broken_at(c, "row", c.row, rule); }
+fn op_broken_at(c: OpChecker*, what: u8*, at: u32, rule: u8*): void {
+    if c.fault.rule == null { c.fault = {what: what, at: at, rule: rule}; }
+}
+
+// All that needs no order: numbers that have to exist, and what fits together in one entry.
+fn op_check_columns(c: OpChecker*): void {
+    var body = c.body;
+    if body.op_count == 0 || body.access_count == 0 || body.source_count == 0 || body.symbol_count == 0 || body.ops[0].code != OpCode.None {
+        op_broken_at(c, "row", 0, "The entries with the number 0 are missing"); return;
+    }
+    for (var i: u32 = 0 .. body.type_count) {
+        var type = &body.types[i];
+        var pointer = type.class == OpClass.Pointer;
+        if type.class == OpClass.None || convert(u32, type.class) >= OpClassCount || convert(u32, type.scalar) >= OpClassCount || pointer != (type.pointers != 0)
+            || !pointer && type.scalar != type.class { op_broken_at(c, "type", i + OpTypeFirst, "The class does not fit the rest"); }
+        if type.symbol >= body.symbol_count { op_broken_at(c, "type", i + OpTypeFirst, "The symbol does not exist"); }
+        if (type.alignment & (type.alignment - 1)) != 0 || type.zero != 0 { op_broken_at(c, "type", i + OpTypeFirst, "The alignment is not a power of two"); }
+    }
+    for (var i: u32 = 0 .. body.constant_count) { op_check_constant(c, i, &body.constants[i]); }
+    for (var i: u32 = 0 .. body.source_count) {
+        var source = &body.sources[i];
+        if source.function >= body.symbol_count { op_broken_at(c, "source", i, "The symbol does not exist"); }
+        if source.call != 0 && source.call >= i { op_broken_at(c, "source", i, "The call has to be an earlier entry"); }
+    }
+    for (var i: u32 = 0 .. body.op_count) {
+        if body.origins[i] >= body.source_count { op_broken_at(c, "row", i, "Its place in the source does not exist"); }
+    }
+    if body.text_count != 0 && body.text[body.text_count - 1] != 0 { op_broken_at(c, "text", body.text_count - 1, "A name has no end"); }
+    for (var i: u32 = 0 .. body.name_count) {
+        if body.names[i].row == 0 || body.names[i].row >= body.op_count || body.names[i].text >= body.text_count { op_broken_at(c, "name", i, "The row or the text does not exist"); }
+    }
+}
+fn op_check_constant(c: OpChecker*, number: u32, constant: OpConstant*): void {
+    var body = c.body;
+    var fits = false;
+    if op_type_exists(body, constant.type) {
+        var class = operation_class(body.types, constant.type);
+        var kind = constant.kind;
+        if kind == OpConstantKind.Number {
+            var bytes = operation_bytes(class, c.pointer_bytes);
+            fits = bytes != 0 && constant.symbol == 0 && (bytes >= 8 || constant.bits >> (convert(u64, bytes) * 8) == 0)
+                && (class != OpClass.Bool || constant.bits <= 1);
+        } else if kind == OpConstantKind.Size || kind == OpConstantKind.Alignment {
+            fits = (operation_takes(class) & OpTakesInteger) != 0 && constant.symbol != 0 && op_type_exists(body, constant.symbol);
+        } else if kind == OpConstantKind.Type { fits = class == OpClass.Type && op_type_exists(body, constant.symbol); }   // Type 0 is void.
+        else if kind == OpConstantKind.Text || kind == OpConstantKind.Variable { fits = class == OpClass.Pointer && constant.symbol < body.symbol_count; }
+        else if kind == OpConstantKind.Function || kind == OpConstantKind.Host || kind == OpConstantKind.Slot {
+            fits = class == OpClass.Function && constant.symbol < body.symbol_count;
+        }
+    }
+    if !fits { op_broken_at(c, "constant", number, "The number does not fit its type"); }
+}
+fn op_type_exists(body: Body*, type: u32): bool {
+    return type < OpTypeFirst ? type < OpClassCount : type - OpTypeFirst < body.type_count;
+}
+
+fn op_check_row(c: OpChecker*): void {
+    var body = c.body;
+    var op = &body.ops[c.row];
+    var code = convert(u32, op.code);
+    if op.code == OpCode.None { return; }
+    if code >= OpCodeCount && code < OpMachine { op_broken(c, "This code does not exist"); return; }
+    if !op_type_exists(body, op.type) { op_broken(c, "Its type does not exist"); return; }
+    var divides = op.code == OpCode.Else || op.code == OpCode.Case || op.code == OpCode.Label || op.code == OpCode.End;
+    if c.left && !divides { op_broken(c, "Nothing can reach this row"); return; }
+    if code >= OpMachine { if op.type != 0 { op_begin_value(c); } return; }
+
+    // What the table says about the fields and the type.
+    var facts = &c.facts[code];
+    var class = operation_class(body.types, op.type);
+    var classes: OpClass[3] = {op_check_field(c, facts.a, 0), op_check_field(c, facts.b, 1), op_check_field(c, facts.c, 2)};
+    var alike = op.code == OpCode.Select ? classes[1] == classes[2] : classes[0] == classes[1];
+    if (facts.rules & OpAlike) != 0 && !alike { op_broken(c, "Its values are of different kinds"); }
+    if operation_swaps(facts, classes[0]) && op.a > op.b { op_broken(c, "The smaller number stands first where values may change places"); }
+    var typed = facts.gives == OpGives.Nothing ? op.type == 0 : facts.gives == OpGives.Ending ? op.type == 0 || operation_takes(class) != 0
+        : (operation_takes(class) & facts.result) != 0 && (facts.gives != OpGives.LikeA || class == classes[0]) && (facts.gives != OpGives.LikeB || class == classes[1]);
+    if !typed { op_broken(c, "The operation has no value of this type"); }
+    if c.fault.rule != null { return; }
+
+    if op.code == OpCode.Param { op_broken(c, "A parameter stands directly behind its function, loop or label"); }
+    else if op.code == OpCode.Result { op_check_result(c, op); }
+    else if op.code == OpCode.Local || op.code == OpCode.Field || op.code == OpCode.Index || op.code == OpCode.Back || op.code == OpCode.Allocate || op.code == OpCode.Reallocate { op_check_address(c, op); }
+    else if op.code == OpCode.Bits {
+        if operation_bytes(classes[0], c.pointer_bytes) != operation_bytes(class, c.pointer_bytes) { op_broken(c, "Bits need a type of the same size"); }
+    } else if op.code == OpCode.Block || op.code == OpCode.Loop || op.code == OpCode.If || op.code == OpCode.Switch { op_check_begin(c, op); }
+    else if op.code == OpCode.Label {
+        if c.open.length != 0 { op_broken(c, "A label stands outside of every { }"); }
+        if op.a != 0 && !c.left { op_broken(c, "Nothing runs into a label with parameters"); }
+        op_end_values(c, 0);
+        c.left = false;
+        op_check_parameters(c, op.a, false);
+    } else if op.code == OpCode.Else || op.code == OpCode.Case || op.code == OpCode.End { op_check_part(c, op); }
+    else if (facts.effects & OpLeaves) != 0 { op_check_leaving(c, op); c.left = true; }
+    if op.type != 0 && c.fault.rule == null { op_begin_value(c); }
+}
+
+// The class of the value in this field, if it holds one.
+fn op_check_field(c: OpChecker*, field: OpField, number: u32): OpClass {
+    var op = &c.body.ops[c.row];
+    var fields = &op.a;
+    var value = fields[number];
+    if field.takes != 0 {
+        var class = op_check_value(c, value, op.code == OpCode.Load || op.code == OpCode.Store && number == 0);
+        if c.fault.rule == null && (operation_takes(class) & field.takes) == 0 { op_broken(c, "The operation does not take a value of this kind"); }
+        return class;
+    }
+    if field.holds == OpHolds.List {
+        var count = fields[number + 1];
+        if convert(u64, value) + count > c.body.list_count { op_broken(c, "Its list is longer than the column"); return OpClass.None; }
+        for (var i: u32 = 0 .. count) { op_check_value(c, c.body.list[value + i], false); }
+    }
+    if field.holds == OpHolds.Access && value >= c.body.access_count { op_broken(c, "Its access does not exist"); }
+    if field.holds == OpHolds.None && value != 0 { op_broken(c, "A field without a meaning has to be 0"); }
+    return OpClass.None;
+}
+// The class of a value that this row uses. `access` if the row only reads or writes the memory there.
+fn op_check_value(c: OpChecker*, value: u32, access: bool): OpClass {
+    var body = c.body;
+    if (value & OpConstantBit) != 0 {
+        if (value & ~OpConstantBit) >= body.constant_count { op_broken(c, "It uses a constant that does not exist"); return OpClass.None; }
+        return operation_class(body.types, body.constants[value & ~OpConstantBit].type);
+    }
+    if value >= c.row { op_broken(c, "It uses a value of a later row"); return OpClass.None; }
+    var life = c.values.data[value];
+    if life != OpLife.Live { op_broken(c, life == OpLife.None ? "It uses a row that has no value" : "It uses a value that ended with a } or at a label"); return OpClass.None; }
+    var from = &body.ops[value];
+    if from.code == OpCode.Local && from.b == 0 && !access { op_broken(c, "It uses the address of a variable whose row says that only loads and stores do so"); }
+    return operation_class(body.types, from.type);
+}
+fn op_value_type(body: Body*, value: u32): u16 {
+    return (value & OpConstantBit) != 0 ? body.constants[value & ~OpConstantBit].type : body.ops[value].type;
+}
+
+// The value of this row can be used from now on.
+fn op_begin_value(c: OpChecker*): void {
+    c.values.data[c.row] = OpLife.Live;
+    // The place of a variable is known in the whole function, also behind a label.
+    if c.open.length == 0 && c.body.ops[c.row].code == OpCode.Local { return; }
+    if !c.live.push(c.budget, c.row) { c.error = WorkBudgetError.Memory; }
+}
+fn op_end_values(c: OpChecker*, live: usize): void {
+    for (var i = live .. c.live.length) { c.values.data[c.live.data[i]] = OpLife.Ended; }
+    c.live.length = live;
+}
+
+// Parameters stand directly behind the row that they belong to. Those of the function never end.
+fn op_check_parameters(c: OpChecker*, count: u32, lasting: bool): void {
+    for (var i: u32 = 0 .. count) {
+        c.row++;
+        if c.row >= c.body.op_count { c.row--; op_broken(c, "A parameter is missing behind it"); return; }
+        var op = &c.body.ops[c.row];
+        if op.code != OpCode.Param || op.a != i { op_broken(c, "Here has to stand the next parameter"); return; }
+        if op.type == 0 || op.b != 0 || op.c != 0 || !op_type_exists(c.body, op.type) || operation_takes(operation_class(c.body.types, op.type)) == 0 { op_broken(c, "A parameter needs the type of a value"); return; }
+        if lasting { c.values.data[c.row] = OpLife.Live; } else { op_begin_value(c); }
+    }
+}
+fn op_check_result(c: OpChecker*, op: Op*): void {
+    // Behind an end or call that hands over several values.
+    var before = &c.body.ops[c.row - 1];
+    var first = op.a == 0 && before.type == 0 && (before.code == OpCode.End && before.b > 1 || before.code == OpCode.Call);
+    if !first && (before.code != OpCode.Result || before.a + 1 != op.a) { op_broken(c, "A result stands directly behind the end or call that it comes from"); }
+}
+
+fn op_check_address(c: OpChecker*, op: Op*): void {
+    var types = c.body.types;
+    if op.type < OpTypeFirst { op_broken(c, "The type of an address has to say what it leads to"); return; }
+    var type = &types[op.type - OpTypeFirst];
+    if op.code == OpCode.Local {
+        if op.b > 1 || type.alignment == 0 || op.a % type.alignment != 0 || op.a + type.bytes > c.body.frame_bytes { op_broken(c, "The variable does not fit into the frame"); }
+    } else if op.code == OpCode.Field {
+        var record = op.b >> 16;
+        if record < OpTypeFirst || !op_type_exists(c.body, record) || types[record - OpTypeFirst].class != OpClass.Struct { op_broken(c, "A field needs the type of its struct"); return; }
+        if op.c + type.bytes > types[record - OpTypeFirst].bytes { op_broken(c, "The field lies outside of its struct"); }
+    }
+}
+
+fn op_check_begin(c: OpChecker*, op: Op*): void {
+    var ops = c.body.ops;
+    if op.c <= c.row || op.c >= c.body.op_count || ops[op.c].code != OpCode.End || ops[op.c].a != c.row { op_broken(c, "It does not name its end"); return; }
+    if op.code == OpCode.Loop { op_check_handed(c, op.a, op.b, c.row, OpCode.Param); }
+    if !c.open.push(c.budget, {first: c.row, live: c.live.length, ..default}) { c.error = WorkBudgetError.Memory; return; }
+    // Only a case may follow.
+    if op.code == OpCode.Switch { c.left = true; }
+    if op.code == OpCode.Loop && c.fault.rule == null { op_check_parameters(c, op.b, false); }
+}
+// An else, a case or an end: one part is over, and maybe the next one begins.
+fn op_check_part(c: OpChecker*, op: Op*): void {
+    if c.open.length == 0 { op_broken(c, "Nothing is open here"); return; }
+    var ops = c.body.ops;
+    var open = &c.open.data[c.open.length - 1];
+    var begin = &ops[open.first];
+    var kind = begin.code;
+    var whole = open.part == 0;
+    var ends = op.code == OpCode.End;
+    if op.code == OpCode.Else {
+        if kind != OpCode.If || !whole || op.a != open.first || begin.b != c.row || op.c != begin.c { op_broken(c, "This else does not belong to the if that is open"); }
+    } else if op.code == OpCode.Case {
+        if kind != OpCode.Switch || !whole && (ops[open.part].c != c.row || ops[open.part].b == 0) { op_broken(c, "This case does not belong to the switch that is open, or follows its last one"); }
+        else { op_check_case(c, op, open.first); }
+    } else {
+        if op.a != open.first || begin.c != c.row { op_broken(c, "This end does not belong to what is open"); }
+        if kind == OpCode.If && whole && (begin.b != 0 || op.b != 0) { op_broken(c, op.b != 0 ? "An if with results needs an else" : "The if names an else that it does not have"); }
+        if kind == OpCode.Switch && (whole || ops[open.part].b != 0 || ops[open.part].c != c.row) { op_broken(c, "The last case of a switch has to stand for all other values"); }
+    }
+    if c.fault.rule != null { return; }
+    if !c.left {
+        if kind == OpCode.Loop { op_broken(c, "A round of a loop runs into its end"); }
+        if ops[begin.c].b != 0 { op_broken(c, "Something with results runs into its end"); }
+        open.reached = true;
+    }
+    if kind == OpCode.If && whole && ends { open.reached = true; }
+    op_end_values(c, open.live);
+    c.left = false;
+    open.part = c.row;
+    if !ends { return; }
+    c.left = !open.reached;
+    c.open.length--;
+    if op.b != 0 && c.left { op_broken(c, "It has results, but nothing reaches it"); }
+    if (op.b == 1) != (op.type != 0) { op_broken(c, "The type belongs to an end with exactly one result"); }
+    for (var i: u32 = 0 .. op.b == 1 ? 0 : op.b) {
+        var at = convert(u64, c.row) + i + 1;
+        if at >= c.body.op_count || ops[at].code != OpCode.Result || ops[at].a != i { op_broken(c, "Its results have to follow"); return; }
+    }
+}
+fn op_check_case(c: OpChecker*, op: Op*, owner: u32): void {
+    var body = c.body;
+    var class = operation_class(body.types, op_value_type(body, body.ops[owner].a));
+    for (var i: u32 = 0 .. op.b) {
+        var value = body.list[op.a + i];
+        var constant = value & ~OpConstantBit;
+        if constant == value || body.constants[constant].kind != OpConstantKind.Number || operation_class(body.types, body.constants[constant].type) != class {
+            op_broken(c, "A case needs numbers of the kind that the switch looks at"); return;
+        }
+        if c.cases.data[constant] == owner { op_broken(c, "The switch already has a case for this number"); return; }
+        c.cases.data[constant] = owner;
+    }
+}
+
+fn op_check_leaving(c: OpChecker*, op: Op*): void {
+    var ops = c.body.ops;
+    if op.code == OpCode.Leave || op.code == OpCode.Next {
+        // What is open stands in the order of the rows.
+        var from: usize = 0;
+        var to = c.open.length;
+        while from < to {
+            var middle = (from + to) / 2;
+            if c.open.data[middle].first < op.c { from = middle + 1; } else { to = middle; }
+        }
+        if from == c.open.length || c.open.data[from].first != op.c { op_broken(c, "It names nothing that is open"); return; }
+        if op.code == OpCode.Leave {
+            c.open.data[from].reached = true;
+            var end = ops[op.c].c;
+            if op.b != ops[end].b { op_broken(c, "It hands over another number of values than its target has"); return; }
+            if op.b != 1 { op_check_handed(c, op.a, op.b, end, OpCode.Result); }
+            else if op_list_class(c, op.a) != operation_class(c.body.types, ops[end].type) { op_broken(c, "It hands over a value of another kind than its target has"); }
+        } else if ops[op.c].code != OpCode.Loop { op_broken(c, "Only a loop has a next round"); }
+        else { op_check_count(c, op, ops[op.c].b); }
+    }
+    if op.code == OpCode.Jump {
+        if op.c == 0 || op.c >= c.body.op_count || ops[op.c].code != OpCode.Label { op_broken(c, "It names no label"); return; }
+        op_check_count(c, op, ops[op.c].a);
+    }
+    if op.code == OpCode.Return {
+        if c.returns == 0 { c.returns = c.row; return; }
+        var first = &ops[c.returns];
+        var same = first.b == op.b;
+        if same { for (var i: u32 = 0 .. op.b) { same &&= op_list_class(c, first.a + i) == op_list_class(c, op.a + i); } }
+        if !same { op_broken(c, "It hands over other values than the first return"); }
+    }
+}
+fn op_check_count(c: OpChecker*, op: Op*, count: u32): void {
+    if op.b != count { op_broken(c, "It hands over another number of values than its target has"); return; }
+    op_check_handed(c, op.a, op.b, op.c, OpCode.Param);
+}
+fn op_list_class(c: OpChecker*, at: u32): OpClass { return operation_class(c.body.types, op_value_type(c.body, c.body.list[at])); }
+// Whether values have the kinds of the parameters or results behind the row `owner`.
+fn op_check_handed(c: OpChecker*, first: u32, count: u32, owner: u32, code: OpCode): void {
+    for (var i: u32 = 0 .. count) {
+        var at = convert(u64, owner) + i + 1;
+        if at >= c.body.op_count { op_broken(c, "Its target has fewer rows for values"); return; }
+        var target = &c.body.ops[at];
+        if target.code != code || !op_type_exists(c.body, target.type) || op_list_class(c, first + i) != operation_class(c.body.types, target.type) {
+            op_broken(c, "It hands over a value of another kind than its target has"); return;
+        }
+    }
+}

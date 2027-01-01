@@ -114,14 +114,17 @@ fn fast_storage_labeled_body(program: SemanticProgram*): void {
     foreach(var function in &program.functions) {
         var node = sem_get(function);
         if node.name.length != strlen("descend") || memcmp(node.name.data, "descend", node.name.length) != 0 { continue; }
-        // Valid, unreachable ordered Foundation operations retain the program's
+        // A jump to the last statement, which would come next anyway, retains the program's
         // behavior while exercising labels/jumps, escaped locals and pinning.
+        var items = &sem_get(node.body).items;
+        var last = items.data[items.length - 1];
         var label = sem_create(function);
-        sem_attach(label, KLabel);
+        var place = sem_attach(label, KLabel);
+        place.body = node.body; place.index = items.length;
         var jump = sem_create(function);
         sem_attach(jump, KJump).binding = label;
-        execution_check(vector_push(&sem_get(node.body).items, jump)
-            && vector_push(&sem_get(node.body).items, label), "Fast labeled-body fixture ownership");
+        items.data[items.length - 1] = jump;
+        execution_check(vector_push(items, label) && vector_push(items, last), "Fast labeled-body fixture ownership");
         return;
     }
     execution_check(false, "Fast labeled-body fixture finds its owning function");

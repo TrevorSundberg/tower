@@ -114,7 +114,7 @@ All numbers count from the start of the function. So its rows stay the same when
 | rows | 16 | |
 | origins | 4 | For each row, the number of its entry in `sources` |
 | list | 4 | A value for which a row has no field: arguments, first values of a loop, results, the constants of a `case`. An empty list has the place 0 |
-| constants | 16 | A number, a text, a function, a module variable, the size of a type. Equal constants have the same number |
+| constants | 16 | A number, a text, a function, a module variable, a type, the size of a type. Equal constants have the same number. A type as a value also says which arithmetic it refuses, because programs can compare types |
 | types | 24 | A pointer, struct, array, enum or signature, with its size and alignment. Simple types have fixed numbers below 32 and need no entry |
 | accesses | 8 | Alignment, memory order, kind of memory and which accesses never touch each other. Entry 0 is the ordinary access |
 | sources | 16 | Start and end in the source, the call that the row was inlined from, and the function that the place belongs to |
@@ -262,6 +262,8 @@ One walk over a function, in the order of the program. No worker has to wait for
 
 These are the rows of level 0. Bytecode without optimization is written directly from them. Today it goes through LLVM.
 
+**How this is tested.** `operation_meaning.tower` runs rows, as slowly and simply as `foundation_meaning.tower` runs the checked program. Each program of the execution suites goes through both, with the same input and the same memory at the start. The result, the output, the message of a trap and its place, the heap and the module variables have to be equal, for 4 and 8 byte pointers. The rows are written with 1, 2, 4 and 8 threads and have to be the same bytes, and the checker of rows looks at every function. A program that only stops because its steps run out can't be compared. Neither can one that reads memory which it never wrote.
+
 ## Labels become blocks
 
 WebAssembly and shaders accept only blocks and loops. Code with `label` and `jump` exists where somebody wrote it, and `async` functions produce it. One step on the rows turns it into named blocks and loops, once, after `async` functions have been split. It touches only functions that have labels.
@@ -311,8 +313,9 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | Columns of a function, how they are written and packed | `compiler/operation_body.tower`, and in `library` `bit_set`, `hash_index` and `ordered_copies` | workers | done |
 | Order of blocks, what every way goes through, loops | `library/flow_graph.tower` | workers | done |
 | How often and how long a value is used | `compiler/operation_uses.tower` | temporal | done |
-| Checker of rows | | proofs | a draft of wasm finds a broken example for each rule |
-| Checked program to rows, and a model that runs rows for the tests | | wasm | a draft gives the results of the checked program for the first execution suites |
+| Checker of rows | `compiler/operation_check.tower` | proofs | a first one of wasm finds a broken example for each rule |
+| Checked program to rows | `compiler/operation_build.tower`, and `operation_program.tower` for a whole program and many threads | wasm | done for everything that programs can say today. The new forms follow with the grammar |
+| A model that runs rows for the tests | `compiler/operation_meaning.tower` | wasm | done, without blocks that have results |
 | Bytecode of level 0 from rows | | temporal | being written |
 | Rows that a graphics card can run, [Rows for graphics cards](shader-rows.md) | `backend/device_fit.tower` | threads | being written |
 | SPIR-V from rows | `backend/spirv_writer.tower` | threads | after that. Its table of instructions and its validator are done |

@@ -1,0 +1,225 @@
+import tower;
+import foundation_arithmetic;
+import foundation_meaning;
+import foundation_memory;
+import foundation_tags;
+import foundation_types;
+import operation_body;
+import operation_program;
+import operation_types;
+import .library.bytes_interface;
+import .library.integer_bits;
+import .library.vector;
+
+extern fn semantic_type_equal(a: FoundationType*, b: FoundationType*): bool;
+
+// Runs rows as docs/tower-instructions.md describes them, one at a time and as simple as possible.
+// The tests compare it with the model of the checked program. Both use the same memory and the same
+// arithmetic, and neither shares anything with the engines that have to be fast.
+struct OpModel {
+    m: Meaning*;
+    program: OpProgram*;
+    results: vector(u64);   // Of the last call.
+}
+
+// Runs the program from its root, like foundation_meaning.
+fn operation_meaning(r: OpModel*, width: usize, fuel: usize): void {
+    var m = r.m;
+    m.width = width;
+    m.fuel = fuel;
+    m.stack = MeaningBase;
+    if m.memory.length == 0 && !meaning_extend(m, MeaningStack) { return; }
+    var none: vector(u64) = default;
+    model_call(r, &r.program.functions.data[0], &none, 0);
+    if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return; }
+    m.result = r.results.length == 0 ? 0 : r.results.data[0];
+    m.outcome = m.undefined == null ? MeaningOutcome.Returned : MeaningOutcome.Undefined;
+}
+
+fn model_call(r: OpModel*, function: OpFunction*, arguments: vector(u64)*, at: usize): void {
+    var m = r.m;
+    var body = &function.body;
+    if body.ops == null { model_broken(m, "This function has no rows", at); return; }
+    if arguments.length != body.parameter_count { model_broken(m, "The call has another number of values than the function", at); return; }
+    var size = meaning_align(convert(usize, body.frame_bytes));
+    if m.depth >= 128 || size > meaning_stack_top() - m.stack {
+        meaning_fail(m, MeaningOutcome.Trap, m.depth == 0 ? "Tower interpreter stack exhausted" : "Tower call stack limit exceeded", at);
+        return;
+    }
+    var caller = m.frame;
+    if m.depth == 2 { m.call_site = at; }
+    m.depth++;
+    m.frame = m.stack;
+    m.stack += size;
+    defer { m.stack = m.frame; m.frame = caller; m.depth--; }
+    fill(m.initialized.data + m.frame, 0, size);
+    var values: vector(u64) = default; defer values.dispose();
+    if !values.reserve(body.op_count) { meaning_resource(m); return; }
+    values.length = body.op_count;
+    fill(values.data, 0, values.length * sizeof(u64));
+    for (var i: usize = 0 .. arguments.length) { values.data[1 + i] = arguments.data[i]; }
+    var row: u32 = 1;
+    while row != 0 && m.outcome == MeaningOutcome.Running && m.fuel != 0 {
+        m.fuel--;
+        row = model_row(r, body, values.data, row, sem_get(function.entity).start);
+    }
+}
+// Runs one row and returns the number of the next one. 0 when the call has ended.
+fn model_row(r: OpModel*, body: Body*, values: u64*, row: u32, start: usize): u32 {
+    var m = r.m;
+    var op = body.ops[row];
+    var ops = body.ops;
+    // Places count from the start of the function. Those in front of it wrap around.
+    var at = convert(usize, convert(u64, start + body.sources[body.origins[row]].start) & 4294967295);
+    var facts = operation_facts(op.code);
+    if facts.name == null { model_broken(m, "This code does not exist", at); return 0; }
+    var a = facts.a.takes == 0 ? 0 : model_value(r, body, values, op.a, at);
+    var b = facts.b.takes == 0 ? 0 : model_value(r, body, values, op.b, at);
+    var c = facts.c.takes == 0 ? 0 : model_value(r, body, values, op.c, at);
+    var class = operation_class(body.types, op.type);
+    var type = model_type(class, m.width);
+    var first = facts.a.takes == 0 ? type : model_type(model_class(body, op.a), m.width);
+    var second = facts.b.takes == 0 ? type : model_type(model_class(body, op.b), m.width);
+    var step = op.type < OpTypeFirst ? 0 : body.types[op.type - OpTypeFirst].bytes;
+    var mask: u64 = m.width == 4 ? 4294967295 : maxof(u64);
+    var next = row + 1;
+
+    if op.code == OpCode.Local { values[row] = convert(u64, m.frame) + op.a; }
+    else if convert(u32, op.code) >= convert(u32, OpCode.Add) && convert(u32, op.code) <= convert(u32, OpCode.ShiftRight) {
+        values[row] = meaning_binary_values(m, convert(u32, op.code) - convert(u32, OpCode.Add), &first, a, b, at);
+    } else if op.code == OpCode.Select { values[row] = a != 0 ? b : c; }
+    else if op.code == OpCode.Convert { values[row] = meaning_conversion(m, a, &first, &type, at); }
+    else if op.code == OpCode.Bits { values[row] = a; }
+    else if op.code == OpCode.MakeType { meaning_fail(m, MeaningOutcome.Trap, "Type construction requires compile-stage capability", at); }
+    else if op.code == OpCode.Field { values[row] = (a + op.c) & mask; }
+    else if op.code == OpCode.Index || op.code == OpCode.Back {
+        var index = meaning_extend_sign(b, &second);
+        if op.code == OpCode.Index && op.c != 0 && index >= op.c { meaning_fail(m, MeaningOutcome.Trap, "Array index is out of bounds", at); }
+        values[row] = (op.code == OpCode.Index ? a + index * step : a - index * step) & mask;
+    } else if op.code == OpCode.Load { values[row] = meaning_read(m, a, operation_bytes(class, convert(u32, m.width)), at); }
+    else if op.code == OpCode.Store { meaning_write(m, a, operation_bytes(model_class(body, op.b), convert(u32, m.width)), b, at); }
+    else if op.code == OpCode.Copy || op.code == OpCode.Fill {
+        if c > convert(u64, maxof(usize)) { meaning_fail(m, MeaningOutcome.Trap, "Memory operation exceeds interpreter address space", at); }
+        else { meaning_copy(m, a, b, convert(usize, c), op.code == OpCode.Copy, at); }
+    } else if op.code == OpCode.Allocate || op.code == OpCode.Reallocate {
+        var count = op.code == OpCode.Allocate ? a : b;
+        if step == 0 || count > mask / step || count > convert(u64, maxof(usize)) / step { values[row] = 0; }
+        else if op.code == OpCode.Allocate { values[row] = convert(u64, meaning_alloc(m, convert(usize, count * step))); }
+        else { values[row] = convert(u64, meaning_resize(m, a, convert(usize, count * step), at)); }
+    } else if op.code == OpCode.Free { meaning_release(m, a, at); }
+    else if op.code == OpCode.Print { meaning_print(m, a, &first); }
+    else if op.code == OpCode.Call { model_run_call(r, body, values, row, a, at); }
+    else if op.code == OpCode.Loop { model_hand_over(r, body, values, op.a, op.b, row + 1, at); }
+    else if op.code == OpCode.If { if a == 0 { next = op.b != 0 ? op.b + 1 : op.c; } }
+    else if op.code == OpCode.Else { next = op.c; }   // The first half ran into it.
+    else if op.code == OpCode.Switch {
+        next = model_choose(r, body, values, row, a, at) + 1;
+    } else if op.code == OpCode.Case {
+        next = op.c;                                 // The case before ran into it.
+        while ops[next].code == OpCode.Case { next = ops[next].c; }
+    } else if op.code == OpCode.Leave {
+        next = ops[op.c].c;
+        model_hand_over(r, body, values, op.a, op.b, op.b == 1 ? next : next + 1, at);
+        next++;
+    } else if op.code == OpCode.Next || op.code == OpCode.Jump {
+        model_hand_over(r, body, values, op.a, op.b, op.c + 1, at);
+        next = op.c + 1;
+    } else if op.code == OpCode.Return {
+        r.results.length = 0;
+        for (var i: u32 = 0 .. op.b) { if !r.results.push(model_value(r, body, values, body.list[op.a + i], at)) { meaning_resource(m); } }
+        return 0;
+    } else if op.code == OpCode.Trap { meaning_trap(m, a, convert(usize, b)); }
+    // The other rows only name a place or a value.
+    var bytes = operation_bytes(class, convert(u32, m.width));
+    if m.outcome == MeaningOutcome.Running && (facts.effects & OpRegion) == 0 && bytes != 0 && values[row] > (class == OpClass.Bool ? 1 : low_bits_mask(bytes * 8)) {
+        model_broken(m, "The value is wider than its type", at);
+    }
+    return next;
+}
+fn model_broken(m: Meaning*, text: u8*, at: usize): void { meaning_fail(m, MeaningOutcome.Unsupported, text, at); }
+
+// All values are read before the first one is written.
+fn model_hand_over(r: OpModel*, body: Body*, values: u64*, list: u32, count: u32, to: u32, at: usize): void {
+    r.results.length = 0;
+    for (var i: u32 = 0 .. count) { if !r.results.push(model_value(r, body, values, body.list[list + i], at)) { meaning_resource(r.m); return; } }
+    for (var i: u32 = 0 .. count) { values[to + i] = r.results.data[i]; }
+}
+// The row of the case for this value.
+fn model_choose(r: OpModel*, body: Body*, values: u64*, row: u32, value: u64, at: usize): u32 {
+    var part = row + 1;
+    while body.ops[part].code == OpCode.Case && body.ops[part].b != 0 {
+        for (var i: u32 = 0 .. body.ops[part].b) { if model_value(r, body, values, body.list[body.ops[part].a + i], at) == value { return part; } }
+        part = body.ops[part].c;
+    }
+    return part;
+}
+fn model_run_call(r: OpModel*, body: Body*, values: u64*, row: u32, target: u64, at: usize): void {
+    var m = r.m;
+    var op = body.ops[row];
+    if target == 0 { meaning_fail(m, MeaningOutcome.Trap, "Cannot call a null function", at); return; }
+    var places = &r.program.places;
+    if target > convert(u64, places.length) || places.data[convert(usize, target - 1)] == 0 {
+        meaning_fail(m, MeaningOutcome.Trap, "Invalid function reference", at); return;
+    }
+    var function = &r.program.functions.data[places.data[convert(usize, target - 1)]];
+    var callee = sem_get(function.entity);
+    if (op.a & OpConstantBit) == 0 {
+        var signature = body.symbols[body.types[body.ops[op.a].type - OpTypeFirst].symbol];
+        if !meaning_signature(callee, sem_get(bits(void*, signature))) { meaning_fail(m, MeaningOutcome.Trap, "Function reference signature mismatch", at); return; }
+    }
+    var arguments: vector(u64) = default; defer arguments.dispose();
+    for (var i: u32 = 0 .. op.c) { if !arguments.push(model_value(r, body, values, body.list[op.b + i], at)) { meaning_resource(m); return; } }
+    if callee.external {
+        r.results.length = 0;
+        var result = m.foreign == null ? 0 : m.foreign(m, callee, arguments.data, arguments.length, at);
+        if m.foreign == null { model_broken(m, "No foreign meaning", at); }
+        if !r.results.push(result) { meaning_resource(m); }
+    } else { model_call(r, function, &arguments, at); }
+    if m.outcome != MeaningOutcome.Running || m.fuel == 0 { return; }
+    if op.type != 0 {
+        if r.results.length != 1 { model_broken(m, "The function has another number of results than the call", at); return; }
+        values[row] = r.results.data[0];
+        return;
+    }
+    for (var i = row + 1; body.ops[i].code == OpCode.Result; i++) { values[i] = r.results.data[convert(usize, body.ops[i].a)]; }
+}
+
+fn model_class(body: Body*, value: u32): OpClass {
+    return operation_class(body.types, (value & OpConstantBit) != 0 ? body.constants[value & ~OpConstantBit].type : body.ops[value].type);
+}
+fn model_value(r: OpModel*, body: Body*, values: u64*, value: u32, at: usize): u64 {
+    if (value & OpConstantBit) == 0 { return values[value]; }
+    var m = r.m;
+    var constant = body.constants[value & ~OpConstantBit];
+    var symbol = bits(void*, constant.symbol < body.symbol_count ? body.symbols[constant.symbol] : null);
+    if constant.kind == OpConstantKind.Text { return meaning_literal(m, symbol, sem_get(symbol), at) + constant.bits; }
+    if constant.kind == OpConstantKind.Variable { return convert(u64, MeaningBase + sem_get(symbol).byte_offset) + constant.bits; }
+    // 0 is no function, so the first one is 1.
+    if constant.kind == OpConstantKind.Function || constant.kind == OpConstantKind.Host || constant.kind == OpConstantKind.Slot { return convert(u64, sem_get(symbol).index) + 1; }
+    if constant.kind == OpConstantKind.Type { return model_type_reference(m, model_type_of(body, constant, m.width)); }
+    return constant.bits;
+}
+fn model_type_of(body: Body*, constant: OpConstant, width: usize): FoundationType {
+    var type = model_foundation_type(body, constant.symbol, width);
+    type.denied_arithmetic = convert(u32, constant.bits);
+    return type;
+}
+// A type as a value is its place in a list, counted from 1.
+fn model_type_reference(m: Meaning*, type: FoundationType): u64 {
+    for (var i: usize = 0 .. m.types.length) { if semantic_type_equal(&m.types.data[i], &type) { return convert(u64, i + 1); } }
+    if !m.types.push(type) { meaning_resource(m); return 0; }
+    return convert(u64, m.types.length);
+}
+// The type of the checker with this number.
+fn model_foundation_type(body: Body*, number: u32, width: usize): FoundationType {
+    if number < OpTypeFirst { return model_type(convert(OpClass, number), width); }
+    var entry = body.types[number - OpTypeFirst];
+    var type = model_type(entry.scalar, width);
+    type.pointers = convert(u32, entry.pointers);
+    type.record = bits(void*, body.symbols[entry.symbol]);
+    return type;
+}
+fn model_type(class: OpClass, width: usize): FoundationType {
+    var scalars: u32[OpClassCount] = {SVoid, SBool, SI8, SU8, SI16, SU16, SI32, SU32, SI64, SU64, SUSize, SF32, SF64, SU8, SFunction, SType, SSyntax, SChecked, SStruct, SArray};
+    return {scalar: scalars[convert(u32, class)], pointers: class == OpClass.Pointer ? 1 : 0, pointer_bytes: convert(u32, width), ..default};
+}

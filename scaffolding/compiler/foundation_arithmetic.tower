@@ -61,16 +61,20 @@ fn meaning_conversion(m: Meaning*, value: u64, source: FoundationType*, dest: Fo
 
 fn meaning_binary(m: Meaning*, n: FoundationNode*, a: u64, b: u64, at: usize): u64 {
     var type = &sem_get(n.left).type;
-    var op = n.op;
+    if type.pointers != 0 && (n.op == OAdd || n.op == OSub) {
+        var element = *type;
+        element.pointers--;
+        b = meaning_extend_sign(b, &sem_get(n.right).type) * convert(u64, semantic_size(&element));
+    }
+    return meaning_binary_values(m, n.op, type, a, b, at);
+}
+
+// Both numbers have this type.
+fn meaning_binary_values(m: Meaning*, op: u32, type: FoundationType*, a: u64, b: u64, at: usize): u64 {
     if semantic_float(type) { return tower_float_binary(a, b, op, semantic_width(type)); }
     var mask = meaning_mask(type);
     var x = a & mask;
     var y = b & mask;
-    if type.pointers != 0 && (op == OAdd || op == OSub) {
-        var element = *type;
-        element.pointers--;
-        y = meaning_extend_sign(b, &sem_get(n.right).type) * convert(u64, semantic_size(&element));
-    }
     if op == OAdd { return (x + y) & mask; }
     if op == OSub { return (x - y) & mask; }
     if op == OMul { return (x * y) & mask; }

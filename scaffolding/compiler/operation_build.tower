@@ -1,0 +1,499 @@
+import tower;
+import component_kinds;
+import foundation_tags;
+import foundation_types;
+import operation_body;
+import operation_types;
+import .library.byte_span;
+import .library.entity_types;
+import .library.integer_bits;
+import .library.vector;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn semantic_aggregate(type: FoundationType*): bool;
+extern fn semantic_alignment(type: FoundationType*): usize;
+extern fn semantic_size(type: FoundationType*): usize;
+extern fn semantic_width(type: FoundationType*): u32;
+extern fn compiler_node_get(node: void*, kind: u32): void*;
+
+// Writes the rows of one function in the order of the checked program, without improving it. Every
+// variable that the program changes or takes the address of stays in memory, at the place that the
+// checker gave it. All others are values and need no rows. Nothing here waits for another function,
+// so each worker keeps a builder and uses it for one function after the other.
+struct OpBuilder {
+    writer: BodyWriter;        // Set its budget before the first function. It outlives the builder.
+    pointer_bytes: u32;
+    checks_indices: bool;      // An index outside of its array traps.
+    // Why there are no rows, and where. Without a text, writer.error tells it.
+    problem: u8*; place: usize;
+    start: usize;              // Of the function, in the source.
+    origin: u32;               // The place of the current statement.
+    root: bool;                // It is the program's own code, outside of every function.
+    labeled: bool;
+    variables: work_vector(OpVariable);  // Those of the function by their number.
+    unread: work_vector(void*);
+    blocks: work_vector(OpBlock);        // Those that are open, and the next statement of each.
+    values: work_vector(u32);            // The arguments of calls that are not complete.
+    labels: work_vector(u32);            // The row of a label, by the number of its statement.
+    jumps: work_vector(OpJump);
+    classes: OpClass[FoundationScalarLimit];
+}
+struct OpVariable {
+    row: u32;       // Its value. For a variable in memory, its address.
+    section: u32;   // How many labels stand in front of its declaration.
+    flags: u8;
+}
+var OpVariableChanges: u8 = 1;   // Something else than its declaration writes it.
+var OpVariableAddress: u8 = 2;   // The program takes its address.
+var OpVariableCrosses: u8 = 4;   // It is used behind a later label than the one before its declaration.
+var OpVariableMemory: u8 = 8;    // It is in memory, and has its row.
+
+enum OpBlockKind: u8 { Plain, If, Else, Loop }
+struct OpBlock {
+    items: vector(void*)*; next: usize;
+    otherwise: void*;    // The second half of an if.
+    row: u32;            // Of its beginning.
+    loop_row: u32;       // Of the loop that a break leaves here.
+    kind: OpBlockKind;
+}
+struct OpJump { row: u32; label: usize; }
+
+fn operation_builder_dispose(b: OpBuilder*): void {
+    body_writer_dispose(&b.writer);
+    b.variables.dispose(); b.unread.dispose(); b.blocks.dispose(); b.values.dispose(); b.labels.dispose(); b.jumps.dispose();
+}
+
+// `function` has a body, or is the root of the program for its own code. Whether `body` has the
+// rows now. If not, `problem` or writer.error says why.
+fn operation_build(b: OpBuilder*, function: void*, body: Body*): bool {
+    var n = sem_get(function);
+    if b.classes[SBool] == OpClass.None { build_prepare(b); }
+    b.problem = null; b.place = n.start;
+    b.start = n.start; b.origin = 0; b.root = n.kind == KProgram; b.labeled = false;
+    b.unread.length = 0; b.blocks.length = 0; b.values.length = 0; b.labels.length = 0; b.jumps.length = 0;
+    var code = b.root ? n : sem_get(n.body);
+    body_begin(&b.writer, code.items.length);
+    b.writer.frame_bytes = convert(u64, n.frame_size);
+    b.writer.error = b.variables.reserve_result(b.writer.budget, n.locals.length);
+    if build_failed(b) { return false; }
+    b.variables.length = n.locals.length;
+    if n.locals.length != 0 { fill(b.variables.data, 0, n.locals.length * sizeof(OpVariable)); }
+
+    build_look_through(b, &code.items);
+    if b.labeled { for (var i: usize = 0 .. code.items.length) { build_push(b, &b.labels, 0); } }
+    build_write_start(b, n);
+    build_open(b, code, OpBlockKind.Plain, 0, null);
+    while b.blocks.length != 0 && !build_failed(b) { build_write_next(b); }
+    if build_failed(b) { return false; }
+    if !b.writer.left {
+        if !b.root && (n.type.scalar != SVoid || n.type.pointers != 0) { build_problem(b, "The function ends without a value"); }
+        b.origin = 0;
+        build_add(b, OpCode.Return, 0, 0, 0, 0);
+    }
+    foreach (var &jump in &b.jumps) { body_target(&b.writer, jump.row, b.labels.data[jump.label]); }
+    if build_failed(b) { return false; }
+    b.writer.error = body_finish(&b.writer, body);
+    return !build_failed(b);
+}
+fn build_failed(b: OpBuilder*): bool { return b.problem != null || b.writer.error != WorkBudgetError.None; }
+fn build_problem(b: OpBuilder*, text: u8*): u32 {
+    if b.problem == null { b.problem = text; }
+    return 0;
+}
+fn build_push(T: type, b: OpBuilder*, column: work_vector(T)*, element: T): void {
+    if b.writer.error == WorkBudgetError.None { b.writer.error = column.push_result(b.writer.budget, element); }
+}
+
+// Before the first row: what the program does with each variable.
+fn build_look_through(b: OpBuilder*, items: vector(void*)*): void {
+    var section: u32 = 0;
+    foreach (var item in items) {
+        if sem_get(item).kind == KLabel { section++; b.labeled = true; }
+        build_look_at(b, item);
+        while b.unread.length != 0 && !build_failed(b) {
+            b.unread.length--;
+            build_look_into(b, b.unread.data[b.unread.length], section);
+        }
+    }
+}
+fn build_look_at(b: OpBuilder*, node: void*): void { if node != null { build_push(b, &b.unread, node); } }
+fn build_look_into(b: OpBuilder*, node: void*, section: u32): void {
+    var n = sem_get(node);
+    if n.kind == KFunction || n.kind == KType || n.kind == KLabel || n.kind == KJump { return; }
+    if n.kind == KDeclare {
+        var variable = build_variable(b, node);
+        if variable != null { variable.section = section; }
+    }
+    if n.kind == KOperand && !n.constant && n.binding != null {
+        var variable = build_variable(b, n.binding);
+        if variable != null && variable.section != section && sem_get(n.binding).kind != KParameter { variable.flags |= OpVariableCrosses; }
+        return;
+    }
+    if n.kind == KAssign { build_mark(b, n.target, OpVariableChanges); }
+    if n.kind == KAddress {
+        // The address of a field or element is an address of its variable.
+        var place = n.value;
+        loop {
+            var part = sem_get(place);
+            if (part.kind != KField && part.kind != KIndex) || part.indirect { break; }
+            place = part.left;
+        }
+        build_mark(b, place, OpVariableAddress);
+    }
+    build_look_at(b, n.value); build_look_at(b, n.target); build_look_at(b, n.left); build_look_at(b, n.right); build_look_at(b, n.third);
+    build_look_at(b, n.body); build_look_at(b, n.otherwise);
+    foreach (var item in &n.items) { build_look_at(b, item); }
+}
+fn build_mark(b: OpBuilder*, place: void*, flag: u8): void {
+    var n = sem_get(place);
+    var variable = n.kind == KOperand && !n.constant ? build_variable(b, n.binding) : null;
+    if variable != null { variable.flags |= flag; }
+}
+// What is known about a variable of this function. Null for those of the module.
+fn build_variable(b: OpBuilder*, declaration: void*): OpVariable* {
+    var n = sem_get(declaration);
+    if build_of_module(b, declaration, n) { return null; }
+    if n.index >= b.variables.length { build_problem(b, "The variable belongs to another function"); return null; }
+    return &b.variables.data[n.index];
+}
+// The checker makes a variable for every step of an expression. In the program's own code those
+// count as variables of the module, but no function can use them.
+fn build_of_module(b: OpBuilder*, declaration: void*, n: FoundationNode*): bool {
+    if !n.global { return false; }
+    return !b.root || build_from_source(declaration) || compiler_node_get(declaration, CompilerStagedStorage) != null;
+}
+fn build_from_source(declaration: void*): bool { return compiler_node_get(declaration, CompilerParserMatch) != null; }
+
+// The parameters, and all that has to happen before the first statement.
+fn build_write_start(b: OpBuilder*, n: FoundationNode*): void {
+    // The checker adds some later, for the addresses of structs, so their own numbers say nothing here.
+    var number: u32 = 0;
+    foreach (var parameter in &n.parameters) {
+        var p = sem_get(parameter);
+        var variable = build_variable(b, parameter);
+        if variable == null { return; }
+        variable.row = build_add(b, OpCode.Param, build_type(b, &p.type), number++, 0, 0);
+        build_name(b, parameter, p, variable.row);
+    }
+    // First all their variables and then all stores, so that the stores stand together.
+    var first = b.values.length;
+    foreach (var parameter in &n.parameters) {
+        var p = sem_get(parameter);
+        var variable = build_variable(b, parameter);
+        if variable == null || variable.flags == 0 { continue; }
+        build_push(b, &b.values, variable.row);
+        build_place_variable(b, parameter, p, variable);
+    }
+    var next = first;
+    foreach (var parameter in &n.parameters) {
+        var variable = build_variable(b, parameter);
+        if build_failed(b) || variable.flags == 0 { continue; }
+        build_add(b, OpCode.Store, 0, variable.row, b.values.data[next++], 0);
+    }
+    b.values.length = first;
+    // A jump can skip a declaration. The variable reads as 0 then.
+    if !b.labeled { return; }
+    foreach (var local in &n.locals) {
+        var l = sem_get(local);
+        if l.kind != KDeclare || build_failed(b) { continue; }
+        var variable = build_variable(b, local);
+        if variable == null || (variable.flags & OpVariableCrosses) == 0 || semantic_aggregate(&l.type) { continue; }
+        build_place_variable(b, local, l, variable);
+        build_add(b, OpCode.Store, 0, variable.row, build_number(b, &l.type, 0), 0);
+    }
+}
+fn build_place_variable(b: OpBuilder*, declaration: void*, n: FoundationNode*, variable: OpVariable*): void {
+    variable.row = build_add(b, OpCode.Local, build_pointer(b, &n.type), convert(u32, n.byte_offset), 0, 0);
+    variable.flags |= OpVariableMemory;
+    build_name(b, declaration, n, variable.row);
+}
+
+fn build_open(b: OpBuilder*, block: FoundationNode*, kind: OpBlockKind, row: u32, otherwise: void*): void {
+    var loop_row = kind == OpBlockKind.Loop ? row : b.blocks.length == 0 ? 0 : b.blocks.data[b.blocks.length - 1].loop_row;
+    build_push(b, &b.blocks, init(OpBlock) {items: &block.items, otherwise: otherwise, row: row, loop_row: loop_row, kind: kind, ..default});
+}
+// The next statement of the innermost block, or its end.
+fn build_write_next(b: OpBuilder*): void {
+    var block = &b.blocks.data[b.blocks.length - 1];
+    if block.next < block.items.length {
+        var item = block.items.data[block.next];
+        block.next++;
+        var n = sem_get(item);
+        if !b.writer.left || n.kind == KLabel { build_write_statement(b, item, n, block.loop_row); }
+        return;
+    }
+    var ended = *block;
+    b.blocks.length--;
+    if ended.kind == OpBlockKind.Plain { return; }
+    if ended.kind == OpBlockKind.Loop && !b.writer.left { build_add(b, OpCode.Next, 0, 0, 0, ended.row); }
+    if ended.kind == OpBlockKind.If && ended.otherwise != null && sem_get(ended.otherwise).items.length != 0 {
+        build_add(b, OpCode.Else, 0, 0, 0, 0);
+        build_open(b, sem_get(ended.otherwise), OpBlockKind.Else, ended.row, null);
+        return;
+    }
+    build_add(b, OpCode.End, 0, 0, 0, 0);
+}
+
+fn build_write_statement(b: OpBuilder*, entity: void*, n: FoundationNode*, loop_row: u32): void {
+    b.place = n.start;
+    b.origin = build_source(b, n);
+    if n.kind == KFunction || n.kind == KType { return; }
+    if n.kind == KBlock { build_open(b, n, OpBlockKind.Plain, 0, null); return; }
+    if n.kind == KDeclare { build_declare(b, entity, n); return; }
+    if n.kind == KAssign {
+        var address = build_address(b, n.target);
+        build_store(b, address, build_value(b, n.value));
+        return;
+    }
+    if n.kind == KIf {
+        var condition = build_value(b, n.value);
+        if b.writer.error == WorkBudgetError.None && (condition & OpConstantBit) != 0 && b.writer.constants.data[condition & ~OpConstantBit].kind == OpConstantKind.Number {
+            var taken = b.writer.constants.data[condition & ~OpConstantBit].bits != 0 ? n.body : n.otherwise;
+            if taken != null { build_open(b, sem_get(taken), OpBlockKind.Plain, 0, null); }
+            return;
+        }
+        build_open(b, sem_get(n.body), OpBlockKind.If, build_add(b, OpCode.If, 0, condition, 0, 0), n.otherwise);
+        return;
+    }
+    if n.kind == KLoop { build_open(b, sem_get(n.body), OpBlockKind.Loop, build_add(b, OpCode.Loop, 0, 0, 0, 0), null); return; }
+    if n.kind == KBreak { build_add(b, OpCode.Leave, 0, 0, 0, loop_row); return; }
+    if n.kind == KContinue { build_add(b, OpCode.Next, 0, 0, 0, loop_row); return; }
+    if n.kind == KLabel {
+        if n.index >= b.labels.length { build_problem(b, "The label is not a statement of the function's body"); return; }
+        b.labels.data[n.index] = build_add(b, OpCode.Label, 0, 0, 0, 0);
+        return;
+    }
+    if n.kind == KJump {
+        var label = sem_get(n.binding);
+        if label.index >= b.labels.length { build_problem(b, "The jump leads out of the function"); return; }
+        build_push(b, &b.jumps, init(OpJump) {row: build_add(b, OpCode.Jump, 0, 0, 0, 0), label: label.index});
+        return;
+    }
+    if n.kind == KReturn {
+        var value = n.value == null ? 0 : build_value(b, n.value);
+        build_add(b, OpCode.Return, 0, n.value == null ? 0 : build_list(b, &value, 1), n.value == null ? 0 : 1, 0);
+        return;
+    }
+    if n.kind == KTrap {
+        var text = build_value(b, n.left);
+        build_add(b, OpCode.Trap, 0, text, build_value(b, n.right), 0);
+        return;
+    }
+    if n.kind == KPrint { build_add(b, OpCode.Print, 0, build_value(b, n.value), 0, 0); return; }
+    if n.kind == KFree { build_add(b, OpCode.Free, 0, build_value(b, n.left), 0, 0); return; }
+    if n.kind == KCopy || n.kind == KFill {
+        var to = build_value(b, n.left);
+        var from = build_value(b, n.right);
+        build_add(b, n.kind == KCopy ? OpCode.Copy : OpCode.Fill, 0, to, from, build_value(b, n.value));
+        return;
+    }
+    build_value(b, entity);
+}
+fn build_declare(b: OpBuilder*, declaration: void*, n: FoundationNode*): void {
+    var variable: OpVariable* = null;
+    var address: u32 = 0;
+    if build_of_module(b, declaration, n) {
+        // The memory of the module begins with zeros.
+        if n.value == null { return; }
+        address = build_module_variable(b, declaration, n);
+    } else {
+        variable = build_variable(b, declaration);
+        if variable == null { return; }
+        if variable.flags == 0 && !semantic_aggregate(&n.type) {
+            variable.row = n.value == null ? build_number(b, &n.type, 0) : build_value(b, n.value);
+            build_name(b, declaration, n, variable.row);
+            return;
+        }
+        if (variable.flags & OpVariableMemory) == 0 { build_place_variable(b, declaration, n, variable); }
+        address = variable.row;
+    }
+    // A single variable begins with 0. An array or a struct keeps what the memory held.
+    if n.value != null { build_store(b, address, build_value(b, n.value)); }
+    else if !semantic_aggregate(&n.type) { build_store(b, address, build_number(b, &n.type, 0)); }
+}
+
+// The address of a variable, field, element or of what a pointer leads to.
+fn build_address(b: OpBuilder*, entity: void*): u32 {
+    var n = sem_get(entity);
+    if n.kind == KLoad { return build_value(b, n.value); }
+    if n.kind == KField || n.kind == KIndex {
+        var base = n.indirect ? build_value(b, n.left) : build_address(b, n.left);
+        if n.kind == KIndex {
+            var limit = b.checks_indices ? n.index_limit : 0;
+            var before = b.origin;
+            var index = build_value(b, n.right);
+            if limit != 0 { b.origin = build_source(b, n); }
+            var element = build_add(b, OpCode.Index, build_pointer(b, &n.type), base, index, limit);
+            b.origin = before;
+            return element;
+        }
+        var record = sem_get(n.left).type;
+        record.pointers = 0;
+        return build_add(b, OpCode.Field, build_pointer(b, &n.type), base, build_member(b, &record, n.binding), convert(u32, n.byte_offset));
+    }
+    var declaration = n.binding ?? entity;
+    var d = sem_get(declaration);
+    if build_of_module(b, declaration, d) { return build_module_variable(b, declaration, d); }
+    var variable = build_variable(b, declaration);
+    if variable == null { return 0; }
+    if (variable.flags & OpVariableMemory) == 0 { return build_problem(b, "The variable has no memory here"); }
+    return variable.row;
+}
+fn build_module_variable(b: OpBuilder*, declaration: void*, n: FoundationNode*): u32 {
+    return body_constant(&b.writer, {symbol: body_symbol(&b.writer, bits(Entity*, declaration)), type: build_pointer(b, &n.type), kind: OpConstantKind.Variable, ..default});
+}
+// The struct's type in the upper half and the number of the field in the lower one.
+fn build_member(b: OpBuilder*, record: FoundationType*, field: void*): u32 {
+    var fields = &sem_get(record.record).items;
+    for (var i: usize = 0 .. fields.length) {
+        if fields.data[i] == field && i <= 65535 { return convert(u32, build_type(b, record)) << 16 | convert(u32, i); }
+    }
+    return build_problem(b, "The struct has no such field");
+}
+
+fn build_value(b: OpBuilder*, entity: void*): u32 {
+    var n = sem_get(entity);
+    if build_failed(b) { return 0; }
+    if n.kind == KOperand {
+        if n.constant { return build_number(b, &n.type, n.type.pointers != 0 ? 0 : n.bits); }
+        var variable = build_of_module(b, n.binding, sem_get(n.binding)) ? null : build_variable(b, n.binding);
+        if variable != null && (variable.flags & OpVariableMemory) == 0 { return variable.row; }
+        return build_load(b, build_address(b, entity), &n.type);
+    }
+    if n.kind == KField || n.kind == KIndex || n.kind == KLoad { return build_load(b, build_address(b, entity), &n.type); }
+    if n.kind == KAddress { return build_address(b, n.value); }
+    if n.kind == KBinary { return build_binary(b, n); }
+    if n.kind == KCall { return build_call(b, n); }
+    if n.kind == KConvert || n.kind == KBits {
+        var value = build_value(b, n.value);
+        var from = &sem_get(n.value).type;
+        // An enum and its number, or two pointers, have the same bits. Functions can differ in how
+        // they are called, and a float that is converted to its own type can lose bits of a NaN.
+        var class = build_class(b, from);
+        if class == build_class(b, &n.type) && (class != OpClass.Function || from.record == n.type.record)
+            && (n.kind == KBits || operation_takes(class) != OpTakesFloat) { return value; }
+        return build_add(b, n.kind == KBits ? OpCode.Bits : OpCode.Convert, build_type(b, &n.type), value, 0, 0);
+    }
+    if n.kind == KString { return build_constant(b, OpConstantKind.Text, 0, build_type(b, &n.type), body_symbol(&b.writer, bits(Entity*, entity))); }
+    if n.kind == KSizeOf || n.kind == KAlignOf {
+        var size = convert(u64, n.kind == KSizeOf ? semantic_size(&n.element) : semantic_alignment(&n.element));
+        var type = build_type(b, &n.element);
+        if type == 0 { return build_number(b, &n.type, size); }   // The same for every kind of target.
+        return build_constant(b, n.kind == KSizeOf ? OpConstantKind.Size : OpConstantKind.Alignment, size, build_type(b, &n.type), type);
+    }
+    // Two types that only refuse different arithmetic have the same number, but are not equal.
+    if n.kind == KTypeReference { return build_constant(b, OpConstantKind.Type, convert(u64, n.element.denied_arithmetic), build_type(b, &n.type), build_type(b, &n.element)); }
+    if n.kind == KFunctionReference { return build_function(b, n.binding, false); }
+    if n.kind == KAllocate { return build_add(b, OpCode.Allocate, build_pointer(b, &n.element), build_value(b, n.right), 0, 0); }
+    if n.kind == KReallocate {
+        var memory = build_value(b, n.left);
+        return build_add(b, OpCode.Reallocate, build_pointer(b, &n.element), memory, build_value(b, n.right), 0);
+    }
+    if n.kind == KTypeConstruct {
+        var operands: void*[3] = {n.left, n.right, n.third}; var values: u32[3]; var count: u32 = 0;
+        foreach (var operand in &operands) { if operand != null { values[count++] = build_value(b, operand); } }
+        var list = build_list(b, &values[0], count);
+        var before = b.origin;
+        b.origin = build_source(b, n);
+        var made = build_add(b, OpCode.MakeType, build_type(b, &n.type), list, count, n.op);
+        b.origin = before;
+        return made;
+    }
+    b.place = n.start;
+    return build_problem(b, n.kind == KSyntaxProperty ? "Syntax can only be read while the program is compiled" : "This has no instruction");
+}
+fn build_binary(b: OpBuilder*, n: FoundationNode*): u32 {
+    var left = build_value(b, n.left);
+    var right = build_value(b, n.right);
+    var pointer = sem_get(n.left).type.pointers != 0;
+    if pointer && n.op == OAdd { return build_add(b, OpCode.Index, build_type(b, &n.type), left, right, 0); }
+    if pointer && n.op == OSub { return build_add(b, OpCode.Back, build_type(b, &n.type), left, right, 0); }
+    return build_add(b, convert(OpCode, convert(u32, OpCode.Add) + n.op), build_type(b, &n.type), left, right, 0);
+}
+fn build_call(b: OpBuilder*, n: FoundationNode*): u32 {
+    var target = n.value != null ? build_value(b, n.value) : build_function(b, n.binding, n.script_call);
+    var first = b.values.length;
+    foreach (var argument in &n.items) { build_push(b, &b.values, build_value(b, argument)); }
+    if build_failed(b) { return 0; }
+    var count = convert(u32, b.values.length - first);
+    var list = build_list(b, b.values.data + first, count);
+    b.values.length = first;
+    return build_add(b, OpCode.Call, build_type(b, &n.type), target, list, count);
+}
+// The type of the constant says nothing about how to call it. Its symbol does.
+fn build_function(b: OpBuilder*, function: void*, slot: bool): u32 {
+    var n = sem_get(function);
+    var kind = slot ? OpConstantKind.Slot : n.external || n.body == null ? OpConstantKind.Host : OpConstantKind.Function;
+    return build_constant(b, kind, 0, convert(u16, OpClass.Function), body_symbol(&b.writer, bits(Entity*, function)));
+}
+
+fn build_number(b: OpBuilder*, type: FoundationType*, value: u64): u32 {
+    return build_constant(b, OpConstantKind.Number, value & low_bits_mask(semantic_width(type)), build_type(b, type), 0);
+}
+fn build_constant(b: OpBuilder*, kind: OpConstantKind, value: u64, type: u16, symbol: u32): u32 {
+    return body_constant(&b.writer, {bits: value, symbol: symbol, type: type, kind: kind});
+}
+fn build_load(b: OpBuilder*, address: u32, type: FoundationType*): u32 { return build_add(b, OpCode.Load, build_type(b, type), address, 0, 0); }
+fn build_store(b: OpBuilder*, address: u32, value: u32): void { build_add(b, OpCode.Store, 0, address, value, 0); }
+
+// Nothing is written where the program can't get to.
+fn build_add(b: OpBuilder*, code: OpCode, type: u16, first: u32, second: u32, third: u32): u32 {
+    var writer = &b.writer;
+    if build_failed(b) || writer.left && code != OpCode.Else && code != OpCode.End && code != OpCode.Label { return 0; }
+    var traits = &writer.traits[convert(u32, code)];
+    if code != OpCode.Load && code != OpCode.Store { build_address_leaves(b, traits.a, first); }
+    build_address_leaves(b, traits.b, second);
+    build_address_leaves(b, traits.c, third);
+    return body_add(writer, {code: code, type: type, a: first, b: second, c: third}, b.origin);
+}
+fn build_list(b: OpBuilder*, values: u32*, count: u32): u32 {
+    if build_failed(b) { return 0; }
+    for (var i: u32 = 0 .. count) { build_address_leaves(b, OpHolds.Value, values[i]); }
+    return body_list(&b.writer, values, count);
+}
+// More than a load or store uses this value. If it is the address of a variable, its row says so.
+fn build_address_leaves(b: OpBuilder*, holds: OpHolds, value: u32): void {
+    var used = holds == OpHolds.Value || holds == OpHolds.From || holds == OpHolds.To;
+    if used && (value & OpConstantBit) == 0 && b.writer.ops.data[value].code == OpCode.Local { b.writer.ops.data[value].b = 1; }
+}
+
+// Places count from the start of the function. What stands in front of it wraps around.
+fn build_source(b: OpBuilder*, n: FoundationNode*): u32 {
+    return body_source(&b.writer, {start: build_distance(n.start, b.start), end: build_distance(n.end, b.start), ..default});
+}
+fn build_distance(place: usize, start: usize): u32 { return convert(u32, convert(u64, place - start) & 4294967295); }
+// The names of the source, for people. The checker's own steps have none there.
+fn build_name(b: OpBuilder*, declaration: void*, n: FoundationNode*, row: u32): void {
+    if row != 0 && (row & OpConstantBit) == 0 && build_from_source(declaration) { body_name(&b.writer, row, {data: n.name.data, length: n.name.length}); }
+}
+
+// Void has no values, so it stays without a class.
+fn build_prepare(b: OpBuilder*): void {
+    b.classes[SBool] = OpClass.Bool;
+    b.classes[SI8] = OpClass.I8; b.classes[SI16] = OpClass.I16; b.classes[SI32] = OpClass.I32; b.classes[SI64] = OpClass.I64;
+    b.classes[SU8] = OpClass.U8; b.classes[SU16] = OpClass.U16; b.classes[SU32] = OpClass.U32; b.classes[SU64] = OpClass.U64;
+    b.classes[SUSize] = OpClass.USize; b.classes[SF32] = OpClass.F32; b.classes[SF64] = OpClass.F64;
+    b.classes[SFunction] = OpClass.Function; b.classes[SType] = OpClass.Type; b.classes[SSyntax] = OpClass.Syntax; b.classes[SChecked] = OpClass.Checked;
+    b.classes[SStruct] = OpClass.Struct; b.classes[SArray] = OpClass.Array;
+}
+fn build_class(b: OpBuilder*, type: FoundationType*): OpClass { return type.pointers != 0 ? OpClass.Pointer : b.classes[type.scalar]; }
+fn build_type(b: OpBuilder*, type: FoundationType*): u16 {
+    var scalar = b.classes[type.scalar];
+    if type.pointers == 0 && type.record == null { return convert(u16, scalar); }
+    var entry: OpType = {class: type.pointers == 0 ? scalar : OpClass.Pointer, scalar: scalar, pointers: convert(u8, type.pointers), ..default};
+    entry.symbol = body_symbol(&b.writer, bits(Entity*, type.record));
+    // For a pointer, the size of what it leads to.
+    var target = *type;
+    if target.pointers != 0 { target.pointers--; }
+    entry.bytes = convert(u64, semantic_size(&target));
+    entry.alignment = convert(u32, semantic_alignment(&target));
+    return body_type(&b.writer, entry);
+}
+fn build_pointer(b: OpBuilder*, type: FoundationType*): u16 {
+    var pointer = *type;
+    pointer.pointers++;
+    return build_type(b, &pointer);
+}

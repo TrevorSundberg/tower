@@ -666,7 +666,8 @@ fn foundation_meaning(m: Meaning*, root: void*, width: usize, fuel: usize): void
     if m.stack > meaning_stack_top() {
         meaning_fail(m, MeaningOutcome.Trap, "Tower interpreter stack exhausted", 0); return;
     }
-    if !meaning_extend(m, MeaningStack) { return; }
+    // A test can prepare the memory, so that texts stand at known places.
+    if m.memory.length == 0 && !meaning_extend(m, MeaningStack) { return; }
     var result = meaning_body(m, declaration.kind == KFunction ? declaration.body : root);
     if m.outcome == MeaningOutcome.Running && result.control != MeaningControl.Exhausted && m.fuel != 0 {
         m.result = result.value;

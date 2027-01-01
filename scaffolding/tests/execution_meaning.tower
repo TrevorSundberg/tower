@@ -1,5 +1,6 @@
 import tower;
 import execution_transcript;
+import execution_rows;
 // Compile the semantic fixtures with the independent oracle on native
 // and WASI so they stay outside the interpreter suite's semantic budget.
 import execution_semantic_cases;
@@ -143,6 +144,7 @@ export fn check_foundation_transcript(root: void*, width: usize, fuel: usize, gr
         puts(graph.error ?? "No graph error");
         exit(1);
     }
+    check_row_transcript(root, width, fuel, graph, meaning_fixture_call);
 }
 
 // Each rejected access gets a private diagnostic record. The shared guest
