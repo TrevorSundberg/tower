@@ -1,0 +1,14 @@
+import tower;
+import own_copy;
+import library.program;
+import files_checks;
+import process_checks;
+
+// The checks of programs.tower that need nothing but the system. Linked for another system, they
+// run in its emulator. Started like programs.tower, see there.
+
+fn run_checks(name: u8*): void {
+    if name == "files" { program_exit(files_conformance()); }
+    if name == "process" { process_conformance(); }
+}
+run_named(run_checks);

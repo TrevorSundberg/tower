@@ -32,12 +32,14 @@ One computer builds all five. The compiler of the tree compiles itself for each 
 it. The archives have sorted entries, and no times, owners or commits. So the same inputs give the same bytes on
 every computer, and a Mac can prove that by building the archive once more.
 
-A commit check builds the compiler for its own computer, for Linux on arm64 and for Macs with arm64. The one for Linux
-runs in the emulator. For the one of a Mac, every function that it calls has to exist in macOS or in LLVM's library.
-The others, and all archives, are steps whose names begin with `release/`. They run only when somebody asks, with
-`sh .githooks/check release`, or when `--copy` wants a file that they make.
+A commit check builds the compiler for its own computer and for Linux on arm64, and runs both. The others, and all
+archives, are steps whose names begin with `release/`. They run only when somebody asks, with
+`sh .githooks/check release`, or when `--copy` wants a file that they make. The compiler for Linux x64 runs in the
+emulator, too. For one of a Mac, every function that it calls has to exist in macOS or in LLVM's library, because only
+a Mac can run it.
 
-Exists: the steps are being written in `scaffolding/check/area_release.tower`.
+Exists: the steps, in `scaffolding/check/area_release.tower`. [Compilers for other
+systems](ci/check.md#compilers-for-other-systems) says what they make and try.
 
 ## Releases
 

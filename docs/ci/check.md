@@ -78,6 +78,22 @@ A check leaves out the steps whose names begin with `release/` or `compare/`, an
 
 The objects and programs that only such steps use have names that begin so, too. The check refuses the name for a step that an ordinary one needs, and for one that stands for an old test in `parity/`.
 
+## Compilers for other systems
+
+The compiler of this tree compiles itself for all five systems, in the same way on every computer. Tower's own linkers make the programs. So nobody needs a Mac, an Arm processor or a compiler of others for that, and every computer makes the same bytes. The steps are in [area_release.tower](../../scaffolding/check/area_release.tower).
+
+| Folder in `{build}` | Contents |
+| --- | --- |
+| `for/linux-arm64` | the compiler for Linux on Arm, made and tried in every check |
+| `release/for/SYSTEM` | the compilers for the other four, and the check program for all. These and what follows are made by `check release` |
+| `release/SYSTEM/tower` | what somebody has who has unpacked a download. For `linux-arm64` every check makes it |
+| `release/downloads` | the five archives and `SHA256SUMS` |
+| `release/first/SYSTEM.tar.gz` | compiler and check program with the language, for `bootstrap/first.txt` |
+
+- **LLVM** comes as a library that the check downloads for each system, with the libraries that it needs itself. All of them are in the archive, so a download needs nothing but the system. A step reads which libraries each file asks for, and fails if one is neither in the archive nor part of the system. LLVM's library is most of an archive and takes ten minutes to compress. That is a step of its own, `release/for/SYSTEM/llvm.gz`, which runs again only for another LLVM.
+- **Older systems.** The programs for Linux are linked with Debian 10's C library, glibc 2.28, and run with exactly that one in the emulator. Those for macOS start from version 11.
+- **What runs.** The compilers for Linux run in the emulator. The one for your own system runs too, without LLVM in its `PATH`. Each runs a small program, also with `--backend tower`, and compiles a module of the library. That has to be the same object as the one that the compiler here wrote. The tests of files and of programs that start others run in the emulator as well, because both compiler and check program need that from the system. Programs for macOS run only there. For those, a step looks up every function that they call in the list of what the system has.
+
 ## Results of other clones
 
 What passed in one clone also counts in all others on this computer, if everything named above has the same contents there. The last line of a check says how many results came that way. If two clones want the same step, one runs it, and the other does something else until it is done. `--fresh` and `--strict` take nothing from others.

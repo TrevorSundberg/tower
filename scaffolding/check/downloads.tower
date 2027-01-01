@@ -7,6 +7,7 @@ import library.file_tree;
 import library.hex_text;
 import library.sha256;
 import library.text_builder;
+import library.vector;
 import steps;
 
 // The programs and files that the check downloads. Nothing else gets any. A row uses one of
@@ -37,6 +38,9 @@ import steps;
 //     {linux-kernels}     vmlinuz-virt-x86_64 and vmlinuz-virt-aarch64 for it. Not on Linux
 //     {busybox}           the commands of a small Linux in one program that needs no C library
 //     {linux-libc}        Debian's C library for programs that run there: x64 and arm64, with lib
+//     {old-linux-libc}    the same of Debian 10, for programs that older systems shall run too
+//     {llvm-SYSTEM}       LLVM's library alone, for the compilers that area_release.tower makes:
+//                         linux-arm64 and the like
 //     {gcc}               GCC's two compilers for Linux x64, cc1 and cc1plus. They need lib and
 //                         {linux-libc}. include, headers and lib32 are for what they compile
 //     {published-compiler}    the website's compiler for other systems of 22 November, with its
@@ -73,6 +77,9 @@ fn download(check: Check*, name: u8*, archives: Archive*, count: usize): void {
 }
 fn download_to(check: Check*, name: u8*, id: ByteSpan, list: u8*): void {
     var line: TextBuilder = default; defer line.dispose();
+    // A name "release/..." is a download that only the steps below release/ need.
+    var asked = runs_when_asked(name);
+    if asked { name += text_length("release/"); }
     set(check, "download", name);
     var given = value_of(check, line.text("given-").text(name).c_text());
     if given != null { set(check, name, given); return; }
@@ -81,7 +88,7 @@ fn download_to(check: Check*, name: u8*, id: ByteSpan, list: u8*): void {
     set(check, name, line.c_text());
     line.clear();
     line.text("{self} do download {").text(name).text("} ").text(list);
-    step(check, {name: "tools/{download}", run: check_copy(line.span()), makes: joined(joined("{", name), "}"), network: true, threads: 1, memory: 700, limit: 1200, ..default});
+    step(check, {name: asked ? "release/tools/{download}" : "tools/{download}", run: check_copy(line.span()), makes: joined(joined("{", name), "}"), network: true, threads: 1, memory: 700, limit: 1200, ..default});
 }
 // The steps that use a program need not look at its version themselves.
 fn version(check: Check*, name: u8*, command: u8*, shows: u8*): void {
@@ -141,9 +148,7 @@ fn first_compiler(check: Check*): void {
 }
 // `list` is the text of that file. Commits from before it have the compiler in Git: null.
 fn first_of(check: Check*, list: u8*): void {
-    // Windows runs programs for x64 on arm64 too.
-    var arm64 = check.arm64 && check.system != CheckSystem.Windows;
-    var system = filled(check, null, arm64 ? "{system}-arm64" : "{system}-x64"); defer free(system);
+    var system = own_system(check); defer free(system);
     var words: ByteSpan[3] = default;
     if value_of(check, "given-first") != null || (list != null && first_line(list, system, &words[0])) {
         var line: TextBuilder = default; defer line.dispose();
@@ -181,6 +186,13 @@ fn first_line(list: ByteSpan, system: ByteSpan, out: ByteSpan*): bool {
 // cannot run our compiler: the one for Windows was built without WebAssembly and lacks 79
 // functions that we call, and there is none for Intel Macs.
 fn llvm(check: Check*): void {
+    llvm_for(check, "llvm", own_system(check));
+    set(check, "clang", "{llvm}/bin/clang{exe}");
+}
+// Adds LLVM for a system under this name. "llvm" has all of it. Any other name has only LLVM's
+// library and what that needs, for the compilers that area_release.tower makes, and {NAME-from}
+// is the address and the SHA-256 of the archive with the library.
+fn llvm_for(check: Check*, name: u8*, wanted: u8*): void {
     set(check, "conda", "https://conda.anaconda.org/conda-forge");
     var programs = "llc opt llvm-ar llvm-dis llvm-dwarfdump llvm-extract llvm-link llvm-nm llvm-objcopy llvm-objdump llvm-readobj llvm-symbolizer";
     var end = check.arm64 ? "-aarch64.a" : "-x86_64.a";
@@ -330,13 +342,39 @@ fn llvm(check: Check*): void {
         {"{conda}/osx-arm64/liblzma-5.6.3-h39f12f2_1.conda",
             "d863b8257406918ffdc50ae65502f2b2d6cede29404d09a094f59509d6a0aaf1", "lib/liblzma.5.dylib"}
     };
-    if check.system == CheckSystem.Windows { download(check, "llvm", &windows[0], countof(windows)); }
-    else if check.system == CheckSystem.Linux {
-        if check.arm64 { download(check, "llvm", &linux_arm64[0], countof(linux_arm64)); }
-        else { download(check, "llvm", &linux_x64[0], countof(linux_x64)); }
-    } else if check.arm64 { download(check, "llvm", &macos_arm64[0], countof(macos_arm64)); }
-    else { download(check, "llvm", &macos_x64[0], countof(macos_x64)); }
-    set(check, "clang", "{llvm}/bin/clang{exe}");
+    var systems: SystemLlvm[5] = {
+        {"windows-x64", &windows[0], countof(windows), 5},
+        {"linux-x64", &linux_x64[0], countof(linux_x64), 7},
+        {"linux-arm64", &linux_arm64[0], countof(linux_arm64), 7},
+        {"macos-x64", &macos_x64[0], countof(macos_x64), 7},
+        {"macos-arm64", &macos_arm64[0], countof(macos_arm64), 7}
+    };
+    foreach (var &system in &systems) { if span_equal(system.name, wanted) { llvm_of(check, name, system); } }
+}
+struct SystemLlvm {
+    name: u8*;
+    archives: Archive*;
+    count: usize;
+    needs: usize;       // the first archive has LLVM's library, and from here on they have what that needs
+}
+fn llvm_of(check: Check*, name: u8*, system: SystemLlvm*): void {
+    if span_equal(name, "llvm") { download(check, name, system.archives, system.count); return; }
+    var library: vector(Archive) = default; defer vector_dispose(&library);
+    var first = system.archives[0];
+    var files: ByteSpan = first.keep; var end = files.length;
+    span_find(files, " ", 0, &end);
+    first.keep = check_copy(span_slice(files, 0, end)); // the library itself, by its own name
+    var ok = vector_push(&library, first);
+    for (var i = system.needs .. system.count) { ok &&= vector_push(&library, system.archives[i]); }
+    if !ok { no_memory(); }
+    download(check, name, library.data, library.length);
+    set(check, "download-from", first.url);
+    set(check, joined(value_of(check, "download"), "-from"), joined("{download-from} ", first.sha256));
+}
+// The name of this computer's system here and in bootstrap/first.txt. Windows runs programs for
+// x64 on arm64 too.
+fn own_system(check: Check*): u8* {
+    return filled(check, null, check.arm64 && check.system != CheckSystem.Windows ? "{system}-arm64" : "{system}-x64");
 }
 
 // Node 22 runs the tests of the editor grammar and of the web pages.
@@ -735,6 +773,23 @@ fn linux_libc(check: Check*): void {
             renamed(both_ends, "usr/lib/gcc-cross/aarch64-linux-gnu/12/", "", "arm64/lib/", "")}
     };
     download(check, "linux-libc", &files[0], countof(files));
+    // Debian 10's, 2.28. What is linked with it also starts on Ubuntu 20.04, Debian 11 and RHEL 8.
+    set(check, "old-package", "https://snapshot.debian.org/archive/debian/20210814T000000Z/pool/main/c/cross-toolchain-base");
+    var old: Archive[2] = {
+        {"{old-package}/libc6-amd64-cross_2.28-7cross1_all.deb", "12780ae0df927032b6ab2b2de2d26990ee5a7f7e1ab27150374baa1914750965",
+            joined("usr/x86_64-linux-gnu/lib/ld-2.28.so=x64/lib64/ld-linux-x86-64.so.2", old_libraries(x64, "x64/lib/"))},
+        {"{old-package}/libc6-arm64-cross_2.28-7cross1_all.deb", "f42feb8e1161eb20b37d28e6035b03e52056ed083913df29efc7a23bfc83ae86",
+            joined("usr/aarch64-linux-gnu/lib/ld-2.28.so=arm64/lib/ld-linux-aarch64.so.1", old_libraries(arm64, "arm64/lib/"))}
+    };
+    download(check, "old-linux-libc", &old[0], countof(old));
+}
+// The names that programs use are links in this package, so the files get them here.
+fn old_libraries(from: u8*, to: u8*): u8* {
+    var line: TextBuilder = default; defer line.dispose();
+    var names: u8*[5] = {"libc", "libm", "libdl", "libpthread", "librt"};
+    var endings: u8*[5] = {".so.6", ".so.6", ".so.2", ".so.0", ".so.1"};
+    for (var i: usize = 0 .. countof(names)) { line.text(" ").text(from).text(names[i]).text("-2.28.so=").text(to).text(names[i]).text(endings[i]); }
+    return check_copy(line.span());
 }
 
 // GCC 12 for Linux x64, for the C that our compiler writes: only its two compilers, the headers

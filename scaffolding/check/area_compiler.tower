@@ -26,23 +26,20 @@ import steps;
 // The last two need core/interpreter or core/evaluation, with or without -checks.
 
 fn area_compiler(check: Check*): void {
-    set(check, "os", check.system == CheckSystem.Windows ? "windows" : check.system == CheckSystem.Linux ? "linux" : "macos");
-    set(check, "os-family", check.system == CheckSystem.Windows ? "windows" : "posix");
-    set(check, "os-cpu", check.arm64 ? "{os}_arm64" : "{os}_x64");
-    // The two kinds of Macs have different functions for files.
-    set(check, "host-unit", check.system == CheckSystem.MacOS && !check.arm64 ? "host_macos_x64" : "host_{os}");
-    set(check, "host-files", check.system == CheckSystem.MacOS ? "files_{os-cpu}" : "files_{os}");
-    runtime_libraries(check);
+    build_here(check);
+    system_values(check);
+    system_libraries(check);
+    test_libraries(check);
+    llvm_targets(check);
     compiler_libraries(check);
+    unit(check, "core/evaluation", "compiler/units/evaluation.tower");
     compiler_checks(check);
     language_runtimes(check);
     process_libraries(check);
     language_files(check);
     dynamic_runtime(check);
-    unit(check, "core/driver", "compiler/units/driver_{os-cpu}.tower");
     set(check, "compiler-parts", "core/driver core/compiler core/interpreter core/memory core/threads");
     program(check, "compiler/tower", "{compiler-parts}");
-    first_archive(check, "{compiler-parts}");
     native_tests(check, "core/names of POSIX functions", "tests/posix_names.tower", 1, "");
     native_tests(check, "core/names that a program looks up", "tests/link_exports_test.tower", 1, "core/threads core/frontend core/evaluation");
     folder_checks(check);
@@ -79,25 +76,20 @@ fn moved_sources(check: Check*, folder: u8*): void {
         run: "{tower} {moved-to}/sources/app/main.tower --jobs 1 --link {moved-to}/widths.a -o {moved-to}/main{exe}", ..default});
 }
 
-// The next compiler that everything starts with, ready to be published. The program that starts a
-// check is in it too. LLVM is a download of the check, and on Linux the compiler is linked again
-// without the folder where this computer has it.
-fn first_archive(check: Check*, parts: u8*): void {
-    var line: TextBuilder = default; defer line.dispose();
-    line.text("{check} do pack {build}/first/{os-cpu}.tar.gz {build}/compiler");
-    if check.system == CheckSystem.Windows { line.text(" -share/tower/windows-x64"); }
-    else {
-        var linked: LinkedParts = {no_folder: true, ..default}; defer linked_parts_close(&linked);
-        link_parts(check, "first/tower (program)", parts, &linked);
-        program_step(check, "first/tower (program)", "first/tower", &linked);
-        line.text(" -tower tower= {build}/first/tower");
-    }
-    line.text(" check.exe= {self} LICENSE= {repo}/LICENSE LLVM-LICENSE.txt= {repo}/bootstrap/linux-x64/LLVM-LICENSE.txt");
-    step(check, {name: "compiler/first archive", run: line_text(&line), makes: "first/{os-cpu}.tar.gz", reads: "{self}", ..default});
+// How files are named that belong to the system of {triple}. area_release.tower uses this and the
+// two functions after it for every other system.
+fn system_values(check: Check*): void {
+    var system = target_system(check); var arm64 = target_arm64(check);
+    set(check, "os", system == CheckSystem.Windows ? "windows" : system == CheckSystem.Linux ? "linux" : "macos");
+    set(check, "os-family", system == CheckSystem.Windows ? "windows" : "posix");
+    set(check, "os-cpu", arm64 ? "{os}_arm64" : "{os}_x64");
+    // The two kinds of Macs have different functions for files.
+    set(check, "host-unit", system == CheckSystem.MacOS && !arm64 ? "host_macos_x64" : "host_{os}");
+    set(check, "host-files", system == CheckSystem.MacOS ? "files_{os-cpu}" : "files_{os}");
 }
 
 // What Tower's own runtime and the operating system give to a program.
-fn runtime_libraries(check: Check*): void {
+fn system_libraries(check: Check*): void {
     set(check, "allocator", "compiler_runtime_allocate tower_allocate compiler_runtime_reallocate tower_reallocate");
     set(check, "allocator", "{allocator} compiler_runtime_deallocate tower_deallocate");
     bound_unit(check, "core/allocate", "compiler/units/allocate.tower", "{allocator} --exports bound");
@@ -114,7 +106,11 @@ fn runtime_libraries(check: Check*): void {
     // The driver looks at the characters of a file that it reads.
     unit(check, "core/utf8", "compiler/utf8.tower");
     archive(check, "core/memory", "core/allocate core/trap core/output core/output-values core/print core/host core/utf8");
-
+    unit(check, "core/work", "compiler/units/work_{os}.tower");
+    archive(check, "core/threads", target_system(check) == CheckSystem.Windows ? "core/work" : "core/work find:work_thread_entry");
+}
+// The same in one piece, and what test programs need beside it.
+fn test_libraries(check: Check*): void {
     set(check, "all-memory", "guest_runtime_allocate tower_allocate guest_runtime_reallocate tower_reallocate");
     set(check, "all-memory", "{all-memory} guest_runtime_deallocate tower_deallocate guest_runtime_trap tower_trap");
     if check.system == CheckSystem.Windows {
@@ -128,8 +124,6 @@ fn runtime_libraries(check: Check*): void {
     runtime_unit(check, "core/native-test", "compiler/units/runtime_{os}_tests.tower",
         "{printing} guest_native_test_trap tower_trap --declare guest_program_main tower_main {test-start} --exports bound");
 
-    unit(check, "core/work", "compiler/units/work_{os}.tower");
-    archive(check, "core/threads", check.system == CheckSystem.Windows ? "core/work" : "core/work find:work_thread_entry");
     unit(check, "core/clock", "host/clock_{os}.tower");
     // Functions of POSIX that test programs print and measure with. Linux has them all, and macOS
     // passes the values of printf in another way than those of other functions.
@@ -163,18 +157,11 @@ fn compiler_libraries(check: Check*): void {
     unit(check, "core/semantics", "compiler/units/semantics.tower");
     unit(check, "core/frontend-units", "compiler/frontend_units.tower");
     unit(check, "core/interpreter", "compiler/units/interpreter.tower");
-    unit(check, "core/evaluation", "compiler/units/evaluation.tower");
     set(check, "frontend", "core/parser-format core/parser-integration core/syntax-baseline core/graph-components");
     set(check, "frontend", "{frontend} core/semantics core/frontend-units core/entity-store core/entity-lifecycle core/legacy");
     set(check, "frontend", "{frontend} core/utf8 core/bytes");
     archive(check, "core/frontend", "core/parser core/template-build core/legacy-storage {frontend}");
 
-    // LLVM's lists of targets become a module. It has to lie beside the one that imports it.
-    unit(check, "core/foreign", "compiler/units/foreign.tower");
-    program(check, "core/foreign", "core/foreign core/runtime");
-    step(check, {name: "core/registry targets", makes: "core/registry/tower_backend_native_targets.tower",
-        run: "{build}/core/foreign{exe} --llvm-targets {llvm}/include/llvm/Config {build}/core/registry/tower_backend_native_targets.tower",
-        ..default});
     registry_unit(check, "backend-native", "compiler/units/backend_{os}_registry.tower");
     bound_unit(check, "core/backend-once", "backend/target_once_state.tower", "--state backend-registry");
     unit(check, "core/shader-emission", "backend/shader_emission.tower");
@@ -184,20 +171,32 @@ fn compiler_libraries(check: Check*): void {
     unit(check, "core/link-hosted-elf", "backend/linker_tower_hosted_elf.tower");
     set(check, "backend", "core/backend-once core/shader-emission core/link-wasm core/link-macho core/link-native core/link-hosted-elf llvm");
     // LLVM's threads start at functions that are looked up by name.
-    set(check, "backend", check.system == CheckSystem.Windows ? "{backend} find:backend_windows_entry"
-        : check.system == CheckSystem.Linux ? "{backend} find:backend_thread_entry find:backend_register_targets"
+    var system = target_system(check);
+    set(check, "backend", system == CheckSystem.Windows ? "{backend} find:backend_windows_entry"
+        : system == CheckSystem.Linux ? "{backend} find:backend_thread_entry find:backend_register_targets"
         : "{backend} find:backend_thread_entry find:backend_targets_once_entry");
     archive(check, "core/backend", "core/backend-native {backend}");
     archive(check, "core/compiler", "core/frontend core/backend");
+    unit(check, "core/driver", "compiler/units/driver_{os-cpu}.tower");
+}
+
+// LLVM's lists of targets as a module. It has to lie beside the one that imports it.
+fn llvm_targets(check: Check*): void {
+    unit(check, "core/foreign", "compiler/units/foreign.tower");
+    program(check, "core/foreign", "core/foreign core/runtime");
+    step(check, {name: "core/registry targets", makes: "core/registry/tower_backend_native_targets.tower",
+        run: "{build}/core/foreign{exe} --llvm-targets {llvm}/include/llvm/Config {build}/core/registry/tower_backend_native_targets.tower",
+        ..default});
 }
 fn registry_unit(check: Check*, name: u8*, source: u8*): void {
-    set(check, "registry", name);
+    set(check, "registry-unit", name);
+    set(check, "registry", is_elsewhere(check) ? "{registry-unit}-{os}" : "{registry-unit}");
     set(check, "registry-source", source);
     // The copy waits for the list, because the unit itself does not say that it imports it.
     step(check, {name: "core/{registry} source", makes: "core/registry/{registry}.tower",
         run: "{check} do copy {scaffolding}/{registry-source} {build}/core/registry/{registry}.tower",
         reads: "{build}/core/registry/tower_backend_native_targets.tower", ..default});
-    unit(check, "core/{registry}", "{build}/core/registry/{registry}.tower");
+    unit(check, "core/{registry-unit}", "{build}/core/registry/{registry}.tower");
 }
 
 fn compiler_checks(check: Check*): void {

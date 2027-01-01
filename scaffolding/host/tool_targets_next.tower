@@ -1,0 +1,10 @@
+import tower;
+import library.provider_constraint;
+
+// The systems for tools that the checked-in compiler does not know yet, for the compiler of this
+// tree. When both know them, these go into tool_targets.tower.
+
+[provider_for(ProviderLinuxArm64Gnu)]
+struct tool_linux {}
+[provider_for(ProviderMacX64)]
+struct tool_macos_x64 {}

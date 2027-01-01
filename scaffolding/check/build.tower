@@ -26,9 +26,37 @@ import used_files;
 // get them.
 // Unlike in a command, a {value} in a list may stand for several names.
 
+// From here on, modules and libraries are for another system and lie below {build}/PLACE, which
+// ends with a slash. The compiler of this tree makes them, on any computer, and so they are the
+// same on all. In a list, a name means the part in that place. build_here ends it.
+// area_release.tower links them.
+fn build_for(check: Check*, place: u8*, triple: u8*): void {
+    set(check, "unit-place", place);
+    set(check, "triple", triple);
+}
+fn build_here(check: Check*): void { build_for(check, "", "{own-triple}"); }
+struct BuildPlace { place: u8*; triple: u8*; }
+fn place_now(check: Check*): BuildPlace { return {place: value_of(check, "unit-place") ?? "", triple: value_of(check, "triple")}; }
+fn is_elsewhere(check: Check*): bool { return place_now(check).place[0] != 0; }
+fn placed(check: Check*, name: u8*): u8* {
+    if !is_elsewhere(check) { return name; }
+    set(check, "unit-placed", name);
+    return filled(check, name, "{unit-place}{unit-placed}");
+}
+// The system of {triple}.
+fn target_system(check: Check*): CheckSystem {
+    var triple = value_of(check, "triple");
+    return span_contains(triple, "windows") ? CheckSystem.Windows : span_contains(triple, "linux") ? CheckSystem.Linux : CheckSystem.MacOS;
+}
+fn target_arm64(check: Check*): bool {
+    var triple = value_of(check, "triple");
+    return text_starts_with(triple, "aarch64") || text_starts_with(triple, "arm64");
+}
+
 // Compiles one module with the checked-in compiler, and gives its functions other names if
 // it asks for that.
 fn module_unit(check: Check*, unit: BuildPart): void {
+    unit.name = placed(check, unit.name);
     set(check, "unit", unit.name);
     set(check, "unit-source", unit.source);
     if unit.source[0] != b'{' { set(check, "unit-source", "{scaffolding}/{unit-source}"); }
@@ -46,7 +74,7 @@ fn module_unit(check: Check*, unit: BuildPart): void {
     // Without this, Clang writes the time into an object for Windows.
     if span_contains(value_of(check, "triple"), "windows") { line.text(" -mno-incremental-linker-compatible"); }
     // Without this, Clang calls functions of libgcc for atomic operations.
-    if check.arm64 && check.system == CheckSystem.Linux { line.text(" -mno-outline-atomics"); }
+    if target_arm64(check) && target_system(check) == CheckSystem.Linux { line.text(" -mno-outline-atomics"); }
     if unit.runtime { line.text(" -ffreestanding -fno-builtin -fno-stack-protector -mllvm -disable-loop-idiom-all"); }
     line.text(" -c {build}/{unit}.ll -o {build}/{unit}.o");
     step(check, {name: "{unit}.o", run: line_text(&line), makes: "{unit}.o", ..default});
@@ -54,7 +82,7 @@ fn module_unit(check: Check*, unit: BuildPart): void {
 fn compile_unit(check: Check*, unit: BuildPart, emit: u8*, file: u8*): void {
     set(check, "unit-file", file);
     var line: TextBuilder = default; defer line.dispose();
-    line.text(unit.newer && check.system == CheckSystem.Linux ? "{tower}" : "{first}");
+    line.text(is_elsewhere(check) || (unit.newer && check.system == CheckSystem.Linux) ? "{tower}" : "{first}");
     line.text(" {unit-source} --jobs 1 --target {triple}");
     if !unit.main { line.text(" --library"); }
     line.text(" --emit ").text(emit);
@@ -100,16 +128,18 @@ fn bind_unit(check: Check*, names: u8*): void {
 // The program that gives functions their real names. It runs on this computer, also when
 // {triple} is another target.
 fn binder(check: Check*): void {
-    if has_part(check, "core/runtime-bind") { return; }
-    var target = value_of(check, "triple");
-    set(check, "triple", "{own-triple}");
-    unit(check, "core/runtime-bind", "host/runtime_bind.tower");
-    program(check, "core/runtime-bind", "core/runtime-bind llvm");
-    set(check, "triple", target);
+    var before = place_now(check);
+    build_here(check);
+    if !has_part(check, "core/runtime-bind") {
+        unit(check, "core/runtime-bind", "host/runtime_bind.tower");
+        program(check, "core/runtime-bind", "core/runtime-bind llvm");
+    }
+    build_for(check, before.place, before.triple);
 }
 
 // Modules as {build}/NAME.a. A program gets only those of them that it needs.
 fn archive(check: Check*, name: u8*, parts: u8*): void {
+    name = placed(check, name);
     set(check, "archive", name);
     var step_name = filled(check, name, "{archive}.a");
     var line: TextBuilder = default; var units: TextBuilder = default;
@@ -162,7 +192,7 @@ fn program_step(check: Check*, step_name: u8*, makes: u8*, linked: LinkedParts*)
         line.text("{first} --jobs 1 --link-executable");
         linked_files(linked, &line);
         foreach (var name in &linked.finds) { line.text(" -Wl,--export-dynamic-symbol=").text(name); }
-        if linked.llvm { posix_llvm(check, linked, &line, " "); }
+        if linked.llvm { posix_llvm(check, &line, " "); }
         line.text(" -lm -ldl -lpthread -o {build}/{program-file}");
     }
     step(check, {name: step_name, run: line_text(&line), makes: "{program-file}", ..default});
@@ -211,18 +241,14 @@ fn windows_linker(check: Check*): void {
 // LLVM's library for Tower's linker, which gets the text `before` in front of every word. On
 // macOS it only learns where the library lies when the program starts. The program then looks
 // there for every name that no module has.
-fn posix_llvm(check: Check*, linked: LinkedParts*, line: TextBuilder*, before: u8*): void {
+fn posix_llvm(check: Check*, line: TextBuilder*, before: u8*): void {
     if check.system != CheckSystem.MacOS {
-        line.text(before).text("{llvm}/lib/libLLVM.so");
-        if !linked.no_folder { line.text(before).text("-Wl,-rpath,{llvm}/lib"); }
+        line.text(before).text("{llvm}/lib/libLLVM.so").text(before).text("-Wl,-rpath,{llvm}/lib");
         return;
     }
-    set(check, "names-llvm", linked.no_folder ? "core/libLLVM-anywhere.tbd" : "core/libLLVM.tbd");
-    line.text(before).text("{build}/{names-llvm}");
-    var file: TextBuilder = default; defer file.dispose();
-    file.text("{check} do write {build}/{names-llvm} '--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\n");
-    file.text("install-name: ").text(linked.no_folder ? "@rpath" : "{llvm}/lib").text("/libLLVM.dylib\n...\n'");
-    step(check, {name: "{names-llvm}", run: line_text(&file), makes: "{names-llvm}", ..default});
+    line.text(before).text("{build}/core/libLLVM.tbd");
+    step(check, {name: "core/libLLVM.tbd", makes: "core/libLLVM.tbd",
+        run: "{check} do write {build}/core/libLLVM.tbd '--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\ninstall-name: {llvm}/lib/libLLVM.dylib\n...\n'", ..default});
 }
 
 // Runs the test blocks of a module that needs nothing from the system, in the checked-in compiler.
@@ -413,7 +439,6 @@ struct LinkedParts {
     finds: vector(u8*);         // the names after find:
     files: vector(u8*);         // and the paths after file:
     llvm: bool;
-    no_folder: bool;            // the program does not say where this computer has LLVM
     sanitizer: u8*;             // LLVM's checker as Clang names it, or null
 }
 fn linked_parts_close(linked: LinkedParts*): void { vector_dispose(&linked.parts); vector_dispose(&linked.finds); vector_dispose(&linked.files); }
@@ -462,7 +487,7 @@ fn linked_options(check: Check*, linked: LinkedParts*, line: TextBuilder*): void
     var windows = check.system == CheckSystem.Windows;
     foreach (var name in &linked.finds) { line.text(windows ? " --link /export:" : " --link -Wl,--export-dynamic-symbol=").text(name); }
     if linked.llvm && windows { line.text(" --link {llvm}/bin/LLVM-C.dll"); }
-    if linked.llvm && !windows { posix_llvm(check, linked, line, " --link "); }
+    if linked.llvm && !windows { posix_llvm(check, line, " --link "); }
     if check.system == CheckSystem.Linux { line.text(" --link -lm --link -ldl --link -lpthread"); }
 }
 fn part_ending(part: BuildPart*): u8* { return part.parts == null ? ".o" : ".a"; }
@@ -491,11 +516,13 @@ fn add_name(names: vector(u8*)*, name: u8*): void {
     if !vector_push(names, name) { no_memory(); }
 }
 fn has_part(check: Check*, name: u8*): bool {
+    name = placed(check, name);
     foreach (var &part in &check.parts) { if span_equal(part.name, name) { return true; } }
     return false;
 }
 // Null, and a fault, if no function above has added it.
 fn part_of(check: Check*, step: u8*, name: u8*): BuildPart* {
+    name = placed(check, name);
     foreach (var &part in &check.parts) { if span_equal(part.name, name) { return part; } }
     check_fault(check, step, "no module or library above it has the name", name);
     return null;

@@ -112,6 +112,37 @@ test() {
     assert(has_word(planned(&check, "a/other.o"), "-ffreestanding"));
 }
 
+// The same names for this computer and for another system. The compiler of this tree makes those
+// for the other one, and their files do not meet.
+test() {
+    var check = check_for(CheckSystem.Windows);
+    set(&check, "tower", "/tower");
+    unit(&check, "a/one", "one.tower");
+    archive(&check, "a/all", "a/one llvm");
+    build_for(&check, "for/other/", "aarch64-unknown-linux-gnu");
+    assert(is_elsewhere(&check) && target_system(&check) == CheckSystem.Linux && target_arm64(&check) && !has_part(&check, "a/one"));
+    bound_unit(&check, "a/one", "one.tower", "mine tower_trap");
+    archive(&check, "a/all", "a/one find:start");
+    var there: LinkedParts = default; defer linked_parts_close(&there);
+    link_parts(&check, "a/run", "a/all", &there);
+    build_here(&check);
+    assert(!is_elsewhere(&check) && target_system(&check) == CheckSystem.Windows && !target_arm64(&check));
+    var here: LinkedParts = default; defer linked_parts_close(&here);
+    link_parts(&check, "a/run", "a/all", &here);
+    assert(check.faults.length == 0 && there.parts.length == 1 && span_equal(there.parts.data[0].name, "for/other/a/all") && !there.llvm
+        && there.finds.length == 1 && here.parts.length == 1 && span_equal(here.parts.data[0].name, "a/all") && here.llvm && here.finds.length == 0);
+    assert(has_word(planned(&check, "a/one.o"), "/first") && has_word(planned(&check, "a/one.o"), "x86_64-pc-windows-msvc"));
+    var made = planned(&check, "for/other/a/one.unbound.ll");
+    assert(has_word(made, "/tower") && has_word(made, "aarch64-unknown-linux-gnu") && has_word(made, "/b/for/other/a/one.unbound.ll"));
+    assert(has_word(planned(&check, "for/other/a/one.o"), "-mno-outline-atomics") && has_word(planned(&check, "for/other/a/all.a"), "for/other/a/one.o"));
+    // The program that gives it its names is one of this computer.
+    assert(has_word(planned(&check, "for/other/a/one.ll"), "/b/core/runtime-bind.exe") && has_word(planned(&check, "core/runtime-bind.o"), "/first"));
+    build_for(&check, "for/mac/", "arm64-apple-macos11");
+    assert(target_system(&check) == CheckSystem.MacOS && target_arm64(&check));
+    build_for(&check, "for/intel/", "x86_64-apple-macos11");
+    assert(target_system(&check) == CheckSystem.MacOS && !target_arm64(&check));
+}
+
 // Test blocks run as a program of this computer.
 test() {
     var systems: CheckSystem[3] = {CheckSystem.Windows, CheckSystem.Linux, CheckSystem.MacOS};

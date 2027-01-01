@@ -1,0 +1,56 @@
+import tower;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.file_system;
+import .library.program;
+import .library.text_builder;
+import .library.unaligned;
+
+// dylib-names LIBRARY.dylib PREFIX WHERE OUT.tbd: the functions of a library for macOS whose
+// names start with PREFIX, as the list that Tower's linker reads. Programs that are linked with
+// the list look for the library at WHERE when they start.
+fn dylib_names(): i32 {
+    var words: ByteBuffer[4] = default;
+    for (var i: usize = 0 .. countof(words)) {
+        if !program_argument(i, &words[i]) { program_print("Usage: dylib-names LIBRARY.dylib PREFIX WHERE OUT.tbd"); return 2; }
+    }
+    var file: ByteBuffer = default; var out: TextBuilder = default;
+    if file_read_all(words[0].data, 1 << 30, &file) != 0 { program_print("Cannot read the library"); return 1; }
+    var data = file.data;
+    if file.length < 32 || load_u32(data) != 0xfeedfacf || load_u32(data + 12) != 6 { program_print("This is no library for macOS"); return 1; }
+    var target = load_u32(data + 4) == 0x01000007 ? "x86_64-macos" : "arm64-macos";
+    out.format("--- !tapi-tbd\ntbd-version: 4\ntargets: [ {} ]\ninstall-name: '{}'\n").value(target).value(words[2].data);
+    var symbols: usize = 0; var count: usize = 0; var texts: usize = 0;
+    var at: usize = 32;
+    for (var i: u32 = 0; i < load_u32(data + 16); i++) {
+        match load_u32(data + at) {
+            2 => {
+                symbols = convert(usize, load_u32(data + at + 8)); count = convert(usize, load_u32(data + at + 12));
+                texts = convert(usize, load_u32(data + at + 16));
+            }
+            13 => { version(&out, "current-version", load_u32(data + at + 16)); version(&out, "compatibility-version", load_u32(data + at + 20)); }
+            _ => {}
+        }
+        at += convert(usize, load_u32(data + at + 4));
+    }
+    out.format("exports:\n  - targets: [ {} ]\n    symbols: [").value(target);
+    var found = false;
+    for (var i: usize = 0 .. count) {
+        var symbol = data + symbols + i * 16;
+        // Others can see it, and it is in this library. 16 stands for one that only its own parts see.
+        if symbol[4] != 15 { continue; }
+        var name = data + texts + convert(usize, load_u32(symbol));
+        if !span_starts_with(name, words[1].data) { continue; }
+        out.text(found ? ",\n        " : " ").text(name);
+        found = true;
+    }
+    out.text(" ]\n...\n");
+    if !found { program_print("The library has no such function"); return 1; }
+    if file_write_atomic(words[3].data, out.buffer.data, out.buffer.length) != 0 { program_print("Cannot write the list"); return 1; }
+    return 0;
+}
+fn version(out: TextBuilder*, name: u8*, value: u32): void {
+    out.format("{}: {}.{}.{}\n").value(name).value(value >> 16).value((value >> 8) & 255).value(value & 255);
+}
+program_exit(dylib_names());
