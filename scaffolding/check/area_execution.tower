@@ -48,7 +48,7 @@ fn area_execution(check: Check*): void {
         folder: "{scaffolding}", shows: "Floating values: strict arithmetic, inference, staging, storage, output, round trips and worker determinism pass.", ..default});
     declared_tests(check);
     pointer_order(check);
-    test_blocks(check);
+    driver_services(check);
     staged_capture(check);
     small_programs(check);
     package_checks(check);
@@ -88,11 +88,9 @@ fn pointer_order(check: Check*): void {
     }
 }
 
-// Test blocks that call the compiler. A file without _test also runs the tests of what it
-// imports, so one of these is enough.
-fn test_blocks(check: Check*): void {
-    // What the driver asks of an operating system. The files that the tests import too stay
-    // hidden in here.
+// What tests need that are compiled with the driver's files and call it: what the driver asks of an
+// operating system. The files that such a test imports too stay hidden in here. area_c.tower has one.
+fn driver_services(check: Check*): void {
     step(check, {name: "execution/system source", makes: "execution/system.tower",
         run: "{check} do write {build}/execution/system.tower '{driver}'", ..default});
     set(check, "asked", "--keep driver_clock --keep driver_platform_absolute --keep driver_platform_executable --keep driver_platform_exists");
@@ -102,15 +100,6 @@ fn test_blocks(check: Check*): void {
     bound_unit(check, "execution/system", "{build}/execution/system.tower", "{asked} --keep driver_platform_write --exports bound");
     unit(check, "execution/support", "tests/execution_support.tower");
     archive(check, "execution/services", "execution/system execution/support execution/meaning");
-    set(check, "services", "execution/services core/frontend core/backend-checks core/interpreter core/threads");
-    blocks(check, "module_body_type_checks", 24);
-    blocks(check, "retained_sources_test", 1);
-    blocks(check, "comptime_aggregate_checks_test", 10);
-    blocks(check, "declaration_attribute_checks_test", 8);
-}
-fn blocks(check: Check*, file: u8*, count: u32): void {
-    set(check, "blocks", file);
-    native_test_rows(check, {name: "execution/{blocks}", folder: "{scaffolding}", ..default}, "tests/{blocks}.tower", "", count, "{services}");
 }
 
 // A worker finds a value that the program captures while it compiles. The test stands between

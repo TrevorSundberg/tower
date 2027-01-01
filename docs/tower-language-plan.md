@@ -990,7 +990,7 @@ print(*links.item); // 42
 
 The [storage checks](../scaffolding/tests/comptime_storage_runs.tower)
 exercise the same link after a large temporary allocation. The
-[rejection cases](../scaffolding/tests/comptime_aggregate_checks_test.tower)
+[rejection cases](../scaffolding/tests/comptime_aggregate_checks.tower)
 cover both diagnostics.
 
 Implemented, December 2026: an object of 256 bytes or more is initialized by

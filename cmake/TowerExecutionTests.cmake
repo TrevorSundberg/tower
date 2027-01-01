@@ -163,29 +163,13 @@ function(tower_execution_tests)
     set(execution_services --test-native-runtime "${execution_guest}" --link "$<TARGET_FILE:tower-execution-services>"
       --link "-Wl,-rpath,$<TARGET_FILE_DIR:tower-execution-services>")
     # Owner selection includes dependency tests for decimal formatting, work
-    # budgets, temporal regions, stdin and source diffs. Body tests also reach
-    # the complete semantic lifecycle matrix.
-    tower_native_test_selections(module-body-type module_body_type_checks "24 tests" "2 tests" ${execution_services})
-    tower_native_test_selections(retained-sources retained_sources "23 tests" "1 test" ${execution_services})
-    tower_native_test_selections(comptime-aggregate comptime_aggregate_checks "33 tests" "10 tests" ${execution_services})
-    tower_native_test_selections(declaration-attribute declaration_attribute_checks "31 tests" "8 tests" ${execution_services})
+    # budgets, temporal regions, stdin and source diffs.
     tower_native_test_selections(semantic-lifecycle semantic_lifecycle_checks "8 tests" "1 test" ${execution_services})
     foreach(jobs IN ITEMS 1 4)
       # These standalone selections include native compilation. The owner
       # cases below also run 42 lifecycle cases at both widths with 1/4 jobs.
       set_tests_properties(tower-semantic-lifecycle-owner-jobs-${jobs} tower-semantic-lifecycle-direct-jobs-${jobs}
-        tower-comptime-aggregate-owner-jobs-${jobs} tower-declaration-attribute-owner-jobs-${jobs}
-        PROPERTIES TIMEOUT 480)
-      set_tests_properties(tower-module-body-type-owner-jobs-${jobs} tower-module-body-type-direct-jobs-${jobs}
-        tower-comptime-aggregate-direct-jobs-${jobs} tower-declaration-attribute-direct-jobs-${jobs}
-        tower-retained-sources-owner-jobs-${jobs} tower-retained-sources-direct-jobs-${jobs}
-        PROPERTIES TIMEOUT 120)
-      set_tests_properties(tower-semantic-lifecycle-owner-jobs-${jobs} tower-semantic-lifecycle-direct-jobs-${jobs}
-        tower-module-body-type-owner-jobs-${jobs} tower-module-body-type-direct-jobs-${jobs}
-        tower-comptime-aggregate-owner-jobs-${jobs} tower-comptime-aggregate-direct-jobs-${jobs}
-        tower-declaration-attribute-owner-jobs-${jobs} tower-declaration-attribute-direct-jobs-${jobs}
-        tower-retained-sources-owner-jobs-${jobs} tower-retained-sources-direct-jobs-${jobs}
-        PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
+        PROPERTIES TIMEOUT 480 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
     endforeach()
   endif()
   add_test(NAME tower-execution COMMAND tower-execution-tests "${CMAKE_CURRENT_SOURCE_DIR}/scaffolding")
