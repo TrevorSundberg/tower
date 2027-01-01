@@ -98,13 +98,29 @@ fn discrete_circle_groups(world: SweepWorld*, entities: CrudeEntityStore*, trans
     // A cast may already have sorted the circles. It does not imply that
     // a discrete target exists. Skip empty groups once for the whole batch.
     var group_end = countof(world.views);
-    if totals.swept.static_circles == 0 && world.views[2].count == 0 && totals.swept.static_rectangles == 0 {
-        if first_group != 0 { return; }
-        group_end = 1;
+    var no_mobile_rectangles = world.views[2].count == 0;
+    var last_static: i64 = 0;
+    if no_mobile_rectangles {
+        if totals.swept.static_circles == 0 && totals.swept.static_rectangles == 0 {
+            if first_group != 0 { return; }
+            group_end = 1;
+        } else {
+            last_static = world.groups[1].bounds.max_x;
+            if totals.swept.static_rectangles != 0 &&
+                (totals.swept.static_circles == 0 || world.groups[3].bounds.max_x > last_static) {
+                last_static = world.groups[3].bounds.max_x;
+            }
+        }
     }
     order_sweep_group(&world.groups[0].columns);
     for (var oi: i32 = 0; oi < circles.count; ++oi) {
         var left = circles.order[oi];
+        // Once the sorted left edges pass every static right edge, no
+        // remaining row can reach a pusher. Mobile pairs never separate.
+        if group_end != 1 && no_mobile_rectangles && circles.min_x[left].raw > last_static {
+            if first_group != 0 { return; }
+            group_end = 1;
+        }
         // With only mobile circles, later left edges can only increase and
         // no obstacle can push this row. Touching edges still count as a pair.
         if group_end == 1 && (oi + 1 == circles.count ||

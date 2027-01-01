@@ -1,4 +1,4 @@
-import {test, expect} from './failure-diagnostics.mjs';
+import {test, expect} from './worker-lifecycle.mjs';
 import {openCompilerProject} from './project-helpers.mjs';
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -360,6 +360,8 @@ async function linkShaderEmitter(page, objects) {
   }, {objects, path:shaderPath, before:emitter, after:refusingEmitter});
 }
 
+// Close the context that owns the cancelled compiler build before the next editor opens.
+test.use({ownContext: true});
 test('an edited compiler has the bytes of a complete build and keeps its objects until the shader emitter changes', {tag:'@desktop-only'}, async ({page, request}, info) => {
   const {units, manifest, rows, readers, reactors, entries} = await readCompilerFacts(request);
   const edited = readers(sourcePath), emitting = readers(shaderPath).map(row => row.name);
@@ -434,8 +436,6 @@ test('an edited compiler has the bytes of a complete build and keeps its objects
   await startShaderEmitterBuild(page, entries, units.length);
 });
 
-test.describe(() => {
-test.use({ownContext: true});   // the page has a worker and no editor, so nobody gives the worker threads
 test('shipped producer requires its manifest and consumers verify the advertised generator', {tag:'@desktop-only'}, async ({page, request}, info) => {
   const manifest = await (await request.get('/deployment-manifest.json')).json();
   const published = await (await request.get('/compiler/project.json')).json();
@@ -513,5 +513,4 @@ test('shipped producer requires its manifest and consumers verify the advertised
     await page.context().unroute('**/deployment-manifest.json',routeManifest);
     await page.context().unroute('**/'+indexPath,routeIndex);
   }
-});
 });

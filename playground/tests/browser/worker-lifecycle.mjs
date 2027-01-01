@@ -21,7 +21,7 @@ export const test = base.extend({
     });
     const workers = async () => (await cdp.send('Target.getTargets')).targetInfos.filter(t => t.type === 'worker');
     // The pages of the preceding test are closed. Their workers end a moment later.
-    await expect.poll(async () => (await workers()).length, {message:'No workers left by the preceding test'}).toBe(0);
+    await expect.poll(workers, {message:'No workers left by the preceding test'}).toEqual([]);
     await cdp.send('Target.setDiscoverTargets', {discover:true});
     let remaining, observationError;
     try {

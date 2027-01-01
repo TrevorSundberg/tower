@@ -2274,6 +2274,15 @@ circle pair triggers sorting by left edge and dense row. Larger groups
 keep their existing order reuse and worker scheduling. Every active
 receiver still clears its contacts, including unused slots.
 
+During the discrete sweep, circles are visited in order of increasing
+left edge. With no mobile rectangles, a circle strictly past the farthest
+right edge of both active static groups cannot be pushed back into them.
+The remaining circles can then skip static searches. Each group's bounds
+cover its widest reach even when a wide obstacle sorts before a narrow one.
+Touching edges still qualify. Circles beyond the limit can still contact
+one another. A mobile rectangle can act as a door that moves a circle,
+so its presence keeps the full ordered walk.
+
 Public collision queries and gameplay worlds with diagnostic storage
 continue counting spatial candidates before applying masks. A disabled
 capture can retain its storage, in which case gameplay keeps counting too.
