@@ -43,6 +43,11 @@ fn prefix_case(base: u8*): void {
     assert(directory_exists(path.data), "in the right place");
     remove_test_tree(root.data);
 }
+// A virus scanner does the same with a new file: it has it open for a moment.
+fn finish_later(file: void*): void {
+    thread_sleep_until(clock_now() + 100000000);
+    file_finish(file);
+}
 fn link_cases(base: u8*): void {
     var root: ByteBuffer = default; var path: ByteBuffer = default; var other: ByteBuffer = default; var data: ByteBuffer = default;
     defer { bytes_dispose(&root); bytes_dispose(&path); bytes_dispose(&other); bytes_dispose(&data); }
@@ -61,6 +66,13 @@ fn link_cases(base: u8*): void {
     // That the disk has it now shows only in a power cut. But it can be told, and changes nothing.
     assert(file_flush(path.data) == 0 && file_flush(other.data) == convert(u32, FileError.NotFound), "brings a file to the disk");
     assert(file_status(path.data, &status) == 0 && status.size == 3 && status.modified <= time, "and leaves it as it is");
+    // While a program writes a file, Windows lets nobody else open it.
+    var held: void* = null;
+    assert(file_open_write(path.data, &held) == 0 && file_write_at(held, 0, "one", 3) == 0, "writes it again");
+    var thread = thread_open(finish_later, held, ThreadPriority.Normal);
+    if thread == null { file_finish(held); }
+    assert(file_flush(path.data) == 0, "waits for a file that somebody else has open");
+    if thread != null { thread_join(thread); }
     assert(file_link(other.data, path.data) != 0 && file_read_all(path.data, 100, &data) == 0 && same_text(&data, "one"), "a missing file gets no second name");
     var linked = file_link(path.data, other.data);
     if linked == convert(u32, FileError.Unavailable) {

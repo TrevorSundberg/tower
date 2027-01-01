@@ -148,8 +148,13 @@ export fn file_finish(file: void*): u32 {
 export fn file_flush(path: u8*): u32 {
     var name: u16[4096];
     if !windows_path(path, &name[0]) { return FileError.BadPath; }
-    var handle = CreateFileW(&name[0], 1073741824, WindowsShareAll, null, 3, 0, null); // write, and it must exist
-    if bits(usize, handle) == WindowsInvalidHandle { return windows_error(); }
+    var handle: void* = null; var tries: u32 = 0;
+    loop {
+        handle = CreateFileW(&name[0], 1073741824, WindowsShareAll, null, 3, 0, null); // write, and it must exist
+        if bits(usize, handle) != WindowsInvalidHandle { break; }
+        // Half a minute. A scanner reads files of 100 MB, too, and maybe on a slow computer.
+        if !windows_try_often(&tries, 2000) { return windows_error(); }
+    }
     var error = FlushFileBuffers(handle) != 0 ? convert(u32, FileError.None) : windows_error();
     CloseHandle(handle);
     return error;

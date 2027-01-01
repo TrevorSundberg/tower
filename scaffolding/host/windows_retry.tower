@@ -4,12 +4,15 @@ extern fn GetLastError(): u32;
 extern fn Sleep(milliseconds: u32): void;
 
 // Virus scanners and indexers open a new file for some milliseconds. Until they close it, Windows
-// refuses to move or to replace it. True if the call that just failed for this reason should be
-// tried again. It then has waited a little: 10 ms, which Windows makes 16, so about two seconds
-// in all. After that the file most likely stays in use, or nobody may change it.
+// refuses to move it, to replace it or to open it for writing. True if the call that just failed
+// for this reason should be tried again. It then has waited a little: 10 ms, which Windows makes
+// 16, so about two seconds in all. After that the file most likely stays in use, or nobody may
+// change it.
 // Upstream: llvm@23.1.8 llvm/lib/Support/Windows/Path.inc rename, rename_handle idea
-fn windows_try_again(tries: u32*): bool {
-    var access_denied: u32 = 5; var sharing_violation: u32 = 32; var most: u32 = 100;
+fn windows_try_again(tries: u32*): bool { return windows_try_often(tries, 100); }
+// The same for up to `most` times.
+fn windows_try_often(tries: u32*, most: u32): bool {
+    var access_denied: u32 = 5; var sharing_violation: u32 = 32;
     var error = GetLastError();
     if (error != access_denied && error != sharing_violation) || *tries == most { return false; }
     *tries += 1;
