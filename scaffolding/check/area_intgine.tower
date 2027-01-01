@@ -7,6 +7,7 @@ import library.byte_span;
 import library.bytes;
 import library.bytes_types;
 import library.text_builder;
+import opcode_guests;
 import steps;
 
 // Simulation, physics and prediction in Tower, in benchmarks/intgine. They have to compute
@@ -40,6 +41,7 @@ fn area_intgine(check: Check*): void {
     standalone(check);
     standalone_in_webassembly(check);
     prediction(check);
+    recordings(check);
     other_systems(check);
 }
 
@@ -216,6 +218,34 @@ fn new_run_row(check: Check*, ticks: u8*): void {
         shows: "input,wall_ns,guest_steps,clock_min_delta_ns\n{cases}/{ticks}-clamped.in,", ..default});
 }
 
+// Programs whose machine code writes down what it does, so that an edit of the input does only
+// its own work again.
+fn recordings(check: Check*): void {
+    // It converts two numbers. An edit of one of them repeats 5 of 12 operations.
+    opcode_system(check, "native");
+    set(check, "guest", "coordinates");
+    set(check, "place", "intgine/coordinates");
+    opcode_objects(check, "../benchmarks/intgine/fixed_point/coordinates.tower", "", "{scaffolding}/tests/native_generic/execution.profile");
+    unit(check, "intgine/coordinate-repair", "benchmarks/intgine/fixed_point/coordinate_repair.tower");
+    opcode_program(check, "intgine/coordinate-edits", "intgine/coordinate-repair {place}/recorded {usual}/fresh opcodes/threads {opcode-library}", "");
+    step(check, {name: "intgine/coordinate edits", run: "{build}/intgine/coordinate-edits{exe}",
+        shows: "record occurrences=12\ndispatch revision=25 coordinate=1 rows=5 of 12\naccepted rev=26 changed_at=0 guest=0", ..default});
+
+    // The tool that makes such a program of the whole game after it was linked. Nobody but its
+    // owner has the matches that this one plays, so here the tool gets the small program.
+    unit(check, "intgine/instrument", "benchmarks/intgine/crude_port/instrument_recovery.tower");
+    program(check, "intgine/instrument-recovery", "intgine/instrument core/compiler core/interpreter core/memory core/threads");
+    step(check, {name: "intgine/linked.ll", makes: "intgine/linked.ll", depfile: "{build}/intgine/linked.d",
+        run: "{tower} {intgine}/fixed_point/coordinates.tower --target x86_64-unknown-linux-gnu --emit llvm --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/intgine/linked.ll --depfile {build}/intgine/linked.d", ..default});
+    step(check, {name: "intgine/linked.bc", run: "{llvm}/bin/opt{exe} {build}/intgine/linked.ll -o {build}/intgine/linked.bc", makes: "intgine/linked.bc", ..default});
+    step(check, {name: "intgine/instrumented.bc", makes: "intgine/instrumented.bc",
+        run: "{build}/intgine/instrument-recovery{exe} {build}/intgine/linked.bc {build}/intgine/instrumented.bc --generic", ..default});
+    step(check, {name: "intgine/a linked program gets a recording", run: "{llvm}/bin/llvm-nm{exe} {build}/intgine/instrumented.bc", shows: "tower_generic_", ..default});
+    set(check, "triple", "x86_64-unknown-linux-gnu");
+    whole_module(check, "the matches of its owner compile", "recorded-scene", "recorded_scene", "");
+    set(check, "triple", "{own-triple}");
+}
+
 // The same scenes on Windows and Arm and the same commands on Arm, which every computer runs. For
 // macOS they only have to link, because nothing but a Mac can run them.
 fn other_systems(check: Check*): void {
@@ -236,10 +266,9 @@ fn other_systems(check: Check*): void {
     other_program(check, "macos-x64", "x86_64-apple-macos11", "states", "standalone/states_main", line_text(&line));
     other_program(check, "macos-arm64", "arm64-apple-macos11", "states", "standalone/states_main", line_text(&line));
 
-    import_library(check, "dynamic_windows_kernel32", "intgine/kernel32.lib");
     import_library(check, "dynamic_windows_ucrtbase", "intgine/ucrtbase.lib");
     line.clear();
-    line.text(scene).text(" --unit {scaffolding}/compiler/units/work_windows.tower --unit {scaffolding}/host/clock_windows.tower --link {build}/intgine/kernel32.lib --link {build}/intgine/ucrtbase.lib");
+    line.text(scene).text(" --unit {scaffolding}/compiler/units/work_windows.tower --unit {scaffolding}/host/clock_windows.tower --link {build}/targets/kernel32.lib --link {build}/intgine/ucrtbase.lib");
     other_program(check, "windows-x64", "x86_64-pc-windows-msvc", "states.exe", "standalone/states_main", line_text(&line));
     states = {name: "intgine/states, Windows x64 without Windows", run: "{build}/check/windows-loader {build}/intgine/windows-x64/states.exe",
         machine: "linux-x64", prints_file: "{intgine}/standalone/states.sha256", ..default};
