@@ -364,6 +364,18 @@ fn driver_test_outputs(compiler: u8*, source: u8*): void {
     driver_check(ok, "bytecode execution");
     driver_test_read("driver stdout.txt", "42\n", true);
     driver_arguments_dispose(&args);
+    // Both modes run immediately, even though the default output kind is exe.
+    for (var replay: usize = 0 .. 2) {
+        driver_arguments_init(&args);
+        defer driver_arguments_dispose(&args);
+        driver_argument(&args, "", compiler);
+        driver_argument(&args, "", replay == 0 ? source : "driver program.towerbc");
+        driver_argument(&args, "", "--link"); driver_argument(&args, "", "driver object.o");
+        if replay == 0 { driver_argument(&args, "", "--interpret"); }
+        driver_check(driver_test_capture_status(&args) == 1, "link inputs require a link step");
+        driver_test_read("driver stderr.txt", "--link requires an executable or Wasm module build. Unused input: driver object.o\n", true);
+        driver_test_read("driver stdout.txt", "", true);
+    }
     driver_test_link_depfile(compiler);
 }
 

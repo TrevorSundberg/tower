@@ -122,8 +122,11 @@ tower shaders.tower --emit glsl-module -o gl.tower
   For example, `tower src/math.tower --library` writes `math.obj` for a
   Windows target and `math.o` for other targets in the current directory.
   The same names apply to `--emit object`. Use `-o` to choose another path.
-  Repeat `--unit` for source units or `--link` for object files. Units
-  compile separately with the same target and compiler switches.
+- When building a program, repeat `--unit` for additional Tower files or
+  `--link` for existing object files. Units compile separately with the same
+  target and compiler switches. Pass `--link` when building the executable,
+  as in `tower main.tower --link math.o -o app`. Object and LLVM output
+  stop before linking, so they reject `--link`.
 - `--emit llvm` writes IR before optimization and `--emit llvm-optimized`
   writes optimized IR. Use a compatible LLVM when processing that output.
   Both modes write `math.ll` for `src/math.tower`. Give them different

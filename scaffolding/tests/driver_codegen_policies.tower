@@ -567,6 +567,24 @@ fn driver_policies_wasm_module(compiler: u8*): void {
     driver_check(driver_policies_compile(compiler, source, "llvm", "driver deferred.ll", &deferred[0], 1) == 0, "linker-selected symbols");
     driver_policies_text("driver deferred.ll", "wasm-export-name", false);
     driver_policies_text("driver deferred.ll", "@double_value(", true);
+    // No link step means neither the artifact nor its dependency list should be replaced.
+    var previous = "previous output\n";
+    driver_check(driver_write_file(path, previous, strlen(previous))
+        && driver_write_file("driver module.d", previous, strlen(previous)), "module output sentinels");
+    var extra: u8*[5] = { "--library", "--link", "missing.o", "--depfile", "driver module.d" };
+    var products: u8*[4] = { null, "object", "llvm", "llvm-optimized" };
+    foreach (var emit in &products) {
+        // Request a plain object as well as implicit and explicit library outputs.
+        var start: usize = emit != null && driver_same(emit, "object") ? 1 : 0;
+        driver_check(driver_policies_compile(compiler, source, emit, path, &extra[start], countof(extra) - start) == 1, "unused link input");
+        driver_test_read("driver stderr.txt", "--link requires an executable or Wasm module build. Unused input: missing.o\n", true);
+        driver_test_read(path, previous, true);
+        driver_test_read("driver module.d", previous, true);
+    }
+    // A library emitted as a Wasm module does link. The linker must see the input.
+    driver_check(driver_policies_compile(compiler, source, "wasm-module", path, &extra[0], 3) == 1, "link Wasm library");
+    driver_test_read("driver stderr.txt", "Missing link input: missing.o\n", true);
+    driver_test_read(path, previous, true);
     // --library follows --emit here. The small maximum cannot hold the default stack.
     var limits: u8*[6] = { "--library", "--no-tower-imports", "--wasm-stack-bytes", "65536", "--wasm-memory-bytes", "262144" };
     driver_check(driver_policies_compile(compiler, source, "wasm-module", path, &limits[0], countof(limits)) == 0, "linked wasm library");
