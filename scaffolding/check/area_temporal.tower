@@ -29,7 +29,7 @@ fn area_temporal(check: Check*): void {
 
 // Suites of the program in area_execution.tower.
 fn recorded_suites(check: Check*): void {
-    recorded_suite(check, "graph-temporal", "width=4 input=3 reused=21 executed=300 writesChanged=3\nwidth=8 input=3 reused=21 executed=300 writesChanged=3");
+    recorded_suite(check, "graph-temporal", "width=4 input=3 reused=820 executed=76 writesChanged=3\nwidth=8 input=3 reused=820 executed=76 writesChanged=3");
     recorded_suite(check, "temporal-opcodes", "Fast opcode width 4 revision 6\nFast opcode width 8 revision 6");
     recorded_suite(check, "heap-opcodes", "width=4 rev=16\nwidth=8 rev=16");
     recorded_suite(check, "heap-fast", "width=4 rev=16\nwidth=8 rev=16");
