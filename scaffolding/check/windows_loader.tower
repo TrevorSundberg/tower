@@ -130,7 +130,7 @@ fn relocate(table: usize, bytes: usize, distance: i64): void {
 
 struct Function { name: u8*; code: function(void); }
 fn bind_imports(table: usize): void {
-    var functions: Function[40] = {
+    var functions: Function[42] = {
         {"__chkstk", bits(function(void), windows_check_stack)}, {"ExitProcess", bits(function(void), ExitProcess)},
         {"GetLastError", bits(function(void), GetLastError)}, {"GetProcessHeap", bits(function(void), GetProcessHeap)},
         {"GetStdHandle", bits(function(void), GetStdHandle)}, {"HeapAlloc", bits(function(void), HeapAlloc)},
@@ -150,7 +150,8 @@ fn bind_imports(table: usize): void {
         {"GetProcessAffinityMask", bits(function(void), GetProcessAffinityMask)}, {"QueryPerformanceFrequency", bits(function(void), QueryPerformanceFrequency)},
         {"QueryPerformanceCounter", bits(function(void), QueryPerformanceCounter)}, {"GetSystemTimeAsFileTime", bits(function(void), GetSystemTimeAsFileTime)},
         {"CreateWaitableTimerExW", bits(function(void), windows_nothing)}, {"GetModuleHandleW", bits(function(void), windows_nothing)},
-        {"SetWaitableTimer", bits(function(void), windows_nothing)}, {"GetProcAddress", bits(function(void), windows_nothing)}
+        {"SetWaitableTimer", bits(function(void), windows_nothing)}, {"GetProcAddress", bits(function(void), windows_nothing)},
+        {"CreateEventA", bits(function(void), CreateEventA)}, {"SetEvent", bits(function(void), SetEvent)}
     };
     for (var at = table; ; at += 20) {
         var dll = number(in_image(at + 12, 4), 4);
@@ -318,17 +319,38 @@ export fn CreateThread(attributes: void*, stack: usize, code: void*, argument: v
 }
 export fn GetCurrentThreadId(): u32 { return convert(u32, call(SysThread, 0, 0, 0)); }
 export fn SetThreadPriority(thread: Thread*, priority: i32): i32 { return 1; }
+// Takes the handle of a thread or of an event.
 export fn WaitForSingleObject(thread: Thread*, milliseconds: u32): u32 {
+    var event = bits(Event*, thread);
+    var is_event = event.starts == null;
     loop {
-        var id = tower_atomic_load_acquire_u32(&thread.id);
-        if id == 0 { return 0; }
+        var id = is_event ? 0 : tower_atomic_load_acquire_u32(&thread.id);
+        if is_event ? tower_atomic_compare_exchange_acq_rel_u32(&event.set, 1, 0) == 1 : id == 0 { return 0; }
         if milliseconds == 0 { return 258; } // WAIT_TIMEOUT
         only_forever(milliseconds);
-        wait_while(&thread.id, id);
+        wait_while(is_event ? &event.set : &thread.id, id);
     }
 }
-export fn CloseHandle(thread: Thread*): i32 { thread.open = false; return 1; }
+export fn CloseHandle(thread: Thread*): i32 {
+    if bits(Event*, thread).starts == null { HeapFree(1, 0, bits(u8*, thread)); } else { thread.open = false; }
+    return 1;
+}
 fn only_forever(milliseconds: u32): void { if milliseconds != maxof(u32) { refuse("nothing waits for some time here", ""); } }
+
+// An event begins with a zero, where a thread has the function that starts it. Whoever waits for
+// it takes it back.
+struct Event { starts: void*; set: u32; }
+export fn CreateEventA(security: void*, manual: i32, set: i32, name: u8*): Event* {
+    if security != null || manual != 0 || name != null { refuse("such an event is not here", ""); }
+    var event = bits(Event*, HeapAlloc(1, 0, sizeof(Event)));
+    if event != null { *event = {starts: null, set: set != 0 ? 1 : 0}; }
+    return event;
+}
+export fn SetEvent(event: Event*): i32 {
+    tower_atomic_exchange_acq_rel_u32(&event.set, 1);
+    tell_one(&event.set);
+    return 1;
+}
 
 // 1 while somebody has the lock, and 2 if others may wait for it.
 export fn InitializeSRWLock(gate: usize*): void { *gate = 0; }
