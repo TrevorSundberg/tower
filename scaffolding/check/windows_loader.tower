@@ -327,33 +327,37 @@ export fn CreateThread(attributes: void*, stack: usize, code: void*, argument: v
 export fn GetCurrentThreadId(): u32 { return convert(u32, call(SysThread, 0, 0, 0)); }
 export fn SetThreadPriority(thread: Thread*, priority: i32): i32 { return 1; }
 // Takes the handle of a thread or of an event.
-export fn WaitForSingleObject(thread: Thread*, milliseconds: u32): u32 {
-    var event = bits(Event*, thread);
-    var is_event = event.starts == null;
+export fn WaitForSingleObject(handle: usize, milliseconds: u32): u32 {
+    var event = event_of(handle); var thread = bits(Thread*, handle);
     loop {
-        var id = is_event ? 0 : tower_atomic_load_acquire_u32(&thread.id);
-        if is_event ? tower_atomic_compare_exchange_acq_rel_u32(&event.set, 1, 0) == 1 : id == 0 { return 0; }
+        var id = event != null ? 0 : tower_atomic_load_acquire_u32(&thread.id);
+        if event != null ? tower_atomic_compare_exchange_acq_rel_u32(&event.set, 1, 0) == 1 : id == 0 { return 0; }
         if milliseconds == 0 { return 258; } // WAIT_TIMEOUT
         only_forever(milliseconds);
-        wait_while(is_event ? &event.set : &thread.id, id);
+        wait_while(event != null ? &event.set : &thread.id, id);
     }
 }
-export fn CloseHandle(thread: Thread*): i32 {
-    if bits(Event*, thread).starts == null { HeapFree(1, 0, bits(u8*, thread)); } else { thread.open = false; }
+export fn CloseHandle(handle: usize): i32 {
+    var event = event_of(handle);
+    if event != null { HeapFree(1, 0, bits(u8*, event)); } else { bits(Thread*, handle).open = false; }
     return 1;
 }
 fn only_forever(milliseconds: u32): void { if milliseconds != maxof(u32) { refuse("nothing waits for some time here", ""); } }
 
-// An event begins with a zero, where a thread has the function that starts it. Whoever waits for
-// it takes it back.
-struct Event { starts: void*; set: u32; }
-export fn CreateEventA(security: void*, manual: i32, set: i32, name: u8*): Event* {
+// The handle of an event is its address plus one, and the handle of a thread is its address. What
+// lies there cannot tell them apart: a thread writes its stack over the first word of Thread.
+// Whoever waits for an event takes it back.
+struct Event { set: u32; }
+fn event_of(handle: usize): Event* { return (handle & 1) != 0 ? bits(Event*, handle - 1) : null; }
+export fn CreateEventA(security: void*, manual: i32, set: i32, name: u8*): usize {
     if security != null || manual != 0 || name != null { refuse("such an event is not here", ""); }
     var event = bits(Event*, HeapAlloc(1, 0, sizeof(Event)));
-    if event != null { *event = {starts: null, set: set != 0 ? 1 : 0}; }
-    return event;
+    if event == null { return 0; }
+    *event = {set: set != 0 ? 1 : 0};
+    return bits(usize, event) + 1;
 }
-export fn SetEvent(event: Event*): i32 {
+export fn SetEvent(handle: usize): i32 {
+    var event = event_of(handle);
     tower_atomic_exchange_acq_rel_u32(&event.set, 1);
     tell_one(&event.set);
     return 1;
