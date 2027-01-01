@@ -1620,6 +1620,14 @@ clang-19 -fuse-ld=lld-19 "$out/retained-check.o" "$out/game-runtime.o" "$out/lib
 "$out/retained-check"
 ```
 
+At compiled depths of 64 and above, this client also tests two consecutive
+corrections at the oldest retained tick. It caps that test at 195 ticks.
+The first correction sends the player right past a circle. The next keeps
+one step right and reverses the remaining prediction past another circle.
+Horizontal input alone must produce opposite lateral deflections. Two
+on-time matches supply the expected player records at both endpoints and
+on the next live tick. The same check runs in the copy client below.
+
 ### Choosing the rewind implementation
 
 The native retained match has two builds. The default build uses Temporal.

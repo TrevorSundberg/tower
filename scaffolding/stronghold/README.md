@@ -252,6 +252,36 @@ proof terms for ordinary arithmetic, lifetime endings or worker joins.
 When a fact cannot be established automatically, the diagnostic names the
 conflicting uses and the safe change that would make the operation admissible.
 
+## Can a function read a byte without keeping its address?
+
+In [Read the first byte](../examples/stronghold_first_byte.tower), the
+caller lends the address of a local `u8` for just one call. The first
+call requests zero bytes and returns before indexing. The second reads
+a byte whose value happens to be zero. Change `low` to 42 to see which
+result changes.
+
+```tower
+fn first_byte(data: u8*, length: usize): u8 {
+    if length == 0 { return 0; }
+    return data[0];
+}
+```
+
+Run the example with
+`"$BUILD/tower" scaffolding/examples/stronghold_first_byte.tower --profile stronghold --interpret`.
+It prints 0, 0 and 128. Try `first_byte(&high, 2)` for the last call.
+Stronghold refuses it because one local provides at most one byte.
+
+The [rule](byte_reader.tower) follows the resolved private function,
+including copies of the parameters. It checks the zero test, the early
+return, the single read at index zero and the value returned. Both
+paths must pass even if you call the function only with 1. The caller
+must supply an initialized local, a literal 0 or 1 and a fresh local
+for the result. The address may be saved in a local first. The helper
+cannot store it, pass it on or write through it. There is no general
+slice rule yet. This build check has a [separate model and limited proof
+coverage](../../docs/research/stronghold-safety-goal.md#guarded-byte-reads).
+
 ## Return a shared address to the caller
 
 In the [apple sale](../examples/stronghold_apples.tower), `shelf_label`

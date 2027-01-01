@@ -146,23 +146,33 @@ fn check_rotation(depth: i32, explicit_depth: bool): void {
         intgine_retained_close_v1(h) != 1 { trap("Lost edit across rotation", 1); }
 }
 
-// A turn at frame 3 must keep the two rightward steps from frames 1 and 2.
-// Deliver both players' turns together after the earlier confirmation.
-fn check_repeated_repair(): void {
+fn open_movement_scene(setup: MatchInputStream*, obstacles: bool): void {
     var json = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"GameSystem\",\"value\":{\"PlayerPrefab\":1,\"Parameters\":{\"PreGameTimeInSeconds\":0}}}]}";
     var player = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Player\"},{\"type\":\"Health\"},{\"type\":\"Owner\"},{\"type\":\"CircleCollider\"}]}";
     var a = "{\"components\":[{\"type\":\"Transform\"},{\"type\":\"Owner\",\"value\":{\"TeamIndex\":0}},{\"type\":\"SpawnPoint\",\"value\":{\"RoundIndex\":0,\"PlayerTeamRelativeIndex\":0}}]}";
     var b = "{\"components\":[{\"type\":\"Transform\",\"value\":{\"Position\":{\"x\":{\"m_rawValue\":12884901888}}}},{\"type\":\"Owner\",\"value\":{\"TeamIndex\":1}},{\"type\":\"SpawnPoint\",\"value\":{\"RoundIndex\":0,\"PlayerTeamRelativeIndex\":0}}]}";
-    var rows: RegisteredEntity[4];
+    // Half-unit circles at (1.5, 0.75) and (-1.5, -0.75). Horizontal
+    // motion must bend in opposite directions on the two paths.
+    var right = "{\"components\":[{\"type\":\"Transform\",\"value\":{\"Position\":{\"x\":{\"m_rawValue\":6442450944},\"y\":{\"m_rawValue\":3221225472}}}},{\"type\":\"CircleColliderStatic\"}]}";
+    var left = "{\"components\":[{\"type\":\"Transform\",\"value\":{\"Position\":{\"x\":{\"m_rawValue\":-6442450944},\"y\":{\"m_rawValue\":-3221225472}}}},{\"type\":\"CircleColliderStatic\"}]}";
+    var rows: RegisteredEntity[6];
     rows[0] = {slot:1, parent:-1, root:1, source:1, enabled:true, prefab_name:"Player", json:player, length:strlen(player)};
     rows[1] = {slot:2, parent:-1, root:2, source:2, enabled:true, json:a, length:strlen(a), ..default};
     rows[2] = {slot:3, parent:-1, root:3, source:3, enabled:true, json:b, length:strlen(b), ..default};
     rows[3] = {parent:-1, enabled:true, json:json, length:strlen(json), ..default};
-    var scene: RegisteredScene = {rows:&rows[0], count:4, start_after:3, ..default};
+    rows[4] = {slot:4, parent:-1, root:4, source:4, enabled:true, json:right, length:strlen(right), ..default};
+    rows[5] = {slot:5, parent:-1, root:5, source:5, enabled:true, json:left, length:strlen(left), ..default};
+    var scene: RegisteredScene = {rows:&rows[0], count:obstacles ? 6 : 4, start_after:3, ..default};
     var start: MatchStart = {match_mode:1, game_mode:CrudeGameMode.DeathMatch, round_seconds:30, ..default};
     start.squads.values[1] = 1;
+    if !intgine_input_open_registered(setup, &start, &scene) { trap("Cannot encode movement scene", 1); }
+}
+
+// A turn at frame 3 must keep the two rightward steps from frames 1 and 2.
+// Deliver both players' turns together after the earlier confirmation.
+fn check_repeated_repair(): void {
     var setup: MatchInputStream = default;
-    if !intgine_input_open_registered(&setup, &start, &scene) { trap("Cannot encode movement scene", 1); }
+    open_movement_scene(&setup, false);
     defer intgine_input_close(&setup);
     var step: PlayerSlots(SimulationInputs) = default;
     step.values[0].horizontal = 127;
@@ -208,9 +218,68 @@ fn check_repeated_repair(): void {
     }
 }
 
+// After a full rotation, change the oldest prediction on two successive
+// ticks. The second repair starts inside the history rebuilt by the first.
+fn check_contact_reversal(depth: i32): void {
+    var setup: MatchInputStream = default;
+    open_movement_scene(&setup, true);
+    defer intgine_input_close(&setup);
+    var idle: SimulationInputs = default;
+    var right: PlayerSlots(SimulationInputs) = default;
+    var left: PlayerSlots(SimulationInputs) = default;
+    right.values[0].horizontal = 127;
+    left.values[0].horizontal = -127;
+    var reference_rows: u8[402];
+    var stop = 2*depth;
+    // One on-time match checks the first endpoint. Another checks the
+    // reversal and the next live tick. Only the final match receives edits.
+    for (var run: i32 = 0; run < 3; ++run) {
+        var late = run == 2;
+        var h = intgine_retained_open_v2(setup.wire.data, convert(u32, setup.wire.length), 1, 0, depth);
+        if h == 0 { trap("Cannot open contact scene", 1); }
+        var end = run == 0 ? stop+1 : stop+3;
+        for (var frame: i32 = 0; frame < end; ++frame) {
+            var old = frame-depth;
+            if old >= 0 {
+                var input = old < depth ? &idle : (old == depth ? &right.values[0] : &left.values[0]);
+                var changed = late && (old == depth || old == depth+1);
+                if intgine_retained_input_v1(h, 2, old, 1, bits(u8*, input), 7) != (changed ? 1 : 0) ||
+                    intgine_retained_input_v1(h, 2, old, 2, bits(u8*, &idle), 7) != 0 { trap("Contact authority", 1); }
+            }
+            if !late && frame == depth && intgine_retained_input_v1(h, 0, frame, 3, bits(u8*, &right), 56) != 1 {
+                trap("On-time right input", 1);
+            }
+            if run == 1 && frame == depth+1 && intgine_retained_input_v1(h, 0, frame, 3, bits(u8*, &left), 56) != 1 {
+                trap("On-time left input", 1);
+            }
+            if intgine_retained_tick_v1(h, 0) != 1 { trap("Contact advance", 1); }
+            if frame < stop || (run == 1 && frame == stop) { continue; }
+            var progress: i32[5];
+            var visits = late ? (frame == stop ? depth : 2*depth) : 0;
+            if intgine_retained_read_v1(h, 0, 0, bits(u8*, &progress[0]), 20) != 20 ||
+                progress[0] != old+1 || progress[1] != frame+1 || progress[4] != visits { trap("Contact history", 1); }
+            var row: u8[134];
+            if intgine_retained_read_v1(h, 2, 6, &row[0], 134) != 134 { trap("Contact player missing", 1); }
+            var control = &reference_rows[(frame-stop)*134];
+            if late {
+                if bytes_compare(control, sizeof(row), &row[0], sizeof(row)) != 0 { trap("Stale contact pose", 1); }
+            } else {
+                var x: f32;
+                var z: f32;
+                copy(&x, &row[74], 4);
+                copy(&z, &row[78], 4);
+                if !(run == 0 ? x > 1.5 && z < -0.24 : x < -1.5 && z > 0.24) { trap("Expected obstacle deflection", 1); }
+                copy(control, &row[0], sizeof(row));
+            }
+        }
+        if intgine_retained_close_v1(h) != 1 { trap("Cannot close contact scene", 1); }
+    }
+}
+
 var CheckCopies: bool = false;
 var CheckDepth: i32 = 195;
 check_rotation(CheckDepth,false);
+if CheckDepth >= 64 { check_contact_reversal(CheckDepth < 195 ? CheckDepth : 195); }
 if CheckCopies {
     check_rotation(1,true);
     check_rotation(3,true);

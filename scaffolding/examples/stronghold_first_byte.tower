@@ -1,0 +1,24 @@
+import tower;
+
+// A length of zero means there is nothing to read.
+fn first_byte(data: u8*, length: usize): u8 {
+    if length == 0 { return 0; }
+    return data[0];
+}
+
+fn display(): void {
+    var low: u8 = 0;
+    var high: u8 = 128;
+
+    // Both results are zero. Only the second call reads a byte.
+    var nothing = first_byte(&high, 0);
+    var nul = first_byte(&low, 1);
+    var top_bit = first_byte(&high, 1);
+    print(nothing);
+    print(nul);
+    print(top_bit);
+}
+
+// Try changing low to 42. The Playground runs ordinary Tower.
+// With --profile stronghold, passing 2 as the length is an error.
+display();
