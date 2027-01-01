@@ -175,12 +175,22 @@ struct FlexItem {
     baseline: f32; ascent: f32; line_height: f32; violation: f32;
     frozen: bool; auto_cross: bool; measure_cross: bool; measured: bool; align: FlexAlign;
     deferred: bool; loose: bool; sampled_overflow: bool; fit_overflow: bool; stretch_fit: bool; fitted: bool;
-    bounded_column: bool; line_start: bool; offered: f32;
+    bounded_column: bool; line_start: bool; placed: bool; offered: f32;
     column: FlexRange; row: FlexRange;
 }
 
-// An ordinary child list uses the nodes' sibling fields. A shallow copy
-// needs its own list until the layout takes ownership of each child.
+// A repeated ID has a single layout and cache, but each occurrence
+// has a different successor, line boundary and grid placement. Keys
+// in a flow are either IDs or one-based indices in its private order.
+struct FlexOccurrence {
+    id: usize; item: FlexItem;
+    line: usize; aligned: bool; start: f32; height: f32;
+}
+struct FlexOrder { entries: FlexOccurrence*; count: usize; capacity: usize; split: bool; }
+
+// An ordinary list uses the nodes' sibling fields. Shared lists retain
+// separate links until each child is owned. Repeated IDs keep one link
+// per slot even when all children belong to the same parent.
 struct FlexLink { id: usize; next: FlexLink*; }
 struct FlexCursor { id: usize; index: usize; link: FlexLink*; }
 enum FlexContentsMode: u8 { Live, Snapshot }
@@ -276,7 +286,8 @@ struct FlexInspection {
 }
 
 // A non-owning view. IDs are one-based, stable until the caller resets
-// the arena. All storage, including line workspace, comes from the caller.
+// the arena. The caller provides nodes and persistent links. Layout
+// can allocate temporary grid tracks and per-occurrence workspace.
 struct FlexTree {
     nodes: FlexNode*; capacity: usize; count: usize; scale: f32; errata: u32;
     web_basis: bool; grid_lanes: bool; fused_sizes: bool;
@@ -288,7 +299,8 @@ struct FlexTree {
     retain_completed: bool;
     prior_contents: bool;
     // A pending group or singleton notification owns retirement.
-    finalizing: bool;
+    finalizing: bool; repeated_lists: bool;
+    order: FlexOrder*;
     // A layout restores this status when it returns.
     offer_status: FlexOfferStatus;
     inspection: FlexInspection*;
@@ -354,6 +366,24 @@ fn flex_version(node: FlexNode*): u32 {
 fn flex_node(tree: FlexTree*, id: usize): FlexNode* {
     if id == 0 || id > tree.count || tree.nodes[id - 1].released { trap("Invalid flexbox node", 0); }
     return &tree.nodes[id - 1];
+}
+
+fn flex_order_id(tree: FlexTree*, key: usize): usize {
+    return tree.order == null ? key : tree.order.entries[key - 1].id;
+}
+
+fn flex_order_item(tree: FlexTree*, key: usize): FlexItem* {
+    if tree.order == null { return &flex_node(tree, key).item; }
+    return &tree.order.entries[key - 1].item;
+}
+
+fn flex_record_item(tree: FlexTree*, id: usize, child: FlexNode*): usize {
+    var order = tree.order;
+    if order == null { return id; }
+    if order.count == order.capacity { trap("Changed flexbox order during layout", 0); }
+    order.entries[order.count] = { id: id, item: child.item, ..default };
+    order.count++;
+    return order.count;
 }
 
 fn flex_has_new_layout(tree: FlexTree*, id: usize): bool {

@@ -503,26 +503,28 @@ fn flex_flow(node: FlexNode*, inner: FlexSize): FlexFlow {
 fn flex_insert(tree: FlexTree*, flow: FlexFlow*, id: usize): void {
     var node = flex_node(tree, id);
     if node.item.align == FlexAlign.Baseline { flow.has_baseline = true; }
-    node.item.next = 0;
-    if flow.first == 0 { flow.first = id; flow.last = id; return; }
-    var last = flex_node(tree, flow.last);
+    var key = flex_record_item(tree, id, node);
+    var item = flex_order_item(tree, key);
+    item.next = 0;
+    if flow.first == 0 { flow.first = key; flow.last = key; return; }
+    var last = flex_node(tree, flex_order_id(tree, flow.last));
     if last.style.order <= node.style.order {
-        last.item.next = id;
-        flow.last = id;
+        flex_order_item(tree, flow.last).next = key;
+        flow.last = key;
         return;
     }
     var link = &flow.first;
     while *link != 0 {
-        var other = flex_node(tree, *link);
+        var other = flex_node(tree, flex_order_id(tree, *link));
         if other.style.order > node.style.order { break; }
-        link = &other.item.next;
+        link = &flex_order_item(tree, *link).next;
     }
-    node.item.next = *link;
-    *link = id;
+    item.next = *link;
+    *link = key;
 }
 
 struct FlexLine {
-    first: usize; end: usize; count: usize;
+    first: usize; end: usize; count: usize; last_id: usize;
     used: f32; cross: f32; reserved_cross: f32; autos: usize; baseline: bool;
 }
 
@@ -600,7 +602,8 @@ fn flex_row_bounds_agree(tree: FlexTree*, parent: FlexNode*, limit: f32, flatten
 fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
     var line: FlexLine = { first: start, end: start, ..default };
     while line.end != 0 {
-        var child = flex_node(tree, line.end);
+        var child = flex_node(tree, flex_order_id(tree, line.end));
+        var item = flex_order_item(tree, line.end);
         // A candidate contributes its automatic margins even when it
         // starts the next line. Count in the incoming direction, before
         // the container resolves its own direction for placement.
@@ -610,22 +613,31 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
         if flex_edge(margins, flex_lead(flow.row, true), rtl).unit == FlexUnit.Auto { line.autos++; }
         var total = child.item.hypothetical + flex_margin_span(child, flow.row, flow.inner.width);
         if line.count > 0 {
-            total += flow.gap;
+            if tree.order == null || flex_order_id(tree, line.end) != flex_order_id(tree, start) { total += flow.gap; }
             // The measured container may grow beyond its original
             // offer. Placement must keep the breaks chosen during fit.
             if flow.refit {
-                if child.item.line_start { break; }
+                if item.line_start { break; }
             } else if flow.wrap != FlexWrap.NoWrap && line.used + total - flow.main >= 0.0001 {
-                child.item.line_start = true;
+                item.line_start = true;
                 break;
             }
+        }
+        if tree.order != null && !flow.refit && flow.wrap != FlexWrap.NoWrap {
+            // Only the occurrence stores the successor. Use the node's
+            // spare next field to locate its last line assignment.
+            var entries = tree.order.entries;
+            if child.item.next != 0 && entries[child.item.next - 1].line != start { tree.order.split = true; }
+            child.item.next = line.end;
+            entries[line.end - 1].line = start;
         }
         child.later_line = start != flow.first;
         line.used += total;
         line.cross = flex_max(line.cross, child.item.cross + flex_margin_span(child, !flow.row, flow.inner.width));
         if child.item.align == FlexAlign.Baseline { line.baseline = true; }
         line.count++;
-        line.end = child.item.next;
+        line.last_id = flex_order_id(tree, line.end);
+        line.end = item.next;
     }
     return line;
 }

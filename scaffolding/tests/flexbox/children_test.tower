@@ -2941,3 +2941,137 @@ test() {
         assert(nodes[1].layout.size.width == 80);
     }
 }
+
+// Repeating an identity retains its owner and layout. The first removal
+// detaches that identity and the next visit claims a private replacement.
+test() {
+    var b: Branch = default;
+    branch_start(&b);
+    b.supply = true;
+    var tree = &b.tree;
+    var root = branch_box(&b, 0, 70, 25);
+    flex_edit(tree, root).axis = FlexAxis.Row;
+    var a = branch_box(&b, 0, 10, 8);
+    var other = branch_box(&b, 0, 20, 6);
+    var ids: usize[3] = { other, a, a };
+    flex_share_storage(tree, &b.links[0], 2);
+    assert(!flex_set_children(tree, root, &ids[0], 3));
+    assert(flex_child_count(tree, root) == 0 && flex_node(tree, a).parent == 0);
+    flex_share_storage(tree, &b.links[0], 6);
+    assert(flex_set_children(tree, root, &ids[0], 3));
+    branch_layout_at(&b, root, 70, 25);
+    assert(b.calls == 0 && flex_node(tree, a).layout.position.left == 50);
+    assert(flex_child_at(tree, root, 1) == a && flex_child_at(tree, root, 2) == a);
+    var copy = flex_clone(tree, root);
+    assert(flex_child_at(tree, copy, 2) == a && flex_node(tree, a).parent == root);
+    flex_edit(tree, copy).width = flex_points(71);
+    branch_layout_at(&b, copy, 71, 25);
+    assert(b.calls == 3 && b.old[0] == other && b.old[1] == a && b.old[2] == a);
+    assert(b.copies[1].id != b.copies[2].id && flex_node(tree, b.copies[2].id).layout.position.left == 30);
+    flex_edit(tree, a).width = flex_points(12);
+    branch_layout_at(&b, root, 70, 25);
+    assert(flex_node(tree, a).layout.position.left == 52);
+    assert(flex_remove_child(tree, root, a));
+    assert(flex_child_at(tree, root, 1) == a && flex_node(tree, a).parent == 0 && flex_node(tree, a).dirty);
+    branch_layout_at(&b, root, 70, 25);
+    assert(b.calls == 4 && b.old[3] == a && b.index == 1 && b.owner == root);
+    assert(flex_node(tree, b.copies[3].id).layout.position.left == 20 && flex_node(tree, a).parent == 0);
+    flex_release(tree, copy, true);
+    flex_release(tree, root, true);
+    flex_release(tree, a, true);
+    assert(tree.released == tree.count);
+}
+
+// The old repeated list can donate every link, including the second
+// occurrence of a single child. A rejected transfer must leave the
+// original lists, dirty state and measured positions untouched.
+test() {
+    for (var capacity: usize = 5; capacity <= 6; capacity++) {
+        var nodes: FlexNode[12];
+        var links: FlexLink[6];
+        var tree = flex_tree(&nodes[0], 12);
+        flex_share_storage(&tree, &links[0], capacity);
+        var p = flex_add(&tree, 0);
+        var a = flex_add(&tree, p);
+        var q = flex_add(&tree, 0);
+        var b = flex_add(&tree, q);
+        var next = flex_add(&tree, q);
+        var root = flex_add(&tree, 0);
+        var old = flex_add(&tree, 0);
+        flex_edit(&tree, old).height = flex_points(9);
+        var start: usize[3] = { old, old, old };
+        assert(flex_set_children(&tree, root, &start[0], 3));
+        flex_layout(&tree, root, 70, 50, FlexDirection.Ltr);
+        var top = flex_node(&tree, old).layout.position.top;
+        var replacement: usize[3] = { b, a, b };
+        assert(flex_set_children(&tree, root, &replacement[0], 3) == (capacity == 6));
+        for (var id: usize = 1; id <= old; id++) { assert(!flex_node(&tree, id).selected); }
+        assert(flex_child_at(&tree, p, 0) == a && flex_child_at(&tree, q, 0) == b);
+        assert(flex_child_at(&tree, q, 1) == next && flex_child_count(&tree, root) == 3);
+        if capacity == 5 {
+            assert(!flex_node(&tree, root).dirty && tree.link_count == 3);
+            assert(flex_node(&tree, old).layout.position.top == top);
+            assert(flex_node(&tree, a).parent == p && flex_node(&tree, b).parent == q);
+            assert(flex_node(&tree, old).parent == root);
+            for (var i: usize = 0; i < 3; i++) { assert(flex_child_at(&tree, root, i) == old); }
+        } else {
+            assert(flex_node(&tree, root).dirty && tree.link_count == 6);
+            assert(flex_node(&tree, a).parent == root && flex_node(&tree, b).parent == root);
+            assert(flex_node(&tree, old).parent == 0);
+            for (var i: usize = 0; i < 3; i++) { assert(flex_child_at(&tree, root, i) == replacement[i]); }
+            assert(flex_set_children(&tree, root, &start[0], 3));
+            assert(flex_node(&tree, old).parent == root && tree.link_count == 6);
+            assert(flex_node(&tree, a).parent == 0 && flex_node(&tree, b).parent == 0);
+        }
+        flex_release(&tree, p, true);
+        flex_release(&tree, q, true);
+        flex_release(&tree, root, true);
+        if capacity == 6 {
+            flex_release(&tree, a, true);
+            flex_release(&tree, b, true);
+        }
+        assert(tree.released == tree.count);
+    }
+}
+
+fn repeated_baseline(context: usize, width: f32, height: f32): f32 {
+    var count = bits(usize*, context);
+    assert(width == 10 && height == 8);
+    *count = *count + 1;
+    return height / 2;
+}
+
+// The final A determines its line number for both slots. When that
+// splits the row, B keeps its preliminary top and misses the two
+// alignment queries. A cache hit never asks for the baseline again.
+test() {
+    for (var width: f32 = 20; width <= 30; width += 10) {
+        var nodes: FlexNode[3];
+        var links: FlexLink[3];
+        var tree = flex_tree(&nodes[0], 3);
+        flex_share_storage(&tree, &links[0], 3);
+        var root = flex_add(&tree, 0);
+        var row = flex_edit(&tree, root);
+        row.axis = FlexAxis.Row;
+        row.items = FlexAlign.Start;
+        row.wrap = FlexWrap.Wrap;
+        var a = flex_add(&tree, 0);
+        var b = flex_add(&tree, 0);
+        for (var id = a; id <= b; id++) {
+            var style = flex_edit(&tree, id);
+            style.width = flex_points(10);
+            style.height = flex_points(8);
+        }
+        flex_edit(&tree, b).align = FlexAlign.Baseline;
+        var calls: usize = 0;
+        nodes[2].context = bits(usize, &calls);
+        nodes[2].baseline = repeated_baseline;
+        var children: usize[3] = { a, b, a };
+        assert(flex_set_children(&tree, root, &children[0], 3));
+        for (var pass = 0; pass < 2; pass++) {
+            flex_layout(&tree, root, width, 25, FlexDirection.Ltr);
+            assert(calls == (width == 20 ? 1 : 3));
+            assert(nodes[2].layout.position.top == (width == 20 ? 17 : 0));
+        }
+    }
+}

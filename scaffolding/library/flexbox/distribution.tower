@@ -11,7 +11,8 @@ struct FlexWeights { total: f32; active: bool; }
 fn flex_weights(tree: FlexTree*, line: FlexLine, grow: bool): FlexWeights {
     var weight: f32 = 0;
     var active = false;
-    for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+    for (var key = line.first; key != line.end; key = flex_order_item(tree, key).next) {
+        var id = flex_order_id(tree, key);
         var node = flex_node(tree, id);
         var factor = flex_factor(node, grow);
         if factor != 0 { active = true; }
@@ -41,7 +42,8 @@ fn flex_factor(node: FlexNode*, grow: bool): f32 {
 fn flex_partial_share(tree: FlexTree*, line: FlexLine, grow: bool, initial: f32, budget: FlexBudget*): void {
     var sum: f32 = 0;
     var scaled: f32 = 0;
-    for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+    for (var key = line.first; key != line.end; key = flex_order_item(tree, key).next) {
+        var id = flex_order_id(tree, key);
         var node = flex_node(tree, id);
         if node.item.frozen || node.item.violation != 0 { continue; }
         var part = flex_factor(node, grow);
@@ -120,7 +122,8 @@ fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32
     var weight = factors.total;
     if flow.refit {
         // Clear reservations without discarding measured dimensions.
-        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+        for (var key = line.first; key != line.end; key = flex_order_item(tree, key).next) {
+            var id = flex_order_id(tree, key);
             var item = &flex_node(tree, id).item;
             item.frozen = false;
             item.violation = 0;
@@ -128,7 +131,8 @@ fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32
     }
 
     if !clamped {
-        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+        for (var key = line.first; key != line.end; key = flex_order_item(tree, key).next) {
+            var id = flex_order_id(tree, key);
             var node = flex_node(tree, id);
             var factor = flex_factor(node, grow);
             var base = node.item.basis;
@@ -147,7 +151,8 @@ fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32
     var divisor = budget.weight;
     var net: f32 = 0;
     if !clamped {
-        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+        for (var key = line.first; key != line.end; key = flex_order_item(tree, key).next) {
+            var id = flex_order_id(tree, key);
             var node = flex_node(tree, id);
             if node.item.frozen { continue; }
             node.item.violation = flex_estimate(tree, id, flow, node.item.basis, owner, budget.space, divisor, partial);
@@ -158,7 +163,8 @@ fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32
     var reserve = clamped || net != 0;
     if reserve {
         var reserved: f32 = 0;
-        for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+        for (var key = line.first; key != line.end; key = flex_order_item(tree, key).next) {
+            var id = flex_order_id(tree, key);
             var node = flex_node(tree, id);
             if node.item.frozen { continue; }
             var start = clamped ? node.item.hypothetical : node.item.basis;
@@ -185,7 +191,8 @@ fn flex_distribute(tree: FlexTree*, flow: FlexFlow*, line: FlexLine, errata: u32
     var adding = budget.space > 0;
     if (adding && !grow) || (budget.space < 0 && grow) { budget.weight = flex_weights(tree, line, adding).total; }
     var used: f32 = 0;
-    for (var id = line.first; id != line.end; id = flex_node(tree, id).item.next) {
+    for (var key = line.first; key != line.end; key = flex_order_item(tree, key).next) {
+        var id = flex_order_id(tree, key);
         var node = flex_node(tree, id);
         var start = clamped || node.item.frozen || flex_factor(node, grow) == 0 ?
             node.item.hypothetical : node.item.basis;
