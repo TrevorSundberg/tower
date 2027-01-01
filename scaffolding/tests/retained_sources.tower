@@ -1,11 +1,16 @@
 import tower;
 import execution_world;
 import configured_import_checks;
+import meeting;
 import .host.driver_request;
 import .host.driver_types;
 import .host.driver_support;
 import .compiler.execution_session;
 import .compiler.semantic_program_types;
+import .compiler.component_kinds;
+import .compiler.lr_api;
+import .compiler.lr_types;
+import .compiler.parser_table_types;
 import .library.bytes_types;
 import .library.bytes_interface;
 import execution_support;
@@ -23,11 +28,26 @@ fn printf(format: u8*, workers: u64, peak: u64): void {
     print_values(format, &values[0]);
 }
 extern fn compiler_world_store(world: void*): void*;
+extern fn compiler_world_type(world: void*, kind: u32): void*;
 extern fn entity_store_count(store: void*): usize;
+extern fn grammar_builder_init(builder: GrammarBuilder*, kinds: FrontendKinds*): void;
+extern fn grammar_builder_finish(builder: GrammarBuilder*): void*;
+extern fn grammar_builder_rule(builder: GrammarBuilder*, name: u8*, generated: bool): void*;
+extern fn grammar_builder_reference(builder: GrammarBuilder*, parent: void*, name: u8*, capture: u8*): void;
+extern fn grammar_builder_range(builder: GrammarBuilder*, parent: void*, first: u32, last: u32): void;
+extern fn parser_table_open(root: void*, kinds: FrontendKinds*, userdata: void*, presentation: ParserPresentation, mode: u32): ParserHostTable*;
+extern fn parser_table_build(table: ParserHostTable*, specialize: bool): bool;
+extern fn parser_table_destroy(table: ParserHostTable*): void;
 
 // `entities` counts what the checks of the last compilation had added to
 // `store` when they began to finish. `parsed` is the count before the checks.
-struct RetainedWorldProbe { gate: void*; active: usize; peak: usize; store: void*; parsed: usize; entities: usize; }
+// `waves` counts how often the work on a parser table was divided among threads,
+// `peak` is how many of them were at it at the same time, and `pools` how often
+// the world started them.
+struct RetainedWorldProbe {
+    gate: void*; active: usize; peak: usize; waves: usize; pools: usize; threads: usize; tables: usize; meeting: Meeting;
+    store: void*; parsed: usize; entities: usize;
+}
 
 extern fn frontend_modules_source_location(modules: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
 
@@ -45,6 +65,16 @@ fn retained_world_observe(context: void*, phase: GrammarPhase, entering: bool, f
     var probe = bits(RetainedWorldProbe*, context);
     if phase == GrammarPhase.SemanticRun && entering { probe.parsed = entity_store_count(probe.store); }
     if phase == GrammarPhase.SemanticFinish && entering { probe.entities = entity_store_count(probe.store) - probe.parsed; }
+    if phase == GrammarPhase.PoolOpen {
+        if !entering && second != probe.threads { probe.pools++; }
+        probe.threads = second;
+    }
+    // A wave has one job for each of its threads. They wait for each other inside of their
+    // jobs, so they overlap however busy the computer is.
+    if (phase == GrammarPhase.PropagationWave || phase == GrammarPhase.ActionWave) && entering {
+        probe.waves++;
+        meeting_expect(&probe.meeting, first);
+    }
     // LR kernels do not recursively dispatch LR work. Count overlapping events,
     // under the ordinary host gate, rather than treating queue width as overlap.
     if phase != GrammarPhase.LookaheadKernel { return; }
@@ -54,12 +84,77 @@ fn retained_world_observe(context: void*, phase: GrammarPhase, entering: bool, f
         if probe.active > probe.peak { probe.peak = probe.active; }
     } else { probe.active--; }
     work_gate_leave(probe.gate);
+    if entering { meeting_join(&probe.meeting); }
 }
 
 fn retained_world_drained(world: void*, budget: WorkBudget*): void {
     var snapshot: WorkBudgetSnapshot = default;
     execution_check(work_budget_snapshot(budget, &snapshot) && snapshot.used_lanes == 0
         && compiler_world_grammar(world).workers.running == 0, "Retained request joins before next admission");
+}
+
+// Twice LRPropagationGrain of compiler/lr_work.tower, so that two threads get a job.
+var RetainedTableChoices: u32 = 1024;
+
+fn retained_digest(digest: u64*, value: usize): void {
+    *digest = (*digest ^ convert(u64, value)) * 1099511628211;
+}
+
+// The compiler makes the tables for the grammar of a program with lr_dense.tower, which needs one
+// thread. Only a grammar whose tokens overlap needs the other builder, which divides a large one
+// among the threads that the world keeps. So this one has two tokens that share some numbers.
+// `wanted` is the digest of this table when it was made before, or 0.
+fn retained_world_table(world: void*, budget: WorkBudget*, workers: usize, probe: RetainedWorldProbe*, wanted: u64*): void {
+    retained_world_drained(world, budget);
+    var kinds: FrontendKinds = {rule: compiler_world_type(world, CompilerParserRule),
+        reference: compiler_world_type(world, CompilerParserReference), string: compiler_world_type(world, CompilerParserString),
+        range: compiler_world_type(world, CompilerParserRange), `match`: compiler_world_type(world, CompilerParserMatch),
+        syntax: compiler_world_type(world, CompilerSyntax)};
+    var builder: GrammarBuilder;
+    grammar_builder_init(&builder, &kinds);
+    for (var i: u32 = 0; i < RetainedTableChoices; i++) {
+        var choice = grammar_builder_rule(&builder, "Choice", false);
+        grammar_builder_range(&builder, choice, i, i);
+        grammar_builder_reference(&builder, choice, "End", "");
+    }
+    var other = grammar_builder_rule(&builder, "Choice", false);
+    grammar_builder_range(&builder, other, RetainedTableChoices, RetainedTableChoices);
+    grammar_builder_range(&builder, other, RetainedTableChoices + 5, RetainedTableChoices + 8);
+    grammar_builder_range(&builder, grammar_builder_rule(&builder, "End", false), RetainedTableChoices + 1, RetainedTableChoices + 6);
+    var root = grammar_builder_finish(&builder);
+    execution_check(root != null, "A grammar whose tokens overlap");
+    defer entity_release(root);
+    var table = parser_table_open(root, &kinds, null, ParserPresentation.Numeric, 0);
+    execution_check(table != null, "Memory for a table in the retained world");
+    defer parser_table_destroy(table);
+
+    var waves = probe.waves;
+    probe.peak = 0;
+    execution_check(parser_table_build(table, false), "A table in the retained world");
+    probe.tables++;
+    var seen: u64[4] = {workers, probe.tables, probe.waves - waves, probe.peak};
+    print_values("Retained source workers=%zu table=%zu lr_waves=%zu observed_lr_overlap=%zu\n", &seen[0]);
+    retained_world_drained(world, budget);
+    execution_check(probe.active == 0 && (workers == 1 ? probe.waves == waves : probe.waves > waves && probe.peak == workers),
+        "Retained native LR work actually overlaps and drains");
+
+    var conflict: LRConflict;
+    execution_check(!lr_runtime_conflict(table.runtime, &conflict), "No conflict in this grammar");
+    var digest: u64 = 14695981039346656037;
+    for (var state = 0 .. table.states.length) {
+        var actions = lr_runtime_actions(table.runtime, state);
+        retained_digest(&digest, lr_runtime_action_count(table.runtime, state));
+        for (var i = 0 .. lr_runtime_action_count(table.runtime, state)) {
+            retained_digest(&digest, convert(usize, actions[i].first)); retained_digest(&digest, convert(usize, actions[i].last));
+            retained_digest(&digest, actions[i].rule); retained_digest(&digest, actions[i].state);
+        }
+        var names = lr_runtime_goto_data(table.runtime, state);
+        for (var i = 0 .. lr_runtime_goto_count(table.runtime, state)) {
+            retained_digest(&digest, names[i].nonterminal); retained_digest(&digest, names[i].state);
+        }
+    }
+    execution_check(*wanted == 0 || *wanted == digest, "The same table from one thread and from two, before and after an edit");
+    *wanted = digest;
 }
 
 fn retained_world_expect_width(session: ExecutionSession*, world: void*, modules: void*, budget: WorkBudget*,
@@ -370,7 +465,7 @@ fn retained_world_run_trees(session: ExecutionSession*, world: void*, modules: v
     execution_check(actual == wanted, "Trees built on the way to a run function's output are released with its output");
 }
 
-fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
+fn execution_retained_sources(request: DriverRequest*, workers: usize, table: u64*): void {
     execution_check(work_thread_available() && work_thread_capacity() >= workers, "Retained source native transport capacity");
     var signal = work_signal_open(); execution_check(signal != null, "Retained budget signal");
     defer work_signal_close(signal); work_signal_post(signal);
@@ -380,6 +475,7 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
         && work_budget_synchronize(&budget, signal, work_signal_wait, work_signal_post), "Retained world finite budget");
     var probe: RetainedWorldProbe = {gate: work_gate_open(), ..default};
     execution_check(probe.gate != null, "Retained observation gate"); defer work_gate_close(probe.gate);
+    meeting_open(&probe.meeting, 0); defer meeting_close(&probe.meeting);
     var world: void* = null;
     execution_check(compiler_world_create_result(workers, &budget, &world) == WorkBudgetError.None, "Retained world creation");
     var modules = frontend_modules_create();
@@ -396,9 +492,11 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
     var session: ExecutionSession = default;
     execution_check(frontend_modules_source(modules, name, first, strlen(first)), "Initial retained source snapshot");
     retained_world_expect(&session, world, modules, &budget, source, expected_first, false);
+    retained_world_table(world, &budget, workers, &probe, table);
     retained_world_expect(&session, world, modules, &budget, source, expected_first, true);
     execution_check(frontend_modules_source(modules, name, changed, strlen(changed)), "Replace same module/declaration names");
     retained_world_expect(&session, world, modules, &budget, source, expected_changed, false);
+    retained_world_table(world, &budget, workers, &probe, table);
     retained_world_expect(&session, world, modules, &budget, source, expected_changed, true);
     var nul: u8[1] = default;
     execution_check(!frontend_modules_source(modules, name, &nul[0], sizeof(decltype(nul))), "Rejected replacement preserves prior snapshot");
@@ -409,7 +507,7 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
         && session.program.resource.error == WorkBudgetError.None && execution_text(&session.error, "Unknown type 'Missing'")
         && session.machine.done && session.machine.failed && session.machine.steps == 0 && session.output.length == 0
         && !execution_session_start(&session) && !execution_session_fast(&session), "Retained failure exact diagnostic and no execution");
-    retained_world_drained(world, &budget);
+    retained_world_table(world, &budget, workers, &probe, table);
     var broken = "import tower;\n// π\nfn operand(): i32 {\n    return 23\n}";
     retained_world_source(modules, name, broken);
     execution_check(!execution_session_compile(&session, source, strlen(source), 8, modules)
@@ -442,8 +540,9 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
     }
     execution_close_checked(&session);
     retained_world_drained(world, &budget);
-    execution_check(probe.active == 0 && (workers == 1 || probe.peak >= 2), "Retained native LR work actually overlaps and drains");
-    printf("Retained source workers=%zu observed_lr_overlap=%zu\n", workers, probe.peak);
+    retained_world_table(world, &budget, workers, &probe, table);
+    printf("Retained source workers=%zu started_threads=%zu\n", workers, probe.pools);
+    execution_check(probe.pools == workers - 1, "The world started its threads once, for the first table, and kept them");
     compiler_world_grammar(world).observer = default;
     frontend_modules_destroy(modules);
     execution_check(frontend_world_clear(world) && compiler_world_dispose(world), "Retained world finally closes");
@@ -453,6 +552,7 @@ fn execution_retained_sources(request: DriverRequest*, workers: usize): void {
 }
 
 fn execution_retained_checks(request: DriverRequest*): void {
-    for(var workers: usize = 1; workers <= 2; workers++) { execution_retained_sources(request, workers); }
+    var table: u64 = 0;
+    for(var workers: usize = 1; workers <= 2; workers++) { execution_retained_sources(request, workers, &table); }
     puts("Retained source edits/repeats/failure repair and suspended execution replacement: exact results and zero owners passed.");
 }

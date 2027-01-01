@@ -229,6 +229,8 @@ dependent `decltype`/layout/comptime/body results, ordered effects, exact semant
 failure/repair and partial Fast execution replacement on retained owners. It uses
 target64, serial/native2-worker budgets, observes actual LR overlap and checks
 joined admission/final zero owners; it does not claim semantic-kernel overlap.
+The overlap is in a table of the test's own, made between the edits. Tables for
+the grammar of a program need one thread (`compiler/lr_dense.tower`).
 In the retained import diamond, editing a separate producer changed the result
 of the branch that read it from 71 to 73. The other branch kept its value.
 On the measured native compiler, the untouched repeat and the unrelated edit
