@@ -334,11 +334,13 @@ before relying on the result.
 [Borrow a page count](../examples/proofs/README.md#prove-a-borrowed-read-for-every-page-count)
 uses `--returned-read` to prove a stronger property for a smaller set
 of programs. Pass the address of the caller's `i32` to a private
-helper that returns it. Read through the result and immediately
-print or return the number. A `void` caller can also save the number
-with `var copy = *borrow_pages(&pages);`, call `print(copy);` and
-end there. Changing only the print to `print(pages);` gives the same
-answer but bypasses the saved number, so this proof fails.
+helper that returns it. Read through the result and either return
+the number directly for printing or print it in a `void` caller.
+The `void` caller can also save the number with
+`var copy = *borrow_pages(&pages);` and copy it through more locals.
+Each copy must read the previous local. Print the last one and
+optionally end with a bare `return;`. Printing `pages` instead gives
+the same answer but bypasses the saved number, so this proof fails.
 
 For any 32-bit replacement of the entry literal, the modeled execution
 reads that word with permission, prints it once and releases every

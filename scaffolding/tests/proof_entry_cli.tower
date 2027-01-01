@@ -279,34 +279,74 @@ fn read_receipt_edits(source: ByteBuffer*, log: ByteBuffer*): bool {
 
     // Keep the named result tied to the observed caller and the same
     // chain of local operands for every replacement word.
-    var from: u8*[22] = {"import Proof\n", "import Proof\n", "import Proof\n",
-        "rows := entryRows f y mode", ".direct => [.invoke f.id (.literal x)]",
-        ".bind d.temp (.value (.local d.saved)),.output (.local d.temp)]",
+    var from: u8*[33] = {
+        "import Proof\n",
+        "import Proof\n",
+        "import Proof\n",
+        "rows := entryRows f y mode",
+        ".direct => [.invoke f.id (.literal x)]",
+        ".bind j (.value (.local i)) :: sequence j explicit js",
         "readCell src, .plain (.init dst.slot y)]",
-        "copied k r y ++ reported r y))⟩",
-        "\n  Grant.Good l Root.zero y h (invoke p w 126) ∧\n",
-        "\n  Reading l y d.loaded u op (invoke p w 126) ∧\n",
-        "\n    Places l d u v t ∧\n",
-        "Bound.accept p w && match reader (caller p) with\n    | some d => layout p w d", "Fall.either p w || recognizes p w",
+        "copied c (Load.scalar a m j off y) y ++ out.trace",
+        "  Grant.Good l Root.zero y h (invoke p w 126) ∧\n  Reading l y j off op",
+        "  Reading l y j off op (invoke p w 126) ∧\n  execute (Root.replace",
+        "    declaration (caller p.code).slots j = some ⟨off,0⟩ ∧\n",
+        "Bound.accept p w && match readTail (caller p) explicit with",
+        "else Many.check p w false || Many.check p w true",
         "Certified p w out ∧ Named.accepts p.code w = true ∧",
-        "(Named.recognizes p.code w = true → Named.Trace.View p w out) ∧",
-        "  course l y (suffix l.g d) = some (finishNamed l y d u v t) ∧\n",
-        "    (caller p.code).rows = two l (helper p.code).id (suffix l.g d) ∧\n",
-        "observe (completeNamed l h x d u v t) = p.observed ∧ ",
-        "    ∀ y, y < 4294967296 → RunAt l h d op u v t y",
+        "(∀ e, Named.Many.check p.code w e = true → Named.Many.View p w out e) ∧",
+        "    course l y (suffix l.g j js explicit) = some c ∧\n",
+        "    (caller p.code).rows = two l (helper p.code).id (suffix l.g j js explicit) ∧\n",
+        "observe xs = p.observed ∧ out = [x] ∧",
+        "∃ ys, RunAt l h op j off js explicit y ys",
         "ReadView Printed.Narrow.input 4 Printed.Narrow.printed",
         "    ∀ y, y < 4294967296 → Proven (Root.replace p.code (caller p.code) mode y) w y",
-        "#print axioms Returned.Static.Immediate.checkedRead\n"};
-    var to: u8*[22] = {"import Proof\nimport Seeds\n", "import Proof\n  import Seeds\n", "import Proof\nimport\tSeeds\n",
-        "rows := entryRows f 0 mode", ".direct => [.invoke f.id (.literal 0)]",
-        ".bind d.temp (.value (.local 0)),.output (.local d.temp)]",
+        "#print axioms Returned.Static.Immediate.checkedRead\n",
+        "  ((caller p.code).result = 0 ∨ ∃ e, Named.Many.check p.code w e = true) ∧\n",
+        "        j (Load.scalar a m j off y) y js explicit out) :",
+        "(unused : localCell a m j = none)",
+        "(room : _root_.fresh (Load.scalar a m j off y).slot (m.cells.map Cell.slot) = true)",
+        "    (c : Course) : List Mark :=\n  Bound.before .direct l h y c.world.next ++\n    (Bound.beyond c ++ Bound.ending",
+        "(explicit : Bool) : List Row := if explicit then [.finish] else []",
+        "fitsChain a (first + 1) (slotAt a first off :: stack) js\n",
+        "  .bind j (.load g) :: sequence j explicit js",
+        "-- Consume one step per copy, including compiler-inserted temporaries.",
+        "-- Success checks the actual rows and slots, independently of the value supplied",
+        "def AllRuns (p : Code) (w : Nat) (explicit : Bool) : Prop :="};
+    var to: u8*[33] = {
+        "import Proof\nimport Seeds\n",
+        "import Proof\n  import Seeds\n",
+        "import Proof\nimport\tSeeds\n",
+        "rows := entryRows f 0 mode",
+        ".direct => [.invoke f.id (.literal 0)]",
+        ".bind j (.value (.local 0)) :: sequence j explicit js",
         ".plain (.init dst.slot y)]",
-        "copied j r y ++ reported r y))⟩", "\n", "\n", "\n",
-        "false && match reader (caller p) with\n    | some d => layout p w d", "Fall.either p w", "Certified p w out ∧ Fall.either p.code w = true ∧", "True ∧",
-        "", "", "",
-        "    ∀ y, y < 4294967296 → ∃ other, RunAt l h other op u v t y",
+        "out.trace",
+        "  Reading l y j off op",
+        "  execute (Root.replace",
+        "",
+        "false && match readTail (caller p) explicit with",
+        "else Many.check p w false",
+        "Certified p w out ∧ Fall.either p.code w = true ∧",
+        "True ∧",
+        "",
+        "",
+        "out = [x] ∧",
+        "∃ other ys, RunAt l h op j off other explicit y ys",
         "ReadView Printed.Narrow.input 8 Printed.Narrow.printed",
-        "    True", "#print axioms Returned.verified\n"};
+        "    True",
+        "#print axioms Returned.verified\n",
+        "",
+        "        i (Load.scalar a m j off y) y js explicit out) :",
+        "(unused : True)",
+        "(room : True)",
+        "    (c : Course) : List Mark :=\n  Bound.before .direct l h y c.world.next ++\n    (c.trace ++ Bound.ending",
+        "(explicit : Bool) : List Row := []",
+        "fitsChain a (first + 1) stack js\n",
+        "  .bind j (.load 0) :: sequence j explicit js",
+        "  | extra {m i c y js e out} : Route a m i c y js e out\n\n-- Consume one step per copy, including compiler-inserted temporaries.",
+        "  ∨ True\n\n-- Success checks the actual rows and slots, independently of the value supplied",
+        "  ∨ True\n\ndef AllRuns (p : Code) (w : Nat) (explicit : Bool) : Prop :="};
     for (var i: usize = 0 .. countof(from)) {
         first.length = 0;
         if !edited_program(&first, source.data, from[i], to[i]) || accepts_read_report(&first, log) { return false; }
@@ -327,6 +367,20 @@ fn read_receipt_edits(source: ByteBuffer*, log: ByteBuffer*): bool {
     return accepts_read_report(source, log);
 }
 
+// Keep searches inside the requested input, even if another view has the same rows.
+fn returned_read_input(text: u8*, view: usize, end: u8**): u8* {
+    var labels: u8*[4] = {"\nnamespace Narrow\ndef input : Program := ",
+        "\nnamespace Printed.Narrow\ndef input : Program := ",
+        "\nnamespace Wide\ndef input : Program := ",
+        "\nnamespace Printed.Wide\ndef input : Program := "};
+    if view >= countof(labels) || occurrences(text, labels[view]) != 1 { return null; }
+    var start = strstr(text, labels[view]) + strlen(labels[view]);
+    var printed = "\ndef printed : List Nat := [320,]\n";
+    *end = strstr(start, "\n");
+    if *end == null || strncmp(*end, printed, strlen(printed)) != 0 { return null; }
+    return start;
+}
+
 // The same load and print occur in both programs. Check the intervening
 // scalar read that supplies local 5. Reloading Foundation renumbers copy.
 fn saved_read_views(text: u8*, saved: bool): bool {
@@ -336,8 +390,6 @@ fn saved_read_views(text: u8*, saved: bool): bool {
     var reloaded = saved
         ? ".bind 3 (.load 2),.bind 4 (.value (.local 3)),.bind 5 (.value (.local 4)),.output (.local 5),]"
         : ".bind 3 (.load 2),.bind 4 (.value (.local 3)),.bind 5 (.value (.local 0)),.output (.local 5),]";
-    var labels: u8*[4] = {"\nnamespace Narrow\n", "\nnamespace Printed.Narrow\n",
-        "\nnamespace Wide\n", "\nnamespace Printed.Wide\n"};
     // The shared load initializes a temporary. Read it to initialize
     // the saved local, then choose the operand for the print temporary.
     var copies: u8*[4] = {
@@ -350,11 +402,10 @@ fn saved_read_views(text: u8*, saved: bool): bool {
         ",(4,36,4,320),(1,36,4,320),(3,0,0,320),]",
         ",(4,44,4,320),(1,44,4,320),(3,0,0,320),]",
         ",(4,48,4,320),(1,48,4,320),(3,0,0,320),]"};
-    for (var i: usize = 0 .. countof(labels)) {
-        var next = strstr(text, labels[i]);
+    for (var i: usize = 0 .. countof(copies)) {
+        var end: u8* = null;
+        var next = returned_read_input(text, i, &end);
         if next == null { return false; }
-        var end = strstr(next, "\ndef printed : List Nat := [");
-        if end == null { return false; }
         next = strstr(next, i == 0 || i == 2 ? source : reloaded);
         if next == null || bits(usize, next) >= bits(usize, end) { return false; }
         next = strstr(next, "(5,");
@@ -379,8 +430,64 @@ fn checked_saved_read(text: u8*): bool {
         && host_text_terminate(&changed) && !saved_read_views(changed.data, true);
 }
 
-// A null ending selects the saved local with its layout-specific checks.
-fn returned_read_receipt(args: u8**, work: u8*, confirmation: u8*, load: u8*, ending: u8*): bool {
+// The second local and the print each consume a compiler temporary.
+// Require the complete row list, including the explicit return, in each layout.
+fn second_read_views(text: u8*): bool {
+    var layouts: u8*[4] = {
+        ",32,[⟨0,0⟩,⟨4,0⟩,⟨8,0⟩,⟨12,1⟩,⟨16,1⟩,⟨20,0⟩,⟨24,0⟩,⟨28,0⟩,],2,[",
+        ",32,[⟨0,0⟩,⟨4,1⟩,⟨8,1⟩,⟨12,0⟩,⟨16,0⟩,⟨20,0⟩,⟨24,0⟩,⟨28,0⟩,],2,[",
+        ",44,[⟨0,0⟩,⟨4,0⟩,⟨8,0⟩,⟨16,1⟩,⟨24,1⟩,⟨32,0⟩,⟨36,0⟩,⟨40,0⟩,],2,[",
+        ",44,[⟨0,0⟩,⟨8,1⟩,⟨16,1⟩,⟨24,0⟩,⟨28,0⟩,⟨32,0⟩,⟨36,0⟩,⟨40,0⟩,],2,["};
+    var source = ".bind 3 (.address 0),.bind 4 (.call 3 (.local 3)),.bind 5 (.load 4),.bind 1 (.value (.local 5)),.bind 6 (.value (.local 1)),.bind 2 (.value (.local 6)),.bind 7 (.value (.local 2)),.output (.local 7),.finish,]⟩,]⟩,[";
+    var reloaded = ".bind 1 (.address 0),.bind 2 (.call 3 (.local 1)),.bind 3 (.load 2),.bind 4 (.value (.local 3)),.bind 5 (.value (.local 4)),.bind 6 (.value (.local 5)),.bind 7 (.value (.local 6)),.output (.local 7),.finish,]⟩,]⟩,[";
+    // Follow the shared load, then each prepare/read/init up to the print.
+    var samples: u8*[4] = {
+        "(5,16,4,320),(4,36,4,320),(0,20,4,0),(1,36,4,320),(4,20,4,320),(0,40,4,0),(1,20,4,320),(4,40,4,320),(0,24,4,0),(1,40,4,320),(4,24,4,320),(0,44,4,0),(1,24,4,320),(4,44,4,320),(1,44,4,320),(3,0,0,320),]⟩",
+        "(5,16,4,320),(4,28,4,320),(0,32,4,0),(1,28,4,320),(4,32,4,320),(0,36,4,0),(1,32,4,320),(4,36,4,320),(0,40,4,0),(1,36,4,320),(4,40,4,320),(0,44,4,0),(1,40,4,320),(4,44,4,320),(1,44,4,320),(3,0,0,320),]⟩",
+        "(5,16,4,320),(4,48,4,320),(0,20,4,0),(1,48,4,320),(4,20,4,320),(0,52,4,0),(1,20,4,320),(4,52,4,320),(0,24,4,0),(1,52,4,320),(4,24,4,320),(0,56,4,0),(1,24,4,320),(4,56,4,320),(1,56,4,320),(3,0,0,320),]⟩",
+        "(5,16,4,320),(4,40,4,320),(0,44,4,0),(1,40,4,320),(4,44,4,320),(0,48,4,0),(1,44,4,320),(4,48,4,320),(0,52,4,0),(1,48,4,320),(4,52,4,320),(0,56,4,0),(1,52,4,320),(4,56,4,320),(1,56,4,320),(3,0,0,320),]⟩"};
+    for (var i: usize = 0 .. countof(layouts)) {
+        var end: u8* = null;
+        var start = returned_read_input(text, i, &end);
+        if start == null { return false; }
+        var frame = strstr(start, layouts[i]);
+        if frame == null || bits(usize, frame) >= bits(usize, end) { return false; }
+        var rows = i == 0 || i == 2 ? source : reloaded;
+        var at = frame + strlen(layouts[i]);
+        if strncmp(at, rows, strlen(rows)) != 0 { return false; }
+        var load = strstr(at + strlen(rows), "(5,");
+        if load == null || bits(usize, load) >= bits(usize, end)
+            || bits(usize, end) - bits(usize, load) != strlen(samples[i])
+            || memcmp(load, samples[i], strlen(samples[i])) != 0 { return false; }
+    }
+    return true;
+}
+
+// Both widths share the same row text. Edit just one of the wide views
+// in each control, preserving the other three views and every printed word.
+fn checked_second_read(text: u8*): bool {
+    if !second_read_views(text) { return false; }
+    var end: u8* = null;
+    var wide = returned_read_input(text, 2, &end);
+    if wide == null { return false; }
+    var from: u8*[3] = {".bind 7 (.value (.local 2)),.output (.local 7),.finish,]",
+        ".bind 7 (.value (.local 6)),.output (.local 7),.finish,]",
+        "(0,24,4,0),(1,52,4,320),(4,24,4,320)"};
+    var to: u8*[3] = {".bind 7 (.value (.local 1)),.output (.local 7),.finish,]",
+        ".bind 7 (.value (.local 6)),.output (.local 7),]",
+        "(0,24,4,0),(1,20,4,320),(4,24,4,320)"};
+    var changed: ByteBuffer = default; defer bytes_dispose(&changed);
+    for (var i: usize = 0 .. countof(from)) {
+        changed.length = 0;
+        if !bytes_append(&changed, text, bits(usize, wide) - bits(usize, text))
+            || !edited_program(&changed, wide, from[i], to[i]) || !host_text_terminate(&changed)
+            || second_read_views(changed.data) { return false; }
+    }
+    return true;
+}
+
+// Saved locals need a separate operand and observation check in each view.
+fn returned_read_receipt(args: u8**, work: u8*, confirmation: u8*, load: u8*, ending: u8*, second: bool): bool {
     var text: ByteBuffer = default; defer bytes_dispose(&text);
     var folder = proof_folder(args, work, &text, confirmation);
     if folder == null { return false; }
@@ -392,7 +499,8 @@ fn returned_read_receipt(args: u8**, work: u8*, confirmation: u8*, load: u8*, en
         || !requested_returned(&source, &names) || !audited_report(&source, &report, &names)
         || !returned_events(source.data, &events[0], countof(events))
         || occurrences(source.data, "\ndef printed : List Nat := [320,]\n") != 4
-        || !(ending == null ? checked_saved_read(source.data) : occurrences(source.data, ending) == 4)
+        || !(second ? (ending == null && checked_second_read(source.data))
+            : (ending == null ? checked_saved_read(source.data) : occurrences(source.data, ending) == 4))
         || !proof_file(folder, "Read.log", &report)
         || !proof_file(folder, "Read.lean", &source) || !read_receipt_edits(&source, &report) {
         return false;
@@ -421,7 +529,7 @@ fn returned_read_refused(args: u8**, work: u8*): bool {
     if fileno(out) < 0 || fileno(err) < 0 { return false; }
     var result = tool_process_streams(args[0], args, fileno(out), fileno(err));
     var text: ByteBuffer = default; defer bytes_dispose(&text);
-    var stop = "\nCould not prove the read for every input. Use one i32 literal. Return or print the load directly, or save it in a local, print that local and end the void caller without an explicit return. See Read.log.\nProof incomplete.\n";
+    var stop = "\nCould not prove the read for every input. Use one i32 literal. Return the loaded value directly or print it. If you copy the value, read the previous local each time and print the last one. Only a bare return may follow. See Read.log.\nProof incomplete.\n";
     var header = "Proof evidence\n";
     if result.kind != ToolProcessKind.Exited || result.exit_code != 1
         || fseek(out, 0, 0) != 0 || !tool_read_stream(out, 8192, &text)
@@ -451,7 +559,7 @@ fn returned_read_refused(args: u8**, work: u8*): bool {
 
 fn returned_read_request(args: u8**, work: u8*, confirmation: u8*): bool {
     if !returned_read_receipt(args, work, confirmation, "(5,32,4,320)",
-        ".bind 3 (.load 2),.give (.local 3),]") { return false; }
+        ".bind 3 (.load 2),.give (.local 3),]", false) { return false; }
     var source: ByteBuffer = default; defer bytes_dispose(&source);
     var edited: ByteBuffer = default; defer bytes_dispose(&edited);
     if !tool_read_file(args[1], 65536, &source) || !host_text_terminate(&source)
@@ -465,18 +573,19 @@ fn returned_read_request(args: u8**, work: u8*, confirmation: u8*): bool {
     var mode = args[2];
     defer { args[1] = original; args[2] = mode; }
     args[1] = edited.data;
-    var bodies: u8*[4] = {"print(*borrow_pages(&pages));",
+    var bodies: u8*[5] = {"print(*borrow_pages(&pages));",
         "print(*borrow_pages(&pages));\n    return;",
         "var copy = *borrow_pages(&pages);\n    print(copy);",
+        "var copy = *borrow_pages(&pages);\n    var second = copy;\n    print(second);\n    return;",
         "var copy = *borrow_pages(&pages);\n    print(pages);"};
-    var endings: u8*[3] = {".bind 3 (.load 2),.output (.local 3),]",
-        ".bind 3 (.load 2),.output (.local 3),.finish,]", null};
+    var endings: u8*[4] = {".bind 3 (.load 2),.output (.local 3),]",
+        ".bind 3 (.load 2),.output (.local 3),.finish,]", null, null};
     for (var i: usize = 0 .. countof(bodies)) {
         source.length = prefix;
         if !proof_text(&source, bodies[i]) || !proof_text(&source, "\n}\n\npage_count(320);\n")
             || !driver_write_file(args[1], source.data, source.length) { return false; }
         if i < countof(endings) && !returned_read_receipt(args, work, confirmation,
-            "(5,16,4,320)", endings[i]) { return false; }
+            "(5,16,4,320)", endings[i], i == 3) { return false; }
     }
     // The same file passes the general closed-entry proof before refusal.
     args[2] = "--returned-entry";
