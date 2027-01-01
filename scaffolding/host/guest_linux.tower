@@ -105,7 +105,7 @@ fn guest_linux_collect(state: GuestLinuxHeap*): void {
         while state.waiting[size] != null {
             var block = state.waiting[size];
             state.waiting[size] = block.left;
-            guest_heap_free(&state.heap, block + 1);
+            guest_heap_free(&state.heap, bits(void*, block + 1));
         }
     }
     state.total = state.used;
