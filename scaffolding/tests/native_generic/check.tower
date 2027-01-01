@@ -8967,7 +8967,7 @@ fn check_failed_tail(s: GenSession*, dst: u8*, first: u32, last: u32, next: u32)
 
 // A retained tick can be surrounded by zero-width reads at one cursor.
 // Growing either run must leave the same match and the same search bound.
-enum CursorTail: u8 { End, Other, Earlier, Queued }
+enum CursorTail: u8 { End, Other, Earlier, Queued, Repeated, Caller, PendingRead, PendingTick, LongTarget, Limit, EarlierLimit }
 
 fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize, tail_kind: CursorTail): void {
     require(bytes_append(&s.input, "abcdef", removed == 3 ? 6 : 5), "Cannot prepare cursor probe");
@@ -8978,8 +8978,13 @@ fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize
     var head: u32 = 0;
     var inside: u32 = 0;
     var earlier: u32 = 0;
-    for (var n: usize = 0; n < chunks*GenSeqSplit; n++) {
-        var match_site = tail_kind == CursorTail.Earlier && n+1 == chunks*GenSeqSplit;
+    var caller = tail_kind == CursorTail.Caller;
+    var pending = tail_kind == CursorTail.PendingRead || tail_kind == CursorTail.PendingTick;
+    var long_target = tail_kind == CursorTail.LongTarget;
+    var limit = tail_kind == CursorTail.Limit || tail_kind == CursorTail.EarlierLimit;
+    var prefix: usize = long_target ? 4 : chunks*GenSeqSplit;
+    for (var n: usize = 0; n < prefix; n++) {
+        var match_site = (tail_kind == CursorTail.Earlier || tail_kind == CursorTail.EarlierLimit || caller) && n+1 == prefix;
         var zero = tower_generic_read_v1(match_site ? 3 : 1, n == 2 ? 1 : 0, dst, 0, 0, 0, 0);
         if match_site { earlier = zero; }
         require(zero != 0, "Missing a stationary prefix read");
@@ -8989,6 +8994,7 @@ fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize
     var boundary = gen_new_row(s, 2, 0, 0);
     var later = tower_generic_read_v1(1, 0, dst, 0, 0, 0, 0);
     require(boundary != 0 && later != 0, "Missing boundary");
+    if caller { require(tower_generic_call_v1(5, 0, 0, 0) != 0, "Cannot enter the advancing call"); }
     if removed != 0 {
         // Map cursor two inside, at the end of or beyond the first
         // two-byte read. The two larger deletions leave a short read.
@@ -8996,11 +9002,42 @@ fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize
         require(read != 0 && gen_read_start(s, read) == 2 && gen_read_end(s, read) == 4
             && bytes_append(&s.accepted_input, s.input.data, s.input.length), "Missing the two-byte advance");
         var extra: u32 = 0;
-        if tail_kind != CursorTail.End {
-            extra = tower_generic_read_v1(3, 0, dst, 1, 0, 0, 0);
-            require(extra != 0 && gen_read_start(s, extra) == 4 && gen_read_end(s, extra) == 5, "Missing the other read site");
+        if limit {
+            // The terminal site is indexed, its attempted read is not.
+            var stop = gen_new_row(s, 3, 3, GenStepLimit);
+            require(stop != 0, "Missing terminal read");
+            gen_end_run(s, stop, "Temporal step limit exceeded", true);
+        } else if tail_kind != CursorTail.End {
+            // At the mapped cursor, site 3 can be hidden between two
+            // observations of site 4 and can belong to the caller.
+            if caller || pending || long_target || tail_kind == CursorTail.Repeated {
+                extra = tower_generic_read_v1(4, 0, dst, 0, 0, 0, 0);
+                require(extra != 0 && gen_read_start(s, extra) == 4, "Missing the stationary destination");
+                if caller {
+                    require(tower_generic_return_v1(6, 0, 0) != 0 && tower_generic_result_v1(5, 0) != 0,
+                        "Cannot return to the matching site");
+                }
+                var count: usize = long_target ? chunks*GenSeqSplit : 1;
+                for (var i: usize = 0; i < count; i++) {
+                    require(tower_generic_read_v1(3, 0, dst, 0, 0, 0, 0) != 0, "Missing the middle read site");
+                }
+            }
+            var last = tower_generic_read_v1(extra == 0 ? 3 : 4, 0, dst, 1, 0, 0, 0);
+            require(last != 0 && gen_read_start(s, last) == 4 && gen_read_end(s, last) == 5, "Missing the other read site");
+            if extra == 0 { extra = last; }
+            if long_target {
+                var hint = gen_row(s, extra).incoming;
+                gen_row(s, extra).incoming = gen_row(s, extra).next;
+                require(hint == last && gen_stationary_end(s, extra, gen_label(s, read)+1, 4) == gen_label(s, last),
+                    "Mistook a stale destination hint for an advance");
+                // Leave the hint stale and put the advance inside the
+                // range. The two sides have no common site at this cursor.
+                for (var j: usize = 0; j < 2*GenSeqSplit; j++) {
+                    require(tower_generic_read_v1(4, 0, dst, 0, 0, 0, 0) != 0, "Missing the later observations");
+                }
+            }
         }
-        if removed == 3 {
+        if removed == 3 && !limit {
             // A terminal at another site must not force a scan.
             var stop = gen_new_row(s, 2, 0, 0);
             require(stop != 0, "Missing terminal tick");
@@ -9020,8 +9057,42 @@ fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize
                 && s.queue.length == 1 && gen_pop(s) == inside, "Skipped a queued stationary read");
             return;
         }
+        if long_target {
+            s.memo_start = head;
+            var lookups: usize = 0;
+            var bound: u32 = 0;
+            var scans = s.read_probes;
+            require(gen_memo_search(s, 1, 0, 4, true, &lookups, &bound) == 0 && bound == read
+                && s.read_probes == scans+1 && lookups > 0 && lookups <= 32,
+                "A longer stationary destination widened the read or site lookup");
+        }
         var probes = s.read_probes;
+        if pending {
+            var row = tail_kind == CursorTail.PendingRead ? later : boundary;
+            gen_queue(s, row);
+            require(gen_continue_reads(s) && s.splice_row == 0 && s.splice_scan == (row == later ? read : later)
+                && s.queue.length == 1 && gen_pop(s) == row && s.read_probes == probes+4,
+                "Walked or skipped a late pending change at a stationary cursor");
+            return;
+        }
         require(gen_continue_reads(s), "Stationary continuation failed");
+        if caller {
+            require(earlier != 0 && s.splice_scan == 0 && s.splice_row == earlier
+                && s.queue.length == 1 && gen_pop(s) == earlier && s.read_probes == probes+6,
+                "Lost the caller's matching site inside the stationary destination");
+            return;
+        }
+        if limit {
+            if earlier != 0 {
+                require(s.splice_scan == 0 && s.splice_row == earlier && s.queue.length == 1 && gen_pop(s) == earlier,
+                    "Lost the first match at a terminal read");
+            } else {
+                require(s.splice_scan == 0 && s.splice_row == 0 && s.queue.length == 1 && gen_pop(s) == read,
+                    "Lost the advance before a terminal read");
+            }
+            require(s.read_probes <= probes+5, "Walked stationary reads before a terminal read");
+            return;
+        }
         if tail_kind == CursorTail.Earlier {
             require(earlier != 0 && s.splice_scan == 0 && s.splice_row == earlier
                 && s.queue.length == 1 && gen_pop(s) == earlier && s.read_probes == probes+4,
@@ -9033,7 +9104,7 @@ fn check_stationary_tick(s: GenSession*, dst: u8*, chunks: usize, removed: usize
         // Two directory probes reach the advancing read. At its end
         // we also search once at the destination. Without a following
         // read we examine the last observation as well.
-        var cost: usize = removed == 1 ? 2 : extra != 0 ? 4 : 5;
+        var cost: usize = removed == 1 || long_target ? 2 : extra != 0 ? 4 : 5;
         require(s.read_probes == probes+cost, "Walked the stationary reads after an unaligned rejoin");
         var addr = convert(u64, bits(usize, dst));
         var stop_label = extra == 0 ? GenNoValue : gen_label(s, extra);
@@ -9240,13 +9311,19 @@ fn check_cursor_case(stationary: bool, chunks: usize, site_probes: usize*, remov
 
 fn check_cursor_tail(stationary: bool, chunks: usize, site_probes: usize*, removed: usize, tail_kind: CursorTail): void {
     var scratch: u8[8] = default;
-    var sites: u32[1+4*GenericSiteWords] = default;
+    var sites: u32[1+6*GenericSiteWords] = default;
     sites[1] = convert(u32, bits(u8, GenericKind.Read)) | (convert(u32, 3) << 16);
     sites[1+GenericSiteWords] = stationary ? convert(u32, bits(u8, GenericKind.Tick)) : sites[1];
     sites[1+2*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Call));
     sites[1+3*GenericSiteWords] = convert(u32, bits(u8, GenericKind.Return)) | (convert(u32, 1) << 16);
     var count: usize = site_probes == null ? 2 : 4;
-    if tail_kind != CursorTail.End { count = 3; sites[1+2*GenericSiteWords] = sites[1]; }
+    if tail_kind != CursorTail.End {
+        count = 6;
+        sites[1+4*GenericSiteWords] = sites[1+2*GenericSiteWords];
+        sites[1+5*GenericSiteWords] = sites[1+3*GenericSiteWords];
+        sites[1+2*GenericSiteWords] = sites[1];
+        sites[1+3*GenericSiteWords] = sites[1];
+    }
     var s: GenSession = {sites:&sites[0], site_count:convert(u32, count), scratch:&scratch[0], mode:GenMode.Record,
         stack_base:GenHeapEnd, heap_base:GenHeapStart, heap_dirty:GenNoValue, ..default};
     defer gen_session_close(&s);
@@ -11012,6 +11089,16 @@ export fn main(argc: i32, argv: u8**): i32 {
         check_cursor_tail(true, 64, null, 2, CursorTail.Other);
         check_cursor_tail(true, 4, null, 2, CursorTail.Earlier);
         check_cursor_tail(true, 64, null, 2, CursorTail.Earlier);
+        for (var chunks: usize = 4; chunks <= 64; chunks *= 16) {
+            check_cursor_tail(true, chunks, null, 2, CursorTail.Repeated);
+            check_cursor_tail(true, chunks, null, 2, CursorTail.Limit);
+            check_cursor_tail(true, chunks, null, 3, CursorTail.Limit);
+            check_cursor_tail(true, chunks, null, 2, CursorTail.EarlierLimit);
+            check_cursor_tail(true, chunks, null, 2, CursorTail.LongTarget);
+            check_cursor_tail(true, chunks, null, 2, CursorTail.Caller);
+            check_cursor_tail(true, chunks, null, 2, CursorTail.PendingRead);
+            check_cursor_tail(true, chunks, null, 2, CursorTail.PendingTick);
+        }
         for (var removed: usize = 1; removed <= 3; removed++) {
             check_cursor_case(true, 4, null, removed);
             check_cursor_case(true, 64, null, removed);

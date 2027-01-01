@@ -7033,24 +7033,69 @@ fn gen_memo_seek(s: GenSession*, site: u32, frame: u32, old: u64, entry: bool, p
     return gen_memo_search(s, site, frame, old, entry, probes, &crossed);
 }
 
-// If the first read at old advances the cursor, no other read can
-// start there. Find its earliest occurrence in its activation at or after
-// first. A stationary continuation can skip up to that occurrence or
-// the read that reached old, whichever comes first. The caller checks
-// the stationary interval, queued changes and both endpoints.
-fn gen_stationary_bound(s: GenSession*, p: GenPos, read: u32, old: u64, first: u64): u32 {
-    if s.threaded || s.sched_region || s.linked || s.sched_sites != 0 || s.splice_shifted { return 0; }
-    gen_seq_next(&s.reads, &p);
-    if gen_seq_end(&s.reads, p) { return 0; }
-    var next = gen_entry_row(gen_seq_at(&s.reads, p));
-    if !gen_cursor_hint(s, next) || gen_read_start(s, next) != old || gen_read_end(s, next) <= old { return 0; }
-    var row = gen_row(s, next);
-    var q = &s.site_rows[convert(usize, row.site-1)];
-    var at = gen_memo_lower(s, q, row.frame, first, null);
+// Only the consuming read at old and the stationary observations
+// before it are candidates. Check the recording hint against the
+// current order and cursor. If it expired, seek by cursor once.
+// A rare site far beyond this interval never needs a shift lookup.
+fn gen_stationary_end(s: GenSession*, next: u32, after: u64, old: u64): u64 {
+    var id = gen_row(s, next).incoming;
+    if gen_cursor_hint(s, id) && gen_before(s, next, id) {
+        var count = gen_row(s, id).value;
+        if count != 0 && count != GenNoValue && gen_read_start(s, id) == old { return gen_label(s, id); }
+    }
+    var p = gen_reads_from(s, old+1, after, GenNoValue);
+    return gen_seq_end(&s.reads, p) ? GenNoValue : gen_entry_label(s, gen_seq_at(&s.reads, p));
+}
+
+fn gen_stationary_site(s: GenSession*, q: GenSeq*, frame: u32, first: u64, probes: usize*): u32 {
+    var at = gen_memo_lower(s, q, frame, first, probes);
     if gen_seq_end(q, at) { return 0; }
-    var earliest = gen_entry_row(gen_seq_at(q, at));
-    if gen_row(s, earliest).frame != row.frame { return 0; }
-    return gen_before(s, earliest, read) ? earliest : read;
+    var id = gen_entry_row(gen_seq_at(q, at));
+    return gen_row(s, id).frame == frame ? id : 0;
+}
+
+// Bound the skip by the first visit that could match a read at old,
+// or the read that reached old. The caller checks the stationary
+// interval, pending changes and both endpoints.
+fn gen_stationary_bound(s: GenSession*, next: u32, read: u32, old: u64, first: u64, probes: usize*): u32 {
+    if s.threaded || s.sched_region || s.linked || s.sched_sites != 0 || s.splice_shifted { return 0; }
+    if next == 0 {
+        // A step limit can stop at the site before indexing the read.
+        if s.trap_row == 0 || gen_row_kind(s, s.trap_row) != GenericKind.Read { return 0; }
+    } else if !gen_cursor_hint(s, next) || gen_read_start(s, next) != old { return 0; }
+    if next == 0 || gen_read_end(s, next) > old {
+        // Only this read can start at old.
+        var row = gen_row(s, next == 0 ? s.trap_row : next);
+        var earliest = gen_stationary_site(s, &s.site_rows[convert(usize, row.site-1)], row.frame, first, probes);
+        if earliest == 0 { return 0; }
+        return gen_before(s, earliest, read) ? earliest : read;
+    }
+    // Both cursors can have arbitrarily many stationary observations.
+    // In a serial run, a frame with visits on both sides of read must
+    // be active at read. Probe each read site in those frames by order.
+    // Keep a possible terminal site even when it has no recorded access.
+    var bound = read;
+    var after = gen_label(s, read)+1;
+    var last: u64 = 0;
+    for (var i: u32 = 0; i < s.site_count; i++) {
+        if gen_kind(s, i+1) != GenericKind.Read { continue; }
+        var q = &s.site_rows[convert(usize, i)];
+        var frame = gen_row(s, read).frame;
+        loop {
+            var earliest = gen_stationary_site(s, q, frame, first, probes);
+            if earliest != 0 && gen_before(s, earliest, bound) {
+                var target = gen_stationary_site(s, q, frame, after, probes);
+                if target != 0 {
+                    // Disjoint site sets need no destination cursor search.
+                    if last == 0 { last = gen_stationary_end(s, next, after, old); }
+                    if gen_label(s, target) <= last { bound = earliest; }
+                }
+            }
+            if frame == 0 { break; }
+            frame = gen_row(s, frame).frame;
+        }
+    }
+    return bound;
 }
 
 // On a miss, report a bound for skipping stationary observations.
@@ -7060,21 +7105,25 @@ fn gen_memo_search(s: GenSession*, site: u32, frame: u32, old: u64, entry: bool,
     // A new insertion can relabel the old rows. Ignore every new read
     // before the first retained one, even if its cursor is farther ahead.
     var first = gen_label(s, s.memo_start);
-    var p: GenPos = default;
-    if old > start {
-        p = gen_reads_from(s, old, first, GenNoValue);
-        if gen_seq_end(&s.reads, p) { return 0; }
-        var read = gen_entry_row(gen_seq_at(&s.reads, p));
-        var end = gen_read_end(s, read);
-        if end != old {
-            if end > old { *crossed = read; }
-            return 0;
-        }
-        if !s.memo_active && s.splice_scan == s.memo_start && gen_read_end(s, s.memo_start) == start {
-            *crossed = gen_stationary_bound(s, p, read, old, first);
-        }
-        first = gen_label(s, read)+1;
+    if old == start { return gen_memo_at(s, site, frame, old, entry, probes, first, s.memo_start); }
+    var p = gen_reads_from(s, old, first, GenNoValue);
+    if gen_seq_end(&s.reads, p) { return 0; }
+    var read = gen_entry_row(gen_seq_at(&s.reads, p));
+    var end = gen_read_end(s, read);
+    if end != old {
+        if end > old { *crossed = read; }
+        return 0;
     }
+    gen_seq_next(&s.reads, &p);
+    var next = gen_seq_end(&s.reads, p) ? 0 : gen_entry_row(gen_seq_at(&s.reads, p));
+    var hit = gen_memo_at(s, site, frame, old, entry, probes, gen_label(s, read)+1, next);
+    if hit == 0 && !s.memo_active && s.splice_scan == s.memo_start && gen_read_end(s, s.memo_start) == start {
+        *crossed = gen_stationary_bound(s, next, read, old, first, probes);
+    }
+    return hit;
+}
+
+fn gen_memo_at(s: GenSession*, site: u32, frame: u32, old: u64, entry: bool, probes: usize*, first: u64, successor: u32): u32 {
     var q = &s.site_rows[convert(usize, site-1)];
     var at = gen_memo_lower(s, q, frame, first, probes);
     if gen_seq_end(q, at) { return 0; }
@@ -7091,11 +7140,6 @@ fn gen_memo_search(s: GenSession*, site: u32, frame: u32, old: u64, entry: bool,
     var stop = gen_label(s, r);
     // The first lookup also locates the next observation. Only a
     // stationary cursor before the candidate leaves more to search.
-    var successor = s.memo_start;
-    if old > start {
-        gen_seq_next(&s.reads, &p);
-        successor = gen_seq_end(&s.reads, p) ? 0 : gen_entry_row(gen_seq_at(&s.reads, p));
-    }
     if successor != 0 && gen_label(s, successor) < stop {
         if gen_read_end(s, successor) > old { return 0; }
         var next = gen_read_position(s, old+1, first, stop, successor);
@@ -8573,20 +8617,29 @@ fn gen_continue_reads(s: GenSession*): bool {
                 gen_queue(s, id);
                 break;
             }
-            // A miss at or beyond the final read's end leaves no
-            // later read site to match. A step limit can create a
-            // terminal site before its read is indexed. A terminal at
-            // another kind of site cannot match. Check the tail normally.
-            if crossed == 0 && now == start && !s.memo_active && gen_read_end(s, id) == start
-                && (s.trap_row == 0 || gen_row_kind(s, s.trap_row) != GenericKind.Read) {
+            // A terminal read can match at the final cursor, never
+            // beyond it. Check the last observation normally.
+            if crossed == 0 && now == start && !s.memo_active && gen_read_end(s, id) == start {
                 s.read_probes++;
                 var tail = gen_observation_before(s, GenNoValue);
-                if tail != 0 && gen_read_end(s, tail) <= old { crossed = tail; }
+                if tail != 0 {
+                    var end = gen_read_end(s, tail);
+                    if end < old || (end == old && (s.trap_row == 0 || gen_row_kind(s, s.trap_row) != GenericKind.Read)) {
+                        crossed = tail;
+                    }
+                }
             }
-            if crossed != 0 && now == start && gen_skip_stationary(s, id, crossed, start) {
-                stationary = crossed;
-                s.splice_scan = crossed;
-                continue;
+            if crossed != 0 && now == start {
+                // Check the last read at or before a pending change
+                // normally, whether or not the change itself is a read.
+                if s.queue.length != 0 && gen_before(s, s.queue.data[0], crossed) {
+                    crossed = gen_observation_before(s, gen_label(s, s.queue.data[0])+1);
+                }
+                if gen_skip_stationary(s, id, crossed, start) {
+                    stationary = crossed;
+                    s.splice_scan = crossed;
+                    continue;
+                }
             }
         }
         s.splice_scan = gen_next_read(s, label+1);
