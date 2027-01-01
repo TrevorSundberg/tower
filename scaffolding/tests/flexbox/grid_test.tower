@@ -2121,3 +2121,90 @@ test() {
     assert(nodes[2].new_layout);
     assert(events.current.callbacks == 1 && events.current.cached_measures == 8);
 }
+
+fn grid_peer_size(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var peer = bits(FlexNode*, context);
+    return { width: 11, height: 7 + peer.layout.margin.top };
+}
+
+// A fixed column skips width queries. The first row's measure callback
+// reads the second row's previous layout, before its margin is resolved.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 100 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var label = flex_add(&tree, 1);
+    var peer = flex_add(&tree, 1);
+    flex_set(&flex_edit(&tree, peer).margin, FlexEdge.Top, flex_points(7));
+    flex_set_measure(&tree, label, bits(usize, flex_node(&tree, peer)), grid_peer_size);
+    flex_layout(&tree, 1, 100, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[0].layout.size.height == 14 && nodes[1].layout.size.height == 7);
+    assert(nodes[2].layout.position.top == 14 && nodes[2].layout.margin.top == 7);
+}
+
+// An unqueried minimum still contributes its margin to a fractional
+// track, even when an earlier callback must see the previous edges.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Fr, value: 1 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var root = flex_edit(&tree, flex_add(&tree, 0));
+    root.display_grid = true;
+    root.grid = &grid;
+    var label = flex_add(&tree, 1);
+    var peer = flex_edit(&tree, flex_add(&tree, 1));
+    peer.min_width = flex_points(90);
+    flex_set(&peer.margin, FlexEdge.Start, flex_points(20));
+    var size: FlexSize = { width: 13, height: 9 };
+    flex_set_measure(&tree, label, bits(usize, &size), grid_visit_label);
+    flex_layout(&tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(nodes[0].layout.overflow && nodes[1].layout.size.width == 110);
+    assert(nodes[2].layout.size.width == 90 && nodes[2].layout.position.left == 20);
+}
+
+// Both skipped and intrinsic width queries leave a ratio item's baseline
+// unresolved. The height visit uses the final column width for margins.
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 40 }, ..default };
+        var tracks: FlexTrack[2] = { track, track };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &tracks[0], count: countof(tracks) };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.items = FlexAlign.Baseline;
+        var first = flex_edit(&tree, flex_add(&tree, 1));
+        first.ratio = 2;
+        first.width = flex_points(40);
+        flex_edit(&tree, flex_add(&tree, 1)).height = flex_points(12);
+        if mode == 0 {
+            first.height = flex_points(20);
+            flex_set(&first.margin, FlexEdge.Bottom, flex_points(7));
+            flex_layout(&tree, 1, 80, FlexUndefined, FlexDirection.Ltr);
+            assert(nodes[0].layout.size.height == 27 && nodes[2].layout.position.top == 8);
+            flex_set(&flex_edit(&tree, 2).margin, FlexEdge.Bottom, flex_points(11));
+            flex_layout(&tree, 1, 80, FlexUndefined, FlexDirection.Rtl);
+            assert(nodes[0].layout.size.height == 31 && nodes[2].layout.position.top == 8);
+        } else {
+            tracks[0] = default;
+            root.justify = FlexAlign.Stretch;
+            flex_set(&first.margin, FlexEdge.Top, flex_percent(25));
+            flex_layout(&tree, 1, 80, FlexUndefined, FlexDirection.Ltr);
+            assert(nodes[0].layout.size.height == 30 && nodes[1].layout.position.top == 10);
+            assert(nodes[1].layout.size.height == 20 && nodes[2].layout.position.top == 18);
+            flex_layout(&tree, 1, 112, FlexUndefined, FlexDirection.Ltr);
+            assert(nodes[0].layout.size.height == 38 && nodes[1].layout.position.top == 18);
+            assert(nodes[1].layout.size.height == 20 && nodes[2].layout.position.top == 26);
+        }
+    }
+}

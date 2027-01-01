@@ -1099,3 +1099,38 @@ test() {
         assert(panel.layout.size.width == 60 && panel.layout.size.height == 20);
     }
 }
+
+// A failed child measurement leaves its initial position visible. A
+// hit at the old root width skips placement and keeps that position.
+test() {
+    for (var turn = 0; turn < 2; turn++) {
+        var dirty = turn == 1;
+        var nodes: FlexNode[2];
+        var backup: FlexBackup[2];
+        var tree = flex_tree(&nodes[0], 2);
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.direction = FlexDirection.Ltr;
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        root.justify = FlexAlign.End;
+        var label: CheckedLabel = { width: 10, ..default };
+        var check: FlexCheck = { context: bits(usize, &label), inspect: checked_cause };
+        flex_set_measure(&tree, flex_add(&tree, 1), check.context, checked_label);
+        flex_layout(&tree, 1, 48, 25, FlexDirection.Ltr);
+        assert(label.calls == 1 && nodes[1].layout.position.left == 38);
+        nodes[1].new_layout = false;
+        if dirty { assert(flex_mark_dirty(&tree, 2)); }
+        label.failure = 17;
+        var fault = flex_try_layout_keep_completed(&tree, 1, dirty ? 19 : 8, 25,
+            FlexDirection.Ltr, check, &backup[0], 2, null);
+        assert(fault.kind == FlexFaultKind.Measure && fault.id == 2 && fault.cause == 17);
+        assert(label.calls == 2 && nodes[1].dirty == dirty && !nodes[1].new_layout);
+        assert(nodes[1].layout.position.left == 0 && nodes[1].layout.size.width == 10);
+        label.failure = 0;
+        for (var pass = 0; pass < 2; pass++) {
+            flex_layout(&tree, 1, dirty ? 19 : 48, 25, FlexDirection.Ltr);
+            assert(nodes[1].layout.position.left == (dirty ? 9 : 0));
+            assert(label.calls == (dirty ? 3 : 2) && !nodes[1].dirty);
+        }
+    }
+}

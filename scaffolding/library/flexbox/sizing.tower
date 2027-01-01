@@ -482,7 +482,7 @@ struct FlexFlow {
     row: bool; reverse: bool; cross_reverse: bool; wrap: FlexWrap; wrap_overflow: bool;
     content_main: bool; preview: bool; intrinsic_main: bool; refit: bool; unbounded_lane: bool; has_baseline: bool;
     inner: FlexSize; main: f32; cross: f32; gap: f32; line_gap: f32;
-    first: usize; last: usize; limit_owner: f32; limit_width: f32; exact_cross: bool; intrinsic_basis: bool;
+    first: usize; last: usize; limit_owner: f32; limit_width: f32; exact_cross: bool; intrinsic_basis: bool; defer_edges: bool;
 }
 
 fn flex_flow(node: FlexNode*, inner: FlexSize): FlexFlow {
@@ -525,7 +525,7 @@ fn flex_insert(tree: FlexTree*, flow: FlexFlow*, id: usize): void {
 
 struct FlexLine {
     first: usize; end: usize; count: usize; last_id: usize;
-    used: f32; cross: f32; reserved_cross: f32; autos: usize; baseline: bool;
+    used: f32; cross: f32; reserved_cross: f32; autos: usize; baseline: bool; ratio_stretch: bool;
 }
 
 // The containing row, column or grid distributes free space. The
@@ -601,6 +601,8 @@ fn flex_row_bounds_agree(tree: FlexTree*, parent: FlexNode*, limit: f32, flatten
 
 fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
     var line: FlexLine = { first: start, end: start, ..default };
+    var deferred = flow.defer_edges && !flow.refit;
+    var width = deferred ? flex_or(flow.inner.width, flow.measure_limit.width) : flow.inner.width;
     while line.end != 0 {
         var child = flex_node(tree, flex_order_id(tree, line.end));
         var item = flex_order_item(tree, line.end);
@@ -611,7 +613,12 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
         var margins = &child.style.margin;
         if flex_edge(margins, flex_lead(flow.row, false), rtl).unit == FlexUnit.Auto { line.autos++; }
         if flex_edge(margins, flex_lead(flow.row, true), rtl).unit == FlexUnit.Auto { line.autos++; }
-        var total = child.item.hypothetical + flex_margin_span(child, flow.row, flow.inner.width);
+        // Count horizontal margins in the default direction for the
+        // break decision. Publish physical edges only on acceptance.
+        var prepare = deferred && !child.item.measured && !child.style.contents;
+        var span = prepare ? flex_span(flex_sides(margins, width, false, true), true) :
+            flex_margin_span(child, flow.row, flow.inner.width);
+        var total = child.item.hypothetical + span;
         if line.count > 0 {
             if tree.order == null || flex_order_id(tree, line.end) != flex_order_id(tree, start) { total += flow.gap; }
             // The measured container may grow beyond its original
@@ -623,6 +630,7 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
                 break;
             }
         }
+        if prepare { flex_prepare(child, width, flow.direction); }
         if tree.order != null && !flow.refit && flow.wrap != FlexWrap.NoWrap {
             // Only the occurrence stores the successor. Use the node's
             // spare next field to locate its last line assignment.

@@ -2067,7 +2067,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 642 unit tests.
+  run separately from the 649 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2879,9 +2879,50 @@ in the owner suite. `open` has no credited equivalent.
   Reject measure assignment on both a fresh and a reused parent.
   Check collection at the first JVM logger detach and independent
   grid line, span and justification values in the Node comparison.
-- [ ] Compare repeated placements across further line breaks, baseline
-  callbacks that inspect other children, interrupted measurements and
-  changes to transparent branches.
+- [x] Read every node from [baseline callbacks](../scaffolding/tests/flexbox/callback_rows.tower)
+  in AB, ABA, AAB and BAA. Vary the caller, direction, wrapping,
+  padding, gaps, alignment, edges, scale and fractional sizes. Include
+  a row that determines its own width. In the first 512 histories the
+  old code missed 5,696 fields even though the final rectangles agreed.
+  Run all 6,144 histories both directly and inside a transparent
+  wrapper. Repeat 64 edge histories both ways. AAB asks twice for
+  A's baseline while B still shows its previous direction and edges.
+  At width 23, switching to RTL with physical and logical margins
+  leaves B at 15 with width 6. In 48 more histories, vary the order
+  so B can ask for a baseline before A gets its own line. The first
+  call sees A's initial direction and zero margin and padding. Across
+  the 12,464 histories, check 62,656 layouts, 191,128 baseline calls
+  and 975,492 node observations in each arithmetic mode.
+- [x] Let a [grid label](../scaffolding/tests/flexbox/grid_test.tower)
+  choose its height from the next item's top margin. Its first call
+  sees zero and the grid finishes at 14, down from 21. A fractional
+  column with a 90-point minimum and 20-point margin still uses 110.
+  Check previous edges and direction across 340 calls in 98 layouts.
+  In two fixed columns, changing the bottom margin of a 40 by 20
+  ratio item from 7 to 11 grows the row from 27 to 31. Its shorter
+  baseline-aligned neighbor stays at 8 in both directions. Compare
+  48 histories on fixed and intrinsic columns. In an auto column a
+  25% top margin grows from 10 to 18 as the grid grows from 80 to
+  112. The neighbor moves from 18 to 26.
+- [x] Interrupt a [measured row](../scaffolding/library/flexbox/errors_test.tower)
+  after the basis pass resets the label's left edge from 38 to zero.
+  A cached retry at the old width keeps zero. A dirty retry at width
+  19 places the label at 9. Compare 18 histories with 33 exceptions,
+  including consecutive failures, shared children and grid parents.
+- [x] Read overflow from a [clone callback](../scaffolding/tests/flexbox/children_test.tower)
+  after transferring a row's old child. With fit-content enabled the
+  callback sees the cleared flag and chooses width 11. With the feature
+  off it sees the previous overflow and chooses 7. Check both a single
+  slot and a repeated child.
+- [x] Combine repeated placements, transparent branches and aspect
+  ratios with a baseline that depends on a sibling's position. At
+  width 23, a 10-point child with ratio 1.25 reserves 8 points,
+  measures zero, then stretches to its neighbor's height. On its own
+  line it stays at zero. Keep gaps separate from line heights during
+  alignment. The `--ratio` run adds 10,416 histories, 52,416 layouts,
+  159,384 calls and 814,212 node comparisons in each mode.
+- [ ] Extend these cases to measured and nested stretch children,
+  ratio changes during editing and callbacks that resize a later line.
 - [ ] Compare equal writes across more shared branches. Proving the
   absence of external readers and discovering unreachable groups
   automatically remain outside the explicit group operation.
@@ -3048,23 +3089,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 309 library tests, the 263 checks in the
+Run the 310 library tests, the 266 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 56 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 59 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-79 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
+82 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 642 declarations with one and
+compiler's semantic memory budget. CI runs these 649 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 115 layout checks
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 118 layout checks
   and 251 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 148 style, configuration and event checks
-  and 128 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 149 style, configuration and event checks
+  and 131 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -3708,7 +3749,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -3727,6 +3768,17 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
+  for name in occurrences callback_rows; do
+    clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
+    FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" || exit 1
+    rc=0
+    FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --wrong > "$out/$name-negative-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -q '^TOTAL .*errors=1' "$out/$name-negative-$mode.log" || exit 1
+  done
+  FLEXBOX_FUSED_SIZES=$mode "$out/callback_rows-$mode" --ratio || exit 1
+  rc=0
+  FLEXBOX_FUSED_SIZES=$mode "$out/callback_rows-$mode" --ratio --wrong > "$out/ratio-negative-$mode.log" || rc=$?
+  test "$rc" = 1 && grep -q '^TOTAL .*errors=1' "$out/ratio-negative-$mode.log" || exit 1
   for name in keyword_edits dirty_clone node_diagnostics signed_values; do
     clang++-19 -fuse-ld=lld "$out/$name.o" "$out"/{precision-host,guest-writer}.o "$lib" -o "$out/$name-$mode" || exit 1
   done

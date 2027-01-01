@@ -175,7 +175,7 @@ struct FlexItem {
     baseline: f32; ascent: f32; line_height: f32; violation: f32;
     frozen: bool; auto_cross: bool; measure_cross: bool; measured: bool; align: FlexAlign;
     deferred: bool; loose: bool; sampled_overflow: bool; fit_overflow: bool; stretch_fit: bool; fitted: bool;
-    bounded_column: bool; line_start: bool; placed: bool; offered: f32;
+    bounded_column: bool; line_start: bool; placed: bool; grid_provisional: bool; offered: f32;
     column: FlexRange; row: FlexRange;
 }
 
