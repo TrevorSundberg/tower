@@ -72,6 +72,32 @@ fn flex_share_target(tree: FlexTree*, start: f32, part: f32, space: f32, weight:
     return flex_accumulate(tree, start, rate, part);
 }
 
+// Before a sibling's fit, cap a flexible item with its new frame
+// without publishing that frame to measurement callbacks.
+fn flex_pending_share(tree: FlexTree*, id: usize, flow: FlexFlow*, target: f32, owner: f32,
+    minimum: bool, final: bool): f32 {
+    var node = flex_node(tree, id);
+    // A share with no new minimum query reads only the style limits
+    // and the main-axis frame. An absent frame resolves to +0.
+    // Use the public frame only when it is already exactly +0.
+    if (!minimum || node.item.minimum == node.item.minimum) && !flex_has_frame(&node.style) &&
+        bits(u32, flex_frame(node, flow.row)) == 0 {
+        var bounded = flex_bound(node, flow.row, target, owner);
+        if !minimum { return bounded; }
+        if final && bounded != bounded { bounded = 0; }
+        return flex_max(node.item.minimum, bounded);
+    }
+    var view: FlexNode = { style: node.style, config: node.config, ..default };
+    flex_prepare(&view, flex_basis_width(flow), flow.direction);
+    var fitted = flex_bound(&view, flow.row, target, owner);
+    if !minimum { return fitted; }
+    if final && fitted != fitted { fitted = flex_frame(&view, flow.row); }
+    if node.item.minimum != node.item.minimum {
+        node.item.minimum = flex_auto_min_at(tree, id, flow, &view);
+    }
+    return flex_max(node.item.minimum, fitted);
+}
+
 // For an unclamped line only violations in the net direction reserve
 // space. Most policies can reuse the estimates. Running totals change
 // the rate after each reservation, so those estimates must be refreshed.
@@ -86,8 +112,10 @@ fn flex_estimate(tree: FlexTree*, id: usize, flow: FlexFlow*, start: f32, owner:
     if !grow { part *= start; }
     if part == 0 || part != part { return 0; }
     var target = flex_share_target(tree, start, part, space, weight);
-    var bounded = flex_bound(node, flow.row, target, owner);
-    if !grow { bounded = flex_allocate(tree, id, flow, bounded); }
+    var pending = flex_pending_edges(flow, node);
+    var bounded = pending ? flex_pending_share(tree, id, flow, target, owner, !grow, false) :
+        flex_bound(node, flow.row, target, owner);
+    if !pending && !grow { bounded = flex_allocate(tree, id, flow, bounded); }
     if target == bounded || target != target || bounded != bounded { return 0; }
     node.item.main = bounded;
     return bounded - target;
@@ -103,6 +131,7 @@ fn flex_final_share(tree: FlexTree*, id: usize, flow: FlexFlow*, start: f32, own
     // A freshly rebuilt fractional weight is.
     var empty = budget.weight <= 0 || (!budget.fractional && budget.weight < 0.000001);
     var target = !grow && empty ? start - part : flex_share_target(tree, start, part, budget.space, budget.weight);
+    if flex_pending_edges(flow, node) { return flex_pending_share(tree, id, flow, target, owner, true, true); }
     var fitted = flex_bound(node, flow.row, target, owner);
     if fitted != fitted { fitted = flex_frame(node, flow.row); }
     return flex_allocate(tree, id, flow, fitted);

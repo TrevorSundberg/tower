@@ -63,7 +63,7 @@ fn observe_reference(node: ReferenceNode*): void {
 
 enum Change: u8 {
     Axis, Wrap, Items, Content, Self, Justify, Position, Overflow, Box,
-    GridItems, GridSelf, Flow, Left, Right, Top, Bottom, Area, Areas, ColumnRepeat, RowRepeat
+    GridItems, GridSelf, Flow, Left, Right, Top, Bottom, Area, Areas, ColumnRepeat, RowRepeat, Direction
 }
 
 fn changes_line(key: Change): bool {
@@ -71,7 +71,7 @@ fn changes_line(key: Change): bool {
 }
 
 fn edit_count(field: Change): usize {
-    if field == Change.Wrap || field == Change.Position { return 3; }
+    if field == Change.Wrap || field == Change.Position || field == Change.Direction { return 3; }
     if field == Change.Box { return 2; }
     if field == Change.Items || field == Change.Content || field == Change.Self { return 11; }
     if field == Change.Justify || field == Change.GridItems || field == Change.GridSelf { return 10; }
@@ -111,7 +111,10 @@ fn apply_edit(log: EditLog*, grid: FlexGrid*, areas: FlexArea*, key: Change, n: 
     var tree = log.tree;
     var ref = log.ref;
     var code = convert(u32, n);
-    if key == Change.Axis {
+    if key == Change.Direction {
+        YGNodeStyleSetDirection(ref, code);
+        flex_set_direction(tree, 2, convert(FlexDirection, n));
+    } else if key == Change.Axis {
         YGNodeStyleSetFlexDirection(ref, code);
         flex_set_axis(tree, 2, convert(FlexAxis, n));
     } else if key == Change.Wrap {
@@ -286,7 +289,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     var early = argc == 2 && strcmp(argv[1], "--early") == 0;
     if argc != 1 && !early { return 2; }
     var totals: EditTotals = default;
-    var cases = 4 * (1 + convert(usize, Change.RowRepeat));
+    var cases = 4 * (1 + convert(usize, Change.Direction));
     for (var seed: usize = 0; seed < cases; seed++) { history(seed, early, &totals); }
     printf("%s histories=%zu writes=%zu notifying-writes=%zu %s=%u errors=%u\n",
         early ? "early" : "keyword", cases, totals.changes, totals.notifications,

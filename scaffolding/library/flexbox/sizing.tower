@@ -415,7 +415,11 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
     // a callback later permits reuse under a compatible offer.
     if measured && (cache.layout || history.count != 0) {
         var hit: FlexSize = default;
-        var source = flex_cached_probe(node, owner, limit_x, limit_y, margin, &hit, layout ? null : &history.probe);
+        // Cache compatibility uses the line's logical margin budget.
+        // Only layout removes the physical edges resolved for this child.
+        var budget = margin;
+        budget.width = flex_margin_span(node, true, owner.width);
+        var source = flex_cached_probe(node, owner, limit_x, limit_y, budget, &hit, layout ? null : &history.probe);
         if source != FlexHit.None {
             if layout { node.last_hit = source; }
             if layout && !flex_same(history.edge_width, owner.width) {
@@ -604,11 +608,21 @@ fn flex_row_bounds_agree(tree: FlexTree*, parent: FlexNode*, limit: f32, flatten
     return true;
 }
 
+fn flex_basis_width(flow: FlexFlow*): f32 {
+    return flow.row ? flex_or(flow.inner.width, flow.measure_limit.width) : flow.inner.width;
+}
+
+// Line breaking needs every margin. A query while fitting one item
+// can still read the previous layout of the next item on the same line.
+fn flex_pending_edges(flow: FlexFlow*, child: FlexNode*): bool {
+    return flow.defer_edges && !flow.refit && !child.item.measured && !child.style.contents;
+}
+
 // Upstream: yoga@2026-12-25 yoga/algorithm/FlexLine.cpp calculateFlexLine adapted
 fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
     var line: FlexLine = { first: start, end: start, ..default };
     var deferred = flow.defer_edges && !flow.refit;
-    var width = deferred ? flex_or(flow.inner.width, flow.measure_limit.width) : flow.inner.width;
+    var width = deferred ? flex_basis_width(flow) : flow.inner.width;
     while line.end != 0 {
         var child = flex_node(tree, flex_order_id(tree, line.end));
         var item = flex_order_item(tree, line.end);
@@ -620,9 +634,10 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
         if flex_edge(margins, flex_lead(flow.row, false), rtl).unit == FlexUnit.Auto { line.autos++; }
         if flex_edge(margins, flex_lead(flow.row, true), rtl).unit == FlexUnit.Auto { line.autos++; }
         // Count horizontal margins in the default direction for the
-        // break decision. Publish physical edges only on acceptance.
-        var prepare = deferred && !child.item.measured && !child.style.contents;
-        var span = prepare ? flex_span(flex_sides(margins, width, false, true), true) :
+        // break decision. Keep the resolved margins private until fit.
+        var pending = flex_pending_edges(flow, child);
+        var budget = pending ? flex_sides(margins, width, false, true) : child.layout.margin;
+        var span = pending ? flex_span(budget, flow.row) :
             flex_margin_span(child, flow.row, flow.inner.width);
         var total = child.item.hypothetical + span;
         if line.count > 0 {
@@ -636,7 +651,6 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
                 break;
             }
         }
-        if prepare { flex_prepare(child, width, flow.direction); }
         if tree.order != null && !flow.refit && flow.wrap != FlexWrap.NoWrap {
             // Only the occurrence stores the successor. Use the node's
             // spare next field to locate its last line assignment.
@@ -647,7 +661,8 @@ fn flex_line(tree: FlexTree*, flow: FlexFlow*, start: usize): FlexLine {
         }
         child.later_line = start != flow.first;
         line.used += total;
-        line.cross = flex_max(line.cross, child.item.cross + flex_margin_span(child, !flow.row, flow.inner.width));
+        var cross = pending ? flex_span(budget, !flow.row) : flex_margin_span(child, !flow.row, flow.inner.width);
+        line.cross = flex_max(line.cross, child.item.cross + cross);
         if child.item.align == FlexAlign.Baseline { line.baseline = true; }
         line.count++;
         line.last_id = flex_order_id(tree, line.end);

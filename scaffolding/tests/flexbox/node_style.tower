@@ -5,6 +5,7 @@ import tower;
 import node_cases;
 import ..library.testing;
 import ..library.flexbox;
+import ..library.flexbox.baseline;
 import ..library.flexbox.children;
 import ..library.flexbox.config;
 import ..library.flexbox.model;
@@ -200,7 +201,7 @@ fn baseline_reference(env: void*, yoga: void*): void {
                 one(env, c.refs[1], "setAlignItems", property(env, yoga, "ALIGN_BASELINE"));
             } else {
                 if id == 5 {
-                    flex_node(&c.tree, id).reference_baseline = true;
+                    flex_reference(&c.tree, id, true);
                     one(env, c.refs[id], "setIsReferenceBaseline", yes);
                     assert(boolean(env, no_args(env, c.refs[id], "isReferenceBaseline")));
                 }

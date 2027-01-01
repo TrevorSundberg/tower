@@ -1887,6 +1887,10 @@ in the owner suite. `open` has no credited equivalent.
   roots and a reset.
   Another 24 failed setters check 72 layouts, including eight
   preflight rejections and 16 throwing getters after resize.
+  Spans and automatic grid lines both read back as zero. On the
+  same attached child, replace either the start or end lines with
+  two-track spans and copy a plain style to reset them. Six layouts
+  check the size changes from 55 by 155 to 110 by 310 and back.
   Six [ordered getter cases](../scaffolding/tests/flexbox/node_grid.tower)
   compare conversion order, a changed type or value after preflight,
   and the identity of three thrown objects across 12 layouts.
@@ -2807,10 +2811,11 @@ in the owner suite. `open` has no credited equivalent.
   release the copy and child separately, then resize the surviving
   original. Finish the pending display edit before detaching children.
   A second comparison with a swapped child matched C++ at five stages.
-- [x] Compare [20 style and grid edits](../scaffolding/tests/flexbox/keyword_edits.tower)
-  in both directions, with and without a shallow copy. Each arithmetic
-  mode checked 80 histories, 1,224 writes, 632 writes with a notification
-  and 11,336 node observations. Capture the declaration before the owner
+- [x] Compare [21 style and grid edits](../scaffolding/tests/flexbox/keyword_edits.tower)
+  in both directions, with and without a shallow copy. Include inherit,
+  LTR and RTL on the retained panel. Each arithmetic mode checked
+  84 histories, 1,256 writes, 644 writes with a notification and
+  11,640 node observations. Capture the declaration before the owner
   becomes dirty, then repeat each write on a clean layout. Early
   invalidation must fail. Check detachment of a cloned template's area
   records in the [model tests](../scaffolding/tests/flexbox/model_test.tower).
@@ -2876,11 +2881,24 @@ in the owner suite. `open` has no credited equivalent.
   when the endpoints are exact integers. Keep the usual path for
   linked trees, fractional coordinates, negative zero, other scales
   and large offsets. Check a one-point box at an offset of 2^53.
+  Test the shared absolute origin once per sibling list and check
+  each leaf's edges before skipping the recursive call. The unit-scale
+  test uses a 2 KiB table built at compile time. All 2^32 binary32
+  encodings agreed with the prior test on Linux x64.
 - [x] Check for a null owner after releasing a clone, and follow
   wrapper slots and contexts after cloning or revealing children.
   Reject measure assignment on both a fresh and a reused parent.
   Check collection at the first JVM logger detach and independent
   grid line, span and justification values in the Node comparison.
+- [x] Exercise repeat ranges and named area removal through the
+  [grid setters](../scaffolding/tests/flexbox/native_grid.tower).
+  Check dirty state before layout, including recovery from an
+  overflowing range. Leave new-layout flags pending in the six
+  [two-layout cache cases](../scaffolding/tests/flexbox/measure.tower).
+  Recheck both config versions after dispatch through a copied logger.
+  For the two JVM logger cases use both the adapter and the paired
+  [Yoga and Tower logger histories](../scaffolding/tests/flexbox/java_getters.tower)
+  with `--logger`. Count each upstream name once.
 - [x] Read every node from [baseline callbacks](../scaffolding/tests/flexbox/callback_rows.tower)
   in AB, ABA, AAB and BAA. Vary the caller, direction, wrapping,
   padding, gaps, alignment, edges, scale and fractional sizes. Include
@@ -2923,11 +2941,76 @@ in the owner suite. `open` has no credited equivalent.
   line it stays at zero. Keep gaps separate from line heights during
   alignment. The `--ratio` run adds 10,416 histories, 52,416 layouts,
   159,384 calls and 814,212 node comparisons in each mode.
-- [ ] Extend these cases to measured and nested stretch children,
-  ratio changes during editing and callbacks that resize a later line.
-- [ ] Compare equal writes across more shared branches. Proving the
-  absence of external readers and discovering unreachable groups
-  automatically remain outside the explicit group operation.
+- [x] Vary the natural height of a measured leaf, nested flex container
+  and nested grid during ratio edits. In a wrapped row with baselines,
+  each reserves the fitted height, exposes its natural height to the
+  next baseline query and stretches to the line. The [portable cases](../scaffolding/tests/flexbox/children_test.tower)
+  cover heights of 0, 4.25 and 11.25 both together and on separate lines.
+- [x] In `callback_rows --stretch` vary physical, logical and percentage
+  edges in 16 combinations on measured, nested flex and grid children.
+  In RTL a left margin of 4 and a start margin of 2 leave a 1-point
+  content offer on the first loose measurement. With a grid, the
+  remaining width is 6. Grid layout uses logical margins after the
+  first fit. Check repeated slots, baseline and measure order, and
+  overflow before stretch. This covers 49,152 histories, 245,760
+  layouts, 732,672 baseline calls, 62,064 measurements and 4,998,400
+  node observations per arithmetic mode.
+- [x] Repeat the edge combinations on a single baseline line with
+  `callback_rows --nowrap`. Recompute the line height before final
+  stretch even when the parent is taller. Preserve direction at
+  earlier reads, the overflow sampled at fit and cached heights
+  within a repeated item. Each arithmetic mode checks 24,576 histories,
+  122,880 layouts, 405,504 baseline calls and 2,662,400 node observations.
+  The exact requests need no intrinsic measurements. The [portable
+  regression](../scaffolding/tests/flexbox/children_test.tower)
+  changes the neighbor from 5 to 12 to 60 and back to 5 in a
+  52-point row.
+- [x] Choose the baseline from a sibling's published height during
+  [measurement and grid edits](../scaffolding/tests/flexbox/baseline_edits.tower).
+  A tall sibling can move a subsequent line without changing the
+  parent width. Compare 2,048 histories, 16,384 layouts, 43,008
+  baseline calls, 5,248 measurements and 416,768 node observations
+  per arithmetic mode. In 3,888 edits a later child's top changes.
+- [x] Change the number and sizes of grid columns between baseline
+  callbacks. When an exact fit retains overflow, the row sees it
+  before placement can recompute the grid. The [portable regression](../scaffolding/tests/flexbox/children_test.tower)
+  checks a three-column RTL grid, a shrink to two columns and an
+  equal track write. The direct comparison covered 9,216 layouts
+  and 25,984 baseline calls per x64 arithmetic mode.
+- [x] Change both grid templates in 1,024 retained histories per
+  arithmetic mode. Compare 21,504 edits, 12,288 layouts, 37,120
+  baseline calls and 401,280 node observations. Repeat with a measured
+  two-row span across implicit and explicit rows in 128 additional
+  histories, including 1,168 measurements and 1,920 baseline calls.
+- [x] Read a later sibling while [measuring a child](../scaffolding/tests/flexbox/children_test.tower).
+  A fixed main size can postpone the sibling's first fit. An intrinsic
+  size can require its direction earlier. In the four height-sensitive
+  cases, compare 12, 12, 24 and 12 points for a leaf, a flex panel
+  and two grids. Verify the leading offset changes from zero to 40
+  during stretch in both row directions and both column directions.
+  Both x64 modes matched 144 initial layouts and 256 retained histories
+  with 2,560 layouts and 3,072 measurements.
+- [x] Let a grid label read its [column siblings](../scaffolding/tests/flexbox/callback_columns.tower)
+  while the column has no assigned width. Verify both directions and
+  both main-axis orders with and without wrapping. Across 8,192 retained
+  histories per arithmetic mode, compare 65,536 layouts, 78,192 callback
+  offers and 837,056 node visits before, during and after layout. The
+  first label in the automatic-height sibling case sees a resolved
+  direction and chooses 24 points. Giving that sibling a definite
+  height changes the label's choice to 12.
+- [x] Check [grid overflow on resize](../scaffolding/tests/flexbox/grid_test.tower).
+  An automatic row height, a tight height of 18, then the original
+  automatic height make the parent and grid overflow flags change from
+  both clear to grid only to parent only. A cached query can expose
+  the preceding overflow before stretch updates the grid.
+- [x] Compare six writes across shallow copies of a two-panel tree
+  with measured leaves. In each mode, 14,400 histories covered 86,400
+  writes. All 43,200 equal writes stayed silent, including 29,280
+  targeting shared nodes or roots with shared children.
+- [ ] Extend baseline readers to more deeply nested lines. Check
+  reentrant edits during cloning and equal writes on deeper shared
+  branches. Proving the absence of external readers and discovering
+  unreachable groups automatically remain outside the group operation.
 - [ ] Extend generated work to arbitrary edits, invalid inputs and
   extreme layout dimensions. Verify dirty propagation and
   cache eviction across mixed layout and measurement queries. Check
@@ -2958,6 +3041,16 @@ subtree can move in screen space even when its local coordinates stay
 fixed. The dirty and new-layout flags describe Yoga's layout protocol.
 They cannot by themselves identify the minimal UI update. In particular,
 a changed root can still lead `flex_publish` through its descendants.
+
+Scale changes can also affect an unvisited child. On a cached row a
+grandchild with raw width 11 stays at 11 when its scale changes from
+1 to 1.25 and the root hits its cache. An edit to the row's sibling
+causes publication. Both engines now report 11.2 without setting the
+grandchild's new-layout flag. In RTL the screen x can change from 89
+to 88.8 as well. Retain scale changes across cache hits. Compare
+published screen rectangles by stable UI identity after layout,
+including removals, before acknowledging flags. Use this full
+comparison to validate any selective traversal.
 
 Use the same committed layout state for both strategies. On a root
 with automatic width and a pixel scale of one, a resize from
@@ -3751,7 +3844,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -3770,17 +3863,24 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
-  for name in occurrences callback_rows; do
+  for name in occurrences callback_rows callback_columns baseline_edits; do
     clang++-19 -fuse-ld=lld "${flags[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
     FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" || exit 1
     rc=0
     FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --wrong > "$out/$name-negative-$mode.log" || rc=$?
-    test "$rc" = 1 && grep -q '^TOTAL .*errors=1' "$out/$name-negative-$mode.log" || exit 1
+    test "$rc" = 1 || exit 1
+    if [ "$name" = callback_columns ]; then
+      grep -Fxq 'TOTAL errors before=0 during=0 after=0 fields offers=1 widths=0' "$out/$name-negative-$mode.log" || exit 1
+    else
+      grep -Eq '^(TEST|TOTAL) .*errors=1( |$)' "$out/$name-negative-$mode.log" || exit 1
+    fi
   done
-  FLEXBOX_FUSED_SIZES=$mode "$out/callback_rows-$mode" --ratio || exit 1
-  rc=0
-  FLEXBOX_FUSED_SIZES=$mode "$out/callback_rows-$mode" --ratio --wrong > "$out/ratio-negative-$mode.log" || rc=$?
-  test "$rc" = 1 && grep -q '^TOTAL .*errors=1' "$out/ratio-negative-$mode.log" || exit 1
+  for kind in ratio stretch nowrap; do
+    FLEXBOX_FUSED_SIZES=$mode "$out/callback_rows-$mode" "--$kind" || exit 1
+    rc=0
+    FLEXBOX_FUSED_SIZES=$mode "$out/callback_rows-$mode" "--$kind" --wrong > "$out/$kind-negative-$mode.log" || rc=$?
+    test "$rc" = 1 && grep -Eq '^TOTAL .*errors=1( |$)' "$out/$kind-negative-$mode.log" || exit 1
+  done
   for name in keyword_edits dirty_clone node_diagnostics signed_values; do
     clang++-19 -fuse-ld=lld "$out/$name.o" "$out"/{precision-host,guest-writer}.o "$lib" -o "$out/$name-$mode" || exit 1
   done

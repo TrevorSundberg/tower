@@ -5,6 +5,7 @@ import tower;
 import history_events;
 import ..library.flexbox;
 import ..library.flexbox.model;
+import ..library.flexbox.grid;
 import ..library.flexbox.pixels;
 import ..library.flexbox.children;
 import ..library.flexbox.config;
@@ -235,7 +236,7 @@ fn compare_case(p: Probe*, mask: u32, rtl: bool, clear: bool): void {
     for (var pass = 0; pass < 2; pass++) {
         var direction = rtl == (pass == 0) ? FlexDirection.Rtl : FlexDirection.Ltr;
         send(p, ref, "setDirection", "(Lcom/facebook/yoga/YogaDirection;)V", &p.direction[convert(usize, direction)]);
-        flex_edit(&tree, root).direction = direction;
+        flex_set_direction(&tree, root, direction);
         check_view(p, ref, view);
         calculate(p, ref, &tree, root, &views[0], capacity);
         send(p, ref, "markLayoutSeen", "()V", null);
@@ -291,7 +292,7 @@ fn set_points(p: Probe*, ref: void*, node: FlexNode*, width: f32, height: f32): 
 
 fn set_direction(p: Probe*, ref: void*, tree: FlexTree*, id: usize, direction: FlexDirection): void {
     send(p, ref, "setDirection", "(Lcom/facebook/yoga/YogaDirection;)V", &p.direction[convert(usize, direction)]);
-    if flex_node(tree, id).style.direction != direction { flex_edit(tree, id).direction = direction; }
+    flex_set_direction(tree, id, direction);
 }
 
 fn set_seen(p: Probe*, ref: void*, view: FlexJavaLayout*): void {
@@ -837,10 +838,10 @@ fn direction_history(p: Probe*, probes: RecorderSet*, mode: Reader, rtl: bool, f
     var next: void* = null;
     if mode != Reader.Root {
         set_points(p, ref, &nodes[0], minimum ? 10 : 90, 80);
-        nodes[0].style.axis = FlexAxis.Row;
+        flex_set_axis(&tree, root, FlexAxis.Row);
         send(p, ref, "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &probes.row);
         var align = baseline ? FlexAlign.Baseline : FlexAlign.Start;
-        nodes[0].style.items = align;
+        flex_set_align_items(&tree, root, align);
         send(p, ref, "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &probes.align[convert(usize, align)]);
         receiver = paired_node(p, policy);
         id = flex_add(&tree, root);
@@ -1030,7 +1031,7 @@ fn style_getters(p: Probe*): void {
     for (var i: usize = 0; i < 4; i++) {
         if i != 0 {
             send(p, ref, "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &axes[i]);
-            flex_edit(&tree, axis).axis = convert(FlexAxis, i);
+            flex_set_axis(&tree, axis, convert(FlexAxis, i));
         }
         var value = flex_node(&tree, axis).style.axis;
         enum_getter(p, ref, "getFlexDirection", "()Lcom/facebook/yoga/YogaFlexDirection;", axes[convert(usize, value)]);
@@ -1056,12 +1057,11 @@ fn style_getters(p: Probe*): void {
             } else if step != 0 {
                 var index = (first[field] + step - 1) % 10;
                 send(p, ref, setters[field], "(Lcom/facebook/yoga/YogaJustify;)V", &values[index]);
-                var edit = flex_edit(&tree, id);
-                if field == 0 { edit.justify = modes[index]; }
-                else {
-                    edit.grid = &grids[field];
-                    if field == 1 { flex_grid_set_items(edit.grid, modes[index]); }
-                    else { edit.grid.justify_self = modes[index]; }
+                if field == 0 {
+                    require_result(p, flex_set_justify_content(&tree, id, modes[index]), "justify content");
+                } else {
+                    require_result(p, flex_set_grid_justify(&tree, id, &grids[field], field == 2, modes[index]),
+                        "grid justify");
                 }
             }
             var style = &flex_node(&tree, id).style;
@@ -1174,7 +1174,7 @@ fn third_history(p: Probe*, probes: RecorderSet*, pass: u32): void {
     var root = flex_add(&tree, 0);
     var ref = make_node(p);
     send(p, ref, "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &probes.row);
-    nodes[0].style.axis = FlexAxis.Row;
+    flex_set_axis(&tree, root, FlexAxis.Row);
     set_points(p, ref, &nodes[0], 100, 10);
     var measure = direction_recorder(p, probes.array, false, 0, 10, null);
     var trace: CallbackTrace = { tree: &tree, view: &views[1], ..default };
@@ -1615,12 +1615,12 @@ fn kotlin_layout_state(base: Probe*, wrong: bool): i32 {
 
 fn panel_axis(c: MethodPanel*, i: usize, axis: FlexAxis, axes: void**): void {
     send(c.p, c.refs[i], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &axes[convert(usize, axis)]);
-    c.nodes[i].style.axis = axis;
+    flex_set_axis(&c.tree, i + 1, axis);
 }
 
 fn panel_absolute(c: MethodPanel*, i: usize, keys: MethodKeys*): void {
     send(c.p, c.refs[i], "setPositionType", "(Lcom/facebook/yoga/YogaPositionType;)V", &keys.position[2]);
-    c.nodes[i].style.position = FlexPosition.Absolute;
+    flex_set_position_type(&c.tree, i + 1, FlexPosition.Absolute);
 }
 
 fn panel_factor(c: MethodPanel*, i: usize, grow: bool): void {
@@ -1632,7 +1632,7 @@ fn panel_factor(c: MethodPanel*, i: usize, grow: bool): void {
 fn panel_hidden_first(c: MethodPanel*, none: void*): void {
     panel_factor(c, 1, true);
     send(c.p, c.refs[1], "setDisplay", "(Lcom/facebook/yoga/YogaDisplay;)V", &none);
-    c.nodes[1].style.hidden = true;
+    flex_set_display(&c.tree, 2, FlexDisplay.None);
     panel_factor(c, 2, true);
 }
 
@@ -1765,13 +1765,13 @@ fn panel_placement(p: Probe*, keys: MethodKeys*, axes: void**, i: usize): void {
             var justify: void*[3];
             constants(p, "com/facebook/yoga/YogaJustify", "(I)Lcom/facebook/yoga/YogaJustify;", &justify[0], 3);
             send(p, root, "setJustifyContent", "(Lcom/facebook/yoga/YogaJustify;)V", &justify[2]);
-            c.nodes[0].style.justify = FlexAlign.Center;
+            require_result(p, flex_set_justify_content(&c.tree, 1, FlexAlign.Center), "justify content");
         } else if i == 3 {
             send(p, root, "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[2]);
-            c.nodes[0].style.items = FlexAlign.Center;
+            flex_set_align_items(&c.tree, 1, FlexAlign.Center);
         } else {
             send(p, c.refs[1], "setAlignSelf", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[2]);
-            c.nodes[1].style.align = FlexAlign.Center;
+            flex_set_align_self(&c.tree, 2, FlexAlign.Center);
         }
         panel_size(c, 0, FlexDimension.Height, flex_points(200));
         panel_size(c, 1, i == 2 ? FlexDimension.Height : FlexDimension.Width, flex_percent(40));
@@ -1780,10 +1780,10 @@ fn panel_placement(p: Probe*, keys: MethodKeys*, axes: void**, i: usize): void {
         constants(p, "com/facebook/yoga/YogaWrap", "(I)Lcom/facebook/yoga/YogaWrap;", &wrap[0], 3);
         if i == 5 {
             send(p, root, "setAlignContent", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[7]);
-            c.nodes[0].style.content = FlexAlign.Around;
+            flex_set_align_content(&c.tree, 1, FlexAlign.Around);
         }
         send(p, root, "setWrap", "(Lcom/facebook/yoga/YogaWrap;)V", &wrap[i - 4]);
-        c.nodes[0].style.wrap = i == 5 ? FlexWrap.Wrap : FlexWrap.Reverse;
+        flex_set_wrap(&c.tree, 1, i == 5 ? FlexWrap.Wrap : FlexWrap.Reverse);
         set_points(p, root, &c.nodes[0], 200, 200);
         panel_size(c, 1, FlexDimension.Width, i == 5 ? flex_percent(20) : flex_points(10));
         panel_size(c, 1, FlexDimension.Height, flex_percent(60));
@@ -1908,7 +1908,7 @@ fn panel_callbacks(p: Probe*, keys: MethodKeys*, axes: void**, i: usize): void {
             set_points(p, c.refs[j], &c.nodes[j], width, nested ? heights[j] : width);
             if row {
                 send(p, c.refs[j], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &keys.align[5]);
-                c.nodes[j].style.items = FlexAlign.Baseline;
+                flex_set_align_items(&c.tree, j + 1, FlexAlign.Baseline);
             }
         }
         c.receiver = c.tree.count - 1;
@@ -2158,8 +2158,8 @@ fn exception_history(p: Probe*, probes: RecorderSet*, baseline: bool, sibling: b
     // For direction retries, the root column alone becomes dirty.
     // Its baseline row can still have a previously completed request.
     for (var row: usize = p.turn ? 1 : 0; row < rows; row++) {
-        c.nodes[row].style.axis = p.variant % 2 == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
-        c.nodes[row].style.items = FlexAlign.Baseline;
+        flex_set_axis(&c.tree, row + 1, p.variant % 2 == 0 ? FlexAxis.Row : FlexAxis.RowReverse);
+        flex_set_align_items(&c.tree, row + 1, FlexAlign.Baseline);
         send(p, c.refs[row], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &probes.row);
         send(p, c.refs[row], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V",
             &probes.align[convert(usize, FlexAlign.Baseline)]);
@@ -2227,13 +2227,13 @@ fn exception_history(p: Probe*, probes: RecorderSet*, baseline: bool, sibling: b
         var display: void*[2];
         constants(p, "com/facebook/yoga/YogaDisplay", "(I)Lcom/facebook/yoga/YogaDisplay;", &display[0], 2);
         send(p, c.refs[1], "setDisplay", "(Lcom/facebook/yoga/YogaDisplay;)V", &display[1]);
-        c.nodes[1].style.hidden = true;
+        flex_set_display(&c.tree, 2, FlexDisplay.None);
     } else if p.ordinal != 0 {
         var wrap: void*[3];
         constants(p, "com/facebook/yoga/YogaWrap", "(I)Lcom/facebook/yoga/YogaWrap;", &wrap[0], 3);
         var mode = convert(usize, p.variant / 2);
         send(p, c.refs[0], "setWrap", "(Lcom/facebook/yoga/YogaWrap;)V", &wrap[mode]);
-        c.nodes[0].style.wrap = convert(FlexWrap, mode);
+        flex_set_wrap(&c.tree, 1, convert(FlexWrap, mode));
         panel_size(&c, 1, FlexDimension.Width, flex_percent(50));
         panel_size(&c, 2, FlexDimension.Width, flex_points(16));
         panel_size(&c, 2, FlexDimension.Height, flex_points(8));
@@ -2674,8 +2674,8 @@ fn lane_history(p: Probe*, probes: RecorderSet*, mode: u32, state: u32, undo: bo
         }
         if i == 4 {
             if branch == LaneBranch.Baseline {
-                c.nodes[1].style.axis = FlexAxis.Row;
-                c.nodes[1].style.items = FlexAlign.Baseline;
+                flex_set_axis(&c.tree, 2, FlexAxis.Row);
+                flex_set_align_items(&c.tree, 2, FlexAlign.Baseline);
                 send(p, c.refs[1], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &probes.row);
                 send(p, c.refs[1], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V",
                     &probes.align[convert(usize, FlexAlign.Baseline)]);
@@ -2938,8 +2938,8 @@ fn logger_history(p: Probe*, delivery: bool): void {
             c.refs[i] = paired_node(p, c.policy);
             flex_add_configured(&c.tree, 0, &c.config);
             if i == 0 {
-                c.nodes[0].style.axis = FlexAxis.Row;
-                c.nodes[0].style.items = FlexAlign.Baseline;
+                flex_set_axis(&c.tree, 1, FlexAxis.Row);
+                flex_set_align_items(&c.tree, 1, FlexAlign.Baseline);
                 send(p, c.refs[0], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &axes[2]);
                 send(p, c.refs[0], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &align[5]);
                 continue;
@@ -3024,7 +3024,7 @@ fn minimum_attempt(p: Probe*, probes: RecorderSet*, fail_min: bool, warm: bool,
     var root = flex_add_configured(&tree, 0, &tower_config);
     var id = flex_add_configured(&tree, root, &tower_config);
     var align = FlexAlign.Start;
-    nodes[0].style.items = align;
+    flex_set_align_items(&tree, root, align);
     send(p, refs[0], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &probes.align[convert(usize, align)]);
     set_direction(p, refs[0], &tree, root, dir);
     var pair: u64[2] = { bits(u64, refs[1]), 0 };
@@ -3066,7 +3066,7 @@ fn minimum_attempt(p: Probe*, probes: RecorderSet*, fail_min: bool, warm: bool,
         require_result(p, !flex_java_pending(p.env) && flex_config_scale(&tower_config, scale), "shared scale");
         var row = p.variant >= 18 && stage != 0;
         if stage == 1 && row {
-            flex_edit(&tree, root).axis = FlexAxis.Row;
+            flex_set_axis(&tree, root, FlexAxis.Row);
             send(p, refs[0], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &probes.row);
         }
         var cross: f32 = stage == 0 || (restore_width && stage >= 2) ? 42 : 8;
@@ -3146,8 +3146,8 @@ fn nested_minimum(p: Probe*): i32 {
     c.tree.errata = 0;
     panel_attach(&c);
     panel_size(&c, 1, FlexDimension.Height, flex_points(12));
-    c.nodes[2].style.axis = FlexAxis.Row;
-    c.nodes[2].style.items = FlexAlign.Baseline;
+    flex_set_axis(&c.tree, 3, FlexAxis.Row);
+    flex_set_align_items(&c.tree, 3, FlexAlign.Baseline);
     send(p, c.refs[2], "setFlexDirection", "(Lcom/facebook/yoga/YogaFlexDirection;)V", &probes.row);
     send(p, c.refs[2], "setAlignItems", "(Lcom/facebook/yoga/YogaAlign;)V", &probes.align[convert(usize, FlexAlign.Baseline)]);
     panel_size(&c, 3, FlexDimension.Width, flex_points(12));
