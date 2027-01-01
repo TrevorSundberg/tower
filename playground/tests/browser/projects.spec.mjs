@@ -6,7 +6,7 @@ import {outputText} from './output-text.mjs';
 import {newProject} from '../../src/projects.mjs';
 import {exportProject} from '../../src/project-archive.mjs';
 import {legacyTestFiles} from '../fixtures/legacy-test-project.mjs';
-import {savedProject, downloadedProject, revealDiagnostics, expectGraphWork, expectBackendReceipts,
+import {savedProject, savedFileState, downloadedProject, revealDiagnostics, expectGraphWork, expectBackendReceipts,
   observeTemporalGraph, openManualEditor, savedProjectIds, waitForAnalysis, expectMatchedOutput} from './project-helpers.mjs';
 
 // Each case owns its browser storage, project and downloads. Keep the
@@ -25,7 +25,7 @@ test.beforeEach(async({page}) => {
 async function expectSavedFiles(page, active, files) {
   await expect(page.locator('#filename')).toHaveText(active);
   await expect(page.locator('#project-storage')).toHaveText('Saved in browser');
-  const project = await savedProject(page);
+  const project = await savedFileState(page);
   expect(await outputText(page, 'editor')).toBe(files.find(file => file.path === active).text);
   expect(project.active).toBe(active);
   expect(project.files).toEqual(files);
@@ -167,8 +167,8 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
       await info.attach('fast-foundation.tower', {body:await page.evaluate(() => window.packedFoundation),contentType:'text/plain'});
       throw error;
     }
-    await expectBackendReceipts(page);
-    const receipt = JSON.parse(await graph.getAttribute('data-stream'));
+    const receipts = await expectBackendReceipts(page);
+    const receipt = receipts['#execution-output'];
     expectGraphWork(receipt,mode);
     expect(receipt).toMatchObject({bytes:encoded.length,previousBytes:previous.length});
     const ranges = calls => calls.map(call => [call.outputStart,call.outputEnd]);
@@ -187,7 +187,7 @@ for (const optimize of [true,false]) test('Base64 edits publish the recorded std
     })));
     for (const selector of ['#execution-output', '#fast-output', '#llvm-output']) {
       const pane = page.locator(selector);
-      const stream = JSON.parse(await pane.getAttribute('data-stream'));
+      const stream = receipts[selector];
       const old = mode === 'fresh' ? [] : writeIds.get(selector);
       // Switching between full and padded groups can replace a write in optimized Fast and LLVM.
       // A shifted LLVM write keeps its ID and marks only the bytes it changed.
@@ -330,8 +330,8 @@ test('sparse writes retain their order and skip the untaken arm', {tag:'@mobile-
     ['B123D!','!C!!!X',true],['BxxxD?','?C???X',false],['BxxxA?','?C???A',true],
   ]){
     await page.locator('#program-input').fill(input); await executeProject(page,output);
-    await expectBackendReceipts(page);
-    const receipt=JSON.parse(await page.locator('#execution-output').getAttribute('data-stream'));
+    const receipts = await expectBackendReceipts(page);
+    const receipt = receipts['#execution-output'];
     expectGraphWork(receipt,records.length ? 'repair' : 'fresh');
     expect(receipt.effects).toMatchObject([{stream:1,offset:0,length:6}]);
     expect(receipt.outputCalls).toMatchObject([{name:'platform_write',outputStart:0,outputEnd:6}]);
@@ -514,7 +514,7 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   await page.locator('[data-path="src/math.tower"]').click();
   await editor.press('ControlOrMeta+z');
   const ocean = await expectSavedFiles(page, math.path, [main, math]);
-  expect(ocean.builtins.bedrock).toBe(customBedrock);
+  expect(ocean.bedrock).toBe(customBedrock);
   await page.locator('[data-path=".tower/bedrock.tower"]').click();
 
   // A valid empty archive lets the same link input accompany a real guest run.
@@ -540,7 +540,7 @@ test('projects own folders, built-ins, undo, links and execution state',async({p
   await page.reload();
   await expect(page.locator('#project-kind')).toHaveValue(ocean.id);
   const restored = await expectSavedFiles(page, math.path, [main, math]);
-  expect(restored.builtins.bedrock).toBe(customBedrock);
+  expect(restored.bedrock).toBe(customBedrock);
   expect(restored.links).toEqual({'ocean.a':new Uint8Array(archive)});
   await expect(page.locator('#link-files')).toHaveAttribute('title','ocean.a');
   await expect(page.locator('#file-tree details[data-path="src"] button[aria-current="true"]')).toHaveAttribute('data-path',math.path);

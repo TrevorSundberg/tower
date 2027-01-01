@@ -1,6 +1,21 @@
 import tower;
 import utility_checks;
 import .tools.bootstrap_symbols;
+import .tools.bootstrap_labels;
+import .library.bytes;
+import .library.bytes_types;
+
+fn bootstrap_label_cases(): void {
+    var old = "\"tower.fn.push(T@/a\\22b/lib/x.tower).exit\":\n  br label %\"tower.fn.push(T@/a\\22b/lib/x.tower).exit\"";
+    var relative = "\"tower.fn.push(T@lib/x.tower).exit\":\n  br label %\"tower.fn.push(T@lib/x.tower).exit\"";
+    var labels: ByteBuffer = default; defer bytes_dispose(&labels);
+    utility_check(bootstrap_relative_labels(old, "/a\"b", &labels) && labels.length == strlen(relative)
+        && memcmp(labels.data, relative, labels.length) == 0, "LLVM module labels keep the relative filename");
+    labels.length = 0;
+    var other = "c\"tower.fn.push(T@/root/lib/x.tower)\" @\"tower.fn.push(T@/root2/lib/x.tower)\"";
+    utility_check(bootstrap_relative_labels(other, "/root", &labels) && labels.length == 0,
+        "Constants and names from other source trees stay byte exact");
+}
 
 fn symbol_target_case(unit: BootstrapUnit, target: u8*, text: u8*, bad: u8*): void {
     var input: BootstrapSymbol = { data: text, length: strlen(text) };
@@ -39,6 +54,7 @@ fn symbol_admission_cases(unit: BootstrapUnit, wrong_unit: BootstrapUnit, name: 
 }
 
 export fn main(): i32 {
+    bootstrap_label_cases();
     symbol_wasm_callback_case(BootstrapUnit.ParserFormat);
     symbol_wasm_callback_case(BootstrapUnit.TemplateBuild);
     // The staged borrowed-origin finalizer carries a relative Wasm table index.

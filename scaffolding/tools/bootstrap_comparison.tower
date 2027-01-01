@@ -1,5 +1,6 @@
 import tower;
 import bootstrap_symbols;
+import bootstrap_labels;
 import bootstrap_row_budget_linux;
 import tool_capture_linux;
 import tool_process_linux;
@@ -136,6 +137,10 @@ fn bootstrap_report_difference(path: u8*, file: ByteBuffer*, offset: usize, ir: 
 }
 
 fn bootstrap_comparison_equal(directory: u8*, left: u8*, right: u8*, suffix: u8*): bool {
+    return bootstrap_compare_files(directory, left, right, suffix, null);
+}
+
+fn bootstrap_compare_files(directory: u8*, left: u8*, right: u8*, suffix: u8*, folder: u8*): bool {
     var a: ByteBuffer = default; var b: ByteBuffer = default;
     var a_path: ByteBuffer = default; var b_path: ByteBuffer = default;
     defer bytes_dispose(&a); defer bytes_dispose(&b);
@@ -145,9 +150,12 @@ fn bootstrap_comparison_equal(directory: u8*, left: u8*, right: u8*, suffix: u8*
         || !bytes_append(&b_path, suffix, strlen(suffix)) || !host_text_terminate(&b_path) { return false; }
     if !tool_read_file(a_path.data, BootstrapComparisonInputLimit, &a) { puts("Cannot read comparison artifact"); puts(a_path.data); return false; }
     if !tool_read_file(b_path.data, BootstrapComparisonInputLimit, &b) { puts("Cannot read comparison artifact"); puts(b_path.data); return false; }
-    if a.length != 0 && a.length == b.length && memcmp(a.data, b.data, a.length) == 0 { return true; }
-    puts("Bootstrap comparison failed (artifact path and SHA-256)");
     var ir = strcmp(suffix, ".ll") == 0;
+    var old: ByteBuffer = default; defer bytes_dispose(&old);
+    if ir && folder != null && !bootstrap_relative_labels({data: a.data, length: a.length}, folder, &old) { return false; }
+    var baseline = old.length != 0 ? &old : &a;
+    if baseline.length != 0 && baseline.length == b.length && memcmp(baseline.data, b.data, b.length) == 0 { return true; }
+    puts("Bootstrap comparison failed (artifact path and SHA-256)");
     var offset: usize = 0;
     if ir {
         while offset < a.length && offset < b.length && a.data[offset] == b.data[offset] { offset++; }
@@ -180,7 +188,7 @@ fn bootstrap_comparison_target(context: BootstrapComparison*, name: u8*, target:
     if fflush(null) != 0 { return false; }
     if !bootstrap_comparison_stage(context, source.data, context.predecessor, target, before.data, unit)
         || !bootstrap_comparison_stage(context, source.data, context.successor, target, after.data, unit) { return false; }
-    var ir_equal = bootstrap_comparison_equal(context.directory, before.data, after.data, ".ll");
+    var ir_equal = bootstrap_compare_files(context.directory, before.data, after.data, ".ll", context.scaffolding);
     var object_equal = bootstrap_comparison_equal(context.directory, before.data, after.data, ".o");
     return ir_equal && object_equal;
 }

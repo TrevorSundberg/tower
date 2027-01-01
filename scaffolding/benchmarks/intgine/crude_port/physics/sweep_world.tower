@@ -415,6 +415,12 @@ fn update_world_swept_points(P: type, C: type, world: SweepWorld*, kind: Switcha
         if static_shapes { include_collision_bounds(&paths, collision_path_bounds(row.value.previous, end)); }
         world.points.data[world.points.length] = {owner: id, point: &row.value, end: end};
         ++world.points.length;
+        if !static_shapes && rows.length-i >= 4 {
+            var count = gather_point_run(rows, i+1, world.points.data+world.points.length,
+                ids, poses, identity, entities, transforms);
+            i += count;
+            world.points.length += count;
+        }
     }
     *totals = {points: world.points.length, ..default};
     // Keep the gather order for tie breaking. Skip empty groups once for
@@ -501,4 +507,32 @@ fn dispose_sweep_world(world: SweepWorld*): void {
         vector_dispose(&world.groups[i].response);
     }
     vector_dispose(&world.points);
+}
+
+// The first row publishes the two column addresses. While the pin is live
+// the row index can be used for both lookups on this table. Leave the
+// first exceptional owner to the ordinary transform and validity checks.
+fn gather_point_run(rows: EntityQuery, first: usize, output: SweepPointInput*,
+    ids: lookup.ViewColumn, poses: lookup.ViewColumn, identity: ComponentKind(CrudeEntityHandle),
+    entities: CrudeEntityStore*, transforms: CrudeTransformStore*): usize {
+    var nodes = transforms.rows.nodes;
+    if nodes == null || nodes.identity.entity != identity.entity || ids.table == null || ids.table != poses.table ||
+        ids.kind != identity.entity || poses.kind != transforms.rows.kind.entity { return 0; }
+    var slots = nodes.slots;
+    var i = first;
+    while i < rows.length {
+        var cell = rows.data[i];
+        var node = entity_component_owner(cell);
+        if node.stage != null || node.table != ids.table { break; }
+        var at = node.table_row;
+        var id = *bits(CrudeEntityHandle*, entity_component_data(ids.data[at]));
+        if !crude_entity_store_is_valid(entities, id) || !entities.enabled[id.index] ||
+            id.index >= slots.length || slots.data[id.index] != node || entities.parents[id.index] >= 0 { break; }
+        var point = &bits(SwitchableValue(SweptPointShape)*, entity_component_data(cell)).value;
+        var end = bits(SwitchableValue(CrudeTransform)*, entity_component_data(poses.data[at])).value.position;
+        if point.has_previous == 0 { capture_sweep(point, end); }
+        output[i-first] = {owner: id, point: point, end: end};
+        ++i;
+    }
+    return i-first;
 }
