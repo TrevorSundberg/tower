@@ -70,6 +70,12 @@ var hash: u64 = 0;
 var total: u64 = 1469598103934665603;
 var seed: u32 = 12345;
 
+// All pairs of vectors take the graph interpreter a minute, so it gets every 22nd case of a loop, with
+// --define simd128_test.FewVectors=true. What it must find comes from machine code, whose results the C
+// program confirms.
+var FewVectors = false;
+fn asked(at: usize): bool { return !FewVectors || at % 22 == 0; }
+
 fn begin(): void { hash = 1469598103934665603; }
 
 fn mix(data: void*, length: usize): void {
@@ -83,7 +89,7 @@ var first_failure: usize = 0;
 
 // Compare the digest of one operation with the C oracle's.
 fn end(): void {
-    if checked >= countof(oracle_digests) || hash != oracle_digests[checked] {
+    if !FewVectors && (checked >= countof(oracle_digests) || hash != oracle_digests[checked]) {
         if failures == 0 { first_failure = checked; }
         failures++;
     }
@@ -201,7 +207,9 @@ fn reductions(): void {
     begin();
     for (var i: usize = 0; i < VectorCount; i++) {
         for (var j: usize = 0; j < VectorCount; j++) {
-            for (var k: usize = 0; k < VectorCount; k += 5) { mix_v(v128_bitselect(input(i), input(j), input(k))); }
+            for (var k: usize = 0; k < VectorCount; k += 5) {
+                if asked((i * VectorCount + j) * 5 + k / 5) { mix_v(v128_bitselect(input(i), input(j), input(k))); }
+            }
         }
     }
     end();
@@ -225,6 +233,7 @@ fn reductions(): void {
 fn lanes(): void {
     begin();
     for (var i: usize = 0; i < VectorCount; i++) {
+        if !asked(i) { continue; }
         var v = input(i);
         for (var k: usize = 0; k < 16; k++) { var a = i8x16_extract_lane(v, k); var b = u8x16_extract_lane(v, k); mix(&a, 1); mix(&b, 1); }
         for (var k: usize = 0; k < 8; k++) { var a = i16x8_extract_lane(v, k); var b = u16x8_extract_lane(v, k); mix(&a, 2); mix(&b, 2); }
@@ -240,6 +249,7 @@ fn lanes(): void {
     end();
     begin();
     for (var i: usize = 0; i < VectorCount; i++) {
+        if !asked(i) { continue; }
         var v = input(i);
         var w = input((i + 7) % VectorCount);
         for (var k: usize = 0; k < 16; k++) {
@@ -264,6 +274,7 @@ fn lanes(): void {
     end();
     begin();
     for (var i: usize = 0; i < VectorCount; i++) {
+        if !asked(i) { continue; }
         var v = input(i);
         mix_v(i8x16_splat(i8x16_extract_lane(v, 3))); mix_v(u8x16_splat(u8x16_extract_lane(v, 9)));
         mix_v(i16x8_splat(i16x8_extract_lane(v, 2))); mix_v(u16x8_splat(u16x8_extract_lane(v, 5)));
@@ -288,6 +299,7 @@ fn shuffles(): void {
     begin();
     var z: v128 = default;
     for (var i: usize = 0; i < VectorCount; i++) {
+        if !asked(i) { continue; }
         var a = input(i);
         var b = input((i + 5) % VectorCount);
         mix_v(i8x16_shuffle(a, b, 0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23));
@@ -321,6 +333,7 @@ fn memory_operations(): void {
     for (var i: usize = 0; i < 64; i++) { memory[i] = next_byte(); }
     begin();
     for (var o: usize = 0; o < 48; o++) {
+        if !asked(o) { continue; }
         var p = &memory[o];
         mix_v(v128_load(p));
         mix_v(v128_load8_splat(p)); mix_v(v128_load16_splat(p)); mix_v(v128_load32_splat(p)); mix_v(v128_load64_splat(p));
@@ -336,6 +349,7 @@ fn memory_operations(): void {
     end();
     begin();
     for (var o: usize = 0; o < 48; o++) {
+        if !asked(o) { continue; }
         var out: u8[64] = default;
         var v = input(o % VectorCount);
         v128_store(&out[o], v);
@@ -358,6 +372,7 @@ test() {
         var operation = binaries[k];
         for (var i: usize = 0; i < VectorCount; i++) {
             for (var j: usize = 0; j < VectorCount; j++) {
+                if !asked(i * VectorCount + j) { continue; }
                 var r = operation.f(input(i), input(j));
                 if operation.kind != 0 { mix_f(r, operation.kind); } else { mix_v(r); }
             }
@@ -377,7 +392,9 @@ test() {
         begin();
         var operation = shifts[k];
         for (var i: usize = 0; i < VectorCount; i++) {
-            for (var c: usize = 0; c < countof(counts); c++) { mix_v(operation(input(i), counts[c])); }
+            for (var c: usize = 0; c < countof(counts); c++) {
+                if asked(i * countof(counts) + c) { mix_v(operation(input(i), counts[c])); }
+            }
         }
         end();
     }
@@ -387,5 +404,5 @@ test() {
     memory_operations();
     assert(checked == 192, "wrong number of digests");
     assert(failures == 0, "an operation differs from the C oracle; the first is the one at first_failure");
-    assert(total == 10238953503943731134, "the digest of all operations differs from the C oracle");
+    assert(total == (FewVectors ? 12033487543028978606 : 10238953503943731134), "the digest of all operations differs from the C oracle");
 }

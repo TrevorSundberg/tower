@@ -1,0 +1,22 @@
+// For the graph interpreter, which also runs what a program does while it compiles: modules of the
+// library whose other tests run in the fast interpreter or as machine code, because they take long.
+// One program for many short tests, so that the shared library compiles once.
+import library.testing;
+import ..library.float_bits;
+import ..library.float_bits_test;
+import ..library.float_text;
+import ..library.hex_text_test;
+import ..library.simd128_test;
+import ..library.sse2_test;
+import ..library.temporal_region_test;
+import ..library.work_graph_test;
+
+// float_text_test has numbers with large exponents, which take this interpreter ten seconds.
+test() {
+    var status: FloatParseStatus;
+    var value = float_parse("-2.5", Float64Width, &status);
+    assert(status == FloatParseStatus.Valid && value == 13836183955189006336);
+    var text: float_text_buffer();
+    assert(float_text(value, Float64Width, &text[0]) == 4);
+    assert(text[0] == b'-' && text[1] == b'2' && text[2] == b'.' && text[3] == b'5');
+}

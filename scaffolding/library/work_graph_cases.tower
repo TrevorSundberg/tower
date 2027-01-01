@@ -1,0 +1,83 @@
+import library.testing;
+import work_graph;
+
+// For the tests of the graph: random work, with a look at every task after each step.
+
+// Queries on both sides of the largest one that the graph counts.
+var CountedInTest: u32[6] = {0, 1, 33, WorkCountedQueries - 1, WorkCountedQueries, 90};
+
+// The counts agree with a look at every task.
+fn check_counts(g: WorkGraph*): void {
+    foreach (var query in &CountedInTest) {
+        var ready: usize = 0; var open: usize = 0;
+        foreach (var &task in &g.tasks) {
+            if task.query != query { continue; }
+            if task.state == WorkState.Ready { ready++; }
+            if task.demanded && task.state != WorkState.Succeeded { open++; }
+        }
+        assert(work_query_open(g, query) == (open != 0), "A query is open while a demanded task of it hasn't succeeded");
+        if query < WorkCountedQueries { assert(g.ready_tasks[query] == ready && g.open_tasks[query] == open, "Both counts"); }
+    }
+}
+
+// The first ready task of a query in the order in which they became ready.
+fn first_ready(g: WorkGraph*, query: u32): usize {
+    for (var at = g.head .. g.ready.length) {
+        var id = g.ready.data[at];
+        if id != 0 && work_task(g, id).query == query && work_task(g, id).state == WorkState.Ready { return id; }
+    }
+    return 0;
+}
+
+struct Happened { taken: u32; failed: u32; suspended: u32; failed_ready: u32; failed_later: u32; }
+
+// New tasks, dependencies, demands, failures, suspended and repeated work in any order.
+fn random_work(seed: u32, happened: Happened*): void {
+    var g: WorkGraph;
+    work_init(&g, 51, 29);
+    defer work_dispose(&g);
+    var held: WorkTicket[8];
+    var count: usize = 0;
+    var random = seed;
+    for (var step: u32 = 0 .. 400) {
+        random = random * 1664525 + 1013904223;
+        var choice = convert(usize, random >> 8);
+        var other = g.tasks.length == 0 ? 0 : 1 + (choice >> 4) % g.tasks.length;
+        var kind = random >> 29;
+        if kind < 3 {
+            var id = work_request(&g, null, CountedInTest[choice % countof(CountedInTest)], convert(u64, step));
+            if other != 0 && choice % 3 != 0 { assert(work_depend(&g, id, other)); }
+            assert(id != 0 && work_seal(&g, id));
+        } else if kind == 3 {
+            assert(other == 0 || work_demand(&g, other));
+        } else if kind < 6 {
+            var query = CountedInTest[choice % countof(CountedInTest)];
+            if count < countof(held) {
+                var wanted = first_ready(&g, query);
+                assert(work_take_query(&g, &held[count], query) == (wanted != 0), "A filtered take finds what is ready");
+                if wanted != 0 { assert(held[count++].task == wanted, "The oldest ready task of the query"); happened.taken++; }
+            }
+        } else if count != 0 {
+            var at = choice % count;
+            var ticket = held[at];
+            held[at] = held[--count];
+            if choice % 5 == 0 { assert(work_yield(&g, &ticket)); }
+            else if choice % 5 == 1 && other != ticket.task && work_task(&g, other).state != WorkState.Failed {
+                assert(work_suspend(&g, &ticket, other));
+                happened.suspended++;
+            } else {
+                var good = choice % 16 != 2;
+                assert(work_finish(&g, &ticket, good));
+                if !good { happened.failed++; }
+            }
+        } else if other != 0 && choice % 8 == 0 {
+            // From outside and without a ticket, as the back end and the checker do it.
+            if work_task(&g, other).state == WorkState.Ready { happened.failed_ready++; }
+            if work_task(&g, other).state == WorkState.Succeeded { happened.failed_later++; }
+            assert(work_fail(&g, other));
+        }
+        check_counts(&g);
+    }
+    work_cancel(&g);
+    check_counts(&g);
+}

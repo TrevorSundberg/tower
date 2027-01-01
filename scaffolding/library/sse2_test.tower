@@ -30,6 +30,10 @@ var hash: u64 = 0;
 var total: u64 = 1469598103934665603;
 var seed: u32 = 12345;
 
+// Every 22nd case of a loop for the graph interpreter, see simd128_test.tower.
+var FewVectors = false;
+fn asked(at: usize): bool { return !FewVectors || at % 22 == 0; }
+
 fn begin(): void { hash = 1469598103934665603; }
 fn mix(data: void*, length: usize): void {
     var bytes = bits(u8*, data);
@@ -41,7 +45,7 @@ var first_failure: usize = 0;
 
 // Compare the digest of one operation with the C oracle's.
 fn end(): void {
-    if checked >= countof(oracle_digests) || hash != oracle_digests[checked] {
+    if !FewVectors && (checked >= countof(oracle_digests) || hash != oracle_digests[checked]) {
         if failures == 0 { first_failure = checked; }
         failures++;
     }
@@ -111,13 +115,16 @@ test() {
         begin();
         var operation = binaries[k];
         for (var i: usize = 0; i < VectorCount; i++) {
-            for (var j: usize = 0; j < VectorCount; j++) { mix_v(operation(input(i), input(j))); }
+            for (var j: usize = 0; j < VectorCount; j++) {
+                if asked(i * VectorCount + j) { mix_v(operation(input(i), input(j))); }
+            }
         }
         end();
     }
     begin();
     for (var i: usize = 0; i < VectorCount; i++) {
         for (var c: usize = 0; c < countof(counts); c++) {
+            if !asked(i * countof(counts) + c) { continue; }
             var n = counts[c];
             mix_v(mm_slli_epi16(input(i), n)); mix_v(mm_srli_epi16(input(i), n)); mix_v(mm_srai_epi16(input(i), n));
             mix_v(mm_slli_epi32(input(i), n)); mix_v(mm_srli_epi32(input(i), n)); mix_v(mm_srai_epi32(input(i), n));
@@ -127,13 +134,16 @@ test() {
     begin();
     for (var i: usize = 0; i < VectorCount; i++) {
         var a = input(i);
-        for (var n: u32 = 0; n < 18; n++) { mix_v(mm_srli_si128(a, n)); mix_v(mm_slli_si128(a, n)); }
+        for (var n: u32 = 0; n < 18; n++) {
+            if asked(i * 18 + n) { mix_v(mm_srli_si128(a, n)); mix_v(mm_slli_si128(a, n)); }
+        }
     }
     end();
     begin();
     for (var i: usize = 0; i < VectorCount; i++) {
         var a = input(i);
         for (var c: usize = 0; c < countof(controls); c++) {
+            if !asked(i * countof(controls) + c) { continue; }
             var m = controls[c];
             mix_v(mm_shuffle_epi32(a, m)); mix_v(mm_shufflelo_epi16(a, m)); mix_v(mm_shufflehi_epi16(a, m));
         }
@@ -141,6 +151,7 @@ test() {
     end();
     begin();
     for (var i: usize = 0; i < VectorCount; i++) {
+        if !asked(i) { continue; }
         var a = input(i);
         var b = input((i + 3) % VectorCount);
         var v = mm_cvtsi128_si32(b);
@@ -161,6 +172,7 @@ test() {
     for (var i: usize = 0; i < 64; i++) { memory[i] = next_byte(); }
     begin();
     for (var o: usize = 0; o < 48; o++) {
+        if !asked(o) { continue; }
         var out: u8[64] = default;
         mix_v(mm_loadu_si128(&memory[o])); mix_v(mm_loadl_epi64(&memory[o]));
         mm_storeu_si128(&out[o], input(o % VectorCount)); mm_storel_epi64(&out[(o + 7) % 48], input((o + 1) % VectorCount));
@@ -169,5 +181,5 @@ test() {
     end();
     assert(checked == 47, "wrong number of digests");
     assert(failures == 0, "an operation differs from the C oracle; the first is the one at first_failure");
-    assert(total == 424510456992105296, "the digest of all operations differs from the C oracle");
+    assert(total == (FewVectors ? 10669464241811624537 : 424510456992105296), "the digest of all operations differs from the C oracle");
 }

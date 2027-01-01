@@ -5,7 +5,7 @@ import .host.ide_format_inputs;
 // would execute test grammars and reject deliberately invalid examples.
 struct CompilerProjectTestSources {
     formatter: FormatterInputs;
-    companions: u8*[65];
+    companions: u8*[66];
 }
 
 fn compiler_project_test_sources(): CompilerProjectTestSources {
@@ -21,6 +21,7 @@ fn compiler_project_test_sources(): CompilerProjectTestSources {
         "library/temporal_region_test.tower",
         "library/test_data.tower",
         "library/work_budget_test.tower",
+        "library/work_graph_cases.tower",
         "library/work_graph_test.tower",
         "tests/compiler_scans.tower",
         "tests/default_inputs/aggregate.tower",

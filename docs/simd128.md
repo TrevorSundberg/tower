@@ -112,9 +112,10 @@ rounding helper, because SSE2 has no vector rounding and LLVM would otherwise ca
 `library/simd128_test.tower` applies every operation to 23 edge-case vectors and compares one FNV-1a
 digest per operation with the digests of an independent C program that uses clang's `wasm_simd128.h`
 (wasmtime and V8 agree). `library/sse2_test.tower` does the same for the facade against a C program
-calling the real SSE2 intrinsics on x86-64. CTest runs both natively, where the operations are vector
-code, and interpreted, where they are the reference bodies (`tower-selected-simd128-*`,
-`tower-selected-sse2-*`).
+calling the real SSE2 intrinsics on x86-64. The check runs both as machine code, where the operations
+are vector code, and in the fast interpreter, where they are the reference bodies. The graph
+interpreter, which also runs what a program does while it compiles, gets every 22nd case
+(`--define simd128_test.FewVectors=true`), because all of them take it a minute.
 
 ## Limits
 

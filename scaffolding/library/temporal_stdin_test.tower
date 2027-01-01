@@ -1,8 +1,8 @@
+import library.testing;
 import platform;
 import temporal_source_diff;
 import temporal_stdin;
 import temporal_history;
-import testing;
 
 var active_stdin: TemporalStdin* = null;
 fn temporal_stdin_test_bind(run: TemporalStdin*): void { active_stdin = run; }

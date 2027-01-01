@@ -1,0 +1,11 @@
+import library.testing;
+import work_graph_cases;
+
+// Here and not in work_graph_test.tower, because this takes the graph interpreter a minute.
+// values_suite.tower runs it as machine code.
+test() {
+    var happened: Happened = default;
+    for (var seed: u32 = 1 .. 40) { random_work(seed * 7919, &happened); }
+    assert(happened.taken > 1000 && happened.failed > 20 && happened.suspended > 100, "Tickets of every kind");
+    assert(happened.failed_ready > 5 && happened.failed_later > 5, "Failures from outside");
+}

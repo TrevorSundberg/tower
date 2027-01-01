@@ -60,6 +60,7 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   scaffolding/library/flexbox.tower scaffolding/library/flexbox_test.tower
   scaffolding/library/float_text_test.tower scaffolding/library/temporal_region_test.tower
   scaffolding/library/test_data.tower scaffolding/library/work_graph_test.tower scaffolding/library/work_budget_test.tower
+  scaffolding/library/work_graph_cases.tower scaffolding/library/work_graph_random_test.tower
   scaffolding/library/entity_stage_ownership_test.tower
   scaffolding/library/stack_test.tower scaffolding/library/queue_test.tower
   scaffolding/library/arithmetic_test.tower scaffolding/library/ar_archive_test.tower scaffolding/library/base64_test.tower scaffolding/library/decimal_text_test.tower scaffolding/library/hex_text_test.tower
@@ -74,7 +75,7 @@ install(FILES scaffolding/library/bytes_test.tower scaffolding/library/graph_com
   scaffolding/library/file_requests_test.tower scaffolding/library/input_events_test.tower
   scaffolding/library/input_feed_test.tower scaffolding/library/input_state_test.tower
   scaffolding/library/key_codes_test.tower scaffolding/library/program_loop_test.tower
-  scaffolding/library/sound_bank_test.tower scaffolding/library/stream_feeder_test.tower
+  scaffolding/library/sound_bank_test.tower scaffolding/library/stream_feeder_test.tower scaffolding/library/temporal_stdin_test.tower
   scaffolding/library/window_test.tower scaffolding/library/race_report_test.tower
   DESTINATION scc-suite/share/tower/library ${scc_install})
 install(FILES
