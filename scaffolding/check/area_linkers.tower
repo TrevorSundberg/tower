@@ -162,6 +162,11 @@ fn windows_images(check: Check*): void {
     set(check, "triple", "x86_64-pc-windows-msvc");
     linker_input(check, "pe-library", "pe_link_library", true);
     for_each_mode(check, windows_image);
+    // Exercise the release linker command itself. On Unix every input starts with
+    // a slash, just like the options before and between the object files.
+    step(check, {name: "linkers/Windows absolute inputs", makes: "linkers/windows-inputs.exe", silent: true,
+        run: "{build}/core/link{exe} {build}/linkers/windows-inputs.exe /stack:8388608 {build}/linkers/pe-program-raw.o /export:elf_answer {build}/targets/{triple}-runtime.o {build}/linkers/pe-library.o {build}/targets/kernel32.lib {build}/compiler/share/tower/targets/kernelbase.lib", ..default});
+    windows_program(check, "linkers/Windows absolute inputs run", "{build}/linkers/windows-inputs.exe", "42\n50\n42");
     set(check, "triple", "{own-triple}");
 }
 fn windows_image(check: Check*): void {
