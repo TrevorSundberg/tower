@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Child-list changes keep every ID stable. A rejected change leaves
 // the links, cached layouts and notification state untouched.
+import tower;
 import model;
 
 fn flex_reset(tree: FlexTree*, id: usize): bool {
@@ -152,6 +153,35 @@ fn flex_mark_source(tree: FlexTree*, parent: usize, child: usize, mark: bool): u
     return mark ? flex_child_count(tree, prior) : 0;
 }
 
+// A list may contain the same live ID more than once. Keep the first
+// occurrence of each ID only when retiring or replacing the whole list.
+// Passing a specific ID removes its extra slots before freeing just it.
+fn flex_filter_links(tree: FlexTree*, owner: FlexNode*, only: usize, remove: bool): bool {
+    var duplicate = false;
+    var cursor = &owner.links;
+    var last: usize = 0;
+    while *cursor != null {
+        var link = *cursor;
+        var child = flex_node(tree, link.id);
+        if child.selected {
+            duplicate = true;
+            if remove && (only == 0 || only == link.id) {
+                *cursor = link.next;
+                flex_recycle_link(tree, link);
+                continue;
+            }
+        }
+        child.selected = true;
+        last = link.id;
+        cursor = &link.next;
+    }
+    for (var edge = owner.links; edge != null; edge = edge.next) {
+        flex_node(tree, edge.id).selected = false;
+    }
+    if remove && duplicate { owner.last = last; flex_recount_contents(tree, owner); }
+    return duplicate;
+}
+
 fn flex_reclaim_list(tree: FlexTree*, parent: usize, owner: FlexNode*): void {
     // All old members are about to be claimed or detached. Use their
     // owner slots to remember this list's order while the original lists
@@ -204,10 +234,10 @@ fn flex_links_available(tree: FlexTree*, needed: usize): bool {
 // Both the old and new lists can contain another parent's children.
 // Keep those parents' lists intact when changing the children's owners
 // and sibling pointers. No callbacks run during the transfer.
-fn flex_prepare_replacement(tree: FlexTree*, parent: usize, ids: usize*, count: usize): bool {
+fn flex_prepare_replacement(tree: FlexTree*, parent: usize, ids: usize*, count: usize, slots: usize): bool {
     if tree.links == null || tree.link_count > tree.link_capacity { return false; }
     var owner = flex_node(tree, parent);
-    var needed: usize = 0;
+    var needed: usize = slots;
     var donated: usize = 0;
     for (var edge = owner.links; edge != null; edge = edge.next) {
         donated++;
@@ -217,12 +247,17 @@ fn flex_prepare_replacement(tree: FlexTree*, parent: usize, ids: usize*, count: 
         needed += flex_mark_source(tree, parent, ids[i], true);
     }
     var extra: usize = needed > donated ? needed - donated : 0;
-    if !flex_links_available(tree, extra) {
+    var available = flex_links_available(tree, extra);
+    if !available || (tree.repeated_lists && owner.links != null) {
         for (var edge = owner.links; edge != null; edge = edge.next) {
             flex_mark_source(tree, parent, edge.id, false);
         }
         for (var i: usize = 0; i < count; i++) { flex_mark_source(tree, parent, ids[i], false); }
-        return false;
+        if !available { return false; }
+        flex_finish_display_edit(tree);
+        flex_filter_links(tree, owner, 0, true);
+        for (var edge = owner.links; edge != null; edge = edge.next) { flex_mark_source(tree, parent, edge.id, true); }
+        for (var i: usize = 0; i < count; i++) { flex_mark_source(tree, parent, ids[i], true); }
     }
 
     flex_finish_display_edit(tree);
@@ -247,14 +282,22 @@ fn flex_prepare_replacement(tree: FlexTree*, parent: usize, ids: usize*, count: 
 fn flex_set_children(tree: FlexTree*, parent: usize, ids: usize*, count: usize): bool {
     var owner = flex_node(tree, parent);
     if count == 0 && owner.first == 0 { return true; }
-    if count >= tree.count || (count != 0 && (ids == null || owner.measure != null)) { return false; }
+    if (count >= tree.count && count > tree.link_capacity) || tree.finalizing ||
+        (count != 0 && (ids == null || owner.measure != null)) { return false; }
+    var repeated = false;
     var shared = owner.links != null;
     var valid: usize = 0;
     while valid < count {
         var id = ids[valid];
         if id == 0 || id > tree.count || id == parent || tree.nodes[id - 1].released { break; }
         var child = flex_node(tree, id);
-        if child.selected { break; }
+        if child.selected {
+            if tree.links == null || count > tree.link_capacity { break; }
+            repeated = true;
+            shared = true;
+            valid++;
+            continue;
+        }
         var transfer = child.parent != 0 && child.parent != parent;
         if transfer && !child.displaced {
             if tree.links == null { break; }
@@ -272,25 +315,34 @@ fn flex_set_children(tree: FlexTree*, parent: usize, ids: usize*, count: usize):
         // Source lists use the same marks. A source can itself occur
         // among the incoming children, so the two phases must be separate.
         for (var i: usize = 0; i < valid; i++) { flex_node(tree, ids[i]).selected = false; }
-        if valid != count || above != 0 || !flex_prepare_replacement(tree, parent, ids, count) { return false; }
+        if valid != count || above != 0 || !flex_prepare_replacement(tree, parent, ids, count, repeated ? count : 0) { return false; }
         for (var i: usize = 0; i < count; i++) { flex_node(tree, ids[i]).selected = true; }
     }
     flex_unlink_children(tree, parent, false);
     owner.first = count != 0 ? ids[0] : 0;
     owner.last = count != 0 ? ids[count - 1] : 0;
+    var tail = &owner.links;
     for (var i: usize = 0; i < count; i++) {
         var node = flex_node(tree, ids[i]);
         node.selected = false;
         node.displaced = false;
         node.parent = parent;
-        node.sibling = i + 1 < count ? ids[i + 1] : 0;
+        node.sibling = !repeated && i + 1 < count ? ids[i + 1] : 0;
+        if repeated {
+            *tail = flex_link(tree, ids[i], null);
+            tail = &(*tail).next;
+        }
+    }
+    if repeated {
+        tree.repeated_lists = true;
+        flex_recount_contents(tree, owner);
     }
     flex_dirty(tree, parent);
     return true;
 }
 
-// Opt into shallow clones with a stationary, caller-owned link pool.
-// Links return to the pool when a list becomes exclusively owned.
+// Opt into shared and repeated children with a stationary link pool.
+// Layout can recycle an owned list's links once each ID occurs once.
 fn flex_share_storage(tree: FlexTree*, links: FlexLink*, count: usize): void {
     if tree.link_count != 0 { trap("Cannot replace live flexbox link storage", 0); }
     tree.links = links;
@@ -408,12 +460,65 @@ fn flex_read_shared_box(tree: FlexTree*, parent: FlexNode*, reader: FlexBoxReade
 }
 
 fn flex_read_box(tree: FlexTree*, parent: FlexNode*, reader: FlexBoxReader*, previous: usize): usize {
-    if previous == 0 { reader.shared = flex_unflattened(tree, parent); }
+    if previous == 0 { reader.shared = flex_unflattened(tree, parent) || tree.repeated_lists; }
     if reader.shared {
         return flex_read_shared_box(tree, parent, reader, previous == 0);
     }
     if previous == 0 { return flex_first_box(tree, parent); }
     return flex_after_box(tree, parent, previous);
+}
+
+// A repeated transparent wrapper can expand a single raw slot into
+// many boxes. Count the flattened list and the direct list separately.
+// Each addition stays within the remaining addressable allocation.
+fn flex_count_order(tree: FlexTree*, node: FlexNode*, limit: usize, linked: bool*): usize {
+    if node.links != null { *linked = true; }
+    var count: usize = 0;
+    for (var pos = flex_front(node); pos.id != 0; pos = flex_next(tree, pos)) {
+        var child = flex_node(tree, pos.id);
+        if child.style.contents && !child.style.hidden {
+            count += flex_count_order(tree, child, limit - count, linked);
+        } else {
+            if count == limit { trap("Too many flexbox occurrences", 0); }
+            count++;
+        }
+    }
+    return count;
+}
+
+fn flex_open_order(tree: FlexTree*, node: FlexNode*, order: FlexOrder*): FlexOrder* {
+    if !tree.repeated_lists { return null; }
+    var prior = tree.order;
+    tree.order = null;
+    var maximum: usize = 0;
+    maximum--;
+    var limit = maximum / sizeof(FlexOccurrence);
+    var linked = false;
+    var n = flex_count_order(tree, node, limit, &linked);
+    if linked {
+        if flex_unflattened(tree, node) {
+            // Snapshot counts can survive conversion back to sibling links.
+            var raw: usize = 0;
+            for (var pos = flex_front(node); pos.id != 0; pos = flex_next(tree, pos)) {
+                if raw == limit { trap("Too many flexbox occurrences", 0); }
+                raw++;
+            }
+            if raw > n { n = raw; }
+        }
+        if n != 0 {
+            var entries = alloc(FlexOccurrence, n);
+            if entries == null { trap("Exhausted flexbox occurrence storage", 0); }
+            *order = { entries: entries, capacity: n, ..default };
+            tree.order = order;
+        }
+    }
+    return prior;
+}
+
+fn flex_close_order(tree: FlexTree*, prior: FlexOrder*): void {
+    if !tree.repeated_lists { return; }
+    if tree.order != null { free(tree.order.entries); }
+    tree.order = prior;
 }
 
 fn flex_recycle_link(tree: FlexTree*, link: FlexLink*): void {
@@ -558,10 +663,6 @@ fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): 
     }
     flex_finish_display_edit(tree);
     var old = flex_node(tree, pos.id);
-    if old.parent == parent {
-        old.displaced = true;
-        owner.may_have_displaced = true;
-    }
     if owner.contents_mode == FlexContentsMode.Snapshot && old.style.contents { owner.contents_count--; }
     flex_note_insertion(owner, node);
     if pos.link != null {
@@ -571,9 +672,15 @@ fn flex_swap_child(tree: FlexTree*, parent: usize, child: usize, index: usize): 
         node.sibling = old.sibling;
         if previous != 0 { flex_node(tree, previous).sibling = child; }
     }
-    if old.parent == parent { old.sibling = 0; }
     if index == 0 { owner.first = child; }
-    if owner.last == pos.id { owner.last = child; }
+    if old.parent == parent {
+        old.sibling = 0;
+        if !tree.repeated_lists || owner.links == null || !flex_listed(tree, owner, pos.id) {
+            old.displaced = true;
+            owner.may_have_displaced = true;
+        }
+    }
+    if pos.link == null ? owner.last == pos.id : pos.link.next == null { owner.last = child; }
     node.parent = parent;
     node.displaced = false;
     if owner.baseline_child == pos.id { owner.baseline_child = child; }
@@ -625,6 +732,7 @@ fn flex_own_children(tree: FlexTree*, parent: usize): void {
     for (var pos = flex_front(owner); pos.id != 0; pos = flex_next(tree, pos)) {
         flex_own_child(tree, parent, pos);
     }
+    if tree.repeated_lists && flex_filter_links(tree, owner, 0, false) { return; }
     var contents: i64 = 0;
     while owner.links != null {
         var link = owner.links;
@@ -827,6 +935,7 @@ fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
     // Remove owned children while the old owner chain is still intact.
     // A clean owner reports the first removal before either box retires.
     if recursive {
+        if tree.repeated_lists && node.links != null { flex_filter_links(tree, node, 0, true); }
         var current = flex_front(node);
         while current.id != 0 {
             var next = flex_next(tree, current);
@@ -837,7 +946,11 @@ fn flex_release(tree: FlexTree*, id: usize, recursive: bool): void {
             current = next;
         }
     }
-    if node.parent != 0 { flex_unlink_child(tree, node.parent, id, true); }
+    if node.parent != 0 {
+        var parent = flex_node(tree, node.parent);
+        if tree.repeated_lists && parent.links != null { flex_filter_links(tree, parent, id, true); }
+        flex_unlink_child(tree, node.parent, id, true);
+    }
     var pos = flex_front(node);
     while pos.id != 0 {
         var next = flex_next(tree, pos);

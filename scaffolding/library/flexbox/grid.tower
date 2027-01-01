@@ -364,8 +364,8 @@ fn flex_intersects(a: FlexRange*, b: FlexRange*): bool {
 // one coordinate is fixed we can still advance along the other axis.
 fn flex_obstacle(tree: FlexTree*, head: usize, item: FlexItem*, horizontal: bool): i32 {
     var next = flex_lane(item, horizontal).first;
-    for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
-        var other = &flex_node(tree, id).item;
+    for (var id = head; id != 0; id = flex_order_item(tree, id).next) {
+        var other = flex_order_item(tree, id);
         if !other.frozen || !flex_intersects(&item.column, &other.column) ||
             !flex_intersects(&item.row, &other.row) { continue; }
         var lane = flex_lane(other, horizontal);
@@ -417,10 +417,10 @@ fn flex_grid_place(tree: FlexTree*, head: usize, grid: FlexGrid*, columns: FlexS
     // The cursor needs a first track even with no in-flow items.
     // Its implicit size can give an empty grid a nonzero extent.
     var widest = 1;
-    for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
-        var child = flex_node(tree, id);
+    for (var id = head; id != 0; id = flex_order_item(tree, id).next) {
+        var child = flex_node(tree, flex_order_id(tree, id));
         var spec = child.style.grid == null ? &empty : child.style.grid;
-        var item = &child.item;
+        var item = flex_order_item(tree, id);
         item.column = flex_range(spec.columns, width);
         item.row = flex_range(spec.rows, height);
         flex_area_lines(item, areas, spec.area, width, height);
@@ -432,15 +432,15 @@ fn flex_grid_place(tree: FlexTree*, head: usize, grid: FlexGrid*, columns: FlexS
     }
     // Finish the items constrained to specific rows before scanning
     // the remaining holes in document order.
-    for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
-        var item = &flex_node(tree, id).item;
+    for (var id = head; id != 0; id = flex_order_item(tree, id).next) {
+        var item = flex_order_item(tree, id);
         var x = flex_lane(item, across.horizontal);
         var y = flex_lane(item, down.horizontal);
         if item.frozen || !y.locked { continue; }
         x.first = across.first;
         if !grid.dense {
-            for (var prior = head; prior != id; prior = flex_node(tree, prior).item.next) {
-                var other = &flex_node(tree, prior).item;
+            for (var prior = head; prior != id; prior = flex_order_item(tree, prior).next) {
+                var other = flex_order_item(tree, prior);
                 var u = flex_lane(other, across.horizontal);
                 var v = flex_lane(other, down.horizontal);
                 if !u.locked && v.locked && y.first == v.first && u.first + u.span > x.first {
@@ -459,8 +459,8 @@ fn flex_grid_place(tree: FlexTree*, head: usize, grid: FlexGrid*, columns: FlexS
     if across.limit - across.first < widest { across.limit = across.first + widest; }
     var col = across.first;
     var row = down.first;
-    for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
-        var item = &flex_node(tree, id).item;
+    for (var id = head; id != 0; id = flex_order_item(tree, id).next) {
+        var item = flex_order_item(tree, id);
         if item.frozen { continue; }
         var x = flex_lane(item, across.horizontal);
         var y = flex_lane(item, down.horizontal);
@@ -500,8 +500,8 @@ fn flex_grid_visit_order(tree: FlexTree*, flow: FlexFlow*, by_column: bool): boo
     var last: usize[3] = default;
     var previous: usize = 0;
     var changed = false;
-    for (var id = flow.first; id != 0; id = flex_node(tree, id).item.next) {
-        var item = &flex_node(tree, id).item;
+    for (var id = flow.first; id != 0; id = flex_order_item(tree, id).next) {
+        var item = flex_order_item(tree, id);
         var stage: usize = 2;
         if flex_lane(item, by_column).locked {
             stage = flex_lane(item, !by_column).locked ? 0 : 1;
@@ -509,7 +509,7 @@ fn flex_grid_visit_order(tree: FlexTree*, flow: FlexFlow*, by_column: bool): boo
         if stage < previous { changed = true; }
         previous = stage;
         if first[stage] == 0 { first[stage] = id; }
-        else { flex_node(tree, last[stage]).item.next = id; }
+        else { flex_order_item(tree, last[stage]).next = id; }
         last[stage] = id;
     }
     if !changed { return false; }
@@ -517,7 +517,7 @@ fn flex_grid_visit_order(tree: FlexTree*, flow: FlexFlow*, by_column: bool): boo
     for (var i = 2; i >= 0; i--) {
         if first[i] == 0 { continue; }
         if flow.first == 0 { flow.last = last[i]; }
-        flex_node(tree, last[i]).item.next = flow.first;
+        flex_order_item(tree, last[i]).next = flow.first;
         flow.first = first[i];
     }
     return true;
@@ -526,6 +526,7 @@ fn flex_grid_visit_order(tree: FlexTree*, flow: FlexFlow*, by_column: bool): boo
 // Rebuild only the in-flow links. Public siblings, including transparent
 // ancestors and children outside the grid, never change their order.
 fn flex_grid_restore_order(tree: FlexTree*, node: FlexNode*): void {
+    if tree.order != null { return; }
     var last: usize = 0;
     for (var id = flex_first_box(tree, node); id != 0; id = flex_after_box(tree, node, id)) {
         var item = flex_node(tree, id);
@@ -534,6 +535,19 @@ fn flex_grid_restore_order(tree: FlexTree*, node: FlexNode*): void {
         last = id;
     }
     if last != 0 { flex_node(tree, last).item.next = 0; }
+}
+
+// The grid places occurrences independently. Nested child requests
+// still use the same real node and its measurement and layout state.
+fn flex_grid_enter(tree: FlexTree*, key: usize): usize {
+    if tree.order == null { return key; }
+    var occurrence = &tree.order.entries[key - 1];
+    flex_node(tree, occurrence.id).item = occurrence.item;
+    return occurrence.id;
+}
+
+fn flex_grid_leave(tree: FlexTree*, key: usize, id: usize): void {
+    if tree.order != null { tree.order.entries[key - 1].item = flex_node(tree, id).item; }
 }
 
 fn flex_track_at(strip: FlexStrip*, line: i32): FlexTrack {
@@ -914,7 +928,9 @@ fn flex_plan_grid_growth(strip: FlexStrip*, start: i32, span: i32, gap: f32, ret
 // Establish ceilings for this span even if an item contributed zero.
 // Only unoccupied tracks get first claim in the next, longer span.
 fn flex_grid_growth(tree: FlexTree*, head: usize, strip: FlexStrip*, span: i32, gap: f32, retry: bool): bool {
-    for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
+    for (var key = head; key != 0; key = flex_order_item(tree, key).next) {
+        var id = flex_grid_enter(tree, key);
+        defer { flex_grid_leave(tree, key, id); }
         var child = flex_node(tree, id);
         var lane = flex_lane(&child.item, strip.horizontal);
         if lane.span != span { continue; }
@@ -941,7 +957,9 @@ fn flex_grid_growth(tree: FlexTree*, head: usize, strip: FlexStrip*, span: i32, 
 // single fractional track can reach its minimum, changing how much an
 // unrelated track may grow.
 fn flex_grid_fractions(tree: FlexTree*, head: usize, strip: FlexStrip*, gap: f32): void {
-    for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
+    for (var key = head; key != 0; key = flex_order_item(tree, key).next) {
+        var id = flex_grid_enter(tree, key);
+        defer { flex_grid_leave(tree, key, id); }
         var child = flex_node(tree, id);
         var lane = flex_lane(&child.item, strip.horizontal);
         var starts = flex_grid_starts(strip, *lane);
@@ -1171,7 +1189,9 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
         var start = convert(i32, repeat.start) - strip.first;
         var end = start + convert(i32, repeat.count) + strip.extra;
         for (var i = start; i < end; i++) { strip.bands[i].collapsed = true; }
-        for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
+        for (var key = head; key != 0; key = flex_order_item(tree, key).next) {
+            var id = flex_grid_enter(tree, key);
+            defer { flex_grid_leave(tree, key, id); }
             var lane = flex_lane(&flex_node(tree, id).item, strip.horizontal);
             var index = lane.first - strip.first;
             for (var i = index; i < index + lane.span; i++) { strip.bands[i].collapsed = false; }
@@ -1189,7 +1209,9 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
         strip.pending_max = false;
         if !max_floor { strip.pending_growth = false; }
         var next = count + 1;
-        for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
+        for (var key = head; key != 0; key = flex_order_item(tree, key).next) {
+            var id = flex_grid_enter(tree, key);
+            defer { flex_grid_leave(tree, key, id); }
             var item = &flex_node(tree, id).item;
             var lane = flex_lane(item, strip.horizontal);
             if lane.span > span && lane.span < next { next = lane.span; }
@@ -1228,7 +1250,9 @@ fn flex_grid_size(tree: FlexTree*, head: usize, strip: FlexStrip*, available: f3
     // An overlapping item can raise a fixed or intrinsic floor. The
     // flexible tracks take only the demand left after all such spans.
     if weighted {
-        for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
+        for (var key = head; key != 0; key = flex_order_item(tree, key).next) {
+            var id = flex_grid_enter(tree, key);
+            defer { flex_grid_leave(tree, key, id); }
             var child = flex_node(tree, id);
             var lane = *flex_lane(&child.item, strip.horizontal);
             var starts = flex_grid_starts(strip, lane);
@@ -1305,7 +1329,9 @@ fn flex_grid_specified(node: FlexNode*, horizontal: bool, span: f32): f32 {
 fn flex_grid_ratios(tree: FlexTree*, grid: FlexGrid*, head: usize, source: FlexStrip*,
     target: FlexStrip*, available: f32): void {
     var changed = false;
-    for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
+    for (var key = head; key != 0; key = flex_order_item(tree, key).next) {
+        var id = flex_grid_enter(tree, key);
+        defer { flex_grid_leave(tree, key, id); }
         var child = flex_node(tree, id);
         if !(child.style.ratio > 0) { continue; }
         var axis = source.horizontal;
@@ -1394,7 +1420,9 @@ fn flex_init_lanes(tree: FlexTree*, head: usize, strip: FlexStrip*): void {
     var count = strip.limit;
     var wide = 0;
     strip.lanes = true;
-    for (var id = head; id != 0; id = flex_node(tree, id).item.next) {
+    for (var key = head; key != 0; key = flex_order_item(tree, key).next) {
+        var id = flex_grid_enter(tree, key);
+        defer { flex_grid_leave(tree, key, id); }
         var child = flex_node(tree, id);
         var lane = flex_lane(&child.item, strip.horizontal);
         var grid = child.style.grid;

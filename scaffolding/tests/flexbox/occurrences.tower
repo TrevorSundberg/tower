@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: MIT
+// Keep all references alive until the list has been cleared explicitly.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.children;
+
+extern fn YGNodeClone(old: ReferenceNode*): ReferenceNode*;
+extern fn YGNodeFree(node: ReferenceNode*): void;
+extern fn YGNodeSetChildren(parent: ReferenceNode*, list: ReferenceNode**, count: usize): void;
+extern fn YGNodeRemoveChild(parent: ReferenceNode*, child: ReferenceNode*): void;
+extern fn YGNodeRemoveAllChildren(parent: ReferenceNode*): void;
+
+// Each placement has its own order, even when two slots name the same
+// node. Compare the original and the replacement after the first removal.
+struct Counts { histories: usize; nodes: usize; stages: usize; errors: usize; }
+
+fn run(index: usize, warm: bool, wrong: bool, scenario: usize, total: Counts*): void {
+    var direction = scenario == 1 ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var c: Comparison = { name: "repeated", verbose: true, seed: scenario * 10 + index, ..default };
+    var store: FlexNode[10];
+    var links: FlexLink[6];
+    var tree = flex_tree(&store[0], 10);
+    tree.fused_sizes = oracle_fused_sizes();
+    flex_share_storage(&tree, &links[0], 6);
+    var root = flex_add(&tree, 0);
+    var style = flex_edit(&tree, root);
+    style.axis = FlexAxis.Row;
+    style.items = FlexAlign.Start;
+    style.width = flex_points(70);
+    style.height = flex_points(25);
+    var a = flex_add(&tree, 0);
+    var b = flex_add(&tree, 0);
+    flex_add(&tree, 0);
+    flex_edit(&tree, a).width = flex_points(10);
+    flex_edit(&tree, a).height = flex_points(8);
+    flex_edit(&tree, b).width = flex_points(20);
+    flex_edit(&tree, b).height = flex_points(6);
+    var tracks: FlexTrack[3] = default;
+    var grid: FlexGrid = default;
+    if scenario == 2 { style.gap = flex_points(3); }
+    if scenario == 3 { style.items = FlexAlign.Center; }
+    if scenario == 4 { style.width = flex_points(28); style.wrap = FlexWrap.Wrap; }
+    if scenario == 5 { style.axis = FlexAxis.Column; }
+    if scenario == 6 { flex_edit(&tree, a).order = -1; }
+    if scenario == 7 {
+        for (var k: usize = 0; k < 3; k++) { tracks[k].min = { unit: FlexTrackUnit.Points, value: 20 }; }
+        grid.columns.tracks = { data: &tracks[0], count: 3 };
+        style.grid = &grid;
+        style.display_grid = true;
+    }
+    if scenario == 8 {
+        var item = flex_edit(&tree, a);
+        flex_set(&item.margin, FlexEdge.Left, flex_points(3));
+        flex_set(&item.inset, FlexEdge.Left, flex_points(2));
+        flex_set(&style.padding, FlexEdge.Top, flex_points(5));
+    }
+    if scenario == 9 {
+        style.width = flex_points(35);
+        flex_edit(&tree, a).shrink = 1;
+        flex_edit(&tree, b).shrink = 1;
+    }
+    if scenario == 11 { flex_edit(&tree, b).contents = true; }
+    if scenario == 12 { style.height = flex_points(15); style.axis = FlexAxis.Column; style.wrap = FlexWrap.Wrap; }
+    if scenario == 13 { style.width = flex_points(28); style.wrap = FlexWrap.Wrap; style.items = FlexAlign.Center; }
+    if scenario == 14 { style.width = flex_points(28); style.wrap = FlexWrap.Wrap; style.content = FlexAlign.Center; }
+    if scenario == 15 { style.width = flex_points(28); style.wrap = FlexWrap.Wrap; style.gap = flex_points(3); }
+    if scenario == 16 { style.width = flex_points(28); style.wrap = FlexWrap.Wrap; style.content = FlexAlign.Stretch; }
+    if scenario == 17 { style.width = flex_points(28); style.wrap = FlexWrap.Reverse; }
+    var pointers: ReferenceNode*[11] = default;
+    var cfg = YGConfigNew();
+    YGConfigSetPointScaleFactor(cfg, tree.scale);
+    YGConfigSetErrata(cfg, tree.errata);
+    for (var k: usize = 1; k <= tree.count; k++) {
+        pointers[k] = YGNodeNewWithConfig(cfg);
+        oracle_style(pointers[k], &flex_node(&tree, k).style);
+    }
+    var owner = pointers[root];
+    var x = pointers[a];
+    var y = pointers[b];
+    var ids: usize[3] = { a, b, a };
+    var refs: ReferenceNode*[3] = { x, y, x };
+    if warm {
+        if !flex_set_children(&tree, root, &ids[0], 2) { trap("Distinct IDs", 0); }
+        YGNodeSetChildren(owner, &refs[0], 2);
+        compare_tree(&tree, &pointers[0], &c, { width: 70, height: 25 }, direction);
+        if c.errors != 0 { trap("Distinct warm", 0); }
+    }
+    ids[index] = b;
+    refs[index] = y;
+    if index != 1 { ids[1] = a; refs[1] = x; }
+    var ok = flex_set_children(&tree, root, &ids[0], 3);
+    YGNodeSetChildren(owner, &refs[0], 3);
+    if !ok { trap("Repeated list rejected", 0); }
+    compare_nodes(&tree, &pointers[0], &c, false);
+
+    flex_layout(&tree, root, 70, 25, direction);
+    YGNodeCalculateLayout(owner, 70, 25, convert(u32, direction));
+    if wrong { flex_node(&tree, a).layout.position.left += 1; }
+    compare_nodes(&tree, &pointers[0], &c, false);
+    if wrong { flex_node(&tree, a).layout.position.left -= 1; }
+
+    var branch: ReferenceNode* = null;
+    if scenario == 10 {
+        var copy = flex_clone(&tree, root);
+        branch = YGNodeClone(owner);
+        pointers[copy] = branch;
+        compare_nodes(&tree, &pointers[0], &c, false);
+        flex_edit(&tree, copy).width = flex_points(71);
+        YGNodeStyleSetWidth(branch, 71);
+        flex_layout(&tree, copy, 71, 25, direction);
+        YGNodeCalculateLayout(branch, 71, 25, convert(u32, direction));
+        for (var k: usize = 0; k < 3; k++) {
+            var copied = flex_child_at(&tree, copy, k);
+            var claim = YGNodeGetChild(branch, k);
+            if copied == 0 || pointers[copied] != null || claim == x || claim == y || YGNodeGetOwner(claim) != branch {
+                trap("Not separately cloned", 0);
+            }
+            pointers[copied] = claim;
+        }
+        compare_nodes(&tree, &pointers[0], &c, false);
+    }
+    flex_edit(&tree, a).width = flex_points(12);
+    YGNodeStyleSetWidth(x, 12);
+    compare_nodes(&tree, &pointers[0], &c, false);
+
+    flex_layout(&tree, root, 70, 25, direction);
+    YGNodeCalculateLayout(owner, 70, 25, convert(u32, direction));
+    compare_nodes(&tree, &pointers[0], &c, false);
+
+    if !flex_remove_child(&tree, root, a) { trap("Remove", 0); }
+    YGNodeRemoveChild(owner, x);
+    compare_nodes(&tree, &pointers[0], &c, false);
+
+    var remaining: usize = index == 2 ? 0 : 1;
+    if YGNodeGetChild(owner, remaining) != x { trap("Expected second reference", 0); }
+    flex_layout(&tree, root, 70, 25, direction);
+    YGNodeCalculateLayout(owner, 70, 25, convert(u32, direction));
+    var claimed = YGNodeGetChild(owner, remaining);
+    if claimed == null || claimed == y { trap("Unexpected identity", 0); }
+    if tree.count != (branch == null ? 5 : 9) || claimed == x { trap("Missing adoption", 0); }
+    pointers[tree.count] = claimed;
+    compare_nodes(&tree, &pointers[0], &c, false);
+
+    // All allocations are distinct and live here. Cut every edge before freeing.
+    flex_remove_children(&tree, root);
+    YGNodeRemoveAllChildren(owner);
+    compare_nodes(&tree, &pointers[0], &c, false);
+    if YGNodeGetChildCount(owner) != 0 || YGNodeGetOwner(y) != null || YGNodeGetOwner(x) != null ||
+        YGNodeGetOwner(claimed) != null { trap("Unsafe teardown", 0); }
+    if branch != null {
+        YGNodeRemoveAllChildren(branch);
+        for (var k: usize = 6; k < 9; k++) {
+            if YGNodeGetOwner(pointers[k]) != null { trap("Attached cloned child", 0); }
+            YGNodeFree(pointers[k]);
+        }
+        YGNodeFree(branch);
+    }
+    if claimed != x { YGNodeFree(claimed); }
+    YGNodeFree(y);
+    YGNodeFree(x);
+    YGNodeFree(pointers[4]);
+    YGNodeFree(owner);
+    YGConfigFree(cfg);
+    total.histories++;
+    total.nodes += c.visits;
+    total.stages += c.pass;
+    total.errors += c.errors;
+    printf("CASE %s seed=%zu stages=%zu nodes=%zu %s=%u errors=%u\n", c.name, c.seed, c.pass,
+        c.visits, "warm", warm ? 1 : 0, convert(u32, c.errors));
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    if argc != 1 && !wrong { return 2; }
+    var total: Counts = default;
+    for (var scenario: usize = 0; scenario <= 17; scenario++) {
+        for (var index: usize = 0; index < 3; index++) {
+            run(index, false, wrong && index == 0 && scenario == 0, scenario, &total);
+            run(index, true, false, scenario, &total);
+        }
+    }
+    printf("TOTAL %s histories=%zu stages=%zu nodes=%zu %s=%u control=%u\n", "repeated",
+        total.histories, total.stages, total.nodes, "errors", convert(u32, total.errors), wrong ? 1 : 0);
+    return total.errors == 0 ? 0 : 1;
+}

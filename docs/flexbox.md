@@ -364,9 +364,13 @@ detached subtree with parent 0 and attach its root at a zero-based
 index with `flex_insert_child`. Use `flex_remove_child` for one child
 or `flex_remove_children` for all. Direct removals invalidate detached
 layouts and silently dirty those children. Use `flex_set_children`
-with a separate array of distinct IDs and a count to replace or reorder
-a list. The raw Yoga setter also accepts repeated IDs. Tower currently
-rejects that case because the layout stores a single successor per node.
+with a separate array of IDs and a count to replace or reorder a list.
+Supply a link pool with `flex_share_storage` before repeating an ID.
+For example, the two slots for A in A, B, A share A's layout and
+cache. Each has its own successor, line and grid placement. Removing
+A removes its first slot and detaches the node. The remaining slot
+can still reference A. Keep A alive until that slot is removed or
+layout claims a private copy, even when A has no parent.
 Retained nodes keep their layout. Excluded nodes lose their layout
 and keep their dirty flag. Changing a list dirties its owner. Even an
 identical nonempty replacement does this. A rejected insertion or
@@ -378,7 +382,8 @@ other parents. Those parents keep their original lists and can make
 private copies when laid out. A later edit to the transferred child
 dirties its new owner. Supply enough links for every affected source
 list, including siblings that stay in place. A source that already
-uses links needs no extra space.
+uses links needs no extra space. For a new list with any repeated ID,
+also reserve one link per slot in the whole new list.
 
 On a shallow copy, replacing the list transfers ownership of retained
 children to the copy. It clears the layout and owner of excluded
@@ -395,7 +400,8 @@ module. Pass a pointer to a separate array of `FlexCursor` for each
 reader. Keep the tree and scratch storage stable while reading.
 `flex_read_layout_child(&reader, &id)` writes the next ID or zero at the
 end. It follows document order through transparent groups, including
-shared lists. Hidden children are returned. The style's `order` does
+shared lists. Each repeated slot yields its own result. Hidden children
+are returned. The style's `order` does
 not change this sequence. For Yoga's layout child count, call
 `flex_count_layout_children(tree, parent, pending, capacity, &count)`.
 The count and the number of IDs returned by the reader can differ.
@@ -435,8 +441,9 @@ free the semaphore. Use the child list functions for permanent changes.
 `flex_reset` accepts a detached leaf, clears its style and callbacks
 and restores the initial flags. To share subtrees, supply a stationary
 array of `FlexLink` to `flex_share_storage` before cloning. Allocate
-one link per child of each simultaneously shared or mixed list. Reserve
-node slots for copies too. `flex_clone` returns a detached shallow
+one link per slot of each simultaneously shared, mixed or repeated
+list. Keep the pool stationary even after every link has been recycled.
+Reserve node slots for copies too. `flex_clone` returns a detached shallow
 copy with its own list. Use `flex_child_at`, `flex_child_count` or
 `flex_front` and `flex_next` for traversal. A shared child's parent
 still identifies its original owner.
@@ -452,8 +459,9 @@ Keep shared nodes immutable. To edit one branch, clone the nodes on
 the path and use `flex_swap_child` to replace each shared child with
 its equivalent detached copy before editing. An owned slot can also
 be replaced with a detached copy. The swap keeps a clean parent clean.
-The displaced child retains its owner for notifications but no longer
-participates in layout. To undo a swap, pass the displaced child back
+Swapping out the last slot for a child displaces it. It retains its
+owner for notifications and leaves layout. A child still in another
+slot remains active. To undo a swap, pass the displaced child back
 to the same owner while the two children are still equivalent. The
 replacement then becomes the displaced child. Swapping a displaced
 child into another owner transfers future notifications to that owner.
@@ -473,8 +481,17 @@ Use `flex_insert_shared`
 to add a subtree already owned elsewhere. During layout the library
 copies shared children on demand. The owner's optional `config.clone`
 receives its context, source ID, owner ID and index. Return a detached
-copy or zero for the library copy. Links are recycled once a list is
-fully owned. `flex_release(tree, id, recursive)` detaches a node and
+copy or zero for the library copy. An owned list with distinct IDs
+can return to sibling links. Repeated IDs keep their slots.
+
+After a successful repeated assignment the tree checks linked lists
+for per-slot layout work until the arena is reset. Flex and grid passes
+can allocate temporary order storage for these lists. The storage is
+released on return. Keep the tree stationary. Do not enter layout on
+the same tree concurrently or recursively, or change a list during
+layout. A clone policy can prepare its detached replacement.
+
+`flex_release(tree, id, recursive)` detaches a node and
 retires its ID. Recursive release follows owned children only. Removing
 a child can trigger a dirtied notification while its former parent is
 still live. Keep callback storage available during teardown. Release
@@ -595,8 +612,9 @@ Set `tree.grid_lanes` and `style.display_lanes` together to enable
 shortest-lane placement. See [the library tests](../scaffolding/library/flexbox_test.tower)
 for both modes, dense packing, repetition, spans, absolute overlays and RTL.
 
-Grid uses a local array for up to 16 total tracks and one temporary
-allocation per larger grid pass. The current implementation caps each
+Grid track bands use a local array for up to 16 total tracks and one
+temporary allocation per larger grid pass. Repeated child slots can
+use additional order storage. The current implementation caps each
 axis at 1,048,576 tracks and auto-repetition at 10,000 groups.
 Resize and replacement reject a larger list before reading any entry,
 dirtying the node or changing its grid. The checked replacement returns
@@ -2041,7 +2059,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 637 unit tests.
+  run separately from the 640 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2830,9 +2848,19 @@ in the owner suite. `open` has no credited equivalent.
   both zero signs, all three policies and the last integers before the
   binary64 cutoff. Recheck the 33 rounding cases and 4,096 retained
   pixel histories in both x64 arithmetic modes.
-- [ ] Model repeated slots referencing a single child in the native list
-  setter. Account for cumulative positioning, removal of the first slot
-  and cloning a remaining occurrence after removal.
+- [x] Compare [repeated children](../scaffolding/tests/flexbox/occurrences.tower)
+  in both arithmetic modes. Check 108 histories, 822 stages and 3,654
+  whole-node observations per mode. Include AAB, ABA and BAA before
+  and after a distinct list, a width edit, removal of the first matching
+  slot, claiming the remaining slot, shallow copies and clearing the
+  list. Run `--wrong` to detect a one-point position error.
+- [x] Check a wrapped 20 by 25 row containing A, B, A. The two 10 by 8
+  leaves put B at top 17 with one baseline query. At width 30, B moves
+  to top zero with three queries. Clean repeats issue none. Exercise
+  the exact link budget for transfers and one link short.
+- [ ] Compare repeated placements across further line breaks, baseline
+  callbacks that inspect other children, interrupted measurements and
+  changes to transparent branches.
 - [ ] Compare equal writes across more shared branches. Proving the
   absence of external readers and discovering unreachable groups
   automatically remain outside the explicit group operation.
@@ -2999,15 +3027,15 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 308 library tests, the 259 checks in the
+Run the 308 library tests, the 262 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 56 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-75 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
+78 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 637 declarations with one and
+compiler's semantic memory budget. CI runs these 640 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
@@ -3015,7 +3043,7 @@ Add each new companion to exactly one group.
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 114 layout checks
   and 251 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 148 style, configuration and event checks
-  and 124 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 127 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
