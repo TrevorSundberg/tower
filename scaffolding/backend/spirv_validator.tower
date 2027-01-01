@@ -1,0 +1,908 @@
+// SPDX-License-Identifier: MIT AND Apache-2.0
+// Contains code translated to Tower and changed. The Upstream lines name each source.
+//   Copyright (c) 2015-2016 The Khronos Group Inc
+//   Copyright (c) 2017 Google Inc
+//   Copyright (c) 2018 Google Inc
+//   Copyright (c) 2026 Google Inc
+//   Copyright (c) 2018 Google LLC
+//   Copyright (c) 2018 LunarG Inc
+//   Copyright (c) 2020 Advanced Micro Devices, Inc
+//   Copyright (c) 2020-2024 Advanced Micro Devices, Inc
+//   Copyright (c) 2024 Advanced Micro Devices, Inc
+//   Copyright (c) 2024 NVIDIA Corporation
+//   Copyright (c) 2026 Qualcomm Technologies, Inc
+import tower;
+import .library.byte_span;
+import .library.bytes_types;
+import .library.text_map;
+import .library.unaligned;
+import .library.vector;
+import spirv_module;
+import spirv_reader;
+import spirv_rules;
+
+// Looks for faults in the SPIR-V modules that Tower writes. spirv_rules.tower has every
+// instruction and every name that Tower uses. Everything else is refused here, even if SPIR-V
+// knows it. Such a message names the file that needs a new row or a new rule, because the shader
+// may be right. Khronos' spirv-val knows all of SPIR-V. The check changes modules in many ways
+// and compares what the two say.
+
+struct SpirvRule {
+    part: SpirvPart;
+    types: ByteSpan;
+    check: function(bool, SpirvValidator*);      // for what the types don't say, or null
+}
+struct SpirvDefinition {
+    row: SpirvRow*;        // the instruction that defines this id, or null
+    start: usize;          // and its place
+    block: u32;            // the block that it is in, or that it begins. A parameter is in the
+                           // first of its function, and what is outside of functions in 0
+}
+// The blocks of all functions in the order of the text.
+struct SpirvBlock {
+    function: u32;
+    entries: u32;          // branches to it so far
+    above: u32;            // the last block that every way to this one goes through
+    choice: u32;           // the block with the OpSwitch that has this one as a target
+}
+// The blocks between a header and the block where its ways meet again.
+struct SpirvConstruct {
+    header: u32;
+    next: u32;             // where the last part of a loop begins, or 0 if this is no loop
+    end: u32;
+    returns: u32;          // branches back to the header
+}
+struct SpirvEdge { from: u32; to: u32; }
+struct SpirvDecoration { id: u32; member: u32; name: ByteSpan; value: u32; }
+var SpirvWhole: u32 = 0xFFFFFFFF;                // a decoration for no single member
+
+struct SpirvValidator {
+    reader: SpirvReader;
+    rules: vector(SpirvRule);
+    built_ins: vector(SpirvBuiltInRow);
+    ids: vector(SpirvDefinition);
+    blocks: vector(SpirvBlock);
+    constructs: vector(SpirvConstruct);          // those that the current block is in, the innermost last
+    edges: vector(SpirvEdge);
+    decorations: vector(SpirvDecoration);
+    phis: vector(usize);
+    part: SpirvPart;
+    block: u32;                                  // the current one, or 0 outside of functions
+    passed: u32;                                 // blocks up to here
+    function: u32;
+    current: u32; signature: u32;                // the id of this function, and its type
+    parameters: u32;
+    entry: u32;                                  // the function that Vulkan starts
+    stage: ByteSpan;
+    sized: bool; upper_left: bool; queries: bool; shader: bool; memory: bool; pushes: bool;
+    variables: u32; listed: u32;                 // inputs and outputs, and how many of them the entry names
+}
+
+fn spirv_wrong(v: SpirvValidator*, fault: u8*): bool { return spirv_refuse(&v.reader.module, fault); }
+
+// ---- What the ids are ----
+
+// A word of the current instruction, and one of the instruction that defines `id`.
+fn spirv_here(v: SpirvValidator*, index: usize): u32 { return spirv_written(&v.reader.module, index); }
+fn spirv_there(v: SpirvValidator*, id: u32, index: usize): u32 {
+    return load_u32(v.reader.module.bytes.data + v.ids.data[convert(usize, id)].start + index * sizeof(u32));
+}
+fn spirv_words(v: SpirvValidator*, id: u32): usize { return convert(usize, spirv_there(v, id, 0) >> 16); }
+fn spirv_is(v: SpirvValidator*, id: u32, name: ByteSpan): bool {
+    var row = v.ids.data[convert(usize, id)].row;
+    return row != null && span_equal(row.name, name);
+}
+// The type of a value, or 0 for an id that is none. A function has the type of its result there.
+fn spirv_type(v: SpirvValidator*, id: u32): u32 {
+    var rule = v.ids.data[convert(usize, id)].row == null ? null : spirv_rule(v, v.ids.data[convert(usize, id)].row);
+    return rule == null || rule.part == SpirvPart.Function ? 0 : v.reader.module.known.data[convert(usize, id)].type;
+}
+fn spirv_rule(v: SpirvValidator*, row: SpirvRow*): SpirvRule* { return row.rule == 0 ? null : &v.rules.data[convert(usize, row.rule)]; }
+// The name that a number stands for, such as the storage class of a pointer.
+fn spirv_named(v: SpirvValidator*, group: ByteSpan, value: u32): ByteSpan {
+    var place: u32;
+    if !v.reader.module.table.places.get(group.data, group.length, &place) { return default; }
+    var names = &v.reader.module.table.rows.data[convert(usize, place)];
+    for (var i: u32 = 1; i <= names.value; i++) { if names[i].value == value { return names[i].name; } }
+    return default;
+}
+fn spirv_storage(v: SpirvValidator*, pointer_type: u32): ByteSpan {
+    return spirv_is(v, pointer_type, "OpTypePointer") ? spirv_named(v, "StorageClass", spirv_there(v, pointer_type, 2)) : default;
+}
+fn spirv_one_of(name: ByteSpan, list: ByteSpan): bool {
+    var words = span_split(list, " ");
+    foreach (var &word in &words) { if span_equal(*word, name) { return true; } }
+    return false;
+}
+
+enum SpirvScalar: u8 { None, Bool, Uint, Sint, Float }
+struct SpirvShape { scalar: SpirvScalar; lanes: u32; }
+// What a type is made of if it is a number, a bool or a vector.
+fn spirv_shape(v: SpirvValidator*, type: u32): SpirvShape {
+    if spirv_is(v, type, "OpTypeVector") { return {spirv_shape(v, spirv_there(v, type, 2)).scalar, spirv_there(v, type, 3)}; }
+    if spirv_is(v, type, "OpTypeFloat") { return {SpirvScalar.Float, 1}; }
+    if spirv_is(v, type, "OpTypeInt") { return {spirv_there(v, type, 3) != 0 ? SpirvScalar.Sint : SpirvScalar.Uint, 1}; }
+    return {spirv_is(v, type, "OpTypeBool") ? SpirvScalar.Bool : SpirvScalar.None, 1};
+}
+// A constant whole number.
+fn spirv_constant(v: SpirvValidator*, id: u32, value: u32*): bool {
+    *value = spirv_words(v, id) > 3 ? spirv_there(v, id, 3) : 0;
+    return spirv_one_of(v.ids.data[convert(usize, id)].row.name, "OpConstant OpConstantNull") && spirv_is(v, spirv_type(v, id), "OpTypeInt");
+}
+// The type of a part of this type, or 0 if it has no such part. For an array of unknown length
+// and for an index that only the running shader knows every part is there.
+fn spirv_part(v: SpirvValidator*, type: u32, index: u32, known: bool): u32 {
+    var length: u32;
+    if spirv_is(v, type, "OpTypeStruct") { return known && convert(usize, index) < spirv_words(v, type) - 2 ? spirv_there(v, type, convert(usize, index) + 2) : 0; }
+    if spirv_is(v, type, "OpTypeVector") || spirv_is(v, type, "OpTypeMatrix") { length = spirv_there(v, type, 3); }
+    else if spirv_is(v, type, "OpTypeArray") { spirv_constant(v, spirv_there(v, type, 3), &length); }
+    else if spirv_is(v, type, "OpTypeRuntimeArray") { length = maxof(u32); }
+    else { return 0; }
+    return known && index >= length ? 0 : spirv_there(v, type, 2);
+}
+// If this type is one of `names`, or has one in it. A pointer has nothing in it.
+fn spirv_holds(v: SpirvValidator*, type: u32, names: ByteSpan): bool {
+    if spirv_one_of(v.ids.data[convert(usize, type)].row.name, names) { return true; }
+    if spirv_is(v, type, "OpTypeStruct") {
+        for (var i: usize = 2 .. spirv_words(v, type)) { if spirv_holds(v, spirv_there(v, type, i), names) { return true; } }
+        return false;
+    }
+    return spirv_part(v, type, 0, false) != 0 && spirv_holds(v, spirv_there(v, type, 2), names);
+}
+fn spirv_decorated(v: SpirvValidator*, id: u32, member: u32, name: ByteSpan, value: u32*): bool {
+    foreach (var &decoration in &v.decorations) {
+        if decoration.id == id && decoration.member == member && span_equal(decoration.name, name) { *value = decoration.value; return true; }
+    }
+    return false;
+}
+fn spirv_has(v: SpirvValidator*, id: u32, name: ByteSpan): bool { var value: u32; return spirv_decorated(v, id, SpirvWhole, name, &value); }
+
+// ---- The first walk: what defines each id, and the order ----
+
+// Upstream: spirv-tools@2026.5 source/val/validate_layout.cpp ModuleScopedInstructions, FunctionScopedInstructions adapted
+// Upstream: spirv-tools@2026.5 source/val/validate_adjacency.cpp ValidateAdjacency adapted
+fn spirv_order(v: SpirvValidator*, part: SpirvPart): bool {
+    var before = v.part;
+    v.part = part;
+    var fits = true;
+    var in_block = convert(u8, before) >= convert(u8, SpirvPart.Label) && convert(u8, before) <= convert(u8, SpirvPart.Body);
+    match part {
+        SpirvPart.Function => { fits = before == SpirvPart.Type || before == SpirvPart.End; }
+        SpirvPart.Parameter => { fits = before == SpirvPart.Function || before == SpirvPart.Parameter; }
+        SpirvPart.Label => { fits = before == SpirvPart.Function || before == SpirvPart.Parameter || before == SpirvPart.Branch; }
+        // The variables of a function are the first in its first block.
+        SpirvPart.Local => { fits = (before == SpirvPart.Label || before == SpirvPart.Local) && spirv_first(v, convert(u32, v.blocks.length - 1)); }
+        SpirvPart.Phi => { fits = before == SpirvPart.Label || before == SpirvPart.Phi; }
+        SpirvPart.Body => { fits = in_block; }
+        SpirvPart.Merge => { fits = in_block; }
+        SpirvPart.Branch => { fits = in_block || before == SpirvPart.Merge; }
+        SpirvPart.End => { fits = before == SpirvPart.Branch; }
+        _ => { fits = convert(u8, before) <= convert(u8, part); }
+    }
+    return fits || spirv_wrong(v, "This instruction may not stand here");
+}
+fn spirv_survey(v: SpirvValidator*): bool {
+    var r = &v.reader; var m = &r.module;
+    while spirv_read(r) {
+        var rule = spirv_rule(v, r.row);
+        if rule == null { return spirv_wrong(v, "backend/spirv_rules.tower has no row for this instruction"); }
+        var part = rule.part;
+        if part == SpirvPart.Type && convert(u8, v.part) >= convert(u8, SpirvPart.Function) && span_equal(r.row.name, "OpVariable") { part = SpirvPart.Local; }
+        if !spirv_order(v, part) { return false; }
+        if part == SpirvPart.Function { v.function++; }
+        if part == SpirvPart.Label { if !vector_push(&v.blocks, {function: v.function, ..default}) { return spirv_wrong(v, "Out of memory"); } }
+        foreach (var &operand in &m.operands) {
+            if operand.names != null {
+                var value = spirv_written(m, operand.at); var allowed = false;
+                for (var i: u32 = 1; i <= operand.names.value; i++) { if operand.names[i].value == value { allowed = operand.names[i].rule != 0; } }
+                if !allowed { return spirv_wrong(v, "backend/spirv_rules.tower has no row for a name in this instruction"); }
+            }
+            if !span_equal(operand.kind, "IdResult") { continue; }
+            var id = &v.ids.data[convert(usize, spirv_written(m, operand.at))];
+            if id.row != null { return spirv_wrong(v, "This id has two definitions"); }
+            *id = {row: r.row, start: m.start, block: convert(u32, part == SpirvPart.Parameter ? v.blocks.length : convert(u8, part) >= convert(u8, SpirvPart.Label) ? v.blocks.length - 1 : 0)};
+        }
+        if part == SpirvPart.Decoration && !spirv_decorates(v) { return false; }
+        if part == SpirvPart.Entry {
+            if v.entry != 0 { return spirv_wrong(v, "backend/spirv_validator.tower knows only modules with one entry"); }
+            v.entry = spirv_written(m, 2);
+        }
+    }
+    if m.fault != null { return false; }
+    return v.entry != 0 && v.part == SpirvPart.End || spirv_wrong(v, v.entry == 0 ? "The module has no entry" : "The module ends inside of a function");
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_decorations.cpp CheckDecorationsCompatibility adapted
+fn spirv_decorates(v: SpirvValidator*): bool {
+    var m = &v.reader.module;
+    var of_member = span_equal(v.reader.row.name, "OpMemberDecorate");
+    var at: usize = of_member ? 3 : 2;
+    var decoration: SpirvDecoration = {id: spirv_written(m, 1), member: of_member ? spirv_written(m, 2) : SpirvWhole,
+        name: spirv_named(v, "Decoration", spirv_written(m, at)), value: v.reader.words > at + 1 ? spirv_written(m, at + 1) : 0};
+    var value: u32;
+    if spirv_decorated(v, decoration.id, decoration.member, decoration.name, &value) { return spirv_wrong(v, "This has the same decoration twice"); }
+    return vector_push(&v.decorations, decoration) || spirv_wrong(v, "Out of memory");
+}
+
+// ---- The second walk: every instruction with what is known about its operands ----
+
+// If a type is what a word of a rule asks for: "float", "int", "uint", "bool", "number" (no bool) or
+// "value" (any of them), and with a digit behind it so many lanes. Without a digit it has as many
+// as the result, which are `lanes`, or any number of them if that is 0.
+fn spirv_fits(v: SpirvValidator*, word: ByteSpan, type: u32, lanes: u32): bool {
+    var shape = spirv_shape(v, type);
+    var last = word.data[word.length - 1];
+    if last >= b'1' && last <= b'9' { lanes = convert(u32, last - b'0'); word.length--; }
+    if shape.scalar == SpirvScalar.None || lanes != 0 && shape.lanes != lanes { return false; }
+    if span_equal(word, "value") { return true; }
+    if span_equal(word, "number") { return shape.scalar != SpirvScalar.Bool; }
+    if span_equal(word, "int") { return shape.scalar == SpirvScalar.Sint || shape.scalar == SpirvScalar.Uint; }
+    return shape.scalar == (span_equal(word, "float") ? SpirvScalar.Float : span_equal(word, "uint") ? SpirvScalar.Uint : span_equal(word, "sint") ? SpirvScalar.Sint : SpirvScalar.Bool);
+}
+// If this id has a value in this block, because every way to there has gone through its own block.
+//
+// Upstream: spirv-tools@2026.5 source/val/validate_id.cpp CheckIdDefinitionDominateUse adapted
+fn spirv_known_in(v: SpirvValidator*, id: u32, block: u32): bool {
+    var own = v.ids.data[convert(usize, id)].block;
+    if own == 0 { return true; }
+    if v.blocks.data[convert(usize, own)].function != v.blocks.data[convert(usize, block)].function { return false; }
+    if !spirv_reached(v, block) { return true; }
+    while block > own { block = v.blocks.data[convert(usize, block)].above; }
+    return block == own;
+}
+fn spirv_first(v: SpirvValidator*, block: u32): bool {
+    return v.blocks.data[convert(usize, block) - 1].function != v.blocks.data[convert(usize, block)].function;
+}
+// The first block of a function has no way to it, and needs none.
+fn spirv_reached(v: SpirvValidator*, block: u32): bool { return v.blocks.data[convert(usize, block)].above != 0 || spirv_first(v, block); }
+// The ids of the current instruction from its operand `from` on: each one is there already, and has
+// a type that fits. In `types` a "=" is the type of the result, a "^" that of the operand before, a
+// "-" has to be there and nothing more, and a "label" and a "later" may also come later. The last
+// word is for all other operands.
+//
+// Upstream: spirv-tools@2026.5 source/val/validate_id.cpp IdPass adapted
+fn spirv_types(v: SpirvValidator*, types: ByteSpan, from: usize): bool {
+    var m = &v.reader.module;
+    var result: u32 = 0; var before: u32 = 0; var lanes: u32 = 0;
+    var at: usize = 0;
+    var word = spirv_word(types, &at);
+    if m.operands.length != 0 && span_equal(m.operands.data[0].kind, "IdResultType") {
+        result = spirv_here(v, 1);
+        var type = &v.ids.data[convert(usize, result)];
+        if type.row == null || type.start >= m.start || !span_starts_with(type.row.name, "OpType") { return spirv_wrong(v, "The type of the result is none"); }
+        if !span_equal(word, "-") {
+            if !spirv_fits(v, word, result, 0) { return spirv_wrong(v, "The result can't have this type"); }
+            lanes = spirv_shape(v, result).lanes;
+        }
+        word = spirv_word(types, &at);
+    }
+    for (var i = from; i < m.operands.length; i++) {
+        var operand = &m.operands.data[i];
+        if !span_starts_with(operand.kind, "Id") || span_starts_with(operand.kind, "IdResult") { continue; }
+        var id = spirv_written(m, operand.at); var definition = &v.ids.data[convert(usize, id)];
+        if definition.row == null { return spirv_wrong(v, "An operand is defined nowhere"); }
+        if span_equal(word, "label") {
+            if !span_equal(definition.row.name, "OpLabel") || v.blocks.data[convert(usize, definition.block)].function != v.function { return spirv_wrong(v, "This is no label in this function"); }
+        } else if !span_equal(word, "later") {
+            if definition.start >= m.start { return spirv_wrong(v, "An operand is defined later"); }
+            if v.block != 0 && !spirv_known_in(v, id, v.block) { return spirv_wrong(v, "An operand has no value on some way to this place"); }
+            var type = spirv_type(v, id);
+            if span_equal(word, "type") { if !span_starts_with(definition.row.name, "OpType") { return spirv_wrong(v, "An operand is no type"); } }
+            else if !span_equal(word, "-") {
+                if type == 0 { return spirv_wrong(v, "An operand has no value"); }
+                if !(span_equal(word, "=") ? type == result : span_equal(word, "^") ? type == before : spirv_fits(v, word, type, lanes)) { return spirv_wrong(v, "An operand has the wrong type"); }
+            }
+            before = type;
+        }
+        var next = spirv_word(types, &at);
+        if next.length != 0 { word = next; }
+    }
+    return true;
+}
+fn spirv_inspect(v: SpirvValidator*): bool {
+    var r = &v.reader; var m = &r.module;
+    m.start = 0; r.words = SpirvHeaderWords; v.function = 0; v.block = 0;
+    while spirv_read(r) {
+        var rule = spirv_rule(v, r.row);
+        if rule.part == SpirvPart.Label { if !spirv_label(v) { return false; } }
+        if !spirv_types(v, rule.types, 0) || rule.check != null && !rule.check(v) { return false; }
+    }
+    return m.fault == null && spirv_all_ways(v) && spirv_interface(v);
+}
+
+// ---- Blocks and the ways through them ----
+
+// Upstream: spirv-tools@2026.5 source/val/validate_cfg.cpp StructuredControlFlowChecks idea
+//   Differs: the blocks of a construct also have to stand together in the text, as Tower writes
+//     them. So a branch is right or wrong as soon as it is there, and nothing has to look for the
+//     blocks that belong to a construct.
+fn spirv_label(v: SpirvValidator*): bool {
+    v.block = ++v.passed;
+    while v.constructs.length != 0 && v.constructs.data[v.constructs.length - 1].end == v.block {
+        var construct = v.constructs.data[--v.constructs.length];
+        if construct.next != 0 && construct.returns != 1 { return spirv_wrong(v, "The loop that ends here needs one branch back to its start"); }
+    }
+    return true;
+}
+// Where the part of the text ends that the current block may branch into.
+fn spirv_region(v: SpirvValidator*): u32 {
+    if v.constructs.length == 0 {
+        var end = v.block;
+        while convert(usize, end) < v.blocks.length && v.blocks.data[convert(usize, end)].function == v.function { end++; }
+        return end;
+    }
+    var construct = &v.constructs.data[v.constructs.length - 1];
+    return construct.next != 0 && v.block < construct.next ? construct.next : construct.end;
+}
+fn spirv_merges(v: SpirvValidator*): bool {
+    var end = v.ids.data[convert(usize, spirv_here(v, 1))].block;
+    var next = span_equal(v.reader.row.name, "OpLoopMerge") ? v.ids.data[convert(usize, spirv_here(v, 2))].block : 0;
+    if end <= v.block || end >= spirv_region(v) || next != 0 && (next <= v.block || next >= end) { return spirv_wrong(v, "The ways meet at a place that can't be right"); }
+    for (var i = v.block + 1; i <= end; i++) {
+        if v.blocks.data[convert(usize, i)].entries != 0 { return spirv_wrong(v, "Another way leads into these blocks"); }
+    }
+    return vector_push(&v.constructs, {header: v.block, next: next, end: end, returns: 0}) || spirv_wrong(v, "Out of memory");
+}
+// A branch from the current block. `leaves` tells whether it ends a loop, a turn of it, or a selection.
+fn spirv_branch(v: SpirvValidator*, target: u32, leaves: bool*): bool {
+    var to = v.ids.data[convert(usize, target)].block;
+    var block = &v.blocks.data[convert(usize, to)];
+    *leaves = true;
+    if !vector_push(&v.edges, {from: v.block, to: to}) { return spirv_wrong(v, "Out of memory"); }
+    if to <= v.block {
+        var loop_there = v.constructs.length == 0 ? null : &v.constructs.data[v.constructs.length - 1];
+        if loop_there == null || loop_there.next == 0 || loop_there.header != to || v.block < loop_there.next { return spirv_wrong(v, "Only the last part of a loop can go back, and only to its start"); }
+        loop_there.returns++;
+        return true;
+    }
+    if spirv_reached(v, v.block) {
+        var above = block.entries == 0 || block.above == 0 ? v.block : block.above;
+        var other = v.block;
+        while above != other { if above > other { above = v.blocks.data[convert(usize, above)].above; } else { other = v.blocks.data[convert(usize, other)].above; } }
+        block.above = above;
+    }
+    block.entries++;
+    for (var i = v.constructs.length; i != 0; i--) {
+        var construct = &v.constructs.data[i - 1];
+        if construct.next == 0 { if to == construct.end && i == v.constructs.length { return true; } continue; }
+        // A loop ends and goes on from everywhere but its last part.
+        if v.block < construct.next && (to == construct.end || to == construct.next) { return true; }
+        break;
+    }
+    *leaves = false;
+    if to >= spirv_region(v) { return spirv_wrong(v, "This branch leaves its loop or selection at a wrong place"); }
+    // Into a case only the OpSwitch goes.
+    if v.constructs.length != 0 {
+        var header = v.constructs.data[v.constructs.length - 1].header;
+        for (var i = v.block + 1; i <= to; i++) { if header != v.block && v.blocks.data[convert(usize, i)].choice == header { return spirv_wrong(v, "This branch goes into another case"); } }
+    }
+    return true;
+}
+fn spirv_branches(v: SpirvValidator*): bool {
+    var m = &v.reader.module;
+    var selection = v.constructs.length != 0 && v.constructs.data[v.constructs.length - 1].header == v.block;
+    var switches = span_equal(v.reader.row.name, "OpSwitch"); var one = span_equal(v.reader.row.name, "OpBranch");
+    var in_loop = selection && v.constructs.data[v.constructs.length - 1].next != 0;
+    if selection && !in_loop && one || switches && (!selection || in_loop) { return spirv_wrong(v, "A selection needs a branch with a choice, and says where its ways meet"); }
+    if switches {
+        for (var i: usize = 1; i < m.operands.length; i++) {
+            if span_starts_with(m.operands.data[i].kind, "Id") { v.blocks.data[convert(usize, v.ids.data[convert(usize, spirv_written(m, m.operands.data[i].at))].block)].choice = v.block; }
+        }
+    }
+    var ways: u32 = 0;
+    foreach (var &operand in &m.operands) {
+        var id = spirv_written(m, operand.at); var leaves: bool;
+        if !span_starts_with(operand.kind, "Id") || !spirv_is(v, id, "OpLabel") { continue; }
+        if !spirv_branch(v, id, &leaves) { return false; }
+        if !leaves { ways++; }
+    }
+    return ways < 2 || selection && !in_loop || spirv_wrong(v, "A branch with a choice has to say where its ways meet");
+}
+fn spirv_phi(v: SpirvValidator*): bool {
+    // Nothing else may stand between them and the label.
+    return vector_push(&v.phis, v.reader.module.start) || spirv_wrong(v, "Out of memory");
+}
+// What an OpPhi says about the ways to its block can be checked only when all of them are known.
+//
+// Upstream: spirv-tools@2026.5 source/val/validate_cfg.cpp ValidatePhi adapted
+fn spirv_all_ways(v: SpirvValidator*): bool {
+    var m = &v.reader.module;
+    foreach (var &start in &v.phis) {
+        m.start = *start;
+        var words = convert(usize, spirv_here(v, 0) >> 16); var type = spirv_here(v, 1);
+        var block = v.ids.data[convert(usize, spirv_here(v, 2))].block;
+        var ways: usize = 0;
+        for (var i: usize = 0 .. v.edges.length) {
+            var edge = &v.edges.data[i]; var again = false;
+            if edge.to != block { continue; }
+            for (var k: usize = 0 .. i) { if v.edges.data[k].to == block && v.edges.data[k].from == edge.from { again = true; } }
+            if again { continue; }
+            ways++;
+            var found = false;
+            for (var k: usize = 3; k + 1 < words; k += 2) {
+                var value = spirv_here(v, k); var label = spirv_here(v, k + 1); var from = v.ids.data[convert(usize, label)].block;
+                if from != edge.from || !spirv_is(v, label, "OpLabel") { continue; }
+                found = true;
+                if spirv_type(v, value) != type || !spirv_known_in(v, value, from) { return spirv_wrong(v, "A value is not there on the way that brings it"); }
+            }
+            if !found { return spirv_wrong(v, "A way to this block brings no value"); }
+        }
+        if ways != (words - 3) / 2 { return spirv_wrong(v, "There is no such way to this block"); }
+    }
+    return true;
+}
+
+// ---- Types ----
+
+// Upstream: spirv-tools@2026.5 source/val/validate_type.cpp ValidateUniqueness adapted
+fn spirv_unique(v: SpirvValidator*): bool {
+    var words = convert(usize, spirv_here(v, 0) >> 16); var id = spirv_here(v, 1);
+    foreach (var &other in &v.ids) {
+        if other.row != v.reader.row || other.start >= v.reader.module.start { continue; }
+        var same = true;
+        var there = v.reader.module.bytes.data + other.start;
+        if load_u32(there) != spirv_here(v, 0) { continue; }
+        for (var i: usize = 2 .. words) { if load_u32(there + i * sizeof(u32)) != spirv_here(v, i) { same = false; } }
+        if same { return spirv_wrong(v, "This type is there already"); }
+    }
+    return true;
+}
+fn spirv_type_number(v: SpirvValidator*): bool {
+    var words = v.reader.words;
+    return spirv_here(v, 2) == 32 && (words == 3 || span_equal(v.reader.row.name, "OpTypeInt") && spirv_here(v, 3) <= 1) && spirv_unique(v) || spirv_wrong(v, v.reader.module.fault ?? "backend/spirv_validator.tower knows no such numbers yet");
+}
+fn spirv_type_vector(v: SpirvValidator*): bool {
+    var count = spirv_here(v, 3); var part = spirv_shape(v, spirv_here(v, 2));
+    var matrix = span_equal(v.reader.row.name, "OpTypeMatrix");
+    if count < 2 || count > 4 || part.scalar == SpirvScalar.None || (part.lanes != 1) != matrix || matrix && part.scalar != SpirvScalar.Float { return spirv_wrong(v, "There is no vector of this"); }
+    return spirv_unique(v);
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_type.cpp ValidateTypeArray, ValidateTypeRuntimeArray adapted
+fn spirv_type_array(v: SpirvValidator*): bool {
+    var id = spirv_here(v, 2); var length: u32 = 1;
+    if spirv_is(v, id, "OpTypeVoid") || spirv_is(v, id, "OpTypeRuntimeArray") || spirv_is(v, id, "OpTypeFunction") { return spirv_wrong(v, "There is no array of this"); }
+    if span_equal(v.reader.row.name, "OpTypeArray") && (!spirv_constant(v, spirv_here(v, 3), &length) || length == 0 || length > convert(u32, maxof(i32))) { return spirv_wrong(v, "An array can't have this length"); }
+    return !spirv_has(v, id, "Block") || spirv_wrong(v, "backend/spirv_validator.tower knows no arrays of buffers yet");
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_type.cpp ValidateTypeStruct adapted
+fn spirv_type_struct(v: SpirvValidator*): bool {
+    var id = spirv_here(v, 1); var words = v.reader.words;
+    for (var i: usize = 2 .. words) {
+        var member = spirv_here(v, i);
+        if spirv_holds(v, member, "OpTypeVoid OpTypeFunction OpTypePointer OpTypeImage OpTypeSampler OpTypeSampledImage") || spirv_has(v, member, "Block") { return spirv_wrong(v, "A structure can't have such a member"); }
+        if spirv_holds(v, member, "OpTypeRuntimeArray") && (i + 1 != words || !spirv_has(v, id, "Block") || !spirv_is(v, member, "OpTypeRuntimeArray")) { return spirv_wrong(v, "An array without a length has to be the last member of a buffer"); }
+    }
+    return true;
+}
+fn spirv_type_function(v: SpirvValidator*): bool {
+    for (var i: usize = 3 .. v.reader.words) { if spirv_is(v, spirv_here(v, i), "OpTypeVoid") || spirv_is(v, spirv_here(v, i), "OpTypeFunction") { return spirv_wrong(v, "A parameter can't have this type"); } }
+    return !spirv_is(v, spirv_here(v, 2), "OpTypeFunction") && spirv_unique(v) || spirv_wrong(v, v.reader.module.fault ?? "A function can't return this");
+}
+fn spirv_type_pointer(v: SpirvValidator*): bool { return !spirv_is(v, spirv_here(v, 3), "OpTypeFunction") || spirv_wrong(v, "There is no pointer to this"); }
+// Upstream: spirv-tools@2026.5 source/val/validate_image.cpp ValidateTypeImage adapted
+//   Differs: Tower has only images of one sample, without a depth
+fn spirv_type_image(v: SpirvValidator*): bool {
+    var shape = spirv_shape(v, spirv_here(v, 2)); var use = spirv_here(v, 7);
+    var plain = span_equal(spirv_named(v, "ImageFormat", spirv_here(v, 8)), "Unknown");
+    var right = shape.lanes == 1 && (shape.scalar == SpirvScalar.Float || shape.scalar == SpirvScalar.Sint || shape.scalar == SpirvScalar.Uint)
+        && spirv_here(v, 4) == 0 && spirv_here(v, 5) <= 1 && spirv_here(v, 6) == 0 && (use == 1 && plain || use == 2 && !plain);
+    return right && spirv_unique(v) || spirv_wrong(v, v.reader.module.fault ?? "backend/spirv_validator.tower knows no such images yet");
+}
+fn spirv_type_sampled(v: SpirvValidator*): bool {
+    return spirv_is(v, spirv_here(v, 2), "OpTypeImage") && spirv_there(v, spirv_here(v, 2), 7) == 1 && spirv_unique(v) || spirv_wrong(v, v.reader.module.fault ?? "This image has no sampler");
+}
+
+// ---- Memory ----
+
+// Upstream: spirv-tools@2026.5 source/val/validate_memory.cpp ValidateVariable, ValidateVariableStorageClass, ValidateVariableVulkanDescriptor adapted
+fn spirv_variable(v: SpirvValidator*): bool {
+    var type = spirv_here(v, 1); var id = spirv_here(v, 2);
+    var class = spirv_named(v, "StorageClass", spirv_here(v, 3));
+    if !span_equal(spirv_storage(v, type), class) || span_equal(class, "Function") != (v.block != 0) { return spirv_wrong(v, "This variable has the wrong storage class"); }
+    var held = spirv_there(v, type, 3);
+    var opaque = "OpTypeImage OpTypeSampler OpTypeSampledImage"; var value: u32;
+    if spirv_holds(v, held, "OpTypeVoid OpTypePointer") { return spirv_wrong(v, "A variable can't hold this"); }
+    if spirv_one_of(class, "StorageBuffer Uniform PushConstant") {
+        if !spirv_has(v, held, "Block") { return spirv_wrong(v, "A buffer needs a structure with Block"); }
+        if spirv_holds(v, held, "OpTypeBool") { return spirv_wrong(v, "A buffer can't hold a bool"); }
+        if !spirv_layout(v, held, span_equal(class, "Uniform")) { return false; }
+        if span_equal(class, "PushConstant") {
+            if v.pushes { return spirv_wrong(v, "A shader has only one block of push constants"); }
+            v.pushes = true;
+        }
+    } else if span_equal(class, "UniformConstant") {
+        var one = spirv_is(v, held, "OpTypeArray") ? spirv_there(v, held, 2) : held;
+        if !spirv_one_of(v.ids.data[convert(usize, one)].row.name, opaque) { return spirv_wrong(v, "This variable has to be an image or a sampler"); }
+    } else if spirv_holds(v, held, opaque) || spirv_holds(v, held, "OpTypeRuntimeArray") { return spirv_wrong(v, "A variable can't hold this"); }
+    if spirv_one_of(class, "StorageBuffer Uniform UniformConstant") != (spirv_decorated(v, id, SpirvWhole, "DescriptorSet", &value) && spirv_decorated(v, id, SpirvWhole, "Binding", &value)) { return spirv_wrong(v, "A buffer or an image needs a DescriptorSet and a Binding"); }
+    if spirv_one_of(class, "Input Output") { v.variables++; return spirv_port(v, id, held, class); }
+    if v.reader.words > 4 {
+        // Its first value.
+        var first = spirv_here(v, 4);
+        if !span_starts_with(v.ids.data[convert(usize, first)].row.name, "OpConstant") || spirv_type(v, first) != held || !spirv_one_of(class, "Function Private") { return spirv_wrong(v, "This variable can't start with this"); }
+    }
+    return true;
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_memory.cpp ValidateLoad adapted
+fn spirv_load(v: SpirvValidator*): bool {
+    var type = spirv_here(v, 1); var pointer = spirv_type(v, spirv_here(v, 3));
+    if spirv_storage(v, pointer).length == 0 || spirv_there(v, pointer, 3) != type { return spirv_wrong(v, "The pointer leads to another type"); }
+    return !spirv_holds(v, type, "OpTypeRuntimeArray") || spirv_wrong(v, "An array without a length can't be loaded");
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_memory.cpp ValidateStore adapted
+fn spirv_store(v: SpirvValidator*): bool {
+    var pointer = spirv_type(v, spirv_here(v, 1)); var class = spirv_storage(v, pointer);
+    if class.length == 0 || spirv_there(v, pointer, 3) != spirv_type(v, spirv_here(v, 2)) { return spirv_wrong(v, "The pointer leads to another type"); }
+    return spirv_one_of(class, "Function Private Workgroup Output StorageBuffer") || spirv_wrong(v, "This memory can only be read");
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_memory.cpp ValidateAccessChain adapted
+fn spirv_chain(v: SpirvValidator*): bool {
+    var result = spirv_here(v, 1); var base = spirv_type(v, spirv_here(v, 3)); var class = spirv_storage(v, base);
+    if class.length == 0 || !span_equal(spirv_storage(v, result), class) { return spirv_wrong(v, "The pointers have different storage classes"); }
+    var type = spirv_there(v, base, 3);
+    for (var i: usize = 4 .. v.reader.words) {
+        var index = spirv_here(v, i); var value: u32;
+        // An index beyond the end of an array or a vector is a fault of the shader, not of the module.
+        var known = spirv_constant(v, index, &value) && spirv_is(v, type, "OpTypeStruct");
+        type = spirv_part(v, type, value, known);
+        if type == 0 { return spirv_wrong(v, "There is no such part"); }
+    }
+    return type == spirv_there(v, result, 3) || spirv_wrong(v, "The pointer leads to another type");
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_memory.cpp ValidateArrayLength adapted
+fn spirv_array_length(v: SpirvValidator*): bool {
+    var pointer = spirv_type(v, spirv_here(v, 3));
+    if spirv_storage(v, pointer).length == 0 { return spirv_wrong(v, "This is no pointer"); }
+    var buffer = spirv_there(v, pointer, 3); var member = spirv_here(v, 4);
+    return spirv_is(v, buffer, "OpTypeStruct") && convert(usize, member) + 3 == spirv_words(v, buffer) && spirv_is(v, spirv_part(v, buffer, member, true), "OpTypeRuntimeArray")
+        || spirv_wrong(v, "Only the last array of a buffer has a length");
+}
+
+struct SpirvSize { size: u32; align: u32; }
+// How much memory a type needs in a buffer. In a uniform buffer arrays and structures start at 16 bytes.
+//
+// Upstream: spirv-tools@2026.5 source/val/validate_explicit_layout.cpp ValidateExplicitLayout adapted
+fn spirv_size(v: SpirvValidator*, type: u32, uniform: bool): SpirvSize {
+    var shape = spirv_shape(v, type); var all: SpirvSize = {0, 1};
+    if shape.scalar != SpirvScalar.None { return {shape.lanes * 4, shape.lanes == 3 ? 16 : shape.lanes * 4}; }
+    if spirv_is(v, type, "OpTypeStruct") {
+        for (var i: u32 = 0; convert(usize, i) + 2 < spirv_words(v, type); i++) {
+            var member = spirv_size(v, spirv_part(v, type, i, true), uniform); var offset: u32 = 0;
+            spirv_decorated(v, type, i, "Offset", &offset);
+            if member.align > all.align { all.align = member.align; }
+            if offset + member.size > all.size { all.size = offset + member.size; }
+        }
+    } else if spirv_is(v, type, "OpTypeMatrix") { all = {spirv_there(v, type, 3) * 16, 16}; }
+    else {
+        var stride: u32 = 0; var length: u32 = 1;
+        spirv_decorated(v, type, SpirvWhole, "ArrayStride", &stride);
+        if spirv_is(v, type, "OpTypeArray") { spirv_constant(v, spirv_there(v, type, 3), &length); }
+        all = {stride * length, spirv_size(v, spirv_there(v, type, 2), uniform).align};
+    }
+    if uniform && all.align < 16 { all.align = 16; }
+    return all;
+}
+fn spirv_layout(v: SpirvValidator*, type: u32, uniform: bool): bool {
+    if spirv_is(v, type, "OpTypeStruct") {
+        var end: u32 = 0;
+        for (var i: u32 = 0; convert(usize, i) + 2 < spirv_words(v, type); i++) {
+            var held = spirv_part(v, type, i, true); var member = spirv_size(v, held, uniform); var offset: u32;
+            if !spirv_decorated(v, type, i, "Offset", &offset) { return spirv_wrong(v, "A member of a buffer needs its Offset"); }
+            if offset % member.align != 0 || offset < end { return spirv_wrong(v, "A member of a buffer has a wrong Offset"); }
+            var inner = held; var stride: u32 = 0; var columns: u32;
+            while spirv_is(v, inner, "OpTypeArray") || spirv_is(v, inner, "OpTypeRuntimeArray") { inner = spirv_there(v, inner, 2); }
+            if spirv_is(v, inner, "OpTypeMatrix") && (!spirv_decorated(v, type, i, "ColMajor", &columns) || !spirv_decorated(v, type, i, "MatrixStride", &stride) || stride != 16) { return spirv_wrong(v, "A matrix in a buffer needs ColMajor and a MatrixStride of 16"); }
+            if !spirv_layout(v, held, uniform) { return false; }
+            end = offset + member.size;
+        }
+        return true;
+    }
+    if !spirv_is(v, type, "OpTypeArray") && !spirv_is(v, type, "OpTypeRuntimeArray") { return true; }
+    var one = spirv_size(v, spirv_there(v, type, 2), uniform); var stride: u32 = 0;
+    if uniform && one.align < 16 { one.align = 16; }
+    if !spirv_decorated(v, type, SpirvWhole, "ArrayStride", &stride) || stride == 0 || stride % one.align != 0 || stride < one.size { return spirv_wrong(v, "An array in a buffer has a wrong ArrayStride"); }
+    return spirv_layout(v, spirv_there(v, type, 2), uniform);
+}
+
+// ---- Values ----
+
+fn spirv_constant_null(v: SpirvValidator*): bool { return !spirv_holds(v, spirv_here(v, 1), "OpTypeVoid OpTypeRuntimeArray OpTypeFunction OpTypePointer OpTypeImage OpTypeSampler OpTypeSampledImage") || spirv_wrong(v, "This type has no zero"); }
+// Upstream: spirv-tools@2026.5 source/val/validate_composites.cpp ValidateCompositeConstruct adapted
+fn spirv_construct(v: SpirvValidator*): bool {
+    var type = spirv_here(v, 1); var parts = v.reader.words - 3;
+    var shape = spirv_shape(v, type);
+    if shape.scalar != SpirvScalar.None && !span_equal(v.reader.row.name, "OpConstantComposite") {
+        var lanes: u32 = 0;
+        for (var i: usize = 3 .. v.reader.words) {
+            var part = spirv_shape(v, spirv_type(v, spirv_here(v, i)));
+            if part.scalar != shape.scalar { return spirv_wrong(v, "A part has the wrong type"); }
+            lanes += part.lanes;
+        }
+        return shape.lanes > 1 && lanes == shape.lanes && parts > 1 || spirv_wrong(v, "The vector gets another number of lanes");
+    }
+    for (var i: usize = 3 .. v.reader.words) {
+        var part = spirv_part(v, type, convert(u32, i - 3), true);
+        if part == 0 || spirv_type(v, spirv_here(v, i)) != part { return spirv_wrong(v, "A part has the wrong type"); }
+    }
+    return spirv_part(v, type, convert(u32, parts), true) == 0 && !spirv_is(v, type, "OpTypeRuntimeArray") || spirv_wrong(v, "A part is missing");
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_composites.cpp ValidateCompositeExtract adapted
+fn spirv_extract(v: SpirvValidator*): bool {
+    var type = spirv_type(v, spirv_here(v, 3));
+    for (var i: usize = 4 .. v.reader.words) {
+        type = spirv_part(v, type, spirv_here(v, i), true);
+        if type == 0 { return spirv_wrong(v, "There is no such part"); }
+    }
+    return v.reader.words > 4 && type == spirv_here(v, 1) || spirv_wrong(v, "The part has another type");
+}
+fn spirv_extract_at(v: SpirvValidator*): bool {
+    return spirv_part(v, spirv_type(v, spirv_here(v, 3)), 0, false) == spirv_here(v, 1) && spirv_is(v, spirv_type(v, spirv_here(v, 3)), "OpTypeVector") || spirv_wrong(v, "The part has another type");
+}
+fn spirv_scaled(v: SpirvValidator*): bool { return spirv_shape(v, spirv_here(v, 1)).lanes > 1 || spirv_wrong(v, "The result has to be a vector"); }
+fn spirv_copy(v: SpirvValidator*): bool { return !spirv_is(v, spirv_here(v, 1), "OpTypeVoid") && spirv_storage(v, spirv_here(v, 1)).length == 0 || spirv_wrong(v, "This can't be copied"); }
+// Upstream: spirv-tools@2026.5 source/val/validate_extensions.cpp ValidateExtInst adapted
+fn spirv_extended(v: SpirvValidator*): bool {
+    var m = &v.reader.module;
+    var names = m.operands.data[3].names; var value = spirv_here(v, 4);
+    for (var i: u32 = 1; i <= names.value; i++) {
+        if names[i].value == value { return spirv_types(v, v.rules.data[convert(usize, names[i].rule)].types, 4); }
+    }
+    return false;
+}
+
+// ---- Images ----
+
+// Upstream: spirv-tools@2026.5 source/val/validate_image.cpp ValidateSampledImage adapted
+fn spirv_sampled(v: SpirvValidator*): bool {
+    var type = spirv_here(v, 1);
+    return spirv_is(v, type, "OpTypeSampledImage") && spirv_type(v, spirv_here(v, 3)) == spirv_there(v, type, 2) && spirv_is(v, spirv_type(v, spirv_here(v, 4)), "OpTypeSampler")
+        || spirv_wrong(v, "These are not the image and the sampler of the result");
+}
+// The image of an instruction, which `use` tells: 1 with a sampler, 2 without. Images in both have
+// the type of the result, and its place has a number for each side.
+//
+// Upstream: spirv-tools@2026.5 source/val/validate_image.cpp ValidateImageLod, ValidateImageFetch, ValidateImageRead, ValidateImageWrite, ValidateImageCoordinate adapted
+fn spirv_image(v: SpirvValidator*): bool {
+    var name = v.reader.row.name; var writes = span_equal(name, "OpImageWrite"); var samples = span_starts_with(name, "OpImageSample");
+    var fetches = span_equal(name, "OpImageFetch");
+    var first: usize = writes ? 1 : 3;
+    var id = spirv_here(v, first); var image = spirv_type(v, id);
+    if samples {
+        if !spirv_is(v, image, "OpTypeSampledImage") { return spirv_wrong(v, "This needs an image with a sampler"); }
+        if spirv_is(v, id, "OpSampledImage") && v.ids.data[convert(usize, id)].block != v.block { return spirv_wrong(v, "The image and its sampler have to come together in this block"); }
+        image = spirv_there(v, image, 2);
+    }
+    if !spirv_is(v, image, "OpTypeImage") || spirv_there(v, image, 7) != (samples || fetches ? 1 : 2) { return spirv_wrong(v, "This is no image for this instruction"); }
+    var texel = spirv_shape(v, writes ? spirv_type(v, spirv_here(v, 3)) : spirv_here(v, 1));
+    if texel.scalar != spirv_shape(v, spirv_there(v, image, 2)).scalar || texel.lanes != 4 { return spirv_wrong(v, "A point of this image has another type"); }
+    var place = spirv_shape(v, spirv_type(v, spirv_here(v, first + 1)));
+    if (place.scalar == SpirvScalar.Float) != samples || place.scalar == SpirvScalar.Bool || place.lanes < spirv_sides(v, image) { return spirv_wrong(v, "This is no place in the image"); }
+    // How far the image is scaled down.
+    var level = v.reader.words > first + 3;
+    var wants = span_equal(name, "OpImageSampleExplicitLod") || fetches;
+    if writes ? v.reader.words != 4 : level != wants { return spirv_wrong(v, "This instruction takes no Lod, or needs one"); }
+    if span_equal(name, "OpImageSampleImplicitLod") && !span_equal(v.stage, "Fragment") { return spirv_wrong(v, "Only a fragment shader knows how fast the place changes"); }
+    return !wants || spirv_fits(v, samples ? "float1" : "int1", spirv_type(v, spirv_here(v, 6)), 0) || spirv_wrong(v, "The Lod has the wrong type");
+}
+fn spirv_sides(v: SpirvValidator*, image: u32): u32 {
+    return (span_equal(spirv_named(v, "Dim", spirv_there(v, image, 3)), "3D") ? 3 : 2) + spirv_there(v, image, 5);
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_image.cpp ValidateImageQuerySize, ValidateImageQuerySizeLod adapted
+fn spirv_image_size(v: SpirvValidator*): bool {
+    var image = spirv_type(v, spirv_here(v, 3)); var level = v.reader.words > 4;
+    if !v.queries { return spirv_wrong(v, "This needs the capability ImageQuery"); }
+    if !spirv_is(v, image, "OpTypeImage") || spirv_there(v, image, 7) != (level ? 1 : 2) { return spirv_wrong(v, "This is no image for this instruction"); }
+    return spirv_shape(v, spirv_here(v, 1)).lanes == spirv_sides(v, image) || spirv_wrong(v, "The image has another number of sides");
+}
+fn spirv_image_of(v: SpirvValidator*): bool {
+    var sampled = spirv_type(v, spirv_here(v, 3));
+    return spirv_is(v, sampled, "OpTypeSampledImage") && spirv_there(v, sampled, 2) == spirv_here(v, 1) || spirv_wrong(v, "The image has another type");
+}
+
+// ---- Functions ----
+
+// Upstream: spirv-tools@2026.5 source/val/validate_function.cpp ValidateFunction, ValidateFunctionParameter, ValidateFunctionCall adapted
+fn spirv_function(v: SpirvValidator*): bool {
+    var type = spirv_here(v, 4);
+    v.function++; v.parameters = 0;
+    v.current = spirv_here(v, 2); v.signature = type;
+    return spirv_is(v, type, "OpTypeFunction") && spirv_there(v, type, 2) == spirv_here(v, 1) || spirv_wrong(v, "The function has another type");
+}
+fn spirv_parameter(v: SpirvValidator*): bool {
+    return convert(usize, v.parameters) + 3 < spirv_words(v, v.signature) && spirv_there(v, v.signature, convert(usize, v.parameters++) + 3) == spirv_here(v, 1) || spirv_wrong(v, "The function has another type");
+}
+fn spirv_all_parameters(v: SpirvValidator*): bool {
+    return !spirv_first(v, v.block) || convert(usize, v.parameters) + 3 == spirv_words(v, v.signature) || spirv_wrong(v, "The function has too few parameters");
+}
+fn spirv_ends(v: SpirvValidator*): bool { v.block = 0; v.constructs.length = 0; return true; }
+fn spirv_call(v: SpirvValidator*): bool {
+    var callee = spirv_here(v, 3);
+    if !spirv_is(v, callee, "OpFunction") || callee == v.entry { return spirv_wrong(v, "This can't be called"); }
+    // Vulkan has no recursion, and Tower writes a function before those that call it.
+    if v.ids.data[convert(usize, callee)].start > v.reader.module.start || callee == v.current { return spirv_wrong(v, "This function has to come before its callers"); }
+    var type = spirv_there(v, callee, 4);
+    if spirv_there(v, type, 2) != spirv_here(v, 1) || spirv_words(v, type) - 3 != v.reader.words - 4 { return spirv_wrong(v, "The function has another type"); }
+    for (var i: usize = 4 .. v.reader.words) {
+        var value = spirv_here(v, i);
+        if spirv_type(v, value) != spirv_there(v, type, i - 1) { return spirv_wrong(v, "The function has another type"); }
+        // Without variable pointers it has to be a whole variable.
+        if spirv_storage(v, spirv_type(v, value)).length != 0 && !spirv_one_of(v.ids.data[convert(usize, value)].row.name, "OpVariable OpFunctionParameter") { return spirv_wrong(v, "A function takes only pointers to variables"); }
+    }
+    return true;
+}
+fn spirv_returns(v: SpirvValidator*): bool {
+    var type = spirv_there(v, v.signature, 2); var value = v.reader.words > 1;
+    return ((value ? spirv_type(v, spirv_here(v, 1)) == type : spirv_is(v, type, "OpTypeVoid")) || spirv_wrong(v, "The function returns another type")) && spirv_leaves(v);
+}
+fn spirv_kills(v: SpirvValidator*): bool { return (span_equal(v.stage, "Fragment") || spirv_wrong(v, "Only a fragment shader can do this")) && spirv_leaves(v); }
+fn spirv_leaves(v: SpirvValidator*): bool {
+    foreach (var &construct in &v.constructs) { if construct.next != 0 && v.block >= construct.next { return spirv_wrong(v, "The last part of a loop has to go back to its start"); } }
+    return true;
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_barriers.cpp BarriersPass adapted
+//   Differs: it knows the one form that Tower writes
+fn spirv_barrier(v: SpirvValidator*): bool {
+    var scope: u32; var memory: u32; var meaning: u32;
+    if !spirv_constant(v, spirv_here(v, 1), &scope) || !spirv_constant(v, spirv_here(v, 2), &memory) || !spirv_constant(v, spirv_here(v, 3), &meaning) { return spirv_wrong(v, "A barrier needs constants"); }
+    return span_equal(v.stage, "GLCompute") && scope == SpirvWorkgroup && memory == SpirvWorkgroup && meaning == SpirvWorkgroupOrder || spirv_wrong(v, "backend/spirv_validator.tower knows no such barrier yet");
+}
+var SpirvWorkgroup: u32 = 2;
+var SpirvWorkgroupOrder: u32 = 0x108;     // acquire and release, for memory of the workgroup
+
+// ---- The shader as a whole ----
+
+fn spirv_capability(v: SpirvValidator*): bool {
+    if span_equal(spirv_named(v, "Capability", spirv_here(v, 1)), "Shader") { v.shader = true; } else { v.queries = true; }
+    return true;
+}
+fn spirv_import(v: SpirvValidator*): bool { return spirv_known(&v.reader.module, spirv_here(v, 1)).functions != 0 || spirv_wrong(v, "backend/spirv_validator.tower knows only the functions of GLSL.std.450"); }
+fn spirv_memory_model(v: SpirvValidator*): bool {
+    if v.memory || !v.shader { return spirv_wrong(v, v.memory ? "A module has one memory model" : "The capability Shader is missing"); }
+    v.memory = true;
+    return true;
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_mode_setting.cpp ValidateEntryPoint, ValidateExecutionMode adapted
+fn spirv_entry(v: SpirvValidator*): bool {
+    var function = spirv_here(v, 2); var type: u32;
+    if !v.memory { return spirv_wrong(v, "The memory model is missing"); }
+    if !spirv_is(v, function, "OpFunction") { return spirv_wrong(v, "The entry has to be a function"); }
+    type = spirv_there(v, function, 4);
+    if !spirv_is(v, spirv_there(v, function, 1), "OpTypeVoid") || spirv_words(v, type) != 3 { return spirv_wrong(v, "The entry has to be a function without parameters and without a result"); }
+    v.stage = spirv_named(v, "ExecutionModel", spirv_here(v, 1));
+    var m = &v.reader.module;
+    for (var i: usize = 3; i < m.operands.length; i++) {
+        var id = spirv_written(m, m.operands.data[i].at);
+        if !spirv_is(v, id, "OpVariable") || !spirv_one_of(spirv_named(v, "StorageClass", spirv_there(v, id, 3)), "Input Output") { return spirv_wrong(v, "The entry may name only inputs and outputs"); }
+        for (var k: usize = 3; k < i; k++) { if spirv_written(m, m.operands.data[k].at) == id { return spirv_wrong(v, "The entry names a variable twice"); } }
+        v.listed++;
+    }
+    return true;
+}
+fn spirv_mode(v: SpirvValidator*): bool {
+    var name = spirv_named(v, "ExecutionMode", spirv_here(v, 2)); var size = span_equal(name, "LocalSize");
+    var already = size ? &v.sized : &v.upper_left;
+    if spirv_here(v, 1) != v.entry || *already || !span_equal(v.stage, size ? "GLCompute" : "Fragment") { return spirv_wrong(v, "This mode does not belong here"); }
+    *already = true;
+    return !size || spirv_here(v, 3) != 0 && spirv_here(v, 4) != 0 && spirv_here(v, 5) != 0 || spirv_wrong(v, "A workgroup can't be empty");
+}
+// Upstream: spirv-tools@2026.5 source/val/validate_decorations.cpp CheckDecorationsOfEntryPoints, CheckDecorationsOfVariables adapted
+// Upstream: spirv-tools@2026.5 source/val/validate_annotation.cpp ValidateDecorationTarget adapted
+fn spirv_decoration(v: SpirvValidator*): bool {
+    var id = spirv_here(v, 1); var row = v.ids.data[convert(usize, id)].row;
+    var of_member = span_equal(v.reader.row.name, "OpMemberDecorate");
+    var name = spirv_named(v, "Decoration", spirv_here(v, of_member ? 3 : 2));
+    if of_member {
+        if !span_equal(row.name, "OpTypeStruct") || convert(usize, spirv_here(v, 2)) + 2 >= spirv_words(v, id) { return spirv_wrong(v, "There is no such member"); }
+        return spirv_one_of(name, "Offset MatrixStride ColMajor NonWritable NonReadable") || spirv_wrong(v, "This decoration is not for a member");
+    }
+    var class = span_equal(row.name, "OpVariable") ? spirv_named(v, "StorageClass", spirv_there(v, id, 3)) : default;
+    var fits = false;
+    if span_equal(name, "Block") { fits = span_equal(row.name, "OpTypeStruct"); }
+    else if span_equal(name, "ArrayStride") { fits = spirv_one_of(row.name, "OpTypeArray OpTypeRuntimeArray"); }
+    else if spirv_one_of(name, "DescriptorSet Binding") { fits = spirv_one_of(class, "StorageBuffer Uniform UniformConstant"); }
+    else if spirv_one_of(name, "Location BuiltIn Flat") { fits = spirv_one_of(class, "Input Output"); }
+    else if spirv_one_of(name, "NonWritable NonReadable") {
+        var pointer = spirv_there(v, id, 1); var image = spirv_is(v, pointer, "OpTypePointer") ? spirv_there(v, pointer, 3) : 0;
+        fits = span_equal(class, "StorageBuffer") || span_equal(class, "UniformConstant") && spirv_is(v, image, "OpTypeImage") && spirv_there(v, image, 7) == 2;
+    }
+    else if span_equal(name, "NoContraction") { fits = spirv_one_of(row.name, "OpFAdd OpFSub OpFMul OpFDiv OpFNegate OpVectorTimesScalar"); }
+    return fits || spirv_wrong(v, "This decoration is not for this");
+}
+// An input or output of the entry: a number between two stages, or something that the device knows.
+//
+// Upstream: spirv-tools@2026.5 source/val/validate_interfaces.cpp ValidateLocations adapted
+// Upstream: spirv-tools@2026.5 source/val/validate_builtins.cpp BuiltInsValidator::ValidateSingleBuiltInAtDefinitionVulkan adapted
+fn spirv_port(v: SpirvValidator*, id: u32, type: u32, class: ByteSpan): bool {
+    var place: u32; var shape = spirv_shape(v, type); var input = span_equal(class, "Input");
+    var known = spirv_decorated(v, id, SpirvWhole, "BuiltIn", &place);
+    var placed = spirv_has(v, id, "Location");
+    if known {
+        var name = spirv_named(v, "BuiltIn", place); var fits = false;
+        foreach (var &row in &v.built_ins) {
+            if span_equal(row.name, name) { fits = span_equal(row.stage, v.stage) && span_equal(row.storage, class) && spirv_fits(v, row.type, type, 0); }
+        }
+        if !fits || placed { return spirv_wrong(v, "This built-in value has another type, or is not for this stage"); }
+    } else {
+        if !spirv_decorated(v, id, SpirvWhole, "Location", &place) || shape.scalar == SpirvScalar.None || shape.scalar == SpirvScalar.Bool || span_equal(v.stage, "GLCompute") { return spirv_wrong(v, "An input or output needs a Location and a number"); }
+        if span_equal(v.stage, "Fragment") && input && shape.scalar != SpirvScalar.Float && !spirv_has(v, id, "Flat") { return spirv_wrong(v, "Whole numbers reach a fragment shader only with Flat"); }
+    }
+    if spirv_has(v, id, "Flat") && (known || span_equal(v.stage, input ? "Vertex" : "Fragment")) { return spirv_wrong(v, "Flat is not for this side"); }
+    foreach (var &other in &v.decorations) {
+        if other.id != id && other.value == place && span_equal(other.name, known ? "BuiltIn" : "Location") && spirv_there(v, other.id, 3) == spirv_here(v, 3) { return spirv_wrong(v, "Another input or output has the same place"); }
+    }
+    return true;
+}
+fn spirv_interface(v: SpirvValidator*): bool {
+    if v.listed != v.variables { return spirv_wrong(v, "The entry has to name all inputs and outputs"); }
+    if span_equal(v.stage, "GLCompute") && !v.sized || span_equal(v.stage, "Fragment") && !v.upper_left { return spirv_wrong(v, "The entry needs its LocalSize or its OriginUpperLeft"); }
+    return true;
+}
+
+// ---- The rules ----
+
+struct SpirvCheck { name: u8*; check: function(bool, SpirvValidator*); }
+fn spirv_checks(v: SpirvValidator*): bool {
+    var checks: SpirvCheck[59] = {
+        {"OpCapability", spirv_capability}, {"OpExtInstImport", spirv_import}, {"OpMemoryModel", spirv_memory_model},
+        {"OpEntryPoint", spirv_entry}, {"OpExecutionMode", spirv_mode}, {"OpDecorate", spirv_decoration}, {"OpMemberDecorate", spirv_decoration},
+        {"OpTypeVoid", spirv_unique}, {"OpTypeBool", spirv_unique}, {"OpTypeSampler", spirv_unique}, {"OpTypeInt", spirv_type_number},
+        {"OpTypeFloat", spirv_type_number}, {"OpTypeVector", spirv_type_vector}, {"OpTypeMatrix", spirv_type_vector},
+        {"OpTypeArray", spirv_type_array}, {"OpTypeRuntimeArray", spirv_type_array}, {"OpTypeStruct", spirv_type_struct},
+        {"OpTypePointer", spirv_type_pointer}, {"OpTypeFunction", spirv_type_function}, {"OpTypeImage", spirv_type_image},
+        {"OpTypeSampledImage", spirv_type_sampled}, {"OpConstantNull", spirv_constant_null}, {"OpConstantComposite", spirv_construct},
+        {"OpVariable", spirv_variable}, {"OpFunction", spirv_function}, {"OpFunctionParameter", spirv_parameter}, {"OpFunctionEnd", spirv_ends},
+        {"OpLabel", spirv_all_parameters}, {"OpPhi", spirv_phi}, {"OpSelectionMerge", spirv_merges}, {"OpLoopMerge", spirv_merges},
+        {"OpBranch", spirv_branches}, {"OpBranchConditional", spirv_branches}, {"OpSwitch", spirv_branches}, {"OpReturn", spirv_returns},
+        {"OpReturnValue", spirv_returns}, {"OpKill", spirv_kills}, {"OpUnreachable", spirv_leaves}, {"OpFunctionCall", spirv_call}, {"OpLoad", spirv_load}, {"OpStore", spirv_store},
+        {"OpAccessChain", spirv_chain}, {"OpArrayLength", spirv_array_length}, {"OpCompositeConstruct", spirv_construct},
+        {"OpCompositeExtract", spirv_extract}, {"OpVectorExtractDynamic", spirv_extract_at}, {"OpCopyObject", spirv_copy},
+        {"OpVectorTimesScalar", spirv_scaled}, {"OpExtInst", spirv_extended}, {"OpControlBarrier", spirv_barrier}, {"OpSampledImage", spirv_sampled},
+        {"OpImage", spirv_image_of}, {"OpImageSampleImplicitLod", spirv_image}, {"OpImageSampleExplicitLod", spirv_image}, {"OpImageFetch", spirv_image},
+        {"OpImageRead", spirv_image}, {"OpImageWrite", spirv_image}, {"OpImageQuerySize", spirv_image_size}, {"OpImageQuerySizeLod", spirv_image_size}
+    };
+    foreach (var &check in &checks) {
+        var place: u32; var name: ByteSpan = check.name;
+        if !v.reader.module.table.places.get(name.data, name.length, &place) || v.reader.module.table.rows.data[convert(usize, place)].rule == 0 { return spirv_wrong(v, "A check has no rule"); }
+        v.rules.data[convert(usize, v.reader.module.table.rows.data[convert(usize, place)].rule)].check = check.check;
+    }
+    return true;
+}
+// Gives a rule to a name of the table, in a group or to an instruction.
+fn spirv_add_rule(v: SpirvValidator*, group: ByteSpan, name: ByteSpan, part: SpirvPart, types: ByteSpan): bool {
+    var table = &v.reader.module.table; var row: SpirvRow* = null; var place: u32;
+    if group.length == 0 { if table.places.get(name.data, name.length, &place) { row = &table.rows.data[convert(usize, place)]; } }
+    else if table.places.get(group.data, group.length, &place) {
+        var names = &table.rows.data[convert(usize, place)];
+        for (var i: u32 = 1; i <= names.value; i++) { if span_equal(names[i].name, name) { row = &names[i]; } }
+    }
+    if row == null { return spirv_wrong(v, "A rule has a name that SPIR-V does not have"); }
+    row.rule = convert(u32, v.rules.length);
+    return vector_push(&v.rules, {part, types, null}) || spirv_wrong(v, "Out of memory");
+}
+fn spirv_rules(v: SpirvValidator*): bool {
+    var rows: vector(SpirvRuleRow) = default; var functions: vector(SpirvRuleRow) = default; var names: vector(SpirvNameRow) = default;
+    defer { vector_dispose(&rows); vector_dispose(&functions); vector_dispose(&names); }
+    if !vector_push(&v.rules, default) || !spirv_rule_rows(&rows) || !spirv_function_rows(&functions) || !spirv_name_rows(&names) || !spirv_built_in_rows(&v.built_ins) { return spirv_wrong(v, "Out of memory"); }
+    foreach (var &row in &rows) { if !spirv_add_rule(v, "", row.name, row.part, row.types) { return false; } }
+    foreach (var &row in &functions) { if !spirv_add_rule(v, "GLSL.std.450", row.name, row.part, row.types) { return false; } }
+    foreach (var &row in &v.built_ins) { if !spirv_add_rule(v, "BuiltIn", row.name, SpirvPart.Capability, "") { return false; } }
+    foreach (var &row in &names) {
+        var words = span_split(row.names, " ");
+        foreach (var &word in &words) { if !spirv_add_rule(v, row.group, *word, SpirvPart.Capability, "") { return false; } }
+    }
+    return spirv_checks(v);
+}
+
+// Looks at a whole module. Returns null, or what is wrong with the instruction at the byte `at`.
+fn spirv_validate(module: ByteBuffer*, at: usize*): u8* {
+    var v: SpirvValidator = default; var m = &v.reader.module;
+    defer {
+        spirv_module_dispose(m); vector_dispose(&v.rules); vector_dispose(&v.built_ins); vector_dispose(&v.ids); vector_dispose(&v.blocks);
+        vector_dispose(&v.constructs); vector_dispose(&v.edges); vector_dispose(&v.decorations); vector_dispose(&v.phis);
+    }
+    if spirv_open(&v.reader, module) && vector_push(&v.blocks, default) && spirv_rules(&v) {
+        while v.ids.length < m.known.length { if !vector_push(&v.ids, default) { return "Out of memory"; } }
+        if spirv_survey(&v) { spirv_inspect(&v); }
+    }
+    *at = m.start;
+    return m.fault;
+}

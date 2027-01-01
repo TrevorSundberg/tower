@@ -3,7 +3,8 @@ import build;
 import steps;
 
 // SPIR-V, the form in which Vulkan takes shaders. backend/spirv_table.tower has its names and
-// numbers, spirv_assembler.tower makes a module from its text, and spirv_reader.tower reads one.
+// numbers, spirv_assembler.tower makes a module from its text, spirv_reader.tower reads one, and
+// spirv_validator.tower looks for faults in one.
 
 fn area_spirv(check: Check*): void {
     // For another version change its name in downloads.tower and in the assembler's comments. Then
@@ -16,6 +17,7 @@ fn area_spirv(check: Check*): void {
 
     native_tests(check, "spirv/assembler", "backend/spirv_assembler_test.tower", 3, "");
     native_tests(check, "spirv/reader", "backend/spirv_reader_test.tower", 2, "");
+    native_tests(check, "spirv/validator", "backend/spirv_validator_test.tower", 9, "");
     tool(check, "spirv/every_name", "tests/spirv_every_name.tower");
     step(check, {name: "spirv/every name", makes: "spirv/every_name.spvasm spirv/every_name.spv", shows: "7afd880fe4f2f52a5c5f48366ad439a77c0a374d4a83d52dd154fe8956d49dff",
         run: "{build}/spirv/every_name{exe} {build}/spirv/every_name.spvasm {build}/spirv/every_name.spv", ..default});
@@ -24,10 +26,14 @@ fn area_spirv(check: Check*): void {
         run: "{build}/spirv/spirv{exe} module {build}/spirv/every_name.spvasm {build}/spirv/every_name_tool.spv 1.6", ..default});
     step(check, {name: "spirv/module of every name is the same", silent: true,
         run: "{check} do same {build}/spirv/every_name.spv {build}/spirv/every_name_tool.spv", ..default});
+    // The rules are only for what Tower writes. A module with more says where a rule is missing.
+    step(check, {name: "spirv/module without rules", status: 1, shows: "every_name.spv: backend/spirv_rules.tower has no row for this instruction: %4 = OpString \"\"",
+        run: "{build}/spirv/spirv{exe} check {build}/spirv/every_name.spv", ..default});
     spirv_referees(check);
 }
 
-// Khronos' programs make the same module from both texts, and Tower makes it from theirs.
+// Khronos' programs make the same module from both texts, and Tower makes it from theirs. What
+// Khronos' validator refuses, ours refuses too.
 fn spirv_referees(check: Check*): void {
     step(check, {name: "compare/spirv/spirv-as", makes: "compare/spirv/every_name.spv",
         run: "{spirv}/bin/spirv-as{exe} --target-env spv1.6 {build}/spirv/every_name.spvasm -o {build}/compare/spirv/every_name.spv", ..default});
@@ -45,4 +51,13 @@ fn spirv_referees(check: Check*): void {
         run: "{build}/spirv/spirv{exe} module {build}/compare/spirv/their_text.spvasm {build}/compare/spirv/their_text.spv 1.6", ..default});
     step(check, {name: "compare/spirv/we make the same module from the text of spirv-dis", silent: true,
         run: "{check} do same {build}/spirv/every_name.spv {build}/compare/spirv/their_text.spv", ..default});
+
+    set(check, "triple", "{own-triple}");
+    unit(check, "compare/spirv/changes", "tests/spirv_changes.tower");
+    program(check, "compare/spirv/changes", check.system == CheckSystem.Windows ? "compare/spirv/changes core/runtime file:{{spirv}/bin/SPIRV-Tools.dll"
+        : check.system == CheckSystem.Linux ? "compare/spirv/changes core/runtime file:{{spirv}/lib/libSPIRV-Tools.so"
+        : "compare/spirv/changes core/runtime file:{{spirv}/lib/libSPIRV-Tools.dylib");
+    // Start it by hand with other numbers behind the 10000 to see other changes.
+    step(check, {name: "compare/spirv/changed shaders", run: "{build}/compare/spirv/changes{exe} 10000 1", shows: "shaders are right for both validators",
+        with: check.system == CheckSystem.Windows ? "PATH={spirv}/bin" : check.system == CheckSystem.Linux ? "LD_LIBRARY_PATH={spirv}/lib" : "DYLD_LIBRARY_PATH={spirv}/lib", ..default});
 }

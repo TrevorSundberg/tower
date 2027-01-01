@@ -1,0 +1,201 @@
+import tower;
+import spirv_examples;
+import .backend.spirv_assembler;
+import .backend.spirv_module;
+import .backend.spirv_reader;
+import .backend.spirv_rules;
+import .backend.spirv_validator;
+import .host.driver_files;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.random;
+import .library.text_builder;
+import .library.unaligned;
+import .library.vector;
+
+// changes ROUNDS SEED [MODULE...]
+//
+// Changes the three examples and these modules at random places, and asks Khronos' validator and
+// ours about each. A change that both take stays there for the next ones, so a shader moves away
+// from where it began. Ours must not take what Khronos' refuses. It may refuse more, because it
+// knows only what Tower writes, and the last lines say how often it did.
+
+struct Diagnostic { line: usize; column: usize; index: usize; error: u8*; is_text: bool; }
+extern fn spvContextCreate(environment: i32): void*;
+extern fn spvContextDestroy(context: void*): void;
+extern fn spvValidateBinary(context: void*, words: u32*, count: usize, diagnostic: Diagnostic**): i32;
+extern fn spvDiagnosticDestroy(diagnostic: Diagnostic*): void;
+extern fn puts(text: u8*): i32;
+var Vulkan11: i32 = 18;                   // SPV_ENV_VULKAN_1_1
+var LongestWay: u32 = 24;                 // changes until a shader starts again from its beginning
+var Tries: u32 = 60;
+
+struct Place { start: usize; words: usize; row: SpirvRow*; operands: usize; count: usize; }
+struct Refusal { fault: ByteSpan; count: u32; example: TextBuilder; }
+enum Change: u32 { Without, Twice, Swapped, Moved, Instruction, Id, IdOfThisKind, Name, Number, Count }
+struct Changes {
+    names: SpirvValidator;                // only its table, which knows what Tower has rules for
+    context: void*;
+    random: Random;
+    module: ByteBuffer;                   // the shader as it is now, and what is in it
+    reader: SpirvReader;
+    places: vector(Place);
+    operands: vector(SpirvOperand);
+    kinds: vector(SpirvRow*);             // the instruction that defines each id
+    changed: ByteBuffer;
+    refusals: vector(Refusal);
+    both: u32; none: u32; refused: u32;
+}
+
+fn failed(message: u8*): i32 { puts(message); return 1; }
+
+// Reads the current shader.
+fn look(c: Changes*): bool {
+    spirv_module_dispose(&c.reader.module);
+    c.reader = default;
+    c.places.length = 0; c.operands.length = 0; c.kinds.length = 0;
+    var r = &c.reader; var m = &r.module;
+    if !spirv_open(r, &c.module) { return false; }
+    while c.kinds.length < m.known.length { if !vector_push(&c.kinds, null) { return false; } }
+    while spirv_read(r) {
+        if !vector_push(&c.places, {m.start, r.words, r.row, c.operands.length, m.operands.length}) { return false; }
+        foreach (var &operand in &m.operands) {
+            if !vector_push(&c.operands, *operand) { return false; }
+            if span_equal(operand.kind, "IdResult") { c.kinds.data[convert(usize, spirv_written(m, operand.at))] = r.row; }
+        }
+    }
+    return m.fault == null;
+}
+fn put(c: Changes*, place: usize): void { bytes_append(&c.changed, c.module.data + c.places.data[place].start, c.places.data[place].words * sizeof(u32)); }
+
+// A number for a word that has another meaning in each kind of change, or the old one if there is none.
+fn other_word(c: Changes*, change: Change, place: Place*, operand: SpirvOperand*, old: u32): u32 {
+    var r = &c.random; var ids = convert(u32, c.kinds.length);
+    if change == Change.Name {
+        var table = &c.names.reader.module.table; var group: u32;
+        if operand.names == null || !table.places.get(operand.names.name.data, operand.names.name.length, &group) { return old; }
+        var name = &table.rows.data[convert(usize, group + 1 + r.below(operand.names.value))];
+        return name.rule == 0 ? old : name.value;
+    }
+    if change == Change.Number {
+        if operand.names != null || !span_starts_with(operand.kind, "Literal") || span_equal(operand.kind, "LiteralString") { return old; }
+        var numbers: u32[10] = {0, 1, 2, 3, 4, 8, 16, 32, 64, 0xFFFFFFFF};
+        return r.chance(0.5) ? numbers[r.below(10)] : old ^ 1 << r.below(6);
+    }
+    if !span_starts_with(operand.kind, "Id") { return old; }
+    var id = r.below(ids - 1) + 1;
+    if change == Change.Id { return id; }
+    var known = &c.reader.module.known;
+    var same_type = known.data[convert(usize, old)].type != 0 && known.data[convert(usize, id)].type == known.data[convert(usize, old)].type;
+    return same_type || c.kinds.data[convert(usize, id)] == c.kinds.data[convert(usize, old)] ? id : old;
+}
+// Makes c.changed. False if this change isn't possible here.
+fn change(c: Changes*): bool {
+    var r = &c.random; var count = c.places.length;
+    var kind = convert(Change, r.below(convert(u32, Change.Count)));
+    var one = convert(usize, r.below(convert(u32, count))); var to = convert(usize, r.below(convert(u32, count)));
+    if kind == Change.Swapped { to = one + 1; }
+    c.changed.length = 0;
+    bytes_append(&c.changed, c.module.data, SpirvHeaderWords * sizeof(u32));
+    var moves = kind == Change.Swapped || kind == Change.Moved;
+    if moves && to >= count { return false; }
+    for (var i: usize = 0 .. count) {
+        if i == one && (moves || kind == Change.Without) { continue; }
+        if moves && i == to && to < one { put(c, one); }
+        put(c, i);
+        if moves && i == to && to > one || i == one && kind == Change.Twice { put(c, one); }
+    }
+    if moves || kind == Change.Without || kind == Change.Twice { return !moves || one != to; }
+    var place = &c.places.data[one]; var start = c.changed.data + place.start;
+    if kind == Change.Instruction {
+        var rows = &c.names.reader.module.table.rows; var first = convert(usize, r.below(convert(u32, rows.length)));
+        for (var i: usize = 0 .. rows.length) {
+            var row = &rows.data[(first + i) % rows.length];
+            if row.rule == 0 || !spirv_is_instruction(row.name) || row.value == place.row.value || !span_equal(row.operands, place.row.operands) { continue; }
+            store_u32(start, load_u32(start) & 0xFFFF0000 | row.value);
+            return true;
+        }
+        return false;
+    }
+    for (var i: u32 = 0; i < Tries && place.count != 0; i++) {
+        var operand = &c.operands.data[place.operands + convert(usize, r.below(convert(u32, place.count)))];
+        var word = start + operand.at * sizeof(u32); var old = load_u32(word);
+        var next = other_word(c, kind, place, operand, old);
+        if next != old { store_u32(word, next); return true; }
+    }
+    return false;
+}
+
+fn refuse(c: Changes*, fault: ByteSpan, at: usize): void {
+    c.refused++;
+    foreach (var &refusal in &c.refusals) { if span_equal(refusal.fault, fault) { refusal.count++; return; } }
+    var refusal: Refusal = {fault: fault, count: 1, ..default};
+    spirv_text_at(&c.changed, at, &refusal.example);
+    vector_push(&c.refusals, refusal);
+}
+// Asks both about c.changed. False if ours takes what Khronos' refuses.
+fn ask(c: Changes*, takes: bool*): bool {
+    var theirs: Diagnostic* = null; var at: usize;
+    var right = spvValidateBinary(c.context, bits(u32*, c.changed.data), c.changed.length / sizeof(u32), &theirs) == 0;
+    defer { if theirs != null { spvDiagnosticDestroy(theirs); } }
+    var fault = spirv_validate(&c.changed, &at);
+    *takes = right && fault == null;
+    if *takes { c.both++; }
+    else if right { refuse(c, fault, at); }
+    else if fault != null { c.none++; }
+    else {
+        puts("Khronos' validator refuses this shader and ours takes it:");
+        puts(theirs == null || theirs.error == null ? "It does not say why" : theirs.error);
+        var text: TextBuilder = default;
+        spirv_disassemble(&c.changed, &text, &at);
+        puts(text.c_text());
+        return false;
+    }
+    return true;
+}
+fn changes_of(c: Changes*, start: ByteBuffer*, rounds: u64): bool {
+    var takes: bool; var way: u32 = 0;
+    c.changed.length = 0; bytes_append(&c.changed, start.data, start.length);
+    if !ask(c, &takes) { return false; }
+    if !takes { puts("This shader has a fault from the beginning"); return false; }
+    c.module.length = 0; bytes_append(&c.module, start.data, start.length);
+    if !look(c) { return false; }
+    for (var round: u64 = 0; round < rounds; round++) {
+        if !change(c) { continue; }
+        if !ask(c, &takes) { return false; }
+        if !takes && way < LongestWay { continue; }
+        var from = takes && way < LongestWay ? &c.changed : start;
+        way = from == start ? 0 : way + 1;
+        c.module.length = 0; bytes_append(&c.module, from.data, from.length);
+        if !look(c) { return false; }
+    }
+    return true;
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var c: Changes = default; var rounds: u64; var seed: u64; var message: TextBuilder = default;
+    if argc < 3 || !spirv_digits(argv[1], &rounds) || !spirv_digits(argv[2], &seed) { return failed("Usage: changes ROUNDS SEED [MODULE...]"); }
+    c.context = spvContextCreate(Vulkan11);
+    defer spvContextDestroy(c.context);
+    if c.context == null || !spirv_table_read(&c.names.reader.module.table) || !spirv_rules(&c.names) { return failed("Out of memory"); }
+    c.random.seed(seed, 1);
+    var examples: function(TextBuilder*, TextBuilder*)[3] = {spirv_compute_example, spirv_vertex_example, spirv_fragment_example};
+    foreach (var example in &examples) {
+        var text: TextBuilder = default; var module: ByteBuffer = default; var word: ByteSpan; var line: usize;
+        var fault = spirv_assemble(example(&text).span(), &module, &word, &line);
+        if fault != null { return failed(fault); }
+        if !changes_of(&c, &module, rounds) { return 1; }
+    }
+    for (var i: i32 = 3; i < argc; i++) {
+        var module: ByteBuffer = default;
+        if !driver_read_file(argv[i], &module) || !changes_of(&c, &module, rounds) { return failed(argv[i]); }
+    }
+    puts(message.format("{} shaders are right for both validators, {} wrong for both, and {} only wrong for ours:")
+        .value(c.both).value(c.none).value(c.refused).c_text());
+    foreach (var &refusal in &c.refusals) {
+        message.clear();
+        puts(message.value(refusal.count).text(" ").text(refusal.fault).text(", first at ").text(refusal.example.span()).c_text());
+    }
+    return 0;
+}

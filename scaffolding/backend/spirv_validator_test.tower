@@ -1,0 +1,254 @@
+import tower;
+import spirv_assembler;
+import spirv_module;
+import spirv_rules;
+import spirv_validator;
+import .compiler.operation_types;
+import .library.byte_span;
+import .library.bytes;
+import .library.bytes_types;
+import .library.testing;
+import .library.text_builder;
+import .library.text_map;
+import .library.vector;
+import .tests.spirv_examples;
+
+// Every fault that the validator knows, made once in a shader without faults. The rows
+// compare/spirv/ of the check make thousands of others and ask Khronos' validator too.
+
+struct Fault { text: u8*; instead: u8*; says: u8*; }
+// An example with `text` replaced says so, or null if nothing is wrong with it.
+fn said(example: function(TextBuilder*, TextBuilder*), text: u8*, instead: u8*): u8* {
+    var shader: TextBuilder = default; var changed: TextBuilder = default; var module: ByteBuffer = default;
+    defer { shader.dispose(); changed.dispose(); bytes_dispose(&module); }
+    var all = example(&shader).span(); var at: usize; var word: ByteSpan; var line: usize;
+    if !span_find(all, text, 0, &at) { trap("The example does not have this text", 0); }
+    changed.text(span_slice(all, 0, at)).text(instead).text(span_slice(all, at + text_length(text), all.length));
+    return spirv_assemble(changed.span(), &module, &word, &line) ?? spirv_validate(&module, &at);
+}
+fn finds(example: function(TextBuilder*, TextBuilder*), fault: Fault): void {
+    var says = said(example, fault.text, fault.instead) ?? "nothing";
+    if span_equal(says, fault.says) { return; }
+    var message: TextBuilder = default;
+    trap(message.format("{} instead of {}: {}, not {}").text(fault.instead).text(fault.text).text(says).text(fault.says).c_text(), 0);
+}
+
+test() {
+    assert(said(spirv_compute_example, "", "") == null && said(spirv_vertex_example, "", "") == null && said(spirv_fragment_example, "", "") == null);
+    // What Khronos' validator takes as well.
+    assert(said(spirv_compute_example, "OpCapability Shader", "OpCapability Shader OpCapability Shader") == null, "a capability twice");
+    assert(said(spirv_compute_example, "%a_shared %shared %rest", "%a_shared %shared %order") == null, "an index beyond the end");
+}
+
+// The first column has the names of Tower's instructions, so nobody has to translate them.
+fn known(operation: u8*): void {
+    if operation == null { return; }
+    for (var i: u32 = 0; i < OpCodeCount; i++) { if span_equal(operation_facts(convert(OpCode, i)).name, operation) { return; } }
+    trap(operation, 0);
+}
+// Whoever adds a rule uses it in an example. Then the changes of compare/spirv/ reach it.
+fn used(words: TextMap*, name: ByteSpan): void {
+    var place: u32; var message: TextBuilder = default;
+    if !words.get(name.data, name.length, &place) { trap(message.format("No example uses {}").text(name).c_text(), 0); }
+}
+test() {
+    var text: TextBuilder = default; var words: TextMap = default; var at: usize = 0; var word: ByteSpan;
+    spirv_compute_example(&text); spirv_vertex_example(&text); spirv_fragment_example(&text);
+    loop { word = spirv_word(text.span(), &at); if word.length == 0 { break; } words.put(word.data, word.length, 0); }
+    var rules: vector(SpirvRuleRow) = default; var names: vector(SpirvNameRow) = default; var built_ins: vector(SpirvBuiltInRow) = default;
+    assert(spirv_rule_rows(&rules) && spirv_function_rows(&rules) && spirv_name_rows(&names) && spirv_built_in_rows(&built_ins));
+    foreach (var &row in &rules) { used(&words, row.name); known(row.operation); }
+    foreach (var &row in &built_ins) { used(&words, row.name); }
+    foreach (var &row in &names) { var list = span_split(row.names, " "); foreach (var &name in &list) { used(&words, *name); } }
+    text.dispose(); words.dispose(); vector_dispose(&rules); vector_dispose(&names); vector_dispose(&built_ins);
+}
+
+// The order, names and ids
+test() {
+    var faults: Fault[19] = {
+        {"OpMemoryModel Logical GLSL450", "OpMemoryModel Logical GLSL450 OpCapability ImageQuery", "This instruction may not stand here"},
+        {"%sum = OpFAdd", "%sum = OpFRem", "backend/spirv_rules.tower has no row for this instruction"},
+        {"OpCapability ImageQuery", "OpCapability Geometry", "backend/spirv_rules.tower has no row for a name in this instruction"},
+        {"%bool2 = OpTypeVector", "%bool = OpTypeVector", "This id has two definitions"},
+        {"%none = OpConstantNull %float4", "%none = OpConstantNull %void", "This type has no zero"},
+        {"OpDecorate %sum NoContraction", "OpDecorate %sum NoContraction OpDecorate %sum NoContraction", "This has the same decoration twice"},
+        {"OpDecorate %sum NoContraction", "OpDecorate %nothing NoContraction", "An operand is defined nowhere"},
+        {"%sum = OpFAdd %float4", "%sum = OpFAdd %none", "The type of the result is none"},
+        {"%difference = OpFSub", "%difference = OpISub", "The result can't have this type"},
+        {"OpStore %number %chosen", "OpStore %number %nothing", "An operand is defined nowhere"},
+        {"OpLoopMerge %after %next", "OpLoopMerge %scale_end %next", "This is no label in this function"},
+        {"%last = OpISub %uint %length", "%last = OpISub %uint %index", "An operand is defined later"},
+        {"OpStore %to %all", "OpStore %to %next_turn", "An operand has no value on some way to this place"},
+        {"OpStore %number %chosen", "OpStore %number %scaled", "An operand has no value on some way to this place"},
+        {"%a_word = OpTypePointer StorageBuffer %uint", "%a_word = OpTypePointer StorageBuffer %0u", "An operand is no type"},
+        {"%difference = OpFSub %float4 %sum %none", "%difference = OpFSub %float4 %sum %float4", "An operand has no value"},
+        {"%divided = OpUDiv %uint %word %4u", "%divided = OpUDiv %uint %word %1i", "An operand has the wrong type"},
+        {"%chosen = OpSelect %float %l_not %as_float %1f", "%chosen = OpSelect %float %l_not %as_float %scale", "An operand has no value"},
+        {"%index = OpExtInst %uint %math UMin", "%index = OpExtInst %uint %math SMin", "The result can't have this type"}
+    };
+    foreach (var &fault in &faults) { finds(spirv_compute_example, *fault); }
+    finds(spirv_vertex_example, {"OpFunctionEnd", "", "The module ends inside of a function"});
+}
+
+// Blocks and the ways through them
+test() {
+    var faults: Fault[17] = {
+        {"%step  OpBranch %head", "%step  OpReturn", "The last part of a loop has to go back to its start"},
+        {"%step  OpBranch %head", "%step  OpBranch %head  %other = OpLabel  OpBranch %head", "The loop that ends here needs one branch back to its start"},
+        {"%step  OpBranch %head", "%step  OpUnreachable", "The last part of a loop has to go back to its start"},
+        {"%step  OpBranch %head", "%step  OpBranch %after", "This branch leaves its loop or selection at a wrong place"},
+        {"OpLoopMerge %after %next", "OpLoopMerge %next %after", "The ways meet at a place that can't be right"},
+        {"%called  OpBranch %head", "%called  OpBranch %test", "Another way leads into these blocks"},
+        {"%first = OpLabel  OpBranch %cases_end", "%first = OpLabel  OpBranch %head", "Only the last part of a loop can go back, and only to its start"},
+        {"%leave = OpLabel  OpBranch %after", "%leave = OpLabel  OpBranch %cases_end", "This branch leaves its loop or selection at a wrong place"},
+        {"%first = OpLabel  OpBranch %cases_end", "%first = OpLabel  OpBranch %usual", "This branch goes into another case"},
+        {"OpBranchConditional %goes_on %body %leave", "OpBranch %leave", "A selection needs a branch with a choice, and says where its ways meet"},
+        {"OpSelectionMerge %cases_end None", "", "A selection needs a branch with a choice, and says where its ways meet"},
+        {"OpSelectionMerge %body None", "", "A branch with a choice has to say where its ways meet"},
+        {"%step = OpPhi %float %0f %first %1f %usual", "%step = OpPhi %float %0f %first %next_total %usual", "A value is not there on the way that brings it"},
+        {"%step = OpPhi %float %0f %first %1f %usual", "%step = OpPhi %float %0f %first %1u %usual", "A value is not there on the way that brings it"},
+        {"%step = OpPhi %float %0f %first %1f %usual", "%step = OpPhi %float %0f %first", "A way to this block brings no value"},
+        {"%turn = OpPhi %uint %0u %entry %next_turn %next", "%turn = OpPhi %uint %0u %red %next_turn %next", "A way to this block brings no value"},
+        {"%step = OpPhi %float %0f %first %1f %usual", "%step = OpPhi %float %0f %first %1f %usual %1f %leave", "There is no such way to this block"}
+    };
+    foreach (var &fault in &faults) { finds(spirv_compute_example, *fault); }
+}
+
+// Types
+test() {
+    var faults: Fault[14] = {
+        {"%int = OpTypeInt 32 1", "%int = OpTypeInt 32 0", "This type is there already"},
+        {"%float = OpTypeFloat 32", "%float = OpTypeFloat 64", "backend/spirv_validator.tower knows no such numbers yet"},
+        {"%float4x4 = OpTypeMatrix %float4 4", "%float4x4 = OpTypeMatrix %float 4", "There is no vector of this"},
+        {"%float4 = OpTypeVector %float 4", "%float4 = OpTypeVector %float 5", "There is no vector of this"},
+        {"%quads = OpTypeArray %float4 %4u", "%quads = OpTypeArray %void %4u", "There is no array of this"},
+        {"%quads = OpTypeArray %float4 %4u", "%quads = OpTypeArray %float4 %0u", "An array can't have this length"},
+        {"%quads = OpTypeArray %float4 %4u", "%quads = OpTypeArray %word_block %4u", "backend/spirv_validator.tower knows no arrays of buffers yet"},
+        {"%pair = OpTypeStruct %uint %float", "%pair = OpTypeStruct %uint %sampled", "A structure can't have such a member"},
+        {"%word_block = OpTypeStruct %float4 %words", "%word_block = OpTypeStruct %words %float4", "An array without a length has to be the last member of a buffer"},
+        {"%scale_type = OpTypeFunction %float %float", "%scale_type = OpTypeFunction %float %void", "A parameter can't have this type"},
+        {"%scale_type = OpTypeFunction %float %float", "%scale_type = OpTypeFunction %main_type %float", "A function can't return this"},
+        {"%a_word = OpTypePointer StorageBuffer %uint", "%a_word = OpTypePointer StorageBuffer %main_type", "There is no pointer to this"},
+        {"%sampled = OpTypeImage %float 2D 0", "%sampled = OpTypeImage %float 2D 1", "backend/spirv_validator.tower knows no such images yet"},
+        {"%both = OpTypeSampledImage %sampled", "%both = OpTypeSampledImage %stored8", "This image has no sampler"}
+    };
+    foreach (var &fault in &faults) { finds(spirv_compute_example, *fault); }
+}
+
+// Memory
+test() {
+    var faults: Fault[25] = {
+        {"%push = OpVariable %push_pointer PushConstant", "%push = OpVariable %push_pointer Private", "This variable has the wrong storage class"},
+        {"%number = OpVariable %local_float Function", "%number = OpVariable %a_table Private", "This variable has the wrong storage class"},
+        {"%table_pointer = OpTypePointer Private %shared_words", "%table_pointer = OpTypePointer Private %a_shared", "A variable can't hold this"},
+        {"%shared_pointer = OpTypePointer Workgroup %shared_words", "%shared_pointer = OpTypePointer Workgroup %words", "A variable can't hold this"},
+        {"OpDecorate %push_block Block", "", "A buffer needs a structure with Block"},
+        {"%push_block = OpTypeStruct %uint", "%push_block = OpTypeStruct %bool", "A buffer can't hold a bool"},
+        {"%push = OpVariable %push_pointer PushConstant", "%push = OpVariable %push_pointer PushConstant %second_push = OpVariable %push_pointer PushConstant", "A shader has only one block of push constants"},
+        {"%sampled_pointer = OpTypePointer UniformConstant %sampled", "%sampled_pointer = OpTypePointer UniformConstant %float", "This variable has to be an image or a sampler"},
+        {"OpDecorate %camera Binding 0", "", "A buffer or an image needs a DescriptorSet and a Binding"},
+        {"%table = OpVariable %table_pointer Private %table_value", "%table = OpVariable %table_pointer Private %0u", "This variable can't start with this"},
+        {"OpMemberDecorate %view 1 Offset 64", "", "A member of a buffer needs its Offset"},
+        {"OpMemberDecorate %view 1 Offset 64", "OpMemberDecorate %view 1 Offset 68", "A member of a buffer has a wrong Offset"},
+        {"OpMemberDecorate %view 1 Offset 64", "OpMemberDecorate %view 1 Offset 48", "A member of a buffer has a wrong Offset"},
+        {"OpMemberDecorate %view 0 ColMajor", "", "A matrix in a buffer needs ColMajor and a MatrixStride of 16"},
+        {"OpDecorate %quads ArrayStride 16", "OpDecorate %quads ArrayStride 8", "An array in a buffer has a wrong ArrayStride"},
+        {"%pushed = OpLoad %uint %pushed_at", "%pushed = OpLoad %float %pushed_at", "The pointer leads to another type"},
+        {"OpStore %number %chosen", "OpStore %number %word", "The pointer leads to another type"},
+        {"%pushed_at = OpAccessChain %a_push %push %0u", "%pushed_at = OpAccessChain %a_push %push %1u", "The pointer leads to another type"},
+        {"%word = OpLoad %uint %from", "%word = OpLoad %word_block %read", "An array without a length can't be loaded"},
+        {"OpStore %to %all", "OpStore %pushed_at %all", "This memory can only be read"},
+        {"%from = OpAccessChain %a_word", "%from = OpAccessChain %a_push", "The pointers have different storage classes"},
+        {"%pushed_at = OpAccessChain %a_push %push %0u", "%pushed_at = OpAccessChain %a_push %push %2u", "There is no such part"},
+        {"%pushed_at = OpAccessChain %a_push %push %0u", "%pushed_at = OpAccessChain %a_push %push %lane_value", "There is no such part"},
+        {"%length = OpArrayLength %uint %read 1", "%length = OpArrayLength %uint %at 1", "This is no pointer"},
+        {"%length = OpArrayLength %uint %read 1", "%length = OpArrayLength %uint %read 0", "Only the last array of a buffer has a length"}
+    };
+    foreach (var &fault in &faults) { finds(spirv_compute_example, *fault); }
+}
+
+// Values and functions
+test() {
+    var faults: Fault[21] = {
+        {"%place3 = OpCompositeConstruct %float3 %place2 %0f", "%place3 = OpCompositeConstruct %float3 %place2 %0u", "A part has the wrong type"},
+        {"%pair_value = OpCompositeConstruct %pair %word %called", "%pair_value = OpCompositeConstruct %pair %called %word", "A part has the wrong type"},
+        {"%place3 = OpCompositeConstruct %float3 %place2 %0f", "%place3 = OpCompositeConstruct %float3 %place2 %place2", "The vector gets another number of lanes"},
+        {"%corner = OpConstantComposite %float2 %0f %1f", "%corner = OpConstantComposite %float2 %0f", "A part is missing"},
+        {"%x = OpCompositeExtract %uint %at 0", "%x = OpCompositeExtract %uint %at 3", "There is no such part"},
+        {"%x = OpCompositeExtract %uint %at 0", "%x = OpCompositeExtract %int %at 0", "The part has another type"},
+        {"%any = OpVectorExtractDynamic %uint", "%any = OpVectorExtractDynamic %int", "The part has another type"},
+        {"%signed = OpBitcast %int %word", "%signed = OpBitcast %int2 %word", "An operand has the wrong type"},
+        {"%twice = OpVectorTimesScalar %float4 %difference", "%twice = OpVectorTimesScalar %float %1f", "The result has to be a vector"},
+        {"%same_pair = OpCopyObject %pair %pair_value", "%same_pair = OpCopyObject %local_float %number", "This can't be copied"},
+        {"%scale = OpFunction %float None %scale_type", "%scale = OpFunction %float None %main_type", "The function has another type"},
+        {"%scaled = OpFunctionParameter %float", "%scaled = OpFunctionParameter %uint", "The function has another type"},
+        {"%place = OpFunctionParameter %local_float", "", "The function has too few parameters"},
+        {"%called = OpFunctionCall %float %scale %chosen %number", "%called = OpFunctionCall %float %scale %chosen", "The function has another type"},
+        {"%called = OpFunctionCall %float %scale %chosen %number", "%called = OpFunctionCall %float %scale %number %number", "The function has another type"},
+        {"%called = OpFunctionCall %float %scale %chosen %number", "%called = OpFunctionCall %void %main", "This can't be called"},
+        {"%factor = OpLoad %float %place", "%factor = OpFunctionCall %float %scale %scaled %place", "This function has to come before its callers"},
+        {"%called = OpFunctionCall %float %scale %chosen %number", "%part = OpAccessChain %local_float %numbers %rest %called = OpFunctionCall %float %scale %chosen %part", "A function takes only pointers to variables"},
+        {"OpReturnValue %1f", "OpReturnValue %1u", "The function returns another type"},
+        {"OpControlBarrier %2u %2u %order", "OpControlBarrier %2u %2u %rest", "A barrier needs constants"},
+        {"OpControlBarrier %2u %2u %order", "OpControlBarrier %1u %2u %order", "backend/spirv_validator.tower knows no such barrier yet"}
+    };
+    foreach (var &fault in &faults) { finds(spirv_compute_example, *fault); }
+    finds(spirv_vertex_example, {"OpReturn", "OpKill", "Only a fragment shader can do this"});
+}
+
+// Images
+test() {
+    var faults: Fault[14] = {
+        {"%sampled_value = OpSampledImage %both %texture_value", "%sampled_value = OpSampledImage %both_volume %texture_value", "These are not the image and the sampler of the result"},
+        {"%color = OpImageSampleExplicitLod %float4 %sampled_value", "%color = OpImageSampleExplicitLod %float4 %texture_value", "This needs an image with a sampler"},
+        {"%image32_texel = OpImageRead %float4 %image32_value", "%image32_texel = OpImageRead %float4 %layers_value", "This is no image for this instruction"},
+        {"%texture_size = OpImageQuerySizeLod %int2 %texture_again", "%texture_size = OpImageQuerySizeLod %int2 %sampled_value", "This is no image for this instruction"},
+        {"%color = OpImageSampleExplicitLod %float4", "%color = OpImageSampleExplicitLod %float3", "A point of this image has another type"},
+        {"%layer_texel = OpImageFetch %float4 %layers_value %texel_at", "%layer_texel = OpImageFetch %float4 %layers_value %signed", "This is no place in the image"},
+        {"%texel_at Lod %0i", "%texel_at", "This instruction takes no Lod, or needs one"},
+        {"OpImageSampleExplicitLod %float4 %sampled_value %place2 Lod %0f", "OpImageSampleImplicitLod %float4 %sampled_value %place2", "Only a fragment shader knows how fast the place changes"},
+        {"%sampled_value %place2 Lod %0f", "%sampled_value %place2 Lod %0i", "The Lod has the wrong type"},
+        {"OpCapability ImageQuery", "", "This needs the capability ImageQuery"},
+        {"%texture_size = OpImageQuerySizeLod %int2", "%texture_size = OpImageQuerySizeLod %int3", "The image has another number of sides"},
+        {"%image16_size = OpImageQuerySize %uint3", "%image16_size = OpImageQuerySize %float3", "The result can't have this type"},
+        {"%texture_again = OpImage %sampled ", "%texture_again = OpImage %sampled_volume ", "The image has another type"},
+        {"OpImageWrite %image8_value %corner_at %layer_texel", "OpImageWrite %image8_value %corner_at %corner_at", "A point of this image has another type"}
+    };
+    foreach (var &fault in &faults) { finds(spirv_compute_example, *fault); }
+    finds(spirv_fragment_example, {"OpStore %result %product", "OpBranch %more  %more = OpLabel  %again = OpImageSampleImplicitLod %float4 %both_value %at", "The image and its sampler have to come together in this block"});
+}
+
+// The shader as a whole
+test() {
+    var compute: Fault[16] = {
+        {"OpMemoryModel Logical GLSL450", "OpMemoryModel Logical GLSL450 OpMemoryModel Logical GLSL450", "A module has one memory model"},
+        {"OpMemoryModel Logical GLSL450", "", "The memory model is missing"},
+        {"OpExecutionMode %main LocalSize 8 8 1", "OpEntryPoint GLCompute %main \"other\" OpExecutionMode %main LocalSize 8 8 1", "backend/spirv_validator.tower knows only modules with one entry"},
+        {"OpEntryPoint GLCompute %main", "OpEntryPoint GLCompute %entry", "The entry has to be a function"},
+        {"OpEntryPoint GLCompute %main", "OpEntryPoint GLCompute %scale", "The entry has to be a function without parameters and without a result"},
+        {"%group %groups  OpExecutionMode", "%group %table  OpExecutionMode", "The entry may name only inputs and outputs"},
+        {"%group %groups  OpExecutionMode", "%group %group  OpExecutionMode", "The entry names a variable twice"},
+        {"%group %groups  OpExecutionMode", "%group  OpExecutionMode", "The entry has to name all inputs and outputs"},
+        {"OpExecutionMode %main LocalSize 8 8 1", "OpExecutionMode %main OriginUpperLeft", "This mode does not belong here"},
+        {"OpExecutionMode %main LocalSize 8 8 1", "OpExecutionMode %main LocalSize 8 0 1", "A workgroup can't be empty"},
+        {"OpExecutionMode %main LocalSize 8 8 1", "", "The entry needs its LocalSize or its OriginUpperLeft"},
+        {"OpMemberDecorate %view 2 Offset 80", "OpMemberDecorate %view 3 Offset 80", "There is no such member"},
+        {"OpMemberDecorate %view 0 ColMajor", "OpMemberDecorate %view 0 Flat", "This decoration is not for a member"},
+        {"OpDecorate %sum NoContraction", "OpDecorate %at NoContraction", "This decoration is not for this"},
+        {"OpDecorate %image8 NonReadable", "OpDecorate %texture NonReadable", "This decoration is not for this"},
+        {"OpDecorate %lane BuiltIn LocalInvocationIndex", "OpDecorate %lane BuiltIn FragCoord", "This built-in value has another type, or is not for this stage"}
+    };
+    foreach (var &fault in &compute) { finds(spirv_compute_example, *fault); }
+    var vertex: Fault[7] = {
+        {"OpCapability Shader", "", "The capability Shader is missing"},
+        {"OpEntryPoint Vertex %main \"main\" %vertex %instance %corner %tint %position %color %kind", "", "The module has no entry"},
+        {"OpDecorate %color Location 0", "", "An input or output needs a Location and a number"},
+        {"OpDecorate %tint Location 1", "OpDecorate %tint Location 0", "Another input or output has the same place"},
+        {"OpDecorate %instance BuiltIn InstanceIndex", "OpDecorate %instance BuiltIn VertexIndex", "Another input or output has the same place"},
+        {"OpDecorate %kind Flat", "OpDecorate %tint Flat", "Flat is not for this side"},
+        {"OpDecorate %position BuiltIn Position", "OpDecorate %position BuiltIn FragCoord", "This built-in value has another type, or is not for this stage"}
+    };
+    foreach (var &fault in &vertex) { finds(spirv_vertex_example, *fault); }
+    finds(spirv_fragment_example, {"OpDecorate %kind Flat", "", "Whole numbers reach a fragment shader only with Flat"});
+    finds(spirv_fragment_example, {"OpCapability Shader", "OpCapability Shader %other = OpExtInstImport \"OpenCL.std\"", "backend/spirv_validator.tower knows only the functions of GLSL.std.450"});
+}

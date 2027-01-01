@@ -24,7 +24,7 @@ var SpirvHeaderWords: usize = 5;
 
 // A line of the table. The first one of a group has its name, the number of its members, and its
 // kind instead of operands.
-struct SpirvRow { name: ByteSpan; value: u32; operands: ByteSpan; }
+struct SpirvRow { name: ByteSpan; value: u32; operands: ByteSpan; rule: u32; }
 struct SpirvTable {
     rows: vector(SpirvRow);
     places: TextMap;       // the rows of instructions and groups

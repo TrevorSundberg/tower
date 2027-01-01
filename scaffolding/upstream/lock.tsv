@@ -201,6 +201,78 @@ spirv-tools	source/util/hex_float.h	operator>>	2026.5	52282259919d8b4e
 spirv-tools	source/util/parse_number.cpp	(c)	2026.5	2016 Google Inc
 spirv-tools	source/util/parse_number.cpp	ParseAndEncodeFloatingPointNumber	2026.5	a5cb1f2fa760e2b0
 spirv-tools	source/util/parse_number.cpp	ParseAndEncodeIntegerNumber	2026.5	139b8b4e06b862f5
+spirv-tools	source/val/validate_adjacency.cpp	(c)	2026.5	2018 LunarG Inc
+spirv-tools	source/val/validate_adjacency.cpp	ValidateAdjacency	2026.5	f5804c800baca8ad
+spirv-tools	source/val/validate_annotation.cpp	(c)	2026.5	2018 Google LLC
+spirv-tools	source/val/validate_annotation.cpp	(c)	2026.5	2024 Advanced Micro Devices, Inc
+spirv-tools	source/val/validate_annotation.cpp	ValidateDecorationTarget	2026.5	3eba09373fa4077e
+spirv-tools	source/val/validate_barriers.cpp	(c)	2026.5	2018 Google LLC
+spirv-tools	source/val/validate_barriers.cpp	BarriersPass	2026.5	0c657525ec4e7304
+spirv-tools	source/val/validate_builtins.cpp	(c)	2026.5	2018 Google LLC
+spirv-tools	source/val/validate_builtins.cpp	(c)	2026.5	2020 Advanced Micro Devices, Inc
+spirv-tools	source/val/validate_builtins.cpp	(c)	2026.5	2026 Qualcomm Technologies, Inc
+spirv-tools	source/val/validate_builtins.cpp	BuiltInsValidator::ValidateSingleBuiltInAtDefinitionVulkan	2026.5	117283877c16a481
+spirv-tools	source/val/validate_cfg.cpp	(c)	2026.5	2015-2016 The Khronos Group Inc
+spirv-tools	source/val/validate_cfg.cpp	StructuredControlFlowChecks	2026.5	d102e3b90ef7ff2d
+spirv-tools	source/val/validate_cfg.cpp	ValidatePhi	2026.5	468cd36f4936a91b
+spirv-tools	source/val/validate_composites.cpp	(c)	2026.5	2017 Google Inc
+spirv-tools	source/val/validate_composites.cpp	(c)	2026.5	2024 Advanced Micro Devices, Inc
+spirv-tools	source/val/validate_composites.cpp	ValidateCompositeConstruct	2026.5	3d6d477f7b3126c5
+spirv-tools	source/val/validate_composites.cpp	ValidateCompositeExtract	2026.5	2edf5d6a8a349a60
+spirv-tools	source/val/validate_decorations.cpp	(c)	2026.5	2017 Google Inc
+spirv-tools	source/val/validate_decorations.cpp	CheckDecorationsCompatibility	2026.5	eb080737e0535356
+spirv-tools	source/val/validate_decorations.cpp	CheckDecorationsOfEntryPoints	2026.5	048b30e9c7a47f7d
+spirv-tools	source/val/validate_decorations.cpp	CheckDecorationsOfVariables	2026.5	42798e8d3cbcbbf5
+spirv-tools	source/val/validate_explicit_layout.cpp	(c)	2026.5	2026 Google Inc
+spirv-tools	source/val/validate_explicit_layout.cpp	ValidateExplicitLayout	2026.5	c67ddd5af63234e7
+spirv-tools	source/val/validate_extensions.cpp	(c)	2026.5	2018 Google Inc
+spirv-tools	source/val/validate_extensions.cpp	ValidateExtInst	2026.5	6265507d2f8f94dc
+spirv-tools	source/val/validate_function.cpp	(c)	2026.5	2018 Google LLC
+spirv-tools	source/val/validate_function.cpp	ValidateFunction	2026.5	aebecf186763f5dc
+spirv-tools	source/val/validate_function.cpp	ValidateFunctionCall	2026.5	2ee7a1d08132e078
+spirv-tools	source/val/validate_function.cpp	ValidateFunctionParameter	2026.5	26395a53f6195ef3
+spirv-tools	source/val/validate_id.cpp	(c)	2026.5	2015-2016 The Khronos Group Inc
+spirv-tools	source/val/validate_id.cpp	CheckIdDefinitionDominateUse	2026.5	bb6deaf766caec2a
+spirv-tools	source/val/validate_id.cpp	IdPass	2026.5	46a675d3771cade0
+spirv-tools	source/val/validate_image.cpp	(c)	2026.5	2017 Google Inc
+spirv-tools	source/val/validate_image.cpp	(c)	2026.5	2020 Advanced Micro Devices, Inc
+spirv-tools	source/val/validate_image.cpp	ValidateImageCoordinate	2026.5	ce77196c9556dcff
+spirv-tools	source/val/validate_image.cpp	ValidateImageFetch	2026.5	4001dc74f2807f80
+spirv-tools	source/val/validate_image.cpp	ValidateImageLod	2026.5	2f1fc784066a5c60
+spirv-tools	source/val/validate_image.cpp	ValidateImageQuerySize	2026.5	715b88861aa4245d
+spirv-tools	source/val/validate_image.cpp	ValidateImageQuerySizeLod	2026.5	8e9cd426ef3c0f2c
+spirv-tools	source/val/validate_image.cpp	ValidateImageRead	2026.5	c788596af857a3f7
+spirv-tools	source/val/validate_image.cpp	ValidateImageWrite	2026.5	abb0e2fc23e8e8aa
+spirv-tools	source/val/validate_image.cpp	ValidateSampledImage	2026.5	fae2a095f4e1610c
+spirv-tools	source/val/validate_image.cpp	ValidateTypeImage	2026.5	91af903c4123812d
+spirv-tools	source/val/validate_interfaces.cpp	(c)	2026.5	2018 Google LLC
+spirv-tools	source/val/validate_interfaces.cpp	(c)	2026.5	2026 Qualcomm Technologies, Inc
+spirv-tools	source/val/validate_interfaces.cpp	ValidateLocations	2026.5	89fe96d054504255
+spirv-tools	source/val/validate_layout.cpp	(c)	2026.5	2015-2016 The Khronos Group Inc
+spirv-tools	source/val/validate_layout.cpp	FunctionScopedInstructions	2026.5	c3920ab647faecd0
+spirv-tools	source/val/validate_layout.cpp	ModuleScopedInstructions	2026.5	f97ee3899f65a500
+spirv-tools	source/val/validate_memory.cpp	(c)	2026.5	2018 Google LLC
+spirv-tools	source/val/validate_memory.cpp	(c)	2026.5	2020-2024 Advanced Micro Devices, Inc
+spirv-tools	source/val/validate_memory.cpp	(c)	2026.5	2026 Qualcomm Technologies, Inc
+spirv-tools	source/val/validate_memory.cpp	ValidateAccessChain	2026.5	fd4f7b2f3021af24
+spirv-tools	source/val/validate_memory.cpp	ValidateArrayLength	2026.5	b0470736ad244a68
+spirv-tools	source/val/validate_memory.cpp	ValidateLoad	2026.5	90da811002b70d01
+spirv-tools	source/val/validate_memory.cpp	ValidateStore	2026.5	f47e17ea1abec18a
+spirv-tools	source/val/validate_memory.cpp	ValidateVariable	2026.5	f76003ba6f11267b
+spirv-tools	source/val/validate_memory.cpp	ValidateVariableStorageClass	2026.5	fceea199fd10231b
+spirv-tools	source/val/validate_memory.cpp	ValidateVariableVulkanDescriptor	2026.5	b1524e65a101080f
+spirv-tools	source/val/validate_mode_setting.cpp	(c)	2026.5	2018 Google LLC
+spirv-tools	source/val/validate_mode_setting.cpp	(c)	2026.5	2024 Advanced Micro Devices, Inc
+spirv-tools	source/val/validate_mode_setting.cpp	(c)	2026.5	2026 Qualcomm Technologies, Inc
+spirv-tools	source/val/validate_mode_setting.cpp	ValidateEntryPoint	2026.5	9ce08ba2e2a5d448
+spirv-tools	source/val/validate_mode_setting.cpp	ValidateExecutionMode	2026.5	f014ac1bee0863cc
+spirv-tools	source/val/validate_type.cpp	(c)	2026.5	2018 Google LLC
+spirv-tools	source/val/validate_type.cpp	(c)	2026.5	2024 Advanced Micro Devices, Inc
+spirv-tools	source/val/validate_type.cpp	(c)	2026.5	2024 NVIDIA Corporation
+spirv-tools	source/val/validate_type.cpp	ValidateTypeArray	2026.5	0a7dd8326232f07e
+spirv-tools	source/val/validate_type.cpp	ValidateTypeRuntimeArray	2026.5	f851f940bc7f6fdd
+spirv-tools	source/val/validate_type.cpp	ValidateTypeStruct	2026.5	e07e873797ffd400
+spirv-tools	source/val/validate_type.cpp	ValidateUniqueness	2026.5	c056c888055bc8d7
 wasi-libc	libc-top-half/musl/src/math/__math_divzerof.c	__math_divzerof	sdk-35	06d943351c9192ef
 wasi-libc	libc-top-half/musl/src/math/__math_invalidf.c	__math_invalidf	sdk-35	6f14f37b67474f93
 wasi-libc	libc-top-half/musl/src/math/__math_oflowf.c	__math_oflowf	sdk-35	37a2342cf5ce046e

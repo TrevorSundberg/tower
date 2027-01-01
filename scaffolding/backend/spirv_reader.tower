@@ -118,28 +118,37 @@ fn spirv_operand_text(m: SpirvModule*, operand: SpirvOperand*, out: TextBuilder*
     } else { spirv_number_text(m, operand.at, spirv_number_type(m, operand.kind), out); }
 }
 
-// Adds the text of a module to `out`, in the way of Khronos' spirv-dis --raw-id. Returns null, or
-// what is wrong with the module at the byte `at`. The text then has everything before that.
+// The current instruction, with the name of its result in front of `column`.
 //
 // Upstream: spirv-tools@2026.5 source/disassemble.cpp InstructionDisassembler::EmitInstructionImpl adapted
+fn spirv_line(r: SpirvReader*, column: usize, out: TextBuilder*): void {
+    var m = &r.module; var result: u32 = 0;
+    foreach (var &operand in &m.operands) { if span_equal(operand.kind, "IdResult") { result = spirv_written(m, operand.at); } }
+    var width: usize = result == 0 ? 0 : text_length("% = ");
+    for (var rest = result; rest != 0; rest /= 10) { width++; }
+    out.repeat(b' ', width < column ? column - width : 0);
+    if result != 0 { out.text("%").value(result).text(" = "); }
+    out.text(r.row.name);
+    foreach (var &operand in &m.operands) {
+        if !span_equal(operand.kind, "IdResult") { out.text(" "); spirv_operand_text(m, operand, out); }
+    }
+}
+// Adds the text of a module to `out`, in the way of Khronos' spirv-dis --raw-id. Returns null, or
+// what is wrong with the module at the byte `at`. The text then has everything before that.
 fn spirv_disassemble(module: ByteBuffer*, out: TextBuilder*, at: usize*): u8* {
     var r: SpirvReader = default; defer spirv_module_dispose(&r.module);
-    var m = &r.module; var id: TextBuilder = default; defer id.dispose();
+    var m = &r.module;
     if spirv_open(&r, module) {
         var version = spirv_written(m, 1);
         out.format("; SPIR-V {}.{}, ids below {}\n").value(version >> 16 & 0xFF).value(version >> 8 & 0xFF).value(spirv_written(m, SpirvBoundWord));
     }
-    while m.fault == null && spirv_read(&r) {
-        id.clear();
-        foreach (var &operand in &m.operands) {
-            if span_equal(operand.kind, "IdResult") { spirv_operand_text(m, operand, &id); id.text(" = "); }
-        }
-        out.repeat(b' ', id.span().length < SpirvNameColumns ? SpirvNameColumns - id.span().length : 0).text(id.span()).text(r.row.name);
-        foreach (var &operand in &m.operands) {
-            if !span_equal(operand.kind, "IdResult") { out.text(" "); spirv_operand_text(m, operand, out); }
-        }
-        out.text("\n");
-    }
+    while m.fault == null && spirv_read(&r) { spirv_line(&r, SpirvNameColumns, out); out.text("\n"); }
     *at = m.start;
     return m.fault ?? (out.ok() ? null : "Out of memory");
+}
+// The text of the instruction at the byte `at`, for a message.
+fn spirv_text_at(module: ByteBuffer*, at: usize, out: TextBuilder*): void {
+    var r: SpirvReader = default; defer spirv_module_dispose(&r.module);
+    if !spirv_open(&r, module) { return; }
+    while spirv_read(&r) { if r.module.start == at { spirv_line(&r, 0, out); return; } }
 }

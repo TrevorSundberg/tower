@@ -2,6 +2,7 @@ import tower;
 import .backend.spirv_assembler;
 import .backend.spirv_module;
 import .backend.spirv_reader;
+import .backend.spirv_validator;
 import .library.byte_span;
 import .library.bytes;
 import .library.bytes_types;
@@ -10,7 +11,9 @@ import .library.program;
 import .library.text_builder;
 import .library.unaligned;
 
-// spirv text MODULE                     prints the text of a SPIR-V module, a line for each instruction
+// spirv check MODULE                    looks for faults in a SPIR-V module. backend/spirv_rules.tower
+//                                       has what may be in it, so it knows only what Tower writes
+// spirv text MODULE                     prints the text of a module, a line for each instruction
 // spirv module TEXT MODULE [VERSION]    makes the module from such a text. Without a version, such
 //                                       as 1.6, it is 1.3, which every Vulkan 1.1 takes
 //
@@ -24,15 +27,25 @@ fn spirv_failed(path: ByteBuffer*, place: u8*, at: usize, fault: u8*): i32 {
 fn spirv_tool(): i32 {
     var word: ByteBuffer = default; var from: ByteBuffer = default; var to: ByteBuffer = default; var input: ByteBuffer = default;
     var reads = program_argument(0, &word) && span_equal(word.data, "text");
-    if !reads && (word.length == 0 || !span_equal(word.data, "module") || !program_argument(2, &to)) || !program_argument(1, &from) {
-        program_print("Usage: spirv text MODULE, or spirv module TEXT MODULE [VERSION]");
+    var checks = word.length != 0 && span_equal(word.data, "check"); var makes = word.length != 0 && span_equal(word.data, "module");
+    if !reads && !checks && !makes || !program_argument(1, &from) || makes && !program_argument(2, &to) {
+        program_print("Usage: spirv check MODULE, spirv text MODULE, or spirv module TEXT MODULE [VERSION]");
         return 2;
     }
     var version: ByteBuffer = default; var minor: u64;
-    var chosen = !reads && program_argument(3, &version);
+    var chosen = makes && program_argument(3, &version);
     if chosen && (!span_starts_with(version.data, "1.") || !spirv_digits({version.data + 2, version.length - 2}, &minor) || minor > 6) { program_print("SPIR-V has the versions 1.0 to 1.6"); return 2; }
     var error = file_read_all(from.data, maxof(usize) - 1, &input);
     if error != 0 { return spirv_failed(&from, "system error", convert(usize, error), "Cannot read this file"); }
+    if checks {
+        var line: TextBuilder = default; var at: usize;
+        var fault = spirv_validate(&input, &at);
+        if fault == null { return 0; }
+        line.format("{}: {}: ").text(from.data).text(fault);
+        spirv_text_at(&input, at, &line);
+        program_print(line.c_text());
+        return 1;
+    }
     if reads {
         var text: TextBuilder = default; var at: usize;
         var fault = spirv_disassemble(&input, &text, &at);
