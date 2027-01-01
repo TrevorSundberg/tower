@@ -39,6 +39,14 @@ fn computer_number(text: u8*, name: u8*, value: u64*): bool {
     }
     return false;
 }
+// Linux can be told to promise no more memory than there is. Then it refuses an allocation once all
+// of it is promised, whatever is free. The texts are /proc/sys/vm/overcommit_memory and /proc/meminfo.
+fn computer_promises(computer: Computer*, mode: u8*, memory: u8*): void {
+    var limit: u64 = 0; var promised: u64 = 0;
+    if mode[0] != b'2' || !computer_number(memory, "CommitLimit:", &limit) || !computer_number(memory, "Committed_AS:", &promised) { return; }
+    var left = promised < limit ? (limit - promised) * 1024 : 0;
+    if left < computer.free_memory { computer.free_memory = left; }
+}
 // Linux can give a container fewer processors and less memory than the computer has. The texts are
 // the files cpu.max, memory.max, memory.current and memory.stat of its control group, or empty.
 fn computer_limits(computer: Computer*, processors: u8*, memory: u8*, used: u8*, parts: u8*): void {

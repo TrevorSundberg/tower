@@ -343,6 +343,7 @@ fn run_strictly(strict: Strict*, first: Engine*, names: vector(u8*)*): i32 {
     }
     line.text(status == 0 ? "Strictly passed: " : status == 3 ? "Stopped: " : "FAILED: ")
         .format("{} {} ran with only the files that their rows name").value(convert(u64, engine.ran)).text(engine.ran == 1 ? "step" : "steps");
+    say_twice(engine, &line);
     if engine.failures.length != 0 {
         line.format(", {} failed:").value(convert(u64, engine.failures.length));
         foreach (var index in &engine.failures) { line.text("\n    ").text(engine.work.data[index].plan.row.name); }

@@ -43,6 +43,9 @@ export fn computer_look(computer: Computer*): bool {
     computer.memory = kilobytes * 1024;
     if !computer_number(&text[0], "MemAvailable:", &kilobytes) && !computer_number(&text[0], "MemFree:", &kilobytes) { return false; }
     computer.free_memory = kilobytes * 1024;
+    var mode: u8[8];
+    linux_text("/proc/sys/vm/overcommit_memory", &mode[0], 8);
+    computer_promises(computer, &mode[0], &text[0]);
     var processors: u8[64]; var memory: u8[64]; var used: u8[64]; var parts: u8[8192];
     linux_text("/sys/fs/cgroup/cpu.max", &processors[0], 64);
     linux_text("/sys/fs/cgroup/memory.max", &memory[0], 64);

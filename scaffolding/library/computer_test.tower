@@ -42,6 +42,16 @@ test() {
     assert(computer.memory == 1048576 && computer.free_memory == 0);
 }
 test() {
+    var computer = sixteen_processors();
+    var memory = "MemTotal: 12582912 kB\nCommitLimit:     4194304 kB\nCommitted_AS:    3145728 kB\n";
+    computer_promises(&computer, "0\n", memory);
+    assert(computer.free_memory == 9 * Gigabyte, "it may promise more than it has");
+    computer_promises(&computer, "2\n", memory);
+    assert(computer.free_memory == Gigabyte);
+    computer_promises(&computer, "2\n", "CommitLimit: 1 kB\nCommitted_AS: 2 kB\n");
+    assert(computer.free_memory == 0);
+}
+test() {
     var number: u64 = 5;
     assert(computer_number("MemTotal:       12246688 kB\nMemFree: 7 kB\n", "MemFree:", &number) && number == 7);
     assert(!computer_number("inactive_file 3\n", "active_file", &number) && !computer_number("max\n", "", &number) && !computer_number("", "", &number));

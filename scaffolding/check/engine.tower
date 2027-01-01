@@ -54,6 +54,8 @@ struct Work {
     process: ChildProcess;
     machine: Machine*;          // or the emulator that runs it. See emulated.tower
     job: MachineJob;
+    least: u64;                 // the least memory that the computer had left meanwhile
+    again: bool;                // it failed for lack of that, so this is its second try
     status: i32;                // how it ended
     began: u64;                 // 0 if it did not run
     ended: u64;
@@ -83,6 +85,7 @@ struct Engine {
     failures: vector(usize);
     ran: usize; kept: usize; blocked: usize; wanted: usize;
     others: usize;              // how many of the kept ones came from other clones
+    twice: usize;               // how many ran twice for lack of memory
     taken: u8*;                 // what --copy takes from {build}, or null
     left: vector(usize);        // steps of a whole check that ran only if somebody had asked
     offers: vector(usize);      // steps that have passed and that the other clones do not have yet
@@ -96,6 +99,7 @@ struct Engine {
     spoiled: bool;              // a step wrote into the files under test, so nothing counts
     computer: Computer;
     look: function(bool, Computer*);    // fills that. Null is computer_look
+    watched: u64;               // when the running steps last got what it said
     // Null, or called before a step starts and after it passed. The result is null or what
     // is wrong. Such an engine keeps no results: strict.tower.
     before: function(u8*, Engine*, usize);
@@ -342,12 +346,17 @@ fn count_notes(engine: Engine*, notes: u8*): void {
     }
 }
 
-// Whether there are threads and memory for one more step. One step always runs.
+// What stays free when a step starts.
+fn spare_memory(engine: Engine*): u64 { return engine.computer.memory / 32; }
+// How long a second try waits for memory before it starts with less.
+var MemoryPatience: u64 = 300000000000;
+// Whether there are threads and memory for one more step. One step always runs, and only its
+// second try waits until other programs have given memory back.
 fn has_room(engine: Engine*, work: Work*): bool {
     if work.job.system != null && !engine.machines.is_free(engine.check, &engine.computer, work.job.system) { return false; }
-    if engine.running.length == 0 { return true; }
     var threads: u32 = work.threads;
-    var memory = work.memory + engine.computer.memory / 32;
+    var memory = work.memory + spare_memory(engine);
+    if engine.running.length == 0 { return !work.again || memory <= engine.computer.free_memory || clock_now() - work.ended > MemoryPatience; }
     var alone = work.plan.row.alone;
     foreach (var index in &engine.running) {
         var other = &engine.work.data[index];
@@ -363,10 +372,19 @@ fn sooner(engine: Engine*, work: Work*, other: Work*): bool {
     var waits = engine.machines.waits(work.job.system);
     return waits != engine.machines.waits(other.job.system) ? waits : work.chain > other.chain;
 }
+// Looks at the computer. Each step that runs remembers the least memory that was left.
+fn look_at_memory(engine: Engine*): void {
+    engine.look(&engine.computer);
+    engine.watched = clock_now();
+    foreach (var index in &engine.running) { note_memory(engine, &engine.work.data[index]); }
+}
+fn note_memory(engine: Engine*, work: Work*): void {
+    if engine.computer.free_memory < work.least { work.least = engine.computer.free_memory; }
+}
 // Starts what fits. True if something started or failed at once.
 fn start_steps(engine: Engine*): bool {
     if engine.queue.length == 0 { return false; }
-    engine.look(&engine.computer);
+    look_at_memory(engine);
     var best = engine.queue.length;
     for (var i: usize = 0 .. engine.queue.length) {
         var work = &engine.work.data[engine.queue.data[i]];
@@ -389,6 +407,7 @@ fn start_steps(engine: Engine*): bool {
     var result = shared_result(engine, work);
     if result != null { release_step(work); step_kept(engine, index, result); return true; }
     engine.ran++;
+    work.least = engine.computer.free_memory;
     var problem = engine.before == null ? null : engine.before(engine, index);
     if problem == null { problem = start_step(engine, work); }
     if problem != null { step_failed(engine, index, problem); return true; }
@@ -708,13 +727,18 @@ fn offer_passed(engine: Engine*, last: bool): void {
     engine.offers.length = 0;
     engine.offered = clock_now();
 }
+// A program that got no memory may say so, end without a word or not even start. So a step gets a
+// second try, but only if the engine has seen that the computer had hardly any left.
 fn step_failed(engine: Engine*, index: usize, problem: u8*): void {
     var work = &engine.work.data[index];
     release_step(work);
-    work.phase = Phase.Failed;
-    if !vector_push(&engine.failures, index) { no_memory(); }
+    engine.look(&engine.computer);
+    note_memory(engine, work);
+    var again = !work.again && work.least < spare_memory(engine);
     var line: TextBuilder = default; defer line.dispose();
-    line.text("FAILED ").text(work.plan.row.name).text(": ").text(problem).text("\n    ");
+    line.text(again ? "SHORT OF MEMORY " : "FAILED ").text(work.plan.row.name).text(": ").text(problem);
+    if again { line.format(". Only {} MB were left while it ran, so it runs once more").value(work.least / Megabyte); }
+    line.text("\n    ");
     for (var i: usize = 0 .. work.plan.words.length) {
         var word = work.plan.words.data[i];
         var quoted = word[0] == 0 || span_contains(word, " ");
@@ -725,7 +749,23 @@ fn step_failed(engine: Engine*, index: usize, problem: u8*): void {
     defer { free(output); free(errors); }
     say_file(output);
     say_file(errors);
+    if again { try_again(engine, index); return; }
+    work.phase = Phase.Failed;
+    if !vector_push(&engine.failures, index) { no_memory(); }
     step_blocks(engine, index);
+}
+fn try_again(engine: Engine*, index: usize): void {
+    var work = &engine.work.data[index];
+    work.again = true;
+    work.ended = clock_now();
+    work.elsewhere = 0;
+    work.trouble = null;
+    work.job = {system: work.job.system, ..default};
+    if work.used.memory > work.memory { work.memory = work.used.memory; }
+    engine.ran--;       // it is still one step
+    engine.twice++;
+    work.phase = Phase.Queued;
+    if !vector_push(&engine.queue, index) { no_memory(); }
 }
 fn say_file(path: u8*): void {
     var text: ByteBuffer = default; defer bytes_dispose(&text);
@@ -744,7 +784,7 @@ fn say_progress(engine: Engine*): void {
     var line: TextBuilder = default; defer line.dispose();
     line.format("{} of {} done. ").value(convert(u64, done)).value(convert(u64, engine.wanted));
     if waits { line.text("Another clone runs ").text(engine.work.data[engine.queue.data[0]].plan.row.name).text(" now."); }
-    else if engine.running.length == 0 { line.text("Waiting until the computer has memory for an emulator "); }
+    else if engine.running.length == 0 { line.text("Waiting until the computer has more free memory "); }
     else { line.text("Running:"); }
     foreach (var index in &engine.running) { line.text(" ").text(engine.work.data[index].plan.row.name).text(","); }
     if !waits { line.buffer.length--; }
@@ -926,6 +966,7 @@ fn run_queue(engine: Engine*): i32 {
         var ran = engine.ran;
         while !engine.stopped && start_steps(engine) {}
         if engine.running.length == 0 && (engine.stopped || engine.queue.length == 0) { break; }
+        if clock_now() - engine.watched > Second / 20 { look_at_memory(engine); }
         if watch_steps(engine) || engine.ran != ran { changed = clock_now(); }
         else {
             // Each look takes time from the steps. So the longer they run, the fewer there are.
@@ -939,6 +980,9 @@ fn run_queue(engine: Engine*): i32 {
     offer_passed(engine, true);
     engine.machines.close();
     return engine.failures.length != 0 ? 1 : engine.stopped ? 3 : 0;
+}
+fn say_twice(engine: Engine*, line: TextBuilder*): void {
+    if engine.twice != 0 { line.format(", {} {} twice for lack of memory").value(convert(u64, engine.twice)).text(engine.twice == 1 ? "step ran" : "steps ran"); }
 }
 fn say_summary(engine: Engine*): void {
     var line: TextBuilder = default; defer line.dispose();
@@ -959,6 +1003,7 @@ fn say_summary(engine: Engine*): void {
     line.format("{} {} ran, {} {} still valid").value(convert(u64, engine.ran)).text(engine.ran == 1 ? "step" : "steps")
         .value(convert(u64, engine.kept)).text(engine.kept == 1 ? "result was" : "results were");
     if engine.others != 0 { line.format(", {} of them from other clones").value(convert(u64, engine.others)); }
+    say_twice(engine, &line);
     if engine.failures.length != 0 { line.format(", {} failed").value(convert(u64, engine.failures.length)); }
     if engine.blocked != 0 { line.format(", {} could not run because of that").value(convert(u64, engine.blocked)); }
     line.text(". ");

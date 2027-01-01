@@ -158,6 +158,8 @@ There are no time limits. A step hangs if it uses far more processor time than i
 
 The check runs as many steps at once as there are threads and free memory. `TOWER_BUILD_JOBS=4` lets it keep only four threads busy.
 
+Other programs can take the memory while a step runs. Then it may say that it can't allocate, or end without a word. If a step fails and the computer had less than a 32nd of its memory left meanwhile, the check prints `SHORT OF MEMORY` with what the step wrote, and runs it once more when its memory is free. That try counts. The last line says how many steps ran twice. Without such a shortage no step runs twice.
+
 ## Other systems
 
 A row with `machine: "linux-x64"` or `"linux-arm64"` has a program for that system. On another computer it runs in [an emulator](../../scaffolding/check/emulator.tower), with only the files that the row names.
