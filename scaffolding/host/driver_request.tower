@@ -20,6 +20,7 @@ extern fn frontend_modules_destroy(modules: void*): void;
 extern fn frontend_modules_configure(modules: void*, source: u8*, library: u8*): void;
 extern fn frontend_modules_allow_large(modules: void*): void;
 extern fn frontend_modules_name_missing(modules: void*): void;
+extern fn frontend_modules_watch_missing(modules: void*, path: u8*): void;
 extern fn frontend_modules_define(modules: void*, values: u8**, count: usize): void;
 
 extern fn frontend_modules_fallback(modules: void*, root: u8*): void;
@@ -63,7 +64,7 @@ struct DriverRequest {
     canonical: bool;
     tests: TestFileSelection;
     provider_inputs: DriverArguments;
-    provider_missing: DriverArguments; // for the depfile only: no output can be compared with a file that isn't there
+    provider_missing: DriverArguments; // catalog import candidates rejected before fallback
     provider_path: ByteBuffer;
     shader_accessor: void*; // Borrowed from the checked program for shader-object lowering.
     own_system: bool; // the program is for this computer, and nobody has named other files of a system for it
@@ -245,6 +246,13 @@ export fn driver_request_canonical(request: DriverRequest*): bool {
     bytes_dispose(&path);
     request.canonical = ok;
     return ok;
+}
+
+// Opening the application's module graph clears its previous dependencies.
+// Merge the catalog's unsuccessful probes after compilation, when writing
+// the depfile. Keep the probes separate from the files read.
+fn driver_watch_provider_imports(request: DriverRequest*, modules: void*): void {
+    foreach (var path in &request.provider_missing.values) { frontend_modules_watch_missing(modules, path); }
 }
 
 fn driver_request_configure(request: DriverRequest*): void {

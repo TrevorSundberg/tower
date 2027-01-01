@@ -1093,7 +1093,9 @@ export fn frontend_modules_missing_name(environment: ModuleEnvironment*, index: 
     return index < environment.missing.length ? environment.missing.data[index] : null;
 }
 
-fn module_missing(environment: ModuleEnvironment*, path: u8*): void {
+// Include probes from a separate compilation, such as a provider catalog.
+// Copy each name so the two module environments can close independently.
+export fn frontend_modules_watch_missing(environment: ModuleEnvironment*, path: u8*): void {
     if !environment.name_missing { return; }
     foreach (var known in &environment.missing) { if module_equal(known, path) { return; } }
     var size = syntax_text_length(path) + 1;
@@ -1134,7 +1136,6 @@ fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name
     var status = ModuleMissing;
     if ok {
         status = module_read(environment, path.data, text);
-        if status == ModuleMissing { module_missing(environment, path.data); }
     }
     // Explicit relative paths stay relative to their importing file. A missing
     // ../ dependency must not silently select an unrelated library file.
@@ -1150,6 +1151,7 @@ fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name
     vector_init(&case_path);
     loop {
         var wrong_case = status == ModulePathCase;
+        if ok && (status == ModuleMissing || wrong_case) { frontend_modules_watch_missing(environment, path.data); }
         if wrong_case {
             module_require(node_text_set(&case_path, path.data));
         }
@@ -1182,7 +1184,6 @@ fn module_resolve(environment: ModuleEnvironment*, parent: FrontendModule*, name
         ok = module_candidate(base.data, name, literal, path, root);
         if ok {
             status = module_read(environment, path.data, text);
-            if status == ModuleMissing { module_missing(environment, path.data); }
         }
     }
     var missing = status == ModuleMissing;
@@ -2801,7 +2802,7 @@ fn module_write_depfile(environment: ModuleEnvironment*, output: u8*, path: u8*,
         module_make_path(&text, output);
         module_require(bytes_append(&text, ":", 1));
         module_make_prerequisites(&text, environment.missing.data, environment.missing.length);
-        module_require(bytes_append(&text, "\n", 1));
+        module_require(bytes_append(&text, " # tower missing\n", 17));
     }
     // Make can rerun discovery after an optional companion or one of its
     // imports disappears, even when the previous depfile still names it.

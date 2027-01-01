@@ -235,8 +235,12 @@ fn driver_test_read(path: u8*, wanted: u8*, exact: bool): void {
     bytes_dispose(&out);
 }
 
-// Whether a dependency file names this path. Windows has two backslashes for some of its "/".
 fn driver_test_depends(depfile: u8*, path: u8*): bool {
+    return driver_test_dependency_rule(depfile, path) != 0;
+}
+
+// First Make rule naming the path, or zero if absent. Windows escapes backslashes in a depfile.
+fn driver_test_dependency_rule(depfile: u8*, path: u8*): usize {
     var out: ByteBuffer = default; defer bytes_dispose(&out);
     driver_check(driver_read_file(depfile, &out), depfile);
     var kept: usize = 0;
@@ -245,8 +249,15 @@ fn driver_test_depends(depfile: u8*, path: u8*): bool {
         out.data[kept++] = separator ? b'/' : out.data[i];
         if separator { i++; }
     }
-    if kept != 0 { out.data[kept] = 0; }
-    return kept != 0 && strstr(out.data, path) != null;
+    if kept == 0 { return 0; }
+    out.data[kept] = 0;
+    var found = strstr(out.data, path);
+    if found == null { return 0; }
+    var rule: usize = 1;
+    for (var i: usize = 0; out.data + i != found; i++) {
+        if out.data[i] == b'\n' { rule++; }
+    }
+    return rule;
 }
 
 fn driver_test_capture_result(args: DriverArguments*, raw: bool): i64 {
@@ -655,19 +666,27 @@ fn driver_test_closing(compiler: u8*, closes: bool): void {
 fn driver_test_hidden_module(compiler: u8*): void {
     var folder = "driver_shadow"; var source = "driver_shadow/main.tower"; var output = "driver_shadow.o";
     var nearer = "driver_shadow/library/crc32.tower";
+    var wrong_case = "driver_shadow/library/CRC32.tower";
+    var shadow = "import tower;\nfn crc32_update(previous: u32): u32 { return previous; }\n";
     driver_check(driver_test_directory(folder), "a folder for a program");
+    driver_check(driver_test_directory("driver_shadow/library"), "a folder beside the program");
+    // Even where opening the lowercase path succeeds, only the exact spelling can hide the library.
+    driver_units_fixture(wrong_case, shadow);
     driver_units_fixture(source, "import tower;\nimport library.crc32;\nprint(crc32_update(0, null, 0));\n");
     for (var i: usize = 0 .. 2) {
         var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
-        var words: u8*[8] = {compiler, source, "--emit", "object", "-o", output, "--depfile", "driver_shadow.d"};
+        var words: u8*[10] = {compiler, source, "--project-root", ".", "--emit", "object", "-o", output, "--depfile", "driver_shadow.d"};
         foreach (var word in &words) { driver_argument(&args, "", word); }
         if i == 1 { driver_argument(&args, "", "--depfile-missing"); }
         driver_check(driver_test_capture(&args) == 0, "a program with a module of the library");
-        driver_check(driver_test_depends("driver_shadow.d", "/tower/library/crc32.tower"), "the depfile names the library's module");
-        driver_check(driver_test_depends("driver_shadow.d", nearer) == (i == 1), "it names the place beside the program only if asked to");
+        driver_check(driver_test_dependency_rule("driver_shadow.d", "/tower/library/crc32.tower") == 1, "the library supplies crc32");
+        driver_check(!driver_test_depends("driver_shadow.d", wrong_case), "a different spelling is never a dependency");
+        var probe: usize = i == 1 ? 2 : 0;
+        driver_check(driver_test_dependency_rule("driver_shadow.d", nearer) == probe, "probe the exact sibling spelling only when requested");
+        driver_check(driver_test_dependency_rule("driver_shadow.d", "driver_shadow/tower.tower") == probe, "probe a missing sibling too");
     }
-    driver_check(driver_test_directory("driver_shadow/library"), "a folder beside the program");
-    driver_units_fixture(nearer, "import tower;\nfn crc32_update(previous: u32): u32 { return previous; }\n");
+    driver_platform_remove(wrong_case);
+    driver_units_fixture(nearer, shadow);
     driver_check(driver_test_compile(compiler, source, "object", output, "", null) == 1, "the nearer module hides the library's");
     driver_test_read("driver stderr.txt", "Wrong argument count for 'crc32_update': expected 1, got 3", false);
     driver_check(driver_test_compile(compiler, source, "object", output, "--depfile-missing", null) == 1, "--depfile-missing needs --depfile");

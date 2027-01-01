@@ -56,6 +56,15 @@ fn child(words: vector(u8*)*): i32 {
     if word == "there" { print_text("there"); return file_exists(plain_text(plain_text(path, "/"), words.data[3])) ? 0 : 3; }
     if word == "add" { print_text("wrote"); return put_file(plain_text(plain_text(path, "/"), words.data[3]), "x") && put_file(words.data[4], "x") ? 0 : 3; }
     if word == "folder" { print_text("made"); return directory_create(plain_text(plain_text(path, "/"), words.data[3])) == 0 && put_file(words.data[4], "x") ? 0 : 3; }
+    if word == "probe" {
+        // An import takes the nearer file only when its spelling matches.
+        var entries: FileList = default; defer file_list_dispose(&entries);
+        if directory_list(".", false, &entries) != 0 { return 3; }
+        var near = false;
+        for (var i: usize = 0 .. entries.count) { near ||= span_equal(file_list_name(&entries, i), "choice.txt"); }
+        if !get_file(near ? "choice.txt" : "a.txt", &text) { return 3; }
+        return put_file(path, near ? "x: choice.txt\n" : "x: a.txt\nx: choice.txt # tower missing\n") ? 0 : 3;
+    }
     if word == "case" {
         // Reads a file in a folder, and gives it the name with which it was asked for.
         var line: TextBuilder = default; defer line.dispose();
@@ -120,6 +129,7 @@ fn small_table(check: Check*, state: u8*): bool {
     }
     if text.data == "dots" { step(check, {name: "t/dots", run: "{first} child dots {repo} {build}/dots.d", shows: "text", depfile: "{build}/dots.d", ..default}); }
     if text.data == "case" { step(check, {name: "t/case", run: "{first} child case {repo} SUB/b.txt {build}/case.d", silent: true, depfile: "{build}/case.d", ..default}); }
+    if text.data == "probe" { step(check, {name: "t/probe", run: "{first} child probe {build}/probe.d", folder: "{repo}", silent: true, depfile: "{build}/probe.d", ..default}); }
     if text.data == "missing" { step(check, {name: "t/missing", run: "{first} child read {repo}/a.txt", reads: "{repo}/sub/bb.txt", shows: "text", ..default}); }
     if text.data == "folder" { step(check, {name: "t/folder", run: "{first} child folder {state} files/extra/folder {build}/x", shows: "made", makes: "x", ..default}); }
     if text.data == "held" { step(check, {name: "t/held", run: "{first} child there {repo}/sub held.exe", shows: "there", ..default}); }
@@ -411,6 +421,19 @@ fn check_names(tester: Tester*): void {
     // There a program also finds a file under another name than Git's.
     tester.put("/table.txt", "case");
     if one { tester.run("t/case", null, 1, "FAILED t/case: it read \n/files/SUB/b.txt, but Git has no file of that name"); }
+    // The same bytes under the requested name now hide the fallback.
+    tester.put("/table.txt", "probe");
+    tester.put("/Choice.txt", "near");
+    tester.git("git add Choice.txt");
+    var probe = tester.kept("/build/probe.d");
+    tester.run("t/probe", null, 0, "Passed: 1 step ran, 0 results were still valid");
+    assert(get_file(probe, &tester.text) && tester.text.data == "x: a.txt\nx: choice.txt # tower missing\n", "the fallback and the probe");
+    tester.run("t/probe", null, 0, "Passed: 0 steps ran, 1 result was still valid");
+    tester.git("git mv Choice.txt moving.txt");
+    tester.git("git mv moving.txt choice.txt");
+    tester.run("t/probe", null, 0, "Passed: 1 step ran, 0 results were still valid");
+    assert(get_file(probe, &tester.text) && tester.text.data == "x: choice.txt\n", "the nearer file");
+    tester.git("git rm --quiet --force choice.txt");
     tester.put("/table.txt", "nothing");
     tester.run("--tree", tree, one ? 2 : 0, one ? "This disk does not keep all files as Git has them:\n    a.txt" : "Passed: 0 steps ran, 2 results were still valid");
     tester.run(null, null, 0, "Passed: 0 steps ran, 2 results were still valid");

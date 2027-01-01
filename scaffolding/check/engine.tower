@@ -531,7 +531,9 @@ fn comes_after(engine: Engine*, work: Work*, other: usize): bool {
 }
 
 struct FoundFiles { engine: Engine*; work: Work*; numbers: vector(u32); folder: u8*; unknown: u8*; other: u8*; there: bool; }
-fn found_file(context: void*, text: ByteSpan): void {
+fn found_file(context: void*, text: ByteSpan): void { found_path(context, text, false); }
+fn found_probe(context: void*, text: ByteSpan): void { found_path(context, text, true); }
+fn found_path(context: void*, text: ByteSpan, probe: bool): void {
     var found = bits(FoundFiles*, context);
     var path = plain_path(text); defer free(path);
     if !absolute_path(path) {
@@ -543,9 +545,13 @@ fn found_file(context: void*, text: ByteSpan): void {
     var files = found.engine.files;
     var number = file_number(files, path);
     var digest = file_digest(files, number);
-    if !no_digest(&digest) { found.there = true; }
-    // Windows and macOS find data.txt as Data.txt, too. Git does not, so nobody would notice a change.
-    else if files.repo != null && found.other == null && text_starts_with(path, files.repo) && exists(path) { found.other = check_copy(path); }
+    // Windows and macOS may open Data.txt as data.txt. Reject an actual
+    // read under the wrong name. A failed import only watches the exact
+    // spelling in Git, whose digest changes when that file appears.
+    if !probe {
+        if !no_digest(&digest) { found.there = true; }
+        else if files.repo != null && found.other == null && text_starts_with(path, files.repo) && exists(path) { found.other = check_copy(path); }
+    }
     foreach (var made in &found.work.paths.makes) { if made == number { return; } }
     foreach (var read in &found.work.paths.reads) { if read == number { return; } }
     if text_starts_with(path, found.engine.order.build) && found.unknown == null {
@@ -610,7 +616,7 @@ fn judge_step(engine: Engine*, work: Work*, result: Result*): u8* {
         var own = step_place(engine, work, "/steps/", ""); defer free(own);
         var found: FoundFiles = {engine: engine, work: work, folder: row.folder == null ? own : row.folder, ..default};
         if !is_utf8({data: text.data, length: text.length}) { return file_problem("a name in it is not UTF-8:", row.depfile, 0); }
-        if !read_depfile({data: text.data, length: text.length}, &found, found_file) { return file_problem("not in Make's format:", row.depfile, 0); }
+        if !read_depfile_inputs({data: text.data, length: text.length}, &found, found_file, found_probe) { return file_problem("not in Make's format:", row.depfile, 0); }
         // A compiler can name files that it looked for in vain, but not only those.
         if !found.there { return file_problem("none of these files exists:", row.depfile, 0); }
         if found.unknown != null {

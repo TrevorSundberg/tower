@@ -46,10 +46,15 @@ fn provider_reused_stage(): void {
     driver_platform_remove(output);
 }
 
-// The depfile of a shader also names where the imports of the catalog looked in vain. There is no
-// file that its outputs could be compared with.
+// Only the first rule supplies files to package. A missing sibling can shadow the library later.
+fn provider_catalog_rules(depfile: u8*, catalog: u8*, missing: bool): void {
+    driver_check(driver_test_dependency_rule(depfile, catalog) == 1
+        && driver_test_dependency_rule(depfile, "/tower/library/provider_constraint.tower") == 1, "resolved catalog inputs in the first rule");
+    driver_check(driver_test_dependency_rule(depfile, "provider_folder/library/provider_constraint.tower") == (missing ? 2 : 0),
+        "missing catalog probe in the second rule only when requested");
+}
+
 fn provider_shader_trial(compiler: u8*): void {
-    driver_check(driver_test_directory("provider_folder"), "a folder for a catalog");
     provider_fixture("provider_folder/catalog.tower", "import library.provider_constraint; [provider_for(ProviderBrowserWebIDL)] struct webgpu_browser {}");
     provider_fixture("provider_folder/webgpu_browser.tower", "import tower;");
     provider_fixture("provider_shader.tower", "import tower; export fn mix_word(x: u32): u32 { return x ^ 51; }");
@@ -60,30 +65,48 @@ fn provider_shader_trial(compiler: u8*): void {
             "--depfile", "provider.d", "--depfile-missing"};
         for (var word: usize = 0 .. i == 0 ? countof(words) - 1 : countof(words)) { driver_argument(&args, "", words[word]); }
         driver_check(driver_test_capture(&args) == 0, "a shader package with a depfile");
-        driver_check(driver_test_depends("provider.d", "provider_folder/catalog.tower"), "the depfile names the catalog");
-        driver_check(driver_test_depends("provider.d", "provider_folder/library/provider_constraint.tower") == (i == 1),
-            "it names the place beside the catalog only if asked to");
+        provider_catalog_rules("provider.d", "provider_folder/catalog.tower", i == 1);
     }
+
+    // The same catalog now looks through a link outside the project.
+    // Its rejected candidate must still be protected from source output.
+    var link = "provider_folder/library";
+    driver_check(driver_test_directory("outside_catalog"), "folder outside the catalog");
+    driver_check(driver_test_folder_link(driver_platform_separator(b'\\') ? "outside_catalog" : "../outside_catalog", link), "linked catalog folder");
+    defer { driver_test_remove_directory(link); driver_platform_remove(link); }
+    provider_fixture("outside_catalog/provider_constraint.tower", "an outside file");
+    provider_fixture("provider_folder/copy.tower", "import tower; import selected_provider;");
+    var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
+    var words: u8*[17] = {compiler, "provider_folder/copy.tower", "--project-root", "provider_folder", "--providers", "provider_folder/catalog.tower",
+        "--target", "wasm32-unknown-unknown", "--webidl", "--library", "--emit", "foundation", "--depfile-missing", "--depfile", "provider.d",
+        "-o", "provider_folder/library/provider_constraint.tower"};
+    foreach (var word in &words) { driver_argument(&args, "", word); }
+    driver_check(driver_test_capture(&args) == 1, "keep the file outside the project");
+    driver_test_read("driver stderr.txt", "Choose an output path different from the input", false);
+    driver_test_read("outside_catalog/provider_constraint.tower", "an outside file", true);
 }
 
-fn provider_test_command(compiler: u8*, list: bool, api: u8*, fast: bool): i32 {
+fn provider_test_command(compiler: u8*, list: bool, api: u8*, fast: bool, missing: bool): i32 {
     var args: DriverArguments = default; driver_arguments_init(&args); defer driver_arguments_dispose(&args);
     var words: u8*[11] = {compiler, list ? "--list-test-files" : "--test", "uses.tower", "--providers", "choices_test.tower",
         "--api", api, "-o", "choices.list", "--depfile", "choices.d"};
     foreach (var word in &words) { driver_argument(&args, "", word); }
     if !list { driver_argument(&args, "", "--test-affected"); driver_argument(&args, "", "."); }
     if fast { driver_argument(&args, "", "--interpret-fast"); }
+    if missing { driver_argument(&args, "", "--depfile-missing"); }
     driver_check(args.ok, "provider test options");
-    return driver_test_capture(&args);
+    var status = driver_test_capture(&args);
+    if status == 0 { provider_catalog_rules("choices.d", "choices_test.tower", missing); }
+    return status;
 }
 
 // Discovery and execution must agree even if an ordinary module shadows the
 // builtin and the catalog itself has the companion suffix.
 fn provider_test_suite(compiler: u8*): void {
     var masks = "import library.provider_constraint; var desktop: u32 = ProviderLinuxX64Gnu | ProviderLinuxArm64Gnu | ProviderMacArm64 | ProviderMacX64 | ProviderWindowsX64Msvc | ProviderWindowsX64Gnu;\n";
-    provider_fixture("provider_desktop.tower", masks);
+    provider_fixture("provider_folder/provider_desktop.tower", masks);
     provider_fixture("choices.tower", "import tower;");
-    provider_fixture("choices_test.tower", "import library.provider_constraint; import provider_desktop; [provider_for(desktop)] struct alpha {} [provider_for(desktop)] struct beta {}");
+    provider_fixture("choices_test.tower", "import provider_folder.provider_desktop; import library.provider_constraint; [provider_for(desktop)] struct alpha {} [provider_for(desktop)] struct beta {}");
     provider_fixture("selected_provider.tower", "import tower; fn value(): i32 { return 9; }");
     defer driver_platform_remove("selected_provider.tower");
     provider_fixture("uses.tower", "import selected_provider; import library.testing; test() { assert(value() == 34); }");
@@ -91,39 +114,40 @@ fn provider_test_suite(compiler: u8*): void {
     defer driver_platform_remove("beta_test.tower");
 
     for (var i: usize = 0 .. 2) {
-        driver_check(provider_test_command(compiler, i == 0, "beta", false) == 0, "selected test provider");
+        driver_check(provider_test_command(compiler, i == 0, "beta", false, true) == 0, "selected test provider");
         driver_test_read("choices.list", "beta_test.tower", false);
-        driver_check(driver_test_depends("choices.d", "choices_test.tower") && driver_test_depends("choices.d", "provider_desktop.tower")
-            && driver_test_depends("choices.d", "beta.tower") && !driver_test_depends("choices.d", "alpha.tower")
+        driver_check(driver_test_dependency_rule("choices.d", "provider_folder/provider_desktop.tower") == 1
+            && driver_test_dependency_rule("choices.d", "beta.tower") == 1 && !driver_test_depends("choices.d", "alpha.tower")
             && !driver_test_depends("choices.d", "selected_provider.tower"), "only the selected provider and its catalog");
         if i == 0 {
             driver_platform_remove("choices.d");
-            driver_check(driver_test_hard_link("provider_desktop.tower", "choices.d"), "second name of a catalog import");
-            driver_check(provider_test_command(compiler, true, "beta", false) == 1, "keep the catalog import");
+            driver_check(driver_test_hard_link("provider_folder/provider_desktop.tower", "choices.d"), "second name of a catalog import");
+            driver_check(provider_test_command(compiler, true, "beta", false, false) == 1, "keep the catalog import");
             driver_test_read("driver stderr.txt", "Choose an output path different from the input", false);
             driver_test_read("choices.d", masks, true);
             driver_platform_remove("choices.d");
         }
     }
     driver_test_read("driver stderr.txt", "2 tests passed for ", false);
-    driver_check(provider_test_command(compiler, false, "beta", false) == 0, "unchanged selection");
+    driver_check(provider_test_command(compiler, false, "beta", false, false) == 0, "unchanged selection");
     driver_test_read("driver stderr.txt", "2 tests skipped for ", false);
     // A whitespace change in an imported catalog module changes the inputs but not the binding.
-    driver_check(driver_write_file("provider_desktop.tower", masks, strlen(masks) - 1), "edit catalog import");
-    driver_check(provider_test_command(compiler, false, "beta", false) == 0, "changed catalog dependency");
+    driver_check(driver_write_file("provider_folder/provider_desktop.tower", masks, strlen(masks) - 1), "edit catalog import");
+    driver_check(provider_test_command(compiler, false, "beta", false, false) == 0, "changed catalog dependency");
     driver_test_read("driver stderr.txt", "2 tests passed for ", false);
-    driver_check(provider_test_command(compiler, false, "beta", true) == 0, "fast provider tests");
+    driver_check(provider_test_command(compiler, false, "beta", true, false) == 0, "fast provider tests");
     driver_test_read("driver stderr.txt", "2 tests passed for ", false);
-    driver_check(provider_test_command(compiler, false, "alpha", true) == 1, "another provider changes the value");
+    driver_check(provider_test_command(compiler, false, "alpha", true, false) == 1, "another provider changes the value");
     driver_test_read("driver stderr.txt", "uses.tower:1:", false);
     driver_test_read("driver stderr.txt", "Assertion failed", false);
     driver_platform_remove("choices_test.tower");
-    driver_check(provider_test_command(compiler, true, "beta", false) == 1, "missing catalog");
+    driver_check(provider_test_command(compiler, true, "beta", false, false) == 1, "missing catalog");
     driver_test_read("driver stderr.txt", "Cannot read --providers catalog: choices_test.tower", false);
 }
 
 fn driver_test_provider_selection(compiler: u8*): void {
     provider_reused_stage();
+    driver_check(driver_test_directory("provider_folder"), "a folder for a catalog");
     provider_shader_trial(compiler);
     var linux = "x86_64-pc-linux-gnu";
     var windows = "x86_64-pc-windows-msvc";

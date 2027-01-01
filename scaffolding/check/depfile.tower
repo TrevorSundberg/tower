@@ -20,16 +20,34 @@ fn is_utf8(text: ByteSpan): bool {
 // Tower writes the one of a drive. A name keeps its spelling, apart from "/" for "\". False
 // if it is no such file.
 fn read_depfile(text: ByteSpan, context: void*, visit: function(void, void*, ByteSpan)): bool {
+    return read_depfile_inputs(text, context, visit, visit);
+}
+
+// Each unit can have a rule for what it read and a second one for the
+// places it looked in vain. Both name the same output. Tower marks the
+// latter with a Make comment, so another unit's reads stay ordinary inputs.
+fn read_depfile_inputs(text: ByteSpan, context: void*, visit: function(void, void*, ByteSpan),
+    probe: function(void, void*, ByteSpan)): bool {
     var word: ByteBuffer = default; defer bytes_dispose(&word);
+    var marker: ByteSpan = " # tower missing";
+    var comment = text.length;
+    var end = text.length;
     var targets = true;
     var rules: usize = 0;
     for (var at: usize = 0; at <= text.length; at++) {
+        if at < text.length && at == comment { at = end; }
         var c: u8 = at < text.length ? text.data[at] : b'\n';
         var next: u8 = at + 1 < text.length ? text.data[at + 1] : 0;
         if c == b'\\' && (next == b'\n' || next == b'\r') {
             // The rule goes on in the next line.
             at += next == b'\r' ? 2 : 1;
             c = b' ';
+        } else if c == b'\\' && next == b'\\' {
+            // Tower escapes each Windows separator. Keep both leading
+            // slashes of a UNC path, whether it arrived raw or escaped.
+            if word.length != 0 || (at + 2 < text.length && text.data[at + 2] == b'\\') { at++; }
+            if !bytes_push(&word, b'/') { no_memory(); }
+            continue;
         } else if (c == b'\\' && (next == b' ' || next == b'#' || next == b':')) || (c == b'$' && next == b'$') {
             if !bytes_push(&word, next) { no_memory(); }
             at++;
@@ -43,13 +61,26 @@ fn read_depfile(text: ByteSpan, context: void*, visit: function(void, void*, Byt
             if !bytes_push(&word, c == b'\\' ? b'/' : c) { no_memory(); }
             continue;
         }
-        if word.length != 0 && !targets { visit(context, {data: word.data, length: word.length}); }
+        if word.length != 0 && !targets {
+            var path: ByteSpan = {data: word.data, length: word.length};
+            if comment < text.length { probe(context, path); } else { visit(context, path); }
+        }
         var named = word.length != 0;
         word.length = 0;
-        if ends { targets = false; rules++; }
+        if ends {
+            targets = false;
+            rules++;
+            // Tower writes each rule on one line. A # in a file name is escaped.
+            end = at + 1;
+            while end < text.length && text.data[end] != b'\n' { end++; }
+            var last = end;
+            if last > at + 1 && text.data[last - 1] == b'\r' { last--; }
+            if span_ends_with(span_slice(text, at + 1, last), marker) { comment = last - marker.length; }
+        }
         if c == b'\n' {
             if targets && named { return false; }
             targets = true;
+            comment = text.length;
         }
     }
     return rules != 0;

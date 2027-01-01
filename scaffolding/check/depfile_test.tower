@@ -5,6 +5,7 @@ import library.text_builder;
 import depfile;
 
 fn collect(context: void*, path: ByteSpan): void { bits(TextBuilder*, context).text(path).text("|"); }
+fn collect_probe(context: void*, path: ByteSpan): void { bits(TextBuilder*, context).text("?").text(path).text("|"); }
 fn reads_as(text: u8*, files: u8*): bool {
     var out: TextBuilder = default; defer out.dispose();
     return read_depfile(text, &out, collect) && span_equal(out.span(), files);
@@ -18,6 +19,13 @@ test() {
     assert(reads_as("C\\:/x/a.o: C\\:/y/b.c \\\n C\\:/z/d.h\n", "C:/y/b.c|C:/z/d.h|"));
     var out: TextBuilder = default; defer out.dispose();
     assert(!read_depfile("nothing here\n", &out, collect) && !read_depfile("", &out, collect));
+    // The installed Windows kit mixes escaped native separators with SDK paths.
+    assert(reads_as("a: Z\\:\\\\tmp\\\\tower\\\\share/tower/test/native-test.o\n", "Z:/tmp/tower/share/tower/test/native-test.o|"));
+    assert(reads_as("a: \\\\server\\file \\\\\\\\server\\\\file # tower missing\n", "//server/file|//server/file|"));
+    var units = "a: first\\#input\na: here\\ first there # tower missing\r\na: second\na: last # tower missing";
+    assert(reads_as(units, "first#input|here first|there|second|last|"));
+    assert(read_depfile_inputs(units, &out, collect, collect_probe));
+    assert(span_equal(out.span(), "first#input|?here first|?there|second|?last|"));
 }
 
 test() {

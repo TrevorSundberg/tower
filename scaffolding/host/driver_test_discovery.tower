@@ -149,7 +149,6 @@ fn driver_test_inventory(request: DriverRequest*): i32 {
             if !driver_test_output_safe(options, path) { return 1; }
             driver_argument(&directories, "", path);
         }
-        foreach (var path in &request.provider_missing.values) { driver_argument(&directories, "", path); }
     }
     if options.output[0] != 0 {
         for (var i: usize = 0; i < frontend_module_count(root); i++) {
@@ -169,6 +168,7 @@ fn driver_test_inventory(request: DriverRequest*): i32 {
         var deps: DriverOutput = default; defer driver_close_output(&deps);
         var problem = "Cannot write test dependency file: ";
         if !driver_begin_output(&deps, options.depfile, problem) { return 1; }
+        driver_watch_provider_imports(request, request.modules);
         if !frontend_modules_depfile_discovery(request.modules, options.output, deps.path,
             directories.values.data, directories.values.length, ordinary_count) {
             driver_error(problem, options.depfile); return 1;

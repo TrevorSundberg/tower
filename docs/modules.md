@@ -159,8 +159,10 @@ An imported file reached through an in-project link still resolves
 its own imports beside the link. The native compiler retains its usual
 lexical path behavior when the flag is absent.
 
-Compiler libraries have their own lookup paths. The flag applies to
-source discovery during compilation. Explicit inputs such as
+Compiler libraries have their own lookup paths. With `--project-root`,
+the catalog passed to `--providers` must be in the project. It can
+[import a catalog from the installed SDK](platform-modules.md#keep-the-native-sdk-outside-the-project).
+The flag applies to source discovery during compilation. Explicit inputs such as
 `--embed-text` and subsequent live reloads have separate file handling.
 
 ## Compiler API and dependencies
@@ -242,13 +244,26 @@ transitive source dependencies. Build fragments generate small import manifests
 and consume these depfiles rather than concatenating source or scraping native
 enum declarations. `--bedrock` and `--foundation` still select builtin overrides.
 
-An import looks beside its own file before it looks in the library, so a nearer
-file that somebody adds later hides the library's. `--depfile-missing` also names
-the places where an import found nothing. When the source graph has such
-lookups, its depfile gives them a second rule for the same output. A build
-watches both rules. The editable compiler packages the sources from the first
-rule. This option is for build tools that compare contents. For Make and Ninja a missing file has always changed, so they would run
-the step every time.
+An import looks beside its own file first. For example, when
+`choices.tower` imports `host.tool_targets` from the SDK, creating
+`host/tool_targets.tower` beside the catalog changes what the next build
+reads. So does correcting the spelling of `host/Tool_Targets.tower` on
+a filesystem that opens either spelling.
+
+With `--depfile-missing`, each unit's first rule names the selected
+sources and other build inputs. A second rule for the same output names
+any earlier import candidates that failed to match exactly. Its trailing
+Make comment, `# tower missing`, distinguishes it from a subsequent
+unit's own inputs. The rule includes failed lookups in a provider catalog
+when one is supplied. The editable compiler packages sources from the
+first rule. A build tool should track both rules by exact path, including
+changes from absent to present. Omit this option with Make and Ninja.
+They can stop on a missing prerequisite or rebuild on every invocation.
+
+`--providers` currently takes a single source. For a multi-unit executable,
+compile the source that imports `selected_provider` separately with
+`--library --emit object` and pass its object to `--link` alongside the
+other units.
 
 ## Values from the command line
 

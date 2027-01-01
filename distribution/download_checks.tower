@@ -344,12 +344,23 @@ fn shaders(): void {
     program_print("Wrote shader modules, and kept the last one after a mistake");
 }
 
-// The catalog lives inside the copied SDK. The source and its data live outside it.
+// A prerequisite is an absolute path. Match its final components, including escaped spaces.
+fn rule_has(rule: ByteSpan, path: ByteSpan): bool {
+    var escaped: TextBuilder = default; defer escaped.dispose();
+    escaped.text("/").text(path);
+    assert(escaped.ok() && bytes_replace_all(&escaped.buffer, " ", "\\ ", null), "memory");
+    return span_contains(rule, joined(escaped.span(), " "));
+}
+
+// The copied SDK is a sibling of the project. Only an unscoped build can name its catalog directly.
 fn native_tool(): void {
     has(in_download("THIRD-PARTY-NOTICES.txt").data, "\nLLVM ");
-    var name = own.host == "linux-arm" || own.host == "mac" ? "/host/tool_targets_next.tower" : "/host/tool_targets.tower";
+    var next = own.host == "linux-arm" || own.host == "mac";
+    var name = next ? "/host/tool_targets_next.tower" : "/host/tool_targets.tower";
     var catalog = in_download(joined(own.sdk, name));
-    compiles(joined(joined("checks/hosted.tower --target {host} --providers '", catalog), "' -o 'file tool{exe}'").data);
+    var direct = joined(joined("checks/hosted.tower --target {host} --providers '", catalog), "' -o 'file tool{exe}'");
+    refuses(joined(direct, " --project-root checks").data, joined("Source is outside --project-root: ", catalog).data);
+    compiles(direct.data);
 
     write_file("numbers.bin", "old");
     assert(file_link("numbers.bin", "original.bin") == 0, "keeps a link to the file before replacement");
@@ -358,27 +369,44 @@ fn native_tool(): void {
     var contents: u8[3] = {40, 0, 2};
     unchanged("numbers.bin", {data: &contents[0], length: countof(contents)});
 
-    var tests = joined(joined("--test-native checks/hosted.tower --providers '", catalog), "'");
-    var command = tower(joined(tests, " -o passed.txt --depfile passed.d").data);
+    write_file("checks/choices.tower", next ? "import host.tool_targets_next;\n" : "import host.tool_targets;\n");
+    var tests = "--test-native checks/hosted.tower --project-root checks --providers checks/choices.tower";
+    var command = tower(joined(tests, " -o passed.txt --depfile passed.d --depfile-missing").data);
     if run_with_errors(command, "report.txt") != 0 { stop_with("Native tests failed", command, text_of("report.txt")); }
     unchanged("said.txt", "");
     has("report.txt", "1 test passed for ");
     has("passed.txt", "hosted.tower:");
     has("passed.txt", "test passed");
 
-    // Only the first Make rule names the inputs. Later rules can include missing paths.
-    var lines = span_lines(text_of("passed.d"));
-    var inputs: TextBuilder = default; defer inputs.dispose();
-    foreach (var &line in &lines) { inputs.text(*line).text(" "); break; }
-    assert(inputs.ok() && bytes_replace_all(&inputs.buffer, "\\\\", "/", null), "memory");
+    // The first rule names real inputs. The second watches for a nearer catalog in the project.
+    var deps: TextBuilder = default; defer deps.dispose();
+    deps.text(text_of("passed.d"));
+    assert(deps.ok() && bytes_replace_all(&deps.buffer, "\\\\", "/", null), "memory");
+    var lines = span_lines(deps.span());
+    var inputs: ByteSpan = default; var missing: ByteSpan = default;
+    foreach (var &line in &lines) {
+        if inputs.length == 0 { inputs = joined(*line, " "); continue; }
+        missing = joined(*line, " ");
+        break;
+    }
+    assert(span_starts_with(inputs, "passed.txt: ") && span_starts_with(missing, "passed.txt: "), "two rules for the test result");
+    assert(!span_ends_with(inputs, " # tower missing ") && span_ends_with(missing, " # tower missing "),
+        "the build can distinguish probes from another unit's inputs");
+    var provider = "/host/tool_linux.tower";
+    if own.host == "windows" { provider = "/host/tool_windows.tower"; }
+    if own.host == "mac-arm" { provider = "/host/tool_macos.tower"; }
+    if own.host == "mac" { provider = "/host/tool_macos_x64.tower"; }
+    assert(rule_has(inputs, "checks/hosted.tower"), "test source");
+    assert(rule_has(inputs, "checks/choices.tower"), "project catalog");
+    assert(rule_has(inputs, catalog), "installed catalog");
+    assert(rule_has(inputs, in_download(joined(own.sdk, provider))), "selected provider");
+    var local = joined("checks", name);
+    assert(!rule_has(inputs, local) && rule_has(missing, local), "missing project catalog only in the second rule");
     var assets: u8*[2] = {"/test/native-test.o", "/test/memory.a"};
     foreach (var asset in &assets) {
         var part = in_download(joined(own.sdk, asset));
         var suffix = joined("/", part);
-        var escaped: TextBuilder = default; defer escaped.dispose();
-        escaped.text(suffix);
-        assert(escaped.ok() && bytes_replace_all(&escaped.buffer, " ", "\\ ", null), "memory");
-        assert(span_contains(inputs.span(), joined(escaped.span(), " ")), part.data);
+        assert(rule_has(inputs, part), part.data);
         var before = text_of(part.data);
         assert(file_link(part.data, "output") == 0, "gives a test input a second name");
         var message = "Choose an output path different from the input: ";

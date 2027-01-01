@@ -152,6 +152,37 @@ Use `--test` for interpreted tests, including pure Tower providers. Choose
 native tests and link objects you trust. To supply your own runtime, use
 [`--test --test-native-runtime OBJECT`](../scaffolding/tests/README.md).
 
+### Keep the native SDK outside the project
+
+With [`--project-root`](modules.md#project-root), the file named by
+`--providers` must be inside the project. A path or symlink to a catalog
+outside it fails with `Source is outside --project-root`. A local catalog
+can import the installed one through the compiler's library lookup.
+
+Put `hosted.tower` and a file named `choices.tower` in a `project/` folder
+beside the unpacked `tower/` folder. For Linux x64, Windows x64 and macOS
+Arm64, put this line in `choices.tower`.
+
+```tower
+import host.tool_targets;
+```
+
+For Linux Arm64 and Intel macOS, use `import host.tool_targets_next;`.
+From inside `project/`, run the program first to write `numbers.bin`, then
+test it. On Windows use `../tower/tower.exe`.
+
+```sh
+../tower/tower --run hosted.tower --project-root . --providers choices.tower
+../tower/tower --test-native hosted.tower --project-root . --providers choices.tower -o passed.txt --depfile passed.d
+```
+
+The first rule in `passed.d` names both catalogs, the selected provider,
+the test runtime and the allocator. Add `--depfile-missing` to track where
+a new local catalog could take precedence. A second rule then names the
+missing file, for example `host/tool_targets.tower`. Omit this option
+with Make or Ninja. They can stop on a missing prerequisite or rebuild
+on every invocation.
+
 ## Files
 
 - `file_system`: read, write, list, copy and replace a file in one step. Errors are one
