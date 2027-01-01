@@ -4,6 +4,7 @@ import .compiler.lr_api;
 import .compiler.compiler_kernel;
 import .compiler.parser_workers;
 import .compiler.worker_policy;
+import lr_waves;
 import .library.work_budget;
 import .library.work_budget_types;
 import .library.work_buffer;
@@ -137,7 +138,8 @@ fn lr_runtime_memory_budget(root: void*, budget: WorkBudget*): bool {
 
 // Hold competing outer reservations without blocking a worker. A previously
 // retained wide pool must obey the current shared grant, including no extras.
-// Actual overlap and transport races are covered by the production observer run.
+// tests/retained_sources.tower checks that threads overlap. The row "threads/races: parser tables of
+// several threads" looks for races.
 struct LRDispatchProbe {
     kernel: CompilerKernel;
     gate: void*;
@@ -290,8 +292,11 @@ export fn lr_bounded_propagation_tests(): bool {
         var root = entity_create(compiler_world_store(world));
         if root == null { return false; }
         defer entity_release(root);
+        var waves: LRWaves;
+        lr_waves_begin(world, &waves);
         if compiler_world_work_budget(compiler_node_world(root)) != &budget
             || !lr_propagation_budget_trial(root) || !lr_budget_rebuild_rows(root) { return false; }
+        if !lr_waves_end(world, &waves) { return false; }
     }
     var after: WorkBudgetSnapshot = default;
     return work_budget_snapshot(&budget, &after) && after.peak_lanes == lanes && after.peak_bytes == before.bytes

@@ -192,8 +192,8 @@ fn compiler_tests(check: Check*): void {
     step(check, {name: "workers/code that LLVM makes for several systems", run: "{build}/workers/backend{exe}",
         shows: "Tower backend API checks passed", ..default});
     var suites: CompilerSuite[21] = {
-        {name: "parser tables", words: "lr", no_files: true, shows: "Native production worker policy: serial/threaded LR graph and lifetime comparisons passed.", ..default},
-        {name: "parser tables in little memory", words: "lr-bounded", no_files: true, ..default},
+        {name: "parser tables", words: "lr", no_files: true, shows: "LR waves: \nNative production worker policy: serial/threaded LR graph and lifetime comparisons passed.", ..default},
+        {name: "parser tables in little memory", words: "lr-bounded", no_files: true, shows: "LR waves: ", ..default},
         {name: "modules", words: "units", shows: "Native ECS units: independent worlds, nested budgets, decltype/comptime, deterministic failures and cancellation passed.\nDependency units: imported helpers, forward decltype/comptime, executed branches, canonical output and error order passed.", ..default},
         {name: "seeded dependencies", words: "dependency-stress", shows: "Seed=102 workers=2 mode=cycle revision=103", ..default},
         {name: "seeded dependencies notice a wrong result", words: "dependency-stress-wrong-result", shows: "request unit=1 first actual=", fails: true, ..default},

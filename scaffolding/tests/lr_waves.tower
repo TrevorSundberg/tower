@@ -1,0 +1,42 @@
+import tower;
+import .compiler.format_api;
+import .compiler.format_types;
+import .compiler.grammar_types;
+import .library.vector;
+
+// Counts how often the work on parser tables was divided among threads. A test that compares such
+// tables with those of one thread compares one thread with itself when there was no such wave, and
+// it would still pass. So the tests say how many waves they saw, and fail without any.
+struct LRWaves { propagation: usize; actions: usize; }
+
+extern fn compiler_world_grammar(world: void*): CompilerGrammarCache*;
+extern fn puts(text: u8*): i32;
+
+fn lr_waves_event(payload: void*, phase: GrammarPhase, entering: bool, jobs: usize, rows: usize): void {
+    if !entering || jobs < 2 { return; }
+    var waves = bits(LRWaves*, payload);
+    if phase == GrammarPhase.PropagationWave { waves.propagation++; }
+    if phase == GrammarPhase.ActionWave { waves.actions++; }
+}
+
+fn lr_waves_begin(world: void*, waves: LRWaves*): void {
+    *waves = default;
+    compiler_world_grammar(world).observer = {context: bits(void*, waves), event: lr_waves_event};
+}
+
+// False if no work was divided. The rows look for "LR waves: ", which it only says if there was.
+fn lr_waves_end(world: void*, waves: LRWaves*): bool {
+    compiler_world_grammar(world).observer = default;
+    var divided = waves.propagation != 0 && waves.actions != 0;
+    var text: FormatResult = default;
+    defer format_dispose(&text);
+    var out: FormatEngine = {result: &text, ..default};
+    format_text(&out, divided ? "LR waves: " : "Tables made without threads: ");
+    format_unsigned(&out, convert(u64, waves.propagation));
+    format_text(&out, " of propagation, ");
+    format_unsigned(&out, convert(u64, waves.actions));
+    format_text(&out, " of actions");
+    if text.failed || !vector_push(&text.text, 0) { return false; }
+    puts(text.text.data);
+    return divided;
+}
