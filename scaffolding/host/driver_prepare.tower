@@ -183,20 +183,65 @@ fn driver_prepare_browser(options: DriverOptions*): bool {
     return true;
 }
 
+extern fn driver_open_regular_input(path: u8*, allow_replace: bool, missing: bool*): void*;
+extern fn fread(data: u8*, size: usize, count: usize, file: void*): usize;
+extern fn ferror(file: void*): i32;
+extern fn fclose(file: void*): i32;
+
+fn driver_version_directory(compiler: u8*, path: ByteBuffer*): bool {
+    return driver_install_directory(path, compiler) && driver_text(path, "lib") && host_text_terminate(path);
+}
+
+// Local checks, previews and published downloads have different labels. Read just one
+// printable line from a regular file. A pipe must not make --version wait for a writer.
+fn driver_show_version(): bool {
+    var compiler: ByteBuffer = default; defer bytes_dispose(&compiler);
+    var path: ByteBuffer = default; defer bytes_dispose(&path);
+    if !driver_platform_executable(&compiler) || !driver_version_directory(compiler.data, &path)
+        || !driver_text(&path, "/version.txt") || !host_text_terminate(&path) {
+        driver_error("Cannot locate the Tower compiler for --version", "");
+        return false;
+    }
+    var missing = false;
+    var file = driver_open_regular_input(path.data, false, &missing);
+    if missing {
+        driver_message(1, driver_version(), "", false);
+        return true;
+    }
+    if file == null {
+        driver_error("Cannot read Tower version file: ", path.data);
+        return false;
+    }
+    defer fclose(file);
+    var line: u8[256];
+    var length = fread(&line[0], 1, countof(line), file);
+    if ferror(file) != 0 {
+        driver_error("Cannot read Tower version file: ", path.data);
+        return false;
+    }
+    var valid = length < countof(line);
+    if length != 0 && line[length - 1] == b'\n' {
+        length--;
+        if length != 0 && line[length - 1] == b'\r' { length--; }
+    }
+    var visible = false;
+    for (var i = 0 .. length) {
+        if line[i] < b' ' || line[i] > b'~' { valid = false; break; }
+        if line[i] != b' ' { visible = true; }
+    }
+    if !valid || !visible {
+        driver_error("Invalid Tower version file: ", path.data);
+        return false;
+    }
+    line[length] = 0;
+    driver_message(1, &line[0], "", true);
+    return true;
+}
+
 // CLI-only composition of the existing parser. 0 continues, 1 is failure,
 // 2 is an already-reported successful --help/--version early exit.
 export fn driver_prepare(options: DriverOptions*, argc: usize, argv: u8**, target: u8*): i32 {
-    return driver_prepare_cli(options, argc, argv, target, driver_help(), driver_version());
-}
-
-// A release says in lib/version.txt which one it is.
-fn driver_show_version(otherwise: u8*): void {
-    var program: ByteBuffer = default; var path: ByteBuffer = default; var release: ByteBuffer = default;
-    defer { bytes_dispose(&program); bytes_dispose(&path); bytes_dispose(&release); }
-    var known = driver_platform_executable(&program) && driver_install_directory(&path, program.data)
-        && driver_text(&path, "lib/version.txt") && host_text_terminate(&path)
-        && driver_platform_exists(path.data) && driver_read_file(path.data, &release) && host_text_terminate(&release);
-    driver_message(1, known ? release.data : otherwise, "", false);
+    return driver_prepare_cli(options, argc, argv, target, driver_help(), null);
 }
 
 fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: u8*, help: u8*, version: u8*): i32 {
@@ -275,7 +320,8 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         return 1;
     }
     if options.version {
-        driver_show_version(version);
+        if version == null { return driver_show_version() ? 2 : 1; }
+        driver_message(1, version, "", false);
         return 2;
     }
     if options.help {

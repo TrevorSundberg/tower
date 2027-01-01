@@ -187,11 +187,13 @@ self.onmessage = async ({data}) => {
         if (producing && receipt?.lookupVersion !== 1) throw new Error('Missing observed reads for ' + recipe.units[i].object);
         if (!receipt) continue;
         if (receiptBytes + receipt.reads.byteLength > maxReceiptBytes) receipts[i] = undefined;
-        else {
-          receiptBytes += receipt.reads.byteLength;
-          if (receiptBytes + (receipt.raw?.byteLength ?? 0) > maxReceiptBytes) receipts[i] = {...receipt,raw:undefined};
-          else receiptBytes += receipt.raw?.byteLength ?? 0;
-        }
+        else receiptBytes += receipt.reads.byteLength;
+      }
+      // Give every unit its read list before transferring optional LLVM text.
+      for (const [i,receipt] of receipts.entries()) {
+        if (!receipt?.raw) continue;
+        if (receiptBytes + receipt.raw.byteLength > maxReceiptBytes) receipts[i] = {...receipt,raw:undefined};
+        else receiptBytes += receipt.raw.byteLength;
       }
       if (objectsFitTransferBudget(objects, producing)) {
         if (producing) {
