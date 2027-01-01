@@ -266,6 +266,7 @@ fn step(check: Check*, row: Step): void {
     }
     filled_words(check, name, row.with, "", &planned.environment);
     add_needs(check, &planned, "first", "first-needs");
+    add_needs(check, &planned, "node-26", "node-26-needs");
     add_needs(check, &planned, "chrome", "chrome-libraries");
     add_needs(check, &planned, "chrome", "chrome-fonts");
     if planned.words.length == 0 { check_fault(check, name, "it has no command", null); return; }

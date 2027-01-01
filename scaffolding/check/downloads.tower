@@ -107,8 +107,8 @@ fn tools(check: Check*): void {
     llvm(check);
     first_compiler(check);
     version(check, "llvm", "{clang} --version", "clang version 19.1.1");
-    node(check);
     set(check, "debian", "https://snapshot.debian.org/archive/debian/20230701T000000Z/pool/main");
+    node(check);
     chromium(check);
     spirv(check);
     spirv_grammar(check);
@@ -345,7 +345,8 @@ fn node(check: Check*): void {
         "d68bf234a07781141dfca61ae4461c24560f70bd53223d76a41529eb02e8554e",
         "d0c68c321161bb2c6483efea9a343010dea8e5e7f60d73c6a7eba140016d662f"
     };
-    node_version(check, "node", "v22.23.5", &digests[0], "{node-folder}/=");
+    var file = node_version(check, "v22.23.5", &digests[0], "{node-folder}/=");
+    download(check, "node", &file, 1);
     set(check, "node-root", "{node}");
     var windows = check.system == CheckSystem.Windows;
     set(check, "npm", windows ? "{node-root}/node_modules/npm/bin/npm-cli.js" : "{node-root}/lib/node_modules/npm/bin/npm-cli.js");
@@ -364,21 +365,30 @@ fn newer_node(check: Check*): void {
         "ebe87985d5839d0a8e44eadaab59b7beb8c06e5f76edd492c3f00c4859311fc9",
         "6c0bb15defe2f5ce840456c1fbb47a9e53a5783ae6a6da0014b73bb81f0d2d20"
     };
-    node_version(check, "node-26", "v26.15.1", &digests[0],
-        check.system == CheckSystem.Windows ? "{node-folder}/node.exe=node.exe" : "{node-folder}/bin/node=node");
+    // On Linux it needs a library that only a computer with a compiler is sure to have.
+    var linux = check.system == CheckSystem.Linux;
+    var atomic: Archive[2] = {
+        {"{debian}/g/gcc-12/libatomic1_12.2.0-14_amd64.deb", "a35f744972476c4b425e006d5c0752d917f3a6f48ce1268723a29e65a65b78a6", "usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0=lib/libatomic.so.1"},
+        {"{debian}/g/gcc-12/libatomic1_12.2.0-14_arm64.deb", "25a32fd0fe8b083fea31d2819d50e7254a0b9e529477c0740bbb44cbe297ec70", "usr/lib/aarch64-linux-gnu/libatomic.so.1.2.0=lib/libatomic.so.1"}
+    };
+    var files: Archive[2] = {
+        node_version(check, "v26.15.1", &digests[0], check.system == CheckSystem.Windows ? "{node-folder}/node.exe=node.exe" : "{node-folder}/bin/node=node"),
+        atomic[check.arm64 ? 1 : 0]
+    };
+    download(check, "node-26", &files[0], linux ? 2 : 1);
+    if linux && value_of(check, "given-node-26") == null { set(check, "node-26-needs", "LD_LIBRARY_PATH={node-26}/lib"); }
     set(check, "node-26", "{node-26}/node{exe}");
     version(check, "node-26", "{node-26} --version", "v26.");
 }
 // `digests` belong to the archives for Windows, Linux and macOS, each for x64 and then arm64.
-fn node_version(check: Check*, name: u8*, number: u8*, digests: u8**, keep: u8*): void {
+fn node_version(check: Check*, number: u8*, digests: u8**, keep: u8*): Archive {
     var systems: u8*[3] = {"win", "linux", "darwin"};
     var system = check.system == CheckSystem.Windows ? 0 : check.system == CheckSystem.Linux ? 1 : 2;
     set(check, "node-number", number);
     set(check, "node-system", systems[system]);
     set(check, "node-folder", check.arm64 ? "node-{node-number}-{node-system}-arm64" : "node-{node-number}-{node-system}-x64");
-    var file: Archive = {url: system == 0 ? "https://nodejs.org/dist/{node-number}/{node-folder}.zip" : "https://nodejs.org/dist/{node-number}/{node-folder}.tar.xz",
+    return {url: system == 0 ? "https://nodejs.org/dist/{node-number}/{node-folder}.zip" : "https://nodejs.org/dist/{node-number}/{node-folder}.tar.xz",
         sha256: digests[system * 2 + (check.arm64 ? 1 : 0)], keep: keep};
-    download(check, name, &file, 1);
 }
 
 // Microsoft's shader compiler for D3D12.

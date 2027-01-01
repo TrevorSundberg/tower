@@ -92,7 +92,8 @@ fn first_compilers(): void {
     assert(old.faults.length == 0 && old.steps.length == 2 && span_equal(value_of(&old, "first"), "/no files/bootstrap/linux-x64/tower"));
     assert(old.steps.data[0].environment.length == 0, "the one in Git does not start with the downloaded LLVM");
 }
-// A Linux without a desktop has neither the libraries nor the fonts that the browser needs.
+// A Linux without a desktop has neither the libraries nor the fonts that the browser needs, and
+// one without a compiler lacks a library of Node 26.
 fn browser_case(system: CheckSystem, given: u8*, wanted: usize): void {
     var check: Check = {system: system, ..default};
     set_places(&check, "");
@@ -103,8 +104,10 @@ fn browser_case(system: CheckSystem, given: u8*, wanted: usize): void {
     step(&check, {name: "a page", run: "node page.mjs", with: "TOWER_BROWSER={chromium}/chrome-headless-shell A=1", silent: true, ..default});
     step(&check, {name: "its version", run: "{chrome} --version", silent: true, ..default});
     step(&check, {name: "another program", run: "{chromium}/other", with: "TOWER_BROWSER=/mine/chrome-headless-shell", silent: true, ..default});
+    step(&check, {name: "fibers", run: "{node-26} a.mjs", silent: true, ..default});
     assert(check.faults.length == 0, check.faults.data);
     var steps = check.steps.data + before;
+    assert(steps[3].environment.length == (system == CheckSystem.Linux ? 1 : 0), "what Node 26 gets");
     assert(steps[0].environment.length == 2 + wanted && steps[1].environment.length == wanted && steps[2].environment.length == 1, "what the browser gets");
     if wanted == 0 { return; }
     // The system's own libraries come first.
