@@ -91,7 +91,7 @@ function observeCompute() {
   };
 }
 
-test('ordinary Execute replaces an editable compute import on its live Wasm device', {tag:['@desktop-only', '@every-card']}, async ({page},info) => {
+test('ordinary Execute replaces an editable compute import on its live Wasm device', {tag:'@desktop-only'}, async ({page},info) => {
   const out = info.outputPath('compute');
   await mkdir(out,{recursive:true});
   await page.context().route('**/execution-worker.js',async route => {

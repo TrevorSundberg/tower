@@ -1274,7 +1274,8 @@ Every test has a page of its own and starts with the storage that its options na
 is not isolated. The requests go through the service worker of the site, so a test that
 answers in place of the server uses `page.context().route`. Most tests run on the wide or
 on the narrow page, with the tag `@desktop-only` or `@mobile-only`. The complete check
-repeats the ones with `@every-card` on every graphics card.
+repeats the one with `@every-card` on every graphics card. It draws and computes once with
+each kind of shader. What the page does around that is the same with every card.
 
 [gpu-browser.mjs](tests/browser/gpu-browser.mjs) holds the browser's launch flags,
 the choice of the WebGPU adapter and the comparison of pictures for every spec.
