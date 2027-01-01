@@ -22,7 +22,7 @@ import library.vector;
 import digests;
 import {downloads_checks} from downloads_checks;
 import fetch;
-import {run_helper} from helpers;
+import tools.pack_files;
 
 // Checks library/unpack.tower, fetch.tower and the rows of downloads.tower without a network, as a
 // program because they work with real files and long lists. Run it in an empty folder of its own.
@@ -322,27 +322,6 @@ fn fetch_checks(): void {
     foreach (var line in &wrong) { assert(fetch_line(line, &hash[0]) == 2, line); }
 }
 
-// What "do pack" writes is unpacked again.
-fn pack_line(line: u8*): i32 {
-    var words = line_words(line, null); defer vector_dispose(&words);
-    return run_helper(&words);
-}
-fn pack_checks(): void {
-    var problem: TextBuilder = default; var data: ByteBuffer = default; var again: ByteBuffer = default;
-    defer { problem.dispose(); bytes_dispose(&data); bytes_dispose(&again); }
-    stream_unhex(BoxGzip, &data);
-    assert(unpack_words(&data, "box/=", &problem), problem.c_text());
-    assert(pack_line("pack packed/one.tar.gz box -lib/deep -second tools/run.exe= box/run") == 0 && file_read_all("packed/one.tar.gz", 1 << 20, &data) == 0, "an archive");
-    assert(pack_line("pack packed/two.tar.gz box -lib/deep -second tools/run.exe= box/run") == 0 && file_read_all("packed/two.tar.gz", 1 << 20, &again) == 0, "the same again");
-    assert(bytes_compare(data.data, data.length, again.data, again.length) == 0, "the same bytes");
-    assert(pack_line("pack packed/two.tar.gz box -lib/dee") == 1, "there is no lib/dee, so somebody mistyped it");
-    assert(pack_line("pack packed/two.tar.gz box run=") == 1 && pack_line("pack packed/two.tar.gz box run= box/walk") == 1
-        && pack_line("pack packed/two.tar.gz bag") == 1, "a name without a file, a missing file and a missing folder");
-    assert(unpack_words(&data, "", &problem), problem.c_text());
-    assert(files_are("box", "empty 0\nfirst 3001459388*\nlib/same 3001459388*\nrun 3001459388*\ntools/run.exe 3001459388*\n"), "what is left, and one more");
-    assert(tree_remove("packed") == 0);
-}
-
 // While a program runs from the folder of a download and uses its files, another one finds a fault
 // there. "FOLDER" is the first one: it goes on until there is a file "stop".
 fn use_download(folder: u8*): i32 {
@@ -356,10 +335,11 @@ fn use_download(folder: u8*): i32 {
     return 0;
 }
 fn use_checks(own_path: u8*): void {
-    var data: ByteBuffer = default; var hash: u8[65] = default; defer bytes_dispose(&data);
+    var data: ByteBuffer = default; var hash: u8[65] = default; var mine: Packing = default; defer { bytes_dispose(&data); mine.dispose(); }
     assert(directory_create("mine") == 0 && file_read_all(own_path, 1 << 28, &data) == 0 && file_write_atomic("mine/program.exe", data.data, data.length) == 0
         && file_set_executable("mine/program.exe") == 0 && file_write_atomic("mine/held", "held", 4) == 0 && file_write_atomic("mine/torn", "torn", 4) == 0);
-    assert(pack_line("pack packed/used.tar.gz mine") == 0 && file_read_all("packed/used.tar.gz", 1 << 28, &data) == 0, "an archive");
+    var files: u8*[2] = {"=", "mine"};
+    assert(mine.words(&files[0], 2) && mine.archive("packed/used.tar.gz", false) && file_read_all("packed/used.tar.gz", 1 << 28, &data) == 0, "an archive");
     var used = "download tools/used http://none/used HASH";
     fetched("used", &data, &hash[0]);
     assert(fetch_line(used, &hash[0]) == 0, "a download");
@@ -380,7 +360,6 @@ if program_argument(1, &word) { program_exit(use_download(word.data)); }
 assert(program_argument(0, &word), "the path of this program");
 unpack_checks();
 fetch_checks();
-pack_checks();
 use_checks(word.data);
 downloads_checks();
 assert(tree_remove("tools") == 0 && tree_remove("box") == 0 && file_remove("archive") == 0);
