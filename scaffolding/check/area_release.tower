@@ -246,22 +246,25 @@ fn folder_runs(check: Check*, place: RunPlace): void {
 // Files and programs as both use them there, with the same C library. A machine gives a program only
 // the variables of its row, and these tests also ask for those that every user has.
 fn system_tests(check: Check*, place: RunPlace): void {
-    var line: TextBuilder = default; defer line.dispose();
-    line.text(place.environment).text(" HOME=/tmp TMPDIR=/tmp PATH=/bin");
-    var alone = translated_alone(check, value_of(check, "other"));
-    if alone { started_by_qemu(check, value_of(check, "other"), "{build}/{to}/system-programs", &line); }
-    place.environment = line_text(&line);
-    set(check, "itself", alone ? "{build}/check/translated-start" : "{build}/{to}/system-programs");
+    place.environment = joined(place.environment, " HOME=/tmp TMPDIR=/tmp PATH=/bin");
     system_program(check, "system-programs", "tests/platform/system_programs.tower", " --no-optimize");
+    var environment = starts_itself(check, place.environment, "{build}/{to}/system-programs");
     step(check, {name: "{to}/files of the system", run: "{build}/{to}/system-programs alone {itself} files",
-        machine: place.machine, with: place.environment, reads: place.library, shows: "PASS files", ..default});
+        machine: place.machine, with: environment, reads: place.library, shows: "PASS files", ..default});
     step(check, {name: "{to}/programs that it starts", run: "{build}/{to}/system-programs alone {itself} process",
-        machine: place.machine, with: place.environment, reads: place.library, shows: "PASS processes", ..default});
-    if alone {
-        left_out(check, "how a program for Linux with the other processor ends all programs that it has started, because QEMU translates no PR_SET_CHILD_SUBREAPER");
-        return;
-    }
+        machine: place.machine, with: environment, reads: place.library, shows: "PASS processes", ..default});
     system_program(check, "process-tree", "tests/process_tree_conformance.tower", " --no-optimize");
-    step(check, {name: "{to}/programs that start others", run: "{build}/{to}/process-tree {build}/{to}/process-tree",
-        machine: place.machine, with: place.environment, reads: place.library, shows: "PASS process trees", ..default});
+    environment = starts_itself(check, place.environment, "{build}/{to}/process-tree");
+    step(check, {name: "{to}/programs that start others", run: "{build}/{to}/process-tree {itself}",
+        machine: place.machine, with: environment, reads: place.library, shows: "PASS process trees", ..default});
+}
+// {itself} is the name by which a program can start itself there, and the result the variables that it needs for that.
+fn starts_itself(check: Check*, environment: u8*, program: u8*): u8* {
+    set(check, "itself", program);
+    if !translated_alone(check, value_of(check, "other")) { return environment; }
+    set(check, "itself", "{build}/check/translated-start");
+    var line: TextBuilder = default; defer line.dispose();
+    line.text(environment);
+    started_by_qemu(check, value_of(check, "other"), program, &line);
+    return check_copy(line.span());
 }

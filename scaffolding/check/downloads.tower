@@ -706,12 +706,13 @@ fn llvm_wasm(check: Check*): void {
 // version 7.0.0 needs nothing but macOS. Later ones look for a zlib that they don't bring along.
 fn qemu(check: Check*): void {
     if check.system == CheckSystem.Linux {
-        set(check, "qemu-package", "https://snapshot.debian.org/archive/debian/20260715T000000Z/pool/main/q/qemu/qemu-user-static_7.2+dfsg-7+deb12u18+b3");
-        var programs = "usr/bin/qemu-x86_64-static=qemu-x86_64 usr/bin/qemu-aarch64-static=qemu-aarch64 usr/bin/qemu-i386-static=qemu-i386";
-        var x64: Archive = {"{qemu-package}_amd64.deb", "c3e3ba2bd87f8c5b9a5da5ef21b5a3b82d7c63b89dd448d9ddaa4eabc5b6e402", programs};
-        var arm64: Archive = {"{qemu-package}_arm64.deb", "e420c417c12b42ca774795b62888d5388da0e08c1ef263dea1490e5ce4e32a0b", programs};
+        // These need no library. Before version 10 they refuse PR_SET_CHILD_SUBREAPER, which host/process_linux.tower needs.
+        set(check, "qemu-package", "https://snapshot.debian.org/archive/debian/20261219T223927Z/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1+b1");
+        var programs = "usr/bin/qemu-x86_64=qemu-x86_64 usr/bin/qemu-aarch64=qemu-aarch64 usr/bin/qemu-i386=qemu-i386";
+        var x64: Archive = {"{qemu-package}_amd64.deb", "cefc7dcd60f40603cce1bc5b94e8b931eea34f0e07b7e61fec450ed62e2641ba", programs};
+        var arm64: Archive = {"{qemu-package}_arm64.deb", "17f2acc611daa751f17f264297f5263a05b452da0495a09672d8d1c3e27f32ad", programs};
         download(check, "qemu", check.arm64 ? &arm64 : &x64, 1);
-        version(check, "qemu", "{qemu}/qemu-x86_64 --version", "qemu-x86_64 version 7.2");
+        version(check, "qemu", "{qemu}/qemu-x86_64 --version", "qemu-x86_64 version 10.0");
         return;
     }
     if check.system == CheckSystem.Windows {
