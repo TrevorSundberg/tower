@@ -99,6 +99,35 @@ fn backend_test_add_lanes(b: Backend*, count: u32): bool {
     return backend_optimize(b, true) && backend_emit(b);
 }
 
+// A function with 20,000 bytes of variables touches the pages that it takes, one after the other.
+fn backend_test_large_frame(triple: u8*, touch: u8*): bool {
+    var b = backend_open(triple);
+    defer backend_close(b);
+    if b == null { return false; }
+    var nothing = LLVMVoidTypeInContext(b.context);
+    var taken: void*[1] = {b.pointer_type};
+    var type = LLVMFunctionType(nothing, &taken[0], 1, 0);
+    var use = LLVMAddFunction(b.module, "use", type);
+    var large = LLVMAddFunction(b.module, "large", LLVMFunctionType(nothing, null, 0, 0));
+    LLVMPositionBuilderAtEnd(b.builder, LLVMAppendBasicBlockInContext(b.context, large, "entry"));
+    var room: void*[1] = {LLVMBuildAlloca(b.builder, LLVMArrayType2(b.i8, 20000), "")};
+    LLVMBuildCall2(b.builder, type, use, &room[0], 1, "");
+    LLVMBuildRetVoid(b.builder);
+    var emitted = b.error.length == 0 && backend_optimize(b, true) && backend_emit(b);
+    var decoded = emitted ? backend_disassemble(backend_bytes(b), backend_size(b), triple) : null;
+    defer backend_disassembly_close(decoded);
+    var text = emitted ? backend_disassembly_text(decoded) : b.error.data;
+    if backend_contains(text, touch) { return true; }
+    puts("This code does not touch the pages of a large frame:"); puts(triple); puts(text);
+    return false;
+}
+fn backend_test_large_frames(): bool {
+    return backend_test_large_frame("x86_64-unknown-linux-gnu", "qword ptr [rsp], 0")
+        && backend_test_large_frame("x86_64-apple-macos11", "qword ptr [rsp], 0")
+        && backend_test_large_frame("aarch64-unknown-linux-gnu", "xzr, [sp]")
+        && backend_test_large_frame("arm64-apple-macos11", "xzr, [sp]");
+}
+
 // The last entry for a feature decides, whatever stands before it.
 fn backend_test_feature_order(features: u8*, wide: bool): bool {
     var b = backend_open("wasm32-unknown-unknown");
@@ -278,6 +307,7 @@ export fn backend_tests(): i32 {
     if !backend_atomic_word_tests() { puts("Atomic word checks failed"); return 116; }
     var policy_failure: i32 = 93;
     if !backend_test_cpu_profile() { puts("CPU profile checks failed"); return policy_failure; }
+    if !backend_test_large_frames() { puts("Large frames checks failed"); return policy_failure; }
     if !backend_test_codegen("x86_64-unknown-linux-gnu", 8, false)
         || !backend_test_codegen("x86_64-unknown-linux-gnu", 8, true)
         || !backend_test_codegen("wasm32-unknown-unknown", 4, false)

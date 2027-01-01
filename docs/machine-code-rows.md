@@ -116,7 +116,7 @@ Every call follows the rules of the platform, also inside of a program. They are
 - The call of a value tests for null after its arguments.
 - Tower's own rules between functions of a program, with several results, are decided and come later. They are one more table.
 
-**The frame**, from `rsp` upwards: arguments for other functions, variables, places for values. `rsp` doesn't move in between. The start of the function is written last, when the size is known. From 4,096 bytes on it touches every page in order, on every system, so that recursion that goes too deep is always noticed. Today that happens only on Windows.
+**The frame**, from `rsp` upwards: arguments for other functions, variables, places for values. `rsp` doesn't move in between. The start of the function is written last, when the size is known. From 4,096 bytes on it touches every page in order, on every system, so that recursion that goes too deep is always noticed. LLVM does that by itself only for Windows. For the others our compiler asks it to (`backend_touch_pages`).
 
 **Unwind tables** come from one short description: the size of the frame, the saved registers and their places. Windows, ELF and Mach-O each have a writer for it.
 

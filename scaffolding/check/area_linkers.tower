@@ -262,6 +262,7 @@ fn small_programs_for(check: Check*, os: u8*, processor: u8*, triple: u8*): void
         makes: "linkers/{target-system}/foreign.a", ..default});
     var linux = span_equal(os, "linux");
     foreach (var &program in &programs) { small_program(check, program, linux, span_equal(os, "windows")); }
+    large_frames(check, os);
     if linux { library_functions(check); return; }
     if span_equal(os, "windows") {
         // It calls functions of Windows that no runtime needs. On another system the package has their names.
@@ -300,7 +301,24 @@ fn library_program(check: Check*, name: u8*, options: u8*): void {
     line.text("{tower} {scaffolding}/tests/linux_library_functions.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small} --depfile {build}/linkers/{target-system}/{small}.d").text(options);
     step(check, {name: "linkers/{target-system}/{small}", run: line_text(&line), makes: "linkers/{target-system}/{small}", depfile: "{build}/linkers/{target-system}/{small}.d", ..default});
 }
-fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bool): void {
+// Calls that go too deep have to end where the stack ends, also if a function has more variables
+// than fit into a page. Then the system stops the program.
+fn large_frames(check: Check*, os: u8*): void {
+    var linux = span_equal(os, "linux");
+    var windows = span_equal(os, "windows");
+    target_unit(check, windows ? "tests/stack_end_windows" : "tests/stack_end_posix", "linkers/{target-system}/stack-end", true);
+    var program: SmallProgram = {"large-frames", "tests/large_frames", "{build}/linkers/{target-system}/stack-end.o", "4"};
+    small_image(check, &program, windows);
+    // Windows calls a stack that is used up 0xC00000FD. Elsewhere it is the signal for memory that isn't there.
+    var stopped: Step = {name: "linkers/{target-system}/{small-file} is stopped", run: "{build}/linkers/{target-system}/{small-file}",
+        prints: program.prints, status: windows ? -1073741571 : 128 + 11, ..default};
+    if linux {
+        stopped.machine = "{target-system}";
+        stopped.with = "QEMU_LD_PREFIX={linux-libc}/{processor}"; stopped.reads = "{linux-libc}/{processor}";
+    } else if !span_equal(value_of(check, "target-system"), value_of(check, "here")) { return; }
+    step(check, stopped);
+}
+fn small_image(check: Check*, program: SmallProgram*, windows: bool): void {
     set(check, "small", program.name);
     set(check, "small-source", program.source);
     set(check, "small-file", windows ? "{small}.exe" : "{small}");
@@ -308,9 +326,12 @@ fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bo
     line.text("{tower} {scaffolding}/{small-source}.tower --target {triple} --jobs 1 -o {build}/linkers/{target-system}/{small-file} --depfile {build}/linkers/{target-system}/{small}.d");
     if program.links != null { line.text(" --link ").text(program.links); }
     step(check, {name: "linkers/{target-system}/{small-file}", run: line_text(&line), makes: "linkers/{target-system}/{small-file}", depfile: "{build}/linkers/{target-system}/{small}.d", ..default});
+}
+fn small_program(check: Check*, program: SmallProgram*, linux: bool, windows: bool): void {
+    small_image(check, program, windows);
     runs_there(check, "linkers/{target-system}/{small-file}", program.prints);
     target_unit(check, program.source, "linkers/{target-system}-lld/{small}", false);
-    line.clear();
+    var line: TextBuilder = default; defer line.dispose();
     // An object with floating point numbers asks for _fltused, a name in Visual C++'s library. No
     // code uses it, so only LLD needs an answer.
     line.text(linux ? "{llvm}/bin/ld.lld{exe} -static --build-id=none -e _start -o {build}/linkers/{target-system}-lld/{small-file}"

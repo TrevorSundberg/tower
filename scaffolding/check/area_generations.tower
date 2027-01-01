@@ -38,6 +38,10 @@ struct CodeTarget {
 // Null: it must not. "Copies of 9 to 16 bytes are two loads and two stores" is an example.
 fn changed_code(unit: u8*, target: u8*): u8* {
     if unit == "compiler" { return "the optimizer got more passes since the checked-in compilers"; }
+    // Arm64 touches a page for every frame of more than 1 KB, x64 for those of 4 KB and more.
+    var arm64 = target == "macos-arm64" && (unit == "parser-nodes" || unit == "interpreter");
+    var both = (target == "linux-x64" || target == "macos-arm64") && (unit == "host" || unit == "semantics");
+    if arm64 || both || (target == "macos-x64" && unit == "host") { return "large frames touch their pages"; }
     return null;
 }
 

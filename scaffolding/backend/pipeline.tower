@@ -51,6 +51,7 @@ import observation_types;
 import return_values;
 import signed_shift;
 import small_copies;
+import text;
 
 // Pass-by-pass verification is a debugging policy. Production still verifies
 // lowering and the complete optimized module at the stage boundaries.
@@ -75,6 +76,20 @@ fn backend_mark_definitions(b: Backend*): void {
             if b.sanitizer_attribute != null { LLVMAddAttributeAtIndex(f, BackendFunctionAttributeIndex, b.sanitizer_attribute); }
             if b.no_builtins_attribute != null { LLVMAddAttributeAtIndex(f, BackendFunctionAttributeIndex, b.no_builtins_attribute); }
         }
+    }
+}
+
+// A function with more variables than fit into a page touches every page on its way. Otherwise calls
+// that go too deep can step over the closed page at the end of a stack and write into memory of
+// somebody else. For Windows LLVM always does that, and for ARMv7 it can't. LLVM's text doesn't
+// show it, because it is printed before.
+fn backend_touch_pages(b: Backend*): void {
+    var triple = LLVMGetTarget(b.module);
+    if backend_contains(triple, "-windows-") || !(backend_prefix(triple, "x86_64-") || backend_arm64_target(triple)) { return; }
+    var key: u8* = "probe-stack"; var value: u8* = "inline-asm";
+    var attribute = LLVMCreateStringAttribute(b.context, key, convert(u32, backend_length(key)), value, convert(u32, backend_length(value)));
+    for (var f = LLVMGetFirstFunction(b.module); f != null; f = LLVMGetNextFunction(f)) {
+        if LLVMIsDeclaration(f) == 0 { LLVMAddAttributeAtIndex(f, BackendFunctionAttributeIndex, attribute); }
     }
 }
 
@@ -328,6 +343,7 @@ export fn backend_emit(b: Backend*): bool {
         return false;
     }
     simd_select_saturation(b);
+    backend_touch_pages(b);
     var message: u8* = null;
     // LLVMObjectFile, not assembly or an interchange encoding.
     var status = LLVMTargetMachineEmitToMemoryBuffer(b.machine, b.module, 1, &message, &b.object);

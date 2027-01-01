@@ -1,0 +1,10 @@
+import tower;
+
+// Ends the stack at a place that so many calls have come to. Returns how many go too deep from now on.
+extern fn mprotect(address: usize, length: usize, rights: i32): i32;
+
+var Closed: usize = 65536;    // no system here has larger pages
+
+export fn stack_end(place: u8*, calls: i32): i32 {
+    return mprotect(bits(usize, place) / Closed * Closed, Closed, 0) == 0 ? calls : 1;
+}

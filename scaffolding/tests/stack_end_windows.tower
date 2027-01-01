@@ -1,0 +1,5 @@
+import tower;
+
+// Windows puts a closed page behind the stack itself. A program touches only pages there that it
+// never had before, so none of the others can take its place. Enough calls come to the real one.
+export fn stack_end(place: u8*, calls: i32): i32 { return 100000; }

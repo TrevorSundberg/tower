@@ -1,0 +1,22 @@
+import tower;
+
+// Calls that go too deep have to end where the stack ends, also if each of them has more variables
+// than fit into a page of memory. Behind a stack is a page that nobody may use. A function could
+// step over it and write into memory of somebody else, so it touches every page on its way down.
+//
+// This one uses only the first of its 150,000 bytes.
+extern fn stack_end(place: u8*, calls: i32): i32;
+
+var Rooms: u8*[4];
+
+fn call(left: i32): i32 {
+    var room: u8[150000];
+    room[0] = 1;
+    Rooms[left & 3] = &room[0];
+    var deeper = left == 1 ? 0 : call(left - 1);
+    return deeper + convert(i32, room[0]);
+}
+
+print(call(4));
+// The place is in the middle of the bytes of the third call. Now the system has to stop the program.
+print(call(stack_end(Rooms[2] + 75000, 4)));
