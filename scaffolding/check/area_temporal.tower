@@ -234,15 +234,17 @@ fn measured(check: Check*, name: u8*, command: u8*, shows: u8*): void {
 // Files that somebody edits while a program has a history of them.
 fn watched_files(check: Check*): void {
     set(check, "watcher", check.system == CheckSystem.Windows ? "windows" : check.system == CheckSystem.Linux ? "inotify" : "kqueue");
-    watched(check, "watched-file", "temporal_file_watch_checks", "A history followed every change of its file");
-    watched(check, "watched-pair", "temporal_file_pair_checks", "A history followed both files");
+    watched(check, "watched-file", "temporal_file_watch_checks", "--unit {scaffolding}/tests/open_handles_{os-family}.tower", "A history followed every change of its file");
+    watched(check, "watched-pair", "temporal_file_pair_checks", "", "A history followed both files");
 }
-fn watched(check: Check*, name: u8*, module: u8*, shows: u8*): void {
+fn watched(check: Check*, name: u8*, module: u8*, unit: u8*, shows: u8*): void {
     set(check, "watched", name); set(check, "module", module);
     step(check, {name: "temporal/{watched} source", makes: "temporal/{watched}.tower",
-        run: "{check} do write {build}/temporal/{watched}.tower 'import host.file_watch_{watcher}; import compiler.host_text; import tests.open_handles_{os-family}; import tests.{module};'", ..default});
+        run: "{check} do write {build}/temporal/{watched}.tower 'import host.file_watch_{watcher}; import compiler.host_text; import tests.{module};'", ..default});
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {build}/temporal/{watched}.tower ").text(unit);
     step(check, {name: "temporal/{watched} (program)", makes: "temporal/{watched}{exe}", depfile: "{build}/temporal/{watched}.d",
-        run: "{tower} {build}/temporal/{watched}.tower --target {triple} --jobs 1 --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/{tool-targets}.tower -o {build}/temporal/{watched}{exe} --depfile {build}/temporal/{watched}.d", ..default});
+        run: line_text(line.text(" --target {triple} --jobs 1 --foundation {scaffolding}/foundation.tower --providers {scaffolding}/host/{tool-targets}.tower -o {build}/temporal/{watched}{exe} --depfile {build}/temporal/{watched}.d")), ..default});
     step(check, {name: "temporal/{watched}", run: "{build}/temporal/{watched}{exe} {build}/temporal/{watched}{exe}", shows: shows, ..default});
 }
 

@@ -15,11 +15,12 @@ import steps;
 // check/generated_code.tsv, so a commit shows which code it changes. docs/ci/check.md has more.
 fn area_engines(check: Check*): void {
     set(check, "engine-hosts", check.system == CheckSystem.Windows
-        ? "{driver} import host.driver_native_windows; import host.process_windows; import host.files_windows;"
-        : "{driver} import host.process_{os}; import host.process_posix; import host.files_posix;");
+        ? "{driver} import host.driver_native_windows; import host.process_windows;"
+        : "{driver} import host.process_{os}; import host.process_posix;");
     step(check, {name: "engines/engines source", makes: "engines/engines.tower",
-        run: "{check} do write {build}/engines/engines.tower '{engine-hosts} import host.dynamic_triple_{os-cpu}; import tests.engines;'", ..default});
-    unit(check, "engines/engines", "{build}/engines/engines.tower");
+        run: "{check} do write {build}/engines/engines.tower '{engine-hosts} import host.{host-files}; import host.dynamic_triple_{os-cpu}; import tests.engines;'", ..default});
+    // The interpreter harness keeps its input span and cursor in module storage.
+    module_unit(check, {name: "engines/engines", source: "{build}/engines/engines.tower", newer: true, ..default});
     program(check, "engines/engines", "engines/engines execution/meaning core/files-read core/compiler core/interpreter core/memory core/threads");
     tool(check, "engines/engines_linux", "tests/engines_linux.tower");
     tool(check, "engines/engines_list", "tests/engines_list.tower");

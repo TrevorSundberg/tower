@@ -504,9 +504,12 @@ fn driver_prepare_cli(options: DriverOptions*, argc: usize, argv: u8**, target: 
         // Test discovery and execution use the same host selection. Only a test run
         // can ask for the fast interpreter. The test checks below validate its options.
         var testing = options.test_mode != DriverTestMode.None;
-        if !output || options.unit_count != 0 || options.link_executable || (options.interpret && !testing)
-            || driver_same(options.target, "roku") {
-            driver_error("--providers requires a test request or single-source shader, Foundation, LLVM, object or executable emission", ""); return 1;
+        if options.unit_count != 0 && (testing || !driver_same(options.emit, "exe") || options.webidl
+            || options.shader_tools != null || strstr(options.target, "wasm") == options.target) {
+            driver_error("--unit with --providers requires a native executable without shader options", ""); return 1;
+        }
+        if !output || options.link_executable || (options.interpret && !testing) || driver_same(options.target, "roku") {
+            driver_error("--providers requires a test request, an executable or single-source shader, Foundation, LLVM or object emission", ""); return 1;
         }
         if testing && options.shader_tools != null {
             driver_error("--shader-tools cannot be used with test discovery or execution", ""); return 1;

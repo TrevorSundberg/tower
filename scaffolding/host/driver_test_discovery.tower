@@ -143,19 +143,24 @@ fn driver_test_inventory(request: DriverRequest*): i32 {
     if !frontend_module_discover_tests(root, &request.tests, bits(void*, &probe), driver_test_probe, &companions) {
         driver_report(frontend_module_error(root), 0, input.data, input.length, entry, request.modules); return 1;
     }
+    // Discovery stops before compilation publishes source ranges. Inspect the
+    // actual modules, including imports introduced by test companions.
+    if options.output[0] != 0 || options.providers != null {
+        var used = false;
+        for (var i: usize = 0; i < frontend_module_count(root); i++) {
+            var name = frontend_module_name(frontend_module_at(root, i));
+            if options.providers != null && driver_same(name, request.provider_path.data) { used = true; }
+            if options.output[0] != 0 && !driver_test_output_safe(options, name) { return 1; }
+        }
+        if options.providers != null && !used { driver_provider_unused(request); return 1; }
+    }
     if options.providers != null {
-        if !driver_provider_loaded(request) { return 1; }
         foreach (var path in &request.provider_inputs.values) {
             if !driver_test_output_safe(options, path) { return 1; }
             driver_argument(&directories, "", path);
         }
     }
     driver_request_also_read(request, &directories);
-    if options.output[0] != 0 {
-        for (var i: usize = 0; i < frontend_module_count(root); i++) {
-            if !driver_test_output_safe(options, frontend_module_name(frontend_module_at(root, i))) { return 1; }
-        }
-    }
     if !driver_test_fixtures(request, &directories) { return 1; }
     var list: ByteBuffer = default;
     defer bytes_dispose(&list);

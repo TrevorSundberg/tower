@@ -82,15 +82,17 @@ fn sem_known_candidate(subject: void*): bool {
 }
 
 // A module aggregate whose initializer is a Tower expression. A stage may
-// supply its initial bytes; pointers stay with run-time initialization because
-// an optional stage cannot relocate their targets. Function and type values
-// keep their bindings through the storage's relocation slots.
+// supply its initial bytes. An optional stage cannot relocate pointer targets,
+// but an explicit zero fill leaves every pointer null. Function and type
+// values keep their bindings through the storage's relocation slots.
 fn sem_known_storage_candidate(c: SemanticContext*, subject: void*): bool {
     var value = sem_get(subject);
     var eligible = c.program.static_storage && value != null && value.kind == KDeclare && value.global && value.value != null
-        && value.type.pointers == 0 && semantic_aggregate(&value.type) && !sem_staged_pointers(c, &value.type)
+        && value.type.pointers == 0 && semantic_aggregate(&value.type)
         && sem_known_surface(sem_member(subject, "value"));
     if !eligible { return false; }
+    var initial = sem_get(value.value);
+    if (initial == null || initial.kind != SurfaceStorageFill || initial.bits != 0) && sem_staged_pointers(c, &value.type) { return false; }
     var mark = bits(SyntaxExpansion*, sem_lexical_mark(sem_member(subject, "name")));
     return mark == null || !mark.computed;
 }

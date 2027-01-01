@@ -63,8 +63,12 @@ fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, ru
     var inputs: DriverArguments = default;
     driver_arguments_init(&inputs);
     defer driver_arguments_dispose(&inputs);
-    foreach (var input in &request.provider_inputs.values) { driver_argument(&inputs, "", input); }
-    driver_request_also_read(request, &inputs);
+    // The catalog is selected once for the executable. The selected module itself
+    // belongs to each unit that actually imports it.
+    if rule != DriverDepfileRule.AdditionalUnit {
+        foreach (var input in &request.provider_inputs.values) { driver_argument(&inputs, "", input); }
+        driver_request_also_read(request, &inputs);
+    }
     if options.execution_profile != null { driver_argument(&inputs, "", options.execution_profile); }
     if extra != null { foreach (var input in &extra.values) { driver_argument(&inputs, "", input); } }
     // With another Foundation but no other Bedrock, the seed is still the compiler's own.
@@ -98,7 +102,7 @@ fn driver_depfile_extra(request: DriverRequest*, modules: void*, output: u8*, ru
     var file: DriverOutput = {path: path, ..default}; defer driver_close_output(&file);
     var problem = "Cannot write dependency file: ";
     if path == options.depfile && !driver_begin_output(&file, path, problem) { return false; }
-    driver_watch_provider_imports(request, modules);
+    if rule != DriverDepfileRule.AdditionalUnit { driver_watch_provider_imports(request, modules); }
     if !inputs.ok || !frontend_modules_depfile_inputs(modules, output, file.path, rule == DriverDepfileRule.AdditionalUnit,
         inputs.values.data, inputs.values.length) {
         driver_error(problem, options.depfile);

@@ -1949,8 +1949,13 @@ their bindings, so calls through a fixed table can become direct calls.
 Like an inferred scalar, the initializer may read fixed scalar module
 variables and call ordinary functions. It must not allocate, read another
 array or struct variable, change module storage, print or call a foreign
-function. Elements that hold pointers also keep run-time initialization.
-Such an initializer stays a run-time statement, and a library reports
+function. A record or array with pointer fields can start from
+`default`. For example, `var Buffer: ByteBuffer = default;` starts with
+a null data pointer and zero length and capacity. The zero fill needs no
+addresses to relocate. Other implicit initializers for aggregates that
+contain pointers still require run-time initialization.
+
+When the initializer needs run-time code, a library reports
 `Library source cannot contain top-level executable statements` at its
 declaration. Write `comptime(...)` around an initializer that allocates
 while it computes the value, for example `var Table: Steps = comptime(build());`.

@@ -130,6 +130,41 @@ is needed. From a checkout, give the native compiler the same catalog name
 under `scaffolding/host/` instead. Both catalogs include child processes,
 so omit `--process`.
 
+### Sharing a catalog across units
+
+The native compiler can select the host once for an executable built
+from several files. For example, save this entry as `main.tower` beside
+the unpacked `tower/` folder.
+
+```tower
+import tower;
+extern fn say(text: u8*): void;
+say("42");
+```
+
+Save the implementation as `say.tower`. Only this unit needs the host
+provider. Its `library.program` import brings in `selected_provider`.
+
+```tower
+import tower;
+import library.program;
+
+export fn say(text: u8*): void {
+    program_print(text);
+}
+```
+
+Build and run both files together on Linux x64. The program prints `42`.
+
+```sh
+./tower/tower --run main.tower --unit say.tower --providers tower/share/tower/host/tool_targets.tower
+```
+
+Each unit compiles its own imports. Keep a provider that exports symbols
+in one unit and call those symbols through `extern` declarations elsewhere.
+Importing the same exports twice causes a duplicate symbol error at link
+time. Additional units follow the [library initialization rules](tower.md#module-variables-in-a-library).
+
 ### Run a test against the installed file provider
 
 After running the file tool above, check its output in a separate process.

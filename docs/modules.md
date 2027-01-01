@@ -260,10 +260,19 @@ first rule. A build tool should track both rules by exact path, including
 changes from absent to present. Omit this option with Make and Ninja.
 They can stop on a missing prerequisite or rebuild on every invocation.
 
-`--providers` currently takes a single source. For a multi-unit executable,
-compile the source that imports `selected_provider` separately with
-`--library --emit object` and pass its object to `--link` alongside the
-other units.
+The [native compiler](platform-modules.md#sharing-a-catalog-across-units)
+can combine `--providers` with `--unit` for a native executable. It selects
+one provider for the target and optional `--api` before dispatching the
+units. At least one unit must compile the selected source. Usually the
+unit imports it directly or through another module. Passing the selected
+source itself as a unit also works. Embedding it as text does not count.
+
+The entry rule records the catalog and its imports. Its missing rule
+records failed catalog lookups. Each unit that compiles the implementation
+lists that source in its own rule. When the driver can create a temporary
+file beside the dependency file, it replaces the old file only after the
+link succeeds. Pipes and existing files in directories that forbid new
+files may be written directly, even if the link later fails.
 
 ## The image of the language
 

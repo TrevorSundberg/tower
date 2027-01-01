@@ -3,6 +3,8 @@ import driver;
 import driver_platform_api;
 import .host.driver_support;
 import .host.driver_platform;
+import .library.bytes_types;
+import .library.bytes_interface;
 
 fn driver_units_fixture(path: u8*, source: u8*): void {
     driver_check(driver_write_file(path, source, strlen(source)), path);
@@ -107,6 +109,27 @@ fn driver_units_dependencies(args: DriverArguments*, compiler: u8*, jobs: u8*, d
     driver_argument(args, "", "--depfile"); driver_argument(args, "", depfile);
 }
 
+fn driver_units_provider(args: DriverArguments*): void {
+    driver_argument(args, "", "--providers"); driver_argument(args, "", "unit_catalog/choices.tower");
+    driver_argument(args, "", "--api"); driver_argument(args, "", "unit_value");
+    driver_argument(args, "", "--depfile-missing");
+}
+
+fn driver_units_provider_rules(): void {
+    var file = "driver units.d";
+    var catalog = "unit_catalog/choices.tower";
+    driver_check(driver_test_dependency_rule(file, catalog) == 1
+        && driver_test_dependency_rule(file, "unit_catalog/library/provider_constraint.tower") == 2,
+        "unit catalog and its missing sibling belong to the entry rules");
+    var owner = driver_test_dependency_rule(file, "driver\\ units\\ second.tower");
+    driver_check(owner > 2 && driver_test_dependency_rule(file, "unit_catalog/unit_value.tower") == owner,
+        "only the importing unit needs the selected module");
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    driver_check(driver_read_file(file, &text), file);
+    var at = strstr(text.data, "choices.tower");
+    driver_check(at != null && strstr(at + 1, "choices.tower") == null, "record the unit catalog only once");
+}
+
 fn driver_test_units(compiler: u8*): void {
     var entry = "import tower; extern fn unit_first():i32; extern fn unit_second():i32; print(unit_first()+unit_second());";
     driver_units_fixture("driver units main.tower", entry);
@@ -162,18 +185,56 @@ fn driver_test_units(compiler: u8*): void {
     driver_arguments_dispose(&denied);
     driver_test_read("driver stderr.txt", "--no-builtins requires one source without --unit", false);
 
+    driver_check(driver_test_directory("unit_catalog"), "unit provider folder");
+    defer driver_test_remove_directory("unit_catalog");
+    defer driver_platform_remove("unit_catalog/choices.tower");
+    defer driver_platform_remove("unit_catalog/unit_value.tower");
+    driver_units_fixture("unit_catalog/choices.tower",
+        "import library.provider_constraint; var desktop:u32=ProviderLinuxX64Gnu|ProviderLinuxArm64Gnu|ProviderMacArm64|ProviderMacX64|ProviderWindowsX64Msvc|ProviderWindowsX64Gnu; [provider_for(desktop)] struct other {} [provider_for(desktop)] struct unit_value {}");
+    driver_units_fixture("unit_catalog/unit_value.tower", "import tower; fn unit_constant():i32{return 2;}");
+    driver_units_fixture("driver units executable.exe", "old executable");
+    driver_units_fixture("driver units.d", "old dependencies");
+    // Reading the provider file as text is a dependency, not a module import.
+    driver_units_fixture("driver units main.tower",
+        "import tower; import embedded.note as note; print(note.length());");
+    driver_units_arguments(&denied, compiler, "1");
+    driver_units_provider(&denied);
+    driver_argument(&denied, "", "--embed-text"); driver_argument(&denied, "", "note=unit_catalog/unit_value.tower");
+    driver_check(driver_test_capture(&denied) == 1, "no unit imports the selected module");
+    driver_arguments_dispose(&denied);
+    driver_test_read("driver stderr.txt", "Import selected_provider", false);
+    driver_test_read("driver units executable.exe", "old executable", true);
+    driver_test_read("driver units.d", "old dependencies", true);
+
+    // Imports are local to each unit. Exporting the same symbol twice must fail
+    // at link time without publishing the failed build's dependency graph.
+    driver_units_fixture("unit_catalog/unit_value.tower", "import tower; export fn unit_constant():i32{return 2;}");
+    driver_units_fixture("driver units main.tower",
+        "import tower; import selected_provider; extern fn unit_second():i32; print(unit_constant()+unit_second());");
+    driver_units_fixture("driver units second.tower",
+        "import tower; import selected_provider; export fn unit_second():i32{return unit_constant();}");
+    driver_units_arguments(&denied, compiler, "4");
+    driver_units_provider(&denied);
+    driver_check(driver_test_capture(&denied) == 1, "duplicate provider export across units");
+    driver_arguments_dispose(&denied);
+    driver_test_read("driver stderr.txt", "unit_constant", false);
+    driver_test_read("driver units executable.exe", "old executable", true);
+    driver_test_read("driver units.d", "old dependencies", true);
+
+    // Only the second additional unit imports the selected module.
     // Both units read the same embedded file. Its ordinary import must still supply identity().
     driver_units_fixture("driver units notice.txt", "OK");
     driver_units_fixture("driver units main.tower",
         "import tower; import embedded.note as note; import embedded.tower as notice; extern fn unit_first():i32; extern fn unit_second():i32; if note.data()[0]==b'i' && notice.length()==2{print(unit_first()+unit_second());}");
     driver_units_fixture("driver units second.tower",
-        "import tower; import \"driver units dependency.tower\"; import embedded.note as note; var samples:i32[3]={1,2,3}; export fn unit_second():i32{var value:i32=identity(samples[1]); if value==2 && note.length()!=0 && note.data()[note.length()-1]==b'}'{return value;} return 0;}");
+        "import tower; import \"driver units dependency.tower\"; import embedded.note as note; import selected_provider; var samples:i32[3]={1,2,3}; export fn unit_second():i32{var value:i32=identity(samples[1]); if value==unit_constant() && note.length()!=0 && note.data()[note.length()-1]==b'}'{return value;} return 0;}");
     driver_units_fixture("driver units extra.tower", "import tower; fn unused():i32{return 7;}");
     driver_platform_remove("driver units.d");
     driver_check(driver_test_hard_link("driver units extra.tower", "driver units.d"), "unrelated source shares the old depfile");
     for (var trial: usize = 0; trial < 2; trial++) {
         var args: DriverArguments = default;
         driver_units_arguments(&args, compiler, trial == 0 ? "1" : "4");
+        driver_units_provider(&args);
         driver_argument(&args, "", "--optimize"); driver_argument(&args, "", "size");
         driver_argument(&args, "", "--slp-vectorization"); driver_argument(&args, "", "off");
         driver_argument(&args, "", "--embed-text"); driver_argument(&args, "", "note=driver units dependency.tower");
@@ -188,6 +249,7 @@ fn driver_test_units(compiler: u8*): void {
         driver_test_read("driver units.d", "driver\\ units\\ second.tower", false);
         driver_test_read("driver units.d", "driver\\ units\\ dependency.tower", false);
         driver_test_read("driver units.d", "driver\\ units\\ notice.txt", false);
+        driver_units_provider_rules();
         driver_arguments_init(&args);
         driver_argument(&args, "", "./driver units executable.exe");
         driver_check(driver_test_capture(&args) == 0, "multi-unit executable runs");

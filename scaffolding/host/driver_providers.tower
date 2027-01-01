@@ -21,6 +21,8 @@ import .library.provider_constraint;
 extern fn foundation_attribute_get(declaration: FoundationNode*, type: void*): FoundationNode*;
 
 extern fn frontend_modules_library_member(modules: void*, file: u8*, member: u8*): bool;
+extern fn frontend_modules_source_count(modules: void*): usize;
+extern fn frontend_modules_source_name(modules: void*, index: usize): u8*;
 extern fn frontend_modules_used_count(modules: void*): usize;
 extern fn frontend_modules_used_name(modules: void*, index: usize): u8*;
 extern fn frontend_modules_missing_name(modules: void*, index: usize): u8*;
@@ -120,7 +122,7 @@ fn driver_bind_provider(request: DriverRequest*, width: u32, affected: DriverAff
     var catalog: DriverRequest = default;
     defer driver_request_close(&catalog);
     var opened = driver_request_open(&catalog, &options, request.root);
-    if opened { language_image_open(&catalog); }
+    if opened && options.unit_count == 0 { language_image_open(&catalog); }
     if !opened || !driver_request_prepare(&catalog) {
         if !driver_platform_regular(options.source) { driver_error("Cannot read --providers catalog: ", options.source); }
         else { driver_error("", driver_request_error(&catalog)); }
@@ -157,10 +159,21 @@ fn driver_bind_provider(request: DriverRequest*, width: u32, affected: DriverAff
     return true;
 }
 
-fn driver_provider_loaded(request: DriverRequest*): bool {
-    for (var i: usize = 0; i < frontend_modules_used_count(request.modules); i++) {
-        if driver_same(frontend_modules_used_name(request.modules, i), request.provider_path.data) { return true; }
+fn driver_provider_used(modules: void*, path: u8*): bool {
+    // The depfile also names files read by --embed-text. Only a source range
+    // for the module itself means that a unit imported it.
+    for (var i: usize = 0; i < frontend_modules_source_count(modules); i++) {
+        if driver_same(frontend_modules_source_name(modules, i), path) { return true; }
     }
-    driver_error("Import selected_provider to use the selected module: ", request.provider_path.data);
     return false;
+}
+
+fn driver_provider_loaded(request: DriverRequest*): bool {
+    if driver_provider_used(request.modules, request.provider_path.data) { return true; }
+    driver_provider_unused(request);
+    return false;
+}
+
+fn driver_provider_unused(request: DriverRequest*): void {
+    driver_error("Import selected_provider to use the selected module: ", request.provider_path.data);
 }

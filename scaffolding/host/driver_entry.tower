@@ -292,7 +292,9 @@ fn driver_entry_compile(options: DriverOptions*, timing: DriverTiming*, host_tar
             request.own_system = own_system;
             request.closes = closes;
             result = driver_compile(options, resources.data, timing, &request);
-            if options.timings && request.modules != null { driver_entry_imports(&request); }
+            // In --unit builds this environment holds shared inputs. Each unit
+            // reads its own imports in a separate environment.
+            if options.timings && options.unit_count == 0 && request.modules != null { driver_entry_imports(&request); }
         } else {
             driver_error("", driver_request_error(&request));
         }

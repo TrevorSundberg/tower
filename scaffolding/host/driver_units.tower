@@ -7,6 +7,9 @@ import driver_types;
 import driver_support;
 import driver_platform;
 import driver_request;
+import driver_project;
+import driver_providers;
+import .compiler.module_read_status;
 import driver_link;
 import driver_depfile;
 import driver_embedded_text;
@@ -32,6 +35,7 @@ extern fn frontend_units_environment(batch: void*, ordinal: usize): void*;
 extern fn frontend_units_static_storage(batch: void*, ordinal: usize): bool;
 extern fn frontend_modules_set_target_simd128(environment: void*, value: bool): void;
 extern fn frontend_modules_borrow_inputs(environment: void*, inputs: void*): void;
+extern fn frontend_modules_source(environment: void*, name: u8*, text: u8*, length: usize): bool;
 extern fn frontend_units_step(batch: void*, wait: bool): bool;
 extern fn frontend_units_program(batch: void*, ordinal: usize): SemanticProgram*;
 extern fn sem_name(node: FoundationNode*): u8*;
@@ -204,6 +208,26 @@ fn driver_units_main(batch: DriverUnits*, request: DriverRequest*, count: usize)
     return true;
 }
 
+// Resolve the catalog once. A registered source takes precedence over the disk
+// reader, so apply the same project boundary before sharing its bytes.
+fn driver_units_provider(request: DriverRequest*, width: u32): bool {
+    if !driver_bind_provider(request, width, null) { return false; }
+    var path = request.provider_path.data;
+    var text: vector(u8) = default;
+    defer text.dispose();
+    var status = request.project.root.data == null ? frontend_module_read_disk(path, &text)
+        : driver_project_read(&request.project, path, &text);
+    if status != ModuleReady {
+        driver_error(status == ModuleInvalidSource ? "Selected provider must be UTF-8 without NUL bytes: "
+            : status == ModuleSourceLimit ? "Selected provider exceeds 8 MiB: " : "Cannot read selected provider module: ", path);
+        return false;
+    }
+    if !frontend_modules_source(request.modules, path, text.data, text.length) {
+        driver_error("Cannot snapshot selected provider: ", path); return false;
+    }
+    return true;
+}
+
 fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     var options = request.options;
     var count = options.unit_count + 1;
@@ -222,9 +246,6 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     if options.target_features[0] != 0 && !backend_set_target_features(target, options.target_features) {
         driver_error("", backend_error(target)); return 1;
     }
-    // Read and escape each file once. The shared inputs outlive all unit workers.
-    var embedded: void* = null;
-    defer { if embedded != null { frontend_modules_destroy(embedded); } }
     var batch: DriverUnits = default;
     defer driver_units_close(&batch);
     if !vector_reserve(&batch.inputs, count) || !vector_reserve(&batch.objects, count - 1) {
@@ -259,10 +280,12 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     batch.frontend = frontend_units_create_adaptive(count, budget, options.unit_retained_bytes, width, 1, convert(u64, width),
         request.text[DriverBedrockText].data, request.text[DriverFoundationText].data, request.root);
     if batch.frontend == null { driver_error("Unable to create compilation units: check --unit-retained-bytes and allocation capacity", ""); return 1; }
-    if options.embedded_text_count != 0 {
-        embedded = frontend_modules_create();
-        if embedded == null { driver_error("Cannot allocate embedded text inputs", ""); return 1; }
-        if !driver_embed_texts(embedded, options) { return 1; }
+    // The request owns the immutable inputs until all unit workers have joined.
+    if options.embedded_text_count != 0 || options.providers != null {
+        request.modules = frontend_modules_create();
+        if request.modules == null { driver_error("Cannot allocate shared unit inputs", ""); return 1; }
+        if !driver_embed_texts(request.modules, options) { return 1; }
+        if options.providers != null && !driver_units_provider(request, width) { return 1; }
     }
     for (var i: usize = 0; i < count; i++) {
         var input = &batch.inputs.data[i];
@@ -281,7 +304,7 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
         if i != 0 && !options.stronghold && !frontend_units_static_storage(batch.frontend, i + 1) {
             driver_error("Cannot configure library storage for ", path); return 1;
         }
-        if embedded != null { frontend_modules_borrow_inputs(environment, embedded); }
+        if request.modules != null { frontend_modules_borrow_inputs(environment, request.modules); }
     }
     if options.stronghold {
         // No backend can consume or discard a program before the entire
@@ -321,6 +344,15 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
     }
     if options.stronghold && !driver_units_symbols(&batch, request, count) { return 1; }
     if !driver_units_main(&batch, request, count) { return 1; }
+    if options.providers != null {
+        var used = false;
+        for (var ordinal: usize = 1; ordinal <= count; ordinal++) {
+            if driver_provider_used(frontend_units_environment(batch.frontend, ordinal), request.provider_path.data) {
+                used = true; break;
+            }
+        }
+        if !used { driver_provider_unused(request); return 1; }
+    }
     driver_timing_mark(timing, options.timings, "compile");
     // Check the entire batch before the entry unit opens the depfile. A later
     // unit can import that same file under a different name.
@@ -374,11 +406,12 @@ fn driver_units_compile(request: DriverRequest*, timing: DriverTiming*): i32 {
             driver_link_input(link, path.data);
         }
     }
-    if !driver_finish_output(&deps, problem) { return 1; }
     for (var i: usize = 0; i < options.link_count; i++) { driver_link_input(link, options.links[i]); }
     var entry = backend_units_result(batch.backend, 1);
     if !driver_link_prepare(link, backend_bytes(entry), backend_size(entry)) { return 1; }
     // The link now owns its entry and names. Keep the object files until it returns.
     driver_units_release_compiler(&batch);
-    return driver_link_finish(link);
+    var result = driver_link_finish(link);
+    if result != 0 { return result; }
+    return driver_finish_output(&deps, problem) ? 0 : 1;
 }
