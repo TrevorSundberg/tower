@@ -167,21 +167,20 @@ fn link_separate_object(context: DriverLinking*): void {
 }
 
 fn link_cross_sdk(): bool {
-    // A multiarch startup object wins, but libc must come from the cross SDK
-    // before the generic host directory. No Arm toolchain is needed here.
+    // libc must come from the cross SDK before the generic host directory. It is the
+    // only input: the linker itself starts a program. No Arm toolchain is needed here.
     var root = "cross sdk";
-    var directories: u8*[6] = {root, "cross sdk/usr", "cross sdk/usr/aarch64-linux-gnu",
-        "cross sdk/usr/aarch64-linux-gnu/lib", "cross sdk/lib", "cross sdk/lib/aarch64-linux-gnu"};
+    var directories: u8*[5] = {root, "cross sdk/usr", "cross sdk/usr/aarch64-linux-gnu",
+        "cross sdk/usr/aarch64-linux-gnu/lib", "cross sdk/lib"};
     var created: usize = 0;
     defer { while created != 0 { driver_test_remove_directory(directories[--created]); } }
     foreach (var directory in &directories) {
         if !driver_test_directory(directory) { return false; }
         created++;
     }
-    var startup = "cross sdk/lib/aarch64-linux-gnu/Scrt1.o";
     var libc = "cross sdk/usr/aarch64-linux-gnu/lib/libc.so.6";
     var llvm = "cross sdk/lib/libLLVM.so.19.1";
-    var files: u8*[6] = {startup, libc, llvm, "cross sdk/usr/aarch64-linux-gnu/lib/Scrt1.o",
+    var files: u8*[5] = {libc, llvm, "cross sdk/usr/aarch64-linux-gnu/lib/Scrt1.o",
         "cross sdk/lib/libc.so.6", "cross sdk/usr/aarch64-linux-gnu/lib/libLLVM.so.19.1"};
     defer { foreach (var file in &files) { driver_platform_remove(file); } }
     foreach (var file in &files) { if !driver_write_file(file, "x", 1) { return false; } }
@@ -189,8 +188,7 @@ fn link_cross_sdk(): bool {
     var target = "aarch64-unknown-linux-gnu";
     var inputs: DriverArguments = default; driver_arguments_init(&inputs); defer driver_arguments_dispose(&inputs);
     var path: ByteBuffer = default; defer bytes_dispose(&path);
-    return driver_system_inputs(&inputs, target, root, "") && inputs.values.length == 2
-        && driver_same(inputs.values.data[0], startup) && driver_same(inputs.values.data[1], libc)
+    return driver_system_inputs(&inputs, target, root, "") && inputs.values.length == 1 && driver_same(inputs.values.data[0], libc)
         && driver_linux_package_library(target, root, "libLLVM.so.19.1", &path) && driver_same(path.data, llvm);
 }
 
