@@ -388,6 +388,7 @@ fn table_rows(check: Check*, name: u8*, engine: Engine*): bool {
         var word = value_of(check, "word");
         if word == "looking" { add(check, {name: "t/looking", run: "{me} child look {repo}/folder/1", shows: "1", ..default}); }
         if word == "gathering" { add(check, {name: "t/gathering", run: "{me} child look {repo}/folder/1 {build}/g.txt {build}/g.d", makes: "g.txt", depfile: "{build}/g.d", ..default}); }
+        if word == "whole" { add(check, {name: "t/whole", run: "{me} child look {repo}/folder/1", reads: "{repo}", shows: "1", ..default}); }
         if word == "sly" { add(check, {name: "t/sly", run: "{me} child beside {repo}/folder ../b.txt", shows: "text b", ..default}); }
         if word == "own" { add(check, {name: "t/own", run: "{me} child beside {state} files/b.txt", shows: "text b", ..default}); }
         if word == "changing" { add(check, {name: "t/changing", run: "{me} child write {repo}/c.txt other", shows: "wrote", ..default}); }
@@ -817,6 +818,8 @@ fn check_strict(tester: Tester*, base: u8*): void {
     // t/place has read a.txt. Its row only says where that is, so another file does not count.
     tester.put("/files/c.txt", "text d");
     tester.run("views", "--strict", 0, "Passed: 0 steps ran\nStrictly passed: 7 steps ran");
+    tester.word = "whole";
+    tester.run("views", "--strict", 0, "Passed: 1 step ran\nStrictly passed: 8 steps ran");
     tester.word = "sly";
     tester.run("views", "--strict", 1, "Passed: 1 step ran\nFAILED t/sly: exit status 3\nFAILED: 8 steps ran with only the files that their rows name, 1 failed");
     tester.word = "own";

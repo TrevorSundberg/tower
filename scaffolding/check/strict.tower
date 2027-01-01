@@ -157,7 +157,7 @@ fn show_path(strict: Strict*, index: usize, path: u8*): u8* {
         if !path_join(&full, view, inside) { no_memory(); }
         directory_create(full.data);
         if !span_equal(name, "/files") { return show_folder(strict, index, name, real, inside); }
-        add_text(&strict.seen.data[index].whole, check_copy({data: full.data, length: full.length}));
+        add_text(&strict.seen.data[index].whole, inside[0] == 0 ? check_copy(view) : check_copy({data: full.data, length: full.length}));
         return show_tree(strict, index, real, inside);
     }
     return null;
