@@ -78,6 +78,39 @@ A packet of `ogg` is borrowed until the next call. The bytes given to
   remainder, powers, the greatest common divisor, shifts, the operations on bits, and
   reading decimal digits.
 
+## Fixed-point arithmetic
+
+`library.fixed_point` works on integer accumulators. Choose the number of
+fractional bits and round once, after adding the products. For example,
+three samples weighted by a quarter, a half and a quarter have Q15 weights
+8192, 16384 and 8192.
+
+```tower
+import tower;
+import library.fixed_point;
+import library.fixed_q32;
+
+var sum: i32 = 8192 * 10 + 16384 * 20 + 8192 * 40;
+var sample = fixed_round_shift(i32, sum, Q15FractionBits); // 22.5 rounds to 23
+var half = fixed_q32_divide_integer(fixed_q32_from_int(1), 2);
+var six = fixed_q32_multiply(fixed_q32_from_int(12), half);
+```
+
+`fixed_round_shift` rounds ties toward positive infinity without overflowing
+at the limits of its type. Pass a shift from zero through one less than the
+word width. For a bounded i32 sum you can include `fixed_round_bias_i32(bits)`
+in the accumulator before shifting by the same number of bits.
+`fixed_multiply_wrap_u32(x, y, Q16FractionBits)` keeps bits 16 through 47 of
+the full unsigned product. It floors the scaled result and wraps on overflow.
+
+`library.fixed_q32` represents a signed value as `FixedQ32 { raw: i64 }` in
+units of 2⁻³². Add, subtract, negate, multiply and divide saturate.
+Multiplication rounds ties toward positive infinity. It retains Intgine's
+early saturation when the integer-word product falls outside [−2³², 2³²).
+`fixed_q32_fast_multiply` instead drops the low word and wraps. Division
+rounds ties away from zero and traps on a zero divisor. The dot and cross
+products of two `FixedVec2` values saturate each product before combining them.
+
 ## Text
 
 `byte_span` has `ByteSpan`, borrowed bytes with a length, and a NUL-terminated text

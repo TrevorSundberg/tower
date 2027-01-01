@@ -81,6 +81,7 @@ install(FILES
   scaffolding/library/adler32_test.tower scaffolding/library/base85_test.tower scaffolding/library/bit_reader_test.tower
   scaffolding/library/block_texture_test.tower scaffolding/library/byte_spans_test.tower scaffolding/library/fixed_decimal_test.tower scaffolding/library/number_scan_test.tower
   scaffolding/library/big_endian_test.tower scaffolding/library/c_integers_test.tower scaffolding/library/swar_test.tower
+  scaffolding/library/fixed_point_test.tower
   scaffolding/library/unaligned_test.tower scaffolding/library/atan2f_test.tower scaffolding/library/exp2f_test.tower
   scaffolding/library/fmod_test.tower scaffolding/library/log2f_test.tower scaffolding/library/bit_writer_test.tower
   scaffolding/library/fft_test.tower scaffolding/library/deflate_best_test.tower scaffolding/library/huffman_test.tower
