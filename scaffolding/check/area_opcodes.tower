@@ -38,7 +38,7 @@ fn area_opcodes(check: Check*): void {
     native_tests(check, "opcodes/count instructions", "tools/wasm_count_test.tower", 5, "core/utf8");
     opcode_system(check, "wasm32");
     opcode_programs(check);
-    unit(check, "opcodes/wasm32/counted_work", "tests/native_opcodes/counted_work.tower");
+    module_unit(check, {name: "opcodes/wasm32/counted_work", source: "tests/native_opcodes/counted_work.tower", newer: true, ..default});
     recorded_program(check, "opcodes/wasm32/counted_work", "opcodes/wasm32/counted_work {opcode-library}");
     counted_program(check, "opcodes/wasm32/counted_work");
     counted_run(check, "opcodes/wasm32/counted_work", "opcodes/wasm32/counted_work", "", {shows: "The count grows with the work", ..default});
@@ -62,9 +62,9 @@ fn area_opcodes(check: Check*): void {
 
 // The programs that compare. They are the same for every guest.
 fn opcode_programs(check: Check*): void {
-    unit(check, "opcodes/{opcode-system}/check", "tests/native_opcodes/check.tower");
-    unit(check, "opcodes/{opcode-system}/extension", "tests/native_opcodes/extension_receipt.tower");
-    unit(check, "opcodes/{opcode-system}/serial", "tests/native_opcodes/serial_receipt.tower");
+    module_unit(check, {name: "opcodes/{opcode-system}/check", source: "tests/native_opcodes/check.tower", newer: true, ..default});
+    module_unit(check, {name: "opcodes/{opcode-system}/extension", source: "tests/native_opcodes/extension_receipt.tower", newer: true, ..default});
+    module_unit(check, {name: "opcodes/{opcode-system}/serial", source: "tests/native_opcodes/serial_receipt.tower", newer: true, ..default});
     unit(check, "opcodes/{opcode-system}/interval", "tests/native_opcodes/interval_receipt.tower");
     unit(check, "opcodes/{opcode-system}/span", "tests/native_opcodes/borrowed_span.tower");
     unit(check, "opcodes/{opcode-system}/span-serial", "tests/native_opcodes/span_serial.tower");

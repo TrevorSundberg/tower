@@ -157,13 +157,13 @@ fn driver_requests(check: Check*): void {
     set(check, "counted", "core/allocate-counted core/work-serial");
     set(check, "resources", "{build}/compiler/share/tower");
     driver_unit(check, "requests", "import tests.driver_request_{os-family}; import tests.driver_request_main;");
-    program(check, "driver/requests", "driver/requests {counted} core/compiler core/evaluation core/memory");
+    program(check, "driver/requests", "driver/requests {counted} core/frontend core/evaluation core/memory");
     step(check, {name: "driver/requests own what they open", run: "{build}/driver/requests{exe} {resources}", shows: "Tower CLI request ownership passed", ..default});
     // The same as test blocks. They use modules of the driver, so one program has all of these.
     driver_source(check, "request-tests", "import tests.driver_request_{os-family}; import tests.driver_request_test;");
     native_test_rows(check, {name: "driver/driver_request_test.tower", with: "TOWER_DRIVER_REQUEST_ROOT={resources}", reads: "{resources}", ..default},
         "{build}/driver/request-tests.tower", "--test-suffix _ci_test.tower --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower",
-        5, "{counted} core/compiler core/evaluation");
+        5, "{counted} core/frontend core/evaluation");
 }
 
 // area_language.tower has the other tests of the formatter.

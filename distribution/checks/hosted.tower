@@ -1,0 +1,14 @@
+import tower;
+import library.program;
+import library.file_system;
+import library.bytes;
+import library.bytes_types;
+
+// Replace the whole file even when the data contains a zero byte.
+var data: u8[3] = {40, 0, 2};
+if file_write_atomic("numbers.bin", &data[0], countof(data)) != 0 { program_exit(1); }
+var result: ByteBuffer = default;
+if file_read_all("numbers.bin", 3, &result) != 0 || result.length != 3 || result.data[1] != 0 { program_exit(2); }
+print(convert(u32, result.data[0]) + convert(u32, result.data[2]));
+bytes_dispose(&result);
+program_exit(0);

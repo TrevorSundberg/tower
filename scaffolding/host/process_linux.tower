@@ -28,7 +28,8 @@ extern fn signal(number: i32, handler: void*): void*;
 extern fn sigfillset(set: SignalSet*): i32;
 extern fn sigprocmask(how: i32, set: SignalSet*, before: SignalSet*): i32;
 extern fn sigwaitinfo(set: SignalSet*, info: void*): i32;
-extern fn waitid(kind: i32, id: i32, info: u64*, options: i32): i32;
+extern fn mmap(address: void*, length: usize, protection: i32, flags: i32, descriptor: i32, offset: i64): void*;
+extern fn munmap(address: void*, length: usize): i32;
 extern fn opendir(path: u8*): void*;
 extern fn readdir(directory: void*): void*;
 extern fn closedir(directory: void*): i32;
@@ -38,6 +39,7 @@ struct SignalSet { bits: u64[16]; }
 var LinuxHere: i32 = -100;              // AT_FDCWD
 var LinuxReading: i32 = 524288;         // O_RDONLY | O_CLOEXEC
 var LinuxInterrupted: i32 = 4;
+var LinuxNoChild: i32 = 10;             // ECHILD
 var LinuxChildSignal: i32 = 17;
 var LinuxNotRun: i32 = 127;
 
@@ -80,7 +82,7 @@ fn linux_end_children(program: i32): void {
         if wait4(-1, null, 0, null) < 0 && *__errno_location() != LinuxInterrupted { return; }
     }
 }
-fn linux_supervise(arguments: u8**, options: ProcessOptions*, parent: i32): void {
+fn linux_supervise(arguments: u8**, options: ProcessOptions*, parent: i32, written: u64*): void {
     var all: SignalSet; var before: SignalSet;
     sigfillset(&all);
     sigprocmask(2, &all, &before);
@@ -112,6 +114,9 @@ fn linux_supervise(arguments: u8**, options: ProcessOptions*, parent: i32): void
         if ended { break; }
     }
     linux_end_children(program);
+    // The supervisor has now waited for the entire tree. Its /proc entry can
+    // become unreadable to the parent as soon as it exits.
+    *written = linux_written(getpid());
     _exit(result);
 }
 
@@ -121,15 +126,25 @@ export fn process_open(process: ChildProcess*, arguments: u8**, given: ProcessOp
     var none: ProcessOptions = default;
     var options = given == null ? &none : given;
     if !posix_files_ready(options) { return false; }
+    var written: void* = null;
+    if options.tree {
+        // One zeroed counter shared across fork, read only after wait4.
+        // PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS.
+        written = mmap(null, sizeof(u64), 3, 33, -1, 0);
+        if bits(usize, written) == ~convert(usize, 0) { return false; }
+    }
     var parent = getpid();
     var id = fork();
-    if id < 0 { return false; }
+    if id < 0 {
+        if written != null { munmap(written, sizeof(u64)); }
+        return false;
+    }
     if id == 0 {
-        if options.tree { linux_supervise(arguments, options, parent); }
+        if options.tree { linux_supervise(arguments, options, parent, bits(u64*, written)); }
         linux_child(arguments, options);
     }
     process.id = id;
-    if options.tree { process.tree = bits(void*, convert(usize, id)); }
+    process.tree = written;
     return true;
 }
 
@@ -225,15 +240,20 @@ export fn process_usage(process: ChildProcess*, usage: ProcessUsage*): bool {
 }
 
 fn linux_collect(process: ChildProcess*, options: i32): i32 {
-    if process.tree != null && !process.ended {
-        // Look at what it wrote while the system still remembers it.
-        var info: u64[16]; info[0] = 0; info[1] = 0; info[2] = 0;
-        // P_PID. WEXITED | WNOWAIT, and WNOHANG if the caller does not want to wait.
-        while waitid(1, process.id, &info[0], 4 | 16777216 | options) != 0 { if *__errno_location() != LinuxInterrupted { return -1; } }
-        if info[0] == 0 { return 0; }
-        posix_most(&process.used.written, linux_written(process.id));
+    var written = process.tree;
+    var error = __errno_location();
+    var result = posix_collect(process, options, error, 1024);
+    if written != null {
+        if result == 1 {
+            posix_most(&process.used.written, *bits(u64*, written));
+        } else if result < 0 && *error == LinuxNoChild {
+            // No status will arrive, for example when the caller ignores SIGCHLD.
+            process.tree = null;
+            process.id = 0;
+        } else { return result; }
+        munmap(written, sizeof(u64));
     }
-    return posix_collect(process, options, __errno_location(), 1024);
+    return result;
 }
 export fn process_ended(process: ChildProcess*): bool { return linux_collect(process, PosixNoWaiting) == 1; }
 export fn process_wait(process: ChildProcess*): bool { return linux_collect(process, 0) == 1; }

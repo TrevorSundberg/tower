@@ -47,7 +47,7 @@ fn source_scans(check: Check*): void {
     step(check, {name: "temporal/source scans source", makes: "temporal/source_scans.tower",
         run: "{check} do write {build}/temporal/source_scans.tower '{driver} import tests.compiler_source_repair.scan_checks;'", ..default});
     unit(check, "temporal/source-scans", "{build}/temporal/source_scans.tower");
-    program(check, "temporal/source-scans", "temporal/source-scans {posix} core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads");
+    program(check, "temporal/source-scans", "temporal/source-scans {posix} core/files-read core/frontend core/interpreter core/memory core/threads");
     reading_step(check, {name: "temporal/source scans", run: "{build}/temporal/source-scans{exe} {scaffolding}",
         shows: "cancelled_name_queries=2 retry_dispatches=0\ntarget_open_rows=", ..default});
 }
@@ -254,7 +254,7 @@ fn entries(check: Check*): void {
     step(check, {name: "temporal/entries source", makes: "temporal/entries.tower",
         run: "{check} do write {build}/temporal/entries.tower '{driver} import tests.temporal_execution;'", ..default});
     unit(check, "temporal/entries", "{build}/temporal/entries.tower");
-    program(check, "temporal/entries", "temporal/entries {posix} core/files-read core/frontend core/backend-checks core/interpreter core/memory core/threads {hooks}");
+    program(check, "temporal/entries", "temporal/entries {posix} core/files-read core/frontend core/interpreter core/memory core/threads {hooks}");
     var engines: u8*[2] = {"graph", "fast"};
     var modes: u8*[4] = {"check", "check32", "program", "owner"};
     foreach (var engine in &engines) {

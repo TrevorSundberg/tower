@@ -340,6 +340,21 @@ fn shaders(): void {
     program_print("Wrote shader modules, and kept the last one after a mistake");
 }
 
+// The catalog lives inside the copied SDK. The source and its data live outside it.
+fn native_tool(): void {
+    has(in_download("THIRD-PARTY-NOTICES.txt").data, "\nLLVM ");
+    var name = own.host == "linux-arm" || own.host == "mac" ? "/host/tool_targets_next.tower" : "/host/tool_targets.tower";
+    var catalog = in_download(joined(own.sdk, name));
+    compiles(joined(joined("checks/hosted.tower --target {host} --providers '", catalog), "' -o 'file tool{exe}'").data);
+
+    write_file("numbers.bin", "old");
+    assert(file_link("numbers.bin", "original.bin") == 0, "keeps a link to the file before replacement");
+    prints("'./file tool{exe}'", "42\n");
+    unchanged("original.bin", "old");
+    var contents: u8[3] = {40, 0, 2};
+    unchanged("numbers.bin", {data: &contents[0], length: countof(contents)});
+}
+
 // No program may take the place of what it was made from: a source, the compiler or a library.
 fn sources(): void {
     var answer = "import tower; fn answer(): i32 { return 42; }\n";
@@ -357,6 +372,7 @@ fn sources(): void {
     // A mistake here must not reach the download itself.
     copy_folder({data: own.folder.data, length: own.folder.length}, "own copy");
     assert(bytes_assign_text(&own.folder, "own copy", 8), "uses the copy");
+    if native() { native_tool(); }
     var kept = "tower: Refusing to replace the Tower compiler";
     var compiler = "Rename the source or choose a path with -o that does not overwrite the Tower compiler: ";
     var library = native() ? "share/tower/targets/kernel32.lib" : "lib/targets/kernel32.lib";

@@ -40,7 +40,7 @@ fn area_generic(check: Check*): void {
 
 fn generic_system(check: Check*): void {
     // Without optimizing, its 445 runs take seven times as long.
-    unit(check, "generic/{opcode-system}/check", "tests/native_generic/check.tower");
+    module_unit(check, {name: "generic/{opcode-system}/check", source: "tests/native_generic/check.tower", newer: true, ..default});
     unit(check, "generic/{opcode-system}/no-probe", "tests/native_generic/process_probe_none.tower");
     unit(check, "generic/{opcode-system}/foreign", "tests/native_generic/foreign_callee.tower");
     set(check, "generic-library", wasm_guests(check) ? "{opcode-library}" : "opcodes/threads {opcode-library}");

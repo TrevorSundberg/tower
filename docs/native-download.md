@@ -2,9 +2,10 @@
 
 A design of 1 January 2027. Each section says at its end what of it exists.
 
-Today's download has the compiler as WebAssembly and Node 22 to run it, 52 to 63 MB for each system. The native
-download has the native compiler of its system, LLVM's library and no Node. This page says how such an archive is
-made, how it gets into a release, and how it is tested on systems that none of our computers has.
+Today's portable GitHub release is 52 to 63 MB per system and runs the WebAssembly compiler with Node 22.
+The native archives built by `sh .githooks/check release` contain the system's own compiler and LLVM's library.
+They run without Node.
+The [release steps](#releases) below explain what still has to change before the installer uses them.
 
 ## The archives
 
@@ -22,9 +23,12 @@ The names of the files stay as they are, because the installers of every version
 | `tower`, `tower.exe` | The native compiler |
 | `tower.cmd` | Only on Windows, one line that starts `tower.exe`, for whoever still has the old installer |
 | `LLVM-C.dll` and its small DLLs beside `tower.exe`, elsewhere `lib/` | LLVM's library |
-| `lib/version.txt` | One line, `Tower TAG (REVISION)`. `--version` prints it and the installers compare it |
+| `lib/version.txt` | The publisher adds one line, `Tower TAG (REVISION)`. `--version` prints it and the installers compare it |
 | `lib/built-from.txt` | The SHA-256 of the compiler in it, and the address and SHA-256 of LLVM |
 | `share/tower/` | The language, the library, and `targets/` with the objects of the runtimes |
+| `share/tower/host/` | The [headless tool catalogs](platform-modules.md#tools-without-a-window) and their provider modules |
+| `LICENSE` | Tower's license |
+| `THIRD-PARTY-NOTICES.txt` | [Sources and licenses](ported-code.md#what-a-download-says-about-it) for code used in Tower and the libraries shipped for this system |
 
 For [dynamic imports](modules.md#dynamic-imports), the native compiler on Linux x64, Linux Arm64, Windows x64
 and Apple silicon also has its own reload runtime in `share/tower/`. From the repository's `distribution/` folder, create a `live/`
@@ -49,9 +53,11 @@ systems](ci/check.md#compilers-for-other-systems) says what they make and try.
 
 ## Releases
 
-Jenkins runs the check for each commit on `main` and keeps six files of it: the five archives and a `SHA256SUMS` with
-their digests. `sh .githooks/check --copy release/downloads=FOLDER` copies exactly these. Results count until an input
-changes, so most builds take the archives from before.
+Today Jenkins archives the site. The [portable publisher](../distribution/README.md) uses it to build the downloads.
+For native publication Jenkins will also need to keep the five archives and their `SHA256SUMS`.
+Run `sh .githooks/check release/` to check the installed tools and each archive's notices.
+Then `sh .githooks/check --copy release/downloads=FOLDER` copies the six files. Copying alone selects only the steps
+needed to make the files. Results count until an input changes.
 
 LLVM's library is most of an archive. Compressing it takes 12 to 15 minutes on one processor, for each of the five
 systems, and a build of 20 minutes has no room for that. So it is a step of its own, `release/for/SYSTEM/llvm.gz`, and
@@ -63,9 +69,9 @@ that builds, with the same `~/.cache/tower`:
 sh .githooks/check release/downloads/
 ```
 
-Every build that passes becomes a release. [publisher.tower](../distribution/publisher.tower) does that on the one
-computer that has the login for it. It compares the archives with their digests and adds the one file that nobody can
-make before the number of the release is known: `tower/lib/version.txt`. All bytes from Jenkins stay as they are:
+The [native publisher](../distribution/publisher.tower) prepares a release for each successful build on the computer
+that has the login for it. It compares the archives with their digests and adds `tower/lib/version.txt` when the
+release number is known. All bytes from Jenkins stay as they are.
 
 - A gzip file may consist of several parts. So `version.txt` becomes a part of its own in front of the archive. It has
   to be the first, because every `tar` stops at the mark for the end in the other one.

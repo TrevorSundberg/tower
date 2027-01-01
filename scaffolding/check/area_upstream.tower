@@ -17,8 +17,9 @@ fn area_upstream(check: Check*): void {
         shows: "files name a source.", ..default});
     wrong_comments(check);
     // Every library that the download of some system has.
-    notices_for(check, "upstream/notices.txt", "{scaffolding}",
+    notices_for(check, "upstream/notices.txt",
         "LLVM-C.dll zlib.dll zstd.dll msvcp140.dll vcruntime140.dll vcruntime140_1.dll libLLVM.so.19.1 libstdc++.so.6 libgcc_s.so.1 libz.so.1 libzstd.so.1 libxml2.so.2 libiconv.so.2 liblzma.so.5 libc++.1.dylib");
+    notices_named(check, "upstream/notices.txt", "{scaffolding}");
     step(check, {name: "upstream/notices for an unknown library", run: "{build}/upstream/upstream{exe} notices {repo} libnew.so.1", status: 1, reads: NoticesRead,
         prints: "Whose library is libnew.so.1? Read its license, and add it to `shipped` in upstream/projects.tower.", ..default});
 }
@@ -38,13 +39,17 @@ fn wrong_comments(check: Check*): void {
 
 var NoticesRead: u8* = "{repo}/licenses {scaffolding}/upstream/lock.tsv {scaffolding}/check/downloads.tower";
 
-// Makes THIRD-PARTY-NOTICES.txt as {build}/FILE, for a download with these libraries of others. It
-// has to name every project that a module in `folder` has code of.
-fn notices_for(check: Check*, file: u8*, folder: u8*, libraries: u8*): void {
+// Makes {build}/FILE from the current lock and the libraries of this download.
+fn notices_for(check: Check*, file: u8*, libraries: u8*): void {
     set(check, "notices", file);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{check} do save {build}/{notices} {build}/upstream/upstream{exe} notices {repo} ").text(libraries);
     step(check, {name: "{notices}", run: line_text(&line), makes: "{notices}", reads: NoticesRead, ..default});
+}
+
+// Check the copy in the download against the modules that went into it.
+fn notices_named(check: Check*, file: u8*, folder: u8*): void {
+    set(check, "notices", file);
     step(check, {name: "{notices} names every source", run: joined("{build}/upstream/upstream{exe} named {build}/{notices} ", folder), reads: folder,
         shows: "modules name a source, and the notices have them all.", ..default});
 }

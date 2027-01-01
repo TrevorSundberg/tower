@@ -37,6 +37,7 @@ fn area_compiler(check: Check*): void {
     language_runtimes(check);
     process_libraries(check);
     language_files(check);
+    tool_providers(check);
     if dynamic_runtime(check, "compiler/share/tower") { set(check, "host-dynamic", "{dynamic}"); }
     if check.system == CheckSystem.Windows {
         step(check, {name: "compiler/lib/kernel32.lib", makes: "compiler/lib/kernel32.lib",
@@ -343,4 +344,27 @@ fn language_files(check: Check*): void {
     var names = system_names();
     foreach (var name in &names.files) { if !vector_push(&files, name) { no_memory(); } }
     copied_files(check, "compiler/share/tower", &files);
+}
+
+// The download can compile for any of the desktop targets. Keep the catalogs
+// and their imports next to library/ so every file sees the same module types.
+// These sources are separate from the builtins and the bootstrap compiler.
+fn tool_providers(check: Check*): void {
+    var folder = "compiler/tool-providers";
+    var files: vector(u8*) = default; defer vector_dispose(&files);
+    list_words(check, folder, "host/tool_targets.tower host/tool_targets_next.tower", &files);
+    list_words(check, folder, "host/tool_linux.tower host/tool_macos.tower host/tool_macos_x64.tower host/tool_windows.tower", &files);
+    list_words(check, folder, "host/program_linux.tower host/program_macos.tower host/alert_headless.tower host/libc_text.tower", &files);
+    list_words(check, folder, "host/clock_linux.tower host/clock_macos.tower host/clock_windows.tower", &files);
+    list_words(check, folder, "host/computer_linux.tower host/computer_macos.tower host/computer_windows.tower", &files);
+    list_words(check, folder, "host/files_posix.tower host/files_linux.tower host/files_windows.tower", &files);
+    list_words(check, folder, "host/files_macos.tower host/files_macos_arm64.tower host/files_macos_x64.tower", &files);
+    list_words(check, folder, "host/process_posix.tower host/process_linux.tower host/process_macos.tower host/process_windows.tower", &files);
+    list_words(check, folder, "host/loopback_posix.tower host/loopback_linux.tower host/loopback_macos.tower host/loopback_windows.tower", &files);
+    list_words(check, folder, "host/jobs_memory.tower host/jobs_posix.tower host/jobs_linux.tower host/jobs_macos.tower host/jobs_windows.tower", &files);
+    list_words(check, folder, "host/threads_posix.tower host/work_dispatch.tower host/work_linked_thread.tower host/work_ticket_portable.tower", &files);
+    list_words(check, folder, "host/work_linux_capacity.tower host/work_linux_signal.tower host/work_linux_thread_policy.tower", &files);
+    list_words(check, folder, "host/work_macos_signal.tower host/work_windows.tower", &files);
+    list_words(check, folder, "host/driver_windows_arguments.tower host/windows_retry.tower host/windows_text.tower", &files);
+    copied_files(check, folder, &files);
 }

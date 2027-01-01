@@ -8,9 +8,13 @@ import steps;
 // many more. After a change `check compare/instructions` asks LLVM's disassembler and asmjit's
 // list of instructions whether they are still right. What these say is in tests/isa, too.
 fn area_instructions(check: Check*): void {
+    // The Linux bootstrap reads the e in hexadecimal instruction masks as an exponent.
+    var first = value_of(check, "first");
+    if check.system == CheckSystem.Linux { set(check, "first", "{tower}"); }
     tool(check, "instructions/examples", "tests/isa_examples.tower");
     tool(check, "compare/instructions/sources", "tools/isa_sources.tower");
     unit(check, "compare/instructions/llvm", "tests/isa_compare.tower");
+    set(check, "first", first);
     program(check, "compare/instructions/llvm", "compare/instructions/llvm core/memory llvm");
     instructions_of(check, "x64", "isa_x86.json");
     asked_llvm(check, "all addresses", "addresses");

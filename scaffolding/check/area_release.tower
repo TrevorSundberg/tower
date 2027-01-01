@@ -4,6 +4,7 @@ import library.text_builder;
 import area_compiler;
 import area_download;
 import area_targets;
+import area_upstream;
 import build;
 import downloads;
 import machines;
@@ -180,17 +181,22 @@ fn release_folder(check: Check*, platform: u8*): void {
     toolchain_file(check, "{to}", platform, true);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{build}/core/pack{exe} {build}/release/{other}/tower tower{other-exe}= {build}/{to}/tower{other-exe}");
-    var libraries = span_split(llvm_libraries(check), " ");
-    foreach (var &name in &libraries) {
+    var libraries = llvm_libraries(check);
+    notices_for(check, "{to}/THIRD-PARTY-NOTICES.txt", libraries);
+    var files = span_split(libraries, " ");
+    foreach (var &name in &files) {
         line.text(windows ? " " : " lib/").text(name).text(windows ? "= {other-llvm}/bin/" : "= {other-llvm}/lib/").text(name);
     }
     // The installers that people already have start tower.cmd.
     if windows { line.text(" tower.cmd= {repo}/distribution/native/tower.cmd"); }
     line.text(" lib/version.txt= {repo}/distribution/VERSION lib/built-from.txt= {build}/{to}/built-from.txt LICENSE= {repo}/LICENSE");
     line.text(" toolchain.json= {build}/{to}/toolchain.json");
+    line.text(" THIRD-PARTY-NOTICES.txt= {build}/{to}/THIRD-PARTY-NOTICES.txt");
     language_folder(check, &line, "share/tower= {build}/compiler/share/tower", "");
+    line.text(" share/tower= {build}/compiler/tool-providers");
     if dynamic_runtime(check, "{to}/reload") { line.text(" share/tower= {build}/{to}/reload"); }
     step(check, {name: "{to}/folder", run: line_text(&line), makes: "release/{other}/tower", ..default});
+    notices_named(check, "release/{other}/tower/THIRD-PARTY-NOTICES.txt", "{build}/release/{other}/tower/share/tower");
     // No commit, no date and no path, so the same inputs give the same archive.
     step(check, {name: "{to}/built-from.txt", makes: "{to}/built-from.txt",
         run: "{check} do save {build}/{to}/built-from.txt {build}/core/digests{exe} 'LLVM {other-llvm-from}=' {build}/{to}/tower{other-exe}", ..default});

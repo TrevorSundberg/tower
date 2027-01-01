@@ -22,6 +22,8 @@ var program: Program = {start: start, frame: frame, stop: stop, frame_rate: 60, 
 program_run(&program);
 ```
 
+Build the window example from the repository root with a native compiler.
+
 ```sh
 tower example.tower --providers scaffolding/host/targets.tower -o example
 ```
@@ -92,11 +94,40 @@ the processor time, memory and written bytes of the whole tree while it runs, an
 `child.used` has the final figures. `process_environment` makes an environment out of
 this program's own one.
 
-`computer` tells the system, the threads and the memory of the computer. A tool that
-opens no window can use
-[tool_targets.tower](../scaffolding/host/tool_targets.tower) as its providers, for
-Windows, Linux and macOS. It then builds in seconds and needs no other library, on
-Windows not even the Windows SDK.
+`computer` tells the system, the threads and the memory of the computer.
+
+### Tools without a window
+
+The [native archives](native-download.md#the-archives) include the backends for
+command-line tools in `share/tower/host/`. Today's portable GitHub release
+does not accept `--providers`. Its `--process` option supports child processes but does not provide
+`library.file_system`.
+
+Choose the catalog for the **output target**, even when building on another
+system. Omit `--target` to build for the computer running the compiler.
+
+| Output target | Catalog |
+| --- | --- |
+| Linux x64 (`linux`), Windows x64 (`windows`), macOS Arm64 (`mac-arm`) | [tool_targets.tower](../scaffolding/host/tool_targets.tower) |
+| Linux Arm64 (`linux-arm`), macOS x64 (`mac`) | [tool_targets_next.tower](../scaffolding/host/tool_targets_next.tower) |
+
+Save [hosted.tower](../distribution/checks/hosted.tower) beside the unpacked
+`tower/` folder in a new directory. The tool replaces `numbers.bin`, reads
+back three bytes including a zero, and prints `42`. It imports
+`library.program` to select the backend for `library.file_system`.
+
+On Linux x64, build and run the tool, then build a copy for Linux Arm64.
+
+```sh
+./tower/tower hosted.tower --providers tower/share/tower/host/tool_targets.tower
+./hosted
+./tower/tower hosted.tower --target linux-arm --providers tower/share/tower/host/tool_targets_next.tower -o hosted-arm
+```
+
+On Windows, use `./tower/tower.exe` and run `./hosted.exe`. No Windows SDK
+is needed. From a checkout, give the native compiler the same catalog name
+under `scaffolding/host/` instead. Both catalogs include child processes,
+so omit `--process`.
 
 ## Files
 
@@ -201,8 +232,8 @@ wait for something that has to come ends after five minutes, see `library/test_w
 
 ## Limits
 
-- `host` and `graphics/vulkan/device` are not among the modules in an installed
-  package, so `--providers` needs a checkout.
+- The full window, sound and graphics backends still need a checkout. The
+  native archives include only the host modules for tools without a window.
 - One window per program.
 - Dead keys and input methods work through the text that the system sends. There is no
   interface for showing an unfinished composition.

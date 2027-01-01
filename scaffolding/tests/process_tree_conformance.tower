@@ -5,6 +5,7 @@ import library.bytes_types;
 import library.byte_span;
 import library.child_process;
 import library.clock;
+import library.computer;
 import library.file_system;
 import library.file_tree;
 import library.libc;
@@ -82,7 +83,7 @@ fn child(name: u8*, word: u8*): i32 {
             for (var i: usize = 0; i < size; i += 4096) { data[i] += 1; sum += data[i]; }
             if size_of("enough") != 0 { break; }
         }
-        for (var i = 0 .. 100) { write_text("written", "0123456789"); }
+        for (var i = 0 .. 100) { if !write_text("written", "0123456789") { return 13; } }
         return sum == 0 ? 10 : 11;
     }
     return 12;
@@ -108,7 +109,12 @@ fn check_all(name: u8*): i32 {
     assert(has_text("out.txt", "out") && has_text("err.txt", "err"), "two files");
     options.append = true;
     options.errors = null;
+    // Linux can finish the tree before the first sample. Wait without polling it.
+    var computer: Computer = default;
+    computer_look(&computer);
+    options.tree = computer.system == ComputerSystem.Linux;
     assert(process_open(&process, &words[0], &options) && process_wait(&process) && process.status == 5, "again");
+    if options.tree { assert(process.used.written >= 7, "tree bytes written without polling"); }
     assert(has_text("out.txt", "outouterr") && has_text("err.txt", "err"), "one file, longer");
 
     // The files are there as soon as it runs, and without them nothing starts.

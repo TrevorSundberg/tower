@@ -231,7 +231,7 @@ fn recordings(check: Check*): void {
     set(check, "guest", "coordinates");
     set(check, "place", "intgine/coordinates");
     opcode_objects(check, "../benchmarks/intgine/fixed_point/coordinates.tower", "", "{scaffolding}/tests/native_generic/execution.profile");
-    test_unit(check, "intgine/coordinate-repair", "benchmarks/intgine/fixed_point/coordinate_repair.tower");
+    module_unit(check, {name: "intgine/coordinate-repair", source: "benchmarks/intgine/fixed_point/coordinate_repair.tower", plain: true, newer: true, ..default});
     opcode_program(check, "intgine/coordinate-edits", "intgine/coordinate-repair {place}/recorded {usual}/fresh opcodes/threads {opcode-library}", "");
     step(check, {name: "intgine/coordinate edits", run: "{build}/intgine/coordinate-edits{exe}",
         shows: "record occurrences=12\ndispatch revision=25 coordinate=1 rows=5 of 12\naccepted rev=26 changed_at=0 guest=0", ..default});

@@ -113,7 +113,7 @@ fn staged_capture(check: Check*): void {
     unit(check, "execution/capture", "{build}/execution/capture.tower");
     unit(check, "execution/capture-main", "tests/staged_capture_main.tower");
     bound_unit(check, "execution/capture-interpreter", "compiler/units/interpreter.tower", "semantic_known_publish_kernel capture_publish_original");
-    set(check, "capturing", "execution/capture execution/capture-interpreter core/frontend core/backend-checks core/threads");
+    set(check, "capturing", "execution/capture execution/capture-interpreter core/frontend core/threads");
     program(check, "execution/capture", "execution/capture-main {capturing} core/files-read core/memory");
     reading_step(check, {name: "execution/staged capture", run: "{build}/execution/capture{exe} {scaffolding}",
         shows: "The value that a worker captured reached the program", ..default});
