@@ -291,6 +291,8 @@ fn playground_examples(root: u8*, source: u8*): bool {
         && playground_example(&json, source, root, "stronghold_lookup", "Stronghold check an index before reading a byte")
         && playground_example(&json, source, root, "stronghold_offset", "Stronghold read from part of a byte array")
         && playground_example(&json, source, root, "stronghold_shift", "Stronghold add a header size to a checked index")
+        && playground_example(&json, source, root, "stronghold_neighbors", "Stronghold write beside one borrowed byte")
+        && playground_example(&json, source, root, "stronghold_between", "Stronghold protect both bytes a copy can read")
         && playground_example(&json, source, root, "stronghold_fields", "Stronghold borrow one field")
         && playground_example(&json, source, root, "stronghold_first_byte", "Stronghold read the first byte")
         && playground_example(&json, source, root, "stronghold_score", "Stronghold calculate a score")

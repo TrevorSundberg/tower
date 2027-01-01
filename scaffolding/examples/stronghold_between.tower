@@ -1,0 +1,24 @@
+import tower;
+
+// Use --profile stronghold locally to check edits to this example.
+
+fn view(p: u8*): u8* { return &p[1]; }
+
+// q can read either row[3] or row[4]. Try replacing row[5] = 88;
+// with row[4] = 0; to see why writing the same value conflicts.
+fn sample(i: usize): void {
+    var row: u8[6];
+    row[3] = 65;
+    row[4] = 0;
+    var p = view(&row[0]);
+    var q = p;
+    row[2] = 77;
+    row[5] = 88;
+    if i >= 2 { print(99); return; }
+    print(q[i + 2]);
+}
+
+sample(0);
+sample(1);
+sample(2);
+sample(~convert(usize, 0));

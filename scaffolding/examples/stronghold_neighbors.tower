@@ -1,0 +1,23 @@
+import tower;
+
+// Use --profile stronghold locally to check edits to this example.
+
+fn view(p: u8*): u8* { return &p[1]; }
+
+// Only row[3] can be read through q. Both neighbors can change.
+// Try moving the write of 88 to row[3].
+fn sample(i: usize): void {
+    var row: u8[6];
+    row[3] = 65;
+    var p = view(&row[0]);
+    var q = p;
+    row[2] = 77;
+    row[4] = 88;
+    if i >= 1 { print(99); return; }
+    print(q[i + 2]);
+}
+
+sample(0);
+sample(1);
+sample(2);
+sample(~convert(usize, 0));

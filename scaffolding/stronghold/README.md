@@ -483,6 +483,34 @@ Use a constant index to take an element's address or write through
 an index. For a helper that takes a pointer and a length, see
 [Read part of a packet](#read-part-of-a-packet).
 
+### Which neighboring bytes can I change?
+
+[One byte](../examples/stronghold_neighbors.tower) and
+[two bytes](../examples/stronghold_between.tower) use the same helper.
+It returns the address of the second byte. Saving that address in
+`q` keeps the borrow alive. In the second example, the guard leaves
+only 0 and 1, so `q[i + 2]` can read `row[3]` or `row[4]`.
+
+```tower
+var row: u8[6];
+row[3] = 65;
+row[4] = 0;
+var p = view(&row[0]);
+var q = p;
+row[2] = 77;
+row[5] = 88;
+if i >= 2 { print(99); return; }
+print(q[i + 2]);
+```
+
+Run `"$BUILD/tower" scaffolding/examples/stronghold_between.tower --profile stronghold --interpret`.
+The four calls print 65, 0, 99 and 99. Leave out the first assignment to
+`row[4]` and Stronghold asks for an initial value. Instead, keep it and
+replace `row[5] = 88;` with `row[4] = 0;`. That writes a borrowed byte,
+even though its value stays zero. Finish reading before that write.
+The editable Playground runs ordinary Tower. Use the command above
+to see Stronghold's diagnostics.
+
 ## Read part of a packet
 
 Try [the packet reader](../examples/stronghold_prefix.tower). Run

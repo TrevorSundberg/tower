@@ -1,0 +1,238 @@
+import tower;
+import proof_program;
+import .stronghold.array_owner;
+import .stronghold.byte_reader;
+import .stronghold.local_bytes;
+import .stronghold.profile;
+import .stronghold.record_access;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.byte_span;
+import .library.text_builder;
+import .library.vector;
+import .library.work_vector_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(a: u8*, b: u8*): bool;
+
+// Walk the two small fixture bodies in execution order. A slot can be
+// used only after its own declaration in this frame. The slot numbers
+// emitted for a source program and its formatted Foundation may differ.
+struct ShiftWatchFrame {
+    frame: FoundationNode*;
+    block: FoundationNode*;
+    formal: void*;
+    width: u32;
+    position: usize;
+    seen: bool[76];
+}
+
+fn shift_watch_next(s: ShiftWatchFrame*): void* {
+    if s.position >= s.block.items.length { return null; }
+    return s.block.items.data[s.position++];
+}
+
+fn shift_watch_start(s: ShiftWatchFrame*, p: ProofProgram*, raw: void*, name: u8*, result: u32, depth: u32): bool {
+    var f = sem_get(raw);
+    var at: usize = 0;
+    if !byte_node(f, KFunction) || f.index == 0 || f.index >= p.program.functions.length
+        || p.program.functions.data[f.index] != raw || !sem_equal(sem_name(f), name)
+        || !owned_element_type(&f.type, p.width, result, depth) || f.parameters.length != 1
+        || f.locals.length > countof(s.seen) || stronghold_parameters(f) != null
+        || stronghold_frame(f, p.width, &at) != null { return false; }
+    s.frame = f;
+    s.width = p.width;
+    s.block = sem_get(f.body);
+    s.formal = f.parameters.data[0];
+    if !byte_node(s.block, KBlock) || !byte_slot(f, s.formal)
+        || !byte_node(sem_get(s.formal), KParameter) { return false; }
+    s.seen[sem_get(s.formal).index] = true;
+    return true;
+}
+
+fn shift_watch_operand(s: ShiftWatchFrame*, raw: void*, slot: void*): bool {
+    var n = sem_get(raw);
+    if !byte_slot(s.frame, slot) || !s.seen[sem_get(slot).index] || !byte_node(n, KOperand)
+        || n.constant || n.binding != slot { return false; }
+    var t = &sem_get(slot).type;
+    return record_matches(&n.type, t, t.pointers);
+}
+
+fn shift_watch_literal(s: ShiftWatchFrame*, n: FoundationNode*, scalar: u32): bool {
+    return byte_node(n, KOperand) && n.constant && n.binding == null
+        && owned_element_type(&n.type, s.width, scalar, 0);
+}
+
+// Each declaration occurs once in the block's local table. The only
+// uninitialized declaration in the fixture is the packet itself.
+fn shift_watch_declaration(s: ShiftWatchFrame*, scalar: u32, depth: u32): void* {
+    var raw = shift_watch_next(s);
+    var n = sem_get(raw);
+    if !byte_slot(s.frame, raw) || s.seen[n.index] { return null; }
+    var found: usize = 0;
+    foreach (var member in &s.block.locals) { if raw == member { ++found; } }
+    if found != 1 { return null; }
+    if scalar == SArray {
+        if !record_edges(n) || n.kind != KDeclare || n.left != null || n.binding != null
+            || n.indirect || n.items.length != 0 { return null; }
+    } else if !byte_node(n, KDeclare) || !owned_element_type(&n.type, s.width, scalar, depth)
+        || sem_get(n.value) == null || !owned_element_type(&sem_get(n.value).type, s.width, scalar, depth) { return null; }
+    s.seen[n.index] = true;
+    return raw;
+}
+
+fn shift_watch_value(slot: void*): FoundationNode* {
+    return slot == null ? null : sem_get(sem_get(slot).value);
+}
+
+fn shift_watch_copy(s: ShiftWatchFrame*, source: void*): void* {
+    if source == null { return null; }
+    var t = &sem_get(source).type;
+    var copy = shift_watch_declaration(s, t.scalar, t.pointers);
+    if copy == null || !shift_watch_operand(s, sem_get(copy).value, source) { return null; }
+    return copy;
+}
+
+// Follow &array[k] in sample or &pointer[k] in view. On reload the
+// address may allow one past the end. All captured indices must still
+// designate actual bytes of the packet.
+fn shift_watch_address(s: ShiftWatchFrame*, base: void*, indirect: bool, capacity: usize, index: usize*): void* {
+    var slot = shift_watch_declaration(s, SU8, 1);
+    var address = shift_watch_value(slot);
+    if !byte_node(address, KAddress) { return null; }
+    var n = sem_get(address.value);
+    if !record_base_edges(n) || n.kind != KIndex || n.binding != null || n.value != null || n.items.length != 0
+        || n.byte_offset != 0 || n.indirect != indirect || !owned_element_type(&n.type, s.width, SU8, 0)
+        || !shift_watch_operand(s, n.left, base) { return null; }
+    var limit = convert(usize, n.index_limit);
+    if indirect { if limit != 0 { return null; } }
+    else if limit != capacity && limit != capacity + 1 { return null; }
+    var k = sem_get(n.right);
+    if !shift_watch_literal(s, k, SUSize) || k.bits >= convert(u64, capacity) { return null; }
+    *index = convert(usize, k.bits);
+    return slot;
+}
+
+// Keep repeated stores and equal bytes in program order. Bind every
+// store through its own address and the same array declaration.
+fn shift_watch_stores(s: ShiftWatchFrame*, owner: void*, out: TextBuilder*): bool {
+    var any = false;
+    out.text("[");
+    while s.position + 1 < s.block.items.length && sem_get(s.block.items.data[s.position + 1]).kind == KAssign {
+        var index: usize = 0;
+        var address = shift_watch_address(s, owner, false, local_byte_length(owner), &index);
+        var store = sem_get(shift_watch_next(s));
+        if address == null || !byte_node(store, KAssign) { return false; }
+        var place = sem_get(store.target);
+        var value = sem_get(store.value);
+        if !byte_node(place, KLoad) || !shift_watch_operand(s, place.value, address)
+            || !owned_element_type(&place.type, s.width, SU8, 0)
+            || !shift_watch_literal(s, value, SU8) || value.bits > 255 { return false; }
+        if any { out.text(","); }
+        out.format("(⟨{},{}⟩,{})").value(sem_get(owner).index).value(index + 1).value(value.bits);
+        any = true;
+    }
+    out.text("]");
+    return any;
+}
+
+// Check the call target and the complete helper body against the
+// admitted formal. Recover the returned offset from the actual index.
+fn shift_watch_helper(p: ProofProgram*, call: FoundationNode*, formal: void*, capacity: usize, delta: usize*): bool {
+    if !array_edges(call, KCall, false, 1) || call.binding == null || call.global || call.staged_initializer
+        || call.static_initializer || call.attributes.length != 0 || call.index_limit != 0 || call.constant { return false; }
+    var s: ShiftWatchFrame = default;
+    if !shift_watch_start(&s, p, call.binding, "view", SU8, 1) || s.formal != formal
+        || !owned_element_type(&sem_get(formal).type, p.width, SU8, 1)
+        || s.block.items.length != 3 || s.frame.locals.length != 3 { return false; }
+    var base = shift_watch_copy(&s, formal);
+    var result = shift_watch_address(&s, base, true, capacity, delta);
+    var end = sem_get(shift_watch_next(&s));
+    return byte_node(end, KReturn) && shift_watch_operand(&s, end.value, result);
+}
+
+// The comparison and addition must consume copies of the same formal.
+// The skipped arm prints a constant and returns without writing memory.
+fn shift_watch_guard(s: ShiftWatchFrame*): u64 {
+    var tested = shift_watch_copy(s, s.formal);
+    var flag = shift_watch_declaration(s, SBool, 0);
+    var test = shift_watch_value(flag);
+    if !byte_node(test, KBinary) || test.op != OGe || !shift_watch_operand(s, test.left, tested)
+        || !shift_watch_literal(s, sem_get(test.right), SUSize) { return 0; }
+    var branch = sem_get(shift_watch_next(s));
+    if !byte_node(branch, KIf) || !shift_watch_operand(s, branch.value, flag) || branch.otherwise != null { return 0; }
+    var arm = sem_get(branch.body);
+    if !byte_node(arm, KBlock) || arm.items.length != 2 { return 0; }
+    var msg = sem_get(arm.items.data[0]);
+    var stop = sem_get(arm.items.data[1]);
+    if !byte_node(msg, KPrint) || !byte_node(sem_get(msg.value), KOperand) || !sem_get(msg.value).constant
+        || !record_edges(stop) || stop.kind != KReturn || stop.indirect || stop.left != null
+        || stop.binding != null || stop.items.length != 0 { return 0; }
+    return sem_get(test.right).bits;
+}
+
+// Append one evidence row and one control tuple. The caller owns the
+// builders and the completed admission audit for this semantic world.
+fn shift_watch_observation(p: ProofProgram*, audit: StrongholdByteAudit*, out: TextBuilder*, controls: TextBuilder*): bool {
+    if audit.indices.length != 1 || audit.watches.length != 1 || audit.helpers.length != 1
+        || audit.required.length != 0 || audit.guaranteed.length != 0 || audit.writes.length != 0
+        || audit.ranges.length != 0 { return false; }
+    var h = &audit.helpers.data[0];
+    var row = &audit.indices.data[0];
+    var watch = &audit.watches.data[0];
+    var s: ShiftWatchFrame = default;
+    var f = row.frame;
+    if f == null || f.index >= p.program.functions.length
+        || !shift_watch_start(&s, p, p.program.functions.data[f.index], "sample", SVoid, 0)
+        || s.frame != f || !owned_element_type(&sem_get(s.formal).type, p.width, SUSize, 0) { return false; }
+    var owner = shift_watch_declaration(&s, SArray, 0);
+    if owner == null || owner != row.owner || !local_byte_layout(&p.program, &sem_get(owner).type)
+        || local_byte_length(owner) != 6 || sem_get(owner).index == 0 || !byte_slot(f, watch.view) { return false; }
+    var capacity = local_byte_length(owner);
+    var origin = sem_get(owner).index;
+    var key = sem_get(watch.view).index;
+    // 16 is the proof model's address. Slot identities and both watch
+    // endpoints come from the checked body and its admission row.
+    out.format("  ⟨{},16,{},{},{},{},{},{},some ⟨{},{},{},{}⟩,").value(p.width).value(capacity)
+        .value(origin).value(row.first).value(key).value(row.minimum).value(row.code)
+        .value(key).value(origin).value(watch.element).value(watch.through);
+    if !shift_watch_stores(&s, owner, out) { return false; }
+    var offset: usize = 0;
+    var arg = shift_watch_address(&s, owner, false, capacity, &offset);
+    var returned = shift_watch_declaration(&s, SU8, 1);
+    var call = shift_watch_value(returned);
+    var delta: usize = 0;
+    if arg == null || returned != watch.view || !shift_watch_helper(p, call, h.formal, capacity, &delta)
+        || !shift_watch_operand(&s, call.items.data[0], arg) || !h.returns
+        || h.result != delta + 1 || h.extent != h.result || offset + h.result != row.first { return false; }
+    var saved = shift_watch_copy(&s, returned);
+    var alias = shift_watch_copy(&s, saved);
+    var q = shift_watch_copy(&s, alias);
+    out.text(",");
+    if q == null || !shift_watch_stores(&s, owner, out) { return false; }
+    out.text("⟩");
+
+    var bound = shift_watch_guard(&s);
+    if bound == 0 || bound > convert(u64, capacity) { return false; }
+    var body = shift_watch_copy(&s, q);
+    var used = shift_watch_copy(&s, s.formal);
+    var raised = shift_watch_declaration(&s, SUSize, 0);
+    var add = shift_watch_value(raised);
+    if !byte_node(add, KBinary) || add.op != OAdd { return false; }
+    var left = shift_watch_literal(&s, sem_get(add.left), SUSize);
+    var k = sem_get(left ? add.left : add.right);
+    if !shift_watch_literal(&s, k, SUSize) || !shift_watch_operand(&s, left ? add.right : add.left, used)
+        || k.bits > convert(u64, capacity) || convert(u64, row.minimum) != k.bits
+        || convert(u64, row.code) != k.bits + bound || watch.element != row.first + row.minimum
+        || watch.through != row.first + row.code - 1 || watch.through > capacity { return false; }
+    var loaded = shift_watch_declaration(&s, SU8, 0);
+    var read = shift_watch_value(loaded);
+    if !byte_node(read, KIndex) || read != row.load || !shift_watch_operand(&s, read.left, body)
+        || !shift_watch_operand(&s, read.right, raised) { return false; }
+    var printed = sem_get(shift_watch_next(&s));
+    if !byte_node(printed, KPrint) || !shift_watch_operand(&s, printed.value, loaded)
+        || s.position != s.block.items.length { return false; }
+    controls.format("({},{},{})").value(bound).value(k.bits).value(left);
+    return out.ok() && controls.ok();
+}

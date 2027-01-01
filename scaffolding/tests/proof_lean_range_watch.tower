@@ -1,0 +1,130 @@
+import tower;
+import utility_checks;
+
+// The input lists every intervening store on one continuing path through
+// a single live array. A write of the same value still hits the watch.
+fn lean_range_watch_stores(): void {
+    puts("namespace RangeWatch");
+    puts("open FieldJoin View ByteRange");
+    puts("set_option maxRecDepth 8192");
+    puts("set_option maxHeartbeats 4000000");
+    puts("");
+    puts("-- One live byte array in the current frame. Its field is always null.");
+    puts("-- A copied returned pointer has a nonzero view. An anonymous watch");
+    puts("-- has no writer slot, so no write can claim an exemption through it.");
+    puts("structure Watch where");
+    puts("  view : Nat");
+    puts("  owner : Nat");
+    puts("  first : Nat");
+    puts("  through : Nat");
+    puts("");
+    puts("def matchesRange (w : Watch) (view : Nat) (s : Loan) (count : Nat) : Bool :=");
+    puts("  decide (view ≠ 0 ∧ w.view = view ∧ w.owner = s.owner ∧");
+    puts("    w.first = s.start+1 ∧ w.through = s.start+count)");
+    puts("");
+    puts("def hit (w : Watch) (p : Member) : Bool :=");
+    puts("  decide (w.owner = p.owner ∧ (w.first = p.field ∨");
+    puts("    w.first < p.field ∧ p.field ≤ w.through))");
+    puts("");
+    puts("-- No termination or joins between the originating call and this use.");
+    puts("def changed (w : Watch) : Stores → Bool");
+    puts("  | [] => false");
+    puts("  | (p,_)::xs => if hit w p then true else changed w xs");
+    puts("");
+    puts("theorem combine (w : Watch) (xs ys : Stores) :");
+    puts("    changed w (xs ++ ys) = (changed w xs || changed w ys) := by");
+    puts("  induction xs with");
+    puts("  | nil => rfl");
+    puts("  | cons item xs ih =>");
+    puts("    obtain ⟨p,v⟩ := item");
+    puts("    cases h : hit w p with");
+    puts("    | false =>");
+    puts("      change changed w ((p,v)::(xs ++ ys)) = _");
+    puts("      rw [changed,changed,h]");
+    puts("      exact ih");
+    puts("    | true =>");
+    puts("      change changed w ((p,v)::(xs ++ ys)) = _");
+    puts("      rw [changed,changed,h]");
+    puts("      rfl");
+    puts("");
+}
+
+fn lean_range_watch_coverage(): void {
+    puts("theorem untouched {w : Watch} {target : Member} {xs : Stores}");
+    puts("    (inside : hit w target = true) (clean : changed w xs = false) :");
+    puts("    allows target xs = true := by");
+    puts("  induction xs with");
+    puts("  | nil => rfl");
+    puts("  | cons item xs ih =>");
+    puts("    obtain ⟨p,v⟩ := item");
+    puts("    cases h : hit w p with");
+    puts("    | true => rw [changed,h] at clean; cases clean");
+    puts("    | false =>");
+    puts("      rw [changed,h] at clean");
+    puts("      have different : same target p = false := by");
+    puts("        cases eq : same target p with");
+    puts("        | false => rfl");
+    puts("        | true => rw [identical eq,h] at inside; cases inside");
+    puts("      rw [allows,different,ih clean]");
+    puts("      rfl");
+    puts("");
+    puts("theorem covered {w : Watch} {view count i : Nat} {s : Loan}");
+    puts("    (matchOK : matchesRange w view s count = true) (small : i < count) :");
+    puts("    hit w ⟨s.owner,s.start+i+1⟩ = true := by");
+    puts("  obtain ⟨_,_,owner,first,last⟩ := of_decide_eq_true matchOK");
+    puts("  apply decide_eq_true");
+    puts("  refine ⟨owner,?_⟩");
+    puts("  change w.first = s.start+i+1 ∨ w.first < s.start+i+1 ∧ s.start+i+1 ≤ w.through");
+    puts("  rw [first,last]");
+    puts("  cases i with");
+    puts("  | zero => exact .inl rfl");
+    puts("  | succ i =>");
+    puts("    exact .inr ⟨Nat.succ_lt_succ (Nat.lt_add_of_pos_right (Nat.zero_lt_succ i)),");
+    puts("      Nat.add_le_add_left small _⟩");
+    puts("");
+}
+
+// The loan must hold at the return. The watch then accounts for writes
+// between the return and a load through a pointer to that loan.
+fn lean_range_watch_read(): void {
+    puts("-- holds only describes the bytes at the originating return. The watch");
+    puts("-- checks the actual list of subsequent writes, independent of the values.");
+    puts("theorem read {s : Loan} {p : Member} {w : Watch} {view i code : Nat}");
+    puts("    (ok : holds {s with changes := []} = true)");
+    puts("    (base : p = ⟨s.owner,s.start+1⟩) (lt : i < code) (fits : code ≤ s.bound)");
+    puts("    (watch : matchesRange w view s code = true) (clean : changed w s.changes = false) :");
+    puts("    code < limit s.width ∧ Safe s i (load (applyStores s.changes s.memory) p i) := by");
+    puts("  obtain ⟨small,inArray,inSpace,inWord,listedAt,init,byte,_,_⟩ := index ok base fits lt");
+    puts("  have kept := untouched (covered watch lt) clean");
+    puts("  refine ⟨small,inArray,inSpace,inWord,listedAt,init,byte,kept,?_⟩");
+    puts("  rw [base, load]");
+    puts("  change (_, applyStores _ _ ⟨s.owner,s.start+1+i⟩) = _");
+    puts("  rw [Nat.succ_add,stable _ _ _ kept]");
+    puts("");
+    puts("theorem guarded {s : Loan} {p : Member} {w : Watch} {k view i code : Nat}");
+    puts("    {op : Op} {left invert arm : Bool}");
+    puts("    (ok : holds {s with changes := []} = true)");
+    puts("    (base : p = ⟨s.owner,s.start+1⟩) (taken : (eval op left k i != invert) = arm)");
+    puts("    (eq : code = guardCode op left k invert arm)");
+    puts("    (known : code ≠ 0) (fits : code ≤ s.bound)");
+    puts("    (watch : matchesRange w view s code = true) (clean : changed w s.changes = false) :");
+    puts("    i < code ∧ code < limit s.width ∧");
+    puts("    Safe s i (load (applyStores s.changes s.memory) p i) := by");
+    puts("  have fact := guardValid op left k i invert");
+    puts("  rw [taken] at fact");
+    puts("  have bounded : Valid i code := by rw [eq]; exact fact");
+    puts("  exact ⟨bounded known, read ok base (bounded known) fits watch clean⟩");
+}
+
+fn lean_range_watch(): void {
+    lean_range_watch_stores();
+    lean_range_watch_coverage();
+    lean_range_watch_read();
+    puts("end RangeWatch");
+    puts("#print axioms RangeWatch.combine");
+    puts("#print axioms RangeWatch.untouched");
+    puts("#print axioms RangeWatch.covered");
+    puts("#print axioms RangeWatch.read");
+    puts("#print axioms RangeWatch.guarded");
+    puts("");
+}

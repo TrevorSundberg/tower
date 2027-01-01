@@ -1,0 +1,321 @@
+import tower;
+import utility_checks;
+import proof_lean_word_facts;
+import proof_lean_range_watch;
+
+// The protected positions are one-based and inclusive. Only a singleton
+// at the named base can use the named watch alone.
+fn lean_shift_watch_evidence(): void {
+    puts("namespace ShiftWatch");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange ShiftedOffset");
+    puts("set_option maxRecDepth 8192");
+    puts("set_option maxHeartbeats 4000000");
+    puts("");
+    puts("structure Evidence where");
+    puts("  width : Nat");
+    puts("  address : Nat");
+    puts("  capacity : Nat");
+    puts("  owner : Nat");
+    puts("  first : Nat");
+    puts("  view : Nat");
+    puts("  minimum : Nat");
+    puts("  code : Nat");
+    puts("  watch : Option RangeWatch.Watch");
+    puts("  initial : Stores");
+    puts("  changes : Stores");
+    puts("");
+    puts("def named (e : Evidence) : RangeWatch.Watch := ⟨e.view,e.owner,e.first,e.first⟩");
+    puts("def lower (e : Evidence) := shift e.capacity e.first e.minimum");
+    puts("def upper (e : Evidence) := shift e.capacity e.first (e.code-1)");
+    puts("def selected (e : Evidence) := e.watch.getD (named e)");
+    puts("def required (e : Evidence) := !(e.first == lower e && lower e == upper e)");
+    puts("def loan (e : Evidence) : Loan :=");
+    puts("  let n := e.code-e.minimum");
+    puts("  ⟨e.width,e.owner,e.address,e.capacity,lower e-1,n,");
+    puts("   (List.range n).map (fun i => lower e+i),");
+    puts("   Packet.written e.initial,applyStores e.initial (fun _ => 0),e.changes⟩");
+    puts("def aligned (e : Evidence) := decide (");
+    puts("  e.view ≠ 0 ∧ lower e ≠ 0 ∧ upper e ≠ 0 ∧");
+    puts("  e.watch.isSome = required e ∧ (selected e).view = e.view ∧");
+    puts("  (selected e).owner = e.owner ∧ (selected e).first = lower e ∧ (selected e).through = upper e)");
+    puts("def legal (e : Evidence) (xs : Stores) := xs.all fun x =>");
+    puts("  decide (x.1.owner = e.owner ∧ 0 < x.1.field ∧ x.1.field ≤ e.capacity ∧ x.2 < 256)");
+    puts("def valid (e : Evidence) : Bool :=");
+    puts("  aligned e && (decide (e.minimum < e.code) &&");
+    puts("  (holds {loan e with changes := []} &&");
+    puts("  (decide (RangeWatch.changed (named e) e.changes = false) &&");
+    puts("  (decide (RangeWatch.changed (selected e) e.changes = false) &&");
+    puts("  (legal e e.initial && legal e e.changes)))))");
+    puts("def run (e : Evidence) (p : Member) (n : Nat) : Load :=");
+    puts("  load (applyStores e.changes (applyStores e.initial (fun _ => 0))) p n");
+    puts("");
+}
+
+fn lean_shift_watch_endpoints(): void {
+    puts("theorem extent {e} (h : valid e = true) :");
+    puts("    (loan e).start+1 = e.first+e.minimum ∧");
+    puts("    RangeWatch.matchesRange (selected e) e.view (loan e) (loan e).bound = true := by");
+    puts("  obtain ⟨a,t⟩ := both h");
+    puts("  obtain ⟨v,l,u,_,view,owner,first,last⟩ := of_decide_eq_true a");
+    puts("  have nonempty := of_decide_eq_true (both t).1");
+    puts("  obtain ⟨_,_,lo,_⟩ := shiftSafe l");
+    puts("  obtain ⟨_,_,hi,_⟩ := shiftSafe u");
+    puts("  have start : (loan e).start+1 = lower e := by");
+    puts("    change lower e-1+1 = lower e");
+    puts("    rw [Nat.add_comm,remainder (Nat.pos_of_ne_zero l)]");
+    puts("  refine ⟨start.trans lo,decide_eq_true ⟨v,view,owner,first.trans start.symm,?_⟩⟩");
+    puts("  apply Nat.succ.inj");
+    puts("  change _+1 = (loan e).start + (e.code-e.minimum) + 1");
+    puts("  rw [last,show upper e = _ from hi,Nat.add_assoc,");
+    puts("    Nat.add_comm (e.code-1),remainder (Nat.lt_of_le_of_lt (Nat.zero_le _) nonempty),");
+    puts("    Nat.add_right_comm (loan e).start _ 1,start,show lower e = _ from lo,");
+    puts("    Nat.add_assoc,remainder (Nat.le_of_lt nonempty)]");
+    puts("");
+    puts("theorem access {e : Evidence} (ok : valid e = true) {p : Member}");
+    puts("    (base : p = ⟨e.owner,e.first⟩) {n : Nat} (below : e.minimum ≤ n) (above : n < e.code) :");
+    puts("    allows p e.changes = true ∧ Safe (loan e) (n-e.minimum) (run e p n) := by");
+    puts("  obtain ⟨start,matchOK⟩ := extent ok");
+    puts("  obtain ⟨initial,t⟩ := both (both (both ok).2).2");
+    puts("  obtain ⟨namedOK,t⟩ := both t");
+    puts("  have member : RangeWatch.hit (named e) p = true := by");
+    puts("    rw [base]");
+    puts("    exact decide_eq_true ⟨rfl,.inl rfl⟩");
+    puts("  refine ⟨RangeWatch.untouched member (of_decide_eq_true namedOK),?_⟩");
+    puts("  have inside : n-e.minimum < (loan e).bound := by");
+    puts("    apply Nat.lt_of_succ_le");
+    puts("    apply cancel (a := e.minimum)");
+    puts("    change e.minimum + (n - e.minimum).succ ≤ e.minimum + (e.code-e.minimum)");
+    puts("    rw [Nat.add_succ,remainder below,remainder (Nat.le_trans below (Nat.le_of_lt above))]");
+    puts("    exact above");
+    puts("  have read := RangeWatch.read (s := loan e) (p := ⟨e.owner,(loan e).start+1⟩)");
+    puts("    initial rfl inside (Nat.le_refl _) matchOK (of_decide_eq_true (both t).1)");
+    puts("  have atByte : e.first+n = (loan e).start+1+(n-e.minimum) := by");
+    puts("    rw [start,Nat.add_assoc,remainder below]");
+    puts("  rw [base]");
+    puts("  unfold run load");
+    puts("  dsimp only");
+    puts("  rw [atByte]");
+    puts("  exact read.2");
+    puts("");
+}
+
+// Require the recorded endpoints to match the shifted interval. The
+// live-slot theorem also needs a sound frame and a resolved pointer.
+fn lean_shift_watch_addition(): void {
+    puts("theorem cancelOffset (a b k : Nat) : (a+k)-(b+k) = a-b := by");
+    puts("  induction k with");
+    puts("  | zero => rfl");
+    puts("  | succ k ih => exact (Nat.succ_sub_succ_eq_sub (a+k) (b+k)).trans ih");
+    puts("");
+    puts("theorem shifted {e : Evidence} (ok : valid e = true) (width : target e.width)");
+    puts("    {p : Member} (base : p = ⟨e.owner,e.first⟩) {lo hi i k : Nat}");
+    puts("    (fact : covered lo hi i) (gateOK : permitted hi k = true) (left : Bool)");
+    puts("    (minimum : e.minimum = lo+k) (code : e.code = hi+k) :");
+    puts("    let n := offset e.width i k left");
+    puts("    shift e.capacity e.first n = e.first+n ∧ allows p e.changes = true ∧");
+    puts("    Safe (loan e) (i-lo) (run e p n) := by");
+    puts("  obtain ⟨_,first,last,_⟩ := of_decide_eq_true (both ok).1");
+    puts("  unfold lower at first");
+    puts("  unfold upper at last");
+    puts("  rw [minimum] at first");
+    puts("  rw [code] at last");
+    puts("  have position := indirect width fact gateOK left first last");
+    puts("  obtain ⟨sameIndex,low,high,_⟩ := precise width fact gateOK left");
+    puts("  rw [← minimum] at low");
+    puts("  rw [← code] at high");
+    puts("  have result := access ok base low high");
+    puts("  have relative : offset e.width i k left - e.minimum = i-lo := by");
+    puts("    rw [sameIndex,minimum,cancelOffset]");
+    puts("  rw [relative] at result");
+    puts("  exact ⟨position.1,result⟩");
+    puts("");
+    puts("theorem liveSlot {e : Evidence} (ok : valid e = true) (width : target e.width)");
+    puts("    {p : Member} (base : p = ⟨e.owner,e.first⟩) {s : WordFacts.State} (sound : WordFacts.Sound s)");
+    puts("    (slot first cut k : Nat) (left : Bool)");
+    puts("    (gateOK : permitted (WordFacts.lookup s slot first cut).high k = true)");
+    puts("    (minimum : e.minimum = (WordFacts.lookup s slot first cut).low+k)");
+    puts("    (code : e.code = (WordFacts.lookup s slot first cut).high+k) :");
+    puts("    let n := offset e.width (s.value slot) k left");
+    puts("    shift e.capacity e.first n = e.first+n ∧ allows p e.changes = true ∧");
+    puts("    Safe (loan e) (s.value slot - (WordFacts.lookup s slot first cut).low) (run e p n) :=");
+    puts("  shifted ok width base (WordFacts.resolve sound slot first cut).1 gateOK left minimum code");
+    puts("");
+}
+
+fn lean_shift_watch_singleton(): void {
+    puts("def single (w : Nat) : Evidence :=");
+    puts("  ⟨w,16,6,2,2,17,2,3,some ⟨17,2,4,4⟩,[(⟨2,4⟩,65)],[(⟨2,3⟩,77),(⟨2,5⟩,88)]⟩");
+    puts("theorem singleton {w} (width : target w) (left : Bool) (i : Nat) (lt : i < 1) :");
+    puts("    Safe (loan (single w)) i (run (single w) ⟨2,2⟩ (offset w i 2 left)) := by");
+    puts("  have ok : valid (single w) = true := by");
+    puts("    cases width with");
+    puts("    | inl h => rw [h]; rfl");
+    puts("    | inr h => rw [h]; rfl");
+    puts("  have bound : covered 0 1 i := ⟨Nat.zero_le _,fun _ => lt⟩");
+    puts("  exact (shifted ok width (p := ⟨2,2⟩) rfl (k := 2) bound rfl left rfl rfl).2.2");
+    puts("");
+    puts("theorem controls :");
+    puts("    let e := single 4");
+    puts("    Packet.written e.initial ⟨2,2⟩ = false ∧");
+    puts("    run e ⟨2,2⟩ (offset 4 0 2 false) = (⟨2,4⟩,65) ∧");
+    puts("    valid {e with watch := none} = false ∧");
+    puts("    valid {e with watch := some ⟨17,2,2,2⟩} = false ∧");
+    puts("    valid {e with watch := some ⟨18,2,4,4⟩} = false ∧");
+    puts("    valid {e with watch := some ⟨17,1,4,4⟩} = false ∧");
+    puts("    valid {e with initial := []} = false ∧");
+    puts("    valid {e with initial := [(⟨2,4⟩,0)]} = true ∧");
+    puts("    valid {e with changes := [(⟨2,4⟩,65)]} = false ∧");
+    puts("    valid {e with changes := [(⟨2,2⟩,1)]} = false ∧");
+    puts("    valid {e with first := 4, minimum := 0, code := 1, watch := none} = true ∧");
+    puts("    valid {e with first := 4, minimum := 0, code := 1} = false :=");
+    puts("    ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩");
+}
+
+fn lean_shift_watch_header(): void {
+    lean_word_facts();
+    lean_range_watch();
+    lean_shift_watch_evidence();
+    lean_shift_watch_endpoints();
+    lean_shift_watch_addition();
+    lean_shift_watch_singleton();
+    puts("end ShiftWatch");
+    puts("#print axioms ShiftWatch.extent");
+    puts("#print axioms ShiftWatch.access");
+    puts("#print axioms ShiftWatch.cancelOffset");
+    puts("#print axioms ShiftWatch.shifted");
+    puts("#print axioms ShiftWatch.liveSlot");
+    puts("#print axioms ShiftWatch.singleton");
+    puts("#print axioms ShiftWatch.controls");
+}
+
+// The observer supplies measured and controls between the header and
+// these proofs. Safety for an accepted row is independent of its payload.
+fn lean_shift_watch_safety(): void {
+    puts("namespace MeasuredShift");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange ShiftWatch");
+    puts("set_option maxRecDepth 8192");
+    puts("set_option maxHeartbeats 6000000");
+    puts("abbrev Row := Evidence × (Nat × Nat × Bool)");
+    puts("def rows : List Row := measured.zip controls");
+    puts("def stop (x : Row) := x.2.1");
+    puts("def amount (x : Row) := x.2.2.1");
+    puts("def left (x : Row) := x.2.2.2");
+    puts("def start (x : Row) : Member := ⟨x.1.owner,x.1.first⟩");
+    puts("def index (x : Row) (i : Nat) :=");
+    puts("  ShiftedOffset.offset x.1.width i (amount x) (left x)");
+    puts("def peek (x : Row) (i : Nat) : Option Load :=");
+    puts("  if eval .ge false (stop x) i then none else some (run x.1 (start x) (index x i))");
+    puts("def accepts (x : Row) : Bool :=");
+    puts("  valid x.1 && (decide (x.1.width = 4 ∨ x.1.width = 8) &&");
+    puts("  (ShiftedOffset.permitted (stop x) (amount x) &&");
+    puts("  (decide (x.1.minimum = 0 + amount x) && decide (x.1.code = stop x + amount x))))");
+    puts("");
+    puts("theorem safe (x : Row) (ok : accepts x = true) (i : Nat) :");
+    puts("    ∀ r, peek x i = some r →");
+    puts("      index x i = i + amount x ∧");
+    puts("      shift x.1.capacity x.1.first (index x i) = x.1.first + index x i ∧");
+    puts("      allows (start x) x.1.changes = true ∧ Safe (loan x.1) i r := by");
+    puts("  intro r step");
+    puts("  obtain ⟨validity,rest⟩ := both ok");
+    puts("  obtain ⟨width,rest⟩ := both rest");
+    puts("  obtain ⟨gate,rest⟩ := both rest");
+    puts("  obtain ⟨low,high⟩ := both rest");
+    puts("  have w : x.1.width = 4 ∨ x.1.width = 8 := of_decide_eq_true width");
+    puts("  unfold peek at step");
+    puts("  cases arm : eval .ge false (stop x) i with");
+    puts("  | true => rw [arm] at step; cases step");
+    puts("  | false =>");
+    puts("    rw [arm] at step");
+    puts("    cases step");
+    puts("    change decide (i ≥ stop x) = false at arm");
+    puts("    have lt : i < stop x := Nat.lt_of_not_ge (of_decide_eq_false arm)");
+    puts("    have fact : ShiftedOffset.covered 0 (stop x) i := ⟨Nat.zero_le _,fun _ => lt⟩");
+    puts("    have exactSum := (ShiftedOffset.precise w fact gate (left x)).1");
+    puts("    have read := shifted validity w (p := start x) rfl fact gate (left x)");
+    puts("      (of_decide_eq_true low) (of_decide_eq_true high)");
+    puts("    exact ⟨exactSum,read⟩");
+    puts("");
+}
+
+// Check both lengths so a zip cannot hide a missing observation.
+fn lean_shift_watch_rows(): void {
+    puts("theorem complete : measured.length = 8 ∧ controls.length = 8 ∧");
+    puts("    rows.map (fun x => (x.1.width,x.1.view,stop x,amount x,left x)) =");
+    puts("    [(4,6,1,2,false),(4,4,1,2,false),(8,6,1,2,false),(8,4,1,2,false),");
+    puts("     (4,7,2,2,false),(4,5,2,2,false),(8,7,2,2,false),(8,5,2,2,false)] :=");
+    puts("  ⟨rfl,rfl,rfl⟩");
+    puts("theorem checked : rows.all accepts = true := rfl");
+    puts("theorem admitted {x : Row} (seen : x ∈ rows) : accepts x = true := by");
+    puts("  have member {xs : List Row} (ok : xs.all accepts = true) (h : x ∈ xs) : accepts x = true := by");
+    puts("    induction h with");
+    puts("    | head => rw [List.all_cons] at ok; exact (both ok).1");
+    puts("    | tail _ _ ih => rw [List.all_cons] at ok; exact ih (both ok).2");
+    puts("  exact member checked seen");
+    puts("");
+    puts("theorem loaded {x : Row} (seen : x ∈ rows) (i : Nat) :");
+    puts("    ∀ r, peek x i = some r → Safe (loan x.1) i r :=");
+    puts("  fun r h => (safe x (admitted seen) i r h).2.2.2");
+    puts("");
+}
+
+// These two fixtures additionally fix the stores and optional load results.
+fn lean_shift_watch_decoded(): void {
+    puts("-- Freeze both the exact stores and the expected payload independently.");
+    puts("def sample (w v n : Nat) : Row :=");
+    puts("  let after := if n == 1 then 5 else 6");
+    puts("  let init : Stores := if n == 1 then [(⟨1,4⟩,65)] else [(⟨1,4⟩,65),(⟨1,5⟩,0)]");
+    puts("  (⟨w,16,6,1,2,v,2,n+2,some ⟨v,1,4,n+3⟩,init,[(⟨1,3⟩,77),(⟨1,after⟩,88)]⟩,n,2,false)");
+    puts("theorem frozen : rows =");
+    puts("   [sample 4 6 1,sample 4 4 1,sample 8 6 1,sample 8 4 1,");
+    puts("    sample 4 7 2,sample 4 5 2,sample 8 7 2,sample 8 5 2] := rfl");
+    puts("");
+    puts("def expected (n : Nat) : Nat → Option Load");
+    puts("  | 0 => some (⟨1,4⟩,65)");
+    puts("  | 1 => if n == 2 then some (⟨1,5⟩,0) else none");
+    puts("  | _+2 => none");
+    puts("");
+    puts("theorem decoded {x : Row} (seen : x ∈ rows) (i : Nat) :");
+    puts("    peek x i = expected (stop x) i := by");
+    puts("  have points : peek x 0 = some (⟨1,4⟩,65) ∧ peek x 1 = expected (stop x) 1 ∧ stop x ≤ 2 := by");
+    puts("    rw [frozen] at seen");
+    puts("    cases seen with");
+    puts("    | head => exact ⟨rfl,rfl,by decide⟩");
+    puts("    | tail _ h => cases h with");
+    puts("      | head => exact ⟨rfl,rfl,by decide⟩");
+    puts("      | tail _ h => cases h with");
+    puts("        | head => exact ⟨rfl,rfl,by decide⟩");
+    puts("        | tail _ h => cases h with");
+    puts("          | head => exact ⟨rfl,rfl,by decide⟩");
+    puts("          | tail _ h => cases h with");
+    puts("            | head => exact ⟨rfl,rfl,by decide⟩");
+    puts("            | tail _ h => cases h with");
+    puts("              | head => exact ⟨rfl,rfl,by decide⟩");
+    puts("              | tail _ h => cases h with");
+    puts("                | head => exact ⟨rfl,rfl,by decide⟩");
+    puts("                | tail _ h => cases h with");
+    puts("                  | head => exact ⟨rfl,rfl,by decide⟩");
+    puts("                  | tail _ h => cases h");
+    puts("  match i with");
+    puts("  | 0 => exact points.1");
+    puts("  | 1 => exact points.2.1");
+    puts("  | j+2 =>");
+    puts("    have skip : eval .ge false (stop x) (j+2) = true :=");
+    puts("      decide_eq_true (Nat.le_trans points.2.2 (Nat.le_add_left 2 j))");
+    puts("    unfold peek");
+    puts("    rw [skip]");
+    puts("    rfl");
+}
+
+fn lean_shift_watch_proofs(): void {
+    lean_shift_watch_safety();
+    lean_shift_watch_rows();
+    lean_shift_watch_decoded();
+    puts("end MeasuredShift");
+    puts("#print axioms MeasuredShift.safe");
+    puts("#print axioms MeasuredShift.complete");
+    puts("#print axioms MeasuredShift.checked");
+    puts("#print axioms MeasuredShift.admitted");
+    puts("#print axioms MeasuredShift.loaded");
+    puts("#print axioms MeasuredShift.frozen");
+    puts("#print axioms MeasuredShift.decoded");
+}

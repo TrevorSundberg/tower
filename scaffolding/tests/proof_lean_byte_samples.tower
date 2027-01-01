@@ -4,6 +4,8 @@ import proof_program;
 import proof_lean_nat;
 import proof_lean_local_table;
 import proof_lean_shift;
+import proof_shift_watch;
+import proof_lean_shift_watch;
 import proof_lean_byte_returns;
 import proof_lean_byte_range;
 import proof_lean_packet;
@@ -107,7 +109,11 @@ fn packet_observation(p: ProofProgram*, audit: StrongholdByteAudit*, name: u8*, 
     return false;
 }
 
-enum PacketSample: u32 { Initialize, View, Prefix, Table, Offset, Shift }
+enum PacketSample: u32 { Initialize, View, Prefix, Table, Offset, Shift, Watch }
+
+// Keep the prefix trace and the two parallel lists for the copied pointer
+// separate. Only numbers survive release of a compiled program.
+struct PacketMeasurements { scripts: PacketScripts; rows: TextBuilder; controls: TextBuilder; }
 
 // Both readers use the same result on the same array. Expand the
 // recorded watch only for this tiny sample, independently of the
@@ -154,7 +160,7 @@ fn prefix_observation(p: ProofProgram*, audit: StrongholdByteAudit*, scripts: Pa
     return false;
 }
 
-fn packet_admission(p: ProofProgram*, sample: PacketSample, scripts: PacketScripts*): bool {
+fn packet_admission(p: ProofProgram*, sample: PacketSample, data: PacketMeasurements*): bool {
     var audit: StrongholdByteAudit = default;
     defer stronghold_clear_bytes(&audit);
     var at: usize = 0;
@@ -163,8 +169,15 @@ fn packet_admission(p: ProofProgram*, sample: PacketSample, scripts: PacketScrip
     if sample == PacketSample.Table { return table_observation(p, &audit, TableRead.Direct); }
     if sample == PacketSample.Offset { return table_observation(p, &audit, TableRead.Address); }
     if sample == PacketSample.Shift { return table_observation(p, &audit, TableRead.Shift); }
+    if sample == PacketSample.Watch {
+        if data.rows.buffer.length != 0 {
+            data.rows.text(",\n");
+            data.controls.text(",");
+        }
+        return shift_watch_observation(p, &audit, &data.rows, &data.controls);
+    }
     if audit.indices.length != 0 || audit.helpers.length != 2 { return false; }
-    if sample == PacketSample.Prefix { return prefix_observation(p, &audit, scripts); }
+    if sample == PacketSample.Prefix { return prefix_observation(p, &audit, &data.scripts); }
     if audit.ranges.length != 0 { return false; }
     var seen: usize = 0;
     if sample == PacketSample.View {
@@ -175,11 +188,11 @@ fn packet_admission(p: ProofProgram*, sample: PacketSample, scripts: PacketScrip
     return seen == audit.watches.length;
 }
 
-fn packet_pair(root: ProofRoot*, path: u8*, source: ByteBuffer*, width: u32, sample: PacketSample, scripts: PacketScripts*): bool {
+fn packet_pair(root: ProofRoot*, path: u8*, source: ByteBuffer*, width: u32, sample: PacketSample, data: PacketMeasurements*): bool {
     var initial = proof_compile(root, path, source.data, source.length, width);
     if initial == null { return false; }
     defer proof_release(initial);
-    if initial.error != null || !packet_admission(initial, sample, scripts) { return false; }
+    if initial.error != null || !packet_admission(initial, sample, data) { return false; }
     var formatted: FormatResult = default;
     defer format_dispose(&formatted);
     format_entity(&formatted, initial.program.root, null, null, null);
@@ -187,10 +200,10 @@ fn packet_pair(root: ProofRoot*, path: u8*, source: ByteBuffer*, width: u32, sam
     var reload = proof_compile(root, path, formatted.text.data, formatted.text.length, width);
     if reload == null { return false; }
     defer proof_release(reload);
-    return reload.error == null && packet_admission(reload, sample, scripts);
+    return reload.error == null && packet_admission(reload, sample, data);
 }
 
-fn packet_capture(root: ProofRoot*, file: u8*, sample: PacketSample, scripts: PacketScripts*): bool {
+fn packet_capture(root: ProofRoot*, file: u8*, sample: PacketSample, data: PacketMeasurements*): bool {
     var path: vector(u8) = default;
     defer path.dispose();
     units_path(root.path, file, &path);
@@ -198,22 +211,49 @@ fn packet_capture(root: ProofRoot*, file: u8*, sample: PacketSample, scripts: Pa
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
     if !driver_read_file(path.data, &source) || source.length == 0 { return false; }
-    if !packet_pair(root, path.data, &source, 4, sample, scripts) || !packet_pair(root, path.data, &source, 8, sample, scripts) {
+    if !packet_pair(root, path.data, &source, 4, sample, data) || !packet_pair(root, path.data, &source, 8, sample, data) {
         puts("Could not measure the packet helpers. Check names, sizes, watches and admission.");
         puts(path.data);
         return false;
     }
+    if sample != PacketSample.Watch { puts("]"); }
+    return true;
+}
+
+// Compute the guard and operand order separately from the admitted range.
+// The proof checks both lengths before using the paired lists.
+fn packet_watch_samples(root: ProofRoot*, data: PacketMeasurements*): bool {
+    if !packet_capture(root, "/examples/stronghold_neighbors.tower", PacketSample.Watch, data)
+        || !packet_capture(root, "/examples/stronghold_between.tower", PacketSample.Watch, data) { return false; }
+    var rows = data.rows.c_text();
+    var controls = data.controls.c_text();
+    if rows == null || controls == null { return false; }
+    lean_shift_watch_header();
+    puts("namespace MeasuredShift");
+    puts("open ShiftWatch");
+    puts("-- Address 16 is a modeling choice. All other fields are projected.");
+    puts("def measured : List Evidence := [");
+    lean_text(rows);
     puts("]");
+    lean_text("def controls : List (Nat × Nat × Bool) := [");
+    lean_text(controls);
+    puts("]");
+    puts("end MeasuredShift");
+    lean_shift_watch_proofs();
     return true;
 }
 
 // Compare the compiler's completed summaries with independently written
 // effect trees. These examples check finite observations only.
 fn lean_packet_samples(root: ProofRoot*): bool {
+    var data: PacketMeasurements = default;
+    defer data.rows.dispose();
+    defer data.controls.dispose();
+    defer { for (var i: usize = 0 .. data.scripts.count) { data.scripts.views[i].scan.dispose(); } }
     puts("namespace FieldJoin");
     puts("abbrev PacketFacts := Nat × Bool × List (Bool × Bool × Bool)");
     puts("def packetObserved : List PacketFacts := [");
-    if !packet_capture(root, "/examples/stronghold_initialize.tower", PacketSample.Initialize, null) { return false; }
+    if !packet_capture(root, "/examples/stronghold_initialize.tower", PacketSample.Initialize, &data) { return false; }
     puts("def packetFacts (body : Bytes) : PacketFacts :=");
     puts("  let s := inferBytes 0 0 body");
     puts("  (s.extent, s.paths.normal, [0,1,2,3].map fun q =>");
@@ -233,7 +273,7 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     puts("-- One-based return, additional watched positions and the helper's effects.");
     puts("abbrev ViewFacts := Nat × List Nat × PacketFacts");
     puts("def viewObserved : List ViewFacts := [");
-    if !packet_capture(root, "/examples/stronghold_view.tower", PacketSample.View, null) { return false; }
+    if !packet_capture(root, "/examples/stronghold_view.tower", PacketSample.View, &data) { return false; }
     puts("def viewFacts (x : View.Body) (d size : Nat) (later : List Nat) : ViewFacts :=");
     puts("  (d+1, later.map (shift size (d+1)), packetFacts (View.tree x))");
     puts("def viewPair := [viewFacts View.following 1 3 [1], viewFacts View.payload 2 6 [1,2]]");
@@ -245,9 +285,7 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     puts("namespace FieldJoin.ByteRange");
     puts("abbrev Observation := Nat × Nat × Nat × Nat × Bool × List Nat");
     puts("def observed : List Observation := [");
-    var scripts: PacketScripts = default;
-    defer { for (var i: usize = 0 .. scripts.count) { scripts.views[i].scan.dispose(); } }
-    if !packet_capture(root, "/examples/stronghold_prefix.tower", PacketSample.Prefix, &scripts) { return false; }
+    if !packet_capture(root, "/examples/stronghold_prefix.tower", PacketSample.Prefix, &data) { return false; }
     puts("def expected (w : Nat) : List Observation :=");
     puts("  [(w,6,2,3,false,[3,4,5]), (w,6,2,3,true,[3,4,5])]");
     puts("def sufficient (o : Observation) : Bool :=");
@@ -258,15 +296,15 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     puts("end FieldJoin.ByteRange");
     puts("#print axioms FieldJoin.ByteRange.measured");
     lean_packet_trace();
-    if !packet_emit(&scripts) { return false; }
+    if !packet_emit(&data.scripts) { return false; }
     lean_table_header();
-    if !packet_capture(root, "/examples/stronghold_lookup.tower", PacketSample.Table, null) { return false; }
+    if !packet_capture(root, "/examples/stronghold_lookup.tower", PacketSample.Table, &data) { return false; }
     lean_table_proofs();
     lean_offset_header();
-    if !packet_capture(root, "/examples/stronghold_offset.tower", PacketSample.Offset, null) { return false; }
+    if !packet_capture(root, "/examples/stronghold_offset.tower", PacketSample.Offset, &data) { return false; }
     lean_offset_proofs();
     lean_shift_header();
-    if !packet_capture(root, "/examples/stronghold_shift.tower", PacketSample.Shift, null) { return false; }
+    if !packet_capture(root, "/examples/stronghold_shift.tower", PacketSample.Shift, &data) { return false; }
     lean_shift_proofs();
-    return true;
+    return packet_watch_samples(root, &data);
 }

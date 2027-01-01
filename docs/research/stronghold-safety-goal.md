@@ -359,6 +359,38 @@ faithful extraction. The inference of every interval, writes through
 arbitrary aliases and general control flow still need proofs.
 See the [journal](../journal/2027-01-01.md#stronghold--add-a-constant-to-a-checked-byte-index).
 
+## Borrowed bytes between two writes
+
+In [one byte](../../scaffolding/examples/stronghold_neighbors.tower)
+and [two bytes](../../scaffolding/examples/stronghold_between.tower)
+a private helper returns the address of the second byte in a six-byte
+array. The caller copies it and writes on either side of the region
+selected by the final subscript. The second byte can be uninitialized.
+
+[The observer](../../scaffolding/tests/proof_shift_watch.tower)
+checks the helper and formal, follows each copy to the admitted load,
+and records the initial and intervening stores in order. It compares
+the computed address and guard with the compiler's protected range.
+The view slot changes after Foundation reload. The theorem checks
+the source and reload separately at both target widths.
+
+[RangeWatch](../../scaffolding/tests/proof_lean_range_watch.tower)
+checks which stores can affect the loan. [ShiftWatch](../../scaffolding/tests/proof_lean_shift_watch.tower)
+requires initialization of every possible byte and protects the named
+base as well as the shifted positions. `MeasuredShift.safe` derives
+exact addition, addressing and a permitted, in-bounds read preserving
+the stored byte, whenever the guard takes the load. `decoded` fixes
+its optional result. A skipped read differs from loading zero.
+
+[WordFacts](../../scaffolding/tests/proof_lean_word_facts.tower)
+separately models saved intervals, guards and invalidation by writes.
+`ShiftWatch.liveSlot` starts with a sound slot state. The measured
+proof derives the bound directly from the guard. It does not prove
+correspondence of the compiler's whole slot state. We still trust
+faithful extraction, pointer identity, one live allocation at model
+address 16 and the complete write sequence on the continuing path.
+See the [replay and limitations](../journal/2027-01-01.md#stronghold--protect-a-copied-address-between-writes).
+
 ## Acceptance order
 
 1. **Enforce the profile from the build.** Check the final expanded

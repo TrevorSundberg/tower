@@ -1056,10 +1056,17 @@ fn profile_byte_readers(compiler: u8*): void {
         && driver_text(&source, "fn middle(k: usize): void {\n    var block: u8[6]; block[4] = 42;\n")
         && driver_text(&source, "    var start = part(&block[0]); block[3] = 17;\n")
         && driver_text(&source, "    if k < 1 { print(start[k + 2]); }\n}\nmiddle(0);\n")
+        // The saved copy may read the second byte. Preserve its explicit
+        // zero, even when the write on the other side leaves it unchanged.
+        && driver_text(&source, "fn pair(k: usize): void {\n    var pair_bytes: u8[7];\n")
+        && driver_text(&source, "    pair_bytes[4] = 65; pair_bytes[5] = 0;\n")
+        && driver_text(&source, "    var begin = part(&pair_bytes[0]); var q = begin;\n")
+        && driver_text(&source, "    pair_bytes[3] = 77; pair_bytes[6] = 88;\n")
+        && driver_text(&source, "    if k >= 2 { return; } print(q[k + 2]);\n}\npair(0); pair(1); pair(2);\n")
         && host_text_terminate(&source), "Prepare guarded byte reader");
     driver_units_fixture("byte_reader.tower", source.data);
     inventory_program(compiler, "byte_reader", "byte_reader.tower",
-        "0\n65\n65\n0\n0\n0\n77\n2\n0\n88\n0\n93\n93\n99\n99\n0\n94\n98\n0\n0\n95\n96\n97\n0\n0\n0\n0\n65\n1\n66\n131\n1\n99\n42\n12\n12\n0\n0\n12\n90\n0\n99\n0\n99\n65\n65\n0\n65\n66\n65\n65\n65\n65\n65\n0\n0\n66\n66\n99\n42\n", null);
+        "0\n65\n65\n0\n0\n0\n77\n2\n0\n88\n0\n93\n93\n99\n99\n0\n94\n98\n0\n0\n95\n96\n97\n0\n0\n0\n0\n65\n1\n66\n131\n1\n99\n42\n12\n12\n0\n0\n12\n90\n0\n99\n0\n99\n65\n65\n0\n65\n66\n65\n65\n65\n65\n65\n0\n0\n66\n66\n99\n42\n65\n0\n", null);
 
     var count = "Stronghold cannot prove this byte count is 0 or 1";
     var reader = "Stronghold needs a private byte reader";
@@ -1140,6 +1147,8 @@ fn profile_byte_readers(compiler: u8*): void {
     profile_byte_edit(compiler, "shift_wrap", "2 + n", "~convert(usize, 0) + n", index_fits);
     profile_byte_edit(compiler, "shift_writer", "block[3] = 17;",
         "var q = &block[4]; var alias = q; *alias = 42;", "write to this byte");
+    profile_byte_edit(compiler, "pair_last_write", "pair_bytes[6] = 88;", "pair_bytes[5] = 0;", "write to this byte");
+    profile_byte_edit(compiler, "pair_last_hole", "pair_bytes[5] = 0;", "", initialized);
     profile_byte_edit(compiler, "shift_prefix", "print(start[k + 2]);", "print(total_bytes(start, k + 2));", initialized);
 
     // A matching signature and a valid earlier call cannot license offset one.
