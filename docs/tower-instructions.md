@@ -96,14 +96,16 @@ LLVM writes the carried values as `phi` instructions, which say "this value depe
 3. The parameters of a function are rows 1 to n. Those of a loop or a label stand directly behind its row.
 4. If a loop, `if`, `switch`, block or call has one result, its `end` or `call` row is that value. If it has several, `result` rows follow directly, and the row itself has no value. The same holds for an operation of shaders that gives a color.
 5. `leave`, `next`, `jump`, `return`, `trap` and `discard` never go on with the next row. Behind them comes an `end`, `else`, `case` or `label`, or nothing. The same holds behind an `end` that no path reaches, such as that of a loop that is never left.
-6. Nothing runs into the end of a loop, of a function or of a part that has results, or into a label with parameters. A round of a loop ends with `next`, results leave with `leave`, and `jump` hands a label its values. So the last row of a function is one from rule 5.
+6. Nothing runs into the end of a loop, of a function or of a part that has results, or into a label with parameters. A round of a loop ends with `next`, results leave with `leave`, and `jump` hands a label its values. So the last row of a function is one from rule 5. An end that no path reaches has no results.
 7. Where two operands may change places, the smaller number stands first. So a constant stands on the right, and equal work gives equal rows. Sums and products of floats are not among them: from two NaNs, a processor returns the bits of one.
 8. A struct or an array is never a value. `copy` moves it. `load` and `store` move single values.
-9. A trap is an effect, like a store. No pass removes it, runs it earlier or runs it more often, unless it has proved that the trap can't happen.
+9. A trap is an effect, like a store. No pass removes it, runs it earlier or runs it more often, unless it has proved that the trap can't happen. This rule is about two functions, the one before a pass and the one after it. So the tests run both.
 10. Labels stand outside of every `{ }`. Behind a label, only the parameters of the function, its `local` rows and the rows since that label can be used.
 11. A reader skips `none` rows. They may stand anywhere but between a row and its `param` or `result` rows. A finished pass leaves none behind.
 
-One checker tests all of this in a single walk over the rows. It names the function, the row and the rule that is broken. It runs after every pass in the tests.
+`compiler/operation_check.tower` tests all of this but rule 9, in a single walk over the rows. It names the function, the row and the rule that is broken. The tests call it after every pass. It also tests what this page says about the columns and the operations. A `call` is not compared with the function that it calls, because that needs a look at the other function.
+
+`tests/operation_random.tower` writes random functions that follow every rule, with every operation in them. Whoever reads rows can try his part on them.
 
 ## What a function consists of
 
@@ -242,10 +244,15 @@ Foundation gets these forms. They are ordinary grammar, so Tower programs can us
 | A `switch` | `let width: u32 = switch kind { 0 \| 1 => { yield(1); } _ => { yield(4); } }` |
 | A block or loop with a name | `let row: usize = search: { ... break search(y); ... }`, `rows: loop (y: usize = 0) { ... continue rows(y1); ... }` |
 | A label with parameters | `label(head, left: u32, total: u32);` and `jump(head, n, 0);` |
+| An `if` or `switch` with a name | `done: if a { ... break done(x); ... }`. `yield` hands its values to the innermost one |
+| A variable alone, for a `local` row | `var total: u32 place(16);` lies at byte 16 of the frame, and nothing writes to it |
+| The size of the frame | `fn sum(data: u32*, n: usize): u32 frame(48) { ... }` |
+| A choice without a jump | `select(a, b, c)` |
+| An `index` row with a limit | `index(p, i, 10)` |
 
-`let`, `yield` and `switch` become reserved words. No file in the repository uses them as names.
+`let`, `yield` and `switch` become reserved words. No file in the repository uses them as names. Ordinary programs leave out `place` and `frame`, and the checker lays out the frame as before. Rows need both: a `let` takes no room in the frame, so without them every variable would get another address, and the stack would be full at another depth.
 
-**Printing and reading back is a test.** Rows are printed as Foundation, the ordinary compiler reads that text, and the result has to be the same rows. Every test program goes this way.
+**Printing and reading back is a test.** Rows are printed as Foundation, the ordinary compiler reads that text, and the result has to be the same rows. Every test program goes this way. The walk from the checked program leaves out an empty `else`, and of an `if` with a known condition it takes only the side that runs. So a finished pass leaves neither behind.
 
 In the checked program, the forms are few additions to what exists: `let` is a declaration that can't be assigned and has no address. Carried values, results and the values of `break`, `continue` and `jump` use lists that a node has already. New kinds of nodes are only needed for `yield`, `switch` and `case`.
 
@@ -313,7 +320,7 @@ Both numbers have the same integer type. The count is taken modulo the width. `>
 | Columns of a function, how they are written and packed | `compiler/operation_body.tower`, and in `library` `bit_set`, `hash_index` and `ordered_copies` | workers | done |
 | Order of blocks, what every way goes through, loops | `library/flow_graph.tower` | workers | done |
 | How often and how long a value is used | `compiler/operation_uses.tower` | temporal | done |
-| Checker of rows | `compiler/operation_check.tower` | proofs | a first one of wasm finds a broken example for each rule |
+| Checker of rows, and random functions for the tests | `compiler/operation_check.tower`, `tests/operation_random.tower` | proofs | done |
 | Checked program to rows | `compiler/operation_build.tower`, and `operation_program.tower` for a whole program and many threads | wasm | done for everything that programs can say today. The new forms follow with the grammar |
 | A model that runs rows for the tests | `compiler/operation_meaning.tower` | wasm | done, without blocks that have results |
 | Bytecode of level 0 from rows | | temporal | being written |

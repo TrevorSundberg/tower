@@ -1,0 +1,328 @@
+import tower;
+import .compiler.operation_body;
+import .compiler.operation_check;
+import .compiler.operation_types;
+import .library.entity_types;
+import .library.libc;
+import .library.random;
+import .library.text_builder;
+import .library.vector;
+import .library.work_budget_types;
+import operation_random;
+
+// Changes something at random in random functions and asks the checker of rows about each one.
+//
+//     operation_damage ROUNDS
+//
+// Whatever the columns hold, the checker must come to an end and read only what belongs to them.
+// Each column has a block of memory of exactly its size here, so our memory checker notices a look
+// beside it. And what the checker says about the ways through a function, and about which values
+// can be used, has to be what the simple reader below says.
+
+// The columns of a function, to be changed.
+struct Damaged {
+    ops: vector(Op); origins: vector(u32); list: vector(u32); constants: vector(OpConstant); types: vector(OpType);
+    accesses: vector(OpAccess); sources: vector(OpSource); names: vector(OpName); text: vector(u8); symbols: vector(Entity*);
+    parameter_count: u32; frame_bytes: u64;
+}
+fn damaged_load(d: Damaged*, body: Body*): void {
+    damaged_column(&d.ops, body.ops, body.op_count); damaged_column(&d.origins, body.origins, body.op_count);
+    damaged_column(&d.list, body.list, body.list_count); damaged_column(&d.constants, body.constants, body.constant_count);
+    damaged_column(&d.types, body.types, body.type_count); damaged_column(&d.accesses, body.accesses, body.access_count);
+    damaged_column(&d.sources, body.sources, body.source_count); damaged_column(&d.names, body.names, body.name_count);
+    damaged_column(&d.text, body.text, body.text_count); damaged_column(&d.symbols, body.symbols, body.symbol_count);
+    d.parameter_count = body.parameter_count; d.frame_bytes = body.frame_bytes;
+}
+fn damaged_column(T: type, to: vector(T)*, from: T*, count: u32): void {
+    vector_reserve(to, count);
+    to.length = count;
+    if count != 0 { copy(to.data, from, count * sizeof(T)); }
+}
+fn damaged_dispose(d: Damaged*): void {
+    d.ops.dispose(); d.origins.dispose(); d.list.dispose(); d.constants.dispose(); d.types.dispose();
+    d.accesses.dispose(); d.sources.dispose(); d.names.dispose(); d.text.dispose(); d.symbols.dispose();
+}
+// The same as a body, with a block for each column.
+fn damaged_body(d: Damaged*): Body {
+    return {ops: exact(&d.ops), origins: exact(&d.origins), list: exact(&d.list), constants: exact(&d.constants), types: exact(&d.types),
+        accesses: exact(&d.accesses), sources: exact(&d.sources), names: exact(&d.names), text: exact(&d.text), symbols: exact(&d.symbols),
+        op_count: size_of(&d.ops), list_count: size_of(&d.list), constant_count: size_of(&d.constants), type_count: size_of(&d.types), access_count: size_of(&d.accesses),
+        source_count: size_of(&d.sources), name_count: size_of(&d.names), text_count: size_of(&d.text), symbol_count: size_of(&d.symbols),
+        parameter_count: d.parameter_count, frame_bytes: d.frame_bytes, ..default};
+}
+fn size_of(T: type, column: vector(T)*): u32 { return convert(u32, column.length); }
+fn exact(T: type, column: vector(T)*): T* {
+    var data = alloc(T, column.length);
+    if column.length != 0 { copy(data, column.data, column.length * sizeof(T)); }
+    return data;
+}
+fn free_columns(body: Body*): void {
+    free(body.ops); free(body.origins); free(body.list); free(body.constants); free(body.types);
+    free(body.accesses); free(body.sources); free(body.names); free(body.text); free(body.symbols);
+}
+
+// A number that could stand in a field: near the right ones, or far away from all of them.
+fn any_number(d: Damaged*, random: Random*): u32 {
+    var kind = random.below(8);
+    if kind < 3 { return random.below(size_of(&d.ops) + 2); }
+    if kind == 3 { return random.below(4); }
+    if kind == 4 { return OpConstantBit | random.below(size_of(&d.constants) + 2); }
+    if kind == 5 { return random.below(size_of(&d.list) + 2); }
+    return kind == 6 ? 4294967295 : random.next();
+}
+fn damage(d: Damaged*, random: Random*): void {
+    var kind = random.below(20);
+    var rows = size_of(&d.ops);
+    var at = 1 + random.below(rows - 1);
+    var op = &d.ops.data[at];
+    var other = &d.ops.data[1 + random.below(rows - 1)];
+    var from = &other.a; var to = &op.a;
+    var field = random.below(3);
+    if kind < 5 { to[field] = any_number(d, random); }
+    else if kind < 8 { to[field] = from[field]; }
+    else if kind == 8 { op.type = random.below(4) == 0 ? other.type : convert(u16, random.below(OpTypeFirst + size_of(&d.types) + 1)); }
+    else if kind == 9 { op.code = random.below(4) == 0 ? bits(OpCode, convert(u16, random.below(65536))) : convert(OpCode, random.below(OpCodeCount)); }
+    else if kind == 10 { *op = *other; }
+    else if kind == 11 { var row = *op; *op = *other; *other = row; }
+    else if kind == 12 { *op = default; }
+    else if kind == 13 && d.list.length != 0 { d.list.data[random.below(size_of(&d.list))] = any_number(d, random); }
+    else if kind == 14 {
+        // One word in one of the other columns.
+        var column = random.below(7);
+        if column == 0 { damage_word(&d.constants, random); }
+        else if column == 1 { damage_word(&d.types, random); }
+        else if column == 2 { damage_word(&d.accesses, random); }
+        else if column == 3 { damage_word(&d.sources, random); }
+        else if column == 4 { damage_word(&d.names, random); }
+        else if column == 5 { damage_word(&d.origins, random); }
+        else if d.text.length != 0 { d.text.data[random.below(size_of(&d.text))] = convert(u8, random.below(256)); }
+    } else if kind == 15 {
+        // The last entries are gone.
+        var column = random.below(9);
+        if column == 0 { shorten(&d.ops, random); d.origins.length = d.ops.length; }
+        else if column == 1 { shorten(&d.list, random); }
+        else if column == 2 { shorten(&d.constants, random); }
+        else if column == 3 { shorten(&d.types, random); }
+        else if column == 4 { shorten(&d.accesses, random); }
+        else if column == 5 { shorten(&d.sources, random); }
+        else if column == 6 { shorten(&d.names, random); }
+        else if column == 7 { shorten(&d.text, random); }
+        else { shorten(&d.symbols, random); }
+    } else if kind == 16 { d.parameter_count = random.below(2) == 0 ? d.parameter_count + 1 : any_number(d, random); }
+    else if kind == 17 { d.frame_bytes = convert(u64, random.below(convert(u32, d.frame_bytes) + 2)); }
+    else if kind == 18 {
+        // The row stands there twice. All others keep the numbers that they name.
+        d.ops.push(default); d.origins.push(0);
+        for (var i = rows; i > at; i--) { d.ops.data[i] = d.ops.data[i - 1]; d.origins.data[i] = d.origins.data[i - 1]; }
+    } else {
+        // It is gone.
+        for (var i = at + 1; i < rows; i++) { d.ops.data[i - 1] = d.ops.data[i]; d.origins.data[i - 1] = d.origins.data[i]; }
+        d.ops.length--; d.origins.length--;
+    }
+}
+fn damage_word(T: type, column: vector(T)*, random: Random*): void {
+    if column.length == 0 { return; }
+    var words = bits(u32*, column.data);
+    words[random.below(convert(u32, column.length * (sizeof(T) / sizeof(u32))))] = random.below(3) == 0 ? random.next() : random.below(40);
+}
+fn shorten(T: type, column: vector(T)*, random: Random*): void {
+    column.length -= random.below(convert(u32, column.length < 4 ? column.length : 4) + 1);
+}
+
+// The rules 1 to 6 and 10 once more, as simply as possible. It calls itself for everything in { },
+// and keeps all values that can be used now in a list.
+struct SimpleReader {
+    body: Body*; at: u32;
+    goes_on: bool;            // Whether the way leads to the row `at`.
+    fine: bool;
+    values: vector(u32); lasting: vector(u32); open: vector(SimpleOpen);
+}
+struct SimpleOpen { first: u32; reached: bool; }
+
+fn simple_function(r: SimpleReader*, body: Body*): bool {
+    r.body = body; r.at = 1; r.goes_on = true; r.fine = true;
+    r.values.length = 0; r.lasting.length = 0; r.open.length = 0;
+    simple_parameters(r, body.parameter_count);
+    foreach (var value in &r.values) { r.lasting.push(value); }
+    simple_rows(r);
+    while r.fine && r.at < body.op_count {
+        var label = &body.ops[r.at];
+        if label.code != OpCode.Label || label.a != 0 && r.goes_on { return false; }
+        r.at++; r.goes_on = true;
+        r.values.length = 0;
+        foreach (var value in &r.lasting) { r.values.push(value); }
+        simple_parameters(r, label.a);
+        simple_rows(r);
+    }
+    return r.fine && !r.goes_on;
+}
+fn simple_is(r: SimpleReader*, row: u32, code: OpCode): bool { return row < r.body.op_count && r.body.ops[row].code == code; }
+fn simple_parameters(r: SimpleReader*, count: u32): void {
+    for (var i: u32 = 0; i < count && r.fine; i++) {
+        r.fine = simple_is(r, r.at, OpCode.Param) && r.body.ops[r.at].a == i;
+        r.values.push(r.at);
+        r.at++;
+    }
+}
+// Up to the end of the part or of the function.
+fn simple_rows(r: SimpleReader*): void {
+    var body = r.body;
+    while r.fine && r.at < body.op_count {
+        var op = &body.ops[r.at];
+        if op.code == OpCode.Else || op.code == OpCode.Case || op.code == OpCode.Label || op.code == OpCode.End { return; }
+        var facts: OpFacts = default;
+        if convert(u32, op.code) < OpCodeCount { facts = operation_facts(op.code); }
+        r.fine = r.goes_on && simple_uses(r, op) && op.code != OpCode.Param && op.code != OpCode.Result && op.code != OpCode.None;
+        if !r.fine { return; }
+        if op.code == OpCode.Block || op.code == OpCode.Loop || op.code == OpCode.If || op.code == OpCode.Switch { simple_stretch(r, op); continue; }
+        if op.type != 0 { r.values.push(r.at); }
+        if op.code == OpCode.Local && r.open.length == 0 { r.lasting.push(r.at); }
+        r.at++;
+        if op.code == OpCode.Leave || op.code == OpCode.Next {
+            r.fine = false;
+            foreach (var &open in &r.open) {
+                if open.first != op.c { continue; }
+                var first = &body.ops[op.c];
+                r.fine = op.code == OpCode.Next ? first.code == OpCode.Loop && first.b == op.b : body.ops[first.c].b == op.b;
+                if op.code == OpCode.Leave { open.reached = true; }
+            }
+        }
+        if op.code == OpCode.Jump { r.fine = simple_is(r, op.c, OpCode.Label) && body.ops[op.c].a == op.b; }
+        if (facts.effects & OpLeaves) != 0 { r.goes_on = false; }
+        if facts.gives == OpGives.Ending { simple_results(r, op); }
+    }
+}
+// Whether every value that the row uses is in the list.
+fn simple_uses(r: SimpleReader*, op: Op*): bool {
+    var body = r.body;
+    if convert(u32, op.code) >= OpCodeCount { return convert(u32, op.code) >= OpMachine; }
+    var facts = operation_facts(op.code);
+    var fields: OpField[3] = {facts.a, facts.b, facts.c};
+    var numbers = &op.a;
+    for (var i: usize = 0 .. 3) {
+        if fields[i].takes != 0 && !simple_usable(r, numbers[i]) { return false; }
+        if fields[i].holds != OpHolds.List { continue; }
+        var first = convert(u64, numbers[i]); var count = convert(u64, numbers[i + 1]);
+        if first + count > body.list_count { return false; }
+        for (var at = first; at < first + count; at++) { if !simple_usable(r, body.list[at]) { return false; } }
+    }
+    return true;
+}
+fn simple_usable(r: SimpleReader*, value: u32): bool {
+    if (value & OpConstantBit) != 0 { return (value & ~OpConstantBit) < r.body.constant_count; }
+    foreach (var known in &r.values) { if known == value { return true; } }
+    return false;
+}
+fn simple_results(r: SimpleReader*, op: Op*): void {
+    var count: u32 = 0;
+    while r.fine && simple_is(r, r.at, OpCode.Result) {
+        r.fine = r.body.ops[r.at].a == count && op.type == 0;
+        r.values.push(r.at);
+        r.at++; count++;
+    }
+    if op.code == OpCode.Call { r.fine &&= count != 1; }
+    else if op.code == OpCode.End { r.fine &&= op.b == 1 ? count == 0 && op.type != 0 : count == op.b && op.type == 0; }
+    else { r.fine &&= count == operation_facts(op.code).results; }
+}
+// Everything from the row at `at` to its end.
+fn simple_stretch(r: SimpleReader*, op: Op*): void {
+    var ops = r.body.ops;
+    var first = r.at; var before = r.values.length;
+    r.fine = simple_is(r, op.c, OpCode.End) && ops[op.c].a == first;
+    if !r.fine { return; }
+    var end = &ops[op.c];
+    r.open.push({first: first, reached: false});
+    r.at++;
+    if op.code == OpCode.Loop { simple_parameters(r, op.b); }
+    if op.code == OpCode.Switch {
+        loop {
+            var part = r.at;
+            if !simple_is(r, part, OpCode.Case) || !simple_uses(r, &ops[part]) { r.fine = false; return; }
+            simple_part(r, end, before, false);
+            if !r.fine || ops[part].c != r.at { r.fine = false; return; }
+            if ops[part].b == 0 { break; }
+        }
+    } else {
+        simple_rows(r);
+        simple_part_ends(r, end, op.code == OpCode.Loop);
+        if op.code == OpCode.If && op.b == 0 { r.open.data[r.open.length - 1].reached = true; r.fine &&= end.b == 0; }
+        if op.code == OpCode.If && op.b != 0 && r.fine {
+            r.fine = r.at == op.b && simple_is(r, r.at, OpCode.Else) && ops[r.at].a == first && ops[r.at].c == op.c;
+            if r.fine { simple_part(r, end, before, false); }
+        }
+    }
+    if !r.fine || r.at != op.c { r.fine = false; return; }
+    var reached = r.open.data[r.open.length - 1].reached;
+    r.open.length--;
+    r.values.length = before;
+    r.fine = reached || end.b == 0;
+    if end.type != 0 { r.values.push(r.at); }
+    r.at++;
+    simple_results(r, end);
+    r.goes_on = reached;
+}
+// The else or case at `at`, with everything up to the next one.
+fn simple_part(r: SimpleReader*, end: Op*, before: usize, round: bool): void {
+    r.values.length = before;
+    r.at++;
+    r.goes_on = true;
+    simple_rows(r);
+    simple_part_ends(r, end, round);
+}
+fn simple_part_ends(r: SimpleReader*, end: Op*, round: bool): void {
+    if !r.fine || !r.goes_on { return; }
+    r.fine = !round && end.b == 0;
+    r.open.data[r.open.length - 1].reached = true;
+}
+fn simple_dispose(r: SimpleReader*): void { r.values.dispose(); r.lasting.dispose(); r.open.dispose(); }
+
+// The rows of a function that has a wrong answer.
+fn show(line: TextBuilder*, body: Body*): void {
+    for (var i: u32 = 1 .. body.op_count) {
+        var op = &body.ops[i];
+        var code = convert(u32, op.code);
+        line.format("{} {} type {}: {} {} {}");
+        puts(line.value(i).text(code < OpCodeCount ? operation_facts(op.code).name : "?").value(convert(u32, op.type)).value(op.a).value(op.b).value(op.c).c_text());
+    }
+    for (var i: u32 = 0 .. body.list_count) { puts(line.format("list {}: {}").value(i).value(body.list[i]).c_text()); }
+}
+
+// Which mistakes the simple reader has to find, too.
+fn about_ways(number: u32): bool { return number != 0 && number <= 6 || number == 10; }
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var rounds: u32 = 0;
+    for (var text = argc < 2 ? "1000" : argv[1]; *text != 0; text++) { rounds = rounds * 10 + (*text - b'0'); }
+    var r: RandomRows = default; defer random_rows_dispose(&r);
+    var checker: OpChecker = default; defer operation_checker_dispose(&checker);
+    var reader: SimpleReader = default; defer simple_dispose(&reader);
+    var d: Damaged = default; defer damaged_dispose(&d);
+    r.random.seed(1, 0);
+    var random: Random = default; random.seed(2, 0);
+    var line: TextBuilder = default; defer line.dispose();
+    var refused: u32 = 0;
+    for (var round: u32 = 0 .. rounds) {
+        var pointer_bytes: u32 = round % 3 == 0 ? 4 : 8;
+        var body: Body = default; defer body_dispose(&body);
+        random_rows(&r, 5 + round % 60, pointer_bytes, &body);
+        if !simple_function(&reader, &body) { puts(line.format("The simple reader refuses function {}, which is right").value(round).c_text()); return 1; }
+        for (var i: u32 = 0 .. 40) {
+            damaged_load(&d, &body);
+            damage(&d, &random);
+            var damaged = damaged_body(&d); defer free_columns(&damaged);
+            var fault = operation_check(&checker, &damaged, pointer_bytes);
+            var fine = simple_function(&reader, &damaged);
+            if checker.error != WorkBudgetError.None { puts("No memory"); return 1; }
+            if fault.rule != null { refused++; }
+            if !fine && fault.rule == null || fine && fault.rule != null && about_ways(fault.number) {
+                var rule = fault.rule ?? "nothing";
+                line.format("Function {}, change {}: the checker of rows says \"{}\" at row {}, and the simple reader says the opposite.");
+                puts(line.value(round).value(i).text(rule).value(fault.at).c_text());
+                show(&line, &damaged);
+                return 1;
+            }
+        }
+    }
+    puts(line.format("{} changed functions, {} of them break a rule. Every answer is right.").value(rounds * 40).value(refused).c_text());
+    return 0;
+}

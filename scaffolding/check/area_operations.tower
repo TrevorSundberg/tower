@@ -11,4 +11,9 @@ fn area_operations(check: Check*): void {
     // These need memory from the system, so they run as machine code.
     native_tests(check, "operations/operation_body", "compiler/operation_body_test.tower", 13, "{texts}");
     native_tests(check, "operations/operation_uses", "compiler/operation_uses_test.tower", 2, null);
+    native_tests(check, "operations/operation_check", "compiler/operation_check_test.tower", 9, "{texts}");
+    // Whatever stands in the columns of a function, the checker of rows must not look beside them.
+    unit(check, "operations/damage", "tests/operation_damage.tower");
+    checked_program(check, "memory", "operations/damage", "operations/damage core/utf8 core/memory");
+    step(check, {name: "operations/changed functions", run: "{build}/memory/operations/damage{exe} 500", shows: "Every answer is right.", ..default});
 }

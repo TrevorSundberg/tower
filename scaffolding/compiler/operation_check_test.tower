@@ -1,0 +1,615 @@
+import tower;
+import .library.testing;
+import .library.byte_span;
+import .library.bytes_interface;
+import .library.bytes_types;
+import .library.entity_types;
+import .library.libc;
+import .library.work_budget;
+import .library.work_budget_types;
+import .tests.operation_random;
+import operation_body;
+import operation_check;
+import operation_types;
+
+fn type_of(class: OpClass): u16 { return convert(u16, class); }
+fn number(writer: BodyWriter*, value: u64, class: OpClass): u32 {
+    return body_constant(writer, {bits: value, type: type_of(class), kind: OpConstantKind.Number, ..default});
+}
+fn row(writer: BodyWriter*, code: OpCode, type: u16, a: u32, b: u32, c: u32): u32 {
+    return body_add(writer, {code: code, type: type, a: a, b: b, c: c}, 0);
+}
+fn plain(writer: BodyWriter*, code: OpCode, a: u32, b: u32, c: u32): u32 { return row(writer, code, 0, a, b, c); }
+fn one(writer: BodyWriter*, value: u32): u32 { return body_list(writer, &value, 1); }
+
+// A function that has most kinds of rows. The numbers behind it are those of its rows.
+fn write_all(writer: BodyWriter*, entities: Entity*): void {
+    body_begin(writer, 64);
+    writer.frame_bytes = 24;
+    var word = type_of(OpClass.U32); var truth = type_of(OpClass.Bool);
+    var words = body_type(writer, {class: OpClass.Pointer, scalar: OpClass.U32, pointers: 1, bytes: 4, alignment: 4, ..default});
+    var pair = body_type(writer, {class: OpClass.Struct, scalar: OpClass.Struct, bytes: 8, alignment: 4, symbol: body_symbol(writer, entities), ..default});
+    var pairs = body_type(writer, {class: OpClass.Pointer, scalar: OpClass.Struct, pointers: 1, bytes: 8, alignment: 4, symbol: body_symbol(writer, entities), ..default});
+    var zero = number(writer, 0, OpClass.U32); var two = number(writer, 2, OpClass.U32); var five = number(writer, 5, OpClass.U32);
+    number(writer, 7, OpClass.U64);                                             // constant 3, which no row uses
+    var data = row(writer, OpCode.Param, words, 0, 0, 0);                       // 1
+    var count = row(writer, OpCode.Param, word, 1, 0, 0);                       // 2
+    var both = row(writer, OpCode.Local, pairs, 8, 1, 0);                       // 3
+    var sum = row(writer, OpCode.Local, words, 16, 0, 0);                       // 4
+    plain(writer, OpCode.Store, sum, zero, 0);                                  // 5
+    var second = row(writer, OpCode.Field, words, both, convert(u32, pair) << 16 | 1, 4); // 6
+    plain(writer, OpCode.Store, second, count, 0);                              // 7
+    var rounds = plain(writer, OpCode.Loop, one(writer, zero), 1, 0);           // 8
+    var i = row(writer, OpCode.Param, word, 0, 0, 0);                           // 9
+    var done = row(writer, OpCode.Ge, truth, i, count, 0);                      // 10
+    plain(writer, OpCode.If, done, 0, 0);                                       // 11
+    plain(writer, OpCode.Leave, one(writer, i), 1, rounds);                     // 12
+    plain(writer, OpCode.End, 0, 0, 0);                                         // 13
+    var place = row(writer, OpCode.Index, words, data, i, 0);                   // 14
+    var item = row(writer, OpCode.Load, word, place, 0, 0);                     // 15
+    var choice = plain(writer, OpCode.Switch, item, 0, 0);                      // 16
+    var cases: u32[2] = {zero, five};
+    plain(writer, OpCode.Case, body_list(writer, &cases[0], 2), 2, 0);          // 17
+    var results: u32[2] = {i, zero};
+    plain(writer, OpCode.Leave, body_list(writer, &results[0], 2), 2, choice);  // 18
+    plain(writer, OpCode.Case, 0, 0, 0);                                        // 19
+    var half = row(writer, OpCode.Div, word, item, two, 0);                     // 20
+    results = {half, item};
+    plain(writer, OpCode.Leave, body_list(writer, &results[0], 2), 2, choice);  // 21
+    plain(writer, OpCode.End, 0, 2, 0);                                         // 22
+    var chosen = row(writer, OpCode.Result, word, 0, 0, 0);                     // 23
+    var other = row(writer, OpCode.Result, word, 1, 0, 0);                      // 24
+    var next = row(writer, OpCode.Add, word, chosen, other, 0);                 // 25
+    plain(writer, OpCode.Next, one(writer, next), 1, rounds);                   // 26
+    var last = row(writer, OpCode.End, word, 0, 1, 0);                          // 27
+    plain(writer, OpCode.If, number(writer, 1, OpClass.Bool), 0, 0);            // 28
+    plain(writer, OpCode.Print, last, 0, 0);                                    // 29
+    plain(writer, OpCode.Else, 0, 0, 0);                                        // 30
+    plain(writer, OpCode.Return, one(writer, count), 1, 0);                     // 31
+    plain(writer, OpCode.End, 0, 0, 0);                                         // 32
+    var log = body_constant(writer, {kind: OpConstantKind.Host, type: type_of(OpClass.Function), symbol: body_symbol(writer, entities + 1), ..default});
+    var answer = row(writer, OpCode.Call, word, log, one(writer, last), 1);     // 33
+    var jump = plain(writer, OpCode.Jump, one(writer, answer), 1, 0);           // 34
+    var label = plain(writer, OpCode.Label, 1, 0, 0);                           // 35
+    body_target(writer, jump, label);
+    var left = row(writer, OpCode.Param, word, 0, 0, 0);                        // 36
+    var before = row(writer, OpCode.Load, word, sum, 0, 0);                     // 37
+    var less = row(writer, OpCode.Lt, truth, left, before, 0);                  // 38
+    plain(writer, OpCode.If, less, 0, 0);                                       // 39
+    plain(writer, OpCode.Jump, one(writer, before), 1, label);                  // 40
+    plain(writer, OpCode.End, 0, 0, 0);                                         // 41
+    plain(writer, OpCode.Return, one(writer, left), 1, 0);                      // 42
+    body_name(writer, data, "data");
+    body_source(writer, {start: 1, end: 2, ..default});
+    body_access(writer, {alignment: 2, ..default});
+}
+
+struct Trial { body: Body; checker: OpChecker; entities: Entity[2]; what: u8*; rules: u32; wrong: u32; }
+fn open_trial(t: Trial*): void {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    write_all(&writer, &t.entities[0]);
+    assert(body_finish(&writer, &t.body) == WorkBudgetError.None && t.body.op_count == 43, "the writer takes it");
+    t.what = "row";
+}
+fn close_trial(t: Trial*): void {
+    operation_checker_dispose(&t.checker); body_dispose(&t.body);
+    assert(t.wrong == 0, "the answers above are wrong");
+}
+fn follows(t: Trial*): void {
+    var fault = operation_check(&t.checker, &t.body, 8);
+    if fault.rule != null { print(fault.at); }
+    assert(t.checker.error == WorkBudgetError.None && fault.rule == null, fault.rule ?? "no memory");
+}
+
+// The body as it is now breaks this rule at this place, and no other one before. Else it prints the
+// answer that it should get, and then the one that it got.
+fn broken(t: Trial*, at: u32, number: u32, rule: u8*): void {
+    var fault = operation_check(&t.checker, &t.body, 8);
+    t.rules |= convert(u32, 1) << fault.number;
+    if fault.rule != null && fault.at == at && fault.number == number && span_equal(fault.what, t.what) && span_equal(fault.rule, rule) { return; }
+    t.wrong++;
+    puts(rule); print(at); print(number);
+    puts(fault.rule ?? "It follows all rules"); print(fault.at); print(fault.number);
+}
+// The same after one row was exchanged.
+fn refused(t: Trial*, row: u32, op: Op, at: u32, number: u32, rule: u8*): void {
+    var before = t.body.ops[row];
+    t.body.ops[row] = op;
+    broken(t, at, number, rule);
+    t.body.ops[row] = before;
+}
+// A row with another number in a field: 0 is a, 1 is b and 2 is c.
+fn with(t: Trial*, row: u32, field: u32, value: u32): Op {
+    var op = t.body.ops[row];
+    var fields = &op.a;
+    fields[field] = value;
+    return op;
+}
+fn with_type(t: Trial*, row: u32, type: u32): Op {
+    var op = t.body.ops[row];
+    op.type = convert(u16, type);
+    return op;
+}
+
+// Broken examples of every rule.
+test() {
+    var t: Trial = default; open_trial(&t); defer close_trial(&t);
+    follows(&t);
+    var word = type_of(OpClass.U32);
+    var ops = t.body.ops;
+
+    // Rule 1: at most one value.
+    refused(&t, 22, with_type(&t, 22, 7), 22, 1, "An end has a type if it has one result");
+    refused(&t, 34, {code: OpCode.Result, type: word, ..default}, 34, 1, "The row in front of it has a value itself, and no row has two");
+
+    // Rule 2: a value is used behind its row, in the same { } or inside.
+    refused(&t, 10, with(&t, 10, 0, 15), 10, 2, "It uses a value of a later row");
+    refused(&t, 10, with(&t, 10, 0, 10), 10, 2, "It uses a value of a later row");
+    refused(&t, 25, with(&t, 25, 0, 20), 25, 2, "It uses a value that ended with a }");
+    refused(&t, 37, with(&t, 37, 0, 14), 37, 2, "It uses a value that ended with a }");
+    refused(&t, 29, with(&t, 29, 0, 9), 29, 2, "It uses a value that ended with a }");
+    var printed = ops[29];
+    ops[29] = {code: OpCode.Local, type: 32, a: 16, ..default};
+    refused(&t, 37, with(&t, 37, 0, 29), 37, 2, "It uses a value that ended with a }");
+    ops[29] = printed;
+    refused(&t, 25, with(&t, 25, 0, 7), 25, 2, "It uses a row that has no value");
+    refused(&t, 25, with(&t, 25, 0, 16), 25, 2, "It uses a row that has no value");
+    refused(&t, 25, with(&t, 25, 1, 0), 25, 2, "It uses a row that has no value");
+    refused(&t, 25, ops[42], 25, 2, "It uses a value of a later row");
+
+    // Rule 3: parameters.
+    refused(&t, 2, with(&t, 2, 0, 5), 2, 3, "Here has to stand the next parameter");
+    refused(&t, 9, {code: OpCode.Add, type: word, a: 2, b: 2, ..default}, 9, 3, "Here has to stand the next parameter");
+    refused(&t, 36, {code: OpCode.Result, type: word, ..default}, 36, 3, "Here has to stand the next parameter");
+    refused(&t, 25, {code: OpCode.Param, type: word, ..default}, 25, 3, "A parameter stands directly behind its function, loop or label");
+    refused(&t, 9, with(&t, 9, 1, 1), 9, 0, "A field without a meaning has to be 0");
+    refused(&t, 9, with(&t, 9, 2, 1), 9, 0, "A field without a meaning has to be 0");
+    refused(&t, 9, with_type(&t, 9, 0), 9, 0, "The operation has no value of this type");
+    refused(&t, 24, with_type(&t, 24, 0), 24, 0, "The operation has no value of this type");
+
+    // Rule 4: results.
+    refused(&t, 29, {code: OpCode.Result, type: word, ..default}, 29, 4, "A result stands directly behind the row that it comes from");
+    refused(&t, 24, with(&t, 24, 0, 2), 24, 4, "Results are counted from 0");
+    refused(&t, 25, {code: OpCode.Result, type: word, a: 2, ..default}, 22, 4, "Its results have to follow, as many as it has");
+    refused(&t, 24, {code: OpCode.Print, a: 23, ..default}, 22, 4, "Its results have to follow, as many as it has");
+    refused(&t, 23, default, 22, 4, "Its results have to follow, as many as it has");
+    refused(&t, 27, with_type(&t, 27, 0), 27, 4, "An end has a type if it has one result");
+    refused(&t, 32, with_type(&t, 32, 7), 32, 4, "An end has a type if it has one result");
+    ops[33].type = 0;
+    refused(&t, 34, {code: OpCode.Result, type: word, ..default}, 33, 4, "A single result is the value of the row itself");
+    ops[33].type = word;
+
+    // Rule 5: some rows never go on.
+    refused(&t, 25, ops[31], 26, 5, "Nothing can reach this row");
+    refused(&t, 17, {code: OpCode.Print, a: 15, ..default}, 17, 5, "Nothing can reach this row");
+
+    // Rule 6: where the ways lead.
+    refused(&t, 26, {code: OpCode.Print, a: 25, ..default}, 27, 6, "A round of a loop runs into its end");
+    refused(&t, 21, {code: OpCode.Print, a: 20, ..default}, 22, 6, "Something with results runs into its end");
+    refused(&t, 12, {code: OpCode.Print, a: 9, ..default}, 27, 6, "It has results, but nothing reaches it");
+    refused(&t, 41, {code: OpCode.End, type: word, a: 39, b: 1, ..default}, 41, 6, "An if with results needs an else");
+    refused(&t, 34, {code: OpCode.Print, a: 33, ..default}, 35, 6, "Nothing runs into a label with parameters");
+    refused(&t, 42, {code: OpCode.Print, a: 36, ..default}, 42, 6, "The last row has to leave the function");
+
+    // Rule 7: the order of operands that may change places.
+    refused(&t, 25, {code: OpCode.Add, type: word, a: 24, b: 23, c: 0}, 25, 7, "The smaller number stands first where values may change places");
+    refused(&t, 25, {code: OpCode.Add, type: word, a: OpConstantBit, b: 23, c: 0}, 25, 7, "The smaller number stands first where values may change places");
+
+    // Rule 8: structs are no values.
+    refused(&t, 15, with_type(&t, 15, 33), 15, 8, "A struct or an array is never a value");
+    refused(&t, 36, with_type(&t, 36, 19), 36, 8, "A struct or an array is never a value");
+    refused(&t, 27, with_type(&t, 27, 19), 27, 8, "A struct or an array is never a value");
+
+    // Rule 10: labels.
+    refused(&t, 38, with(&t, 38, 0, 33), 38, 10, "It uses a value from before a label");
+    refused(&t, 29, {code: OpCode.Label, ..default}, 29, 10, "A label stands outside of every { }");
+
+    // Rule 11: empty rows. A pass that is at work may have some.
+    refused(&t, 5, default, 5, 11, "A finished function has no empty rows");
+    t.checker.unfinished = true;
+    refused(&t, 5, {a: 1, ..default}, 5, 11, "A finished function has no empty rows");
+    var store = ops[5];
+    ops[5] = default;
+    follows(&t);
+    ops[5] = store;
+    t.checker.unfinished = false;
+
+    follows(&t);
+    // Rule 9 is about two functions.
+    var with_example: u32 = 0;
+    for (var rule: u32 = 1 .. 12) { if rule != 9 { with_example |= convert(u32, 1) << rule; } }
+    assert((t.rules & ~convert(u32, 1)) == with_example, "a broken example of each rule");
+}
+
+// What the page says about the operations.
+test() {
+    var t: Trial = default; open_trial(&t); defer close_trial(&t);
+    var word = type_of(OpClass.U32);
+    var ops = t.body.ops;
+
+    // Values and types.
+    refused(&t, 25, {code: bits(OpCode, convert(u16, 200)), type: word, a: 23, b: 24, c: 0}, 25, 0, "This code does not exist");
+    refused(&t, 25, with_type(&t, 25, 40), 25, 0, "Its type does not exist");
+    refused(&t, 25, with_type(&t, 25, 20), 25, 0, "Its type does not exist");
+    refused(&t, 25, with_type(&t, 25, type_of(OpClass.F32)), 25, 0, "The operation has no value of this type");
+    refused(&t, 25, with_type(&t, 25, 0), 25, 0, "The operation has no value of this type");
+    refused(&t, 10, with_type(&t, 10, word), 10, 0, "The operation has no value of this type");
+    refused(&t, 29, with_type(&t, 29, word), 29, 0, "The operation has no value of this type");
+    refused(&t, 25, with(&t, 25, 1, OpConstantBit + 99), 25, 0, "It uses a constant that does not exist");
+    refused(&t, 25, with(&t, 25, 2, 1), 25, 0, "A field without a meaning has to be 0");
+    refused(&t, 11, with(&t, 11, 0, 9), 11, 0, "The operation does not take a value of this kind");
+    refused(&t, 20, with(&t, 20, 1, OpConstantBit + 3), 20, 0, "Its values are of different kinds");
+    refused(&t, 20, {code: OpCode.Select, type: word, a: 10, b: 15, c: OpConstantBit + 3}, 20, 0, "Its values are of different kinds");
+    refused(&t, 20, {code: OpCode.Select, type: type_of(OpClass.F32), a: 10, b: 15, c: 9}, 20, 0, "The operation has no value of this type");
+    refused(&t, 20, {code: OpCode.Bits, type: type_of(OpClass.U64), a: 15, b: 0, c: 0}, 20, 0, "Bits need a type of the same size");
+    refused(&t, 20, {code: OpCode.MakeType, type: type_of(OpClass.Type), c: 4, ..default}, 20, 0, "There is no such kind of type");
+    refused(&t, 20, {code: OpCode.TextureSize, type: word, a: 1, b: 9, c: 2}, 20, 0, "A texture has only a width and a height");
+    refused(&t, 20, {code: OpCode.ImageSize, type: word, a: 1, b: 2, ..default}, 20, 0, "A texture has only a width and a height");
+    refused(&t, 33, with(&t, 33, 2, 100), 33, 0, "Its list is longer than the column");
+    refused(&t, 33, with(&t, 33, 1, 4294967295), 33, 0, "Its list is longer than the column");
+    refused(&t, 33, with(&t, 33, 2, 0), 33, 0, "An empty list has the place 0");
+
+    // Memory.
+    refused(&t, 6, with(&t, 6, 0, 4), 6, 0, "It uses the address of a variable whose row says that only loads and stores do so");
+    refused(&t, 5, with(&t, 5, 1, 4), 5, 0, "It uses the address of a variable whose row says that only loads and stores do so");
+    refused(&t, 14, {code: OpCode.Allocate, type: type_of(OpClass.Pointer), a: 9, ..default}, 14, 0, "The type of an address has to say what it leads to");
+    refused(&t, 14, with_type(&t, 14, type_of(OpClass.Pointer)), 14, 0, "The type of an address has to say what it leads to");
+    refused(&t, 4, with(&t, 4, 0, 18), 4, 0, "The variable does not fit into the frame");
+    refused(&t, 4, with(&t, 4, 0, 24), 4, 0, "The variable does not fit into the frame");
+    refused(&t, 4, with(&t, 4, 0, 4294967292), 4, 0, "The variable does not fit into the frame");
+    refused(&t, 4, with(&t, 4, 1, 2), 4, 0, "The variable does not fit into the frame");
+    refused(&t, 6, with(&t, 6, 1, 1), 6, 0, "A field needs the type of its struct");
+    refused(&t, 6, with(&t, 6, 1, OpTypeFirst << 16), 6, 0, "A field needs the type of its struct");
+    refused(&t, 6, with(&t, 6, 1, convert(u32, 40) << 16), 6, 0, "A field needs the type of its struct");
+    refused(&t, 6, with(&t, 6, 2, 5), 6, 0, "The field lies outside of its struct");
+    refused(&t, 6, with(&t, 6, 2, 4294967292), 6, 0, "The field lies outside of its struct");
+    refused(&t, 15, with(&t, 15, 2, 2), 15, 0, "Its access does not exist");
+
+    // What is open.
+    refused(&t, 13, with(&t, 13, 0, 8), 11, 0, "It does not name its end");
+    refused(&t, 11, with(&t, 11, 2, 32), 11, 0, "It does not name its end");
+    refused(&t, 11, with(&t, 11, 2, 11), 11, 0, "It does not name its end");
+    refused(&t, 28, with(&t, 28, 2, 30), 28, 0, "It does not name its end");
+    refused(&t, 11, with(&t, 11, 2, 4294967295), 11, 0, "It does not name its end");
+    refused(&t, 32, default, 28, 0, "It does not name its end");
+    refused(&t, 11, with(&t, 11, 1, 30), 13, 0, "The if names an else that it does not have");
+    refused(&t, 28, with(&t, 28, 1, 0), 30, 0, "This else does not belong to the if that is open");
+    refused(&t, 30, with(&t, 30, 0, 11), 30, 0, "This else does not belong to the if that is open");
+    refused(&t, 30, with(&t, 30, 2, 13), 30, 0, "This else does not belong to the if that is open");
+    refused(&t, 25, {code: OpCode.Else, a: 8, c: 27, ..default}, 25, 0, "This else does not belong to the if that is open");
+    refused(&t, 25, {code: OpCode.End, a: 11, ..default}, 25, 0, "This end does not belong to what is open");
+    refused(&t, 25, {code: OpCode.End, a: 8, ..default}, 25, 0, "This end does not belong to what is open");
+    refused(&t, 25, {code: OpCode.Case, ..default}, 25, 0, "This case does not belong to the switch that is open, or follows its last one");
+    refused(&t, 17, {code: OpCode.Case, c: 19, ..default}, 19, 0, "This case does not belong to the switch that is open, or follows its last one");
+    refused(&t, 17, with(&t, 17, 2, 22), 19, 0, "This case does not belong to the switch that is open, or follows its last one");
+    refused(&t, 19, {code: OpCode.Case, a: ops[17].a, b: 1, c: 22, ..default}, 22, 0, "The last case of a switch has to stand for all other values");
+    refused(&t, 19, with(&t, 19, 2, 27), 22, 0, "The last case does not name this end");
+    var condition = ops[39];
+    ops[39] = {code: OpCode.Switch, a: 36, c: 40, ..default};
+    refused(&t, 40, {code: OpCode.End, a: 39, ..default}, 40, 0, "The last case of a switch has to stand for all other values");
+    ops[39] = condition;
+    refused(&t, 5, {code: OpCode.Else, ..default}, 5, 0, "Nothing is open here");
+
+    // What rows hand to others.
+    refused(&t, 12, with(&t, 12, 2, 11), 12, 0, "It hands over another number of values than its target has");
+    refused(&t, 18, with(&t, 18, 1, 1), 18, 0, "It hands over another number of values than its target has");
+    refused(&t, 26, {code: OpCode.Next, c: 8, ..default}, 26, 0, "It hands over another number of values than its target has");
+    refused(&t, 34, {code: OpCode.Jump, c: 35, ..default}, 34, 0, "It hands over another number of values than its target has");
+    refused(&t, 12, with(&t, 12, 2, 16), 12, 0, "It names nothing that is open");
+    refused(&t, 12, with(&t, 12, 2, 0), 12, 0, "It names nothing that is open");
+    refused(&t, 12, with(&t, 12, 2, 9), 12, 0, "It names nothing that is open");
+    refused(&t, 26, with(&t, 26, 2, 11), 26, 0, "It names nothing that is open");
+    refused(&t, 26, {code: OpCode.Leave, a: ops[18].a, b: 2, c: 16, ..default}, 26, 0, "It names nothing that is open");
+    refused(&t, 40, {code: OpCode.Leave, c: 35, ..default}, 40, 0, "It names nothing that is open");
+    refused(&t, 18, {code: OpCode.Leave, c: 17, ..default}, 18, 0, "It names nothing that is open");
+    refused(&t, 12, {code: OpCode.Next, a: ops[12].a, b: 1, c: 11, ..default}, 12, 0, "Only a loop has a next round");
+    refused(&t, 34, with(&t, 34, 2, 33), 34, 0, "It names no label");
+    refused(&t, 34, with(&t, 34, 2, 99), 34, 0, "It names no label");
+    refused(&t, 9, with_type(&t, 9, type_of(OpClass.F32)), 8, 0, "It hands over a value of another kind than its target has");
+    refused(&t, 24, with_type(&t, 24, type_of(OpClass.F32)), 18, 0, "It hands over a value of another kind than its target has");
+    refused(&t, 27, with_type(&t, 27, type_of(OpClass.F32)), 12, 0, "It hands over a value of another kind than its target has");
+    refused(&t, 27, with_type(&t, 27, 65535), 27, 0, "Its type does not exist");
+    refused(&t, 36, with_type(&t, 36, type_of(OpClass.F32)), 34, 0, "It hands over a value of another kind than its target has");
+    refused(&t, 31, {code: OpCode.Return, ..default}, 42, 0, "It hands over other values than the first return");
+
+    // An operation of one processor is nobody else's business, but its value is.
+    var sum = ops[25];
+    ops[25].code = bits(OpCode, convert(u16, OpMachine + 5));
+    ops[25].c = 4294967295;
+    follows(&t);
+    ops[25] = sum;
+    follows(&t);
+}
+
+// The numbers in the other columns.
+test() {
+    var t: Trial = default; open_trial(&t); defer close_trial(&t);
+    var body = &t.body;
+    var cases = &body.list[body.ops[17].a];
+    var five = cases[1];
+    cases[1] = cases[0];
+    broken(&t, 17, 0, "The switch already has a case for this number");
+    cases[1] = OpConstantBit + 3;
+    broken(&t, 17, 0, "A case needs numbers of the kind that the switch looks at");
+    cases[1] = 9;
+    broken(&t, 17, 0, "A case needs numbers of the kind that the switch looks at");
+    cases[1] = OpConstantBit + 3;
+    var constant = body.constants[3];
+    body.constants[3] = {kind: OpConstantKind.Size, type: type_of(OpClass.U32), symbol: 33, bits: 8, ..default};
+    broken(&t, 17, 0, "A case needs numbers of the kind that the switch looks at");
+    body.constants[3] = constant;
+    cases[1] = five;
+    var returned = &body.list[body.ops[42].a];
+    *returned = OpConstantBit + 3;
+    broken(&t, 42, 0, "It hands over other values than the first return");
+    *returned = 36;
+    body.origins[5] = 99;
+    broken(&t, 5, 0, "Its place in the source does not exist");
+    body.origins[5] = 0;
+    body.ops[0].a = 1;
+    broken(&t, 0, 0, "The entries with the number 0 are missing");
+    body.ops[0].a = 0;
+    body.accesses[0].alignment = 1;
+    broken(&t, 0, 0, "The entries with the number 0 are missing");
+    body.accesses[0].alignment = 0;
+    body.parameter_count = 1;
+    broken(&t, 2, 3, "A parameter stands directly behind its function, loop or label");
+    body.parameter_count = 3;
+    broken(&t, 3, 3, "Here has to stand the next parameter");
+    body.parameter_count = 2;
+    body.frame_bytes = 4;
+    broken(&t, 3, 0, "The variable does not fit into the frame");
+    body.frame_bytes = 24;
+    body.types[1].bytes = 2;
+    broken(&t, 6, 0, "The field lies outside of its struct");
+    body.types[1].bytes = 8;
+
+    // What lies behind a column has no meaning, even if it looks as if it had.
+    var rows = body.op_count; var ops = body.ops;
+    body.op_count = 34;
+    ops[33].type = 0;
+    refused(&t, 34, {code: OpCode.Result, type: ops[36].type, ..default}, 33, 6, "The last row has to leave the function");
+    ops[33].type = ops[36].type;
+    body.op_count = 35;
+    broken(&t, 34, 0, "It names no label");
+    body.op_count = 36;
+    refused(&t, 36, with_type(&t, 36, type_of(OpClass.F32)), 35, 3, "Its parameters are missing");
+    body.op_count = rows;
+    var pairs = body.types[2]; var field = ops[6].b;
+    body.types[2] = body.types[1];
+    body.type_count = 2;
+    ops[3].type = 32;
+    ops[6].b = convert(u32, 34) << 16;
+    broken(&t, 6, 0, "A field needs the type of its struct");
+    ops[6].b = field;
+    ops[3].type = 34;
+    body.type_count = 3;
+    body.types[2] = pairs;
+    follows(&t);
+
+    t.what = "constant";
+    constant = body.constants[2];
+    body.constants[2].bits = 4294967296;
+    broken(&t, 2, 0, "The number does not fit its type");
+    body.constants[2] = constant; body.constants[2].type = 50;
+    broken(&t, 2, 0, "Its type does not exist");
+    body.constants[2].type = 33;
+    broken(&t, 2, 8, "A struct or an array is never a value");
+    body.constants[2] = constant; body.constants[2].kind = OpConstantKind.Type;
+    broken(&t, 2, 0, "The number does not fit its type");
+    body.constants[2] = constant; body.constants[2].symbol = 1;
+    broken(&t, 2, 0, "The number does not fit its type");
+    body.constants[2] = constant; body.constants[2].bits = 2;
+    broken(&t, 2, 0, "The same entry stands there twice");
+    body.constants[2] = constant;
+    assert(body.constants[4].type == type_of(OpClass.Bool), "the condition of the last if");
+    body.constants[4].bits = 2;
+    broken(&t, 4, 0, "The number does not fit its type");
+    body.constants[4].bits = 1;
+    assert(body.constants[5].kind == OpConstantKind.Host, "what the call calls");
+    var function_symbol = body.constants[5].symbol;
+    body.constants[5].symbol = 0;
+    broken(&t, 5, 0, "The number does not fit its type");
+    body.constants[5].symbol = 9;
+    broken(&t, 5, 0, "The number does not fit its type");
+    body.constants[5].symbol = function_symbol;
+    // Only functions of this program exist in several copies.
+    body.constants[5].bits = 3;
+    broken(&t, 5, 0, "The number does not fit its type");
+    body.constants[5].kind = OpConstantKind.Function;
+    follows(&t);
+    body.constants[5].kind = OpConstantKind.Host;
+    body.constants[5].bits = 0;
+    constant = body.constants[3];
+    body.constants[3] = {kind: OpConstantKind.Size, type: type_of(OpClass.USize), symbol: 33, bits: 8, ..default};
+    follows(&t);
+    body.constants[3].symbol = 40;
+    broken(&t, 3, 0, "The number does not fit its type");
+    body.constants[3].symbol = 0;
+    broken(&t, 3, 0, "The number does not fit its type");
+    body.constants[3] = {kind: OpConstantKind.Type, type: type_of(OpClass.Type), bits: 3, ..default};
+    follows(&t);
+    body.constants[3].symbol = 40;
+    broken(&t, 3, 0, "The number does not fit its type");
+    body.constants[3] = constant;
+
+    t.what = "type";
+    var type = body.types[0];
+    body.types[0].pointers = 0;
+    broken(&t, 32, 0, "The class does not fit the rest");
+    body.types[0] = type; body.types[0].scalar = bits(OpClass, convert(u8, OpClassCount));
+    broken(&t, 32, 0, "The class does not fit the rest");
+    body.types[0] = {symbol: 1, ..default};
+    broken(&t, 32, 0, "The class does not fit the rest");
+    body.types[0] = {class: OpClass.U32, scalar: OpClass.F32, bytes: 4, alignment: 4, symbol: 1, ..default};
+    broken(&t, 32, 0, "The class does not fit the rest");
+    body.types[0] = type; body.types[0].bytes = 8;
+    broken(&t, 32, 0, "The size does not fit the class");
+    body.types[0] = {class: OpClass.U32, scalar: OpClass.U32, bytes: 4, alignment: 4, ..default};
+    broken(&t, 32, 0, "This type has a fixed number and needs no entry");
+    body.types[0] = body.types[2];
+    broken(&t, 34, 0, "The same entry stands there twice");
+    body.types[0] = type;
+    body.types[1].symbol = 9;
+    broken(&t, 33, 0, "The symbol does not exist");
+    body.types[1].symbol = 1;
+    body.types[1].alignment = 3;
+    broken(&t, 33, 0, "The alignment is not a power of two");
+    body.types[1].alignment = 4;
+
+    t.what = "access";
+    body.accesses[1].alignment = 40;
+    broken(&t, 1, 0, "There is no such order or alignment");
+    body.accesses[1].alignment = 0;
+    broken(&t, 1, 0, "The same entry stands there twice");
+    body.accesses[1].alignment = 2;
+    body.accesses[1].order = bits(OpOrder, convert(u8, 6));
+    broken(&t, 1, 0, "There is no such order or alignment");
+    body.accesses[1].order = OpOrder.None;
+    t.what = "symbol";
+    var symbol = body.symbols[2];
+    body.symbols[2] = body.symbols[1];
+    broken(&t, 2, 0, "The same entry stands there twice");
+    body.symbols[2] = symbol;
+    t.what = "source";
+    body.sources[1].call = 1;
+    broken(&t, 1, 0, "The call has to be an earlier entry");
+    body.sources[1].call = 0;
+    body.sources[1].function = 9;
+    broken(&t, 1, 0, "The symbol does not exist");
+    body.sources[1].function = 0;
+    t.what = "name";
+    body.names[0].row = 99;
+    broken(&t, 0, 0, "The row or the text does not exist");
+    body.names[0].row = 0;
+    broken(&t, 0, 0, "The row or the text does not exist");
+    body.names[0].row = 1;
+    body.names[0].text = body.text_count;
+    broken(&t, 0, 0, "The row or the text does not exist");
+    body.names[0].text = 0;
+    t.what = "text";
+    body.text[4] = b'x';
+    broken(&t, 4, 0, "The last name has no end");
+    body.text[4] = 0;
+    follows(&t);
+}
+
+// Some operations always give the same number of values.
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    var t: Trial = {what: "row", ..default}; defer close_trial(&t);
+    var float = type_of(OpClass.F32);
+    body_begin(&writer, 8);
+    var texture = row(&writer, OpCode.Param, type_of(OpClass.Pointer), 0, 0, 0);          // 1
+    var place = row(&writer, OpCode.Param, float, 1, 0, 0);                               // 2
+    var parts: u32[3] = {texture, place, place};
+    plain(&writer, OpCode.Sample, texture, body_list(&writer, &parts[0], 3), 3);          // 3
+    for (var i: u32 = 0 .. 4) { row(&writer, OpCode.Result, float, i, 0, 0); }            // 4 to 7
+    plain(&writer, OpCode.Discard, 0, 0, 0);                                              // 8
+    assert(body_finish(&writer, &t.body) == WorkBudgetError.None, "a color");
+    follows(&t);
+    refused(&t, 7, {code: OpCode.Print, a: 6, ..default}, 3, 4, "Its results have to follow, as many as it has");
+    refused(&t, 6, with_type(&t, 6, type_of(OpClass.U32)), 6, 0, "The operation has no value of this type");
+    refused(&t, 3, with_type(&t, 3, float), 4, 1, "The row in front of it has a value itself, and no row has two");
+    refused(&t, 3, with_type(&t, 3, type_of(OpClass.U32)), 3, 0, "The operation has no value of this type");
+}
+
+// A switch inside of another one has cases of its own.
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    var t: Trial = {what: "row", ..default}; defer close_trial(&t);
+    var word = type_of(OpClass.U32);
+    for (var last: u64 = 1 .. 4) {
+        body_dispose(&t.body);
+        body_begin(&writer, 16);
+        var value = row(&writer, OpCode.Param, word, 0, 0, 0);
+        for (var i: u64 = 1 .. 3) {
+            if i == 1 { plain(&writer, OpCode.Switch, value, 0, 0); }                                // 2
+            plain(&writer, OpCode.Case, one(&writer, number(&writer, i, OpClass.U32)), 1, 0);        // 3 and 8
+            if i == 1 {
+                plain(&writer, OpCode.Switch, value, 0, 0);                                          // 4
+                plain(&writer, OpCode.Case, one(&writer, number(&writer, 1, OpClass.U32)), 1, 0);    // 5
+                plain(&writer, OpCode.Case, 0, 0, 0);                                                // 6
+                plain(&writer, OpCode.End, 0, 0, 0);                                                 // 7
+            }
+        }
+        plain(&writer, OpCode.Case, one(&writer, number(&writer, last, OpClass.U32)), 1, 0);         // 9
+        plain(&writer, OpCode.Case, 0, 0, 0);
+        plain(&writer, OpCode.End, 0, 0, 0);
+        plain(&writer, OpCode.Return, 0, 0, 0);
+        assert(body_finish(&writer, &t.body) == WorkBudgetError.None, "two switches");
+        if last == 3 { follows(&t); } else { broken(&t, 9, 0, "The switch already has a case for this number"); }
+    }
+}
+
+// Random functions with every operation follow all rules.
+test() {
+    var r: RandomRows = default; defer random_rows_dispose(&r);
+    var checker: OpChecker = default; defer operation_checker_dispose(&checker);
+    var seen: bool[OpCodeCount] = default;
+    r.random.seed(2027, 0);
+    for (var i: u32 = 0 .. 2000) {
+        var body: Body = default;
+        var pointer_bytes: u32 = i % 3 == 0 ? 4 : 8;
+        random_rows(&r, 10 + i % 200, pointer_bytes, &body);
+        var fault = operation_check(&checker, &body, pointer_bytes);
+        if fault.rule != null || checker.error != WorkBudgetError.None { print(i); print(fault.at); assert(false, fault.rule ?? "no memory"); }
+        for (var at: u32 = 1 .. body.op_count) { seen[convert(u32, body.ops[at].code)] = true; }
+        body_dispose(&body);
+    }
+    for (var code: u32 = 1 .. OpCodeCount) { assert(seen[code], operation_facts(convert(OpCode, code)).name); }
+}
+
+// The time for a row does not depend on how deep it lies, or on how many cases a switch has. With
+// one step for each open block, this one would need 20 billion of them.
+test() {
+    var writer: BodyWriter = default; defer body_writer_dispose(&writer);
+    var checker: OpChecker = default; defer operation_checker_dispose(&checker);
+    var body: Body = default; defer body_dispose(&body);
+    var deep: u32 = 200000;
+    body_begin(&writer, deep * 5);
+    var value = row(&writer, OpCode.Param, type_of(OpClass.U32), 0, 0, 0);
+    for (var i: u32 = 0 .. deep) {
+        plain(&writer, OpCode.Block, 0, 0, 0);
+        plain(&writer, OpCode.Print, value, 0, 0);
+    }
+    plain(&writer, OpCode.Switch, value, 0, 0);
+    for (var i: u32 = 0 .. deep) { plain(&writer, OpCode.Case, one(&writer, number(&writer, convert(u64, i), OpClass.U32)), 1, 0); }
+    plain(&writer, OpCode.Case, 0, 0, 0);
+    for (var i: u32 = 0 .. deep + 1) { plain(&writer, OpCode.End, 0, 0, 0); }
+    plain(&writer, OpCode.Return, 0, 0, 0);
+    assert(body_finish(&writer, &body) == WorkBudgetError.None, "a deep function");
+    var fault = operation_check(&checker, &body, 8);
+    assert(checker.error == WorkBudgetError.None && fault.rule == null, fault.rule ?? "no memory");
+}
+
+// Too little memory is no fault of the function.
+test() {
+    var t: Trial = default; open_trial(&t); defer close_trial(&t);
+    var refused: u32 = 0;
+    for (var bytes: usize = 8;; bytes += 8) {
+        var budget: WorkBudget = default;
+        assert(work_budget_init(&budget, 1, bytes, 1), "a budget");
+        var checker: OpChecker = {budget: &budget, ..default};
+        var fault = operation_check(&checker, &t.body, 8);
+        var error = checker.error;
+        assert(fault.rule == null, fault.rule ?? "");
+        operation_checker_dispose(&checker);
+        assert(budget.used_bytes == 0 && work_budget_dispose(&budget), "everything comes back");
+        if error == WorkBudgetError.None { break; }
+        refused++;
+    }
+    assert(refused > 10, "many places");
+}
+
+test() {
+    var t: Trial = default; open_trial(&t); defer close_trial(&t);
+    var text: ByteBuffer = default; defer bytes_dispose(&text);
+    t.body.ops[26] = {code: OpCode.Print, a: 25, ..default};
+    assert(operation_fault_text(&text, "sum", &t.body, operation_check(&t.checker, &t.body, 8)), "memory");
+    assert(span_equal({data: text.data, length: text.length}, "sum: row 27, end: A round of a loop runs into its end (rule 6 of docs/tower-instructions.md)"), "a rule");
+    text.length = 0;
+    t.body.constants[1].bits = 4294967296;
+    assert(operation_fault_text(&text, "sum", &t.body, operation_check(&t.checker, &t.body, 8)), "memory");
+    assert(span_equal({data: text.data, length: text.length}, "sum: constant 1: The number does not fit its type"), "no rule");
+}
