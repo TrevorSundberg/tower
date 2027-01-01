@@ -221,6 +221,13 @@ fn re_function(r: RokuEmitter*, entity: void*): void {
     re_number(r, re_id(r, entity));
 }
 
+// tr_load and tr_store know values of 1, 2, 4 and 8 bytes. Larger ones are copied as memory.
+fn re_value_size(r: RokuEmitter*, type: FoundationType*): void {
+    var size = semantic_size(type);
+    if size != 1 && size != 2 && size != 4 && size != 8 { re_fail(r, "Roku target can't load or store a value of this size"); }
+    re_number(r, size);
+}
+
 fn re_expression(r: RokuEmitter*, entity: void*): void {
     var n = sem_get(entity);
     if n.kind == KOperand {
@@ -232,7 +239,7 @@ fn re_expression(r: RokuEmitter*, entity: void*): void {
             re_text(r, "tr_load(s, ");
             re_slot(r, n.binding);
             re_text(r, ", ");
-            re_number(r, semantic_size(&n.type));
+            re_value_size(r, &n.type);
             re_text(r, ")");
         }
         return;
@@ -258,7 +265,7 @@ fn re_expression(r: RokuEmitter*, entity: void*): void {
         re_text(r, "tr_load(s, ");
         re_address(r, entity);
         re_text(r, ", ");
-        re_number(r, semantic_size(&n.type));
+        re_value_size(r, &n.type);
         re_text(r, ")");
         return;
     }
@@ -469,7 +476,7 @@ fn re_store(r: RokuEmitter*, target: void*, value: void*): void {
     re_text(r, ", ");
     re_temp(r, value);
     re_text(r, ", ");
-    re_number(r, semantic_size(&n.type));
+    re_value_size(r, &n.type);
     re_text(r, ")\n");
 }
 
@@ -731,7 +738,7 @@ fn re_body(r: RokuEmitter*, entity: void*, program: bool): void {
         re_text(r, ", args[");
         re_number(r, i);
         re_text(r, "], ");
-        re_number(r, semantic_size(&param.type));
+        re_value_size(r, &param.type);
         re_text(r, ")\n");
         i++;
     }

@@ -37,6 +37,20 @@ fn random_pair(suite: NumericSuite*, width: u32, seed: u64*): void {
     random_case(suite, width, a, b, "rem_u", a % b);
 }
 
+// A divisor can end with empty digits of 16 bits. The runtime divides without them and puts the remainder
+// together again, which a random divisor of 64 bits never shows.
+fn round_divisors(suite: NumericSuite*, width: u32, seed: u64*): void {
+    for (var shift: u32 = 16; shift < width; shift += 16) {
+        for (var i: usize = 0; i < 4; i++) {
+            var a = next_random(seed) & width_mask(width);
+            var digit = i == 0 ? convert(u64, 1) : (next_random(seed) >> 48) | 1;
+            var b = digit << shift;
+            random_case(suite, width, a, b, "div_u", a / b);
+            random_case(suite, width, a, b, "rem_u", a % b);
+        }
+    }
+}
+
 test() {
     var suite: NumericSuite = default;
     defer vector_dispose(&suite.body);
@@ -45,7 +59,8 @@ test() {
         for (var i: usize = 0; i < 24; i++) {
             random_pair(&suite, width, &seed);
         }
+        round_divisors(&suite, width, &seed);
     }
-    assert(suite.count == 384, "Seeded case count");
+    assert(suite.count == 416, "Seeded case count");
     run_numeric_suite(&suite);
 }
