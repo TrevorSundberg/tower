@@ -103,6 +103,8 @@ extern fn backend_optimize(backend: void*, optimize: bool): bool;
 
 extern fn backend_optimize_interpreter(backend: void*, optimize: bool): bool;
 
+extern fn backend_keep_bodies(backend: void*): void;
+
 extern fn backend_import_foundation(backend: void*, root: void*): bool;
 
 extern fn backend_emit(backend: void*): bool;

@@ -1,0 +1,66 @@
+import tower;
+import library.platform;
+
+// What the programs of this folder share. See ../engines.tower.
+
+// Prints a name, of one or two words, and a value in hex.
+fn show(name: u8*, value: u64): void { show_kind(name, "", value); }
+fn show_kind(name: u8*, kind: u8*, value: u64): void {
+    var line: u8[80];
+    var length: usize = 0;
+    for (var i: usize = 0; name[i] != 0; i++) { line[length++] = name[i]; }
+    line[length++] = b' ';
+    for (var i: usize = 0; kind[i] != 0; i++) { line[length++] = kind[i]; }
+    if kind[0] != 0 { line[length++] = b' '; }
+    for (var shift: u32 = 64; shift != 0; shift -= 4) {
+        var digit = convert(u8, value >> shift - 4 & 15);
+        line[length++] = digit < 10 ? b'0' + digit : b'a' + digit - 10;
+    }
+    line[length++] = b'\n';
+    platform_write(1, &line[0], length);
+}
+
+// Takes many results into one number. Their order counts too.
+struct Sum { value: u64; }
+fn Sum_add(sum: Sum*, value: u64): void {
+    var mixed = (sum.value ^ value) * 1099511628211;
+    sum.value = mixed << 23 | mixed >> 41;
+}
+// The bytes of a value of any type, and nothing of what is beside them in a register.
+fn Sum_any(T: type, sum: Sum*, value: T): void {
+    var raw: u64 = 0;
+    copy(&raw, &value, sizeof(T));
+    sum.add(raw);
+}
+
+// The same value, but no compiler can know it in advance.
+var hidden_zero: u64 = 1;
+fn hidden(value: u64): u64 {
+    if hidden_zero != 0 { var text: u8[1]; hidden_zero = platform_read(0, &text[0], 0) == 0 ? 0 : 2; }
+    return value + hidden_zero;
+}
+
+// A division for traps.tower, which has to end in this file.
+fn quotient(a: u64, b: u64): u64 { return a / b; }
+
+// The value with these bits, as far as it has room for them.
+fn from_bits(T: type, raw: u64): T {
+    var value: T;
+    copy(&value, &raw, sizeof(T));
+    return value;
+}
+// Integers at the ends, around the middle and next to zero. The last but one is the smallest
+// of a signed type.
+var EdgeCount: usize = 18;
+fn edges(T: type, out: T*): void {
+    var low: u64[7] = {0, 1, 2, 3, 7, 10, 100};
+    var width = convert(u64, sizeof(T)) * 8;
+    for (var i: usize = 0 .. countof(low)) {
+        out[i] = from_bits(T, hidden(low[i]));
+        out[i + countof(low)] = from_bits(T, hidden(0 - low[i] - 1));
+    }
+    var half: u64 = 1 << width / 2;
+    var top: u64 = 1 << width - 1;
+    out[14] = from_bits(T, hidden(half)); out[15] = from_bits(T, hidden(half - 1));
+    out[16] = from_bits(T, hidden(top)); out[17] = from_bits(T, hidden(top - 1));
+}

@@ -176,7 +176,7 @@ fn backend_portable_rounding(name: u8*, function: void*, signature: void*): bool
 // parameters, and the function is always inlined. Returns false to lower the
 // Tower body instead; a malformed or unknown name fails the backend.
 fn backend_intrinsic_body(b: Backend*, n: FoundationNode*, function: void*, records: FunctionAttributeRecords*): bool {
-    if b.execution_profile != BackendExecutionProfile.Ordinary { return false; }
+    if b.tower_bodies || b.execution_profile != BackendExecutionProfile.Ordinary { return false; }
     var name: vector(u8) = default;
     defer name.dispose();
     var error = attribute_intrinsic(n, records.intrinsic, &name);

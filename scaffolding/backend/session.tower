@@ -541,6 +541,7 @@ fn backend_session_compile_as(s: BackendSession*, root: void*, functions: void**
 }
 
 export fn backend_session_import(s: BackendSession*, root: void*, functions: void**, count: usize, width: u32, optimize: bool, output: void*): bool {
+    s.backend.tower_bodies = true;
     var ok = backend_lower(s.backend, root, functions, count, width, false);
     ok &&= backend_optimize_interpreter(s.backend, optimize);
     ok &&= backend_import_foundation(s.backend, output);

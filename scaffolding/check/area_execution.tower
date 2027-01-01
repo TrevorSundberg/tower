@@ -162,6 +162,8 @@ fn bit_operations(check: Check*): void {
         set(check, "way", way[11] == 0 ? "every step" : "fast");
         interpreted(check, "execution/bit operations, {way}", "{scaffolding}/tests/bit_operations.tower", way, {prints_file: "{scaffolding}/tests/bit_operations.expected", ..default});
         interpreted(check, "execution/a packed text, {way}", "{scaffolding}/tests/packed_text.tower", way, {prints: "91\ntrue\ntrue\ntrue", ..default});
+        // For compiled code sqrt, floor and the like are an operation of LLVM. Bytecode calls Tower's own functions.
+        interpreted(check, "execution/functions of floats, {way}", "{scaffolding}/tests/engines/floats.tower", way, {prints_file: "{scaffolding}/tests/engines/floats.expected", ..default});
     }
     interpreted(check, "execution/bit operations, fast without optimizing", "{scaffolding}/tests/bit_operations.tower", "--interpret-fast --no-optimize",
         {prints_file: "{scaffolding}/tests/bit_operations.expected", ..default});

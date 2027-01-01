@@ -1,0 +1,111 @@
+import tower;
+import library.float_math;
+import common;
+
+// The operations on floating point numbers, with zeros of both signs, numbers next to zero, the
+// largest and smallest ones, infinities and no numbers at all. A line is the sum of all results
+// of one operation. All results that are no number count as one, because their bits are free.
+
+var wide: u64[26] = {
+    0x0000000000000000, 0x8000000000000000, 0x0000000000000001, 0x8000000000000001, // 0, -0, the smallest
+    0x000FFFFFFFFFFFFF, 0x0010000000000000, 0x3FF0000000000000, 0xBFF0000000000000, // almost normal, normal, 1, -1
+    0x3FF0000000000001, 0x3FEFFFFFFFFFFFFF, 0x4000000000000000, 0x4008000000000000, // next to 1, 2, 3
+    0x3FB999999999999A, 0xBFD5555555555555, 0x40091EB851EB851F, 0x4341C37937E08000, // 0.1, -1/3, 3.14, 1e16
+    0x41DFFFFFFFC00000, 0xC1E0000000000000, 0x43E0000000000000, 0x3CA0000000000000, // around 2^31, 2^63, 2^-53
+    0x7FEFFFFFFFFFFFFF, 0xFFEFFFFFFFFFFFFF, 0x7FF0000000000000, 0xFFF0000000000000, // the largest, infinity
+    0x7FF8000000000000, 0x3FE0000000000000                                          // no number, a half
+};
+var narrow: u32[26] = {
+    0x00000000, 0x80000000, 0x00000001, 0x80000001, 0x007FFFFF, 0x00800000, 0x3F800000, 0xBF800000,
+    0x3F800001, 0x3F7FFFFF, 0x40000000, 0x40400000, 0x3DCCCCCD, 0xBEAAAAAB, 0x4048F5C3, 0x4B800000,
+    0x4EFFFFFF, 0xCF000000, 0x5F000000, 0x33800000, 0x7F7FFFFF, 0xFF7FFFFF, 0x7F800000, 0xFF800000,
+    0x7FC00000, 0x3F000000
+};
+fn add_wide(sum: Sum*, value: f64): void { sum.add(value != value ? 0x7FF8000000000000 : bits(u64, value)); }
+fn add_narrow(sum: Sum*, value: f32): void { sum.add(value != value ? 0x7FC00000 : convert(u64, bits(u32, value))); }
+
+// The same program for both widths. T holds the bits of F.
+fn floats(F: type, T: type, name: u8*, raw: T*, put: function(void, Sum*, F)): void {
+    var plus: Sum = default; var minus: Sum = default; var times: Sum = default; var divided: Sum = default;
+    var order: Sum = default; var branches: Sum = default; var alone: Sum = default; var mixed: Sum = default;
+    for (var i: usize = 0 .. 26) {
+        var a = bits(F, raw[i] + convert(T, hidden(0)));
+        put(&alone, -a); put(&alone, a + 0.0); put(&alone, a - 0.0); put(&alone, 0.0 - a); put(&alone, a + -0.0); put(&alone, -0.0 - a);
+        put(&alone, a * 1.0); put(&alone, a * 2.0); put(&alone, a * -1.0); put(&alone, a * 0.0); put(&alone, a / 1.0); put(&alone, a / 2.0);
+        put(&alone, a / 3.0); put(&alone, a - a); put(&alone, a / a); put(&alone, a + a); put(&alone, 1.0 / a); put(&alone, -(-a));
+        alone.any(a == 0.0); alone.any(a < 0.0); alone.any(a == a); alone.any(a != a); alone.any(!(a >= 0.0));
+        for (var j: usize = 0 .. 26) {
+            var b = bits(F, raw[j] + convert(T, hidden(0)));
+            put(&plus, a + b); put(&minus, a - b); put(&times, a * b); put(&divided, a / b);
+            order.any(a == b); order.any(a != b); order.any(a < b); order.any(a <= b); order.any(a > b); order.any(a >= b);
+            order.any(!(a < b)); order.any(!(a >= b)); order.any(!(a == b));
+            var way: u64 = 0;
+            if a < b { way |= 1; } else { way |= 2; }
+            if !(a <= b) { way |= 4; }
+            if a > b && a != b { way |= 8; }
+            if a - b > 0.0 { way |= 16; }
+            if a - b == 0.0 { way |= 32; }
+            if a == b || a < b { way |= 64; }
+            branches.add(way);
+            put(&mixed, a < b ? a : b); put(&mixed, a > b ? a : b); put(&mixed, a * b + a); put(&mixed, a * b - b); put(&mixed, (a + b) - b);
+            put(&mixed, -(a - b)); put(&mixed, a * (b + 1.0)); put(&mixed, a < 0.0 ? -a : a);
+        }
+    }
+    show_kind(name, "+", plus.value); show_kind(name, "-", minus.value); show_kind(name, "*", times.value); show_kind(name, "/", divided.value);
+    show_kind(name, "compared", order.value); show_kind(name, "branches", branches.value);
+    show_kind(name, "with constants", alone.value); show_kind(name, "mixed", mixed.value);
+}
+floats(f64, u64, "f64", &wide[0], add_wide);
+floats(f32, u32, "f32", &narrow[0], add_narrow);
+
+// From one width to the other, and from and to integers.
+var to_narrow: Sum = default; var to_wide: Sum = default;
+foreach (var &raw in &wide) { add_narrow(&to_narrow, convert(f32, bits(f64, *raw + hidden(0)))); }
+foreach (var &raw in &narrow) { add_wide(&to_wide, convert(f64, bits(f32, *raw + convert(u32, hidden(0))))); }
+show("f64 to f32", to_narrow.value); show("f32 to f64", to_wide.value);
+
+var whole: u64[16] = {0, 1, 2, 3, 16777215, 16777216, 16777217, 33554435, 9007199254740992, 9007199254740993, 9007199254740995,
+    2147483647, 4294967295, 9223372036854775807, 9223372036854775808, 18446744073709551615};
+var from_unsigned: Sum = default; var from_signed: Sum = default; var from_short: Sum = default;
+foreach (var &raw in &whole) {
+    var value = *raw + hidden(0);
+    add_wide(&from_unsigned, convert(f64, value)); add_narrow(&from_unsigned, convert(f32, value));
+    add_wide(&from_signed, convert(f64, bits(i64, value))); add_narrow(&from_signed, convert(f32, bits(i64, value)));
+    var short = convert(u32, value & 0xFFFFFFFF);
+    add_wide(&from_short, convert(f64, short)); add_narrow(&from_short, convert(f32, short));
+    add_wide(&from_short, convert(f64, bits(i32, short))); add_narrow(&from_short, convert(f32, bits(i32, short)));
+    add_wide(&from_short, convert(f64, convert(u8, value & 255))); add_narrow(&from_short, convert(f32, convert(i16, value & 32767)));
+}
+show("u64 to floats", from_unsigned.value); show("i64 to floats", from_signed.value); show("32 bits to floats", from_short.value);
+
+var fractions: f64[14] = {0.0, -0.0, 0.5, -0.5, 0.999999, -0.999999, 1.0, -1.0, 1.5, 2.5, -2.5, 100.25, 2147483000.75, -2147483000.75};
+var to_integers: Sum = default;
+foreach (var &fraction in &fractions) {
+    var value = *fraction + convert(f64, hidden(0));
+    to_integers.any(convert(i32, value)); to_integers.any(convert(i64, value)); to_integers.any(convert(i64, convert(f32, value)));
+    if value > -1.0 { to_integers.any(convert(u32, value)); to_integers.any(convert(u64, value)); }
+}
+show("floats to integers", to_integers.value);
+
+// What processors have as one instruction.
+var functions: Sum = default;
+foreach (var &raw in &wide) {
+    var value = bits(f64, *raw + hidden(0));
+    add_wide(&functions, f64_sqrt(value)); add_wide(&functions, f64_floor(value)); add_wide(&functions, f64_ceil(value));
+    add_wide(&functions, f64_trunc(value)); add_wide(&functions, f64_nearest(value)); add_wide(&functions, f64_abs(value));
+    functions.any(i32_trunc_sat_f64(value)); functions.any(u32_trunc_sat_f64(value)); functions.any(i64_trunc_sat_f64(value)); functions.any(u64_trunc_sat_f64(value));
+}
+show("f64 functions", functions.value);
+functions.value = 0;
+foreach (var &raw in &narrow) {
+    var value = bits(f32, *raw + convert(u32, hidden(0)));
+    add_narrow(&functions, f32_sqrt(value)); add_narrow(&functions, f32_floor(value)); add_narrow(&functions, f32_ceil(value));
+    add_narrow(&functions, f32_trunc(value)); add_narrow(&functions, f32_nearest(value)); add_narrow(&functions, f32_abs(value));
+    functions.any(i32_trunc_sat_f32(value)); functions.any(u32_trunc_sat_f32(value)); functions.any(i64_trunc_sat_f32(value)); functions.any(u64_trunc_sat_f32(value));
+}
+show("f32 functions", functions.value);
+
+var tenth: f64 = 0.1;
+var single: f32 = 0.1;
+print(tenth + 0.2); print(single); print(convert(f64, single)); print(1.0 / 3.0); print(-tenth); print(1e300 * 1e10); print(5e-324);
+print(convert(f32, 16777217)); print(tenth * 3.0 == 0.3);
