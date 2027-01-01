@@ -15,14 +15,14 @@ import steps;
 // whole group, because the parsers of the language cost more time than all cases of it.
 
 fn area_proofs(check: Check*): void {
-    unit(check, "proofs/check", "tests/proof_check.tower");
-    unit(check, "proofs/calls", "tests/proof_lean_calls.tower");
-    unit(check, "proofs/decisions", "tests/proof_lean_decision_chain.tower");
-    unit(check, "proofs/copies", "tests/proof_lean_copy_expansion.tower");
-    unit(check, "proofs/exports", "tests/proof_lean_exported_execution.tower");
-    unit(check, "proofs/capacity", "tests/proof_lean_capacity.tower");
-    unit(check, "proofs/held", "tests/proof_lean_saved_loan.tower");
-    unit(check, "proofs/returned", "tests/proof_lean_return_input.tower");
+    test_unit(check, "proofs/check", "tests/proof_check.tower");
+    test_unit(check, "proofs/calls", "tests/proof_lean_calls.tower");
+    test_unit(check, "proofs/decisions", "tests/proof_lean_decision_chain.tower");
+    test_unit(check, "proofs/copies", "tests/proof_lean_copy_expansion.tower");
+    test_unit(check, "proofs/exports", "tests/proof_lean_exported_execution.tower");
+    test_unit(check, "proofs/capacity", "tests/proof_lean_capacity.tower");
+    test_unit(check, "proofs/held", "tests/proof_lean_saved_loan.tower");
+    test_unit(check, "proofs/returned", "tests/proof_lean_return_input.tower");
     set(check, "parts", "proofs/check proofs/calls proofs/decisions proofs/copies proofs/exports proofs/capacity proofs/held proofs/returned");
     program(check, "proofs/check", "{parts} core/frontend core/evaluation core/memory core/threads");
     unit(check, "proofs/runs", "tests/proof_runs.tower");
@@ -51,7 +51,7 @@ fn reports_of_lean(check: Check*): void {
 }
 fn rules_of_program(check: Check*, rules: u8*, name: u8*): void {
     set(check, "rules", rules);
-    unit(check, "proofs/returned-{rules}", "tests/returned_paths/checked_{rules}.tower");
+    test_unit(check, "proofs/returned-{rules}", "tests/returned_paths/checked_{rules}.tower");
     program(check, "proofs/returned-{rules}", "proofs/returned-{rules} core/memory");
     step(check, {name: name, run: "{check} do save {build}/proofs/{rules}-rules.lean {build}/proofs/returned-{rules}{exe}",
         makes: "proofs/{rules}-rules.lean", ..default});
@@ -400,7 +400,7 @@ fn wrong_runs(check: Check*): void {
 
 // This example writes a theorem by itself. Only Lean can say whether it holds.
 fn theorem_example(check: Check*): void {
-    unit(check, "proofs/successor", "examples/proofs/successor.tower");
+    test_unit(check, "proofs/successor", "examples/proofs/successor.tower");
     program(check, "proofs/successor", "proofs/successor core/memory");
     step(check, {name: "proofs/a program that prints a theorem", run: "{build}/proofs/successor{exe}",
         prints: "theorem two_is_next : (2 : Nat) = Nat.succ 1 := rfl\n#print axioms two_is_next", ..default});

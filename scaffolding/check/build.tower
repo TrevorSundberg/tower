@@ -10,8 +10,9 @@ import used_files;
 // Rows that compile modules, make libraries and link programs. Names are paths below
 // {build} without an ending.
 //
-//     unit(check, "regex/suite", "tests/regex_test.tower");          // {build}/regex/suite.o
-//     program(check, "regex/suite", "regex/suite core/memory");      // {build}/regex/suite{exe}
+//     unit(check, "regex/engine", "library/regex.tower");            // {build}/regex/engine.o
+//     test_unit(check, "regex/suite", "tests/regex_test.tower");     // the same, for a module of tests
+//     program(check, "regex/suite", "regex/suite regex/engine core/memory");     // {build}/regex/suite{exe}
 //     native_tests(check, "regex/engine", "tests/regex_test.tower", 12, "core/utf8");
 //     module_tests(check, "regex/words", "library/words_test.tower", "3 tests passed");
 //     tool(check, "regex/words", "tools/words.tower");               // {build}/regex/words{exe}
@@ -88,6 +89,7 @@ fn compile_unit(check: Check*, unit: BuildPart, emit: u8*, file: u8*): void {
     line.text(" --emit ").text(emit);
     line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
     line.text(" -o {build}/{unit-file} --depfile {build}/{unit-file}.d");
+    if unit.plain && span_equal(emit, "object") { line.text(" --no-optimize"); }
     if unit.text { set(check, "raw-text", raw_text(unit)); line.text(" --raw-ir {build}/{raw-text}"); }
     step(check, {name: "{unit-file}", run: line_text(&line), makes: unit.text ? "{unit-file} {raw-text}" : "{unit-file}",
         depfile: "{build}/{unit-file}.d", memory: 900, ..default});
@@ -97,6 +99,12 @@ fn raw_text(unit: BuildPart): u8* { return unit.names == null ? "text/{unit}.ll"
 // A module as {build}/NAME.o. `source` is its path below {scaffolding}, or starts with a
 // {value} of its own.
 fn unit(check: Check*, name: u8*, source: u8*): void { module_unit(check, {name: name, source: source, ..default}); }
+
+// The same for a module that only tests need: its machine code is not optimized, which takes a
+// third of the time. Such a module often contains large parts of the compiler. What we ship stays
+// optimized, and the tests link it. A module that computes for longer than its compilation
+// takes is a `unit`, and so is one whose optimized code a test looks at.
+fn test_unit(check: Check*, name: u8*, source: u8*): void { module_unit(check, {name: name, source: source, plain: true, ..default}); }
 
 // The same for a module with statements outside of functions. They run when the program
 // starts, if core/statements is among its parts, and only then may its variables change.

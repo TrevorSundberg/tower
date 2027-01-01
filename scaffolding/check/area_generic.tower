@@ -39,6 +39,7 @@ fn area_generic(check: Check*): void {
 }
 
 fn generic_system(check: Check*): void {
+    // Without optimizing, its 445 runs take seven times as long.
     unit(check, "generic/{opcode-system}/check", "tests/native_generic/check.tower");
     unit(check, "generic/{opcode-system}/no-probe", "tests/native_generic/process_probe_none.tower");
     unit(check, "generic/{opcode-system}/foreign", "tests/native_generic/foreign_callee.tower");
@@ -520,7 +521,7 @@ fn generic_callee_unoptimized(check: Check*): void {
 // Several recordings over one heap, which pass corrections on to each other: tried edits, recordings
 // that fail, and memory that a guest got from another program and lets grow or gives back.
 fn generic_intervals(check: Check*): void {
-    unit(check, "generic/{opcode-system}/intervals", "tests/native_generic/intervals.tower");
+    test_unit(check, "generic/{opcode-system}/intervals", "tests/native_generic/intervals.tower");
     interval_run(check, "live_heap");
     set(check, "guest", "borrowed_span");
     set(check, "place", "generic/{opcode-system}/{guest}");

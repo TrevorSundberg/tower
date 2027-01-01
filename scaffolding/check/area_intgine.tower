@@ -49,17 +49,22 @@ fn area_intgine(check: Check*): void {
 fn fixtures(check: Check*, name: u8*, parts: u8*, prints: u8*): void {
     set(check, "suite", name);
     set(check, "suites", "{suites} {suite}");
-    intgine_program(check, name, "suites/{suite}", parts);
+    // Two of them would calculate for longer than they compile.
+    var optimized = span_equal(name, "data") || span_equal(name, "players");
+    intgine_program(check, name, "suites/{suite}", parts, optimized ? "" : " --no-optimize");
     step(check, {name: "intgine/{suite}", run: "{build}/intgine/{suite}{exe}", prints: prints, ..default});
 }
 
 // {build}/intgine/NAME{exe}. `parts` are those of build.tower. In one step, the compiler takes
 // only files after --link. With --link-executable it also knows the names of C's libraries.
-fn intgine_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
+// Programs that only test are not optimized. intgine/states is, and it calculates on every system.
+fn intgine_program(check: Check*, name: u8*, source: u8*, parts: u8*, options: u8*): void {
     set(check, "intgine-program", name);
     set(check, "intgine-source", source);
-    step(check, {name: "intgine/{intgine-program}.o", makes: "intgine/{intgine-program}.o", depfile: "{build}/intgine/{intgine-program}.d", memory: 1400,
-        run: "{tower} {intgine}/{intgine-source}.tower --emit object --target {triple} --numeric-semantics deterministic --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/intgine/{intgine-program}.o --depfile {build}/intgine/{intgine-program}.d", ..default});
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("{tower} {intgine}/{intgine-source}.tower --emit object").text(options).text(" --target {triple} --numeric-semantics deterministic --jobs 1");
+    line.text(" --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower -o {build}/intgine/{intgine-program}.o --depfile {build}/intgine/{intgine-program}.d");
+    step(check, {name: "intgine/{intgine-program}.o", makes: "intgine/{intgine-program}.o", depfile: "{build}/intgine/{intgine-program}.d", memory: 1400, run: line_text(&line), ..default});
     var linked: LinkedParts = default; defer linked_parts_close(&linked);
     link_parts(check, name, parts, &linked);
     link_parts(check, name, "core/statements core/runtime", &linked);
@@ -67,7 +72,7 @@ fn intgine_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
         windows_linker(check);
         link_parts(check, name, "core/start", &linked);
     }
-    var line: TextBuilder = default; defer line.dispose();
+    line.clear();
     line.text("{tower} --jobs 1 --link-executable {build}/intgine/{intgine-program}.o");
     linked_options(check, &linked, &line);
     line.text(" -o {build}/intgine/{intgine-program}{exe}");
@@ -78,7 +83,7 @@ fn intgine_program(check: Check*, name: u8*, source: u8*, parts: u8*): void {
 fn standalone(check: Check*): void {
     // Programs in C call the scene through this. The program below does it the same way.
     unit(check, "intgine/scene", "benchmarks/intgine/standalone/scene_abi.tower");
-    intgine_program(check, "states", "standalone/states_main", "intgine/scene core/threads core/clock");
+    intgine_program(check, "states", "standalone/states_main", "intgine/scene core/threads core/clock", "");
     step(check, {name: "intgine/states", run: "{build}/intgine/states{exe}", prints_file: "{intgine}/standalone/states.sha256", threads: 4, ..default});
     // The checks above compile each part of the game for the few types that they need.
     whole_module(check, "all of the game in one module", "world", "gameplay/world", " --library");
@@ -92,7 +97,7 @@ fn whole_module(check: Check*, name: u8*, file: u8*, source: u8*, options: u8*):
     set(check, "module", name); set(check, "module-file", file); set(check, "module-source", source);
     var line: TextBuilder = default; defer line.dispose();
     line.text("{tower} {intgine}/crude_port/{module-source}.tower").text(options);
-    line.text(" --emit object --target {triple} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
+    line.text(" --emit object --no-optimize --target {triple} --jobs 1 --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower");
     line.text(" -o {build}/intgine/{module-file}.o --depfile {build}/intgine/{module-file}.d");
     step(check, {name: "intgine/{module}", run: line_text(&line), makes: "intgine/{module-file}.o", depfile: "{build}/intgine/{module-file}.d", memory: 700, ..default});
 }
@@ -142,9 +147,9 @@ fn prediction(check: Check*): void {
     native_tests(check, "intgine/commands that arrive in pieces", "benchmarks/intgine/prediction/scene_input_test.tower", 1, "");
     tool(check, "intgine/write-cases", "benchmarks/intgine/prediction/write_cases.tower");
     step(check, {name: "intgine/cases", run: "{build}/intgine/write-cases{exe} {cases}", makes: "intgine/cases", ..default});
-    intgine_program(check, "predicted-scene", "prediction/scene", "");
-    intgine_program(check, "predicted-boundary", "prediction/boundary", "");
-    intgine_program(check, "predicted-effects", "prediction/effects", "");
+    intgine_program(check, "predicted-scene", "prediction/scene", "", " --no-optimize");
+    intgine_program(check, "predicted-boundary", "prediction/boundary", "", " --no-optimize");
+    intgine_program(check, "predicted-effects", "prediction/effects", "", " --no-optimize");
     compiled_cases(check, "{build}/intgine/predicted-{predicted}{exe}", "", {..default});
 
     tool(check, "intgine/repairs", "benchmarks/intgine/prediction/repairs.tower");
@@ -226,7 +231,7 @@ fn recordings(check: Check*): void {
     set(check, "guest", "coordinates");
     set(check, "place", "intgine/coordinates");
     opcode_objects(check, "../benchmarks/intgine/fixed_point/coordinates.tower", "", "{scaffolding}/tests/native_generic/execution.profile");
-    unit(check, "intgine/coordinate-repair", "benchmarks/intgine/fixed_point/coordinate_repair.tower");
+    test_unit(check, "intgine/coordinate-repair", "benchmarks/intgine/fixed_point/coordinate_repair.tower");
     opcode_program(check, "intgine/coordinate-edits", "intgine/coordinate-repair {place}/recorded {usual}/fresh opcodes/threads {opcode-library}", "");
     step(check, {name: "intgine/coordinate edits", run: "{build}/intgine/coordinate-edits{exe}",
         shows: "record occurrences=12\ndispatch revision=25 coordinate=1 rows=5 of 12\naccepted rev=26 changed_at=0 guest=0", ..default});

@@ -104,6 +104,7 @@ struct BuildPart {
     runtime: bool;  // it defines memcpy and the like, so Clang must not put calls to them in
     newer: bool;    // a library with variables that change. The checked-in compiler for Linux is too old for that
     text: bool;     // a checker reads its text, so the compiler writes that beside the object
+    plain: bool;    // it is not optimized, because only tests need it
 }
 
 // The computer that runs the check.
