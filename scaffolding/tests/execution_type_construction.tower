@@ -70,7 +70,7 @@ fn execution_type_storage_tests(width: u32): void {
     var after = construction_storage_node(root, width, KPrint);
     sem_get(after).value = nine;
     execution_check(vector_push(&program.items, printed) && vector_push(&program.items, declared)
-        && vector_push(&program.items, after), "type-storage program statements");
+        && vector_push(&program.items, after) && vector_push(&program.locals, declared), "type-storage program statements");
     var baseline: WorkBudgetSnapshot = default;
     execution_check(work_budget_snapshot(&budget, &baseline), "type-storage baseline");
     for(var mode: usize = 0; mode < 4; mode++) {

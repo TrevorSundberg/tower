@@ -37,7 +37,7 @@ struct RowTrial {
 }
 fn rows_failed(t: RowTrial*, function: OpFunction*, text: u8*, row: u32): void {
     t.failed = true;
-    puts("The rows differ from the checked program:"); puts(text); print(row);
+    puts("The rows differ from the checked program:"); puts(text); rows_tell(row);
     if function != null { rows_print(function); }
 }
 
@@ -48,7 +48,7 @@ fn rows_build(t: RowTrial*, program: OpProgram*, budget: WorkBudget*, workers: u
     defer work_pool_close(&pool);
     program.budget = budget; program.pointer_bytes = convert(u32, t.width);
     if !operation_program(program, &pool, root) {
-        print(program.place); print(convert(u32, program.error));
+        rows_tell(program.place); rows_tell(convert(u32, program.error));
         rows_failed(t, null, program.problem ?? "The writer refuses a row", 0);
     }
 }
@@ -115,12 +115,14 @@ fn rows_difference(p: RowTrial*, a: Meaning*, b: Meaning*): u8* {
 
 export fn check_row_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*,
     foreign: function(u64, Meaning*, FoundationNode*, u64*, usize, usize)): void {
-    var gate = work_signal_open(); defer work_signal_close(gate);
-    work_signal_post(gate);
+    // A host without threads has no gate, and the budget needs none there.
+    var shared = work_thread_available();
+    var gate = shared ? work_signal_open() : null; defer work_signal_close(gate);
+    if gate != null { work_signal_post(gate); }
     var budget: WorkBudget = default;
     var p: RowTrial = {width: width, ..default};
-    if gate == null || !work_budget_init(&budget, 1, 1073741824, 1)
-        || !work_budget_synchronize(&budget, gate, work_signal_wait, work_signal_post) { rows_failed(&p, null, "budget", 0); }
+    if shared && gate == null || !work_budget_init(&budget, 1, 1073741824, 1)
+        || shared && !work_budget_synchronize(&budget, gate, work_signal_wait, work_signal_post) { rows_failed(&p, null, "budget", 0); }
     p.checker.budget = &budget;
     rows_build(&p, &p.program, &budget, 1, root);
     for (var workers: usize = 2; workers <= 8 && !p.failed; workers *= 2) {
@@ -156,8 +158,8 @@ fn rows_compare(p: RowTrial*, root: void*, fuel: usize, graph: ExecutionTranscri
     else {
         var difference = rows_difference(p, &a, &b);
         if difference != null {
-            puts(a.error ?? "no message of the checked program"); print(a.offset); print(a.result); if a.output.length != 0 { bytes_append(&a.output, "", 1); puts(a.output.data); }
-            puts(b.error ?? "no message of the rows"); print(b.offset); print(b.result); if b.output.length != 0 { bytes_append(&b.output, "", 1); puts(b.output.data); }
+            puts(a.error ?? "no message of the checked program"); rows_tell(a.offset); rows_tell(a.result); if a.output.length != 0 { bytes_append(&a.output, "", 1); puts(a.output.data); }
+            puts(b.error ?? "no message of the rows"); rows_tell(b.offset); rows_tell(b.result); if b.output.length != 0 { bytes_append(&b.output, "", 1); puts(b.output.data); }
             foreach (var &function in &p.program.functions) { rows_print(function); }
             rows_failed(p, null, difference, 0);
         }
@@ -169,6 +171,12 @@ fn rows_compare(p: RowTrial*, root: void*, fuel: usize, graph: ExecutionTranscri
     puts(line.data);
 }
 
+// These tests also run as a WASI module, and that has no `print`.
+fn rows_tell(value: u64): void {
+    var digits: u8[24];
+    digits[decimal_unsigned(&digits[0], value)] = 0;
+    puts(&digits[0]);
+}
 fn rows_text(line: ByteBuffer*, text: u8*): void { bytes_append(line, text, strlen(text)); }
 fn rows_number(line: ByteBuffer*, value: u64): void {
     var digits: u8[24];
