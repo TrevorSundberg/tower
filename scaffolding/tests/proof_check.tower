@@ -15,6 +15,7 @@ import proof_lean_nat;
 import proof_mutations;
 import proof_prefix;
 import proof_lean_rows;
+import proof_lean_fields;
 import proof_lean_aliases;
 import proof_lean_loan_tests;
 import proof_lean_calls_interface;
@@ -1020,11 +1021,13 @@ fn proof_case(root: ProofRoot*, argc: i32, argv: u8**): i32 {
         if argv[2] == "--held-rules" { saved_loan_rules(); }
         return 0;
     }
+    if !mutate && argc == 3 && argv[2] == "--field-joins" { lean_field_joins(); return 0; }
     if argc == 3 && argv[2] == "--row-policy" { lean_rows(mutate); return 0; }
     if argc != 3 && argc != 4 {
         puts("usage: tower-proof-check [--mutations] RESOURCE_ROOT [LOGIC] PROOF");
         puts("       tower-proof-check --cases RESOURCE_ROOT DEPFILE 'NAME [--mutations] ARGUMENTS'...");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --row-policy");
+        puts("       tower-proof-check RESOURCE_ROOT --field-joins");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT (--slots | --progress | --replay-entry) SOURCE");
         puts("       tower-proof-check [--mutations] RESOURCE_ROOT --heap SOURCE");
         puts("       tower-proof-check RESOURCE_ROOT --infer-heap SOURCE [--guard TRANSFER_LIBRARY [--owner PROGRAM [score] [--array-function SOURCE | --array-entry SOURCE]]]");

@@ -7,7 +7,7 @@ import .stronghold.returned_address;
 // break and end of path. Include all combinations, even unreachable ones.
 fn return_flags(x: u32): ReturnPaths {
     return init(ReturnPaths) {
-        changed:(x & 1) != 0, read:(x & 2) != 0,
+        changed:(x & 1) != 0, call:convert(usize, x) + 1, read:(x & 2) != 0,
         on_break:(x & 4) != 0, on_continue:(x & 8) != 0,
         can_break:(x & 16) != 0, ended:(x & 32) != 0
     };
@@ -41,7 +41,9 @@ fn return_selection(mode: ReturnJoin, first: u32, second: u32): u32 {
     if return_mask(saved[1]) != first || return_mask(names[1].paths) != second
         || returned_join(&loans, 1, mode) != null || loans.base != 1
         || loans.names.length != 2 || loans.saved.length != 1 || names[1].position != 5
-        || return_mask(names[0].paths) != 20 || return_mask(saved[0]) != 41 { return 64; }
+        || return_mask(names[0].paths) != 20 || return_mask(saved[0]) != 41
+        || names[0].paths.call != 21 || saved[0].call != 42
+        || names[1].paths.call != convert(usize, mode == ReturnJoin.TrueArm ? first : second) + 1 { return 64; }
     return return_mask(names[1].paths);
 }
 

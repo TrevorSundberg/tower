@@ -1,0 +1,258 @@
+import tower;
+import utility_checks;
+import proof_lean_nat;
+import .stronghold.record_access;
+import .library.work_budget;
+import .library.work_budget_types;
+import .library.work_vector;
+import .library.work_vector_types;
+
+// Execute the profile's own log transitions. Use two owners of the same
+// record type and two fields. No pointer is dereferenced by this test.
+// The three keys distinguish equality from either kind of partial match.
+fn field_append(s: RecordAccess*, budget: WorkBudget*, keys: RecordMember*, mask: usize): void {
+    for (var i: usize = 0 .. 3) {
+        var k = &keys[i];
+        if (mask & (1 << i)) != 0 && !record_contains(&s.initialized, k.owner, k.field) {
+            utility_check(s.initialized.push(budget, *k), "record join input");
+        }
+    }
+}
+
+fn field_sample(s: RecordAccess*, budget: WorkBudget*, keys: RecordMember*, start: usize,
+                yes: usize, no: usize): usize {
+    s.initialized.length = 0;
+    s.first_arm.length = 0;
+    utility_check(s.first_arm.push(budget, keys[2]), "enclosing record branch");
+    field_append(s, budget, keys, start);
+    var mark = s.initialized.length;
+    field_append(s, budget, keys, yes);
+    utility_check(record_otherwise(s, mark, budget), "second record branch");
+    field_append(s, budget, keys, no);
+    record_join(s, mark, 1);
+    utility_check(s.first_arm.length == 1 && record_contains(&s.first_arm, keys[2].owner, keys[2].field),
+        "record join changed the outer branch");
+    var result: usize = 0;
+    for (var i: usize = 0 .. 3) {
+        if record_contains(&s.initialized, keys[i].owner, keys[i].field) { result |= 1 << i; }
+    }
+    utility_check(result == (start | (yes & no)), "record join lost a field or combined different locations");
+    return result;
+}
+
+fn field_samples(): void {
+    var budget: WorkBudget = default;
+    utility_check(work_budget_init(&budget, 1, 4096, 1), "record join budget");
+    defer utility_check(work_budget_dispose(&budget), "record join storage");
+    var state: RecordAccess = default;
+    defer state.initialized.dispose();
+    defer state.first_arm.dispose();
+    var ids: u8[4] = default;
+    var keys: RecordMember[3] = {
+        {owner:bits(void*, &ids[0]), field:bits(void*, &ids[2])},
+        {owner:bits(void*, &ids[0]), field:bits(void*, &ids[3])},
+        {owner:bits(void*, &ids[1]), field:bits(void*, &ids[2])}
+    };
+    puts("def measured : List (List (List (List Bool))) := [");
+    for (var a: usize = 8; a > 0; a--) {
+        puts("  [");
+        for (var b: usize = 8; b > 0; b--) {
+            lean_text("    [");
+            for (var c: usize = 8; c > 0; c--) {
+                var result = field_sample(&state, &budget, &keys[0], a - 1, b - 1, c - 1);
+                lean_text((result & 1) != 0 ? "[true," : "[false,");
+                lean_text((result & 2) != 0 ? "true," : "false,");
+                lean_text((result & 4) != 0 ? "true]," : "false],");
+            }
+            puts("],");
+        }
+        puts("  ],");
+    }
+    puts("]");
+}
+
+// A theorem about arbitrary logs and a separate comparison with finite
+// results from the implementation. Translation of the logs is trusted.
+fn lean_field_joins(): void {
+    puts("namespace FieldJoin");
+    puts("set_option maxRecDepth 8192");
+    puts("set_option maxHeartbeats 4000000");
+    puts("-- Natural keys stand for immutable declaration identities. Frame offsets");
+    puts("-- and temporary names are deliberately absent. Multiple records with the");
+    puts("-- same layout and any number of members can share the log.");
+    puts("structure Member where");
+    puts("  owner : Nat");
+    puts("  field : Nat");
+    puts("abbrev Log := List Member");
+    puts("");
+    puts("def same (a b : Member) := a.owner == b.owner && a.field == b.field");
+    puts("def has (q : Member) : Log → Bool");
+    puts("  | [] => false");
+    puts("  | x :: xs => if same x q then true else has q xs");
+    puts("");
+    puts("def compact (accept : Member → Bool) : Log → Log");
+    puts("  | [] => []");
+    puts("  | x :: xs =>");
+    puts("    if accept x then x :: compact accept xs else compact accept xs");
+    puts("");
+    puts("theorem both {a b : Bool} (h : (a && b) = true) : a = true ∧ b = true := by");
+    puts("  cases a <;> cases b <;> cases h");
+    puts("  exact ⟨rfl,rfl⟩");
+    puts("theorem identical {x y : Member} (ok : same x y = true) : x = y := by");
+    puts("  unfold same at ok");
+    puts("  obtain ⟨a,b⟩ := both ok");
+    puts("  change Member.mk x.owner x.field = _");
+    puts("  rw [Nat.eq_of_beq_eq_true a,Nat.eq_of_beq_eq_true b]");
+    puts("");
+    puts("theorem append (q : Member) (x y : Log) :");
+    puts("    has q (x ++ y) = (has q x || has q y) := by");
+    puts("  induction x with");
+    puts("  | nil => rfl");
+    puts("  | cons a xs ih =>");
+    puts("    change has q (a :: (xs ++ y)) = _");
+    puts("    rw [has,has,ih]");
+    puts("    cases same a q <;> rfl");
+    puts("");
+    puts("theorem retain (accept : Member → Bool) (q : Member) (xs : Log) :");
+    puts("    has q (compact accept xs) = (has q xs && accept q) := by");
+    puts("  induction xs with");
+    puts("  | nil => rfl");
+    puts("  | cons a rest ih =>");
+    puts("    rw [compact,has]");
+    puts("    split");
+    puts("    · rename_i admitted");
+    puts("      rw [has]");
+    puts("      cases equal : same a q");
+    puts("      · exact ih");
+    puts("      · rw [← identical equal,admitted]");
+    puts("        rfl");
+    puts("    · rename_i rejected");
+    puts("      cases equal : same a q");
+    puts("      · exact ih");
+    puts("      · have no : accept a = false := by");
+    puts("          cases h : accept a");
+    puts("          · rfl");
+    puts("          · exact False.elim (rejected h)");
+    puts("        rw [ih,← identical equal,no]");
+    puts("        cases has a rest <;> rfl");
+    puts("");
+    puts("theorem take (start suffix : Log) : (start ++ suffix).take start.length = start := by");
+    puts("  induction start with");
+    puts("  | nil => rfl");
+    puts("  | cons x xs ih =>");
+    puts("    change x :: (xs ++ suffix).take xs.length = x :: xs");
+    puts("    rw [ih]");
+    puts("");
+    puts("theorem drop (start suffix : Log) : (start ++ suffix).drop start.length = suffix := by");
+    puts("  induction start with");
+    puts("  | nil => rfl");
+    puts("  | cons x xs ih => exact ih");
+    puts("");
+    puts("structure State where");
+    puts("  active : Log");
+    puts("  arms : Log");
+    puts("");
+    puts("def close (s : State) (mark : Nat) (live : Nat → Bool) : State :=");
+    puts("  ⟨s.active.take mark ++ compact (fun p => live p.owner) (s.active.drop mark),s.arms⟩");
+    puts("");
+    puts("def alternate (s : State) (mark : Nat) : State :=");
+    puts("  ⟨s.active.take mark,s.arms ++ s.active.drop mark⟩");
+    puts("");
+    puts("def finish (s : State) (mark first : Nat) : State :=");
+    puts("  let left := s.arms.drop first");
+    puts("  ⟨s.active.take mark ++ compact (fun p => has p left) (s.active.drop mark),");
+    puts("    s.arms.take first⟩");
+    puts("");
+    puts("def loopExit (s : State) (mark : Nat) : State := ⟨s.active.take mark,s.arms⟩");
+    puts("");
+    puts("theorem closing (base extra arms : Log) (live : Nat → Bool) (q : Member) :");
+    puts("    let out := close ⟨base ++ extra,arms⟩ base.length live");
+    puts("    has q out.active = (has q base || (has q extra && live q.owner)) ∧ out.arms = arms := by");
+    puts("  dsimp only [close]");
+    puts("  rw [take,drop,append,retain]");
+    puts("  exact ⟨rfl,rfl⟩");
+    puts("");
+    puts("theorem expired (base extra arms : Log) (live : Nat → Bool) (q : Member)");
+    puts("    (fresh : has q base = false) (ended : live q.owner = false) :");
+    puts("    has q (close ⟨base ++ extra,arms⟩ base.length live).active = false := by");
+    puts("  rw [(closing base extra arms live q).1,fresh,ended]");
+    puts("  cases has q extra <;> rfl");
+    puts("");
+    puts("theorem continued (base extra arms : Log) (live : Nat → Bool) (q : Member)");
+    puts("    (stays : live q.owner = true) :");
+    puts("    has q (close ⟨base ++ extra,arms⟩ base.length live).active = has q (base ++ extra) := by");
+    puts("  rw [(closing base extra arms live q).1,stays,append]");
+    puts("  cases has q extra <;> rfl");
+    puts("");
+    puts("theorem switch (base left arms : Log) :");
+    puts("    alternate ⟨base ++ left,arms⟩ base.length = ⟨base,arms ++ left⟩ := by");
+    puts("  unfold alternate");
+    puts("  rw [take,drop]");
+    puts("");
+    puts("theorem restore (base left right arms : Log) :");
+    puts("    finish ⟨base ++ right,arms ++ left⟩ base.length arms.length =");
+    puts("      ⟨base ++ compact (fun q => has q left) right,arms⟩ := by");
+    puts("  dsimp only [finish]");
+    puts("  rw [take,drop,take,drop]");
+    puts("");
+    puts("def combine (base left right arms : Log) : State :=");
+    puts("  let other := alternate ⟨base ++ left,arms⟩ base.length");
+    puts("  finish ⟨other.active ++ right,other.arms⟩ base.length arms.length");
+    puts("");
+    puts("theorem exactJoin (base left right arms : Log) (q : Member) :");
+    puts("    let out := combine base left right arms");
+    puts("    out.arms = arms ∧ has q out.active = (has q (base ++ left) && has q (base ++ right)) := by");
+    puts("  unfold combine");
+    puts("  rw [switch]");
+    puts("  change (finish ⟨base ++ right,arms ++ left⟩ base.length arms.length).arms = arms ∧ _");
+    puts("  rw [restore]");
+    puts("  constructor");
+    puts("  · rfl");
+    puts("  · change has q (base ++ compact (fun x => has x left) right) = _");
+    puts("    rw [append,append,append,retain]");
+    puts("    cases has q base <;> cases has q left <;> cases has q right <;> rfl");
+    puts("");
+    puts("theorem absent (base left arms : Log) : combine base left [] arms = ⟨base,arms⟩ := by");
+    puts("  unfold combine");
+    puts("  rw [switch]");
+    puts("  change finish ⟨base ++ [],arms ++ left⟩ base.length arms.length = _");
+    puts("  rw [restore]");
+    puts("  change State.mk (base ++ []) arms = _");
+    puts("  have empty (xs : Log) : xs ++ [] = xs := by");
+    puts("    induction xs with");
+    puts("    | nil => rfl");
+    puts("    | cons x xs ih => exact congrArg (fun ys => x :: ys) ih");
+    puts("  rw [empty]");
+    puts("");
+    puts("theorem backEdge (base inside arms : Log) :");
+    puts("    loopExit ⟨base ++ inside,arms⟩ base.length = ⟨base,arms⟩ := by");
+    puts("  unfold loopExit");
+    puts("  rw [take]");
+    puts("");
+    puts("theorem readable (ready : Member → Prop) (base left right arms : Log)");
+    puts("    (path : (∀ q, has q (base ++ left) = true → ready q) ∨");
+    puts("            (∀ q, has q (base ++ right) = true → ready q))");
+    puts("    (q : Member) (seen : has q (combine base left right arms).active = true) : ready q := by");
+    puts("  rw [(exactJoin base left right arms q).2] at seen");
+    puts("  obtain ⟨l,r⟩ := both seen");
+    puts("  cases path with");
+    puts("  | inl yes => exact yes q l");
+    puts("  | inr no => exact no q r");
+    field_samples();
+    puts("def a : Member := ⟨1,1⟩");
+    puts("def b : Member := ⟨1,2⟩");
+    puts("def c : Member := ⟨2,1⟩");
+    puts("def sets {α : Type} (f : Log → α) := [f [a,b,c], f [b,c], f [a,c], f [c], f [a,b], f [b], f [a], f []]");
+    puts("def check (base left right : Log) : List Bool :=");
+    puts("  let out := (combine base left right [c]).active");
+    puts("  [has a out, has b out, has c out]");
+    puts("theorem captured : measured = sets (fun start => sets (fun left => sets (check start left))) := by rfl");
+    puts("end FieldJoin");
+    puts("#print axioms FieldJoin.expired");
+    puts("#print axioms FieldJoin.continued");
+    puts("#print axioms FieldJoin.absent");
+    puts("#print axioms FieldJoin.backEdge");
+    puts("#print axioms FieldJoin.exactJoin");
+    puts("#print axioms FieldJoin.readable");
+    puts("#print axioms FieldJoin.captured");
+}

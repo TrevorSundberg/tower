@@ -62,10 +62,35 @@ that same graph, skipping the ordinary CLI's LLVM normalization pass.
 Use a separate build for LLVM output. Precompiled bytecode cannot stand
 in for source. The Playground runs the example as ordinary Tower.
 
-Stronghold cannot yet check struct variables or fixed-size arrays, even
-with a field list or `= default`. Foundation declares their storage before
-writing the values. For a small [pair](../examples/structs.tower#L13-L15),
-try `var first = 20;` and `var second = 22;` instead.
+The [game example](../examples/stronghold_fields.tower) prints 4 and 8.
+You can keep an address into a local record while a helper updates a
+different field. Try it with `--profile stronghold --interpret`.
+
+```tower
+var game: Game = {name_length: 4, score: 7};
+var length = &game.name_length;
+award_point(&game);
+print(*length);
+print(game.score);
+```
+
+Change `game.score += 1` in the helper to `game.name_length += 1`.
+Stronghold points to the call. To keep the old length, save the number
+before calling. To read the new one, take the address after the call.
+Even writing the old number back counts as a write.
+
+Use integer and boolean fields. Give each field a value by name or
+assign it on every path before reading it. Taking its address alone
+leaves it uninitialized. To lend the whole record, initialize all its
+fields first. A private helper can take one record address and return
+`void`. The checker follows writes through nested calls and address
+copies. Writing through a copy allows its parent address to resume.
+Writing through the parent ends the earlier copy's loan.
+
+Global records, pointer fields, nested records, raw `default` fills,
+recursive record loans and fixed-size arrays still need other rules.
+The [field checks and proof boundaries](../../docs/research/stronghold-safety-goal.md#borrowing-one-field)
+describe what has been verified.
 
 To check a proof separately, [edit `readback` and run `tower-prove`](../examples/proofs/README.md#check-an-array-program-with-one-command).
 Lean and Tower verify the guarded copies and caller in the Foundation

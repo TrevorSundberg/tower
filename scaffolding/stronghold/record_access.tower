@@ -1,0 +1,322 @@
+import tower;
+import array_owner;
+import byte_reader;
+import returned_address;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .compiler.semantic_program_types;
+import .library.vector;
+import .library.work_vector;
+import .library.work_vector_types;
+import .library.work_budget_types;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn sem_name(node: FoundationNode*): u8*;
+extern fn sem_equal(a: u8*, b: u8*): bool;
+extern fn semantic_integer(t: FoundationType*): bool;
+extern fn semantic_size(t: FoundationType*): usize;
+extern fn semantic_alignment(t: FoundationType*): usize;
+
+// Only compiler-side facts. Locations are declaration identities. An offset
+// is evidence for disjointness inside one owner, never an owner identity.
+struct RecordSlot { slot: void*; owner: void*; position: usize; }
+struct RecordMember { owner: void*; field: void*; }
+struct RecordAccess {
+    slots: work_vector(RecordSlot);
+    initialized: work_vector(RecordMember);
+    first_arm: work_vector(RecordMember);
+    // May-writes are relative to a private helper's formal parameter.
+    // They survive the end of its frame, but never leave this walk.
+    writes: work_vector(RecordMember);
+}
+
+// Require the specified depth on a, matching b's underlying field or
+// record type. A value, its address and the formal need different depths.
+fn record_matches(a: FoundationType*, b: FoundationType*, depth: u32): bool {
+    return a.scalar == b.scalar && a.pointers == depth && a.record == b.record
+        && a.pointer_bytes == b.pointer_bytes && a.denied_arithmetic == 0 && b.denied_arithmetic == 0;
+}
+
+fn record_edges(n: FoundationNode*): bool {
+    return n != null && !n.global && !n.staged_initializer && !n.static_initializer && !n.constant
+        && !n.external && !n.exported && !n.script_call && n.index_limit == 0 && n.attributes.length == 0
+        && n.parameters.length == 0 && n.locals.length == 0 && n.target == null && n.right == null
+        && n.third == null && n.otherwise == null && n.body == null && n.value == null;
+}
+
+// Validate members before using their offsets. Recompute natural alignment,
+// explicit alignment, padding and stride within the frontend's 4 MiB limit
+// for a local value. Raw bytes, padding and interior pointers are never read.
+fn record_layout(program: SemanticProgram*, t: FoundationType*): bool {
+    if t.record == null || t.scalar != SStruct || t.pointer_bytes != program.pointer_bytes
+        || t.denied_arithmetic != 0 { return false; }
+    var known = false;
+    foreach (var id in &program.types) { if id == t.record { known = true; break; } }
+    if !known { return false; }
+    var layout = sem_get(t.record);
+    if !record_edges(layout) || layout.kind != KType || layout.left != null || layout.indirect
+        || layout.binding != null || !record_matches(&layout.type, t, 0)
+        || layout.items.length == 0 || layout.size > 4194304 { return false; }
+    var end: usize = 0;
+    var stride: usize = 1;
+    foreach (var raw in &layout.items) {
+        var field = sem_get(raw);
+        if !record_edges(field) || field.kind != KFieldDeclaration || field.indirect || field.left != null
+            || field.binding != null || field.items.length != 0 || sem_name(field)[0] == 0
+            || field.type.pointers != 0 || field.type.record != null || field.type.denied_arithmetic != 0
+            || field.type.pointer_bytes != program.pointer_bytes
+            || !(semantic_integer(&field.type) || field.type.scalar == SBool) { return false; }
+        var align = field.alignment;
+        if align == 0 || align > 16 || (align & (align - 1)) != 0 { return false; }
+        var natural = semantic_alignment(&field.type);
+        if align < natural { align = natural; }
+        if stride < align { stride = align; }
+        var start = (end + align - 1) / align * align;
+        if field.byte_offset != start { return false; }
+        end = start + semantic_size(&field.type);
+        if end > layout.size { return false; }
+    }
+    return layout.alignment == stride && layout.size == (end + stride - 1) / stride * stride;
+}
+
+fn record_owner(state: RecordAccess*, frame: FoundationNode*, use: FoundationNode*, depth: u32): void* {
+    if !byte_node(use, KOperand) || use.constant || !byte_slot(frame, use.binding) { return null; }
+    var slot = sem_get(use.binding);
+    if slot.type.pointers != depth || !record_matches(&use.type, &slot.type, depth) { return null; }
+    for (var i = state.slots.length; i != 0;) {
+        var fact = &state.slots.data[--i];
+        if fact.slot == use.binding { return fact.owner; }
+    }
+    return null;
+}
+
+fn record_field(state: RecordAccess*, frame: FoundationNode*, n: FoundationNode*): void* {
+    if !record_edges(n) || n.kind != KField || n.items.length != 0 || n.binding == null || n.left == null { return null; }
+    var owner = record_owner(state, frame, sem_get(n.left), n.indirect ? 1 : 0);
+    if owner == null { return null; }
+    var layout = sem_get(sem_get(owner).type.record);
+    foreach (var raw in &layout.items) {
+        if raw != n.binding { continue; }
+        var field = sem_get(raw);
+        if n.byte_offset == field.byte_offset && record_matches(&n.type, &field.type, 0)
+            && sem_equal(sem_name(n), sem_name(field)) { return owner; }
+    }
+    return null;
+}
+
+fn record_contains(members: work_vector(RecordMember)*, owner: void*, field: void*): bool {
+    for (var i = members.length; i != 0;) {
+        var p = &members.data[--i];
+        if p.owner == owner && p.field == field { return true; }
+    }
+    return false;
+}
+
+// A block can initialize an outer record. Only those new facts whose
+// owners are still live survive the block. Reentering a loop body must
+// start its locals empty, even when their slot identities repeat.
+fn record_close(state: RecordAccess*, start: usize): void {
+    var keep = start;
+    for (var i = start .. state.initialized.length) {
+        var member = state.initialized.data[i];
+        for (var j = state.slots.length; j != 0;) {
+            if state.slots.data[--j].slot == member.owner {
+                state.initialized.data[keep++] = member;
+                break;
+            }
+        }
+    }
+    state.initialized.length = keep;
+}
+
+// Each arm starts with the same incoming initialization facts. Save only
+// its additions. A missing else adds nothing. At the join keep a field
+// only when both paths initialized it on the very same owner.
+fn record_otherwise(state: RecordAccess*, start: usize, budget: WorkBudget*): bool {
+    for (var i = start .. state.initialized.length) {
+        if !state.first_arm.push(budget, state.initialized.data[i]) { return false; }
+    }
+    state.initialized.length = start;
+    return true;
+}
+
+fn record_join(state: RecordAccess*, start: usize, first: usize): void {
+    var keep = start;
+    for (var i = start .. state.initialized.length) {
+        var member = state.initialized.data[i];
+        for (var j = first .. state.first_arm.length) {
+            var other = &state.first_arm.data[j];
+            if other.owner == member.owner && other.field == member.field {
+                state.initialized.data[keep++] = member;
+                break;
+            }
+        }
+    }
+    state.initialized.length = keep;
+    state.first_arm.length = first;
+}
+
+fn record_ready(state: RecordAccess*, owner: void*, field: void*): bool {
+    return sem_get(owner).kind == KParameter || record_contains(&state.initialized, owner, field);
+}
+
+fn record_uninitialized(): u8* {
+    return "Stronghold cannot prove this field is initialized. Give it a value in the record literal or on every path before reading it.";
+}
+
+fn record_place_error(): u8* {
+    return "Stronghold cannot tell which field this address refers to. Take the address of a field on a local record, such as &game.score.";
+}
+
+fn record_loan(loans: ReturnedAddresses*, use: FoundationNode*): ReturnedAddress* {
+    if use == null || use.kind != KOperand || use.binding == null { return null; }
+    var loan = returned_find(loans, use.binding);
+    return loan != null && loan.field != null ? loan : null;
+}
+
+fn record_use(loan: ReturnedAddress*, frame: FoundationNode*, use: FoundationNode*, at: usize*): u8* {
+    if !byte_node(use, KOperand) || use.constant || !byte_slot(frame, loan.slot)
+        || !record_matches(&use.type, &sem_get(loan.field).type, 1) { return record_place_error(); }
+    if loan.paths.changed {
+        if loan.paths.call != 0 {
+            *at = loan.paths.call;
+            return "Stronghold found a call that can write a field whose address you use later. Finish reading it before the call or borrow the field again afterward.";
+        }
+        return field_conflict();
+    }
+    if !loan.paths.ended { loan.paths.read = true; }
+    return null;
+}
+
+fn record_declaration(n: FoundationNode*, loans: ReturnedAddresses*): bool {
+    if n.type.scalar == SStruct { return true; }
+    if n.value == null { return false; }
+    var value = sem_get(n.value);
+    return value.kind == KField || value.kind == KAddress && sem_get(value.value) != null && sem_get(value.value).kind == KField
+        || n.type.pointers == 1 && record_loan(loans, value) != null;
+}
+
+// Consume just these complete declaration trees. No pointer to a field or
+// record gets a scalar target in the ordinary address stack. In particular
+// it cannot silently serve as a byte range or escape via a returned address.
+fn record_declare(state: RecordAccess*, loans: ReturnedAddresses*, program: SemanticProgram*, frame: FoundationNode*,
+                  raw: void*, position: usize, budget: WorkBudget*, at: usize*): u8* {
+    var n = sem_get(raw);
+    var invalid = record_place_error();
+    var full = "Stronghold ran out of space while checking record fields.";
+    if n.type.scalar == SStruct && n.type.pointers == 0 {
+        if !record_edges(n) || n.indirect || n.binding != null || n.left != null || n.items.length != 0
+            || !record_layout(program, &n.type) {
+            return "Stronghold needs a local record of integer or boolean fields. Initialize each field by name and keep pointers separate.";
+        }
+        var storage: RecordSlot = {slot:raw, owner:raw, position:position};
+        if !state.slots.push(budget, storage) { return full; }
+        return null;
+    }
+    if !byte_node(n, KDeclare) { return invalid; }
+    var value = sem_get(n.value);
+    if value.kind == KField {
+        var owner = record_field(state, frame, value);
+        if owner == null || !record_matches(&n.type, &value.type, 0) { return invalid; }
+        if !record_ready(state, owner, value.binding) { return record_uninitialized(); }
+        return null;
+    }
+    if n.type.pointers != 1 || !record_matches(&value.type, &n.type, 1) { return invalid; }
+    var address = byte_node(value, KAddress);
+    var place = address ? sem_get(value.value) : value;
+    if n.type.scalar == SStruct {
+        var owner = record_owner(state, frame, place, address ? 0 : 1);
+        if owner == null || !record_matches(&n.type, &sem_get(owner).type, 1) { return invalid; }
+        var alias: RecordSlot = {slot:raw, owner:owner, position:position};
+        if !state.slots.push(budget, alias) { return full; }
+        return null;
+    }
+    var name: ReturnedAddress = {slot:raw, position:position, ..default};
+    if address {
+        name.cell = record_field(state, frame, place);
+        if name.cell == null || !record_matches(&n.type, &place.type, 1) { return invalid; }
+        name.field = place.binding;
+    } else {
+        var source = record_loan(loans, place);
+        if source == null { return invalid; }
+        var issue = record_use(source, frame, place, at);
+        if issue != null { return issue; }
+        name.cell = source.cell;
+        name.field = source.field;
+        name.via = source.slot;
+    }
+    if !loans.names.push(budget, name) { return full; }
+    return null;
+}
+
+// A write through a lowered temporary can resume its source. Other
+// addresses of this member expire, even if the bits stored are identical.
+// Parent copies precede children, so a single reverse scan follows the
+// chain to its root. A call has no such parent field loan.
+fn record_write(state: RecordAccess*, loans: ReturnedAddresses*, owner: void*, field: void*,
+                writer: void*, call: usize, budget: WorkBudget*): bool {
+    var members = sem_get(owner).kind == KParameter ? &state.writes : &state.initialized;
+    if !record_contains(members, owner, field) {
+        var p: RecordMember = {owner:owner, field:field};
+        if !members.push(budget, p) { return false; }
+    }
+    for (var i = loans.names.length; i > loans.base;) {
+        var name = &loans.names.data[--i];
+        if name.cell != owner || name.field != field { continue; }
+        if name.slot == writer { writer = name.via; }
+        else if !name.paths.ended && !name.paths.changed {
+            name.paths.changed = true;
+            name.paths.call = call;
+        }
+    }
+    return true;
+}
+
+fn record_load(state: RecordAccess*, loan: ReturnedAddress*, frame: FoundationNode*, n: FoundationNode*, writing: bool, at: usize*): u8* {
+    if !byte_node(n, KLoad) || !record_matches(&n.type, &sem_get(loan.field).type, 0) { return record_place_error(); }
+    var issue = record_use(loan, frame, sem_get(n.value), at);
+    if issue != null { return issue; }
+    if !writing && !record_ready(state, loan.cell, loan.field) { return record_uninitialized(); }
+    return null;
+}
+
+var RecordChecking: u8 = 2;
+var RecordChecked: u8 = 3;
+
+// A call lends one fully initialized record. Only a private, nonescaping
+// parameter gets this rule. Body reads are checked with every field live.
+// A completed body supplies a conservative union of writes across paths.
+fn record_call(state: RecordAccess*, program: SemanticProgram*, frame: FoundationNode*, n: FoundationNode*): u8* {
+    var denied = "Stronghold needs a private helper taking one local record address and returning void. Keep the fields in the caller.";
+    if frame.kind != KFunction || !array_edges(n, KCall, false, 1) || n.binding == null || n.global
+        || n.constant || n.staged_initializer || n.static_initializer || n.attributes.length != 0 || n.index_limit != 0
+        || !owned_element_type(&n.type, program.pointer_bytes, SVoid, 0) { return denied; }
+    var f = sem_get(n.binding);
+    if !byte_node(f, KFunction) || f.index == 0 || f.index >= program.functions.length
+        || program.functions.data[f.index] != n.binding || f.parameters.length != 1
+        || !owned_element_type(&f.type, program.pointer_bytes, SVoid, 0) || !byte_node(sem_get(f.body), KBlock) { return denied; }
+    var param = sem_get(f.parameters.data[0]);
+    var arg = sem_get(n.items.data[0]);
+    var owner = record_owner(state, frame, arg, 1);
+    if owner == null || !byte_node(param, KParameter) || !record_matches(&param.type, &arg.type, 1) { return denied; }
+    var layout = sem_get(param.type.record);
+    foreach (var field in &layout.items) {
+        if !record_ready(state, owner, field) {
+            return "Stronghold needs every field initialized before lending this record. Assign the missing fields before the call.";
+        }
+    }
+    return null;
+}
+
+fn record_effects(state: RecordAccess*, loans: ReturnedAddresses*, frame: FoundationNode*, n: FoundationNode*,
+                  budget: WorkBudget*): bool {
+    var owner = record_owner(state, frame, sem_get(n.items.data[0]), 1);
+    if owner == null { return false; }
+    var param = sem_get(n.binding).parameters.data[0];
+    // Propagating a nested call can append facts for the outer parameter.
+    for (var i = 0 .. state.writes.length) {
+        var write = state.writes.data[i];
+        if write.owner == param && !record_write(state, loans, owner, write.field, null, n.start, budget) { return false; }
+    }
+    return true;
+}
