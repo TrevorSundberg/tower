@@ -97,6 +97,7 @@ fn lines(env: void*, yoga: void*, spans: bool): void {
     var setters: u8*[4] = { "setGridColumnStart", "setGridColumnEnd", "setGridRowStart", "setGridRowEnd" };
     var spans_set: u8*[4] = { "setGridColumnStartSpan", "setGridColumnEndSpan", "setGridRowStartSpan", "setGridRowEndSpan" };
     var getters: u8*[4] = { "getGridColumnStart", "getGridColumnEnd", "getGridRowStart", "getGridRowEnd" };
+    var initial: f64[4] = { 2, 3, 4, spans ? 5 : -1 };
     var more: f64[4] = { 10001, -10001, 3.75, 0 };
     for (var i: usize = 0; i < 12; i++) {
         var k = i % 4;
@@ -111,6 +112,10 @@ fn lines(env: void*, yoga: void*, spans: bool): void {
             var line = flex_js_grid_line(&grid, j < 2, j % 2 != 0);
             var reference = numeric(env, no_args(env, c.refs[1], getters[j]));
             assert(same_number(convert(f64, flex_line_number(*line)), reference), getters[j]);
+            if i == 3 || span {
+                // Replacing a line with a span hides its number and leaves the other lines alone.
+                assert(same_number(reference, span && j <= k ? 0 : initial[j]), getters[j]);
+            }
         }
     }
 }
@@ -133,7 +138,11 @@ fn grid_justify(env: void*, yoga: void*): void {
         for (var j = 0; j < 2; j++) {
             var getter = j == 0 ? "getJustifyItems" : "getJustifySelf";
             var out = convert(u32, flex_js_justify(&grid, j == 1));
-            assert(same_number(convert(f64, out), numeric(env, no_args(env, c.refs[1], getter))), getter);
+            var reference = no_args(env, c.refs[1], getter);
+            assert(same_number(convert(f64, out), numeric(env, reference)), getter);
+            if i == 1 {
+                assert(equal(env, reference, property(env, yoga, j == 0 ? "JUSTIFY_CENTER" : "JUSTIFY_END")), getter);
+            }
         }
     }
 }

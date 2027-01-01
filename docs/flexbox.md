@@ -477,8 +477,16 @@ old owner's entire list unless it already uses links. Cycles, duplicate
 entries and insufficient storage reject the swap without changing the
 tree. Keep the transferred child alive until all borrowers release it.
 
-Use `flex_insert_shared`
-to add a subtree already owned elsewhere. During layout the library
+Use `flex_insert_shared` to add a subtree already owned elsewhere.
+Inserting into a linked list needs one free link. When `flex_insert_shared`
+converts an ordinary list, it also needs one link per existing child.
+Recycled links count as free. If space is insufficient, `flex_insert_child`
+and `flex_insert_shared` return false without changing the tree.
+For an otherwise valid insertion, `flex_try_insert_child` reports
+`Argument`. Reserve capacity before calling `flex_add` or `flex_clone`,
+which can trap on exhaustion.
+
+During layout the library
 copies shared children on demand. The owner's optional `config.clone`
 receives its context, source ID, owner ID and index. Return a detached
 copy or zero for the library copy. An owned list with distinct IDs
@@ -2059,7 +2067,7 @@ in the owner suite. `open` has no credited equivalent.
   256 let it shrink inside a capped column and the last 512 vary viewport and
   label widths, bounds and negative margins. History 257 includes
   both steps of the small scroller check above. These comparisons
-  run separately from the 640 unit tests.
+  run separately from the 642 unit tests.
   Each arithmetic mode matched 61,440 node observations, 4,384 Yoga
   measurements and 79,412 visits on x64 and under QEMU Arm64.
   Wrong widths, stale layout flags and bad visit order each fail
@@ -2858,6 +2866,19 @@ in the owner suite. `open` has no credited equivalent.
   leaves put B at top 17 with one baseline query. At width 30, B moves
   to top zero with three queries. Clean repeats issue none. Exercise
   the exact link budget for transfers and one link short.
+- [x] Fill a two-link pool with a repeated pair. Reject detached and
+  shared insertions without changing order, dirty flags or ownership.
+  Retry with recycled links. Include conversion from an ordinary list
+  with room for the existing children but no space for the new one.
+- [x] Skip redundant rounding on clean, unvisited, non-text leaves
+  when the endpoints are exact integers. Keep the usual path for
+  linked trees, fractional coordinates, negative zero, other scales
+  and large offsets. Check a one-point box at an offset of 2^53.
+- [x] Check for a null owner after releasing a clone, and follow
+  wrapper slots and contexts after cloning or revealing children.
+  Reject measure assignment on both a fresh and a reused parent.
+  Check collection at the first JVM logger detach and independent
+  grid line, span and justification values in the Node comparison.
 - [ ] Compare repeated placements across further line breaks, baseline
   callbacks that inspect other children, interrupted measurements and
   changes to transparent branches.
@@ -3027,23 +3048,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 308 library tests, the 262 checks in the
+Run the 309 library tests, the 263 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 56 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-78 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
+79 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 640 declarations with one and
+compiler's semantic memory budget. CI runs these 642 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 114 layout checks
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 115 layout checks
   and 251 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 148 style, configuration and event checks
-  and 127 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 128 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
