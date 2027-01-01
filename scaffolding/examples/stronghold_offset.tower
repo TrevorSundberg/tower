@@ -1,0 +1,22 @@
+import tower;
+
+// Only the three bytes starting at offset two have values.
+// Change the guard to 4 to see the first missing byte.
+fn sample(index: usize): void {
+    var packet: u8[6];
+    packet[2] = 65;
+    packet[3] = 0;
+    packet[4] = 66;
+    var body = &packet[2];
+    if index >= 3 {
+        print(99);
+        return;
+    }
+    print(body[index]);
+}
+
+sample(0);
+sample(1);
+sample(2);
+sample(3);
+sample(~convert(usize, 0));

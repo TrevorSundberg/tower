@@ -90,7 +90,7 @@ fn case_group(check: Check*, tool: u8*, group: u8*, cases: u8**, count: usize): 
 }
 
 // Laws and theorems in their own grammars. Field joins also use observations
-// from four Tower byte examples covering initialization, views, prefixes and lookup.
+// from five byte examples covering initialization, views, prefixes and indexed reads.
 fn proofs_of_grammars(check: Check*): void {
     var cases: u8*[5] = {
         "field-joins --field-joins",
@@ -267,7 +267,7 @@ fn proofs_of_functions(check: Check*): void {
 // refuses an array whose owner it cannot follow, and "fields" one of the message about a
 // variable with a struct.
 fn examples_run(check: Check*): void {
-    var cases: u8*[55] = {
+    var cases: u8*[56] = {
         "admission examples/stronghold_admission.tower 24 6",
         "aliases examples/stronghold_aliases.tower 42",
         "apples examples/stronghold_apples.tower 12 9",
@@ -294,6 +294,7 @@ fn examples_run(check: Check*): void {
         "partial-output examples/stronghold_partial_output.tower -1 true stops conversion",
         "prefix examples/stronghold_prefix.tower 0 0 90 0 65 90 66 131 90 99",
         "lookup examples/stronghold_lookup.tower 12 0 90 99 99",
+        "offset examples/stronghold_offset.tower 65 0 66 99 99",
         "range-error examples/stronghold_range_error.tower stops conversion",
         "receipt examples/stronghold_receipt.tower 0 2 3 8 2 4 12 10 20",
         "reset examples/stronghold_reset.tower 42",

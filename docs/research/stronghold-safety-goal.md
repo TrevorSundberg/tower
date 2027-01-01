@@ -295,8 +295,7 @@ direct load the code is the exclusive upper bound on the index. The
 [byte check](../../scaffolding/stronghold/local_bytes.tower) compares
 it with the extent and requires initialization of every possible byte.
 An assignment through an alias invalidates the bound on the assigned
-word. A previously saved copy can retain its own bound. Addresses,
-writes and indirect accesses still need a fixed offset here.
+word. A previously saved copy can retain its own bound. Taking an address and writing an element still require a fixed offset.
 
 [The index lemmas](../../scaffolding/tests/proof_lean_byte_range.tower)
 derive address, initialization, permission and value for a valid
@@ -311,6 +310,27 @@ operations. The use of a particular body shape belongs to the example
 proof alone. The compiler rule also admits other guards and masks.
 The proof still has to cover their general derivation, alias tracking
 and control flow. See the [journal](../journal/2027-01-01.md#stronghold--guard-a-local-byte-lookup).
+
+## Looking up a byte from an offset
+
+The [offset reader](../../scaffolding/examples/stronghold_offset.tower)
+takes the address of the third byte and checks an index relative to
+that address. The [byte check](../../scaffolding/stronghold/local_bytes.tower)
+rejects unknown bounds and tests the largest possible index against
+the remaining extent before adding. It checks initialization of each
+reachable byte and tracks the whole interval through copies of shared
+returns. It emits no new runtime state.
+
+The [projection](../../scaffolding/tests/proof_lean_local_table.tower)
+records the owner, offset, admitted position, source and destination
+slots at two copies, load base, guard, index and stores. For the four
+observations, `OffsetTable.reads` proves safety of every modeled load.
+`OffsetTable.relocated` also permits any fresh allocation identity and
+base where this array fits, with the corresponding bytes and permissions.
+`OffsetTable.decoded` separately proves the exact outcome at every
+input. These results trust the translation, a live owner and faithful
+execution of this memory model. The proof of all program shapes and
+lifetimes remains open. See the [checks and limits](../journal/2027-01-01.md#stronghold--read-through-a-checked-byte-offset).
 
 ## Acceptance order
 

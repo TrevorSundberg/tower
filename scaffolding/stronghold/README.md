@@ -429,10 +429,37 @@ the read. If you change it, even through a pointer, check it again.
 For a field encoded in the low bit, `levels[index & 1]` selects
 only byte 0 or 1.
 
-This rule covers direct reads of fixed-size local `u8` arrays.
-Writing an element, taking its address or indexing a saved byte
-pointer still requires a constant index here. For a helper reading
-through a pointer and a length, see [Read part of a packet](#read-part-of-a-packet).
+## Read from an offset
+
+A saved address works too. Try [the offset example](../examples/stronghold_offset.tower)
+with `"$BUILD/tower" scaffolding/examples/stronghold_offset.tower --profile stronghold --interpret`.
+Only the three payload bytes need values.
+
+```tower
+var packet: u8[6];
+packet[2] = 65;
+packet[3] = 0;
+packet[4] = 66;
+var body = &packet[2];
+if index >= 3 { print(99); return; }
+print(body[index]);
+```
+
+Here `body[0]` means `packet[2]`. Four bytes fit from that address,
+but only three have been initialized. Raising the limit to 4 needs a
+value in `packet[5]`. Raising it to 5 would read past the end even if
+every byte had a value. The header can stay uninitialized.
+
+A shared address returned by a helper is read-only. Keep the bytes
+the index might select unchanged from the call until the final read
+through that address or its copies. You can still update other bytes.
+An address taken locally can see a write to a neighboring byte made
+before the read. Changing the byte it points at through a competing
+name invalidates the address.
+
+Use a constant index to take an element's address or write through
+an index. For a helper that takes a pointer and a length, see
+[Read part of a packet](#read-part-of-a-packet).
 
 ## Read part of a packet
 

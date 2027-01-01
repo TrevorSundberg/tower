@@ -1210,6 +1210,8 @@ struct StrongholdIndexRead {
     frame: FoundationNode*;
     load: FoundationNode*;
     code: usize;
+    owner: void*;
+    first: usize;
 }
 
 struct StrongholdByteAudit {
@@ -1642,12 +1644,12 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
             }
             if visit.parent == null || n.global
                 || n.index < declaration_limit && stronghold_live(&live, node) != live.length { return record_place_error(); }
-            // A direct read consumes its bound immediately. Never use a
+            // A value read consumes its bound immediately. Never use a
             // range as the identity of an address or the target of a store.
             var index_bound: usize = 0;
             if local_bytes && n.value != null {
                 var value = sem_get(n.value);
-                if value != null && value.kind == KIndex && !value.indirect
+                if value != null && value.kind == KIndex
                     && byte_node(sem_get(value.right), KOperand) && !sem_get(value.right).constant {
                     index_bound = stronghold_byte_count(frame, value.right, width, &live, &counts);
                 }
@@ -1657,7 +1659,19 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
                 : record_declare(&records, &loans, program, frame, node, live.length, budget, at);
             if issue != null { return issue; }
             if bytes != null && index_bound != 0 {
-                var row: StrongholdIndexRead = {frame:frame, load:sem_get(n.value), code:index_bound};
+                // Observe the admitted origin before leaving this frame.
+                // A value read does not create another address or loan.
+                var read = sem_get(n.value);
+                var base = sem_get(read.left);
+                var row: StrongholdIndexRead = {frame:frame, load:read, code:index_bound, first:1, ..default};
+                if read.indirect {
+                    var parent = local_byte_loan(&loans, base);
+                    if parent == null { return local_byte_error(); }
+                    row.owner = parent.cell;
+                    row.first = parent.element;
+                } else {
+                    row.owner = record_owner(&records, frame, base, 0);
+                }
                 if !indices.push(budget, row) { return full; }
             }
             visit.leave = true;

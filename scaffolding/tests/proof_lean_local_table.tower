@@ -57,34 +57,71 @@ fn table_store(f: FoundationNode*, owner: void*, address: void*, statement: void
     return true;
 }
 
+// Match an address of this array followed by both immutable pointer
+// copies. Recover the starting byte independently of the admission row.
+fn table_pointer(f: FoundationNode*, items: void**, read: FoundationNode*, w: u32): usize {
+    if read.index_limit != 0 || !byte_slot(f, items[7]) || !array_typed(items[7], KDeclare, w, SU8, 1)
+        || !byte_slot(f, items[8]) || !array_typed(items[8], KDeclare, w, SU8, 1)
+        || !byte_slot(f, items[12]) || !array_typed(items[12], KDeclare, w, SU8, 1)
+        || !array_refers(sem_get(items[8]).value, items[7], w, SU8, 1)
+        || !array_refers(sem_get(items[12]).value, items[8], w, SU8, 1)
+        || !array_refers(read.left, items[12], w, SU8, 1) { return 0; }
+    var address = sem_get(sem_get(items[7]).value);
+    if !byte_node(address, KAddress) { return 0; }
+    var pos = sem_get(address.value);
+    if !record_base_edges(pos) || pos.indirect || pos.index_limit < 6 || pos.index_limit > 7 { return 0; }
+    return convert(usize, packet_position(f, pos, items[0], w));
+}
+
 // Exhaust the body in order. Only the three direct constant stores can
 // modify memory. The measured bound belongs to the terminal load itself.
-fn table_observation(p: ProofProgram*, audit: StrongholdByteAudit*): bool {
+fn table_observation(p: ProofProgram*, audit: StrongholdByteAudit*, offset: bool): bool {
     if audit.indices.length != 1 || audit.helpers.length != 0 || audit.ranges.length != 0
         || audit.watches.length != 0 { return false; }
     var row = &audit.indices.data[0];
     var f = row.frame;
-    if f.kind != KFunction || f.parameters.length != 1 || !sem_equal(sem_name(f), "decode") || f.body == null { return false; }
+    if f.kind != KFunction || f.parameters.length != 1 || f.body == null
+        || !sem_equal(sem_name(f), offset ? "sample" : "decode") { return false; }
     var body = sem_get(f.body);
-    if !byte_node(body, KBlock) || body.items.length != 13 { return false; }
+    var flag: usize = offset ? 10 : 8;
+    var index: usize = offset ? 13 : 10;
+    if !byte_node(body, KBlock) || body.items.length != index + 3 { return false; }
     var items = body.items.data;
     var array = sem_get(items[0]);
     if !byte_slot(f, items[0]) || !record_edges(array) || array.kind != KDeclare || array.left != null
         || !local_byte_layout(&p.program, &array.type) || local_byte_length(items[0]) != 6 { return false; }
     var w = p.width;
-    if !byte_slot(f, items[8]) || !array_typed(items[8], KDeclare, w, SBool, 0)
-        || !table_arm(sem_get(items[9]), items[8], w) { return false; }
-    var test = sem_get(sem_get(items[8]).value);
+    if !byte_slot(f, items[flag]) || !array_typed(items[flag], KDeclare, w, SBool, 0)
+        || !table_arm(sem_get(items[flag+1]), items[flag], w) { return false; }
+    var test = sem_get(sem_get(items[flag]).value);
     if !byte_node(test, KBinary) || test.op != OGe || !array_literal(test.right, w, SUSize) { return false; }
-    var tested = table_formal(f, items[7], test.left, w);
+    var tested = table_formal(f, items[flag-1], test.left, w);
     var read = row.load;
-    if !byte_slot(f, items[11]) || !array_typed(items[11], KDeclare, w, SU8, 0)
-        || sem_get(sem_get(items[11]).value) != read || read.kind != KIndex || read.indirect
-        || packet_origin(f, read.left) != items[0] || read.index_limit != 6 { return false; }
-    var used = table_formal(f, items[10], read.right, w);
-    var out = sem_get(items[12]);
-    if tested == 0 || used == 0 || !byte_node(out, KPrint) || !array_refers(out.value, items[11], w, SU8, 0) {
+    var result = items[index+1];
+    if !byte_slot(f, result) || !array_typed(result, KDeclare, w, SU8, 0)
+        || sem_get(sem_get(result).value) != read || read.kind != KIndex || read.indirect != offset
+        || row.owner != items[0] { return false; }
+    var first: usize = 1;
+    if offset {
+        first = table_pointer(f, items, read, w);
+    } else if packet_origin(f, read.left) != items[0] || read.index_limit != 6 { return false; }
+    if first == 0 || first != row.first { return false; }
+    var used = table_formal(f, items[index], read.right, w);
+    var out = sem_get(items[index+2]);
+    if tested == 0 || used == 0 || !byte_node(out, KPrint) || !array_refers(out.value, result, w, SU8, 0) {
         return false;
+    }
+    if offset {
+        lean_text("  ⟨"); lean_index(first-1); lean_text(","); lean_index(row.first); lean_text(",⟨");
+        lean_index(sem_get(row.owner).index); lean_text(",");
+        var pos = sem_get(sem_get(sem_get(items[7]).value).value);
+        lean_index(sem_get(packet_origin(f, pos.left)).index); lean_text(",");
+        lean_index(sem_get(items[7]).index); lean_text(",");
+        lean_index(sem_get(sem_get(sem_get(items[8]).value).binding).index); lean_text(",");
+        lean_index(sem_get(items[8]).index); lean_text(",");
+        lean_index(sem_get(sem_get(sem_get(items[12]).value).binding).index); lean_text(",");
+        lean_index(sem_get(items[12]).index); lean_text(",");
+        lean_index(sem_get(sem_get(read.left).binding).index); lean_text("⟩,");
     }
     lean_text("  ⟨"); lean_index(convert(usize, w)); lean_text(","); lean_index(local_byte_length(items[0]));
     lean_text(","); lean_index(row.code); lean_text(","); lean_index(tested); lean_text(","); lean_index(used);
@@ -94,7 +131,7 @@ fn table_observation(p: ProofProgram*, audit: StrongholdByteAudit*): bool {
         if !table_store(f, items[0], items[i], items[i+1], w) { return false; }
         if j < 2 { lean_text(","); }
     }
-    puts("]⟩,");
+    puts(offset ? "]⟩⟩," : "]⟩,");
     return true;
 }
 
@@ -217,4 +254,217 @@ fn lean_table_proofs(): void {
     puts("end LocalTable");
     puts("#print axioms LocalTable.sample");
     puts("#print axioms LocalTable.decoded");
+}
+
+fn lean_offset_header(): void {
+    puts("namespace OffsetTable");
+    puts("open FieldJoin View ByteRange");
+    puts("");
+    puts("-- Resolve each endpoint separately in one frame.");
+    puts("structure Path where");
+    puts("  owner : Nat");
+    puts("  array : Nat");
+    puts("  address : Nat");
+    puts("  source : Nat");
+    puts("  saved : Nat");
+    puts("  next : Nat");
+    puts("  temp : Nat");
+    puts("  used : Nat");
+    puts("");
+    puts("def connected (p : Path) := p.owner = p.array ∧ p.source = p.address ∧");
+    puts("  p.next = p.saved ∧ p.used = p.temp ∧ p.array ≠ p.address ∧");
+    puts("  p.array ≠ p.saved ∧ p.array ≠ p.temp ∧ p.address ≠ p.saved ∧");
+    puts("  p.address ≠ p.temp ∧ p.saved ≠ p.temp");
+    puts("");
+    puts("instance (p : Path) : Decidable (connected p) := by unfold connected; infer_instance");
+    puts("");
+    puts("structure Evidence where");
+    puts("  offset : Nat");
+    puts("  first : Nat");
+    puts("  path : Path");
+    puts("  table : LocalTable.Evidence");
+    puts("");
+    puts("def observed : List Evidence := [");
+}
+
+fn lean_offset_proofs(): void {
+    puts("-- Reconstruct the address and its two copies separately from the");
+    puts("-- starting element recorded by the checker. Only the former executes.");
+    puts("def pointer (e : Evidence) : Member :=");
+    puts("  relay e.table.capacity ⟨7,1⟩ [e.offset,0,0]");
+    puts("");
+    puts("def loan (e : Evidence) : Loan :=");
+    puts("  { LocalTable.loan e.table with");
+    puts("    start := e.first-1");
+    puts("    positions := (List.range e.table.code).map (fun i => e.first+i) }");
+    puts("");
+    puts("def valid (e : Evidence) : Bool :=");
+    puts("  let t := e.table");
+    puts("  decide (connected e.path) && (t.capacity == 6 && (t.tested == 1 && (t.used == t.tested &&");
+    puts("  (t.code == guardCode .ge false t.stop false false && (decide (t.code ≠ 0) &&");
+    puts("  (decide (t.code ≤ t.capacity) && (Packet.legal (LocalTable.stores t) &&");
+    puts("  (decide (e.first ≠ 0) && ((pointer e).field == e.first && holds (loan e))))))))))");
+    puts("");
+    puts("theorem complete : observed.map (·.table.width) = [4,4,8,8] := rfl");
+    puts("theorem admitted : observed.all valid = true := rfl");
+    puts("");
+    puts("theorem measured {e} (seen : e ∈ observed) : valid e = true := by");
+    puts("  have row {xs : List Evidence} (good : xs.all valid = true) (hit : e ∈ xs) : valid e = true := by");
+    puts("    induction hit with");
+    puts("    | head => rw [List.all_cons] at good; exact (both good).1");
+    puts("    | tail _ _ ih => rw [List.all_cons] at good; exact ih (both good).2");
+    puts("  exact row admitted seen");
+    puts("");
+    puts("theorem linked {e} (yes : valid e = true) : connected e.path := of_decide_eq_true (both yes).1");
+    puts("");
+    puts("theorem copied {e} (yes : valid e = true) :");
+    puts("    e.first = e.offset+1 ∧ pointer e = ⟨(loan e).owner,(loan e).start+1⟩ ∧");
+    puts("    holds (loan e) = true := by");
+    puts("  obtain ⟨size,t⟩ := both (both yes).2");
+    puts("  obtain ⟨live,rest⟩ := both (both (both (both (both (both (both t).2).2).2).2).2).2");
+    puts("  obtain ⟨address,ok⟩ := both rest");
+    puts("  have eq := Nat.eq_of_beq_eq_true address");
+    puts("  have nz : e.first ≠ 0 := of_decide_eq_true live");
+    puts("  have room : 0 < e.table.capacity := by rw [Nat.eq_of_beq_eq_true size]; exact Nat.zero_lt_succ _");
+    puts("  have chain := origin (base := 0) (owner := 7) (ds := [e.offset,0,0]) (p := pointer e)");
+    puts("    rfl room (by rw [eq]; exact nz)");
+    puts("  have same : e.first = e.offset+1 := by");
+    puts("    rw [← eq,chain]");
+    puts("    change 0+(e.offset+0)+1 = e.offset+1");
+    puts("    rw [Nat.zero_add]");
+    puts("  refine ⟨same,?_,ok⟩");
+    puts("  change pointer e = ⟨7,e.first-1+1⟩");
+    puts("  rw [chain,same]");
+    puts("  change Member.mk 7 (0+(e.offset+0)+1) = Member.mk 7 (e.offset+1)");
+    puts("  rw [Nat.zero_add]");
+    puts("");
+    puts("-- A guard restricts the index relative to a pointer. The checked");
+    puts("-- interval starts at that pointer, even when earlier bytes are absent.");
+    puts("theorem guarded {s : Loan} {p : Member} {k i code : Nat}");
+    puts("    (ok : holds s = true) (base : p = ⟨s.owner,s.start+1⟩)");
+    puts("    (arm : eval .ge false k i = false)");
+    puts("    (eq : code = guardCode .ge false k false false)");
+    puts("    (known : code ≠ 0) (fits : code ≤ s.bound) :");
+    puts("    i < code ∧ code < limit s.width ∧");
+    puts("    Safe s i (load (applyStores s.changes s.memory) p i) := by");
+    puts("  have fact := guardValid .ge false k i false");
+    puts("  rw [arm] at fact");
+    puts("  have bounded : Valid i code := by rw [eq]; exact fact");
+    puts("  exact ⟨bounded known,index ok base fits (bounded known)⟩");
+    puts("");
+    puts("def lookup (e : Evidence) (args : Nat → Nat) : Option Load :=");
+    puts("  if eval .ge false e.table.stop (args e.table.tested) then none else");
+    puts("    some (load (loan e).memory (pointer e) (args e.table.used))");
+    puts("");
+    puts("theorem safe {e} (yes : valid e = true) (args : Nat → Nat) :");
+    puts("    ∀ r, lookup e args = some r →");
+    puts("      args e.table.used < e.table.code ∧ e.table.code < limit e.table.width ∧");
+    puts("      Safe (loan e) (args e.table.used) r := by");
+    puts("  intro r h");
+    puts("  obtain ⟨same,rest⟩ := both (both (both (both yes).2).2).2");
+    puts("  obtain ⟨code,rest⟩ := both rest");
+    puts("  obtain ⟨_,base,ok⟩ := copied yes");
+    puts("  unfold lookup at h");
+    puts("  cases arm : eval .ge false e.table.stop (args e.table.tested) with");
+    puts("  | true => rw [arm] at h; cases h");
+    puts("  | false =>");
+    puts("    rw [arm] at h");
+    puts("    cases h");
+    puts("    rw [Nat.eq_of_beq_eq_true same]");
+    puts("    exact guarded ok base arm (Nat.eq_of_beq_eq_true code) (of_decide_eq_true (both rest).1)");
+    puts("      (Nat.le_refl _)");
+    puts("");
+    puts("theorem reads {e} (seen : e ∈ observed) (args : Nat → Nat) :");
+    puts("    ∀ r, lookup e args = some r →");
+    puts("      args e.table.used < e.table.code ∧ e.table.code < limit e.table.width ∧");
+    puts("      Safe (loan e) (args e.table.used) r := safe (measured seen) args");
+    puts("");
+    puts("-- Change allocation identity and base together. This represents only");
+    puts("-- the observed array. Other owners get no initialization credit here.");
+    puts("def placed (e : Evidence) (id base : Nat) : Loan :=");
+    puts("  { loan e with");
+    puts("    owner := id");
+    puts("    address := base");
+    puts("    initialized := fun k => decide (k.owner = id) && (loan e).initialized ⟨7,k.field⟩");
+    puts("    memory := fun k => (loan e).memory ⟨7,k.field⟩ }");
+    puts("");
+    puts("def renameByte (id : Nat) (r : Load) : Load := (⟨id,r.1.field⟩,r.2)");
+    puts("");
+    puts("theorem relocated {e args r} (yes : valid e = true)");
+    puts("    (exec : lookup e args = some r) (id base : Nat)");
+    puts("    (room : base + e.table.capacity ≤ limit e.table.width) :");
+    puts("    connected e.path ∧");
+    puts("    Safe (placed e id base) (args e.table.used) (renameByte id r) ∧");
+    puts("    load (placed e id base).memory ⟨id,e.offset+1⟩ (args e.table.used) = renameByte id r := by");
+    puts("  obtain ⟨_,_,detail⟩ := safe yes args r exec");
+    puts("  obtain ⟨off,_,_⟩ := copied yes");
+    puts("  unfold Safe at detail");
+    puts("  dsimp only at detail");
+    puts("  obtain ⟨inside,_,small,position,init,byte,_,result⟩ := detail");
+    puts("  have fits := Nat.lt_of_lt_of_le (Nat.add_lt_add_left inside base) room");
+    puts("  rw [result]");
+    puts("  refine ⟨linked yes,?_,?_⟩");
+    puts("  · refine ⟨inside,fits,small,position,?_,byte,rfl,rfl⟩");
+    puts("    change (decide (id = id) && (loan e).initialized ⟨7,_⟩) = true");
+    puts("    rw [decide_eq_true (Eq.refl id)]");
+    puts("    exact init");
+    puts("  · have pos : e.offset+1+args e.table.used = (loan e).start+args e.table.used+1 := by");
+    puts("      change e.offset+1+args e.table.used = e.first-1+args e.table.used+1");
+    puts("      rw [off,Nat.add_right_comm e.offset 1]");
+    puts("      rfl");
+    puts("    unfold load");
+    puts("    rw [pos]");
+    puts("    rfl");
+    puts("");
+    puts("-- The three stores leave the header and trailer uninitialized.");
+    puts("def expected : Nat → Option Load");
+    puts("  | 0 => some (⟨7,3⟩,65)");
+    puts("  | 1 => some (⟨7,4⟩,0)");
+    puts("  | 2 => some (⟨7,5⟩,66)");
+    puts("  | _ => none");
+    puts("");
+    puts("def exactBytes (e : Evidence) : Prop :=");
+    puts("  e.table.stop = 3 ∧ pointer e = ⟨7,3⟩ ∧");
+    puts("  (loan e).initialized ⟨7,1⟩ = false ∧ (loan e).initialized ⟨7,2⟩ = false ∧");
+    puts("  (loan e).initialized ⟨7,6⟩ = false ∧ (loan e).memory ⟨7,3⟩ = 65 ∧");
+    puts("  (loan e).memory ⟨7,4⟩ = 0 ∧ (loan e).memory ⟨7,5⟩ = 66");
+    puts("");
+    puts("theorem sample {e} (seen : e ∈ observed) : exactBytes e := by");
+    puts("  cases seen with");
+    puts("  | head => exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩");
+    puts("  | tail _ h => cases h with");
+    puts("    | head => exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩");
+    puts("    | tail _ h => cases h with");
+    puts("      | head => exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩");
+    puts("      | tail _ h => cases h with");
+    puts("        | head => exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩");
+    puts("        | tail _ h => cases h");
+    puts("");
+    puts("theorem decoded {e} (seen : e ∈ observed) (args : Nat → Nat) :");
+    puts("    lookup e args = expected (args 1) := by");
+    puts("  obtain ⟨tested,rest⟩ := both (both (both (measured seen)).2).2");
+    puts("  have one := Nat.eq_of_beq_eq_true tested");
+    puts("  have used := Nat.eq_of_beq_eq_true (both rest).1");
+    puts("  obtain ⟨stop,base,_,_,_,first,second,third⟩ := sample seen");
+    puts("  unfold lookup");
+    puts("  rw [one,used.trans one,stop,base]");
+    puts("  match args 1 with");
+    puts("  | 0 => exact congrArg (fun b => some (Member.mk 7 3,b)) first");
+    puts("  | 1 => exact congrArg (fun b => some (Member.mk 7 4,b)) second");
+    puts("  | 2 => exact congrArg (fun b => some (Member.mk 7 5,b)) third");
+    puts("  | j+3 =>");
+    puts("    have skip : eval .ge false 3 (j+3) = true := decide_eq_true (Nat.le_add_left 3 j)");
+    puts("    rw [skip]; rfl");
+    puts("end OffsetTable");
+    puts("#print axioms OffsetTable.complete");
+    puts("#print axioms OffsetTable.admitted");
+    puts("#print axioms OffsetTable.measured");
+    puts("#print axioms OffsetTable.linked");
+    puts("#print axioms OffsetTable.copied");
+    puts("#print axioms OffsetTable.guarded");
+    puts("#print axioms OffsetTable.safe");
+    puts("#print axioms OffsetTable.reads");
+    puts("#print axioms OffsetTable.relocated");
+    puts("#print axioms OffsetTable.sample");
+    puts("#print axioms OffsetTable.decoded");
 }

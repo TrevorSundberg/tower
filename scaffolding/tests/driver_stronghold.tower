@@ -1036,10 +1036,18 @@ fn profile_byte_readers(compiler: u8*): void {
         && driver_text(&source, "    print(row[i & 1]);\n    if i >= 3 {\n        print(99);\n        return;\n    }\n")
         && driver_text(&source, "    print(row[i]);\n}\n")
         && driver_text(&source, "decode(0); decode(1); decode(2); decode(3); decode(~convert(usize, 0));\n")
+        // The view begins two bytes into the packet. Protect the third
+        // possible byte through the saved name, only up to its last use.
+        && driver_text(&source, "fn byte_at(i: usize): void {\n    var bytes: u8[6];\n")
+        && driver_text(&source, "    bytes[2] = 65; bytes[3] = 0; bytes[4] = 66;\n")
+        && driver_text(&source, "    var ptr = part(&bytes[0]); var saved = ptr;\n")
+        && driver_text(&source, "    bytes[5] = 77;\n    if i < 3 { print(saved[i]); }\n")
+        && driver_text(&source, "    bytes[4] = 90; print(*saved);\n}\n")
+        && driver_text(&source, "byte_at(0); byte_at(1); byte_at(2); byte_at(3); byte_at(~convert(usize, 0));\n")
         && host_text_terminate(&source), "Prepare guarded byte reader");
     driver_units_fixture("byte_reader.tower", source.data);
     inventory_program(compiler, "byte_reader", "byte_reader.tower",
-        "0\n65\n65\n0\n0\n0\n77\n2\n0\n88\n0\n93\n93\n99\n99\n0\n94\n98\n0\n0\n95\n96\n97\n0\n0\n0\n0\n65\n1\n66\n131\n1\n99\n42\n12\n12\n0\n0\n12\n90\n0\n99\n0\n99\n", null);
+        "0\n65\n65\n0\n0\n0\n77\n2\n0\n88\n0\n93\n93\n99\n99\n0\n94\n98\n0\n0\n95\n96\n97\n0\n0\n0\n0\n65\n1\n66\n131\n1\n99\n42\n12\n12\n0\n0\n12\n90\n0\n99\n0\n99\n65\n65\n0\n65\n66\n65\n65\n65\n", null);
 
     var count = "Stronghold cannot prove this byte count is 0 or 1";
     var reader = "Stronghold needs a private byte reader";
@@ -1101,6 +1109,15 @@ fn profile_byte_readers(compiler: u8*): void {
         "var alias = &i; *alias = 6; print(row[i]);", index_fits);
     profile_byte_edit(compiler, "lookup_guard", "i >= 3", "i >= 4", initialized);
     profile_byte_edit(compiler, "lookup_wide_mask", "row[i & 1]", "row[i & 7]", index_fits);
+
+    profile_byte_edit(compiler, "offset_gap", "bytes[3] = 0;", "", initialized);
+    profile_byte_edit(compiler, "offset_short", "i < 3 { print(saved[i]);", "i < 5 { print(saved[i]);", index_fits);
+    profile_byte_edit(compiler, "offset_stale", "print(saved[i]);", "var a = &i; *a = 5; print(saved[i]);", index_fits);
+    profile_byte_edit(compiler, "offset_overlap", "bytes[5] = 77;", "bytes[4] = 66;", "write to this byte");
+    profile_byte_edit(compiler, "offset_cast", "bytes[5] = 77;",
+        "var alias = bits(u8*, &bytes); alias[4] = 66;", "write to this byte");
+    profile_byte_edit(compiler, "offset_address", "print(saved[i]);", "var q = &saved[i]; print(*q);", "constant index");
+    profile_byte_edit(compiler, "offset_store", "print(saved[i]);", "saved[i] = 12;", "constant index");
 
     // A matching signature and a valid earlier call cannot license offset one.
     held_edit(&source, "fn display()", "fn other(p: u8*, n: usize): u8 { if n == 0 { return 0; } return p[1]; }\nfn display()");

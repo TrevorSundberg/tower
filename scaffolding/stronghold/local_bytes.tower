@@ -32,7 +32,7 @@ fn local_byte_layout(program: SemanticProgram*, t: FoundationType*): bool {
 }
 
 fn local_byte_error(): u8* {
-    return "Stronghold needs a local byte array. Use a constant index for an address, a store or a pointer read. For a direct read, a checked index also works.";
+    return "Stronghold needs a local byte array. Use a constant index for an address or a store. For a read, a checked index also works.";
 }
 
 fn local_byte_bounds(): u8* {
@@ -240,10 +240,23 @@ fn local_byte_index(state: RecordAccess*, loans: ReturnedAddresses*, frame: Foun
         || !owned_element_type(&index.type, width, SUSize, 0) { return local_byte_error(); }
     var parent: ReturnedAddress* = null;
     if n.indirect {
-        if !index.constant || n.index_limit != 0 { return local_byte_error(); }
+        if n.index_limit != 0 { return local_byte_error(); }
         parent = local_byte_loan(loans, base);
         var issue = local_byte_use(parent, frame, base, at);
         if issue != null { return issue; }
+        // A read can use any position in the checked range. A pointer
+        // still needs one definite position, as does a store through it.
+        if !index.constant {
+            if address { return local_byte_error(); }
+            var last: usize = 0;
+            if index_bound != 0 {
+                last = local_byte_shift(local_byte_length(parent.cell), parent.element, convert(u64, index_bound - 1));
+            }
+            if last == 0 {
+                return "Stronghold cannot prove this byte index fits. Check the index against the bytes remaining from this address and keep it unchanged until the read.";
+            }
+            return local_byte_range(state, loans, parent, parent.element, last, budget, at);
+        }
         name.cell = parent.cell;
         name.element = parent.element;
         name.view = parent.view;
