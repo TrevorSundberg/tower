@@ -23,30 +23,25 @@ fn backend_native_input(link: BackendLink*, name: u8*, bytes: u8*, length: usize
     return vector_push(&link.arguments, link.generated.data[link.generated.length - 1].name.data);
 }
 
-// Explicit target-runtime import metadata. These describe OS implementations;
-// no SDK linker search, compiler wrapper or replacement native runtime is used.
+// The names of a few functions of Windows. What a program uses besides them, and all that it uses
+// of macOS and Linux, the caller names as inputs, see driver_system_inputs.
 export fn backend_link_tower_native(link: BackendLink*, triple: u8*): bool {
     link.output.length = 0; if link.error.length != 0 { return false; }
     if backend_contains(triple, "linux") { return backend_link_tower_hosted_elf(link, triple); }
+    if !backend_contains(triple, "windows") { return backend_link_tower_macho(link, triple); }
     var borrowed = link.arguments; var arguments: vector(u8*) = default;
     foreach (var argument in &borrowed) { if !vector_push(&arguments, argument) { vector_dispose(&arguments); return false; } }
     link.arguments = arguments;
     defer { vector_dispose(&link.arguments); link.arguments = borrowed; }
     var ok = true;
-    if backend_contains(triple, "windows") {
-        var symbols: u8*[10] = {"GetProcessHeap", "HeapAlloc", "HeapReAlloc", "HeapFree", "GetStdHandle",
-            "ReadFile", "GetLastError", "WriteFile", "ExitProcess", "__chkstk"};
-        foreach (var symbol in &symbols) {
-            var archive: vector(u8) = default; defer vector_dispose(&archive);
-            ok = coff_import_archive(&archive, CoffMachineAmd64, symbol, backend_equal(symbol, "__chkstk") ? "kernelbase.dll" : "kernel32.dll")
-                && backend_native_input(link, symbol, archive.data, archive.length);
-            if !ok { break; }
-        }
-        if ok { return backend_link_tower_pe(link, triple); }
-    } else {
-        var imports = "--- !tapi-tbd\ntbd-version: 4\ntargets: [ x86_64-macos, arm64-macos ]\ninstall-name: '/usr/lib/libSystem.B.dylib'\ncurrent-version: 1\ncompatibility-version: 1\nexports:\n  - targets: [ x86_64-macos, arm64-macos ]\n    symbols: [ _malloc, _realloc, _free, _read, _write, _exit, _memcpy, _memmove, _memset, _bzero ]\n  - targets: [ x86_64-macos ]\n    symbols: [ ___bzero ]\n...\n";
-        ok = backend_native_input(link, "libSystem.tbd", imports, backend_length(imports));
-        if ok { return backend_link_tower_macho(link, triple); }
+    var symbols: u8*[10] = {"GetProcessHeap", "HeapAlloc", "HeapReAlloc", "HeapFree", "GetStdHandle",
+        "ReadFile", "GetLastError", "WriteFile", "ExitProcess", "__chkstk"};
+    foreach (var symbol in &symbols) {
+        var archive: vector(u8) = default; defer vector_dispose(&archive);
+        ok = coff_import_archive(&archive, CoffMachineAmd64, symbol, backend_equal(symbol, "__chkstk") ? "kernelbase.dll" : "kernel32.dll")
+            && backend_native_input(link, symbol, archive.data, archive.length);
+        if !ok { break; }
     }
+    if ok { return backend_link_tower_pe(link, triple); }
     link.output.length = 0; backend_text(&link.error, "Cannot allocate target runtime import metadata"); return false;
 }

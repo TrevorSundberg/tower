@@ -50,7 +50,8 @@ fn driver_object_link_start(link: DriverObjectLink*): bool {
         foreach (var word in &words) { driver_object_link_word(link, word); }
     }
     if link.macos {
-        // The names of the system are looked up when the program starts, as an SDK is no part of macOS.
+        // A name that neither an input nor the compiler's list of macOS' functions has is looked up when
+        // the program starts, in all libraries that are loaded then.
         var words: u8*[10] = {"tower-macho-link", "-platform_version", "macos", "11.0", "11.0", "-e", "_main", "-undefined", "dynamic_lookup", "-arch"};
         foreach (var word in &words) { driver_object_link_word(link, word); }
         driver_object_link_word(link, strstr(options.target, "x86_64") == options.target ? "x86_64" : "arm64");
@@ -108,8 +109,8 @@ fn driver_link_objects(options: DriverOptions*, root: u8*): i32 {
     if !driver_object_link_start(&link) || !driver_object_link_inputs(&link) { return 1; }
     // What is still missing comes from the system: C's library, and on Windows the system itself.
     var system: DriverArguments = default; driver_arguments_init(&system); defer driver_arguments_dispose(&system);
-    if !link.macos && !driver_system_inputs(&system, root, options.target, options.sysroot, "") { return 1; }
-    if !link.macos && system.values.length == 0 { driver_linux_missing("libc.so.6", null); return 1; }
+    if !driver_system_inputs(&system, root, options.target, options.sysroot, link.macos ? "tower-macho-link" : "") { return 1; }
+    if system.values.length == 0 { driver_linux_missing("libc.so.6", null); return 1; }
     if !link.macos && !link.windows { driver_object_link_word(&link, "--as-needed"); }
     foreach (var input in &system.values) { if !driver_object_link_input(&link, link.windows ? "/defaultlib:" : "", input) { return 1; } }
     link.backend.arguments = link.arguments.values;

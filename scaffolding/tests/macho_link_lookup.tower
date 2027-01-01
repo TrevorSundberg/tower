@@ -1,0 +1,4 @@
+import tower;
+// No list of libraries has this function, so the program finds it when it starts, or never does.
+extern fn tower_in_no_library(): i32;
+export fn macho_ask(): i32 { return tower_in_no_library(); }

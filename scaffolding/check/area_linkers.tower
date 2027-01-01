@@ -201,18 +201,20 @@ fn mac_image(check: Check*): void {
         run: "{check} do same {build}/linkers/images/{macho}/tower-{mode} {build}/linkers/images/cli-executables/cli-{processor}-{mode}", ..default});
 }
 
-// The compiler links objects for macOS without an SDK or a list of names. A name that no object
-// has is looked up when the program starts, as LLD writes it with -undefined dynamic_lookup.
+// The compiler links objects for macOS without an SDK: it has the list of what libSystem offers. A
+// name that is neither there nor in an object is looked up when the program starts, as LLD writes
+// it with -undefined dynamic_lookup.
 fn mac_lookups(check: Check*): void {
     set(check, "triple", "{apple-cpu}-apple-macos11");
     set(check, "macho", "macho-{processor}-optimized");
+    linker_input(check, "{macho}-lookup", "macho_link_lookup", true);
     step(check, {name: "linkers/macOS {processor}, names looked up", makes: "linkers/lookup-{processor}",
-        run: "{tower} --link-executable {build}/linkers/{macho}-program.o --link {build}/linkers/{macho}-library.o --link {build}/targets/{triple}-runtime.o --target {triple} -o {build}/linkers/lookup-{processor}", ..default});
+        run: "{tower} --link-executable {build}/linkers/{macho}-program.o --link {build}/linkers/{macho}-library.o --link {build}/linkers/{macho}-lookup.o --link {build}/targets/{triple}-runtime.o --target {triple} -o {build}/linkers/lookup-{processor}", ..default});
     step(check, {name: "linkers/macOS {processor}, names looked up, by LLD", makes: "linkers/lookup-{processor}-lld",
-        run: "{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -undefined dynamic_lookup -e _main {build}/linkers/{macho}-program.o {build}/linkers/{macho}-library.o {build}/targets/{triple}-runtime.o {scaffolding}/targets/libSystem.tbd -o {build}/linkers/lookup-{processor}-lld", ..default});
+        run: "{llvm}/bin/lld-link{exe} -flavor darwin -arch {apple-cpu} -platform_version macos 11.0 11.0 -undefined dynamic_lookup -e _main {build}/linkers/{macho}-program.o {build}/linkers/{macho}-library.o {build}/linkers/{macho}-lookup.o {build}/targets/{triple}-runtime.o {scaffolding}/targets/libSystem.tbd -o {build}/linkers/lookup-{processor}-lld", ..default});
     step(check, {name: "linkers/macOS {processor}, names looked up, means what LLD's means",
         run: "{build}/check/macho-facts{exe} {llvm}/bin/llvm-nm{exe} {llvm}/bin/llvm-objdump{exe} {llvm}/bin/llvm-readobj{exe} {build}/linkers/lookup-{processor} {build}/linkers/lookup-{processor}-lld",
-        shows: "(undefined) external __Unwind_Backtrace (dynamically looked up)\nBoth programs mean the same", ..default});
+        shows: "(undefined) external __Unwind_Backtrace (from libSystem)\n(undefined) external _tower_in_no_library (dynamically looked up)\nBoth programs mean the same", ..default});
     // What starts compiled test blocks on a Mac. Only a Mac can run it.
     target_unit(check, "compiler/units/runtime_macos_tests", "linkers/{triple}-tests", true);
 }
