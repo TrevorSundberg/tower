@@ -1,0 +1,14 @@
+import tower;
+
+// Three variables that bootstrap/linux-x64/tower refuses in a library, although newer compilers take them,
+// and two that it takes. check/area_parity.tower shows that tools/first_compiler_limits.tower finds the three.
+var names: u8**;
+var changed: u32 = 0;
+var message: u8* = "text";
+var constant: u32 = 7;
+var bytes: usize = sizeof(u32) * 4;
+
+export fn first_compiler_refused(at: usize): usize {
+    changed++;
+    return at == 0 ? convert(usize, changed) : convert(usize, message[0]) + convert(usize, constant) + bytes + (names == null ? 0 : 1);
+}

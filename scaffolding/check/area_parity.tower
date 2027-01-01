@@ -1,4 +1,5 @@
 import tower;
+import build;
 import steps;
 
 // Every test of the old check needs a step in this one. parity.tower explains the lists.
@@ -8,4 +9,24 @@ import steps;
 fn area_parity(check: Check*): void {
     step(check, {name: "parity/lists of old tests", run: "{table} do parity {scaffolding}/check/parity --unfinished",
         reads: "{scaffolding}/check/parity", shows: "tests of the old check have a step", ..default});
+    first_compiler_limits(check);
+}
+
+// What the checked-in compiler for Linux refuses stops the old check and a new clone there. These
+// libraries are the ones nearest to its limits and those with most of the tests. This goes with that compiler.
+fn first_compiler_limits(check: Check*): void {
+    tool(check, "parity/limits", "tools/first_compiler_limits.tower");
+    linux_library(check, "tests/first_compiler_refused", {name: "parity/limits finds what the first compiler for Linux refuses",
+        fails: true, shows: "and this one has 3: names, changed, message.", ..default});
+    var libraries: u8*[5] = {"compiler/units/semantics", "compiler/units/driver_linux_x64", "tests/execution_main",
+        "tests/driver_test_entry", "tests/lr_work_main"};
+    foreach (var name in &libraries) {
+        linux_library(check, name, {name: "parity/the first compiler for Linux takes {library}", shows: "takes this library", memory: 900, ..default});
+    }
+}
+fn linux_library(check: Check*, library: u8*, row: Step): void {
+    set(check, "library", library);
+    row.run = "{build}/parity/limits{exe} {tower} {scaffolding}/{library}.tower --jobs 1 --target x86_64-pc-linux-gnu --bedrock {scaffolding}/bedrock.tower --foundation {scaffolding}/foundation.tower --depfile {build}/parity/{library}.d";
+    row.depfile = "{build}/parity/{library}.d";
+    step(check, row);
 }
