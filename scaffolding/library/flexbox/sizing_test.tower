@@ -4538,3 +4538,75 @@ test() {
     assert(nodes[1].layout.overflow);
     assert(!nodes[0].layout.overflow, "zero width cap leaked overflow into row");
 }
+
+// A no-inset overlay anchors against the parent's end. The child
+// resolves its published margins using its own writing direction.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    flex_edit(&tree, flex_add(&tree, 0)).items = FlexAlign.End;
+    var id = flex_add(&tree, 1);
+    var child = flex_edit(&tree, id);
+    child.position = FlexPosition.Absolute;
+    child.width = flex_points(20);
+    child.height = flex_points(20);
+    flex_set_edge(&tree, id, FlexEdgeProperty.Margin, FlexEdge.Right, flex_points(0.5001));
+    flex_layout(&tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 80);
+    flex_set_edge(&tree, id, FlexEdgeProperty.Margin, FlexEdge.Left, flex_points(128));
+    flex_layout(&tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 80);
+    flex_set_edge(&tree, id, FlexEdgeProperty.Margin, FlexEdge.Start, flex_points(8));
+    flex_set_edge(&tree, id, FlexEdgeProperty.Margin, FlexEdge.End, flex_points(2));
+    flex_layout(&tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 78 && nodes[1].layout.margin.right == 2);
+    flex_set_direction(&tree, id, FlexDirection.Rtl);
+    flex_layout(&tree, 1, 100, 100, FlexDirection.Ltr);
+    assert(nodes[1].layout.position.left == 78 && nodes[1].layout.margin.right == 8);
+}
+
+// Ratio transfer uses the outer offer. Only the final child fit
+// resolves the start override against the child's own direction.
+test() {
+    for (var mode = 0; mode < 3; mode++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        flex_edit(&tree, flex_add(&tree, 0)).items = FlexAlign.End;
+        var id = flex_add(&tree, 1);
+        var box = flex_edit(&tree, id);
+        box.position = FlexPosition.Absolute;
+        if mode != 2 { box.width = flex_points(20); }
+        if mode != 1 { box.height = flex_points(10); }
+        if mode != 0 { box.ratio = 2; }
+        flex_set(&box.margin, FlexEdge.Left, flex_points(3));
+        flex_set(&box.margin, FlexEdge.Right, flex_points(9));
+        flex_set(&box.margin, FlexEdge.Start, flex_points(8));
+        flex_layout(&tree, 1, 100, 70, FlexDirection.Ltr);
+        assert(nodes[1].layout.size.width == 20 && nodes[1].layout.size.height == 10);
+        flex_set_direction(&tree, id, FlexDirection.Rtl);
+        flex_layout(&tree, 1, 100, 70, FlexDirection.Ltr);
+        assert(nodes[1].layout.size.width == 26 && nodes[1].layout.size.height == 10);
+        assert(nodes[1].layout.position.left == 65);
+    }
+}
+
+// The basis and final fit each resolve the outer margin box. Here
+// the RTL child removes 11 points from a 17-point margin allowance.
+test() {
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    tree.scale = 0;
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    var box = flex_edit(&tree, flex_add(&tree, 1));
+    box.direction = FlexDirection.Rtl;
+    box.height = flex_points(20.4999);
+    box.ratio = 1;
+    flex_set(&box.margin, FlexEdge.Left, flex_points(3));
+    flex_set(&box.margin, FlexEdge.Right, flex_points(9));
+    flex_set(&box.margin, FlexEdge.Start, flex_points(8));
+    flex_layout(&tree, 1, 128, 128, FlexDirection.Ltr);
+    assert(bits(u32, nodes[1].layout.raw.width) == 0x4201ffe6);
+    assert(bits(u32, nodes[1].layout.raw.height) == 0x41d3ffcc);
+}

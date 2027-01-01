@@ -2229,3 +2229,81 @@ test() {
     flex_layout(&tree, 1, 100, FlexUndefined, FlexDirection.Ltr);
     assert(nodes[0].layout.overflow && !nodes[1].layout.overflow, "overflow before grid grows back");
 }
+
+// A grid item uses the rounded outer offer when transferring a ratio.
+// Compare a declared track with a missing area on implicit tracks.
+test() {
+    for (var variant = 0; variant < 2; variant++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.scale = 0;
+        var track: FlexTrack = { min: { value: 48, unit: FlexTrackUnit.Points }, ..default };
+        var grid: FlexGrid = default;
+        grid.columns.tracks = { data: &track, count: 1 };
+        grid.columns.automatic = grid.columns.tracks;
+        grid.rows = grid.columns;
+        grid.justify_items = FlexAlign.Start;
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.items = FlexAlign.Start;
+        root.axis = FlexAxis.Row;
+        var cell: FlexGrid = { area: "missing", ..default };
+        var box = flex_edit(&tree, flex_add(&tree, 1));
+        if variant != 0 { box.grid = &cell; }
+        box.direction = FlexDirection.Rtl;
+        box.width = flex_points(20.4999);
+        box.ratio = 1;
+        flex_set(&box.margin, FlexEdge.Left, flex_points(128));
+        flex_layout(&tree, 1, 128, 128, FlexDirection.Ltr);
+        assert(bits(u32, nodes[1].layout.raw.height) == 0x41a3ffd0);
+        var boundary: f32 = 0.0001;
+        flex_set_aspect_ratio(&tree, 2, bits(f32, bits(u32, boundary) - 1));
+        flex_layout(&tree, 1, 128, 128, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.height == 0);
+        flex_set_aspect_ratio(&tree, 2, boundary);
+        flex_layout(&tree, 1, 128, 128, FlexDirection.Ltr);
+        assert(bits(u32, nodes[1].layout.raw.height) == 0x484831c6);
+        flex_set_aspect_ratio(&tree, 2, 0.00005);
+        flex_layout(&tree, 1, 128, 128, FlexDirection.Ltr);
+        assert(nodes[1].layout.raw.height == 0);
+    }
+}
+
+// Start can replace Right on an RTL item while both count toward
+// the auto column. Swapping Left and Right can consume the offer.
+test() {
+    for (var side = 0; side < 3; side++) {
+        var nodes: FlexNode[2];
+        var tree = flex_tree(&nodes[0], 2);
+        tree.scale = 0;
+        var grid: FlexGrid = { justify_items: FlexAlign.Start, ..default };
+        var root = flex_edit(&tree, flex_add(&tree, 0));
+        root.display_grid = true;
+        root.grid = &grid;
+        root.items = FlexAlign.Start;
+        var item = flex_edit(&tree, flex_add(&tree, 1));
+        item.direction = FlexDirection.Rtl;
+        flex_set(&item.margin, side == 0 ? FlexEdge.Right : FlexEdge.Left, flex_points(7));
+        flex_set(&item.margin, FlexEdge.Start, flex_points(2));
+        if side == 2 {
+            item.width = flex_points(1);
+            item.ratio = 0.5;
+            flex_layout(&tree, 1, 40, FlexUndefined, FlexDirection.Ltr);
+            assert(nodes[1].layout.raw.width == 0 && nodes[1].layout.raw.height == 2);
+            assert(nodes[0].layout.raw.height == 2);
+            continue;
+        }
+        item.height = flex_points(10);
+        flex_layout(&tree, 1, FlexUndefined, 40, FlexDirection.Ltr);
+        assert(nodes[0].layout.raw.width == (side == 0 ? 9 : 2));
+        flex_set_aspect_ratio(&tree, 2, 1.5);
+        flex_layout(&tree, 1, FlexUndefined, 40, FlexDirection.Ltr);
+        assert(nodes[0].layout.raw.width == (side == 0 ? 31 : 10));
+        assert(nodes[1].layout.raw.width == (side == 0 ? 22 : 8));
+        flex_set_direction(&tree, 2, FlexDirection.Ltr);
+        flex_layout(&tree, 1, FlexUndefined, 40, FlexDirection.Ltr);
+        assert(nodes[0].layout.raw.width == (side == 0 ? 24 : 17));
+        assert(nodes[1].layout.raw.width == 15);
+    }
+}

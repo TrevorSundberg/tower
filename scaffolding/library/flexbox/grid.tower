@@ -725,7 +725,9 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
         if band.floor == FlexFloor.Fixed { return; }
         var row = strip.horizontal;
         var frame = flex_frame(child, row);
-        var margins = flex_span(child.layout.margin, row);
+        // The track budgets logical margins. The item can resolve a
+        // different pair when its own direction maps Start onto Right.
+        var margins = flex_margin_span(child, row, FlexUndefined);
         var scroll = child.style.overflow == FlexOverflow.Hidden || child.style.overflow == FlexOverflow.Scroll;
         var floor = frame + margins;
         // A point-sized item contributes its measured outer size, even
@@ -811,7 +813,7 @@ fn flex_track_contribution(strip: FlexStrip*, child: FlexNode*, lane: FlexRange,
         var growth_only = automatic ? scroll || minimum >= 0 : percent;
         var frame = flex_frame(child, axis);
         var base = flex_max(frame, minimum >= 0 ? minimum + (child.style.content_box ? frame : 0) : 0)
-            + flex_span(child.layout.margin, axis);
+            + flex_margin_span(child, axis, FlexUndefined);
         if flexible {
             // The fraction uses the entire demand after the other tracks
             // settle. An explicit minimum still contributes to its floor.
@@ -1332,6 +1334,19 @@ fn flex_grid_specified(node: FlexNode*, horizontal: bool, span: f32): f32 {
     return flex_bound(node, horizontal, flex_resolved_length(node, horizontal, span, length), span);
 }
 
+// Grid sizing treats a ratio close to zero as auto. This threshold
+// belongs to grid constraints only, not the stored style.
+fn flex_has_grid_ratio(node: FlexNode*): bool {
+    return node.style.ratio > 0 && !flex_near(node.style.ratio, 0);
+}
+
+// A declared size becomes an outer offer before ratio transfer. Keep
+// both rounding steps even when the same margins are added and removed.
+fn flex_grid_ratio_source(node: FlexNode*, axis: bool, span: f32, stated: f32): f32 {
+    var margin = flex_margin_span(node, axis, span);
+    return flex_or(stated + margin, span) - margin;
+}
+
 // A known grid area in one dimension can give an intrinsic contribution
 // in the other. Use the span after gap distribution, before stretching.
 fn flex_grid_ratios(tree: FlexTree*, grid: FlexGrid*, head: usize, source: FlexStrip*,
@@ -1341,7 +1356,7 @@ fn flex_grid_ratios(tree: FlexTree*, grid: FlexGrid*, head: usize, source: FlexS
         var id = flex_grid_enter(tree, key);
         defer { flex_grid_leave(tree, key, id); }
         var child = flex_node(tree, id);
-        if !(child.style.ratio > 0) { continue; }
+        if !flex_has_grid_ratio(child) { continue; }
         var prior = child.layout;
         if child.item.grid_provisional { flex_prepare(child, FlexUndefined, child.owner_direction); }
         defer { if child.item.grid_provisional { child.layout = prior; } }
@@ -1352,10 +1367,17 @@ fn flex_grid_ratios(tree: FlexTree*, grid: FlexGrid*, head: usize, source: FlexS
             if flex_auto_margin(child, axis, true) || flex_auto_margin(child, axis, false) { continue; }
             if axis && flex_grid_justify(child, grid) != FlexAlign.Stretch { continue; }
         }
-        var length = flex_bound(child, axis, flex_or(stated, span - flex_margin_span(child, axis, span)), span);
+        var length = flex_bound(child, axis, flex_grid_ratio_source(child, axis, span, stated), span);
         if !(length > 0) || flex_specified(child, !axis, FlexUndefined) >= 0 { continue; }
         var projected = axis ? length / child.style.ratio : length * child.style.ratio;
-        projected = flex_bound(child, !axis, projected, available) + flex_span(child.layout.margin, !axis);
+        projected = flex_bound(child, !axis, projected, available);
+        if !axis {
+            // The width offer includes the logical margins. Resolve the
+            // physical content width before adding the track allowance.
+            var inner = flex_grid_inner_width(child, FlexUndefined, projected);
+            projected = flex_bound(child, true, inner, FlexUndefined);
+        }
+        projected += flex_margin_span(child, !axis, FlexUndefined);
         var contribution = axis ? &child.item.cross : &child.item.main;
         if projected > *contribution || (!axis && source.definite && child.measure != null && projected < *contribution) {
             *contribution = projected;
@@ -1390,7 +1412,7 @@ fn flex_grid_request(node: FlexNode*, horizontal: bool, span: f32, align: FlexAl
     }
     // The cache records a leaf's offer before its minimum bounds the
     // result. A ratio needs the bounded size to project the other axis.
-    if !(node.style.ratio > 0) && (node.measure != null ||
+    if !flex_has_grid_ratio(node) && (node.measure != null ||
         (node.first == 0 && !node.style.display_grid && !node.style.display_lanes)) { return offer; }
     return flex_bound(node, horizontal, offer, span);
 }

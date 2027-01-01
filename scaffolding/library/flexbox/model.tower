@@ -258,7 +258,7 @@ struct FlexEvent {
 struct FlexListener { call: function(void, usize, FlexEvent); context: usize; }
 struct FlexEvents {
     listeners: FlexListener*; capacity: usize; count: usize; epoch: usize;
-    current: FlexStatistics;
+    current: FlexStatistics; active: bool;
 }
 
 fn flex_send(events: FlexEvents*, payload: FlexEvent): void {
@@ -306,7 +306,9 @@ struct FlexTree {
     inspection: FlexInspection*;
     // Roots in the same arena share a layout sequence. Separate arenas
     // can borrow a common counter for serial layout on the same owner.
-    generation: u32; generations: u32*;
+    // A suspended pass keeps its generation. The most recently issued
+    // number is shared across nested layouts and zero outside layout.
+    generation: u32; issued_generation: u32; generations: u32*;
     editing_display: usize;
     measuring: FlexNode*;
     links: FlexLink*; link_capacity: usize; link_count: usize; spare: FlexLink*;

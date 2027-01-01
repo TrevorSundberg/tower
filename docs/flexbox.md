@@ -40,6 +40,14 @@ Keep the counter live through the final call. Give concurrent workers
 separate counters. Leaving the pointer null keeps the sequence local
 to the tree, so calls on unrelated trees cannot change its cache hits.
 
+An ordinary measurement or clone callback can synchronously lay out
+a disjoint root in the same arena. The inner call has its own generation,
+measurement context and event totals. The outer call resumes with
+its original state. The next layout advances past both calls. Keep
+the roots and their descendants separate, including borrowed children.
+Leave the active subtree untouched. This does not extend to the
+rollback API or concurrent use of one arena.
+
 One consequence matters for long-lived interfaces. When two
 visits are exactly 4,294,967,295 layout calls apart, a dirty node
 can see its previous generation and reuse an old measurement.
@@ -497,9 +505,11 @@ can return to sibling links. Repeated IDs keep their slots.
 After a successful repeated assignment the tree checks linked lists
 for per-slot layout work until the arena is reset. Flex and grid passes
 can allocate temporary order storage for these lists. The storage is
-released on return. Keep the tree stationary. Do not enter layout on
-the same tree concurrently or recursively, or change a list during
-layout. A clone policy can prepare its detached replacement.
+released on return. Keep the tree stationary and the active child
+lists unchanged. Avoid concurrent layout on one tree. The exception
+for synchronous calls from measurement and clone callbacks requires
+disjoint roots as described above. A clone policy can prepare its
+detached replacement.
 
 `flex_release(tree, id, recursive)` detaches a node and
 retires its ID. Recursive release follows owned children only. Removing
@@ -2376,6 +2386,12 @@ in the owner suite. `open` has no credited equivalent.
   Also match 24 histories with two failures, sibling edits and
   replacement callbacks. Check 4,992 node states, 348 baseline
   and 102 measurement calls including intermediate observations.
+- [x] Retry a copied grid with measured labels inside nested panels.
+  Change a private callback after the first rejection and reject
+  another offer. Compare changes of width and direction in 32
+  histories. Check the [ordinary callback](../scaffolding/tests/flexbox/events_test.tower)
+  too. After direction reverses, the first label's end padding must
+  move before the second label reads it.
 - [ ] Extend shared retries to deeper mixed grids and arbitrary clone
   policies, including changes to callback state across multiple failures.
   Validate exception handling on additional hosts.
@@ -3067,8 +3083,37 @@ in the owner suite. `open` has no credited equivalent.
   before that write retains 17 points while the original and the
   later copy reach 31. Each x64 mode checks 256 histories, 2,048
   layouts, 40,576 node observations and 896 silent equal writes.
+- [x] Check [nested root measurements](../scaffolding/tests/flexbox/nested_layout.tower)
+  during ordinary and minimum queries. Each x64 mode checks 128 histories
+  and 1,344 inner calls including 768 cache hits. In 64 histories with
+  listeners, compare visit order and totals separately for each pass.
+  A separate clone callback driver checks 288 disjoint-root histories.
+- [x] Check [absolute margins](../scaffolding/tests/flexbox/absolute_margins.tower)
+  when a child overrides its parent's direction. Keep the outer width
+  through ratio transfer, then resolve the child's physical margins.
+  Each mode compares 4,608 histories, 82,944 nodes and 11,520 callback
+  offers across flex and grid parents, inset choices and resizes.
+- [x] Verify [transparent clones](../scaffolding/tests/flexbox/children_test.tower)
+  when a copied row adds a child or an absolute panel becomes transparent.
+  A reversed basis visit moves both fixed and measured leaves. Only the
+  measured leaf updates its published direction.
+- [x] Check a ratio item with an automatic cross margin on a baseline
+  line. The margin absorbs the spare height before baseline placement.
+- [x] Size an [automatic column](../scaffolding/tests/flexbox/grid_test.tower)
+  with a right margin of seven and a logical start margin of two.
+  The track adds nine even when the RTL child resolves both edges
+  on the same side. Move the seven-point margin from right to left.
+  Check the ratio projection and a specified width smaller than
+  the physical margins.
+- [x] Compare [grid ratio transfer](../scaffolding/tests/flexbox/grid_test.tower)
+  on explicit and implicit tracks. Test the floating-point values just
+  below, at and above 0.0001 against C++. A ratio just below this
+  threshold leaves an otherwise empty grid item's height at zero.
+  A flex row still projects a definite height into the basis before
+  resolving its [directional margins](../scaffolding/library/flexbox/sizing_test.tower)
+  at the final size.
 - [ ] Extend baseline readers to more deeply nested lines. Check
-  child-list changes and nested layouts during cloning. Proving
+  child-list changes and callbacks with overlapping ownership. Proving
   the absence of external readers and discovering
   unreachable groups automatically remain outside the group operation.
 - [ ] Extend generated work to arbitrary edits, invalid inputs and
@@ -3244,23 +3289,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 310 library tests, the 275 checks in the
+Run the 314 library tests, the 279 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 60 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 62 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
-91 lifecycle tests, 38 distribution tests, 92 event tests, 49 style tests
+93 lifecycle tests, 38 distribution tests, 94 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CI runs these 659 declarations with one and
+compiler's semantic memory budget. CTest runs these 669 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 119 layout checks
-  and 251 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
-- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 149 style, configuration and event checks
-  and 140 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 121 layout checks
+  and 255 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 151 style, configuration and event checks
+  and 142 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -3906,7 +3951,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -3925,6 +3970,20 @@ for mode in 0 1; do
   flags=()
   lib="$out/release/libyogacore.a"
   if [ "$mode" = 1 ]; then flags=(-mfma); lib="$out/fma/libyogacore.a"; fi
+  for name in nested_layout absolute_margins; do
+    wrap=()
+    check='^TOTAL mixed histories=4608 failures=1$'
+    if [ "$name" = nested_layout ]; then
+      wrap=(-Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE)
+      check='^TOTAL nested .*failed=1 events stats=1 order=0$'
+    fi
+    clang++-19 -fuse-ld=lld "${flags[@]}" "${wrap[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
+    FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" || exit 1
+    rc=0
+    log="$out/$name-negative-$mode.log"
+    FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --wrong > "$log" || rc=$?
+    test "$rc" = 1 && grep -q "$check" "$log" || exit 1
+  done
   clang++-19 -fuse-ld=lld "${flags[@]}" "$out"/{shared_writes,precision-host}.o "$lib" -o "$out/shared_writes-$mode" || exit 1
   FLEXBOX_FUSED_SIZES=$mode "$out/shared_writes-$mode" || exit 1
   for control in wrong late; do

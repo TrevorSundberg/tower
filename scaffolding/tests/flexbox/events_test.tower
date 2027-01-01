@@ -2876,3 +2876,90 @@ test() {
         if pass % 2 == 1 { assert(stats.cached_measures == 1 && stats.cached_layouts == 1); }
     }
 }
+
+// The minimum width of the label comes from a normal measurement of
+// another root in this arena. Both roots use the same event stream.
+fn event_nested_label(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var tree = bits(FlexTree*, context);
+    if tree.measuring == flex_node(tree, 4) {
+        return { width: tree.measuring_minimum ? 9 : 27, height: 15 };
+    }
+    assert(tree.measuring == flex_node(tree, 2) && tree.measuring_minimum);
+    flex_layout(tree, 4, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+    assert(tree.measuring == flex_node(tree, 2) && tree.measuring_minimum);
+    return flex_node(tree, 4).layout.size;
+}
+
+test() {
+    var run: EventRun = default;
+    var tree = event_tree(&run);
+    tree.errata = FlexDefaultErrata - FlexLegacyMinimum;
+    tree.generation = 0xfffffffe;
+    flex_edit(tree, flex_add(tree, 0)).axis = FlexAxis.Row;
+    var label = flex_edit(tree, flex_add(tree, 1));
+    label.basis = flex_points(90);
+    label.shrink = 1;
+    flex_edit(tree, flex_add(tree, 1)).width = flex_points(10);
+    flex_set_measure(tree, flex_add(tree, 0), bits(usize, tree), event_nested_label);
+    flex_set_measure(tree, 2, bits(usize, tree), event_nested_label);
+    for (var pass = 0; pass < 2; pass++) {
+        if pass != 0 { assert(flex_mark_dirty(tree, 2)); }
+        run.log.count = 0;
+        var stats = event_layout(&run, 20, 50);
+        assert(run.nodes[1].layout.size.width == 27 && run.nodes[2].layout.position.left == 27);
+        assert(run.nodes[0].layout.overflow && stats.callbacks == 0);
+        assert(stats.layouts == (pass == 0 ? 2 : 1) && stats.cached_layouts == (pass == 0 ? 1 : 2));
+        var seen = false;
+        for (var i: usize = 0; i < run.log.count; i++) {
+            var event = &run.log.entries[i];
+            if event.kind == FlexEventKind.End && event.id == 4 {
+                assert(!seen && event.summary.callbacks == (pass == 0 ? 1 : 0));
+                assert(event.summary.cached_layouts == (pass == 0 ? 0 : 1));
+                seen = true;
+            }
+        }
+        assert(seen && run.events.current.callbacks == 0 && tree.measuring == null);
+        assert(run.nodes[0].last_generation == (pass == 0 ? 0xffffffff : 2));
+        assert(tree.generation == (pass == 0 ? 1 : 3));
+    }
+}
+
+// A basis preview can remeasure the first label before the second
+// callback runs. Its percentage padding must use the new direction.
+struct WarmPeer { label: FlexNode*; calls: usize; direction: FlexDirection; left: f32; right: f32; }
+
+fn observe_warm_peer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    if context == 0 { return { width: 19, height: 23 }; }
+    var p = bits(WarmPeer*, context);
+    if p.calls++ == 0 {
+        p.direction = p.label.layout.direction;
+        p.left = p.label.layout.padding.left;
+        p.right = p.label.layout.padding.right;
+    }
+    return { width: 29, height: 7 };
+}
+
+test() {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], 5);
+    tree.scale = 0;
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    var p: WarmPeer = default;
+    for (var i = 0; i < 2; i++) {
+        var panel = flex_add(&tree, 1);
+        flex_set(&flex_edit(&tree, panel).padding, FlexEdge.Start, flex_percent(15));
+        var id = flex_add(&tree, panel);
+        flex_set(&flex_edit(&tree, id).padding, FlexEdge.End, flex_percent(10));
+        if i == 0 { p.label = flex_node(&tree, id); }
+        flex_set_measure(&tree, id, i == 0 ? 0 : bits(usize, &p), observe_warm_peer);
+    }
+    flex_layout(&tree, 1, 80, 40, FlexDirection.Ltr);
+    p.calls = 0;
+    flex_layout(&tree, 1, 80, 40, FlexDirection.Rtl);
+    assert(p.calls != 0 && p.direction == FlexDirection.Rtl && p.left > 0 && p.right == 0);
+    p.calls = 0;
+    flex_layout(&tree, 1, 80, 40, FlexDirection.Ltr);
+    assert(p.calls != 0 && p.direction == FlexDirection.Ltr && p.left == 0 && p.right > 0);
+}

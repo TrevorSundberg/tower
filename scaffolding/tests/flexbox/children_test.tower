@@ -347,6 +347,53 @@ fn branch_result(b: Branch*, root: usize, top: f32, w: f32, h: f32): void {
     assert(box.size.width == w && box.size.height == h);
 }
 
+// Only the detached copy changes. The owner keeps its earlier basis.
+fn branch_append_label(context: usize, old: usize, owner: usize, index: usize): usize {
+    var b = bits(Branch*, context);
+    var copy = branch_callback(context, old, owner, index);
+    if flex_node(&b.tree, old).style.contents { branch_box(b, copy, 31, 11); }
+    return copy;
+}
+
+test() {
+    for (var mode = 0; mode < 2; mode++) {
+        var b: Branch = { supply: true, ..default };
+        branch_start(&b);
+        var tree = &b.tree;
+        var append = mode == 0;
+        if append { b.config.clone = branch_append_label; }
+        var root = branch_add(&b, 0);
+        flex_edit(tree, root).axis = FlexAxis.Row;
+        flex_edit(tree, root).items = FlexAlign.Start;
+        var row = branch_add(&b, root);
+        flex_edit(tree, row).axis = FlexAxis.Row;
+        var wrapper = branch_add(&b, row);
+        flex_edit(tree, wrapper).contents = true;
+        branch_box(&b, wrapper, 17, 7);
+        branch_box(&b, root, 21, 9);
+        branch_layout_at(&b, root, 104, 48);
+        for (var i: usize = 0; i < tree.count; i++) { b.nodes[i].new_layout = false; }
+        var copy = flex_clone(tree, root);
+        branch_layout_at(&b, copy, 90, 48);
+        var panel = flex_child_at(tree, copy, 0);
+        var group = flex_child_at(tree, panel, 0);
+        var tail = flex_child_at(tree, copy, 1);
+        assert(b.calls == 4 && flex_child_count(tree, group) == (append ? 2 : 1));
+        assert(flex_node(tree, group).new_layout == append);
+        assert(flex_node(tree, flex_child_at(tree, group, 0)).new_layout == append);
+        branch_result(&b, panel, 0, append ? 48 : 17, append ? 11 : 7);
+        assert(flex_node(tree, tail).layout.position.left == (append ? 48 : 17));
+        // At the original offer the old basis fits again. The row's
+        // actual height still includes the extra label at that width.
+        branch_layout_at(&b, copy, 104, 48);
+        branch_result(&b, panel, 0, 17, append ? 11 : 7);
+        assert(flex_node(tree, tail).layout.position.left == 17);
+        assert(flex_node(tree, copy).layout.overflow == append && flex_node(tree, panel).layout.overflow == append);
+        assert(flex_child_count(tree, wrapper) == 1 && b.calls == 4);
+        branch_result(&b, row, 0, 17, 7);
+    }
+}
+
 fn branch_pair(b: Branch*, root: usize, w: f32, h: f32, first: f32): void {
     assert(flex_child_count(&b.tree, root) == 2);
     branch_result(b, root, 0, w, h);
@@ -1675,6 +1722,51 @@ fn transparent_panel(context: usize, source: usize, parent: usize, index: usize)
     var copy = flex_clone(tree, source);
     flex_set_display(tree, copy, FlexDisplay.Contents);
     return copy;
+}
+
+// A measured leaf gets a new direction on a basis visit. A fixed leaf
+// moves too, but keeps the direction of its last actual layout.
+test() {
+    for (var variant = 0; variant < 2; variant++) {
+        var nodes: FlexNode[6];
+        var links: FlexLink[3];
+        var tree = flex_tree(&nodes[0], 6);
+        flex_share_storage(&tree, &links[0], 3);
+        var cfg = flex_config();
+        cfg.context = bits(usize, &tree);
+        cfg.clone = transparent_panel;
+        var root = flex_add_configured(&tree, 0, &cfg);
+        flex_edit(&tree, root).items = FlexAlign.Start;
+        var panel = flex_add(&tree, root);
+        var style = flex_edit(&tree, panel);
+        style.position = FlexPosition.Absolute;
+        style.items = FlexAlign.Start;
+        style.width = flex_points(26);
+        style.height = flex_points(38);
+        var leaf = flex_add(&tree, panel);
+        var offer: BranchOffer = default;
+        if variant == 0 {
+            flex_set_measure(&tree, leaf, bits(usize, &offer), branch_measure);
+        } else {
+            flex_edit(&tree, leaf).width = flex_points(21);
+            flex_edit(&tree, leaf).height = flex_points(18);
+        }
+        flex_layout(&tree, root, 150, 72, FlexDirection.Ltr);
+        var copy = flex_clone(&tree, root);
+        flex_layout(&tree, copy, 85, 72, FlexDirection.Ltr);
+        var id = flex_child_at(&tree, flex_child_at(&tree, copy, 0), 0);
+        var child = flex_node(&tree, id);
+        assert(id != leaf && child.layout.direction == FlexDirection.Ltr && child.layout.position.left == 0);
+        for (var repeat = 0; repeat < 2; repeat++) {
+            flex_layout(&tree, copy, 85, 72, FlexDirection.Rtl);
+            assert(child.layout.position.left == 64);
+            assert(child.layout.direction == (variant == 0 ? FlexDirection.Rtl : FlexDirection.Ltr));
+            assert(offer.count == (variant == 0 ? 3 : 0));
+        }
+        flex_layout(&tree, copy, 85, 72, FlexDirection.Ltr);
+        assert(child.layout.direction == FlexDirection.Ltr && child.layout.position.left == 0);
+        assert(offer.count == (variant == 0 ? 4 : 0));
+    }
 }
 
 // The list records an ordinary absolute panel. The callback edits a

@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: MIT
+// A label uses a separate text root in the same arena. Each layout,
+// including a cache hit inside a callback, owns a distinct visit trace.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.events;
+import ..library.flexbox.pixels;
+import ..library.libc;
+
+struct Reading {
+    id: usize; frame: usize; minimum: bool;
+    x: FlexConstraint; y: FlexConstraint; size: FlexSize;
+}
+struct Runner {
+    tree: FlexTree*; refs: ReferenceNode**; log: Observed*; hook: VisitHook;
+    calls: Reading[16]; count: usize; frames: usize; lost: usize;
+    deep: bool; direction: FlexDirection; word: f32; repeat: bool;
+}
+struct Totals {
+    layouts: usize; reads: usize; nested: usize; hits: usize; calls: usize;
+    minimum: usize; failed: usize; events: VisitFailures;
+}
+
+fn capture_local(context: usize, event: FlexEvent): void {
+    capture(bits(usize, bits(Runner*, context).hook.log), event);
+}
+
+fn layout(r: Runner*, id: usize, width: f32, height: f32): f32 {
+    if r.frames >= 16 { trap("Unexpected number of layouts", 0); }
+    var prior = r.hook.log;
+    var pass = &r.log[r.frames];
+    r.frames++;
+    r.hook.log = pass;
+    defer { r.hook.log = prior; }
+    if r.tree != null {
+        *pass = default;
+        flex_layout(r.tree, id, width, height, r.direction);
+        return flex_node(r.tree, id).layout.size.width;
+    }
+    *pass = { refs: r.refs, nodes: 5, ..default };
+    YGNodeCalculateLayout(r.refs[id], width, height, convert(u32, r.direction));
+    return YGNodeLayoutGetWidth(r.refs[id]);
+}
+
+fn answer(r: Runner*, id: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    // Yoga's minimum fallback does not publish a normal measure event.
+    var minimum = r.tree == null ? r.hook.log.active == 0 : r.tree.measuring_minimum;
+    if r.count >= countof(r.calls) { trap("Unexpected callback count", 0); }
+    var read = &r.calls[r.count];
+    r.count++;
+    *read = { id: id, frame: r.frames, minimum: minimum, x: x, y: y, ..default };
+    var width: f32 = minimum ? 9 : r.word;
+    if id == 2 || (id == 4 && r.deep) {
+        var root: usize = id == 2 ? 4 : 5;
+        width = layout(r, root, FlexUndefined, FlexUndefined);
+        if id == 2 && r.repeat { width = layout(r, root, FlexUndefined, FlexUndefined); }
+        if r.tree != null && (r.tree.measuring != flex_node(r.tree, id) || r.tree.measuring_minimum != minimum) {
+            r.lost++;
+        }
+    }
+    read.size = { width: width, height: 15 };
+    return read.size;
+}
+
+fn measure(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var r = bits(Runner*, context);
+    return answer(r, flex_event_id(r.tree, r.tree.measuring), x, y);
+}
+
+// The two f32 fields of YGSize share a floating-point register on SysV x64.
+fn native(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var r = bits(Runner*, YGNodeGetContext(node));
+    var id: usize = node == r.refs[2] ? 2 : (node == r.refs[4] ? 4 : 5);
+    var size = answer(r, id, { value: w, mode: convert(FlexMode, wm) }, { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, (convert(u64, bits(u32, size.height)) << 32) | convert(u64, bits(u32, size.width)));
+}
+
+fn inspect(c: Comparison*, a: Runner*, b: Runner*, totals: Totals*): void {
+    compare_flag(c, "restored-receiver", a.lost == 0);
+    compare_flag(c, "call-count", a.count == b.count);
+    for (var i: usize = 0; i < a.count && i < b.count; i++) {
+        var x = &a.calls[i];
+        var y = &b.calls[i];
+        c.node = y.id;
+        compare_flag(c, "call", x.id == y.id && x.frame == y.frame && x.minimum == y.minimum);
+        compare_flag(c, "modes", x.x.mode == y.x.mode && x.y.mode == y.y.mode);
+        compare_number(c, "width-offer", x.x.value, y.x.value);
+        compare_number(c, "height-offer", x.y.value, y.y.value);
+        compare_number(c, "width-result", x.size.width, y.size.width);
+        compare_number(c, "height-result", x.size.height, y.size.height);
+        if y.minimum { totals.minimum++; }
+    }
+    totals.calls += b.count;
+    totals.layouts += b.frames;
+    totals.nested += b.frames - 1;
+    compare_flag(c, "layout-count", a.frames == b.frames);
+    for (var i: usize = 0; i < b.frames && i < a.frames; i++) {
+        if i != 0 && b.log[i].summary.cached_layouts != 0 { totals.hits++; }
+        if a.tree.events != null { inspect_events(c, &a.log[i], &b.log[i], &totals.events, c.verbose); }
+    }
+    a.count = 0;
+    b.count = 0;
+    a.frames = 0;
+    b.frames = 0;
+}
+
+fn history(key: usize, trace: Observed*, totals: Totals*, wrong: bool, detail: bool): void {
+    var nodes: FlexNode[5];
+    var refs: ReferenceNode*[6] = default;
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.errata = FlexDefaultErrata - FlexLegacyMinimum;
+    var clock: u32 = 0xfffffffe;
+    if (key & 32) != 0 { tree.generations = &clock; }
+    else { tree.generation = clock; }
+    var root = flex_add(&tree, 0);
+    flex_edit(&tree, root).axis = FlexAxis.Row;
+    var text = flex_edit(&tree, flex_add(&tree, root));
+    if (key & 1) == 0 { text.basis = flex_points(90); }
+    text.shrink = 1;
+    flex_edit(&tree, flex_add(&tree, root)).width = flex_points(10);
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    flex_add(&tree, 0);
+    refs[4] = YGNodeNewWithConfig(config);
+    defer YGNodeFreeRecursive(refs[4]);
+    flex_add(&tree, 0);
+    refs[5] = YGNodeNewWithConfig(config);
+    defer YGNodeFreeRecursive(refs[5]);
+    var a: Runner = { tree: &tree, log: trace, deep: (key & 2) != 0, repeat: (key & 4) != 0, word: 27,
+        direction: (key & 8) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl, ..default };
+    var b = a;
+    b.tree = null;
+    b.refs = &refs[0];
+    b.log = &trace[16];
+    YGConfigSetContext(config, &b.hook);
+    defer YGConfigSetContext(config, null);
+    var sink: FlexListener;
+    var events = flex_events(&sink, 1);
+    if !flex_listen(&events, bits(usize, &a), capture_local) { trap("Missing listener", 0); }
+    if (key & 16) == 0 { tree.events = &events; }
+    for (var id: usize = 2; id <= 5; id++) {
+        if id == 3 { continue; }
+        flex_set_measure(&tree, id, bits(usize, &a), measure);
+        YGNodeSetContext(refs[id], bits(Trace*, &b));
+        YGNodeSetMeasureFunc(refs[id], native);
+    }
+    var c: Comparison = { name: "nested", seed: key, verbose: detail, ..default };
+    var widths: f32[6] = { 20, 20, 112, 20, 20, 20 };
+    var next_generation = clock;
+    for (var step: usize = 0; step < countof(widths); step++) {
+        if step == 3 {
+            a.direction = a.direction == FlexDirection.Rtl ? FlexDirection.Ltr : FlexDirection.Rtl;
+            b.direction = a.direction;
+        }
+        if step == 4 {
+            a.word = 31;
+            b.word = a.word;
+            for (var id: usize = 2; id <= 5; id++) {
+                if id == 3 || (id == 5 && !a.deep) { continue; }
+                compare_flag(&c, "mark", flex_mark_dirty(&tree, id));
+                YGNodeMarkDirty(refs[id]);
+            }
+        }
+        compare_nodes(&tree, &refs[0], &c, false);
+        var height: f32 = (key & 64) == 0 ? 50 : FlexUndefined;
+        layout(&a, 1, widths[step], height);
+        layout(&b, 1, widths[step], height);
+        if wrong && step == 0 && key == 0 { a.log[1].summary.callbacks++; }
+        for (var i: usize = 0; i < b.frames; i++) {
+            next_generation = next_generation == 0xffffffff ? 1 : next_generation + 1;
+            if i == 0 { count_difference(&c, "outer-generation", nodes[0].last_generation, next_generation); }
+        }
+        count_difference(&c, "issued", tree.generation, next_generation);
+        if tree.generations != null { count_difference(&c, "shared-clock", clock, next_generation); }
+        inspect(&c, &a, &b, totals);
+        compare_nodes(&tree, &refs[0], &c, true);
+    }
+    totals.reads += c.visits;
+    if c.errors != 0 { totals.failed++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    var detail = argc == 2 && strcmp(argv[1], "--detail") == 0;
+    if argc != 1 && !wrong && !detail { return 2; }
+    var data = alloc(Observed, 32);
+    defer free(data);
+    var totals: Totals = default;
+    var count: usize = detail ? 1 : 128;
+    for (var key: usize = 0; key < count; key++) { history(key, data, &totals, wrong, detail); }
+    printf("TOTAL %s histories=%zu layouts=%zu nodes=%zu %s nested=%u hits=%u\n", "nested", count, totals.layouts,
+        totals.reads, "callbacks", convert(u32, totals.nested), convert(u32, totals.hits));
+    printf("TOTAL %s calls=%zu minimum=%zu failed=%zu %s stats=%u order=%u\n", "nested", totals.calls, totals.minimum,
+        totals.failed, "events", convert(u32, totals.events.stats), convert(u32, totals.events.order));
+    return totals.failed == 0 ? 0 : 1;
+}

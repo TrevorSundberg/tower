@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: MIT
+// Absolute overlay under a static parent in a differently directed container.
+import tower;
+import oracle;
+import measure_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+
+struct Totals { layouts: usize; visits: usize; calls: usize; failures: usize; }
+
+fn run(seed: usize, inset: usize, mode: usize, wrong: bool, sums: Totals*): void {
+    var flags = seed - 1;
+    var nodes: FlexNode[3];
+    var refs: ReferenceNode*[4] = default;
+    var tree = flex_tree(&nodes[0], 3);
+    tree.scale = (flags & 128) != 0 ? 1 : 0;
+    var block = flex_edit(&tree, flex_add(&tree, 0));
+    block.items = FlexAlign.Start;
+    var rtl = (flags & 1) != 0;
+    var dir = rtl ? FlexDirection.Rtl : FlexDirection.Ltr;
+    var flip = rtl ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var align = (flags & 2) == 0 ? FlexAlign.End : FlexAlign.Center;
+    var panel = flex_edit(&tree, flex_add(&tree, 1));
+    panel.direction = dir;
+    panel.items = align;
+    panel.justify = align;
+    panel.position = FlexPosition.Static;
+    panel.width = flex_points(100);
+    panel.height = flex_points(70);
+    panel.axis = convert(FlexAxis, (flags >> 2) & 3);
+    flex_set(&panel.margin, FlexEdge.Left, flex_points(10));
+    flex_set(&panel.margin, FlexEdge.Top, flex_points(5));
+    var grid: FlexGrid = default;
+    if (flags & 16) != 0 {
+        panel.display_grid = true;
+        grid.justify_items = align;
+        panel.grid = &grid;
+    }
+    if (flags & 64) != 0 {
+        flex_set(&panel.border, FlexEdge.Left, flex_points(1));
+        flex_set(&panel.padding, FlexEdge.Right, flex_points(2));
+    }
+    var id = flex_add(&tree, 2);
+    var box = flex_edit(&tree, id);
+    box.position = FlexPosition.Absolute;
+    if mode == 0 || mode == 1 || mode == 3 { box.width = flex_points(20); }
+    if mode == 0 || mode == 2 || mode == 4 { box.height = flex_points(10); }
+    if mode == 1 || mode == 2 { box.ratio = 2; }
+    flex_set(&box.margin, FlexEdge.Left, flex_points(3));
+    flex_set(&box.margin, FlexEdge.Right, flex_points(9));
+    flex_set(&box.margin, (flags & 32) != 0 ? FlexEdge.End : FlexEdge.Start, flex_points(8));
+    flex_set(&box.margin, FlexEdge.Top, flex_percent(5));
+    if inset == 1 { flex_set(&box.inset, FlexEdge.Start, flex_percent(12.5)); }
+    if inset == 2 { flex_set(&box.inset, FlexEdge.Top, flex_points(7)); }
+    var config = oracle_open(&tree, &refs[0], 4);
+    defer oracle_close(config, &refs[0]);
+    var a: Trace = { intrinsic: { width: 20, height: 10 }, ..default };
+    var b = a;
+    if mode >= 3 {
+        flex_set_measure(&tree, id, bits(usize, &a), trace_measure);
+        YGNodeSetContext(refs[id], &b);
+        YGNodeSetMeasureFunc(refs[id], reference_measure);
+    }
+    var c: Comparison = { name: "mixed", seed: seed, verbose: sums.failures == 0, ..default };
+    for (var p: usize = 0; p < 6; p++) {
+        if p == 1 || p == 5 {
+            var change = p == 1 ? flip : FlexDirection.Inherit;
+            flex_set_direction(&tree, id, change);
+            YGNodeStyleSetDirection(refs[id], convert(u32, change));
+        }
+        if p == 3 || p == 5 {
+            var left: f32 = p == 3 ? 9 : 3;
+            flex_set_edge(&tree, id, FlexEdgeProperty.Margin, FlexEdge.Left, flex_points(left));
+            YGNodeStyleSetMargin(refs[id], convert(u32, FlexEdge.Left), left);
+        }
+        if p == 4 || p == 5 {
+            var change = p == 4 ? flip : dir;
+            flex_set_direction(&tree, 2, change);
+            YGNodeStyleSetDirection(refs[2], convert(u32, change));
+        }
+        compare_tree(&tree, &refs[0], &c, { width: p == 4 ? 200 : 160, height: 120 }, flip);
+        c.node = id;
+        compare_calls(&c, &a, &b);
+        if wrong && mode == 0 && inset == 0 && seed == 1 && p == 1 {
+            compare_number(&c, "control", nodes[2].layout.size.width + 1, YGNodeLayoutGetWidth(refs[id]));
+        }
+    }
+    sums.calls += b.count;
+    sums.layouts += c.pass;
+    sums.visits += c.visits;
+    if c.errors != 0 { sums.failures++; }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
+    if argc != 1 && !wrong { return 2; }
+    var total: usize = 0;
+    // Fixed, width with ratio, height with ratio, then measured
+    // with width only, height only and neither dimension set.
+    for (var mode: usize = 0; mode < 6; mode++) {
+        var sums: Totals = default;
+        for (var inset: usize = 0; inset < 3; inset++) {
+            for (var seed: usize = 1; seed <= 256; seed++) { run(seed, inset, mode, wrong, &sums); }
+        }
+        total += sums.failures;
+        printf("GROUP %s mode=%zu layouts=%zu nodes=%zu %s=%u failed=%u\n", "mixed", mode, sums.layouts,
+            sums.visits, "calls", convert(u32, sums.calls), convert(u32, sums.failures));
+    }
+    printf("TOTAL %s histories=%zu failures=%zu\n", "mixed", 4608, total, 0, "", 0, 0);
+    return total == 0 ? 0 : 1;
+}

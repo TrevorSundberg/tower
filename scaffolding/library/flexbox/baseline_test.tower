@@ -378,3 +378,21 @@ test() {
         line_at(&c, 3, 20, i == 0 ? 20 : 10, 20, 20);
     }
 }
+
+// The baseline affects line height. A preserved aspect ratio with an
+// automatic top margin uses the spare height for final placement.
+test() {
+    var c: LineCase;
+    var row = line_begin(&c, FlexUndefined, FlexUndefined);
+    row.items = FlexAlign.Start;
+    row.wrap = FlexWrap.Wrap;
+    c.tree.errata = FlexDefaultErrata - FlexOverrideCross;
+    var icon = line_box(&c, 1, 10, FlexUndefined);
+    icon.ratio = 1;
+    icon.align = FlexAlign.Baseline;
+    flex_set(&icon.margin, FlexEdge.Top, flex_auto());
+    line_box(&c, 1, 24, 20);
+    flex_layout(&c.tree, 1, 64, 48, FlexDirection.Rtl);
+    line_at(&c, 2, 54, 10, 10, 10);
+    line_at(&c, 3, 30, 0, 24, 20);
+}
