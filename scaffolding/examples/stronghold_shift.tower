@@ -1,0 +1,21 @@
+import tower;
+
+// Only bytes 2, 3 and 4 hold the payload.
+// Try widening the guard to 4 or leaving out the zero.
+fn sample(index: usize): void {
+    var packet: u8[6];
+    packet[2] = 65;
+    packet[3] = 0;
+    packet[4] = 66;
+    if index >= 3 {
+        print(99);
+        return;
+    }
+    print(packet[index + 2]);
+}
+
+sample(0);
+sample(1);
+sample(2);
+sample(3);
+sample(~convert(usize, 0));

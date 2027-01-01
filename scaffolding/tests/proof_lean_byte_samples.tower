@@ -3,6 +3,7 @@ import frontend_units;
 import proof_program;
 import proof_lean_nat;
 import proof_lean_local_table;
+import proof_lean_shift;
 import proof_lean_byte_returns;
 import proof_lean_byte_range;
 import proof_lean_packet;
@@ -106,7 +107,7 @@ fn packet_observation(p: ProofProgram*, audit: StrongholdByteAudit*, name: u8*, 
     return false;
 }
 
-enum PacketSample: u32 { Initialize, View, Prefix, Table, Offset }
+enum PacketSample: u32 { Initialize, View, Prefix, Table, Offset, Shift }
 
 // Both readers use the same result on the same array. Expand the
 // recorded watch only for this tiny sample, independently of the
@@ -159,9 +160,9 @@ fn packet_admission(p: ProofProgram*, sample: PacketSample, scripts: PacketScrip
     var at: usize = 0;
     var problem = stronghold_admit_observed(&p.program, p.width, &p.budget, &at, null, null, null, null, &audit);
     if problem != null { puts(problem); return false; }
-    if sample == PacketSample.Table || sample == PacketSample.Offset {
-        return table_observation(p, &audit, sample == PacketSample.Offset);
-    }
+    if sample == PacketSample.Table { return table_observation(p, &audit, TableRead.Direct); }
+    if sample == PacketSample.Offset { return table_observation(p, &audit, TableRead.Address); }
+    if sample == PacketSample.Shift { return table_observation(p, &audit, TableRead.Shift); }
     if audit.indices.length != 0 || audit.helpers.length != 2 { return false; }
     if sample == PacketSample.Prefix { return prefix_observation(p, &audit, scripts); }
     if audit.ranges.length != 0 { return false; }
@@ -264,5 +265,8 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     lean_offset_header();
     if !packet_capture(root, "/examples/stronghold_offset.tower", PacketSample.Offset, null) { return false; }
     lean_offset_proofs();
+    lean_shift_header();
+    if !packet_capture(root, "/examples/stronghold_shift.tower", PacketSample.Shift, null) { return false; }
+    lean_shift_proofs();
     return true;
 }

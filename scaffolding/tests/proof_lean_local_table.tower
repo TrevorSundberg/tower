@@ -73,19 +73,24 @@ fn table_pointer(f: FoundationNode*, items: void**, read: FoundationNode*, w: u3
     return convert(usize, packet_position(f, pos, items[0], w));
 }
 
+enum TableRead: u32 { Direct, Address, Shift }
+
 // Exhaust the body in order. Only the three direct constant stores can
 // modify memory. The measured bound belongs to the terminal load itself.
-fn table_observation(p: ProofProgram*, audit: StrongholdByteAudit*, offset: bool): bool {
+fn table_observation(p: ProofProgram*, audit: StrongholdByteAudit*, kind: TableRead): bool {
+    var offset = kind == TableRead.Address;
+    var shifted = kind == TableRead.Shift;
     if audit.indices.length != 1 || audit.helpers.length != 0 || audit.ranges.length != 0
         || audit.watches.length != 0 { return false; }
     var row = &audit.indices.data[0];
+    if !shifted && row.minimum != 0 { return false; }
     var f = row.frame;
     if f.kind != KFunction || f.parameters.length != 1 || f.body == null
-        || !sem_equal(sem_name(f), offset ? "sample" : "decode") { return false; }
+        || !sem_equal(sem_name(f), kind == TableRead.Direct ? "decode" : "sample") { return false; }
     var body = sem_get(f.body);
     var flag: usize = offset ? 10 : 8;
     var index: usize = offset ? 13 : 10;
-    if !byte_node(body, KBlock) || body.items.length != index + 3 { return false; }
+    if !byte_node(body, KBlock) || body.items.length != index + (shifted ? 4 : 3) { return false; }
     var items = body.items.data;
     var array = sem_get(items[0]);
     if !byte_slot(f, items[0]) || !record_edges(array) || array.kind != KDeclare || array.left != null
@@ -97,7 +102,8 @@ fn table_observation(p: ProofProgram*, audit: StrongholdByteAudit*, offset: bool
     if !byte_node(test, KBinary) || test.op != OGe || !array_literal(test.right, w, SUSize) { return false; }
     var tested = table_formal(f, items[flag-1], test.left, w);
     var read = row.load;
-    var result = items[index+1];
+    var result_position = index + (shifted ? 2 : 1);
+    var result = items[result_position];
     if !byte_slot(f, result) || !array_typed(result, KDeclare, w, SU8, 0)
         || sem_get(sem_get(result).value) != read || read.kind != KIndex || read.indirect != offset
         || row.owner != items[0] { return false; }
@@ -106,8 +112,24 @@ fn table_observation(p: ProofProgram*, audit: StrongholdByteAudit*, offset: bool
         first = table_pointer(f, items, read, w);
     } else if packet_origin(f, read.left) != items[0] || read.index_limit != 6 { return false; }
     if first == 0 || first != row.first { return false; }
-    var used = table_formal(f, items[index], read.right, w);
-    var out = sem_get(items[index+2]);
+    var use = read.right;
+    if shifted {
+        // The checked subscript is the result of this particular add.
+        // Resolve its live input against the parameter separately below.
+        var sum = items[index+1];
+        if !byte_slot(f, sum) || !array_typed(sum, KDeclare, w, SUSize, 0)
+            || !array_refers(read.right, sum, w, SUSize, 0) { return false; }
+        var add = sem_get(sem_get(sum).value);
+        if !byte_node(add, KBinary) || add.op != OAdd || !owned_element_type(&add.type, w, SUSize, 0) { return false; }
+        var left = array_literal(add.left, w, SUSize);
+        var constant = left ? add.left : add.right;
+        use = left ? add.right : add.left;
+        if !array_literal(constant, w, SUSize) { return false; }
+        lean_text("  ⟨"); lean_decimal(sem_get(constant).bits); lean_text(",");
+        lean_text(left ? "true," : "false,"); lean_index(row.minimum); lean_text(",");
+    }
+    var used = table_formal(f, items[index], use, w);
+    var out = sem_get(items[result_position+1]);
     if tested == 0 || used == 0 || !byte_node(out, KPrint) || !array_refers(out.value, result, w, SU8, 0) {
         return false;
     }
@@ -131,7 +153,7 @@ fn table_observation(p: ProofProgram*, audit: StrongholdByteAudit*, offset: bool
         if !table_store(f, items[0], items[i], items[i+1], w) { return false; }
         if j < 2 { lean_text(","); }
     }
-    puts(offset ? "]⟩⟩," : "]⟩,");
+    puts(offset || shifted ? "]⟩⟩," : "]⟩,");
     return true;
 }
 

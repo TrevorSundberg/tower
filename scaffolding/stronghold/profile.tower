@@ -502,16 +502,15 @@ struct StrongholdCountGuard {
     word: usize;
     on_true: bool;
     active: bool;
-    bound: usize;
+    bound: u32;
 }
 
-struct StrongholdCountChange { position: usize; guard: bool; previous: usize; }
+struct StrongholdCountChange { position: usize; guard: bool; previous: ByteInterval; }
 
 struct StrongholdCounts {
     occupied: work_vector(usize);
-    // A checked maximum plus one. Zero means unknown, so a known
-    // empty prefix needs no initialization. Cap facts before narrowing.
-    bounded: work_vector(usize);
+    // The endpoints belong to the same live slot and expire together.
+    bounded: work_vector(ByteInterval);
     first: usize;
     guards: work_vector(StrongholdCountGuard);
     first_guard: usize;
@@ -520,17 +519,17 @@ struct StrongholdCounts {
 }
 
 fn stronghold_forget_count(counts: StrongholdCounts*, position: usize, budget: WorkBudget*): bool {
-    if counts.bounded.data[position] != 0 {
+    if counts.bounded.data[position].high != 0 {
         var change: StrongholdCountChange = {position:position, guard:false, previous:counts.bounded.data[position]};
         if counts.branches != 0 && !counts.changed.push(budget, change) { return false; }
-        counts.bounded.data[position] = 0;
+        counts.bounded.data[position] = default;
     }
     // A store inside a loop must invalidate even the outer permissions
     // hidden from reads in this iteration. More than one test can apply.
     for (var i = 0 .. counts.guards.length) {
         var grant = &counts.guards.data[i];
         if grant.active && grant.word == position {
-            var change: StrongholdCountChange = {position:i, guard:true, previous:0};
+            var change: StrongholdCountChange = {position:i, guard:true, ..default};
             if counts.branches != 0 && !counts.changed.push(budget, change) { return false; }
             grant.active = false;
         }
@@ -548,7 +547,8 @@ fn stronghold_count_arm(counts: StrongholdCounts*, visit: StrongholdVisit*, othe
         if change.guard {
             if change.position < visit.guard_mark { counts.guards.data[change.position].active = other; }
         } else if change.position < visit.mark {
-            counts.bounded.data[change.position] = other ? change.previous : 0;
+            if other { counts.bounded.data[change.position] = change.previous; }
+            else { counts.bounded.data[change.position] = default; }
         }
     }
     if other {
@@ -638,7 +638,7 @@ fn stronghold_count_guard(frame: FoundationNode*, visit: StrongholdVisit*, width
         if end == null || !(end.kind == KReturn || end.kind == KBreak || end.kind == KContinue) { return true; }
         visit.keep_guard = true;
     }
-    var grant: StrongholdCountGuard = {word:word, on_true:selected, active:selected, bound:convert(usize, maximum) + 1};
+    var grant: StrongholdCountGuard = {word:word, on_true:selected, active:selected, bound:convert(u32, maximum) + 1};
     if !counts.guards.push(budget, grant) { return false; }
 
     // The tested word is often a temporary copied from the caller's
@@ -664,36 +664,52 @@ fn stronghold_count_literal(item: void*, width: u32): usize {
     return convert(usize, n.bits) + 1;
 }
 
+// Index a bounded word using the complete interval. A reader that
+// receives this word as a length still needs the entire prefix.
 fn stronghold_byte_count(frame: FoundationNode*, item: void*, width: u32, live: work_vector(void*)*,
-                         counts: StrongholdCounts*): usize {
+                         counts: StrongholdCounts*): ByteInterval {
     var literal = stronghold_count_literal(item, width);
-    if literal != 0 { return literal; }
+    if literal != 0 { return {low:convert(u32, literal - 1), high:convert(u32, literal)}; }
     var position = stronghold_word_position(frame, item, width, live);
-    if position == live.length { return 0; }
-    var bound: usize = position >= counts.first ? counts.bounded.data[position] : 0;
+    if position == live.length { return default; }
+    var bound: ByteInterval = default;
+    if position >= counts.first { bound = counts.bounded.data[position]; }
     for (var i = counts.first_guard .. counts.guards.length) {
         var grant = &counts.guards.data[i];
-        if grant.active && grant.word == position && (bound == 0 || grant.bound < bound) { bound = grant.bound; }
+        if grant.active && grant.word == position && (bound.high == 0 || grant.bound < bound.high) {
+            bound.high = grant.bound;
+        }
     }
+    if bound.low >= bound.high { return default; }
     return bound;
 }
 
-// Only recognize a mask the caller actually wrote. Never truncate a
-// supplied count to fit the loan. The other operand can be any live word.
+// A mask can clear every bit. Adding a constant instead moves both
+// endpoints. Prove the largest sum fits before computing either one.
+// The array limit fits both target words, including wasm32.
 fn stronghold_count_initializer(frame: FoundationNode*, item: void*, width: u32, live: work_vector(void*)*,
-                                counts: StrongholdCounts*): usize {
+                                counts: StrongholdCounts*): ByteInterval {
     var value = sem_get(item);
     if value.kind == KOperand { return stronghold_byte_count(frame, item, width, live, counts); }
-    if !byte_node(value, KBinary) || value.op != OAnd || !owned_element_type(&value.type, width, SUSize, 0) {
-        return 0;
+    if !byte_node(value, KBinary) || (value.op != OAnd && value.op != OAdd)
+        || !owned_element_type(&value.type, width, SUSize, 0) { return default; }
+    var word = value.left;
+    var literal = stronghold_count_literal(value.right, width);
+    if literal == 0 {
+        literal = stronghold_count_literal(value.left, width);
+        word = value.right;
     }
-    if stronghold_word_position(frame, value.left, width, live) < live.length {
-        return stronghold_count_literal(value.right, width);
+    if literal == 0 { return default; }
+    if value.op == OAnd {
+        if stronghold_word_position(frame, word, width, live) == live.length { return default; }
+        return {low:0, high:convert(u32, literal)};
     }
-    if stronghold_word_position(frame, value.right, width, live) < live.length {
-        return stronghold_count_literal(value.left, width);
+    var base = stronghold_byte_count(frame, word, width, live, counts);
+    if base.high == 0 || convert(u64, base.high - 1) > FoundationArrayLengthLimit - convert(u64, literal - 1) {
+        return default;
     }
-    return 0;
+    var shift = convert(u32, literal - 1);
+    return {low:base.low + shift, high:base.high + shift};
 }
 
 // A lifted operand often inherits the enclosing block's position.
@@ -730,7 +746,8 @@ fn stronghold_byte_call(program: SemanticProgram*, frame: FoundationNode*, call:
         || !byte_node(sem_get(result), KDeclare) || sem_get(sem_get(result).value) != call
         || !owned_element_type(&sem_get(result).type, width, scalar, 0) { return denied; }
     var count = sem_get(call.items.data[1]);
-    var bound = stronghold_byte_count(frame, call.items.data[1], width, live, counts);
+    var count_range = stronghold_byte_count(frame, call.items.data[1], width, live, counts);
+    var bound = convert(usize, count_range.high);
     var local = "Stronghold needs the address of an initialized local byte here. Store the byte in a local u8 and pass its address.";
     var arg = sem_get(call.items.data[0]);
     if !byte_node(arg, KOperand) || arg.constant || !owned_element_type(&arg.type, width, SU8, 1)
@@ -1209,6 +1226,7 @@ struct StrongholdByteRange {
 struct StrongholdIndexRead {
     frame: FoundationNode*;
     load: FoundationNode*;
+    minimum: usize;
     code: usize;
     owner: void*;
     first: usize;
@@ -1485,7 +1503,7 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
                     }
                     if referent == null || stronghold_live(&live, referent) == live.length { return missing; }
                 }
-                var bounded: usize = 0;
+                var bounded: ByteInterval = default;
                 if owned_element_type(&n.type, width, SUSize, 0) {
                     // Frame indices can coincide across calls. An empty
                     // index proves freshness in constant amortized time.
@@ -1646,24 +1664,25 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
                 || n.index < declaration_limit && stronghold_live(&live, node) != live.length { return record_place_error(); }
             // A value read consumes its bound immediately. Never use a
             // range as the identity of an address or the target of a store.
-            var index_bound: usize = 0;
+            var interval: ByteInterval = default;
             if local_bytes && n.value != null {
                 var value = sem_get(n.value);
                 if value != null && value.kind == KIndex
                     && byte_node(sem_get(value.right), KOperand) && !sem_get(value.right).constant {
-                    index_bound = stronghold_byte_count(frame, value.right, width, &live, &counts);
+                    interval = stronghold_byte_count(frame, value.right, width, &live, &counts);
                 }
             }
             var issue = local_bytes
-                ? local_byte_declare(&records, &loans, program, frame, node, live.length, index_bound, budget, at)
+                ? local_byte_declare(&records, &loans, program, frame, node, live.length, interval, budget, at)
                 : record_declare(&records, &loans, program, frame, node, live.length, budget, at);
             if issue != null { return issue; }
-            if bytes != null && index_bound != 0 {
+            if bytes != null && interval.high != 0 {
                 // Observe the admitted origin before leaving this frame.
                 // A value read does not create another address or loan.
                 var read = sem_get(n.value);
                 var base = sem_get(read.left);
-                var row: StrongholdIndexRead = {frame:frame, load:read, code:index_bound, first:1, ..default};
+                var row: StrongholdIndexRead = {frame:frame, load:read, first:1,
+                    minimum:convert(usize, interval.low), code:convert(usize, interval.high), ..default};
                 if read.indirect {
                     var parent = local_byte_loan(&loans, base);
                     if parent == null { return local_byte_error(); }
@@ -1706,7 +1725,7 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
                 if !records.slots.push(budget, borrowed) { return full; }
             }
             if !live.push(budget, node)
-                || !targets.push(budget, null) || !counts.bounded.push(budget, 0) { return full; }
+                || !targets.push(budget, null) || !counts.bounded.push(budget, default) { return full; }
             continue;
         }
         // Reserve only a fresh slot for the call. The helper must finish
@@ -1734,7 +1753,7 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
         }
         if trace != null && trace.entered != null && !trace.entered(trace.context, budget, frame, node) { return full; }
         if n.kind == KParameter {
-            if !live.push(budget, node) || !targets.push(budget, null) || !counts.bounded.push(budget, 0) { return full; }
+            if !live.push(budget, node) || !targets.push(budget, null) || !counts.bounded.push(budget, default) { return full; }
             if trace != null {
                 var param_event: StrongholdEvent = {action:StrongholdAction.Initialize, binding:node, type:n.type, ..default};
                 if !trace.record(trace.context, budget, &param_event) { return full; }

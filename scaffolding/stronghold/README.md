@@ -431,6 +431,26 @@ only byte 0 or 1.
 
 ## Read from an offset
 
+Try [adding the header size](../examples/stronghold_shift.tower)
+with `"$BUILD/tower" scaffolding/examples/stronghold_shift.tower --profile stronghold --interpret`.
+If the header takes two bytes and the payload takes three, check the
+index before adding two.
+
+```tower
+var packet: u8[6];
+packet[2] = 65;
+packet[3] = 0;
+packet[4] = 66;
+if index >= 3 { print(99); return; }
+print(packet[index + 2]);
+```
+
+The addition cannot wrap here. The result is between 2 and 4, so
+only those three bytes need values. You can also write `2 + index`
+or save the sum in a local. A write to the saved index requires a
+new check. When passing a **length** to a reader, initialize the
+entire prefix it might use, including its first byte.
+
 A saved address works too. Try [the offset example](../examples/stronghold_offset.tower)
 with `"$BUILD/tower" scaffolding/examples/stronghold_offset.tower --profile stronghold --interpret`.
 Only the three payload bytes need values.
@@ -450,9 +470,11 @@ but only three have been initialized. Raising the limit to 4 needs a
 value in `packet[5]`. Raising it to 5 would read past the end even if
 every byte had a value. The header can stay uninitialized.
 
-A shared address returned by a helper is read-only. Keep the bytes
-the index might select unchanged from the call until the final read
-through that address or its copies. You can still update other bytes.
+A shared address returned by a helper is read-only. Keep each byte
+unchanged from the call until its last possible read. For example,
+after reading `body[index]` with `index < 3`, a later `*body` keeps
+the first byte borrowed. You can update the next byte if no further
+read through the address or its copies could select it.
 An address taken locally can see a write to a neighboring byte made
 before the read. Changing the byte it points at through a competing
 name invalidates the address.

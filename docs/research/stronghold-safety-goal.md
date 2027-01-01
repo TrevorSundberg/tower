@@ -290,8 +290,8 @@ for a two-byte array. A bound of 4 would fit this array but permit a read
 from an uninitialized cell.
 
 The [profile](../../scaffolding/stronghold/profile.tower) records an
-unsigned maximum plus one. A code of zero gives no information. On a
-direct load the code is the exclusive upper bound on the index. The
+inclusive minimum and a maximum plus one. An upper code of zero gives
+no information. A positive code bounds the index from above. The
 [byte check](../../scaffolding/stronghold/local_bytes.tower) compares
 it with the extent and requires initialization of every possible byte.
 An assignment through an alias invalidates the bound on the assigned
@@ -325,12 +325,39 @@ The [projection](../../scaffolding/tests/proof_lean_local_table.tower)
 records the owner, offset, admitted position, source and destination
 slots at two copies, load base, guard, index and stores. For the four
 observations, `OffsetTable.reads` proves safety of every modeled load.
-`OffsetTable.relocated` also permits any fresh allocation identity and
-base where this array fits, with the corresponding bytes and permissions.
-`OffsetTable.decoded` separately proves the exact outcome at every
-input. These results trust the translation, a live owner and faithful
+`OffsetTable.relocated` permits renaming this one modeled allocation
+and changing its base where the array fits. Separation from other
+allocations remains assumed. `OffsetTable.decoded` proves the loaded
+byte or absence of a load at every input. The printed output is tested.
+These results trust the translation, a live owner and faithful
 execution of this memory model. The proof of all program shapes and
 lifetimes remains open. See the [checks and limits](../journal/2027-01-01.md#stronghold--read-through-a-checked-byte-offset).
+
+## Adding a constant to a checked index
+
+In [the shifted read](../../scaffolding/examples/stronghold_shift.tower),
+`index < 3` establishes a read from bytes 2 through 4 after adding two.
+The compiler carries both endpoints through copies. It invalidates both
+on assignment, including through another name. A mask resets the lower
+endpoint to zero. A length always covers the prefix from the reader's
+base. See the [user guide](../../scaffolding/stronghold/README.md#read-from-an-offset).
+
+[ShiftedOffset](../../scaffolding/tests/proof_lean_shift.tower)
+models unsigned addition modulo the target word size. `gate` proves
+the subtraction check equivalent to a bound on the mathematical sum.
+`precise` proves no wrap and both endpoints for either operand order.
+`direct` derives a safe load from the whole array using only the
+initialized interval. `indirect` proves the numeric position fits
+when both shifted endpoints fit the owner.
+
+The [observer](../../scaffolding/tests/proof_lean_local_table.tower)
+checks the operand links and records the literal, side, parameter,
+admitted endpoints and writes. `safe` checks any valid record with any
+argument map. `reads` and `decoded` apply to source and reloaded
+Foundation at both widths. These results assume a live owner and
+faithful extraction. The inference of every interval, writes through
+arbitrary aliases and general control flow still need proofs.
+See the [journal](../journal/2027-01-01.md#stronghold--add-a-constant-to-a-checked-byte-index).
 
 ## Acceptance order
 
