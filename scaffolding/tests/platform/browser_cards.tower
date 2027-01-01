@@ -4,6 +4,7 @@ import library.bytes;
 import library.bytes_types;
 import library.child_process;
 import library.file_system;
+import library.file_tree;
 import library.libc;
 import library.process_environment;
 import library.program;
@@ -44,6 +45,26 @@ fn run_on(card: ByteSpan, command: u8**): bool {
     return false;
 }
 
+// A check can write a list of the files that it read to $TOWER_DEPFILE, in Make's format. Without a card there
+// is no check, so the list has what was asked for the cards.
+fn write_files_read(words: u8**): void {
+    var path = getenv("TOWER_DEPFILE");
+    if path == null { return; }
+    var line: TextBuilder = default; defer line.dispose();
+    line.text("cards:");
+    for (var i: usize = 0; words[i] != null; i++) {
+        if !file_exists(words[i]) { continue; }
+        line.text(" ");
+        for (var at = words[i]; *at != 0; at++) {
+            if *at == b' ' || *at == b'#' { line.text("\\"); }
+            if *at == b'$' { line.text("$"); }
+            line.byte(*at == b'\\' ? b'/' : *at);
+        }
+    }
+    line.text("\n");
+    assert(file_write_atomic(path, line.c_text(), line.span().length) == 0, "writes down which files it read");
+}
+
 fn browser_cards(): i32 {
     var words: vector(u8*) = default; defer vector_dispose(&words);
     read_words(&words);
@@ -65,7 +86,10 @@ fn browser_cards(): i32 {
         if card.length == 0 { continue; }
         if run_on(*card, words.data + end + 1) { passed++; } else { failed++; }
     }
-    if passed + failed == 0 { program_print("uses: no graphics card, the browser finds none in this computer"); }
+    if passed + failed == 0 {
+        program_print("uses: no graphics card, the browser finds none in this computer");
+        write_files_read(words.data);
+    }
     if failed != 0 { return 1; }
     var line: TextBuilder = default; defer line.dispose();
     line.text("Passed on every graphics card that the browser finds: ").value(passed);
