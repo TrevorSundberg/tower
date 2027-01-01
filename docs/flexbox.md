@@ -2487,10 +2487,13 @@ in the owner suite. `open` has no credited equivalent.
 - [x] Compare [51 native grid registrations](../scaffolding/tests/flexbox/native_placement.tower)
   across auto placement, track creation, grid limits and line resolution.
   Observe signed and resolved placement, 179 tracks, 22 line results
-  including spans, and 114 nodes. Inspect stored span changes through
-  no-op and neighboring setter writes. Check line certainty through the
-  resulting indices. The inline predicates and private span fields are
-  not accessed directly. The additional 224 variants include empty
+  including spans, and 114 nodes. Keep the no-op and neighboring setter
+  checks. For `GridLineLimits.setters_clamp_lines_and_spans`, the
+  [style reader](../scaffolding/tests/flexbox/native_grid_style.tower)
+  now reads the four stored declarations after each set of line and span
+  writes. Compare tags and signed limits before layout normalizes spans.
+  A single altered end span must fail exactly one check. The inline line
+  predicates still use the resulting indices. The additional 224 variants include empty
   grids. Even without an in-flow child, the first automatic track can
   give a grid a nonzero size on its flow axis.
 - [x] Compare [33 rounding, edge, overflow and gap registrations](../scaffolding/tests/flexbox/rounded_pairs.tower)
@@ -3200,6 +3203,16 @@ in the owner suite. `open` has no credited equivalent.
   its 140-point natural width. A wrapped row whose padding exhausts its
   width keeps that column and its label at zero. A definite-height row
   can fit the label at its assigned width without repeating the basis.
+- [x] Check [clipped panels with an 80-point basis](../scaffolding/library/flexbox/sizing_test.tower).
+  An unstretched panel can wait for its assigned width to measure height.
+  At parent widths 185, 184 and 184 the column takes 13, 9 and 1 visits.
+  A row with a 24-point height cap takes 14, 9 and 1. Each history calls
+  the label once. Flexible web contributions can need an earlier query.
+- [ ] Resolve the remaining nested panel differences from the independent
+  288-history probe. Of 1,440 paired layouts per x64 mode, 678 still
+  differed in at least one field. The overlapping counts are 72 in
+  node state, 292 in callbacks and 662 in observers. Include a growing
+  web panel in an uncapped wrapping row and a resize to zero.
 - [x] Compare [scrolling panel measurements](../scaffolding/tests/flexbox/events_test.tower).
   In a 37-point row, an 80% maximum uses the occupied height of 19.
   The label and column each finish at 15.2, and a clean repeat reuses
@@ -3395,7 +3408,7 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 341 library tests, the 281 checks in the
+Run the 342 library tests, the 281 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
 the 66 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
@@ -3403,13 +3416,13 @@ eight [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 93 lifecycle tests, 38 distribution tests, 96 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 706 declarations with one and
+compiler's semantic memory budget. CTest runs these 707 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 125 layout checks
-  and 286 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+  and 287 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 153 style, configuration and event checks
   and 142 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
@@ -4590,6 +4603,10 @@ for name in native_children native_edges native_grid_style native_predicates att
   FLEXBOX_FUSED_SIZES=0 "$out/$name" || exit 1
 done
 "$out/native_edges" --edits || exit 1
+"$out/native_grid_style" --limits || exit 1
+rc=0
+"$out/native_grid_style" --limits --wrong > "$out/grid-limit-bad.log" || rc=$?
+test "$rc" = 1 && grep -Fxq 'TOTAL limits seed=33 checks=8 errors=1' "$out/grid-limit-bad.log" || exit 1
 "$out/native_grid_style" --tracks || exit 1
 rc=0
 "$out/native_grid_style" --tracks --wrong > "$out/track-bound-bad.log" || rc=$?

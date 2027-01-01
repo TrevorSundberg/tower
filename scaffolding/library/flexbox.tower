@@ -1019,9 +1019,14 @@ fn flex_collect(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, grid_probe:
         var fit_baselines = row_fit && !flow.preview && parent.parent == 0 && flow.exact_cross &&
             flow.main >= 0 && !flow.content_main && flow.wrap == FlexWrap.NoWrap &&
             !(node.style.ratio > 0) && flex_baseline_layout(tree, id);
+        // A clipped panel with a resolved point basis needs its height at
+        // the assigned width. Flexible web contributions still need content.
         var assigned_width = row_fit && ((flow.wrap == FlexWrap.NoWrap && id == flexible &&
             !(node.style.ratio > 0)) || (resolved_basis && node.style.flex > 0 &&
-                declared.unit == FlexUnit.Points && declared.value == 0));
+                declared.unit == FlexUnit.Points && declared.value == 0) ||
+            (flow.preview && resolved_basis && node.style.basis.unit == FlexUnit.Points &&
+                node.style.overflow == FlexOverflow.Hidden && !(item_web &&
+                    (flex_growth(&node.style) != 0 || flex_shrinkage(node) != 0))));
         // Once a growing row has contributed its height, an exact
         // column width needs no second query for the row's width.
         var retained_row = !flow.row && flow.exact_cross && !grid_probe && !stretch_offer &&

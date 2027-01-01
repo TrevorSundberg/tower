@@ -28,6 +28,7 @@ extern fn _ZNK8facebook4yoga5Style15gridAutoColumnsEv(s: void*): Buffer*;
 extern fn _ZNK8facebook4yoga5Style16gridTemplateRowsEv(s: void*): Buffer*;
 extern fn _ZNK8facebook4yoga5Style12gridAutoRowsEv(s: void*): Buffer*;
 extern fn _ZNK8facebook4yoga5Style15gridColumnStartEv(s: void*): NativeLine*;
+extern fn _ZNK8facebook4yoga5Style13gridColumnEndEv(s: void*): NativeLine*;
 extern fn _ZNK8facebook4yoga5Style12gridRowStartEv(s: void*): NativeLine*;
 extern fn _ZNK8facebook4yoga5Style10gridRowEndEv(s: void*): NativeLine*;
 extern fn _ZN8facebook4yoga5Style18setGridColumnStartENS0_8GridLineE(s: void*, line: u64): void;
@@ -271,7 +272,73 @@ fn track_inputs(wrong: bool): i32 {
     return errors == 0 ? 0 : 1;
 }
 
+// GridLineLimits.setters_clamp_lines_and_spans, also covered by
+// native_placement seed 33. Read the stored tags and signed integers
+// after all four writes, before layout can normalize a negative span.
+fn line_limits(wrong: bool): i32 {
+    var c: Comparison = { name: "limits", seed: 33, verbose: true, ..default };
+    var ref = YGNodeNew();
+    defer YGNodeFreeRecursive(ref);
+    var node: FlexNode;
+    var tree = flex_tree(&node, 1);
+    tree.fused_sizes = oracle_fused_sizes();
+    var id = flex_add(&tree, 0);
+    var grid: FlexGrid = default;
+    var high: i32 = 2147483647;
+    var low = -high - 1;
+    var labels: u8*[4] = { "column-start", "column-end", "row-start", "row-end" };
+    for (var phase: usize = 0; phase < 2; phase++) {
+        c.pass = phase;
+        var span = phase == 1;
+        if span {
+            YGNodeStyleSetGridColumnStartSpan(ref, low);
+            YGNodeStyleSetGridColumnEndSpan(ref, high);
+            YGNodeStyleSetGridRowStartSpan(ref, high);
+            YGNodeStyleSetGridRowEndSpan(ref, low);
+        } else {
+            YGNodeStyleSetGridColumnStart(ref, high);
+            YGNodeStyleSetGridColumnEnd(ref, low);
+            YGNodeStyleSetGridRowStart(ref, low);
+            YGNodeStyleSetGridRowEnd(ref, high);
+        }
+        for (var i: usize = 0; i < 4; i++) {
+            var positive = (i == 1 || i == 2) == span;
+            var value = positive ? high : low;
+            if wrong && span && i == 1 { value = 9999; }
+            if !flex_set_grid_line(&tree, id, &grid, i < 2, i % 2 == 1, { value: value, span: span, ..default }) {
+                trap("Unexpected line rejection", 0);
+            }
+        }
+        var s = native(ref);
+        var stored: NativeLine[4] = {
+            *_ZNK8facebook4yoga5Style15gridColumnStartEv(s), *_ZNK8facebook4yoga5Style13gridColumnEndEv(s),
+            *_ZNK8facebook4yoga5Style12gridRowStartEv(s), row_end(s)
+        };
+        var g = node.style.grid;
+        if g == null { trap("Grid style missing after line writes", 0); }
+        var actual: FlexLineIndex[4] = { g.columns.start, g.columns.end, g.rows.start, g.rows.end };
+        var bound: i32 = span ? -10000 : 10000;
+        var wanted: i32[4] = { bound, -bound, -bound, bound };
+        for (var i: usize = 0; i < 4; i++) {
+            c.node = i + 1;
+            var a = actual[i];
+            var b = stored[i];
+            check(&c, labels[i], a.span == span && !a.explicit_zero && b.tag == (span ? 2 : 1) &&
+                a.value == b.value && b.value == wanted[i]);
+            printf("FIELD %s phase=%zu edge=%zu tag=%zu %s=%d native=%d\n",
+                labels[i], phase, c.node, convert(usize, b.tag), "tower", bits(u32, a.value), bits(u32, b.value));
+        }
+    }
+    printf("TOTAL %s seed=%zu checks=%zu errors=%zu\n", c.name, c.seed, c.visits, c.errors, "", 0, 0);
+    return c.errors == 0 ? 0 : 1;
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc >= 2 && strcmp(argv[1], "--limits") == 0 {
+        if argc == 2 { return line_limits(false); }
+        if argc == 3 && strcmp(argv[2], "--wrong") == 0 { return line_limits(true); }
+        return 2;
+    }
     if argc >= 2 && strcmp(argv[1], "--tracks") == 0 {
         if argc == 2 { return track_inputs(false); }
         if argc == 3 && strcmp(argv[2], "--wrong") == 0 { return track_inputs(true); }

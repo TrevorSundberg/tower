@@ -5469,3 +5469,47 @@ test() {
         assert(stream.current.cached_measures == 4 && stream.current.cached_layouts == 1);
     }
 }
+
+// A clipped panel measures its label at the allocated width. Resizing
+// the parent leaves both the point basis and the label offer unchanged.
+test() {
+    for (var trial = 0; trial < 2; trial++) {
+        var capped = trial == 1;
+        var t: LabelTrial = default;
+        label_begin(&t, 185, FlexUndefined).items = FlexAlign.Start;
+        t.tree.errata = FlexLegacyMinimum;
+        var row = label_box(&t, 1);
+        row.axis = FlexAxis.Row;
+        row.wrap = FlexWrap.Wrap;
+        row.items = FlexAlign.Start;
+        flex_set(&row.padding, FlexEdge.All, flex_points(4));
+        var panel = label_box(&t, 2);
+        panel.overflow = FlexOverflow.Hidden;
+        panel.basis = flex_points(80);
+        if capped {
+            panel.axis = FlexAxis.Row;
+            panel.max_height = flex_points(24);
+        }
+        label_add(&t, 3);
+        t.response = { width: 80, height: capped ? 24 : 30 };
+        column_rectangle(&t.tree, 2, 17, 10);
+        column_rectangle(&t.tree, 2, 20, 10);
+        var trace: WrappedLabelVisits = default;
+        var listener: FlexListener = default;
+        var stream = flex_events(&listener, 1);
+        assert(flex_listen(&stream, bits(usize, &trace), wrapped_label_visit));
+        t.tree.events = &stream;
+        var visits: usize[3] = { capped ? 14 : 13, 9, 1 };
+        for (var step: usize = 0; step < 3; step++) {
+            if step == 1 { flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(184)); }
+            trace.visits = 0;
+            label_run(&t);
+            label_rect(&t, 2, 0, 0, 125, capped ? 32 : 38);
+            label_rect(&t, 3, 4, 4, 80, capped ? 24 : 30);
+            assert(t.calls == 1 && t.first_width.value == 80);
+            assert(t.first_width.mode == (capped ? FlexMode.AtMost : FlexMode.Exactly));
+            assert(capped ? t.last.mode == FlexMode.AtMost && t.last.value == 24 : t.last.mode == FlexMode.Undefined);
+            assert(trace.visits == visits[step]);
+        }
+    }
+}
