@@ -4801,6 +4801,17 @@ fn flex_publish(tree: FlexTree*, id: usize, left: f64, top: f64): void {
     flex_publish_branch(tree, id, left, top, true);
 }
 
+// A nonnegative whole point survives unit-scale publication bit for bit.
+// The unsigned range test also excludes negative zero, infinities and NaNs.
+fn flex_whole_point(value: f32): bool {
+    return bits(u32, value) < bits(u32, convert(f32, 16777216)) &&
+        convert(f32, convert(i32, value)) == value;
+}
+
+fn flex_whole_origin(value: f64): bool {
+    return value >= -16777216 && value <= 16777216 && convert(f64, convert(i32, value)) == value;
+}
+
 fn flex_publish_branch(tree: FlexTree*, id: usize, left: f64, top: f64, descendants: bool): void {
     var node = flex_node(tree, id);
     // A preview below a cached ancestor can leave a changed box without
@@ -4828,6 +4839,12 @@ fn flex_publish_branch(tree: FlexTree*, id: usize, left: f64, top: f64, descenda
         node.layout.position = node.origin;
         node.layout.size = node.layout.raw;
         node.visited = false;
+    } else if node.first == 0 && !node.text && node.cached && !node.dirty && tree.link_count == 0 &&
+        flex_scale(tree, node) == 1 && flex_whole_origin(left) && flex_whole_origin(top) &&
+        flex_whole_point(node.layout.position.left) && flex_whole_point(node.layout.position.top) &&
+        flex_whole_point(node.layout.size.width) && flex_whole_point(node.layout.size.height) {
+        // The two absolute endpoints and their difference are exact in f64.
+        return;
     }
     left += convert(f64, node.layout.position.left);
     top += convert(f64, node.layout.position.top);

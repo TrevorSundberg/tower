@@ -3034,6 +3034,47 @@ test() {
     }
 }
 
+// A full list cannot grow. A spare link that only covers the snapshot
+// must also remain available until the whole insertion fits.
+test() {
+    var nodes: FlexNode[5];
+    var links: FlexLink[2];
+    var tree = flex_tree(&nodes[0], 5);
+    flex_share_storage(&tree, &links[0], 2);
+    var p = flex_add(&tree, 0);
+    var a = flex_add(&tree, 0);
+    var q = flex_add(&tree, 0);
+    var b = flex_add(&tree, q);
+    var c = flex_add(&tree, 0);
+    var pair: usize[2] = { a, a };
+    assert(flex_set_children(&tree, p, &pair[0], 2));
+    flex_layout(&tree, p, 70, 50, FlexDirection.Ltr);
+    flex_layout(&tree, q, 70, 50, FlexDirection.Ltr);
+    assert(!flex_insert_child(&tree, p, c, 1));
+    assert(!flex_insert_shared(&tree, p, b, 1));
+    assert(!flex_node(&tree, p).dirty && flex_child_count(&tree, p) == 2);
+    assert(flex_child_at(&tree, p, 0) == a && flex_child_at(&tree, p, 1) == a);
+    assert(flex_node(&tree, c).parent == 0 && flex_node(&tree, b).parent == q);
+    assert(flex_remove_child(&tree, p, a));
+    assert(flex_insert_child(&tree, p, c, 1));
+    assert(flex_remove_child(&tree, p, a));
+    var spare = tree.spare;
+    assert(!flex_insert_shared(&tree, q, c, 0));
+    assert(spare != null && tree.spare == spare && flex_node(&tree, q).links == null);
+    assert(!flex_node(&tree, q).dirty && flex_child_at(&tree, q, 0) == b);
+    assert(flex_set_children(&tree, p, &c, 1));
+    assert(flex_insert_shared(&tree, q, c, 0));
+    assert(flex_child_at(&tree, q, 0) == c && flex_child_at(&tree, q, 1) == b);
+    assert(flex_node(&tree, c).parent == p && flex_node(&tree, q).dirty);
+    assert(flex_remove_child(&tree, q, c));
+    assert(flex_insert_shared(&tree, q, c, 1));
+    assert(flex_child_at(&tree, q, 0) == b && flex_child_at(&tree, q, 1) == c);
+    flex_release(&tree, q, true);
+    flex_release(&tree, p, true);
+    flex_release(&tree, a, true);
+    assert(tree.released == tree.count);
+}
+
 fn repeated_baseline(context: usize, width: f32, height: f32): f32 {
     var count = bits(usize*, context);
     assert(width == 10 && height == 8);

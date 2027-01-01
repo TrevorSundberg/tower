@@ -127,6 +127,7 @@ fn offered(p: Trial*, root: usize, w: f32, h: f32): void {
     p.layouts++;
     p.visits += p.native.visits.count;
     verify(p);
+    if p.local.wrapping { check_wrappers(p, root); }
 }
 
 fn release(p: Trial*, root: usize, recursive: bool): void {
@@ -393,6 +394,9 @@ fn owner_history(p: Trial*, n: usize): void {
             var extra = blank(p, snapshot);
             verify(p);
             release(p, snapshot, false);
+            p.c.node = extra;
+            compare_flag(&p.c, "detached-owner", flex_node(&p.tree, extra).parent == 0 &&
+                YGNodeGetOwner(p.refs[extra]) == null);
             release(p, extra, false);
         }
     }
@@ -891,17 +895,21 @@ fn same_boxes(p: Trial*, a: usize, b: usize): void {
 
 fn reveal(p: Trial*): void {
     var root = toggled(p, true);
+    bind_wrappers(p, root);
     start_hidden(p);
     var sibling = box(p, 0, FlexUndefined, 2);
     var still = rebuilt(p, root, sibling, flex_child_at(&p.tree, root, 1));
+    bind_wrappers(p, sibling);
     layout(p, still, FlexUndefined);
     acknowledge(p, still);
     verify(p);
     var visible = cloned(p, flex_child_at(&p.tree, still, 1));
     display(p, visible, 0);
     var shown = rebuilt(p, still, sibling, visible);
+    bind_wrappers(p, visible);
     layout(p, shown, FlexUndefined);
     var control = toggled(p, false);
+    bind_wrappers(p, control);
     var first = flex_child_at(&p.tree, control, 0);
     flex_set_dimension(&p.tree, first, FlexDimension.Height, flex_points(2));
     YGNodeStyleSetHeight(p.refs[first], 2);
@@ -911,6 +919,24 @@ fn reveal(p: Trial*): void {
     release(p, control, true);
     release(p, shown, true);
     release(p, still, true);
+}
+
+// Walk the embedder's destination slots as well as the original node lists.
+// A clone must update its parent's wrapper and keep its own context.
+fn check_wrappers(p: Trial*, id: usize): void {
+    var node = flex_node(&p.tree, id);
+    var local = &p.local.wrappers[id];
+    var native = &p.native.wrappers[id];
+    p.c.node = id;
+    compare_flag(&p.c, "wrapper-context", p.refs[id] != null && node.context == bits(usize, local) &&
+        YGNodeGetContext(p.refs[id]) == bits(Trace*, native));
+    for (var pos = flex_front(node); pos.id != 0; pos = flex_next(&p.tree, pos)) {
+        p.c.node = id;
+        compare_flag(&p.c, "wrapper-child", pos.index < 2 &&
+            local.children[pos.index] == &p.local.wrappers[pos.id] &&
+            native.children[pos.index] == &p.native.wrappers[pos.id]);
+        check_wrappers(p, pos.id);
+    }
 }
 
 fn reapplied(p: Trial*, id: usize): usize {

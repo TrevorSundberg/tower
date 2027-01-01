@@ -108,10 +108,47 @@ fn scale_and_logger(): void {
     assert(local.version == 1 && local.scale == 2);
 }
 
+// Also reject the first measure assignment on a newly populated root.
+fn fresh_parent(): void {
+    var local = flex_config();
+    var record: FatalRecord = { config: &local, id: 1,
+        text: "Cannot set measure function: Nodes with measure functions cannot have children.", ..default };
+    local.context = bits(usize, &record);
+    flex_set_logger(&local, capture);
+    var nodes: FlexNode[2];
+    var tree = flex_tree(&nodes[0], 2);
+    var root = flex_add_configured(&tree, 0, &local);
+    var child = flex_add(&tree, 0);
+    expect_ok(flex_try_insert_child(&tree, root, child, 0));
+    var count: usize = 0;
+    expect_logic(flex_try_set_measure(&tree, root, bits(usize, &count), measure), record.text);
+    assert(record.calls == 1 && count == 0);
+    assert(nodes[0].first == child && nodes[1].parent == root && nodes[0].dirty);
+    assert(nodes[0].measure == null && !nodes[0].text && nodes[0].context == 0);
+}
+
+fn full_links(): void {
+    var nodes: FlexNode[3];
+    var links: FlexLink[2];
+    var tree = flex_tree(&nodes[0], 3);
+    flex_share_storage(&tree, &links[0], 2);
+    var root = flex_add(&tree, 0);
+    var child = flex_add(&tree, 0);
+    var next = flex_add(&tree, 0);
+    var pair: usize[2] = { child, child };
+    assert(flex_set_children(&tree, root, &pair[0], 2));
+    var failure = flex_try_insert_child(&tree, root, next, 1);
+    assert(failure.kind == FlexErrorKind.Argument);
+    assert(failure.message != null && strcmp(failure.message, "Invalid child insertion") == 0);
+    assert(nodes[2].parent == 0 && flex_child_count(&tree, root) == 2);
+}
+
 export fn main(argc: i32, argv: u8**): i32 {
     assertion_messages();
     measurement_conflicts();
     scale_and_logger();
+    fresh_parent();
+    full_links();
     puts("checked assertions=5 measured_parent=2 scale_logger=2 failures=0");
     return 0;
 }
