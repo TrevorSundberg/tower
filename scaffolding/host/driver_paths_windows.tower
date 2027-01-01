@@ -3,6 +3,7 @@ import driver_input_windows;
 import driver_support;
 import driver_types;
 import driver_windows;
+import .library.byte_span;
 import .library.bytes_types;
 import .library.bytes_interface;
 
@@ -36,6 +37,10 @@ export fn driver_project_resolve(path: u8*, out: ByteBuffer*): bool {
 extern fn GetLastError(): u32;
 
 export fn driver_platform_file_kind(path: u8*): DriverFileKind {
+    // NUL is a device in every folder, and looks like an ordinary file otherwise.
+    var full: u8[260];
+    var length = GetFullPathNameA(path, convert(u32, countof(full)), &full[0], null);
+    if length != 0 && length < convert(u32, countof(full)) && text_starts_with(&full[0], "\\\\.\\") { return DriverFileKind.Unavailable; }
     var attributes = GetFileAttributesA(path);
     if attributes == ~convert(u32, 0) {
         var error = GetLastError();

@@ -2,6 +2,7 @@ import tower;
 import driver_support;
 import driver_platform;
 import driver_types;
+import .library.byte_span;
 import .library.vector;
 import .library.bytes_types;
 import .library.bytes_interface;
@@ -231,8 +232,13 @@ struct DriverOutput {
 
 fn driver_begin_output(file: DriverOutput*, path: u8*, problem: u8*): bool {
     file.path = path;
-    if path[0] == 0 || driver_platform_file_kind(path) == DriverFileKind.Unavailable { return true; }
+    var kind = driver_platform_file_kind(path);
+    // A device or a pipe stays what it is. So does /dev/stdout when it leads to an ordinary file.
+    if path[0] == 0 || kind == DriverFileKind.Unavailable
+        || (!driver_platform_separator(b'\\') && text_starts_with(path, "/dev/")) { return true; }
     if !driver_stage_beside(path, &file.stage) {
+        // A folder that accepts no new files may have one that can be written.
+        if kind == DriverFileKind.Regular { return true; }
         driver_error(problem, path);
         return false;
     }

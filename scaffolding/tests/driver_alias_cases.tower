@@ -7,6 +7,8 @@ import .host.driver_platform;
 import .library.bytes_types;
 import .library.bytes_interface;
 
+extern fn driver_platform_regular(path: u8*): bool;
+
 // The compiler in another folder, and files that have a second name. An output must never
 // replace an input or the compiler itself, whatever name it has.
 
@@ -80,6 +82,7 @@ fn driver_test_aliases(compiler: u8*): void {
     driver_platform_remove(inferred);
     driver_test_double_suffix(compiler, source);
     driver_test_second_name(compiler, relocated, source, alias);
+    driver_test_outputs_in_place(compiler, source);
 
     var object = "driver relocated/result.o";
     var before: ByteBuffer = default; defer bytes_dispose(&before);
@@ -141,6 +144,30 @@ fn driver_test_second_name(compiler: u8*, relocated: u8*, source: u8*, alias: u8
     driver_check(driver_read_file(library, &after) && driver_execution_equal(&before, &after), "the file keeps its contents under its other name");
     driver_check(driver_test_compile(relocated, source, "exe", library, "", null) == 1, "a program cannot replace a file of the compiler");
     driver_test_read("driver stderr.txt", "overwrite the Tower compiler", false);
+}
+
+// Nothing can be staged for a device. The standard output may be an ordinary file, and a folder
+// that accepts no new files may have one that can be written.
+fn driver_test_outputs_in_place(compiler: u8*, source: u8*): void {
+    var windows = driver_platform_separator(b'\\');
+    var device = windows ? "NUL" : "/dev/null";
+    driver_check(driver_test_compile(compiler, source, "llvm", device, "", null) == 0 && !driver_platform_regular(device), "a device as output");
+    if !windows {
+        driver_check(driver_test_compile(compiler, source, "llvm", "/dev/stdout", "", null) == 0, "the standard output as output");
+        driver_test_read("driver stdout.txt", "define", false);
+    }
+
+    var folder = "driver closed"; var old = "driver closed/old.ll"; var new = "driver closed/new.ll";
+    driver_check(driver_test_directory(folder) && driver_write_file(old, "keep", 4) && driver_test_close_folder(folder), "closed folder fixture");
+    var root = driver_write_file(new, "", 0);
+    var replaced = driver_test_compile(compiler, source, "llvm", old, "", null);
+    var made = driver_test_compile(compiler, source, "llvm", "driver closed/other.ll", "", null);
+    driver_test_make_executable(folder);
+    driver_check(!root || !windows, "the folder is closed on Windows");
+    driver_check(replaced == 0, "an output that exists in a closed folder");
+    driver_test_read(old, "define", false);
+    driver_check(made == (root ? 0 : 1), "a new output in a closed folder");
+    if !root { driver_test_read("driver stderr.txt", "driver closed/other.ll", false); }
 }
 
 // The compiler looks for its files where it really is, not where a link to it is. Windows has

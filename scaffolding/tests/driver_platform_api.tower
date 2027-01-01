@@ -27,6 +27,8 @@ extern fn driver_test_folder_link(target: u8*, path: u8*): bool;
 // Copies a folder. The destination must not exist yet.
 extern fn driver_test_copy_tree(from: u8*, to: u8*): bool;
 extern fn driver_test_make_executable(path: u8*): bool;
+// From now on a folder accepts no new files, except from root. driver_test_make_executable opens it again.
+extern fn driver_test_close_folder(path: u8*): bool;
 
 // Explicit executable paths; preserve exit codes and negative transport/signals. Without a time
 // limit, because nobody knows how slow the computer is. The check stops a program that hangs.

@@ -51,6 +51,8 @@ extern fn link(source: u8*, output: u8*): i32;
 export fn driver_test_hard_link(target: u8*, path: u8*): bool { return link(target, path) == 0; }
 export fn driver_test_folder_link(target: u8*, path: u8*): bool { return symlink(target, path) == 0; }
 export fn driver_test_make_executable(path: u8*): bool { return driver_posix_chmod(path, DriverTestPrivateMode) == 0; }
+var DriverTestClosedMode: u32 = 320;
+export fn driver_test_close_folder(path: u8*): bool { return driver_posix_chmod(path, DriverTestClosedMode) == 0; }
 
 export fn driver_test_copy_tree(from: u8*, to: u8*): bool {
     var tool: ByteBuffer = default; defer bytes_dispose(&tool);
