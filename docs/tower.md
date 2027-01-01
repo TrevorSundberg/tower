@@ -1913,6 +1913,37 @@ The handle must fit inside one array. Two adjacent fields cannot each
 carry half of it. Passing the result into another stage or reading it
 in a `defer` block keeps the original capture and source location.
 
+An ordinary pointer needs a typed field in the result so the compiler
+can relocate it. A stage may use a byte array temporarily. This example
+restores the pointer before returning and prints `true` and `42`.
+
+```tower
+import tower;
+struct Pair { first: i32*; second: i32*; }
+
+fn make(): Pair {
+    var item = alloc(i32, 1);
+    *item = 42;
+    var bytes: u8[sizeof(i32*)];
+    copy(&bytes[0], bits(u8*, &item), sizeof(item));
+    var restored: i32*;
+    copy(bits(u8*, &restored), &bytes[0], sizeof(restored));
+    return { first: item, second: restored };
+}
+
+var saved = comptime(make());
+print(saved.first == saved.second);
+print(*saved.second);
+```
+
+Returning `bytes` itself or keeping it in a returned struct would leave
+an address in non-pointer data. The compiler reports this at `comptime`
+even if only one byte from the `copy` remains. Replacing all those bytes
+with ordinary data clears the marks. A null pointer contributes only zeros
+and needs no relocation. A non-null pointer, function or type field must
+keep its complete reference. Writing a single byte back to that field
+breaks the reference even if the byte's value is unchanged.
+
 A library built from Tower source can keep this storage in its object
 file. For example, use the `Node` and `graph` definitions above and put
 the stage inside the exported function.

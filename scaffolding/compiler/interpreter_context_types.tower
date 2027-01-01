@@ -41,8 +41,8 @@ fn ix_syntax_slot(state: u8*, remaining: usize): bool {
     return true;
 }
 
-// A generated loop transfers one plain byte array between saved addresses.
-// Its exit restores complete syntax marks after the checked scalar stores.
+// A generated scalar store retains its source address for reference marks.
+// A byte array loop also records its destination and length for syntax slots.
 struct IMByteTransfer { destination: void*; source: void*; length: usize; }
 
 // Derived projections of an already-published aggregate value. The owning

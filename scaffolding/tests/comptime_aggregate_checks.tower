@@ -67,7 +67,31 @@ fn aggregate_reject_raw_pointer(modules: void*, root: u8*): void {
         "Compile-time access is outside a string literal or live local storage");
 }
 
+fn aggregate_reject_inline_references(modules: void*, width: u32): void {
+    // A by-value return copies fields through the generated aggregate moves.
+    // Even one retained address byte needs a typed destination.
+    execution_reject_staged(modules, width,
+        "import tower; struct Packet { bytes: u8[sizeof(u8*)]; } fn f(): Packet { var p = alloc(u8, 1); var r: Packet; copy(&r.bytes[0], bits(u8*, &p), sizeof(p)); return r; } var saved = comptime(f());",
+        "address in non-pointer data");
+    execution_reject_staged(modules, width,
+        "import tower; struct Record { alias: u8*; raw: usize; } fn f(): Record { var p = alloc(u8, 1); var r: Record = { alias: p, raw: 0 }; copy(bits(u8*, &r.raw), bits(u8*, &p), 1); return r; } var saved = comptime(f());",
+        "address in non-pointer data");
+    execution_reject_staged(modules, width,
+        "import tower; struct Record { item: u8*; } fn f(): Record { var r: Record = { item: alloc(u8, 1) }; bits(u8*, &r.item)[sizeof(u8*) - 1] = 0; return r; } var saved = comptime(f());",
+        "not stored as an address");
+    // The registry still recognizes this id. The byte store broke its slot.
+    execution_reject_staged(modules, width,
+        "import tower; struct Task { run: function(i32); } fn g(): i32 { return 42; } fn f(): Task { var t: Task = { run: g }; var p = bits(u8*, &t.run); p[0] = p[0]; return t; } var saved = comptime(f());",
+        "complete function value");
+    execution_reject_staged(modules, width,
+        "import tower; struct Box { item: type; } fn f(): Box { var b: Box = { item: i32 }; var p = bits(u8*, &b.item); p[0] = p[0]; return b; } var saved = comptime(f());",
+        "complete type value");
+}
+
 fn aggregate_reject_relocation(modules: void*, root: u8*): void {
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        if execution_covers(width) { aggregate_reject_inline_references(modules, width); }
+    }
     struct_value_reject(modules, "import tower; fn f(): u8* { var p = alloc(u8, 4); free(p); return p; } var p = comptime(f());",
         "freed or unallocated heap storage");
     struct_value_reject(modules, "import tower; fn f(): u8* { var p = alloc(u8, 4); p[0] = convert(u8, bits(usize, p) & 1); return p; } var p = comptime(f());",

@@ -320,6 +320,23 @@ fn sem_staged_reference_bytes(state: u8*, size: usize): usize {
     return references;
 }
 
+// Apply the same relocation rule to inline results and allocated storage.
+// Check the bytes of each published leaf, excluding padding and temporaries.
+fn sem_staged_valid_leaf(c: SemanticContext*, result: SemanticEvaluation*, type: FoundationType*, bits_value: u64, references: usize, size: usize): bool {
+    var reference = sem_staged_references(c, type);
+    if !reference && references != 0 {
+        sem_fail(c, result.subject, "Compile-time storage holds an address in non-pointer data; relocation requires typed pointer fields");
+        return false;
+    }
+    if reference && bits_value != 0 && references != size {
+        sem_fail(c, result.subject, type.pointers != 0 ? "Compile-time pointer storage holds bytes that were not stored as an address"
+            : type.scalar == SFunction ? "Compile-time function reference requires a complete function value"
+            : "Compile-time type reference requires a complete type value");
+        return false;
+    }
+    return true;
+}
+
 // A pointer in a byte run is only a relocation record: the run's zeros are a
 // null pointer, and the patch table writes any other address. The checks
 // match an initializer leaf's.
@@ -333,10 +350,7 @@ fn sem_staged_patched(c: SemanticContext*, result: SemanticEvaluation*, type: Fo
     result.storage.data[origin].reference_bytes += references;
     var bits_value = sem_staged_bits(data, state, size);
     if bits_value == 0 { return true; }
-    if references != size {
-        sem_fail(c, result.subject, "Compile-time pointer storage holds bytes that were not stored as an address");
-        return false;
-    }
+    if !sem_staged_valid_leaf(c, result, type, bits_value, references, size) { return false; }
     var index = sem_staged_object(c, result, bits_value);
     if index == 0 { return false; }
     var object = result.storage.data[index - 1];
@@ -421,19 +435,9 @@ fn sem_staged_initializer(c: SemanticContext*, result: SemanticEvaluation*, pare
     }
     var bits_value = sem_staged_bits(data, state, size);
     var references = sem_staged_reference_bytes(state, size);
-    var reference = type.pointers != 0 || type.scalar == SFunction || type.scalar == SType;
-    if !reference {
-        if references != 0 {
-            sem_fail(c, result.subject, "Compile-time storage holds an address in non-pointer data; relocation requires typed pointer fields");
-            return null;
-        }
-        return sem_surface_constant(c, parent, type, bits_value);
-    }
+    if !sem_staged_valid_leaf(c, result, type, bits_value, references, size) { return null; }
+    if !sem_staged_references(c, type) { return sem_surface_constant(c, parent, type, bits_value); }
     result.storage.data[origin].reference_bytes += references;
-    if bits_value != 0 && references != size {
-        sem_fail(c, result.subject, "Compile-time pointer storage holds bytes that were not stored as an address");
-        return null;
-    }
     if type.pointers != 0 && bits_value != 0 {
         var index = sem_staged_object(c, result, bits_value);
         if index == 0 { return null; }
@@ -467,8 +471,7 @@ fn sem_staged_snapshot(c: SemanticContext*, result: SemanticEvaluation*, index: 
     sem_require(data != null && !result.invocation.state.failed);
     if !entry.data.reserve(size) { sem_type_resource(c, result.subject, WorkBudgetError.Memory); return; }
     // Byte runs omit ordinary leaves. Every reference byte must still belong
-    // to one of the disjoint typed leaves visited above, including nulls
-    // that have no relocation slot.
+    // to one of the disjoint typed leaves visited above.
     var references: usize = 0;
     for (var i = 0 .. size) {
         entry.data.data[i] = state == null || state[i] != 0 ? data[i] : 0;

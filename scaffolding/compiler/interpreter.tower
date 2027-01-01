@@ -394,6 +394,24 @@ fn ix_load_bytes(m: IMExecution*, address: u64, size: usize, offset: usize): u64
     return result;
 }
 
+// Aggregate moves lower to checked loads and stores. A store alone would
+// erase an address copied as data, or label ordinary bytes as a pointer.
+// Preserve the source marks until the stage actually publishes a result.
+fn ix_transfer_references(m: IMExecution*, target: void*, at: u64, size: usize, offset: usize): void {
+    if !ix_ok(m) || m.context.transfer_kind == null { return; }
+    var transfer = bits(IMByteTransfer*, entity_component_data(entity_component_get(target, m.context.transfer_kind)));
+    if transfer == null { return; }
+    var source = ix_read(m, transfer.source, offset);
+    if !ix_ok(m) { return; }
+    var from = ix_state_bytes(m, source, size);
+    var to = ix_state_bytes(m, at, size);
+    if to == null { return; }
+    for (var i: usize = 0 .. size) {
+        if from != null && from[i] == IMByteReference { to[i] = IMByteReference; }
+        else if to[i] == IMByteReference { to[i] = IMByteData; }
+    }
+}
+
 // The loop has already performed the data movement. Restore only complete
 // syntax slots from its independent source snapshot, never adjacent fragments.
 fn ix_transfer_syntax(m: IMExecution*, node: void*, offset: usize): void {
@@ -430,6 +448,8 @@ export fn ix_write(m: IMExecution*, address: u64, value: u64, type: FoundationTy
     ix_write_size(m, address, value, size, offset);
     if !ix_strict(m) || !ix_ok(m) { return; }
     if type.pointers != 0 || type.scalar == SFunction || type.scalar == SType {
+        // A null pointer has no evaluator address to relocate.
+        if type.pointers != 0 && value == 0 { return; }
         var state = ix_state_bytes(m, address, size);
         if state != null { fill(state, IMByteReference, size); }
     } else if type.scalar == SSyntax {
@@ -1860,7 +1880,9 @@ fn ix_store(m: IMExecution*, target: void*, value: u64, offset: usize, projectio
     var n = im_cached_node(m.state, target);
     if ix_ok(m) {
         ix_write(m, at, value, &n.type, offset);
-        if ix_strict(m) && n.type.scalar == SU8 && n.type.pointers == 0 { ix_projection_byte(m, at, projection); }
+        if !ix_strict(m) { return; }
+        if n.kind == KLoad { ix_transfer_references(m, target, at, im_type_size(&n.type), offset); }
+        if n.type.scalar == SU8 && n.type.pointers == 0 { ix_projection_byte(m, at, projection); }
     }
 }
 

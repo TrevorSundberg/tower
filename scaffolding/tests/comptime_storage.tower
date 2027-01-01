@@ -6,6 +6,32 @@ struct Node { value: i32; left: Node*; right: Node*; }
 enum Mode: u8 { Idle, Busy }
 struct Named { name: u8*; next: Named*; apply: function(i32, i32); mode: Mode; }
 struct Window { first: u8*; end: u8*; }
+struct Packet { bytes: u8[sizeof(i32*)]; }
+struct Result { first: i32*; second: i32*; cleared: Packet; empty: Packet; }
+
+fn pack(item: i32*): Packet {
+    var packet: Packet;
+    copy(&packet.bytes[0], bits(u8*, &item), sizeof(item));
+    return packet;
+}
+
+// A temporary byte copy can be restored or replaced before publication.
+fn unpack(): Result {
+    var item = alloc(i32, 1);
+    *item = 42;
+    var packet = pack(item);
+    var restored: i32*;
+    copy(bits(u8*, &restored), &packet.bytes[0], sizeof(restored));
+    fill(&packet.bytes[0], 7, sizeof(restored));
+    return { first: item, second: restored, cleared: packet, empty: pack(null) };
+}
+
+fn empty_packet(): Packet* {
+    var packet = alloc(Packet, 1);
+    var item: i32* = null;
+    copy(&packet.bytes[0], bits(u8*, &item), sizeof(item));
+    return packet;
+}
 
 fn graph(): Node* {
     var a = alloc(Node, 2);
@@ -54,6 +80,12 @@ fn deferred(early: bool): i32 {
 }
 
 var failures = 0;
+var saved = comptime(unpack());
+var empty = comptime(empty_packet());
+if saved.first != saved.second || *saved.second != 42 { failures++; }
+for (var i: usize = 0 .. sizeof(i32*)) {
+    if saved.cleared.bytes[i] != 7 || saved.empty.bytes[i] != 0 || empty.bytes[i] != 0 { failures++; }
+}
 var root = comptime(graph());
 if root.left != root.right || root.left.left != root || root.left.right + 1 != root { failures++; }
 if root.value + root.left.value + root.left.right.value != 42 || root.left.right.left != null { failures++; }

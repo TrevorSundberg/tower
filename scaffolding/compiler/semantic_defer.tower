@@ -87,10 +87,10 @@ export fn sem_defer_clone(c: SemanticContext*, parent: void*, original: void*, c
     value.value = sem_defer_clone(c, entity, source.value, clones, to);
     value.target = sem_defer_clone(c, entity, source.target, clones, to);
     value.body = sem_defer_clone(c, entity, source.body, clones, to);
-    if sem_ok(c) && source.kind == KLoop && c.evaluation_transfers != null {
+    if sem_ok(c) && (source.kind == KLoop || source.kind == KLoad) && c.evaluation_transfers != null {
         var transfer = bits(IMByteTransfer*, entity_component_data(entity_component_get(original, c.evaluation_transfers)));
         if transfer != null {
-            // Both saved pointer operands are also used in the loop body.
+            // The saved addresses must refer to the cleanup's cloned locals.
             var destination = sem_defer_clone(c, entity, transfer.destination, clones, to);
             var input = sem_defer_clone(c, entity, transfer.source, clones, to);
             sem_byte_transfer(c, entity, destination, input, transfer.length);

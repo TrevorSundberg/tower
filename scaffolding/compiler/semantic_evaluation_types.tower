@@ -28,7 +28,7 @@ struct SemanticStagedStorage {
     data: vector(u8);
     slots: vector(FoundationStorageSlot);
     syntax_offsets: work_vector(usize);
-    reference_bytes: usize; // Marked bytes accounted for by typed leaves, including nulls.
+    reference_bytes: usize; // Marked bytes accounted for by typed leaves.
     target: void*;
     offset: u64;
 }

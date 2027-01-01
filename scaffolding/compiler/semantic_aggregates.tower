@@ -180,8 +180,8 @@ fn sem_aggregate_element(c: SemanticContext*, block: void*, pointer: void*, inde
     return sem_lift_address(c, block, place);
 }
 
-// Keep the same counted loop, including its checked reads, writes and fuel.
-// Only a compiler-generated transfer of an entire byte array carries this fact.
+// Preserve the ordinary checked reads, writes and fuel of an aggregate move.
+// Only compiler-generated moves carry these saved operands.
 fn sem_byte_transfer(c: SemanticContext*, node: void*, destination: void*, source: void*, length: usize): void {
     if !sem_ok(c) || c.evaluation_transfers == null { return; }
     var error: WorkBudgetError;
@@ -202,6 +202,7 @@ fn sem_aggregate_transfer(c: SemanticContext*, block: void*, destination: void*,
         if !sem_ok(c) { return; }
         var target = sem_aggregate_load(c, block, destination, type);
         if target == null { return; }
+        sem_byte_transfer(c, target, null, source, 0);
         if origin != null { sem_lift_span(target, origin); }
         sem_lift_store(c, block, target, loaded);
         return;
