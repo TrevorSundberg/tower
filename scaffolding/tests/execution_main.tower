@@ -77,14 +77,15 @@ fn declared_tests(request: DriverRequest*, argc: i32, argv: u8**): bool {
     return ran;
 }
 
-// `SUITE 4` and `SUITE 8` are the two halves of a long suite.
-fn one_pointer_size(suite: u8*, size: u8*): bool {
+// TOWER_POINTER_BYTES=4 and =8 are the two halves of a long suite.
+fn one_pointer_size(suite: u8*): bool {
+    var width = execution_only_width();
+    if width == 0 { return true; }
     var halves: u8*[5] = {"core", "types", "known", "aggregate-stages", "body-type-queries"};
     var known = false;
     foreach (var half in &halves) { known ||= strcmp(suite, half) == 0; }
-    if !known || size[0] != b'4' && size[0] != b'8' || size[1] != 0 { return false; }
-    execution_only_width = size[0] - b'0';
-    puts(size[0] == b'4' ? "Only with 4 byte pointers:" : "Only with 8 byte pointers:");
+    if !known || width != 4 && width != 8 { return false; }
+    puts(width == 4 ? "Only with 4 byte pointers:" : "Only with 8 byte pointers:");
     return true;
 }
 
@@ -98,9 +99,10 @@ export fn main(argc: i32, argv: u8**): i32 {
         return backend_pointer_order_execute(argv[1], argv[3], strcmp(argv[4], "4") == 0 ? 4 : 8);
     }
     var prediction = argc >= 3 && strcmp(argv[2], "intgine-prediction") == 0;
-    execution_check(prediction || argc == 2 || argc == 3 || argc == 4 && one_pointer_size(argv[2], argv[3])
+    execution_check(prediction || argc == 2 || argc == 3
         || argc == 5 && strcmp(argv[2], "test-declarations") == 0, "resource root and optional focused suite argument");
     var suite: u8* = argc >= 3 ? argv[2] : "all";
+    execution_check(one_pointer_size(suite), "TOWER_POINTER_BYTES chooses a half of a long suite");
     var lifetimes = strcmp(suite, "stronghold-lifetimes") == 0;
     if strcmp(suite, "body-type-reproduce") == 0 || strcmp(suite, "body-type-queries") == 0 { return module_body_type_checks(argv[1], suite); }
     var all = strcmp(suite, "all") == 0;

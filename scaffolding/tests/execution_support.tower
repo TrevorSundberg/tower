@@ -47,9 +47,15 @@ extern fn parser_match_get_type(): void*;
 
 fn execution_error(message: u8*, detail: u8*): void { puts(message); puts(detail); }
 
-// The size of the pointers that a run covers, so that two runs can share a long suite. 0 is both.
-var execution_only_width: u32 = 0;
-fn execution_covers(width: u32): bool { return execution_only_width == 0 || execution_only_width == width; }
+extern fn getenv(name: u8*): u8*;
+
+// The size of the pointers that a run covers, so that two runs can share a long suite. 0 is both. It stands in the
+// environment, because bootstrap/linux-x64/tower refuses a library with a variable that changes.
+fn execution_only_width(): u32 {
+    var bytes = getenv("TOWER_POINTER_BYTES");
+    return bytes == null ? 0 : convert(u32, bytes[0]) - convert(u32, b'0');
+}
+fn execution_covers(width: u32): bool { var only = execution_only_width(); return only == 0 || only == width; }
 
 fn execution_append_text(text: ByteBuffer*, value: u8*): bool { return bytes_append(text, value, strlen(value)); }
 extern fn entity_retain(node: void*): usize;

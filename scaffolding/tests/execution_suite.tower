@@ -130,8 +130,8 @@ fn execution_matrix(modules: void*): void {
 
     }
     // 26 programs with three budgets for each size of pointers.
-    execution_check(trials == (execution_only_width == 0 ? 156 : 78), "every trial ran");
-    puts(execution_only_width == 0 ? "156 trials: both engines and an independent Foundation transcript agree"
+    execution_check(trials == (execution_only_width() == 0 ? 156 : 78), "every trial ran");
+    puts(execution_only_width() == 0 ? "156 trials: both engines and an independent Foundation transcript agree"
         : "78 trials: both engines and an independent Foundation transcript agree");
 }
 

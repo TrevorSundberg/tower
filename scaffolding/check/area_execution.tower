@@ -275,8 +275,8 @@ fn both_sizes(check: Check*, name: u8*, shows: u8*): void {
         set(check, "bytes", bytes);
         var lines: TextBuilder = default; defer lines.dispose();
         lines.text("Only with {bytes} byte pointers:\n").text(shows);
-        reading_step(check, {name: "execution/{suite}, {bytes} byte pointers", run: "{build}/execution/suites{exe} {scaffolding} {suite} {bytes}",
-            shows: line_text(&lines), ..default});
+        reading_step(check, {name: "execution/{suite}, {bytes} byte pointers", run: "{build}/execution/suites{exe} {scaffolding} {suite}",
+            with: "TOWER_POINTER_BYTES={bytes}", shows: line_text(&lines), ..default});
     }
 }
 fn suite(check: Check*, name: u8*, shows: u8*): void {
