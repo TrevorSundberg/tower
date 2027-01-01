@@ -144,8 +144,7 @@ fn compiles_itself(check: Check*, reason: u8*, second: bool): void {
     foreach (var &part in &biggest) { compile_again(check, *part, "third", "{build}/generations/second/tower{exe}"); }
     compare_modules(check, name, "itself", "generations/second/", "generations/third/", &biggest);
 }
-// {build}/generations/GENERATION/NAME.o. The second generation also writes the text from which the
-// checkers for races and memory start, so that unit_text in build.tower need not compile it.
+// {build}/generations/GENERATION/NAME.o.
 fn compile_again(check: Check*, part: BuildPart, generation: u8*, compiler: u8*): void {
     set(check, "module", part.name);
     set(check, "module-source", part.source);
@@ -162,12 +161,9 @@ fn compile_again(check: Check*, part: BuildPart, generation: u8*, compiler: u8*)
     var line: TextBuilder = default; defer line.dispose();
     line.text(compiler).text(" {module-source} --jobs 1 --target {triple} --library --emit object --bedrock {scaffolding}/bedrock.tower");
     line.text(" --foundation {scaffolding}/foundation.tower -o {build}/{again-file}.o --depfile {build}/{again-file}.d");
-    var text = generation == "second";
-    if text { line.text(" --raw-ir {build}/text/{module}.ll"); }
-    step(check, {name: "{again-file}.o", run: line_text(&line), makes: text ? "{again-file}.o text/{module}.ll" : "{again-file}.o",
+    step(check, {name: "{again-file}.o", run: line_text(&line), makes: "{again-file}.o",
         depfile: "{build}/{again-file}.d", memory: 900, ..default});
     add_part(check, part);
-    if text { part.name = "text/{module}"; add_part(check, part); }
 }
 fn compare_modules(check: Check*, name: u8*, mode: u8*, old: u8*, new: u8*, modules: vector(BuildPart)*): void {
     var line: TextBuilder = default; defer line.dispose();
