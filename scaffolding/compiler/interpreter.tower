@@ -3169,7 +3169,7 @@ export fn interpreter_load(m: IMState*, address: u64, type: FoundationType*, off
 // Keep the session-only byte path specialized for a null invocation context.
 // Routing through ix_load_size here forces Fast to construct a general view
 // for each untraced load and store.
-fn im_load_size(m: IMState*, address: u64, size: usize, offset: usize): u64 {
+export fn im_load_size(m: IMState*, address: u64, size: usize, offset: usize): u64 {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
@@ -3184,7 +3184,7 @@ export fn interpreter_write(m: IMState*, address: u64, value: u64, type: Foundat
     ix_write(&execution, address, value, type, offset);
 }
 
-fn im_write_size(m: IMState*, address: u64, value: u64, size: usize, offset: usize): void {
+export fn im_write_size(m: IMState*, address: u64, value: u64, size: usize, offset: usize): void {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
@@ -3220,7 +3220,7 @@ fn im_read(m: IMState*, node: void*, offset: usize): u64 {
     return ix_read(&execution, node, offset);
 }
 
-fn im_read_uncached(m: IMState*, node: void*, n: FoundationNode*, offset: usize): u64 {
+export fn im_read_uncached(m: IMState*, node: void*, n: FoundationNode*, offset: usize): u64 {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
@@ -3332,7 +3332,7 @@ fn im_print(m: IMState*, node: void*, offset: usize): void {
     ix_print(&execution, node, offset);
 }
 
-fn im_print_value(m: IMState*, value: u64, type: FoundationType*): void {
+export fn im_print_value(m: IMState*, value: u64, type: FoundationType*): void {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
@@ -3360,14 +3360,14 @@ export fn im_guest_fault(m: IMState*, text: u8*, offset: usize): void {
     ix_fault(&execution, text, offset);
 }
 
-fn im_raise(m: IMState*, message: u64, offset: u64): void {
+export fn im_raise(m: IMState*, message: u64, offset: u64): void {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;
     ix_raise(&execution, message, offset);
 }
 
-fn im_copy_values(m: IMState*, dest: u64, source: u64, size: u64, copying: bool, offset: usize): void {
+export fn im_copy_values(m: IMState*, dest: u64, source: u64, size: u64, copying: bool, offset: usize): void {
     var execution: IMExecution;
     execution.state = m;
     execution.context = null;

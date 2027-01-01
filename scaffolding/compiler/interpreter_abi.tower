@@ -44,7 +44,7 @@ fn im_function_reference(m: IMState*, function: void*): u64 {
     return convert(u64, index) + 1;
 }
 
-fn im_function_matches(function: void*, type: FoundationType*): bool {
+export fn im_function_matches(function: void*, type: FoundationType*): bool {
     return im_function_signature(function, type, false);
 }
 
