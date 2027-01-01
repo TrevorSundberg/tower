@@ -6,19 +6,24 @@ fn first_byte(data: u8*, length: usize): u8 {
     return data[0];
 }
 
-fn display(): void {
+fn display(flags: usize): void {
     var low: u8 = 0;
     var high: u8 = 128;
 
     // Both results are zero. Only the second call reads a byte.
     var nothing = first_byte(&high, 0);
-    var nul = first_byte(&low, 1);
-    var top_bit = first_byte(&high, 1);
+    var length: usize = 1;
+    var nul = first_byte(&low, length);
+
+    // Bit zero tells us whether a byte is present.
+    var present = flags & 1;
+    var top_bit = first_byte(&high, present);
     print(nothing);
     print(nul);
     print(top_bit);
 }
 
-// Try changing low to 42. The Playground runs ordinary Tower.
-// With --profile stronghold, passing 2 as the length is an error.
-display();
+// Try changing low to 42, or use display(2) to clear bit zero.
+// The Playground runs ordinary Tower. With --profile stronghold,
+// passing flags directly as the byte count is an error.
+display(3);

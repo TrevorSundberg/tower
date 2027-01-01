@@ -92,11 +92,18 @@ across calls and the full admission theorem remain open.
 The [first-byte example](../../scaffolding/examples/stronghold_first_byte.tower)
 lends an initialized local byte to a direct private helper. At each call
 the [build](../../scaffolding/stronghold/profile.tower) checks the
-current origin and a literal length of zero or one. The
+current origin and checks that the length is zero or one. The
 [reader analysis](../../scaffolding/stronghold/byte_reader.tower) follows
 the two parameters and their copies through the guard, load and return.
 It allows no input read on the empty path and exactly one at offset
 zero on the other path. A helper cannot write or retain the address.
+
+The [caller analysis](../journal/2027-01-01.md#stronghold--follow-a-byte-count-through-copies-and-writes)
+recognizes a literal, a live copy of a checked local and either ordering
+of a typed bitwise AND with 1. A store clears the fact for the actual
+destination, including through an alias. A loop needs a fresh derivation
+inside it. General slices, joins that recover a bound from assignments
+and permission to pass an unchecked count remain outside this rule.
 
 The [January 1 checks](../journal/2027-01-01.md#stronghold--lend-one-byte-to-a-private-reader)
 compare a separate model with typed inputs and observations of Foundation.

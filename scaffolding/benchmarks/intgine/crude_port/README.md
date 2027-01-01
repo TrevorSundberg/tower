@@ -2111,8 +2111,10 @@ comparison below also checked the contents of both timelines.
 This exposed stale contact data on both dynamic collider types. The
 collision pass now clears all six slots of each enabled circle and
 rectangle before it adds new contacts. The regression in
-`collision_world_check.tower` starts with full buffers, checks every
-unused slot after each update and still checks the ordered live contacts.
+`collision_world_check.tower` starts with full buffers on one circle and
+one rectangle. A second circle has zero live contacts and a stale entry
+in the last slot. The check compares ordered live contacts and verifies
+that every unused slot is clear after each update.
 After the fix, all 48 cases above matched across 33,156,961 packed
 component records containing 979,560,876 payload bytes.
 
