@@ -6827,3 +6827,25 @@ test() {
     label_rect(&t, 2, 0, 0, 52, 40);
     label_rect(&t, 3, 6.5, 3.25, 45.5, 36.75);
 }
+
+// The 25% cap uses the 64-point owner's offer during measurement,
+// then the row's fitted height of 10 when placing the column.
+test() {
+    var t: LabelTrial = default;
+    label_begin(&t, FlexUndefined, FlexUndefined).items = FlexAlign.Start;
+    t.tree.scale = 0;
+    t.tree.web_basis = true;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    var column = label_box(&t, 2);
+    column.basis = flex_points(6);
+    column.max_height = flex_percent(25);
+    label_add(&t, 3);
+    flex_layout(&t.tree, 1, 80, 64, FlexDirection.Ltr);
+    assert(t.calls == 2);
+    assert(t.first_width.mode == FlexMode.Exactly && t.first_width.value == 6);
+    assert(t.first_height.mode == FlexMode.AtMost && t.first_height.value == 16, "initial column cap");
+    assert(t.last.mode == FlexMode.AtMost && t.last.value == 2.5);
+    label_rect(&t, 2, 0, 0, 6, 10);
+    label_rect(&t, 3, 0, 0, 6, 2.5);
+    assert(!t.nodes[0].layout.overflow && !t.nodes[1].layout.overflow);
+}

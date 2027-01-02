@@ -3546,13 +3546,21 @@ in the owner suite. `open` has no credited equivalent.
   the label stretches to 6.1. Seed 1046 checks the previous padding
   on a hit. Both x64 modes matched 3,072 histories, 21,504 layouts,
   107,520 node observations, 173,384 visits and 20,563 calls each.
-- [ ] Extend the same comparison to percentage height limits and a
-  label inside a second container. A wider probe also counts the
-  direct point cases above. Of 86,016 layouts per mode, 38,715
-  ordinary and 38,716 fused layouts still differ in state, callbacks
-  or events. Check when the row
-  uses its initial height offer for a percentage and when a nested
-  column needs another query before final placement.
+- [x] Run `intrinsic_rows --caps` for the same six row shapes with a
+  7-point or 25% maximum, directly on the measured label or on a
+  column around it. Check both box sizes with and without percentage
+  padding. The 12,288 histories include all the direct point cases.
+  Each x64 mode matched Yoga on 86,016 layouts, 473,088 node
+  observations, 872,924 visits and 89,127 measurement calls. Old
+  `--label-caps` keys 579 and 1046 replay as `--caps` 1091 and 3606.
+  Key 1736 tests the inner height after subtracting margins. Key
+  2696 distinguishes a cached stretch from a new layout.
+- [ ] Change the nested column to a row while keeping its point
+  basis, height limit and measured child. The separate row probe
+  in ../flexbox-evidence/after-6273fd89/corrected/wrapped-diagnosis/row
+  differs on 37,787 of the 43,008 nested layouts per mode. At
+  key 3200 step 6, check the padding and height before comparing
+  the callback constraints. A row needs its own measurement rules.
 - [x] Leave a measured label's 10% Start margin unresolved in an
   automatic row with FlexLegacyPercentWidth. A single 10-point label
   fits without overflow. Removing that flag resolves the margin to 1
@@ -3773,13 +3781,13 @@ eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 102 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 770 declarations with one and
+compiler's semantic memory budget. CTest runs these 771 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 127 layout checks
-  and 331 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+  and 332 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 161 style, configuration and event checks
   and 151 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
@@ -4554,7 +4562,7 @@ for mode in 0 1; do
     fi
     clang++-19 -fuse-ld=lld "${flags[@]}" "${wrap[@]}" "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
     cases=(default)
-    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed --resize --scaled --label-caps); fi
+    if [ "$name" = intrinsic_rows ]; then cases=(--auto --fixed --resize --scaled --caps); fi
     for selection in "${cases[@]}"; do
       args=()
       if [ "$selection" != default ]; then args=("$selection"); fi
