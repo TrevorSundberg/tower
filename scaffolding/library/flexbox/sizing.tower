@@ -476,6 +476,15 @@ fn flex_measure_offer(tree: FlexTree*, node: FlexNode*, owner: FlexSize, availab
         }
         if max_w >= 0 && width > max_w { result.width = flex_max(max_w, flex_frame(node, true)); }
         if max_h >= 0 && height > max_h { result.height = flex_max(max_h, flex_frame(node, false)); }
+    } else if reason == FlexReason.Flex {
+        // The exact offer includes margins before the child subtracts them.
+        // That round trip can leave it just above a percentage maximum.
+        if max_w >= 0 && size.width > max_w && flex_same(maximum_owner, owner.width) {
+            result.width = flex_max(max_w, flex_frame(node, true));
+        }
+        if max_h >= 0 && size.height > max_h {
+            result.height = flex_max(max_h, flex_frame(node, false));
+        }
     }
     history.edge_width = owner.width;
     if history.count == 8 {

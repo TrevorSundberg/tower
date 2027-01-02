@@ -42,46 +42,18 @@ fn generator_line(out: GeneratorText*, name: u8*, line: FlexLineIndex): void {
 
 // Placement setters keep the first insertion order of surviving lines.
 // The resolved grid supplies the values.
-fn generator_placement(out: GeneratorText*, grid: FlexGrid*, declarations: u8*): void {
+fn generator_placement(out: GeneratorText*, grid: FlexGrid*, pending: FixturePlacement*): void {
     if grid.area != null {
         generator_setter(out, "Area(item, \"");
         generator_append(out, grid.area);
         generator_append(out, "\");");
         return;
     }
-    var order: usize[4];
-    var count: usize = 0;
-    while declarations != null {
-        var item = css_trim(take(&declarations, 59));
-        if *item == 0 { continue; }
-        var name = css_key(take(&item, 58));
-        if name == null { continue; }
-        if same_text(name, "grid-area") {
-            count = 0;
-            // Auto inserts both starts before both ends, row first.
-            // A named area leaves all four slots for later declarations.
-            if css_keyword(css_trim(item), "auto") {
-                order = {0, 2, 1, 3};
-                count = countof(order);
-            }
-            continue;
-        }
-        var key: usize = 0;
-        if starts(name, "grid-column") { name += 11; key = 2; }
-        else if starts(name, "grid-row") { name += 8; }
-        else { trap("Unsupported placement property", 0); }
-        var begin = same_text(name, "-end") ? key + 1 : key;
-        var limit = same_text(name, "-start") ? key + 1 : key + 2;
-        for (var i = begin; i < limit; i++) {
-            var at: usize = 0;
-            while at < count && order[at] != i { at++; }
-            if at == count { order[count++] = i; }
-        }
-    }
     var names: u8*[4] = {"RowStart", "RowEnd", "ColumnStart", "ColumnEnd"};
     var lines: FlexLineIndex[4] = {grid.rows.start, grid.rows.end, grid.columns.start, grid.columns.end};
-    for (var i: usize = 0; i < count; i++) {
-        generator_line(out, names[order[i]], lines[order[i]]);
+    for (var i: usize = 0; i < pending.count; i++) {
+        var index = pending.order[i];
+        generator_line(out, names[index], lines[index]);
     }
 }
 
@@ -142,55 +114,94 @@ fn generator_tracks(out: GeneratorText*, node: u8*, axis: FlexTrackAxis*, rows: 
     generator_append(out, ");");
 }
 
-// Check bounds independently of other errors in the track list. Nested
-// fit-content has its own closing parenthesis.
-fn generator_invalid_range(text: u8*): bool {
-    var range = strstr(text, "minmax(");
-    while range != null {
-        var start = range + 7;
-        var cursor = start;
-        var depth = 1;
-        while *cursor != 0 {
-            if *cursor == 40 { depth++; }
-            if *cursor == 41 { depth--; }
-            if depth == 0 { break; }
-            cursor++;
-        }
-        if depth != 0 { return true; }
-        *cursor = 0;
-        var ok = true;
-        var args = start;
-        var a = css_track(take(&args, 44), &ok);
-        if args == null { return true; }
-        var b = css_track(args, &ok);
-        if !ok || a.unit == FlexTrackUnit.Fr || a.unit == FlexTrackUnit.FitContent ||
-            b.unit == FlexTrackUnit.FitContent { return true; }
-        range = strstr(cursor + 1, "minmax(");
-    }
-    return false;
+// Recover the original bytes by offset after the parser splits declarations.
+fn generator_spelling(to: u8*, part: FixturePart, declarations: u8*, source: u8*): void {
+    if part.text == null { return; }
+    var offset = bits(usize, part.text) - bits(usize, declarations);
+    var size = strlen(source);
+    if offset > size || part.length > size - offset { trap("Invalid fixture span", 0); }
+    for (var i: usize = 0; i < part.length; i++) { to[i] = source[offset + i]; }
+    to[part.length] = 0;
 }
 
-// The caller keeps the mutable declaration alive while inspecting the
-// grid. Area names borrow its bytes. Only the emission order and error
-// classification need an independent copy of the unmodified input.
+// Borrow caller storage for the diagnostic and keep the setter string empty.
+fn generator_error(out: GeneratorText*, pending: FixturePlacement*, declarations: u8*, source: u8*): FlexError {
+    var issue = &pending.issue;
+    var spelling: u8[256] = default;
+    var group: u8[256] = default;
+    generator_spelling(&spelling[0], issue.part, declarations, source);
+    generator_spelling(&group[0], issue.list, declarations, source);
+    var msg = &out.bytes[1];
+    var capacity = sizeof(decltype(out.bytes)) - 1;
+    *msg = 0;
+    if issue.kind == FixtureProblem.Partial {
+        append_text(msg, capacity, "gentest cannot express a named grid-area followed by ");
+        var keys: u8*[4] = {"grid-row-start", "grid-row-end", "grid-column-start", "grid-column-end"};
+        var order: usize[4] = {0, 2, 1, 3};
+        var separator: u8* = "";
+        foreach (var index in &order) {
+            if pending.lines[index] == null { continue; }
+            append_text(msg, capacity, separator);
+            append_text(msg, capacity, keys[index]);
+            separator = ", ";
+        }
+        append_text(msg, capacity, ", because Yoga places an item either in a named area or by its lines. After the area, set all four lines or none.");
+    } else if issue.kind == FixtureProblem.Arity || issue.kind == FixtureProblem.Priority {
+        if issue.kind == FixtureProblem.Priority { append_text(msg, capacity, "gentest cannot express "); }
+        append_text(msg, capacity, "\"");
+        append_text(msg, capacity, issue.property);
+        append_text(msg, capacity, ": ");
+        append_text(msg, capacity, &spelling[0]);
+        if issue.kind == FixtureProblem.Arity {
+            append_text(msg, capacity, "\" is not valid CSS because ");
+            append_text(msg, capacity, issue.property);
+            append_text(msg, capacity, " takes at most two lines, so Chrome ignores it and the generated test would not match the fixture. Separate a start and an end line with one \"/\".");
+        } else {
+            append_text(msg, capacity, "\", because it does not model declaration priority. Remove !important and order the declarations instead.");
+        }
+    } else if issue.kind == FixtureProblem.Area {
+        append_text(msg, capacity, "gentest cannot express \"grid-area: ");
+        append_text(msg, capacity, &spelling[0]);
+        append_text(msg, capacity, "\". Yoga supports grid-area as auto or the name of an area. Write line numbers and spans with grid-row and grid-column instead.");
+    } else if issue.kind == FixtureProblem.Line {
+        append_text(msg, capacity, "gentest cannot express the grid line \"");
+        append_text(msg, capacity, &spelling[0]);
+        append_text(msg, capacity, "\". It supports auto, a nonzero 32-bit line number, and span with a positive count separated by whitespace, as in \"2\", \"-1\" or \"span 2\". Chrome drops a line of 0 or a span below 1, and Yoga has no named lines.");
+    } else if issue.kind == FixtureProblem.Track {
+        append_text(msg, capacity, "gentest cannot express the grid track size \"");
+        append_text(msg, capacity, &spelling[0]);
+        append_text(msg, capacity, "\". It supports auto, px, %, fr, max-content, fit-content(<px>) and minmax() of those. Write the fixture with one of them, or teach parseGridTrackValue the new form.");
+    } else if issue.kind == FixtureProblem.Bounds {
+        append_text(msg, capacity, "\"");
+        append_text(msg, capacity, &spelling[0]);
+        append_text(msg, capacity, "\" is not valid CSS, so Chrome ignores the grid track list \"");
+        append_text(msg, capacity, &group[0]);
+        append_text(msg, capacity, "\" and the generated test would not match the fixture. The minimum of minmax() can be a length, a percentage, auto or max-content, and its maximum also an fr value; neither side can be fit-content().");
+    } else if issue.kind == FixtureProblem.List {
+        append_text(msg, capacity, "gentest cannot parse \"");
+        append_text(msg, capacity, &spelling[0]);
+        append_text(msg, capacity, "\" in the grid track list \"");
+        append_text(msg, capacity, &group[0]);
+        append_text(msg, capacity, "\". Chrome ignores a track list that is not valid CSS, so the generated test would not match the fixture. Correct the list.");
+    } else {
+        append_text(msg, capacity, "gentest cannot express this grid declaration");
+    }
+    return { kind: FlexErrorKind.Argument, message: msg };
+}
+
+// The grid borrows area names from the caller's mutable declaration.
 fn generator_emit(out: GeneratorText*, pool: FixtureGrid*, declarations: u8*): FlexError {
     var source: u8[256] = default;
     append_text(&source[0], sizeof(decltype(source)), declarations);
     var style: FlexStyle = default;
-    if !css_rules(&style, pool, declarations) {
-        if generator_invalid_range(&source[0]) {
-            return { kind: FlexErrorKind.Argument, message: "Invalid minmax() track bounds" };
-        }
-        var slash = strchr(&source[0], 47);
-        if slash != null && strchr(slash + 1, 47) != null {
-            return { kind: FlexErrorKind.Argument, message: "A grid placement with two separators is not valid CSS" };
-        }
-        return { kind: FlexErrorKind.Argument, message: "gentest cannot express this grid declaration" };
+    var pending: FixturePlacement = default;
+    if !css_declarations(&style, pool, declarations, &pending) {
+        return generator_error(out, &pending, declarations, &source[0]);
     }
     generator_tracks(out, "item", &pool.value.columns, false, false);
     generator_tracks(out, "item", &pool.value.rows, true, false);
     generator_tracks(out, "item", &pool.value.columns, false, true);
     generator_tracks(out, "item", &pool.value.rows, true, true);
-    if out.bytes[0] == 0 { generator_placement(out, &pool.value, &source[0]); }
+    if out.bytes[0] == 0 { generator_placement(out, &pool.value, &pending); }
     return default;
 }

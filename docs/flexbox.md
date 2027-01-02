@@ -1054,8 +1054,14 @@ in the owner suite. `open` has no credited equivalent.
   and test the source patterns in V8. The serializer is test-only.
   The [live generator check](../scaffolding/tests/flexbox/generator_host.tower)
   compares the original CSS parser and emitter on every declaration.
-  All 25 rejected inputs match the source patterns. Their full error
-  text differs.
+  All 25 thrown messages must match both the source patterns and
+  the full reference strings. The reader keeps the original spelling
+  through line splitting, nested functions and declaration replacement.
+  Nine extra live comparisons cover a non-ASCII area, priority,
+  partial replacement, shorthands, invalid repeat counts and track
+  bounds. In `fit-content(1em)` the error names the inner `1em`.
+  A valid length of the wrong kind rejects the whole function. The [host commands](flexbox-bindings.md)
+  include a control that changes only a rejected number's spelling.
 - [x] Resolve grid line declarations in order in the fixture reader.
   A later `grid-area: auto` replaces `grid-row-end: 0`. Reversing
   those declarations leaves an invalid line. Reject extra separators
@@ -1109,6 +1115,9 @@ in the owner suite. `open` has no credited equivalent.
   cases through [OpenJDK](../scaffolding/tests/flexbox/java_errors.tower).
   The [native comparison](../scaffolding/tests/flexbox/jni_contracts.tower)
   checks all five JNI contracts against the original objects on Linux x64.
+  Initialize the same VM twice with a fresh output each time. Both
+  calls must return JNI 1.6 and the same environment pointer. Suppress
+  the second write to check that the version alone cannot pass.
   [Node-API](../scaffolding/tests/flexbox/node_errors.tower) catches a
   JavaScript Error for either nested minmax side, preserves the
   previously published track and accepts the next valid replacement.
@@ -3668,6 +3677,21 @@ in the owner suite. `open` has no credited equivalent.
   from a cached measurement during line fitting. In each mode the
   192 histories check 1,536 layouts, 9,216 nodes, 14,664 ordered visits,
   768 callback offers and the overflow flags read by each label.
+- [x] Reverse the inner row at scale 1.5. Use `--reorder` to move the
+  grid on the second 12-point layout and restore it at width 20.
+  Those 1,536 layouts check 9,216 nodes and 19,944 visits. Run
+  `--reorder-axes` for the other 15 combinations of owner axis,
+  direction and grid ratio. Each arithmetic mode checks 23,040 more
+  layouts, 138,240 nodes, 402,808 visits and 16,832 callback offers.
+  Key 196 checks the row's overflow during a label read. Keys 206 and
+  207 separate an assigned height from a percentage reference. Key
+  1344 lets a grid grow from a ratio offer of 3 to its tile's natural
+  height of 10. Key 1732 keeps the two labels cached after a resize.
+- [x] Apply conflicting main-axis limits to a measured ratio in a
+  column. With basis 8, minimum 12, maximum 7 and top padding 7,
+  the label's width is 10.5 before rounding and 11 afterwards. Its
+  height stays 12 while its growing sibling gets 93 of 100 points.
+  Shrinking to 24 and returning to 100 also checks the cached result.
 - [x] Run [rounding_limits](../scaffolding/tests/flexbox/rounding_limits.tower)
   at ten scales including zero, subnormal and maximum finite values.
   Compare 570 scalar samples and 240 retained histories in each mode.
@@ -3698,9 +3722,31 @@ in the owner suite. `open` has no credited equivalent.
   basis is 8, the maximum and padding are 7, and the minimum is 12.
   A measured child with ratio 1.5 uses 7 to calculate its height.
   Its width is 12 and its height rounds to 5.
-- [ ] Combine the two-label grid and ratio comparisons with reversed
-  containing axes, changes to child lists and nonzero pixel scales.
-  Vary percentage minima and ratios beyond the six row shapes.
+- [x] Check the real deficit after shrinking a measured label and
+  an unmeasured leaf with a point basis. In a 25-point container
+  with four points of padding the children finish at 12 and 14.
+  Count overflow in both axes. When the line already used the
+  smaller bound, applying the difference a second time loses the
+  overflow flag.
+- [x] Compare a point and a percentage basis with a 44.5% minimum
+  and a 7% maximum. At 23.25 points the margin can round the
+  offer just past the maximum. Check the frame of 6.5 and the
+  following child's position in a reversed column. When only the
+  maximum limits the parent, the sibling shrinks from 20 to 15.
+  Exercise a return to an indefinite size and check layout visits.
+- [x] Exercise a repeated grid before and after a dirty label in
+  a wrapping row. Reduce the outer width from 20 to 12. The grid
+  stays two points high and the tile ten, yet the tile must have
+  a new layout. Compare each occurrence's visits in order.
+- [x] Reorder a shared grid in a row with explicit dimensions.
+  Compare the position of each occurrence and whether it receives
+  a new layout when its neighbor changes.
+- [x] Fit a wrapping row with automatic width under a finite parent
+  offer. The row can measure under that limit before its final layout.
+  Compare the tile's new-layout flag when a dirty label moves between
+  two occurrences of the grid.
+- [ ] Vary percentage minima and ratios beyond the six row shapes.
+  Exercise deeper shared grid occurrences with a changed child list.
 - [x] Leave a measured label's 10% Start margin unresolved in an
   automatic row with FlexLegacyPercentWidth. A single 10-point label
   fits without overflow. Removing that flag resolves the margin to 1
@@ -3913,23 +3959,23 @@ cmake --build "$base" --parallel 8
 )
 ```
 
-Run the 408 library tests, the 302 checks in the
+Run the 412 library tests, the 303 checks in the
 [observer suite](../scaffolding/tests/flexbox/observer_suite.tower),
-the 68 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
+the 69 [grid tests](../scaffolding/tests/flexbox/grid_test.tower),
 six [grid regressions](../scaffolding/tests/flexbox/grid_witness_test.tower),
 and eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower)
 without Yoga. Run the executable example separately. The observer suite groups
-102 lifecycle tests, 38 distribution tests, 108 event tests, 49 style tests
+103 lifecycle tests, 38 distribution tests, 108 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 795 declarations with one and
+compiler's semantic memory budget. CTest runs these 801 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
-- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 127 layout checks
-  and 349 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+- [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 128 layout checks
+  and 353 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 168 style, configuration and event checks
-  and 151 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
+  and 152 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
 Include new test-side imports in the relocated kit in `cmake/TowerLanguageTestSuite.cmake`.
 Update its count in `cmake/TowerLanguageTests.cmake.in` and compare the
@@ -4736,11 +4782,17 @@ for mode in 0 1; do
       wrap=(-Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE)
     fi
     clang++-19 -fuse-ld=lld "${flags[@]}" "${wrap[@]}" -Wl,--gc-sections "$out/$name.o" "$out/precision-host.o" "$lib" -o "$out/$name-$mode" || exit 1
-    FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" || exit 1
-    rc=0
-    log="$out/$name-negative-$mode.log"
-    FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" --wrong > "$log" || rc=$?
-    test "$rc" = 1 && grep -Eq '^TOTAL .* (bad|errors)=1$' "$log" || exit 1
+    selectors=(default)
+    if [[ "$name" = grid_labels ]]; then selectors+=(--reorder --reorder-axes); fi
+    for selection in "${selectors[@]}"; do
+      args=()
+      if [[ "$selection" != default ]]; then args=("$selection"); fi
+      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "${args[@]}" || exit 1
+      rc=0
+      log="$out/$name-$selection-negative-$mode.log"
+      FLEXBOX_FUSED_SIZES=$mode "$out/$name-$mode" "${args[@]}" --wrong > "$log" || rc=$?
+      test "$rc" = 1 && grep -Eq '^TOTAL .* (bad|errors)=1$' "$log" || exit 1
+    done
   done
   for name in mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
     wrap=()
@@ -5285,6 +5337,10 @@ eight-byte style length if changing the toolchain. The move test
 reserves the LP64 upper bound of 160 bytes from Yoga's StyleTest.
 Check that bound and the libstdc++ vector representation when
 changing the pin. Getter references belong to the original object.
+For `GridStyle.moving_a_style_hands_over_the_grid_style`, read the
+row end on both objects immediately after C++ move construction
+and again after move assignment. Each destination has span three
+and each source is auto. Keep this under the existing registration.
 
 ```bash
 flags=(-std=c++20 -I"$y" -O0 -ffunction-sections -fdata-sections -ffp-contract=off)
@@ -5314,6 +5370,10 @@ for name in native_children native_edges native_grid_style native_predicates att
   FLEXBOX_FUSED_SIZES=0 "$out/$name" || exit 1
 done
 "$out/native_edges" --edits || exit 1
+"$out/native_grid_style" --move || exit 1
+rc=0
+"$out/native_grid_style" --move --wrong > "$out/grid-move-bad.log" || rc=$?
+test "$rc" = 1 && grep -Fxq 'CASE GridStyle.moving_a_style_hands_over_the_grid_style seed=5 checks=4 errors=1' "$out/grid-move-bad.log" || exit 1
 "$out/native_grid_style" --limits || exit 1
 rc=0
 "$out/native_grid_style" --limits --wrong > "$out/grid-limit-bad.log" || rc=$?

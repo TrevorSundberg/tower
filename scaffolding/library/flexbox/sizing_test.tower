@@ -7420,3 +7420,122 @@ test() {
     assert(bits(u32, t.nodes[1].layout.raw.height) == 0x40955555);
     assert(t.nodes[1].layout.size.height == 5);
 }
+
+// The ratio uses the first height bound exceeded. A growing sibling
+// takes the unused space even when the final label reaches its minimum.
+test() {
+    for (var children = 1; children <= 2; children++) {
+        var t: LabelTrial = default;
+        var column = label_begin(&t, FlexUndefined, FlexUndefined);
+        column.items = FlexAlign.Start;
+        t.tree.scale = 1;
+        var label = label_add(&t, 1);
+        label.basis = flex_points(8);
+        label.min_height = flex_points(12);
+        label.max_height = flex_points(7);
+        label.ratio = 1.5;
+        flex_set(&label.padding, FlexEdge.Top, flex_points(7));
+        if children == 2 {
+            label.grow = 1;
+            label.shrink = 1;
+            var peer = flex_edit(&t.tree, flex_add(&t.tree, 1));
+            peer.width = flex_points(6);
+            peer.height = flex_points(20);
+            peer.grow = 1;
+            peer.shrink = 1;
+        }
+        var heights: f32[3] = {100, 24, 100};
+        for (var i: usize = 0; i < countof(heights); i++) {
+            flex_layout(&t.tree, 1, 100, heights[i], FlexDirection.Ltr);
+            var narrow = children == 2 && heights[i] == 24;
+            assert(t.calls == 0 && t.nodes[1].layout.raw.height == 12);
+            assert(t.nodes[1].layout.raw.width == (narrow ? 18 : 10.5));
+            assert(t.nodes[1].layout.size.width == (narrow ? 18 : 11));
+            if children == 2 { assert(t.nodes[2].layout.raw.height == (narrow ? 12 : 93)); }
+        }
+    }
+}
+
+// A measured basis is charged at the percentage maximum first. The
+// minimum applied during shrink can leave the line five points short.
+test() {
+    var t: LabelTrial = default;
+    var column = label_begin(&t, FlexUndefined, FlexUndefined);
+    column.items = FlexAlign.Start;
+    t.tree.scale = 0;
+    flex_set(&column.padding, FlexEdge.Top, flex_points(4));
+    var label = label_add(&t, 1);
+    label.shrink = 1;
+    label.basis = flex_points(8);
+    label.min_height = flex_points(12);
+    label.max_height = flex_percent(8);
+    label.ratio = 1.5;
+    flex_set(&label.padding, FlexEdge.Top, flex_points(7));
+    var peer = flex_edit(&t.tree, flex_add(&t.tree, 1));
+    peer.height = flex_points(20);
+    peer.shrink = 1;
+    flex_layout(&t.tree, 1, 100, 25, FlexDirection.Ltr);
+    assert(t.calls == 0 && t.nodes[1].layout.raw.height == 12);
+    assert(t.nodes[2].layout.raw.height == 14);
+    assert(t.nodes[0].layout.overflow);
+}
+
+// An unmeasured leaf with a point basis must use the same first bound
+// for shrink distribution, even without an aspect ratio.
+test() {
+    var nodes: FlexNode[3];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    var row = flex_edit(&tree, flex_add(&tree, 0));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    flex_set(&row.padding, FlexEdge.Left, flex_points(4));
+    var leaf = flex_edit(&tree, flex_add(&tree, 1));
+    leaf.shrink = 1;
+    leaf.basis = flex_points(8);
+    leaf.min_width = flex_points(12);
+    leaf.max_width = flex_percent(8);
+    flex_set(&leaf.padding, FlexEdge.Left, flex_points(7));
+    var peer = flex_edit(&tree, flex_add(&tree, 1));
+    peer.width = flex_points(20);
+    peer.shrink = 1;
+    flex_layout(&tree, 1, 25, 100, FlexDirection.Ltr);
+    assert(nodes[1].layout.raw.width == 12);
+    assert(nodes[2].layout.raw.width == 14);
+    assert(nodes[0].layout.overflow);
+}
+
+// A capped offer includes margins. Subtracting 1.75 from that offer
+// leaves the leaf one float above the maximum, so the frame wins.
+test() {
+    for (var i: usize = 0; i < 3; i++) {
+        var nodes: FlexNode[3];
+        var tree = flex_tree(&nodes[0], countof(nodes));
+        tree.scale = 0;
+        var parent = flex_edit(&tree, flex_add(&tree, 0));
+        parent.axis = FlexAxis.ColumnReverse;
+        parent.items = FlexAlign.Start;
+        if i == 2 { parent.max_height = flex_points(23.25); }
+        var leaf = flex_edit(&tree, flex_add(&tree, 1));
+        leaf.shrink = 1;
+        leaf.basis = i != 1 ? flex_points(8) : flex_percent(8);
+        leaf.min_height = flex_percent(44.5);
+        leaf.max_height = flex_percent(7);
+        flex_set(&leaf.padding, FlexEdge.Top, flex_points(6.5));
+        flex_set(&leaf.margin, FlexEdge.Top, flex_points(i != 1 ? 1.75 : 0));
+        var peer = flex_edit(&tree, flex_add(&tree, 1));
+        peer.shrink = 1;
+        peer.height = flex_points(20);
+        flex_layout(&tree, 1, 100, i == 2 ? FlexUndefined : 23.25, FlexDirection.Ltr);
+        if i == 0 {
+            assert(nodes[1].layout.raw.height == 6.5);
+            assert(flex_near(nodes[2].layout.position.top, 3.84625));
+        } else if i == 2 {
+            assert(nodes[2].layout.raw.height == 15);
+            assert(nodes[2].layout.position.top == 0);
+        } else {
+            assert(flex_near(nodes[1].layout.raw.height, 10.34625));
+            assert(nodes[2].layout.raw.height == 20);
+        }
+    }
+}

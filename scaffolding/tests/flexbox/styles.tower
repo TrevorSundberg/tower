@@ -139,12 +139,6 @@ fn css_track_value(text: u8*, ok: bool*): FlexTrackSize {
     text = trim(text);
     if same_text(text, "auto") { return default; }
     if same_text(text, "max-content") { return { unit: FlexTrackUnit.MaxContent, value: 0 }; }
-    if starts(text, "fit-content(") {
-        text += 12;
-        var bound = css_length(take(&text, 41), ok);
-        if text == null || *text != 0 || bound.unit != FlexUnit.Points { *ok = false; }
-        return { unit: FlexTrackUnit.FitContent, value: bound.value };
-    }
     var length = strlen(text);
     if length > 2 && same_text(text + length - 2, "fr") {
         text[length - 2] = 0;
@@ -157,44 +151,101 @@ fn css_track_value(text: u8*, ok: bool*): FlexTrackSize {
 }
 
 // A valid group has at least one cell, so a larger count cannot fit.
-// Check each digit while the accumulator is still bounded by the pool.
+// Keep scanning oversized counts for syntax errors without overflowing.
 fn css_repeat_count(text: u8*): usize {
     if *text == 48 { return 0; }
     var count: usize = 0;
     while *text != 0 {
         if *text < 48 || *text > 57 { return 0; }
-        count = count * 10 + convert(usize, *text - 48);
-        if count > FixtureTrackCapacity { return 0; }
+        if count <= FixtureTrackCapacity { count = count * 10 + convert(usize, *text - 48); }
         text++;
     }
     return count;
 }
 
-fn css_tracks(pool: FixtureGrid*, tracks: FlexTracks*, repeat: FlexRepeat*, value: u8*, ok: bool*): void {
-    var first = pool.used;
-    while value != null && *value != 0 {
-        if starts(value, "repeat(") {
-            value += 7;
-            var mode = trim(take(&value, 44));
-            if value == null { *ok = false; return; }
-            var group = value;
-            var depth: usize = 1;
-            while *value != 0 {
-                if *value == 40 { depth++; }
-                if depth > FixtureTrackCapacity { *ok = false; return; }
-                if *value == 41 { depth--; }
-                if depth == 0 { break; }
-                value++;
-            }
-            if depth != 0 || value[1] > 32 { *ok = false; return; }
-            *value = 0;
-            value = trim_start(value + 1);
+// Keep source spans before the fixture reader splits a mutable string.
+// A repeated track reports the list inside repeat(), including its spaces.
+enum FixtureProblem: u8 { None, Priority, Arity, Partial, Area, Line, Track, Bounds, List }
+struct FixturePart { text: u8*; length: usize; }
+struct FixtureIssue { kind: FixtureProblem; part: FixturePart; list: FixturePart; property: u8*; }
 
+fn css_part(text: u8*): FixturePart { return { text: text, length: strlen(text) }; }
+
+fn css_tracks(pool: FixtureGrid*, tracks: FlexTracks*, repeat: FlexRepeat*, value: u8*, ok: bool*): void {
+    var issue: FixtureIssue = default;
+    css_track_list(pool, tracks, repeat, value, ok, &issue);
+}
+
+// Advance over one component, leaving spaces inside functions intact.
+fn css_component(cursor: u8**, list: FixturePart, issue: FixtureIssue*): u8* {
+    var part = *cursor;
+    var end = part;
+    var depth: usize = 0;
+    while *end != 0 && (depth != 0 || !css_space(*end)) {
+        if *end == 40 {
+            depth++;
+            if depth > FixtureTrackCapacity { return null; }
+        }
+        if *end == 41 {
+            if depth == 0 {
+                *issue = { kind: FixtureProblem.List, list: list, part: { text: end, length: 1 }, ..default };
+                return null;
+            }
+            depth--;
+        }
+        end++;
+    }
+    if depth != 0 {
+        *issue = { kind: FixtureProblem.List, list: list, part: css_part(part), ..default };
+        return null;
+    }
+    if *end != 0 { *end = 0; end++; }
+    while css_space(*end) { end++; }
+    *cursor = end;
+    return part;
+}
+
+fn css_breadth(text: u8*, ok: bool*, issue: FixtureIssue*): FlexTrackSize {
+    text = css_trim(text);
+    var part = css_part(text);
+    // Parse the inner size first. A bad limit names its own token, while
+    // a valid size of the wrong kind rejects the whole fit-content().
+    if starts(text, "fit-content(") && text[part.length - 1] == 41 {
+        text[part.length - 1] = 0;
+        var limit = css_breadth(text + 12, ok, issue);
+        if !*ok { return default; }
+        if limit.unit == FlexTrackUnit.Points {
+            return { unit: FlexTrackUnit.FitContent, value: limit.value };
+        }
+        *ok = false;
+        *issue = { kind: FixtureProblem.Track, part: part, ..default };
+        return default;
+    }
+    var size = css_track(text, ok);
+    if !*ok { *issue = { kind: FixtureProblem.Track, part: part, ..default }; }
+    return size;
+}
+
+
+fn css_track_list(pool: FixtureGrid*, tracks: FlexTracks*, repeat: FlexRepeat*, value: u8*,
+    ok: bool*, issue: FixtureIssue*): void {
+    var first = pool.used;
+    var list = css_part(value);
+    value = css_trim(value);
+    while *value != 0 {
+        var text = css_component(&value, list, issue);
+        if text == null { *ok = false; return; }
+        var part = css_part(text);
+        if starts(text, "repeat(") && text[part.length - 1] == 41 {
+            text[part.length - 1] = 0;
+            var group = text + 7;
+            var mode = css_trim(take(&group, 44));
+            if group == null { *ok = false; return; }
             // Validate the inner list first. A template auto-repeat keeps
             // its index and pattern, while a counted repeat expands in place.
             var start = pool.used - first;
             var pattern: FlexTracks = default;
-            css_tracks(pool, &pattern, null, trim(group), ok);
+            css_track_list(pool, &pattern, null, group, ok, issue);
             if !*ok { return; }
             var fill = same_text(mode, "auto-fill");
             if fill || same_text(mode, "auto-fit") {
@@ -204,7 +255,12 @@ fn css_tracks(pool: FixtureGrid*, tracks: FlexTracks*, repeat: FlexRepeat*, valu
                 repeat.count = pattern.count;
             } else {
                 var count = css_repeat_count(mode);
-                if count == 0 || (count - 1) * pattern.count > FixtureTrackCapacity - pool.used {
+                if count == 0 {
+                    *issue = { kind: FixtureProblem.List, part: part, list: list, ..default };
+                    *ok = false;
+                    return;
+                }
+                if (count - 1) * pattern.count > FixtureTrackCapacity - pool.used {
                     *ok = false;
                     return;
                 }
@@ -218,21 +274,31 @@ fn css_tracks(pool: FixtureGrid*, tracks: FlexTracks*, repeat: FlexRepeat*, valu
         }
         if pool.used >= FixtureTrackCapacity { *ok = false; return; }
         var item = &pool.cells[pool.used++];
-        if starts(value, "minmax(") {
-            value += 7;
-            var args = take(&value, 41);
-            if value == null || *value > 32 { *ok = false; return; }
+        if starts(text, "minmax(") && text[part.length - 1] == 41 {
+            text[part.length - 1] = 0;
+            var args = text + 7;
+            var low = take(&args, 44);
+            if args == null || strchr(args, 44) != null {
+                *issue = { kind: FixtureProblem.Track, part: part, ..default };
+                *ok = false;
+                return;
+            }
             item.range = true;
-            item.min = css_track(take(&args, 44), ok);
-            if args == null { *ok = false; return; }
-            item.max = css_track(args, ok);
+            item.min = css_breadth(low, ok, issue);
+            if !*ok { return; }
+            item.max = css_breadth(args, ok, issue);
+            if !*ok { return; }
             if item.min.unit == FlexTrackUnit.Fr || item.min.unit == FlexTrackUnit.FitContent ||
-                item.max.unit == FlexTrackUnit.FitContent { *ok = false; return; }
+                item.max.unit == FlexTrackUnit.FitContent {
+                *issue = { kind: FixtureProblem.Bounds, part: part, list: list, ..default };
+                *ok = false;
+                return;
+            }
         } else {
-            item.min = css_track(take(&value, 32), ok);
+            item.min = css_breadth(text, ok, issue);
+            if !*ok { return; }
             item.max = item.min;
         }
-        if value != null { value = trim_start(value); }
     }
     if pool.used == first { *ok = false; return; }
     tracks.data = &pool.cells[first];
@@ -277,7 +343,7 @@ fn css_area(name: u8*, ok: bool*): u8* {
     if *name == 0 { *ok = false; return null; }
     for (var p = name; *p != 0; p++) {
         var ch = css_lower(*p);
-        if ch == 95 || (ch >= 97 && ch <= 122) { continue; }
+        if ch >= 128 || ch == 95 || (ch >= 97 && ch <= 122) { continue; }
         if ch == 45 && (p != name || (p[1] != 0 && (p[1] < 48 || p[1] > 57))) { continue; }
         if p != name && ch >= 48 && ch <= 57 { continue; }
         *ok = false;
@@ -319,7 +385,26 @@ fn css_index(text: u8*, ok: bool*): FlexLineIndex {
 // Line names borrow the mutable declaration buffer until the last
 // shorthand has been expanded. A later declaration may replace an
 // invalid line, but cannot repair priority or an extra separator.
-struct FixturePlacement { area: u8*; lines: u8*[4]; }
+struct FixturePlacement {
+    area: u8*;
+    lines: u8*[4];
+    order: usize[4];
+    count: usize;
+    issue: FixtureIssue;
+}
+
+// Updating a line preserves the order in which it was first supplied.
+fn css_put(pending: FixturePlacement*, index: usize, value: u8*): void {
+    if pending.lines[index] == null { pending.order[pending.count++] = index; }
+    pending.lines[index] = value;
+}
+
+fn css_priority(pending: FixturePlacement*, name: u8*, value: u8*, ok: bool*): bool {
+    if strchr(value, 33) == null { return false; }
+    pending.issue = { kind: FixtureProblem.Priority, property: name, part: css_part(value), ..default };
+    *ok = false;
+    return true;
+}
 
 fn css_grid(pool: FixtureGrid*, pending: FixturePlacement*, name: u8*, value: u8*, ok: bool*): void {
     var grid = &pool.value;
@@ -334,9 +419,14 @@ fn css_grid(pool: FixtureGrid*, pending: FixturePlacement*, name: u8*, value: u8
         pool.self_auto = grid.justify_self == FlexAlign.Auto;
     }
     else if same_text(name, "grid-area") {
-        if strchr(value, 33) != null { *ok = false; return; }
+        if css_priority(pending, name, value, ok) { return; }
         *pending = default;
-        if !css_keyword(value, "auto") { pending.area = value; }
+        if css_keyword(value, "auto") {
+            css_put(pending, 0, "auto");
+            css_put(pending, 2, "auto");
+            css_put(pending, 1, "auto");
+            css_put(pending, 3, "auto");
+        } else { pending.area = value; }
     }
     else if same_text(name, "grid-template-areas") {
         grid.areas = default;
@@ -346,27 +436,33 @@ fn css_grid(pool: FixtureGrid*, pending: FixturePlacement*, name: u8*, value: u8
         var axis = same_text(name, "grid-template-rows") ? &grid.rows : &grid.columns;
         axis.tracks = default;
         axis.repeat = default;
-        if !same_text(value, "none") { css_tracks(pool, &axis.tracks, &axis.repeat, value, ok); }
+        if !same_text(value, "none") { css_track_list(pool, &axis.tracks, &axis.repeat, value, ok, &pending.issue); }
     }
     else if same_text(name, "grid-auto-columns") || same_text(name, "grid-auto-rows") {
         var axis = same_text(name, "grid-auto-rows") ? &grid.rows : &grid.columns;
         // A singleton auto list is the generator's omitted default. A
         // template auto or an auto within a longer pattern still emits.
         axis.automatic = default;
-        if !same_text(value, "auto") { css_tracks(pool, &axis.automatic, null, value, ok); }
+        if !same_text(value, "auto") { css_track_list(pool, &axis.automatic, null, value, ok, &pending.issue); }
     }
     else {
-        if strchr(value, 33) != null { *ok = false; return; }
+        if css_priority(pending, name, value, ok) { return; }
+        var property = name;
         var start: usize = 0;
         if starts(name, "grid-column") { start = 2; name += 11; }
         else if starts(name, "grid-row") { name += 8; }
         else { *ok = false; return; }
-        if same_text(name, "-start") { pending.lines[start] = value; }
-        else if same_text(name, "-end") { pending.lines[start + 1] = value; }
+        if same_text(name, "-start") { css_put(pending, start, value); }
+        else if same_text(name, "-end") { css_put(pending, start + 1, value); }
         else if *name == 0 {
-            pending.lines[start] = take(&value, 47);
-            if value != null && strchr(value, 47) != null { *ok = false; return; }
-            pending.lines[start + 1] = value == null ? "auto" : value;
+            var slash = strchr(value, 47);
+            if slash != null && strchr(slash + 1, 47) != null {
+                pending.issue = { kind: FixtureProblem.Arity, property: property, part: css_part(value), ..default };
+                *ok = false;
+                return;
+            }
+            css_put(pending, start, take(&value, 47));
+            css_put(pending, start + 1, value == null ? "auto" : value);
         } else { *ok = false; }
     }
 }
@@ -479,15 +575,19 @@ fn css_property(style: FlexStyle*, pool: FixtureGrid*, pending: FixturePlacement
 }
 
 fn css_rules(style: FlexStyle*, pool: FixtureGrid*, value: u8*): bool {
-    var ok = true;
     var pending: FixturePlacement = default;
+    return css_declarations(style, pool, value, &pending);
+}
+
+fn css_declarations(style: FlexStyle*, pool: FixtureGrid*, value: u8*, pending: FixturePlacement*): bool {
+    var ok = true;
     while value != null {
         var rule = css_trim(take(&value, 59));
         if *rule == 0 { continue; }
         var key = css_key(take(&rule, 58));
         if rule == null { return false; }
         if key == null { continue; }
-        css_property(style, pool, &pending, key, css_trim(rule), &ok);
+        css_property(style, pool, pending, key, css_trim(rule), &ok);
         if !ok { return false; }
     }
     // Resolve normal only after reading display, even when it follows
@@ -497,17 +597,26 @@ fn css_rules(style: FlexStyle*, pool: FixtureGrid*, value: u8*): bool {
     // declarations can replace all the lines it supplies.
     var grid = &pool.value;
     var lines: FlexLineIndex*[4] = { &grid.rows.start, &grid.rows.end, &grid.columns.start, &grid.columns.end };
-    var written: usize = 0;
-    for (var i: usize = 0; i < countof(lines); i++) {
-        if pending.lines[i] == null { continue; }
-        *lines[i] = css_index(pending.lines[i], &ok);
-        written++;
-    }
-    if pending.area != null && written != countof(lines) {
-        if written != 0 { return false; }
+    if pending.area != null && pending.count != countof(lines) {
+        if pending.count != 0 {
+            pending.issue.kind = FixtureProblem.Partial;
+            return false;
+        }
         grid.area = css_area(pending.area, &ok);
+        if !ok { pending.issue = { kind: FixtureProblem.Area, part: css_part(pending.area), ..default }; }
+        return ok;
     }
-    return ok;
+    for (var i: usize = 0; i < pending.count; i++) {
+        var k = pending.order[i];
+        var text = css_trim(pending.lines[k]);
+        var part = css_part(text);
+        *lines[k] = css_index(text, &ok);
+        if !ok {
+            pending.issue = { kind: FixtureProblem.Line, part: part, ..default };
+            return false;
+        }
+    }
+    return true;
 }
 
 fn css_node(style: FlexStyle*, pool: FixtureGrid*, tag: u8*): bool {

@@ -81,6 +81,20 @@ fn equal(c: Comparison*, a: FlexStyle*, b: FlexStyle*, x: void*, y: void*, want:
     check(c, "equality", local == remote && remote == want);
 }
 
+// Show the borrowed row-end declaration before the next C++ move.
+// The ordinary six-case driver keeps its existing output and checks.
+fn move_line(c: Comparison*, stage: u8*, style: FlexStyle*, ref: void*, span: i32): void {
+    var actual = end(style);
+    var original = row_end(ref);
+    if c.verbose {
+        var kind: usize = actual.span ? 2 : (actual.value != 0 || actual.explicit_zero ? 1 : 0);
+        printf("MOVE %s tower=%zu,%zu span=%zu %s=%u,%u\n", stage,
+            kind, convert(usize, actual.value), convert(usize, span), "yoga",
+            convert(u32, original.tag), convert(u32, original.value));
+    }
+    line(c, actual, original, span);
+}
+
 fn compare_styles(c: Comparison*, key: usize, seed: usize, wrong: bool): void {
     var first = YGNodeNew();
     defer YGNodeFreeRecursive(first);
@@ -156,13 +170,13 @@ fn compare_styles(c: Comparison*, key: usize, seed: usize, wrong: bool): void {
         _ZN8facebook4yoga5StyleC2EOS1_(temp, x);
         defer _ZN8facebook4yoga5StyleD2Ev(temp);
         var held = flex_take_style(a);
-        line(c, end(&held), row_end(temp), span);
-        line(c, end(a), row_end(x), 0);
+        move_line(c, "constructor-target", &held, temp, span);
+        move_line(c, "constructor-source", a, x, 0);
         _ZN8facebook4yoga5StyleaSEOS1_(y, temp);
         *b = flex_take_style(&held);
         if wrong { held = *b; }
-        line(c, end(b), row_end(y), span);
-        line(c, end(&held), row_end(temp), 0);
+        move_line(c, "assignment-target", b, y, span);
+        move_line(c, "assignment-source", &held, temp, 0);
     } else {
         var start: i32 = seed == 0 ? 2 : span;
         grid.rows.start = flex_grid_line(start, true);
@@ -334,6 +348,16 @@ fn line_limits(wrong: bool): i32 {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
+    if argc >= 2 && strcmp(argv[1], "--move") == 0 {
+        var stale = argc == 3 && strcmp(argv[2], "--wrong") == 0;
+        if argc != 2 && !stale { return 2; }
+        var c: Comparison = { name: "GridStyle.moving_a_style_hands_over_the_grid_style",
+            seed: 5, verbose: true, ..default };
+        compare_styles(&c, c.seed, 0, stale);
+        compare_flag(&c, "four row ends", c.visits == 4);
+        printf("CASE %s seed=%zu checks=%zu errors=%zu\n", c.name, c.seed, c.visits, c.errors, "", 0, 0);
+        return c.errors == 0 ? 0 : 1;
+    }
     if argc >= 2 && strcmp(argv[1], "--limits") == 0 {
         if argc == 2 { return line_limits(false); }
         if argc == 3 && strcmp(argv[2], "--wrong") == 0 { return line_limits(true); }

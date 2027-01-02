@@ -158,6 +158,7 @@ fn generator_cases(source: u8*, tap: u8*): GeneratorCases {
     generator_signed_lengths();
     generator_repeated_tracks();
     generator_placement_order();
+    generator_diagnostics();
     var result: GeneratorCases = default;
     var groups: usize = 0;
     while source != null {
@@ -310,5 +311,55 @@ fn generator_placement_order(): void {
             puts(rules[i]);
             trap("Unexpected grid placement order", 0);
         }
+    }
+}
+
+// Extra inputs shared with the live host, outside the registration count.
+// The standalone reader checks the relevant fragment of each error.
+struct GeneratorProbe { rule: u8*; setter: u8*; reason: u8*; }
+struct GeneratorExtras { inputs: GeneratorProbe[9]; }
+
+fn generator_extras(): GeneratorExtras {
+    return { inputs: {
+        {rule: "grid-area: été", setter: "YGNodeStyleSetGridArea(item, \"été\");", ..default},
+        // Priority wins during parsing, even before an area reset.
+        {rule: "grid-row-end: 0; GRID-ROW: 4 !IMPORTANT; grid-area: auto",
+            reason: "\"grid-row: 4 !IMPORTANT\"", ..default},
+        // A partial area lists sides in canonical order.
+        {rule: "grid-area: badge; grid-column-end: 3; grid-row-start: 2",
+            reason: "grid-row-start, grid-column-end", ..default},
+        // Each shorthand gets one slash. Report the first invalid line.
+        {rule: "grid-column: 2 / span 0; grid-row: 0 / 4", reason: "grid line \"span 0\"", ..default},
+        {rule: "grid-template-columns: 5px minmax(3fr, 2px) 1fr",
+            reason: "grid track list \"5px minmax(3fr, 2px) 1fr\"", ..default},
+        // Invalid count syntax has its own diagnostic. These inputs also
+        // check group validation in generator_repeated_tracks.
+        {rule: "grid-template-rows: repeat(0, 1px)",
+            reason: "cannot parse \"repeat(0, 1px)\"", ..default},
+        {rule: "grid-template-rows: repeat(02, 1px)",
+            reason: "cannot parse \"repeat(02, 1px)\"", ..default},
+        // An unsupported fit-content limit reports the inner value.
+        {rule: "grid-template-rows: fit-content(1em)",
+            reason: "grid track size \"1em\"", ..default},
+        // A repeat's inner track list retains its leading space.
+        {rule: "grid-template-columns: repeat(2, minmax(0, fit-content(3px)))",
+            reason: "grid track list \" minmax(0, fit-content(3px))\"", ..default}
+    } };
+}
+
+fn generator_diagnostics(): void {
+    var cases = generator_extras();
+    foreach (var &probe in &cases.inputs) {
+        var input: GeneratorText = default;
+        generator_append(&input, probe.rule);
+        var output: GeneratorText = default;
+        var grid: FixtureGrid = default;
+        var result = generator_emit(&output, &grid, &input.bytes[0]);
+        if probe.setter != null {
+            if result.kind == FlexErrorKind.None && same_text(&output.bytes[0], probe.setter) { continue; }
+        } else if result.kind == FlexErrorKind.Argument && output.bytes[0] == 0 &&
+            result.message != null && strstr(result.message, probe.reason) != null { continue; }
+        puts(probe.rule);
+        trap("Unexpected supplemental generator result", 0);
     }
 }

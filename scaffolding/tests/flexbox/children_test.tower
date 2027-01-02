@@ -4198,3 +4198,88 @@ test() {
     branch_layout_at(&b, root, 88, 40);
     assert(box.size.width == 12 && box.size.height == 13);
 }
+
+// The two occurrences of a capped grid share the same tile. A dirty
+// label can make the row stretch the grid again at unchanged final size.
+fn repeated_capped_grid(preserve: bool): void {
+    var nodes: FlexNode[5];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    var links: FlexLink[8];
+    flex_share_storage(&tree, &links[0], countof(links));
+    tree.scale = 0;
+    tree.web_basis = true;
+    if !preserve { tree.errata &= ~(FlexStretchBasis | FlexPreserveRowWidth); }
+    var outer = flex_edit(&tree, flex_add(&tree, 0));
+    outer.axis = FlexAxis.Row;
+    outer.items = FlexAlign.Start;
+    outer.width = flex_points(20);
+    outer.height = flex_points(16);
+    var row = flex_edit(&tree, flex_add(&tree, 1));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    row.wrap = FlexWrap.Wrap;
+    flex_set(&row.padding, FlexEdge.Vertical, flex_points(4));
+    var track: FlexTrack = { min: { unit: FlexTrackUnit.Points, value: 6 }, ..default };
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var panel = flex_edit(&tree, flex_add(&tree, 2));
+    panel.axis = FlexAxis.Row;
+    panel.align = FlexAlign.Stretch;
+    panel.basis = flex_points(6);
+    if !preserve { panel.ratio = 2; }
+    panel.max_height = flex_percent(25);
+    panel.grid = &grid;
+    panel.display_grid = true;
+    var tile = flex_edit(&tree, flex_add(&tree, 3));
+    tile.width = flex_points(6);
+    tile.height = flex_points(10);
+    var size: FlexSize = { width: 7, height: 5 };
+    flex_edit(&tree, flex_add(&tree, 2)).basis = flex_points(7);
+    flex_set_measure(&tree, 5, bits(usize, &size), slot_intrinsic);
+    var ids: usize[3] = {3, 5, 3};
+    assert(flex_set_children(&tree, 2, &ids[0], countof(ids)));
+    flex_layout(&tree, 1, 20, 16, FlexDirection.Ltr);
+    if preserve {
+        // Reorder the same children at both widths. The narrow row
+        // wraps into three lines without laying out the tile again.
+        var label_first: usize[3] = {5, 3, 3};
+        for (var pass = 0; pass < 2; pass++) {
+            var width: f32 = pass == 0 ? 20 : 12;
+            assert(flex_set_children(&tree, 2, &label_first[0], countof(label_first)));
+            if pass != 0 {
+                flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(width));
+                assert(flex_mark_dirty(&tree, 5));
+            }
+            flex_layout(&tree, 1, width, 16, FlexDirection.Ltr);
+            flex_mark_layout_seen(&tree, 4);
+            assert(flex_set_children(&tree, 2, &ids[0], countof(ids)));
+            flex_layout(&tree, 1, width, 16, FlexDirection.Ltr);
+        }
+        assert(!flex_has_new_layout(&tree, 4), "reordered grid reused tile");
+        assert(nodes[1].layout.raw.width == 12 && nodes[1].layout.raw.height == 17);
+        return;
+    }
+    assert(nodes[2].layout.raw.height == 2 && nodes[2].layout.overflow);
+    flex_mark_layout_seen(&tree, 4);
+    flex_set_dimension(&tree, 1, FlexDimension.Width, flex_points(12));
+    assert(flex_mark_dirty(&tree, 5));
+    flex_layout(&tree, 1, 12, 16, FlexDirection.Ltr);
+    assert(nodes[2].layout.raw.height == 2 && nodes[3].layout.raw.height == 10);
+    assert(flex_has_new_layout(&tree, 4), "repeated grid tile layout");
+
+    // The shared grid ends on the third line. Its first line reserved
+    // 3 points before stretch, so the skipped label stays at 4 + 3.
+    var events: FlexEvents = default;
+    tree.events = &events;
+    flex_set_dimension(&tree, 1, FlexDimension.Height, flex_points(64));
+    flex_set_dimension(&tree, 2, FlexDimension.Width, flex_points(12));
+    flex_layout(&tree, 1, 12, 64, FlexDirection.Ltr);
+    assert(nodes[2].layout.raw.height == 10);
+    assert(nodes[4].layout.position.top == 7, "repeated grid sibling top");
+    assert(events.current.cached_layouts == 2);
+}
+
+test() {
+    repeated_capped_grid(false);
+    repeated_capped_grid(true);
+}

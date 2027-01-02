@@ -2543,3 +2543,36 @@ test() {
     grid_minimum_resize(false, false);
     grid_minimum_resize(false, true);
 }
+
+// A nested wrapping row fits the ratio at height 3. Stretching the grid
+// then lets its track grow to the tile's natural height, as in grid_labels --reorder-axes 1344.
+test() {
+    var nodes: FlexNode[4];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    tree.web_basis = true;
+    tree.errata &= ~(FlexStretchBasis | FlexPreserveRowWidth);
+    var outer = flex_edit(&tree, flex_add(&tree, 0));
+    outer.axis = FlexAxis.Row;
+    outer.items = FlexAlign.Start;
+    outer.width = flex_points(20);
+    var row = flex_edit(&tree, flex_add(&tree, 1));
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    row.wrap = FlexWrap.Wrap;
+    var track = flex_test_track(6);
+    var grid: FlexGrid = default;
+    grid.columns.tracks = { data: &track, count: 1 };
+    var panel = flex_edit(&tree, flex_add(&tree, 2));
+    panel.axis = FlexAxis.Row;
+    panel.align = FlexAlign.Stretch;
+    panel.basis = flex_points(6);
+    panel.ratio = 2;
+    panel.grid = &grid;
+    panel.display_grid = true;
+    var tile = flex_edit(&tree, flex_add(&tree, 3));
+    tile.width = flex_points(6);
+    tile.height = flex_points(10);
+    flex_layout(&tree, 1, 20, FlexUndefined, FlexDirection.Ltr);
+    assert(nodes[2].layout.raw.height == 10 && !nodes[2].layout.overflow, "natural grid height");
+}

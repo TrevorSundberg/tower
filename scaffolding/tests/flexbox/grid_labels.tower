@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: MIT
-// Two measured siblings in an ordinary wrapped row beside a one-track grid.
+// A wrapping row contains two measured labels and a one-track grid.
+// --reorder reverses that row at scale 1.5, moves the grid on the repeated
+// 12-point width and restores it on the first return to 20.
+// --reorder-axes runs the remaining owner axis, direction and grid ratio combinations.
 // Each read stores sibling identity, constraints and the live overflow flags.
 import tower;
 import oracle;
@@ -7,10 +10,13 @@ import measure_trace;
 import visit_trace;
 import ..library.libc;
 import ..library.flexbox;
+import ..library.flexbox.children;
 import ..library.flexbox.grid;
 import ..library.flexbox.model;
 import ..library.flexbox.pixels;
 import ..library.flexbox.events;
+
+extern fn YGNodeSetChildren(parent: ReferenceNode*, children: ReferenceNode**, count: usize): void;
 
 struct Mark { id: usize; x: FlexConstraint; y: FlexConstraint; mask: u32; }
 struct Reads { tree: FlexTree*; refs: ReferenceNode**; count: usize; marks: Mark[32]; }
@@ -58,12 +64,20 @@ fn calls(a: Reads*, b: Reads*, c: Comparison*, detail: bool): usize {
     return mismatch;
 }
 
-var Cases: usize = 192;
+var Slots: usize = 3;
+var CasesPerSlot: usize = 64;
+var Cases: usize = Slots * CasesPerSlot;
+var Axes: FlexAxis[4] = {FlexAxis.Row, FlexAxis.RowReverse, FlexAxis.Column, FlexAxis.ColumnReverse};
+var Directions: FlexDirection[2] = {FlexDirection.Ltr, FlexDirection.Rtl};
+var OwnerCases: usize = countof(Axes) * countof(Directions);
 
-fn history(key: usize, detail: bool, wrong: bool, total: Totals*): void {
+fn history(key: usize, reorder: bool, profile: usize, detail: bool, wrong: bool, total: Totals*): void {
+    var original = key % Cases / CasesPerSlot;
+    var direction = Directions[profile / countof(Axes) % countof(Directions)];
+    var ratio = profile >= OwnerCases;
     var nodes: FlexNode[6];
     var tree = flex_tree(&nodes[0], countof(nodes));
-    tree.scale = 0;
+    tree.scale = reorder ? 1.5 : 0;
     tree.web_basis = (key & 1) == 0;
     tree.errata &= ~(FlexStretchBasis | FlexPreserveRowWidth);
     if (key & 2) != 0 { tree.errata &= ~FlexIndefinitePercentHeight; }
@@ -72,13 +86,13 @@ fn history(key: usize, detail: bool, wrong: bool, total: Totals*): void {
     var widths: f32[8] = {20, 18, 12, 12, 19, 20, 20, 20};
     var outer = flex_add(&tree, 0);
     var top = flex_edit(&tree, outer);
-    top.axis = FlexAxis.Row;
+    top.axis = Axes[profile % countof(Axes)];
     top.items = FlexAlign.Start;
     top.width = flex_points(widths[0]);
     if height >= 0 { top.height = flex_points(height); }
     var row = flex_add(&tree, outer);
     var line = flex_edit(&tree, row);
-    line.axis = FlexAxis.Row;
+    line.axis = reorder ? FlexAxis.RowReverse : FlexAxis.Row;
     line.items = FlexAlign.Start;
     line.wrap = FlexWrap.Wrap;
     flex_set(&line.padding, FlexEdge.Vertical, flex_points(4));
@@ -86,18 +100,19 @@ fn history(key: usize, detail: bool, wrong: bool, total: Totals*): void {
     column.min = { unit: FlexTrackUnit.Points, value: 6 };
     var grid: FlexGrid = default;
     grid.columns.tracks = { data: &column, count: 1 };
-    var labels: usize[2];
+    var labels: usize[Slots - 1];
     var panel: usize = 0;
     var ix: usize = 0;
-    for (var pos: usize = 0; pos < 3; pos++) {
+    for (var pos: usize = 0; pos < Slots; pos++) {
         var child = flex_add(&tree, row);
         var style = flex_edit(&tree, child);
-        if pos == key / 64 {
+        if pos == original {
             panel = child;
             style.axis = FlexAxis.Row;
             style.align = FlexAlign.Stretch;
             style.basis = flex_points(6);
             style.max_height = flex_percent(25);
+            if ratio { style.ratio = 2; }
             style.display_grid = true;
             style.grid = &grid;
             var tile = flex_edit(&tree, flex_add(&tree, panel));
@@ -114,8 +129,8 @@ fn history(key: usize, detail: bool, wrong: bool, total: Totals*): void {
     defer oracle_close(cfg, &refs[0]);
     var local: Reads = { tree: &tree, ..default };
     var native: Reads = { refs: &refs[0], ..default };
-    var own_labels: Label[2];
-    var cpp_labels: Label[2];
+    var own_labels: Label[countof(labels)];
+    var cpp_labels: Label[countof(labels)];
     for (var i: usize = 0; i < countof(labels); i++) {
         var id = labels[i];
         own_labels[i] = { reads: &local, id: id, reply: {width: i == 0 ? 7 : 6, height: i == 0 ? 5 : 4} };
@@ -140,6 +155,28 @@ fn history(key: usize, detail: bool, wrong: bool, total: Totals*): void {
             flex_set_dimension(&tree, outer, FlexDimension.Width, flex_points(width));
             YGNodeStyleSetWidth(refs[outer], width);
         }
+        if reorder && (step == 3 || step == 5) {
+            var slot = step == 3 ? (original + 1) % Slots : original;
+            var ids: usize[Slots];
+            var children: ReferenceNode*[Slots];
+            var next: usize = 0;
+            for (var i: usize = 0; i < Slots; i++) {
+                ids[i] = i == slot ? panel : labels[next];
+                if i != slot { next++; }
+                children[i] = refs[ids[i]];
+            }
+            if !flex_set_children(&tree, row, &ids[0], Slots) { trap("order rejected", 0); }
+            YGNodeSetChildren(refs[row], &children[0], Slots);
+            for (var i: usize = 0; i < Slots; i++) {
+                if flex_child_at(&tree, row, i) != ids[i] || YGNodeGetChild(refs[row], i) != children[i] {
+                    trap("wrong child order", 0);
+                }
+            }
+            if detail {
+                printf("ORDER %s seed=%zu pass=%zu panel=%zu %s slot=%u width=%u\n",
+                    "labels", key, step, panel, "grid", convert(u32, slot), convert(u32, width));
+            }
+        }
         if step >= 6 {
             var main: f32 = step == 6 ? 12 : 6;
             flex_set_dimension(&tree, panel, FlexDimension.Basis, flex_points(main));
@@ -152,17 +189,21 @@ fn history(key: usize, detail: bool, wrong: bool, total: Totals*): void {
         native.count = 0;
         own = default;
         cpp = { refs: &refs[0], nodes: tree.count, ..default };
-        YGNodeCalculateLayout(refs[outer], width, height, convert(u32, FlexDirection.Ltr));
-        flex_layout(&tree, outer, width, height, FlexDirection.Ltr);
-        if wrong {
-            if local.count < 2 { trap("negative control", 0); }
-            local.marks[1].mask ^= 2;
-        }
         var state: Comparison = { name: "state", seed: key, pass: step, verbose: true, ..default };
         var offers = state;
         offers.name = "labels";
         var observed = state;
         observed.name = "stream";
+        for (var id: usize = 1; id <= tree.count; id++) {
+            state.node = id;
+            compare_flag(&state, "dirty-before", flex_node(&tree, id).dirty == YGNodeIsDirty(refs[id]));
+        }
+        YGNodeCalculateLayout(refs[outer], width, height, convert(u32, direction));
+        flex_layout(&tree, outer, width, height, direction);
+        if wrong {
+            if local.count < 2 { trap("negative control", 0); }
+            local.marks[1].mask ^= 2;
+        }
         var flags = calls(&local, &native, &offers, detail);
         compare_nodes(&tree, &refs[0], &state, true);
         var failed: VisitFailures = default;
@@ -191,20 +232,28 @@ fn history(key: usize, detail: bool, wrong: bool, total: Totals*): void {
 }
 
 export fn main(argc: i32, argv: u8**): i32 {
-    if argc > 2 { return 2; }
+    var axes = argc > 1 && strcmp(argv[1], "--reorder-axes") == 0;
+    var reorder = axes || (argc > 1 && strcmp(argv[1], "--reorder") == 0);
+    var arg: i32 = reorder ? 2 : 1;
+    if argc > arg + 1 { return 2; }
+    // Profile zero is the dedicated --reorder history. Each other profile
+    // covers the same slots, basis combinations, heights and errata.
+    var limit = axes ? Cases * (OwnerCases * 2 - 1) : Cases;
     var low: usize = 0;
-    var wrong = argc > 1 && strcmp(argv[1], "--wrong") == 0;
-    var detail = argc > 1 && !wrong;
+    var wrong = argc > arg && strcmp(argv[arg], "--wrong") == 0;
+    var detail = argc > arg && !wrong;
     if detail {
-        if *argv[1] == 0 { return 2; }
-        for (var p = argv[1]; *p != 0; p++) {
+        if *argv[arg] == 0 { return 2; }
+        for (var p = argv[arg]; *p != 0; p++) {
             if *p < 48 || *p > 57 { return 2; }
             low = low * 10 + convert(usize, *p - 48);
-            if low >= Cases { return 2; }
+            if low >= limit { return 2; }
         }
     }
     var total: Totals = default;
-    for (var seed = low; seed < (argc > 1 ? low + 1 : Cases); seed++) { history(seed, detail, wrong, &total); }
+    for (var seed = low; seed < (argc > arg ? low + 1 : limit); seed++) {
+        history(seed, reorder, axes ? 1 + seed / Cases : 0, detail, wrong, &total);
+    }
     printf("TOTAL %s layouts=%zu nodes=%zu visits=%zu %s=%u bad=%u\n", "labels", total.layouts, total.nodes,
         total.visits, "calls", convert(u32, total.calls), convert(u32, total.bad));
     printf("COUNT %s flags=%zu state=%zu offers=%zu %s=%u\n","labels", total.flags, total.state, total.requests, "events", convert(u32,total.events),0);

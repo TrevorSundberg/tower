@@ -119,18 +119,58 @@ fn matches(env: void*, pattern: void*, message: void*): bool {
     return yes;
 }
 
+struct GeneratorCheck {
+    env: void*; receiver: void*; callable: void*; ref: GeneratorReference;
+    different: usize;
+}
+
+fn print_error(env: void*, who: u8*, message: void*): void {
+    var text: GeneratorText;
+    var n: usize;
+    var capacity = countof(text.bytes);
+    assert(napi_get_value_string_utf8(env, message, &text.bytes[0], capacity, &n) == 0 && n + 1 < capacity);
+    printf("%s error: %s\n", bits(usize, who), bits(usize, &text.bytes[0]), 0);
+}
+
+// A null expected output denotes an error. Compare the complete JS strings
+// even for rejections covered by the same upstream regular expression.
+fn check_rule(check: GeneratorCheck*, rule: u8*, original: u8*, want: u8*, pattern: void*): bool {
+    var env = check.env;
+    var arg = js_string(env, rule);
+    var remote: void*;
+    var code = reference_emit(env, check.ref, original == rule ? arg : js_string(env, original), &remote);
+    if code == 10 { remote = raised(env); }
+    var value: void*;
+    var status = napi_call_function(env, check.receiver, check.callable, 1, &arg, &value);
+    if status == 10 { value = raised(env); }
+    if want != null {
+        if status == 0 && code == 0 && same(env, value, remote) && same(env, value, js_string(env, want)) {
+            return true;
+        }
+    } else if status == 10 && code == 10 {
+        var accepted = pattern == null || (matches(env, pattern, value) && matches(env, pattern, remote));
+        if same(env, value, remote) && accepted { return true; }
+        if accepted { check.different++; }
+        print_error(env, "Tower", value);
+        print_error(env, "Yoga", remote);
+    }
+    printf("mismatch %s tower=%zu yoga=%zu\n", bits(usize, rule), convert(usize, status), convert(usize, code));
+    return false;
+}
+
 export fn napi_register_module_v1(env: void*, exports: void*): void* {
     var global: void*;
     var callable: void*;
     assert(napi_get_global(env, &global) == 0);
     assert(napi_create_function(env, "emit", 4, emit, null, &callable) == 0);
     var host = member(env, global, "process");
-    var ref = reference(env, host);
+    var check: GeneratorCheck = {env: env, receiver: exports, callable: callable, ref: reference(env, host), ..default};
     var option: void*;
     assert(napi_get_element(env, member(env, host, "argv"), 2, &option) == 0);
     var wrong = same(env, option, js_string(env, "--wrong"));
     var wrong_error = same(env, option, js_string(env, "--wrong-error"));
-    var report = same(env, option, js_string(env, "--report")) || wrong || wrong_error;
+    var wrong_message = same(env, option, js_string(env, "--wrong-message"));
+    var report = same(env, option, js_string(env, "--report")) || wrong || wrong_error || wrong_message;
     var source = fixture_file("gentest/src/CssToYoga.test.ts");
     defer free(source);
     var cursor = source;
@@ -138,7 +178,6 @@ export fn napi_register_module_v1(env: void*, exports: void*): void* {
     var successes = 0;
     var errors = 0;
     var failures = 0;
-    var message_differences = 0;
     while strstr(cursor, "\ntest('") != null {
         var section = after_text(cursor, "\ntest('");
         var title = take(&section, 39);
@@ -158,34 +197,25 @@ export fn napi_register_module_v1(env: void*, exports: void*): void* {
             section = strstr(section, "'grid-");
             var rule: GeneratorText = default;
             generator_literal(&section, &rule);
-            var arg = js_string(env, &rule.bytes[0]);
-            // A control changes only the reference argument. Either
-            // failure must be visible even if Tower matches the literal.
-            var changed = sample == 0 && ((group == 0 && wrong) || (group == 1 && wrong_error));
-            var remote: void*;
-            var code = reference_emit(env, ref, changed ? js_string(env, "grid-column-start: -1") : arg, &remote);
-            if code == 10 { remote = raised(env); }
-            var value: void*;
-            var status = napi_call_function(env, exports, callable, 1, &arg, &value);
-            if status == 10 { value = raised(env); }
-            var ok = false;
+            var input = &rule.bytes[0];
+            var original = input;
+            // Change only the live reference input. +0 still rejects and
+            // matches the same regex as 0, but has different wording.
+            if sample == 0 {
+                if (group == 0 && wrong) || (group == 1 && wrong_error) { original = "grid-column-start: -1"; }
+                if group == 1 && wrong_message { original = "grid-row-end: +0"; }
+            }
             if group == 0 || (group == 2 && sample == 0) {
                 if group == 2 { require_text(&section, ")"); }
                 require_text(&section, ",");
                 var want: GeneratorText = default;
                 generator_literal(&section, &want);
                 while *section == 43 { section++; generator_literal(&section, &want); }
-                ok = status == 0 && code == 0 && same(env, value, remote) &&
-                    same(env, value, js_string(env, &want.bytes[0]));
+                if !check_rule(&check, input, original, &want.bytes[0], null) { failures++; }
                 successes++;
             } else {
-                ok = status == 10 && code == 10 && matches(env, regexp, value) && matches(env, regexp, remote);
-                if ok && !same(env, value, remote) { message_differences++; }
+                if !check_rule(&check, input, original, null, regexp) { failures++; }
                 errors++;
-            }
-            if !ok {
-                printf("mismatch %s tower=%zu yoga=%zu\n", bits(usize, &rule.bytes[0]), convert(usize, status), convert(usize, code));
-                failures++;
             }
             sample++;
         }
@@ -194,9 +224,15 @@ export fn napi_register_module_v1(env: void*, exports: void*): void* {
         group++;
     }
     assert(group == 3 && successes == 16 && errors == 25);
-    if report { printf("live inputs=41 error_messages_differ=%zu\n", convert(usize, message_differences), 0, 0); }
+    if report { printf("live inputs=41 error_messages_differ=%zu\n", check.different, 0, 0); }
     printf("generator JS cases=3 strings=16 caught_errors=25 mismatches=%zu\n", convert(usize, failures), 0, 0);
-    if failures != 0 {
+    var extra: usize = 0;
+    var cases = generator_extras();
+    foreach (var &probe in &cases.inputs) {
+        if !check_rule(&check, probe.rule, probe.rule, probe.setter, null) { extra++; }
+    }
+    if report { printf("supplemental inputs=%zu mismatches=%zu\n", countof(cases.inputs), extra, 0); }
+    if failures != 0 || extra != 0 {
         var exit_code: void*;
         assert(napi_create_int32(env, 1, &exit_code) == 0);
         assert(napi_set_named_property(env, host, "exitCode", exit_code) == 0);

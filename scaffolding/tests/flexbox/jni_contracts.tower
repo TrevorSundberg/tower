@@ -41,6 +41,10 @@ fn get_env(vm: FlexJavaVM*, result: FlexJavaEnv**, version: i32): i32 {
     *result = bits(Adapter*, vm).env;
     return 0;
 }
+
+// Only the repeat control reports JNI_OK without populating the fresh output.
+fn omit_env(vm: FlexJavaVM*, result: FlexJavaEnv**, version: i32): i32 { return 0; }
+
 fn pending(env: FlexJavaEnv*): u8 {
     var sample = bits(Sample*, env);
     sample.checks++;
@@ -112,6 +116,12 @@ fn reference(which: Case): i32 {
         var env: FlexJavaEnv* = null;
         var version = _ZN8facebook4yoga10vanillajni17ensureInitializedEPP7JNIEnv_P7JavaVM_(&env, &sample.runtime.vm);
         if version != 0x00010006 || env != &sample.env { _exit(93); }
+        // The upstream fixture initializes this VM before the version test.
+        if which == Case.Version {
+            var again: FlexJavaEnv* = null;
+            version = _ZN8facebook4yoga10vanillajni17ensureInitializedEPP7JNIEnv_P7JavaVM_(&again, &sample.runtime.vm);
+            if version != 0x00010006 || again != &sample.env { _exit(97); }
+        }
         _ZSt13set_terminatePFvvE(thrown);
         if which == Case.Clean || which == Case.Pending {
             _ZN8facebook4yoga10vanillajni27assertNoPendingJniExceptionEP7JNIEnv_(env);
@@ -125,12 +135,18 @@ fn reference(which: Case): i32 {
     return status >> 8;
 }
 
-fn actual(which: Case, wrong: bool): i32 {
+fn actual(which: Case, wrong: bool, wrong_repeat: bool): i32 {
     var sample: Sample = default;
     setup(which, &sample);
     var env: FlexJavaEnv* = null;
     var version = flex_java_env(&sample.runtime.vm, &env);
     if version != 0x00010006 || env != &sample.env { return 95; }
+    if which == Case.Version {
+        var again: FlexJavaEnv* = null;
+        if wrong_repeat { sample.invocation[6] = bits(usize, omit_env); }
+        version = flex_java_env(&sample.runtime.vm, &again);
+        if version != 0x00010006 || again != &sample.env { return 98; }
+    }
     var error: FlexJavaException = default;
     if which == Case.Clean || which == Case.Pending { error = flex_java_check(env); }
     if which == Case.Skip || which == Case.Missing {
@@ -143,7 +159,8 @@ fn actual(which: Case, wrong: bool): i32 {
 
 export fn main(argc: i32, argv: u8**): i32 {
     var wrong = argc == 2 && strcmp(argv[1], "--wrong") == 0;
-    if argc != 1 && !wrong { return 2; }
+    var wrong_repeat = argc == 2 && strcmp(argv[1], "--wrong-repeat") == 0;
+    if argc != 1 && !wrong && !wrong_repeat { return 2; }
     var names: u8*[5] = {
         "ensureInitializedReturnsVersionAndPopulatesEnv",
         "assertNoPendingJniExceptionReturnsWhenNoException",
@@ -156,7 +173,7 @@ export fn main(argc: i32, argv: u8**): i32 {
     for (var i: usize = 0; i < countof(names); i++) {
         var which = convert(Case, i);
         var remote = reference(which);
-        var local = actual(which, wrong);
+        var local = actual(which, wrong, wrong_repeat);
         var pass = remote == target[i] && local == remote;
         printf("%s\t%s\tTower=%d Yoga=%d\n", pass ? "PASS" : "FAIL", names[i], local, remote);
         if !pass { failed = true; }
