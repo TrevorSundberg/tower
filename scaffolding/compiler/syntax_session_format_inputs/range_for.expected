@@ -25,6 +25,8 @@ fn bytes(value: u32): usize {
     return sizeof value + sizeof *&value;
 }
 
+var width: usize = sizeof(context_of().expected_type);
+
 fn object(value: syntax(JsonTree)): bool {
     return value is syntax(JsonObject) && !(value is syntax(JsonText));
 }

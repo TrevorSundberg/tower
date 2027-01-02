@@ -40,6 +40,23 @@ test() {
     assert(field_offset_for(OffsetHeader) == countof(bytes), "Generic field queries share the concrete layout");
 }
 
+enum LayoutTag: u8 { Empty, Full }
+
+fn result_bytes(T: type): T {
+    return convert(T, sizeof(context_of().return_type));
+}
+
+test() {
+    var width: usize = sizeof(context_of().expected_type);
+    var imported: usize = during_build(storage_width(context_of().expected_type));
+    assert(width == sizeof(usize) && imported == width, "The destination type reaches the imported layout rule");
+    assert(result_bytes(u8) == 1 && result_bytes(u64) == 8, "Each specialization measures its own return type");
+    var tag: syntax(Expression) = storage_type(LayoutTag);
+    assert(sizeof(storage_type(LayoutTag)) == 1 && reflection.expression_layout(tag).size == 1);
+    assert(reflection.expression_type(tag) == type_value(type) && sizeof(decltype(storage_type(LayoutTag))) == sizeof(type),
+        "The captured storage type denotes a byte and its expression has static type 'type'");
+}
+
 fn counted_pointer(calls: usize*): u32* {
     *calls += 1;
     return null;
@@ -50,6 +67,11 @@ test() {
     var grid: u32[3];
     assert(queries.has_fixed_slots(u32[3]) && !queries.has_fixed_slots(u32*));
     assert(fixed_slots(grid) == 3 && storage_width(u8) == 1);
+    var lanes: u16[fixed_slots(grid)] = during_build(painted);
+    var index: usize = 1;
+    lanes[index++] = during_build(default);
+    assert(countof(lanes) == 3 && sizeof(lanes) == 6);
+    assert(index == 2 && lanes[0] == 257 && lanes[1] == 0 && lanes[2] == 257);
     assert(storage_width(*counted_pointer(&calls)) == 4 && calls == 0,
         "An imported rule queries the operand in its caller's scope");
     assert(bytesof(grid) == 12 && countof(grid) == 3, "A fixed array occupies storage for every element");

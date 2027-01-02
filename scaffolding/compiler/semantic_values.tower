@@ -313,12 +313,20 @@ fn sem_query_expression(c: SemanticContext*, operand: void*): void* {
     return sem_operand(c, c.type_query_operand, null);
 }
 
+// These forms denote a type in a layout query. In value position they
+// produce a reference whose own static type is `type`.
+fn sem_type_reference_label(label: u8*): bool {
+    return sem_equal(label, "CoreExpressionType") || sem_equal(label, "CoreExpectedType")
+        || sem_equal(label, "CoreEnclosingResultType") || sem_equal(label, "CoreStorageType");
+}
+
 // Classify the existing operand tree before demanding a value or a type.
 // An array type and an indexed array expression share their bracket syntax.
 fn sem_operand_denotes_type(c: SemanticContext*, node: void*): bool {
     node = sem_surface_unwrap(node);
     while sem_array_syntax(node) { node = sem_surface_unwrap(sem_member(node, "base")); }
-    if sem_is(node, "CoreExpressionType") || sem_is(node, "CoreType") || sem_is(node, "CorePointerArgument") { return true; }
+    var label = sem_label(node);
+    if sem_type_reference_label(label) || sem_equal(label, "CoreType") || sem_equal(label, "CorePointerArgument") { return true; }
     if sem_is(node, "TowerExpression") {
         var left = sem_member(node, "left");
         if left == null || sem_surface_operator(c, node, left) != "*" { return false; }
@@ -470,7 +478,7 @@ fn sem_operand_impl(c: SemanticContext*, n: void*, expected_type: FoundationType
         return sem_surface_expected(c, n, expected_type);
     }
     if sem_equal(label, "CoreRequiredValue") { return sem_required_operand(c, n, sem_member(n, "value"), expected_type); }
-    if sem_equal(label, "CoreExpressionType") || sem_equal(label, "CoreExpectedType") || sem_equal(label, "CoreEnclosingResultType") || sem_equal(label, "CoreStorageType") {
+    if sem_type_reference_label(label) {
         var type = sem_type(c, n);
         if !sem_ok(c) || type == null { return n; }
         var value = sem_node_result(c, n, KTypeReference);

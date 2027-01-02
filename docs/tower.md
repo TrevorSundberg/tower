@@ -3036,6 +3036,31 @@ a boolean. `operand_layout(e)` also accepts an ordinary expression. It
 uses the type denoted by a type operand and the static type of a value
 operand. Both forms check the operand in its lexical scope.
 
+In `sizeof` and `operand_layout`, `context_of().expected_type` denotes
+the type expected at the query site. `context_of().return_type` denotes
+the enclosing function's result type. `storage_type` selects an enum's
+underlying type. In the example below, `storage_type(Tag)` denotes
+`u8` and `decltype(storage_type(Tag))` denotes `type`.
+
+```tower
+import tower;
+
+var width: usize = sizeof(context_of().expected_type);
+print(width);                           // 4 on wasm32, 8 on x86-64
+
+fn result_bytes(): u16 {
+    return convert(u16, sizeof(context_of().return_type));
+}
+print(result_bytes());                  // 2
+
+enum Tag: u8 { Empty, Full }
+print(sizeof(storage_type(Tag)));       // 1
+print(sizeof(decltype(storage_type(Tag))) == sizeof(type));  // true
+```
+
+Omitting `: usize` here leaves the query without an expected type.
+A return type is available only inside a function body.
+
 ```tower
 var pixels: u32[3];
 var i: usize = 0;

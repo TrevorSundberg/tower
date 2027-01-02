@@ -45,6 +45,8 @@ fn type_binding_tests(modules: void*, root: u8*): void {
             body_runs_trial(source.data, workers, width, bedrock.data, foundation.data, root, &canonical);
         }
     }
+    struct_value_reject(modules, "import tower;var n=sizeof(context_of().expected_type);", "This expression requires an expected type");
+    struct_value_reject(modules, "import tower;var n=sizeof(context_of().return_type);", "Result type requires an enclosing function body");
     var alignment_error = "Field alignment must be 1, 2, 4, 8 or 16 bytes";
     struct_value_reject(modules, "import tower;struct S{x:u8 align(0);}", alignment_error);
     struct_value_reject(modules, "import tower;struct S{x:u8 align(3);}", alignment_error);

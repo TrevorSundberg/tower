@@ -68,6 +68,9 @@ fn ide_hover_checks(): void {
     q_hover_type(&f, "accept(i32,", 7, "i32", 4); q_hover_type(&f, "accept(bool,", 7, "bool", 1);
     q_hover_type(&f, "accept(i32*,", 10, "i32*", 4); q_hover_type(&f, "sizeof(model.Point)", 13, "Point", 4);
     q_hover_type(&f, "alignof(i32)", 9, "i32", 4); q_hover_type(&f, "alloc(i32,", 7, "i32", 4); q_hover_type(&f, "convert(i64,", 9, "i64", 8);
+    q_document(&f, "import tower; var width:usize = sizeof(context_of().expected_type); var raw:u8[sizeof(storage_type(u16))]; print(width); print(raw[0]);");
+    q_expect(q_tail(&f, "width);"), "type", "usize");
+    q_num(q_tail(&f, "raw[0]"), "size", 2);
     q_document(&f, "import foundation;\nvar i32:bool = true; print(i32);"); q_expect(q_tail(&f, "i32);"), "kind", "global variable"); q_expect(q_tail(&f, "i32);"), "type", "bool");
 
     q_case(&f, "hover: source punctuation shares checked entity ownership");
