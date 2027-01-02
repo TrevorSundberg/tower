@@ -471,6 +471,31 @@ slice known to be empty at compile time needs no protection. Finish
 using all overlapping views before writing, or use fixed bounds when
 you know them.
 
+For example, try this in a function taking `low` and `high` as
+`usize` values, with the same guarded `read` function.
+
+```tower
+var row: u8[6] = {7, 3, 65, 0, 66, 67};
+var parent: ByteSpan = {data: &row[1], length: 5};
+var window = span_slice(parent, low, high);
+var pair = span_slice(window, 1, 3);
+var suffix = span_slice(pair, 2, 99);
+var saved = pair;
+var kept = span_slice(saved, 0, 2);
+row[1] = 71;
+print(read(kept, 0));
+print(read(kept, 1));
+row[5] = 68;
+print(read(suffix, 0));
+```
+
+With `low = 3` and `high = 99`, the first read reaches the last byte,
+so the three answers are `67 99 99`. Moving the write to `row[5]`
+above those reads would conflict with `kept`. The pair contains at most
+two bytes, so the suffix starting at 2 is always empty. It can still
+be used after that write. With `low = 0` and `high = 3`, the answers
+are `65 0 99`. The zero is a byte of the packet.
+
 Save each result in a fresh local. Copy it whole and keep its fields
 together. Shortening the original span later leaves saved results unchanged.
 Stronghold [checks the helper body](slice_return.tower) for the clamp,

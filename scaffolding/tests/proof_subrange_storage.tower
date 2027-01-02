@@ -1,0 +1,76 @@
+import tower;
+import proof_program;
+import refused_memory;
+import shifted_sample;
+import utility_checks;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.text_builder;
+import .library.work_budget;
+import .library.work_budget_types;
+import .stronghold.byte_slices;
+import .stronghold.profile;
+
+extern fn sem_equal(a: u8*, b: u8*): bool;
+
+// Grow past eight cuts. The second byte of the returned pointer forces
+// a second admission pass. Only that last pass may publish observations.
+fn cut_pressure_source(source: TextBuilder*): bool {
+    if !shifted_reader(&source.buffer) { return false; }
+    source.text("fn following(p: u8*): u8* { return &p[1]; }\n")
+        .text("fn inspect(): void {\n")
+        .text("    var row: u8[11] = {7, 3, 65, 0, 66, 67, 68, 69, 70, 71, 72};\n")
+        .text("    var cut0: ByteSpan = {data: &row[1], length: 10};\n");
+    for (var i: usize = 0 .. 9) {
+        source.format("    var cut{} = span_slice(cut{}, 1, 99);\n").value(i+1).value(i);
+    }
+    source.text("    var view = following(&row[0]);\n    print(view[1]);\n")
+        .text("    print(read(cut1, 0));\n    print(read(cut9, 0));\n}\ninspect();\n");
+    return source.c_text() != null;
+}
+
+fn cut_pressure_rows(audit: StrongholdByteAudit*): bool {
+    var rows = stronghold_subrange_data(&audit.subranges);
+    if rows == null || audit.subranges.length != 9 || audit.watches.length != 1
+        || audit.ranges.length != 2 || audit.ranges.data[0].first != 3 || audit.ranges.data[1].first != 11 { return false; }
+    for (var i: usize = 0 .. 9) {
+        var row = &rows[i];
+        if row.owner == null || row.owner != rows[0].owner || row.call == null || row.call.kind != KCall
+            || row.start != i+1 || row.bound != 10-i || row.maximum != 9-i
+            || row.first != i+3 || row.last != 11 || row.shifted { return false; }
+    }
+    return true;
+}
+
+fn cut_pressure(p: ProofProgram*): bool {
+    var memory: RefusedMemory = default;
+    if !refused_memory_open(&memory, maxof(usize)) { return false; }
+    defer utility_check(refused_memory_close(&memory), "subrange audit retained storage");
+    var budget = &memory.budget;
+    var audit: StrongholdByteAudit = {observe_slices:true, observe_subrange:true, ..default};
+    defer stronghold_clear_bytes(&audit);
+    var at: usize = 0;
+    var before = budget.generation;
+    var issue = stronghold_admit_observed(&p.program, p.width, budget, &at, null, null, null, null, &audit);
+    if issue != null || !cut_pressure_rows(&audit) { return false; }
+
+    // Identify the replacement by its receipt instead of assuming a
+    // fixed number of earlier allocations in the admission walk.
+    var old = audit.subranges.storage.reservation;
+    var site = stronghold_subrange_data(&audit.subranges)[8].call.start;
+    // The first pass creates its watch only after the ninth cut.
+    // An earlier cut receipt would expose the provisional table.
+    if work_budget_validate_result(budget, &old) != WorkBudgetError.None
+        || work_budget_validate_result(budget, &audit.watches.reservation) != WorkBudgetError.None
+        || audit.watches.reservation.generation <= before
+        || old.generation <= audit.watches.reservation.generation { return false; }
+    refused_memory_at(&memory, old.generation - before - 1, false);
+    issue = stronghold_admit_observed(&p.program, p.width, budget, &at, null, null, null, null, &audit);
+    if !refused_memory_end(&memory) || memory.refused != 1 || issue == null || !sem_equal(issue, slice_space())
+        || at != site || audit.subranges.length != 0 || stronghold_subrange_data(&audit.subranges) != null
+        || audit.ranges.length != 0 || audit.watches.length != 0 || budget.live != 0
+        || budget.used_bytes != 0 || budget.used_lanes != 0 { return false; }
+    issue = stronghold_admit_observed(&p.program, p.width, budget, &at, null, null, null, null, &audit);
+    return issue == null && cut_pressure_rows(&audit)
+        && work_budget_validate_result(budget, &old) == WorkBudgetError.Stale;
+}

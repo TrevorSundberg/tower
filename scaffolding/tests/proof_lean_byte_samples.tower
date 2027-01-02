@@ -7,6 +7,9 @@ import proof_lean_shift;
 import proof_lean_slice;
 import proof_lean_returned_slice;
 import proof_lean_slice_bounds;
+import shifted_sample;
+import proof_subrange_storage;
+import proof_lean_shifted_replay;
 import proof_shift_watch;
 import proof_lean_shift_watch;
 import proof_lean_byte_returns;
@@ -112,7 +115,7 @@ fn packet_observation(p: ProofProgram*, audit: StrongholdByteAudit*, name: u8*, 
     return false;
 }
 
-enum PacketSample: u32 { Initialize, View, Prefix, Table, Offset, Shift, Watch, Slice, Subrange }
+enum PacketSample: u32 { Initialize, View, Prefix, Table, Offset, Shift, Watch, Slice, Subrange, Shifted, Storage }
 
 // Keep the prefix trace and the two parallel lists for the copied pointer
 // separate. Only numbers survive release of a compiled program.
@@ -164,13 +167,15 @@ fn prefix_observation(p: ProofProgram*, audit: StrongholdByteAudit*, scripts: Pa
 }
 
 fn packet_admission(p: ProofProgram*, sample: PacketSample, data: PacketMeasurements*): bool {
-    var cut = sample == PacketSample.Subrange;
+    if sample == PacketSample.Storage { return cut_pressure(p); }
+    var shifted = sample == PacketSample.Shifted;
+    var cut = sample == PacketSample.Subrange || shifted;
     var audit: StrongholdByteAudit = {observe_slices:cut || sample == PacketSample.Slice, observe_subrange:cut, ..default};
     defer stronghold_clear_bytes(&audit);
     var at: usize = 0;
     var problem = stronghold_admit_observed(&p.program, p.width, &p.budget, &at, null, null, null, null, &audit);
     if problem != null { puts(problem); return false; }
-    if cut { return subrange_observation(p, &audit); }
+    if cut { return subrange_observation(p, &audit, shifted); }
     if sample == PacketSample.Slice { return slice_observation(p, &audit); }
     if sample == PacketSample.Table { return table_observation(p, &audit, TableRead.Direct); }
     if sample == PacketSample.Offset { return table_observation(p, &audit, TableRead.Address); }
@@ -213,10 +218,22 @@ fn packet_capture(root: ProofRoot*, file: u8*, sample: PacketSample, data: Packe
     var path: vector(u8) = default;
     defer path.dispose();
     units_path(root.path, file, &path);
-    proof_file(root, path.data);
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
-    if !driver_read_file(path.data, &source) || source.length == 0 { return false; }
+    if sample == PacketSample.Shifted {
+        var trial: TextBuilder = default;
+        defer trial.dispose();
+        if !cut_pressure_source(&trial)
+            || !packet_pair(root, path.data, &trial.buffer, 4, PacketSample.Storage, data)
+            || !packet_pair(root, path.data, &trial.buffer, 8, PacketSample.Storage, data) {
+            puts("The subrange audit must recover after a failed resize during replay.");
+            return false;
+        }
+        if !shifted_packet(&source) { return false; }
+    } else {
+        proof_file(root, path.data);
+        if !driver_read_file(path.data, &source) || source.length == 0 { return false; }
+    }
     if !packet_pair(root, path.data, &source, 4, sample, data) || !packet_pair(root, path.data, &source, 8, sample, data) {
         puts("Could not measure the packet helpers. Check names, sizes, watches and admission.");
         puts(path.data);
@@ -326,5 +343,9 @@ fn lean_packet_samples(root: ProofRoot*): bool {
     lean_watch_endpoints();
     lean_stored_watch();
     lean_measured_cuts();
+    lean_shifted_header();
+    if !packet_capture(root, "/tests/shifted_sample.tower", PacketSample.Shifted, &data) { return false; }
+    lean_shifted_replay();
+    lean_shifted_proofs();
     return true;
 }

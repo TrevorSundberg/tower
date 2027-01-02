@@ -12,6 +12,8 @@ import slice_return;
 import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.semantic_program_types;
+import .library.work_buffer;
+import .library.work_buffer_types;
 import .library.work_vector;
 import .library.work_vector_types;
 import .library.work_budget_types;
@@ -732,13 +734,48 @@ fn stronghold_count_position(frame: FoundationNode*, call: FoundationNode*, coun
     return call.start;
 }
 
+// Inspect the current descriptor's watch, never a loan index from an
+// earlier observation. A nested cut of a shifted view can have a wider
+// watch than its length bound. A definitely empty view has no watch.
+fn stronghold_slice_watch(holder: SliceFact*, loans: ReturnedAddresses*, owner: void*,
+                         first: usize*, last: usize*): bool {
+    if holder.bound == 0 { return false; }
+    if holder.bound == 1 {
+        *first = 0;
+        *last = 0;
+        return holder.loan == 0 && !holder.shifted;
+    }
+    if holder.loan <= loans.base || holder.loan > loans.names.length { return false; }
+    var watch = &loans.names.data[holder.loan - 1];
+    if watch.cell != owner || watch.slot != null || watch.paths.changed || watch.element == 0
+        || watch.through < watch.element || watch.through > local_byte_length(owner)
+        || watch.through - watch.element < holder.bound - 2
+        || !holder.shifted && watch.through - watch.element != holder.bound - 2 { return false; }
+    *first = watch.element;
+    *last = watch.through;
+    return true;
+}
+
+// Only the first cut can take a direct descriptor. Every later input
+// comes from a cut or a whole copy of one, including an empty result
+// whose origin cannot be recovered by looking at a watch.
+fn stronghold_cut_owner(evidence: StrongholdSubranges*, frame: FoundationNode*,
+                        live: work_vector(void*)*, holder: SliceFact*): void* {
+    if evidence == null || evidence.length == 0 || !holder.subrange
+        || holder.data != null || holder.count != null { return null; }
+    var root = stronghold_subrange_data(evidence);
+    if root.frame != frame || stronghold_live(live, root.owner) == live.length { return null; }
+    return root.owner;
+}
+
 // A by-value slice return lowers to a direct void call with two
 // descriptor addresses. Check all four operands here. No expression
 // or implicit call may run between borrowing the input and writing
 // the fresh output. A live word may take any value of its target width.
 fn stronghold_subrange(program: SemanticProgram*, frame: FoundationNode*, call: FoundationNode*,
                        block: FoundationNode*, slices: ByteSlices*, loans: ReturnedAddresses*,
-                       live: work_vector(void*)*, evidence: StrongholdSubrange*, budget: WorkBudget*, at: usize*): u8* {
+                       live: work_vector(void*)*, evidence: StrongholdSubranges*,
+                       budget: WorkBudget*, at: usize*): u8* {
     var w = program.pointer_bytes;
     if block == null || block.kind != KBlock || frame.kind != KFunction || live.length == 0
         || !array_edges(call, KCall, false, 4) || !record_edges(call) || call.binding == null
@@ -776,21 +813,35 @@ fn stronghold_subrange(program: SemanticProgram*, frame: FoundationNode*, call: 
     issue = slice_narrow(input, output, loans, sem_get(args[1]), sem_get(args[2]),
         live.length - 1, budget, at);
     if issue != null || evidence == null { return issue; }
-    var origin = local_byte_loan(loans, sem_get(input.data));
-    if evidence.call != null || origin == null || origin.element == 0 || input.subrange || output.shifted
-        || !array_literal(args[1], w, SUSize) || !array_literal(args[2], w, SUSize) {
-        return "A measured subrange needs one direct call with fixed endpoints.";
+    var row: StrongholdSubrange = {frame:frame, call:call, input:input.slot, output:output.slot,
+        bound:input.bound - 1, maximum:output.bound - 1, shifted:output.shifted, ..default};
+    var first: usize = 0;
+    var last: usize = 0;
+    if evidence.length == 0 {
+        if input.subrange || input.bound <= 1 || input.shifted { return slice_invalid(); }
+        var origin = local_byte_loan(loans, sem_get(input.data));
+        if origin == null || !byte_slot(frame, origin.cell)
+            || stronghold_live(live, origin.cell) == live.length { return slice_invalid(); }
+        row.owner = origin.cell;
+        if !stronghold_slice_watch(input, loans, row.owner, &first, &last)
+            || origin.element != first { return slice_invalid(); }
+    } else {
+        row.owner = stronghold_cut_owner(evidence, frame, live, input);
+        if row.owner == null || !stronghold_slice_watch(input, loans, row.owner, &first, &last) {
+            return slice_invalid();
+        }
     }
-    *evidence = {frame:frame, call:call, owner:origin.cell, input:input.slot, output:output.slot,
-        start:origin.element - 1, bound:input.bound - 1, first:0, last:0,
-        maximum:output.bound - 1, loan:output.loan};
-    if output.loan != 0 {
-        if output.loan <= loans.base || output.loan > loans.names.length { return slice_invalid(); }
-        var watch = &loans.names.data[output.loan - 1];
-        if watch.cell != origin.cell || watch.slot != null { return slice_invalid(); }
-        evidence.first = watch.element;
-        evidence.last = watch.through;
+    if first != 0 { row.start = first - 1; }
+    if !stronghold_slice_watch(output, loans, row.owner, &row.first, &row.last)
+        || row.maximum != 0 && (row.first < first || row.last > last) { return slice_invalid(); }
+    // All references into earlier rows have expired before growth.
+    var capacity = evidence.storage.capacity / sizeof(StrongholdSubrange);
+    if evidence.length == capacity {
+        if work_buffer_grow_elements(&evidence.storage, budget, evidence.length, capacity, evidence.length + 1,
+            sizeof(StrongholdSubrange), alignof(StrongholdSubrange)) != WorkBudgetError.None { return slice_space(); }
     }
+    stronghold_subrange_data(evidence)[evidence.length] = row;
+    evidence.length++;
     return null;
 }
 
@@ -799,7 +850,7 @@ fn stronghold_subrange(program: SemanticProgram*, frame: FoundationNode*, call: 
 // the supplied index to the recovered length before every load.
 fn stronghold_slice_call(program: SemanticProgram*, frame: FoundationNode*, call: FoundationNode*,
                          result: void*, live: work_vector(void*)*, slices: ByteSlices*, loans: ReturnedAddresses*,
-                         readings: work_vector(StrongholdByteRange)*, evidence: StrongholdSubrange*,
+                         readings: work_vector(StrongholdByteRange)*, evidence: StrongholdSubranges*,
                          budget: WorkBudget*, at: usize*): u8* {
     var width = program.pointer_bytes;
     if !byte_node(call, KCall) || call.binding == null || frame.kind != KFunction
@@ -825,12 +876,12 @@ fn stronghold_slice_call(program: SemanticProgram*, frame: FoundationNode*, call
     issue = slice_reader(reader, arg.type.record, width, budget);
     if issue != null { return issue; }
     if readings != null && holder.subrange {
-        if evidence == null || evidence.call == null || holder.shifted || evidence.frame != frame
-            || evidence.loan != holder.loan || evidence.maximum + 1 != holder.bound
-            || holder.data != null || holder.count != null { return slice_invalid(); }
+        var owner = stronghold_cut_owner(evidence, frame, live, holder);
+        if owner == null { return slice_invalid(); }
         var row: StrongholdByteRange = {kind:ByteReadKind.Slice, call:call, view:holder.slot,
-            owner:evidence.owner, capacity:local_byte_length(evidence.owner), frame:frame,
-            maximum:holder.bound - 1, first:evidence.first, last:evidence.last, ..default};
+            owner:owner, capacity:local_byte_length(owner), frame:frame,
+            maximum:holder.bound - 1, shifted:holder.shifted, ..default};
+        if !stronghold_slice_watch(holder, loans, owner, &row.first, &row.last) { return slice_invalid(); }
         if !readings.push(budget, row) { return slice_space(); }
     } else if readings != null {
         var origin = local_byte_loan(loans, sem_get(holder.data));
@@ -838,13 +889,7 @@ fn stronghold_slice_call(program: SemanticProgram*, frame: FoundationNode*, call
         var row: StrongholdByteRange = {kind:ByteReadKind.Slice, call:call, view:holder.slot,
             owner:origin.cell, capacity:local_byte_length(origin.cell), start:origin.element - 1,
             maximum:holder.bound - 1, frame:frame, data:holder.data, count:holder.count, ..default};
-        if holder.loan != 0 {
-            if holder.loan <= loans.base || holder.loan > loans.names.length { return slice_invalid(); }
-            var watch = &loans.names.data[holder.loan - 1];
-            if watch.cell != row.owner || watch.slot != null { return slice_invalid(); }
-            row.first = watch.element;
-            row.last = watch.through;
-        }
+        if !stronghold_slice_watch(holder, loans, row.owner, &row.first, &row.last) { return slice_invalid(); }
         if !readings.push(budget, row) { return slice_space(); }
     }
     return null;
@@ -1349,6 +1394,7 @@ struct StrongholdByteRange {
     count: void*;
     first: usize;
     last: usize;
+    shifted: bool;
 }
 
 struct StrongholdIndexRead {
@@ -1360,9 +1406,10 @@ struct StrongholdIndexRead {
     first: usize;
 }
 
-// Optional single-call evidence for a byte audit. The proof exporter
-// follows the field stores in the caller separately. The transient loan
-// index is local to the walk and is cleared before returning the audit.
+// Optional cuts in walk order. Start and bound describe the input's
+// earliest zero-based offset and maximum length. First, last, maximum
+// and shifted describe the output. The exporter follows field copies
+// separately. Transient loan indices stay in the walk.
 struct StrongholdSubrange {
     frame: FoundationNode*;
     call: FoundationNode*;
@@ -1374,14 +1421,27 @@ struct StrongholdSubrange {
     first: usize;
     last: usize;
     maximum: usize;
-    loan: usize;
+    shifted: bool;
+}
+
+// Keep the ordered rows on the same budget as the slice facts. The
+// driver shares the buffer implementation across both record types.
+struct StrongholdSubranges {
+    storage: WorkBuffer;
+    length: usize;
+}
+
+// Borrow after a resize or transfer so the record address always
+// comes from the current owner.
+fn stronghold_subrange_data(rows: StrongholdSubranges*): StrongholdSubrange* {
+    return bits(StrongholdSubrange*, rows.storage.data);
 }
 
 struct StrongholdByteAudit {
     // Old projections must not silently omit a new class of accesses.
     observe_slices: bool;
     observe_subrange: bool;
-    subrange: StrongholdSubrange;
+    subranges: StrongholdSubranges;
     indices: work_vector(StrongholdIndexRead);
     ranges: work_vector(StrongholdByteRange);
     watches: work_vector(ByteWatch);
@@ -1392,7 +1452,8 @@ struct StrongholdByteAudit {
 }
 
 fn stronghold_clear_bytes(audit: StrongholdByteAudit*): void {
-    audit.subrange = default;
+    work_buffer_dispose(&audit.subranges.storage);
+    audit.subranges = default;
     audit.indices.dispose();
     audit.ranges.dispose();
     audit.watches.dispose();
@@ -1461,7 +1522,8 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
     defer indices.dispose();
     var readings: work_vector(StrongholdByteRange) = default;
     defer readings.dispose();
-    var selected: StrongholdSubrange = default;
+    var selected: StrongholdSubranges = default;
+    defer work_buffer_dispose(&selected.storage);
     defer records.helpers.dispose();
     defer records.guaranteed.dispose();
     defer records.breaks.dispose();
@@ -2056,7 +2118,7 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
                 return slice_invalid();
             }
             var issue = stronghold_slice_call(program, frame, n, visit.initializer, &live, &slices, &loans,
-                bytes == null ? null : &readings, &selected, budget, at);
+                bytes == null ? null : &readings, bytes == null ? null : &selected, budget, at);
             if issue != null { return issue; }
             // The first argument was consumed above. The ordinary walker
             // still checks the index, including its live variable binding.
@@ -2246,8 +2308,9 @@ fn stronghold_check_access(program: SemanticProgram*, width: u32, budget: WorkBu
         held.width = width;
     }
     if bytes != null && (watches.replay || watches.offsets.length == 0) {
-        selected.loan = 0;
-        bytes.subrange = selected;
+        work_buffer_move(&bytes.subranges.storage, &selected.storage);
+        bytes.subranges.length = selected.length;
+        selected.length = 0;
         work_vector_move(&bytes.indices, &indices);
         work_vector_move(&bytes.ranges, &readings);
         work_vector_move(&bytes.watches, &watches.offsets);

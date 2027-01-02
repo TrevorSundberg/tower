@@ -1,6 +1,7 @@
 import tower;
 import driver;
 import driver_units;
+import shifted_sample;
 import .host.driver_support;
 import .host.driver_platform;
 import .host.driver_paths;
@@ -1049,9 +1050,7 @@ fn profile_slice_readers(compiler: u8*): void {
 fn profile_returned_spans(compiler: u8*): void {
     var source: ByteBuffer = default;
     defer bytes_dispose(&source);
-    driver_check(driver_text(&source, "import tower;\nimport library.byte_span;\n")
-        && driver_text(&source, "fn read(view: ByteSpan, index: usize): u8 {\n")
-        && driver_text(&source, "    if index >= view.length { return 99; }\n    return view.data[index];\n}\n")
+    driver_check(shifted_reader(&source)
         && driver_text(&source, "fn inspect(): void {\n    var packet: u8[6] = {7, 3, 65, 0, 66, 67};\n")
         && driver_text(&source, "    var all: ByteSpan = {data: &packet[0], length: 6};\n")
         && driver_text(&source, "    var body = span_slice(all, 2, 5);\n    var saved = body;\n")
@@ -1063,17 +1062,10 @@ fn profile_returned_spans(compiler: u8*): void {
         && driver_text(&source, "    print(read(saved, 0)); print(read(saved, 1));\n")
         && driver_text(&source, "    print(read(saved, 2)); print(read(saved, 3));\n")
         && driver_text(&source, "    packet[3] = 74;\n    print(packet[3]);\n    print(read(empty, 0));\n}\n")
-        // The pair can start anywhere from row[2] through row[5], but
-        // its length is at most two. Its suffix at offset two is empty.
-        && driver_text(&source, "fn shifted(low: usize, high: usize): void {\n    var row: u8[6] = {7, 3, 65, 0, 66, 67};\n")
-        && driver_text(&source, "    var parent: ByteSpan = {data: &row[1], length: 5};\n")
-        && driver_text(&source, "    var window = span_slice(parent, low, high);\n    var pair = span_slice(window, 1, 3);\n")
-        // A copy and another literal narrowing must both preserve the
-        // variable start, even when the last two bounds are constants.
-        && driver_text(&source, "    var suffix = span_slice(pair, 2, 99);\n    var saved = pair;\n")
-        && driver_text(&source, "    var kept = span_slice(saved, 0, 2);\n    row[1] = 71;\n")
-        && driver_text(&source, "    print(read(kept, 0)); print(read(kept, 1));\n    row[5] = 68;\n    print(read(suffix, 0));\n}\n")
-        && driver_text(&source, "inspect();\nshifted(3, 99);\nshifted(0, 3);\nshifted(0, 1);\nshifted(~convert(usize, 0), 99);\n")
+        && shifted_sample(&source)
+        && driver_text(&source, "inspect();\n")
+        && shifted_calls(&source)
+        && driver_text(&source, "shifted(~convert(usize, 0), 99);\n")
         && host_text_terminate(&source), "Prepare returned byte spans");
     driver_units_fixture("spans.tower", source.data);
     inventory_program(compiler, "spans", "spans.tower",

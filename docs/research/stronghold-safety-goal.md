@@ -516,9 +516,43 @@ A zero length on one execution alone does not justify ending the loan.
 `observedCuts` compares 20 calls to the compiler's `slice_narrow`
 with the model, including maximum word values and a shifted parent.
 These are synthetic metadata cases. The caller observation above
-covers a single fixed cut. The proof still trusts the typed lowering, helper recognition,
-faithful extraction of all effects and the live allocation. General
-escaping references and concurrent modification remain open.
+covers a single fixed cut.
+
+### Keeping a subrange with a variable start
+
+The [shared driver fixture](../../scaffolding/tests/shifted_sample.tower)
+takes two `usize` parameters. It cuts a window from a five-byte
+parent, takes the pair at offsets 1 and 2, saves a copy, then reads
+through another cut. The pair may reach the last byte. Its suffix at
+offset 2 is always empty. The [example and outputs](../../scaffolding/stronghold/README.md#borrow-a-subrange)
+show why the last write is allowed.
+
+`ShiftedPacket.projected` checks the four typed observations against
+the expected slot numbers for source and reloaded Foundation at both
+widths. The [symbolic replay](../../scaffolding/tests/proof_lean_shifted_replay.tower)
+independently reconstructs each read. It requires each copy to use
+two adjacent field stores, a fresh destination and one source. Each
+descriptor carries its initial position and length plus the sequence
+of cuts through which it arrived. Two views with identical watches
+can come from different cuts. An empty view still has a history.
+The replay recomputes each cut and read watch from the original
+descriptor and the distinction between literal and runtime bounds.
+
+`pathSafe` proves that following any such sequence with the actual
+arguments preserves the nested loan invariant. For these captures
+`evidence` recovers three requests and proves a safe initialized load
+or a guarded miss for every start, end and index at any base where
+the packet fits. The proof accounts for the writes preceding each
+read. `replies` establishes the outputs for the three literal calls.
+The driver also exercises a maximum-word argument computed by
+complement. Its top-level computation is outside these captures.
+
+This proof assumes a single live owner. It still trusts typed
+lowering, helper recognition and complete extraction of all effects.
+The model reconstructs input descriptors and compares the recorded
+output and read watches. It does not certify every internal field in
+the analysis or every admitted caller. General escaping references
+and concurrent modification remain open.
 
 ## Acceptance order
 

@@ -17,49 +17,103 @@ extern fn sem_get(node: void*): FoundationNode*;
 extern fn sem_name(node: FoundationNode*): u8*;
 extern fn sem_equal(a: u8*, b: u8*): bool;
 
-// Capture the complete straight-line inspect body of stronghold_subrange.
-// Discard only pure temporaries. Resolve field addresses from their defining
-// expressions separately from the profile's slot numbers and watch.
-fn subrange_observation(p: ProofProgram*, audit: StrongholdByteAudit*): bool {
-    var cut = &audit.subrange;
-    if cut.call == null || cut.frame == null || audit.ranges.length != 4
-        || audit.watches.length != 0 || audit.indices.length != 0 || audit.helpers.length != 0
-        || audit.required.length != 0 || audit.writes.length != 0 || audit.guaranteed.length != 0 { return false; }
+// A bound is either a literal or an unchanged copy of one of the two
+// parameters. The observer rejects all scalar assignments in this frame.
+fn captured_endpoint(f: FoundationNode*, raw: void*, width: u32): bool {
+    if array_literal(raw, width, SUSize) {
+        lean_text(" (.literal "); lean_decimal(sem_get(raw).bits); lean_text(")");
+        return true;
+    }
+    var from = packet_origin(f, raw);
+    if from == f.parameters.data[0] { lean_text(" .low"); return true; }
+    if from == f.parameters.data[1] { lean_text(" .high"); return true; }
+    return false;
+}
+
+fn captured_watch(maximum: usize, first: usize, last: usize, shifted: bool): void {
+    lean_text(" ⟨"); lean_index(maximum + 1);
+    if first == 0 { lean_text(",none⟩"); return; }
+    lean_text(",some ("); lean_index(first); lean_text(","); lean_index(last);
+    lean_text(shifted ? ",true)⟩" : ",false)⟩");
+}
+
+fn captured_cut(cut: StrongholdSubrange*, layout: void*, width: u32, dynamic: bool): bool {
     var f = cut.frame;
-    if f.parameters.length != 0 || !sem_equal(sem_name(f), "inspect")
-        || !byte_slot(f, cut.owner) || !byte_slot(f, cut.input) || !byte_slot(f, cut.output)
-        || cut.input == cut.output || !sem_equal(sem_name(sem_get(cut.call.binding)), "span_slice") { return false; }
-    // The caller must run exactly once. The admission traversal can
-    // visit a function just once even if multiple calls reach it.
-    var entry = false;
+    if !byte_slot(f, cut.input) || !byte_slot(f, cut.output) || cut.input == cut.output { return false; }
+    var args = cut.call.items.data;
+    var src = sample_descriptor(f, args[0], layout, true);
+    var dst = sample_descriptor(f, args[3], layout, true);
+    if src != sem_get(cut.input).index + 1 || dst != sem_get(cut.output).index + 1 { return false; }
+    lean_text("    .cut "); lean_index(src); lean_text(" "); lean_index(dst);
+    if dynamic {
+        if !captured_endpoint(f, args[1], width) || !captured_endpoint(f, args[2], width) { return false; }
+        captured_watch(cut.maximum, cut.first, cut.last, cut.shifted);
+    } else {
+        if cut.shifted || !array_literal(args[1], width, SUSize) || !array_literal(args[2], width, SUSize) { return false; }
+        lean_text(" "); lean_decimal(sem_get(args[1]).bits);
+        lean_text(" "); lean_decimal(sem_get(args[2]).bits);
+    }
+    puts(",");
+    return true;
+}
+
+// Keep the call tuples even though the read theorem works for arbitrary
+// arguments. Several calls can share one checked function.
+fn captured_entries(p: ProofProgram*, f: FoundationNode*, dynamic: bool): bool {
+    var calls: usize = 0;
     foreach (var item in &sem_get(p.program.root).items) {
         var n = sem_get(item);
         if n.kind == KType || n.kind == KFunction && !n.exported { continue; }
-        if entry || !array_edges(n, KCall, false, 0) || !record_edges(n)
+        if !array_edges(n, KCall, false, dynamic ? 2 : 0) || !record_edges(n)
             || !owned_element_type(&n.type, p.width, SVoid, 0) || sem_get(n.binding) != f { return false; }
-        entry = true;
+        if dynamic {
+            var args = n.items.data;
+            if !array_literal(args[0], p.width, SUSize) || !array_literal(args[1], p.width, SUSize) { return false; }
+            lean_text("("); lean_decimal(sem_get(args[0]).bits); lean_text(",");
+            lean_decimal(sem_get(args[1]).bits); lean_text("),");
+        }
+        calls++;
     }
-    if !entry { return false; }
+    if dynamic { puts("],["); }
+    return calls == (dynamic ? 3 : 1);
+}
+
+// Both packet examples use straight-line callers. Discard pure temporaries
+// only. Recover field addresses independently of the admission walk.
+fn subrange_observation(p: ProofProgram*, audit: StrongholdByteAudit*, dynamic: bool): bool {
+    if audit.subranges.length != (dynamic ? 4 : 1) || audit.ranges.length != (dynamic ? 3 : 4)
+        || audit.watches.length != 0 || audit.indices.length != 0 || audit.helpers.length != 0
+        || audit.required.length != 0 || audit.writes.length != 0 || audit.guaranteed.length != 0 { return false; }
+    var rows = stronghold_subrange_data(&audit.subranges);
+    var cut = &rows[0];
+    var f = cut.frame;
+    if f == null || cut.call == null || f.parameters.length != (dynamic ? 2 : 0)
+        || !sem_equal(sem_name(f), dynamic ? "shifted" : "inspect")
+        || !byte_slot(f, cut.owner) || !byte_slot(f, cut.input)
+        || !sem_equal(sem_name(sem_get(cut.call.binding)), "span_slice") { return false; }
+    for (var i: usize = 0 .. f.parameters.length) {
+        if !owned_element_type(&sem_get(f.parameters.data[i]).type, p.width, SUSize, 0) { return false; }
+    }
     var a = &audit.ranges.data[0];
     var layout = sem_get(cut.input).type.record;
-    var args = cut.call.items.data;
-    var input = sample_descriptor(f, args[0], layout, true);
-    var output = sample_descriptor(f, args[3], layout, true);
-    if input != sem_get(cut.input).index + 1 || output != sem_get(cut.output).index + 1
-        || a.capacity != 6 || a.kind != ByteReadKind.Slice
+    if a.capacity != 6 || a.kind != ByteReadKind.Slice
         || !sem_equal(sem_name(sem_get(a.call.binding)), "read") { return false; }
     var sentinel = sample_sentinel(a.call, p.width);
     if sentinel == null { return false; }
     var owner = sem_get(cut.owner).index + 1;
     var writes: usize = 0;
     var count: usize = 0;
-    var cut_seen = false;
+    var cuts: usize = 0;
     var printed: void* = null;
     var pending: void* = null;
     lean_text("  ⟨"); lean_index(convert(usize, p.width)); lean_text(","); lean_index(owner);
-    lean_text(","); lean_index(a.capacity); lean_text(","); lean_index(cut.start);
-    lean_text(","); lean_index(cut.bound); lean_text(","); lean_index(cut.first);
-    lean_text(","); lean_index(cut.last); lean_text(","); lean_index(cut.maximum); puts(",[");
+    lean_text(","); lean_index(a.capacity);
+    if !dynamic {
+        lean_text(","); lean_index(cut.start); lean_text(","); lean_index(cut.bound);
+        lean_text(","); lean_index(cut.first); lean_text(","); lean_index(cut.last);
+        lean_text(","); lean_index(cut.maximum);
+    }
+    puts(",[");
     foreach (var item in &sem_get(f.body).items) {
         var n = sem_get(item);
         if pending != null && n.kind != KAssign { return false; }
@@ -81,25 +135,28 @@ fn subrange_observation(p: ProofProgram*, audit: StrongholdByteAudit*): bool {
             if writes < a.capacity {
                 lean_text("    (⟨"); lean_index(owner); lean_text(","); lean_decimal(pos);
                 lean_text("⟩,"); lean_decimal(sem_get(n.value).bits); puts("),");
-                if ++writes == a.capacity { puts("  ],["); }
+                if ++writes == a.capacity {
+                    puts("  ],[");
+                    if !captured_entries(p, f, dynamic) { return false; }
+                }
             } else {
-                if !cut_seen { return false; }
+                if cuts == 0 { return false; }
                 lean_text("    .write "); lean_decimal(pos); lean_text(" ");
                 lean_decimal(sem_get(n.value).bits); puts(",");
             }
         } else if n.kind == KCall {
-            if n != cut.call || cut_seen || writes != a.capacity { return false; }
-            lean_text("    .cut "); lean_index(input); lean_text(" "); lean_index(output);
-            lean_text(" "); lean_decimal(sem_get(args[1]).bits);
-            lean_text(" "); lean_decimal(sem_get(args[2]).bits); puts(",");
-            cut_seen = true;
+            if cuts >= audit.subranges.length || writes != a.capacity { return false; }
+            var step = &rows[cuts++];
+            if step.frame != f || step.call != n || step.owner != cut.owner || n.binding != cut.call.binding
+                || !captured_cut(step, layout, p.width, dynamic) { return false; }
         } else if n.kind == KDeclare {
             if n.value == null { continue; }
             var rhs = sem_get(n.value);
             if rhs.kind == KAddress || rhs.kind == KOperand || rhs.kind == KBits { continue; }
             if rhs.kind == KLoad && writes == a.capacity { pending = item; continue; }
-            if !cut_seen { return false; }
+            if cuts == 0 { return false; }
             if rhs.kind == KIndex {
+                if dynamic { return false; }
                 var pos = packet_position(f, rhs, cut.owner, p.width);
                 if pos == 0 { return false; }
                 lean_text("    .peek "); lean_decimal(pos); puts(",");
@@ -108,19 +165,21 @@ fn subrange_observation(p: ProofProgram*, audit: StrongholdByteAudit*): bool {
                 var row = &audit.ranges.data[count++];
                 if row.kind != ByteReadKind.Slice || row.frame != f || row.call != rhs
                     || row.data != null || row.count != null || rhs.binding != a.call.binding
-                    || row.owner != cut.owner || row.capacity != a.capacity || row.maximum != cut.maximum
-                    || row.first != cut.first || row.last != cut.last || !byte_slot(f, row.view)
+                    || row.owner != cut.owner || row.capacity != a.capacity || !byte_slot(f, row.view)
+                    || !dynamic && (row.maximum != cut.maximum || row.first != cut.first || row.last != cut.last || row.shifted)
                     || !array_literal(rhs.items.data[1], p.width, SUSize) { return false; }
                 var slot = sample_descriptor(f, rhs.items.data[0], layout, true);
                 if slot != sem_get(row.view).index + 1 { return false; }
                 lean_text("    .get "); lean_index(slot); lean_text(" ");
-                lean_decimal(sem_get(rhs.items.data[1]).bits); lean_text(" "); lean_decimal(sentinel.bits); puts(",");
+                lean_decimal(sem_get(rhs.items.data[1]).bits); lean_text(" "); lean_decimal(sentinel.bits);
+                if dynamic { captured_watch(row.maximum, row.first, row.last, row.shifted); }
+                puts(",");
             }
             printed = item;
         } else { return false; }
     }
     puts("  ]⟩,");
-    return count == audit.ranges.length && printed == null && pending == null;
+    return cuts == audit.subranges.length && count == audit.ranges.length && printed == null && pending == null;
 }
 
 // Each cut uses the actual parent pair.
@@ -603,4 +662,28 @@ fn lean_returned_proofs(): void {
     puts("#print axioms FramedSlice.checked");
     puts("#print axioms FramedSlice.evidence");
     puts("#print axioms FramedSlice.lifetime");
+}
+
+fn lean_shifted_header(): void {
+    puts("namespace ShiftedPacket");
+    puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange ReturnedSpan");
+    puts("set_option maxRecDepth 8192");
+    puts("set_option maxHeartbeats 4000000");
+    puts("inductive Endpoint where");
+    puts("  | low");
+    puts("  | high");
+    puts("  | literal (n : Nat)");
+    puts("inductive Op where");
+    puts("  | put (dst : Nat) (side : Bool) (src : MeasuredSlice.Source)");
+    puts("  | cut (src dst : Nat) (lo hi : Endpoint) (observed : Stored)");
+    puts("  | write (pos value : Nat)");
+    puts("  | get (slot index sentinel : Nat) (observed : Stored)");
+    puts("structure Capture where");
+    puts("  width : Nat");
+    puts("  owner : Nat");
+    puts("  capacity : Nat");
+    puts("  initial : Stores");
+    puts("  calls : List (Nat × Nat)");
+    puts("  events : List Op");
+    puts("def captures : List Capture := [");
 }
