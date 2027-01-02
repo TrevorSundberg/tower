@@ -1,7 +1,6 @@
 import tower;
 import execution_support;
 import execution_fixture_input;
-import execution_semantics;
 import .compiler.execution_session;
 import .compiler.execution_graph_storage;
 import .compiler.execution_graph_temporal;
@@ -172,7 +171,7 @@ fn graph_test_read_site(run: GraphTemporalRun*, modules: void*, source: u8*, ord
     var read = run.history.rows.at(run.history.reads.data[ordinal]-1);
     var call = sem_get(read.node);
     var first_read = strstr(source, "platform_read(0");
-    var base = execution_semantic_entry_base(modules);
+    var base = frontend_modules_entry_base(modules);
     execution_check(read.kind == TemporalOpcode.ReadCount && read.detail == ordinal && call != null && first_read != null
         && call.start == base + bits(usize, first_read) - bits(usize, source) && call.end > call.start,
         "edited read occurrence identifies the original call");

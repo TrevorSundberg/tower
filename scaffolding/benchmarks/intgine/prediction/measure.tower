@@ -1,6 +1,5 @@
 import tower;
 import ...tests.execution_support;
-import ...tests.execution_semantics;
 import ...tests.temporal_opcode_graph_test;
 import ...tests.execution_graph_temporal_test;
 import ...compiler.execution_session;
@@ -199,7 +198,7 @@ fn prediction_run(req: DriverRequest*, argc: i32, argv: u8**): i32 {
     defer execution_session_close(&session);
     execution_compile(&session, source.data, 8, req.modules);
     if fresh { return prediction_fresh(&session, fast, argc, argv); }
-    var base = execution_semantic_entry_base(req.modules);
+    var base = frontend_modules_entry_base(req.modules);
     var request: TemporalOpcodeRequest = default;
     var accepted: ByteBuffer = default;
     defer bytes_dispose(&accepted);

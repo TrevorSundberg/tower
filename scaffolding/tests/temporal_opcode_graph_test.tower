@@ -1,7 +1,6 @@
 import tower;
 import temporal_filter_types;
 import execution_support;
-import execution_semantics;
 import execution_fixture_input;
 import trap_text_check;
 import execution_graph_temporal_test;
@@ -87,7 +86,7 @@ fn opcode_test_fixture(req: DriverRequest*, width: u32, path: u8*, parity: bool,
     var checked: TemporalOpcodeRequest = default;
     execution_check(temporal_opcode_request(&session.program, session.program.root, 1, &checked), "bind checked top-level entry");
     execution_check(opcode_test_enable(&session, checked, fast), "enable checked entry");
-    var base = execution_semantic_entry_base(req.modules);
+    var base = frontend_modules_entry_base(req.modules);
     var text = "(2+3)*(7-4)";
     var output = "15\n";
     for (var rev: u32 = 1; rev <= 6; rev++) {
@@ -3658,7 +3657,7 @@ fn opcode_test_digest(req: DriverRequest*, width: u32, empty_start: bool): void 
     execution_check(start != null,"locate the rolling hash statement");
     var end = strstr(start,";");
     execution_check(end != null,"locate the end of the rolling hash statement");
-    var base = execution_semantic_entry_base(req.modules);
+    var base = frontend_modules_entry_base(req.modules);
     var mix_start = base + bits(usize,start) - bits(usize,source.data);
     var mix_end = base + bits(usize,end) - bits(usize,source.data);
     var first: usize = empty_start ? 0 : 1;

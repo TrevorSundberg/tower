@@ -18,12 +18,7 @@ extern fn execution_semantic_offset(index: usize): usize;
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 extern fn entity_child_count(node: void*): usize;
 extern fn entity_child_at(node: void*, index: usize): void*;
-extern fn frontend_modules_entry_base(environment: void*): usize;
 extern fn frontend_modules_source_location(environment: void*, offset: usize, local: usize*, line: usize*, column: usize*): u8*;
-
-fn execution_semantic_entry_base(modules: void*): usize {
-    return frontend_modules_entry_base(modules);
-}
 
 fn execution_semantic_output(index: usize, width: u32): u8* {
     if index == 0 { return width == 4 ? "0\n42\n7\n42\n20\n4\n42\n3\n-2147483648\n" : "0\n42\n7\n42\n32\n8\n42\n3\n-2147483648\n"; }
@@ -145,7 +140,7 @@ fn execution_semantic_statement_site(modules: void*, width: u32): void {
         execution_run(&graph, 7, 10000);
         execution_run(&fast, 7, 10000);
         execution_check(graph.machine.failed && execution_text(&graph.output, "7\n") && execution_text(&graph.error, "Division by zero")
-            && graph.machine.error_offset == execution_semantic_entry_base(modules)
+            && graph.machine.error_offset == frontend_modules_entry_base(modules)
                 + bits(usize, strstr(site.source, site.statement)) - bits(usize, site.source), site.source);
         execution_same(&graph, &fast);
         execution_close_checked(&graph);
@@ -175,7 +170,7 @@ fn execution_semantic_projection_site(modules: void*, width: u32, bad_index: boo
     var operand = strstr(source.data, bad_index ? "position)" : "digit; }\nvar batch");
     execution_check(session.machine.failed && execution_text(&session.output, "0\n")
         && execution_text(&session.error, bad_index ? "Syntax child index is out of range" : "Captured syntax has no member 'digit'")
-        && session.machine.error_offset == execution_semantic_entry_base(modules) + bits(usize, operand) - bits(usize, source.data),
+        && session.machine.error_offset == frontend_modules_entry_base(modules) + bits(usize, operand) - bits(usize, source.data),
         "failed projection reports the second caller's written operand");
 }
 
@@ -199,7 +194,7 @@ fn execution_semantic_tests(modules: void*): void {
             var offset = execution_semantic_offset(i);
             var prefix = strstr(source, "import foundation; ") == source
                 ? strlen("import foundation; ") : strlen("import tower; ");
-            var located = session.machine.error_offset == execution_semantic_entry_base(modules) + prefix + offset;
+            var located = session.machine.error_offset == frontend_modules_entry_base(modules) + prefix + offset;
             // Generated layout failures can have no source span.
             located ||= offset == 0 && session.machine.error_offset == 0;
             var exact = execution_text(&session.error, execution_semantic_message(i)) && located;
@@ -208,7 +203,7 @@ fn execution_semantic_tests(modules: void*): void {
                 var detail: ByteBuffer = default;
                 host_json_unsigned(&detail, convert(u64, session.machine.error_offset));
                 driver_text(&detail, " (entry base ");
-                host_json_unsigned(&detail, convert(u64, execution_semantic_entry_base(modules)));
+                host_json_unsigned(&detail, convert(u64, frontend_modules_entry_base(modules)));
                 driver_text(&detail, ")");
                 driver_text(&detail, " program offset ");
                 host_json_unsigned(&detail, convert(u64, session.program.error_offset));
@@ -243,7 +238,7 @@ fn execution_semantic_tests(modules: void*): void {
             var source = i == 0 ? "import tower; struct A { a: A; }" : "import tower; struct A { b: B; } struct B { a: A; }";
             var message = i == 0 ? "Recursive by-value layout: A -> A; use a pointer" : "Recursive by-value layout: A -> B -> A; use a pointer";
             execution_check(!execution_session_compile(&session, source, strlen(source), width, modules)
-                && execution_text(&session.error, message) && session.machine.error_offset == execution_semantic_entry_base(modules) + strlen("import tower; "), "exact layout cycle path diagnostic");
+                && execution_text(&session.error, message) && session.machine.error_offset == frontend_modules_entry_base(modules) + strlen("import tower; "), "exact layout cycle path diagnostic");
             execution_close_checked(&session);
         }
     }
@@ -275,7 +270,7 @@ fn execution_semantic_narrow_site(modules: void*, width: u32): void {
     var operand = strstr(source.data, "node;\n}");
     execution_check(session.machine.failed && execution_text(&session.output, "true\ntrue\n2\n")
         && execution_text(&session.error, "Captured syntax is not a syntax(Word)")
-        && session.machine.error_offset == execution_semantic_entry_base(modules) + bits(usize, operand) - bits(usize, source.data),
+        && session.machine.error_offset == frontend_modules_entry_base(modules) + bits(usize, operand) - bits(usize, source.data),
         "shared checked conversion reports the handle in the failing return");
 
     // The parser has already selected the offending production at these sites.
@@ -289,7 +284,7 @@ fn execution_semantic_narrow_site(modules: void*, width: u32): void {
         && execution_text(&rejected.error, width == 4
             ? "This capture does not match a production of the expected syntax(Word)"
             : "This capture does not match a production of the expected syntax(CoreLocation)")
-        && rejected.machine.error_offset == execution_semantic_entry_base(modules) + bits(usize, at) - bits(usize, denied),
+        && rejected.machine.error_offset == frontend_modules_entry_base(modules) + bits(usize, at) - bits(usize, denied),
         "an inline or contextual capture reports the incompatible production at the operand");
 }
 

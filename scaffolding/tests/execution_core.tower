@@ -21,7 +21,6 @@ import .library.temporal_region;
 extern fn semantic_format_type(type: FoundationType*, text: vector(u8)*): void;
 
 extern fn entity_component_get(node: void*, kind: void*): void*;
-extern fn frontend_modules_entry_base(environment: void*): usize;
 extern fn host_json_unsigned(out: ByteBuffer*, value: u64): bool;
 extern fn sem_resource_record(program: SemanticProgram*, error: WorkBudgetError, offset: usize): void;
 

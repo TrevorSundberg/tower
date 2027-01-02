@@ -11,7 +11,6 @@ import execution_core;
 import .host.driver_support;
 import .library.bytes_interface;
 import .library.bytes_types;
-import execution_semantics;
 import .compiler.syntax_session_types;
 import .library.vector;
 
@@ -81,7 +80,7 @@ fn forward_invalid_binding(root: u8*, modules: void*, file: u8*, error: u8*, off
     defer execution_session_close(&session);
     execution_check(!execution_session_compile(&session, source.data, source.length, 4, modules), file);
     if session.error.data != null { puts(session.error.data); }
-    execution_check(execution_text(&session.error, error) && session.machine.error_offset == execution_semantic_entry_base(modules) + offset, error);
+    execution_check(execution_text(&session.error, error) && session.machine.error_offset == frontend_modules_entry_base(modules) + offset, error);
 }
 
 fn forward_reference_tests(root: u8*, modules: void*): void {

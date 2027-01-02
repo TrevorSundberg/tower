@@ -2,7 +2,6 @@ import tower;
 import .compiler.fast_interpreter_types;
 import .compiler.fast_opcode_control;
 import execution_support;
-import execution_semantics;
 import execution_fixture_input;
 import execution_graph_temporal_test;
 import temporal_opcode_graph_test;
@@ -175,7 +174,7 @@ fn heap_revisions(req: DriverRequest*, source: u8*, width: u32, fast: bool, reti
     defer execution_session_close(&reference);
     execution_compile(&reference, source, width, req.modules);
     var request: TemporalOpcodeRequest = default;
-    var base = execution_semantic_entry_base(req.modules);
+    var base = frontend_modules_entry_base(req.modules);
     var free_site = strstr(source, "free(grown);");
     execution_check(free_site != null, "independent free and allocation tail");
     var tail = base + bits(usize, free_site) - bits(usize, source);

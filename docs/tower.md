@@ -1577,6 +1577,11 @@ record holds its handle, capture name, rule, leaf token text, source span and
 ordered children. Relocation keeps the tree in the program's static storage,
 so run-time code reads it with no parser and no generated lookups. Stored
 handles still compare equal to the program's captures.
+
+`syntax_snapshot_find(copy, h)` searches the copied subtree by handle and
+returns a pointer to the matching record or `null`. Two tokens can have
+the same spelling, and a rule and its only child can span the same bytes.
+Each has its own handle in the program's snapshot.
 `syntax_snapshot_member` finds a child by capture name. `syntax_snapshot_is`
 and `syntax_snapshot_narrow` follow unit productions, one child with the
 same span, as `is` and an expected `syntax(Rule)` do. Each address in the
@@ -1591,6 +1596,7 @@ var value = syntax_snapshot_member(copy, "value");       // the JsonTree record
 var inner = syntax_snapshot_narrow(value, "JsonObject"); // its nested object
 var key = syntax_snapshot_member(inner, "key").text;     // "\"bcd\""
 var tree = syntax_snapshot_is(value, "JsonTree");        // true
+var same = syntax_snapshot_find(copy, comptime(doc.value[0])) == inner; // true
 ```
 
 A token capture such as

@@ -45,8 +45,21 @@ var tree = comptime(syntax_snapshot(captured));
 var digit = comptime(captured.items[1].items[1]);
 var saved = comptime(syntax_snapshot_find(tree, digit[0]));
 
+fn inner_open(): syntax() { return comptime(captured.items[1][0]); }
+
 fn lookup_checks(): bool {
     var items = syntax_snapshot_member(tree, "items");
+    // The opening brackets have the same spelling at different positions.
+    var outer = &tree.children[0];
+    var inner = &items.children[1].children[0];
+    var bracket = inner_open();
+    if outer.handle != comptime(captured[0]) || outer.handle == bracket || inner.handle != bracket
+        || syntax_snapshot_find(tree, bracket) != inner
+        || !syntax_snapshot_same(outer.text, "[") || !syntax_snapshot_same(inner.text, "[")
+        || outer.start != tree.start || outer.end != tree.start + 1
+        || inner.start != tree.start + 3 || inner.end != tree.start + 4 {
+        return false;
+    }
     var group = syntax_snapshot_member(&items.children[1], "items");
     var value = syntax_snapshot_find(tree, digit);
     if value != &group.children[1] || saved != &value.children[0] {
@@ -69,6 +82,26 @@ fn graph_checks(): usize {
     return leaves(tree) * 100000 + records(tree) * 1000 + value;
 }
 
+// Copy the inner group separately. The same parser entity can have two
+// target records, but this one allocation survives repeated calls.
+fn branch(): SyntaxSnapshot* { return comptime(syntax_snapshot(captured.items[1])); }
+
+fn independent_copy(): bool {
+    var copy = branch();
+    var leaf = syntax_snapshot_find(copy, saved.handle);
+    if copy != branch() || leaf == null || leaf == saved || leaf.start != saved.start || leaf.end != saved.end
+        || !syntax_snapshot_same(leaf.text, saved.text)
+        || syntax_snapshot_find(copy, tree.children[0].handle) != null {
+        return false;
+    }
+    var start = leaf.start;
+    leaf.start += 1;
+    var again = syntax_snapshot_find(branch(), saved.handle);
+    var separate = again == leaf && again.start == start + 1 && saved.start == start;
+    leaf.start = start;
+    return separate;
+}
+
 // Copy the root by value. Its children still share the target allocation.
 // Replacing one handle there preserves the original staged parser identity.
 fn identity_checks(): bool {
@@ -78,7 +111,7 @@ fn identity_checks(): bool {
     var shared = &syntax_snapshot_find(tree, captured).children[0] == &root.children[0]
         && tree.children[0].handle == captured && first != captured;
     root.children[0].handle = first;
-    return shared && tree.handle == captured && tree.children[0].handle == first;
+    return shared && tree.handle == captured && tree.children[0].handle == first && independent_copy();
 }
 
 // Six values, three numbers and a string; the root has no name in its

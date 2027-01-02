@@ -170,6 +170,16 @@ fn check_two_snapshots(modules: void*): void {
     execution_roundtrip(&second, modules, false);
 }
 
+// Bytecode compares memory from the same program. Separate compilations
+// own separate parser snapshots, so compare identities inside each.
+fn run_syntax_pair(graph: ExecutionSession*, fast: ExecutionSession*, limit: usize, output: u8*, message: u8*): void {
+    execution_check(execution_session_fast(fast), "Prepare the Fast syntax consumer");
+    execution_check(execution_run(graph, 1000, limit), "Compare the syntax program with the independent models");
+    execution_drive(fast, 1000, limit);
+    execution_check(graph.machine.done && !graph.machine.failed && fast.machine.done && !fast.machine.failed
+        && execution_text(&graph.output, output) && execution_text(&fast.output, output), message);
+}
+
 fn execution_syntax_snapshot_tests(modules: void*): void {
     check_two_snapshots(modules);
     var source = "import tower; import tests.syntax_snapshot_member as json; print(json.member_length()); print(json.member_child_count(1)); print(json.member_child_count(3)); print(comptime(json.member_child_count(1))); print(comptime(json.member_child_count(3))); print(json.staged_list_counts()); print(json.entry_checks()); print(json.member_token_lengths()); print(comptime(json.member_token_lengths())); print(json.snapshot_checks()); print(json.list_checks()); print(json.narrowing_checks() * 100 + comptime(json.narrowing_checks())); print(json.tower_operands() * 1000 + comptime(json.tower_operands())); print(json.contextual_checks() * 1000 + comptime(json.contextual_checks())); print(json.token_checks()); print(comptime(json.token_checks())); print(json.declaration_operands()); print(comptime(json.declaration_operands())); print(json.member_shape_checks()); print(comptime(json.member_shape_checks()));";
@@ -181,11 +191,8 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     execution_compile(&fast, source, 8, modules);
     check_captured_member(&graph, &fast);
     check_captured_member(&fast, &graph);
-    execution_check(execution_session_fast(&fast), "Prepare the Fast syntax consumer");
-    execution_run(&graph, 1000, 100000);
-    execution_run(&fast, 1000, 100000);
     var output = "12\n5\n2\n5\n2\n52\n4151\n35\n35\n7\n415014\n5555\n111111\n413413\n1402155\n1402155\n10071541\n10071541\ntrue\ntrue\n";
-    execution_check(execution_text(&graph.output, output) && execution_text(&fast.output, output),
+    run_syntax_pair(&graph, &fast, 100000, output,
         "Graph, Fast, comptime and relocated snapshots read and narrow the selected JSON captures, members, tokens, text and captured declarations");
     // A walk over syntax() children is its own program: it reaches every
     // descendant of the program's captures.
@@ -196,32 +203,39 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     defer execution_session_close(&walk_fast);
     execution_compile(&walk_graph, walk_source, 4, modules);
     execution_compile(&walk_fast, walk_source, 8, modules);
-    execution_check(execution_session_fast(&walk_fast), "Prepare the Fast syntax walk");
-    execution_run(&walk_graph, 1000, 2000000);
-    execution_run(&walk_fast, 1000, 2000000);
-    execution_check(execution_text(&walk_graph.output, "911911\n33053305\n260003\n260003\n") && execution_text(&walk_fast.output, "911911\n33053305\n260003\n260003\n"),
+    run_syntax_pair(&walk_graph, &walk_fast, 2000000, "911911\n33053305\n260003\n260003\n",
         "Graph, Fast and comptime walks visit ordered syntax() children and named edges, also through lookup tables");
     // library.syntax_snapshot copies a capture, with capture names and rules,
     // into ordinary storage that run-time code walks and narrows. Only stages
     // reach the copy's queries, so only the run-time child count, rule, item
     // and name keep lookups with rows.
     var graph_source = "import tower; import tests.syntax_snapshot_graph as graph; print(graph.graph_checks()); print(graph.identity_checks()); print(graph.root_children()); print(comptime(graph.root_children())); print(graph.label_checks()); print(graph.runtime_labels()); print(comptime(graph.runtime_labels())); print(graph.narrowing_checks()); print(graph.lookup_checks()); print(comptime(graph.lookup_checks()));";
-    var copy_graph: ExecutionSession = default;
-    var copy_fast: ExecutionSession = default;
-    defer execution_session_close(&copy_graph);
-    defer execution_session_close(&copy_fast);
-    execution_compile(&copy_graph, graph_source, 4, modules);
-    execution_compile(&copy_fast, graph_source, 8, modules);
-    var rows: usize = 0;
-    var stubs: usize = 0;
-    syntax_lookup_counts(&copy_graph, &rows, &stubs);
-    execution_check(rows == 4 && stubs >= 5, "Queries that only a stage reaches keep traps without rows");
-    execution_check(execution_session_fast(&copy_fast), "Prepare the Fast snapshot copy");
-    execution_run(&copy_graph, 1000, 100000);
-    execution_run(&copy_fast, 1000, 100000);
     var copied = "816123\ntrue\n3\n3\n6313\ntrue\ntrue\n30\ntrue\ntrue\n";
-    execution_check(execution_text(&copy_graph.output, copied) && execution_text(&copy_fast.output, copied),
-        "Graph and Fast recover the same records by handle, capture name and rule as the stage");
+    for (var width: u32 = 4; width <= 8; width += 4) {
+        if !execution_covers(width) { continue; }
+        var copy_graph: ExecutionSession = default;
+        var copy_fast: ExecutionSession = default;
+        defer execution_session_close(&copy_graph);
+        defer execution_session_close(&copy_fast);
+        execution_compile(&copy_graph, graph_source, width, modules);
+        execution_compile(&copy_fast, graph_source, width, modules);
+        var rows: usize = 0;
+        var stubs: usize = 0;
+        syntax_lookup_counts(&copy_graph, &rows, &stubs);
+        execution_check(rows == 4 && stubs >= 5, "Queries that only a stage reaches keep traps without rows");
+        run_syntax_pair(&copy_graph, &copy_fast, 100000, copied,
+            "Graph and Fast recover the same records by handle, capture name and rule as the stage");
+        var opening = captured_member_result(&copy_graph, &copy_fast, "inner_open", 0, 0);
+        execution_check(opening != null && entity_parent(opening) != null, "Resolve the nested opening bracket");
+        var group = entity_parent(opening);
+        var items = entity_parent(group);
+        var outer = entity_parent(items);
+        execution_check(entity_child_at(group, 0) == opening && entity_child_at(items, 1) == group
+            && entity_child_at(outer, entity_member_index(outer, "items")) == items
+            && sem_match(opening).length == 1 && sem_match(opening).start == sem_match(outer).start + 3,
+            "The returned bracket belongs to the second item in the original parser snapshot");
+        execution_check(execution_roundtrip(&copy_graph, modules, false), "Compare the copied snapshot after Foundation replay");
+    }
     // An importing module captures the imported DSL's rules: explicitly,
     // with a declared type, and for a rule whose production is two tokens.
     var dsl_source = "import tower; import tests.syntax_recipe_dsl; import tests.syntax_staged_children; var explicit = syntax(Recipe, recipe bread { 500 g 300 ml 2 tsp }); var contextual: syntax(Recipe) = recipe soup { 1 l }; var eggs: syntax(Quantity) = 12 eggs; var unit = quantity_unit(eggs); var rule = syntax_info(explicit.name).rule; print(recipe_items(explicit) * 10 + recipe_items(contextual)); print(comptime(recipe_items(explicit))); print(unit[0]); print(rule[0]); print(staged_children()); print(prepare(explicit).name == explicit.name); print(child_layout()); print(comptime(child_layout()));";
@@ -233,12 +247,9 @@ fn execution_syntax_snapshot_tests(modules: void*): void {
     execution_compile(&dsl_fast, dsl_source, 8, modules);
     check_nested_property(&dsl_graph, &dsl_fast);
     check_nested_property(&dsl_fast, &dsl_graph);
-    execution_check(execution_session_fast(&dsl_fast), "Prepare the Fast imported DSL captures");
-    execution_run(&dsl_graph, 1000, 100000);
-    execution_run(&dsl_fast, 1000, 100000);
     var captured = "31\n3\n101\n73\n722\ntrue\ntrue\ntrue\n";
-    execution_check(execution_text(&dsl_graph.output, captured) && execution_text(&dsl_fast.output, captured),
+    run_syntax_pair(&dsl_graph, &dsl_fast, 100000, captured,
         "Graph and Fast keep the named child through an imported stage and read both forms of DSL capture");
     // The staged identity is a full-width constant inside the lookup call.
-    execution_roundtrip(&dsl_graph, modules, false);
+    execution_check(execution_roundtrip(&dsl_graph, modules, false), "Compare the imported DSL after Foundation replay");
 }

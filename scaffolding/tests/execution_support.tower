@@ -16,6 +16,7 @@ import .compiler.execution_package;
 import .compiler.foundation_tags;
 
 extern fn check_foundation_transcript(root: void*, width: usize, fuel: usize, graph: ExecutionTranscript*): bool;
+extern fn frontend_modules_entry_base(environment: void*): usize;
 extern fn exit(status: i32): void;
 
 extern fn puts(text: u8*): i32;
