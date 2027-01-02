@@ -26,6 +26,17 @@ load. The [replay log](../journal/2027-01-02.md#stronghold--prove-which-byte-the
 explains why slot types need an independent check even when the
 observed and expected operations match.
 
+The [argument copy proof](stronghold-safety-goal.md#copying-the-readers-two-words)
+follows the caller's first pointer and length stores through all
+three reads. The [journal](../journal/2027-01-02.md#stronghold--copy-borrowed-arguments-in-field-order)
+explains how the checker distinguishes initialized bytes from
+unwritten memory that happens to contain zero.
+
+The [typed caller proof](stronghold-safety-goal.md#reconstructing-the-caller-from-typed-rows)
+checks which variable supplied each word, including when two
+variables describe identical bytes. The [journal](../journal/2027-01-02.md#stronghold--resolve-the-caller-from-typed-rows)
+records the remaining extraction assumptions and the alias controls.
+
 ## Short answer
 
 Yes. Tower is already a language written as a library:

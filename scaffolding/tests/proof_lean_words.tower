@@ -1,0 +1,125 @@
+import tower;
+
+extern fn puts(text: u8*): i32;
+
+// Keep these sections separate so the flow proof can use them at their
+// original declaration sites. Other proofs can emit all three in order.
+fn lean_little_endian_words(): void {
+    puts("theorem splitBool : ∀ a b : Bool, (a && b) = true → a = true ∧ b = true := by decide");
+    puts("abbrev Bytes := Nat → Nat");
+    puts("def putLE (m : Bytes) (a v : Nat) : Nat → Bytes");
+    puts("  | 0 => m");
+    puts("  | n+1 => putLE (fun i => if i = a then v % 256 else m i) (a+1) (v / 256) n");
+    puts("def getLE (m : Bytes) (a : Nat) : Nat → Nat");
+    puts("  | 0 => 0");
+    puts("  | n+1 => getLE m (a+1) n * 256 + m a");
+    puts("theorem untouched (n : Nat) (m : Bytes) (a v i : Nat)");
+    puts("    (outside : i < a ∨ a + n ≤ i) : putLE m a v n i = m i := by");
+    puts("  induction n generalizing m a v with");
+    puts("  | zero => rfl");
+    puts("  | succ n ih =>");
+    puts("    have h : i < a+1 ∨ a+1+n ≤ i := by");
+    puts("      cases outside with");
+    puts("      | inl lt => exact .inl (Nat.lt_succ_of_lt lt)");
+    puts("      | inr ge => rw [Nat.add_right_comm]; exact .inr ge");
+    puts("    have ne : i ≠ a := by");
+    puts("      intro eq");
+    puts("      subst i");
+    puts("      cases outside with");
+    puts("      | inl lt => exact Nat.lt_irrefl _ lt");
+    puts("      | inr ge => exact Nat.not_lt_of_ge ge (Nat.lt_add_of_pos_right (Nat.succ_pos _))");
+    puts("    unfold putLE");
+    puts("    rw [ih _ _ _ h]");
+    puts("    exact ite_eq_right ne");
+    puts("theorem sameRead (n : Nat) (a : Nat) (m m' : Bytes)");
+    puts("    (h : ∀ i, a ≤ i → i < a+n → m' i = m i) : getLE m' a n = getLE m a n := by");
+    puts("  induction n generalizing a with");
+    puts("  | zero => rfl");
+    puts("  | succ n ih =>");
+    puts("    have first := h a (Nat.le_refl a) (Nat.lt_add_of_pos_right (Nat.succ_pos n))");
+    puts("    have rest : ∀ i, a+1 ≤ i → i < a+1+n → m' i = m i := by");
+    puts("      intro i lo hi");
+    puts("      rw [Nat.add_right_comm] at hi");
+    puts("      exact h i (Nat.le_trans (Nat.le_succ a) lo) hi");
+    puts("    rw [getLE, getLE, first, ih _ rest]");
+    puts("def encodes : Nat → Nat → Bool");
+    puts("  | 0, v => decide (v = 0)");
+    puts("  | n+1, v => decide (v / 256 * 256 + v % 256 = v) && encodes n (v / 256)");
+    puts("theorem roundTrip (n : Nat) (m : Bytes) (a v : Nat) (fits : encodes n v = true) :");
+    puts("    getLE (putLE m a v n) a n = v := by");
+    puts("  induction n generalizing m a v with");
+    puts("  | zero => exact (of_decide_eq_true (show decide (v = 0) = true from fits)).symm");
+    puts("  | succ n ih =>");
+    puts("    have h := splitBool (decide (v / 256 * 256 + v % 256 = v)) (encodes n (v / 256)) fits");
+    puts("    rw [getLE, putLE, ih _ _ _ h.2, untouched _ _ _ _ _ (.inl (Nat.lt_succ_self a))]");
+    puts("    rw [ite_eq_left rfl]");
+    puts("    exact of_decide_eq_true h.1");
+}
+
+fn lean_word_capacity(): void {
+    puts("def byteCapacity : Nat → Nat");
+    puts("  | 0 => 1");
+    puts("  | n+1 => byteCapacity n * 256");
+}
+
+fn lean_word_encoding(): void {
+    puts("theorem restoreSub {x y : Nat} (h : y ≤ x) : x - y + y = x := by");
+    puts("  induction y generalizing x with");
+    puts("  | zero => rfl");
+    puts("  | succ y ih =>");
+    puts("    cases x with");
+    puts("    | zero => contradiction");
+    puts("    | succ x => rw [Nat.succ_sub_succ_eq_sub]; exact congrArg Nat.succ (ih (Nat.le_of_succ_le_succ h))");
+    puts("theorem byteParts (fuel x : Nat) (bound : x < fuel) :");
+    puts("    Nat.div.go 256 (by decide) fuel x bound * 256 +");
+    puts("      Nat.modCore.go 256 (by decide) fuel x bound = x := by");
+    puts("  induction fuel generalizing x with");
+    puts("  | zero => contradiction");
+    puts("  | succ n ih =>");
+    puts("    have smaller : 256 ≤ x → x - 256 < n := fun h =>");
+    puts("      Nat.lt_of_lt_of_le (Nat.sub_lt (Nat.lt_of_lt_of_le (by decide : 0 < 256) h) (by decide))");
+    puts("        (Nat.le_of_succ_le_succ bound)");
+    puts("    change (if h : 256 ≤ x then Nat.div.go 256 (by decide) n (x-256) (smaller h) + 1 else 0) * 256 +");
+    puts("      (if h : 256 ≤ x then Nat.modCore.go 256 (by decide) n (x-256) (smaller h) else x) = x");
+    puts("    by_cases h : 256 ≤ x");
+    puts("    · rw [dite_eq_left h,dite_eq_left h,Nat.succ_mul,Nat.add_assoc,Nat.add_comm 256,← Nat.add_assoc,ih _ (smaller h)]");
+    puts("      exact restoreSub h");
+    puts("    · rw [dite_eq_right h,dite_eq_right h,Nat.zero_add]");
+    puts("theorem modBridge (x y : Nat) (pos : 0 < y) :");
+    puts("    x % y = Nat.modCore.go y pos (x+1) x (Nat.lt_succ_self _) := by");
+    puts("  cases x with");
+    puts("  | zero =>");
+    puts("    change 0 = (if h : y ≤ 0 then Nat.modCore.go y pos 0 (0-y) (by exact False.elim (Nat.not_le_of_lt pos h)) else 0)");
+    puts("    rw [dite_eq_right (Nat.not_le_of_lt pos)]");
+    puts("  | succ n =>");
+    puts("    change (if y ≤ n+1 then Nat.modCore (n+1) y else n+1) = _");
+    puts("    by_cases h : y ≤ n+1");
+    puts("    · rw [ite_eq_left h,Nat.modCore,dite_eq_left pos]");
+    puts("    · rw [ite_eq_right h]");
+    puts("      have smaller : y ≤ n+1 → n+1-y < n+1 := fun hy =>");
+    puts("        Nat.sub_lt (Nat.lt_of_lt_of_le pos hy) pos");
+    puts("      change n+1 = (if hy : y ≤ n+1 then Nat.modCore.go y pos (n+1) (n+1-y) (smaller hy) else n+1)");
+    puts("      rw [dite_eq_right h]");
+    puts("theorem divBridge (x y : Nat) (pos : 0 < y) :");
+    puts("    x / y = Nat.div.go y pos (x+1) x (Nat.lt_succ_self _) := by");
+    puts("  change Nat.div x y = _");
+    puts("  rw [Nat.div,dite_eq_left pos]");
+    puts("theorem byteSplit (x : Nat) : x / 256 * 256 + x % 256 = x := by");
+    puts("  rw [divBridge x 256 (by decide),modBridge x 256 (by decide)]");
+    puts("  exact byteParts _ _ _");
+    puts("theorem byteBound {x k : Nat} (fit : x < k * 256) : x / 256 < k := by");
+    puts("  apply Nat.lt_of_not_ge");
+    puts("  intro h");
+    puts("  have small := Nat.le_trans (Nat.mul_le_mul_right 256 h) (Nat.le_add_right _ (x % 256))");
+    puts("  rw [byteSplit] at small");
+    puts("  exact Nat.not_le_of_lt fit small");
+    puts("theorem encodeStep {n x} (h : encodes n (x/256) = true) : encodes (n+1) x = true := by");
+    puts("  rw [encodes,decide_eq_true (byteSplit x),h]");
+    puts("  rfl");
+    puts("theorem encodeByte {x} (h : x < 256) : encodes 1 x = true :=");
+    puts("  encodeStep (n := 0) (decide_eq_true (Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ (byteBound (k := 1) h))))");
+    puts("theorem encodeSized {n x} (h : x < byteCapacity n) : encodes n x = true := by");
+    puts("  induction n generalizing x with");
+    puts("  | zero => exact decide_eq_true (Nat.eq_zero_of_le_zero (Nat.le_of_lt_succ h))");
+    puts("  | succ n ih => exact encodeStep (ih (byteBound (k := byteCapacity n) h))");
+}

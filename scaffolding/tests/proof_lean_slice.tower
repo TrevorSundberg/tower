@@ -6,6 +6,7 @@ import proof_packet_script;
 import .stronghold.array_owner;
 import .stronghold.byte_reader;
 import .stronghold.profile;
+import .stronghold.record_access;
 import .stronghold.byte_slices;
 import .stronghold.slice_reader;
 import .library.work_budget;
@@ -19,54 +20,81 @@ extern fn sem_get(node: void*): FoundationNode*;
 extern fn sem_name(node: FoundationNode*): u8*;
 extern fn sem_equal(a: u8*, b: u8*): bool;
 
-// Independently follow direct addresses and immutable copies in inspect.
+// Independently follow direct addresses and immutable copies in the caller.
 // Project slot numbers only within one caller, with zero denoting failure.
-// Byte stores precede all descriptor stores. A descriptor field is never
-// an ordinary slot assignment, so following the slot initializer is sound.
+// A field store leaves the address of the descriptor unchanged.
 fn sample_descriptor(f: FoundationNode*, use: void*, layout: void*, indirect: bool): usize {
+    var record = sem_get(layout);
+    if record == null || record.kind != KType || record.type.record != layout { return 0; }
     if indirect {
         var address = packet_definition(f, use);
-        if !byte_node(address, KAddress) { return 0; }
+        if !byte_node(address, KAddress) || !record_matches(&address.type, &record.type, 1) { return 0; }
         use = address.value;
     }
     var slot = packet_origin(f, use);
     if slot == null { return 0; }
     var d = sem_get(slot);
-    if d.kind != KDeclare || d.value != null || d.type.record != layout || d.type.pointers != 0 { return 0; }
+    if d.kind != KDeclare || d.value != null || !record_matches(&d.type, &record.type, 0) { return 0; }
     return d.index + 1;
 }
 
-fn sample_field(f: FoundationNode*, use: void*, layout: void*, data: bool): usize {
-    var address = packet_definition(f, use);
-    if !byte_node(address, KAddress) { return 0; }
+// A store target and a copy source both use a load through a field address.
+// Check each access against the selected word before reducing it to a slot.
+fn sample_field(f: FoundationNode*, load: FoundationNode*, layout: void*, width: u32, data: bool): usize {
+    if width != 4 && width != 8 || !byte_node(load, KLoad) { return 0; }
+    var record = sem_get(layout);
+    if record == null || record.kind != KType || record.type.record != layout
+        || record.type.scalar != SStruct || record.type.pointers != 0 || record.type.pointer_bytes != width
+        || record.size != 2 * width || record.alignment != width || record.items.length != 2
+        || record.items.data[0] == record.items.data[1] { return 0; }
+    var binding = record.items.data[data ? 0 : 1];
+    var member = sem_get(binding);
+    if !record_edges(member) || member.kind != KFieldDeclaration || member.byte_offset != (data ? 0 : width)
+        || !owned_element_type(&member.type, width, data ? SU8 : SUSize, data ? 1 : 0)
+        || !record_matches(&load.type, &member.type, member.type.pointers) { return 0; }
+    var pointer = sem_get(load.value);
+    var address = packet_definition(f, load.value);
+    if !slice_operand(pointer) || !byte_node(address, KAddress)
+        || !record_matches(&pointer.type, &member.type, member.type.pointers + 1)
+        || !record_matches(&address.type, &member.type, member.type.pointers + 1) { return 0; }
     var field = sem_get(address.value);
-    if field == null || field.kind != KField || field.binding != sem_get(layout).items.data[data ? 0 : 1] { return 0; }
+    if !record_edges(field) || field.kind != KField || field.items.length != 0 || field.binding != binding
+        || field.byte_offset != member.byte_offset
+        || !record_matches(&field.type, &member.type, member.type.pointers) { return 0; }
+    var base = sem_get(field.left);
+    if !slice_operand(base) || !record_matches(&base.type, &record.type, field.indirect ? 1 : 0) { return 0; }
     return sample_descriptor(f, field.left, layout, field.indirect);
 }
 
 fn sample_field_store(f: FoundationNode*, n: FoundationNode*, owner: void*, layout: void*, width: u32, pending: void*): bool {
+    if !byte_node(n, KAssign) { return false; }
     var target = sem_get(n.target);
+    var value = sem_get(n.value);
+    if !byte_node(target, KLoad) || !byte_node(value, KOperand)
+        || !record_matches(&value.type, &target.type, target.type.pointers) { return false; }
     var data = target.type.scalar == SU8 && target.type.pointers == 1;
-    var dst = sample_field(f, target.value, layout, data);
+    var dst = sample_field(f, target, layout, width, data);
     if dst == 0 { return false; }
-    lean_text("    .put "); lean_index(dst); lean_text(data ? " true " : " false ");
-    if pending == null && !data && array_literal(n.value, width, SUSize) {
-        lean_text("(.literal "); lean_decimal(sem_get(n.value).bits);
+    var src: usize = 0;
+    var literal: u64 = 0;
+    if pending != null {
+        if !byte_slot(f, pending) || !slice_operand(value) || value.binding != pending { return false; }
+        var decl = sem_get(pending);
+        if !byte_node(decl, KDeclare) { return false; }
+        src = sample_field(f, sem_get(decl.value), layout, width, data);
+        if src == 0 { return false; }
+    } else if data {
+        var address = packet_definition(f, n.value);
+        if !byte_node(address, KAddress) || !owned_element_type(&address.type, width, SU8, 1) { return false; }
+        literal = packet_position(f, sem_get(address.value), owner, width);
+        if literal == 0 { return false; }
     } else {
-        var v = packet_definition(f, n.value);
-        if pending == null && data && byte_node(v, KAddress) {
-            var p = packet_position(f, sem_get(v.value), owner, width);
-            if p == 0 { return false; }
-            lean_text("(.literal "); lean_decimal(p);
-        } else {
-            if pending == null || !byte_node(v, KLoad) || sem_get(sem_get(pending).value) != v
-                || !byte_node(sem_get(n.value), KOperand) || sem_get(n.value).constant
-                || sem_get(n.value).binding != pending { return false; }
-            var src = sample_field(f, v.value, layout, data);
-            if src == 0 { return false; }
-            lean_text("(.copy "); lean_index(src);
-        }
+        if !array_literal(n.value, width, SUSize) { return false; }
+        literal = value.bits;
     }
+    lean_text("    .put "); lean_index(dst); lean_text(data ? " true " : " false ");
+    if pending == null { lean_text("(.literal "); lean_decimal(literal); }
+    else { lean_text("(.copy "); lean_index(src); }
     puts("),");
     return true;
 }

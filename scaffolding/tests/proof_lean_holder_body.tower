@@ -1,0 +1,58 @@
+import tower;
+
+extern fn puts(text: u8*): i32;
+
+fn lean_holder_body(): void {
+    puts("namespace HolderBody");
+    puts("set_option maxRecDepth 16384");
+    puts("set_option maxHeartbeats 8000000");
+    puts("open ShiftedPacket FieldJoin.View HolderCoverage");
+    puts("");
+    puts("-- Earlier descriptor writes may differ above the owner's last byte.");
+    puts("def BytesAgree (x : Capture) (base : Nat) (seed : HolderWords.Bytes) (changes : Stores)");
+    puts("    (s : State) : Prop :=");
+    puts("  ∀ i, i < base+x.capacity → s.1 i = HolderPayload.apply base seed (x.initial ++ changes) i");
+    puts("");
+    puts("variable {x : Capture} {base src dst : Nat} {seed : HolderWords.Bytes} {changes : Stores}");
+    puts("  {s next : State}");
+    puts("");
+    puts("theorem stored (agree : BytesAgree x base seed changes s) (below : base+x.capacity ≤ dst)");
+    puts("    (pair : Nat × Nat) :");
+    puts("    BytesAgree x base seed changes (HolderCut.save x.width s dst pair) := by");
+    puts("  intro i hi");
+    puts("  have away : i < dst := Nat.lt_of_lt_of_le hi below");
+    puts("  exact (HolderDisjoint.outside (w := x.width) (dst := dst) (i := i) s.1 pair.1 pair.2");
+    puts("    (.inl away)).trans (agree i hi)");
+    puts("");
+    puts("theorem copied (agree : BytesAgree x base seed changes s) (below : base+x.capacity ≤ dst)");
+    puts("    (ok : copy x.width s src dst = some next) : BytesAgree x base seed changes next := by");
+    puts("  obtain ⟨ptr,len,rfl⟩ := HolderCoverage.copyStores ok");
+    puts("  exact stored agree below (ptr,len)");
+    puts("");
+    puts("theorem appended (base : Nat) (xs ys : Stores) (seed : HolderWords.Bytes) :");
+    puts("    HolderPayload.apply base seed (xs ++ ys) =");
+    puts("      HolderPayload.apply base (HolderPayload.apply base seed xs) ys := by");
+    puts("  induction xs generalizing seed with");
+    puts("  | nil => rfl");
+    puts("  | cons pair rest ih =>");
+    puts("    obtain ⟨k,v⟩ := pair");
+    puts("    exact ih (fun i => if i = HolderPayload.addr base k then v else seed i)");
+    puts("");
+    puts("-- The one-byte machine store and the logical write agree on every observed byte.");
+    puts("theorem write (agree : BytesAgree x base seed changes s) (pos byte : Nat) (small : byte < 256) :");
+    puts("    BytesAgree x base seed (changes ++ [(⟨x.owner,pos⟩,byte)]) (put s (base+(pos-1)) byte 1) := by");
+    puts("  have reduced : byte % 256 = byte :=");
+    puts("    (Nat.zero_add (byte % 256)).symm.trans");
+    puts("      (HolderWords.roundTrip 1 (fun _ => 0) 0 byte (HolderWords.encodeByte small))");
+    puts("  intro i hi");
+    puts("  rw [appended base x.initial,appended base changes]");
+    puts("  change (if i = base+(pos-1) then byte % 256 else s.1 i) =");
+    puts("    (if i = base+(pos-1) then byte else");
+    puts("      HolderPayload.apply base (HolderPayload.apply base seed x.initial) changes i)");
+    puts("  rw [← appended base x.initial changes,agree i hi,reduced]");
+    puts("end HolderBody");
+    puts("#print axioms HolderBody.stored");
+    puts("#print axioms HolderBody.copied");
+    puts("#print axioms HolderBody.appended");
+    puts("#print axioms HolderBody.write");
+}

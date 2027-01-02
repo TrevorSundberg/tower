@@ -618,6 +618,79 @@ Checking the proof term alone cannot authenticate the input.
 See the [journal](../journal/2027-01-02.md#stronghold--prove-which-byte-the-guarded-reader-loads)
 for the shared-expression regression and the replay results.
 
+### Copying the reader's two words
+
+A span argument holds a pointer and a length. Copying the pointer
+can change the length that the next instruction loads. In
+`HolderMove.wordControls`, placing the destination one word into
+the source changes the pair `(48, 3)` to `(48, 48)` on both targets.
+Both addresses are aligned.
+
+The [caller history](../../scaffolding/tests/proof_lean_holder_order.tower)
+checks how the reader receives its arguments. For the three calls,
+the immediately preceding pair of field stores takes both words
+from the same live source and writes a fresh argument. Source and
+reloaded Foundation use different slot numbers. The [frame check](../../scaffolding/tests/proof_lean_holder_arguments.tower)
+locates them by identity and proves the two intervals fit, are
+word aligned and disjoint, and lie beyond the owner's bytes.
+
+[HolderFrame.linked](../../scaffolding/tests/proof_lean_holder_frame.tower)
+uses the [ordered word operations](../../scaffolding/tests/proof_lean_holder_words.tower)
+at those addresses. For any memory containing the encoded source
+pair, the preceding payload stores preserve it. The copy leaves
+the source intact. The destination decodes to the promised span.
+The reader returns a byte. The model records the address on a hit
+and no payload load on a miss. The loan supplies the owner identity
+separately from the two words. This applies to all four captures, for every
+modeled pair of endpoints and every aligned frame base with room.
+
+[HolderWalk.initialized](../../scaffolding/tests/proof_lean_holder_walk.tower)
+discharges the source memory premise across the caller. It starts
+with the six payload bytes and an empty initialization mask for
+descriptors. The first two stores supply the pointer and length.
+The proof then follows all 13 field pairs, four calls to the slice
+helper, two payload changes and three reads in their original order.
+An unwritten word cannot be loaded even if its bits are zero. Two
+different addresses can both hold 99, so the proof tracks the address
+as well as the value.
+
+`HolderWalk.initializedUnique` proves that a walk exists and every
+walk for the same capture, endpoints, frame base and starting bytes
+gives the same three observations, final bytes and initialization
+mask. This result concerns the projected caller. It relies on typed
+lowering, faithful extraction, a live owner, separate call frames
+and little-endian words. Omitted writes must leave the tracked
+storage intact. The [journal](../journal/2027-01-02.md#stronghold--copy-borrowed-arguments-in-field-order)
+records replay results and the scope of these assumptions.
+
+### Reconstructing the caller from typed rows
+
+In `shifted(0, 3)`, `saved` and `kept` describe the same two bytes.
+Reading the pointer from `kept` and the length from `saved` can
+give the expected output. Comparing only values would miss the
+change in which variable supplied the length.
+
+The [caller export](../../scaffolding/tests/proof_lean_holder_caller.tower)
+keeps the parameter and statement rows for both widths, before and
+after Foundation reload. The [layout check](../../scaffolding/tests/proof_lean_holder_caller_check.tower)
+checks slot identity, alignment, separation and operand types.
+The [projection](../../scaffolding/tests/proof_lean_holder_projection.tower)
+follows aliases back to their holders. It requires the store to use
+the loaded temporary and both halves of the copy to agree on the
+source and destination. A second alias for the same holder works.
+The [controls](../../scaffolding/tests/proof_lean_holder_caller_controls.tower)
+also distinguish a coherent copy from another holder. That copy can
+replay while changing the recorded route.
+
+For these four callers, `HolderBridge.runFromRows` recovers the
+capture and establishes the unique walk result for arbitrary
+endpoints and starting bytes when the frame fits. It uses the
+separately supplied entry calls and reader sentinel. It checks the
+layout of scalar temporaries without executing every scalar operation.
+The extraction from Foundation, ownership and frame assumptions
+above still apply. The [journal](../journal/2027-01-02.md#stronghold--resolve-the-caller-from-typed-rows)
+separates the kernel results from the interpreter tests.
+
 ## Acceptance order
 
 1. **Enforce the profile from the build.** Check the final expanded

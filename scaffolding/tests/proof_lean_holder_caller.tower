@@ -1,0 +1,248 @@
+import tower;
+import proof_lean_helper_rows;
+import .compiler.foundation_tags;
+import .compiler.foundation_types;
+import .library.byte_span;
+import .library.text_builder;
+import .library.vector;
+import .stronghold.array_owner;
+import .stronghold.byte_reader;
+import .stronghold.profile;
+import .stronghold.record_access;
+
+extern fn sem_get(node: void*): FoundationNode*;
+extern fn puts(text: u8*): i32;
+
+// The list begins with the parameters in signature order. Each subsequent
+// row represents one statement in the caller. Slot IDs use frame index + 1,
+// including when Foundation reload changes the order of storage.
+fn lean_holder_caller_schema(): void {
+    puts("namespace HolderCaller");
+    puts("inductive Ty where");
+    puts("  | array | arrayPtr | span | spanPtr | bytes | bytesPtr | size | sizePtr | byte");
+    puts("structure Slot where");
+    puts("  id : Nat");
+    puts("  offset : Nat");
+    puts("  ty : Ty");
+    puts("inductive Arg where");
+    puts("  | ref (ty : Ty) (id : Nat)");
+    puts("  | literal (ty : Ty) (bits : Nat)");
+    puts("inductive Expr where");
+    puts("  | fresh");
+    puts("  | copy (value : Arg)");
+    puts("  | addr (place : Arg)");
+    puts("  | bits (value : Arg)");
+    puts("  | member (base : Arg) (indirect : Bool) (field offset : Nat)");
+    puts("  | index (base index : Arg) (indirect : Bool) (offset bound : Nat)");
+    puts("  | load (pointer : Arg)");
+    puts("  | read (view index : Arg)");
+    puts("inductive Row where");
+    puts("  | param (slot : Slot)");
+    puts("  | bind (slot : Slot) (value : Expr)");
+    puts("  | store (ty : Ty) (target value : Arg)");
+    puts("  | slice (input low high output : Arg)");
+    puts("  | output (value : Arg)");
+    puts("structure Trace where");
+    puts("  width : Nat");
+    puts("  reload : Bool");
+    puts("  frameSize : Nat");
+    puts("  owner : Nat");
+    puts("  capacity : Nat");
+    puts("  locals : Nat");
+    puts("  statements : Nat");
+    puts("  rows : List Row");
+    puts("end HolderCaller");
+}
+
+struct CallerRows {
+    shared: HelperRows;
+    array: FoundationNode*;
+    slicer: void*;
+    reader: void*;
+}
+
+fn caller_row_type(s: CallerRows*, t: FoundationType*): u8* {
+    if record_matches(t, &s.array.type, 0) { return "array"; }
+    if record_matches(t, &s.array.type, 1) { return "arrayPtr"; }
+    if t.scalar == SBool { return null; }
+    return helper_row_type(&s.shared, t);
+}
+
+// Keep a reference to the immediate binding. Never replace a copy with
+// its transitive source or a loaded word with its current value.
+fn caller_row_arg(s: CallerRows*, raw: void*): bool {
+    var n = sem_get(raw);
+    if !byte_node(n, KOperand) { return false; }
+    var tag = caller_row_type(s, &n.type);
+    if tag == null { return false; }
+    if n.constant {
+        if !array_literal(raw, s.shared.width, SUSize)
+            && !(array_literal(raw, s.shared.width, SU8) && n.bits <= 255) { return false; }
+        return s.shared.rows.format(" (.literal .{} {})").value(tag).value(n.bits).ok();
+    }
+    var id = helper_row_ref(&s.shared, raw);
+    return id != 0 && s.shared.rows.format(" (.ref .{} {})").value(tag).value(id).ok();
+}
+
+fn caller_row_address(s: CallerRows*, value: FoundationNode*): bool {
+    var place = sem_get(value.value);
+    if place == null || !record_matches(&value.type, &place.type, place.type.pointers + 1) { return false; }
+    var out = &s.shared.rows;
+    if place.kind == KOperand {
+        out.text("(.addr");
+        return !place.constant && caller_row_arg(s, value.value);
+    }
+    if place.kind == KField {
+        if !record_edges(place) || place.items.length != 0 || place.binding == null { return false; }
+        var members = s.shared.layout.items.data;
+        var field = sem_get(place.binding);
+        if members[0] != place.binding && members[1] != place.binding || field == null
+            || field.kind != KFieldDeclaration || place.byte_offset != field.byte_offset
+            || !record_matches(&place.type, &field.type, field.type.pointers) { return false; }
+        out.text("(.member");
+        if !caller_row_arg(s, place.left) { return false; }
+        return out.format(" {} {} {}").value(place.indirect).value(members[0] == place.binding ? 0 : 1)
+            .value(place.byte_offset).ok();
+    }
+    if !record_base_edges(place) || place.kind != KIndex || place.items.length != 0
+        || place.binding != null || place.value != null || !owned_element_type(&place.type, s.shared.width, SU8, 0) {
+        return false;
+    }
+    out.text("(.index");
+    if !caller_row_arg(s, place.left) || !caller_row_arg(s, place.right) { return false; }
+    // An address may have the array length or length + 1 as its bound.
+    // The alias origin and actual usable byte still need independent checks.
+    return out.format(" {} {} {}").value(place.indirect).value(place.byte_offset).value(place.index_limit).ok();
+}
+
+fn caller_row_call(s: CallerRows*, n: FoundationNode*, reader: bool): bool {
+    var count: usize = reader ? 2 : 4;
+    if !record_edges(n) || n.kind != KCall || n.left != null || n.indirect || n.items.length != count
+        || n.binding != (reader ? s.reader : s.slicer)
+        || !owned_element_type(&n.type, s.shared.width, reader ? SU8 : SVoid, 0) { return false; }
+    s.shared.rows.text(reader ? "(.read" : ".slice");
+    foreach (var arg in &n.items) {
+        if !caller_row_arg(s, arg) { return false; }
+    }
+    return true;
+}
+
+fn caller_row_value(s: CallerRows*, n: FoundationNode*): bool {
+    if n.value == null {
+        return record_edges(n) && n.left == null && n.binding == null && !n.indirect && n.items.length == 0
+            && n.type.pointers == 0 && (n.type.scalar == SArray || n.type.scalar == SStruct)
+            && s.shared.rows.text(".fresh").ok();
+    }
+    var v = sem_get(n.value);
+    if !byte_node(n, KDeclare) || v == null || !record_matches(&v.type, &n.type, n.type.pointers) { return false; }
+    var out = &s.shared.rows;
+    if v.kind == KOperand {
+        out.text("(.copy");
+        if !caller_row_arg(s, n.value) { return false; }
+    } else if byte_node(v, KAddress) {
+        if !caller_row_address(s, v) { return false; }
+    } else if byte_node(v, KLoad) {
+        out.text("(.load");
+        if !caller_row_arg(s, v.value) { return false; }
+    } else if v.kind == KBits {
+        if !record_base_edges(v) || v.indirect || v.binding != null || v.left != null || v.right != null
+            || v.index_limit != 0 || v.items.length != 0 || !owned_element_type(&v.type, s.shared.width, SU8, 1) {
+            return false;
+        }
+        out.text("(.bits");
+        if !caller_row_arg(s, v.value) || !record_matches(&sem_get(v.value).type, &s.array.type, 1) { return false; }
+    } else if !caller_row_call(s, v, true) { return false; }
+    return out.text(")").ok();
+}
+
+fn caller_row_effect(s: CallerRows*, n: FoundationNode*): bool {
+    if byte_node(n, KAssign) {
+        var target = sem_get(n.target);
+        if !byte_node(target, KLoad) { return false; }
+        var tag = caller_row_type(s, &target.type);
+        if tag == null { return false; }
+        s.shared.rows.format(".store .{}").value(tag);
+        return caller_row_arg(s, target.value) && caller_row_arg(s, n.value);
+    }
+    if byte_node(n, KPrint) {
+        s.shared.rows.text(".output");
+        return caller_row_arg(s, n.value);
+    }
+    return caller_row_call(s, n, false);
+}
+
+fn caller_row_bind(s: CallerRows*, raw: void*, block: FoundationNode*): bool {
+    if !byte_slot(s.shared.frame, raw) { return false; }
+    var n = sem_get(raw);
+    var slot = &s.shared.slots.data[n.index];
+    var tag = caller_row_type(s, &n.type);
+    if slot.block != block || slot.id != 0 || tag == null { return false; }
+    var param = block == null;
+    if param ? !byte_node(n, KParameter) : n.kind != KDeclare { return false; }
+    s.shared.rows.format(".{} ⟨{},{},.{}⟩").value(param ? "param" : "bind")
+        .value(n.index + 1).value(n.byte_offset).value(tag);
+    if !param {
+        s.shared.rows.text(" ");
+        if !caller_row_value(s, n) { return false; }
+    }
+    // The initializer can refer only to earlier declarations.
+    slot.id = n.index + 1;
+    s.shared.count++;
+    return s.shared.rows.ok();
+}
+
+// Call after admission and helper_rows while the semantic world is live.
+// The first cut and read identify the two measured call bindings. Recompute
+// their operands from the body, independently of the subrange observations.
+fn holder_caller_rows(cut: StrongholdSubrange*, read: StrongholdByteRange*, width: u32,
+                      reloaded: bool, out: TextBuilder*): bool {
+    if cut == null || read == null || width != 4 && width != 8 || cut.call == null || read.call == null
+        || cut.call.binding == null || read.call.binding == null || cut.call.binding == read.call.binding { return false; }
+    var f = cut.frame;
+    if !byte_node(f, KFunction) || f != read.frame || f.parameters.length != 2
+        || !owned_element_type(&f.type, width, SVoid, 0)
+        || !byte_slot(f, cut.owner) || !byte_slot(f, cut.input) || cut.owner != read.owner { return false; }
+    var body = sem_get(f.body);
+    if !byte_node(body, KBlock) || f.locals.length != body.locals.length + f.parameters.length { return false; }
+    var owner = sem_get(cut.owner);
+    var layout = sem_get(sem_get(cut.input).type.record);
+    if owner.type.scalar != SArray || owner.type.pointers != 0 || owner.type.record == null
+        || owner.type.pointer_bytes != width || layout == null || layout.items.length != 2 { return false; }
+    var array = sem_get(owner.type.record);
+    if array == null || array.kind != KType || !record_matches(&array.type, &owner.type, 0)
+        || !owned_element_type(&array.element, width, SU8, 0) || array.size != array.length || array.alignment != 1 {
+        return false;
+    }
+    var s: CallerRows = {array:array, slicer:cut.call.binding, reader:read.call.binding, ..default};
+    s.shared.frame = f;
+    s.shared.layout = layout;
+    s.shared.width = width;
+    defer vector_dispose(&s.shared.slots);
+    defer s.shared.rows.dispose();
+    var empty: HelperRowSlot = default;
+    for (var i: usize = 0 .. f.locals.length) {
+        if !vector_push(&s.shared.slots, empty) { return false; }
+    }
+    foreach (var raw in &body.locals) {
+        if !byte_slot(f, raw) { return false; }
+        var slot = &s.shared.slots.data[sem_get(raw).index];
+        if slot.block != null { return false; }
+        slot.block = body;
+    }
+    foreach (var raw in &f.parameters) {
+        if s.shared.count != 0 { s.shared.rows.text(","); }
+        if !caller_row_bind(&s, raw, null) { return false; }
+    }
+    foreach (var raw in &body.items) {
+        var n = sem_get(raw);
+        if n == null { return false; }
+        s.shared.rows.text(",\n  ");
+        if n.kind == KDeclare {
+            if !caller_row_bind(&s, raw, body) { return false; }
+        } else if !caller_row_effect(&s, n) { return false; }
+    }
+    if s.shared.count != f.locals.length || !s.shared.rows.ok() { return false; }
+    return out.format("⟨{},{},{},{},{},{},{},[{}]⟩").value(width).value(reloaded).value(f.frame_size)
+        .value(owner.index + 1).value(array.length).value(f.locals.length).value(body.items.length)
+        .text(s.shared.rows.span()).ok();
+}
