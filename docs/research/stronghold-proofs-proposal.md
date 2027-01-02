@@ -63,6 +63,17 @@ restoration and retirement of the reader's storage. The
 [journal](../journal/2027-01-02.md#stronghold--restore-the-caller-after-borrowed-reads)
 separates the proved claims from the nested heap-reader tests.
 
+The [seven-call proof](stronghold-safety-goal.md#stack-space-for-seven-borrowed-calls)
+counts the space used by the four slice helpers and three readers.
+The [journal](../journal/2027-01-02.md#stronghold--budget-the-four-slice-calls-and-three-reads)
+records which pointer identities survive a return and the work
+needed to connect that result to execution.
+
+The [moving cursor](stronghold-safety-goal.md#reading-a-variable-number-of-bytes-per-step)
+checks each borrowed read separately from the number of bytes
+consumed. The [journal](../journal/2027-01-02.md#stronghold--check-borrowed-reads-at-a-moving-cursor)
+distinguishes the measured packet from the more general model.
+
 ## Short answer
 
 Yes. Tower is already a language written as a library:

@@ -1,0 +1,357 @@
+import tower;
+import utility_checks;
+
+// A shared reader may advance by a different number of bytes on each
+// call. The last call can return zero after reading part of its input.
+fn lean_byte_cursor(): bool {
+    if puts("namespace ByteCursor") < 0 { return false; }
+    if puts("open FieldJoin FieldJoin.View FieldJoin.ByteRange ShiftedOffset") < 0 { return false; }
+    if puts("set_option maxRecDepth 8192") < 0 { return false; }
+    if puts("set_option maxHeartbeats 4000000") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Use unsigned word subtraction even outside the proved no-wrap range.") < 0 { return false; }
+    if puts("def remaining (w n i : Nat) : Nat :=") < 0 { return false; }
+    if puts("  let a := n % limit w") < 0 { return false; }
+    if puts("  let b := i % limit w") < 0 { return false; }
+    if puts("  if b ≤ a then a-b else limit w-b+a") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem exactRemaining {n i w : Nat} (small : n < limit w) (inside : i ≤ n) :") < 0 { return false; }
+    if puts("    remaining w n i = n-i := by") < 0 { return false; }
+    if puts("  unfold remaining") < 0 { return false; }
+    if puts("  rw [short small,short (Nat.lt_of_le_of_lt inside small)]") < 0 { return false; }
+    if puts("  exact ite_eq_left inside") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- An offset in this table is relative to this invocation's input. A") < 0 { return false; }
+    if puts("-- failure may have probed bytes before it returns a count of zero.") < 0 { return false; }
+    if puts("structure Call where") < 0 { return false; }
+    if puts("  pointer : Member") < 0 { return false; }
+    if puts("  address : Nat") < 0 { return false; }
+    if puts("  count : Nat") < 0 { return false; }
+    if puts("  probes : List Nat") < 0 { return false; }
+    if puts("  advance : Nat") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def start (s : Loan) (i : Nat) : Member := ⟨s.owner,s.start+1+i⟩") < 0 { return false; }
+    if puts("def entry (s : Loan) (n i : Nat) (c : Call) : Bool :=") < 0 { return false; }
+    if puts("  decide (i ≠ n) && (same c.pointer (start s i) &&") < 0 { return false; }
+    if puts("   ((c.address == wordAdd s.width (s.address+s.start) i) &&") < 0 { return false; }
+    if puts("    (c.count == remaining s.width n i)))") < 0 { return false; }
+    if puts("def accepts (s : Loan) (n i : Nat) (c : Call) : Bool :=") < 0 { return false; }
+    if puts("  entry s n i c && (c.probes.all (fun k => decide (k < c.count)) &&") < 0 { return false; }
+    if puts("    decide (c.advance ≤ c.count))") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Only a positive accepted return may take a back edge. The encoded") < 0 { return false; }
+    if puts("-- cursor is the actual word result, not an unbounded shadow value.") < 0 { return false; }
+    if puts("inductive Reach (s : Loan) (n : Nat) : Nat → Nat → Prop where") < 0 { return false; }
+    if puts("  | first : Reach s n 0 0") < 0 { return false; }
+    if puts("  | again {t i : Nat} {c : Call} : Reach s n t i →") < 0 { return false; }
+    if puts("      accepts s n i c = true → 0 < c.advance →") < 0 { return false; }
+    if puts("      Reach s n (t+1) (wordAdd s.width i c.advance)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem fits {s : Loan} {n} (live : holds s = true) (fits : n ≤ s.bound) :") < 0 { return false; }
+    if puts("    n < limit s.width := by") < 0 { return false; }
+    if puts("  obtain ⟨size,rest⟩ := both (both live).1") < 0 { return false; }
+    if puts("  obtain ⟨inside,checked⟩ := both rest") < 0 { return false; }
+    if puts("  have bound := Nat.add_le_add_left (of_decide_eq_true (both checked).1) s.start") < 0 { return false; }
+    if puts("  rw [remainder (Nat.le_of_lt (of_decide_eq_true inside))] at bound") < 0 { return false; }
+    if puts("  exact Nat.lt_of_le_of_lt (Nat.le_trans fits") < 0 { return false; }
+    if puts("    (Nat.le_trans (Nat.le_add_left _ _) bound)) (of_decide_eq_true size)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem binding {s : Loan} {n i} {c : Call} (small : n < limit s.width)") < 0 { return false; }
+    if puts("    (inside : i ≤ n) (ok : entry s n i c = true) :") < 0 { return false; }
+    if puts("    i < n ∧ c.pointer = start s i ∧ c.address = wordAdd s.width (s.address+s.start) i ∧") < 0 { return false; }
+    if puts("    c.count = n-i := by") < 0 { return false; }
+    if puts("  obtain ⟨run,r⟩ := both ok") < 0 { return false; }
+    if puts("  obtain ⟨ptr,z⟩ := both r") < 0 { return false; }
+    if puts("  obtain ⟨loc,len⟩ := both z") < 0 { return false; }
+    if puts("  exact ⟨Nat.lt_of_le_of_ne inside (of_decide_eq_true run),identical ptr,") < 0 { return false; }
+    if puts("    Nat.eq_of_beq_eq_true loc,(Nat.eq_of_beq_eq_true len).trans (exactRemaining small inside)⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem nextWord {s : Loan} {n i} {c : Call} (small : n < limit s.width)") < 0 { return false; }
+    if puts("    (inside : i ≤ n) (ok : accepts s n i c = true) :") < 0 { return false; }
+    if puts("    wordAdd s.width i c.advance = i+c.advance ∧ i+c.advance ≤ n := by") < 0 { return false; }
+    if puts("  obtain ⟨entered,result⟩ := both ok") < 0 { return false; }
+    if puts("  have count := (binding small inside entered).2.2.2") < 0 { return false; }
+    if puts("  have bound := of_decide_eq_true (both result).2") < 0 { return false; }
+    if puts("  rw [count] at bound") < 0 { return false; }
+    if puts("  have add := Nat.add_le_add_left bound i") < 0 { return false; }
+    if puts("  rw [remainder inside] at add") < 0 { return false; }
+    if puts("  exact ⟨exactWord (Nat.lt_of_le_of_lt add small),add⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem reached {s : Loan} {n t i} (small : n < limit s.width)") < 0 { return false; }
+    if puts("    (path : Reach s n t i) : t ≤ i ∧ i ≤ n := by") < 0 { return false; }
+    if puts("  induction path with") < 0 { return false; }
+    if puts("  | first => exact ⟨Nat.le_refl _,Nat.zero_le _⟩") < 0 { return false; }
+    if puts("  | again _ ok pos ih =>") < 0 { return false; }
+    if puts("    obtain ⟨exact,bound⟩ := nextWord small ih.2 ok") < 0 { return false; }
+    if puts("    rw [exact]") < 0 { return false; }
+    if puts("    exact ⟨Nat.add_le_add ih.1 pos,bound⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Establish a load from a checked start and its offset alone, before") < 0 { return false; }
+    if puts("-- using the outcome. No address for the exclusive end is required.") < 0 { return false; }
+    if puts("theorem probe {s : Loan} {n t i k} {c : Call}") < 0 { return false; }
+    if puts("    (live : holds s = true) (bound : n ≤ s.bound) (path : Reach s n t i)") < 0 { return false; }
+    if puts("    (ok : entry s n i c = true) (checked : k < c.count) :") < 0 { return false; }
+    if puts("    let actual := wordAdd s.width c.address k") < 0 { return false; }
+    if puts("    let read := load (applyStores s.changes s.memory) c.pointer k") < 0 { return false; }
+    if puts("    i+k < n ∧ actual = s.address+(s.start+(i+k)) ∧") < 0 { return false; }
+    if puts("    actual < limit s.width ∧ Safe s (i+k) read := by") < 0 { return false; }
+    if puts("  have small := fits live bound") < 0 { return false; }
+    if puts("  have before := (reached small path).2") < 0 { return false; }
+    if puts("  obtain ⟨_,p,a,len⟩ := binding small before ok") < 0 { return false; }
+    if puts("  rw [len] at checked") < 0 { return false; }
+    if puts("  have lt := Nat.add_lt_add_left checked i") < 0 { return false; }
+    if puts("  rw [remainder before] at lt") < 0 { return false; }
+    if puts("  obtain ⟨_,safe⟩ := FieldJoin.ByteRange.index live rfl bound lt") < 0 { return false; }
+    if puts("  have address := safe.2.1") < 0 { return false; }
+    if puts("  have room : s.address+s.start+i+k < limit s.width := by") < 0 { return false; }
+    if puts("    rw [Nat.add_assoc,Nat.add_assoc]") < 0 { return false; }
+    if puts("    exact address") < 0 { return false; }
+    if puts("  have begins := Nat.lt_of_le_of_lt (Nat.le_add_right _ _) room") < 0 { return false; }
+    if puts("  have whereAt : wordAdd s.width c.address k = s.address+(s.start+(i+k)) := by") < 0 { return false; }
+    if puts("    rw [a,exactWord begins,exactWord room,Nat.add_assoc,Nat.add_assoc]") < 0 { return false; }
+    if puts("  refine ⟨lt,whereAt,Nat.lt_of_le_of_lt (Nat.le_of_eq whereAt) address,?_⟩") < 0 { return false; }
+    if puts("  rw [p]") < 0 { return false; }
+    if puts("  unfold load start") < 0 { return false; }
+    if puts("  rw [Nat.add_assoc (s.start+1) i k]") < 0 { return false; }
+    if puts("  exact safe") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem declines {n i j : Nat} (more : i < i+j) (fit : i+j ≤ n) :") < 0 { return false; }
+    if puts("    n-(i+j) < n-i := by") < 0 { return false; }
+    if puts("  have here := Nat.le_trans (Nat.le_of_lt more) fit") < 0 { return false; }
+    if puts("  apply Nat.lt_of_not_le") < 0 { return false; }
+    if puts("  intro wrong") < 0 { return false; }
+    if puts("  have strict := Nat.add_lt_add_right more (n-i)") < 0 { return false; }
+    if puts("  have le := Nat.add_le_add_left wrong (i+j)") < 0 { return false; }
+    if puts("  rw [remainder here] at strict") < 0 { return false; }
+    if puts("  rw [remainder fit] at le") < 0 { return false; }
+    if puts("  exact Nat.not_lt_of_ge le strict") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def ReadAt (s : Loan) (i : Nat) (c : Call) (k : Nat) : Prop :=") < 0 { return false; }
+    if puts("  let actual := wordAdd s.width c.address k") < 0 { return false; }
+    if puts("  actual = s.address+(s.start+(i+k)) ∧ actual < limit s.width ∧") < 0 { return false; }
+    if puts("    Safe s (i+k) (load (applyStores s.changes s.memory) c.pointer k)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def Progress (s : Loan) (n t i : Nat) (c : Call) : Prop :=") < 0 { return false; }
+    if puts("  c.advance = 0 ∨") < 0 { return false; }
+    if puts("    let j := wordAdd s.width i c.advance") < 0 { return false; }
+    if puts("    0 < c.advance ∧ j = i+c.advance ∧ i < j ∧ j ≤ n ∧") < 0 { return false; }
+    if puts("      n-j < n-i ∧ Reach s n (t+1) j") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def Authorized (s : Loan) (n t i : Nat) (c : Call) : Prop :=") < 0 { return false; }
+    if puts("  i < n ∧ c.count = n-i ∧ ReadAt s i c 0 ∧") < 0 { return false; }
+    if puts("  (∀ k, k ∈ c.probes → i+k < n ∧ ReadAt s i c k) ∧ Progress s n t i c") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem step {s : Loan} {n t i} {c : Call}") < 0 { return false; }
+    if puts("    (live : holds s = true) (bound : n ≤ s.bound) (path : Reach s n t i)") < 0 { return false; }
+    if puts("    (ok : accepts s n i c = true) : Authorized s n t i c := by") < 0 { return false; }
+    if puts("  have small := fits live bound") < 0 { return false; }
+    if puts("  have here := (reached small path).2") < 0 { return false; }
+    if puts("  obtain ⟨entered,out⟩ := both ok") < 0 { return false; }
+    if puts("  obtain ⟨running,_,_,count⟩ := binding small here entered") < 0 { return false; }
+    if puts("  have nonempty : 0 < c.count := by") < 0 { return false; }
+    if puts("    rw [count]") < 0 { return false; }
+    if puts("    cases h : n-i with") < 0 { return false; }
+    if puts("    | zero =>") < 0 { return false; }
+    if puts("      have eq := remainder here") < 0 { return false; }
+    if puts("      rw [h,Nat.add_zero] at eq") < 0 { return false; }
+    if puts("      exact False.elim (Nat.ne_of_lt running eq)") < 0 { return false; }
+    if puts("    | succ _ => exact Nat.zero_lt_succ _") < 0 { return false; }
+    if puts("  refine ⟨running,count,(probe live bound path entered nonempty).2,?_,?_⟩") < 0 { return false; }
+    if puts("  · intro k seen") < 0 { return false; }
+    if puts("    have lt {xs : List Nat} (all : xs.all (fun k => decide (k < c.count)) = true)") < 0 { return false; }
+    if puts("        (mem : k ∈ xs) : k < c.count := by") < 0 { return false; }
+    if puts("      induction mem with") < 0 { return false; }
+    if puts("      | head => rw [List.all_cons] at all; exact of_decide_eq_true (both all).1") < 0 { return false; }
+    if puts("      | tail _ _ ih => rw [List.all_cons] at all; exact ih (both all).2") < 0 { return false; }
+    if puts("    exact probe live bound path entered (lt (both out).1 seen)") < 0 { return false; }
+    if puts("  · cases Nat.eq_zero_or_pos c.advance with") < 0 { return false; }
+    if puts("    | inl done => exact .inl done") < 0 { return false; }
+    if puts("    | inr pos =>") < 0 { return false; }
+    if puts("      obtain ⟨eq,fit⟩ := nextWord small here ok") < 0 { return false; }
+    if puts("      have more : i < i+c.advance := Nat.lt_add_of_pos_right pos") < 0 { return false; }
+    if puts("      refine .inr ⟨pos,eq,?_,?_,?_,.again path ok pos⟩") < 0 { return false; }
+    if puts("      · rw [eq]; exact more") < 0 { return false; }
+    if puts("      · rw [eq]; exact fit") < 0 { return false; }
+    if puts("      · rw [eq]; exact declines more fit") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- A complete list must stop exactly at the end or at a zero return.") < 0 { return false; }
+    if puts("-- If every advance is positive, the complete trace must reach the end.") < 0 { return false; }
+    if puts("def replay (s : Loan) (n i : Nat) : List Call → Bool") < 0 { return false; }
+    if puts("  | [] => i == n") < 0 { return false; }
+    if puts("  | c :: cs =>") < 0 { return false; }
+    if puts("    accepts s n i c &&") < 0 { return false; }
+    if puts("      (if c.advance = 0 then cs.isEmpty else replay s n (wordAdd s.width i c.advance) cs)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("inductive Trace (s : Loan) (n : Nat) : Nat → Nat → List Call → Prop where") < 0 { return false; }
+    if puts("  | done {t : Nat} : Trace s n t n []") < 0 { return false; }
+    if puts("  | stop {t i c} : Authorized s n t i c → c.advance = 0 → Trace s n t i [c]") < 0 { return false; }
+    if puts("  | more {t i c cs} : Authorized s n t i c → 0 < c.advance →") < 0 { return false; }
+    if puts("      Trace s n (t+1) (wordAdd s.width i c.advance) cs → Trace s n t i (c::cs)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem checked {s : Loan} {n t i} {calls : List Call}") < 0 { return false; }
+    if puts("    (live : holds s = true) (bound : n ≤ s.bound) (path : Reach s n t i)") < 0 { return false; }
+    if puts("    (ok : replay s n i calls = true) : Trace s n t i calls := by") < 0 { return false; }
+    if puts("  induction calls generalizing t i with") < 0 { return false; }
+    if puts("  | nil =>") < 0 { return false; }
+    if puts("    rw [replay] at ok") < 0 { return false; }
+    if puts("    have endAt := Nat.eq_of_beq_eq_true ok") < 0 { return false; }
+    if puts("    subst i") < 0 { return false; }
+    if puts("    exact .done") < 0 { return false; }
+    if puts("  | cons c cs ih =>") < 0 { return false; }
+    if puts("    rw [replay] at ok") < 0 { return false; }
+    if puts("    obtain ⟨accepted,rest⟩ := both ok") < 0 { return false; }
+    if puts("    have safe := step live bound path accepted") < 0 { return false; }
+    if puts("    cases Nat.eq_zero_or_pos c.advance with") < 0 { return false; }
+    if puts("    | inl done =>") < 0 { return false; }
+    if puts("      rw [ite_eq_left done] at rest") < 0 { return false; }
+    if puts("      cases cs with") < 0 { return false; }
+    if puts("      | nil => exact .stop safe done") < 0 { return false; }
+    if puts("      | cons _ _ => cases rest") < 0 { return false; }
+    if puts("    | inr pos =>") < 0 { return false; }
+    if puts("      rw [ite_eq_right (Nat.ne_of_gt pos)] at rest") < 0 { return false; }
+    if puts("      exact .more safe pos (ih (.again path accepted pos) rest)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem history {s : Loan} {n} {calls : List Call}") < 0 { return false; }
+    if puts("    (live : holds s = true) (bound : n ≤ s.bound)") < 0 { return false; }
+    if puts("    (ok : replay s n 0 calls = true) : Trace s n 0 0 calls :=") < 0 { return false; }
+    if puts("  checked live bound .first ok") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem lengthBound {s : Loan} {n t i} {calls : List Call}") < 0 { return false; }
+    if puts("    (trace : Trace s n t i calls) : i + calls.length ≤ n := by") < 0 { return false; }
+    if puts("  induction trace with") < 0 { return false; }
+    if puts("  | done => exact Nat.le_refl _") < 0 { return false; }
+    if puts("  | stop ok _ => exact ok.1") < 0 { return false; }
+    if puts("  | @more t i c cs ok pos _ ih =>") < 0 { return false; }
+    if puts("    cases ok.2.2.2.2 with") < 0 { return false; }
+    if puts("    | inl z => exact False.elim (Nat.ne_of_gt pos z)") < 0 { return false; }
+    if puts("    | inr next =>") < 0 { return false; }
+    if puts("      change i + (cs.length + 1) ≤ n") < 0 { return false; }
+    if puts("      rw [Nat.add_comm cs.length 1,← Nat.add_assoc]") < 0 { return false; }
+    if puts("      exact Nat.le_trans (Nat.add_le_add_right next.2.2.1 _) ih") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def edge (w : Nat) : Loan :=") < 0 { return false; }
+    if puts("  ⟨w,7,limit w - 5,5,2,3,[3,4,5],fun k => k.owner == 7,") < 0 { return false; }
+    if puts("    fun k => if k.field == 3 then 194 else if k.field == 4 then 162 else 65,") < 0 { return false; }
+    if puts("    [(⟨7,2⟩,67)]⟩") < 0 { return false; }
+    if puts("def two (w : Nat) : Call := ⟨⟨7,3⟩,limit w-3,3,[0,1],2⟩") < 0 { return false; }
+    if puts("def finalByte (w : Nat) : Call := ⟨⟨7,5⟩,limit w-1,1,[0],1⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- A complete two-byte character followed by a single byte. Reaching") < 0 { return false; }
+    if puts("-- cursor three must end the scan before computing an address there.") < 0 { return false; }
+    if puts("def edges (w : Nat) : Prop :=") < 0 { return false; }
+    if puts("  let s := edge w") < 0 { return false; }
+    if puts("  let a := two w") < 0 { return false; }
+    if puts("  let b := finalByte w") < 0 { return false; }
+    if puts("  holds s = true ∧ replay s 3 0 [a,b] = true ∧") < 0 { return false; }
+    if puts("  load (applyStores s.changes s.memory) b.pointer 0 = (⟨7,5⟩,65) ∧") < 0 { return false; }
+    if puts("  wordAdd w b.address 1 = 0 ∧ remaining w 0 1 = limit w-1 ∧") < 0 { return false; }
+    if puts("  remaining w (limit w+6) (limit w+1) = 5 ∧") < 0 { return false; }
+    if puts("  remaining w 1 1 = 0 ∧ replay s 0 0 [] = true ∧ replay s 3 0 [] = false ∧") < 0 { return false; }
+    if puts("  replay s 3 0 [a] = false ∧ replay s 3 0 [a,b,b] = false ∧") < 0 { return false; }
+    if puts("  replay s 3 0 [a,{b with advance := 0}] = true ∧") < 0 { return false; }
+    if puts("  replay s 3 0 [{a with advance := 0}] = true ∧") < 0 { return false; }
+    if puts("  replay s 3 0 [{a with advance := 0},b] = false ∧") < 0 { return false; }
+    if puts("  replay s 3 0 [a,{b with advance := 2}] = false ∧") < 0 { return false; }
+    if puts("  replay s 3 0 [a,{b with probes := [0,1], advance := 0}] = false ∧") < 0 { return false; }
+    if puts("  replay s 3 0 [a,{b with count := 2}] = false ∧") < 0 { return false; }
+    if puts("  replay s 3 0 [a,{b with address := a.address}] = false ∧") < 0 { return false; }
+    if puts("  replay s 3 0 [a,{b with pointer := ⟨8,5⟩}] = false ∧") < 0 { return false; }
+    if puts("  replay s 3 0 [a,{b with pointer := ⟨7,4⟩}] = false ∧") < 0 { return false; }
+    if puts("  holds {s with address := s.address+1} = false ∧") < 0 { return false; }
+    if puts("  holds {s with initialized := fun k => k.field != 4} = false ∧") < 0 { return false; }
+    if puts("  holds {s with changes := [(⟨7,5⟩,65)]} = false") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem controls : edges 4 ∧ edges 8 := by") < 0 { return false; }
+    if puts("  constructor") < 0 { return false; }
+    if puts("  all_goals exact ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Erasing a probe can leave the data supplied to the replay consistent.") < 0 { return false; }
+    if puts("-- A compiler projection must separately establish a complete read list.") < 0 { return false; }
+    if puts("theorem omitted :") < 0 { return false; }
+    if puts("    replay (edge 4) 3 0 [two 4,{finalByte 4 with probes := [0,1], advance := 0}] = false ∧") < 0 { return false; }
+    if puts("    replay (edge 4) 3 0 [two 4,{finalByte 4 with probes := [0], advance := 0}] = true ∧") < 0 { return false; }
+    if puts("    replay (edge 4) 3 0 [{two 4 with advance := 3}] = true :=") < 0 { return false; }
+    if puts("  ⟨rfl,rfl,rfl⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Project each iteration of the measured checksum loop as one head") < 0 { return false; }
+    if puts("-- read. Recover the address from the recorded member, not the counter.") < 0 { return false; }
+    if puts("def single (s : Loan) (n : Nat) (p : Member) : Call :=") < 0 { return false; }
+    if puts("  ⟨p,wordAdd s.width s.address (p.field-1),n,[],1⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def iterations (s : Loan) : Nat → List Load → List Call") < 0 { return false; }
+    if puts("  | _, [] => []") < 0 { return false; }
+    if puts("  | n, (p,_) :: xs => single s n p :: iterations s (n-1) xs") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Check values as well as addresses. An unchanged checksum does not") < 0 { return false; }
+    if puts("-- show which bytes the reader accessed.") < 0 { return false; }
+    if puts("def seenBytes (s : Loan) (calls : List Call) : List Load :=") < 0 { return false; }
+    if puts("  calls.map (fun c => load (applyStores s.changes s.memory) c.pointer 0)") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("def agrees (s : Loan) (n : Nat) (xs : List Load) : Prop :=") < 0 { return false; }
+    if puts("  let cs := iterations s n xs") < 0 { return false; }
+    if puts("  holds s = true ∧ n ≤ s.bound ∧ replay s n 0 cs = true ∧") < 0 { return false; }
+    if puts("  seenBytes s cs = xs ∧ cs.length = n") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("theorem packetRows {w n : Nat} (width : w = 4 ∨ w = 8) (bound : n ≤ 3) :") < 0 { return false; }
+    if puts("    agrees (Packet.acquired w Packet.actual) n (Packet.visit w n).scan := by") < 0 { return false; }
+    if puts("  match n with") < 0 { return false; }
+    if puts("  | 0 | 1 | 2 | 3 =>") < 0 { return false; }
+    if puts("    cases width with") < 0 { return false; }
+    if puts("    | inl h | inr h =>") < 0 { return false; }
+    if puts("      subst w") < 0 { return false; }
+    if puts("      exact ⟨rfl,by decide,rfl,rfl,rfl⟩") < 0 { return false; }
+    if puts("  | j+4 => exact False.elim (Nat.not_lt_of_le bound") < 0 { return false; }
+    if puts("      (Nat.lt_of_lt_of_le (Nat.lt_succ_self 3) (Nat.le_add_left 4 j)))") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- Link every observed width and reloaded body with the caller that") < 0 { return false; }
+    if puts("-- initializes the packet. The 0..3 bound comes from the continuing arm.") < 0 { return false; }
+    if puts("theorem measured {script w b n}") < 0 { return false; }
+    if puts("    (seen : script ∈ Packet.scripts) (hit : (w,b) ∈ Packet.Callee.measured)") < 0 { return false; }
+    if puts("    (arm : eval .gt false 3 n = false) :") < 0 { return false; }
+    if puts("    let s := Packet.acquired w Packet.actual") < 0 { return false; }
+    if puts("    Packet.decode script = some Packet.actual ∧ Packet.agrees w Packet.actual = true ∧") < 0 { return false; }
+    if puts("    ∃ xs total, Packet.Callee.run b s Packet.saved n = some (xs,total) ∧") < 0 { return false; }
+    if puts("      total = Packet.checksum xs ∧ agrees s n xs ∧ Trace s n 0 0 (iterations s n xs) := by") < 0 { return false; }
+    if puts("  intro s") < 0 { return false; }
+    if puts("  obtain ⟨decoded,accepted,xs,total,ran,eq,_,sum,_⟩ := Packet.Callee.checked seen hit arm") < 0 { return false; }
+    if puts("  obtain ⟨_,width,_⟩ := Packet.Callee.membership hit") < 0 { return false; }
+    if puts("  have checked := packetRows width (Packet.bound arm)") < 0 { return false; }
+    if puts("  subst xs") < 0 { return false; }
+    if puts("  exact ⟨decoded,accepted,_,_,ran,sum,checked,history checked.1 checked.2.1 checked.2.2.1⟩") < 0 { return false; }
+    if puts("") < 0 { return false; }
+    if puts("-- The sum still equals 131 if a zero is skipped or the last slot") < 0 { return false; }
+    if puts("-- supplies a different value and the first compensates.") < 0 { return false; }
+    if puts("theorem packetControls :") < 0 { return false; }
+    if puts("    let s := Packet.acquired 4 Packet.actual") < 0 { return false; }
+    if puts("    let skipped := [(Member.mk 7 3,65),(Member.mk 7 5,66)]") < 0 { return false; }
+    if puts("    let changed := [(Member.mk 7 3,66),(Member.mk 7 4,0),(Member.mk 7 5,65)]") < 0 { return false; }
+    if puts("    Packet.Callee.run (Packet.Callee.stride 2) s Packet.saved 3 = some (skipped,131) ∧") < 0 { return false; }
+    if puts("    Packet.checksum skipped = Packet.checksum changed ∧") < 0 { return false; }
+    if puts("    replay s 3 0 (iterations s 3 skipped) = false ∧") < 0 { return false; }
+    if puts("    replay s 3 0 (iterations s 3 changed) = true ∧") < 0 { return false; }
+    if puts("    seenBytes s (iterations s 3 changed) ≠ changed := by") < 0 { return false; }
+    if puts("  intro s skipped changed") < 0 { return false; }
+    if puts("  refine ⟨Packet.Callee.skipped.1,rfl,rfl,rfl,?_⟩") < 0 { return false; }
+    if puts("  intro same") < 0 { return false; }
+    if puts("  have wrong := congrArg (fun l : List Load => match l with | [] => 0 | (_,x)::_ => x) same") < 0 { return false; }
+    if puts("  change (65 : Nat) = 66 at wrong") < 0 { return false; }
+    if puts("  exact Nat.ne_of_lt (Nat.lt_succ_self 65) wrong") < 0 { return false; }
+    if puts("end ByteCursor") < 0 { return false; }
+    if puts("#print axioms ByteCursor.exactRemaining") < 0 { return false; }
+    if puts("#print axioms ByteCursor.fits") < 0 { return false; }
+    if puts("#print axioms ByteCursor.binding") < 0 { return false; }
+    if puts("#print axioms ByteCursor.nextWord") < 0 { return false; }
+    if puts("#print axioms ByteCursor.reached") < 0 { return false; }
+    if puts("#print axioms ByteCursor.probe") < 0 { return false; }
+    if puts("#print axioms ByteCursor.declines") < 0 { return false; }
+    if puts("#print axioms ByteCursor.step") < 0 { return false; }
+    if puts("#print axioms ByteCursor.checked") < 0 { return false; }
+    if puts("#print axioms ByteCursor.history") < 0 { return false; }
+    if puts("#print axioms ByteCursor.lengthBound") < 0 { return false; }
+    if puts("#print axioms ByteCursor.controls") < 0 { return false; }
+    if puts("#print axioms ByteCursor.omitted") < 0 { return false; }
+    if puts("#print axioms ByteCursor.packetRows") < 0 { return false; }
+    if puts("#print axioms ByteCursor.measured") < 0 { return false; }
+    if puts("#print axioms ByteCursor.packetControls") < 0 { return false; }
+    return true;
+}

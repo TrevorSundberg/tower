@@ -336,8 +336,125 @@ fn meaning_reader_entry(width: usize): void {
     meaning_reader_byte(&m, a, 2, 0, 99, false);
 }
 
+// HolderOutput and HolderMissing. Exercise the storage primitives directly.
+// The current checked heap accepts scalar elements only.
+enum OutputRecord: u8 { Missing, Reserved, Renewed, NullResult }
+
+fn output_slot(m: Meaning*, i: usize, at: u64, want: MeaningPointer): bool {
+    if i >= m.slots.length { return false; }
+    var slot = &m.slots.data[i];
+    return slot.address == at && slot.pointer.address == want.address && slot.pointer.identity == want.identity;
+}
+
+fn meaning_result_slot(m: Meaning*, old: MeaningPointer, live: MeaningPointer,
+    mode: OutputRecord, complete: bool): void {
+    var w = m.width;
+    var caller = convert(u64, MeaningBase);
+    var dst = caller + convert(u64, w);
+    var length = dst + convert(u64, w);
+    var empty = mode == OutputRecord.NullResult;
+    var missing = mode == OutputRecord.Missing;
+    var count: u64 = empty ? 0 : 1;
+    var result = live;
+    if empty { result = default; }
+    if !complete {
+        meaning_check(meaning_read(m, length, w, 69) == count && m.outcome == MeaningOutcome.Running,
+            "previous trial wrote the same length");
+    }
+    m.slots.length = 0;
+    m.stack = MeaningBase;
+    m.depth = 0;
+    meaning_enter(m, meaning_align(3*w), 0);
+    if !complete {
+        // The immediately preceding complete trial wrote exactly this length.
+        for (var j: usize = 0 .. w) {
+            var want: u64 = j == 0 ? count : 0;
+            meaning_check(convert(u64, m.memory.data[convert(usize, length) + j]) == want,
+                "repeat with stale length bits");
+        }
+    }
+    meaning_save_pointer(m, caller, live, 70);
+    if mode == OutputRecord.Reserved {
+        // Proposed reservation establishes metadata without writing any bits.
+        var blank: MeaningSlot = {address:dst, ..default};
+        meaning_check(m.slots.push(blank), "reserve result record");
+        meaning_unwritten_word(m, dst);
+    } else if !missing {
+        meaning_save_pointer(m, dst, old, 71);
+        meaning_check(output_slot(m, 1, dst, old) && meaning_read(m, dst, w, 72) == live.address,
+            "existing result needs the previous identity and equal bits");
+        var probe = *m;
+        meaning_check(meaning_heap_access(&probe, m.slots.data[1].pointer, 1, 1, true, 83) == null
+            && probe.undefined == "Expired or missing allocation identity" && probe.site == 83,
+            "stale result readable");
+    }
+    var base = m.frame;
+    meaning_enter(m, meaning_align(2*w), 0);
+    var mark = m.slots.length;
+    var local = convert(u64, m.frame);
+    var tail = local + convert(u64, w);
+    meaning_save_pointer(m, local, live, 73);
+    meaning_save_pointer(m, dst, result, 74);
+    meaning_save_pointer(m, tail, live, 75);
+    meaning_check(mark == (missing ? 1 : 2) && m.slots.length == 4
+        && output_slot(m, mark, local, live) && output_slot(m, missing ? 2 : 1, dst, result)
+        && output_slot(m, 3, tail, live), "wrong result position before return");
+    for (var j: usize = 0 .. w) {
+        meaning_check(m.initialized.data[convert(usize, dst) + j] == 1
+            && m.initialized.data[convert(usize, length) + j] == 0,
+            "partial result must mark exactly the pointer word");
+    }
+    if complete { meaning_write(m, length, w, count, 76); }
+    // Mirror the deferred cleanup in meaning_call. No guest call is synthesized.
+    m.slots.length = mark;
+    m.stack = m.frame;
+    m.frame = base;
+    m.depth--;
+    meaning_check(m.slots.length == mark && output_slot(m, 0, caller, live) && meaning_read(m, dst, w, 77) == result.address
+        && m.outcome == MeaningOutcome.Running, "result bits or caller record changed");
+    if missing {
+        foreach (var &slot in &m.slots) { meaning_check(slot.address != dst, "first result record survived"); }
+    } else {
+        meaning_check(output_slot(m, 1, dst, result), "result lost its new identity");
+        if empty {
+            var probe = *m;
+            meaning_check(meaning_heap_access(&probe, m.slots.data[1].pointer, 1, 1, true, 85) == null
+                && probe.undefined == "Expired or missing allocation identity" && probe.site == 85,
+                "null pointer allowed a payload read");
+        } else {
+            meaning_check(meaning_heap_access(m, m.slots.data[1].pointer, 1, 1, true, 78) != null,
+                "saved pointer must name the live byte");
+        }
+    }
+    if complete {
+        meaning_check(meaning_read(m, length, w, 79) == count && m.outcome == MeaningOutcome.Running,
+            "completed descriptor needs its length");
+    } else { meaning_unwritten_word(m, length); }
+}
+
+fn meaning_result_slots(width: usize): void {
+    var m: Meaning = {width:width, checked_heap:true, fuel:100, ..default};
+    defer meaning_close(&m);
+    meaning_check(meaning_extend(&m, MeaningStack), "result storage");
+    var byte: FoundationType = {scalar:SU8, pointer_bytes:convert(u32, width), ..default};
+    var old = meaning_heap_array(&m, &byte, 1, 80);
+    meaning_check(meaning_heap_store(&m, old, &byte, 42, 81), "initialize returned byte");
+    var live = meaning_heap_resize(&m, old, &byte, 1, 82);
+    meaning_check(live.identity != 0 && old.identity != live.identity && old.address == live.address,
+        "result needs equal bits under different lifetimes");
+    var modes: OutputRecord[4] = {OutputRecord.Missing, OutputRecord.Reserved, OutputRecord.Renewed, OutputRecord.NullResult};
+    foreach (var mode in &modes) {
+        meaning_result_slot(&m, old, live, mode, true);
+        meaning_result_slot(&m, old, live, mode, false);
+    }
+    var value: u64 = 0;
+    meaning_check(meaning_heap_load(&m, live, &byte, &value, 84) && value == 42 && meaning_heap_replay(&m),
+        "result allocation and typed byte history must replay");
+}
+
 export fn meaning_lifetimes(width: usize): void {
     meaning_reader_entry(width);
+    meaning_result_slots(width);
     var m: Meaning = { width: width, ..default };
     defer meaning_close(&m);
     meaning_check(meaning_extend(&m, MeaningBase), "reserve null address");

@@ -83,7 +83,7 @@ fn field_report_controls(): bool {
 // export must fail even if the two kernels accept everything left in it.
 // With no source, print the expected names for leanexport and check-lean.
 fn field_names(source: ByteSpan*, report: ByteSpan*): bool {
-    var names: u8*[485] = {
+    var names: u8*[551] = {
         "FieldJoin.expired", "FieldJoin.continued", "FieldJoin.absent", "FieldJoin.backEdge",
         "FieldJoin.exactJoin", "FieldJoin.readable", "FieldJoin.captured", "FieldJoin.shiftSafe",
         "FieldJoin.relaySafe", "FieldJoin.shifted", "FieldJoin.byteCoverage", "FieldJoin.byteSafety",
@@ -221,7 +221,27 @@ fn field_names(source: ByteSpan*, report: ByteSpan*): bool {
         "HolderActivation.live", "HolderActivation.localReturn", "HolderActivation.retired",
         "HolderActivation.missing", "HolderActivation.controls", "HolderActivation.steady",
         "HolderActivation.liftWalk", "HolderActivation.Trace.finalCoords",
-        "HolderActivation.liftThree", "HolderBridge.returnCalls"};
+        "HolderActivation.liftThree", "HolderBridge.returnCalls",
+        "HolderSliceSlots.inside", "HolderSliceSlots.apart", "HolderSliceSlots.declared",
+        "HolderSliceSlots.formal", "HolderSliceSlots.result", "HolderSliceSlots.hidden",
+        "HolderSliceSlots.paired", "HolderSliceSlots.matched", "HolderSliceSlots.bound",
+        "HolderSliceSlots.destination", "HolderSliceSlots.controls", "HolderPeak.reader",
+        "HolderPeak.monotone", "HolderPeak.single", "HolderPeak.both", "HolderPeak.available",
+        "HolderPeak.peak", "HolderPeak.pair", "HolderPeak.again", "HolderPeak.collapse",
+        "HolderPeak.start", "HolderPeak.stop", "HolderPeak.repeatCall", "HolderPeak.seven",
+        "HolderPeak.complete", "HolderPeak.exactPeak", "HolderPeak.lastTop",
+        "HolderPeak.boundaries", "HolderSchedule.exactOrder", "HolderSchedule.measured",
+        "HolderSchedule.restored", "HolderSchedule.prepared", "HolderSchedule.Covers.final",
+        "HolderSchedule.lift", "HolderBridge.sevenCalls", "HolderOutput.chain",
+        "HolderOutput.replace", "HolderOutput.reserved", "HolderOutput.controls",
+        "HolderMissing.insert", "HolderMissing.retained", "HolderMissing.lost",
+        "HolderMissing.partialWord", "HolderMissing.interrupted", "HolderMissing.completed",
+        "HolderPeak.dominant", "HolderPeak.frameSizes", "HolderPeak.measuredNeed",
+        "HolderPeak.measuredBoundaries", "HolderPeak.exactBase",
+        "ByteCursor.exactRemaining", "ByteCursor.fits", "ByteCursor.binding", "ByteCursor.nextWord",
+        "ByteCursor.reached", "ByteCursor.probe", "ByteCursor.declines", "ByteCursor.step",
+        "ByteCursor.checked", "ByteCursor.history", "ByteCursor.lengthBound", "ByteCursor.controls",
+        "ByteCursor.omitted", "ByteCursor.packetRows", "ByteCursor.measured", "ByteCursor.packetControls"};
     if !field_report_controls() { puts("Field report controls failed"); return false; }
     if !field_unique(&names[0], countof(names)) {
         puts("Cannot verify the list of distinct field proof names");

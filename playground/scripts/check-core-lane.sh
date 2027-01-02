@@ -55,7 +55,8 @@ if [[ $mode == native || $mode == native-inputs || $mode == native-artifacts ]];
     fi
   fi
   if [[ $mode == native-inputs ]]; then
-    cmake --build "$native" --target tower-driver-tests --parallel "$TOWER_BUILD_JOBS"
+    # Both libraries enter the opcode input digest as soon as this lane finishes.
+    cmake --build "$native" --target tower-driver-tests tower-execution-services --parallel "$TOWER_BUILD_JOBS"
     : > "${TOWER_RELEASE_CHECK_DIR:?}/native-inputs.ready"
     finish_lane 0
   fi

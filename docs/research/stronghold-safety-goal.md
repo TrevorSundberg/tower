@@ -283,6 +283,53 @@ The proof still trusts the translation, allocation and lifetime facts
 and the models of the other helpers. General control flow, the derivation
 of every permission and machine code remain outside it. See the [journal](../journal/2027-01-01.md#stronghold--read-a-bounded-prefix).
 
+### Reading a variable number of bytes per step
+
+A reader may inspect several bytes and still return zero. For
+example, a decoder can inspect a lead byte and a continuation
+byte before rejecting a character. The return value alone
+cannot justify either read.
+
+The [cursor proof](../../scaffolding/tests/proof_lean_byte_cursor.tower)
+starts from a shared byte loan and a length within its bound.
+At offset `i`, stop if `i` equals the length. Otherwise check
+the original owner, the offset within that owner, the actual
+address and the remaining length. `ByteCursor.probe` proves the
+address and the permission for an individual read from this
+information and the bound on its index. It uses no return value.
+`step` checks the list of reads and the return independently.
+A positive count advances by at most the remaining length.
+Zero stops the walk, including when the helper has already read.
+
+`history` and `lengthBound` cover any accepted sequence of
+these records starting at zero. The number of calls is at
+most the input length. This does not bound the number of
+probes in a call. Only actual byte addresses must fit the
+target word. In the boundary example, the three bytes of
+`¢A` occupy the last three addresses on either target.
+Advancing two bytes and then one reaches the end without
+forming a wrapped address there.
+
+For [the packet](../../scaffolding/examples/stronghold_prefix.tower),
+`ByteCursor.measured` recovers the unit steps from the ordered
+reads of the projected checksum body. At both widths and from
+both source forms the replay covers each length on the continuing
+arm, zero through three. Checking the sum would miss the
+skipped middle zero in `65, 0, 66`. Checking just the addresses
+would miss exchanging 65 and 66. The proof also compares the
+sequence of values with the caller's memory.
+
+Variable advances still require an independent account of the
+actual operations and return counts. The `omitted` control shows
+that dropping a probe or claiming a larger advance can leave
+an internally consistent record. The loan assumes an accurate
+live owner, initialization facts and all relevant stores. The
+zero-length example still has backing storage. The compiler's
+[UTF-8 validator](../../scaffolding/compiler/utf8.tower#L114)
+also needs a separate writable scalar and a checked interface
+to its callers. The profile continues to reject that unit.
+See the [replay results](../journal/2027-01-02.md#stronghold--check-borrowed-reads-at-a-moving-cursor).
+
 ## Looking up a byte
 
 [Decode a byte](../../scaffolding/examples/stronghold_lookup.tower) reads
@@ -845,8 +892,8 @@ The final peak is the greater of the supplied peak and the old
 top plus one rounded reader frame, 160 bytes at width four or
 304 at width eight. This assumes an active caller, a peak between
 the old top and the ceiling, and the earlier layout and loan
-conditions. The four slice helpers are still single operations
-in this projection. Their own stack reservations remain open.
+conditions. This projection treats slices as single operations.
+The next result counts their stack reservations too.
 
 The [range proof](../../scaffolding/tests/proof_lean_reader_retired.tower)
 requires backed stack memory and separate live heap and literal
@@ -864,6 +911,62 @@ theorem takes completed pointer updates as input. Deriving those
 updates and all corresponding byte stores from typed operations,
 covering every accepted program and proving concurrent safety
 remain open. See the [replay and test results](../journal/2027-01-02.md#stronghold--restore-the-caller-after-borrowed-reads).
+
+### Stack space for seven borrowed calls
+
+One invocation of [`shifted`](../../scaffolding/examples/stronghold_window.tower)
+makes four slices, then three reads. Each callee returns before
+the next one enters. The caller stays live throughout, so its
+space counts once alongside the **larger** rounded callee.
+The [helper layout check](../../scaffolding/tests/proof_lean_slice_slots.tower)
+uses 77 declarations from each of four admissions. It distinguishes
+the helper's one-word pointer parameter from the two words in
+the caller where the helper returns a pointer and a length.
+
+| Pointer bytes | Caller | Slice | Reader | Total bytes | Last caller base |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4 | 976 | 336 | 160 | 1,312 | 3,930,848 |
+| 8 | 1,952 | 656 | 304 | 2,608 | 3,929,552 |
+
+[`HolderPeak.exactBase`](../../scaffolding/tests/proof_lean_slice_calls.tower)
+proves that the space and depth test passes exactly when the
+caller starts at or below the listed address and the current
+depth is below 128. The stack ceiling is 3,932,160 bytes.
+For example, at the last base and depth 127 the helper fits
+exactly. Moving the caller up 16 bytes still leaves room for
+the reader, yet the first slice can no longer enter. A failed
+entry leaves the previous peak intact. See the
+[boundary checks](../../scaffolding/tests/proof_lean_slice_peak.tower).
+
+For a live caller at a positive, 16-byte aligned address, require
+positive depth, enough room and a previous peak between the
+current stack top and the ceiling. Each saved caller pointer
+record must start below that top. Under these conditions,
+`HolderBridge.sevenCalls` relates the [order of the calls](../../scaffolding/tests/proof_lean_slice_schedule.tower)
+to the recovered operations. The final peak is the greater of the
+previous peak and the caller base plus the total in the table.
+Clearing the helper frame preserves the input descriptor.
+Saving the result below the old top then gives the same caller
+bytes and initialization marks as saving it without clearing
+the helper frame. Subsequent steps use that caller state.
+The model omits retired slice scratch traffic and keeps the
+caller's pointer records fixed in this walk.
+
+[Separate proofs](../../scaffolding/tests/proof_lean_slice_output.tower)
+show why a record for the destination matters. Given a completed
+pointer save between two groups of local saves, a matching caller
+record keeps its new identity across truncation. If the address
+had no record, truncation discards the new record even though
+the stored bits survive. A successful pointer store alone cannot
+establish that the length was initialized. The [Foundation controls](../../scaffolding/tests/execution_meaning.tower)
+check those distinctions by explicitly reserving or omitting
+the record and restoring the saved count.
+
+The proof assumes faithful extraction, valid addresses and the
+earlier loan and noninterference conditions. The space bound
+concerns this Foundation model. Actual guest execution still
+needs to justify the metadata updates, including the ownership
+of the returned view. See the [results and remaining work](../journal/2027-01-02.md#stronghold--budget-the-four-slice-calls-and-three-reads).
 
 ## Acceptance order
 
