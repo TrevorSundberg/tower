@@ -458,43 +458,17 @@ extern fn host_json_unsigned(out: vector(u8)*, value: u64): bool;
 extern fn host_text_terminate(out: vector(u8)*): bool;
 
 fn completion_word(byte: u8): bool {
-    var yes = byte >= 65;
-    yes &&= byte <= 90;
-    if yes {
-        return true;
-    }
-    yes = byte >= 97;
-    yes &&= byte <= 122;
-    if yes {
-        return true;
-    }
-    yes = byte >= 48;
-    yes &&= byte <= 57;
-    if yes {
-        return true;
-    }
-    var underscore = byte == 95;
-    return underscore;
+    return byte >= b'A' && byte <= b'Z' || byte >= b'a' && byte <= b'z'
+        || byte >= b'0' && byte <= b'9' || byte == b'_';
 }
 
 fn completion_slice(source: u8*, start: usize, end: usize, word: u8*): bool {
-    var size = end -start;
-    var same = size == sem_length(word);
-    if !same {
-        return false;
+    var size = end - start;
+    if size != sem_length(word) { return false; }
+    for (var i = 0 .. size) {
+        if source[start + i] != word[i] { return false; }
     }
-    var i: usize = 0;
-    loop {
-        if i == size {
-            return true;
-        }
-        var at = start + i;
-        same = source[at] == word[i];
-        if !same {
-            return false;
-        }
-        i++;
-    }
+    return true;
 }
 
 fn completion_text(out: vector(u8)*, text: u8*): void {
@@ -528,153 +502,60 @@ export fn completion_begin_world(world: void*, environment: void*, source: u8*, 
     q.cursor = cursor;
     q.from = cursor;
     q.to = cursor;
-    var i: usize = 0;
-    var grammar: bool = false;
+    var grammar = false;
     var template_depth: usize = 0;
-    for(; i != count; i++) {
+    for (var i = 0 .. count) {
         var s = &spans[i];
-        var inside = s.start < cursor;
-        inside &&= cursor <= s.end;
-        if inside {
-            if s.opaque {
-                if !(source[s.start] <= 32) {
-                    q.hidden = true;
-                }
-            } else {
-                var word = completion_word(source[s.start]);
-                if source[s.start] == 96 {
-                    word = true;
-                }
-                if word {
-                    q.from = s.start;
-                    q.to = s.end;
-                }
-            }
-        }
-        if s.start >= q.from {
-            break;
-        }
-        if !s.opaque {
-            var start = completion_slice(source, s.start, s.end, "parse");
-            var token_decl = completion_slice(source, s.start, s.end, "token");
-            var skip_decl = completion_slice(source, s.start, s.end, "skip");
-            if token_decl {
-                start = true;
-            }
-            if skip_decl {
-                start = true;
-            }
-            if start {
-                grammar = true;
-            }
-            var semi = completion_slice(source, s.start, s.end, ";");
-            var brace = completion_slice(source, s.start, s.end, "{");
-            var close = completion_slice(source, s.start, s.end, "}");
-            if brace && (grammar || template_depth != 0) { template_depth++; }
-            if close && template_depth != 0 { template_depth--; }
-            q.template_member = template_depth != 0 && completion_slice(source, s.start, s.end, ".");
-            if semi {
-                grammar = false;
-                q.boundary = s.end;
-            }
-            if !grammar {
-                if brace {
-                    q.boundary = s.end;
-                }
-                if close {
-                    q.boundary = s.end;
-                }
-            }
-        }
-    }
-    // A member in a handler needs normal semantic resolution. The lexer and
-    // parser still decide which identifiers can be inserted here.
-    if grammar && !q.template_member {
-        q.mode = 2;
-    }
-    // The normal lexer reports incomplete quotes/comments as invalid tokens.
-    // Suppress completion in those unfinished default-language regions too.
-    i = 0;
-    loop {
-        var done = i == count;
-        if done {
-            break;
-        }
-        var s = &spans[i];
-        done = s.start >= cursor;
-        if done {
-            break;
-        }
-        if !s.opaque {
-            var byte = source[s.start];
-            var quote = byte == 34;
-            if byte == 39 {
-                quote = true;
-            }
-            if quote {
-                q.hidden = true;
-            }
-            var slash = byte == 47;
-            var next = s.start + 1;
-            slash &&= next < length;
-            slash &&= source[next] == 42;
-            if slash {
-                q.hidden = true;
-            }
-        }
-        i++;
-    }
-    sem_require(bytes_append(&q.recovered, source, length));
-    // Blank the unfinished statement without shifting source coordinates. The
-    // parser then gives us ordinary shared nodes for the enclosing function.
-    var end = length;
-    i = 0;
-    for(; i != count; i++) {
-        var s = &spans[i];
-        if s.start >= cursor {
-            if !s.opaque {
-                var close = completion_slice(source, s.start, s.end, "}");
-                if close {
-                    end = s.start;
-                    break;
-                }
-                var semi = completion_slice(source, s.start, s.end, ";");
-                if semi {
-                    end = s.end;
-                    break;
-                }
-            }
-        }
-    }
-    i = q.boundary;
-    for(; i < end; i++) {
-        if !(source[i] == 10) {
-            q.recovered.data[i] = 32;
-        }
-    }
-    var depth: usize = 0;
-    i = 0;
-    for(; i != count; i++) {
-        var s = &spans[i];
-        var kept = s.start < q.boundary;
-        if s.start >= end {
-            kept = true;
-        }
+        if s.start >= cursor { break; }
+        var byte = source[s.start];
         if s.opaque {
-            kept = false;
+            if cursor <= s.end && byte > 32 { q.hidden = true; }
+            continue;
         }
-        if kept {
-            var open = completion_slice(source, s.start, s.end, "{");
-            var close = completion_slice(source, s.start, s.end, "}");
-            if open {
-                depth++;
-            }
-            if depth != 0 {
-                if close {
-                    depth--;
-                }
-            }
+        // Unterminated quotes and comments reach the lexer as invalid tokens.
+        if byte == 34 || byte == 39 || (byte == b'/' && s.start + 1 < length && source[s.start + 1] == b'*') {
+            q.hidden = true;
         }
+        if cursor <= s.end && (completion_word(byte) || byte == 96) {
+            q.from = s.start;
+            q.to = s.end;
+            break;
+        }
+        if completion_slice(source, s.start, s.end, "parse") || completion_slice(source, s.start, s.end, "token")
+            || completion_slice(source, s.start, s.end, "skip") {
+            grammar = true;
+        }
+        q.template_member = false;
+        if s.end != s.start + 1 { continue; }
+        if byte == b'{' && (grammar || template_depth != 0) { template_depth++; }
+        if byte == b'}' && template_depth != 0 { template_depth--; }
+        q.template_member = template_depth != 0 && byte == b'.';
+        if byte == b';' { grammar = false; }
+        if !grammar && (byte == b';' || byte == b'{' || byte == b'}') { q.boundary = s.end; }
+    }
+    // A member in a handler needs normal semantic resolution.
+    if grammar && !q.template_member { q.mode = 2; }
+
+    // Count braces outside the unfinished statement. A closing brace ends
+    // the statement but belongs to the enclosing block, so keep it.
+    var end = length;
+    var depth: usize = 0;
+    for (var i = 0 .. count) {
+        var s = &spans[i];
+        if s.opaque || s.end != s.start + 1 { continue; }
+        var byte = source[s.start];
+        if s.start >= cursor && end == length {
+            if byte == b'}' { end = s.start; }
+            if byte == b';' { end = s.end; }
+        }
+        if s.start >= q.boundary && s.start < end { continue; }
+        if byte == b'{' { depth++; }
+        if byte == b'}' && depth != 0 { depth--; }
+    }
+    // Blank the statement without shifting source coordinates.
+    sem_require(bytes_append(&q.recovered, source, length));
+    for (var i = q.boundary; i < end; i++) {
+        if source[i] != 10 { q.recovered.data[i] = 32; }
     }
     // Bounded recovery; deeply malformed input still gets grammar suggestions.
     if depth < 256 {
@@ -738,7 +619,7 @@ fn completion_candidate(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8*, 
         // Literal options must also satisfy the receiving expression.
         var boolean = sem_equal(name, "true") || sem_equal(name, "false");
         if boolean || sem_equal(name, "null") {
-            if !q.editor.found || q.editor.kind == 2 || (boolean && q.editor.require_pointer) { return; }
+            if !q.editor.found || q.editor.kind == 2 || q.editor.require_integer || (boolean && q.editor.require_pointer) { return; }
             if q.editor.has_expected {
                 if boolean && (q.editor.type.scalar != SBool || q.editor.type.pointers != 0) { return; }
                 if !boolean && q.editor.type.pointers == 0 { return; }
@@ -812,6 +693,31 @@ fn completion_candidate(q: CompletionQuery*, name: u8*, kind: u8*, detail: u8*, 
     q.count++;
 }
 
+// Ask about the candidate at the cursor without inserting a conversion.
+// An ambiguous exact match must not fall back to representation widening.
+fn completion_index(q: CompletionQuery*, type: FoundationType*): bool {
+    if !semantic_enum(type) { return semantic_integer(type) && completion_value(q, type); }
+    var c = &q.context;
+    if q.editor.index_literal_peer || type.pointers != 0 || c.implicit_conversions == null { return false; }
+    var index = sem_type_value(c, SUSize, 0, null);
+    // A conditional can convert the arm to an integer before indexing.
+    var target = &index;
+    // Each specialization supplies its own receiver when both arms use T.
+    var source = q.editor.kind == EditorEnumMembers ? &q.editor.receiver : type;
+    if q.editor.has_expected && !semantic_type_equal(source, &q.editor.type) {
+        if !sem_implicit_integer(&q.editor.type) { return false; }
+        target = &q.editor.type;
+    }
+    var ambiguous = false;
+    if sem_implicit_lookup(c, q.editor.node, type, target, &ambiguous) != null { return true; }
+    return !ambiguous && sem_implicit_family(c, q.editor.node, type, target);
+}
+
+fn completion_value(q: CompletionQuery*, type: FoundationType*): bool {
+    if type.pointers == 0 && (q.editor.require_pointer || q.editor.value_required && type.scalar == SVoid) { return false; }
+    return !q.editor.has_expected || semantic_type_equal(type, &q.editor.type);
+}
+
 fn completion_semantic_node(q: CompletionQuery*, node: void*, kind: u8*, category: u32): void {
     if completion_semantic_failed(q) { return; }
     var value = sem_get(node);
@@ -828,31 +734,9 @@ fn completion_semantic_node(q: CompletionQuery*, node: void*, kind: u8*, categor
         sem_require(q.bindings.push(name));
     }
     if category != 1 {
-        if q.editor.value_required {
-            if value.type.pointers == 0 {
-                if value.type.scalar == SVoid {
-                    return;
-                }
-            }
-        }
-        if q.editor.require_pointer {
-            if value.type.pointers == 0 {
-                return;
-            }
-        }
         if q.editor.require_integer {
-            if !semantic_integer(&value.type) {
-                return;
-            }
-            if semantic_enum(&value.type) {
-                return;
-            }
-        }
-        if q.editor.has_expected {
-            if !semantic_type_equal(&value.type, &q.editor.type) {
-                return;
-            }
-        }
+            if !completion_index(q, &value.type) { return; }
+        } else if !completion_value(q, &value.type) { return; }
     }
     var name = sem_name(value);
     // Source identifiers keep their compilable quoted spelling when present.
@@ -889,7 +773,10 @@ fn completion_methods(q: CompletionQuery*, record: void*): void {
     // and may live in a module beside the type's: offer the visible ones.
     var prefixes: u8*[2] = { stem, null };
     var module_stem = sem_method_stem(context, sem_owner(context, declaration));
-    if module_stem != null && !sem_equal(sem_cat(context, module_stem, "_"), stem) { prefixes[1] = sem_cat(context, module_stem, "_"); }
+    if module_stem != null {
+        var prefix = sem_cat(context, module_stem, "_");
+        if !sem_equal(prefix, stem) { prefixes[1] = prefix; }
+    }
     if completion_semantic_failed(q) || !sem_ok(context) { return; }
     var tables: SemanticTable*[2] = { context.functions, context.templates };
     for (var k = 0 .. countof(tables)) {
@@ -941,11 +828,9 @@ fn completion_table(q: CompletionQuery*, table: SemanticTable*, kind: u8*, detai
             if completion_semantic_failed(q) { break; }
             var known = sem_ok(&q.context);
             q.program.error.length = 0;
-            if known {
-                if q.editor.value_required && result.scalar == SVoid && result.pointers == 0 { continue; }
-                if q.editor.has_expected && !semantic_type_equal(result, &q.editor.type) { continue; }
-                if q.editor.require_pointer && result.pointers == 0 { continue; }
-            }
+            // A result named T can bind to a different type at each call.
+            // Leave index conversion until the arguments are known.
+            if known && !completion_value(q, result) { continue; }
         }
         completion_offer(q, completion_name(node), kind, detail, category);
     }
@@ -1024,6 +909,7 @@ fn completion_enum_members(q: CompletionQuery*, record: FoundationNode*): void {
             if argument == null || argument.kind != KType || argument.type.pointers != 0 || !semantic_enum(&argument.type) { return; }
             var other = sem_get(argument.type.record);
             if other == record { continue; }
+            if q.editor.require_integer && !completion_index(q, &argument.type) { return; }
             if other == null { return; }
             if other.start < record.start {
                 var swap = other;
@@ -1093,10 +979,11 @@ export fn completion_symbols(q: CompletionQuery*): void {
     }
     if q.editor.kind == EditorEnumMembers {
         var receiver = &q.editor.receiver;
-        if !semantic_enum(receiver) || receiver.pointers != 0 || q.editor.require_pointer || q.editor.require_integer { return; }
-        // Apply the same enum representation and widening rules as value checking.
+        if !semantic_enum(receiver) || receiver.pointers != 0 || q.editor.require_pointer { return; }
         var c = &q.context;
-        if q.editor.has_expected && !semantic_type_equal(receiver, &q.editor.type) {
+        if q.editor.require_integer {
+            if !completion_index(q, receiver) { return; }
+        } else if q.editor.has_expected && !semantic_type_equal(receiver, &q.editor.type) {
             if c.implicit_conversions == null || !sem_implicit_family(c, q.editor.node, receiver, &q.editor.type) { return; }
         }
         var record = sem_get(receiver.record);

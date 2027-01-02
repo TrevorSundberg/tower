@@ -20,6 +20,7 @@ import semantic_statements;
 import semantic_support;
 import semantic_types;
 import semantic_expressions;
+import semantic_source_bindings;
 import semantic_call_inference;
 import semantic_evaluation;
 import semantic_declarations;
@@ -112,32 +113,24 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
         }
         return n;
     }
-    var index: void* = sem_member(n, "index");
+    var index = sem_member(n, "index");
+    if index == null && (!sem_shape(c, n, "base") || !sem_shape(c, n, "field")) { return n; }
+    var base = sem_member(n, "base");
+    var field_name = sem_member(n, "field");
+    if index == null && rule != Rule.TowerNullAccess && sem_checked_info_call(c, base) {
+        return sem_checked_info(c, n, base, field_name);
+    }
+    var value = sem_node_result(c, n, index != null ? KIndex : KField);
+    if value == null { return default; }
+    value.left = rule == Rule.TowerNullAccess ? sem_surface_nullable(c, base, null) : sem_location_base(c, base, depth + 1);
+    if !sem_ok(c) { return n; }
+    var parent = &sem_get(value.left).type;
     if index != null {
-        var value: FoundationNode* = sem_node_result(c, n, KIndex);
-        if value == null { return default; }
-        var step30 = sem_member(n, "base");
-        var step31 = depth + 1;
-        var step32: void* = null;
-        if rule == Rule.TowerNullAccess {
-            step32 = sem_surface_nullable(c, step30, null);
-        }
-        else {
-            step32 = sem_location_base(c, step30, step31);
-        }
-        value.left = step32;
-        if !sem_ok(c) {
-            return n;
-        }
-        var step35 = sem_get(value.left);
-        var parent: FoundationType* = sem_type_copy(c, &step35.type);
-        if !sem_ok(c) { return default; }
         if parent.scalar == SSyntax && parent.pointers == 0 { return sem_syntax_item(c, n, value, index); }
-        var step37 = parent.pointers != 0;
-        value.indirect = step37;
-        if parent.pointers != 0 {
-            parent.pointers--;
-            sem_set_type(&value.type, parent);
+        value.indirect = parent.pointers != 0;
+        if value.indirect {
+            value.type = *parent;
+            value.type.pointers--;
         } else if parent.scalar == SArray {
             var step40 = sem_get(parent.record);
             // Keep the exclusive bound even when lowering turns the base
@@ -154,59 +147,53 @@ fn sem_location(c: SemanticContext*, n: void*, depth: u32): void* {
             sem_fail(c, n, "Cannot index a void pointer");
             return n;
         }
-        var expected_type: FoundationType* = null;
         if sem_editor_contains(c, index) {
-            c.editor.require_integer = true;
+            // Grouping and comptime preserve the result. A call's arguments
+            // have their own requirements, and an inner index sets its own.
+            c.editor.index_literal_peer = false;
+            var result = index;
+            var form: Rule;
+            loop {
+                result = sem_surface_unwrap(result);
+                form = sem_rule(result);
+                if form == Rule.CoreRequiredValue {
+                    result = sem_member(result, "value");
+                } else if form == Rule.TowerComma {
+                    result = sem_member(result, "right");
+                } else if sem_projection_choice(result) {
+                    var first = sem_member(result, "body");
+                    var last = sem_member(result, "otherwise");
+                    var left = sem_editor_contains(c, first);
+                    var peer = left ? last : first;
+                    // A written literal cannot initialize an enum. Storage
+                    // fills such as default accept the other arm's type.
+                    if sem_literal(c, peer) && !sem_is(sem_surface_unwrap(peer), Rule.TowerStorageFill) {
+                        c.editor.index_literal_peer = true;
+                    }
+                    result = left ? first : last;
+                } else { break; }
+            }
+            if form == Rule.CoreCall { result = sem_member(result, "name"); }
+            c.editor.require_integer = (form == Rule.CoreCall || form == Rule.CoreLocation || form == Rule.TowerNullAccess)
+                && sem_editor_contains(c, sem_member(result, "field") ?? sem_member(result, "name"));
         }
-        if sem_literal(c, index) {
-            expected_type = sem_type_new(c, SUSize, 0, null);
-            if !sem_ok(c) { return default; }
-        }
-        var step46 = sem_operand(c, index, expected_type);
-        value.right = step46;
-        if !sem_ok(c) {
-            return n;
-        }
-        var step49 = sem_get(value.right);
-        if step49.type.pointers == 0 && semantic_enum(&step49.type) {
-            // An enum index converts to usize as its representation would.
-            var converted = sem_implicit_convert(c, value.right, sem_type_new(c, SUSize, 0, null));
-            if converted != null { value.right = converted; step49 = sem_get(converted); }
+        var usize_type = sem_type_value(c, SUSize, 0, null);
+        value.right = sem_operand(c, index, sem_literal(c, index) ? &usize_type : null);
+        if !sem_ok(c) { return n; }
+        var type = &sem_get(value.right).type;
+        if type.pointers == 0 && semantic_enum(type) {
+            var converted = sem_implicit_convert(c, value.right, &usize_type);
             if !sem_ok(c) { return n; }
+            if converted != null {
+                value.right = converted;
+                type = &sem_get(converted).type;
+            }
         }
-        var step50 = semantic_integer(&step49.type);
-        if semantic_enum(&step49.type) {
-            step50 = false;
-        }
-        if !step50 {
+        if !sem_implicit_integer(type) {
             sem_fail(c, index, "An index must be an integer");
         }
         return n;
     }
-    if !sem_shape(c, n, "base") || !sem_shape(c, n, "field") {
-        return n;
-    }
-    var step59 = sem_member(n, "base");
-    var field_name = sem_member(n, "field");
-    if rule != Rule.TowerNullAccess && sem_checked_info_call(c, step59) {
-        return sem_checked_info(c, n, step59, field_name);
-    }
-    var value: FoundationNode* = sem_node_result(c, n, KField);
-    if value == null { return default; }
-    var step60 = depth + 1;
-    var step61: void* = null;
-    if rule == Rule.TowerNullAccess {
-        step61 = sem_surface_nullable(c, step59, null);
-    }
-    else {
-        step61 = sem_location_base(c, step59, step60);
-    }
-    value.left = step61;
-    if !sem_ok(c) {
-        return n;
-    }
-    var step64 = sem_get(value.left);
-    var parent: FoundationType* = &step64.type;
     if sem_editor_capture(c, field_name, 3, parent) {
         return n;
     }
@@ -839,9 +826,7 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
     }
     var value: FoundationNode* = sem_node_result(c, n, kind);
     if value == null { return default; }
-    var step2 = sem_type_new(c, SVoid, 0, null);
-    if !sem_ok(c) { return default; }
-    sem_set_type(&value.type, step2);
+    value.type = sem_type_value(c, SVoid, 0, null);
     // Observe the argument at the editor hole even when later arguments have
     // not been written. Resolution still uses the ordinary type/value helpers.
     if sem_editor_contains(c, n) {
@@ -853,57 +838,21 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
                     sem_type(c, argument);
                 } else {
                     var expected_type: FoundationType* = null;
-                    var last = semantic_builtin_arity(kind);
-                    last--;
-                    var size_argument = kind == KAllocate;
-                    if kind == KReallocate {
-                        size_argument = true;
-                    }
-                    if kind == KCopy {
-                        size_argument = true;
-                    }
-                    if kind == KFill {
-                        size_argument = true;
-                    }
-                    if index != last {
-                        size_argument = false;
-                    }
-                    if size_argument {
+                    var sized = kind == KAllocate || kind == KReallocate || kind == KCopy || kind == KFill;
+                    if sized && index + 1 == semantic_builtin_arity(kind) {
                         expected_type = sem_type_new(c, SUSize, 0, null);
-                        if !sem_ok(c) { return default; }
+                    } else if kind == KFill && index == 1 {
+                        expected_type = sem_type_new(c, SU8, 0, null);
+                    } else if kind == KReallocate && index == 1 {
+                        expected_type = sem_type(c, args.data[0]);
+                        if !sem_ok(c) || expected_type == null { return null; }
+                        expected_type.pointers++;
+                    } else if kind == KTrap {
+                        expected_type = sem_type_new(c, index == 0 ? SU8 : SU32, index == 0 ? 1 : 0, null);
                     }
-                    if kind == KFree {
+                    if !sem_ok(c) { return default; }
+                    if kind == KFree || (kind == KCopy && index < 2) || (kind == KFill && index == 0) {
                         c.editor.require_pointer = true;
-                    }
-                    if kind == KCopy {
-                        if index < 2 {
-                            c.editor.require_pointer = true;
-                        }
-                    }
-                    if kind == KFill {
-                        if index == 0 {
-                            c.editor.require_pointer = true;
-                        }
-                        if index == 1 {
-                            expected_type = sem_type_new(c, SU8, 0, null);
-                            if !sem_ok(c) { return default; }
-                        }
-                    }
-                    if kind == KReallocate {
-                        if index == 1 {
-                            expected_type = sem_type(c, args.data[0]);
-                            if !sem_ok(c) || expected_type == null { return null; }
-                            expected_type.pointers++;
-                        }
-                    }
-                    if kind == KTrap {
-                        if index == 0 {
-                            expected_type = sem_type_new(c, SU8, 1, null);
-                            if !sem_ok(c) { return default; }
-                        } else {
-                            expected_type = sem_type_new(c, SU32, 0, null);
-                            if !sem_ok(c) { return default; }
-                        }
                     }
                     sem_operand(c, argument, expected_type);
                 }
@@ -938,22 +887,21 @@ fn sem_builtin(c: SemanticContext*, n: void*, kind: u32, args: vector(void*)*): 
     var byte: FoundationType* = sem_type_new(c, SU8, 0, null);
     if !sem_ok(c) { return default; }
     if kind == KPrint {
-        var step14 = sem_operand(c, args.data[0], null);
-        value.value = step14;
-        if sem_ok(c) && semantic_aggregate(&sem_get(step14).type) {
-            sem_fail(c, step14, "print requires a scalar or pointer value");
-        }
-        if sem_ok(c) && sem_get(step14).type.pointers == 0 && sem_get(step14).type.scalar == SFunction {
-            sem_fail(c, step14, "Function values cannot be printed; compare their identities or print a descriptive name");
-        }
-        if sem_ok(c) && sem_get(step14).type.pointers == 0 && sem_get(step14).type.scalar == SSyntax {
-            sem_fail(c, step14, "Syntax values have opaque identity and cannot be printed as numbers");
-        }
-        if sem_ok(c) && sem_get(step14).type.pointers == 0 && sem_get(step14).type.scalar == SType {
-            sem_fail(c, step14, "Type values have opaque identity and cannot be printed as numbers");
-        }
-        if sem_ok(c) && sem_get(step14).type.pointers == 0 && sem_get(step14).type.scalar == SChecked {
-            sem_fail(c, step14, "Checked node values have opaque identity and cannot be printed as numbers");
+        value.value = sem_operand(c, args.data[0], null);
+        if !sem_ok(c) { return n; }
+        var type = &sem_get(value.value).type;
+        if semantic_aggregate(type) {
+            sem_fail(c, value.value, "print requires a scalar or pointer value");
+        } else if type.pointers == 0 {
+            if type.scalar == SFunction {
+                sem_fail(c, value.value, "Function values cannot be printed; compare their identities or print a descriptive name");
+            } else if type.scalar == SSyntax {
+                sem_fail(c, value.value, "Syntax values have opaque identity and cannot be printed as numbers");
+            } else if type.scalar == SType {
+                sem_fail(c, value.value, "Type values have opaque identity and cannot be printed as numbers");
+            } else if type.scalar == SChecked {
+                sem_fail(c, value.value, "Checked node values have opaque identity and cannot be printed as numbers");
+            }
         }
     } else {
         if kind == KFree || kind == KCopy || kind == KFill {

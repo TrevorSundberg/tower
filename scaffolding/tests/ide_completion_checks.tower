@@ -167,6 +167,49 @@ fn ide_completion_checks(): void {
     q_labels(&f, "import tower; enum Flag: u32 { Ready = 7 } fn read(): u8 { return Flag.Re|; }", "");
     q_labels(&f, "import foundation; enum Flag: u8 { Ready = 7 } fn read(): u8 { return Flag.Re|; }", "");
 
+    q_case(&f, "completion: enum members and locals as array indices");
+    q_labels(&f, "import tower; enum Slot: u8 { Empty, Green } var table: i32[2] = {7, 42}; print(table[Slot.Gr|]);", "Green");
+    q_labels(&f, "import tower; enum Slot: u32 { Empty, Green } var Alias: type = Slot; var table: i32[2] = {7, 42}; print(table[comptime(Alias.Gr|)]);", "Green");
+    q_labels(&f, "import tower; enum Slot: u64 { Empty, Green } var table: i32[2] = {7, 42}; print(table[Slot.Gr|]);", "");
+    q_labels(&f, "import foundation; enum Slot: u8 { Green = 1 } fn at(table: i32*): i32 { return table[Slot.Gr|]; }", "");
+    names = q_complete(&f, "import tower; enum Slot: u8 { Empty, Green } enum Signed: i32 { Red } fn at(): i32 { var table: i32[2] = {7, 42}; var pick_slot = Slot.Green; var pick_int = 1; var pick_signed = Signed.Red; var pick_ptr: Slot*; var pick_bool = true; return table[pick_|]; }");
+    utility_check(q_has(names, "pick_slot") && q_has(names, "pick_int"), "Enum and integer index locals");
+    q_forbid(names, "pick_signed|pick_ptr|pick_bool");
+    q_offer(&f, "import tower; var table: i32[2]; print(table[tru|]);", "true", false);
+
+    q_case(&f, "completion: only the result must be an index");
+    q_labels(&f, "import tower; enum Slot: u8 { Empty, Green } [implicit] fn first(value: Slot): usize { return convert(usize, value); } [implicit] fn second(value: Slot): usize { return convert(usize, value); } var table: i32[2] = {7, 42}; print(table[Slot.Gr|]);", "");
+    names = q_complete(&f, "import tower; enum Slot: u8 { Green } [implicit] fn a(x: Slot): usize { return 0; } [implicit] fn b(x: Slot): usize { return 1; } var pick_enum = Slot.Green; var pick_int = 1; var table: i32[2]; print(table[pick_|]);");
+    utility_check(!q_has(names, "pick_enum") && q_has(names, "pick_int"), "Ambiguity excludes only the affected candidate");
+    q_labels(&f, "import tower; enum Slot: i32 { Empty, Green } var table: i32[2] = {7, 42}; print(table[((Slot.Gr|))]);", "");
+    q_labels(&f, "import tower; enum Slot: i32 { Empty, Green } var table: i32[2] = {7, 42}; print(table[true ? Slot.Gr| : Slot.Empty]);", "");
+    q_labels(&f, "import tower; enum Slot: i32 { Empty, Green } var table: i32[2] = {7, 42}; print(table[(0, Slot.Gr|)]);", "");
+    q_labels(&f, "import tower; enum Slot: i32 { Empty, Green } var table: i32[2] = {7, 42}; var inner: i32[2] = {0, 1}; print(table[inner[convert(usize, Slot.Gr|)]]);", "Green");
+    q_labels(&f, "import tower; enum Byte: u8 { Empty, Green } enum Slot: i32 { Empty, Green } fn at(T: type): i32 { var table: i32[2] = {7, 42}; return table[T.Gr|]; } print(at(Byte)); print(at(Slot));", "");
+    q_labels(&f, "import tower; enum Byte: u8 { Empty, Green } enum Slot: i32 { Empty, Green } fn at(T: type): i32 { var table: i32[2] = {7, 42}; return table[T.Gr|]; } print(at(Slot)); print(at(Byte));", "");
+    q_labels(&f, "import tower; enum Slot: i32 { Empty, Green } var zero: i32 = 0; var table: i32[2] = {7, 42}; print(table[false ? zero : Slot.Gr|]);", "Green");
+    q_offer(&f, "import tower; enum T: i32 { Red } fn make(T: type): T { return default; } var table: i32[2] = {7, 42}; print(table[ma|(u8)]);", "make", true);
+
+    q_case(&f, "completion: conditional indices in both specialization orders");
+    var integer_arm = "import tower; enum Tiny: u8 { Empty, Green } enum Signed: i32 { Empty, Green } fn at(T: type): i32 { var table: i32[2] = {7, 42}; var zero: i32 = 0; return table[false ? zero : T.Gr|]; } ";
+    { var text = q_join(integer_arm, "print(at(Tiny)); print(at(Signed));"); defer bytes_dispose(&text); q_labels(&f, text.data, "Green"); }
+    { var text = q_join(integer_arm, "print(at(Signed)); print(at(Tiny));"); defer bytes_dispose(&text); q_labels(&f, text.data, "Green"); }
+    q_labels(&f, "import tower; enum Tiny: u8 { Empty, Green } enum Big: u32 { Empty, Green } fn at(T: type): i32 { var table: i32[2] = {7, 42}; return table[false ? T.Empty : T.Gr|]; } print(at(Tiny)); print(at(Big));", "Green");
+    q_labels(&f, "import tower; enum Slot: u8 { Empty, Green } var table: i32[2]; print(table[false ? 0 : Slot.Gr|]);", "");
+    q_labels(&f, "import tower; enum Slot: u8 { Empty, Green } var table: i32[2]; print(table[false ? Slot.Gr| : false]);", "");
+    q_labels(&f, "import tower; enum Slot: u8 { Empty, Green } var table: i32[2]; print(table[false ? default : Slot.Gr|]);", "Green");
+
+    q_case(&f, "completion: index conversions at the use site");
+    q_file(&f, "slots.tower", "import tower; enum Slot: i32 { Empty, Green }");
+    q_file(&f, "projection.tower", "import tower; import slots; [implicit] fn slot_offset(value: Slot): usize { return convert(usize, value); }");
+    q_labels(&f, "import tower; import slots; import projection; var table: i32[2] = {7, 42}; print(table[Slot.Gr|]);", "Green");
+    q_labels(&f, "import tower; import slots; import projection as p; var table: i32[2] = {7, 42}; print(table[Slot.Gr|]);", "");
+    q_labels(&f, "import tower; import slots; import {slot_offset} from projection; var table: i32[2] = {7, 42}; print(table[Slot.Gr|]);", "");
+    q_labels(&f, "import tower; import slots; var table: i32[2] = {7, 42}; print(table[comptime(Slot.Gr|)]);", "");
+    q_labels(&f, "import tower; import slots; import projection as p; var table: i32[2] = {7, 42}; print(table[p.slot_offset(Slot.Gr|)]);", "Green");
+    q_labels(&f, "import tower; import slots; var table: i32[2] = {7, 42}; print(table[convert(usize, Slot.Gr|)]);", "Green");
+    q_labels(&f, "import tower; import slots; import projection; enum Other: u8 { Blue } fn at(T: type): i32 { var table: i32[2] = {7, 42}; comptime if sizeof(T) == 4 { return table[T.Gr|]; } else { return table[T.Blue]; } } print(at(Slot)); print(at(Other));", "Green");
+
     q_case(&f, "completion: imported declarations and argument roles");
     q_file(&f, "lib/helper.tower", "import tower; fn helper(secret: i32): void {} struct Point { x: i32; } var shared: i32 = 1;");
     names = q_complete(&f, "import tower; import lib.helper; |");

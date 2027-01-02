@@ -226,6 +226,12 @@ fn sem_implicit_check(c: SemanticContext*, attribute: void*, target: FoundationN
 // The conversion from one exact type to another that the use site reaches
 // through imports without an alias, as it reaches the prelude's types.
 fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to: FoundationType*): void* {
+    return sem_implicit_lookup(c, use, from, to, null);
+}
+
+// A completion probe needs to distinguish an absent conversion from an
+// ambiguous one without publishing a diagnostic for an unchosen name.
+fn sem_implicit_lookup(c: SemanticContext*, use: void*, from: FoundationType*, to: FoundationType*, ambiguous: bool*): void* {
     if c.implicit_conversions == null { return null; }
     var owner = sem_owner(c, use);
     var found: void* = null;
@@ -238,6 +244,7 @@ fn sem_implicit_find(c: SemanticContext*, use: void*, from: FoundationType*, to:
         if !semantic_type_equal(&signature.type, to) || !semantic_type_equal(&sem_get(signature.parameters.data[0]).type, from) { continue; }
         if !sem_suggestion_reaches(c, owner, sem_owner(c, function), true) { continue; }
         if found != null {
+            if ambiguous != null { *ambiguous = true; return null; }
             var message = sem_cat(c, "Ambiguous implicit conversion from ", sem_cat(c, sem_type_name(c, from),
                 sem_cat(c, " to ", sem_type_name(c, to))));
             sem_ambiguity(c, use, owner, message, found, function);
@@ -274,7 +281,7 @@ fn sem_implicit_boundary(c: SemanticContext*, node: void*): bool {
 }
 
 fn sem_implicit_integer(type: FoundationType*): bool {
-    return type.pointers == 0 && semantic_integer(type) && !semantic_enum(type) && type.scalar != SBool;
+    return semantic_integer(type) && !semantic_enum(type);
 }
 
 // The families the prelude's table and `convert` define without a function
@@ -284,7 +291,8 @@ fn sem_implicit_family(c: SemanticContext*, node: void*, from: FoundationType*, 
     // These families are Tower's: a module that does not reach the Tower
     // language module, such as Foundation source, converts exactly as written.
     if c.language_module == null || !sem_suggestion_reaches(c, sem_owner(c, node), c.language_module, true) { return false; }
-    if from.pointers == 0 && semantic_enum(from) && sem_implicit_integer(to) {
+    if !sem_implicit_integer(to) { return false; }
+    if from.pointers == 0 && semantic_enum(from) {
         var representation = *from;
         representation.record = null;
         representation.denied_arithmetic = 0;
@@ -293,7 +301,7 @@ fn sem_implicit_family(c: SemanticContext*, node: void*, from: FoundationType*, 
         // emits a primitive conversion without calling that function.
         return semantic_type_equal(&representation, to) || sem_implicit_find(c, c.implicit_marker, &representation, to) != null;
     }
-    return sem_implicit_integer(from) && sem_implicit_integer(to) && sem_implicit_boundary(c, node);
+    return sem_implicit_integer(from) && sem_implicit_boundary(c, node);
 }
 
 // A checked value whose type differs from its expected type becomes the
@@ -306,36 +314,34 @@ fn sem_implicit_convert(c: SemanticContext*, node: void*, expected_type: Foundat
     // An object pointer converts to void*, as in C; void* to a typed pointer
     // stays explicit.
     var from = &value.type;
-    if from.pointers != 0 && expected_type.pointers == 1 && expected_type.scalar == SVoid && !semantic_type_equal(from, expected_type)
-        && c.language_module != null && sem_suggestion_reaches(c, sem_owner(c, node), c.language_module, true) {
-        var reinterpreted = sem_control_node(c, node, KBits);
-        if reinterpreted == null { return null; }
-        sem_set_type(&sem_get(reinterpreted).type, expected_type);
-        sem_get(reinterpreted).value = node;
-        return reinterpreted;
+    var kind = KBits;
+    var function: void* = null;
+    var to_void = from.pointers != 0 && expected_type.pointers == 1 && expected_type.scalar == SVoid && !semantic_type_equal(from, expected_type)
+        && c.language_module != null && sem_suggestion_reaches(c, sem_owner(c, node), c.language_module, true);
+    if !to_void {
+        function = sem_implicit_find(c, node, from, expected_type);
+        if function != null { kind = KCall; }
+        else if sem_ok(c) && c.implicit_conversions != null && sem_implicit_family(c, node, from, expected_type) {
+            kind = KConvert;
+        } else {
+            // Keep an unconverted receiver for operator lookup. The enclosing
+            // expression still checks the operator result against its expected type.
+            if c.operator_receiver == node && from.scalar == SStruct && from.pointers == 0 { return node; }
+            return null;
+        }
     }
-    var function = sem_implicit_find(c, node, &value.type, expected_type);
-    if function == null && sem_ok(c) && c.implicit_conversions != null && sem_implicit_family(c, node, &value.type, expected_type) {
-        var converted = sem_control_node(c, node, KConvert);
-        if converted == null { return null; }
-        sem_set_type(&sem_get(converted).type, expected_type);
-        sem_get(converted).value = node;
-        return converted;
-    }
-    // Keep an unconverted receiver for operator lookup. The enclosing
-    // expression still checks the operator result against its expected type.
-    if function == null {
-        if c.operator_receiver == node && from.scalar == SStruct && from.pointers == 0 { return node; }
-        return null;
-    }
-    var call = sem_control_node(c, node, KCall);
-    if call == null { return null; }
-    var result = sem_get(call);
-    result.binding = function;
-    sem_query_input(c, function, SemanticQuery.Declaration);
+    var converted = sem_control_node(c, node, kind);
+    if converted == null { return null; }
+    var result = sem_get(converted);
     sem_set_type(&result.type, expected_type);
-    if !sem_push_checked(c, &result.items, node) { return null; }
-    return call;
+    if function == null {
+        result.value = node;
+    } else {
+        result.binding = function;
+        sem_query_input(c, function, SemanticQuery.Declaration);
+        if !sem_push_checked(c, &result.items, node) { return null; }
+    }
+    return converted;
 }
 
 // Operands of a binary operator share the type of the left one, unless the

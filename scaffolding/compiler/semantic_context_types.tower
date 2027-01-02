@@ -145,6 +145,7 @@ struct SemanticEditor {
     value_required: bool;
     require_pointer: bool;
     require_integer: bool;
+    index_literal_peer: bool;
     syntax_typed: bool;
     syntax_array: bool;
     current: void*;

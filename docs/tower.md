@@ -2778,6 +2778,27 @@ including as an index (see [implicit conversions](#implicit-conversions));
 arithmetic and integer-to-enum conversion stay explicit. Members are values,
 not addressable variables.
 
+An array or pointer index can use an enum when it converts implicitly to
+`usize` at that use. Here the editor offers `Green` after `table[Slot.`
+and `selected` after `table[sel`. Both lines print 42.
+
+```tower
+import tower;
+enum Slot: u8 { Empty, Green }
+var table: i32[2] = {7, 42};
+var selected = Slot.Green;
+print(table[Slot.Green]);
+print(table[selected]);
+```
+
+Changing the representation to `i32` or `u64` removes those direct
+suggestions, even on a 64-bit target. You can still write
+`table[convert(usize, Slot.Green)]` or provide one visible
+[`[implicit]` conversion](#implicit-conversions) from `Slot` to `usize`.
+An open import makes that conversion available. An alias or a selected
+name lets you call it explicitly. If two conversions compete, the
+editor omits the candidate and the checker identifies both functions.
+
 A type alias such as `StateAlias` selects the same members as `State`.
 In `done(StateAlias)`, the type argument determines which enum supplies
 `T.Done`, even if a module also declares a type named `T`.
