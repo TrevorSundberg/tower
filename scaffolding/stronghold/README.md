@@ -474,6 +474,9 @@ you know them.
 Run the [window example](../examples/stronghold_window.tower) from
 the repository root with
 `"$BUILD/tower" scaffolding/examples/stronghold_window.tower --profile stronghold --interpret`.
+The profile checks the borrowing rules. The Playground runs
+ordinary Tower so you can see how the program executes.
+
 The window starts at `low` and stops before `high` or at the end of
 `parent`, whichever comes first. The second slice skips the first
 byte and keeps up to two more.

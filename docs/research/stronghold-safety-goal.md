@@ -738,8 +738,9 @@ The [caller walk](../../scaffolding/tests/proof_lean_holder_walk.tower)
 passes the storage returned by each read to the rest of the walk.
 For each of the four measured layouts, `HolderBridge.runWithReader`
 [constructs a walk](../../scaffolding/tests/proof_lean_reader_reentry.tower)
-for arbitrary modeled endpoints and seed bytes. The origin must
-be a positive multiple of 16, depth must be below 128 and both
+for arbitrary modeled endpoints and seed bytes. The caller's byte
+address `f.w * origin` must be a positive multiple of 16.
+The origin counts words. Depth must be below 128 and both
 rounded frames must fit below the literal area. Use representable
 machine words when applying this result to a target.
 
@@ -756,13 +757,113 @@ and excludes the retired reader frame.
 The proof checks the extracted rows and the modeled descriptor
 operations. It assumes faithful extraction, the supplied entry
 calls and sentinel, little-endian words, corresponding machine
-rounding and the ownership assumptions above. The mask starts
-empty for descriptor tracking. Packet initialization still uses
-separate store and loan evidence. The proof does not yet connect
-every payload load to its physical initialization mark. It also
-leaves open the four slice helpers' frame budgets, omitted parameter
-and scalar stores, actual return and stack restoration, general
-provenance and concurrent execution. See the [replay results](../journal/2027-01-02.md#stronghold--carry-initialized-memory-through-three-borrowed-reads).
+rounding and the ownership assumptions above. The [first comparison](../journal/2027-01-02.md#stronghold--carry-initialized-memory-through-three-borrowed-reads)
+started with an empty descriptor mask and used separate packet
+initialization evidence. The next check connects the two.
+
+### Checking the initialization mark on every payload hit
+
+A pointer and length may each have a value while the byte they
+select has never been written. The [initialization proof](../../scaffolding/tests/proof_lean_holder_initial.tower)
+reads the packet's recorded stores. For each field of the live
+owner, `HolderInitial.exactMask` establishes that the initial bit
+at its physical address is set exactly when that field was
+written. Stores for another owner, field zero and fields past
+the end earn no marks. The four measured packets have valid
+byte stores for all six fields. These input checks matter because
+the raw byte writer itself assumes a valid owner and field.
+
+The [caller](../../scaffolding/tests/proof_lean_holder_walk.tower)
+carries the marks through writes, descriptor copies and calls.
+On a hit `HolderWalk.markedHit` uses the loan's initialized
+member and the address computed by the checked index. Both
+readers require a complete descriptor before applying the
+[guard](../../scaffolding/tests/proof_lean_holder_checked.tower).
+
+| Descriptor and index | Selected byte | Result |
+| --- | --- | --- |
+| (48, 2), index 0 | Zero with no mark | Failed load |
+| (48, 2), index 0 | Initialized zero | Address 48 and value 0 |
+| (48, 2), index 1 | 99 with no mark | Failed load |
+| (48, 2), index 1 | Initialized 99 | Address 49 and value 99 |
+| (48, 2), index 2 or (0, 0), index 0 | No byte selected | No address and value 99 |
+
+[`HolderReader.missing`](../../scaffolding/tests/proof_lean_reader_call.tower)
+proves that even after copying a valid descriptor through scratch
+and the reader's view, a missing mark below the frame prevents the
+hit. The mark check lives in the proof model. The compiled program
+uses the existing bounds test. The [Foundation test](../../scaffolding/tests/execution_meaning.tower)
+compares the outcomes of the checked memory operations separately.
+
+The guard alone cannot justify a fabricated pointer or wrapping
+address addition. For the measured requests, `GuardByte.Access`
+and `Safe` relate target-word addition to mathematical addresses
+and the machine limit. The theorem still assumes a live owner,
+faithful extraction and absence of interfering omitted writes.
+The [initialization results](../journal/2027-01-02.md#stronghold--require-initialized-bytes-on-borrowed-reads)
+stop at the final read within each call.
+
+### Returning from a borrowed read
+
+Consider the [window example](../../scaffolding/examples/stronghold_window.tower).
+After the first call to `read`, the second call may reuse its
+stack addresses. The first call's scratch pointer and length can
+still have valid marks in memory. The returned frame is outside
+the live stack. Entering it again preserves its bits and clears
+its marks, including the padding.
+
+[The model](../../scaffolding/tests/proof_lean_reader_activation.tower)
+starts after argument evaluation. It distinguishes three outcomes.
+
+| Outcome | Memory | Caller state |
+| --- | --- | --- |
+| No room for the frame | No change | No entry or peak change |
+| Read fails after entry | Earlier stores remain, including a first word whose length could not be read | Restore the caller and retain the peak |
+| Return | Keep reader writes and the observed address and byte | Restore the caller and retain the peak |
+
+Only the byte is the return value. The address distinguishes
+a miss from a hit returning 99. The [copy proof](../../scaffolding/tests/proof_lean_reader_transfer.tower)
+recovers the previous reader's result when failure memory is
+discarded. All three outcomes preserve the caller's bytes and
+initialization bits below the old top.
+
+To leave, restore the saved pointer count and caller frame,
+use the callee frame as the new stack top and decrement depth.
+A pointer store can replace an existing identity in place.
+[Restoring the count](../../scaffolding/tests/proof_lean_reader_identity.tower)
+therefore requires separation. Every saved slot starts below the
+old top, and every completed update starts at or above it. The
+proof restores the entire list, even after repeated updates of
+one local. Cells from the four measured layouts also bound
+whole words. The pointer parameter starts exactly at the old top
+in both reloaded layouts.
+
+[`HolderBridge.returnCalls`](../../scaffolding/tests/proof_lean_reader_activation_walk.tower)
+relates the three calls to the recovered caller operations.
+Each return supplies its restored state to the rest of the walk.
+The final peak is the greater of the supplied peak and the old
+top plus one rounded reader frame, 160 bytes at width four or
+304 at width eight. This assumes an active caller, a peak between
+the old top and the ceiling, and the earlier layout and loan
+conditions. The four slice helpers are still single operations
+in this projection. Their own stack reservations remain open.
+
+The [range proof](../../scaffolding/tests/proof_lean_reader_retired.tower)
+requires backed stack memory and separate live heap and literal
+regions at or above the ceiling. It excludes positive spans crossing
+the restored top below that ceiling. [Re-entry](../../scaffolding/tests/proof_lean_reader_exit.tower)
+then requires fresh stores before either descriptor word can
+supply a value. This argument assumes valid caller addresses and
+nonwrapping target arithmetic for the measured reads.
+
+The [executable tests](../../scaffolding/tests/execution_suite.tower)
+exercise the actual deferred cleanup on a separate nested reader
+over a heap allocation. Checked heap mode does not support taking
+the address of a local descriptor in the window example. The
+theorem takes completed pointer updates as input. Deriving those
+updates and all corresponding byte stores from typed operations,
+covering every accepted program and proving concurrent safety
+remain open. See the [replay and test results](../journal/2027-01-02.md#stronghold--restore-the-caller-after-borrowed-reads).
 
 ## Acceptance order
 

@@ -19,6 +19,12 @@ import proof_lean_reader_call;
 import proof_lean_reader_reentry;
 import proof_lean_reader_reentry_controls;
 import proof_lean_reader_agreement;
+import proof_lean_reader_identity;
+import proof_lean_reader_retired;
+import proof_lean_reader_transfer;
+import proof_lean_reader_activation;
+import proof_lean_reader_exit;
+import proof_lean_reader_activation_walk;
 import proof_lean_holder_order;
 import proof_lean_holder_arguments;
 import proof_lean_holder_words;
@@ -27,6 +33,8 @@ import proof_lean_holder_bytes;
 import proof_lean_holder_sites;
 import proof_lean_holder_cuts;
 import proof_lean_holder_state;
+import proof_lean_holder_initial;
+import proof_lean_holder_checked;
 import proof_lean_holder_body;
 import proof_lean_holder_steps;
 import proof_lean_holder_walk;
@@ -353,6 +361,8 @@ fn packet_helper_samples(data: PacketMeasurements*): bool {
     lean_holder_sites();
     lean_holder_cuts();
     lean_holder_state();
+    lean_holder_initial_marks();
+    lean_holder_hit_marks();
     lean_holder_body();
     lean_holder_steps();
     lean_holder_walk();
@@ -380,6 +390,16 @@ fn packet_helper_samples(data: PacketMeasurements*): bool {
     lean_holder_agree_put();
     lean_holder_agree_walk();
     lean_holder_agree_calls();
+    lean_holder_identity();
+    lean_holder_identity_cells();
+    lean_holder_retired();
+    lean_holder_transfer();
+    lean_holder_activation();
+    lean_holder_activation_local();
+    lean_holder_retired_call();
+    lean_holder_activation_controls();
+    lean_holder_activation_walk();
+    lean_holder_return_calls();
     return fflush(null) == 0;
 }
 

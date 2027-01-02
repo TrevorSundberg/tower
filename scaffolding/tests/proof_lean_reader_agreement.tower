@@ -96,15 +96,11 @@ fn lean_holder_agree_walk(): void {
     puts("      | some last =>");
     puts("        rw [again] at ok");
     puts("        dsimp only [Option.bind,Bind.bind] at ok");
-    puts("        cases ready : load l.1 last (top+view l) with");
-    puts("        | none => rw [ready] at ok; cases ok");
-    puts("        | some pair =>");
-    puts("          rw [ready] at ok");
-    puts("          have endAt : last = next := congrArg Prod.snd (Option.some.inj ok)");
-    puts("          rw [← endAt]");
-    puts("          exact HolderPrefix.trans (HolderPrefix.trans (HolderReuse.reentered layout begun).2.1");
-    puts("            (HolderPrefix.copied (Nat.le_add_right _ _) write))");
-    puts("            (HolderPrefix.copied (Nat.le_add_right _ _) again)");
+    puts("        have endAt : last = next := directSame ok");
+    puts("        rw [← endAt]");
+    puts("        exact HolderPrefix.trans (HolderPrefix.trans (HolderReuse.reentered layout begun).2.1");
+    puts("          (HolderPrefix.copied (Nat.le_add_right _ _) write))");
+    puts("          (HolderPrefix.copied (Nat.le_add_right _ _) again)");
     puts("end HolderReader");
     puts("#print axioms HolderReader.unchanged");
     puts("");
@@ -113,15 +109,6 @@ fn lean_holder_agree_walk(): void {
     puts("set_option backward.match.sparseCases false");
     puts("set_option maxRecDepth 16384");
     puts("set_option maxHeartbeats 8000000");
-    puts("");
-    puts("theorem directSame {w src i : Nat} {s next : State} {value : Output}");
-    puts("    (ok : direct w s src i = some (value,next)) : s = next := by");
-    puts("  unfold direct at ok");
-    puts("  cases read : load w s src with");
-    puts("  | none => rw [read] at ok; cases ok");
-    puts("  | some pair =>");
-    puts("    rw [read] at ok");
-    puts("    exact congrArg Prod.snd (Option.some.inj ok)");
     puts("");
     puts("-- Compare only the still-live prefix. Scratch words above the old");
     puts("-- top may differ, even if no future observation distinguishes them.");
@@ -166,7 +153,6 @@ fn lean_holder_agree_walk(): void {
     puts("      exact ih tail (HolderPrefix.trans h (HolderReader.unchanged layout step))");
     puts("        (fun o mem => inside o (.tail _ mem))");
     puts("end HolderWalk");
-    puts("#print axioms HolderWalk.directSame");
     puts("#print axioms HolderWalk.Walk.prefix");
 }
 

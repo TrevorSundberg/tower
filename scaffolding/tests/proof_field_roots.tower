@@ -1,6 +1,7 @@
 import tower;
 import proof_lean_nat;
 import .library.byte_span;
+import .library.text_map;
 import .library.bytes_types;
 import .library.bytes_interface;
 
@@ -25,7 +26,29 @@ fn field_difference(text: ByteSpan, names: u8**, count: usize, report: bool): us
     return span_ends_with(text, "\n") ? 0 : count;
 }
 
+fn field_unique(names: u8**, count: usize): bool {
+    var seen: TextMap = default;
+    defer seen.dispose();
+    for (var i: usize = 0; i < count; ++i) {
+        var key = names[i];
+        if key == null || key[0] == 0 { return false; }
+        var length = text_length(key);
+        if length > maxof(u32) { return false; }
+        // Updating an existing key succeeds without increasing the count.
+        if !seen.put(key, length, 1) || seen.count != i + 1 { return false; }
+    }
+    return count != 0;
+}
+
+fn field_unique_controls(): bool {
+    // Spell the repeated name in separate storage to test byte equality.
+    var again: u8[6] = {b'A', b'.', b'o', b'n', b'e', 0};
+    var names: u8*[4] = {"A.one", "A.oneMore", "A.One", &again[0]};
+    return field_unique(&names[0], 3) && !field_unique(&names[0], countof(names));
+}
+
 fn field_report_controls(): bool {
+    if !field_unique_controls() { return false; }
     var names: u8*[2] = {"A.one", "A.two"};
     var source = "namespace A\r\n#print axioms A.one\r\nend A\r\n#print axioms A.two\r\n";
     var report = "'A.one' does not depend on any axioms\n'A.two' does not depend on any axioms\n";
@@ -60,7 +83,7 @@ fn field_report_controls(): bool {
 // export must fail even if the two kernels accept everything left in it.
 // With no source, print the expected names for leanexport and check-lean.
 fn field_names(source: ByteSpan*, report: ByteSpan*): bool {
-    var names: u8*[431] = {
+    var names: u8*[485] = {
         "FieldJoin.expired", "FieldJoin.continued", "FieldJoin.absent", "FieldJoin.backEdge",
         "FieldJoin.exactJoin", "FieldJoin.readable", "FieldJoin.captured", "FieldJoin.shiftSafe",
         "FieldJoin.relaySafe", "FieldJoin.shifted", "FieldJoin.byteCoverage", "FieldJoin.byteSafety",
@@ -150,9 +173,14 @@ fn field_names(source: ByteSpan*, report: ByteSpan*): bool {
         "HolderOrigin.first", "HolderOrigin.agrees", "HolderOrigin.validRoot", "HolderOrigin.encoded",
         "HolderCut.lastStep", "HolderCut.result", "HolderCut.step", "HolderCut.empty", "HolderInv.empty",
         "HolderInv.extend", "HolderInv.stored", "HolderInv.copied", "HolderInv.payload",
-        "HolderStart.start", "HolderBody.stored", "HolderBody.copied", "HolderBody.appended",
-        "HolderBody.write", "HolderSteps.pair", "HolderSteps.cut", "HolderWalk.directDelivers",
-        "HolderWalk.progress",
+        "HolderStart.start", "HolderInitial.bounds", "HolderInitial.written", "HolderInitial.exactMask",
+        "HolderInitial.inputs", "HolderInitial.outside", "HolderInitial.initial", "HolderInitial.retained",
+        "HolderInitial.stored", "HolderInitial.hit", "HolderInitial.measured", "HolderInitial.complete",
+        "HolderInitial.controls", "HolderChecked.observed", "HolderChecked.agrees",
+        "HolderChecked.missing", "HolderChecked.controls",
+        "HolderBody.stored", "HolderBody.copied", "HolderBody.appended",
+        "HolderBody.write", "HolderSteps.pair", "HolderSteps.cut", "HolderWalk.directResult",
+        "HolderWalk.directSame", "HolderWalk.markedHit", "HolderWalk.directDelivers", "HolderWalk.progress",
         "HolderWalk.initialized", "HolderWalk.controls", "HolderWalk.eventInj",
         "HolderWalk.Walk.deterministic", "HolderWalk.initializedUnique", "HolderWalk.distinguish",
         "HolderWalk.addressControls", "HolderCaller.sameType", "HolderCaller.earlier",
@@ -174,14 +202,31 @@ fn field_names(source: ByteSpan*, report: ByteSpan*): bool {
         "HolderReuse.reset", "HolderReuse.reentered", "HolderReuse.controls", "HolderReservation.sizes",
         "HolderReservation.callerRoom", "HolderReservation.before", "HolderReservation.contained",
         "HolderReservation.apart", "HolderReservation.pair", "HolderReservation.aligned",
-        "HolderReservation.next", "HolderReader.trap", "HolderReader.preserved", "HolderReader.hitBound",
+        "HolderReservation.next", "HolderReader.trap", "HolderReader.prepared", "HolderReader.missing",
+        "HolderReader.preserved", "HolderReader.hitBound",
         "HolderReader.measured", "HolderReader.transport", "HolderReader.delivers",
         "HolderBridge.pairedReaders", "HolderBridge.runWithReader", "HolderReader.Reentry.scenario",
         "HolderReader.Reentry.measured", "HolderReader.Reentry.mapped", "HolderReader.Reentry.controls",
         "HolderPrefix.putByte", "HolderPrefix.putSame", "HolderPrefix.saveSame", "HolderPrefix.copyResult",
-        "HolderPrefix.copySame", "HolderReader.unchanged", "HolderWalk.directSame",
-        "HolderWalk.Walk.prefix", "HolderBridge.agreeCalls"};
+        "HolderPrefix.copySame", "HolderReader.unchanged",
+        "HolderWalk.Walk.prefix", "HolderBridge.agreeCalls",
+        "HolderIdentity.saved", "HolderIdentity.separated", "HolderIdentity.restore",
+        "HolderIdentity.controls", "HolderIdentity.above", "HolderIdentity.within",
+        "HolderIdentity.bounded", "HolderIdentity.parameterCell", "HolderIdentity.parameter",
+        "HolderIdentity.parameterTyped", "HolderIdentity.cellControls", "HolderRetired.outside",
+        "HolderRetired.span", "HolderRetired.descriptor", "HolderRetired.reader",
+        "HolderRetired.controls", "HolderActivation.copied", "HolderActivation.earlier",
+        "HolderActivation.kept", "HolderActivation.reading", "HolderActivation.restored",
+        "HolderActivation.stopped", "HolderActivation.lift", "HolderActivation.failed",
+        "HolderActivation.live", "HolderActivation.localReturn", "HolderActivation.retired",
+        "HolderActivation.missing", "HolderActivation.controls", "HolderActivation.steady",
+        "HolderActivation.liftWalk", "HolderActivation.Trace.finalCoords",
+        "HolderActivation.liftThree", "HolderBridge.returnCalls"};
     if !field_report_controls() { puts("Field report controls failed"); return false; }
+    if !field_unique(&names[0], countof(names)) {
+        puts("Cannot verify the list of distinct field proof names");
+        return false;
+    }
     if source == null {
         foreach (var name in &names) { if puts(name) < 0 { return false; } }
         return fflush(null) == 0;

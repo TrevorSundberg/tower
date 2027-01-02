@@ -8,9 +8,11 @@ import .compiler.foundation_types;
 import .compiler.foundation_tags;
 import .compiler.foundation_meaning;
 import .compiler.foundation_memory;
+import .library.vector;
 import .library.bytes_types;
 import .library.bytes_interface;
 
+extern fn sem_get(node: void*): FoundationNode*;
 extern fn strlen(value: u8*): usize;
 extern fn memcmp(a: u8*, b: u8*, count: usize): i32;
 extern fn puts(message: u8*): i32;
@@ -241,6 +243,32 @@ fn meaning_unwritten_word(m: Meaning*, at: u64): void {
         && probe.undefined == "Uninitialized read", "old reader word survived entry");
 }
 
+// Compare HolderChecked.controls with the Foundation loads. Zero denotes
+// no payload address. A read of the sentinel still has an address.
+fn meaning_reader_byte(m: Meaning*, slot: u64, index: u64, address: u64, value: u64, missing: bool): void {
+    var probe = *m;
+    var pointer = meaning_read(&probe, slot, m.width, 61);
+    var length = meaning_read(&probe, slot + convert(u64, m.width), m.width, 62);
+    meaning_check(probe.outcome == MeaningOutcome.Running, "reader needs both descriptor words");
+    var at: u64 = 0;
+    var byte: u64 = 99;
+    if index < length {
+        at = pointer + index;
+        byte = meaning_read(&probe, at, 1, 63);
+    }
+    meaning_check(at == address, "reader chose the wrong payload address");
+    if missing {
+        var offset = convert(usize, address);
+        meaning_check(m.initialized.data[offset] == 0 && convert(u64, m.memory.data[offset]) == value,
+            "stale payload must already contain the expected byte");
+        meaning_check(probe.outcome == MeaningOutcome.Undefined && probe.site == 63
+            && probe.undefined == "Uninitialized read", "payload read needs its own mark");
+    } else {
+        meaning_check(probe.outcome == MeaningOutcome.Running && probe.undefined == null
+            && byte == value, "reader returned the wrong byte or miss");
+    }
+}
+
 // Match HolderEntry and HolderReuse on the final legal stack reservation.
 // Even padding must be fresh. The caller and literal area are adjacent.
 fn meaning_reader_entry(width: usize): void {
@@ -284,14 +312,28 @@ fn meaning_reader_entry(width: usize): void {
     meaning_write(&m, a, width, 0, 55);
     meaning_unwritten_word(&m, b);
     meaning_write(&m, b, width, 0, 56);
+    m.memory.data[49] = 99;
     meaning_check(meaning_read(&m, a, width, 58) == 0 && meaning_read(&m, b, width, 59) == 0
         && m.outcome == MeaningOutcome.Running, "fresh zero descriptor should be readable");
+    meaning_reader_byte(&m, a, 0, 0, 99, false);
     m.depth--;
     m.frame = MeaningBase;
     m.stack = top;
     meaning_enter(&m, size, 0);
     meaning_write(&m, b, width, 0, 60);
     meaning_unwritten_word(&m, a);
+
+    // Both payload bytes already have the expected bits. Neither belongs
+    // to the reader frame, and neither has been initialized by a store.
+    meaning_write(&m, a, width, 48, 64);
+    meaning_write(&m, b, width, 2, 65);
+    meaning_reader_byte(&m, a, 0, 48, 0, true);
+    meaning_write(&m, 48, 1, 0, 66);
+    meaning_reader_byte(&m, a, 0, 48, 0, false);
+    meaning_reader_byte(&m, a, 1, 49, 99, true);
+    meaning_write(&m, 49, 1, 99, 67);
+    meaning_reader_byte(&m, a, 1, 49, 99, false);
+    meaning_reader_byte(&m, a, 2, 0, 99, false);
 }
 
 export fn meaning_lifetimes(width: usize): void {
@@ -431,6 +473,149 @@ export fn meaning_lifetimes(width: usize): void {
     var exhausted = meaning_resize_pointer(&m, moved, 16, 13);
     meaning_check(exhausted.identity == 0 && m.outcome == MeaningOutcome.Resource
         && m.blocks.data[meaning_find(&m, moved.address)].identity == moved.identity, "identity cannot wrap");
+}
+
+// The two calls and the leaf read each prepare a byte before evaluating
+// its initializer. Pointer slots grow by a suffix on each entry, so keep
+// a single copy of the longest prefix and the live count at each point.
+struct ReaderPoint {
+    node: void*;
+    frame: usize;
+    top: usize;
+    argument: u64;
+    result: usize;
+    slots: usize;
+}
+struct ReaderAudit {
+    points: ReaderPoint[3];
+    saved: vector(MeaningSlot);
+    prepared: usize;
+    written: usize;
+    want: u64;
+}
+
+fn reader_same_slots(m: Meaning*, audit: ReaderAudit*, count: usize): bool {
+    if m.slots.length < count || audit.saved.length < count { return false; }
+    for (var i = 0 .. count) {
+        var old = &audit.saved.data[i];
+        var now = &m.slots.data[i];
+        if old.address != now.address || old.pointer.identity != now.pointer.identity
+            || old.pointer.address != now.pointer.address { return false; }
+    }
+    return true;
+}
+
+fn reader_prepare(m: Meaning*, node: void*, address: u64, size: usize): void {
+    var audit = bits(ReaderAudit*, m.context);
+    var decl = sem_get(node);
+    if decl.value == null || decl.type.pointers != 0 { return; }
+    var expression = sem_get(decl.value);
+    if expression.kind != KCall && expression.kind != KIndex { return; }
+    var i = audit.prepared;
+    meaning_check(i < countof(audit.points) && m.depth == i + 1 && size == 1 && decl.type.scalar == SU8
+        && address == convert(u64, m.frame + decl.byte_offset)
+        && address < convert(u64, m.stack) && m.initialized.data[convert(usize, address)] == 0,
+        "Expected an unwritten byte result in this activation");
+    var point = &audit.points[i];
+    meaning_check(m.frame == point.frame && m.stack == point.top && m.deepest == point.top,
+        "Reader entered the wrong stack interval");
+    point.node = node;
+    point.result = convert(usize, address);
+    point.slots = m.slots.length;
+    meaning_check(m.events.length == 1 && m.events.data[0].kind == MeaningHeapEventKind.Allocate
+        && reader_same_slots(m, audit, audit.saved.length), "Reader lost a caller pointer slot");
+    var found = false;
+    for (var j = audit.saved.length; j < point.slots; j++) {
+        var slot = &m.slots.data[j];
+        meaning_check(slot.address >= convert(u64, point.frame) && slot.address < convert(u64, point.top)
+            && convert(u64, m.width) <= convert(u64, point.top) - slot.address,
+            "Pointer slot is outside the active frame");
+        meaning_check(audit.saved.push(*slot), "Cannot record pointer slots");
+        if i != 0 && slot.address == point.argument {
+            meaning_check(!found && slot.pointer.identity != 0 && slot.pointer.identity == m.events.data[0].identity
+                && slot.pointer.address == m.events.data[0].address, "Wrong argument location or allocation");
+            found = true;
+        }
+    }
+    meaning_check(i == 0 || found, "Wrong argument location or allocation");
+    if i + 1 < countof(audit.points) {
+        meaning_check(expression.kind == KCall && expression.value == null && expression.binding != null,
+            "Expected a direct call");
+        var target = sem_get(expression.binding);
+        meaning_check(!target.external && target.parameters.length == 1 && target.frame_size > 0,
+            "Expected a single argument and a real frame");
+        var next = &audit.points[i + 1];
+        next.frame = point.top;
+        next.top = point.top + meaning_align(target.frame_size);
+        next.argument = convert(u64, next.frame + sem_get(target.parameters.data[0]).byte_offset);
+    } else {
+        meaning_check(expression.kind == KIndex && expression.indirect, "Expected the nested byte read");
+    }
+    audit.prepared++;
+}
+
+fn reader_written(m: Meaning*, node: void*, address: u64, size: usize, value: u64): void {
+    var audit = bits(ReaderAudit*, m.context);
+    if audit.prepared != countof(audit.points) || audit.written == audit.prepared { return; }
+    var i = audit.prepared - 1 - audit.written;
+    var point = &audit.points[i];
+    if node != point.node { return; }
+    meaning_check(m.depth == i + 1 && m.stack == point.top && m.frame == point.frame
+        && m.slots.length == point.slots && reader_same_slots(m, audit, point.slots)
+        && address == convert(u64, point.result) && size == 1 && value == audit.want
+        && m.initialized.data[point.result] == 1, "Reader result did not resume the right caller");
+    audit.written++;
+}
+
+export fn check_nested_reader(root: void*, width: usize, want: u64, gap: bool, neighbor: bool): void {
+    var audit: ReaderAudit = {want: want, ..default};
+    defer audit.saved.dispose();
+    var first = &audit.points[0];
+    var leaf = &audit.points[countof(audit.points) - 1];
+    first.frame = MeaningBase;
+    first.top = MeaningBase + meaning_align(sem_get(root).frame_size);
+    var m: Meaning = {checked_heap: true, context: bits(void*, &audit), after_prepare: reader_prepare,
+        after_scalar_write: reader_written, ..default};
+    defer meaning_close(&m);
+    // One two-byte allocation follows the stack. Reserve space without
+    // changing the lengths or marking any of the bytes as written.
+    var capacity = MeaningStack + meaning_align(2);
+    meaning_check(m.memory.reserve(capacity) && m.initialized.reserve(capacity), "Reader memory");
+    foundation_meaning(&m, root, width, 12000);
+    meaning_check(audit.prepared == countof(audit.points) && m.depth == 1 && m.frame == MeaningBase
+        && m.stack == first.top && m.deepest == leaf.top && reader_same_slots(&m, &audit, first.slots)
+        && m.fuel > 0 && meaning_heap_replay(&m), "Nested call did not unwind cleanly");
+    foreach (var &slot in &m.slots) {
+        meaning_check(slot.address + convert(u64, width) <= convert(u64, m.stack), "Leaked a callee slot");
+    }
+    meaning_check(m.events.length > 0 && m.heap_scalars.length >= 2, "Expected two packet stores");
+    var left = &m.heap_scalars.data[0];
+    var right = &m.heap_scalars.data[1];
+    meaning_check(left.kind == 1 && left.address == m.events.data[0].address && left.value == 42
+        && right.kind == 1 && right.address == (gap ? left.address : left.address + 1)
+        && right.value == want, "Expected two packet stores");
+    if gap {
+        meaning_check(m.outcome == MeaningOutcome.Undefined && m.undefined == "Uninitialized read"
+            && m.site == sem_get(leaf.node).start && m.site == m.offset && m.output.length == 0
+            && audit.written == 0 && m.slots.length == first.slots
+            && m.events.length == 1 && m.heap_scalars.length == 2, "Failed read published a result or lost its site");
+        foreach (var &point in &audit.points) {
+            meaning_check(m.initialized.data[point.result] == 0, "Failed result has an initialization mark");
+        }
+        return;
+    }
+    meaning_check(m.outcome == MeaningOutcome.Returned && m.undefined == null && audit.written == audit.prepared
+        && m.events.length == 2 && m.events.data[1].kind == MeaningHeapEventKind.Release
+        && m.heap_scalars.length == 3 && m.heap_scalars.data[2].kind == 0 && m.heap_scalars.data[2].value == want,
+        "Expected a completed nested byte read");
+    var read = &m.heap_scalars.data[2];
+    var second = read.address == right.address;
+    if neighbor {
+        meaning_check(!second && read.address == left.address && left.value == right.value,
+            "The same value at another address must not count as a read of packet byte 1");
+    } else { meaning_check(second, "Expected a completed read of packet byte 1"); }
+    var output = want == 0 ? "0\n" : "42\n";
+    meaning_check(meaning_equal(m.output.data, m.output.length, output, strlen(output)), "Unexpected nested result");
 }
 
 export fn check_heap_program(root: void*, width: usize, reason: u8*, transcript: ExecutionTranscript*): void {

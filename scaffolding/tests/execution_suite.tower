@@ -6,6 +6,10 @@ import execution_packages;
 import execution_core;
 import execution_semantics;
 import .compiler.execution_session;
+import .compiler.execution_package;
+import .compiler.format_types;
+import .library.bytes_types;
+import .library.bytes_interface;
 import .compiler.interpreter_types;
 import .compiler.foundation_tags;
 import .compiler.foundation_types;
@@ -21,6 +25,7 @@ extern fn sem_attach(node: void*, kind: u32): FoundationNode*;
 extern fn compiler_buffer_allocation_size(bytes: usize): usize;
 extern fn check_meaning_controls(root: void*, width: usize, graph: ExecutionTranscript*, uninitialized: bool): void;
 extern fn check_heap_program(root: void*, width: usize, reason: u8*, transcript: ExecutionTranscript*): void;
+extern fn check_nested_reader(root: void*, width: usize, want: u64, gap: bool, neighbor: bool): void;
 extern fn meaning_lifetimes(width: usize): void;
 
 fn execution_heap_case(modules: void*, width: u32, source: u8*, reason: u8*): void {
@@ -36,10 +41,46 @@ fn execution_heap_case(modules: void*, width: u32, source: u8*, reason: u8*): vo
     check_heap_program(session.program.root, convert(usize, width), reason, &transcript);
 }
 
+enum ReaderTrial: u8 { Equal, Zero, Missing, Neighbor }
+
+fn execution_nested_reader(modules: void*, width: u32, trial: ReaderTrial): void {
+    var gap = trial == ReaderTrial.Missing;
+    var neighbor = trial == ReaderTrial.Neighbor;
+    var want: u64 = trial == ReaderTrial.Zero ? 0 : 42;
+    var source: ByteBuffer = default;
+    defer bytes_dispose(&source);
+    execution_check(execution_append_text(&source, "import tower; fn leaf(bytes:u8*):u8 {var value=bytes[")
+        && execution_append_text(&source, neighbor ? "0" : "1")
+        && execution_append_text(&source, "]; return value;} fn pass(bytes:u8*):u8 {var value=leaf(bytes); return value;}")
+        && execution_append_text(&source, "var packet=alloc(u8,2); packet[0]=42;")
+        && execution_append_text(&source, gap ? "packet[0]=42;" : (want == 0 ? "packet[1]=0;" : "packet[1]=42;"))
+        && execution_append_text(&source, "var result=pass(packet); print(result); free(packet);")
+        && host_text_terminate(&source), "nested reader source");
+
+    // Only the checked meaning runs these programs. The missing byte must
+    // stop the inner read before any of the three results is written.
+    var original: ExecutionSession = default;
+    execution_check(execution_session_compile(&original, source.data, source.length, width, modules), "fixture compiles");
+    defer execution_close_checked(&original);
+    check_nested_reader(original.program.root, convert(usize, width), want, gap, neighbor);
+    var text: FormatResult = default;
+    defer format_dispose(&text);
+    format_entity(&text, original.program.root, null, null, null);
+    execution_check(!text.failed && text.text.length != 0, "Foundation formats");
+    var round: ExecutionSession = default;
+    execution_check(execution_session_compile(&round, text.text.data, text.text.length, width, modules), "Foundation recompiles");
+    defer execution_close_checked(&round);
+    check_nested_reader(round.program.root, convert(usize, width), want, gap, neighbor);
+}
+
 fn execution_heap_lifetimes(modules: void*): void {
     for (var width: u32 = 4; width <= 8; width += 4) {
         if !execution_covers(width) { continue; }
         meaning_lifetimes(convert(usize, width));
+        execution_nested_reader(modules, width, ReaderTrial.Equal);
+        execution_nested_reader(modules, width, ReaderTrial.Zero);
+        execution_nested_reader(modules, width, ReaderTrial.Missing);
+        execution_nested_reader(modules, width, ReaderTrial.Neighbor);
         var stale = "Expired or missing allocation identity";
         execution_heap_case(modules, width, "import tower; fn retire(p:i32*):i32 {free(p); return 1;} var p=alloc(i32,1); p[0]=retire(p); print(42);", stale);
         execution_heap_case(modules, width, "import tower; var p=alloc(i32,1); p[0]=42; var q=realloc(i32,p,16); print(q[0]); free(q);", null);

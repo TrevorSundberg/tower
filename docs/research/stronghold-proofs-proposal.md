@@ -51,6 +51,18 @@ initialization marks below the caller's stack top. The
 [journal](../journal/2027-01-02.md#stronghold--carry-initialized-memory-through-three-borrowed-reads)
 records the scope and the editable program used to generate the proof.
 
+The [payload proof](stronghold-safety-goal.md#checking-the-initialization-mark-on-every-payload-hit)
+connects a loan's recorded stores to the initialization bit at each
+address read by the two modeled readers. The
+[journal](../journal/2027-01-02.md#stronghold--require-initialized-bytes-on-borrowed-reads)
+records the replay checks, assumptions and Foundation tests.
+
+The [return proof](stronghold-safety-goal.md#returning-from-a-borrowed-read)
+connects each of the three projected reader calls to caller stack
+restoration and retirement of the reader's storage. The
+[journal](../journal/2027-01-02.md#stronghold--restore-the-caller-after-borrowed-reads)
+separates the proved claims from the nested heap-reader tests.
+
 ## Short answer
 
 Yes. Tower is already a language written as a library:
