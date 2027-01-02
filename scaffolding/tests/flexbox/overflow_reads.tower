@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: MIT
+// B's measure callback reads the row, panel A and A's optional inner box.
+// The tile changes size, stays unchanged for a cache hit, then returns to
+// its original size. A and B have point bases, in either sibling order.
+// Run overflow_reads [KEY | --all | --wrong] with FLEXBOX_FUSED_SIZES=0 or 1.
+import tower;
+import oracle;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+
+enum PanelShape: u8 { Row, Column, ColumnInRow, RowInColumn }
+enum LineFit: u8 { NoWrap, Fits, Breaks, Reverse }
+enum Edit: u8 { Cold, Resize, Repeat, Restore }
+
+// Preserve the original zero-based keys. The low bits select the two
+// axes, sibling order, layout direction and cross-axis alignment.
+var ReverseRoot: usize = 1;
+var ReversePanel: usize = ReverseRoot * 2;
+var PeerFirst: usize = ReversePanel * 2;
+var RightToLeft: usize = PeerFirst * 2;
+var StretchPanel: usize = RightToLeft * 2;
+var ShapeStride: usize = StretchPanel * 2;
+var ShapeCount: usize = convert(usize, PanelShape.RowInColumn) + 1;
+var LineStride: usize = ShapeStride * ShapeCount;
+var LineCount: usize = convert(usize, LineFit.Reverse) + 1;
+var LargeFirst: usize = LineStride * LineCount;
+var Histories: usize = LargeFirst * 2;
+
+var RootOverflow: u32 = 1;
+var PanelOverflow: u32 = 2;
+var InnerOverflow: u32 = 4;
+var ReadCapacity: usize = 16;
+var NodeCapacity: usize = 5;
+
+struct Read { x: FlexConstraint; y: FlexConstraint; mask: u32; }
+struct Sample {
+    tree: FlexTree*; refs: ReferenceNode**;
+    root: usize; panel: usize; inner: usize;
+    reads: Read[ReadCapacity]; count: usize;
+}
+struct Totals {
+    layouts: usize; nodes: usize; calls: usize;
+    bad_calls: usize; bad_reads: usize; bad_final: usize; bad: usize;
+}
+
+extern fn YGNodeSetContext(node: ReferenceNode*, context: Sample*): void;
+extern fn YGNodeGetContext(node: ReferenceNode*): Sample*;
+extern fn YGNodeSetMeasureFunc(node: ReferenceNode*, callback: function(f64, ReferenceNode*, f32, u32, f32, u32)): void;
+extern fn YGNodeMarkDirty(node: ReferenceNode*): void;
+
+fn flags(s: Sample*): u32 {
+    var result: u32 = 0;
+    if s.tree != null {
+        if flex_node(s.tree, s.root).layout.overflow { result |= RootOverflow; }
+        if flex_node(s.tree, s.panel).layout.overflow { result |= PanelOverflow; }
+        if s.inner != 0 && flex_node(s.tree, s.inner).layout.overflow { result |= InnerOverflow; }
+    } else {
+        if YGNodeLayoutGetHadOverflow(s.refs[s.root]) { result |= RootOverflow; }
+        if YGNodeLayoutGetHadOverflow(s.refs[s.panel]) { result |= PanelOverflow; }
+        if s.inner != 0 && YGNodeLayoutGetHadOverflow(s.refs[s.inner]) { result |= InnerOverflow; }
+    }
+    return result;
+}
+
+fn observe(s: Sample*, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    if s.count >= countof(s.reads) { trap("Too many measure calls", 0); }
+    s.reads[s.count] = { x: x, y: y, mask: flags(s) };
+    s.count++;
+    return { width: 7, height: 5 };
+}
+
+fn peer(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    return observe(bits(Sample*, context), x, y);
+}
+
+// The SysV x64 ABI returns the two floats together in XMM0.
+fn native_peer(node: ReferenceNode*, w: f32, wm: u32, h: f32, hm: u32): f64 {
+    var size = observe(YGNodeGetContext(node),
+        { value: w, mode: convert(FlexMode, wm) }, { value: h, mode: convert(FlexMode, hm) });
+    return bits(f64, convert(u64, bits(u32, size.width)) | (convert(u64, bits(u32, size.height)) << 32));
+}
+
+fn axis(row: bool, reverse: bool): FlexAxis {
+    if row { return reverse ? FlexAxis.RowReverse : FlexAxis.Row; }
+    return reverse ? FlexAxis.ColumnReverse : FlexAxis.Column;
+}
+
+fn check_step(local: Sample*, yoga: Sample*, c: Comparison*, totals: Totals*, detail: bool): void {
+    compare_number(c, "count", convert(f32, local.count), convert(f32, yoga.count));
+    var reads: usize = 0;
+    for (var i: usize = 0; i < local.count && i < yoga.count; i++) {
+        var got = local.reads[i];
+        var ref = yoga.reads[i];
+        compare_number(c, "width", got.x.value, ref.x.value);
+        compare_number(c, "height", got.y.value, ref.y.value);
+        compare_flag(c, "width-mode", got.x.mode == ref.x.mode);
+        compare_flag(c, "height-mode", got.y.mode == ref.y.mode);
+        if got.mask != ref.mask { reads++; }
+    }
+    var calls = c.errors;
+    var step = c.pass;
+    compare_nodes(local.tree, yoga.refs, c, true);
+    if c.visits != local.tree.count { trap("Missing node", 0); }
+    var state = c.errors - calls;
+    var failed = c.errors != 0 || reads != 0;
+    if detail || failed {
+        for (var i: usize = 0; i < local.count && i < yoga.count; i++) {
+            var got = local.reads[i];
+            var ref = yoga.reads[i];
+            printf("READ %s %zu %zu %zu %s %u %u\n", c.name, c.seed, step, i, "flags", got.mask, ref.mask);
+            printf("OFFER %s %zu %zu %zu %s %08x %08x\n", c.name, c.seed, step, i,
+                "tower", bits(u32, got.x.value), bits(u32, got.y.value));
+            printf("OFFER %s %zu %zu %zu %s %08x %08x\n", c.name, c.seed, step, i,
+                "yoga", bits(u32, ref.x.value), bits(u32, ref.y.value));
+        }
+        printf("END %s %zu %zu %zu %s %u %u\n", c.name, c.seed, step, yoga.count, "flags", flags(local), flags(yoga));
+        printf("PAIR %s %zu %zu %zu %s %u %u\n", c.name, c.seed, step, reads,
+            "errors", convert(u32, calls), convert(u32, state));
+    }
+    totals.layouts++;
+    totals.nodes += c.visits;
+    totals.calls += yoga.count;
+    if calls != 0 { totals.bad_calls++; }
+    if reads != 0 { totals.bad_reads++; }
+    if state != 0 { totals.bad_final++; }
+    if failed { totals.bad++; }
+}
+
+fn scene(key: usize, totals: Totals*, detail: bool, wrong: bool): void {
+    var panel_reverse = (key & ReversePanel) != 0;
+    var peer_first = (key & PeerFirst) != 0;
+    var dir = (key & RightToLeft) == 0 ? FlexDirection.Ltr : FlexDirection.Rtl;
+    var shape = convert(PanelShape, key / ShapeStride % ShapeCount);
+    var row = shape == PanelShape.Row || shape == PanelShape.ColumnInRow;
+    var horizontal = shape == PanelShape.Row || shape == PanelShape.RowInColumn;
+    var line = convert(LineFit, key / LineStride % LineCount);
+    var large = (key & LargeFirst) != 0;
+    var nodes: FlexNode[NodeCapacity];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    tree.scale = 0;
+    tree.web_basis = true;
+    var owner = flex_add(&tree, 0);
+    var root = flex_edit(&tree, owner);
+    root.axis = axis(true, (key & ReverseRoot) != 0);
+    root.items = FlexAlign.Start;
+    root.wrap = line == LineFit.NoWrap ? FlexWrap.NoWrap : line == LineFit.Reverse ? FlexWrap.Reverse : FlexWrap.Wrap;
+    // The two bases exactly fill 13 points. At 12 they occupy separate lines.
+    var width: f32 = line == LineFit.NoWrap ? 80 : line == LineFit.Fits ? 13 : 12;
+    var b: usize = 0;
+    if peer_first { b = flex_add(&tree, owner); }
+    var panel = flex_add(&tree, owner);
+    var a = flex_edit(&tree, panel);
+    a.axis = axis(row, panel_reverse);
+    a.basis = flex_points(6);
+    a.max_height = row ? flex_percent(25) : flex_points(6);
+    if (key & StretchPanel) != 0 { a.align = FlexAlign.Stretch; }
+    var inner: usize = 0;
+    if shape == PanelShape.ColumnInRow || shape == PanelShape.RowInColumn {
+        inner = flex_add(&tree, panel);
+        var box = flex_edit(&tree, inner);
+        box.axis = axis(!row, panel_reverse);
+        box.width = flex_points(6);
+        box.height = flex_points(6);
+    }
+    var tile = flex_add(&tree, inner == 0 ? panel : inner);
+    var t = flex_edit(&tree, tile);
+    var initial: f32 = large ? 10 : 6;
+    t.width = flex_points(horizontal ? initial : 6);
+    t.height = flex_points(horizontal ? (shape == PanelShape.Row ? 10 : 6) : initial);
+    if !peer_first { b = flex_add(&tree, owner); }
+    flex_edit(&tree, b).basis = flex_points(7);
+    var refs: ReferenceNode*[countof(nodes) + 1] = default;
+    var config = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(config, &refs[0]);
+    var local: Sample = { tree: &tree, root: owner, panel: panel, inner: inner, ..default };
+    var yoga: Sample = { refs: &refs[0], root: owner, panel: panel, inner: inner, ..default };
+    flex_set_measure(&tree, b, bits(usize, &local), peer);
+    YGNodeSetContext(refs[b], &yoga);
+    YGNodeSetMeasureFunc(refs[b], native_peer);
+    for (var step: usize = 0; step <= convert(usize, Edit.Restore); step++) {
+        var edit = convert(Edit, step);
+        if edit == Edit.Resize || edit == Edit.Restore {
+            var extent: f32 = edit == Edit.Restore ? initial : large ? 6 : 10;
+            flex_set_dimension(&tree, tile, horizontal ? FlexDimension.Width : FlexDimension.Height, flex_points(extent));
+            if horizontal { YGNodeStyleSetWidth(refs[tile], extent); }
+            else { YGNodeStyleSetHeight(refs[tile], extent); }
+            if !flex_mark_dirty(&tree, b) { trap("B is not measured", 0); }
+            YGNodeMarkDirty(refs[b]);
+        }
+        local.count = 0;
+        yoga.count = 0;
+        YGNodeCalculateLayout(refs[owner], width, 64, convert(u32, dir));
+        flex_layout(&tree, owner, width, 64, dir);
+        if edit == Edit.Cold {
+            if yoga.count == 0 { trap("Missing cold callback", 0); }
+            if wrong {
+                if local.count == 0 || local.reads[0].mask != yoga.reads[0].mask {
+                    trap("Expected matching cold reads", 0);
+                }
+                local.reads[0].mask ^= RootOverflow;
+            }
+        }
+        var c: Comparison = { name: "matrix", seed: key, pass: step, node: b, verbose: true, ..default };
+        check_step(&local, &yoga, &c, totals, detail);
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    if argc < 1 || argc > 2 { return 2; }
+    var detail = argc == 2;
+    var wrong = detail && strcmp(argv[1], "--wrong") == 0;
+    var single = detail && strcmp(argv[1], "--all") != 0;
+    var first: usize = 0;
+    if single && !wrong {
+        var digit = argv[1];
+        if *digit == 0 { return 2; }
+        while *digit != 0 {
+            if *digit < 48 || *digit > 57 { return 2; }
+            first = first * 10 + convert(usize, *digit - 48);
+            if first >= Histories { return 2; }
+            digit++;
+        }
+    }
+    var limit = single ? first + 1 : Histories;
+    var counts: Totals = default;
+    for (var key = first; key < limit; key++) { scene(key, &counts, detail, wrong); }
+    printf("TOTAL %s layouts=%zu nodes=%zu calls=%zu %s=%u failures=%u\n", "matrix", counts.layouts,
+        counts.nodes, counts.calls, "fused", convert(u32, oracle_fused_sizes()), convert(u32, counts.bad));
+    printf("BAD %s reads=%zu offers=%zu final=%zu\n", "matrix", counts.bad_reads, counts.bad_calls, counts.bad_final, "", 0, 0);
+    return counts.bad == 0 ? 0 : 1;
+}

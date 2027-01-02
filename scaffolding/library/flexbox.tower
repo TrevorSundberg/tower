@@ -181,7 +181,8 @@ fn flex_plain_height_cap(tree: FlexTree*, child: FlexNode*): bool {
 fn flex_capped_basis_panel(node: FlexNode*): bool {
     var s = &node.style;
     return node.first != 0 && s.basis.unit == FlexUnit.Points &&
-        (s.axis == FlexAxis.Column || ((s.axis == FlexAxis.Row || s.axis == FlexAxis.RowReverse) && s.min_height.unit == FlexUnit.Unset &&
+        (s.axis == FlexAxis.Column || s.axis == FlexAxis.ColumnReverse ||
+        ((s.axis == FlexAxis.Row || s.axis == FlexAxis.RowReverse) && s.min_height.unit == FlexUnit.Unset &&
             !(s.ratio > 0) && !s.display_grid && !s.display_lanes)) &&
         s.width.unit == FlexUnit.Auto && s.height.unit == FlexUnit.Auto &&
         (s.max_height.unit == FlexUnit.Points || s.max_height.unit == FlexUnit.Percent) &&
@@ -200,8 +201,15 @@ fn flex_plain_box(tree: FlexTree*, node: FlexNode*, sharing: bool): bool {
     if node.measure != null && (flex_errata(tree, node) & FlexPreserveRowWidth) == 0 {
         if node.parent == 0 { return false; }
         var line = flex_node(tree, node.parent);
-        if (line.style.axis != FlexAxis.Row && line.style.axis != FlexAxis.RowReverse) || line.parent == 0 ||
-            flex_node(tree, line.parent).style.axis != FlexAxis.Column { return false; }
+        if (line.style.axis != FlexAxis.Row && line.style.axis != FlexAxis.RowReverse) || line.parent == 0 { return false; }
+        var outer = flex_node(tree, line.parent);
+        // A nonwrapping row can take its measured basis before
+        // its siblings are laid out. The final row fit still uses its assigned width.
+        if outer.style.axis != FlexAxis.Column && !(sharing && outer.parent == 0 &&
+            (outer.style.axis == FlexAxis.Row || outer.style.axis == FlexAxis.RowReverse) &&
+            outer.style.width.unit == FlexUnit.Points && line.style.basis.unit == FlexUnit.Auto &&
+            line.style.wrap == FlexWrap.NoWrap && flex_panel_width(line) &&
+            line.style.min_width.unit == FlexUnit.Unset) { return false; }
     }
     if s.basis.unit != FlexUnit.Auto {
         if node.parent == 0 { return false; }
@@ -3525,6 +3533,12 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
             if flow.row { item.cross = h; }
             else { item.main = h; }
         }
+        // A later sibling can read the row before placement. Stretch
+        // can change the panel again, so sample the fit now.
+        if !flow.preview && !flow.refit && flow.row && item.auto_cross && child.layout.overflow &&
+            !(child.style.ratio > 0) && !flex_grid_enabled(tree, child) && flex_capped_basis_panel(child) {
+            parent.layout.overflow = true;
+        }
         // A column whose baseline row depends on the allocated width
         // has to supply its final height even to an auto-height parent.
         var peer = root_peers && item.main == item.hypothetical;
@@ -3611,7 +3625,7 @@ fn flex_fit_line(tree: FlexTree*, parent: FlexNode*, flow: FlexFlow*, line: Flex
             flex_compute_request(tree, id, flow.inner, flex_size(flow.row, main, offer), parent.layout.direction, caps, FlexReason.Flex);
             if flex_invalid_offer(tree) { return; }
             item.cross = flex_along(child.layout.raw, !flow.row);
-            if baseline_peer && child.layout.overflow { parent.layout.overflow = true; }
+            if child.layout.overflow { parent.layout.overflow = true; }
         }
         // The row's cross alignment is still unresolved if an early
         // baseline callback interrupts this line.

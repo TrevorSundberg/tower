@@ -1,0 +1,228 @@
+// SPDX-License-Identifier: MIT
+// Assign a measure callback before layout or to a clean leaf before editing
+// an unrelated branch. Compare dirty state, requests, cached visits and layout.
+// measure_assignment [--peer] [KEY | --wrong] with FLEXBOX_FUSED_SIZES=0 or 1.
+import tower;
+import oracle;
+import measure_trace;
+import visit_trace;
+import ..library.libc;
+import ..library.flexbox;
+import ..library.flexbox.model;
+import ..library.flexbox.pixels;
+import ..library.flexbox.events;
+
+enum Edit: u8 { Cold, Resize, Repeat, Dirty, RepeatDirty, Restore, RepeatRestore }
+enum Single: u8 { Fixed, Stretch, Percent, Shrink, Auto }
+enum Pair: u8 { Wide, Fixed, Auto, Shrink, Percent, ShrinkPanel, CapPanel, Grow }
+
+// Preserve the independent, zero-based keys of the two matrices.
+var SinglePre: usize = 16;
+var GrowLabel: usize = 32;
+var SingleGrow: usize = 64;
+var SingleNoWrap: usize = 128;
+var SingleDefault: usize = 256;
+var SingleStride: usize = SingleDefault * 2;
+var ReversePanel: usize = 1;
+var ReverseRoot: usize = 2;
+var PairPre: usize = 4;
+var PairGrow: usize = 8;
+var PairNoWrap: usize = 16;
+var MeasurePeer: usize = 32;
+var PeerFirst: usize = 64;
+var PairDefault: usize = 128;
+var PairStride: usize = PairDefault * 2;
+var NodeCapacity: usize = 6;
+
+struct Totals {
+    layouts: usize; nodes: usize; visits: usize; calls: usize;
+    bad: usize; state: usize; requests: usize; events: usize;
+}
+
+fn install(tree: FlexTree*, ref: ReferenceNode*, id: usize, local: Trace*, native: Trace*): void {
+    flex_set_measure(tree, id, bits(usize, local), trace_measure);
+    YGNodeSetContext(ref, native);
+    YGNodeSetMeasureFunc(ref, reference_measure);
+}
+
+fn requests(c: Comparison*, id: usize, local: Trace*, native: Trace*, detail: bool): void {
+    c.node = id;
+    var before = c.errors;
+    compare_calls(c, local, native);
+    if !detail && c.errors == before { return; }
+    for (var i: usize = 0; i < native.count; i++) {
+        var call = native.calls[i];
+        printf("OFFER %s seed=%zu pass=%zu node=%zu %s %08x %08x\n", c.name, c.seed, c.pass, id,
+            "width-height", bits(u32, call.width.value), bits(u32, call.height.value));
+        printf("MODES %s seed=%zu pass=%zu node=%zu %s %u %u\n", c.name, c.seed, c.pass, id,
+            "width-height", convert(u32, call.width.mode), convert(u32, call.height.mode));
+    }
+}
+
+fn history(key: usize, pair: bool, detail: bool, wrong: bool, total: Totals*): void {
+    var nodes: FlexNode[NodeCapacity];
+    var tree = flex_tree(&nodes[0], countof(nodes));
+    if (key & (pair ? PairDefault : SingleDefault)) == 0 { tree.errata &= ~FlexPreserveRowWidth; }
+    var assignment = (key & (pair ? PairPre : SinglePre)) != 0 ? Edit.Cold : Edit.Resize;
+    var measured = pair && (key & MeasurePeer) != 0;
+    var first = pair && (key & PeerFirst) != 0;
+    var shape = pair ? convert(Pair, key / PairStride) : Pair.Wide;
+    var narrow = pair && shape != Pair.Wide && shape != Pair.Grow;
+    var owner = flex_add(&tree, 0);
+    var root = flex_edit(&tree, owner);
+    root.width = flex_points(narrow ? 26 : 100);
+    root.height = flex_points(60);
+    root.wrap = (key & (pair ? PairNoWrap : SingleNoWrap)) == 0 ? FlexWrap.Wrap : FlexWrap.NoWrap;
+    root.items = FlexAlign.Start;
+    var panel = flex_add(&tree, owner);
+    var box = flex_edit(&tree, panel);
+    if (key & (pair ? PairGrow : SingleGrow)) != 0 { box.grow = 1; }
+    var peer: usize = 0;
+    if first { peer = flex_add(&tree, panel); }
+    var target = flex_add(&tree, panel);
+    var label = flex_edit(&tree, target);
+    label.align = FlexAlign.Start;
+    if pair {
+        root.axis = (key & ReverseRoot) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+        box.axis = (key & ReversePanel) == 0 ? FlexAxis.Row : FlexAxis.RowReverse;
+        if shape == Pair.ShrinkPanel { box.shrink = 1; }
+        if shape == Pair.CapPanel { box.max_width = flex_points(24); }
+        if shape == Pair.Wide || shape == Pair.Fixed { label.width = flex_points(16); }
+        if shape == Pair.Percent { label.width = flex_percent(40); }
+        if shape == Pair.Shrink { label.shrink = 1; }
+        if shape == Pair.Grow { label.grow = 1; }
+        if !first { peer = flex_add(&tree, panel); }
+        var sibling = flex_edit(&tree, peer);
+        sibling.align = FlexAlign.Start;
+        if !measured {
+            sibling.width = flex_points(15);
+            sibling.height = flex_points(9);
+        }
+    } else {
+        var axes: FlexAxis[4] = { FlexAxis.Row, FlexAxis.RowReverse, FlexAxis.Column, FlexAxis.ColumnReverse };
+        root.axis = axes[key / countof(axes) % countof(axes)];
+        box.axis = axes[key % countof(axes)];
+        var style = convert(Single, key / SingleStride);
+        if style != Single.Auto { label.width = style == Single.Percent ? flex_percent(16) : flex_points(16); }
+        if style == Single.Stretch { label.align = FlexAlign.Stretch; }
+        if style == Single.Shrink { label.shrink = 1; }
+        if (key & GrowLabel) != 0 { label.grow = 1; }
+    }
+    var branch = flex_add(&tree, owner);
+    flex_edit(&tree, branch).axis = FlexAxis.Row;
+    var tile = flex_add(&tree, branch);
+    var other = flex_edit(&tree, tile);
+    other.width = flex_points(16);
+    other.height = flex_points(24);
+
+    var refs: ReferenceNode*[NodeCapacity + 1] = default;
+    var cfg = oracle_open(&tree, &refs[0], countof(refs));
+    defer oracle_close(cfg, &refs[0]);
+    // A shared counter orders the calls across both leaves in each engine.
+    var mine: u32 = 0;
+    var theirs: u32 = 0;
+    var local: Trace = { intrinsic: { width: narrow ? 36 : 16, height: 11 }, response: Response.Fixed, sequence: &mine, ..default };
+    var adjacent: Trace = { intrinsic: { width: 15, height: 9 }, response: Response.Fixed, sequence: &mine, ..default };
+    var native = local;
+    var neighbor = adjacent;
+    native.sequence = &theirs;
+    neighbor.sequence = &theirs;
+    if measured { install(&tree, refs[peer], peer, &adjacent, &neighbor); }
+    var own: Observed = default;
+    var cpp: Observed = default;
+    var hook: VisitHook = { log: &cpp, ..default };
+    YGConfigSetContext(cfg, &hook);
+    defer YGConfigSetContext(cfg, null);
+    var listener: FlexListener = default;
+    var stream = flex_events(&listener, 1);
+    if !flex_listen(&stream, bits(usize, &own), capture) { trap("listener", 0); }
+    tree.events = &stream;
+    var last = wrong ? Edit.Cold : Edit.RepeatRestore;
+    for (var step: usize = 0; step <= convert(usize, last); step++) {
+        var edit = convert(Edit, step);
+        var state: Comparison = { name: "assigned", seed: key, pass: step, verbose: true, ..default };
+        var calls = state;
+        calls.name = "calls";
+        var events = state;
+        events.name = "events";
+        if edit == assignment {
+            install(&tree, refs[target], target, &local, &native);
+            compare_nodes(&tree, &refs[0], &state, false);
+        }
+        if edit == Edit.Resize || edit == Edit.Restore {
+            var width: f32 = edit == Edit.Resize ? 21 : 16;
+            flex_set_dimension(&tree, tile, FlexDimension.Width, flex_points(width));
+            YGNodeStyleSetWidth(refs[tile], width);
+        }
+        if edit == Edit.Dirty {
+            if !flex_mark_dirty(&tree, target) { trap("dirty", 0); }
+            YGNodeMarkDirty(refs[target]);
+        }
+        state.name = "before";
+        state.pass = step;
+        compare_nodes(&tree, &refs[0], &state, false);
+        own = default;
+        cpp = { refs: &refs[0], nodes: tree.count, ..default };
+        local.count = 0;
+        native.count = 0;
+        adjacent.count = 0;
+        neighbor.count = 0;
+        mine = 0;
+        theirs = 0;
+        flex_layout(&tree, owner, FlexUndefined, FlexUndefined, FlexDirection.Ltr);
+        YGNodeCalculateLayout(refs[owner], FlexUndefined, FlexUndefined, convert(u32, FlexDirection.Ltr));
+        if wrong {
+            own.visits[0] ^= 1;
+            var leaf = flex_node(&tree, target);
+            leaf.new_layout = !leaf.new_layout;
+        }
+        state.name = "after";
+        state.pass = step;
+        compare_nodes(&tree, &refs[0], &state, true);
+        requests(&calls, target, &local, &native, detail);
+        if measured { requests(&calls, peer, &adjacent, &neighbor, detail); }
+        var failed: VisitFailures = default;
+        inspect_events(&events, &own, &cpp, &failed, detail);
+        var bad = state.errors + calls.errors + events.errors != 0;
+        if bad || detail {
+            printf("PAIR %s seed=%zu pass=%zu state=%zu %s %u %u\n", state.name, key, step,
+                state.errors, "offers-events", convert(u32, calls.errors), convert(u32, events.errors));
+        }
+        total.layouts++;
+        total.nodes += state.visits;
+        total.visits += cpp.count;
+        total.calls += convert(usize, theirs);
+        if state.errors != 0 { total.state++; }
+        if calls.errors != 0 { total.requests++; }
+        if events.errors != 0 { total.events++; }
+        if bad { total.bad++; }
+    }
+}
+
+export fn main(argc: i32, argv: u8**): i32 {
+    var pair = argc > 1 && strcmp(argv[1], "--peer") == 0;
+    var arg: i32 = pair ? 2 : 1;
+    if argc > arg + 1 { return 2; }
+    var count = pair ? PairStride * (convert(usize, Pair.Grow) + 1) : SingleStride * (convert(usize, Single.Auto) + 1);
+    var wrong = argc > arg && strcmp(argv[arg], "--wrong") == 0;
+    var detail = argc > arg && !wrong;
+    var low: usize = 0;
+    if detail {
+        if *argv[arg] == 0 { return 2; }
+        for (var p = argv[arg]; *p != 0; p++) {
+            if *p < 48 || *p > 57 { return 2; }
+            low = low * 10 + convert(usize, *p - 48);
+            if low >= count { return 2; }
+        }
+    }
+    var high = detail || wrong ? low + 1 : count;
+    var total: Totals = default;
+    for (var key = low; key < high; key++) { history(key, pair, detail, wrong, &total); }
+    var name = pair ? "peer" : "single";
+    printf("TOTAL %s layouts=%zu nodes=%zu visits=%zu %s=%u bad=%u\n", name, total.layouts, total.nodes,
+        total.visits, "calls", convert(u32, total.calls), convert(u32, total.bad));
+    if total.bad != 0 {
+        printf("FAIL %s state=%zu offers=%zu events=%zu\n", name, total.state, total.requests, total.events, "", 0, 0);
+    }
+    return total.bad == 0 ? 0 : 1;
+}

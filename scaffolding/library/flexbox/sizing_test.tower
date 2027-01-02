@@ -6907,3 +6907,117 @@ test() {
     assert(t.calls == 9, "ninth measurement");
     assert(t.nodes[3].layout.raw.height == 0 && t.nodes[3].layout.size.height == 0, "retired label height");
 }
+
+// The next label sees the capped panel's overflow on the row while measuring.
+struct RowOverflowRead { tree: FlexTree*; over: bool; calls: usize; }
+
+fn read_row_overflow(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var sample = bits(RowOverflowRead*, context);
+    assert(flex_node(sample.tree, 1).layout.overflow == sample.over, "row overflow during measurement");
+    assert(flex_node(sample.tree, 2).layout.overflow == sample.over);
+    sample.calls++;
+    return {width: 7, height: 5};
+}
+
+test() {
+    for (var i = 0; i < 2; i++) {
+        var t: LabelTrial = default;
+        var root = label_begin(&t, FlexUndefined, FlexUndefined);
+        t.tree.scale = 0;
+        t.tree.web_basis = true;
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        var panel = label_box(&t, 1);
+        panel.axis = FlexAxis.RowReverse;
+        panel.basis = flex_points(6);
+        panel.max_height = flex_percent(25);
+        var sample: RowOverflowRead = {tree: &t.tree, over: i == 1, ..default};
+        column_rectangle(&t.tree, 2, sample.over ? 10 : 6, 10);
+        var peer = flex_add(&t.tree, 1);
+        flex_edit(&t.tree, peer).basis = flex_points(7);
+        flex_set_measure(&t.tree, peer, bits(usize, &sample), read_row_overflow);
+        flex_layout(&t.tree, 1, 80, 64, FlexDirection.Ltr);
+        assert(sample.calls == 1 && t.nodes[0].layout.overflow == sample.over);
+    }
+}
+
+// The row samples the panel before stretch, even when laying it out
+// later clears the overflow that the following label observed.
+test() {
+    for (var i = 0; i < 2; i++) {
+        var t: LabelTrial = default;
+        var root = label_begin(&t, FlexUndefined, FlexUndefined);
+        t.tree.scale = 0;
+        t.tree.web_basis = true;
+        root.axis = FlexAxis.Row;
+        root.items = FlexAlign.Start;
+        root.wrap = i == 0 ? FlexWrap.Wrap : FlexWrap.NoWrap;
+        var panel = label_box(&t, 1);
+        panel.axis = FlexAxis.ColumnReverse;
+        panel.align = FlexAlign.Stretch;
+        panel.basis = flex_points(6);
+        panel.max_height = flex_points(6);
+        column_rectangle(&t.tree, 2, 6, 6);
+        flex_edit(&t.tree, 3).axis = FlexAxis.RowReverse;
+        column_rectangle(&t.tree, 3, 6, 6);
+        var sample: RowOverflowRead = {tree: &t.tree, ..default};
+        var peer = flex_add(&t.tree, 1);
+        flex_edit(&t.tree, peer).basis = flex_points(7);
+        flex_set_measure(&t.tree, peer, bits(usize, &sample), read_row_overflow);
+        for (var step = 0; step < 4; step++) {
+            var wide = step == 1 || step == 2;
+            if step == 1 || step == 3 {
+                flex_set_dimension(&t.tree, 4, FlexDimension.Width, flex_points(wide ? 10 : 6));
+                assert(flex_mark_dirty(&t.tree, peer));
+            }
+            sample.calls = 0;
+            sample.over = step == 3;
+            flex_layout(&t.tree, 1, i == 0 ? 13 : 80, 64, FlexDirection.Ltr);
+            assert(sample.calls == (step == 2 ? 0 : 1));
+            assert(t.nodes[0].layout.overflow == sample.over);
+            assert(t.nodes[1].layout.overflow == wide && t.nodes[2].layout.overflow == wide);
+        }
+    }
+}
+
+// Installing a measure callback on a clean label leaves it untouched
+// when a different row changes. Explicitly dirtying the label measures it.
+test() {
+    var t: LabelTrial = default;
+    var root = label_begin(&t, 100, 60);
+    t.tree.errata &= ~FlexPreserveRowWidth;
+    root.axis = FlexAxis.Row;
+    root.wrap = FlexWrap.Wrap;
+    root.items = FlexAlign.Start;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    var label = label_box(&t, 2);
+    label.width = flex_points(16);
+    label.align = FlexAlign.Start;
+    label_box(&t, 1).axis = FlexAxis.Row;
+    column_rectangle(&t.tree, 4, 16, 24);
+    var stream = flex_events(null, 0);
+    t.tree.events = &stream;
+    label_run(&t);
+    for (var id: usize = 1; id <= t.tree.count; id++) { flex_mark_layout_seen(&t.tree, id); }
+
+    t.response = {width: 16, height: 11};
+    flex_set_measure(&t.tree, 3, bits(usize, &t), label_measure);
+    for (var id: usize = 1; id <= t.tree.count; id++) {
+        assert(!flex_node(&t.tree, id).dirty && !flex_has_new_layout(&t.tree, id));
+    }
+    flex_set_dimension(&t.tree, 5, FlexDimension.Width, flex_points(21));
+    assert(t.nodes[0].dirty && t.nodes[3].dirty && t.nodes[4].dirty);
+    assert(!t.nodes[1].dirty && !t.nodes[2].dirty);
+    label_run(&t);
+    assert(t.calls == 0);
+    assert(!flex_has_new_layout(&t.tree, 3), "unrelated row republished label");
+    assert(stream.current.layouts == 3 && stream.current.cached_layouts == 1);
+    assert(stream.current.measures == 2 && stream.current.cached_measures == 1);
+    for (var id: usize = 1; id <= t.tree.count; id++) { flex_mark_layout_seen(&t.tree, id); }
+
+    assert(flex_mark_dirty(&t.tree, 3));
+    assert(t.nodes[0].dirty && t.nodes[1].dirty && t.nodes[2].dirty);
+    assert(!t.nodes[3].dirty && !t.nodes[4].dirty);
+    label_run(&t);
+    assert(t.calls == 1 && flex_has_new_layout(&t.tree, 3) && !t.nodes[2].dirty);
+}

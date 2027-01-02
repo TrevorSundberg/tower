@@ -3576,6 +3576,22 @@ in the owner suite. `open` has no credited equivalent.
   before placement. Both x64 modes matched 43,008 unscaled and
   172,032 scaled layouts. In key 128 check the undefined width
   offer, four measure calls and the overflow flag.
+- [x] Read panel and parent overflow inside a sibling measurement
+  with [overflow_reads](../scaffolding/tests/flexbox/overflow_reads.tower).
+  Each x64 mode covers 1,024 histories, 4,096 layouts, 18,432 node
+  observations and 3,072 calls. In key 242 the reversed column fits
+  the line. In 114 the line does not wrap. Restoring the six-point
+  tile can clear the panel flag while the parent retains its sample.
+  Use a numeric key for one history or `--all` for all traces.
+- [x] Compare assignment of a measurement callback before layout
+  and after acknowledging a clean layout. Run
+  [measure_assignment](../scaffolding/tests/flexbox/measure_assignment.tower)
+  for 2,560 single-label histories and add `--peer` for 2,048 with
+  a second fixed or measured child. Each history has seven layouts.
+  Compare the new-layout flag, calls and visit order after an edit
+  in a separate row, after marking the label dirty and on clean
+  repeats. Check single key 1024 for a percentage width and peer
+  keys 1280 and 1536 for shrinking and width-capped panels.
 - [ ] Extend the row comparisons beyond these six shapes. Check
   reversed parent axes, multiple labels and interactions between ratio,
   minimum height and maximum height. The frame round trip needs
@@ -3800,13 +3816,13 @@ eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 102 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 773 declarations with one and
+compiler's semantic memory budget. CTest runs these 776 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 127 layout checks
-  and 334 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+  and 337 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 161 style, configuration and event checks
   and 151 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
@@ -4470,7 +4486,7 @@ and the owner width array begins at byte 20 of `LayoutResults`.
 opt-19 -passes=internalize,globaldce -internalize-public-api-list=tower_trap,tower_allocate,tower_deallocate,tower_reallocate,tower_strict_float_from_integer,tower_strict_float_to_integer,tower_strict_float_binary,tower_strict_float_convert \
   bootstrap/linux-x64/share/tower/runtime-host-linux-x64.ll -o - | clang-19 -O2 -x ir -c - -o "$out/precision-host.o"
 "$tc" scaffolding/host/guest_posix.tower --library --emit object --jobs 4 -o "$out/guest-writer.o" || exit 1
-for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer absolute_edges dual_columns slot_directions inner_slots large_tracks large_repeat callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
+for name in keyword_edits dirty_clone node_diagnostics signed_values grid_visits occurrences lane_slots fixed_peer absolute_edges dual_columns slot_directions inner_slots large_tracks large_repeat callback_rows callback_columns baseline_edits shared_writes nested_layout absolute_margins absolute_offers absolute_grid fitted_labels clip_histories margin_heights mixed_heights basis_offers intrinsic_rows overflow_reads measure_assignment pending stretch_column signed_wrap; do
   "$tc" "$src/$name.tower" --numeric-semantics deterministic --library --emit object --jobs 5 -o "$out/$name.o" || exit 1
 done
 for numeric in native deterministic; do
@@ -4573,6 +4589,24 @@ for mode in 0 1; do
       FLEXBOX_FUSED_SIZES=$mode "$out/large_repeat-$mode" "$axis" "$shape" --wrong > "$log" || rc=$?
       test "$rc" = 1 && grep -Fxq "TOTAL $axis layouts=6 visits=48 errors=6 $shape fused=$mode wrong=1" "$log" || exit 1
     done
+  done
+  clang++-19 -fuse-ld=lld "${flags[@]}" -Wl,--gc-sections "$out/overflow_reads.o" \
+    "$out/precision-host.o" "$lib" -o "$out/overflow_reads-$mode" || exit 1
+  FLEXBOX_FUSED_SIZES=$mode "$out/overflow_reads-$mode" || exit 1
+  rc=0
+  FLEXBOX_FUSED_SIZES=$mode "$out/overflow_reads-$mode" --wrong > "$out/overflow-read-negative-$mode.log" || rc=$?
+  test "$rc" = 1 && grep -Fxq 'BAD matrix reads=1 offers=0 final=0' "$out/overflow-read-negative-$mode.log" || exit 1
+  clang++-19 -fuse-ld=lld "${flags[@]}" -Wl,--gc-sections \
+    -Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE \
+    "$out/measure_assignment.o" "$out/precision-host.o" "$lib" -o "$out/measure_assignment-$mode" || exit 1
+  for group in single peer; do
+    args=()
+    if [ "$group" = peer ]; then args=(--peer); fi
+    FLEXBOX_FUSED_SIZES=$mode "$out/measure_assignment-$mode" "${args[@]}" || exit 1
+    rc=0
+    log="$out/assignment-$group-negative-$mode.log"
+    FLEXBOX_FUSED_SIZES=$mode "$out/measure_assignment-$mode" "${args[@]}" --wrong > "$log" || rc=$?
+    test "$rc" = 1 && grep -Fxq "FAIL $group state=1 offers=0 events=1" "$log" || exit 1
   done
   for name in mixed_heights basis_offers intrinsic_rows pending stretch_column signed_wrap; do
     wrap=()
