@@ -156,6 +156,7 @@ struct GeneratorCases { names: u8*[3]; }
 // Require the original TAP report and the actual source registrations.
 fn generator_cases(source: u8*, tap: u8*): GeneratorCases {
     generator_signed_lengths();
+    generator_repeated_tracks();
     var result: GeneratorCases = default;
     var groups: usize = 0;
     while source != null {
@@ -187,6 +188,52 @@ fn generator_cases(source: u8*, tap: u8*): GeneratorCases {
     }
     if passed != groups { trap("Missing generator reports", 0); }
     return result;
+}
+
+// The invalid minmax in the upstream repeat case must reach the track
+// reader. Rejecting every repeat would pass the error pattern by accident.
+fn generator_repeated_tracks(): void {
+    var expanded: GeneratorText = default;
+    var valid: u8*[5] = {
+        "grid-template-rows: minmax(10px, 1fr) minmax(10px, 1fr)",
+        "grid-template-rows: repeat(2, minmax(10px, 1fr))",
+        "grid-template-rows: minmax(0,1fr) 1px minmax(0,1fr) 1px",
+        "grid-template-rows: repeat(2,minmax(0,1fr) 1px)",
+        "grid-template-rows: repeat(32, minmax(10px, 1fr))"
+    };
+    var sizes: usize[countof(valid)] = {2, 2, 4, 4, 32};
+    for (var i: usize = 0; i < countof(valid); i++) {
+        var input: GeneratorText = default;
+        generator_append(&input, valid[i]);
+        var output: GeneratorText = default;
+        var grid: FixtureGrid = default;
+        var result = generator_emit(&output, &grid, &input.bytes[0]);
+        if result.kind != FlexErrorKind.None || grid.used != sizes[i] || output.bytes[0] == 0 {
+            trap("Failed to expand counted tracks", 0);
+        }
+        if i == 0 || i == 2 { expanded = output; }
+        if (i == 1 || i == 3) && !same_text(&expanded.bytes[0], &output.bytes[0]) {
+            trap("Different repeated setters", 0);
+        }
+    }
+    var invalid: u8*[7] = {
+        "grid-template-rows: minmax(0,1fr)1px",
+        "grid-template-rows: repeat(2,minmax(0,1fr)1px)",
+        "grid-template-rows: repeat(2, minmax(1fr, 2fr))",
+        "grid-template-rows: repeat(0, 1px)", "grid-template-rows: repeat(02, 1px)",
+        "grid-template-rows: 1px repeat(16, 1px 2px)",
+        "grid-template-rows: repeat(18446744073709551617, 1px)"
+    };
+    foreach (var rule in &invalid) {
+        var input: GeneratorText = default;
+        generator_append(&input, rule);
+        var output: GeneratorText = default;
+        var grid: FixtureGrid = default;
+        var result = generator_emit(&output, &grid, &input.bytes[0]);
+        if result.kind != FlexErrorKind.Argument || output.bytes[0] != 0 || grid.used == 0 {
+            trap("Expected group validation before rejecting repeat", 0);
+        }
+    }
 }
 
 // Signed tracks are additional cases outside the upstream test count.

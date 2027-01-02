@@ -10,7 +10,9 @@ import library.decimal_text;
 import ..library.flexbox.model;
 import ..library.flexbox.errors;
 
-struct GeneratorText { bytes: u8[1024]; }
+// Allow a full minmax setter for each expanded cell, plus the counts,
+// auto-repeat setters and placement text.
+struct GeneratorText { bytes: u8[1024 + 160 * FixtureTrackCapacity]; }
 
 fn generator_append(out: GeneratorText*, piece: u8*): void {
     append_text(&out.bytes[0], sizeof(decltype(out.bytes)), piece);
@@ -131,9 +133,8 @@ fn generator_tracks(out: GeneratorText*, node: u8*, axis: FlexTrackAxis*, rows: 
     generator_append(out, ");");
 }
 
-// A fixed repeat may itself be unsupported by the fixture reader. Check
-// the inner range independently so a rejection of the wrapper cannot
-// satisfy a test for an illegal side. Nested fit-content has its own ')'.
+// Check bounds independently of other errors in the track list. Nested
+// fit-content has its own closing parenthesis.
 fn generator_invalid_range(text: u8*): bool {
     var range = strstr(text, "minmax(");
     while range != null {

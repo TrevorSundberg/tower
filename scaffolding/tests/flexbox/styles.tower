@@ -86,10 +86,12 @@ fn css_edges(group: FlexEdges*, name: u8*, value: u8*, ok: bool*): void {
     flex_set(group, FlexEdge.Left, count > 3 ? sides[3] : sides[1]);
 }
 
+var FixtureTrackCapacity: usize = 32;
+
 // Keep explicitly written defaults until the fixture has compared them
 // to the recorded setters. They need no extra state in the layout library.
 struct FixtureGrid {
-    value: FlexGrid; cells: FlexTrack[32]; used: usize; names: FlexArea[32]; lines: u8;
+    value: FlexGrid; cells: FlexTrack[FixtureTrackCapacity]; used: usize; names: FlexArea[32]; lines: u8;
     normal_content: bool; self_auto: bool; authored_ratio: bool; authored_order: bool;
     authored_content: bool; authored_justify: bool; authored_self: bool;
 }
@@ -154,40 +156,72 @@ fn css_track_value(text: u8*, ok: bool*): FlexTrackSize {
         value: measure.value };
 }
 
+// A valid group has at least one cell, so a larger count cannot fit.
+// Check each digit while the accumulator is still bounded by the pool.
+fn css_repeat_count(text: u8*): usize {
+    if *text == 48 { return 0; }
+    var count: usize = 0;
+    while *text != 0 {
+        if *text < 48 || *text > 57 { return 0; }
+        count = count * 10 + convert(usize, *text - 48);
+        if count > FixtureTrackCapacity { return 0; }
+        text++;
+    }
+    return count;
+}
+
 fn css_tracks(pool: FixtureGrid*, tracks: FlexTracks*, repeat: FlexRepeat*, value: u8*, ok: bool*): void {
     var first = pool.used;
     while value != null && *value != 0 {
         if starts(value, "repeat(") {
-            if repeat == null || repeat.mode != FlexRepeatMode.None { *ok = false; return; }
             value += 7;
             var mode = trim(take(&value, 44));
             if value == null { *ok = false; return; }
-            if same_text(mode, "auto-fill") { repeat.mode = FlexRepeatMode.Fill; }
-            else if same_text(mode, "auto-fit") { repeat.mode = FlexRepeatMode.Fit; }
-            else { *ok = false; return; }
             var group = value;
-            var depth = 1;
+            var depth: usize = 1;
             while *value != 0 {
                 if *value == 40 { depth++; }
+                if depth > FixtureTrackCapacity { *ok = false; return; }
                 if *value == 41 { depth--; }
                 if depth == 0 { break; }
                 value++;
             }
-            if depth != 0 { *ok = false; return; }
+            if depth != 0 || value[1] > 32 { *ok = false; return; }
             *value = 0;
             value = trim_start(value + 1);
-            repeat.start = pool.used - first;
+
+            // Validate the inner list first. A template auto-repeat keeps
+            // its index and pattern, while a counted repeat expands in place.
+            var start = pool.used - first;
             var pattern: FlexTracks = default;
             css_tracks(pool, &pattern, null, trim(group), ok);
-            repeat.count = pattern.count;
+            if !*ok { return; }
+            var fill = same_text(mode, "auto-fill");
+            if fill || same_text(mode, "auto-fit") {
+                if repeat == null || repeat.mode != FlexRepeatMode.None { *ok = false; return; }
+                repeat.mode = fill ? FlexRepeatMode.Fill : FlexRepeatMode.Fit;
+                repeat.start = start;
+                repeat.count = pattern.count;
+            } else {
+                var count = css_repeat_count(mode);
+                if count == 0 || (count - 1) * pattern.count > FixtureTrackCapacity - pool.used {
+                    *ok = false;
+                    return;
+                }
+                for (var copy: usize = 1; copy < count; copy++) {
+                    for (var i: usize = 0; i < pattern.count; i++) {
+                        pool.cells[pool.used++] = pattern.data[i];
+                    }
+                }
+            }
             continue;
         }
-        if pool.used >= sizeof(decltype(pool.cells)) / sizeof(FlexTrack) { *ok = false; return; }
+        if pool.used >= FixtureTrackCapacity { *ok = false; return; }
         var item = &pool.cells[pool.used++];
         if starts(value, "minmax(") {
             value += 7;
             var args = take(&value, 41);
-            if value == null { *ok = false; return; }
+            if value == null || *value > 32 { *ok = false; return; }
             item.range = true;
             item.min = css_track(take(&args, 44), ok);
             if args == null { *ok = false; return; }

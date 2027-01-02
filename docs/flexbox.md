@@ -1046,6 +1046,12 @@ in the owner suite. `open` has no credited equivalent.
   compares the original CSS parser and emitter on every declaration.
   All 25 rejected inputs match the source patterns. Their full error
   text differs.
+- [x] Expand counted grid repeats in the fixture reader. Compare the
+  setters for two repeated minmax tracks with the explicit pair.
+  Require a separator after a minmax track, including inside a repeat.
+  Validate the inner range before rejecting the count. Exercise a
+  full 32-track pool, overflow of that pool and an oversized decimal
+  count. This test storage limit can reject larger valid Yoga inputs.
 - [x] Reject negative point, percent and fractional grid tracks
   in the [fixture reader](../scaffolding/tests/flexbox/styles.tower).
   The [generator regression](../scaffolding/tests/flexbox/generator.tower)
@@ -3583,6 +3589,32 @@ in the owner suite. `open` has no credited equivalent.
   the line. In 114 the line does not wrap. Restoring the six-point
   tile can clear the panel flag while the parent retains its sample.
   Use a numeric key for one history or `--all` for all traces.
+- [x] Add an outer row with `overflow_reads --nested`. Repeat the
+  1,024 histories with a nested automatic basis. Each x64 mode
+  compares 4,096 layouts, 22,528 nodes and 3,072 callback reads.
+  In key 528 the label must see the nested overflow before the
+  row finishes measuring, including when restoring the tile.
+- [x] Change only the outer width with `overflow_reads --rows`.
+  The 1,792 histories cover flex and grid panels, seven height
+  offers, both web-basis settings and both percentage-height modes.
+  Compare 7,168 layouts, 35,840 nodes and 1,792 calls per mode.
+  In key 50 the vertical padding exhausts the offer. The label
+  measures once while the row takes 13 points and the panel seven.
+  In key 59 a percentage height remains loose. In keys 1571 and
+  1575 the percentage maximum binds before placement.
+- [x] Use `overflow_reads --slots` for 48 histories with a single or
+  repeated panel, including a label before both copies. Check 192
+  layouts, 960 node observations and 144 calls per mode. In key 7
+  the label reads the grid's previous overflow during a resize.
+  Keys 16–47 vary the height left after padding, the minimum row
+  width and the percentage-height mode. In key 18 the same grid
+  appears twice before the label. The grid's maximum resolves to
+  zero even though the label makes the line five points tall.
+  Only the grid overflows on the first layout. After its basis
+  changes from 6 to 12, both ancestors also report overflow.
+  For each group, follow the option with a numeric key, `--all`,
+  `--wrong` to change a read, or `--wrong-final` to change a
+  published flag without affecting the next frame.
 - [x] Compare assignment of a measurement callback before layout
   and after acknowledging a clean layout. Run
   [measure_assignment](../scaffolding/tests/flexbox/measure_assignment.tower)
@@ -3816,13 +3848,13 @@ eleven [lane tests](../scaffolding/tests/flexbox/lane_test.tower) and the
 executable example without Yoga. The observer suite groups
 102 lifecycle tests, 38 distribution tests, 101 event tests, 49 style tests
 and five JVM tests. Separate grid discovery keeps the inputs within the
-compiler's semantic memory budget. CTest runs these 776 declarations with one and
+compiler's semantic memory budget. CTest runs these 781 declarations with one and
 four compiler jobs. Two pairs share compilation of the Flexbox library.
 Each pair has 120 seconds, the combined allowance of its two former groups.
 Add each new companion to exactly one group.
 
 - [Layout](../scaffolding/tests/flexbox/layout_suite.tower) includes 127 layout checks
-  and 337 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
+  and 342 [sizing, distribution, baseline and value checks](../scaffolding/tests/flexbox/sizing_suite.tower).
 - [Style](../scaffolding/tests/flexbox/style_suite.tower) includes 161 style, configuration and event checks
   and 151 [tree ownership and model checks](../scaffolding/tests/flexbox/component_suite.tower).
 
@@ -4598,10 +4630,20 @@ for mode in 0 1; do
   done
   clang++-19 -fuse-ld=lld "${flags[@]}" -Wl,--gc-sections "$out/overflow_reads.o" \
     "$out/precision-host.o" "$lib" -o "$out/overflow_reads-$mode" || exit 1
-  FLEXBOX_FUSED_SIZES=$mode "$out/overflow_reads-$mode" || exit 1
-  rc=0
-  FLEXBOX_FUSED_SIZES=$mode "$out/overflow_reads-$mode" --wrong > "$out/overflow-read-negative-$mode.log" || rc=$?
-  test "$rc" = 1 && grep -Fxq 'BAD matrix reads=1 offers=0 final=0' "$out/overflow-read-negative-$mode.log" || exit 1
+  for group in matrix nested rows slots; do
+    args=()
+    if [[ $group != matrix ]]; then args=("--$group"); fi
+    FLEXBOX_FUSED_SIZES=$mode "$out/overflow_reads-$mode" "${args[@]}" || exit 1
+    for fault in wrong wrong-final; do
+      rc=0
+      reads=1
+      final=0
+      if [[ $fault = wrong-final ]]; then reads=0; final=1; fi
+      log="$out/overflow-read-$group-$fault-$mode.log"
+      FLEXBOX_FUSED_SIZES=$mode "$out/overflow_reads-$mode" "${args[@]}" "--$fault" > "$log" || rc=$?
+      test "$rc" = 1 && grep -Fxq "BAD $group reads=$reads offers=0 final=$final" "$log" || exit 1
+    done
+  done
   clang++-19 -fuse-ld=lld "${flags[@]}" -Wl,--gc-sections \
     -Wl,--wrap=_ZN8facebook4yoga5Event7publishEPK6YGNodeNS1_4TypeERKNS1_4DataE \
     "$out/measure_assignment.o" "$out/precision-host.o" "$lib" -o "$out/measure_assignment-$mode" || exit 1

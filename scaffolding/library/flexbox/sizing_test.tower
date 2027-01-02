@@ -7021,3 +7021,206 @@ test() {
     label_run(&t);
     assert(t.calls == 1 && flex_has_new_layout(&t.tree, 3) && !t.nodes[2].dirty);
 }
+
+// B precedes both slots of grid A. While B measures, the grid still
+// exposes its previous overflow. A resolves 25% against the 64-point
+// offer, so its 10-point track is not capped again at 2.5 points.
+struct PriorGridRead { tree: FlexTree*; grid: usize; over: bool; calls: usize; }
+
+fn read_prior_grid(context: usize, x: FlexConstraint, y: FlexConstraint): FlexSize {
+    var sample = bits(PriorGridRead*, context);
+    assert(flex_node(sample.tree, sample.grid).layout.overflow == sample.over, "grid sampled before its turn");
+    sample.calls++;
+    return { width: 7, height: 5 };
+}
+
+fn check_repeated_grid(wrapped: bool): void {
+    var width: f32 = wrapped ? 20 : 80;
+    var height: f32 = wrapped ? 8 : 64;
+    var grid_height: f32 = wrapped ? 0 : 10;
+    var t: LabelTrial = default;
+    var root = label_begin(&t, width, height);
+    t.tree.scale = 0;
+    t.tree.web_basis = true;
+    t.tree.errata &= ~(FlexStretchBasis | FlexPreserveRowWidth);
+    var links: FlexLink[8];
+    flex_share_storage(&t.tree, &links[0], countof(links));
+    root.axis = FlexAxis.Row;
+    root.items = FlexAlign.Start;
+    var row = flex_add(&t.tree, 1);
+    var line = flex_edit(&t.tree, row);
+    line.axis = FlexAxis.Row;
+    line.items = FlexAlign.Start;
+    if wrapped {
+        line.wrap = FlexWrap.Wrap;
+        line.min_width = flex_points(1);
+        flex_set(&line.padding, FlexEdge.Vertical, flex_points(4));
+    }
+    var grid: FlexGrid = default;
+    var column: FlexTrack = default;
+    column.min = { unit: FlexTrackUnit.Points, value: 10 };
+    grid.columns.tracks = { data: &column, count: 1 };
+    var panel = flex_add(&t.tree, row);
+    var box = flex_edit(&t.tree, panel);
+    box.axis = FlexAxis.Row;
+    box.align = FlexAlign.Stretch;
+    box.basis = flex_points(6);
+    box.max_height = flex_percent(25);
+    box.display_grid = true;
+    box.grid = &grid;
+    column_rectangle(&t.tree, panel, 10, 10);
+    var peer = flex_add(&t.tree, row);
+    flex_edit(&t.tree, peer).basis = flex_points(7);
+    var sample: PriorGridRead = { tree: &t.tree, grid: panel, ..default };
+    flex_set_measure(&t.tree, peer, bits(usize, &sample), read_prior_grid);
+    var slots: usize[3] = { peer, panel, panel };
+    if wrapped { slots[0] = panel; slots[2] = peer; }
+    assert(flex_set_children(&t.tree, row, &slots[0], countof(slots)));
+    flex_layout(&t.tree, 1, width, height, FlexDirection.Ltr);
+    var node = flex_node(&t.tree, panel);
+    assert(sample.calls == 1 && node.layout.size.width == 6 && node.layout.overflow);
+    assert(node.layout.size.height == grid_height && node.layout.raw.height == grid_height, "grid cap used the wrong owner height");
+    // AAB consumes the entire height in padding. Both grid slots overflow
+    // after stretch, too late for the cold row or its parent to inherit it.
+    if wrapped {
+        assert(!flex_node(&t.tree, row).layout.overflow && !flex_node(&t.tree, 1).layout.overflow);
+    }
+    sample.over = true;
+    flex_set_dimension(&t.tree, panel, FlexDimension.Basis, flex_points(12));
+    assert(flex_mark_dirty(&t.tree, peer));
+    flex_layout(&t.tree, 1, width, height, FlexDirection.Ltr);
+    assert(sample.calls == 2 && node.layout.size.width == 12 && node.layout.overflow == wrapped);
+    assert(node.layout.size.height == grid_height && node.layout.raw.height == grid_height, "grid cap used the wrong owner height");
+    if wrapped {
+        assert(flex_node(&t.tree, row).layout.overflow && flex_node(&t.tree, 1).layout.overflow);
+    }
+}
+
+test() {
+    check_repeated_grid(false);
+    check_repeated_grid(true);
+}
+
+// Stretch the panel against its line, but resolve its maximum against
+// the height offered to the row before the line was measured.
+fn check_wrapped_height(limit: f32, reverse: bool, column: bool, tile: f32, wanted: f32): void {
+    var t: LabelTrial = default;
+    var width: f32 = reverse ? 12 : 13;
+    var outer = label_begin(&t, width, limit);
+    t.tree.scale = 0;
+    t.tree.web_basis = true;
+    t.tree.errata &= ~(FlexStretchBasis | FlexPreserveRowWidth);
+    outer.axis = FlexAxis.Row;
+    outer.items = FlexAlign.Start;
+    var row = label_box(&t, 1);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    row.wrap = reverse ? FlexWrap.Reverse : FlexWrap.Wrap;
+    var panel = label_box(&t, 2);
+    panel.axis = FlexAxis.Row;
+    panel.basis = flex_points(6);
+    panel.align = FlexAlign.Stretch;
+    panel.max_height = flex_percent(25);
+    if column { column_rectangle(&t.tree, 3, 6, 6); }
+    column_rectangle(&t.tree, column ? 4 : 3, 6, tile);
+    t.response = {width: 7, height: 5};
+    label_add(&t, 2).basis = flex_points(7);
+    flex_layout(&t.tree, 1, width, limit, FlexDirection.Ltr);
+    assert(t.calls == 1 && t.first_width.mode == FlexMode.Exactly && t.first_width.value == 7);
+    if limit >= 0 { assert(t.first_height.mode == FlexMode.AtMost && t.first_height.value == limit); }
+    else { assert(t.first_height.mode == FlexMode.Undefined); }
+    assert(t.nodes[1].layout.size.height == wanted);
+    var box = &t.nodes[2].layout;
+    assert(box.size.height == wanted && box.raw.height == wanted);
+    assert(box.position.top == 0 && t.nodes[column ? 4 : 3].layout.size.height == tile);
+}
+
+test() {
+    for (var i = 0; i < 2; i++) {
+        var limit: f32 = i == 0 ? 64 : FlexUndefined;
+        check_wrapped_height(limit, false, false, 10, 10);
+        check_wrapped_height(limit, false, true, 6, 6);
+        check_wrapped_height(limit, true, false, 10, 10);
+        check_wrapped_height(limit, true, true, 6, 6);
+    }
+    check_wrapped_height(FlexUndefined, false, false, 20, 20);
+    check_wrapped_height(64, false, false, 20, 16);
+}
+
+// The outer row supplies a height offer. Its wrapping child has eight
+// points of vertical padding and sizes its own height from the line.
+fn wrapped_peer_panel(t: LabelTrial*, height: f32, tile: f32): FlexStyle* {
+    var outer = label_begin(t, 15, height);
+    t.tree.scale = 0;
+    t.tree.web_basis = true;
+    t.tree.errata &= ~(FlexStretchBasis | FlexPreserveRowWidth);
+    outer.axis = FlexAxis.Row;
+    outer.items = FlexAlign.Start;
+    var row = label_box(t, 1);
+    row.axis = FlexAxis.Row;
+    row.items = FlexAlign.Start;
+    row.wrap = FlexWrap.Wrap;
+    flex_set(&row.padding, FlexEdge.Vertical, flex_points(4));
+    var panel = label_box(t, 2);
+    panel.axis = FlexAxis.Row;
+    panel.basis = flex_points(6);
+    panel.align = FlexAlign.Stretch;
+    column_rectangle(&t.tree, 3, 6, tile);
+    t.response = {width: 7, height: 5};
+    label_add(t, 2).basis = flex_points(7);
+    return panel;
+}
+
+fn check_wrapped_peer(t: LabelTrial*, height: f32, panel: f32, row: f32): void {
+    var widths: f32[4] = {15, 12, 12, 15};
+    for (var i: usize = 0; i < countof(widths); i++) {
+        if i != 0 && widths[i] != widths[i - 1] {
+            flex_set_dimension(&t.tree, 1, FlexDimension.Width, flex_points(widths[i]));
+        }
+        flex_layout(&t.tree, 1, widths[i], height, FlexDirection.Ltr);
+        assert(t.calls == 1);
+        assert(t.nodes[1].layout.size.height == row);
+        assert(t.nodes[2].layout.size.height == panel && t.nodes[2].layout.raw.height == panel);
+    }
+}
+
+test() {
+    // Even an exhausted offer measures the sibling just once.
+    // Its five points set the line before the seven-point panel stretches.
+    var t: LabelTrial = default;
+    wrapped_peer_panel(&t, 3, 7).max_height = flex_points(12);
+    t.tree.web_basis = false;
+    check_wrapped_peer(&t, 3, 7, 13);
+    assert(t.first_width.mode == FlexMode.Undefined);
+    assert(t.first_height.mode == FlexMode.AtMost && t.first_height.value == 0);
+}
+
+test() {
+    // A definite offer limits the start-aligned panel to (56 - 8) / 4.
+    // A maximum alone cannot resolve its percentage in standard mode.
+    for (var i = 0; i < 2; i++) {
+        var t: LabelTrial = default;
+        var panel = wrapped_peer_panel(&t, 56, 20);
+        panel.align = FlexAlign.Start;
+        panel.max_height = flex_percent(25);
+        if i == 1 {
+            t.tree.errata &= ~FlexIndefinitePercentHeight;
+            flex_edit(&t.tree, 2).max_height = flex_points(40);
+        }
+        check_wrapped_peer(&t, 56, i == 0 ? 12 : 20, i == 0 ? 20 : 28);
+    }
+}
+
+test() {
+    // A loose percentage height still fits its content when the padding
+    // consumes the entire offer, even when the offer equals the padding.
+    var heights: f32[8] = {7, 8, 9, 11, 12, 13, 16, 20};
+    for (var i: usize = 0; i < countof(heights); i++) {
+        for (var j = 0; j < 2; j++) {
+            var t: LabelTrial = default;
+            var height: f32 = j == 0 ? 3 : 8;
+            wrapped_peer_panel(&t, height, heights[i]).height = flex_percent(25);
+            check_wrapped_peer(&t, height, heights[i], heights[i] + 8);
+        }
+    }
+}
