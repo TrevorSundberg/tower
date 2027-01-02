@@ -1,6 +1,8 @@
 import completion_types;
 import semantic_program_types;
 import semantic_context_types;
+import semantic_evaluation_types;
+import semantic_query_api;
 import tower;
 import syntax_session_types;
 import syntax_view;
@@ -979,6 +981,27 @@ fn completion_syntax_members(q: CompletionQuery*): void {
     }
 }
 
+// An ordinary if needs both arms. For a comptime if the checker publishes
+// the guard only after checking its condition, before entering the chosen arm.
+// Compare the original parser entities of the guards in the cloned bodies.
+// A missing, failed or pending evaluation cannot rule a caller out.
+fn completion_exclude_other_arms(c: SemanticContext*, base: void*, instance: void*, excluded: SemanticTable*): bool {
+    for (var p = sem_parent(base); p != null && p != instance; p = sem_parent(p)) {
+        if !sem_is(p, Rule.CoreIf) { continue; }
+        var here = sem_evaluation_get(c, p);
+        if here == null || here.ready == null || !here.ready.ready || here.ready.failed { continue; }
+        var taken = sem_get(p).bits != 0;
+        var origin = generic_definition(c.generics, p);
+        foreach (var raw in &c.evaluation_jobs) {
+            var job = bits(SemanticEvaluation*, raw);
+            if job.ready == null || !job.ready.ready || job.ready.failed { continue; }
+            if generic_definition(c.generics, job.subject) != origin || (sem_get(job.subject).bits != 0) == taken { continue; }
+            if job.owner != null && sem_state(c, excluded, job.owner) == null { return false; }
+        }
+    }
+    return true;
+}
+
 // A template body has one source span, even when several calls check it.
 // Collect the member indexes of the other enum arguments for this parameter.
 // Use the first declared enum for spelling and order, independent of call order.
@@ -988,11 +1011,15 @@ fn completion_enum_members(q: CompletionQuery*, record: FoundationNode*): void {
     var others: vector(void*) = default;
     defer others.dispose();
     if sem_only_token(base) != null && generic_lookup(c.generics, base, base) != null {
-        var owner = generic_definition(c.generics, generic_specialization(c.generics, base));
+        var instance = generic_specialization(c.generics, base);
+        var owner = generic_definition(c.generics, instance);
+        var excluded: SemanticTable = default;
+        if !completion_exclude_other_arms(c, base, instance, &excluded) { return; }
         var instances = bits(registry.GenericContext*, c.generics);
         for (var it = instances.first; it != null; it = it.next) {
             // A signature requested only by decltype does not check this body.
             if bits(void*, it.definition) != owner || entity_component_get(bits(void*, it.node), c.body_demands) == null { continue; }
+            if sem_find(&excluded, null, bits(void*, it.node)) != null { continue; }
             var argument = sem_get(generic_lookup(c.generics, bits(void*, it.node), base));
             if argument == null || argument.kind != KType || argument.type.pointers != 0 || !semantic_enum(&argument.type) { return; }
             var other = sem_get(argument.type.record);
@@ -1117,98 +1144,25 @@ export fn completion_symbols(q: CompletionQuery*): void {
         if builtin == 0 {
             break;
         }
-        var eligible: bool = true;
-        if q.editor.value_required {
-            if builtin == KPrint {
-                eligible = false;
-            }
-            if builtin == KFree {
-                eligible = false;
-            }
-            if builtin == KCopy {
-                eligible = false;
-            }
-            if builtin == KFill {
-                eligible = false;
-            }
-        }
-        if q.editor.require_pointer {
-            eligible = builtin == KAllocate;
-            if builtin == KReallocate {
-                eligible = true;
-            }
-            if builtin == KBits {
-                eligible = true;
-            }
-        }
+        var eligible = true;
+        var allocation = builtin == KAllocate || builtin == KReallocate;
+        if q.editor.require_pointer { eligible = allocation || builtin == KBits; }
         if q.editor.has_expected {
-            // Void operations cannot supply a required value. Polymorphic
-            // operations retain their normal semantic checks after insertion.
-            if builtin == KPrint {
-                eligible = false;
+            if builtin == KSizeOf || builtin == KAlignOf {
+                eligible = q.editor.type.scalar == SUSize && q.editor.type.pointers == 0;
             }
-            if builtin == KFree {
-                eligible = false;
-            }
-            if builtin == KCopy {
-                eligible = false;
-            }
-            if builtin == KFill {
-                eligible = false;
-            }
-            if builtin == KSizeOf {
-                eligible = q.editor.type.scalar == SUSize;
-                if q.editor.type.pointers != 0 {
-                    eligible = false;
-                }
-            }
-            if builtin == KAlignOf {
-                eligible = q.editor.type.scalar == SUSize;
-                if q.editor.type.pointers != 0 {
-                    eligible = false;
-                }
-            }
-            if builtin == KAllocate {
-                eligible = q.editor.type.pointers != 0;
-            }
-            if builtin == KReallocate {
-                eligible = q.editor.type.pointers != 0;
-            }
+            if allocation { eligible = q.editor.type.pointers != 0; }
         }
-        var label = builtin == KLabel;
-        var jump = builtin == KJump;
-        var control = label;
-        if jump {
-            control = true;
+        if builtin == KLabel || builtin == KJump {
+            if q.editor.current == q.program.root { eligible = false; }
+            if builtin == KLabel && q.editor.blocks != 1 { eligible = false; }
+            if builtin == KJump && (q.context.labels == null || q.context.labels.count == 0) { eligible = false; }
         }
-        if control {
-            if q.editor.current == q.program.root {
-                eligible = false;
-            }
-            if label {
-                if q.editor.blocks != 1 {
-                    eligible = false;
-                }
-            }
-            if jump {
-                if q.context.labels == null {
-                    eligible = false;
-                } else if q.context.labels.count == 0 {
-                    eligible = false;
-                }
-            }
-        }
-        var no_value = control;
-        if builtin == KTrap {
-            no_value = true;
-        }
-        if no_value {
-            if q.editor.value_required {
-                eligible = false;
-            }
-            if q.editor.has_expected {
-                eligible = false;
-            }
+        // These operations cannot produce a value. Polymorphic operations
+        // retain their normal semantic checks after insertion.
+        if q.editor.value_required || q.editor.has_expected {
+            if builtin == KPrint || builtin == KFree || builtin == KCopy || builtin == KFill
+                || builtin == KLabel || builtin == KJump || builtin == KTrap { eligible = false; }
         }
         if eligible {
             completion_offer(q, semantic_builtin_name(builtin), "function", "foundation operation", 0);

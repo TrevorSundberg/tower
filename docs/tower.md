@@ -2802,6 +2802,31 @@ does not need the body. With only `done(StateAlias)`, the editor offers
 The query may see only some calls in the project. When the cursor has an
 expected integer type, Tower's enum conversions apply to suggestions too.
 
+A `comptime if` can select a different block for each type argument.
+Here the editor offers `Green` after the first `T.` and `Blue` after the
+second, regardless of call order. The program prints 7 and 19.
+
+```tower
+import tower;
+enum Small: u8 { Green = 7 }
+enum Large: u32 { Blue = 19 }
+
+fn code(T: type): u32 {
+    comptime if sizeof(T) == 1 {
+        return convert(u32, T.Green);
+    } else {
+        return convert(u32, T.Blue);
+    }
+}
+
+print(code(Small));
+print(code(Large));
+```
+
+Completion keeps a caller in the comparison until the checker knows it
+takes a different branch. An ordinary `if` requires both blocks to
+type-check for each specialization.
+
 ## Conditionals
 
 `if` tests a `bool` condition and runs its block; an optional `else` block runs

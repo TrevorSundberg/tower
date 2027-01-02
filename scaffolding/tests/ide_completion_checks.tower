@@ -146,6 +146,18 @@ fn ide_completion_checks(): void {
     q_labels(&f, "import tower; import palette as m; fn pair(A: type, T: type): T { return T.|; } var a = pair(i32, m.Light); var b = pair(bool, m.Signal);", "Green|`all off`");
     q_labels(&f, "import tower; struct Color { Green: u32; } fn read(T: type): void { var T: Color; T.| } read(u32);", "Green");
 
+    q_case(&f, "completion: only callers reaching this comptime branch need the member");
+    q_file(&f, "colors.tower", "import tower; enum Small: u8 { Green = 7, Grey } enum Other: u8 { Green = 11, Amber } enum Large: u32 { Blue = 19 }");
+    var selected = "import tower; import colors; fn code(T: type): u32 { comptime if sizeof(T) == 1 { return convert(u32, T.Gr|); } else { return convert(u32, T.Blue); } } ";
+    { var text = q_join(selected, "print(code(Small)); print(code(Large));"); defer bytes_dispose(&text); q_labels(&f, text.data, "Green|Grey"); }
+    { var text = q_join(selected, "print(code(Large)); print(code(Small));"); defer bytes_dispose(&text); q_labels(&f, text.data, "Green|Grey"); }
+    { var text = q_join(selected, "print(code(Small)); print(code(Other)); print(code(Large));"); defer bytes_dispose(&text); q_labels(&f, text.data, "Green"); }
+    q_labels(&f, "import tower; import colors; fn code(T: type): u32 { comptime if sizeof(T) == 1 { return convert(u32, T.Green); } else { return convert(u32, T.|); } } print(code(Small)); print(code(Large));", "Blue");
+    q_labels(&f, "import tower; import colors; fn code(T: type): u32 { var n: u32 = 19; comptime if sizeof(T) == 1 { n = convert(u32, T.|); } return n; } print(code(Large)); print(code(Small));", "Green|Grey");
+    q_labels(&f, "import tower; import colors; fn code(T: type): u32 { comptime if sizeof(T) == 8 { return 2; } else if sizeof(T) == 1 { return convert(u32, T.Gr|); } else { return 19; } } print(code(Small)); print(code(Large));", "Green|Grey");
+    q_labels(&f, "import tower; import colors; fn code(T: type): u32 { if sizeof(T) == 1 { return convert(u32, T.Gr|); } else { return 19; } } print(code(Small)); print(code(Large));", "");
+    q_labels(&f, "import tower; import colors; fn code(T: type): u32 { comptime if sizeof(T) == 1 { var n = 7; } return convert(u32, T.Gr|); } print(code(Large)); print(code(Small));", "");
+
     q_case(&f, "completion: expected integer uses the visible enum conversion");
     q_labels(&f, "import tower; enum Flag: u8 { Ready = 7 } fn read(T: type, R: type): R { return T.Re|; } var a = read(Flag, Flag); var b = read(Flag, u8);", "Ready");
     q_labels(&f, "import tower; enum Flag: u8 { Ready = 7 } fn read(T: type, R: type): R { return T.Re|; } var a = read(Flag, u8); var b = read(Flag, Flag);", "Ready");
